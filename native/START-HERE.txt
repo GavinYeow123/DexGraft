@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.0.0-beta   /   公开测试 Public beta
+DexGraft   /   Windows x64   /   v1.0.0-beta.1   /   公开测试 Public beta
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 本公开测试版尚未完成真机验收，Windows 程序未签名，未启用生产更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.6，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+原生文件版本为 0.15.0.7，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
 
 启动前
 增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
@@ -21,21 +21,24 @@ DexGraft   /   Windows x64   /   v1.0.0-beta   /   公开测试 Public beta
 便携版须完整解压到独立、可写目录。请勿合并目录或在压缩包内运行。
 等现有任务结束，完全退出客户端及托盘后再打开 Launcher.exe。
 普通客户端已运行时，增强启动不会自动接管或强制结束任务。
+Codex 更新后可能以普通模式重启。若增强入口消失，打开 Codex Powertools 或 Launcher.exe。
+等任务完成，从托盘完全退出 Codex，再点「重试」。取消后不会自动重启。
+维护中心若显示「更新后未连接」，也可在完全退出 Codex 后直接点「恢复增强」。
 原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。语言切换不代表同意读取日志。
 
 维护与恢复
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
 移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装后需重新授权。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1 与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
+仅支持原版 0.15.0 R1、v1.0.0-beta（原生 0.15.0.6）与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
 升级或回退保留普通偏好、快捷方式及备份，重置缓存、隐私选择及软件更新选项。
 升级会保留原有安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回退须在本次安装器中选原版 R1 便携 ZIP。回退后以安全模式启动。
+回退须在本次安装器中选原版 R1 或 v1.0.0-beta 便携 ZIP。回退后以安全模式启动。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.6）
+切换中断（本批原生 0.15.0.7）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
-   同级 -switch-recovery-v1、-new-、-r1-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
+   同级 -switch-recovery-v1、-new-、-r1-、-beta-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
    核对通过后按原方向完成，已开始回滚则完成回滚。再次中断可重复此步骤。
 3. 若仍被阻止，请保留两侧数据、登记和快捷方式，记录错误代码。请勿强行结束进程。
@@ -57,7 +60,7 @@ English
 This public beta has not completed desktop acceptance testing. Windows binaries
 are unsigned and production updates are off. Use trusted downloads and verify
 their SHA-256 checksums. Keep Windows security protections enabled.
-The native file version is 0.15.0.6. The adapter and Windows uninstall entry
+The native file version is 0.15.0.7. The adapter and Windows uninstall entry
 retain version 0.15.0 for compatibility.
 
 Before starting
@@ -79,6 +82,10 @@ Extract the entire portable ZIP to a separate writable folder. Do not merge
 installations or launch from inside the ZIP. Let tasks finish, fully quit the
 app and its tray icon, then run Launcher.exe. Enhanced startup leaves an
 existing normal session and its tasks running.
+Codex may reopen without enhancements after an update. Open Codex Powertools
+or Launcher.exe. Finish tasks, quit Codex from the tray and choose Retry.
+Cancel leaves no pending restart. If Maintenance detects the update restart,
+you can also quit Codex completely and choose Reconnect there.
 In a native window, Ctrl+L changes the language for that window only.
 Esc closes the window. Changing language never grants access to logs.
 
@@ -89,20 +96,20 @@ copy. You can keep general preferences during uninstall. Review privacy again
 on reinstall. The legacy Start menu entries 普通启动 and 维护与更新 correspond
 to Start normally and Maintenance.
 Before switching installations, fully quit the app, tray icon and Maintenance.
-Use the full installer from this build. It supports only the original 0.15.0 R1
-and this exact build. Leave unmatched installations intact. For an R1 repair,
+Use the full installer from this build. It supports only original 0.15.0 R1,
+v1.0.0-beta (native build 0.15.0.6) and this exact build. Leave unmatched installations intact. For an R1 repair,
 use its original installer. Switching keeps general preferences, shortcuts and
 backups, and resets caches, privacy choices and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, select the original R1 portable ZIP in this build's installer.
-R1 starts in safe mode and has no new privacy controls. Leaving safe mode can
+To downgrade, select the original R1 or v1.0.0-beta portable ZIP in this build's installer.
+Both start in safe mode. R1 has no new privacy controls. Leaving safe mode can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.6)
+Interrupted switch (native build 0.15.0.7)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
-   original and adjacent -switch-recovery-v1, -new-, -r1-, -a-, -b- folders, all
+   original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.
 2. Reopen the same full installer. Press Ctrl+L for English if needed.
    Choose Verify and resume. After verification it finishes the recorded

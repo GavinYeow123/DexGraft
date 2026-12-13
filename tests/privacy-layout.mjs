@@ -141,9 +141,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
       await click('[data-module='+key+']');
       if(key==='updates'){
         const r=(await w.pulse()).release;
-        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta');
+        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.1');
         assert.match(await page(q('.pt-release-versions')+'.innerText'),/Running adapter/);
-        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta · Adapter v0\.15\.0 · /);
+        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.1 · Adapter v0\.15\.0 · /);
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
       }

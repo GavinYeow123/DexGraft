@@ -29,7 +29,7 @@ namespace Powertools {
 static partial class App {
  public static string Me=System.Reflection.Assembly.GetExecutingAssembly().Location;
  public static string Here=Path.GetDirectoryName(Me),Target=Here;
- public static string Revision {get{return T("v1.0.0-beta   ·   公开测试","v1.0.0-beta   ·   Public beta");}}
+ public static string Revision {get{return T("v1.0.0-beta.1   ·   公开测试","v1.0.0-beta.1   ·   Public beta");}}
  public static string Get(this Data d,string k){object v;return d.TryGetValue(k,out v)?v.ToString():"";}
  public static bool Yes(this Data d,string k){return Get(d,k)=="True";}
  static Exception Deny(){return new Exception("LIVE_BOUNDARY");}
@@ -53,7 +53,7 @@ partial class Center {
  }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
-   Require(labels.Any(s=>s.Contains("v1.0.0-beta")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
+   Require(labels.Any(s=>s.Contains("v1.0.0-beta.1")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
    Require(labels.Any(s=>s.Contains(App.T("未签名","Unsigned"))&&s.Contains(App.T("生产更新","Production updates"))&&s.Contains(App.T("真机验收","acceptance testing"))),"beta scope");
    foreach(Control c in Controls){
      Require(c.Left>=0&&c.Top>=0&&c.Right<=ClientSize.Width&&c.Bottom<=ClientSize.Height,"bounds: "+c.Text);
@@ -90,6 +90,11 @@ partial class Center {
        ValidateView();
        ShowState(new Data{{"stale",true},{"reuse",true},{"login",true}});
        ValidateView();
+       ShowState(new Data{{"running",true},{"updateRestart",true},{"capable",true},{"hostVersion","26.1209.5187.0"},{"reuse",true},{"login",true}});
+       Require(fix.Text==App.T("恢复增强","Reconnect")&&progress.Text.Contains(fix.Text),"update recovery");
+       ValidateView();
+       ShowState(new Data{{"connected",true},{"reuse",true},{"login",true}});
+       Require(fix.Text==App.T("修复启动","Repair startup"),"restore repair");
      }
    }
  }
@@ -98,14 +103,14 @@ partial class Center {
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
      foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","recover"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","recover"}){
          bool setup=mode!="maintenance";
-         using(var view=new Center(setup,true,false,mode=="current"||mode=="upgrade"||mode=="recover"?mode:"")){
+         using(var view=new Center(setup,true,false,mode=="current"||mode=="upgrade"||mode=="beta"||mode=="recover"?mode:"")){
            view.PerformLayout();view.TestSwitch();
          }
        }
      }
-     Console.WriteLine("PASS native bilingual layout, Ctrl+L, accessibility names, draft preservation: 5 views x 5 scales, "+checks+" assertions.");
+     Console.WriteLine("PASS native bilingual layout, Ctrl+L, accessibility names, draft preservation: 6 views x 5 scales, "+checks+" assertions.");
      return 0;
    }catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }

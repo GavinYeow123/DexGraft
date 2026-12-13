@@ -129,8 +129,8 @@ class Center:Form {
      "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f);
    Rule(250);
    L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,accent);
-   L(App.T("切换保留普通偏好和入口，重置缓存、更新选项和隐私选择。回到 R1 时使用安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
-     "Switching keeps preferences and shortcuts, resets caches, update settings and\nprivacy choices, and starts R1 in safe mode. If verification fails, keep both folders,\nrecords and locks. Do not merge folders, delete files or reinstall."),30,304,644,115,9.5f);
+   L(App.T("切换保留普通偏好和入口，重置缓存、更新选项和隐私选择。回退时使用安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
+     "Switching keeps preferences and shortcuts. Caches, update settings and privacy\nchoices reset. Downgrades start in safe mode. If verification fails, keep folders,\nrecords and locks. Do not merge folders, delete files or reinstall."),30,304,644,115,9.5f);
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
      if(!Ask(App.T("按原记录继续切换或清理？R1 没有新版隐私控制，解除安全模式前请核对读取和联网范围。",
@@ -138,7 +138,7 @@ class Center:Form {
      Run(App.T("正在核验安装和切换记录","Checking installation and switch record"),
        ()=>new Data{{"result",App.RecoverSwitch()}},d=>{
          string outcome=d.Get("result");
-         MessageBox.Show(this,outcome=="down"?App.T("已恢复 R1 安全模式。","R1 restored in safe mode."):
+         MessageBox.Show(this,outcome=="down"?App.T("已回退，安全模式已开启。","Downgrade complete. Safe mode is on."):
            outcome=="up"?App.T("升级已完成。首次进入时请确认隐私选项。","Upgrade complete. Choose privacy settings on first use."):
            outcome=="prepared"?App.T("原安装未变。准备阶段已中止，请保留未核实的临时文件。需要切换时可重新打开安装器。","Your installation is unchanged. Preparation stopped. Keep unverified temporary files. Reopen setup to start a new switch."):
            outcome=="reverted"?App.T("已完成回退清理，保留原安装。","Rollback cleanup complete. The original installation remains."):
@@ -151,7 +151,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta"?
+     App.T("从 v1.0.0-beta 升级","Upgrade from v1.0.0-beta"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
    info.Text=App.T("将完整切换程序版本。请先结束任务，完全退出官方客户端、托盘及维护中心。",
                    "Finish tasks and quit the app, its tray icon and Maintenance before switching.");
    L(App.T("切换后保留的内容","What stays"),30,142,640,30,11,true);
@@ -161,8 +162,8 @@ class Center:Form {
    L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,accent);
    L(App.T("不会保留概览、价格、汇率缓存或隐私选择。软件更新选项将重置。",
            "Overview, price and exchange caches, privacy choices and update options are reset."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("请选择原版 R1 便携 ZIP。回退后进入安全模式。R1 不提供首次授权控制，\n退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Choose the original R1 portable ZIP. R1 starts in safe mode. It lacks the new privacy\ncontrols. Leaving safe mode may read logs across accounts and fetch prices online."):
+   L(down?App.T("请选择原版 R1 或 v1.0.0-beta 便携 ZIP。回退后进入安全模式。R1 不提供首次授权控制，\n退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Choose the original R1 or v1.0.0-beta portable ZIP. Both start in safe mode.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
           App.T("本次使用完整安装包，不能用于修复 R1。首次使用时需要重新选择隐私选项。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
                 "This is a full installation. Use the R1 installer to repair R1. Review privacy on first use.\nEnhanced startup opens a local debugging port. Local apps may control the page."),
      30,347,644,78,9.5f,false,ink);
@@ -171,18 +172,18 @@ class Center:Form {
      if(App.ExistingSetup()!="current")throw new Exception("PREVIEW_CONFLICT");
      App.Open(Path.Combine(App.Target,"Maintenance.exe"),"");Close();
    },true);
-   B(down?App.T("选择 R1 并回退","Restore from R1 ZIP"):App.T("升级至公开测试版","Upgrade to public beta"),down?271:459,458,215,delegate{
+   B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至公开测试版","Upgrade to public beta"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1 便携包","Choose the original R1 portable ZIP"),Filter="R1 ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1 或 v1.0.0-beta 便携包","Choose the original R1 or v1.0.0-beta portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
      }
-     if(!Ask(down?App.T("确认回退到 R1 安全模式并清除缓存、隐私选择及更新选项？","Restore R1 in safe mode and clear caches, privacy choices and update options?"):
+     if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
                   App.T("确认升级到公开测试版并清除缓存、隐私选择及更新选项？","Upgrade to the public beta and clear caches, privacy choices and update options?")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
-       MessageBox.Show(this,down?App.T("已回退至 R1 安全模式。退出安全模式前请核对旧版数据访问范围。","R1 restored in safe mode. Review its data access before leaving safe mode."):
+       MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
          App.T("升级完成。若已开启安全模式，请在客户端完全退出后从维护中心解除。首次进入 DexGraft 时请确认隐私选项。","Upgrade complete. If safe mode was on, fully quit the client and leave safe mode in Maintenance. Review privacy options when you first open DexGraft."),Text);
        Close();
      });
@@ -255,7 +256,10 @@ class Center:Form {
    Rule(282);
    reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,291,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,291,160,false);
    apply=B(App.T("保存入口","Save shortcuts"),398,288,126,SaveLinks);restore=B(App.T("还原原图标","Restore icons"),534,288,140,RestoreLinks);
-   B(App.T("重新检测","Refresh"),30,340,144,()=>RefreshState());fix=B(App.T("修复启动","Repair startup"),184,340,145,()=>Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts")));
+   B(App.T("重新检测","Refresh"),30,340,144,()=>RefreshState());fix=B(App.T("修复启动","Repair startup"),184,340,145,delegate{
+     if(report.Yes("updateRestart"))Run(App.T("正在重新检测","Checking again"),()=>App.Call(App.Here,"retry"),d=>RefreshState());
+     else Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts"));
+   });
    B(App.T("复制诊断","Copy diagnostics"),339,340,156,delegate{if(report.Get("diagnostics")!=""){Clipboard.SetText(report.Get("diagnostics"));progress.Text=App.T("已复制脱敏诊断，只包含状态、数量、版本与错误代码。","Copied safe diagnostics. Only status, counts, versions and error codes are included.");}});
    B(App.T("检查更新","Check for updates"),505,340,169,Check,true);
    guard=B(App.T("安全模式","Safe mode"),30,388,144,Safe);B(App.T("普通启动","Start normally"),184,388,145,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
@@ -272,12 +276,15 @@ class Center:Form {
    report=d;reuse.Checked=d.Yes("reuse");login.Checked=d.Yes("login");
    stats[0].Text=d.Yes("capable")?d.Get("hostVersion"):App.T("未确认兼容","Unverified");
    stats[1].Text=d.Get("lockError")!=""?App.T("运行锁异常","Check locks"):d.Yes("connected")?App.T("已验证连接","Verified"):d.Yes("safe")?App.T("安全模式","Safe mode"):d.Yes("stale")?App.T("有残留运行锁","Stale lock"):d.Yes("running")?App.T("未确认挂载","Unconfirmed"):App.T("未运行","Stopped");
+   if(d.Yes("updateRestart"))stats[1].Text=App.T("更新后未连接","Update disconnected");
+   fix.Text=d.Yes("updateRestart")?App.T("恢复增强","Reconnect"):App.T("修复启动","Repair startup");
    stats[2].Text=d.Yes("composer")?(d.Yes("sidebar")?App.T("输入框和侧栏","Composer + sidebar"):App.T("仅输入框","Composer only")):d.Yes("sidebar")?App.T("仅侧栏","Sidebar only"):App.T("未挂载","Detached");
    stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
    stats[4].Text=d.Get("active");stats[5].Text=d.Get("pending")!=""?d.Get("pending"):App.T("无","None");
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
    var codes=new[]{"hostError","linksError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK");
    progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("检查完成    ·    Node.js ","Checked    ·    Node.js ")+d.Get("node")+App.T("    ·    本次诊断不含对话正文","    ·    Diagnostics exclude chat content");
+   if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后以普通模式重启。等任务完成，从托盘完全退出 Codex，再点「恢复增强」。","Codex reopened after an update. Finish tasks, quit Codex from the tray, then choose Reconnect.");
    if(d.Get("changed")!=""&&d.Get("changed")!="0")progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
    if(d.Yes("stale"))progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");

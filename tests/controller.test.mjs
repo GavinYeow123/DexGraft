@@ -60,7 +60,8 @@ async function setup(t) {
       if(f.linkError) throw f.linkError;
       return f.links;
     },
-    startAdapter:async(root,state,path)=>{
+    startAdapter:async(root,state,path,retry)=>{
+      f.retry=retry;
       assert.equal(root,home);
       assert.equal(path,join(versions,state.active,'src','runner.mjs'));
       assert.equal(await collect(join(home,'boot.pid')),String(process.pid));
@@ -89,6 +90,81 @@ async function setup(t) {
   return f;
 }
 
+test('Store update restart is diagnosed without activation, Retry waits for a cold start and confirms once',async t=>{
+  const f=await setup(t);
+  Object.assign(f.os,{running:true,mainCount:1,updateRestart:true,version:'26.1209.5187.0',privateFlag:'PRIVATE'});
+  const result=await f.execute('start');
+  assert.equal(result.updateRestart,true);
+  assert.equal(result.ordinaryRunning,true);
+  const d=await f.execute('diagnose');
+  assert.equal(d.updateRestart,true);
+  assert.equal(d.connected,false);
+  assert.doesNotMatch(d.diagnostics,/PRIVATE/);
+  assert.deepEqual(await f.execute('retry'),{ordinaryRunning:true,updateRestart:true});
+  f.os.updateRestart=false;
+  assert.deepEqual(await f.execute('retry'),{ordinaryRunning:true,updateRestart:false});
+  assert.equal(f.attempts.length,0);
+  await f.assertClean();
+  Object.assign(f.os,{running:false,mainCount:0});
+  f.onBoot=async()=>{
+    await assert.rejects(f.execute('retry'),/LAUNCH_BUSY/);
+    return {ready:true};
+  };
+  assert.deepEqual(await f.execute('retry'),{mounted:true});
+  assert.equal(f.attempts.length,1);
+  assert.equal(f.retry,true);
+  assert.deepEqual(f.probes,Array(5).fill('host'));
+  await f.assertClean();
+});
+test('Retry revalidates trust, capability, SAFE, ownership and switch reservations before any launch',async t=>{
+  const f=await setup(t);
+  f.os.trusted=false;
+  await assert.rejects(f.execute('retry'),/PACKAGE_UNTRUSTED/);
+  f.os.trusted=true;f.os.capable=false;
+  await assert.rejects(f.execute('retry'),/UNSUPPORTED_HOST/);
+  f.os.capable=true;
+  f.os.running=undefined;
+  await assert.rejects(f.execute('retry'),/DESKTOP_RUNNING/);
+  f.os.running=false;
+  await f.execute('safe');
+  await assert.rejects(f.execute('retry'),/SAFE_MODE/);
+  await f.execute('enable');
+  const release=await f.lock();
+  await assert.rejects(f.execute('retry'),/ADAPTER_RUNNING/);
+  await release();
+  f.onHost=async()=>{f.release=await f.lock();};
+  await assert.rejects(f.execute('retry'),/LOCK_CHANGED/);
+  await f.release();
+  await f.assertClean();
+  const dir=join(f.home,'lifecycle.lock');
+  await mkdir(dir);
+  await writeFile(join(dir,'switch-test'),'');
+  await assert.rejects(f.execute('retry'),/SWITCH_RECOVERY/);
+  assert.ok(f.probes.every(mode=>mode==='host'));
+  assert.equal(f.attempts.length,0);
+});
+test('ordinary launch and diagnostics retain their behavior outside a confirmed unenhanced update restart',async t=>{
+  const f=await setup(t);
+  Object.assign(f.os,{running:true,mainCount:1,updateRestart:false});
+  assert.equal((await f.execute('start')).updateRestart,false);
+  assert.deepEqual(f.probes,['host','normal']);
+  f.os.updateRestart=true;
+  const release=await f.lock();
+  assert.equal((await f.execute('diagnose')).updateRestart,false);
+  assert.equal((await f.execute('start')).already,true);
+  await release();
+  for(const mutation of [{mainCount:2},{trusted:false},{capable:false},{running:false},{updateRestart:'true'}]){
+    const old=f.os;
+    f.os={...old,...mutation};
+    assert.equal((await f.execute('diagnose')).updateRestart,false);
+    f.os=old;
+  }
+  await f.execute('safe');
+  assert.equal((await f.execute('diagnose')).updateRestart,false);
+  assert.equal((await f.execute('start')).ordinaryRunning,false);
+  assert.equal(f.attempts.length,0);
+  await f.assertClean();
+});
 test('controller only delegates explicit intents, drops untrusted version strings, and reports normalized errors',async t=>{
   const f=await setup(t);
   assert.deepEqual(await f.execute('probe'),f.os);
