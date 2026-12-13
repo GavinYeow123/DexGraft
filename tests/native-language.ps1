@@ -59,8 +59,13 @@ partial class Center {
      Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.All(c=>c.Visible!=expanded),"show only the selected setup view");
      Require(install.Visible&&customize.Visible&&install.Enabled&&customize.Enabled,"install always available");
    }
+   // Showing a Form creates a native HWND that can be clipped by the
+   // desktop even when TopLevel is false. The parent panel is our virtual
+   // display. Compare every actual control against its full design surface.
+   var canvas=Parent.ClientSize;
+   if(canvas!=new Size(D(704),D(562)))throw new Exception("Invalid virtual display: "+canvas);
    foreach(Control c in Controls){
-     Require(c.Left>=0&&c.Top>=0&&c.Right<=ClientSize.Width&&c.Bottom<=ClientSize.Height,"bounds: "+c.Text);
+     Require(c.Left>=0&&c.Top>=0&&c.Right<=canvas.Width&&c.Bottom<=canvas.Height,"bounds: "+c.Text+" "+c.Bounds+" in "+canvas);
      if(c is Button||c is CheckBox||c is TextBox){
        Require(!String.IsNullOrWhiteSpace(c.AccessibilityObject.Name),"accessibility: "+c.Text);
        Require(c.TabStop,"keyboard: "+c.Text);
