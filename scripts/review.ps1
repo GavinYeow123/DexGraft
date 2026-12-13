@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Local Windows review only. No login, release publishing or production keys.
-param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip)
+param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip)
 $ErrorActionPreference='Stop'
 $src=[IO.DirectoryInfo]::new((Split-Path $PSScriptRoot -Parent))
 $work=$src.Parent
@@ -37,6 +37,12 @@ if($Previous5Zip){
         throw 'Expected the previous 0.15.0.5 portable ZIP.'
     }
 }
+if($Previous6Zip){
+    $Previous6Zip=(Resolve-Path -LiteralPath $Previous6Zip).Path
+    if((Get-FileHash -LiteralPath $Previous6Zip).Hash -ne '232ffbf37c679034d57bbb710401ee719d82e6123f2d141a76c0437e5a9dec8a'){
+        throw 'Expected the original v1.0.0-beta portable ZIP.'
+    }
+}
 $node=Join-Path $env:ProgramFiles 'nodejs\node.exe'
 if((Get-FileHash -LiteralPath $node).Hash -ne '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'){
     throw 'Unexpected Windows x64 Node 24.19.0 runtime.'
@@ -47,8 +53,8 @@ $run=Join-Path $work.FullName ('review-'+[guid]::NewGuid().ToString('N').Substri
 $first=Join-Path $run 'first'
 $second=Join-Path $run 'second'
 $signed=Join-Path $run 'offline-test-only'
-$portable='DexGraft-1.0.0-beta-Portable-x64.zip'
-$setup='DexGraft-1.0.0-beta-Setup-x64.exe'
+$portable='DexGraft-1.0.0-beta.1-Portable-x64.zip'
+$setup='DexGraft-1.0.0-beta.1-Setup-x64.exe'
 $pwsh=Join-Path $PSHOME 'pwsh.exe'
 function Invoke-DexGraftStep([string]$Tool,[string[]]$Arguments){
     & $Tool @Arguments
@@ -85,6 +91,8 @@ if($Previous4Zip){$arguments+=@('-Previous4Zip',$Previous4Zip)}
 else {Write-Warning 'No 0.15.0.4 ZIP. Archive-specific rejection is not tested.'}
 if($Previous5Zip){$arguments+=@('-Previous5Zip',$Previous5Zip)}
 else {Write-Warning 'No 0.15.0.5 ZIP. Archive-specific rejection is not tested.'}
+if($Previous6Zip){$arguments+=@('-Previous6Zip',$Previous6Zip)}
+else {Write-Warning 'No v1.0.0-beta ZIP. Public beta upgrade and downgrade coverage is incomplete.'}
 Invoke-DexGraftStep $pwsh $arguments
 $notices=@('tests/verify-release-notices.mjs',$signed)
 if($R1Zip){
@@ -127,11 +135,21 @@ if($Previous5Zip){
     } finally {$old.Dispose()}
     $notices+=@('--preview5-verifier',$preview5)
 }
+if($Previous6Zip){
+    $beta=Join-Path $run 'beta-verifier.mjs'
+    $old=[IO.Compression.ZipFile]::OpenRead($Previous6Zip)
+    try {
+        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
+        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected public beta verifier.'}
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$beta,$false)
+    } finally {$old.Dispose()}
+    $notices+=@('--beta-verifier',$beta)
+}
 Invoke-DexGraftStep $node $notices
 # Re-scan the original, archive only verified inputs and rebuild the
 # actual source ZIP with the same offline tools. Do not copy test keys.
 if((Read-DexGraftSource).sha256 -cne $inventory.sha256){throw 'Source changed during review.'}
-$sourceZip=Join-Path $run 'DexGraft-1.0.0-beta-Source.zip'
+$sourceZip=Join-Path $run 'DexGraft-1.0.0-beta.1-Source.zip'
 $rebuild=Join-Path $run 'rebuild'
 $restore=Join-Path $work.FullName ('source-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 . "$PSScriptRoot\native-build.ps1"
@@ -189,6 +207,6 @@ $manifest=foreach($original in (Join-Path $first $setup),(Join-Path $first $port
     "$digest  $leaf"
 }
 [IO.File]::WriteAllLines((Join-Path $internals 'SHA256SUMS.txt'),[string[]]$manifest)
-Write-Output "PASS beta review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip))"
+Write-Output "PASS beta review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip -and $Previous6Zip))"
 [IO.File]::WriteAllLines((Join-Path $run 'SHA256SUMS.txt'),[string[]]$checks)
 Write-Output "PASS local review. R1 exercised = $([bool]$R1Zip). Products under $internals"

@@ -12,7 +12,7 @@ $ProgressPreference='SilentlyContinue'
 $family='OpenAI.Codex_2p2nqsd0c76g0'
 $appId=$family+'!App'
 # Historical identifiers for diagnostics only. Never use these to authorize a launch.
-$observedBuilds=@('26.1209.2770.0','26.1209.4107.0')
+$observedBuilds=@('26.1209.2770.0','26.1209.4107.0','26.1209.5187.0')
 function Assert-StandardUser {
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     if (([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -144,6 +144,23 @@ function Remove-LocalTestLink {
     Remove-Item -LiteralPath $dest -ErrorAction Stop
     Write-Result @{link='removed'}
 }
+function Test-UpdateRestart([string]$line) {
+    # A hint for recovery, never launch authorization. Treat ambiguous quoting
+    # and every debugging switch (including malformed ports) as inconclusive.
+    if ($line -cnotmatch '--codex-update-attempt' -or $line -match '--remote-debugging-' -or
+        $line.Contains('\"') -or $line.Contains('""') -or ($line.Split('"').Length % 2 -eq 0)) { return $false }
+    # Keep quoted paths and values together. Skip the executable and never
+    # interpret a positional argument after the switch terminator as a flag.
+    $tokens=[regex]::Matches($line,'(?:[^ \t"]|"[^"]*")+')
+    $found=$false
+    for ($i=1; $i -lt $tokens.Count; $i++) {
+        $arg=$tokens[$i].Value.Replace('"','')
+        if ($arg -eq '--') { break }
+        if ($arg -match '^--(?:type=|remote-debugging-)') { return $false }
+        if ($arg -cmatch '^--codex-update-attempt(?:=.+)?$') { $found=$true }
+    }
+    return $found
+}
 function Get-DesktopProcess {
     $rows=@(Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe' or Name='Codex.exe'")
     foreach($row in $rows) {
@@ -159,12 +176,14 @@ function Get-DesktopProcess {
         $role='main'
         if ($row.CommandLine -match '(?:^|\s)--type=([a-z-]+)') { $role=$Matches[1] }
         $debugPort=$null
-        if ($row.CommandLine -match '(?:^|\s)--remote-debugging-port=(\d+)(?:\s|$)') { $debugPort=[int]$Matches[1] }
-        [pscustomobject]@{
+        if ($Mode -ne 'host' -and $row.CommandLine -match '(?:^|\s)--remote-debugging-port=(\d+)(?:\s|$)') { $debugPort=[int]$Matches[1] }
+        $facts=[ordered]@{
             id=[int]$row.ProcessId; parent=[int]$row.ParentProcessId; role=$role
             flagNames=@([regex]::Matches($row.CommandLine,'(?<!\S)--[\w-]+') | ForEach-Object {$_.Value})
             port=$debugPort; loopback=($row.CommandLine -match '(?:^|\s)--remote-debugging-address=127\.0\.0\.1(?:\s|$)')
         }
+        if ($Mode -eq 'host' -and $role -eq 'main') { $facts.updateRestart=Test-UpdateRestart $row.CommandLine }
+        [pscustomobject]$facts
     }
 }
 function Get-Listeners {
@@ -281,7 +300,8 @@ try {
     $main=@($all | Where-Object role -EQ 'main')
     if ($Mode -eq 'host') {
         Write-Result @{trusted=[bool]$info.trusted; capable=[bool]$info.capabilities.activate; version=$info.version
-            architecture=$info.architecture; running=($all.Count -gt 0); mainCount=$main.Count}
+            architecture=$info.architecture; running=($all.Count -gt 0); mainCount=$main.Count
+            updateRestart=($info.trusted -and $info.capabilities.activate -and $main.Count -eq 1 -and $main[0].updateRestart)}
         exit 0
     }
     if ($Mode -eq 'normal') {

@@ -56,8 +56,8 @@ function Invoke-PtCompiler([string]$outPath,[string]$archive) {
 }
 Invoke-PtCompiler "$pkg\Launcher.exe" ''
 Copy-Item -LiteralPath "$pkg\Launcher.exe" -Destination "$pkg\Maintenance.exe"
-$file=Join-Path $target "DexGraft-1.0.0-beta-Portable-x64.zip"
+$file=Join-Path $target "DexGraft-1.0.0-beta.1-Portable-x64.zip"
 New-DexGraftArchive -Directory $pkg -Destination $file
-Invoke-PtCompiler "$target\DexGraft-1.0.0-beta-Setup-x64.exe" $file
-Write-Output "DexGraft v1.0.0-beta (adapter $version) built under $target. Use the original installer for R1 repairs."
+Invoke-PtCompiler "$target\DexGraft-1.0.0-beta.1-Setup-x64.exe" $file
+Write-Output "DexGraft v1.0.0-beta.1 (adapter $version) built under $target. Use the original installer for R1 repairs."
 

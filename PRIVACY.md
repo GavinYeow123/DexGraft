@@ -2,13 +2,15 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta 公开测试版，内部协议和安装路径仍与 Codex Powertools 0.15.0 基线兼容。本页所说的首次选择与缓存期限适用于此测试版，仍在使用 R1 的用户仍按旧版行为运行。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.1 公开测试版，内部协议和安装路径仍与 Codex Powertools 0.15.0 基线兼容。本页所说的首次选择与缓存期限适用于此测试版，仍在使用 R1 的用户仍按旧版行为运行。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **使用前请留意三件事。** 增强启动会开放本机调试端口。用量统计会读取可能含有对话正文的本机日志，跨会话统计可能混合不同账号。首次打开增强面板时，请先选择允许的统计范围。可随时在「设置 → 隐私与数据」调整。
 
 ## 增强启动与页面访问
 
 启动器检查本机应用包、相关进程的路径和启动参数、监听端口及启动入口。增强启动在本机 `127.0.0.1` 上选择随机端口，通过 Chrome DevTools Protocol（CDP）取得页面列表，核对进程和目标页面，再在 Codex 主页面的隔离脚本环境中运行本地组件。组件读取页面结构、可见输入框及侧栏的会话标识、路由等，并向页面添加统计和设置界面。
+
+已连接的客户端退出后，安装版和便携版可在本机做一次只读检测。确认新版客户端按更新流程以普通模式重新打开时，会短暂提示恢复方式。维护诊断仅报告是否检测到此类重启，不记录更新参数值。恢复须由用户主动发起，程序不会关闭已有任务或自动接管新进程。
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
@@ -65,7 +67,7 @@
 
 安装版与原版 R1 的完整切换会在原安装位置换入另一版本，保留校验后的普通偏好、受管理的快捷方式和备份，清空缓存、更新偏好和隐私授权。若中断或清理失败，原文件可能仍留在同级恢复目录中，请保护其中的数据。回到 R1 后默认进入安全模式。R1 不具备上述隐私控制，解除安全模式可能重新允许跨会话读取和联网更新价格。
 
-本批原生文件版本 0.15.0.6 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好原文或授权原文。旧目录和备份本身仍可能包含这些本地设置与快捷方式。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地，可能包含重建的普通偏好和入口备份。请妥善保护。若中断，请保护两侧、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。冲突时保留文件，不要上传这些本地记录。
+本批原生文件版本 0.15.0.7 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好原文或授权原文。旧目录和备份本身仍可能包含这些本地设置与快捷方式。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地，可能包含重建的普通偏好和入口备份。请妥善保护。若中断，请保护两侧、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。冲突时保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与授权，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -87,7 +89,7 @@
 
 ## Privacy and local data
 
-Windows x64 · v1.0.0-beta public test build · 13 December 2026
+Windows x64 · v1.0.0-beta.1 public test build · 13 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -96,6 +98,8 @@ DexGraft is an independent add-on. This notice covers its own behavior. The desk
 Enhanced startup opens a random local debugging port on `127.0.0.1`. Other local programs may read or control the page. Use it only on trusted devices. Turning off statistics, removing the widget or enabling safe mode may leave that port open. Quit the client and tray process completely, then use the official shortcut or **Start normally**.
 
 DexGraft checks the local app package, processes, port and page identity. Its isolated script shares the page with the host. Before consent it can see page structure, the visible composer, session identifiers and routes. It reads its own preferences, local price files and operating state. It does not start session log analysis, cross-session totals or automatic price retrieval before confirmation.
+
+When a connected desktop exits, installed and portable copies can perform one local read-only check. If a new build has reopened in ordinary mode after an update, a brief notice explains recovery. Maintenance reports a yes/no flag for this condition and excludes the update argument value. Recovery requires a user action. DexGraft leaves existing tasks and the new process alone.
 
 ### Control access
 
@@ -119,7 +123,7 @@ The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays unde
 
 A legacy import rebuilds only general preferences and leaves the source folder intact. Switching installations between this build and the original R1 keeps validated preferences, managed shortcuts and their backups. It resets privacy choices, caches and software update preferences. Interrupted cleanup can leave data in a recovery folder. R1 starts in safe mode after downgrade. Leaving it can allow cross-session reads and online pricing under older rules.
 
-The 0.15.0.6 full installer writes adjacent staging folders and `-switch-v2.*` records. They identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, consent contents and chat text. Old folders and link backups can still hold personal information. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain and may include rebuilt preferences and shortcut backups. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The 0.15.0.7 full installer writes adjacent staging folders and `-switch-v2.*` records. They identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, consent contents and chat text. Old folders and link backups can still hold personal information. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain and may include rebuilt preferences and shortcut backups. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 

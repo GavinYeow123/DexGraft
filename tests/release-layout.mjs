@@ -15,10 +15,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.equal(peek.action,'status');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
-  assert.equal(await page(root('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta');
+  assert.equal(await page(root('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.1');
   assert.equal(await page(root('.pt-release-current')+'.textContent'),'v0.15.0');
   assert.match(await label(),/运行中的适配器/);
-  assert.match(await page(root('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta · 适配器 v0\.15\.0 · /);
+  assert.match(await page(root('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.1 · 适配器 v0\.15\.0 · /);
   await page(root('.pt-release-check')+'.click()');
   assert.equal(await request(),null);
   await click('.pt-release-check');

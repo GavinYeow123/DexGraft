@@ -13,7 +13,7 @@ const run=promisify(execFile);
 const build=resolve(process.argv[2]);
 // Leave room for long rollback names and backup hashes in the .NET fixture.
 const tmp=await mkdtemp(join(tmpdir(),'dg-test-'));
-const base='DexGraft-1.0.0-beta';
+const base='DexGraft-1.0.0-beta.1';
 const archive=join(build,base+'-Portable-x64.zip'),exe=join(build,base+'-Setup-x64.exe');
 const testDir=join(tmp,'新 用户 & 便携版'),unzip=join(tmp,'portable');
 // No developer PATH, Node settings, account profile, or proxy variables.
@@ -42,7 +42,7 @@ try{
   for (const path of [exe,join(build,'portable','Launcher.exe'),join(build,'portable','Maintenance.exe')]) {
     const pe=await readFile(path);
     equal(pe.includes(Buffer.from(NATIVE_BASE,'utf16le')),true,'Wrong native file version');
-    equal(pe.includes(Buffer.from('1.0.0-beta+base.0.15.0')),true,'Expected the beta product version');
+    equal(pe.includes(Buffer.from('1.0.0-beta.1+base.0.15.0')),true,'Expected the beta product version');
     // Check the absence of the patch implementation in the PE metadata.
     // Never invoke a legacy patch command against a real installation.
     equal(pe.includes(Buffer.from('RepairR1\0')),false,'Beta includes R1 patch code');
@@ -72,7 +72,7 @@ try{
   equal(JSON.parse(await readFile(join(testDir,'powertools.json'),'utf8')).native,NATIVE_BASE);
   const instructions=await readFile(join(testDir,'START-HERE.txt'),'utf8');
   equal(instructions,await readFile(new URL('../native/START-HERE.txt',import.meta.url),'utf8'));
-  for(const word of ['安装与启动','Installation and startup','Ctrl+L','safe mode','核验并继续','Verify and resume','v1.0.0-beta',NATIVE_BASE])ok(instructions.includes(word));
+  for(const word of ['安装与启动','Installation and startup','Ctrl+L','safe mode','核验并继续','Verify and resume','v1.0.0-beta.1',NATIVE_BASE])ok(instructions.includes(word));
   deepStrictEqual(await tree(testDir),expected);
   console.log('PASS installer and portable ZIP include all six distribution documents, byte for byte');
   const app=join(testDir,'runtime','node.exe');

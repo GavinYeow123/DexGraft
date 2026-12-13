@@ -12,11 +12,14 @@ using Microsoft.Win32;
 namespace Powertools {
 static partial class App {
  // Full setup is deliberately separate from the adapter update and R1 patch.
- // Anchored to the original 61-file Windows x64 R1 portable archive. No code
- // in the installed R1 tree or in a user-supplied ZIP is executed by setup.
+ // Pin each supported predecessor's complete ZIP, immutable file tree and
+ // launcher pair. Setup never runs code from the old tree or selected ZIP.
  internal const string R1Archive="99c4c319ec9497848eb4b8b218878f838219da9503f8e48a876b20da608c7dd7";
  const string R1Files="e463fd6fb3d0fbb2eea12f7e5ceddf41e82f67ae6aa7726ce09b0a738c1150c8";
  const string R1Exe="3e633adfa7344269e6230478663919ce671fdfb276bb9cb57028ab2cdf61eb99";
+ const string BetaArchive="232ffbf37c679034d57bbb710401ee719d82e6123f2d141a76c0437e5a9dec8a";
+ const string BetaFiles="44e6cd04d001b4b72d9afb904e7cebd058f88837cedede9aba41ff67c45a8b24";
+ const string BetaExe="59907215df97dc5e8453a0565489e944d73833663adebaf022049057911adc2c";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -33,6 +36,7 @@ static partial class App {
    var hash=Hash(exe);
    if(hash!=Hash(launch))throw new Exception("PREVIEW_CONFLICT");
    if(hash==R1Exe)return "upgrade";
+   if(hash==BetaExe)return "beta";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -177,19 +181,24 @@ static partial class App {
  }
  // Verify the old installation before creating a single staging path.
  // The preparation receipt is durable before any sibling tree is created.
- internal static void SwitchInstall(string r1Zip){
+ internal static void SwitchInstall(string priorZip){
    using(var mutex=new Mutex(false,@"Local\CodexPowertools-Setup-v1")){
      Acquire(mutex);
      try{
-       var tx=new SwitchRecord(r1Zip!=null);
-       if(ExistingSetup()!=(tx.Down?"current":"upgrade"))throw new Exception("PREVIEW_CONFLICT");
+       string mode=ExistingSetup();
+       bool down=priorZip!=null;
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta")throw new Exception("PREVIEW_CONFLICT");
+       string archive=null;
+       if(down){
+         priorZip=Path.GetFullPath(priorZip);
+         Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
+         if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
+         archive=Hash(priorZip);
+         if(archive!=R1Archive&&archive!=BetaArchive)throw new Exception("INTEGRITY");
+       }
+       var tx=new SwitchRecord(down,down?archive==BetaArchive:mode=="beta");
        tx.PinSource();
        Registration(tx.Before);
-       if(tx.Down){
-         r1Zip=Path.GetFullPath(r1Zip);
-         Guard(Path.GetDirectoryName(r1Zip));Plain(r1Zip);
-         if(new FileInfo(r1Zip).Length>180*1024*1024||Hash(r1Zip)!=R1Archive)throw new Exception("INTEGRITY");
-       }
        string work=Target+"-new-"+tx.Id;
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
@@ -205,11 +214,11 @@ static partial class App {
            fresh.ExtractPackage(stream,Build.BundleHash);
          }
          if(tx.Down){
-           Guard(Path.GetDirectoryName(r1Zip));Plain(r1Zip);
-           using(var stream=File.OpenRead(r1Zip)){
+           Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
+           using(var stream=File.OpenRead(priorZip)){
              if(stream.Length>180*1024*1024)throw new Exception("INTEGRITY");
              legacy=new StageTree(tx.Stage);
-             legacy.ExtractPackage(stream,R1Archive);
+             legacy.ExtractPackage(stream,archive);
            }
          }
          StageTree next=legacy??fresh;

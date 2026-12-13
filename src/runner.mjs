@@ -765,7 +765,20 @@ export async function launchDesktop(report,silent,probe=windows,persist=save,can
   report.fileVersion=session.fileVersion;
   return session;
 }
-async function start(method,silent) {
+// A Store update can replace a verified enhanced desktop with a plain one.
+// One read-only probe after releasing the lease. Late restarts are handled
+// by Launcher and Maintenance. No listener discovery or background relaunch.
+export async function notifyUpdateRestart(report,probe,notify,cancelled) {
+  const version=v=>typeof v==='string'&&/^\d{1,5}(?:\.\d{1,5}){3}$/.test(v);
+  if (report.stopReason!=='DESKTOP_EXITED'||!report.ownerVerified||!version(report.build)||cancelled())return;
+  try {
+    const next=await probe('host');
+    if (next.trusted===true && next.capable===true && next.running===true && next.mainCount===1 &&
+        next.updateRestart===true && version(next.version) && next.version!==report.build && !cancelled())
+      await notify();
+  } catch { /* Exit stays quiet when a package or notification is unavailable. */ }
+}
+async function start(method,silent,retry) {
   await initRuntime();
   if (stopRequested()) throw Error('SAFE_MODE');
   const report={phase:'preflight',adapter:VERSION,adapterPid:process.pid,overviewRanges:true,method,ownerVerified:false,connected:false,composerSeen:false,
@@ -786,7 +799,9 @@ async function start(method,silent) {
     let initialAssets=await readAssets();
     const config=await readSettings(runtime);
     if (config.blocked) report.settings='blocked';
-    session=await launchDesktop(report,silent);
+    // Explicit recovery never falls back to an ordinary launch if the
+    // package changes between the controller check and adapter preflight.
+    session=await launchDesktop(report,silent&&!retry);
     report.phase='waiting'; await save(report);
     connection=await attach(session,report);
     report.phase='attaching';
@@ -826,6 +841,14 @@ async function start(method,silent) {
     report.phase=report.error?'stopped-with-error':'stopped';
     try { await save(report); } finally { await releaseLease(mine); }
     out(report);
+    if (silent && dirname(runtime)!==root && report.stopReason==='DESKTOP_EXITED') {
+      const cancelled=()=>stopRequested()||existsSync(lock)||existsSync(join(dirname(runtime),'boot.pid'))||
+        existsSync(join(dirname(runtime),'uninstall.pending'))||existsSync(join(dirname(runtime),'lifecycle.lock'));
+      await notifyUpdateRestart(report,windows,()=>run(shell,[
+        '-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',join(root,'src','silent.ps1'),
+        '-Reason','DESKTOP_UPDATED'
+      ],{windowsHide:true,timeout:25000}),cancelled);
+    }
   }
 }
 async function control(mode) {
@@ -873,7 +896,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) tr
   if (mode==='inspect') await inspect();
   else if (mode==='data') await telemetry(process.argv[3]);
   else if (mode==='link') out(await windows('link'));
-  else if (mode==='start' || mode==='alias') { console.log(note()); await start(mode==='start'?'activate':'alias',process.argv[3]==='--silent'); }
+  else if (mode==='start' || mode==='alias') { console.log(note()); await start(mode==='start'?'activate':'alias',process.argv[3]==='--silent',process.argv[4]==='--retry'); }
   else await control(mode);
 } catch(e) {
   console.error('DexGraft · '+reason(e));

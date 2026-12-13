@@ -57,12 +57,16 @@ function Get-CimInstance {
         }
     }
     if ($running) {
-        [pscustomobject]@{
-            Name = 'ChatGPT.exe'
-            ExecutablePath = $desktopPath
-            CommandLine = 'ChatGPT.exe'
-            ProcessId = 1234
-            ParentProcessId = 100
+        $index=0
+        foreach ($line in $lines) {
+            [pscustomobject]@{
+                Name = 'ChatGPT.exe'
+                ExecutablePath = $desktopPath
+                CommandLine = $line
+                ProcessId = 1234 + $index
+                ParentProcessId = 100
+            }
+            $index++
         }
     }
 }
@@ -71,9 +75,16 @@ function Invoke-FixturePreflight {
     param($packageVersion, $fileVersion, [bool]$running = $false,
         $architecture='X64', $status='Ok', $signature='Store', [switch]$previous,
         $fixtureFamily='OpenAI.Codex_2p2nqsd0c76g0',$relativePath='app/ChatGPT.exe',
-        $entryPoint='Windows.FullTrustApplication',[switch]$devMode,$children=@())
-    $mode=if ($children.Count) {'quotaCli'} else {'preflight'}
+        $entryPoint='Windows.FullTrustApplication',[switch]$devMode,$children=@(),
+        [switch]$hostProbe,$lines=@('ChatGPT.exe'))
+    $mode=if ($hostProbe) {'host'} elseif ($children.Count) {'quotaCli'} else {'preflight'}
     $result = & $entry -Mode $mode | ConvertFrom-Json
+    if ($LASTEXITCODE -eq 0 -and $hostProbe) {
+        if ($result.updateRestart -isnot [bool] -or
+            (($result.PSObject.Properties.Name | Sort-Object) -join ',') -ne 'architecture,capable,mainCount,running,trusted,updateRestart,version' -or
+            ($result | ConvertTo-Json -Compress) -match 'fixture-opaque') { throw 'BAD_HOST_RESULT' }
+        return $result.updateRestart
+    }
     if ($LASTEXITCODE -eq 0 -and $mode -eq 'quotaCli') { return $result }
     if ($LASTEXITCODE -eq 0 -and $result.ready -eq $true) {
         if ($result.capabilities.activate -ne $true -or $result.capabilities.alias -ne $false) {
@@ -87,6 +98,11 @@ function Invoke-FixturePreflight {
 
 $knownPackage = '26.1209.2770.0'
 $knownFile = '159.0.8154.59'
+$update='"C:\Program Files\Fixture\ChatGPT.exe" --codex-update-attempt=fixture-opaque'
+function Invoke-FixtureHost {
+    param($commands,[string]$signatureKind='Store',[string]$arch='X64')
+    Invoke-FixturePreflight '26.1209.5187.0' $knownFile $true -hostProbe -lines $commands -signature $signatureKind -architecture $arch
+}
 [ordered]@{
     supported = Invoke-FixturePreflight $knownPackage $knownFile
     current = Invoke-FixturePreflight '26.1209.4107.0' $knownFile
@@ -107,5 +123,27 @@ $knownFile = '159.0.8154.59'
     ambiguous = Invoke-FixturePreflight $knownPackage $knownFile $true -children @(@(1234,'0123456789abcdef'),@(1234,'0000000000000000'))
     unrelated = Invoke-FixturePreflight $knownPackage $knownFile $true -children @(@(789,'0123456789abcdef'),@(1234,'invalid'))
     noMain = Invoke-FixturePreflight $knownPackage $knownFile -children @(@(789,'0123456789abcdef'),@(1234,'invalid'))
+    restart = [ordered]@{
+        bare = Invoke-FixtureHost 'ChatGPT.exe --codex-update-attempt'
+        valued = Invoke-FixtureHost @($update,'ChatGPT.exe --type=renderer')
+        quoted = Invoke-FixtureHost 'ChatGPT.exe "--codex-update-attempt=fixture-opaque"'
+        ordinary = Invoke-FixtureHost 'ChatGPT.exe'
+        similar = Invoke-FixtureHost 'ChatGPT.exe --codex-update-attempt-extra'
+        suffix = Invoke-FixtureHost 'ChatGPT.exe --codex-update-attempt.other'
+        empty = Invoke-FixtureHost 'ChatGPT.exe --codex-update-attempt='
+        embedded = Invoke-FixtureHost 'ChatGPT.exe --other="value --codex-update-attempt more"'
+        positional = Invoke-FixtureHost 'ChatGPT.exe -- --codex-update-attempt'
+        unknown = Invoke-FixtureHost $update 'Developer'
+        unsupported = Invoke-FixtureHost $update 'Store' 'Arm64'
+        multiple = Invoke-FixtureHost @('ChatGPT.exe',$update)
+        none = Invoke-FixtureHost ($update+' --type=renderer')
+        childOnly = Invoke-FixtureHost @('ChatGPT.exe',($update+' --type=renderer'))
+        debug = Invoke-FixtureHost ($update+' --remote-debugging-port=9222')
+        malformed = Invoke-FixtureHost ($update+' --remote-debugging-port=not-a-number')
+        overflow = Invoke-FixtureHost ($update+' --remote-debugging-port=999999999999999')
+        address = Invoke-FixtureHost ($update+' --remote-debugging-address')
+        pipe = Invoke-FixtureHost ($update+' "--remote-debugging-pipe"')
+        futureFlag = Invoke-FixtureHost ($update+' --remote-debugging-unknown=true')
+    }
     restored = Invoke-FixturePreflight $knownPackage $knownFile
 } | ConvertTo-Json -Compress

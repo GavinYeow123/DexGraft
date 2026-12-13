@@ -183,19 +183,26 @@ static partial class App {
  }
 
  sealed class SwitchRecord {
-   internal bool Down;
+   internal readonly bool Down,Beta;
    internal string Id,OriginalLease,ReplacementLease,JournalStamp;
    internal int Pid;
    internal string[] Old,New;
    internal string NewId;
-   internal string Before {get{return Down?CurrentName:PriorName;}}
-   internal string After {get{return Down?PriorName:CurrentName;}}
-   internal string OldPackage {get{return Down?CurrentPackage.Value:R1Files;}}
-   internal string NewPackage {get{return Down?R1Files:CurrentPackage.Value;}}
+   // The first public beta and its successor share registration details.
+   // Keep the predecessor explicit in both records even after either move.
+   string Direction {get{return (Down?"down":"up")+(Beta?"-beta":"");}}
+   string PriorPackage {get{return Beta?BetaFiles:R1Files;}}
+   internal string Before {get{return Down||Beta?CurrentName:PriorName;}}
+   internal string After {get{return Down&&!Beta?PriorName:CurrentName;}}
+   internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
+   internal string NewPackage {get{return Down?PriorPackage:CurrentPackage.Value;}}
    internal string Holder {get{return "switch-"+Id;}}
-   internal string Stage {get{return Target+(Down?"-r1-":"-new-")+Id;}}
-   internal SwitchRecord(bool down){
-     Id=Guid.NewGuid().ToString();Down=down;Pid=Process.GetCurrentProcess().Id;
+   internal string Stage {get{return Target+(!Down?"-new-":Beta?"-beta-":"-r1-")+Id;}}
+   internal SwitchRecord(bool down,bool beta){
+     Id=Guid.NewGuid().ToString();Down=down;Beta=beta;Pid=Process.GetCurrentProcess().Id;
+   }
+   SwitchRecord(string direction):this(direction=="down"||direction=="down-beta",direction=="up-beta"||direction=="down-beta"){
+     RequireSwitch(direction==Direction);
    }
    internal string Temp(bool original){return Target+(original?"-a-":"-b-")+Id;}
    // A receipt records the unchanged installation, not ownership of
@@ -205,7 +212,7 @@ static partial class App {
    internal void PinSource(){sourceId=DirId(Target);}
    string PreparationBody(){
      var body=String.Join("\n",new[]{"DexGraft-prepare-1",Build.BundleHash,Digest(Target),Id,
-       Down?"down":"up",Pid.ToString(),sourceId,receiptId,Digest(String.Join("\n",Old)+"\n")})+"\n";
+       Direction,Pid.ToString(),sourceId,receiptId,Digest(String.Join("\n",Old)+"\n")})+"\n";
      return Digest(body)+"\n"+body;
    }
    internal void Begin(){
@@ -240,7 +247,7 @@ static partial class App {
      Guid guid;int pid;
      if(parts.Length!=11||!Guid.TryParseExact(parts[4],"D",out guid)||
        !Int32.TryParse(parts[6],out pid)||pid<=0)throw new Exception("SWITCH_PREPARATION");
-     var tx=new SwitchRecord(parts[5]=="down"){Id=guid.ToString(),Pid=pid,PreparationStamp=stamp,
+     var tx=new SwitchRecord(parts[5]){Id=guid.ToString(),Pid=pid,PreparationStamp=stamp,
        sourceId=DirId(Target),receiptId=stamp.Split(' ')[1],Old=Snapshot(Target,null)};
      if(text!=tx.PreparationBody()||!stamp.StartsWith(Digest(text)+" "))throw new Exception("SWITCH_PREPARATION");
      if(OwnerAlive(pid))throw new Exception("MANAGER_BUSY");
@@ -276,7 +283,7 @@ static partial class App {
      }
    }
    string Encode(){
-     string body=String.Join("\n",new[]{"DexGraft-2",Build.BundleHash,Digest(Target),Id,Down?"down":"up",Pid.ToString(),
+     string body=String.Join("\n",new[]{"DexGraft-2",Build.BundleHash,Digest(Target),Id,Direction,Pid.ToString(),
        OriginalLease,ReplacementLease,String.Join("\n",Old),"=",String.Join("\n",New)})+"\n";
      return Digest(body)+"\n"+body;
    }
@@ -305,7 +312,7 @@ static partial class App {
      Guid id;int pid;
      RequireSwitch(split>9&&fields.Length>split+2&&Guid.TryParseExact(fields[4],"D",out id));
      if(!Int32.TryParse(fields[6],out pid)||pid<=0)throw new Exception("INVALID_LOCK");
-     var tx=new SwitchRecord(fields[5]=="down"){Id=fields[4],Pid=pid,OriginalLease=fields[7],ReplacementLease=fields[8],
+     var tx=new SwitchRecord(fields[5]){Id=fields[4],Pid=pid,OriginalLease=fields[7],ReplacementLease=fields[8],
         Old=fields.Skip(9).Take(split-9).ToArray(),New=fields.Skip(split+1).Take(fields.Length-split-2).ToArray(),JournalStamp=stamp};
      RequireSwitch(tx.Encode()==body&&stamp.StartsWith(Digest(body)+" ")&&Stamp(path)==stamp);
      ValidatePair(tx);
@@ -386,7 +393,7 @@ static partial class App {
      VerifySide(tx,Target,false,false,false);
      VerifySide(tx,Recovery,true,false,false);
      tx.Check(Pending);
-     if(name==tx.Before)Registration(tx.Before,tx.After);
+     if(name!=tx.After)Registration(tx.Before,tx.After);
      Registration(tx.After);
    }catch{
 #if SWITCH_LAB
@@ -475,7 +482,7 @@ static partial class App {
          }
          RequireSwitch(markers.Length==1&&markers[0]==Pending);
          var published=SwitchRecord.Read(Pending);
-         RequireSwitch(start.Id==published.Id&&start.Pid==published.Pid&&start.Down==published.Down&&
+         RequireSwitch(start.Id==published.Id&&start.Pid==published.Pid&&start.Down==published.Down&&start.Beta==published.Beta&&
            start.Old.SequenceEqual(published.Old));
          VerifySide(published,Target,true,true,false);
          VerifySide(published,published.Stage,false,true,false);

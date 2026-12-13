@@ -1,6 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip)
+# -Previous6Zip exercises both directions with the first public beta.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -29,6 +30,13 @@ if ($R1Zip) {
     $original=(Resolve-Path -LiteralPath $R1Zip).Path
     if ((Get-FileHash -LiteralPath $original).Hash.ToLowerInvariant() -ne '99c4c319ec9497848eb4b8b218878f838219da9503f8e48a876b20da608c7dd7') {throw 'Use the original Windows x64 R1 portable archive.'}
     Copy-Item -LiteralPath $original -Destination (Join-Path $lab 'R1.zip')
+}
+if ($Previous6Zip) {
+    $betaHash='232ffbf37c679034d57bbb710401ee719d82e6123f2d141a76c0437e5a9dec8a'
+    if ((Get-FileHash -LiteralPath $Previous6Zip).Hash -ne $betaHash -or $hash -eq $betaHash) {throw 'Expected distinct v1.0.0-beta and current archives.'}
+    Copy-Item -LiteralPath $Previous6Zip -Destination (Join-Path $lab 'Beta.zip')
+}
+if ($R1Zip -or $Previous6Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -299,6 +307,49 @@ static partial class App {
      Console.WriteLine("PASS previous "+version+" preserved (neither direction accepted).");
    }finally{Target=original;}
  }
+ static void BetaSwitch(string orig,string prefs,string privacy){
+  string zip=Path.Combine(Root,"Beta.zip");
+  if(!File.Exists(zip))return;
+  string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),cache=Path.Combine(runtime,"overview-cache.json");
+  string links=Path.Combine(Target,@"backups\links\state.json"),state=Path.Combine(Target,"current.json");
+  string fresh=PackageFingerprint(Target),icons=Hash(orig),receipt=Hash(links);
+  Check(Hash(zip)==BetaArchive,"BETA_PIN");
+  File.WriteAllText(prefs,"{\"version\":1,\"settings\":{\"enabled\":false,\"position\":\"left\"}}");
+  File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");
+  // Both builds register as DexGraft. A switch must not rewrite a valid key.
+  MockStore.FailSwitch=true;
+  Interrupted("published",()=>SwitchInstall(zip));
+  Check(SwitchRecord.ReadPreparation().Beta&&SwitchRecord.Read(Pending).Beta,"BETA_RECEIPTS");
+  Interrupted("moved",()=>RecoverSwitch());
+  Check(!Directory.Exists(Target)&&PackageFingerprint(Recovery)==fresh,"BETA_GAP");
+  Check(RecoverSwitch()=="down"&&RecoverSwitch()=="none"&&ExistingSetup()=="beta"&&
+        PackageFingerprint(Target)==BetaFiles&&Registration(null)==CurrentName,"BETA_DOWN");
+  Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache)&&File.ReadAllText(prefs).Contains("\"enabled\": false"),"BETA_DATA");
+  Check(Hash(orig)==icons&&Hash(links)==receipt,"BETA_LINKS");
+  Expect(()=>SwitchInstall(zip),"PREVIEW_CONFLICT");
+  MockStore.FailSwitch=false;
+  MockStore.Entry.SetValue("DisplayName",PriorName);Expect(()=>SwitchInstall(null),"INSTALL_CONFLICT");
+  MockStore.Entry.SetValue("DisplayName",CurrentName);
+  foreach(string file in new[]{state,Path.Combine(Target,@"versions\0.15.0\src\runner.mjs"),Path.Combine(Target,"Launcher.exe")}){
+    byte[] valid=File.ReadAllBytes(file);
+    File.AppendAllText(file,"!");
+    Expect(()=>SwitchInstall(null),"PREVIEW_CONFLICT");
+    Check(!HasSwitchEvidence()&&new FileInfo(file).Length==valid.Length+1,"BETA_MODIFIED_UNTOUCHED");
+    File.WriteAllBytes(file,valid);
+  }
+  running=true;Expect(()=>SwitchInstall(null),"DESKTOP_RUNNING");running=false;
+  File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");
+  MockStore.FailSwitch=true;
+  Interrupted("published",()=>SwitchInstall(null));
+  Check(SwitchRecord.ReadPreparation().Beta&&SwitchRecord.Read(Pending).Beta,"BETA_UP_RECEIPTS");
+  Interrupted("placed",()=>RecoverSwitch());
+  Check(PackageFingerprint(Recovery)==BetaFiles&&PackageFingerprint(Target)==fresh,"BETA_PLACED");
+  Check(RecoverSwitch()=="up"&&RecoverSwitch()=="none"&&ExistingSetup()=="current"&&Registration(null)==CurrentName,"BETA_UP");
+  MockStore.FailSwitch=false;
+  Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache)&&File.ReadAllText(prefs).Contains("\"position\": \"left\""),"BETA_UP_DATA");
+  Check(Hash(orig)==icons&&Hash(links)==receipt&&!HasSwitchEvidence()&&!Directory.Exists(Recovery),"BETA_UP_LINKS");
+  Console.WriteLine("PASS v1.0.0-beta full upgrade and downgrade, pinned files, interrupted resume, preferences, privacy reset and unchanged registration.");
+ }
  static void NativeSwitch(string orig,string prefs,string privacy){
   string zip=Path.Combine(Root,"R1.zip");
   Check(ExistingSetup()=="current","PIN_CURRENT");
@@ -308,6 +359,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
+  BetaSwitch(orig,prefs,privacy);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");

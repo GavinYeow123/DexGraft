@@ -262,6 +262,11 @@ test('Windows preflight checks identity, capabilities and CLI provenance indepen
       renamed:'UNSUPPORTED_HOST',
       cli:{build:'0123456789abcdef',size:123,digest:'a'.repeat(64)},
       ambiguous:'QUOTA_CLI',unrelated:'QUOTA_CLI',noMain:'MAIN_COUNT',
+      restart:{
+        bare:true,valued:true,quoted:true,ordinary:false,similar:false,suffix:false,empty:false,
+        embedded:false,positional:false,unknown:false,unsupported:false,multiple:false,none:false,
+        childOnly:false,debug:false,malformed:false,overflow:false,address:false,pipe:false,futureFlag:false
+      },
       restored:'READY'
     });
   });

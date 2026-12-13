@@ -1,6 +1,6 @@
 # DexGraft feature gallery · v1.0.0-beta
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1)
 
 > Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences, not live desktop acceptance. Setup and maintenance views are built-in previews; no installation or recovery was performed. The Windows x64 beta is unsigned and production updates are disabled. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
 

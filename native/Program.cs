@@ -15,8 +15,8 @@ using Data = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyVersion("0.15.0.0")]
 #if DEXGRAFT_REVIEW
-[assembly: AssemblyFileVersion("0.15.0.6")]
-[assembly: AssemblyInformationalVersion("1.0.0-beta+base.0.15.0")]
+[assembly: AssemblyFileVersion("0.15.0.7")]
+[assembly: AssemblyInformationalVersion("1.0.0-beta.1+base.0.15.0")]
 #else
 [assembly: AssemblyFileVersion("0.15.0.1")]
 #endif
@@ -28,7 +28,7 @@ namespace Powertools {
 static partial class App {
  internal const string Version="0.15.0";
 #if DEXGRAFT_REVIEW
- internal static string Revision { get {return T("v1.0.0-beta   ·   公开测试","v1.0.0-beta   ·   Public beta");} }
+ internal static string Revision { get {return T("v1.0.0-beta.1   ·   公开测试","v1.0.0-beta.1   ·   Public beta");} }
 #else
  internal const string Revision="R1";
 #endif
@@ -106,6 +106,7 @@ static partial class App {
 #endif
  public static string Explain(string key){
    switch(key){
+    case "SAFE_MODE":return T("安全模式已开启。完全退出客户端和托盘后，可在维护中心解除。","Safe mode is on. Fully quit the desktop app and tray, then exit safe mode in Maintenance.");
     case "DESKTOP_RUNNING":return T("请等任务完成，并从托盘完全退出官方客户端后再试。","Wait for tasks to finish. Quit the desktop app and its tray icon, then try again.");
     case "ADAPTER_RUNNING":case "MANAGER_BUSY":case "LAUNCH_BUSY":return T("等待任务结束，完全退出客户端、托盘和维护窗口后重试。切换中断时只用同批完整安装器。其他情况可用原维护中心的「修复启动」。切勿删除锁。","Finish tasks and quit the app, tray and Maintenance. For an interrupted switch use only the same full installer. Otherwise try Repair startup in the matching Maintenance. Keep all locks.");
     case "BOOT_REVERTED":return T("更新后的首次挂载未成功，已恢复旧版本。请在完全退出后重试。","The update did not attach on first launch. The previous version was restored. Quit completely before retrying.");
@@ -115,9 +116,9 @@ static partial class App {
     case "LINK_CHANGED":case "LINK_CONFLICT":return T("检测到同名或已被修改的快捷方式。为保护你的更改，未强制覆盖。请检查原链接和备份。","A shortcut already exists or was modified. Your changes were preserved. Check the original shortcut and backup.");
     case "IMPORT_INVALID":case "NO_SETTINGS":return T("旧版设置不完整或无法通过校验。请选择含有 .runtime 的旧版程序目录。","Previous settings are incomplete or invalid. Choose the old program folder containing .runtime.");
     case "EXISTING_DATA":return T("检测到已有配置，未覆盖。","Existing settings were found and left intact.");
-    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1 ZIP.");
+    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1 or v1.0.0-beta portable ZIP.");
     case "INSTALL_CONFLICT":return T("安装位置有其他文件。请先检查 %LOCALAPPDATA%\\CodexPowertools。","Check the existing files and registration for %LOCALAPPDATA%\\CodexPowertools.");
-    case "PREVIEW_CONFLICT":return T("仅支持原版 R1 与本次公测版（原生 0.15.0.6）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1 and this exact public beta (native build 0.15.0.6) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
+    case "PREVIEW_CONFLICT":return T("仅支持原版 R1、v1.0.0-beta 和本次构建（原生 0.15.0.7）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1, v1.0.0-beta and this exact build (0.15.0.7) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
     case "SWITCH_PREPARATION":return T("切换准备中断，无法核实原安装或暂存文件。保留所有目录、锁和准备记录。关闭客户端及维护中心，再用同一安装器核验。","Setup could not verify the original or staged files. Keep all folders, locks and preparation records. Quit the app and Maintenance, then verify with the same installer.");
     case "SWITCH_RECOVERY":return T("版本切换未完成。完全退出客户端、托盘和维护中心，再打开同一批完整安装器，选择「核验并继续」。若仍无法核实，请保留原目录、同级临时目录、切换记录和锁，勿合并或删除。","Switch interrupted. Fully quit the app, tray and Maintenance. Reopen the same full installer and choose Verify and resume. If blocked, keep the original and adjacent folders, records and locks intact.");
     case "INVALID_LOCK":case "INVALID_PID":case "LOCK_CHANGED":return T("运行锁格式异常或已被替换。保留锁和目录，不要强制结束进程。未中断切换时，完全退出客户端和托盘后用原维护中心检查。切换中断请重开同批完整安装器。","A lock is invalid or was replaced. Keep the files and locks. Do not force quit. For an interrupted switch reopen the same full installer. Otherwise quit the app and tray, then check Maintenance.");
@@ -287,7 +288,15 @@ static partial class App {
      }
      if(arg!=""&&arg!="--plain")return 2;
      var r=Call(Here,arg=="--plain"?"normal":"start");
-     if(r.Yes("ordinaryRunning"))MessageBox.Show(T("已打开正在运行的客户端，未接管当前任务。要使用增强功能，请等任务完成，从托盘完全退出，再从增强入口启动。","The existing desktop app was brought forward. Your tasks were left running. To use enhancements, wait for tasks to finish, quit the app and tray icon, then use the enhanced shortcut."),"DexGraft",MessageBoxButtons.OK,MessageBoxIcon.Information);
+     while(r.Yes("ordinaryRunning")){
+       string reason=r.Yes("updateRestart")
+         ?T("Codex 更新后以普通模式重新打开，DexGraft 已断开。","Codex reopened after an update without DexGraft.")
+         :T("Codex 正在运行，DexGraft 尚未连接。","Codex is running without a DexGraft connection.");
+       string steps=T("等任务完成，从系统托盘完全退出 Codex，再点「重试」以增强模式启动。仅关闭窗口可能仍会保留后台进程。\n\n「取消」保留当前状态。DexGraft 不会结束任务。",
+         "Wait for tasks to finish, then quit Codex from the system tray. Choose Retry to start with enhancements. Closing the window alone may leave Codex running.\n\nCancel leaves things as they are. DexGraft will not stop any tasks.");
+       if(MessageBox.Show(reason+"\n\n"+steps,"DexGraft",MessageBoxButtons.RetryCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Retry)return 0;
+       r=Call(Here,"retry");
+     }
      if(r.Yes("ordinary")&&!r.Yes("already")&&File.Exists(Path.Combine(Here,".runtime","SAFE")))return 0;
 #endif
      return 0;

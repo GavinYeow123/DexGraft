@@ -9,10 +9,10 @@ import {launchDesktop} from '../src/runner.mjs';
 test('silent launcher suppresses host failures and preserves local setup warnings',{skip:process.platform!=='win32'},()=>{
   const script=readFileSync(new URL('../src/silent.ps1',import.meta.url),'utf8').replace(/^\uFEFF/,'');
   // Replace only the popup with an observable exit code, never open a test dialog.
-  const stub=script.replace(/^\[void\].*\.Popup\(.*$/m,'exit 42');
+  const stub=script.replace(/^\[void\].*\.Popup\(.*$/m,'if ($seconds -eq 20 -and $icon -eq 64) {exit 43}; exit 42');
   assert.ok(!stub.includes('.Popup(') && stub!==script);
   for(const [reason,status] of [['DISCONNECTED',0],['UNSUPPORTED_BUILD',0],['UNSUPPORTED_HOST',0],
-    ['NO_KNOWN_ANCHOR',0],['FRAME',0],['LOCAL_ERROR',0],['FUTURE_ERROR',0],['SAFE_MODE',42],['NEED_NODE_22',42]]){
+    ['DESKTOP_EXITED',0],['DESKTOP_UPDATED',43],['NO_KNOWN_ANCHOR',0],['FRAME',0],['LOCAL_ERROR',0],['FUTURE_ERROR',0],['SAFE_MODE',42],['NEED_NODE_22',42]]){
     const cmd='& {\n'+stub+'\n} -Reason '+reason+'\nexit $LASTEXITCODE';
     const result=spawnSync(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
       ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(cmd,'utf16le').toString('base64')],

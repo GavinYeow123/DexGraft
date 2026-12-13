@@ -71,6 +71,11 @@ function scrub(report,live){
   composer:connected&&report.composerMounted===true,sidebar:connected&&report.sidebarMounted===true,
   failed:safeCode(report.error),debugMayRemain:report.debugMayRemain===true};
 }
+// The Store can reopen the desktop on its own, without a debugging port.
+// This flag only changes the recovery UI. It never authorizes attachment.
+function updateRestart(os){
+ return os.trusted===true&&os.capable===true&&os.running===true&&os.mainCount===1&&os.updateRestart===true;
+}
 // Keep these snapshots across host and shortcut probes. Re-reading a bare
 // PID after an await could authorize removing somebody else's new lock.
 async function watchLocks(home,updates=false){
@@ -106,7 +111,8 @@ async function observe(home,runtime,s,os,links,error){
    safe:existsSync(join(runtime,'SAFE')),stale,lockError,running:!!os.running,capable:!!os.capable,hostVersion:/^[0-9.]{1,30}$/.test(os.version)?os.version:'',
    hostError:safeCode(os.error),integrity:error||'OK',...report};
  const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=10000?x:0;
- const fields={...basic,linksError:safeCode(links.error),found:count(links.found),managed:count(links.managed),missing:count(links.missing),changed:count(links.changed),
+ const fields={...basic,updateRestart:updateRestart(os)&&!pid&&!basic.safe&&!lockError&&!stale&&!error,
+    linksError:safeCode(links.error),found:count(links.found),managed:count(links.managed),missing:count(links.missing),changed:count(links.changed),
     adapted:count(links.adapted),hasRecord:!!links.hasRecord,reuse:!!links.reuse,login:!!links.login,
     pinned:['official','enhanced','both'].includes(links.pinned)?links.pinned:'unknown'};
  return {...fields,diagnostics:JSON.stringify(fields,null,2)};
@@ -120,11 +126,11 @@ async function resolveCode(home,s){
    throw e;
  }
 }
-async function startAdapter(home,s,runner){
+async function startAdapter(home,s,runner,retry){
  // unref() only releases the event-loop reference. On Windows an ordinary
  // child also belongs to the launcher's kill-on-close job. The adapter owns
  // its session until the desktop closes, independently of this short-lived CLI.
- const child=spawn(process.execPath,[runner,'start','--silent'],{
+ const child=spawn(process.execPath,[runner,'start','--silent',...(retry?['--retry']:[])],{
    cwd:home,stdio:'ignore',windowsHide:true,detached:process.platform==='win32'
  });
  const exited=new Promise(resolve=>{
@@ -223,20 +229,34 @@ export async function execute(home,cmd,args=[],injected={}){
    if(cmd==='enable')await unlink(join(rt,'SAFE')).catch(skipMissing);
    return {repaired:true};
  });
- if(cmd!=='start')fail('UNKNOWN_COMMAND');
+ const retry=cmd==='retry';
+ if(cmd!=='start'&&!retry)fail('UNKNOWN_COMMAND');
  // Reserve launch across preflight, version selection and confirmation. Never stop the host.
  const ticket=join(home,'boot.pid');
  const plan=await locked(home,async()=>{
    if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
    const seen=await watchLocks(home);
-   if(seen.boot&&alive(seen.boot.pid))return {already:true};
+   if(seen.boot&&alive(seen.boot.pid)){
+     if(retry)fail('LAUNCH_BUSY');
+     return {already:true};
+   }
    const os=await host('host');
    if(!os.trusted)fail('PACKAGE_UNTRUSTED');
    seen.verify();
    const a=seen.active&&alive(seen.active.pid)?seen.active.pid:0;
-   if(os.running||!os.capable||existsSync(join(rt,'SAFE'))){
-     await host('normal');return {ordinary:!os.running||a<=0,already:os.running&&a>0,
-       ordinaryRunning:os.running&&a<=0&&os.capable&&!existsSync(join(rt,'SAFE'))};
+   const safe=existsSync(join(rt,'SAFE'));
+   // A user may spend minutes in the dialog. Recheck everything under a
+   // fresh lease. Never call normal on Retry, even during a shutdown race.
+   if(retry){
+     if(safe)fail('SAFE_MODE');
+     if(!os.capable)fail('UNSUPPORTED_HOST');
+     if(a>0)fail('ADAPTER_RUNNING');
+     if(os.running===true)return {ordinaryRunning:true,updateRestart:updateRestart(os)};
+   }else if(os.running||!os.capable||safe){
+     const updated=!safe&&a<=0&&updateRestart(os);
+     if(!updated)await host('normal');
+     return {ordinary:!os.running||a<=0,already:os.running&&a>0,
+       ordinaryRunning:os.running&&a<=0&&os.capable&&!safe,updateRestart:updated};
    }
    if(a>0)fail('ADAPTER_RUNNING');
    if(os.running!==false)fail('DESKTOP_RUNNING');
@@ -255,7 +275,7 @@ export async function execute(home,cmd,args=[],injected={}){
  if(!plan.runner)return plan;
  try{
    let result;
-   try{result=await (injected.startAdapter||startAdapter)(home,s,plan.runner)}catch{result={exit:3}}
+   try{result=await (injected.startAdapter||startAdapter)(home,s,plan.runner,retry)}catch{result={exit:3}}
    if(result.ready)return {mounted:true};
    if(s.trial&&!result.timeout)await locked(home,async()=>{
      const actual=await readState(home);
