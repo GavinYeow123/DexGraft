@@ -16,12 +16,12 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 > **公开测试版的 Windows 程序未签名，尚未完成真实客户端集中验收，生产自动更新未启用。** 增强启动会开放本机调试端口，同机程序可能读取或控制页面。新安装默认读取本机日志，可能包含对话正文及多个账号的记录。概览缓存默认保留 7 天，查看概览时按需联网更新单价与汇率。请仅在可信设备上使用，先阅读[隐私说明](PRIVACY.md)，保持系统安全防护开启。
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><img alt="下载 Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="下载 Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
-  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">反馈问题</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png" alt="DexGraft 侧栏与用量概览：热力图、模型分布和 Token 统计，隔离演示" width="100%"></p>
 
@@ -89,10 +89,10 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 
 | 下载 | 适用场景 |
 | --- | --- |
-| [Windows 安装版 · EXE](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
-| [Windows 便携版 · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | 完整解压到独立、可写的空目录 |
-| [源码包 · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | 本次发行验证使用的源码、构建脚本、测试与许可 |
-| [SHA-256 校验](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | 校验下载文件完整性 |
+| [Windows 安装版 · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
+| [Windows 便携版 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | 完整解压到独立、可写的空目录 |
+| [源码包 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | 本次发行验证使用的源码、构建脚本、测试与许可 |
+| [SHA-256 校验](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | 校验下载文件完整性 |
 
 1. 确认环境：Windows x64、通过身份检查的 Microsoft Store OpenAI.Codex 桌面应用、Windows PowerShell、.NET Framework 4.x。安装版和便携版均内置 Node.js。使用普通用户权限。
 2. 下载后核对 SHA-256。等任务结束，完全退出客户端与托盘。选择安装版或便携版，不合并程序目录；如系统阻止运行，请保持安全防护开启。
@@ -105,7 +105,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'
 
 将输出与 `SHA256SUMS.txt` 对应行比对。校验用于核对文件完整性，不能替代数字签名或安全防护。
 
-[发行说明](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2) · [安装、退出与恢复指南](native/START-HERE.txt) · [原生安装与维护预览](docs/showcase.zh-CN.md#安装与维护预览)
+[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) · [安装、退出与恢复指南](native/START-HERE.txt) · [原生安装与维护预览](docs/showcase.zh-CN.md#安装与维护预览)
 
 ## Codex 更新后看不到 DexGraft
 
@@ -154,9 +154,9 @@ pwsh -NoProfile -File scripts/review.ps1
 
 ## 参与 Beta 测试
 
-欢迎通过 [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues) 反馈入口兼容性、统计口径、布局或维护问题。请仅提供版本、脱敏的错误代码与复现步骤；不要上传日志、令牌、对话、私人路径或安装目录。若项目对你有帮助，欢迎 Star。
+欢迎通过 [Issues](https://github.com/GavinYeow123/DexGraft/issues) 反馈入口兼容性、统计口径、布局或维护问题。请仅提供版本、脱敏的错误代码与复现步骤；不要上传日志、令牌、对话、私人路径或安装目录。若项目对你有帮助，欢迎 Star。
 
-普通问题请使用 [缺陷、兼容性或功能建议模板](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose)；疑似漏洞或敏感数据暴露请按 [安全报告指南](SECURITY.md) 非公开反馈。下一步重点见 [路线图](docs/roadmap.zh-CN.md)，不代表交付承诺。
+普通问题请使用 [缺陷、兼容性或功能建议模板](https://github.com/GavinYeow123/DexGraft/issues/new/choose)；疑似漏洞或敏感数据暴露请按 [安全报告指南](SECURITY.md) 非公开反馈。下一步重点见 [路线图](docs/roadmap.zh-CN.md)，不代表交付承诺。
 
 ## 致谢与许可
 

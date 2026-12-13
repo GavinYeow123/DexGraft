@@ -1,6 +1,6 @@
 # DexGraft roadmap
 
-[Home](../README.en.md) · [简体中文](roadmap.zh-CN.md) · [Releases](https://github.com/GavinYeow123/DexGraft-Releases/releases)
+[Home](../README.en.md) · [简体中文](roadmap.zh-CN.md) · [Releases](https://github.com/GavinYeow123/DexGraft/releases)
 
 These are public beta priorities, not delivery dates, feature commitments or cross-platform promises. Priorities may change with validation and feedback.
 
@@ -8,7 +8,7 @@ These are public beta priorities, not delivery dates, feature commitments or cro
 
 - **v1.0.0-beta:** First public beta, with composer and sidebar integration, context, usage, model and cache views, turn-level timing, and quota insights. Demos use isolated environments and synthetic data.
 - **v1.0.0-beta.1:** Maintenance update adding recovery after Codex updates. Tested in isolation; live desktop cold startup and attachment remain unverified.
-- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)** simplifies installation and first launch. New installations enable statistics, alerts and data access by default. Turn these off in Settings. In-place upgrades preserve general preferences and saved beta privacy settings.
+- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2)** simplifies installation and first launch. New installations enable statistics, alerts and data access by default. Turn these off in Settings. In-place upgrades preserve general preferences and saved beta privacy settings.
 
 ## Next priorities
 
@@ -22,4 +22,4 @@ These are public beta priorities, not delivery dates, feature commitments or cro
 
 macOS, Linux, web, remote sessions and support for every desktop build are not committed. Digital signing, production automatic updates and additional expansion are not presented as completed features.
 
-Use the [Issue forms](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose) for ordinary feedback and suggestions. Follow the [security reporting guide](../SECURITY.md) for suspected security or privacy exposure.
+Use the [Issue forms](https://github.com/GavinYeow123/DexGraft/issues/new/choose) for ordinary feedback and suggestions. Follow the [security reporting guide](../SECURITY.md) for suspected security or privacy exposure.

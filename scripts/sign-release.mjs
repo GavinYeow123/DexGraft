@@ -10,7 +10,7 @@ import {releaseDocuments} from './distribution-docs.mjs';
 import {digest,manifestName,signatureName,packageName,parseVersion,plainDir,packageProduct,maxPackage,
   unpackEntries,validName,requireUpdate,installable} from '../src/update-package.mjs';
 
-export async function buildRelease({root,version,privateKey,notes='',repo='test/repo'}) {
+export async function buildRelease({root,version,privateKey,notes='',repo='GavinYeow123/DexGraft'}) {
   const sem=parseVersion(version);
   requireUpdate(sem&&installable(version),'VERSION');
   const key=privateKey?.type==='private'?privateKey:createPrivateKey(privateKey);

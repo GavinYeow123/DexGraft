@@ -1,6 +1,6 @@
 # DexGraft 开发路线图
 
-[返回首页](../README.md) · [English](roadmap.en.md) · [版本发行](https://github.com/GavinYeow123/DexGraft-Releases/releases)
+[返回首页](../README.md) · [English](roadmap.en.md) · [版本发行](https://github.com/GavinYeow123/DexGraft/releases)
 
 本页描述公开 Beta 阶段的工作重点，不承诺发布日期、功能范围或跨平台支持。根据验证和反馈调整优先级。
 
@@ -8,7 +8,7 @@
 
 - **v1.0.0-beta**：首个公开测试版；包含输入框与侧栏增强、上下文、用量、模型与缓存、轮级计时、额度等功能。演示来自隔离环境，数据为模拟样本。
 - **v1.0.0-beta.1**：维护更新，增加 Codex 更新后恢复增强的流程。已进行隔离测试，真实客户端冷启动和挂载仍待验证。
-- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)** 简化了安装和首次启动。新安装默认开启统计、提醒和数据访问，可到设置中关闭。原位升级保留普通偏好和已保存的 Beta 隐私设置。
+- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2)** 简化了安装和首次启动。新安装默认开启统计、提醒和数据访问，可到设置中关闭。原位升级保留普通偏好和已保存的 Beta 隐私设置。
 
 ## 下一步重点
 
@@ -22,4 +22,4 @@
 
 尚未承诺支持 macOS、Linux、网页版、远程会话或所有客户端版本；数字签名、生产自动更新及其他扩展能力也不列为已完成事项。
 
-欢迎提交 [普通问题与建议](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose)。疑似漏洞或隐私暴露请按 [安全报告指南](../SECURITY.md) 非公开反馈。
+欢迎提交 [普通问题与建议](https://github.com/GavinYeow123/DexGraft/issues/new/choose)。疑似漏洞或隐私暴露请按 [安全报告指南](../SECURITY.md) 非公开反馈。

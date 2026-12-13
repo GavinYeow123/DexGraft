@@ -28,6 +28,8 @@ async function fixture(t) {
   await writeFile(join(src,'settings.mjs'),sourceFile(version));
   await copyDocuments(root);
   const bundle=await buildRelease({root,privateKey,version,notes});
+  assert.equal(bundle.release.assets[0].browser_download_url,
+    'https://github.com/GavinYeow123/DexGraft/releases/download/v'+version+'/'+bundle.release.assets[0].name);
   const f={root,home,...bundle,urls:[],time:new Date('2026-12-13T00:00:00Z').getTime()};
   f.source={repo:'test/repo',publicKey:pem,retryMs:0,clock:()=>f.time,fetcher:async(url,opts)=>{
     f.urls.push(url);

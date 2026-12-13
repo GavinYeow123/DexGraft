@@ -1,6 +1,6 @@
 # DexGraft 功能图册 · v1.0.0-beta
 
-[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)
+[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2)
 
 > 以下桌面界面为隔离测试环境中的原版 Beta 组件，使用模拟样本或测试偏好，并非真实客户端验收。安装与维护画面来自发行程序内置预览，未执行安装或恢复。Windows x64 Beta 未签名，生产自动更新未启用；使用前请阅读[隐私说明](../PRIVACY.md)和[使用指南](../native/START-HERE.txt)。
 

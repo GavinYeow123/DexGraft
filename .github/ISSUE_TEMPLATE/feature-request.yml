@@ -5,7 +5,7 @@ body:
 - type: markdown
   attributes:
     value: '**Public report / 公开反馈。** Do not include logs, chats, credentials, account details, local paths, or installation folders. 请勿上传日志、对话、凭据、账号信息、私人路径或安装目录。
-      For security or privacy exposure, use [SECURITY.md](https://github.com/GavinYeow123/DexGraft-Releases/blob/main/SECURITY.md) instead. 疑似漏洞或隐私暴露请非公开报告。'
+      For security or privacy exposure, use [SECURITY.md](https://github.com/GavinYeow123/DexGraft/blob/main/SECURITY.md) instead. 疑似漏洞或隐私暴露请非公开报告。'
 - type: textarea
   id: problem
   attributes:

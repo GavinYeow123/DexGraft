@@ -16,12 +16,12 @@ DexGraft is an independent enhancement for the Codex desktop app. See context oc
 > **This public beta has unsigned Windows binaries. Live desktop acceptance testing is incomplete, and production automatic updates are disabled.** Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. New installations read local logs by default. These may include chat text and records from several accounts. The overview caches snapshots for 7 days and can fetch prices and exchange rates when opened. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><img alt="Download Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/Download%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Download Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/Download%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
-  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">Report an issue</a></p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">Report an issue</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png" alt="DexGraft sidebar and usage overview with heatmap, model distribution and token statistics; isolated demo" width="100%"></p>
 
@@ -89,10 +89,10 @@ DexGraft supports English and Simplified Chinese, light and dark views, and indi
 
 | Download | Choose this for |
 | --- | --- |
-| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
-| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
-| [Source ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
-| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | Checking download integrity |
+| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
+| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
+| [Source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
+| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | Checking download integrity |
 
 1. Check your environment: Windows x64, the Microsoft Store OpenAI.Codex desktop app after package checks, Windows PowerShell and .NET Framework 4.x. Both distributions include Node.js. Use a standard user account.
 2. Verify SHA-256 after downloading. Finish active tasks and fully quit the desktop app and tray. Choose setup or portable; do not merge installations. Keep system protections enabled if blocked.
@@ -105,7 +105,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'
 
 Compare the result with the matching entry in `SHA256SUMS.txt`. A checksum checks integrity; it is not a substitute for a digital signature or system security protections.
 
-[Release notes](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
 
 ## When DexGraft disappears after a Codex update
 
@@ -154,9 +154,9 @@ Review covers independent builds, extraction, synthetic browser tests, isolated 
 
 ## Join the beta
 
-Report entry compatibility, statistics, layout or maintenance issues via [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues). Include only your version, redacted error codes and reproduction steps. Do not upload logs, credentials, chats, private paths or installation folders. If DexGraft is useful to you, consider starring the repository.
+Report entry compatibility, statistics, layout or maintenance issues via [Issues](https://github.com/GavinYeow123/DexGraft/issues). Include only your version, redacted error codes and reproduction steps. Do not upload logs, credentials, chats, private paths or installation folders. If DexGraft is useful to you, consider starring the repository.
 
-For ordinary issues, use the [bug, compatibility or feature request forms](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose). For suspected vulnerabilities or sensitive data exposure, follow [SECURITY.md](SECURITY.md) instead of filing a public issue. See the [roadmap](docs/roadmap.en.md) for current priorities, not delivery commitments.
+For ordinary issues, use the [bug, compatibility or feature request forms](https://github.com/GavinYeow123/DexGraft/issues/new/choose). For suspected vulnerabilities or sensitive data exposure, follow [SECURITY.md](SECURITY.md) instead of filing a public issue. See the [roadmap](docs/roadmap.en.md) for current priorities, not delivery commitments.
 
 ## Acknowledgements and license
 
