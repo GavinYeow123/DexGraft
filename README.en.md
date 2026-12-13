@@ -13,7 +13,7 @@ DexGraft is an independent enhancement for the Codex desktop app. See context oc
 **Windows x64 · v1.0.0-beta.2 · MIT License · English / 简体中文**
 
 > [!WARNING]
-> **This public beta has unsigned Windows binaries. Live desktop acceptance testing is incomplete, and production automatic updates are disabled.** Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. New installations read local logs by default. These may include chat text and records from several accounts. The overview caches snapshots for 7 days and can fetch prices and exchange rates when opened. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
+> **The downloads below are for v1.0.0-beta.2, which has no online update source.** The [v1.0.0-beta.3 development build](#updating-dexgraft) checks GitHub Releases. Windows binaries are unsigned and live desktop acceptance testing is incomplete. Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. New installations read local logs by default. These may include chat text and records from several accounts. The overview caches snapshots for 7 days and can fetch prices and exchange rates when opened. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
 
 <p align="center">
   <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Download Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/Download%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
@@ -107,6 +107,17 @@ Compare the result with the matching entry in `SHA256SUMS.txt`. A checksum check
 
 [Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
 
+## Updating DexGraft
+
+**New in the v1.0.0-beta.3 development build.** Public beta.2 and earlier builds need one manual upgrade. Wait for active tasks to finish, then quit Codex, its tray process and Maintenance before switching.
+
+- **Installed copy** — Run the new full installer to upgrade in place. See “Compatibility, legacy builds and recovery” below for supported versions and what carries over.
+- **Portable copy** — Export general preferences from **Settings → Maintenance** in the old copy and restore any managed shortcuts. Extract the new ZIP into an empty, writable folder, run `Launcher.exe` and import preferences under **Maintenance**. Keep the old folder intact. Review privacy and update preferences separately in the new copy.
+
+Open **Settings → About & updates → Check for updates** to see the product version, publication date and release notes. New beta installations default to the Beta channel. Stable accepts final releases only. Changing channels never downgrades the current version. Automatic checks are on by default, usually once every 12 hours. Automatic downloads and installation are off by default.
+
+**Download update** selects an adapter-only update when compatible, or the full package for your distribution. DexGraft verifies the release manifest with its built-in public key and checks the file size and SHA-256 digest. Older releases without a signed manifest require manual installation. Choose **Install on next launch** and continue working. Once tasks finish, quit Codex and its tray process completely and use the enhanced launcher. Automatic installation applies only to automatic downloads in the same major version. Online upgrades preserve local data and a previous program version. When available, use **Restore** on this page to switch back on the next enhanced launch.
+
 ## When DexGraft disappears after a Codex update
 
 Codex can reopen after an update without the enhanced startup arguments. DexGraft briefly notifies you if it detects this transition. You can also recover if you missed the notice.
@@ -130,9 +141,11 @@ DexGraft never stops the active client. Cancel leaves no pending restart. Read-o
 <details>
 <summary>Compatibility, legacy builds and recovery</summary>
 
-The product version is 1.0.0-beta.2. The native file version is 0.15.0.8. Shortcuts keep the name Codex Powertools and the adapter and registration retain 0.15.0. Fully quit the client, tray and Maintenance, then use the full installer to upgrade in place from the original 0.15.0 R1, v1.0.0-beta or v1.0.0-beta.1. Upgrades keep general preferences, shortcuts, safe mode and any saved beta privacy settings. If none were saved, the new privacy defaults apply.
+The public beta.2 uses native file version 0.15.0.8. The beta.3 development build uses 0.15.0.9. Shortcuts keep the name Codex Powertools. The bundled adapter and Windows uninstall registration retain 0.15.0.
 
-To roll back, select the corresponding original portable ZIP in this installer. Downgrades keep general preferences and shortcuts, clear privacy settings and enable safe mode. Both upgrades and downgrades reset caches and software update preferences. Uninstalling and reinstalling can retain only general preferences.
+The full beta.3 installer can upgrade original 0.15.0 R1, v1.0.0-beta, beta.1 and beta.2 in place. It keeps general preferences, shortcuts and safe mode. Beta upgrades also keep saved privacy settings, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and uses the new privacy defaults.
+
+To return to one of those legacy builds using the beta.3 installer, select the matching original portable ZIP. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update preferences, and enables safe mode. Uninstalling and reinstalling can retain only general preferences.
 
 Never overwrite earlier previews or merge program folders. After an interruption preserve all folders, records and locks. Reopen the same installer and choose **Verify and resume**. If only preparation was interrupted, follow the prompt to start the switch again. Do not force quit or clear lock folders. See [START-HERE.txt](native/START-HERE.txt) for full instructions.
 </details>

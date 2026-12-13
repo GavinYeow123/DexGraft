@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.0.0-beta.2   /   公开测试 Public beta
+DexGraft   /   Windows x64   /   v1.0.0-beta.3   /   公开测试 Public beta
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
-公开测试版尚未完成真机验收，Windows 程序未签名，未启用生产更新。
+beta.3 开发版尚未完成真机验收，Windows 程序未签名。增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.8，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+原生文件版本为 0.15.0.9，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
 
 启动前
 增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
@@ -28,19 +28,34 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 维护中心若显示「更新后未连接」，也可在完全退出 Codex 后直接点「恢复增强」。
 新安装根据系统语言显示中文或英文。原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。
 
+在线更新
+已发布的 beta.2 和更早版本须先手动升级一次。安装版使用完整安装器，支持范围见下文。
+便携版在旧版「设置 → 维护」导出普通偏好，先还原受管理的入口。完成任务并完全退出后，
+将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
+请保留旧目录，不要合并或覆盖。
+
+新版在「设置 → 关于与更新」检查产品版本。新装测试版默认选择 Beta，切回 Stable 不降级。
+自动检查默认开启，通常每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
+安装版与便携版按兼容性获取适配器增量包或各自的完整包。程序用内置公钥核对清单签名，
+并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
+选「下次启动安装」后可继续工作。等任务结束，完全退出客户端及托盘，再从增强入口启动。
+自动安装限同一主版本的自动下载。在线升级保留本机数据和一份上一版程序。
+有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
+
 维护与恢复
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
 移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装时隐私设置恢复默认。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1、v1.0.0-beta、v1.0.0-beta.1 与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
-升级或回退保留普通偏好、快捷方式及备份，重置缓存及软件更新选项。
-从 beta 或 beta.1 原位升级保留已保存的隐私设置。此前没有单独设置时，使用新版默认值。
+仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 与本次构建。校验失败请保留原安装。
+安装器升级或回退保留普通偏好、快捷方式及备份。从这三个 Beta 原位升级还保留已保存的
+隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
+从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回退须在本次安装器中选择原版 R1、v1.0.0-beta 或 v1.0.0-beta.1 便携 ZIP。
-回退会清除隐私设置，并开启安全模式。
+回到旧版须在本次安装器中选择原版 R1、v1.0.0-beta、beta.1 或 beta.2 便携 ZIP。
+通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.8）
+切换中断（本批原生 0.15.0.9）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
    同级 -switch-recovery-v1、-new-、-r1-、-beta-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
@@ -55,16 +70,17 @@ R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志�
 
 支持范围
 本版面向通过身份检测的 Windows x64 Microsoft Store OpenAI.Codex / ChatGPT.exe。
-安装包和便携包均未绑定生产更新源或验签公钥。
+在线更新源为 https://github.com/GavinYeow123/DexGraft/releases 。
 自有代码使用 MIT 许可。详见 LICENSE、THIRD_PARTY_NOTICES.md 和 licenses 目录。
 DexGraft 是独立第三方项目，与 OpenAI 无官方隶属或背书关系。
 
 English
 
-This public beta has not completed desktop acceptance testing. Windows binaries
-are unsigned and production updates are off. Use trusted downloads and verify
-their SHA-256 checksums. Keep Windows security protections enabled.
-The native file version is 0.15.0.8. The adapter and Windows uninstall entry
+This beta.3 development build has not completed desktop acceptance testing.
+Windows binaries are unsigned. Enhanced startup checks GitHub for updates
+by default. Use trusted downloads, verify their SHA-256 checksums and keep
+Windows security protections enabled.
+The native file version is 0.15.0.9. The adapter and Windows uninstall entry
 retain version 0.15.0 for compatibility.
 
 Before starting
@@ -97,6 +113,28 @@ you can also quit Codex completely and choose Reconnect there.
 New installs use Chinese or English based on your system language. In a native
 window, Ctrl+L changes the language for that window only. Esc closes it.
 
+Online updates
+Public beta.2 and earlier builds need one manual upgrade. Installed copies use
+the full installer described below. For an old portable copy, export general
+preferences from Settings → Maintenance and restore managed shortcuts. Once
+tasks finish, quit the app and tray process, then extract the new ZIP into an
+empty, writable folder. Run Launcher.exe, import preferences and review privacy
+and update settings. Keep the old folder intact and separate.
+
+Open Settings → About & updates to check the product version. A new beta
+installation defaults to Beta. Switching to Stable never downgrades your copy.
+Automatic checks are on by default, usually once every 12 hours. Automatic
+downloads and installation default to off. Both editions use adapter-only
+updates when compatible, or a full package for the corresponding edition.
+DexGraft checks the manifest signature with its built-in public key and
+verifies the file size and SHA-256. If verification fails, keep your current
+copy intact and leave files in online/ unopened.
+Choose Install on next launch and continue working. When tasks finish, quit
+the app and tray completely, then use the enhanced launcher. Automatic installs
+apply only to automatic downloads in the same major version. Online upgrades
+keep local data and one previous program version. When available, choose
+Restore under About & updates to revert on the next enhanced launch.
+
 Maintenance and recovery
 Use Maintenance.exe to check status, copy diagnostics, repair shortcuts, switch
 safe mode or restore original icons. Restore icons before moving a portable
@@ -105,20 +143,22 @@ privacy settings to defaults. The Start menu entries 普通启动 and 维护与�
 to Start normally and Maintenance.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, v1.0.0-beta.1 and this exact build. Leave unmatched installations intact. For an R1 repair,
-use its original installer. Switching keeps general preferences, shortcuts and
-backups, and resets caches and software update preferences. In-place upgrades
-from beta or beta.1 preserve saved privacy settings. If none were saved, the
-new defaults apply.
+v1.0.0-beta, beta.1, beta.2 and this exact build. Leave unmatched installations
+intact. For an R1 repair, use its original installer. Switching keeps general
+preferences, shortcuts and backups. In-place upgrades from all three beta builds
+also retain saved privacy settings, the initialization marker, update preferences
+and eligible unexpired overview snapshots. Missing settings use new defaults.
+Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, select the original R1, v1.0.0-beta or v1.0.0-beta.1 portable ZIP
-in this build's installer. Downgrades clear privacy settings and start in safe mode.
+To downgrade, select the original R1, v1.0.0-beta, beta.1 or beta.2 portable ZIP
+in this build's installer. Installer downgrades clear privacy settings, caches
+and update preferences and start in safe mode.
 R1 has no new privacy controls. Leaving safe mode in R1 can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.8)
+Interrupted switch (native build 0.15.0.9)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
    original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.
@@ -139,7 +179,8 @@ cannot resume this switch.
 
 Scope
 The public beta checks for the Microsoft Store OpenAI.Codex / ChatGPT.exe
-package on Windows x64. No production update source or key is configured.
+package on Windows x64. Online updates use
+https://github.com/GavinYeow123/DexGraft/releases
 Original code is licensed under MIT. See LICENSE,
 THIRD_PARTY_NOTICES.md and licenses. DexGraft is an independent third-party
 project with no official affiliation with or endorsement by OpenAI.

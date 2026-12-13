@@ -1,0 +1,95 @@
+name: Signed Windows release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+concurrency:
+  group: dexgraft-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  review:
+    if: github.repository == 'GavinYeow123/DexGraft' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a product tag on main
+        run: |
+          if ($env:GITHUB_REF_NAME -cne ('v' + (Get-Content package.json -Raw | ConvertFrom-Json).version)) {
+            throw 'Tag differs from package.json'
+          }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'Tag must point to a reviewed commit on main' }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          architecture: x64
+          package-manager-cache: false
+      - name: Test the distributed sources without credentials
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/publish.mjs source work/review
+          Set-Location work/review
+          node tests/run.mjs full
+          ./tests/native-language.ps1
+          node tests/verify-release-notices.mjs ../temporary-test-signature
+
+  publish:
+    needs: review
+    environment: release
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          architecture: x64
+          package-manager-cache: false
+      - name: Build both forms and test the extracted delivery
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git merge-base --is-ancestor HEAD origin/main
+          node scripts/publish.mjs source work/source
+          Set-Location work/source
+          $src = (Get-Location).Path
+          $prefix = 'DexGraft-' + $env:GITHUB_REF_NAME.Substring(1)
+          $build = [IO.Path]::GetFullPath((Join-Path $src '../build'))
+          ./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination $build
+          node tests/verify-delivery.mjs $build
+          node tests/verify-online.mjs $build
+          node tests/worker-lab.mjs
+          ./tests/native-lab.ps1 -Zip (Join-Path $build "$prefix-Portable-x64.zip")
+          $null = node scripts/source-check.mjs
+          . ./scripts/native-build.ps1
+          New-DexGraftArchive -Directory $src -Destination (Join-Path $build "$prefix-Source.zip")
+      - name: Sign and verify with the pinned release key
+        working-directory: work/source
+        env:
+          DEXGRAFT_SIGNING_KEY: ${{ secrets.DEXGRAFT_SIGNING_KEY }}
+        run: |
+          $source = '../build/DexGraft-' + $env:GITHUB_REF_NAME.Substring(1) + '-Source.zip'
+          node scripts/publish.mjs sign ../build $source ../release $env:GITHUB_REF_NAME
+      - name: Verify the draft on GitHub before publishing
+        working-directory: work/source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish.mjs upload ../release $env:GITHUB_REF_NAME

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {ReleaseController} from '../src/runner.mjs';
+import {PRODUCT_VERSION,VERSION} from '../src/settings.mjs';
 
 // Inject normalized update reports directly into the synthetic fixture. This
 // never connects to a repository or runs the install/rollback implementation.
@@ -8,17 +9,22 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   const label=()=>page(root('.pt-releases')+'.innerText');
   const request=async()=> (await widget.pulse()).release;
   const send=(data,ack=0)=>widget.releaseReport({
-    current:'0.15.0',installed:'0.15.0',autoCheck:true,channel:'stable',...data
+    current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,
+    distribution:'setup',autoCheck:true,channel:'stable',...data
   },widget.generation,ack);
   await click('[data-module=updates]');
   const peek=await request();
   assert.equal(peek.action,'status');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
-  assert.equal(await page(root('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.2');
-  assert.equal(await page(root('.pt-release-current')+'.textContent'),'v0.15.0');
+  assert.equal(await page(root('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
+  assert.equal(await page(root('.pt-release-distribution')+'.textContent'),'安装版');
+  assert.equal(await page(root('.pt-release-technical')+'.open'),false);
+  await click('.pt-release-technical summary');
+  assert.equal(await page(root('.pt-release-adapterCurrent')+'.textContent'),'v'+VERSION);
   assert.match(await label(),/运行中的适配器/);
-  assert.match(await page(root('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.2 · 适配器 v0\.15\.0 · /);
+  await click('.pt-release-technical summary');
+  assert((await page(root('.safety .hint')+'.textContent')).startsWith('DexGraft v'+PRODUCT_VERSION+' · 适配器 v'+VERSION+' · '));
   await page(root('.pt-release-check')+'.click()');
   assert.equal(await request(),null);
   await click('.pt-release-check');
@@ -29,9 +35,19 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.match(await label(),/系统代理/);
   await click('.pt-release-check');
   const current=await request();
-  const report={status:'available',available:true,latest:'0.16.0',notify:true,
-    notes:'<em>only text</em>\nHello',previous:'0.14.0'};
-  assert(await send(report,current.ticket));
+  const report={status:'available',available:true,latest:'1.2.0',notify:true,kind:'adapter',
+    publishedAt:'2026-12-13T06:10:00Z',adapterLatest:'0.16.0',notes:'<em>only text</em>\nHello',previous:'1.0.0-beta.1'};
+  assert(await send({...report,manualOnly:true,kind:'',previous:''},current.ticket));
+  assert.match(await label(),/需手动更新/);
+  assert(await page(root('.pt-release-download')+'.hidden'));
+  assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
+  assert(await send({...report,distribution:'portable',kind:'full'}));
+  assert.match(await label(),/便携版/);
+  assert.match(await label(),/完整更新包/);
+  assert.match(await label(),/发布于/);
+  assert(await send(report));
+  assert.match(await label(),/适配器增量包/);
+  assert.equal(await page(root('.pt-release-latest')+'.textContent'),'v'+report.latest);
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),1);
   await click('.pt-release-notes summary');
   assert.match(await label(),/<em>only text<\/em>/);
@@ -41,7 +57,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.equal(save.action,'download');
   assert(await send({...report,busy:'download',received:49,total:100}));
   assert.match(await label(),/49%/);
-  const ready={...report,status:'downloaded',downloaded:'0.16.0'};
+  const ready={...report,status:'downloaded',downloaded:report.latest};
   assert(await send(ready,save.ticket));
   await click('.pt-release-install');
   assert.equal(await request(),null);
@@ -52,7 +68,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-yes');
   const restore=await request();
   assert.equal(restore.action,'rollback');
-  assert(await send({...ready,pending:'0.14.0'},restore.ticket));
+  assert(await send({...ready,pending:report.previous},restore.ticket));
   assert.match(await label(),/完全退出客户端和托盘/);
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
   assert(await send(ready));
@@ -60,7 +76,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-yes');
   const install=await request();
   assert.equal(install.action,'install');
-  assert(await send({...ready,pending:'0.16.0',installed:'0.16.0'},install.ticket));
+  assert(await send({...ready,pending:report.latest,installed:report.latest},install.ticket));
   assert.match(await label(),/等待重启/);
   assert(await send(report));
   await click('.pt-release-later');
@@ -72,7 +88,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-ignore');
   const ignore=await request();
   assert.equal(ignore.action,'ignore');
-  assert(await send({...report,ignored:'0.16.0',notify:false},ignore.ticket));
+  assert(await send({...report,ignored:report.latest,notify:false},ignore.ticket));
   assert.match(await label(),/已忽略/);
   await click('.pt-release-autoCheck');
   const toggle=await request();
@@ -85,7 +101,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   // Real renderer <-> controller with a synthetic local service. No file, host
   // or network access. Version choices must originate at the service boundary.
   const calls=[];
-  let service={...report,channel:'stable',autoCheck:true,installed:'0.15.0'};
+  let service={...report,channel:'stable',autoCheck:true,installed:PRODUCT_VERSION,adapterInstalled:VERSION};
   const controller=new ReleaseController(async({action,value,expected})=>{
     calls.push({action,value,expected});
     if (action==='channel') service={...service,channel:value};

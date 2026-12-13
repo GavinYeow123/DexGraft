@@ -456,13 +456,18 @@ export class IsolatedWidget {
       error:safe(data?.error,/^[A-Z0-9_]+$/),
       busy:safe(data?.busy,/^[a-zA-Z]+$/),
       channel:data?.channel==='beta'?'beta':'stable',
+      distribution:safe(data?.distribution,/^(?:setup|portable)$/),
+      last:safe(data?.last,/^(?:BOOT_REVERTED|UPDATE_CORRUPT)$/),
+      kind:safe(data?.kind,/^(?:adapter|full)$/),
+      publishedAt:safe(data?.publishedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       checkedAt:safe(data?.checkedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       notes:typeof data?.notes==='string'?data.notes.slice(0,6000).replace(/[\x00-\x08\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]/g,''):'',
       ...amounts(data,'received total')
     };
-    for (const k of ['current','installed','latest','downloaded','pending','previous','ignored'])
+    for (const k of ['current','installed','latest','downloaded','pending','previous','ignored',
+                     'adapterCurrent','adapterInstalled','adapterLatest'])
       clean[k]=safe(data?.[k],/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify'])
+    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly'])
       clean[k]=data?.[k]===true;
     return this.evaluate(api+'?.releaseReport?.('+JSON.stringify(clean)+','+generation+','+ack+','+basis+')');
   }

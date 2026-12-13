@@ -4,7 +4,13 @@
 
 ## 简体中文
 
-DexGraft 是独立第三方 Windows x64 公开测试版。当前发行版尚未完成真机集中验收，Windows 程序未签名，生产自动更新未启用。请先阅读 [隐私说明](PRIVACY.md) 与 [启动和恢复指南](native/START-HERE.txt)。
+DexGraft 是独立第三方 Windows x64 工具。Windows 程序未使用 Authenticode 签名，尚未完成真机集中验收。请先阅读 [隐私说明](PRIVACY.md) 与 [启动和恢复指南](native/START-HERE.txt)。
+
+### 更新校验
+
+已发布的 beta.2 及更早版本没有在线更新源，首次升级请从 [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases) 获取完整安装器或便携 ZIP，核对 SHA-256 并保留系统防护。首次下载时，对照同页校验值只能检查文件完整性。
+
+v1.0.0-beta.3 开发版内置发布仓库和 Ed25519 公钥。在线更新校验 `dexgraft-release.json` 的签名，并按清单核对产品、目标版本、包名、大小和 SHA-256。该签名仅用于 DexGraft 的更新验证。缺少签名或验证失败时不要绕过检查，也不要直接运行暂存文件。请记录版本与错误代码，按下方方式报告异常。
 
 ### 非公开报告
 
@@ -16,7 +22,13 @@ DexGraft 是独立第三方 Windows x64 公开测试版。当前发行版尚未�
 
 ## English
 
-DexGraft is an independent third-party Windows x64 public beta. Live desktop acceptance is incomplete, Windows binaries are unsigned, and production automatic updates are disabled. Read the [privacy notice](PRIVACY.md#privacy-and-local-data) and [startup and recovery guide](native/START-HERE.txt).
+DexGraft is an independent third-party Windows x64 tool. Live desktop acceptance is incomplete and Windows binaries have no Authenticode signature. Read the [privacy notice](PRIVACY.md#privacy-and-local-data) and [startup and recovery guide](native/START-HERE.txt).
+
+### Update verification
+
+Public beta.2 and earlier builds have no online update source. For the first manual upgrade, get the full installer or portable ZIP from [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases), compare SHA-256 and keep system protections on. A checksum on the same release page checks file integrity only.
+
+The v1.0.0-beta.3 development build pins the release repository and an Ed25519 public key. The updater verifies the signature on `dexgraft-release.json` and checks the product, target version, package name, size and SHA-256. This signature applies only to the DexGraft update mechanism. If a signature is missing or verification fails, keep checks enabled and leave staged files unopened. Record the version and error code and report any concern privately.
 
 ### Private reporting
 

@@ -1,11 +1,12 @@
 import {spawn,execFile} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
-import {join,dirname,resolve} from 'node:path';
-import {mkdir,rm,readFile,writeFile,rename,unlink,lstat,mkdtemp,readdir} from 'node:fs/promises';
-import {existsSync,lstatSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join,dirname,resolve,basename} from 'node:path';
+import {copyFile,mkdir,rm,readFile,writeFile,rename,unlink,lstat,mkdtemp,readdir} from 'node:fs/promises';
+import {constants,existsSync,lstatSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {readState,writeState,verified,undoTrial,selectBoot,locked,owner,alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,json,reason,fail,folder,skipMissing,validVersion} from './version-store.mjs';
+import {bytes,readState,writeState,verified,undoTrial,selectBoot,locked,owner,alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,json,reason,fail,folder,skipMissing,validVersion} from './version-store.mjs';
 const run=promisify(execFile);
 const base=dirname(dirname(fileURLToPath(import.meta.url)));
 const safeCode=v=>typeof v==='string'&&/^[A-Z][A-Z_0-9]{1,63}$/.test(v)?v:'';
@@ -143,12 +144,64 @@ async function startAdapter(home,s,runner,retry){
    if(await owner(join(rt,'active.lock')).catch(()=>0)!==child.pid) continue;
    const r=await json(join(rt,'status.json'),{}).catch(()=>({}));
    if(r.phase==='mounted'&&r.adapterPid===child.pid&&r.adapter===s.active&&r.connected&&r.ownerVerified){
-     if(s.trial && (await readState(home)).trial) continue;
+     if((s.trial||s.testing) && ((await readState(home)).trial||(await readState(home)).testing)) continue;
      child.unref();return {ready:true};
    }
  }
  child.unref();return {timeout:true};
 }
+// The launcher and the bundled node.exe are locked while they run on Windows.
+// Hand off to a byte-identical copy only after cold-start preflight. Its cwd and
+// the lifecycle lease stay in the stable home, outside every exchanged path.
+async function handoff(home,s){
+ const store=await folder(join(home,'online'));
+ const hash=digest(await bytes(process.execPath,150*1024*1024));
+ const exe=join(store,'worker-'+hash+'.exe');
+ try{await copyFile(process.execPath,exe,constants.COPYFILE_EXCL)}catch(e){if(e.code!=='EEXIST')throw e}
+ if(digest(await bytes(exe,150*1024*1024))!==hash)fail('INTEGRITY');
+ const child=spawn(exe,[fileURLToPath(import.meta.url),'switch-product',String(process.pid),String(process.ppid),digest(JSON.stringify(s))],
+   {cwd:home,stdio:'ignore',windowsHide:true,detached:true});
+ await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});
+ child.unref();
+ return {handedOff:true};
+}
+const digest=data=>createHash('sha256').update(data).digest('hex');
+async function switchProduct(home,src,args,host){
+ const [controller,launcher,stateHash]=args;
+ if(!/^\d+$/.test(controller)||!/^\d+$/.test(launcher)||!/^worker-[0-9a-f]{64}\.exe$/.test(basename(process.execPath))||
+   dirname(process.execPath)!==join(home,'online'))fail('BAD_ACTION');
+ for(let i=0;alive(+controller)||alive(+launcher);i++){
+   if(i>=150)fail('MANAGER_BUSY');
+   await wait(100);
+ }
+ const {applyFull,needsSwitch}=await runModule(src,'full-update.mjs');
+ await locked(home,async()=>{
+   const s=await readState(home);
+   if(stateHash!==digest(JSON.stringify(s))||!needsSwitch(s))fail('STATE_CHANGED');
+   const lease=await createLease(join(home,'updates.lock'),'update');
+   const check=async()=>{
+     const os=await host('host');
+     if(!os.trusted||!os.capable||os.running!==false)fail('DESKTOP_RUNNING');
+     checkLease(lease.file,lease,'update');
+     for(const path of ['boot.pid','.runtime/active.lock','.runtime/SAFE','uninstall.pending','backups/links/commit.lock','updates.lock.reclaim'])
+       if(await lstat(join(home,path)).catch(skipMissing))fail('MANAGER_BUSY');
+   };
+   try{
+     await applyFull(home,s,check);
+   }catch(e){
+     if(existsSync(join(home,'online','switch.json'))||s.testing==='started'||['DESKTOP_RUNNING','MANAGER_BUSY'].includes(reason(e)))throw e;
+     // An invalid download or a reversed transaction must not block the known good app.
+     if(digest(JSON.stringify(await readState(home)))!==stateHash)throw e;
+     await verified(home,s,s.active);
+     delete s.bundle;delete s.revert;s.last='UPDATE_CORRUPT';await writeState(home,s);
+   }finally{await releaseLease(lease)}
+ });
+ const child=spawn(join(home,'Launcher.exe'),[],{cwd:home,stdio:'ignore',windowsHide:true,detached:true});
+ await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});
+ child.unref();
+ return {switched:true};
+}
+
 // The only production entry point fixes home to the parent of this script.
 // Injected probes are for tests and cannot be selected by CLI arguments.
 export async function execute(home,cmd,args=[],injected={}){
@@ -159,10 +212,12 @@ export async function execute(home,cmd,args=[],injected={}){
  const host=injected.host||((mode)=>ps(src,'windows.ps1',['-Mode',mode]));
  const links=injected.links||((mode)=>ps(src,'shortcuts.ps1',['-Mode',mode,'-HomeDir',home,
    ...(mode==='apply'&&args[0]==='1'?['-Reuse']:[]),...(mode==='apply'&&args[1]==='1'?['-Login']:[])]));
+ if(cmd==='switch-product')return switchProduct(home,src,args,host);
  if(cmd==='probe')return host('host');
  if(cmd==='scan'||cmd==='legacy')return links(cmd);
  if(cmd!=='status'&&cmd!=='diagnose'&&await switchReserved(home))fail('SWITCH_RECOVERY');
  if(cmd==='normal')return host('normal');
+ if(existsSync(join(home,'online','switch.json'))&&cmd!=='diagnose')fail('UPDATE_RECOVERY');
  if(cmd==='migrate')return locked(home,async()=>{
    await checkInactive(home);if(!args[0])fail('NO_SETTINGS');
    return {imported:await migrate(home,src,args[0])};
@@ -265,6 +320,10 @@ export async function execute(home,cmd,args=[],injected={}){
    s=await readState(home);
    if(fallback){
      await verified(home,s,fallback);s.active=fallback;s.previous='';s.trial='';s.pending='';s.downloaded='';s.last='REPAIRED';await writeState(home,s);
+   }
+   if(s.bundle?.queued||s.revert||s.testing==='started'){
+     if(existsSync(join(home,'updates.lock'))||existsSync(join(home,'online','switch.json')))fail('MANAGER_BUSY');
+     return (injected.handoff||handoff)(home,s);
    }
    const mine=await createLease(ticket);
    try{

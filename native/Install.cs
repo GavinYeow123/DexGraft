@@ -73,6 +73,16 @@ static partial class App {
    catch(AbandonedMutexException){} // WaitOne granted ownership.
  }
  static bool Owned(string name,bool directory){
+   if(name=="online")return directory;
+   if(name.StartsWith("online/")){
+     if(!directory&&Match(name,@"online/(?:[0-9a-f-]{36}\.pkg|worker-[a-f0-9]{64}\.exe)"))return true;
+     var path=name.Split('/');
+     if(path.Length<2||!Match(path[1],@"(?:backup|next)-[0-9a-f-]{36}"))return false;
+     if(path.Length==2)return directory;
+     var rel=String.Join("/",path.Skip(2));
+     if(!Match(rel,@"(?:runtime|licenses|versions|bootstrap)(?:/.+)?|Launcher\.exe|Maintenance\.exe|current\.json|powertools\.json|START-HERE\.txt|LICENSE|PRIVACY\.md|THIRD_PARTY_NOTICES\.md"))return false;
+     return Owned(rel,directory);
+   }
    if(directory)return Match(name,@"runtime|bootstrap|licenses|\.runtime|backups(?:/links)?|(?:versions|staging)|(?:versions/\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?|staging/update-[a-zA-Z0-9_-]{6})(?:/src)?");
    if(RootFiles.Contains(name)||name=="licenses/agy-powertools-LICENSE.txt"||name=="licenses/Node-extra.txt")return true;
    if(Match(name,@"(?:updates|current)\.json\.[a-f0-9-]{36}\.tmp|\.runtime/status\.json\.[0-9]{1,10}\.new"))return true;

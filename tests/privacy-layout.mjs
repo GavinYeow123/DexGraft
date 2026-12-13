@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {initializePrivacy,savePrivacy} from '../src/privacy.mjs';
-import {readSettings} from '../src/settings.mjs';
+import {readSettings,PRODUCT_VERSION,VERSION} from '../src/settings.mjs';
 import {currentOverview} from '../src/overview.mjs';
 import {priceOverview} from '../src/cost.mjs';
 import {bundled} from '../src/price-feed.mjs';
@@ -171,9 +171,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       await click('[data-module='+key+']');
       if(key==='updates'){
         const r=(await w.pulse()).release;
-        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.2');
-        assert.match(await page(q('.pt-release-versions')+'.innerText'),/Running adapter/);
-        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.2 · Adapter v0\.15\.0 · /);
+        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
+        assert.match(await page(q('.pt-release-versions')+'.innerText'),/Latest/);
+        assert.match(await page(q('.pt-release-technical')+'.textContent'),/Running adapter/);
+        assert((await page(q('.safety .hint')+'.textContent')).startsWith('DexGraft v'+PRODUCT_VERSION+' · Adapter v'+VERSION+' · '));
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
       }

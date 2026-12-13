@@ -1,7 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-# Exercise both directions with the original public beta and beta.1.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip)
+# Exercise both directions with the original public beta, beta.1 and beta.2.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -41,7 +41,12 @@ if ($Previous7Zip) {
     if ((Get-FileHash -LiteralPath $Previous7Zip).Hash -ne $beta1Hash -or $hash -eq $beta1Hash) {throw 'Expected distinct v1.0.0-beta.1 and current archives.'}
     Copy-Item -LiteralPath $Previous7Zip -Destination (Join-Path $lab 'Beta1.zip')
 }
-if ($R1Zip -or $Previous6Zip -or $Previous7Zip) {
+if ($Previous8Zip) {
+    $beta2Hash='6e31fd7ab942050ea6fed7acbe84b7d47c66005d3215829a0268b27dc73ad8aa'
+    if ((Get-FileHash -LiteralPath $Previous8Zip).Hash -ne $beta2Hash -or $hash -eq $beta2Hash) {throw 'Expected distinct v1.0.0-beta.2 and current archives.'}
+    Copy-Item -LiteralPath $Previous8Zip -Destination (Join-Path $lab 'Beta2.zip')
+}
+if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -312,18 +317,19 @@ static partial class App {
      Console.WriteLine("PASS previous "+version+" preserved (neither direction accepted).");
    }finally{Target=original;}
  }
- static void BetaSwitch(string orig,string prefs,string privacy,bool beta1){
-  string zip=Path.Combine(Root,beta1?"Beta1.zip":"Beta.zip");
-  string prior=beta1?"beta1":"beta",files=beta1?Beta1Files:BetaFiles;
+ static void BetaSwitch(string orig,string prefs,string privacy,int n){
+  string tail=n==0?"":n.ToString(),zip=Path.Combine(Root,"Beta"+tail+".zip");
+  string prior="beta"+tail,files=n==2?Beta2Files:n==1?Beta1Files:BetaFiles;
   if(!File.Exists(zip))return;
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),cache=Path.Combine(runtime,"overview-cache.json");
   string links=Path.Combine(Target,@"backups\links\state.json"),state=Path.Combine(Target,"current.json");
   string fresh=PackageFingerprint(Target),icons=Hash(orig),receipt=Hash(links);
-  Check(Hash(zip)==(beta1?Beta1Archive:BetaArchive),"BETA_PIN");
+  Check(Hash(zip)==(n==2?Beta2Archive:n==1?Beta1Archive:BetaArchive),"BETA_PIN");
   string initialized=Path.Combine(runtime,"privacy.initialized");
   File.WriteAllText(initialized,"");
   File.WriteAllText(prefs,"{\"version\":1,\"settings\":{\"enabled\":false,\"position\":\"left\"}}");
-  File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");
+  string updates=Path.Combine(Target,"updates.json");
+  File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");File.WriteAllText(updates,"legacy");
   // Both builds register as DexGraft. A switch must not rewrite a valid key.
   MockStore.FailSwitch=true;
   Interrupted("published",()=>SwitchInstall(zip));
@@ -332,7 +338,7 @@ static partial class App {
   Check(!Directory.Exists(Target)&&PackageFingerprint(Recovery)==fresh,"BETA_GAP");
   Check(RecoverSwitch()=="down"&&RecoverSwitch()=="none"&&ExistingSetup()==prior&&
         PackageFingerprint(Target)==files&&Registration(null)==CurrentName&&!File.Exists(initialized),"BETA_DOWN");
-  Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache)&&File.ReadAllText(prefs).Contains("\"enabled\": false"),"BETA_DATA");
+  Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache)&&!File.Exists(updates)&&File.ReadAllText(prefs).Contains("\"enabled\": false"),"BETA_DATA");
   Check(Hash(orig)==icons&&Hash(links)==receipt,"BETA_LINKS");
   Expect(()=>SwitchInstall(zip),"PREVIEW_CONFLICT");
   MockStore.FailSwitch=false;
@@ -346,21 +352,41 @@ static partial class App {
     File.WriteAllBytes(file,valid);
   }
   running=true;Expect(()=>SwitchInstall(null),"DESKTOP_RUNNING");running=false;
-  File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");
+  string policy=n==2?Grant.Replace("\"history\":false","\"history\":true").Replace("memory","7"):Grant;
+  string raw="{\"v\":2,\"entries\":[]",snapshot=raw+",\"sha256\":\""+Digest(raw+"}")+"\"}";
+  File.WriteAllText(privacy,policy);File.WriteAllText(initialized,"");
+  File.WriteAllText(cache,snapshot);File.WriteAllText(updates,"{\"autoCheck\":false}");
+  if(n==2){
+    foreach(int age in new[]{1,8}){
+      var date=DateTime.UtcNow.AddDays(-age).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture);
+      string prefix="{\"v\":2,\"firstWrite\":\""+date;
+      string data=prefix+"\",\"firstWriteHash\":\""+Digest(prefix)+"\",\"entries\":[]";
+      File.WriteAllText(cache,data+",\"sha256\":\""+Digest(data+"}")+"\"}");
+      Check(KeepOverview(runtime)==(age<7),"DATED_CACHE_EXPIRY");
+    }
+    File.WriteAllText(cache,snapshot);
+  }
+  File.SetLastWriteTimeUtc(cache,DateTime.UtcNow.AddDays(-8));
+  Check(!KeepOverview(runtime),"EXPIRED_CACHE");
+  File.SetLastWriteTimeUtc(cache,DateTime.UtcNow.AddDays(-1));
+  DateTime stamp=File.GetLastWriteTimeUtc(cache);
+  Check(KeepOverview(runtime)==(n==2),"DISK_HISTORY_POLICY");
   MockStore.FailSwitch=true;
   Interrupted("published",()=>SwitchInstall(null));
   Check(SwitchRecord.ReadPreparation().Prior==prior&&SwitchRecord.Read(Pending).Prior==prior,"BETA_UP_RECEIPTS");
   string staged=Path.Combine(SwitchRecord.Read(Pending).Stage,@".runtime\privacy.json");
-  Check(File.ReadAllText(staged)==Grant,"BETA_STAGED_POLICY");
+  Check(File.ReadAllText(staged)==policy,"BETA_STAGED_POLICY");
   File.AppendAllText(staged,"!");
   Expect(()=>RecoverSwitch(),"SWITCH_RECOVERY");
-  Check(File.ReadAllText(privacy)==Grant,"BETA_KEEP_ORIGINAL_POLICY");
-  File.WriteAllText(staged,Grant);
+  Check(File.ReadAllText(privacy)==policy,"BETA_KEEP_ORIGINAL_POLICY");
+  File.WriteAllText(staged,policy);
   Interrupted("placed",()=>RecoverSwitch());
   Check(PackageFingerprint(Recovery)==files&&PackageFingerprint(Target)==fresh,"BETA_PLACED");
   Check(RecoverSwitch()=="up"&&RecoverSwitch()=="none"&&ExistingSetup()=="current"&&Registration(null)==CurrentName,"BETA_UP");
   MockStore.FailSwitch=false;
-  Check(File.Exists(safe)&&File.ReadAllText(privacy)==Grant&&!File.Exists(cache)&&File.ReadAllText(prefs).Contains("\"position\": \"left\""),"BETA_UP_DATA");
+  Check(File.Exists(safe)&&File.ReadAllText(privacy)==policy&&File.Exists(initialized)&&File.ReadAllText(prefs).Contains("\"position\": \"left\""),"BETA_UP_DATA");
+  Check(File.ReadAllText(updates)=="{\"autoCheck\":false}","UPDATE_PREFERENCES");
+  Check(n==2?File.ReadAllText(cache)==snapshot&&File.GetLastWriteTimeUtc(cache)==stamp:!File.Exists(cache),"RETAIN_ELIGIBLE_CACHE_ONLY");
   Check(Hash(orig)==icons&&Hash(links)==receipt&&!HasSwitchEvidence()&&!Directory.Exists(Recovery),"BETA_UP_LINKS");
   Console.WriteLine("PASS "+prior+" full upgrade and downgrade, pinned files, interrupted resume, preferences, preserved opt-outs and unchanged registration.");
  }
@@ -373,8 +399,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
-  BetaSwitch(orig,prefs,privacy,false);
-  BetaSwitch(orig,prefs,privacy,true);
+  for(int n=0;n<=2;n++)BetaSwitch(orig,prefs,privacy,n);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");
@@ -479,6 +504,21 @@ static partial class App {
   var privacy=Path.Combine(Target,@".runtime\privacy.json");
   NativeLanguage(privacy);
   NativeSwitch(orig,prefs,privacy);
+  // Signed online payloads and retained program backups may be present on
+  // uninstall. Never classify unrelated files or user state as a backup.
+  string online=Path.Combine(Target,"online");
+  string backup=Path.Combine(online,"backup-"+Guid.NewGuid().ToString());
+  Directory.CreateDirectory(Path.Combine(backup,@"versions\0.15.0\src"));
+  File.WriteAllText(Path.Combine(backup,@"versions\0.15.0\src\runner.mjs"),"fixture");
+  File.WriteAllText(Path.Combine(online,Guid.NewGuid().ToString()+".pkg"),"fixture");
+  File.WriteAllText(Path.Combine(online,"worker-"+new string('a',64)+".exe"),"fixture");
+  foreach(string file in new[]{Path.Combine(online,"switch.json"),Path.Combine(backup,"updates.json"),Path.Combine(backup,"my-file.txt")}){
+    File.WriteAllText(file,"keep");
+    Expect(()=>Remove(false),"UNEXPECTED_FILES");
+    Check(File.ReadAllText(file)=="keep","KEEP_UNKNOWN_ONLINE_FILE");
+    File.Delete(file);
+  }
+  Inventory(Target,"",true);
   File.WriteAllText(prefs,"{}");
   File.WriteAllText(privacy,"{}");
   File.WriteAllText(Path.Combine(Target,@".runtime\privacy.initialized"),"");

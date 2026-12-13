@@ -12,9 +12,8 @@ test('a mount pins the public product version separately from the adapter handsh
   widget.evaluate=async expression=>{
     const options=JSON.parse(expression.slice(expression.indexOf(',')+1,-1));
     assert.equal(options.productVersion,PRODUCT_VERSION);
-    assert.equal(options.productVersion,'1.0.0-beta.2');
     assert.equal(options.version,VERSION);
-    assert.equal(options.version,'0.15.0');
+    assert.notEqual(options.version,options.productVersion);
     return true;
   };
   assert(await widget.mount({file:'fixture',css:'',panelCss:'',centerCss:''}));
@@ -29,7 +28,7 @@ function make(adapter) {
   }};
   const updates=new ReleaseController(async args=>{
     calls.push(args);
-    return adapter?.(args) || {autoCheck:true,installed:VERSION,status:'current'};
+    return adapter?.(args) || {autoCheck:true,installed:PRODUCT_VERSION,adapterInstalled:VERSION,status:'current'};
   },0);
   const step=(release,at=0,fields={})=>updates.step(widget,{...pulse,...fields,release:release&&{basis:updates.sent,...release}},at);
   const finish=async (...args)=>{
@@ -109,6 +108,16 @@ test('an automatic check cannot substitute a different target after the user cho
   assert.equal(reports.at(-1).error,'STATE_CHANGED');
   assert.equal(reports.at(-1).ack,1);
 });
+test('release reports separate the loaded product from its adapter and reject manual-only download intents',async()=>{
+  const {calls,finish,reports}=make(()=>({current:'2.3.4',adapterCurrent:'9.8.7',
+    latest:'2.3.5',available:true,manualOnly:true}));
+  await finish();
+  assert.equal(reports.at(-1).current,PRODUCT_VERSION);
+  assert.equal(reports.at(-1).adapterCurrent,VERSION);
+  await finish({action:'download',ticket:1});
+  assert.deepEqual(calls.map(c=>c.action),['status']);
+  assert.equal(reports.at(-1).error,'STATE_CHANGED');
+});
 test('network waits never block the pulse, progress is bounded and errors expose only normalized codes',async()=>{
   let complete;
   const slow=new Promise(resolve=>{complete=resolve;});
@@ -143,11 +152,18 @@ test('only the bounded public projection enters the isolated renderer',async()=>
   assert(!await widget.releaseReport({},3,-1));
   const payload={current:'0.15.0',latest:'0.16.0-beta.2',autoInstall:'true',notify:true,channel:'unsafe',
     previous:'file:///PRIVATE',error:'unsafe/PRIVATE',source:{repo:'PRIVATE'},stage:'PRIVATE',
+    distribution:'PRIVATE',kind:'PRIVATE',adapterCurrent:'PRIVATE',adapterInstalled:'PRIVATE',adapterLatest:'PRIVATE',
+    publishedAt:'PRIVATE',manualOnly:'true',
     notes:'\u202e'+ 'x'.repeat(8000)};
   assert(await widget.releaseReport(payload,3,0));
   const [data,generation,ack]=rendered;
   assert.equal(generation,3);assert.equal(ack,0);
   assert.equal(data.latest,payload.latest);
   assert.equal(data.autoInstall,false);assert.equal(data.channel,'stable');
+  assert.equal(data.manualOnly,false);
   assert(data.notes.length<=6000);assert.doesNotMatch(JSON.stringify(data),/PRIVATE|\u202e/);
+  const safe={distribution:'portable',kind:'full',adapterCurrent:VERSION,adapterInstalled:VERSION,adapterLatest:'0.16.0',
+    manualOnly:true,publishedAt:'2026-12-13T06:10:00Z',received:50*1024**2,total:100*1024**2};
+  assert(await widget.releaseReport(safe,3,0));
+  for(const [key,value] of Object.entries(safe))assert.equal(rendered[0][key],value);
 });

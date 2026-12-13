@@ -1,3 +1,5 @@
 # DexGraft
 
 [中文使用说明与下载](README.md) · [English](README.en.md)
+
+公开下载为 v1.0.0-beta.2。v1.0.0-beta.3 开发版新增安装版和便携版在线更新，旧版需要先手动升级一次。请参阅[首次迁移与后续更新](README.md#dexgraft-在线更新)和[联网与本地数据说明](PRIVACY.md)。

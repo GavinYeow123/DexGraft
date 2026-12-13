@@ -53,13 +53,13 @@ test('SemVer uses numeric release and pre-release order, no leading zeros, ignor
 
 test('Unconfigured build is offline, preserves preferences, validates settings',async t=>{
   const f=await fixture(t);
-  for(const source of [undefined,{}, {...f.source,repo:''},{...f.source,publicKey:''}]) {
+  for(const source of [{}, {...f.source,repo:''},{...f.source,publicKey:''}]) {
     for (const a of ['auto','check','status','download']) {
       const r=await f.act(a,undefined,{source});assert.equal(r.status,'unconfigured');assert.equal(r.latest,'');
     }
   }
-  assert.equal((await f.act('autoCheck',false,{source:undefined})).autoCheck,false);
-  assert.equal((await f.act('status',undefined,{source:undefined})).autoCheck,false);
+  assert.equal((await f.act('autoCheck',false,{source:{}})).autoCheck,false);
+  assert.equal((await f.act('status',undefined,{source:{}})).autoCheck,false);
   assert.equal((await f.act('channel','nightly')).error,'UPDATE_ACTION');
   assert.equal((await f.act('autoCheck','true')).error,'UPDATE_ACTION');
   assert.equal((await f.act('repo','unsafe')).error,'UPDATE_ACTION');

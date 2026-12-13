@@ -1,10 +1,12 @@
 .gitattributes
+.github/workflows/release.yml
 .gitignore
 LICENSE
 PRIVACY.md
 README.en.md
 README.md
 README.zh-CN.md
+SECURITY.md
 Silent.vbs
 THIRD_PARTY_NOTICES.md
 Test-UI.cmd
@@ -15,6 +17,7 @@ docs/brand/hero.svg
 docs/brand/hero.zh-CN.svg
 docs/brand/logo-dark.svg
 docs/brand/logo-light.svg
+docs/online-release.md
 licenses/Node-LICENSE.txt
 licenses/Node-extra.txt
 licenses/agy-powertools-LICENSE.txt
@@ -32,6 +35,8 @@ scripts/build.ps1
 scripts/distribution-docs.mjs
 scripts/initialize.mjs
 scripts/native-build.ps1
+scripts/publish.mjs
+scripts/recover-online.mjs
 scripts/review.ps1
 scripts/sign-release.mjs
 scripts/source-check.mjs
@@ -49,6 +54,7 @@ src/context.css
 src/cost.mjs
 src/entry.cmd
 src/export-ui.js
+src/full-update.mjs
 src/insights-ui.js
 src/insights.mjs
 src/lifecycle.mjs
@@ -68,6 +74,7 @@ src/price-feed.mjs
 src/privacy-ui.css
 src/privacy-ui.js
 src/privacy.mjs
+src/product-release.mjs
 src/quota-chart.css
 src/quota-chart.js
 src/quota-history.mjs
@@ -76,6 +83,7 @@ src/quota-refresh.mjs
 src/quota-ui.css
 src/quota-ui.js
 src/rail-entry.js
+src/release-source.mjs
 src/release-ui.css
 src/release-ui.js
 src/rollout.mjs
@@ -140,9 +148,11 @@ tests/privacy-boundaries.test.mjs
 tests/privacy-fixture.mjs
 tests/privacy-layout.mjs
 tests/privacy-policy.test.mjs
+tests/product-release.test.mjs
 tests/profiles.mjs
 tests/profiles.test.mjs
 tests/projection.test.mjs
+tests/publish.test.mjs
 tests/quota-history.test.mjs
 tests/quota-layout.mjs
 tests/quota-pace.test.mjs
@@ -169,4 +179,6 @@ tests/updates.test.mjs
 tests/upgrade-flow.test.mjs
 tests/verify-delivery.mjs
 tests/verify-icons.ps1
+tests/verify-online.mjs
 tests/verify-release-notices.mjs
+tests/worker-lab.mjs

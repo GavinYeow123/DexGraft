@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.2 公开测试版。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.3 开发版。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -45,7 +45,7 @@
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
-| 软件更新 | 本版未绑定发布仓库和公钥，检查更新不会请求 GitHub。绑定后的构建可访问 GitHub Releases API、发布资产及其下载域名，请求中可见仓库、所选发布接口或版本及文件名。自动检查默认开启，自动下载和安装默认关闭。可在「关于与更新」中单独设置。 |
+| 软件更新 | 从 beta.3 开发版起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
 
@@ -62,13 +62,16 @@
 | `.runtime/price-book.json`、`.runtime/price-fx.json` | 价格、汇率和获取时间等。 |
 | `.runtime/status.json`、运行锁及模式标记 | 最近运行状态、时间、版本、进程号、连接及挂载情况、统计功能使用标记、切换次数、价格来源或错误代码等。 |
 | 根目录版本与更新文件、版本目录 | `powertools.json`、`current.json`、`updates.json` 等保存产品和版本标识、摘要、更新选项、检查时间、发布说明或失败状态。更新可产生暂存文件和历史版本。 |
+| `online/` 和更新暂存目录 | 下载、校验及切换版本时可保存软件包、签名清单和切换记录。在线升级保留一份上一版程序以便恢复。更新选项独立保存，不随普通偏好导入或导出。清除概览缓存不会清除已下载的软件包。 |
 | `backups/links`、Windows 快捷方式与卸载登记 | 管理启动入口时可保存桌面、开始菜单和启动目录的绝对路径、快捷方式文件名、原链接二进制副本、摘要及操作记录。路径可能含 Windows 用户名。安装版还在当前用户注册表中登记安装位置、版本和卸载命令。 |
 
 选择导入旧版时，只读取指定的普通偏好并校验、重建，不复制旧版概览、价格、汇率缓存或隐私选择。旧版目录导入会保留来源。请只从可信目录导入。
 
-完整安装器可从 0.15.0 R1、v1.0.0-beta 或 v1.0.0-beta.1 原位升级，也可回退到这些版本。切换会保留校验后的普通偏好、受管理的快捷方式和备份，重置缓存及软件更新选项。从两个 Beta 版本升级会保留已保存的隐私设置。R1 没有独立隐私设置，升级后首次增强启动采用本版默认隐私设置。回退会清除隐私设置并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。旧版首次迁移需手动升级。旧便携版应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
 
-原生版本 0.15.0.8 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
+beta.3 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。Beta 原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+
+原生版本 0.15.0.9 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与隐私设置，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -90,7 +93,7 @@
 
 ## Privacy and local data
 
-Windows x64 · v1.0.0-beta.2 public beta · 13 December 2026
+Windows x64 · v1.0.0-beta.3 development build · 13 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -120,11 +123,15 @@ Cross-session access allows scans of `sessions` and `archived_sessions` for devi
 
 The overview can request prices from [OpenAI](https://developers.openai.com/api/docs/pricing.md) and, for CNY, rates from the [European Central Bank](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml). These requests omit session content, identifiers and usage. Successful data is normally reused for 24 hours. Disable online pricing under either **Privacy & data** or **Display** to stop these requests.
 
-Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Software updates are also separate. This build has no production repository or key. A configured build could contact GitHub and asset hosts. Automatic checks default to on, automatic download and installation to off. Services can see connection metadata. Downloads may use system or environment proxies.
+Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
+
+The beta.3 development build adds software updates for both installed and portable copies. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 
 The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
+
+The `online/` folder and staging directories can hold downloaded packages, signed manifests and records of the switch. Online upgrades preserve local preferences, privacy choices, usage data and the existing cache deadline. A previous program version is retained for rollback. Clearing the overview cache leaves downloaded packages intact. General preference exports exclude update settings.
 
 ### Clear, export or remove
 
@@ -132,9 +139,11 @@ The `.runtime` directory can also contain preferences and prior values, status a
 
 Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 hours from the first snapshot write. Incremental updates do not extend the deadline. Cleanup runs while active or on the next load. The app runs no cleanup service while closed. New dated snapshots include the first write time and a checksum. With access enabled, startup checks a short header. The earlier of that time and the file modification time sets the deadline. Old snapshots without this field use their modification time and retain that starting point when rewritten. Later scans can rebuild a snapshot.
 
-A legacy import rebuilds only general preferences and leaves the source folder intact. The full installer can upgrade from or roll back to 0.15.0 R1, v1.0.0-beta or v1.0.0-beta.1. Switching versions keeps validated general preferences, managed shortcuts and their backups, and resets caches and software update preferences. In-place upgrades from either beta keep saved privacy settings. R1 has no separate privacy settings, so the first enhanced launch after upgrading from R1 applies the new defaults. Downgrading clears privacy settings and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+A legacy import rebuilds only general preferences and leaves the source folder intact. Older builds need one manual upgrade. For an old portable copy, extract the new build into a fresh folder and review its privacy and update settings separately.
 
-The 0.15.0.8 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The beta.3 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1 or beta.2. It keeps validated general preferences, managed shortcuts and their backups. In-place beta upgrades also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+
+The 0.15.0.9 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 

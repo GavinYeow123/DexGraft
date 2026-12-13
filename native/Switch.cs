@@ -23,6 +23,9 @@ static partial class App {
  const string Beta1Archive="22b502b155aa05bd466950596a76cdc8fd5b93d4dc4627df6c77ca3c3bf25a2d";
  const string Beta1Files="72402deca4176ad86de6017ad136907535196f7de599472c65b3068831cfe6d2";
  const string Beta1Exe="75770fe0773f7ebabf3c40e287cb00f9ddc865090f9788c18647ac33414453c6";
+ const string Beta2Archive="6e31fd7ab942050ea6fed7acbe84b7d47c66005d3215829a0268b27dc73ad8aa";
+ const string Beta2Files="7bc1bde1b06494fbee3989c1c7da371e7f7bbfc99f394a1cd54cf8e2bf9ba8c3";
+ const string Beta2Exe="ee4c6c004daa1d654a985bd55551491a676e0cebf641b5de678cf224dca19ec8";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -41,6 +44,7 @@ static partial class App {
    if(hash==R1Exe)return "upgrade";
    if(hash==BetaExe)return "beta";
    if(hash==Beta1Exe)return "beta1";
+   if(hash==Beta2Exe)return "beta2";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -183,6 +187,43 @@ static partial class App {
      DropFolder(Root,Id);
    }
  }
+ // Keep policy and opt-outs in the same verified installation only. The
+ // zero-byte marker matters even if privacy.json has already been cleared.
+ static void CarryFile(StageTree next,string relative,long limit){
+   string file=Path.Combine(Target,relative),copy=Path.Combine(next.Root,relative);
+   if(!Present(file))return;
+   Plain(file);
+   if(new FileInfo(file).Length>limit)throw new Exception("IMPORT_INVALID");
+   File.Copy(file,copy,false);
+   next.Record(copy);
+ }
+ // Only carry the existing v2 snapshot if the persisted policy permits
+ // disk history. Its reader still validates every row and the whole-file
+ // digest. Preserve original timestamps so an upgrade never extends the TTL.
+ static bool KeepOverview(string runtime){
+   string path=Path.Combine(runtime,"overview-cache.json"),policy=Path.Combine(runtime,"privacy.json");
+   if(!Present(path)||!Present(policy))return false;
+   Plain(path);Plain(policy);
+   if(new FileInfo(policy).Length>1024||new FileInfo(path).Length>64*1024*1024)return false;
+   var consent=System.Text.RegularExpressions.Regex.Match(Encoding.UTF8.GetString(File.ReadAllBytes(policy)),
+     @"\A\{""version"":1,""language"":""(?:zh-CN|en)"",""history"":true,""content"":(?:true|false),""pricing"":(?:true|false),""retention"":""(1|7|30)""\}\n\z");
+   if(!consent.Success)return false;
+   DateTime start=File.GetLastWriteTimeUtc(path),now=DateTime.UtcNow;
+   using(var file=File.OpenRead(path)){
+     var header=new byte[160];
+     string text=Encoding.ASCII.GetString(header,0,file.Read(header,0,header.Length));
+     if(!text.StartsWith("{\"v\":2,\"entries\":[",StringComparison.Ordinal)){
+       var dated=System.Text.RegularExpressions.Regex.Match(text,
+         @"\A(\{""v"":2,""firstWrite"":""([^""]{24}))"",""firstWriteHash"":""([a-f0-9]{64})"",""entries"":\[");
+       DateTime first;
+       if(!dated.Success||Digest(dated.Groups[1].Value)!=dated.Groups[3].Value||
+           !DateTime.TryParseExact(dated.Groups[2].Value,"yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture,
+             System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal,out first))return false;
+       if(first<start)start=first;
+     }
+   }
+   return start<=now.AddSeconds(5)&&start>now.AddDays(-Int32.Parse(consent.Groups[1].Value));
+ }
  // Verify the old installation before creating a single staging path.
  // The preparation receipt is durable before any sibling tree is created.
  internal static void SwitchInstall(string priorZip){
@@ -191,15 +232,15 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive)throw new Exception("INTEGRITY");
-         mode=archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive)throw new Exception("INTEGRITY");
+         mode=archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();
@@ -244,12 +285,13 @@ static partial class App {
          // Same installation only. Preserve even a damaged policy so the
          // adapter can pause instead of silently reopening disabled features.
          if(tx.KeepPrivacy){
-           string policy=Path.Combine(runtime,"privacy.json"),copy=Path.Combine(dest,"privacy.json");
-           if(Present(policy)){
-             Plain(policy);
-             if(new FileInfo(policy).Length>1024)throw new Exception("IMPORT_INVALID");
-             File.Copy(policy,copy,false);
-             next.Record(copy);
+           CarryFile(next,@".runtime\privacy.json",1024);
+           CarryFile(next,@".runtime\privacy.initialized",0);
+           CarryFile(next,"updates.json",32768);
+           if(KeepOverview(runtime)){
+             CarryFile(next,@".runtime\overview-cache.json",64*1024*1024);
+             RequireSwitch(File.GetLastWriteTimeUtc(Path.Combine(runtime,"overview-cache.json"))==
+               File.GetLastWriteTimeUtc(Path.Combine(dest,"overview-cache.json")));
            }
          }
          if(tx.Down||File.Exists(Path.Combine(runtime,"SAFE"))){

@@ -158,17 +158,19 @@ static partial class App {
    RequireSwitch(LinkRows(tx.Old).SequenceEqual(LinkRows(tx.New))&&tx.New.Any(s=>s.StartsWith("backups/links/state.json ")));
    // A copied policy gets a new file identity. Match the path and digest
    // against the pinned source, including the case where both are absent.
-   if(tx.KeepPrivacy){
-     Func<string[],IEnumerable<string>> policy=rows=>rows.Where(s=>s.StartsWith(".runtime/privacy.json "))
+   foreach(string path in new[]{".runtime/privacy.json",".runtime/privacy.initialized","updates.json",".runtime/overview-cache.json"}){
+     Func<string[],IEnumerable<string>> copy=rows=>rows.Where(s=>s.StartsWith(path+" ",StringComparison.Ordinal))
        .Select(s=>s.Substring(0,s.LastIndexOf(' ')));
-     RequireSwitch(policy(tx.Old).SequenceEqual(policy(tx.New)));
+     if(!tx.KeepPrivacy)RequireSwitch(!copy(tx.New).Any());
+     else if(path!=".runtime/overview-cache.json"||copy(tx.New).Any())
+       RequireSwitch(copy(tx.Old).SequenceEqual(copy(tx.New)));
    }
    foreach(var row in tx.New){
      if(row==".runtime/"||!row.StartsWith(".runtime/"))continue;
      string name=row.Split(' ')[0].Substring(9);
-     RequireSwitch(name=="SAFE"||Prefs.Contains(name)||(tx.KeepPrivacy&&name=="privacy.json"));
+     RequireSwitch(name=="SAFE"||Prefs.Contains(name)||(tx.KeepPrivacy&&
+       (name=="privacy.json"||name=="privacy.initialized"||name=="overview-cache.json")));
    }
-   RequireSwitch(!tx.New.Any(s=>s.StartsWith("updates.json ")));
    bool safe=tx.Down||tx.Old.Any(s=>s.StartsWith(".runtime/SAFE "));
    RequireSwitch(safe==tx.New.Any(s=>s.StartsWith(".runtime/SAFE "+Digest("")+" ")));
  }
@@ -201,7 +203,7 @@ static partial class App {
    // The first public beta and its successor share registration details.
    // Keep the predecessor explicit in both records even after either move.
    string Direction {get{return (Down?"down":"up")+(Beta?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="beta1"?Beta1Files:Beta?BetaFiles:R1Files;}}
+   string PriorPackage {get{return Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:Beta?BetaFiles:R1Files;}}
    internal string Before {get{return Down||Beta?CurrentName:PriorName;}}
    internal string After {get{return Down&&!Beta?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
@@ -209,10 +211,11 @@ static partial class App {
    internal string Holder {get{return "switch-"+Id;}}
    internal string Stage {get{return Target+(!Down?"-new-":Beta?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1");
+     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2");
      Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
    }
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
+     direction.EndsWith("-beta2",StringComparison.Ordinal)?"beta2":
      direction.EndsWith("-beta1",StringComparison.Ordinal)?"beta1":direction.EndsWith("-beta",StringComparison.Ordinal)?"beta":"upgrade"){
      RequireSwitch(direction==Direction);
    }

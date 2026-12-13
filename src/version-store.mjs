@@ -176,6 +176,12 @@ export async function readState(home){
  if(mark.product!=='CodexPowertools'||mark.format!==1||!validVersion(mark.base))fail('UNKNOWN_INSTALL');
  await folder(join(home,'versions'));
  const s=await json(join(home,'current.json'));
+ const {bundle,restore,testing,revert}=s;
+ if(bundle!==undefined&&(!guid.test(bundle?.id)||!validVersion(bundle.version)||!['setup','portable'].includes(bundle.form)||
+     typeof bundle.queued!=='boolean'||s.pending||s.trial||s.downloaded||testing||revert)||
+   restore!==undefined&&(!guid.test(restore?.id)||!validVersion(restore.version)||!/^[0-9a-f]{64}$/.test(restore.hash))||
+   testing!==undefined&&(!restore||!['ready','started'].includes(testing)||s.pending||s.trial||revert)||
+   revert!==undefined&&(revert!==true||!restore||s.pending||s.trial))fail('INVALID_STATE');
  if(s.format!==1||!validVersion(s.active)||!s.hashes||typeof s.hashes!=='object'||
    ['previous','pending','downloaded','trial'].some(k=>s[k]!==''&&!validVersion(s[k]))||
    Object.keys(s.hashes).some(v=>!validVersion(v)||!/^[a-f0-9]{64}$/.test(s.hashes[v]))||
@@ -258,6 +264,9 @@ export async function undoTrial(home,s,why){
 }
 // Only a clean cold start may switch versions. A prior unconfirmed trial is rolled back.
 export async function selectBoot(home,s){
+ if(s.testing==='ready'){
+   s.testing='started';await writeState(home,s);return s;
+ }
  if(s.trial)return undoTrial(home,s,'UNCONFIRMED_BOOT');
  if(s.pending){
    try{await verified(home,s,s.pending)}catch{
@@ -272,6 +281,9 @@ export async function selectBoot(home,s){
 export async function finishBoot(home,version){
  return locked(home,async()=>{
    const s=await readState(home);
+   if(s.testing==='started'&&s.active===version){
+     delete s.testing;s.last='BOOT_OK';await writeState(home,s);
+   }
    if(s.trial===version && s.active===version){
      s.trial='';s.last='BOOT_OK';await writeState(home,s);
    }

@@ -27,11 +27,14 @@
 .pt-release-message.error {color:var(--error)}
 .pt-release-progress {width:100%;height:8px;accent-color:var(--blue)}
 .pt-release-progress:not([hidden])+.pt-release-stamp {margin-top:-7px}
-.pt-release-notes,.pt-release-confirmation {border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}
+.pt-release-notes,.pt-release-technical,.pt-release-confirmation {border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}
 .pt-release-confirmation {background:var(--wash)}
 .panel .pt-release-confirmation p {margin:0 0 10px;color:var(--text);font-size:13px}
 .pt-release-confirmation button+button {margin-left:6px}
-.pt-release-notes summary {font-weight:550;cursor:pointer;color:var(--text)}
+.pt-releases summary {font-weight:550;cursor:pointer;color:var(--text)}
+.pt-release-technical .pt-release-versions {border:none;margin-top:10px}
+.pt-release-technical .pt-release-versions>div {padding-block:0}
+.pt-release-technical .pt-release-versions>div:first-child {padding-inline-start:0}
 .pt-release-notes>div {white-space:pre-wrap;line-height:1.65;margin-top:8px;color:var(--sub);max-height:28vh;overflow:auto}
 .pt-has-release::after {
  display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:#e44949;border-radius:50%;margin-inline-start:4px
@@ -49,5 +52,7 @@
  .pt-release-versions>div {display:flex;gap:8px;justify-content:space-between;align-items:center;padding-inline:0}
  .pt-release-versions span {flex:none}
  .pt-release-versions>div+div {border:0;border-top:1px solid var(--line)}
+ .pt-release-technical .pt-release-versions {padding:0;row-gap:5px}
+ .pt-release-technical .pt-release-versions>div+div {border-top:0}
  .panel[data-hub] .categories:has([data-module=updates]) {border-radius:10px}
 }

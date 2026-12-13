@@ -7,28 +7,32 @@ import {compareVersions,parseVersion,publicKeyOf,plainDir,requireUpdate,UpdateEr
 import {downloadBytes} from './update-network.mjs';
 export {compareVersions,parseVersion};
 
-// Set BOTH constants at release build time. No renderer, environment variable,
-// local preference or GitHub response can change the production trust root.
-const RELEASE=Object.freeze({repo:'',publicKey:''});
+import {RELEASE} from './release-source.mjs';
+import {describeProduct,downloadProduct} from './product-release.mjs';
+import {PRODUCT_VERSION} from './settings.mjs';
+const extra=()=>({kind:'',adapterLatest:'',publishedAt:'',manualOnly:false});
 const period=12*60*60*1000, backoff=30*60*1000;
 const switches=['autoCheck','autoDownload','autoInstall'];
-const defaults=()=>({v:1,channel:'stable',autoCheck:true,autoDownload:false,autoInstall:false,
+const defaults=(product=false)=>({...extra(),v:2,channel:product&&PRODUCT_VERSION.includes('-')?'beta':'stable',autoCheck:true,autoDownload:false,autoInstall:false,
   ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:'',source:''});
 const textNotes=text=>typeof text==='string'?text.slice(0,4096)
   .replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g,'').trim():'';
 const safeCode=e=>e instanceof UpdateError&&/^UPDATE_[A-Z0-9_]{1,45}$/.test(e.message)?e.message:'UPDATE_STORAGE';
 const channelOK=s=>s==='stable'||s==='beta';
 const validVersion=v=>v===''||!!parseVersion(v);
-async function load(file) {
+async function load(file,product) {
   let info;
   try {info=await lstat(file);}
-  catch(e) {if(e.code==='ENOENT') return defaults();throw e;}
+  catch(e) {if(e.code==='ENOENT') return defaults(product);throw e;}
   requireUpdate(info.isFile()&&info.nlink===1&&!info.isSymbolicLink()&&info.size<=32768,'STATE');
   const raw=await readFile(file);
   let state;
   try {state=JSON.parse(raw);} catch {}
   const {sha256,...s}=state||{};
-  requireUpdate(raw.length<=32768&&s.v===1&&digest(JSON.stringify(s))===sha256&&
+  requireUpdate(raw.length<=32768&&digest(JSON.stringify(s))===sha256,'STATE');
+  if(s.v===1&&Object.keys(s).length===Object.keys(defaults()).length-4)Object.assign(s,extra(),{v:2});
+  requireUpdate(s.v===2&&['','full','adapter'].includes(s.kind)&&validVersion(s.adapterLatest)&&
+    typeof s.manualOnly==='boolean'&&typeof s.publishedAt==='string'&&s.publishedAt.length<=32&&
     Object.keys(s).length===Object.keys(defaults()).length&&channelOK(s.channel)&&
     switches.every(name=>typeof s[name]==='boolean')&&
     [s.ignored,s.later,s.latest].every(validVersion)&&s.notes===textNotes(s.notes)&&
@@ -87,7 +91,7 @@ async function latestRelease(source,channel) {
     if (!r||r.draft!==false||typeof r.prerelease!=='boolean'||typeof r.tag_name!=='string'||!r.tag_name.startsWith('v')) continue;
     const v=r.tag_name.slice(1),parsed=parseVersion(v);
     if(!installable(v)||!parsed||stable&&(r.prerelease||parsed.ids.length)) continue;
-    if(!selected||compareVersions(v,selected.version)>0) selected={version:v,notes:textNotes(r.body),assets:r.assets};
+    if(!selected||compareVersions(v,selected.version)>0) selected={version:v,notes:textNotes(r.body),assets:r.assets,publishedAt:typeof r.published_at==='string'&&Number.isFinite(Date.parse(r.published_at))?new Date(r.published_at).toISOString():''};
   }
   if (stable&&!selected) throw new UpdateError('RESPONSE');
   return selected;
@@ -128,7 +132,7 @@ async function downloadRelease(home,release,source,onProgress) {
   return stagePackage(home,manifest,body);
 }
 function reset(s) {
-  Object.assign(s,{ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:''});
+  Object.assign(s,extra(),{ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:''});
 }
 function adjust(s,action,value,now) {
   if(switches.includes(action)) {
@@ -147,16 +151,16 @@ function adjust(s,action,value,now) {
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
 export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false}) {
-  let state=defaults(),enabled=false,lease;
+  let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
     const {channel,autoCheck,autoDownload,autoInstall,checked,ignored,until,later}=state;
     const latest=enabled?state.latest:'',notes=enabled?state.notes:'';
     const available=!!(latest&&parseVersion(installed)&&compareVersions(latest,installed)>0);
-    const notify=available&&latest!==ignored&&!(latest===later&&until>now);
+    const notify=available&&!state.manualOnly&&latest!==ignored&&!(latest===later&&until>now);
     const checkedAt=enabled&&checked?new Date(checked).toISOString():'';
     const display=!enabled?'unconfigured':!checked?'idle':!latest?'no-release':available?'available':'current';
-    return {status:status||display,current:running||'',installed:installed||'',latest,notes,
+    return {kind:state.kind,adapterLatest:state.adapterLatest,publishedAt:state.publishedAt,manualOnly:state.manualOnly,status:status||display,current:running||'',installed:installed||'',latest,notes,
       channel,autoCheck,autoDownload,autoInstall,checkedAt,ignored,available,notify,...details};
   };
   try {
@@ -170,7 +174,7 @@ export async function updateAction({home,installed,running,action='status',value
       requireUpdate(!await switchReserved(home),'BUSY');
     }
     const file=join(home,'updates.json');
-    state=await load(file);
+    state=await load(file,source.product);
     enabled=!!(source.repo&&source.publicKey);
     if(enabled) {
       requireUpdate(/^[\w-]{1,100}\/[\w-][\w.-]{0,99}$/.test(source.repo),'REPOSITORY');
@@ -188,17 +192,22 @@ export async function updateAction({home,installed,running,action='status',value
     const fresh=(at,ttl)=>at>0&&at<=now&&now-at<ttl;
     if(action==='auto'&&(!state.autoCheck||fresh(state.checked,period)||fresh(state.failed,backoff))) return view();
     const expected=value||state.latest;
-    let release;
-    try {release=await latestRelease(source,state.channel);}
+    let release,desc={};
+    try {
+      release=await latestRelease(source,state.channel);
+      if(source.product&&release)desc=await describeProduct(release,source);
+    }
     catch(e) {state.failed=now;await save(file,state,lease);throw e;}
-    Object.assign(state,{checked:now,failed:0,latest:release?.version||'',notes:release?.notes||''});
+    Object.assign(state,{kind:desc.kind||'',adapterLatest:desc.adapterLatest||'',manualOnly:!!desc.manualOnly,
+      publishedAt:release?.publishedAt||'',checked:now,failed:0,latest:release?.version||'',notes:release?.notes||''});
     await save(file,state,lease);
     if(action==='download'&&expected&&state.latest!==expected) throw new UpdateError('CHANGED');
     const info=view();
     if(info.available&&(action==='download'||action==='auto'&&info.autoDownload&&info.notify&&
        skipDownloaded!==info.latest&&avoidDownload!==true&&avoidDownload!==info.latest)) {
-      const stage=await downloadRelease(home,release,source,onProgress);
-      return view('downloaded',{stage,notify:false});
+      const result=source.product?await downloadProduct(home,release,source,desc,onProgress):
+        {stage:await downloadRelease(home,release,source,onProgress)};
+      return view('downloaded',{...result,notify:false});
     }
     return info;
   } catch(e) {

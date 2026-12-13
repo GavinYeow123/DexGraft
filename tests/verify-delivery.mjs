@@ -13,7 +13,7 @@ const run=promisify(execFile);
 const build=resolve(process.argv[2]);
 // Leave room for long rollback names and backup hashes in the .NET fixture.
 const tmp=await mkdtemp(join(tmpdir(),'dg-test-'));
-const base='DexGraft-1.0.0-beta.2';
+const base='DexGraft-1.0.0-beta.3';
 const archive=join(build,base+'-Portable-x64.zip'),exe=join(build,base+'-Setup-x64.exe');
 const testDir=join(tmp,'新 用户 & 便携版'),unzip=join(tmp,'portable');
 // No developer PATH, Node settings, account profile, or proxy variables.
@@ -42,7 +42,7 @@ try{
   for (const path of [exe,join(build,'portable','Launcher.exe'),join(build,'portable','Maintenance.exe')]) {
     const pe=await readFile(path);
     equal(pe.includes(Buffer.from(NATIVE_BASE,'utf16le')),true,'Wrong native file version');
-    equal(pe.includes(Buffer.from('1.0.0-beta.2+base.0.15.0')),true,'Expected the beta product version');
+    equal(pe.includes(Buffer.from('1.0.0-beta.3+base.0.15.0')),true,'Expected the beta product version');
     // Check the absence of the patch implementation in the PE metadata.
     // Never invoke a legacy patch command against a real installation.
     equal(pe.includes(Buffer.from('RepairR1\0')),false,'Beta includes R1 patch code');
@@ -72,7 +72,7 @@ try{
   equal(JSON.parse(await readFile(join(testDir,'powertools.json'),'utf8')).native,NATIVE_BASE);
   const instructions=await readFile(join(testDir,'START-HERE.txt'),'utf8');
   equal(instructions,await readFile(new URL('../native/START-HERE.txt',import.meta.url),'utf8'));
-  for(const word of ['安装与启动','Installation and startup','Ctrl+L','safe mode','核验并继续','Verify and resume','v1.0.0-beta.2',NATIVE_BASE])ok(instructions.includes(word));
+  for(const word of ['安装与启动','Installation and startup','Ctrl+L','safe mode','核验并继续','Verify and resume','v1.0.0-beta.3',NATIVE_BASE])ok(instructions.includes(word));
   deepStrictEqual(await tree(testDir),expected);
   console.log('PASS installer and portable ZIP include all six distribution documents, byte for byte');
   const app=join(testDir,'runtime','node.exe');
@@ -98,10 +98,10 @@ try{
   deepStrictEqual((await readdir(join(testDir,'.runtime'))).sort(),preferenceNames);
   deepStrictEqual(await tree(legacy),before);
   deepStrictEqual((await readSettings(join(testDir,'.runtime'))).settings,prefs);
-  equal((await invoke('check')).status,'unconfigured');
+  equal((await invoke('status')).status,'idle');
   const state=join(tmp,'state.json');
   await run(join(testDir,'Maintenance.exe'),['--self-test',state],opts);
-  equal(JSON.parse(await readFile(state,'utf8')).installed,VERSION);
+  equal(JSON.parse(await readFile(state,'utf8')).adapterInstalled,VERSION);
   const src=join(testDir,'versions',VERSION,'src');
   const {runtimeFor}=await import(pathToFileURL(join(src,'runner.mjs')));
   equal(runtimeFor(dirname(src)),join(testDir,'.runtime'));
@@ -109,7 +109,7 @@ try{
   await writeFile(js,'throw Error("MUST NOT RUN")');
   const failure=await run(app,[controller,'status'],opts).then(()=>null,e=>e);
   match(failure.stdout,/INTEGRITY/);
-  console.log('PASS archive parity ('+Object.keys(expected).length+' files), source comparison, runtime, legacy import, Unicode paths, unconfigured check, native shell and integrity guard');
+  console.log('PASS archive parity ('+Object.keys(expected).length+' files), source comparison, runtime, legacy import, Unicode paths, configured offline status, native shell and integrity guard');
 } finally {
   await rm(tmp,{recursive:true,force:true,maxRetries:4,retryDelay:250});
 }

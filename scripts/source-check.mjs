@@ -20,7 +20,8 @@ export function inspectText(path,bytes) {
     if(/\.(mjs|js)$/.test(path))for(const [,specifier] of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|^\s*import\s*)['"]([^'"]+)['"]/gm)){
       if(!isBuiltin(specifier)&&!/^\.\/[a-z0-9_-]+\.mjs$/i.test(specifier))deny('IMPORT');
     }
-    if(path==='src/updates.mjs'&&!text.includes("const RELEASE=Object.freeze({repo:'',publicKey:''});"))deny('PRODUCTION_BINDING');
+    if(path==='src/release-source.mjs'&&(!text.includes("repo:'GavinYeow123/DexGraft',product:true")||!text.includes('BEGIN PUBLIC KEY')))deny('PRODUCTION_BINDING');
+    if(path==='src/updates.mjs'&&!text.includes("import {RELEASE} from './release-source.mjs';"))deny('PRODUCTION_BINDING');
   }
   if(path.endsWith('.svg')&&/<(?:script|image|foreignObject)\b|\bhref\s*=\s*["'](?!#)|@import\b/i.test(text))deny('EXTERNAL_ASSET');
 }

@@ -186,7 +186,7 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   const manifest=assets.get(manifestName),signature=assets.get(signatureName);
   const accepted=verifyManifest(manifest,signature,key.publicKey,one,NATIVE_BASE);
   assert.equal(accepted.product,nativeProduct);
-  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.8');
+  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.9');
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.7'),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.6'),/UPDATE_NATIVE_REQUIRED/);
   // The original R1 validator requires an exact product match.

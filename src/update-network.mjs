@@ -50,12 +50,12 @@ async function curlOne(url,{limit,total,signal,progress}) {
   // CURLOPT_FOLLOWLOCATION is deliberately off. Validate each destination and
   // rerun proxy resolution before each hop, including GitHub release storage.
   const args=['-q','--silent','--globoff','--proto','=https','--max-redirs','0',
-    '--connect-timeout','10','--max-time',total?'45':'15','--max-filesize',String(ceiling),
-    '--user-agent','Codex-Powertools-Updater','--write-out',marker+'%{http_code} %{http_connect} %{redirect_url}',url];
+    '--connect-timeout','10','--max-time',total?'180':'15','--max-filesize',String(ceiling),
+    '--user-agent','DexGraft-Updater','--write-out',marker+'%{http_code} %{http_connect} %{redirect_url}',url];
   let output;
   try {
     const task=run(join(sys,'curl.exe'),args,{windowsHide:true,encoding:'buffer',signal,
-      maxBuffer:ceiling+16384,timeout:total?46000:16000,env});
+      maxBuffer:ceiling+16384,timeout:total?181000:16000,env});
     let seen=0;
     if (progress) task.child.stdout.on('data',chunk=>{
       seen+=chunk.length;
@@ -74,7 +74,7 @@ async function curlOne(url,{limit,total,signal,progress}) {
   return {code:Number(info[1]),redirect:info[3],body:output.subarray(0,pos)};
 }
 async function injectedOne(url,{fetcher,limit,signal,progress}) {
-  const response=await fetcher(url,{signal,redirect:'manual',headers:{'User-Agent':'Codex-Powertools-Updater'}});
+  const response=await fetcher(url,{signal,redirect:'manual',headers:{'User-Agent':'DexGraft-Updater'}});
   requireUpdate(!response.redirected&&(!response.url||response.url===url),'REDIRECT');
   const code=response.status;
   requireUpdate(Number.isInteger(code)&&code>=100&&code<=599,'NETWORK');
@@ -125,7 +125,7 @@ export async function downloadBytes(url,{source,limit,total=0,asset=false,onProg
   for (let attempt=0;attempt<2;attempt++) {
     const controller=new AbortController();
     const {signal}=controller;
-    const timer=setTimeout(()=>controller.abort(),source.timeout||(total?55000:23000));
+    const timer=setTimeout(()=>controller.abort(),source.timeout||(total?195000:23000));
     try {
       const bytes=await Promise.race([
         request(url,{fetcher:source.fetcher,limit,total,signal,progress,asset}),

@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Local Windows review only. No login, release publishing or production keys.
-param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip)
+param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip)
 $ErrorActionPreference='Stop'
 $src=[IO.DirectoryInfo]::new((Split-Path $PSScriptRoot -Parent))
 $work=$src.Parent
@@ -49,6 +49,12 @@ if($Previous7Zip){
         throw 'Expected the original v1.0.0-beta.1 portable ZIP.'
     }
 }
+if($Previous8Zip){
+    $Previous8Zip=(Resolve-Path -LiteralPath $Previous8Zip).Path
+    if((Get-FileHash -LiteralPath $Previous8Zip).Hash -ne '6e31fd7ab942050ea6fed7acbe84b7d47c66005d3215829a0268b27dc73ad8aa'){
+        throw 'Expected the original v1.0.0-beta.2 portable ZIP.'
+    }
+}
 $node=Join-Path $env:ProgramFiles 'nodejs\node.exe'
 if((Get-FileHash -LiteralPath $node).Hash -ne '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'){
     throw 'Unexpected Windows x64 Node 24.19.0 runtime.'
@@ -59,8 +65,8 @@ $run=Join-Path $work.FullName ('review-'+[guid]::NewGuid().ToString('N').Substri
 $first=Join-Path $run 'first'
 $second=Join-Path $run 'second'
 $signed=Join-Path $run 'offline-test-only'
-$portable='DexGraft-1.0.0-beta.2-Portable-x64.zip'
-$setup='DexGraft-1.0.0-beta.2-Setup-x64.exe'
+$portable='DexGraft-1.0.0-beta.3-Portable-x64.zip'
+$setup='DexGraft-1.0.0-beta.3-Setup-x64.exe'
 $pwsh=Join-Path $PSHOME 'pwsh.exe'
 function Invoke-DexGraftStep([string]$Tool,[string[]]$Arguments){
     & $Tool @Arguments
@@ -87,6 +93,7 @@ $checks=foreach($file in $portable,$setup,'portable\Launcher.exe','portable\Main
 }
 Write-Output 'PASS duplicate builds match byte for byte'
 Invoke-DexGraftStep $node @('tests/verify-delivery.mjs',$first)
+Invoke-DexGraftStep $node @('tests/verify-online.mjs',$first)
 Invoke-DexGraftStep $pwsh @('-NoProfile','-File','tests/native-language.ps1')
 $arguments=@('-NoProfile','-File','tests/native-lab.ps1',(Join-Path $first $portable))
 if($R1Zip){$arguments+=@('-R1Zip',$R1Zip)}
@@ -101,6 +108,8 @@ if($Previous6Zip){$arguments+=@('-Previous6Zip',$Previous6Zip)}
 else {Write-Warning 'No v1.0.0-beta ZIP. Public beta upgrade and downgrade coverage is incomplete.'}
 if($Previous7Zip){$arguments+=@('-Previous7Zip',$Previous7Zip)}
 else {Write-Warning 'No v1.0.0-beta.1 ZIP. Public beta.1 upgrade and downgrade coverage is incomplete.'}
+if($Previous8Zip){$arguments+=@('-Previous8Zip',$Previous8Zip)}
+else {Write-Warning 'No v1.0.0-beta.2 ZIP. Public beta.2 upgrade and downgrade coverage is incomplete.'}
 Invoke-DexGraftStep $pwsh $arguments
 $notices=@('tests/verify-release-notices.mjs',$signed)
 if($R1Zip){
@@ -163,11 +172,21 @@ if($Previous7Zip){
     } finally {$old.Dispose()}
     $notices+=@('--beta1-verifier',$beta1)
 }
+if($Previous8Zip){
+    $beta2=Join-Path $run 'beta2-verifier.mjs'
+    $old=[IO.Compression.ZipFile]::OpenRead($Previous8Zip)
+    try {
+        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
+        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected beta.2 verifier.'}
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$beta2,$false)
+    } finally {$old.Dispose()}
+    $notices+=@('--beta2-verifier',$beta2)
+}
 Invoke-DexGraftStep $node $notices
 # Re-scan the original, archive only verified inputs and rebuild the
 # actual source ZIP with the same offline tools. Do not copy test keys.
 if((Read-DexGraftSource).sha256 -cne $inventory.sha256){throw 'Source changed during review.'}
-$sourceZip=Join-Path $run 'DexGraft-1.0.0-beta.2-Source.zip'
+$sourceZip=Join-Path $run 'DexGraft-1.0.0-beta.3-Source.zip'
 $rebuild=Join-Path $run 'rebuild'
 $restore=Join-Path $work.FullName ('source-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 . "$PSScriptRoot\native-build.ps1"

@@ -397,7 +397,7 @@ async function withLocks(t){
 test('repair reclaims only confirmed dead tickets, preserves safe mode and update preferences, and can repeat',async t=>{
   const f=await withLocks(t);
   // Real updater lease helper, inert host, no download or installation.
-  for(const name of ['version-store','updates','update-package','update-network','network-env']){
+  for(const name of ['version-store','updates','release-source','product-release','update-package','update-network','network-env']){
     await copyFile(new URL('../src/'+name+'.mjs',import.meta.url),join(f.first,'src',name+'.mjs'));
   }
   const state=await f.read();

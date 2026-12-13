@@ -1,0 +1,106 @@
+import {test} from 'node:test';
+import {equal,deepEqual,rejects,throws} from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {assemble,channelFor,publishDraft,verifyAssets} from '../scripts/publish.mjs';
+import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
+import {signedProduct} from '../src/product-release.mjs';
+import {digest,packageName} from '../src/update-package.mjs';
+
+const tag='v'+PRODUCT_VERSION,prefix='DexGraft-'+PRODUCT_VERSION,sha='a'.repeat(40);
+test('only supported product tags can select Stable or Beta',()=>{
+  equal(channelFor('v1.3.7'),'stable');
+  for(const valid of ['v1.0.0-beta.1','v2.0.0-rc.2','v1.0.0-beta'])equal(channelFor(valid),'beta');
+  for(const bad of ['v1.0.0-beta.01','1.0.0','v1.0.0+test','v1.0.0/other','main'])throws(()=>channelFor(bad));
+});
+
+test('release signing without the environment secret stops before reading any build inputs',()=>{
+  const script=fileURLToPath(new URL('../scripts/publish.mjs',import.meta.url));
+  const result=spawnSync(process.execPath,[script,'sign','missing','missing','missing',tag],{
+    windowsHide:true,encoding:'utf8',env:{SystemRoot:process.env.SystemRoot}
+  });
+  equal(result.status,1);
+  equal(result.stderr.trim(),'PUBLISH_NO_KEY');
+});
+
+test('both full packages and the adapter are bound to one product manifest and pinned public key',async t=>{
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const build=await mkdtemp(join(tmpdir(),'dg-publish-'));
+  t.after(()=>rm(build,{recursive:true,maxRetries:5}));
+  const p=join(build,'portable'),sourceZip=join(build,prefix+'-Source.zip');
+  await mkdir(join(p,'runtime'),{recursive:true});
+  await mkdir(join(p,'versions'));
+  const base={'Launcher.exe':'shell','Maintenance.exe':'shell','runtime/node.exe':'node','LICENSE':'license'};
+  for (const [name,text] of Object.entries({...base,'powertools.json':JSON.stringify({base:VERSION,native:NATIVE_BASE}),
+    'current.json':'state','versions/adapter':'adapter'}))await writeFile(join(p,name),text);
+  const zip=Buffer.from([80,75,3,4,9,9]);
+  await writeFile(sourceZip,'source');
+  await writeFile(join(build,prefix+'-Portable-x64.zip'),zip);
+  const exe=join(build,prefix+'-Setup-x64.exe');
+  await writeFile(exe,Buffer.concat([Buffer.from('MZ'),zip]));
+  const params={build,sourceZip,privateKey,tag};
+  await rejects(assemble(params),/KEY_MISMATCH/);
+  await rejects(assemble({...params,tag:'v0.0.1'},publicKey),/VERSION/);
+  const assets=await assemble(params,publicKey);
+  equal(assets.size,10);
+  const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
+  equal(m.native,NATIVE_BASE);
+  equal(m.adapter,VERSION);
+  equal(m.incremental.name,packageName(VERSION));
+  equal(m.baseHash,digest(Object.keys(base).sort().map(k=>k+' '+digest(base[k])+'\n').join('')));
+  for(const name of assets.keys()){
+    const copy=new Map(assets),changed=Buffer.from(assets.get(name));
+    changed[0]^=1;
+    copy.set(name,changed);
+    await rejects(verifyAssets(copy,tag,publicKey),name);
+  }
+  await writeFile(exe,'wrong installer');
+  await rejects(assemble(params,publicKey),/BUNDLE/);
+});
+
+function fakeGitHub(fault) {
+  const assets=new Map([['demo.zip',Buffer.from('demo')],['demo.sig',Buffer.from('sig')]]);
+  const calls=[];
+  let release,reads=0;
+  const request=async(method,path,body)=>{
+    calls.push(method+' '+path);
+    if(path==='/commits/refs/tags/'+tag)return {sha:fault==='moved'&&++reads===2?'0'.repeat(40):sha};
+    if(path==='/releases?per_page=100&page=1')return fault==='exists'?[{tag_name:tag}]:[];
+    if(path==='/releases'&&method==='POST'){
+      equal(body.draft,true);
+      equal(body.prerelease,channelFor(tag)==='beta');
+      return release={...body,id:42,assets:[]};
+    }
+    if(path.startsWith('/releases/42/assets?name=')&&method==='POST') {
+      const name=path.split('=')[1];
+      release.assets.push({name,state:'uploaded',size:body.length,digest:'sha256:'+(fault==='changed'?'bad':digest(body))});
+      return;
+    }
+    if(path==='/releases/42'&&method==='GET')return release;
+    if(path==='/releases/42'&&method==='PATCH') {
+      equal(body.make_latest,channelFor(tag)==='beta'?'false':'true');
+      Object.assign(release,body);
+      return release;
+    }
+    throw Error('Unexpected request');
+  };
+  return {params:{tag,sha,assets,request},calls};
+}
+
+test('only a verified new draft can be published and the public release is read back',async()=>{
+  const {params,calls}=fakeGitHub();
+  await publishDraft(params);
+  deepEqual(calls.slice(-4),['GET /releases/42','GET /commits/refs/tags/'+tag,'PATCH /releases/42','GET /releases/42']);
+});
+test('duplicate releases, moved tags and mismatched GitHub digests stop publication',async()=>{
+  for(const [fault,expected] of [['exists',/EXISTS/],['moved',/TAG_MOVED/],['changed',/REMOTE_ASSET/]]){
+    const {params,calls}=fakeGitHub(fault);
+    await rejects(publishDraft(params),expected);
+    equal(calls.includes('PATCH /releases/42'),false);
+    if(fault==='exists')equal(calls.some(c=>c.startsWith('POST')),false);
+  }
+});

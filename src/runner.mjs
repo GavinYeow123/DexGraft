@@ -12,7 +12,7 @@ import {PriceFeed} from './price-feed.mjs';
 import {priceOverview,priceSnapshot} from './cost.mjs';
 import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
-import { checkedSettings, readSettings, saveSettings, VERSION } from './settings.mjs';
+import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader } from './quota-reader.mjs';
 import { ChildReader } from './children.mjs';
@@ -157,7 +157,7 @@ export class ReleaseController {
   constructor(call=async args=>(await import('./lifecycle.mjs')).desktopAction(args),now=Date.now()) {
     this.call=call;
     this.next=now+15_000;
-    this.state={current:VERSION,installed:VERSION,status:'idle'};
+    this.state={current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,status:'idle'};
     this.revision=0;
     this.sent=-1;
     this.generation=0;
@@ -175,7 +175,7 @@ export class ReleaseController {
     this.revision++;
     const generation=this.generation;
     this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress})).then(data=>{
-      this.state={...data,current:VERSION};
+      this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION};
     }).catch(e=>{
       this.state={...this.state,status:'error',error:reason(e)};
     }).finally(()=>{
@@ -209,7 +209,8 @@ export class ReleaseController {
       const intent=['install','rollback'].includes(action);
       const expected=intent?this.state[action==='install'?'downloaded':'previous']:undefined;
       const currentView=request.basis===this.sent && this.sent===this.revision;
-      if (valid && (!(latest || intent) || currentView) && (!latest || (this.state.available && this.state.latest)) &&
+      if (valid && (!(latest || intent) || currentView) &&
+          (!latest || (this.state.available && this.state.latest && !this.state.manualOnly && !this.state.pending)) &&
           (!intent || expected && !this.state.pending))
         this.run(action,latest?this.state.latest:value,ticket,expected);
       else {

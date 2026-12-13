@@ -18,7 +18,8 @@ function createReleaseUI(body) {
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
     !box.hidden && box.checkVisibility() && !document.hidden;
   let serial=0, pending=null, ask=null, loaded=false, basis=-1;
-  let info={current:options.version,installed:options.version,autoCheck:true,channel:'stable'};
+  let info={current:options.productVersion,installed:options.productVersion,
+    adapterCurrent:options.version,adapterInstalled:options.version,autoCheck:true,channel:'stable'};
   function button(parent,key,title,act) {
     const b=element(parent,'button','pt-release-'+key,title);
     b.onclick=e=>{
@@ -29,13 +30,15 @@ function createReleaseUI(body) {
     return b;
   }
   const check=button(header,'check',tr('检查更新'),()=>send('check'));
-  const versions=element(box,'div','pt-release-versions');
-  const values=new Map();
-  for (const [k,title] of [['current',tr('运行中的适配器')],['installed',tr('已安装的适配器')],['latest',tr('最新适配器')]]) {
-    const cell=element(versions,'div');
+  function field(parent,key,title) {
+    const cell=element(parent,'div');
     element(cell,'span',null,title);
-    values.set(k,element(cell,'strong','pt-release-'+k));
+    return element(cell,'strong','pt-release-'+key);
   }
+  const versions=element(box,'div','pt-release-versions');
+  const distribution=field(versions,'distribution',tr('本机安装'));
+  const latest=field(versions,'latest',tr('最新版本'));
+  const kind=field(versions,'kind',tr('更新方式'));
   const message=element(box,'div','pt-release-message');
   message.setAttribute('role','status');
   const progress=element(box,'progress','pt-release-progress');
@@ -59,6 +62,12 @@ function createReleaseUI(body) {
   const notes=element(box,'details','pt-release-notes');
   const summary=element(notes,'summary',null,tr('更新日志'));
   const description=element(notes,'div');
+  const technical=element(box,'details','pt-release-technical');
+  element(technical,'summary',null,tr('适配器详情'));
+  const adapters=element(technical,'div','pt-release-versions');
+  const values=new Map();
+  for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
+                              ['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
   const list=element(box,'div','pt-option-list');
   function row(key,name,caption) {
     const label=element(list,'label','option');
@@ -83,7 +92,7 @@ function createReleaseUI(body) {
   element(channel,'option',null,tr('稳定版 Stable')).value='stable';
   element(channel,'option',null,tr('测试版 Beta')).value='beta';
   for (const entry of policy) row(...entry);
-  element(box,'div','pt-release-foot',tr('此处仅管理适配器更新。升级 DexGraft 请使用完整安装器或新的便携包。更新选项单独保存在本机，不包含在偏好导出中。'));
+  element(box,'div','pt-release-foot',tr('DexGraft 会从 GitHub 获取更新，校验签名和文件完整性。更新选项单独保存在本机，不包含在偏好导出中。'));
   const target=action=>action==='rollback'?info.previous:info.downloaded;
   function cancel() {ask=null;confirmation.hidden=true;}
   function requestConfirm(action) {
@@ -106,7 +115,7 @@ function createReleaseUI(body) {
   function failure(code) {
     if (code==='UPDATE_NATIVE_REQUIRED') return tr('此版本需要新的安装器，原安装保持不变。');
     if (/STATE_CHANGED|UPDATE_CHANGED|RESTART_REQUIRED/.test(code)) return tr('版本状态已变化，请重新打开本页核对。');
-    if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY/.test(code)) return tr('更新包未通过验证，已停止安装。');
+    if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY|MANIFEST|INTEGRITY/.test(code)) return tr('更新包未通过验证，已停止安装。');
     if (/RATE_LIMIT|HTTP_(403|429)/.test(code)) return tr('GitHub 限制了访问，请稍后重试。');
     if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS|PROXY/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
     if (/LOCK|BUSY/.test(code)) return tr('另一项维护操作正在进行，请稍后重试。');
@@ -117,7 +126,7 @@ function createReleaseUI(body) {
     const busy=info.busy || pending?.action;
     const error=info.status==='error' || !!info.error;
     const configured=info.status!=='unconfigured';
-    const canDownload=info.available && info.latest && !info.pending && configured;
+    const canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly;
     const waiting=info.pending || (info.current!==info.installed && info.installed);
     const stillDownloading=busy==='download' || (busy==='auto' && info.total>0);
     let label=tr('尚未检查'), explanation='';
@@ -139,6 +148,9 @@ function createReleaseUI(body) {
     } else if (info.downloaded) {
       label=tr('已下载并验证');
       explanation=tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
+    } else if (info.manualOnly && info.latest && info.status!=='current') {
+      label=tr('需手动更新');
+      explanation=tr('这个版本没有可验证的签名清单。请前往 GitHub Releases 手动获取安装包，或等待下一次签名发布。');
     } else if (canDownload) {
       label=tr('有新版本');
       if (info.ignored===info.latest) explanation=tr`已忽略 ${info.latest} 的自动提醒，仍可手动下载。`;
@@ -147,13 +159,24 @@ function createReleaseUI(body) {
     else if (info.status==='current') label=tr('已是最新版本');
     status.textContent=label;
     status.dataset.state=error?'error':!configured?'muted':waiting || info.downloaded?'ok':canDownload?'new':'muted';
+    if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='BOOT_REVERTED')
+      explanation=tr('上次更新启动未确认，已恢复上一版。');
+    if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
+      explanation=tr('上次更新验证或切换失败，已保留原版本。');
     message.hidden=!explanation;
     message.textContent=explanation;
     message.classList.toggle('error',error);
     check.textContent=busy && ['check','auto'].includes(busy)?tr('正在检查…'):tr('检查更新');
+    distribution.textContent=info.distribution==='setup'?tr('安装版'):info.distribution==='portable'?tr('便携版'):'—';
+    latest.textContent=info.latest?'v'+info.latest:'—';
+    kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
+      info.kind==='full'?tr('完整更新包'):'—';
     for (const [k,v] of values) v.textContent=info[k]?'v'+info[k]:'—';
     const mark=Date.parse(info.checkedAt);
     stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
+    const published=Date.parse(info.publishedAt);
+    if (info.latest && Number.isFinite(published))
+      stamps.textContent+='  ·  '+tr`发布于 ${new Date(published).toLocaleDateString(uiLocale)}`;
     progress.hidden=!stillDownloading;
     if (stillDownloading && info.total>0) {
       progress.max=info.total;
@@ -197,7 +220,7 @@ function createReleaseUI(body) {
     if (ask && (next.busy || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
     info=next;
     loaded=true;
-    const dot=info.notify && !info.pending;
+    const dot=info.notify && !info.pending && !info.manualOnly;
     categories.querySelector('[data-module="updates"]').classList.toggle('pt-has-release',dot);
     center?.badge?.(dot);
     if (!box.hidden) paint();
