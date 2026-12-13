@@ -13,7 +13,7 @@ $center=[IO.File]::ReadAllText((Join-Path $source 'Center.cs'))
 $center=$center.Replace('class Center:Form','partial class Center:Form')
 # The form reads its display scale in production. Here the harness supplies
 # each scale explicitly and excludes the entire shortcut detector.
-$center=$center -replace '(?s)   using\(var g=Graphics\.FromHwnd.+?\n   \}', '   zoom=TestScale;'
+$center=$center -replace '(?s)   using\(var g=Graphics\.FromHwnd.+?\n   \}', '   TopLevel=false;zoom=TestScale;'
 $center=$center -replace '(?s) void Detect\(\)\{.+?\n \}\r?\n void StartInstall',' void Detect(){throw new Exception("NO_PROBE");} void StartInstall'
 if ($center -match 'Process\.Start|ProcessStartInfo|GetTempPath|Graphics.FromHwnd') {throw 'Live boundary detected'}
 [IO.File]::WriteAllText((Join-Path $lab 'Center.cs'),$center,[Text.UTF8Encoding]::new($true))
@@ -140,7 +140,12 @@ partial class Center {
            view.TopLevel=false;
            view.FormBorderStyle=FormBorderStyle.None;
            host.Controls.Add(view);
-           host.ClientSize=view.ClientSize;
+           // WinForms clamps a top-level form to the runner's physical
+           // monitor. Reapply the full synthetic canvas only after parenting.
+           var canvas=new Size(view.D(704),view.D(562));
+           host.ClientSize=canvas;
+           view.ClientSize=canvas;
+           if(view.ClientSize!=canvas)throw new Exception("Unexpected fixture size: "+view.ClientSize);
            view.Visible=true;
            view.PerformLayout();view.TestSwitch();
          }
