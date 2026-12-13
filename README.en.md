@@ -1,40 +1,118 @@
 <p align="center">
-  <img src="docs/brand/hero.svg" alt="DexGraft — Graft new capabilities onto Codex." width="100%">
+  <img src="docs/brand/hero.svg" alt="DexGraft. Graft new capabilities onto Codex." width="100%">
 </p>
 
-<p align="center"><a href="README.md">简体中文</a> &nbsp; | &nbsp; <strong>English</strong></p>
+<p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-# DexGraft v1.0.0-beta
+# DexGraft
 
-DexGraft adds usage views and optional controls to the Codex desktop app. Open the overview from the native sidebar or check context, tokens and speed next to the composer. Turn individual modules off in Settings.
+**See your context. Understand your token usage.**
 
-**Unsigned Windows x64 public beta.** Testing used isolated automation. A live desktop acceptance pass was not performed. Enhanced startup opens a local debugging port that other programs on the machine may access. Local logs may contain chat text, and totals may span accounts. Read the [privacy notice](PRIVACY.md#privacy-and-local-data) first.
+DexGraft is an independent enhancement for the Codex desktop app. See context occupancy and turn-level speed beside the composer, explore token usage, cache reuse and model distribution from the native sidebar, and examine compaction history, model changes and quota trends.
 
-## Downloads
+**Windows x64 · v1.0.0-beta · MIT License · English / 简体中文**
 
-| File | Use |
+> [!WARNING]
+> **Public beta: Windows binaries are unsigned, live desktop acceptance testing is incomplete, and production automatic updates are disabled.** Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. Local logs may contain chat text; device-wide totals may span accounts. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
+
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">Report an issue</a></p>
+
+<p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png" alt="DexGraft sidebar and usage overview with heatmap, model distribution and token statistics; isolated demo" width="100%"></p>
+
+*Isolated demo with synthetic data, not live desktop acceptance testing. API costs are estimates, not actual bills. [Light theme](docs/showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)*
+
+## What DexGraft adds
+
+### 01 · Context at a glance, right beside the composer
+
+See the latest reported context occupancy and available turn-level speed metrics. Open the context ring for token and cache details; optionally explore estimated composition, context alerts and compaction history.
+
+![Context ring and turn-level speed beside the composer; isolated demo](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer.png)
+
+*Isolated demo, synthetic data. Open the ring for token details. Dynamic current-turn speed is an estimate, not per-request streaming throughput.* [Expanded details](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer-context.png) · [Compaction history](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png)
+
+### 02 · Make sense of your usage
+
+Open the overview from the native sidebar. Filter attributable records by time, model and effort level, and explore usage heatmaps, token totals, cache hit rates and model distribution. With cross-session permission, include verified sessions and subagents on this device. Eligible responses can be priced using standard text API rates for an estimate.
+
+<details>
+<summary>Watch the sidebar and heatmap demo (GIF)</summary>
+
+![Sidebar and heatmap demo](docs/showcase/v1.0.0-beta/demo/demo-overview.en-US.gif)
+
+*Recorded in an isolated environment with synthetic data; not an actual response-time demonstration.*
+</details>
+
+### 03 · What changes when you switch models?
+
+Compare observed cache hit rates, token counts and context snapshots before and after model or effort changes. Inspect settings history and explore estimated current-turn speed, previous-turn averages, time to first token and recent same-model timings.
+
+![Cache comparison around model and effort changes; isolated demo](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/model-cache.png)
+
+*Isolated demo, synthetic data. Observed differences do not establish that model switching caused cache loss. Turn timings include thinking, tools and waiting; they are not per-request streaming timings.* [Speed details](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png) · [Same-model history](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png)
+
+### 04 · Understand your quota pace
+
+Optionally enable account quota views for last-reported remaining percentages, reset times and available historical trends. Configure low-quota, reset and projected early weekly depletion alerts.
+
+![Account quota windows and history; isolated demo](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/quota.png)
+
+*Isolated demo, synthetic plan and quota data. Available windows vary by account. Projections are estimates; alerts are in-window only and do not increase quota. Local history may span accounts or have missing observations.* [Alert settings](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/quota-alerts.png)
+
+### 05 · Follow session and subagent usage
+
+Inspect current-session details, filter by date, model, effort and directory relationship, and preview or export JSON / CSV summaries. With the relevant permissions, separate verified main-session and subagent usage and inspect subagents' independent context windows.
+
+[Statistics](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/statistics.png) · [Subagents](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png) · [Export preview](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/statistics-export.png) (isolated demos, synthetic data)
+
+### 06 · Enable only what you need
+
+English and Simplified Chinese, light and dark views, and individually configurable modules. Cross-session access, context composition, online pricing and disk snapshots require separate permission and are not granted by default. Overview snapshots stay in memory by default; with cross-session permission, optional disk retention is 1, 7 or 30 days. Turning off statistics does not close the debugging port; fully quit the client and tray to do so.
+
+[Feature settings](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png) · [Privacy & data](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/privacy.png) (isolated demos, test preferences, not defaults)
+
+[Explore the complete curated gallery and demo videos →](docs/showcase.en.md)
+
+## Download and get started
+
+| Download | Choose this for |
 | --- | --- |
-| [Installer](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
-| [Portable ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Portable-x64.zip) | Extract into a separate, empty, writable folder. Read START-HERE.txt and run Launcher.exe |
-| [Source ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Source.zip) | Source, build tools, test fixtures and license files |
-| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/SHA256SUMS.txt) | Run `Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'` in PowerShell and compare the matching entry |
+| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
+| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
+| [Source ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
+| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/SHA256SUMS.txt) | Checking download integrity |
 
-[Release notes](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta) · [Startup and recovery](native/START-HERE.txt) · [Report an issue](https://github.com/GavinYeow123/DexGraft-Releases/issues)
+1. Check your environment: Windows x64, the Microsoft Store OpenAI.Codex desktop app after package checks, Windows PowerShell and .NET Framework 4.x. Both distributions include Node.js. Use a standard user account.
+2. Verify SHA-256 after downloading. Finish active tasks and fully quit the desktop app and tray. Choose setup or portable; do not merge installations. Keep system protections enabled if blocked.
+3. Open the enhanced entry (for portable, read `START-HERE.txt` and then run `Launcher.exe`). Open DexGraft from the sidebar or beside the composer, choose your language and review data permissions.
+4. Enable the modules you want, manage permissions and clear overview snapshots in Settings.
 
-## Getting started
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'
+```
 
-1. Run as a standard user. This build targets Windows x64 and the Microsoft Store OpenAI.Codex app after package checks. Windows PowerShell and .NET Framework 4.x are required. Node.js is included.
-2. Wait for active tasks and quit the desktop app and tray completely. Choose either setup or portable. Keep system protections enabled.
-3. Start the enhanced entry and open DexGraft in the sidebar or by the composer. Choose English or 简体中文 and confirm your data preferences. Cross-session access, composition estimates, online pricing and disk snapshots are separate opt-ins.
-4. Manage modules, export statistics or clear the overview cache in Settings. Snapshots stay in memory by default. Optional retention is 1, 7 or 30 days. Costs are estimates. Request streaming speed may be unavailable without reliable timing. Production automatic updates are disabled.
+Compare the result with the matching entry in `SHA256SUMS.txt`. A checksum checks integrity; it is not a substitute for a digital signature or system security protections.
 
-## Recovery
+[Release notes](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
 
-Use Maintenance for safe mode, shortcut restoration or uninstall. Fully quit the app and tray to close the debugging port. Restore shortcuts before removing a portable copy.
+## Before you try it
 
-The product version is 1.0.0-beta. The native file version is 0.15.0.6. Legacy shortcuts keep the name Codex Powertools and the adapter and registration retain 0.15.0. Full switches support only original R1 and this exact build. Never overwrite previews or merge program folders. After an interruption preserve all folders, records and locks. Reopen the same installer and choose **Verify and resume**. If only preparation was interrupted, follow the prompt to start the switch again.
+| Question | Answer |
+| --- | --- |
+| Is this an official plugin? | No. DexGraft is an independent third-party tool, unaffiliated with and not endorsed by OpenAI. It does not increase model capability or account quota. |
+| Are the numbers real-time and exact? | They use the latest available local reports, which may lag. Composition, dynamic turn speed, API costs and weekly quota projections are estimates. Missing data is not zero. |
+| Does it support the web app, macOS or remote sessions? | This beta targets only the verified Windows x64 Microsoft Store desktop app. Host layout or session-attribution changes may make features unavailable. |
+| What data does it access? | With basic permission, statistics may process log lines containing chat text. Additional permissions are separate, and shared directories may mix accounts. See the [privacy notice](PRIVACY.md#privacy-and-local-data) for network access, retention and clearing behavior. |
+| How can I exit or restore? | Use Maintenance for safe mode, shortcut restoration or uninstall. Restore shortcuts before removing a portable copy. Fully quit the client and tray to close the local debugging port. |
 
-## Building from source
+<details>
+<summary>Compatibility, legacy builds and recovery</summary>
+
+The product version is 1.0.0-beta. The native file version is 0.15.0.6. Legacy shortcuts keep the name Codex Powertools, and the adapter and uninstall registration retain 0.15.0. Full switches support only original R1 and this exact build. Never overwrite earlier previews or merge program folders. After an interruption preserve all folders, records and locks. Reopen the same installer and choose **Verify and resume**. If only preparation was interrupted, follow the prompt to start the switch again. Do not force quit or clear lock folders. See [START-HERE.txt](native/START-HERE.txt) for full instructions.
+</details>
+
+<details>
+<summary>Build from source and review</summary>
 
 Use Windows x64, PowerShell 7.7, Node.js 24.19.0 x64, .NET Framework 4.x and Chrome or Edge. The build verifies the Node executable digest. Extract the source ZIP into a fresh `work/source` directory and run from the root containing `scripts`. Keep Git metadata, installations and personal data out of the review copy.
 
@@ -43,14 +121,17 @@ pwsh -NoProfile -File scripts/build.ps1 -Destination ../build-beta
 pwsh -NoProfile -File scripts/review.ps1
 ```
 
-Review covers independent builds, extraction, synthetic browser tests, isolated installation checks and temporary signing tests. Historical checks require the matching archives and are marked as incomplete when absent. Never distribute test signing assets. Please redact reports. Do not upload chats, logs, credentials or installation folders.
+Review covers independent builds, extraction, synthetic browser tests, isolated installation checks and temporary signing tests. Historical checks require the matching archives and are marked as incomplete when absent. Never distribute test signing assets. Isolated testing is not live desktop acceptance.
+</details>
 
-## Acknowledgements
+## Join the beta
+
+Report entry compatibility, statistics, layout or maintenance issues via [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues). Include only your version, redacted error codes and reproduction steps. Do not upload logs, credentials, chats, private paths or installation folders. If DexGraft is useful to you, consider starring the repository.
+
+## Acknowledgements and license
 
 Thank you to WhiteBr1ck and the [agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) contributors. Their sidebar entry, usage panels and statistics displays informed the design of DexGraft. We also adapted speed sampling and outlier filtering rules, along with styles that keep live readings at a stable width. We retain the upstream [copyright notice and MIT license](licenses/agy-powertools-LICENSE.txt).
 
-DexGraft is an independent third-party project. It is not affiliated with or endorsed by OpenAI.
+Original DexGraft code is licensed under the [MIT License](LICENSE). Copyright © 2026 GavinYeow123. Third-party components retain their own terms and attribution. See [Third-party notices](THIRD_PARTY_NOTICES.md) and [Privacy](PRIVACY.md#privacy-and-local-data).
 
-## License and privacy
-
-Original DexGraft code is licensed under the [MIT License](LICENSE). Copyright © 2026 GavinYeow123. Third-party components retain their own terms and attribution. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI.
