@@ -15,11 +15,19 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 > [!WARNING]
 > **公开测试版：Windows 程序未签名，尚未完成真实客户端集中验收，生产自动更新未启用。** 增强启动会开放本机调试端口，同机程序可能读取或控制页面；本地日志可能含有对话正文，设备汇总可能跨账号。请仅在可信设备上使用，先阅读[隐私说明](PRIVACY.md)，保持系统安全防护开启。
 
+<p align="center">
+  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><img alt="下载 Windows Beta (v1.0.0-beta.1)" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Beta%20.1-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+</p>
+
 <p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">反馈问题</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png" alt="DexGraft 侧栏与用量概览：热力图、模型分布和 Token 统计，隔离演示" width="100%"></p>
 
 *隔离演示，数据为模拟样本；API 费用为估算，并非实际账单。画面不代表真机验收。 [浅色主题](docs/showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png)*
+
+当前下载为 **v1.0.0-beta.1**（更新后恢复增强）。图册及动图采集自原始 **v1.0.0-beta** 隔离环境，并非真机验收或新增恢复流程的验证证据。
 
 ## 核心功能
 
@@ -27,9 +35,9 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 
 圆环展示最近上报的窗口占用，速度读数展示可用的轮级指标。点开圆环查看 Token 与缓存明细；可选构成分析、上下文占用提醒及压缩记录。
 
-![输入框旁的上下文圆环及轮级速度，隔离演示](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer.png)
+![展开后的上下文圆环：构成估算、Token 与缓存明细，隔离演示](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer-context.png)
 
-*隔离演示，模拟数据；Token 明细需展开。本轮动态均速为估算，并非独立请求的流式速度。* [展开明细](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer-context.png) · [压缩分析](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png)
+*隔离演示，模拟数据；构成分类为估算，需另行授权。本轮动态均速为估算，并非独立请求的流式速度。* [收起时的输入框](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer.png) · [压缩分析](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png)
 
 ### 02 · 用量不再是一串孤立的数字
 
@@ -62,6 +70,10 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 ### 05 · 并行任务与每个会话的用量
 
 查看当前会话的统计明细，按日期、模型、档位及目录关系筛选，预览并导出 JSON / CSV 汇总。另行允许相应数据访问后，可区分已核实的主会话和子智能体用量，查看子智能体独立上下文。
+
+<p align="center"><a href="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png"><img src="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png" alt="子智能体独立上下文窗口，模拟数据" width="336"></a></p>
+
+*隔离演示，模拟数据。可核实子智能体的独立窗口不计入主窗口，需相应额外授权。*
 
 [统计明细](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics.png) · [子智能体](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png) · [导出预览](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics-export.png)（均为隔离演示，模拟数据）
 
@@ -141,6 +153,8 @@ pwsh -NoProfile -File scripts/review.ps1
 ## 参与 Beta 测试
 
 欢迎通过 [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues) 反馈入口兼容性、统计口径、布局或维护问题。请仅提供版本、脱敏的错误代码与复现步骤；不要上传日志、令牌、对话、私人路径或安装目录。若项目对你有帮助，欢迎 Star。
+
+普通问题请使用 [缺陷、兼容性或功能建议模板](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose)；疑似漏洞或敏感数据暴露请按 [安全报告指南](SECURITY.md) 非公开反馈。下一步重点见 [路线图](docs/roadmap.zh-CN.md)，不代表交付承诺。
 
 ## 致谢与许可
 

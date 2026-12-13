@@ -4,6 +4,8 @@
 
 > Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences, not live desktop acceptance. Setup and maintenance views are built-in previews; no installation or recovery was performed. The Windows x64 beta is unsigned and production updates are disabled. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
 
+**Version note:** Screenshots and demos are from v1.0.0-beta. The current download is v1.0.0-beta.1, which adds update recovery; the old previews do not verify this new workflow.
+
 ## Dark interface
 
 ### 01 · Usage overview
@@ -30,29 +32,19 @@
 
 *Isolated demo, synthetic data. Open the ring for token, cache and context-window details.*
 
-### 05 · Context composition
+### Context composition & compaction
 
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/context.png)
+| 05 · Context composition | 06 · Compaction history |
+| :---: | :---: |
+| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/context.png" alt="05 · Context composition" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/context.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png" alt="06 · Compaction history" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png) |
+| Isolated demo, synthetic data. Category values are estimates as shares of the full window and require separate permission. | Isolated demo, synthetic data. Comparable before/after reports; the difference may include intervening input and is not guaranteed savings. |
 
-*Isolated demo, synthetic data. Category values are estimates as shares of the full window and require separate permission.*
+### Turn timing & model history
 
-### 06 · Compaction history
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png)
-
-*Isolated demo, synthetic data. Comparable before/after reports; the difference may include intervening input and is not guaranteed savings.*
-
-### 07 · Turn speed and time to first token
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png)
-
-*Isolated demo, synthetic data. Full-turn averages include thinking, tools and waiting; dynamic turn speed is estimated. Independent request-level streaming timings are unavailable.*
-
-### 08 · Recent same-model history
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png)
-
-*Isolated demo, synthetic data. Valid samples and percentiles depend on coverage; sample values are not performance benchmarks.*
+| 07 · Turn speed and time to first token | 08 · Recent same-model history |
+| :---: | :---: |
+| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png" alt="07 · Turn speed and time to first token" width="265">](showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png" alt="08 · Recent same-model history" width="265">](showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png) |
+| Isolated demo, synthetic data. Full-turn averages include thinking, tools and waiting; dynamic turn speed is estimated. Independent request-level streaming timings are unavailable. | Isolated demo, synthetic data. Valid samples and percentiles depend on coverage; sample values are not performance benchmarks. |
 
 ### 09 · Model and effort changes
 
@@ -84,17 +76,12 @@
 
 *Isolated demo, synthetic data. Preview JSON / CSV summaries. Review dates, model names and usage before sharing.*
 
-### 14 · Subagents
+### Subagents & modular settings
 
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png)
-
-*Isolated demo, synthetic data. Separate context windows and attributable usage, with relevant permissions. Independent context is not added to the main window.*
-
-### 15 · Modular settings
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png)
-
-*Isolated demo, test preferences. Test preferences, not defaults.*
+| 14 · Subagents | 15 · Modular settings |
+| :---: | :---: |
+| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png" alt="14 · Subagents" width="235">](showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png" alt="15 · Modular settings" width="430">](showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png) |
+| Isolated demo, synthetic data. Separate context windows and attributable usage, with relevant permissions. Independent context is not added to the main window. | Isolated demo, test preferences. Test preferences, not defaults. |
 
 ### 16 · Privacy & data
 
@@ -104,7 +91,9 @@
 
 ## Selected light-theme views
 
-[Usage overview](showcase/v1.0.0-beta/screenshots/en-US/light/hero.png) · Isolated demo, synthetic data. 30-day overview, heatmap and model distribution; API cost estimates use standard text rates and are not actual bills.
+![Light theme usage overview](showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)
+
+*Isolated demo, synthetic data. 30-day overview, heatmap and model distribution; API cost estimates use standard text rates and are not actual bills.*
 
 [Composer indicators](showcase/v1.0.0-beta/screenshots/en-US/light/composer.png) · Isolated demo, synthetic data. Latest reported context occupancy, turn-level speed and quota entry; not live per-character token counting.
 
@@ -112,17 +101,12 @@
 
 ## Setup and maintenance previews
 
-### Setup
+### Setup & Maintenance
 
-[View native preview](showcase/v1.0.0-beta/screenshots/en-US/light/installer.png)
-
-*Built-in distribution preview. Per-user setup and startup options; no installation was performed.*
-
-### Maintenance
-
-[View native preview](showcase/v1.0.0-beta/screenshots/en-US/light/maintenance.png)
-
-*Built-in distribution preview. Status, repair and restoration entries; status and checks are built-in examples.*
+| Setup | Maintenance |
+| :---: | :---: |
+| [<img src="showcase/v1.0.0-beta/screenshots/en-US/light/installer.png" alt="Setup" width="345">](showcase/v1.0.0-beta/screenshots/en-US/light/installer.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/light/maintenance.png" alt="Maintenance" width="345">](showcase/v1.0.0-beta/screenshots/en-US/light/maintenance.png) |
+| Built-in distribution preview. Per-user setup and startup options; no installation was performed. | Built-in distribution preview. Status, repair and restoration entries; status and checks are built-in examples. |
 
 ### Interrupted switch
 

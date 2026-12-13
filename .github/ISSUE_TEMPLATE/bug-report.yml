@@ -1,0 +1,93 @@
+name: Bug report / 缺陷反馈
+description: Report a reproducible non-sensitive bug / 反馈可复现的普通异常
+title: '[Bug] '
+body:
+- type: markdown
+  attributes:
+    value: '**Public report / 公开反馈。** Do not include logs, chats, credentials, account details, local paths, or installation folders. 请勿上传日志、对话、凭据、账号信息、私人路径或安装目录。
+      For security or privacy exposure, use [SECURITY.md](https://github.com/GavinYeow123/DexGraft-Releases/blob/main/SECURITY.md) instead. 疑似漏洞或隐私暴露请非公开报告。'
+- type: input
+  id: dexgraft
+  attributes:
+    label: DexGraft version / DexGraft 版本
+    description: Enter the product version, not only the native file version. 请填写产品版本。
+    placeholder: v1.0.0-beta.1
+  validations:
+    required: true
+- type: input
+  id: codex
+  attributes:
+    label: Codex desktop version / 客户端版本
+    description: Microsoft Store package version; version only, no paths or account details. 仅填写客户端版本。
+    placeholder: 26.1209.5187.0
+  validations:
+    required: true
+- type: input
+  id: windows
+  attributes:
+    label: Windows version / 系统版本
+    description: Version/build and x64 architecture only; no device names. 仅版本及架构。
+    placeholder: Windows 11 x64
+  validations:
+    required: true
+- type: dropdown
+  id: distribution
+  attributes:
+    label: Distribution / 安装方式
+    options:
+    - Setup EXE / 安装版
+    - Portable ZIP / 便携版
+    - Unknown / 不确定
+  validations:
+    required: true
+- type: dropdown
+  id: module
+  attributes:
+    label: Area / 涉及模块
+    options:
+    - Composer / 输入框
+    - Overview / 概览
+    - Context & compaction / 上下文与压缩
+    - Speed & model cache / 速度与缓存
+    - Quota / 额度
+    - Subagents & export / 子智能体与导出
+    - Settings / 设置
+    - Setup & Maintenance / 安装与维护
+    - Other / 其他
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce / 复现步骤
+    description: Use a synthetic or redacted session; describe enabled features or permissions without private values. 使用模拟或脱敏会话；可说明模块及权限状态。
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected result / 预期表现
+    description: What did you expect?
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: Actual result / 实际表现
+    description: Describe the issue; include redacted error code if available. 不要贴原始日志。
+  validations:
+    required: true
+- type: textarea
+  id: extra
+  attributes:
+    label: Additional notes / 补充信息
+    description: Optional redacted screenshot or timing context. 仅可提交脱敏截图。
+  validations:
+    required: false
+- type: checkboxes
+  id: redaction
+  attributes:
+    label: Before posting / 提交前确认
+    options:
+    - label: I removed sensitive information and this is not a private security report. 已脱敏，且此反馈不涉及需非公开报告的安全问题。
+      required: true

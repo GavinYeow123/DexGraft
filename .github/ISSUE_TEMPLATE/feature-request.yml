@@ -1,0 +1,44 @@
+name: Feature request / 功能建议
+description: Suggest a workflow improvement / 提出工作流改进建议
+title: '[Feature] '
+body:
+- type: markdown
+  attributes:
+    value: '**Public report / 公开反馈。** Do not include logs, chats, credentials, account details, local paths, or installation folders. 请勿上传日志、对话、凭据、账号信息、私人路径或安装目录。
+      For security or privacy exposure, use [SECURITY.md](https://github.com/GavinYeow123/DexGraft-Releases/blob/main/SECURITY.md) instead. 疑似漏洞或隐私暴露请非公开报告。'
+- type: textarea
+  id: problem
+  attributes:
+    label: Current problem / 使用痛点
+    description: Describe what you are trying to do, without private project details. 描述目标，不含私人项目细节。
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: Proposed improvement / 建议方案
+    description: What behavior would help? 希望如何改进？
+  validations:
+    required: true
+- type: textarea
+  id: alternatives
+  attributes:
+    label: Alternatives / 替代方案
+    description: Optional alternatives or trade-offs. 可选。
+  validations:
+    required: false
+- type: input
+  id: version
+  attributes:
+    label: Version tried / 使用版本
+    description: Optional / 可选
+    placeholder: v1.0.0-beta.1
+  validations:
+    required: false
+- type: checkboxes
+  id: redaction
+  attributes:
+    label: Before posting / 提交前确认
+    options:
+    - label: I removed sensitive information and this is not a private security report. 已脱敏，且此反馈不涉及需非公开报告的安全问题。
+      required: true
