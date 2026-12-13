@@ -2,6 +2,7 @@
 import {generateKeyPairSync} from 'node:crypto';
 import {mkdtemp,readFile,writeFile,cp,rm,mkdir,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ import {payloadPath} from '../src/product-release.mjs';
 
 const build=resolve(process.argv[2]);
 const {execute}=await import(pathToFileURL(join(build,'portable','bootstrap','controller.mjs')));
-const dir=await mkdtemp(join(tmpdir(),'dg-bundle-'));
+const dir=await mkdtemp(join(await realpath(tmpdir()),'dg-bundle-'));
 const {publicKey,privateKey}=generateKeyPairSync('ed25519');
 const tag='v'+PRODUCT_VERSION;
 const prefix='DexGraft-'+PRODUCT_VERSION;

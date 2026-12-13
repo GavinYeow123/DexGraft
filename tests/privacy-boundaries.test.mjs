@@ -402,7 +402,7 @@ test('quota reports require a valid grant and the same cycle after the asynchron
 });
 
 test('the runner preserves a replaced active lock on exit or stale-lock repair',
-  {skip:process.platform!=='win32',timeout:30000},async t=>{
+  {skip:process.platform!=='win32',timeout:120000},async t=>{
   const {src,root,rt}=await adapter(t);
   const marker=join(rt,'active.lock'),safe=join(rt,'SAFE');
   const script=[
@@ -426,8 +426,12 @@ test('the runner preserves a replaced active lock on exit or stale-lock repair',
       await writeFile(safe,'');
     }
     const result=spawnSync(process.execPath,[join(src,'runner.mjs'),mode],{
-      cwd:root,windowsHide:true,timeout:12000,encoding:'utf8',
-      env:{SystemRoot:process.env.SystemRoot,CODEX_HOME:root,TMP:root,TEMP:root,SIM:mode}
+      // enable performs two consecutive Windows probes, each bounded to 20s.
+      // Preserve basic OS discovery for Windows PowerShell without user state.
+      cwd:root,windowsHide:true,timeout:50000,encoding:'utf8',
+      env:{SystemRoot:process.env.SystemRoot,WINDIR:process.env.SystemRoot,
+        PATH:join(process.env.SystemRoot,'System32'),USERPROFILE:root,LOCALAPPDATA:root,APPDATA:root,
+        CODEX_HOME:root,TMP:root,TEMP:root,SIM:mode}
     });
     assert.ifError(result.error);
     assert.equal(result.status,2);

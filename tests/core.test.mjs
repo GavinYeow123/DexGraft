@@ -273,9 +273,9 @@ test('Windows preflight checks identity, capabilities and CLI provenance indepen
 
 test('Silent launcher restricts arguments and propagates the synthetic runner exit status',
   {skip:process.platform!=='win32'},async t=>{
-    const {copyFile,readFile,rm}=await import('node:fs/promises');
+    const {copyFile,readFile,realpath,rm}=await import('node:fs/promises');
     const {spawnSync}=await import('node:child_process');
-    const dir=await mkdtemp(join(tmpdir(),'powertools launcher '));
+    const dir=await mkdtemp(join(await realpath(tmpdir()),'powertools launcher '));
     t.after(async()=>{
       for(const file of ['modes','Silent.vbs','src/silent.ps1','src/runner.mjs','nodejs/node.exe']) {
         await rm(join(dir,file),{force:true});
@@ -293,21 +293,36 @@ test('Silent launcher restricts arguments and propagates the synthetic runner ex
     const {createHash}=await import('node:crypto');
     const hash=async file=>createHash('sha256').update(await readFile(file)).digest('hex');
     assert.equal(await hash(node),await hash(process.execPath));
-    const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.toLowerCase()!=='programfiles'));
-    for(const path of ['Silent.vbs','src/silent.ps1']) {
-      await copyFile(new URL('../'+path,import.meta.url),join(dir,path));
-    }
+    // Smoke-test the exact copy first. A Windows runner may need to scan a new
+    // executable on first launch. Do not confuse that with the VBS contract.
+    const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!['programfiles','node_options','node_path'].includes(k.toLowerCase())));
+    childEnv.DEXGRAFT_FIXTURE_ROOT=dir;
+    const probe=spawnSync(node,['--version'],{cwd:dir,windowsHide:true,timeout:45000,encoding:'utf8',env:childEnv});
+    assert.ifError(probe.error);
+    assert.equal(probe.status,0,probe.stderr);
+    assert.equal(probe.stdout.trim(),process.version);
+    // Windows can reconstruct ProgramFiles when starting cscript, silently
+    // substituting a machine-wide Node. Redirect this one lookup only in the
+    // disposable fixture, preserving argument handling and exit propagation.
+    const vbs=await readFile(new URL('../Silent.vbs',import.meta.url),'utf8');
+    assert.equal(vbs.split('%ProgramFiles%').length,2);
+    assert.ok(vbs.includes('shell.ExpandEnvironmentStrings("%ProgramFiles%") & "\\nodejs\\node.exe"'));
+    const local=vbs.replace('%ProgramFiles%','%DEXGRAFT_FIXTURE_ROOT%');
+    assert.equal(local.replace('%DEXGRAFT_FIXTURE_ROOT%','%ProgramFiles%'),vbs);
+    await writeFile(join(dir,'Silent.vbs'),local);
+    await copyFile(new URL('../src/silent.ps1',import.meta.url),join(dir,'src','silent.ps1'));
     const source=await readFile(join(dir,'src','silent.ps1'));
     assert.equal(source.subarray(0,3).toString('hex'),'efbbbf');
     await writeFile(join(dir,'src','runner.mjs'),`
-      import {appendFileSync} from 'node:fs';
+      import {appendFileSync,realpathSync} from 'node:fs';
+      if (realpathSync(process.execPath)!==realpathSync('nodejs/node.exe')) process.exit(2);
       appendFileSync('modes',process.argv.slice(2).join(' ')+'\\n');
       if(process.env.FIXTURE_FAILURE==='1') process.exitCode=2;
     `);
     const host=join(process.env.SystemRoot,'System32','cscript.exe');
     function run(args,fail=false) {
-      const result=spawnSync(host,['//B','//Nologo',join(dir,'Silent.vbs'),...args],{
-        cwd:dir,windowsHide:true,timeout:10000,env:{...childEnv,ProgramFiles:dir,FIXTURE_FAILURE:fail?'1':'0'}
+      const result=spawnSync(host,['//B','//Nologo','//T:40',join(dir,'Silent.vbs'),...args],{
+        cwd:dir,windowsHide:true,timeout:45000,env:{...childEnv,FIXTURE_FAILURE:fail?'1':'0'}
       });
       assert.ifError(result.error);
       return result.status;

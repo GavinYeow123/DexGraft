@@ -3,6 +3,7 @@
 import {mkdtemp,mkdir,readFile,readdir,writeFile,rm} from 'node:fs/promises';
 import {resolve,join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
+import {realpath} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {deepStrictEqual,equal,match,ok} from 'node:assert';
@@ -12,7 +13,7 @@ import {createHash} from 'node:crypto';
 const run=promisify(execFile);
 const build=resolve(process.argv[2]);
 // Leave room for long rollback names and backup hashes in the .NET fixture.
-const tmp=await mkdtemp(join(tmpdir(),'dg-test-'));
+const tmp=await mkdtemp(join(await realpath(tmpdir()),'dg-test-'));
 const base='DexGraft-1.0.0-beta.3';
 const archive=join(build,base+'-Portable-x64.zip'),exe=join(build,base+'-Setup-x64.exe');
 const testDir=join(tmp,'新 用户 & 便携版'),unzip=join(tmp,'portable');

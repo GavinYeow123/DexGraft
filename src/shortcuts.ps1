@@ -181,8 +181,23 @@ function Save-LinkBlob([string]$p,[string]$sha) {
 function Test-ManagedLink([string]$p,[string]$kind) {
     $target=if ($kind -eq 'maintenance') { $maintenance } else { $launcher }
     $arg=if ($kind -eq 'plain') { '--plain' } else { '' }
-    $v=$shell.CreateShortcut($p)
-    return ($v.TargetPath -eq $target -and $v.Arguments -eq $arg -and
+    # WScript can treat a valid .lnk outside the ANSI code page as a new
+    # empty shortcut. Read Unicode paths without resolving or launching them.
+    if ($p -cmatch '[^\x00-\x7f]') {
+        $hash=Get-LinkHash $p
+        if (!$hash) { return $false }
+        $parent=Get-LinkRoot ([IO.Path]::GetDirectoryName($p))
+        $folder=(New-Object -ComObject Shell.Application).NameSpace($parent)
+        $item=$folder.ParseName([IO.Path]::GetFileName($p))
+        if (!$item.IsLink -or ![string]::Equals($item.Path,$p,[StringComparison]::OrdinalIgnoreCase)) { return $false }
+        $v=$item.GetLink
+        $actual=$v.Path
+        if ((Get-LinkHash $p) -cne $hash) { return $false }
+    } else {
+        $v=$shell.CreateShortcut($p)
+        $actual=$v.TargetPath
+    }
+    return ($actual -eq $target -and $v.Arguments -eq $arg -and
         $v.WorkingDirectory -eq $HomeDir -and $v.Description -eq "$marker ($kind)")
 }
 function New-ManagedLink([string]$kind,[string]$name,[string]$original,[string]$icon) {

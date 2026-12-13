@@ -1,5 +1,5 @@
 ﻿# No link is executed. Each call runs the shipped script against a fresh local profile.
-param([Parameter(Mandatory=$true)][string]$Lab)
+param([Parameter(Mandatory=$true)][string]$Lab,[switch]$Western)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $Lab=[IO.Path]::GetFullPath($Lab)
@@ -7,7 +7,12 @@ if ([IO.Path]::GetDirectoryName($Lab) -ne $PSScriptRoot -or [IO.Path]::GetFileNa
     ![IO.Directory]::Exists($Lab) -or [IO.Directory]::GetFileSystemEntries($Lab).Count -or
     ([IO.DirectoryInfo]::new($Lab).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'LAB_REQUIRED' }
 $scriptPath=Join-Path (Split-Path -Parent $PSScriptRoot) 'src\shortcuts.ps1'
-$labHome=Join-Path $Lab '安装目录 [A]'
+# WScript's shortcut setters use the local ANSI code page. Keep the
+# Unicode menu names everywhere and test both representable home layouts.
+$encoding=if ($Western) { [Text.Encoding]::GetEncoding(1252) } else { [Text.Encoding]::Default }
+$sample='安装目录旧版'
+$cjk=$encoding.GetString($encoding.GetBytes($sample)) -ceq $sample
+$labHome=Join-Path $Lab $(if ($cjk) { '安装目录 [A]' } else { 'Install dir [A]' })
 $desk=Join-Path $Lab 'Desktop'
 $pins=Join-Path $Lab 'TaskBar'
 $suiteMenu=Join-Path $Lab 'Programs\Codex Powertools'
@@ -62,7 +67,7 @@ $fakeHash=Get-LabHash $fake
 $extraHash=Get-LabHash $extra
 $pin=Join-Path $pins 'ChatGPT.lnk'
 [IO.File]::Copy($original,$pin)
-$old=Join-Path $Lab '旧版 Powertools'
+$old=Join-Path $Lab $(if ($cjk) { '旧版 Powertools' } else { 'Legacy Powertools' })
 $entry=Join-Path $desk 'ChatGPT - Powertools.lnk'
 $argument='"'+$old+'\Silent.vbs"'
 Add-LabShortcut $entry "$env:SystemRoot\System32\wscript.exe" $argument
@@ -86,8 +91,11 @@ Assert-Lab (![IO.File]::Exists($enhanced) -and (Get-LabHash $original) -eq $expe
 $r=Invoke-Lab apply
 Assert-Lab ($r.managed -eq 4 -and !$r.reuse -and !$r.login -and !$r.adapted) 'defaults'
 Assert-Lab ((Get-LabHash $original) -eq $expected -and ![IO.File]::Exists($start)) 'default leaves user links untouched'
-Assert-Lab ($ws.CreateShortcut("$suiteMenu\普通启动.lnk").Arguments -eq '--plain') 'plain'
-Assert-Lab ($ws.CreateShortcut("$suiteMenu\维护与更新.lnk").TargetPath -eq $maint) 'maintenance'
+$menu=(New-Object -ComObject Shell.Application).NameSpace($suiteMenu)
+$plain=$menu.ParseName('普通启动.lnk')
+$maintenance=$menu.ParseName('维护与更新.lnk')
+Assert-Lab ($plain.IsLink -and $plain.GetLink.Arguments -eq '--plain' -and $plain.GetLink.Path -eq $target) 'plain'
+Assert-Lab ($maintenance.IsLink -and $maintenance.GetLink.Path -eq $maint) 'maintenance'
 $r=Invoke-Lab apply -opt -boot
 Assert-Lab ($r.managed -eq 6 -and $r.reuse -and $r.login -and $r.adapted -eq 1) 'opt in'
 $adapted=Get-LabHash $original
@@ -144,4 +152,4 @@ Assert-Lab ((Get-LabHash $original) -eq $expected -and ![IO.File]::Exists($start
 Assert-Lab ((Get-LabHash $original) -eq $expected -and (Get-LabHash $pin) -eq $expected) 'byte exact restore'
 Assert-Lab ((Get-LabHash $fake) -eq $fakeHash -and (Get-LabHash $extra) -eq $extraHash) 'unknown links unchanged'
 Assert-Lab (![IO.File]::Exists($start) -and ![IO.File]::Exists($enhanced) -and [IO.File]::Exists("$suiteMenu\private.txt")) 'preserve additions'
-'PASS SHORTCUTS'
+"PASS SHORTCUTS ACP=$($encoding.CodePage) CJK=$cjk"

@@ -4,6 +4,7 @@ import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
 import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
+import {realpath} from 'node:fs/promises';
 import {gunzipSync} from 'node:zlib';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
@@ -146,7 +147,7 @@ export async function verifyDelivery(assets) {
   const notices='src/distribution-notices.mjs';
   requireBuild(files.get(notices)?.equals((await releaseDocuments(root)).comments),'NOTICES');
   files.delete(notices);
-  const stage=await mkdtemp(join(tmpdir(),'dg-publish-check-'));
+  const stage=await mkdtemp(join(await realpath(tmpdir()),'dg-publish-check-'));
   try {
     await extractProgram(stage,{zip:assets.get(portable),m});
     const tree=join(stage,'versions',adapter);

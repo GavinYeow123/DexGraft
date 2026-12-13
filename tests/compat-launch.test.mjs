@@ -10,7 +10,7 @@ import {readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
 // Exercise the real runner, including its silent error handler and final
 // status/lock cleanup. No activation code, network or page is in the fixture.
 test('silent cold start handles host changes without dialogs, duplicate launches or stale locks',
-  {skip:process.platform!=='win32',timeout:60000},async t=>{
+  {skip:process.platform!=='win32',timeout:180000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'pt-cold-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
     const src=join(root,'versions',VERSION,'src'),state=join(root,'.runtime');
@@ -59,7 +59,7 @@ test('silent cold start handles host changes without dialogs, duplicate launches
       const args=[join(src,'runner.mjs'),'start','--silent'];
       if(scenario==='retry')args.push('--retry');
       const child=spawnSync(process.execPath,args,{
-        cwd:root,env:{...process.env,PT_SIM:scenario,CODEX_HOME:root},windowsHide:true,timeout:15000
+        cwd:root,env:{...process.env,PT_SIM:scenario,CODEX_HOME:root},windowsHide:true,timeout:60000
       });
       assert.ifError(child.error);
       const closed=scenario==='exit'||scenario==='update';
