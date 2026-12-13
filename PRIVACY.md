@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.3 开发版。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.3。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -45,7 +45,7 @@
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
-| 软件更新 | 从 beta.3 开发版起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
+| 软件更新 | 从 beta.3起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
 
@@ -93,7 +93,7 @@ beta.3 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2 �
 
 ## Privacy and local data
 
-Windows x64 · v1.0.0-beta.3 development build · 13 December 2026
+Windows x64 · v1.0.0-beta.3 · 13 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -125,7 +125,7 @@ The overview can request prices from [OpenAI](https://developers.openai.com/api/
 
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
-The beta.3 development build adds software updates for both installed and portable copies. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
+Beta.3 adds software updates for both installed and portable copies. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 

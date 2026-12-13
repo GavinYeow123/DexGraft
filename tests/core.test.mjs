@@ -277,13 +277,23 @@ test('Silent launcher restricts arguments and propagates the synthetic runner ex
     const {spawnSync}=await import('node:child_process');
     const dir=await mkdtemp(join(tmpdir(),'powertools launcher '));
     t.after(async()=>{
-      for(const file of ['modes','Silent.vbs','src/silent.ps1','src/runner.mjs']) {
+      for(const file of ['modes','Silent.vbs','src/silent.ps1','src/runner.mjs','nodejs/node.exe']) {
         await rm(join(dir,file),{force:true});
       }
       await rmdir(join(dir,'src'));
+      await rmdir(join(dir,'nodejs'));
       await rmdir(dir);
     });
     await mkdir(join(dir,'src'));
+    await mkdir(join(dir,'nodejs'));
+    // setup-node installs into the runner tool cache. Supply exactly the test
+    // runtime to Silent.vbs without relying on a machine-wide Node install.
+    const node=join(dir,'nodejs','node.exe');
+    await copyFile(process.execPath,node);
+    const {createHash}=await import('node:crypto');
+    const hash=async file=>createHash('sha256').update(await readFile(file)).digest('hex');
+    assert.equal(await hash(node),await hash(process.execPath));
+    const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.toLowerCase()!=='programfiles'));
     for(const path of ['Silent.vbs','src/silent.ps1']) {
       await copyFile(new URL('../'+path,import.meta.url),join(dir,path));
     }
@@ -297,7 +307,7 @@ test('Silent launcher restricts arguments and propagates the synthetic runner ex
     const host=join(process.env.SystemRoot,'System32','cscript.exe');
     function run(args,fail=false) {
       const result=spawnSync(host,['//B','//Nologo',join(dir,'Silent.vbs'),...args],{
-        cwd:dir,windowsHide:true,timeout:10000,env:{...process.env,FIXTURE_FAILURE:fail?'1':'0'}
+        cwd:dir,windowsHide:true,timeout:10000,env:{...childEnv,ProgramFiles:dir,FIXTURE_FAILURE:fail?'1':'0'}
       });
       assert.ifError(result.error);
       return result.status;

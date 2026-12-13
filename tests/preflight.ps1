@@ -103,6 +103,31 @@ function Invoke-FixtureHost {
     param($commands,[string]$signatureKind='Store',[string]$arch='X64')
     Invoke-FixturePreflight '26.1209.5187.0' $knownFile $true -hostProbe -lines $commands -signature $signatureKind -architecture $arch
 }
+# GitHub's Windows VMs run elevated. Exercise the real refusal first. The
+# remaining cases need a synthetic standard-user identity for preflight only.
+$fixturePath = $null
+$simulation = $null
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if ((Invoke-FixturePreflight $knownPackage $knownFile) -cne 'USE_STANDARD_USER') {
+        throw 'EXPECTED_ADMIN_REFUSAL'
+    }
+    $source = [IO.File]::ReadAllText($entry)
+    $role = '([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
+    if ([regex]::Matches($source,[regex]::Escape($role)).Count -ne 1) { throw 'UNEXPECTED_ROLE_CHECK' }
+    $simulation = $source.Replace($role,'$Mode -ne ''preflight'' -or $fixtureFamily -ne $family')
+    $path = Join-Path ([IO.Path]::GetTempPath()) ('dexgraft-fixture-'+[guid]::NewGuid().ToString('N')+'.ps1')
+}
+try {
+    if ($simulation) {
+        $stream = [IO.File]::Open($path,'CreateNew','Write','None')
+        $fixturePath = $path
+        try {
+            $data = [Text.Encoding]::UTF8.GetBytes($simulation)
+            $stream.Write($data,0,$data.Length)
+        } finally { $stream.Dispose() }
+        $entry = $fixturePath
+    }
 [ordered]@{
     supported = Invoke-FixturePreflight $knownPackage $knownFile
     current = Invoke-FixturePreflight '26.1209.4107.0' $knownFile
@@ -147,3 +172,6 @@ function Invoke-FixtureHost {
     }
     restored = Invoke-FixturePreflight $knownPackage $knownFile
 } | ConvertTo-Json -Compress
+} finally {
+    if ($fixturePath) { [IO.File]::Delete($fixturePath) }
+}

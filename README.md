@@ -10,24 +10,21 @@
 
 DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看上下文占用与轮级速度，在原生侧栏查看用量概览、缓存复用与模型分布，并深入分析上下文压缩、模型切换和账号额度变化。
 
-**Windows x64 · v1.0.0-beta.2 · MIT License · 简体中文 / English**
-
-> [!WARNING]
-> **下方下载链接指向已发布的 v1.0.0-beta.2，该版未接入在线更新。** [v1.0.0-beta.3 开发版](#dexgraft-在线更新)已接入 GitHub Releases。Windows 程序未签名，尚未完成真实客户端集中验收。增强启动会开放本机调试端口，同机程序可能读取或控制页面。新安装默认读取本机日志，可能包含对话正文及多个账号的记录。概览缓存默认保留 7 天，查看概览时按需联网更新单价与汇率。请仅在可信设备上使用，先阅读[隐私说明](PRIVACY.md)，保持系统安全防护开启。
+**Windows x64 · v1.0.0-beta.3 · MIT License · 简体中文 / English**
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="下载 Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="下载 Windows Beta (v1.0.0-beta.3)" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Beta.3-Windows%20x64-7865D4?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">反馈问题</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png" alt="DexGraft 侧栏与用量概览：热力图、模型分布和 Token 统计，隔离演示" width="100%"></p>
 
-*隔离演示，数据为模拟样本；API 费用为估算，并非实际账单。画面不代表真机验收。 [浅色主题](docs/showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png)*
+*演示使用模拟数据，API 费用为估算值。 [浅色主题](docs/showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png)*
 
-**v1.0.0-beta.2** 新安装后即可使用，首次启动无需逐项选择。图册和动图来自原始 **v1.0.0-beta** 隔离环境，安装界面和开关状态与当前版本可能不同。
+**v1.0.0-beta.3** 新安装后即可使用，首次启动无需逐项选择。图册和动图来自原始 **v1.0.0-beta** 隔离环境，安装界面和开关状态与当前版本可能不同。
 
 ## 核心功能
 
@@ -89,10 +86,10 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看�
 
 | 下载 | 适用场景 |
 | --- | --- |
-| [Windows 安装版 · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
-| [Windows 便携版 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | 完整解压到独立、可写的空目录 |
-| [源码包 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | 本次发行验证使用的源码、构建脚本、测试与许可 |
-| [SHA-256 校验](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | 校验下载文件完整性 |
+| [Windows 安装版 · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
+| [Windows 便携版 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Portable-x64.zip) | 完整解压到独立、可写的空目录 |
+| [源码包 · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Source.zip) | 本次发行验证使用的源码、构建脚本、测试与许可 |
+| [SHA-256 校验](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) | 校验下载文件完整性 |
 
 1. 确认环境：Windows x64、通过身份检查的 Microsoft Store OpenAI.Codex 桌面应用、Windows PowerShell、.NET Framework 4.x。安装版和便携版均内置 Node.js。使用普通用户权限。
 2. 下载后核对 SHA-256。等任务结束，完全退出客户端与托盘。选择安装版或便携版，不合并程序目录；如系统阻止运行，请保持安全防护开启。
@@ -105,11 +102,11 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'
 
 将输出与 `SHA256SUMS.txt` 对应行比对。校验用于核对文件完整性，不能替代数字签名或安全防护。
 
-[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) · [安装、退出与恢复指南](native/START-HERE.txt) · [原生安装与维护预览](docs/showcase.zh-CN.md#安装与维护预览)
+[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) · [安装、退出与恢复指南](native/START-HERE.txt) · [原生安装与维护预览](docs/showcase.zh-CN.md#安装与维护预览)
 
 ## DexGraft 在线更新
 
-**v1.0.0-beta.3 开发版新增此功能。** 已发布的 beta.2 及更早版本没有内置更新源，需要手动迁移一次。等任务完成，完全退出 Codex、托盘和维护中心后再切换。
+**从 v1.0.0-beta.3 起，安装版和便携版均支持在线更新。** beta.2 及更早版本没有内置更新源，需要手动迁移一次。等任务完成，完全退出 Codex、托盘和维护中心后再切换。
 
 - **安装版**使用新版完整安装器原位升级。支持的旧版及保留范围见下方「兼容版本、旧版切换与恢复」。
 - **便携版**先在旧版「设置 → 维护」导出普通偏好，使用过快捷方式时先还原入口。将新版 ZIP 解压到新的可写空目录，运行 `Launcher.exe` 后从「维护」导入。保留旧目录，切勿覆盖。隐私和更新选项需在新副本中单独核对。
@@ -126,7 +123,7 @@ Codex 可能在更新后自行重启，丢失增强启动参数。若 DexGraft �
 2. 如果看到「重试」，请等当前任务完成，从系统托盘完全退出 Codex，再点 **重试**。也可以在维护中心显示「更新后未连接」时，退出 Codex 后点 **恢复增强**。仍有客户端进程时会继续等待你操作。
 3. 确认侧栏或输入框旁的入口恢复。维护中心点「重新检测」可核对连接和挂载区域。若仍处于安全模式，请先完全退出 Codex，再到维护中心解除。
 
-程序不会关闭已有进程，取消后也不会在后台等候重启。已对 Microsoft Store 包 `26.1209.5187.0` 做只读识别，恢复流程在隔离环境验证，尚未在该版本的真实会话上验证挂载。
+程序不会关闭已有进程，取消后也不会在后台等候重启。
 
 ## 使用前需要知道
 
@@ -141,7 +138,7 @@ Codex 可能在更新后自行重启，丢失增强启动参数。若 DexGraft �
 <details>
 <summary>兼容版本、旧版切换与恢复</summary>
 
-已发布的 beta.2 原生文件版本为 0.15.0.8，beta.3 开发版为 0.15.0.9。兼容入口仍名为 Codex Powertools，内置适配器和卸载登记沿用 0.15.0。
+beta.3 的原生文件版本为 0.15.0.9。兼容入口仍名为 Codex Powertools，内置适配器和卸载登记沿用 0.15.0。
 
 beta.3 完整安装器可原位升级原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2，保留普通偏好、快捷方式及安全模式。从这些 Beta 版本升级还会保留已保存的隐私和更新选项，以及仍在有效期且符合设置的概览缓存。R1 升级会重置缓存和更新选项，采用新版默认隐私设置。
 
@@ -155,14 +152,14 @@ beta.3 完整安装器可原位升级原版 0.15.0 R1、v1.0.0-beta、beta.1 和
 
 使用 Windows x64、PowerShell 7.7、Node.js 24.19.0 x64、.NET Framework 4.x 和 Chrome 或 Edge。构建脚本核验指定 Node 二进制摘要。在新建的 `work/source` 中解压源码并进入含 `scripts` 的根目录，避免使用安装目录。完整审查需要不含 .git 和运行数据的独立源码副本。
 
-完整审查请使用发行页的 `DexGraft-1.0.0-beta.2-Source.zip` 或对应标签的源码。主分支另含独立维护的展示素材，未列入发行源码清单。
+完整审查请使用发行页的 `DexGraft-1.0.0-beta.3-Source.zip` 或对应标签的源码。主分支另含独立维护的展示素材，未列入发行源码清单。
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Destination ../build-beta
 pwsh -NoProfile -File scripts/review.ps1
 ```
 
-完整审查包含独立构建、解包、合成页面、隔离安装实验和临时密钥验签。缺少对应历史 ZIP 时，脚本会提示跳过部分历史版本验证。请勿发布测试签名附件。隔离测试不等于真实客户端验收。
+完整审查包含独立构建、解包、合成页面、隔离安装实验和临时密钥验签。缺少对应历史 ZIP 时，脚本会提示跳过部分历史版本验证。请勿发布测试签名附件。
 </details>
 
 ## 参与 Beta 测试

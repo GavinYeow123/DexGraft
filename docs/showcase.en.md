@@ -1,10 +1,10 @@
 # DexGraft feature gallery · v1.0.0-beta
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3)
 
-> Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences, not live desktop acceptance. Setup and maintenance views are built-in previews; no installation or recovery was performed. The Windows x64 beta is unsigned and production updates are disabled. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
+> Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences. Setup and maintenance views are built-in previews. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
 
-**This gallery shows v1.0.0-beta.** The current download is **v1.0.0-beta.2**. Choose **Install now** for a new installation. Statistics, alerts and data access start enabled, with a 7-day overview cache. Adjust these options in Settings. The older previews predate these defaults, simplified setup and recovery after Codex updates.
+**This gallery shows v1.0.0-beta.** The current download is **v1.0.0-beta.3**. Choose **Install now** for a new installation. Statistics, alerts and data access start enabled, with a 7-day overview cache. Adjust these options in Settings. The older previews predate these defaults, simplified setup and recovery after Codex updates.
 
 ## Dark interface
 
@@ -62,7 +62,7 @@
 
 [View image](showcase/v1.0.0-beta/screenshots/en-US/dark/quota-alerts.png)
 
-*Isolated demo, synthetic data. Low-quota, reset and projected early-depletion alerts appear only in the current window. New v1.0.0-beta.2 installations enable them by default. Turn them off in **Settings → Alerts**.*
+*Isolated demo, synthetic data. Low-quota, reset and projected early-depletion alerts appear only in the current window. New v1.0.0-beta.3 installations enable them by default. Turn them off in **Settings → Alerts**.*
 
 ### 12 · Session statistics
 

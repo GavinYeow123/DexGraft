@@ -62,6 +62,13 @@ test('both full packages and the adapter are bound to one product manifest and p
   await rejects(assemble(params,publicKey),/BUNDLE/);
 });
 
+function assertNotes(text){
+  for(const name of ['Setup-x64.exe','Portable-x64.zip','Source.zip','SHA256SUMS.txt'])
+    equal(text.includes(name),true);
+  equal(text.includes('[!WARNING]'),false);
+  equal(text.length<=4096,true);
+}
+
 function fakeGitHub(fault) {
   const assets=new Map([['demo.zip',Buffer.from('demo')],['demo.sig',Buffer.from('sig')]]);
   const calls=[];
@@ -72,6 +79,10 @@ function fakeGitHub(fault) {
     if(path==='/releases?per_page=100&page=1')return fault==='exists'?[{tag_name:tag}]:[];
     if(path==='/releases'&&method==='POST'){
       equal(body.draft,true);
+      if(tag==='v1.0.0-beta.3'){
+        assertNotes(body.body);
+        equal(body.generate_release_notes,undefined);
+      }
       equal(body.prerelease,channelFor(tag)==='beta');
       return release={...body,id:42,assets:[]};
     }

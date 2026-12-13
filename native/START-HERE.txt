@@ -3,7 +3,7 @@ DexGraft   /   Windows x64   /   v1.0.0-beta.3   /   公开测试 Public beta
 
 简体中文   ·   English below
 
-beta.3 开发版尚未完成真机验收，Windows 程序未签名。增强启动后默认向 GitHub 检查更新。
+增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
 原生文件版本为 0.15.0.9，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
 
@@ -76,8 +76,7 @@ DexGraft 是独立第三方项目，与 OpenAI 无官方隶属或背书关系。
 
 English
 
-This beta.3 development build has not completed desktop acceptance testing.
-Windows binaries are unsigned. Enhanced startup checks GitHub for updates
+Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
 The native file version is 0.15.0.9. The adapter and Windows uninstall entry

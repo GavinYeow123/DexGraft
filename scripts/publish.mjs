@@ -193,8 +193,14 @@ export async function publishDraft({tag,sha,assets,request}) {
     }
     if(releases.length<100)break;
   }
+  // Show the same reviewed notes on GitHub and in the desktop updater.
+  const notes=await readFile(join(root,'docs','release-'+tag+'.md'),'utf8').catch(e=>{
+    if(e.code!=='ENOENT')throw e;
+    return '';
+  });
+  requireBuild(notes.length<=4096,'NOTES');
   const draft=await request('POST','/releases',{tag_name:tag,target_commitish:sha,name:'DexGraft '+tag,
-    generate_release_notes:true,draft:true,prerelease:beta,make_latest:'false'});
+    ...(notes?{body:notes}:{generate_release_notes:true}),draft:true,prerelease:beta,make_latest:'false'});
   requireBuild(Number.isSafeInteger(draft.id)&&draft.id>0&&draft.draft&&draft.tag_name===tag,'DRAFT');
   const path='/releases/'+draft.id;
   for(const [name,data] of assets)await request('POST',path+'/assets?name='+encodeURIComponent(name),data);

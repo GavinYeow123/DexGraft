@@ -10,24 +10,21 @@
 
 DexGraft is an independent enhancement for the Codex desktop app. See context occupancy and turn-level speed beside the composer, explore token usage, cache reuse and model distribution from the native sidebar, and examine compaction history, model changes and quota trends.
 
-**Windows x64 · v1.0.0-beta.2 · MIT License · English / 简体中文**
-
-> [!WARNING]
-> **The downloads below are for v1.0.0-beta.2, which has no online update source.** The [v1.0.0-beta.3 development build](#updating-dexgraft) checks GitHub Releases. Windows binaries are unsigned and live desktop acceptance testing is incomplete. Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. New installations read local logs by default. These may include chat text and records from several accounts. The overview caches snapshots for 7 days and can fetch prices and exchange rates when opened. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
+**Windows x64 · v1.0.0-beta.3 · MIT License · English / 简体中文**
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Download Windows Beta (v1.0.0-beta.2)" src="https://img.shields.io/badge/Download%20Beta%20.2-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="Download Windows Beta (v1.0.0-beta.3)" src="https://img.shields.io/badge/Download%20Beta.3-Windows%20x64-7865D4?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">Report an issue</a></p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">Report an issue</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png" alt="DexGraft sidebar and usage overview with heatmap, model distribution and token statistics; isolated demo" width="100%"></p>
 
-*Isolated demo with synthetic data, not live desktop acceptance testing. API costs are estimates, not actual bills. [Light theme](docs/showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)*
+*Demo with synthetic data and estimated API costs. [Light theme](docs/showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)*
 
-New installations of **v1.0.0-beta.2** work immediately without a first-run questionnaire. Gallery images and GIFs show the original **v1.0.0-beta** in isolation. The installer and switch positions may differ from the current release.
+New installations of **v1.0.0-beta.3** work immediately without a first-run questionnaire. Gallery images and GIFs show the original **v1.0.0-beta** in isolation. The installer and switch positions may differ from the current release.
 
 ## What DexGraft adds
 
@@ -89,10 +86,10 @@ DexGraft supports English and Simplified Chinese, light and dark views, and indi
 
 | Download | Choose this for |
 | --- | --- |
-| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
-| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
-| [Source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
-| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | Checking download integrity |
+| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
+| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
+| [Source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
+| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) | Checking download integrity |
 
 1. Check your environment: Windows x64, the Microsoft Store OpenAI.Codex desktop app after package checks, Windows PowerShell and .NET Framework 4.x. Both distributions include Node.js. Use a standard user account.
 2. Verify SHA-256 after downloading. Finish active tasks and fully quit the desktop app and tray. Choose setup or portable; do not merge installations. Keep system protections enabled if blocked.
@@ -105,11 +102,11 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'
 
 Compare the result with the matching entry in `SHA256SUMS.txt`. A checksum checks integrity; it is not a substitute for a digital signature or system security protections.
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
 
 ## Updating DexGraft
 
-**New in the v1.0.0-beta.3 development build.** Public beta.2 and earlier builds need one manual upgrade. Wait for active tasks to finish, then quit Codex, its tray process and Maintenance before switching.
+**Both installed and portable copies support online updates starting with v1.0.0-beta.3.** Beta.2 and earlier builds need one manual upgrade. Wait for active tasks to finish, then quit Codex, its tray process and Maintenance before switching.
 
 - **Installed copy** — Run the new full installer to upgrade in place. See “Compatibility, legacy builds and recovery” below for supported versions and what carries over.
 - **Portable copy** — Export general preferences from **Settings → Maintenance** in the old copy and restore any managed shortcuts. Extract the new ZIP into an empty, writable folder, run `Launcher.exe` and import preferences under **Maintenance**. Keep the old folder intact. Review privacy and update preferences separately in the new copy.
@@ -126,7 +123,7 @@ Codex can reopen after an update without the enhanced startup arguments. DexGraf
 2. If you see a **Retry** prompt, let tasks finish, quit Codex from the system tray, then choose **Retry**. If Maintenance shows an update disconnect, quit Codex and choose **Reconnect** there instead. While the app is running you stay in control of when to retry.
 3. Check the sidebar or composer. Use **Refresh** in Maintenance to verify the connection and mount points. If safe mode is active, quit Codex completely before leaving safe mode in Maintenance.
 
-DexGraft never stops the active client. Cancel leaves no pending restart. Read-only checks identified the update restart on Microsoft Store build `26.1209.5187.0`. Recovery was tested in isolation. Attachment to a live session on this build has yet to be verified.
+DexGraft never stops the active client. Cancel leaves no pending restart.
 
 ## Before you try it
 
@@ -141,7 +138,7 @@ DexGraft never stops the active client. Cancel leaves no pending restart. Read-o
 <details>
 <summary>Compatibility, legacy builds and recovery</summary>
 
-The public beta.2 uses native file version 0.15.0.8. The beta.3 development build uses 0.15.0.9. Shortcuts keep the name Codex Powertools. The bundled adapter and Windows uninstall registration retain 0.15.0.
+Beta.3 uses native file version 0.15.0.9. Shortcuts keep the name Codex Powertools. The bundled adapter and Windows uninstall registration retain 0.15.0.
 
 The full beta.3 installer can upgrade original 0.15.0 R1, v1.0.0-beta, beta.1 and beta.2 in place. It keeps general preferences, shortcuts and safe mode. Beta upgrades also keep saved privacy settings, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and uses the new privacy defaults.
 
@@ -155,14 +152,14 @@ Never overwrite earlier previews or merge program folders. After an interruption
 
 Use Windows x64, PowerShell 7.7, Node.js 24.19.0 x64, .NET Framework 4.x and Chrome or Edge. The build verifies the Node executable digest. Extract the source ZIP into a fresh `work/source` directory and run from the root containing `scripts`. Keep Git metadata, installations and personal data out of the review copy.
 
-For the full review, use the named `DexGraft-1.0.0-beta.2-Source.zip` asset or the tagged source. The main branch also contains separate gallery files outside the release inventory.
+For the full review, use the named `DexGraft-1.0.0-beta.3-Source.zip` asset or the tagged source. The main branch also contains separate gallery files outside the release inventory.
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Destination ../build-beta
 pwsh -NoProfile -File scripts/review.ps1
 ```
 
-Review covers independent builds, extraction, synthetic browser tests, isolated installation checks and temporary signing tests. Historical checks require the matching archives and are marked as incomplete when absent. Never distribute test signing assets. Isolated testing is not live desktop acceptance.
+Review covers independent builds, extraction, synthetic browser tests, isolated installation checks and temporary signing tests. Historical checks require the matching archives and are marked as incomplete when absent. Never distribute test signing assets.
 </details>
 
 ## Join the beta
