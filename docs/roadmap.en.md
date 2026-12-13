@@ -8,13 +8,14 @@ These are public beta priorities, not delivery dates, feature commitments or cro
 
 - **v1.0.0-beta:** First public beta, with composer and sidebar integration, context, usage, model and cache views, turn-level timing, and quota insights. Demos use isolated environments and synthetic data.
 - **v1.0.0-beta.1:** Maintenance update adding recovery after Codex updates. Tested in isolation; live desktop cold startup and attachment remain unverified.
+- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)** simplifies installation and first launch. New installations enable statistics, alerts and data access by default. Turn these off in Settings. In-place upgrades preserve general preferences and saved beta privacy settings.
 
 ## Next priorities
 
 | Priority | Focus | Status |
 | --- | --- | --- |
 | P0 | Live Windows x64 desktop acceptance: cold startup, attachment, session changes and update recovery | Pending live validation |
-| P0 | Data permissions, enhanced exit, port closure, setup and recovery | Isolated tests performed; live validation pending |
+| P0 | Data access controls, enhanced exit, port closure, setup and recovery | Isolated tests performed. Live validation pending |
 | P1 | Reporting semantics, missing data, model/effort changes and subagent attribution | Ongoing validation and redacted feedback |
 | P1 | Layout, light/dark themes and bilingual display compatibility | Ongoing validation |
 | P2 | Improve setup guidance, documentation, galleries and feedback flows based on real reports | Ongoing refinement |

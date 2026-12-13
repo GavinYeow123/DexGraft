@@ -64,9 +64,9 @@ static partial class App {
 
  static readonly string[] RootFiles={"Launcher.exe","Maintenance.exe","current.json","powertools.json","updates.json","START-HERE.txt","installed.flag","uninstall.pending",
    "LICENSE","THIRD_PARTY_NOTICES.md","PRIVACY.md"};
- // privacy.json belongs to this installation only. It is removable, never a
- // retained preference or a source of consent for another installation.
- static readonly string[] Cache={"overview-cache.json","price-book.json","price-fx.json","privacy.json","status.json","SAFE","RELOAD","active.lock"};
+ // Only an in-place upgrade between compatible builds carries privacy choices.
+ // A general preference import must never import these two files.
+ static readonly string[] Cache={"overview-cache.json","price-book.json","price-fx.json","privacy.json","privacy.initialized","status.json","SAFE","RELOAD","active.lock"};
  static bool Match(string text,string rule){return System.Text.RegularExpressions.Regex.IsMatch(text,@"\A(?:"+rule+@")\z");}
  static void Acquire(Mutex mutex){
    try{if(!mutex.WaitOne(0))throw new Exception("MANAGER_BUSY");}
@@ -273,7 +273,7 @@ static partial class App {
        Registry.CurrentUser.DeleteSubKey(Key,false);
      }finally{mutex.ReleaseMutex();}
    }
-   MessageBox.Show(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，下次安装需重新选择隐私选项。","Uninstalled. General preferences were kept. Choose privacy options again on reinstall."),"DexGraft");
+   MessageBox.Show(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，重装时隐私选项恢复默认。","Uninstalled. General preferences were kept. Privacy settings return to their defaults on reinstall."),"DexGraft");
  }
  // Use only disposable fixtures underneath a freshly extracted test installation.
  internal static void DryRun(string path){

@@ -20,6 +20,9 @@ static partial class App {
  const string BetaArchive="232ffbf37c679034d57bbb710401ee719d82e6123f2d141a76c0437e5a9dec8a";
  const string BetaFiles="44e6cd04d001b4b72d9afb904e7cebd058f88837cedede9aba41ff67c45a8b24";
  const string BetaExe="59907215df97dc5e8453a0565489e944d73833663adebaf022049057911adc2c";
+ const string Beta1Archive="22b502b155aa05bd466950596a76cdc8fd5b93d4dc4627df6c77ca3c3bf25a2d";
+ const string Beta1Files="72402deca4176ad86de6017ad136907535196f7de599472c65b3068831cfe6d2";
+ const string Beta1Exe="75770fe0773f7ebabf3c40e287cb00f9ddc865090f9788c18647ac33414453c6";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -37,6 +40,7 @@ static partial class App {
    if(hash!=Hash(launch))throw new Exception("PREVIEW_CONFLICT");
    if(hash==R1Exe)return "upgrade";
    if(hash==BetaExe)return "beta";
+   if(hash==Beta1Exe)return "beta1";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -187,16 +191,17 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive)throw new Exception("INTEGRITY");
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive)throw new Exception("INTEGRITY");
+         mode=archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
-       var tx=new SwitchRecord(down,down?archive==BetaArchive:mode=="beta");
+       var tx=new SwitchRecord(down,mode);
        tx.PinSource();
        Registration(tx.Before);
        string work=Target+"-new-"+tx.Id;
@@ -236,6 +241,17 @@ static partial class App {
            }
          }
          next.Ensure(dest);
+         // Same installation only. Preserve even a damaged policy so the
+         // adapter can pause instead of silently reopening disabled features.
+         if(tx.KeepPrivacy){
+           string policy=Path.Combine(runtime,"privacy.json"),copy=Path.Combine(dest,"privacy.json");
+           if(Present(policy)){
+             Plain(policy);
+             if(new FileInfo(policy).Length>1024)throw new Exception("IMPORT_INVALID");
+             File.Copy(policy,copy,false);
+             next.Record(copy);
+           }
+         }
          if(tx.Down||File.Exists(Path.Combine(runtime,"SAFE"))){
            string safe=Path.Combine(dest,"SAFE");
            using(File.Open(safe,FileMode.CreateNew)){}

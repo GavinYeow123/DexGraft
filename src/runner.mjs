@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
 import {scanOverview,currentOverview,descendants} from './overview.mjs';
-import {readPrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
+import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
 import {priceOverview,priceSnapshot} from './cost.mjs';
@@ -805,11 +805,15 @@ async function start(method,silent,retry) {
     report.phase='waiting'; await save(report);
     connection=await attach(session,report);
     report.phase='attaching';
-    widget=new IsolatedWidget(connection,{...config,privacy:await readPrivacy(runtime),build:session.version});
+    widget=new IsolatedWidget(connection,{...config,build:session.version});
     await widget.attach();
     report.connected=true;
     report.phase='mounting';
     if (!stopRequested()) {
+      // Do not change settings on failed activation, an unverified frame or
+      // a reload. Only a verified desktop can enter the first-run path.
+      widget.config.privacy=config.blocked ? await readPrivacy(runtime) : await initializePrivacy(runtime);
+      if (stopRequested()) return;
       await widget.mount(initialAssets);
       initialAssets=null;
       await widget.watchDocuments(

@@ -155,7 +155,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await push(54);
   await push(61);
   assert(await visible('.compaction-notice'));
-  ok('custom threshold starts off, alerts once per crossing and thread, missing reports and hot reload never re-arm');
+  ok('custom threshold can be enabled, alerts once per crossing and thread, missing reports and hot reload never re-arm');
 
   await click('.entry');
   await click.settings();
@@ -171,9 +171,12 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await page(q('.pt-reset-select')+'.value="compaction"');
   await click('.module-reset');
   const only=await state();
-  assert(only.active && only.id===a && only.settings.compaction && !only.settings.compactAlert);
+  assert(only.active && only.id===a && only.settings.compaction && only.settings.compactAlert);
   assert.equal(only.settings.compactAt,'85');
   assert(!only.settings.context && !only.settings.speed && !only.settings.usage);
+  await alerts();
+  await toggle('compactAlert');
+  assert(!(await state()).settings.compactAlert);
   await click.reopen();
   await push(93);
   await expand();

@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto';
 import {readSettings, saveSettings, defaults, choices, checkedSettings, extensionFields, VERSION} from '../src/settings.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 
+const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
+  compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
 const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json','tasks.json'];
 test('agent scope defaults on for older installations and changes only the new setting',async t=>{
   const {dir}=await fixture(t), slot=join(dir,'agent-options.json');
@@ -79,13 +81,27 @@ test('no implicit disk writes, defaults and versioned partial settings',async t=
   const {dir,file}=await fixture(t);
   const initial=await readSettings(dir);
   assert.deepEqual(initial.settings,defaults);
-  assert(!initial.settings.sidebar && !initial.settings.quota);
+  for (const [name,value] of Object.entries(defaults)) {
+    if (typeof value==='boolean') assert.equal(value,name!=='sidebarState',name);
+  }
   assert.deepEqual(await readdir(dir),[]);
   await writeFile(file,'{"version":1,"settings":{"usage":false,"position":"left"}}');
-  assert.deepEqual((await readSettings(dir)).settings,{...defaults,usage:false,position:'left'});
+  assert.deepEqual((await readSettings(dir)).settings,{...previousDefaults,usage:false,position:'left'});
   await saveSettings(dir,{enabled:false,scope:'thread'});
   assert.deepEqual((await readSettings(dir)).settings,{...defaults,enabled:false,scope:'thread'});
   assert.deepEqual((await readdir(dir)).sort(),diskNames);
+});
+
+test('all ordinary features can be turned off and remain off after a reload or another change',async t=>{
+  const {dir}=await fixture(t);
+  const off=Object.fromEntries(Object.entries(defaults).map(([key,value])=>[key,typeof value==='boolean'?false:value]));
+  await saveSettings(dir,off);
+  const saved=await readSettings(dir);
+  assert.deepEqual(saved,{settings:off});
+  await saveSettings(dir,{...saved.settings,enabled:true,density:'compact'});
+  assert.deepEqual(await readSettings(dir),{settings:{...off,enabled:true,density:'compact'}});
+  await saveSettings(dir,defaults);
+  assert.deepEqual(await readSettings(dir),{settings:defaults});
 });
 
 test('unknown, truncated or invalid settings stay intact and suspend reads',async t=>{
@@ -113,7 +129,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
   w.evaluate=async js=>{expression=js;return true;};
   const data={context:{percent:50},last:{total:20},windows:[{id:'codex'}],
     recentResponses:[{total:15}],raw:'PRIVATE',project:'PRIVATE'};
-  await w.update('test',data);
+  await w.update('test',data,{...defaults,quota:false});
   assert.match(expression,/recentResponses/);
   assert.doesNotMatch(expression,/windows|PRIVATE/);
   await w.update('test',data,{...defaults,context:false,usage:false,quota:true});
@@ -130,7 +146,7 @@ test('old sidebar percentage preference is accepted and dropped, main context st
   const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,...older}=defaults;
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);
-  assert.deepEqual(result.settings,{...defaults,sidebar:true});
+  assert.deepEqual(result.settings,{...defaults,paceAlert:false,sidebar:true});
   await saveSettings(dir,result.settings);
   assert.doesNotMatch(await readFile(file,'utf8'),/sidebarMeter/);
 });
@@ -217,7 +233,7 @@ test('estimated points are capped and stripped from last-only, disabled and side
   assert.doesNotMatch(text,/speed|current|points|responses/);
 });
 
-test('compaction stays out of all three older groups, opt-in reminder defaults off and round trips',async t=>{
+test('compaction stays out of all three older groups, preserving the legacy reminder setting',async t=>{
   const {dir,file}=await fixture(t);
   const old={version:1,settings:{usage:false},extras:{palette:'violet'},speedOptions:{speedMode:'last'}};
   await writeFile(file,JSON.stringify(old));
@@ -279,7 +295,7 @@ test('bridge caps pairs and removes all internal keys, raw records and disabled 
   assert.doesNotMatch(js,/compaction|events|tokens|percent|PRIVATE/);
 });
 
-const noMain={...defaults,context:false,usage:false,quota:false,speed:false,compaction:false,localStats:false};
+const noMain={...previousDefaults,context:false,usage:false,quota:false,speed:false,compaction:false,localStats:false};
 
 test('model/cache has its own strict boolean, separate storage and no v1 key leakage',async t=>{
   const {dir,file,side}=await fixture(t);
@@ -341,7 +357,7 @@ test('rollback resave cannot revive analysis for sidebar-only or all-off, and pr
   }
   await saveSettings(dir,{...defaults,modelCache:false});
   await writeFile(file,JSON.stringify({version:1,settings:{context:true,usage:true,position:'left'}}));
-  assert.deepEqual((await readSettings(dir)).settings,{...defaults,modelCache:false,position:'left'});
+  assert.deepEqual((await readSettings(dir)).settings,{...previousDefaults,modelCache:false,position:'left'});
 });
 
 test('a staged side file with the previous base still selects the last committed switch, retry succeeds',async t=>{
@@ -372,7 +388,7 @@ test('an old writer restoring the original bytes after commit cannot re-enable a
   await saveSettings(dir,{...defaults,modelCache:false});
   assert(!Object.hasOwn(JSON.parse(await readFile(side)),'previous'));
   await writeFile(file,original);
-  assert.deepEqual((await readSettings(dir)).settings,{...defaults,modelCache:false,position:'left'});
+  assert.deepEqual((await readSettings(dir)).settings,{...previousDefaults,modelCache:false,position:'left'});
 });
 
 const digest=text=>createHash('sha256').update(text).digest('hex');
@@ -420,23 +436,23 @@ test('0.9.1 currency and public updates are independent of legacy slots and rema
 
 test('0.9.0 migration, interrupted pricing save, legacy resave and missing side file protect opt-out',async t=>{
   const {dir,file,pricing}=await fixture(t);
-  const first={...defaults,currency:'USD',priceUpdates:false};
+  const first={...previousDefaults,currency:'USD',priceUpdates:false};
   await saveSettings(dir,first);
   const oldBase=await readText(file), oldPrice=await readText(pricing);
   const legacy=JSON.stringify(JSON.parse(oldBase),null,3)+'\n\n\n';
   await writeFile(file,legacy);
-  assert.deepEqual(await readSettings(dir),{settings:{...defaults,priceUpdates:false}});
+  assert.deepEqual(await readSettings(dir),{settings:{...previousDefaults,priceUpdates:false}});
   await unlink(pricing);
-  assert.deepEqual(await readSettings(dir),{settings:defaults});
+  assert.deepEqual(await readSettings(dir),{settings:previousDefaults});
   assert.equal(await readText(file),legacy);
   await writeFile(file,oldBase);
   assert.equal((await readSettings(dir)).settings.priceUpdates,false);
   await writeFile(pricing,oldPrice);
-  await saveSettings(dir,defaults);
+  await saveSettings(dir,previousDefaults);
   const newBase=await readText(file), {version,...previous}=JSON.parse(oldPrice);
   const staged=JSON.stringify({...JSON.parse(await readText(pricing)),previous});
   await writeFile(pricing,staged);
-  for (const [base,settings] of [[oldBase,first],[newBase,defaults]]) {
+  for (const [base,settings] of [[oldBase,first],[newBase,previousDefaults]]) {
     await writeFile(file,base);
     assert.deepEqual(await readSettings(dir),{settings});
     assert.equal(await readText(pricing),staged);
@@ -505,8 +521,8 @@ test('damaged or misplaced appearance preferences cannot trigger partial writes'
 
 test('appearance selects the committed generation through interruption, rollback, and a missing slot',async t=>{
   const {dir,file,appearance,pricing}=await fixture(t);
-  const first={...defaults,indicatorTone:'muted',density:'compact'};
-  const next={...defaults,density:'comfortable'};
+  const first={...previousDefaults,indicatorTone:'muted',density:'compact'};
+  const next={...previousDefaults,density:'comfortable'};
   await saveSettings(dir,first);
   const oldBase=await readText(file), oldPrice=await readText(pricing), oldStyle=await readText(appearance);
   await saveSettings(dir,next);
@@ -527,11 +543,11 @@ test('appearance selects the committed generation through interruption, rollback
     const legacy=JSON.stringify(data,null,indent)+'\n\n';
     await writeFile(file,legacy);
     assert.notEqual(digest(legacy),JSON.parse(standalone).baseSha256);
-    assert.deepEqual(await readSettings(dir),{settings:defaults});
+    assert.deepEqual(await readSettings(dir),{settings:previousDefaults});
     assert.equal(await readText(appearance),standalone);
   }
   await unlink(appearance);
-  assert.deepEqual(await readSettings(dir),{settings:defaults});
+  assert.deepEqual(await readSettings(dir),{settings:previousDefaults});
   assert(!((await readdir(dir)).includes('appearance.json')));
   await saveSettings(dir,next);
   assert.deepEqual(await readSettings(dir),{settings:next});
@@ -583,7 +599,7 @@ test('a digest mismatch respects both legacy speed choice and an explicit local 
   await saveSettings(dir,{...defaults,speedMode:'request',localStats:false});
   const extra=await readText(insights);
   await writeFile(file,JSON.stringify({version:1,settings:{position:'left'},speedOptions:{speedMode:'last'}}));
-  assert.deepEqual((await readSettings(dir)).settings,{...defaults,speedMode:'last',localStats:false,position:'left'});
+  assert.deepEqual((await readSettings(dir)).settings,{...previousDefaults,speedMode:'last',localStats:false,position:'left'});
   assert.equal(await readText(insights),extra);
 });
 
@@ -633,14 +649,16 @@ test('damaged, future, duplicate or misplaced extension values block all three w
 
 test('each interrupted staging boundary selects one committed generation, including extension-only changes',async t=>{
   const {dir,file,side,insights,pricing}=await fixture(t);
-  const first={...defaults,modelCache:false,localStats:false,speedMode:'dynamic'};
+  const first={...defaults,modelCache:false,localStats:false,speedMode:'dynamic',paceAlert:false};
   const next={...defaults,speedMode:'history'};
   await saveSettings(dir,first);
-  const [oldBase,oldSide,oldExtra,oldPrice]=await Promise.all([file,side,insights,pricing].map(readText));
+  const quota=join(dir,'quota-options.json');
+  const [oldBase,oldSide,oldExtra,oldPrice,oldQuota]=await Promise.all([file,side,insights,pricing,quota].map(readText));
   await saveSettings(dir,next);
   const [newBase,newSide,newExtra,newPrice]=await Promise.all([file,side,insights,pricing].map(readText));
   assert.notEqual(digest(newBase),digest(oldBase));
   await writeFile(pricing,stage(newPrice,oldPrice));
+  await writeFile(quota,stage(await readText(quota),oldQuota));
   const stagedSide=stage(newSide,oldSide), stagedExtra=stage(newExtra,oldExtra);
   for(const [base,model,stats,expected] of [
     [oldBase,stagedSide,oldExtra,first],[oldBase,oldSide,stagedExtra,first],
@@ -664,7 +682,7 @@ test('interrupted first save falls back to exact unsaved defaults without rewrit
     [join(dir,'tasks.json'),{tasks:false,taskDone:false,taskFailed:false,taskApproval:false}],
     [join(dir,'appearance.json'),{indicatorTone:'semantic',density:'standard'}],
     [join(dir,'pricing-options.json'),{currency:'CNY',priceUpdates:true}],
-    [join(dir,'quota-options.json'),{paceAlert:false,quotaHistory:true}],
+    [join(dir,'quota-options.json'),{paceAlert:true,quotaHistory:true}],
     [join(dir,'overview-options.json'),{overviewPeriod:'7'}],
     [join(dir,'agent-options.json'),{includeAgents:true}]]) {
     const slot=JSON.parse(await readText(path));
@@ -695,7 +713,7 @@ test('0.8.1 request, followed tasks and event-only hints migrate without writing
   const taskFile=join(dir,'tasks.json');
   const paths=[file,side,insights,taskFile];
   const preserved={...defaults,quota:true,lowAlert:true,style:'compact',usage:false,
-    modelCache:false,localStats:false,sidebarModel:false,palette:'violet'};
+    modelCache:false,localStats:false,sidebar:false,sidebarModel:false,paceAlert:false,palette:'violet'};
   await saveSettings(dir,{...preserved,speedMode:'last'});
   const old=JSON.parse(await readText(file));
   Object.assign(old.settings,{sidebar:true,sidebarState:true,sidebarModel:false});

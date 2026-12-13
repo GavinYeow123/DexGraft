@@ -522,7 +522,7 @@ try {
     const {data}=await conn.send('Page.captureScreenshot',{format:'png'});
     await writeFile(fileURLToPath(new URL('../evidence/p0-'+name+'.png',import.meta.url)),Buffer.from(data,'base64'));
   };
-  if (group==='full'||group==='quick') await checkPrivacy({w,conn,page,click:clickControl,panel,ok});
+  if (group==='full'||group==='quick') await checkPrivacy({w,conn,page,click:clickControl,panel,ok,dir});
   if(group==='full') await checkEnglishDetails({w,conn,page,click:clickControl,panel,ok,A,data});
   w.config={...w.config,privacy:optedIn};
   const smoke=quick=>checkSmoke({widget:w,conn,page,click:clickControl,ok,panel,query,A,data,checkNoStatusFooter,quick});
@@ -917,10 +917,12 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(JSON.stringify(await readStatus()),/MUST_NOT_RENDER|installed|before|tokens|delta|events/);
     ok('live fixture loop counts a checkpoint once, skips a recomputed estimate and joins the first fresh report');
     await clickControl.settings();
-    for (const name of ['context','speed','usage','modelCache','localStats']) await input(name);
+    for (const name of ['context','speed','usage','modelCache','localStats','quota','sidebar']) await input(name);
     const active=await widget.pulse();
     assert(active.active && active.id===A && active.settings.compaction && !active.settings.modelCache);
     await clickControl('[data-module="alerts"]');
+    await input('compactAlert');
+    assert(!(await widget.pulse()).settings.compactAlert);
     await input('compactAlert');
     assert((await widget.pulse()).settings.compactAlert,'compaction preference reached renderer');
     const savedCompaction=async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).compactionOptions;
@@ -1094,6 +1096,12 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert(await page(panel+'.querySelector(".limits").hidden'));
   assert(!existsSync(join(run,'settings.json')));
   await preferences();
+  const initial=(await widget.pulse()).settings;
+  assert(initial.quota && initial.sidebar);
+  await toggle('quota');
+  await toggle('sidebar');
+  await until(async()=>existsSync(join(run,'settings.json')) && !(await read()).sidebar);
+  assert(!(await read()).quota);
   await toggle('quota');
   await toggle('sidebar');
   await until(async()=>existsSync(join(run,'settings.json')) && (await read()).sidebar);
@@ -1113,7 +1121,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.match(quota,/7 天/);
   assert.match(quota,/已过期/);
   assert.equal(await page(panel+'.querySelector(".pt-qd-chart").dataset.samples'),"3");
-  ok('opt-in dynamic quota duration, remaining, history and expired snapshot');
+  ok('default quota and sidebar can be disabled, saved and restored with history and expired snapshot');
   await snap('quota');
   await clickControl('.hub-dismiss');
   await clickControl('.entry');
@@ -1213,7 +1221,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await clickControl('.pt-reset-all');
   await clickControl('.pt-reset-all');
   await clickControl('[data-module=common]');
-  await until(async()=>!(await read()).quota && (await read()).enabled);
+  await until(async()=>(await read()).quota && (await read()).enabled);
+  assert((await read()).sidebar);
   await close();
   await until(()=>shown(50));
   assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),28);

@@ -240,7 +240,7 @@ const remove=element(safety,'button','pt-remove',tr('移除组件'));
 const safeButton=element(safety,'button','safe',tr('进入安全模式'));
 element(safety,'p','hint',tr('移除仅结束本次增强。安全模式还会阻止下次启动，可用维护工具解除。完全退出调试实例后可普通启动。'));
 const modules={
-	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
+	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
 	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','quotaIcon','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
@@ -312,7 +312,7 @@ importButton.onclick=e=>{
 		}
 		pendingImport=JSON.stringify(next);
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
-		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),includeAgents:tr('包含子智能体')})[k] || k;
+		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段')})[k] || k;
 		preview.textContent=(migrated?tr('最近请求模式将改为本轮动态均速。'):'')+(changes.length?tr('将更改 ')+changes.length+tr(' 项（缺项恢复默认）· ')+changes.map(k=>
 			label(k)+' → '+(next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
 		importButton.textContent=tr('确认导入');
@@ -590,6 +590,7 @@ if (canCompact) {
 }
 if (canAnalyze) option('modelCache',tr('模型切换与缓存分析'));
 if (extra) option('localStats',tr('用量概览与明细'));
+if ('includeAgents' in options.defaults) option('includeAgents',tr('包含子智能体'));
 option('usage',tr('Token 与缓存'));
 option('quota',tr('额度窗口'));
 if ('quotaHistory' in options.defaults) option('quotaHistory',tr('额度页汇总本机同周期记录'));
@@ -632,9 +633,9 @@ function syncControls() {
 	for (const [name,control] of controls) {
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else control.value=prefs[name];
-		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory'].includes(name)&&!policy.history);
+		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
-		control.parentElement.title=denied?tr('请先在「隐私与数据」中授权'):'';
+		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled') || (name==='scope' && !prefs.usage) ||
 			(name==='speedMode' && !prefs.speed) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
@@ -644,13 +645,9 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readKey=()=>JSON.stringify([...modules.common[1],'compactAlert','compactAt'].map(k=>prefs[k]));
+const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents');
+const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
-function setAgentScope(next) {
-	if (!Object.hasOwn(options.defaults,'includeAgents') || options.blocked || prefs.includeAgents===next) return;
-	prefs.includeAgents=next===true;
-	changed();
-}
 function changed() {
 	discardImport();
 	const key=readKey();
@@ -1062,7 +1059,7 @@ function draw() {
 	contextFill.style.background=ringTone(width);
 	let title;
 	if (!options.privacy) title=tr('DexGraft · 请重启完整新版');
-	else if (!policy.reviewed) title=tr('DexGraft · 开始设置 / Start');
+	else if (!policy.reviewed) title=tr('DexGraft · 统计已暂停，请检查隐私设置');
 	else if (setting) title='DexGraft';
 	else if (!prefs.enabled) title=tr('DexGraft · 已关闭');
 	else if (!id) title=session.sessionState==='waiting'?tr('DexGraft · 等待会话创建'):tr('DexGraft · 会话未识别');

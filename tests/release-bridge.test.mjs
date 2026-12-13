@@ -12,7 +12,7 @@ test('a mount pins the public product version separately from the adapter handsh
   widget.evaluate=async expression=>{
     const options=JSON.parse(expression.slice(expression.indexOf(',')+1,-1));
     assert.equal(options.productVersion,PRODUCT_VERSION);
-    assert.equal(options.productVersion,'1.0.0-beta.1');
+    assert.equal(options.productVersion,'1.0.0-beta.2');
     assert.equal(options.version,VERSION);
     assert.equal(options.version,'0.15.0');
     return true;

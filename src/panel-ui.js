@@ -276,6 +276,7 @@ function createPanelUI(usageFold) {
     if (!e.isTrusted || options.blocked || category==='config') return;
     const defs=defaultsForReset();
     for (const k of modules[category][1]) if (Object.hasOwn(defs,k)) prefs[k]=defs[k];
+    if(category==='common') prefs.sidebarModel=defs.sidebarModel;
     changed();
   };
   body.append(categoryHelp);
@@ -309,7 +310,7 @@ function createPanelUI(usageFold) {
     const [name,fields]=modules[key];
     index.set(button,[name,...fields.map(k=>itemText.get(k)||controls.get(k)?.previousElementSibling?.textContent),
       key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
-      key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 privacy English language'):
+      key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
       key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase());
   }
   function applyItemFilter() {

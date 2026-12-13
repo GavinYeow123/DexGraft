@@ -20,10 +20,10 @@ function createPrivacyUI(body) {
   const box=element(body,'section','dg-privacy');
   box.hidden=true;
   const dict={
-    first:['先选择统计范围','Choose what to measure'],
-    intro:['确认后才开始读取当前会话的本机日志。原始记录可能含正文。以下功能可以单独选择。','After confirmation, DexGraft can read local logs for the current session. Raw records may contain message text. The options below are independent.'],
-    current:['当前会话','Current session'],
-    info:['统计读取当前会话日志。可在「功能」暂停统计。普通偏好导入与重置不会改变这里的选择。','Statistics read the current session log. Pause them under Features. Importing or resetting preferences leaves these choices unchanged.'],
+    scope:['统计范围与语言','Data access and language'],
+    info:['统计会读取当前会话的本机日志，原始记录可能含正文。可在「功能」关闭「启用统计」。导入或重置普通偏好不会改变以下设置。','Statistics use the current session log on this device, which may contain message text. Turn off statistics under Features to stop reading logs. Importing or resetting preferences leaves these settings unchanged.'],
+    paused:['统计已暂停','Statistics paused'],
+    missing:['找不到隐私设置文件。请检查 .runtime/privacy.json，或保存以下设置以恢复统计。','The privacy settings file is missing. Check .runtime/privacy.json or save these settings to resume statistics.'],
     port:['增强模式会开放本机调试端口。请仅在可信设备使用，完全退出客户端和托盘才能关闭端口。','Enhanced mode opens a local debugging port. Use a trusted device and quit the app and tray process completely to close the port.'],
     content:['分析上下文构成','Analyze context composition'],
     contentInfo:['在内存中检查文本前缀与长度，估算各类上下文占比。','Inspect text prefixes and lengths in memory to estimate how context is used.'],
@@ -32,20 +32,19 @@ function createPrivacyUI(body) {
     retention:['概览缓存','Overview cache'],
     time:['按快照首次保存时间计。过期后在运行中或下次启动时清理。重新查询可从源日志重建。','Counted from the first save. Expired snapshots are removed while running or on next start. Opening the overview can rebuild them from source logs.'],
     memory:['仅内存','Memory only'],
-    remove:['首次选择或切换为仅内存并保存，将清除旧的概览缓存。原会话不受影响。','Saving memory-only mode for the first time or switching to it removes any prior overview cache. Original sessions are kept.'],
+    remove:['改为仅内存后保存，会清除磁盘上的概览缓存，保留原会话。','Switching to memory only and saving clears the overview cache on disk. Original sessions are kept.'],
     price:['允许联网更新单价与汇率','Allow online prices and exchange rates'],
     priceInfo:['查看概览时按需访问 OpenAI 和欧洲央行，不附带会话。关闭后仍可用本地价格。','The overview can request OpenAI and ECB data without sending chat details. Local prices remain available offline.'],
     priceOff:['还需在「显示」中开启联网更新。','Also turn on price updates under Display.'],
     separate:['保存选择后，界面语言才会生效。手动刷新额度与软件更新单独管理。','Save your choices to apply the language across DexGraft. Manual quota refresh and software updates have separate controls.'],
     apply:['保存选择','Save choices'],
-    start:['确认并开始','Confirm and start'],
     clear:['清除概览缓存','Clear overview cache'],
     saving:['正在处理…','Working…'],
     saved:['选择已保存。','Choices saved.'],
     cleared:['已清除概览缓存。重新查看时可重建。','Cache cleared. Reopening the overview can rebuild it.'],
     failed:['操作未完成，原选择保留。请检查本地文件权限。','Could not complete this action. Existing choices were kept. Check local file permissions.'],
     'cleanup-failed':['选择已保存，但旧缓存清理未完成，请检查权限后重试。','Choices saved, but cache cleanup failed. Check permissions and try clearing it again.'],
-    blocked:['无法安全读取隐私文件，统计已暂停。请检查 .runtime/privacy.json 后重启。','Statistics are paused. Check .runtime/privacy.json and restart.'],
+    blocked:['无法安全读取或保存隐私设置。请检查 .runtime/privacy.json 和文件权限，然后重启。','Could not safely read or save privacy settings. Check .runtime/privacy.json and its permissions, then restart.'],
     language:['界面语言','Interface language']
   };
   let lang=policy.language, serial=options.resume?.ticket??0, pending=null, feedback='';
@@ -103,22 +102,11 @@ function createPrivacyUI(body) {
     for(const name of entries.keys()) draft[name]=policy[name];
   };
   function paint() {
-    panel.toggleAttribute('data-dg-intro',!policy.reviewed);
-    if(!policy.reviewed) {
-      const close=panel.querySelector('.hub-dismiss');
-      if(close) {
-        close.title=lang==='en'?'Close without starting (Esc)':'暂不启用，关闭 (Esc)';
-        close.setAttribute('aria-label',close.title);
-      }
-      panel.setAttribute('aria-label',lang==='en'?'DexGraft · Privacy & data':'DexGraft · 隐私与数据');
-    }
     box.lang=lang;
     language.value=lang;language.disabled=!!pending;
-    panel.dataset.dgLanguage=lang;
-    panel.lang=policy.reviewed?uiLocale:lang;
     language.setAttribute('aria-label',t('language'));
-    heading.textContent=t(policy.reviewed?'current':'first');
-    intro.textContent=t(policy.reviewed?'info':'intro');
+    heading.textContent=t(policy.reviewed?'scope':'paused');
+    intro.textContent=t(policy.reviewed?'info':policy.blocked?'blocked':'missing');
     for(const [el,key] of texts)el.textContent=t(key);
     for(const [name,{key,input,desc}] of entries) {
       input.disabled=!!pending || !!policy.blocked || name==='retention'&&!draft.history;
@@ -135,10 +123,10 @@ function createPrivacyUI(body) {
     }
     save.disabled=!!pending||!!policy.blocked;
     clear.disabled=!!pending;
-    save.textContent=t(policy.reviewed?'apply':'start');
+    save.textContent=t('apply');
     clear.textContent=t('clear');
-    note.textContent=[policy.blocked?t('blocked'):'',pending?t('saving'):feedback?t(feedback):''].filter(Boolean).join(' ');
-    note.classList.toggle('dg-error',!!policy.blocked||feedback.includes('failed'));
+    note.textContent=pending?t('saving'):feedback?t(feedback):'';
+    note.classList.toggle('dg-error',feedback.includes('failed'));
   }
   language.onchange=e=>{
     if(trusted(e,language)) lang=language.value==='en'?'en':'zh-CN';
@@ -158,18 +146,12 @@ function createPrivacyUI(body) {
     feedback=result;
     if(result==='failed')copyPolicy();
     else {
-      const onboard=!policy.reviewed && next.reviewed;
       policy=next;
       copyPolicy();
       // Reject publications from the old policy and discard old render data.
       epoch++; value=null; contextTicket++; speedChildrenOpen=false;
       clearSide(); clearNotice(); desk?.close(); localUI?.reset?.();
       center?.forget?.();
-      if(onboard) {
-        const close=panel.querySelector('.hub-dismiss');
-        if(close){close.title=tr('关闭 DexGraft (Esc)');close.setAttribute('aria-label',close.title);}
-        panel.removeAttribute('data-dg-intro');
-      }
       syncControls(); draw(); scheduleLayout();
     }
     paint();
@@ -191,7 +173,6 @@ function createPrivacyUI(body) {
     if(!box.hidden) paint();
   }
   function reset() {
-    panel.removeAttribute('data-dg-intro');
     if(!pending){copyPolicy();feedback='';}
     box.hidden=true;
   }

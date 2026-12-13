@@ -29,7 +29,7 @@ namespace Powertools {
 static partial class App {
  public static string Me=System.Reflection.Assembly.GetExecutingAssembly().Location;
  public static string Here=Path.GetDirectoryName(Me),Target=Here;
- public static string Revision {get{return T("v1.0.0-beta.1   ·   公开测试","v1.0.0-beta.1   ·   Public beta");}}
+ public static string Revision {get{return T("v1.0.0-beta.2   ·   公开测试","v1.0.0-beta.2   ·   Public beta");}}
  public static string Get(this Data d,string k){object v;return d.TryGetValue(k,out v)?v.ToString():"";}
  public static bool Yes(this Data d,string k){return Get(d,k)=="True";}
  static Exception Deny(){return new Exception("LIVE_BOUNDARY");}
@@ -53,8 +53,12 @@ partial class Center {
  }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
-   Require(labels.Any(s=>s.Contains("v1.0.0-beta.1")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
-   Require(labels.Any(s=>s.Contains(App.T("未签名","Unsigned"))&&s.Contains(App.T("生产更新","Production updates"))&&s.Contains(App.T("真机验收","acceptance testing"))),"beta scope");
+   Require(labels.Any(s=>s.Contains("v1.0.0-beta.2")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
+   Require(labels.Any(s=>s.Contains(App.T("未签名","Unsigned"))&&s.Contains(App.T("生产更新","Production updates"))&&s.Contains(App.T("真机验收","acceptance testing"))),"preview scope");
+   if(import!=null){
+     Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.All(c=>c.Visible!=expanded),"show only the selected setup view");
+     Require(install.Visible&&customize.Visible&&install.Enabled&&customize.Enabled,"install always available");
+   }
    foreach(Control c in Controls){
      Require(c.Left>=0&&c.Top>=0&&c.Right<=ClientSize.Width&&c.Bottom<=ClientSize.Height,"bounds: "+c.Text);
      if(c is Button||c is CheckBox||c is TextBox){
@@ -70,6 +74,19 @@ partial class Center {
    }
  }
  void TestSwitch(){
+   if(import!=null){
+     Require(!expanded&&!scanned&&!reuse.Checked&&!login.Checked&&!start.Checked&&!import.Checked,"one-click install");
+     Require(install.Enabled&&install.Text=="立即安装"&&customize.Text=="自定义安装","install actions");
+     Require(setupOptions.OfType<CheckBox>().Count()==4&&setupOptions.Contains(old),"all optional choices grouped");
+     Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("7 天")&&c.Text.Contains("联网")),"defaults disclosed");
+     ValidateView();
+     ShowOptions(true);
+     Require(expanded&&!scanned&&customize.Text=="收起选项","customize without probing");
+     import.Checked=true;
+     ShowOptions(false);
+     StartInstall();
+     Require(expanded&&!scanned&&progress.Text.Contains("选择旧版"),"missing source reopens options");
+   }
    if(reuse!=null){reuse.Checked=true;login.Checked=true;}
    if(import!=null){import.Checked=true;start.Checked=true;old.Text="X:\\Lab folder\\"+new string('a',150);}
    var msg=new Message();
@@ -83,6 +100,16 @@ partial class Center {
      Require(reuse==null||(reuse.Checked&&login.Checked),"shortcut choices");
      Require(import==null||(import.Checked&&start.Checked&&old.Text.EndsWith(new string('a',150))),"import choices");
      ValidateView();
+     if(import!=null){
+       Require(expanded&&customize.Text==App.T("收起选项","Hide options"),"expanded after language change");
+       ShowOptions(false);
+       Require(!expanded&&customize.Text==App.T("自定义安装","Customize")&&install.Text==App.T("立即安装","Install now"),"collapse");
+       Require(optionSummary.Text.Contains(App.T("沿用桌面图标","Reuse icons"))&&optionSummary.Text.Contains(App.T("导入普通偏好","Import preferences")),"chosen options shown");
+       ValidateView();
+       ShowOptions(true);
+       Require(reuse.Checked&&login.Checked&&start.Checked&&import.Checked&&!scanned,"custom choices preserved");
+     }
+     if(transition=="beta1")Require(headline.Text.Contains("v1.0.0-beta.1"),"upgrade source");
      if(!setup){
        ShowState(new Data{{"active","0.15.0"},{"pending","0.16.0-rc.3"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
        ValidateView();
@@ -103,14 +130,21 @@ partial class Center {
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
      foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","recover"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","recover"}){
          bool setup=mode!="maintenance";
-         using(var view=new Center(setup,true,false,mode=="current"||mode=="upgrade"||mode=="beta"||mode=="recover"?mode:"")){
+         using(var host=new Panel())
+         using(var view=new Center(setup,true,false,mode=="setup"||mode=="maintenance"?"":mode)){
+           // Parent hermetically so Visible reflects child state without a top-level window.
+           view.TopLevel=false;
+           view.FormBorderStyle=FormBorderStyle.None;
+           host.Controls.Add(view);
+           host.ClientSize=view.ClientSize;
+           view.Visible=true;
            view.PerformLayout();view.TestSwitch();
          }
        }
      }
-     Console.WriteLine("PASS native bilingual layout, Ctrl+L, accessibility names, draft preservation: 6 views x 5 scales, "+checks+" assertions.");
+     Console.WriteLine("PASS native bilingual layout, one-click setup, Ctrl+L, accessibility names, draft preservation: 7 views x 5 scales, "+checks+" assertions.");
      return 0;
    }catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }

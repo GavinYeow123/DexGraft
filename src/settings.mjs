@@ -5,26 +5,30 @@ import {createHash, randomUUID} from 'node:crypto';
 export const VERSION = '0.15.0';
 // The public bundle version is independent of the adapter's directory,
 // update manifest and CLI handshake. Do not use it for those protocols.
-export const PRODUCT_VERSION = '1.0.0-beta.1';
+export const PRODUCT_VERSION = '1.0.0-beta.2';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
-export const NATIVE_BASE = '0.15.0.7';
-const compactionDefaults={compaction:true,compactAlert:false,compactAt:'85'};
+export const NATIVE_BASE = '0.15.0.8';
+const compactionDefaults={compaction:true,compactAlert:true,compactAt:'85'};
 const legacy = {
-  enabled:true, context:true, usage:true, quota:false, sidebar:false,
+  enabled:true, context:true, usage:true, quota:true, sidebar:true,
   sidebarModel:true, sidebarState:false, position:'right', style:'full', scope:'all'
 };
 const shared = {
   ...legacy, speed:true, ringSize:'16', palette:'jade', warn:'70', critical:'90',
-  quotaIcon:false, lowAlert:false, resetAlert:false, lowAt:'10', speedMode:'dynamic', ...compactionDefaults
+  quotaIcon:true, lowAlert:true, resetAlert:true, lowAt:'10', speedMode:'dynamic', ...compactionDefaults
 };
 // Keep the fourth on-disk slot for rollback. No retired opt-in reaches the renderer.
 const retired={tasks:false,taskDone:false,taskFailed:false,taskApproval:false};
 const taskKeys=Object.keys(retired);
 const appearanceDefaults={indicatorTone:'semantic',density:'standard'};
-const quotaDefaults={paceAlert:false,quotaHistory:true};
+const quotaDefaults={paceAlert:true,quotaHistory:true};
 const priceDefaults={currency:'CNY',priceUpdates:true};
 export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true});
+// Existing partial preference files predate the all-on defaults. Preserve the
+// old meaning of omitted keys, including a missing quota-options side file.
+const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
+  compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
 // Freeze the 0.4.0 key set. New independent modules must not enter the old extras group.
 export const extensionFields=Object.keys(shared).filter(k=>!Object.hasOwn(legacy,k) && k!=='speedMode' && !Object.hasOwn(compactionDefaults,k));
 const groups={extras:extensionFields,speedOptions:['speedMode'],compactionOptions:Object.keys(compactionDefaults)};
@@ -44,8 +48,12 @@ export const choices = {
 };
 
 export function checkedSettings(input) {
+  return validateSettings(input,defaults);
+}
+
+function validateSettings(input,baseline) {
   if (!input || typeof input!=='object' || Array.isArray(input)) throw Error('SETTINGS_FORMAT');
-  const settings={...defaults};
+  const settings={...baseline};
   for (const [key,value] of Object.entries(input)) {
     // Old hosts may still return these keys after a component-only reload.
     if (key==='sidebarMeter' || key==='sidebarState' || Object.hasOwn(retired,key)) {
@@ -103,7 +111,7 @@ function parseBase(raw) {
       ['modelCache','localStats','overviewPeriod','includeAgents',...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
         .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
   if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
-  let settings=checkedSettings(saved.settings);
+  let settings=validateSettings(saved.settings,previousDefaults);
   for (const [name,keys] of Object.entries(groups)) {
     if (!Object.hasOwn(saved,name)) continue;
     const data=saved[name];

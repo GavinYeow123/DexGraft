@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace Powertools {
 static partial class App {
- // Language belongs to this window. Only the product's explicit privacy
- // confirmation may create or change privacy.json, never setup or maintenance.
+ // A language switch belongs to this window only. Read the saved language
+ // when available, otherwise match the Windows UI for a new installation.
  internal static bool English;
  internal static string T(string zh,string en){return English?en:zh;}
 
@@ -14,7 +14,7 @@ static partial class App {
    try{
      string folder=Path.Combine(home,".runtime"),file=Path.Combine(folder,"privacy.json");
      Guard(folder);
-     if(!File.Exists(file))return false;
+     if(!File.Exists(file))return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh";
      Plain(file);
      using(var stream=File.OpenRead(file)){
        if(stream.Length>1024)return false;

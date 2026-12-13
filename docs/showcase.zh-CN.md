@@ -1,10 +1,10 @@
 # DexGraft 功能图册 · v1.0.0-beta
 
-[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1)
+[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)
 
 > 以下桌面界面为隔离测试环境中的原版 Beta 组件，使用模拟样本或测试偏好，并非真实客户端验收。安装与维护画面来自发行程序内置预览，未执行安装或恢复。Windows x64 Beta 未签名，生产自动更新未启用；使用前请阅读[隐私说明](../PRIVACY.md)和[使用指南](../native/START-HERE.txt)。
 
-**版本说明：** 图片和动图采集自 v1.0.0-beta；当前下载为 v1.0.0-beta.1，新增更新后恢复增强。旧版预览不能作为新增流程的验收证据。
+**图册来自 v1.0.0-beta。** 当前下载为 **v1.0.0-beta.2**。新安装点「立即安装」，首次增强启动无需逐项选择。统计、提醒和数据访问默认开启，概览快照默认保留 7 天，可到设置中调整。旧画面未展示当前默认值、简化安装和更新后恢复流程。
 
 ## 深色界面
 
@@ -37,7 +37,7 @@
 | 05 · 上下文构成 | 06 · 压缩记录 |
 | :---: | :---: |
 | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/context.png" alt="05 · 上下文构成" width="270">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/context.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png" alt="06 · 压缩记录" width="270">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png) |
-| 隔离演示，模拟数据。 分类为估算，分母为整个窗口；需要单独授权。 | 隔离演示，模拟数据。 可配对的前后快照；差值可能包含期间新增输入，不保证节省量。 |
+| 隔离演示，模拟数据。分类占比按整个窗口估算。 | 隔离演示，模拟数据。 可配对的前后快照；差值可能包含期间新增输入，不保证节省量。 |
 
 ### 轮级计时与模型历史
 
@@ -62,7 +62,7 @@
 
 [查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota-alerts.png)
 
-*隔离演示，模拟数据。 可选低额度、重置及预计提前耗尽提醒，默认关闭，限当前窗口。*
+*隔离演示，模拟数据。低额度、重置及预计提前耗尽提醒限当前窗口。v1.0.0-beta.2 新安装默认开启，可在「设置 → 提醒」中关闭。*
 
 ### 12 · 会话统计
 
@@ -81,13 +81,13 @@
 | 14 · 子智能体 | 15 · 模块化设置 |
 | :---: | :---: |
 | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png" alt="14 · 子智能体" width="235">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png" alt="15 · 模块化设置" width="430">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png) |
-| 隔离演示，模拟数据。 独立窗口和可核实用量；需相应授权，不将独立上下文合并到主窗口。 | 隔离演示，测试偏好。 测试环境选择，不代表默认开启。 |
+| 隔离演示，模拟数据。跨会话读取开启时可查看子智能体用量，独立上下文不计入主窗口。 | 隔离演示，展示原始 Beta 的测试偏好。 |
 
 ### 16 · 隐私与数据
 
 ![隐私与数据](showcase/v1.0.0-beta/screenshots/zh-CN/dark/privacy.png)
 
-*隔离演示，测试偏好。 测试授权状态；跨会话、构成、联网价格与磁盘快照需分别授权。*
+*隔离演示，展示原始 Beta 的测试偏好。当前版本可在「隐私与数据」关闭跨会话读取、构成分析和联网更新单价与汇率，或将概览缓存改为仅内存。*
 
 ## 浅色主题精选
 

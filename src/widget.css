@@ -82,6 +82,8 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
   padding: 0 6px;
   font: inherit;
 }
+/* fitButtons reserves a 28px hit target around the 17px quota glyph. */
+.quota-button { width: 28px; padding-inline: 5px }
 .speed-button > *, .quota-button > * { pointer-events: none }
 .speed-label, .context-percent, .measure-text {
   font: 500 11.5px/1.3 system-ui, "Microsoft YaHei", sans-serif;

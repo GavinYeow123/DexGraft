@@ -1,10 +1,10 @@
 # DexGraft feature gallery · v1.0.0-beta
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2)
 
 > Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences, not live desktop acceptance. Setup and maintenance views are built-in previews; no installation or recovery was performed. The Windows x64 beta is unsigned and production updates are disabled. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
 
-**Version note:** Screenshots and demos are from v1.0.0-beta. The current download is v1.0.0-beta.1, which adds update recovery; the old previews do not verify this new workflow.
+**This gallery shows v1.0.0-beta.** The current download is **v1.0.0-beta.2**. Choose **Install now** for a new installation. Statistics, alerts and data access start enabled, with a 7-day overview cache. Adjust these options in Settings. The older previews predate these defaults, simplified setup and recovery after Codex updates.
 
 ## Dark interface
 
@@ -37,7 +37,7 @@
 | 05 · Context composition | 06 · Compaction history |
 | :---: | :---: |
 | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/context.png" alt="05 · Context composition" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/context.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png" alt="06 · Compaction history" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png) |
-| Isolated demo, synthetic data. Category values are estimates as shares of the full window and require separate permission. | Isolated demo, synthetic data. Comparable before/after reports; the difference may include intervening input and is not guaranteed savings. |
+| Isolated demo, synthetic data. Each category is an estimated share of the full window. | Isolated demo, synthetic data. Comparable before/after reports; the difference may include intervening input and is not guaranteed savings. |
 
 ### Turn timing & model history
 
@@ -62,7 +62,7 @@
 
 [View image](showcase/v1.0.0-beta/screenshots/en-US/dark/quota-alerts.png)
 
-*Isolated demo, synthetic data. Optional low-quota, reset and projected early-depletion alerts; off by default and limited to the current window.*
+*Isolated demo, synthetic data. Low-quota, reset and projected early-depletion alerts appear only in the current window. New v1.0.0-beta.2 installations enable them by default. Turn them off in **Settings → Alerts**.*
 
 ### 12 · Session statistics
 
@@ -81,13 +81,13 @@
 | 14 · Subagents | 15 · Modular settings |
 | :---: | :---: |
 | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png" alt="14 · Subagents" width="235">](showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png" alt="15 · Modular settings" width="430">](showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png) |
-| Isolated demo, synthetic data. Separate context windows and attributable usage, with relevant permissions. Independent context is not added to the main window. | Isolated demo, test preferences. Test preferences, not defaults. |
+| Isolated demo, synthetic data. Cross-session access shows subagent usage while keeping each context window separate. | Isolated demo with test preferences from the original beta. |
 
 ### 16 · Privacy & data
 
 ![Privacy & data](showcase/v1.0.0-beta/screenshots/en-US/dark/privacy.png)
 
-*Isolated demo, test preferences. Test permissions; cross-session access, composition, online prices and disk snapshots require separate permission.*
+*Isolated demo with test preferences from the original beta. In the current release, use **Privacy & data** to turn off cross-session access, context analysis or online pricing and exchange rates, or switch the overview cache to memory only.*
 
 ## Selected light-theme views
 
