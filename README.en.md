@@ -15,11 +15,19 @@ DexGraft is an independent enhancement for the Codex desktop app. See context oc
 > [!WARNING]
 > **Public beta: Windows binaries are unsigned, live desktop acceptance testing is incomplete, and production automatic updates are disabled.** Enhanced startup opens a local debugging port that other programs on the same machine may use to read or control the page. Local logs may contain chat text; device-wide totals may span accounts. Use only on a trusted device, read the [privacy notice](PRIVACY.md#privacy-and-local-data) first, and keep system protections enabled.
 
+<p align="center">
+  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><img alt="Download Windows Beta (v1.0.0-beta.1)" src="https://img.shields.io/badge/Download%20Beta%20.1-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+</p>
+
 <p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">Report an issue</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png" alt="DexGraft sidebar and usage overview with heatmap, model distribution and token statistics; isolated demo" width="100%"></p>
 
 *Isolated demo with synthetic data, not live desktop acceptance testing. API costs are estimates, not actual bills. [Light theme](docs/showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)*
+
+The current download is **v1.0.0-beta.1** (update recovery). The gallery and GIFs show the original **v1.0.0-beta** in isolation; they are not evidence of live testing or the new recovery workflow.
 
 ## What DexGraft adds
 
@@ -27,9 +35,9 @@ DexGraft is an independent enhancement for the Codex desktop app. See context oc
 
 See the latest reported context occupancy and available turn-level speed metrics. Open the context ring for token and cache details; optionally explore estimated composition, context alerts and compaction history.
 
-![Context ring and turn-level speed beside the composer; isolated demo](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer.png)
+![Expanded context ring showing estimated context composition, tokens and cache; isolated demo](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer-context.png)
 
-*Isolated demo, synthetic data. Open the ring for token details. Dynamic current-turn speed is an estimate, not per-request streaming throughput.* [Expanded details](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer-context.png) · [Compaction history](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png)
+*Isolated demo, synthetic data. Composition is estimated and needs separate permission. Dynamic current-turn speed is an estimate, not per-request streaming throughput.* [Collapsed composer view](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/composer.png) · [Compaction history](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png)
 
 ### 02 · Make sense of your usage
 
@@ -62,6 +70,10 @@ Optionally enable account quota views for last-reported remaining percentages, r
 ### 05 · Follow session and subagent usage
 
 Inspect current-session details, filter by date, model, effort and directory relationship, and preview or export JSON / CSV summaries. With the relevant permissions, separate verified main-session and subagent usage and inspect subagents' independent context windows.
+
+<p align="center"><a href="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png" alt="Separate subagent context windows, synthetic data" width="336"></a></p>
+
+*Isolated demo, synthetic data. Verified subagents have independent windows; their independent context is not added to the main window. Additional permissions apply.*
 
 [Statistics](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/statistics.png) · [Subagents](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png) · [Export preview](docs/showcase/v1.0.0-beta/screenshots/en-US/dark/statistics-export.png) (isolated demos, synthetic data)
 
@@ -141,6 +153,8 @@ Review covers independent builds, extraction, synthetic browser tests, isolated 
 ## Join the beta
 
 Report entry compatibility, statistics, layout or maintenance issues via [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues). Include only your version, redacted error codes and reproduction steps. Do not upload logs, credentials, chats, private paths or installation folders. If DexGraft is useful to you, consider starring the repository.
+
+For ordinary issues, use the [bug, compatibility or feature request forms](https://github.com/GavinYeow123/DexGraft-Releases/issues/new/choose). For suspected vulnerabilities or sensitive data exposure, follow [SECURITY.md](SECURITY.md) instead of filing a public issue. See the [roadmap](docs/roadmap.en.md) for current priorities, not delivery commitments.
 
 ## Acknowledgements and license
 
