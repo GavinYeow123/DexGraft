@@ -1,0 +1,390 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import fs,{cp,link,lstat,mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,unlink,writeFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+import {pathToFileURL} from 'node:url';
+import {checkedPrivacy,effectiveSettings,privacyRequest,readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
+import {checkedSettings,defaults,readSettings,saveSettings} from '../src/settings.mjs';
+
+const current='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
+const local={language:'en',history:false,content:false,pricing:false,retention:'memory'};
+const dated={...local,history:true,retention:'7'};
+const reviewed=value=>({reviewed:true,...value});
+const save=(value,ticket=1)=>({action:'save',value,ticket});
+const generous={...defaults,enabled:true,context:true,usage:true,sidebar:true,sidebarModel:true,includeAgents:true,
+  quota:true,quotaHistory:true,priceUpdates:true,localStats:true};
+
+async function fixture(t) {
+  const dir=await mkdtemp(join(await realpath(tmpdir()),'dexgraft-policy-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:4}));
+  const rt=join(dir,'.runtime');
+  await mkdir(rt);
+  return {dir,rt,file:join(rt,'privacy.json'),cache:join(rt,'overview-cache.json')};
+}
+
+test('privacy grants are exact one-shot intents, independent of portable and legacy feature preferences',async t=>{
+  const {rt}=await fixture(t);
+  assert.equal(privacyRequest({action:'clear',ticket:1}),null);
+  for (const value of [local,dated,...['1','30','memory'].map(retention=>({...dated,retention})),
+    {...dated,language:'zh-CN',pricing:true,content:true}]) {
+    assert.deepEqual(privacyRequest(save(value)),reviewed(value));
+  }
+  for (const bad of [null,{},save(local,0),save(local,1.5),save(local,Number.MAX_SAFE_INTEGER+1),
+    save({...local,history:1}),save({...local,language:'de'}),save({...local,retention:'1'}),
+    save({...dated,retention:'forever'}),save({...local,content:undefined}),save({...local,pricing:'true'}),
+    save({...local,reviewed:true}),save({...local,path:'PRIVATE'}),{action:'reset',ticket:1},
+    {action:'clear',ticket:1,value:local},{action:'clear',ticket:1,file:'privacy.json'}])
+    assert.throws(()=>privacyRequest(bad),/PRIVACY_INVALID/);
+  assert.throws(()=>checkedPrivacy({...reviewed(dated),blocked:true}),/PRIVACY_INVALID/);
+  assert.throws(()=>checkedSettings({...generous,privacy:reviewed(dated)}),/SETTINGS_FIELD/);
+  await saveSettings(rt,generous);
+  assert.deepEqual(await readPrivacy(rt),undecided);
+  const imported=(await readSettings(rt)).settings;
+  for (const policy of [undecided,{...undecided,blocked:true},reviewed(local)]) {
+    const effective=effectiveSettings(imported,checkedPrivacy(policy));
+    assert.equal(effective.enabled,policy.reviewed);
+    for (const flag of ['includeAgents','sidebar','quotaHistory','priceUpdates']) assert.equal(effective[flag],false);
+  }
+  assert.equal(imported.priceUpdates,true);
+  assert.equal(imported.includeAgents,true);
+  assert.equal(imported.sidebar,true);
+  assert.equal(imported.quotaHistory,true);
+});
+
+test('canonical policy survives restart; stale writes, corrupt grants and linked files fail closed',async t=>{
+  const {rt,dir,file}=await fixture(t);
+  assert.deepEqual(await savePrivacy(rt,reviewed(local),undecided),reviewed(local));
+  const initial=await readPrivacy(rt);
+  assert.deepEqual(initial,reviewed(local));
+  await savePrivacy(rt,reviewed(dated),initial);
+  const canonical=await readFile(file,'utf8');
+  await assert.rejects(savePrivacy(rt,reviewed(local),initial),/PRIVACY_INVALID/);
+  await saveSettings(rt,generous);
+  assert.deepEqual(await readPrivacy(rt),reviewed(dated));
+  assert.equal(await readFile(file,'utf8'),canonical);
+  for (const raw of [canonical.trim(),canonical.replace('"version":1','"version":2'),
+    canonical.replace('"history":true','"history":false,"history":true'),
+    canonical.replace('"pricing":false','"token":"PRIVATE","pricing":false'),
+    canonical.replace('"history":true','"history":false'),canonical.slice(1),'x'.repeat(1025)]) {
+    await writeFile(file,raw);
+    const blocked=await readPrivacy(rt);
+    assert.deepEqual(blocked,{...undecided,blocked:true});
+    await assert.rejects(savePrivacy(rt,reviewed(dated),blocked),/PRIVACY_INVALID/);
+    assert.equal(await readFile(file,'utf8'),raw);
+  }
+  await writeFile(file,canonical);
+  const linked=join(dir,'privacy-copy');
+  await link(file,linked);
+  assert.equal((await readPrivacy(rt)).blocked,true);
+  await assert.rejects(savePrivacy(rt,reviewed(local),reviewed(dated)));
+  assert.equal(await readFile(linked,'utf8'),canonical);
+  await unlink(linked);
+  const redirected=join(dir,'redirect');
+  await symlink(rt,redirected,'junction');
+  try {
+    assert.equal((await readPrivacy(redirected)).blocked,true);
+    await assert.rejects(savePrivacy(redirected,reviewed(local),reviewed(dated)));
+  } finally {await unlink(redirected);}
+  assert.deepEqual((await readdir(rt)).filter(name=>name.endsWith('.tmp')),[]);
+});
+
+// Copy the adapter before importing it so even a failed assertion cannot write
+// to a developer's runtime. Only the renderer and external services are faked.
+async function adapter(t) {
+  const f=await fixture(t);
+  const src=join(f.dir,'src'),sessions=join(f.dir,'sessions'),archive=join(f.dir,'archived_sessions');
+  const day=join(sessions,'2025','01','02');
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  await mkdir(day,{recursive:true});
+  await mkdir(archive);
+  const at=new Date(Date.now()-5000).toISOString();
+  for (const [i,id] of [current,other].entries()) {
+    const line=(type,payload)=>JSON.stringify({timestamp:at,type,payload})+'\n';
+    const scope={thread_id:id,turn_id:'t',model:'test-model'};
+    const usage={input_tokens:10,cached_input_tokens:5,output_tokens:3,total_tokens:13};
+    await writeFile(join(day,'rollout-test-'+id+'.jsonl'),line('session_meta',{id,cwd:'PRIVATE'})+
+      line('turn_context',scope)+line('token_usage_record',{...scope,response_id:'r'+i,usage,
+        turn_token_usage:usage,thread_token_usage:usage}));
+  }
+  const load=name=>import(pathToFileURL(join(src,name+'.mjs')).href);
+  const {watch,ReleaseController}=await load('runner');
+  const {PriceFeed}=await load('price-feed'),{QuotaReader}=await load('quota-reader');
+  const {Tail}=await load('telemetry');
+  const calls={network:[],reads:[],tails:[],acks:[],summaries:[],sidebar:[],updates:[]};
+  const prices=[];
+  // Simulate a slow connection. There is no real HTTP request or proxy lookup.
+  t.mock.method(PriceFeed.prototype,'refresh',async({signal})=>{
+    calls.network.push('price');
+    prices.push(signal);
+    if (!signal.aborted) await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+  });
+  t.mock.method(ReleaseController.prototype,'run',action=>{
+    if (action!=='status') calls.network.push('release-'+action);
+  });
+  const step=QuotaReader.prototype.step;
+  t.mock.method(QuotaReader.prototype,'step',function(...args){
+    this.read=async()=>{calls.network.push('quota');return [];};
+    return step.apply(this,args);
+  });
+  const refresh=Tail.prototype.refresh;
+  t.mock.method(Tail.prototype,'refresh',function(...args){
+    calls.tails.push([this.id,this.options.details]);
+    return refresh.apply(this,args);
+  });
+  const run=async(next,ack=()=>true,extra={})=>{
+    const config={privacy:await readPrivacy(f.rt)};
+    let index=0;
+    const widget={generation:1,cdp:{open:true},config,
+      async pulse() {
+        assert(index<350,'unexpected additional pulses');
+        const change=await next(index++,calls,widget);
+        return {generation:widget.generation,epoch:1,id:current,transitions:0,kind:'composer',
+          active:true,mounted:true,settings:generous,...(change??{action:'remove'})};
+      },
+      async privacyReport(...args){calls.acks.push(args);return ack(...args);},
+      async update(id,data,settings){calls.updates.push({id,data,settings});return true;},
+      async overview(ticket,data){calls.summaries.push({ticket,data});return true;},
+      async updateSidebar(rows){calls.sidebar.push(rows);return true;},
+      async releaseReport(){return true;},async quotaReport(){return true;},
+      async settingsSaved(_,ok){assert(ok);return true;},
+      async waitForOverview(){await wait(5);},
+      ...extra
+    };
+    // Observe both directory enumeration and file access. No alternate source
+    // path or live renderer is provided. Restore builtin bindings on all exits.
+    const mocks=['lstat','readdir','realpath','open','opendir','readFile'].map(name=>{
+      const original=fs[name];
+      return t.mock.method(fs,name,function(path,...args){
+        if (typeof path==='string' && (path.startsWith(sessions)||path.startsWith(archive)||path===f.cache))
+          calls.reads.push([name,path]);
+        return original.call(this,path,...args);
+      });
+    });
+    syncBuiltinESMExports();
+    try {await watch(widget,{switches:0,reloads:0},sessions);}
+    finally {
+      for (const m of mocks) m.mock.restore();
+      syncBuiltinESMExports();
+    }
+    return calls;
+  };
+  return {...f,run,sessions,archive,prices,src};
+}
+
+const requested={sideIds:[other],needSide:true,contextTicket:1,speedChildren:true,
+  overview:{scope:'device',ticket:1,scan:1,reprice:1,includeAgents:true,period:'7'}};
+
+test('unreviewed and blocked watches reject forged activity, device and thread requests without opening a session',async t=>{
+  const {run,cache,file}=await adapter(t);
+  await writeFile(cache,'legacy');
+  for (const blocked of [false,true]) {
+    if (blocked) await writeFile(file,'{"history":true}');
+    const calls=await run(i=>[
+      {...requested,dirty:1,quotaRequest:{ticket:1,manual:1,local:true},release:{ticket:1,action:'check'}},
+      {...requested,overview:{...requested.overview,scope:'thread'}},
+      {...requested,overview:null,statsQuery:{period:'today'}},
+      {privacy:save(dated),generation:2},{privacy:save(dated),mounted:false}
+    ][i]);
+    for (const values of Object.values(calls)) assert.deepEqual(values,[]);
+    assert.equal(await readFile(cache,'utf8'),'legacy');
+  }
+});
+
+test('explicit local-only first choice deletes old disk snapshot and replayed clear returns the original receipt only',async t=>{
+  const {run,cache,rt}=await adapter(t);
+  await writeFile(cache,'old');
+  const command={action:'clear',ticket:2};
+  const calls=await run(async i=>{
+    if (!i) return {privacy:save(local)};
+    if (i===1) {
+      await assert.rejects(lstat(cache),{code:'ENOENT'});
+      await writeFile(cache,'before-clear');
+      return {privacy:command};
+    }
+    if (i===2) {
+      await assert.rejects(lstat(cache),{code:'ENOENT'});
+      await writeFile(cache,'created-after-clear');
+      return {privacy:command};
+    }
+    if (i===3) return {privacy:save(dated,1)};
+  },(_,generation,ticket)=>ticket!==2);
+  assert.deepEqual(calls.acks.map(([,gen,ticket,outcome])=>[gen,ticket,outcome]),[
+    [1,1,'saved'],[1,2,'cleared'],[1,2,'cleared']
+  ]);
+  assert.deepEqual(await readPrivacy(rt),reviewed(local));
+  assert.equal(await readFile(cache,'utf8'),'created-after-clear');
+});
+
+test('restarted local-only watch permits the current session but blocks classification, sidebar, history and price refresh',async t=>{
+  const {run,rt,cache,archive}=await adapter(t);
+  await savePrivacy(rt,reviewed(local),undecided);
+  const calls=await run(i=>[
+    {...requested,dirty:2},
+    {...requested,overview:{...requested.overview,scope:'thread',ticket:2}},
+    {...requested,overview:null}
+  ][i]);
+  assert(calls.tails.length>0 && calls.tails.every(([id,details])=>id===current&&!details));
+  assert(calls.reads.some(([name,path])=>name==='open' && path.endsWith(current+'.jsonl')));
+  assert(!calls.reads.some(([name,path])=>name==='opendir'||path.startsWith(archive)||path===cache||path.includes(other)));
+  assert.deepEqual(calls.network,[]);
+  assert.deepEqual(calls.sidebar,[]);
+  assert.deepEqual(calls.summaries.map(x=>x.ticket),[2]);
+  assert.equal(calls.summaries[0].data.rows.reduce((n,r)=>n+r.total,0),13);
+});
+
+test('a persisted grant allows a real scan; explicit clear cancels another scan and prevents cache resurrection',async t=>{
+  const {run,rt,cache}=await adapter(t);
+  await savePrivacy(rt,reviewed(dated),undecided);
+  let stage=0;
+  const calls=await run(async(i,c)=>{
+    if (!c.summaries.length) return {overview:requested.overview};
+    if (!stage++) {
+      assert.doesNotMatch(await readFile(cache,'utf8'),/PRIVATE|rollout|11111111-/);
+      return {overview:{...requested.overview,ticket:2,scan:2,force:true}};
+    }
+    if (stage===2) return {privacy:{action:'clear',ticket:1}};
+    if (stage<5) return {};
+  });
+  assert.equal(calls.summaries[0].data.rows.reduce((n,r)=>n+r.total,0),26);
+  assert.equal(calls.acks.at(-1)[3],'cleared');
+  assert.deepEqual(calls.network,[]);
+  await assert.rejects(lstat(cache),{code:'ENOENT'});
+  assert.deepEqual(await readPrivacy(rt),reviewed(dated));
+});
+
+test('a lost clear receipt cannot relaunch the stale overview request carried by a retried pulse',async t=>{
+  const {run,rt,cache}=await adapter(t);
+  await savePrivacy(rt,reviewed(dated),undecided);
+  await writeFile(cache,'prior-snapshot');
+  let replies=0;
+  const calls=await run(i=>i<2?
+    {privacy:{action:'clear',ticket:5},id:null,overview:requested.overview}:undefined,()=>++replies===2);
+  assert.deepEqual(calls.acks.map(a=>a[3]),['cleared','cleared']);
+  assert(!calls.reads.some(([op])=>op==='opendir'));
+  await assert.rejects(lstat(cache),{code:'ENOENT'});
+});
+
+test('malformed requests do not grant access; failed cleanup cannot roll back a stricter saved policy',async t=>{
+  const {run,rt,dir,cache}=await adapter(t);
+  await savePrivacy(rt,reviewed(dated),undecided);
+  await writeFile(cache,'unchanged');
+  const sibling=join(dir,'other-file');
+  await link(cache,sibling);
+  const calls=await run(i=>[
+    {privacy:save({...dated,unexpected:'PRIVATE'})},
+    {privacy:save(local,2)},
+    requested
+  ][i]);
+  assert.deepEqual(calls.acks.map(([policy,,,outcome])=>[policy.history,outcome]),[
+    [true,'failed'],[false,'cleanup-failed']
+  ]);
+  assert.doesNotMatch(JSON.stringify(calls.acks),/PRIVATE|other-file|overview-cache/);
+  assert.deepEqual(await readPrivacy(rt),reviewed(local));
+  assert.equal(await readFile(sibling,'utf8'),'unchanged');
+  assert.deepEqual(calls.summaries,[]);
+  assert.deepEqual(calls.network,[]);
+});
+
+test('data diagnostic requires an explicit ID, history permission and enabled statistics',async t=>{
+  const {dir,src,rt,file}=await adapter(t);
+  const data=(...args)=>spawnSync(process.execPath,[join(src,'runner.mjs'),'data',...args],{
+    cwd:dir,windowsHide:true,timeout:10000,encoding:'utf8',
+    env:{SystemRoot:process.env.SystemRoot,CODEX_HOME:dir,CODEX_THREAD_ID:current,TMP:dir,TEMP:dir}
+  });
+  const hintOnly=()=>{
+    const p=data();
+    assert.equal(p.status,0);
+    assert.match(p.stdout,/data .*UUID/i);
+    assert.doesNotMatch(p.stdout,/test-model|threadMatched|response_id/);
+  };
+  const denied=()=>{
+    const p=data(current);
+    assert.equal(p.error,undefined);
+    assert.notEqual(p.status,0);
+    assert.match(p.stderr,/PRIVACY_REQUIRED/);
+    assert.doesNotMatch(p.stdout+p.stderr,/test-model|threadMatched|response_id|11111111-/);
+  };
+  hintOnly();
+  denied();
+  await writeFile(file,'damaged');
+  denied();
+  await unlink(file);
+  await savePrivacy(rt,reviewed(local),undecided);
+  denied();
+  await savePrivacy(rt,reviewed(dated),reviewed(local));
+  await saveSettings(rt,{...generous,enabled:false});
+  denied();
+  await saveSettings(rt,generous);
+  hintOnly();
+  const allowed=data(current);
+  assert.equal(allowed.status,0);
+  assert.equal(JSON.parse(allowed.stdout).usage.model,'test-model');
+});
+
+const visibleThread={overview:{scope:'thread',ticket:1,scan:1,period:'7',includeAgents:false}};
+test('loss or corruption of a granted policy revokes access on the next pulse even without a renderer remount',async t=>{
+  const {run,rt,file,cache,sessions,archive,prices}=await adapter(t);
+  for (const corrupt of [false,true]) {
+    await savePrivacy(rt,reviewed({...dated,pricing:true}),undecided);
+    const index=prices.length;
+    let marker;
+    const sample=c=>[c.reads.filter(([,path])=>path.startsWith(sessions)||path.startsWith(archive)).length,
+      c.updates.length,c.tails.length,c.network.length,c.summaries.length];
+    const result=await run(async(i,c,widget)=>{
+      if (i===0) return visibleThread;
+      if (i===1) {
+        assert.equal(prices.length,index+1);
+        assert(!prices[index].aborted);
+        assert(c.tails.length>0);
+        marker=sample(c);
+        if (corrupt) await writeFile(file,'damaged');
+        else await unlink(file);
+        return requested;
+      }
+      assert.equal(widget.config.privacy.reviewed,false);
+      assert.equal(widget.config.privacy.history,false);
+      assert(prices[index].aborted);
+      if (i<4) return requested;
+    });
+    assert.deepEqual(sample(result),marker);
+    await assert.rejects(lstat(cache),{code:'ENOENT'});
+  }
+});
+
+test('price cancellation precedes preference acknowledgements, policy receipts and renderer reloads',async t=>{
+  const {run,rt,prices}=await adapter(t);
+  await savePrivacy(rt,reviewed({...local,pricing:true}),undecided);
+  for (const mode of ['display','reload','both','privacy']) {
+    const index=prices.length;
+    const stopped=()=>assert(prices[index].aborted,'request still active: '+mode);
+    let mounts=0,settingsAcks=0,policyAcks=0;
+    await run(i=>{
+      if (i===0) return visibleThread;
+      if (i===1) {
+        assert.equal(prices.length,index+1);
+        assert(!prices[index].aborted);
+        if (mode==='privacy') return {privacy:save(local)};
+        return {
+          ...(mode!=='reload'?{settings:{...generous,priceUpdates:false},dirty:1}:{}),
+          ...(mode!=='display'?{action:'reload'}:{})
+        };
+      }
+      stopped();
+    },(_,gen,ticket,result)=>{
+      stopped();
+      assert.equal(result,'saved');
+      policyAcks++;
+      return true;
+    },{
+      async settingsSaved(_,ok){stopped();assert(ok);settingsAcks++;return true;},
+      async mount(){stopped();mounts++;this.generation++;return true;}
+    });
+    assert.equal(mounts,Number(mode==='reload'||mode==='both'));
+    assert.equal(settingsAcks,Number(mode==='display'||mode==='both'));
+    assert.equal(policyAcks,Number(mode==='privacy'));
+  }
+});

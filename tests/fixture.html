@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DexGraft · 隔离测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#26292a;background:#fff;font:14px/1.65 "Microsoft YaHei",system-ui,sans-serif}
+body.dark{background:#202123;color:#efefef}header{padding:12px 22px;border-bottom:1px solid #90909044;font-size:13px;display:flex;justify-content:space-between}
+main{max-width:760px;margin:auto;padding:20px 32px}main>p{opacity:.7;margin:4px 0 18px}
+form{border:1px solid #8886;box-shadow:0 3px 10px #00000008;border-radius:21px;padding:12px 18px;margin:8px 0 0}
+[role=textbox]{min-height:46px;outline:none}[role=textbox]:empty:before{content:'输入测试消息';opacity:.5}
+footer{display:flex;align-items:center;justify-content:space-between;opacity:.8}b{display:inline-grid;place-items:center;border-radius:50%;background:#89898944;width:28px;height:28px}
+nav{padding:10px;width:200px}small{letter-spacing:1px;opacity:.65}
+@media(max-width:520px){main{padding:16px}header{padding:12px 16px}}
+</style>
+<header><strong>DexGraft</strong><small>隔离测试页 · 非真实客户端</small></header>
+<main><strong>上下文与用量</strong><p>本页使用模拟输入框，统计来自测试样本。没有连接模型服务。</p>
+<section data-above-composer-conversation-id="local:11111111-1111-4111-8111-111111111111">
+<form data-composer><div contenteditable="true" role="textbox" aria-label="输入消息"></div><footer><span>＋</span><b>↑</b></footer></form>
+</section>
+</main>
+</html>

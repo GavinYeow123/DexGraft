@@ -1,0 +1,105 @@
+// Exercise the production process boundary. Mocking startAdapter inside the
+// test process would miss Windows tearing down the child when its parent exits.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {existsSync} from 'node:fs';
+import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {initialize,owner} from '../src/version-store.mjs';
+import {VERSION} from '../src/settings.mjs';
+
+// Both host and adapter are inert fixtures. No official executable, profile,
+// shortcuts, remote endpoint or launcher from an installed copy is consulted.
+const host=[
+  'param([string]$Mode)',
+  'if ($Mode -ne "host") {throw "UNEXPECTED_HOST_CALL"}',
+  "'{\"trusted\":true,\"running\":false,\"capable\":true}'"
+].join('\n');
+const stub=`
+  import {writeFile,unlink,appendFile,readFile} from 'node:fs/promises';
+  import {existsSync} from 'node:fs';
+  import {setTimeout as wait} from 'node:timers/promises';
+  import {VERSION} from './settings.mjs';
+  const dir='.runtime/';
+  const marker=dir+'active.lock';
+  const log=event=>appendFile(dir+'events',event+'\\n');
+  const until=async file=>{
+    for (let i=0;i<400;i++) {
+      if (existsSync(dir+'cancel')) throw Error('FIXTURE_CANCELLED');
+      if (existsSync(dir+file)) return;
+      await wait(25);
+    }
+    throw Error('FIXTURE_TIMEOUT');
+  };
+  await writeFile(marker,String(process.pid),{flag:'wx'});
+  try {
+    await writeFile(dir+'status.json',JSON.stringify({
+      phase:'mounted',adapter:VERSION,adapterPid:process.pid,connected:true,ownerVerified:true
+    }));
+    // These files are created by the test only AFTER controller.mjs exits.
+    await until('parent-exited');
+    await wait(175);await log('heartbeat-1');
+    await wait(220);await log('heartbeat-2');
+    await until('request');
+    if ((await readFile(dir+'request','utf8'))!=='check-updates') throw Error('BAD_REQUEST');
+    await log('updates-checked');
+  } finally {
+    await unlink(marker);
+  }
+  await log('stopped');
+`;
+
+test('adapter survives real controller exit, pulses twice and handles a later request before releasing the lock',
+  {skip:process.platform!=='win32',timeout:35000},async t=>{
+    const home=await mkdtemp(join(tmpdir(),'pt-survival-'));
+    const boot=join(home,'bootstrap'),rt=join(home,'.runtime');
+    const src=join(home,'versions',VERSION,'src');
+    const lock=join(rt,'active.lock');
+    t.after(async()=>{
+      if (existsSync(rt)) {
+        await writeFile(join(rt,'cancel'),'');
+        for(let i=0;i<80 && await owner(lock).catch(()=>-1)>0;i++)await delay(25);
+      }
+      await rm(home,{recursive:true,force:true,maxRetries:6,retryDelay:120});
+    });
+    await mkdir(src,{recursive:true});
+    await mkdir(boot);
+    const script=join(boot,'controller.mjs');
+    await copyFile(new URL('../bootstrap/controller.mjs',import.meta.url),script);
+    await copyFile(new URL('../src/version-store.mjs',import.meta.url),join(boot,'version-store.mjs'));
+    for(const [file,text] of Object.entries({
+      'settings.mjs':"export const VERSION = '"+VERSION+"';",
+      'runner.mjs':stub,'windows.ps1':host,'shortcuts.ps1':"throw 'NO_LINKS'",
+      'lifecycle.mjs':'throw Error("NOT_USED")','bridge.mjs':'throw Error("NOT_USED")',
+      'version-store.mjs':'throw Error("NOT_USED")'
+    }))await writeFile(join(src,file),text);
+    await initialize(home,VERSION);
+    const {stdout}=await promisify(execFile)(process.execPath,[script,'start'],{
+      cwd:home,windowsHide:true,timeout:16000,encoding:'utf8',
+      env:{...process.env,NODE_OPTIONS:'',NODE_PATH:'',CODEX_HOME:home}
+    });
+    const result=JSON.parse(stdout);
+    assert(result.ok&&result.mounted,stdout);
+    assert.equal(existsSync(join(home,'boot.pid')),false);
+    const report=JSON.parse(await readFile(join(rt,'status.json'),'utf8'));
+    const events=async()=>readFile(join(rt,'events'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e;});
+    async function waitFor(label){
+      for(let i=0;i<140;i++){
+        if((await events()).includes(label+'\n'))return;
+        if((await owner(lock))===-1)assert.fail('Mounted adapter died with its controller and left a stale lock');
+        await delay(30);
+      }
+      assert.fail('Missing post-launch event '+label);
+    }
+    await writeFile(join(rt,'parent-exited'),'');
+    await waitFor('heartbeat-2');
+    assert.equal(await owner(lock),report.adapterPid);
+    await writeFile(join(rt,'request'),'check-updates');
+    await waitFor('stopped');
+    assert.equal(await events(),'heartbeat-1\nheartbeat-2\nupdates-checked\nstopped\n');
+    assert.equal(existsSync(lock),false);
+  });

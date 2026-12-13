@@ -1,0 +1,84 @@
+/* Context popover only. Keep exact segment widths even for very small shares. */
+.pt-ctx-pop {font-variant-numeric:tabular-nums}
+.pt-ctx-pop .pt-pop-head {gap:6px;padding:12px 13px 6px;justify-content:flex-start}
+.pt-ctx-pop .pt-pop-title {white-space:nowrap;font-size:13px}
+.pt-ctx-pop :is(.pt-pop-sub,.pt-compact-pill) {margin-left:auto}
+.pt-ctx-pop .pt-compact-pill {white-space:nowrap;flex:none}
+.panel .ctx-estimate,.panel .ctx-switch {padding:1px 5px;color:var(--sub);font-size:12px;white-space:nowrap;border-radius:5px;flex:none;background:transparent}
+.panel .ctx-estimate {border:1px solid var(--line);font-size:11px;padding:0 4px}
+.panel .ctx-switch {margin-left:auto;color:var(--blue)}
+.panel .ctx-switch::after {content:' ⇄';font-family:system-ui}
+.panel .ctx-explain,.panel .ctx-pending {font-size:12px;color:var(--sub);line-height:1.55;margin:3px 12px 8px;background:var(--soft);border-radius:7px;padding:7px 9px}
+.panel .ctx-log:not([open]) {display:none}
+.panel[data-compact=true] .ctx-log[open] {margin:2px 12px 6px;padding:0;border-bottom:1px solid var(--line)}
+.pt-ctx-pop .pt-ctx-hero {gap:6px;padding:0 13px 8px;flex-wrap:wrap}
+.pt-ctx-pop .pt-ctx-used-lbl {color:var(--text);font-weight:550}
+.pt-ctx-pop .pt-ctx-used .context-summary {font-size:16px}
+.pt-ctx-pop .pt-ctx-right {flex-wrap:wrap;justify-content:flex-end}
+.pt-ctx-pop .pt-ctx-ratio {font-size:13px}
+.pt-ctx-pop:has(.ctx-pending:not([hidden])) .pt-cr-total {border:0;margin-top:0;padding-top:1px}
+.pt-ctx-pop .pt-ctx-viz {padding:0 13px 8px;gap:8px}
+.pt-ctx-pop .pt-ctx-bar,.pt-ctx-pop .pt-step-cache-bar {gap:0;height:8px}
+.pt-ctx-pop .pt-ctx-seg,.pt-ctx-pop .pt-step-cache-bar > span {flex:none;min-width:0;border-radius:0}
+.pt-ctx-pop .pt-ctx-rows {gap:1px}
+.pt-ctx-pop .pt-ctx-row {padding:3px 5px;gap:9px;margin:0 -5px;font:inherit;font-size:13px;line-height:1.46}
+.pt-ctx-pop .pt-ctx-rpct {font-weight:600;min-width:3.8em}
+.pt-ctx-pop .pt-ctx-rlbl {color:color-mix(in srgb,var(--text) 75%,var(--sub))}
+.pt-ctx-pop .pt-ctx-sw {width:10px;height:10px}
+.pt-ctx-pop summary.pt-ctx-row {cursor:pointer;list-style:none}
+.pt-ctx-pop summary.pt-ctx-row::-webkit-details-marker {display:none}
+.ctx-group summary .pt-ctx-rlbl::after {content:'';display:inline-block;width:5px;height:5px;margin:0 0 2px 6px;border:solid var(--sub);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.ctx-group[open] summary .pt-ctx-rlbl::after {transform:rotate(135deg);margin-bottom:3px}
+.ctx-group > div.pt-ctx-row {font-size:12px;padding-left:17px}
+.ctx-group > div .pt-ctx-rlbl,.ctx-group > div .pt-ctx-rpct {color:var(--sub);font-weight:400}
+.pt-ctx-viz[data-hover] .ctx-lit {opacity:1}
+.pt-ctx-viz[data-hover] .pt-ctx-row.ctx-lit {background:var(--soft)}
+.pt-ctx-pop .pt-step-cache {padding:7px 13px;gap:5px}
+.pt-ctx-pop .pt-step-cache-bar {height:6px}
+.pt-ctx-pop .pt-cache-row {gap:9px;padding:2px 0;font-size:13px}
+.pt-ctx-pop .pt-dot {border-radius:50%}
+.pt-ctx-pop .pt-cache-badge {padding:0 4px}
+.pt-ctx-pop .pt-cache-badge[data-neutral=true] {color:var(--sub);background:var(--soft);border:0;font-weight:400}
+.pt-ctx-pop .pt-cr-total {font-size:12px;flex-wrap:wrap;padding-top:5px}
+.pt-ctx-pop .pt-cr-total .pt-cr-lbl {min-width:5em}
+.pt-ctx-pop .pt-api-cost {padding-block:0}
+.pt-ctx-pop .pt-api-cost strong {font-size:13px}
+.ctx-agents {border-top:1px solid var(--line);padding:10px 13px 0}
+.ctx-agents-head,.ctx-line,.ctx-child-info,.ctx-child-usage {display:flex;gap:6px;align-items:center;min-width:0}
+.ctx-agents-head {font-size:13px;color:var(--sub);gap:7px;margin-bottom:3px}
+.ctx-agents-head b {font-size:12px;font-weight:600;padding:0 6px;line-height:16px;border-radius:9px;background:var(--soft);color:var(--text)}
+.ctx-bot {display:inline-block;width:14px;height:11px;position:relative;border:1.4px solid;border-radius:3px;margin:1px 1px 0}
+.ctx-bot::before,.ctx-bot::after {content:'';position:absolute;width:2px;background:currentColor;left:calc(50% - 1px);top:-4px;height:3px;border-radius:1px}
+.ctx-bot::after {top:3px;left:calc(50% - 3px);box-shadow:4px 0 currentColor}
+.ctx-list {max-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.ctx-child {padding:8px 1px 9px}
+.ctx-child+.ctx-child {border-top:1px solid var(--line)}
+.panel .ctx-child .ctx-summary {display:block;list-style:none;font-weight:400;color:var(--text)}
+.ctx-summary::-webkit-details-marker {display:none}
+.ctx-summary .ctx-line::after {content:'';flex:none;width:5px;height:5px;margin:0 4px 0 1px;border:solid var(--sub);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.ctx-child[open] .ctx-line::after {transform:rotate(135deg);margin-bottom:3px}
+.ctx-summary:hover .ctx-name {color:var(--blue)}
+.ctx-summary:focus-visible {outline:2px solid var(--blue);outline-offset:-1px;border-radius:4px}
+.ctx-calls {display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:6px;background:var(--soft);border-radius:6px;padding:5px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.ctx-state {flex:none;height:6px;width:6px;border-radius:50%;background:var(--sub)}
+.ctx-state[data-state=started] {background:#56ad67}
+.ctx-state[data-state=failed] {background:var(--error)}
+.ctx-state[data-state=aborted] {background:var(--alert)}
+.ctx-name,.ctx-model {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx-name {font-size:13px}
+.ctx-model {font-size:12px;line-height:1.45;border-radius:5px;color:var(--sub);background:var(--soft);padding:0 5px;max-width:54%;flex-shrink:.5}
+.ctx-percent {font-size:13px;white-space:nowrap;margin-left:auto}
+.ctx-child-usage,.ctx-child-info {margin-top:4px;font-size:12px;color:var(--sub);white-space:nowrap}
+.ctx-child-info {column-gap:11px;row-gap:2px;flex-wrap:wrap}
+.ctx-track {height:5px;border-radius:5px;background:var(--seg-free);flex:1;overflow:hidden}
+.ctx-track span {display:block;height:100%;border-radius:inherit;background:var(--accent)}
+@container (max-width:290px) {
+  .pt-ctx-pop .pt-ctx-delta {display:none}
+  .pt-ctx-pop .pt-pop-head,.pt-ctx-pop .pt-cache-head {flex-wrap:wrap}
+  .pt-ctx-pop .pt-ctx-row,.pt-ctx-pop .pt-cache-row {font-size:12px;gap:5px}
+  .pt-ctx-pop .pt-ctx-hero {row-gap:0}
+  .ctx-line {gap:4px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .pt-ctx-pop :is(.pt-ctx-seg,.pt-ctx-row) {transition:none}
+}

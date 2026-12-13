@@ -1,0 +1,96 @@
+// node --test tests/rail-entry.mjs — one synthetic page, no debugging endpoint.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile,writeFile,mkdtemp,rm,realpath} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+function checkFixture() {
+  let clicks=0;
+  const rail=createRailEntry(()=>clicks++);
+  const one=()=>document.querySelectorAll('[data-pt-rail-entry]').length;
+  const expect=(valid,name)=>{ if (!valid) throw Error(name); };
+  let nav=document.querySelector('nav');
+  const more=()=>nav.querySelector('button[data-state]');
+  rail.sync();
+  const original=rail.button();
+  expect(one()===1 && more().nextElementSibling===original,'next sibling without composer');
+  expect(original.querySelector('svg') && original.textContent==='DexGraft','label and icon');
+  expect(original.className===more().className && original.clientHeight===more().clientHeight,'native size');
+  expect(!original.matches('[data-state],[data-sidebar-destination],[data-sidebar-cycle-item],[aria-controls]'),'no action reuse');
+  original.click();
+  expect(!clicks,'untrusted click rejected');
+  for(let i=0;i<20;i++) rail.sync();
+  expect(one()===1 && rail.button()===original,'stable reconciliation');
+  nav.style.width='48px';
+  rail.sync();
+  expect(!one() && !rail.button(),'collapsed');
+  nav.style.width='';
+  nav.setAttribute('inert','');
+  rail.sync();
+  expect(!one(),'inert');
+  nav.removeAttribute('inert');
+  rail.sync();
+  const clone=nav.cloneNode(true);
+  nav.replaceWith(clone);
+  nav=clone;
+  rail.sync();
+  expect(one()===1 && more().nextElementSibling===original,'remount after list replacement');
+  const dupe=nav.cloneNode(true);
+  nav.after(dupe);
+  rail.sync();
+  expect(!one(),'ambiguous visible rails');
+  dupe.hidden=true;
+  rail.sync();
+  expect(one()===1,'hidden duplicate does not count');
+  const label=more().querySelector('.text-fade-truncate');
+  label.textContent='其他';
+  rail.sync();
+  expect(!one(),'unknown button and thread titled more ignored');
+  label.textContent='More';
+  rail.sync();
+  expect(one()===1,'English More');
+  more().setAttribute('data-sidebar-destination','thread');
+  rail.sync();
+  expect(!one(),'destination ignored');
+  more().removeAttribute('data-sidebar-destination');
+  rail.sync();
+  expect(one()===1,'restored');
+  rail.dispose();
+  rail.sync();
+  expect(!one() && !rail.button() && more().isConnected,'clean disposal');
+  document.body.setAttribute('data-result','passed');
+}
+
+test('native sidebar mount, safe identity checks, replacement, collapse and cleanup',async()=>{
+  const bin=['C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+  assert(bin,'Chrome or Edge is required');
+  const source=await readFile(new URL('../src/rail-entry.js',import.meta.url),'utf8');
+  const base=await realpath(tmpdir());
+  const dir=await mkdtemp(join(base,'pt-rail-test-'));
+  const page=join(dir,'rail.html');
+  try {
+    const row='<button class="sidebar-item" data-state="closed" aria-controls="menu">'+
+      '<div class="flex"><span class="icon-leading-slot"></span><span class="text-fade-truncate">更多</span></div></button>';
+    await writeFile(page,'<!doctype html><meta charset="utf-8"><style>nav{width:291px}'+
+      '[data-sidebar-nav-list]{display:flex;flex-direction:column;gap:1px}.sidebar-item{height:33px}</style>'+
+      '<nav role="navigation"><div data-app-action-sidebar-scroll><div><div data-sidebar-nav-list>'+
+      '<button data-sidebar-destination data-sidebar-cycle-item>新对话</button>'+row+
+      '<div data-app-action-sidebar-thread-id="example">'+row+'</div></div></div></div></nav>'+
+      '<aside>'+row+'</aside><script>'+source+'\ntry{('+checkFixture.toString()+')()}catch(e){'+
+      'document.body.replaceChildren(String(e))}</script>');
+    const {stdout}=await promisify(execFile)(bin,['--headless=new','--no-first-run','--no-default-browser-check',
+      '--disable-background-networking','--disable-sync','--disable-extensions','--disable-component-update',
+      '--host-resolver-rules=MAP * ~NOTFOUND','--disable-gpu','--user-data-dir='+join(dir,'profile'),
+      '--dump-dom',pathToFileURL(page).href],{windowsHide:true,timeout:30000});
+    assert.match(stdout,/<body data-result="passed">/);
+  } finally {
+    if (dirname(await realpath(dir))===base) await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:150});
+  }
+});

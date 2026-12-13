@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import {delay} from '../src/bridge.mjs';
+import {Ledger} from '../src/telemetry.mjs';
+import {optedIn} from './privacy-fixture.mjs';
+import {sampleLog} from './insights-layout.mjs';
+import {modelExample} from './model-cache-layout.mjs';
+
+// Reuse the verified, disposable fixture tab. No real account, clipboard,
+// downloads, CLI, session files or network responses are needed here.
+export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
+  const saved=w.config;
+  const initial=await page('({dark:document.body.classList.contains("dark"),zoom:document.documentElement.style.zoom,rail:!!document.querySelector("#pt-test-rail")})');
+  const q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
+  const config={...saved,privacy:{...optedIn,language:'en'},settings:{
+    ...saved.settings,enabled:true,modelCache:true,quota:true,quotaIcon:true,quotaHistory:true,localStats:true,
+    sidebar:true,paceAlert:false,lowAlert:false,resetAlert:false
+  }};
+  const seen=Date.now()-120000,iso=h=>new Date(seen+h*3600000).toISOString();
+  const win={name:'secondary',minutes:10080,resetsAt:iso(84),usedPct:38,remainingPct:62,history:[20,29,38]};
+  const group={id:'codex',plan:'plus',at:iso(0),windows:[win]};
+  const points=rows=>rows.map(([h,remainingPct])=>({at:iso(h),remainingPct}));
+  const sample={id:group.id,plan:group.plan,name:win.name,minutes:win.minutes,resetsAt:win.resetsAt,
+    points:points([[-60,88],[-27,82],[-18,80],[-3,71],[0,62]]),
+    previous:[{resetsAt:iso(-84),points:points([[-224,91],[-142,55],[-100,20]])}]};
+  const detail=sampleLog(A);
+  const paint=async (ledger=detail,extra={})=>{
+    const p=await w.pulse();
+    assert.equal(p.id,A);
+    const snapshot={...data,...ledger.view(p.statsQuery),windows:[group],...extra};
+    assert(await w.update(A,snapshot,p.settings,p.epoch));
+    await delay(110);
+  };
+  const check=async (name,pattern)=>{
+    await w.pulse();
+    await delay(100);
+    // Reading innerText does not include the textarea value. The payload
+    // intentionally preserves the original Chinese wire keys in both locales.
+    const {content,labels,fit}=await page(`(()=>{
+      const box=${panel}.querySelector('.panel');
+      const nodes=[...box.querySelectorAll('*')].filter(e=>e.checkVisibility());
+      const attrs=['title','data-help','aria-label','aria-description','placeholder','aria-valuetext'];
+      return {content:box.innerText,labels:nodes.flatMap(el=>attrs.map(k=>el.getAttribute(k)||'')).join(' '),
+        fit:box.scrollWidth<=box.clientWidth+1};
+    })()`);
+    assert.doesNotMatch(content+' '+labels,/[\u3400-\u9fff]|private-|MUST_NOT_RENDER/,name);
+    assert(fit,name+' horizontal overflow');
+    assert.match(content,pattern,name);
+    ok('English · '+name);
+  };
+  const resize=async (width,zoom=1)=>{
+    await conn.send('Emulation.setDeviceMetricsOverride',{width,height:840,deviceScaleFactor:1.5,mobile:false});
+    await page('document.documentElement.style.zoom="'+zoom+'";document.body.classList.toggle("dark",'+(width<600)+')');
+    await w.pulse();
+    await delay(160);
+  };
+  try {
+    w.config=config;
+    await w.mount();
+    await resize(1060);
+    await paint();
+    await click.openHub();
+    await click('.hub-stats');
+    await paint();
+    await check('session stats',/Unique responses/);
+    await click('.pt-stat-info summary');
+    await check('diagnostics',/Missing cache data/);
+    await click('.pt-export-menu summary');
+    await click('.pt-json');
+    await check('frozen JSON export',/Field guide/);
+    const raw=await page(q('.pt-preview textarea')+'.value');
+    assert.equal(JSON.parse(raw).统计[0].响应数,18);
+    await resize(390,1.25);
+    await check('narrow export',/Field guide/);
+    await click('.pt-cancel');
+    await check('narrow stats',/Unique responses/);
+    await page(q('.pt-breakdown [role=button]')+'.focus()');
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
+      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13
+    });
+    await paint();
+    await check('keyboard model filter',/Clear filters/);
+    await click('.pt-clear');
+    await paint();
+    await resize(1060);
+    await click('.pt-export-menu summary');
+    await click('.pt-csv');
+    await check('frozen CSV export',/Field guide/);
+    assert.match(await page(q('.pt-preview textarea')+'.value'),/^\ufeff"类别","周期起日"/);
+    await click('.pt-cancel');
+
+    const e=modelExample(A),model=new Ledger(A,{localStats:true,modelCache:true});
+    for(const row of (e.first+e.second+e.third+e.fourth).trim().split('\n'))model.ingest(row);
+    await paint(model);
+    for(const section of ['compare','settings']){
+      const selector='.mc-section[data-panel='+section+']';
+      if(!await page(q(selector)+'.open'))await click(selector+' summary');
+    }
+    await check('model comparison and settings',/Settings evidence/);
+    await resize(390,1.25);
+    await check('narrow model details',/Settings evidence/);
+
+    await resize(1100);
+    await click('.hub-quota');
+    const p=await w.pulse();
+    const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
+    assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
+    await check('quota',/17\.7 pp/);
+    for(const mode of ['day','cycle','daily','compare','recent']){
+      const tab='.pt-qc-tab[data-mode='+mode+']';
+      await click(tab);
+      assert.equal(await page(q(tab)+'.getAttribute("aria-pressed")'),'true');
+      await check('quota '+mode,/Remaining/);
+    }
+    await click('.pt-qd-bell');
+    await check('quota reminders',/Weekly quota/);
+    await resize(390,1.25);
+    await check('narrow quota and reminders',/Daily budget/);
+    await click('.pt-qd-refresh');
+    const {manual}=(await w.pulse()).quotaRequest;
+    assert(await send({kind:'online',manual,error:'QUOTA_TIMEOUT'}));
+    await check('quota error',/timed out/);
+
+    await resize(1100);
+    await click('.hub-dismiss');
+    await paint();
+    await click('#pt-speed');
+    await check('speed',/estimate/i);
+    await click('.pt-speed-history summary');
+    await check('speed details',/First token|full turn/i);
+    await resize(390,1.25);
+    await check('narrow speed',/estimate/i);
+
+    await resize(1100);
+    await click('.entry');
+    const {contextTicket}=await w.pulse();
+    await paint(model,{childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
+      total:25000,tokens:12000,capacity:48000,input:20000,cached:10000,slot:1,responses:2,
+      observedToolCalls:3,partial:false}]}});
+    await click('.ctx-summary');
+    await check('subagent context and lower-bound tool count',/Tool calls ≥ 3/);
+    await click('.pt-compact-pill');
+    await check('compaction',/compaction/i);
+    await resize(390,1.25);
+    await check('narrow compaction',/compaction/i);
+  } finally {
+    w.config=saved;
+    await w.remove();
+    if(!initial.rail)await page('document.querySelector("#pt-test-rail")?.remove()');
+    await page('document.body.classList.toggle("dark",'+initial.dark+');document.documentElement.style.zoom='+JSON.stringify(initial.zoom));
+    await conn.send('Emulation.clearDeviceMetricsOverride');
+  }
+}

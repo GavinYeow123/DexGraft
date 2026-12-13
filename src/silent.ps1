@@ -1,0 +1,15 @@
+﻿param([Parameter(Mandatory)][ValidatePattern('^[A-Z0-9_]{2,64}$')][string]$Reason)
+$ErrorActionPreference='Stop'
+function Get-LaunchMessage([string]$reason) {
+    switch ($reason) {
+        'NEED_NODE_22' { return "需要 Program Files 下的 Node.js 22.15 或更高版本。`nInstall Node.js 22.15 or later under Program Files." }
+        'NO_RUNNER' { return "缺少 src\runner.mjs，请重新解压完整的 DexGraft。`nMissing src\runner.mjs. Extract the full DexGraft package again." }
+        'SAFE_MODE' { return "安全模式已开启。请等任务结束并完全退出客户端，再从维护中心解除。源码版请运行 node src/runner.mjs enable。`nSafe mode is on. Wait for tasks to finish and quit the client completely. Exit safe mode in Maintenance or run node src/runner.mjs enable from source." }
+        'ALREADY_ACTIVE_OR_STALE_LOCK' { return "适配器正在运行或上次运行留下了锁。请先在维护中心检查连接状态。`nAdapter active or stale lock. Check the connection in Maintenance first." }
+        'USE_STANDARD_USER' { return "请用普通用户权限运行 DexGraft。`nRun DexGraft as a standard user." }
+    }
+}
+
+$message=Get-LaunchMessage $Reason
+if (!$message) { exit 0 }
+[void](New-Object -ComObject WScript.Shell).Popup($message,0,"DexGraft · $Reason",48)

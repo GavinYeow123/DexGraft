@@ -1,0 +1,213 @@
+import childProcess,{spawn} from 'node:child_process';
+import {quotaPlan} from './telemetry.mjs';
+import {VERSION} from './settings.mjs';
+import {createHash} from 'node:crypto';
+import {lstat,open,realpath} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {dirname,join,resolve,win32} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const samePath=(a,b)=>typeof a==='string' && typeof b==='string' &&
+  win32.toNamespacedPath(a).toLowerCase()===win32.toNamespacedPath(b).toLowerCase();
+const check=signal=>{if (signal?.aborted) throw Error('QUOTA_CANCELLED');};
+const object=v=>v!==null && typeof v==='object' && !Array.isArray(v);
+
+// Only the installed package supplies the expected digest. The desktop's
+// direct child supplies the build ID. Never take a command or path from JSON.
+async function quotaReference(signal) {
+  const root=process.env.SystemRoot;
+  if (!/^[a-z]:\\/i.test(root||'')) throw Error();
+  const shell=join(root,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const script=fileURLToPath(new URL('./windows.ps1',import.meta.url));
+  const env={};
+  for (const key of ['SystemRoot','WINDIR','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP',
+    'HOMEDRIVE','HOMEPATH','USERNAME','ProgramData','ProgramFiles','PATH','PATHEXT']) {
+    if (process.env[key]) env[key]=process.env[key];
+  }
+  const raw=await new Promise((done,fail)=>{
+    childProcess.execFile(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned',
+      '-File',script,'-Mode','quotaCli'],{env,cwd:dirname(script),windowsHide:true,shell:false,
+      encoding:'utf8',signal,timeout:18000,maxBuffer:4096},(err,stdout)=>err?fail(err):done(stdout));
+  });
+  check(signal);
+  const ref=JSON.parse(raw);
+  if (!object(ref) || Object.keys(ref).length!==3 ||
+      typeof ref.build!=='string' || !/^[a-f0-9]{16}$/.test(ref.build) ||
+      typeof ref.digest!=='string' || !/^[a-f0-9]{64}$/.test(ref.digest) ||
+      !Number.isSafeInteger(ref.size) || ref.size<=0) throw Error();
+  return ref;
+}
+
+const sameFile=(a,b)=>b.isFile() && ['dev','ino','size','mtimeNs','ctimeNs'].every(key=>a[key]===b[key]);
+// Verify on every explicit refresh, before starting any CLI process.
+export async function findQuotaCli({signal}={}) {
+  check(signal);
+  const base=process.env.LOCALAPPDATA;
+  if (process.platform!=='win32'|| !/^[a-z]:\\/i.test(base||'')) throw Error('QUOTA_CLI');
+  try {
+    const {build,digest,size}=await quotaReference(signal);
+    const file=join(base,'OpenAI','Codex','bin',build,'codex.exe');
+    const meta=await lstat(file,{bigint:true});
+    if (!meta.isFile() || meta.size!==BigInt(size) || !samePath(await realpath(file),file)) throw Error();
+    const fd=await open(file,'r');
+    try {
+      if (!sameFile(meta,await fd.stat({bigint:true}))) throw Error();
+      const hash=createHash('sha256'), buffer=Buffer.allocUnsafe(1024*1024);
+      let pos=0;
+      while(pos<size) {
+        check(signal);
+        const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,size-pos),pos);
+        if (!bytesRead) throw Error();
+        hash.update(buffer.subarray(0,bytesRead));
+        pos+=bytesRead;
+      }
+      if (hash.digest('hex')!==digest || !sameFile(meta,await fd.stat({bigint:true}))) throw Error();
+    } finally { await fd.close(); }
+    if (!samePath(await realpath(file),file) || !sameFile(meta,await lstat(file,{bigint:true}))) throw Error();
+    check(signal);
+    return file;
+  } catch {check(signal);throw Error('QUOTA_CLI');}
+}
+
+const product=s=>typeof s==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(s) &&
+  !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(s);
+const positive=n=>Number.isSafeInteger(n)&&n>0;
+function groups(result) {
+  // Only the fields needed to draw the limits leave this function. In
+  // particular, discard account IDs, names, monetary data and reset credits.
+  const byId=new Map(), at=new Date().toISOString();
+  function add(row,key) {
+    if (!object(row)) return;
+    const id=row.limitId??key;
+    if ((id!==null && !product(id)) || (key!==null && key!==id)) return;
+    const windows=[];
+    for(const name of ['primary','secondary']) {
+      const value=row[name];
+      if (!object(value)) continue;
+      const {usedPercent:usedPct,resetsAt:seconds,windowDurationMins:duration}=value;
+      if (!Number.isSafeInteger(usedPct)||usedPct<0||usedPct>2147483647) continue;
+      const minutes=positive(duration)&&duration<=5256000?duration:null;
+      const resetsAt=positive(seconds)&&seconds<253402300800?new Date(seconds*1000).toISOString():null;
+      windows.push({name,minutes,usedPct,remainingPct:Math.max(0,100-usedPct),resetsAt});
+    }
+    if (!windows.length) return;
+    const group={id,plan:quotaPlan(row.planType),at,windows};
+    if (result.ordinaryUsageAllowed===false || row.spendControlReached===true) group.blocked=true;
+    byId.set(id,group);
+  }
+  if (object(result.rateLimitsByLimitId)) {
+    for (const [key,row] of Object.entries(result.rateLimitsByLimitId)) {
+      if (!product(key)) continue;
+      add(row,key);
+      if (byId.size>32) throw Error('QUOTA_PROTOCOL');
+    }
+  }
+  // The legacy single bucket mirrors the default entry of a complete map.
+  const single=result.rateLimits;
+  if (object(single) && (!byId.size || (single.limitId && !byId.has(single.limitId)))) add(single,null);
+  if (!byId.size) throw Error('QUOTA_EMPTY');
+  if (byId.size>32) throw Error('QUOTA_PROTOCOL');
+  return [...byId.values()];
+}
+
+// Use the default local Codex profile and its configured transport. Do not
+// pass the active thread, a workspace, an arbitrary URL or API key overrides.
+function options(file,home) {
+  const env={CODEX_HOME:home};
+  for (const key of ['SystemRoot','WINDIR','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP',
+    'HOMEDRIVE','HOMEPATH','USERNAME','ProgramData','ProgramFiles','PATH','PATHEXT',
+    'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','SSL_CERT_FILE','SSL_CERT_DIR','CODEX_CA_CERTIFICATE']) {
+    if (process.env[key]) env[key]=process.env[key];
+  }
+  return {env,cwd:dirname(file),windowsHide:true,shell:false,stdio:['pipe','pipe','ignore']};
+}
+function query(child,home,signal) {
+  return new Promise((resolve,reject)=>{
+    let stage=1,bytes=0,lines=0,text='',complete=false;
+    function finish(code,data) {
+      if (complete) return;
+      complete=true;
+      signal.removeEventListener('abort',cancel);
+      child.stdout.off('data',receive);
+      text='';
+      // EOF lets the private stdio server shut down normally. On cancellation
+      // or a stalled shutdown, stop only the newly spawned process by handle.
+      child.stdin.end();
+      child.stdout.resume();
+      const stop=()=>{
+        if (child.pid&&child.exitCode==null&&child.signalCode==null&&!child.killed) {
+          try {child.kill();} catch { /* already exited */ }
+        }
+      };
+      if (code) {stop();reject(Error(code));return;}
+      const guard=setTimeout(stop,750);
+      guard.unref();
+      child.once('exit',()=>clearTimeout(guard));
+      resolve(data);
+    }
+    const cancel=()=>finish('QUOTA_CANCELLED');
+    const fail=()=>finish('QUOTA_UNAVAILABLE');
+    const write=data=>child.stdin.write(JSON.stringify(data)+'\n');
+    function receive(chunk) {
+      if (complete) return;
+      bytes+=Buffer.byteLength(chunk);
+      if (bytes>1024*1024) return finish('QUOTA_PROTOCOL');
+      text+=chunk;
+      try {
+        let idx;
+        while (!complete && (idx=text.indexOf('\n'))!==-1) {
+          if (++lines>256) return finish('QUOTA_PROTOCOL');
+          const line=text.slice(0,idx).trim();
+          text=text.slice(idx+1);
+          if (!line) continue;
+          const response=JSON.parse(line);
+          if (!object(response)) return finish('QUOTA_PROTOCOL');
+          if (!Object.hasOwn(response,'id')) continue; // ignore notifications
+          if (response.method!=null || response.id!==stage) return finish('QUOTA_PROTOCOL');
+          if (response.error!=null) return fail();
+          if (!object(response.result)) return finish('QUOTA_PROTOCOL');
+          if (stage===1) {
+            if (!samePath(response.result.codexHome,home)) return finish('QUOTA_CLI');
+            stage=2;
+            write({method:'initialized'});
+            write({id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:true}});
+          } else return finish(null,groups(response.result));
+        }
+      } catch (err) {finish(err.message==='QUOTA_EMPTY'?'QUOTA_EMPTY':'QUOTA_PROTOCOL');}
+    }
+    child.on('error',fail);
+    child.on('close',fail);
+    child.stdout.on('error',fail);
+    child.stdin.on('error',fail);
+    child.stdout.setEncoding('utf8').on('data',receive);
+    signal.addEventListener('abort',cancel,{once:true});
+    if (signal.aborted) return cancel();
+    write({id:1,method:'initialize',params:{clientInfo:{name:'codex_powertools',version:VERSION}}});
+  });
+}
+
+// Hooks for isolated tests stay in Node, never in the widget or a page DTO.
+export function createQuotaReader({locate=findQuotaCli,start=spawn,timeout=18000}={}) {
+  let busy=false;
+  return async ({signal}={})=>{
+    check(signal);
+    if (busy) throw Error('QUOTA_BUSY');
+    busy=true;
+    const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),timeout);
+    const request=signal?AbortSignal.any([signal,stop.signal]):stop.signal;
+    try {
+      const home=resolve(process.env.CODEX_HOME||join(homedir(),'.codex'));
+      const file=await locate({signal:request});
+      check(request);
+      const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
+        '-c','check_for_update_on_startup=false'],options(file,home));
+      return await query(child,home,request);
+    } catch (err) {
+      check(signal);
+      if (stop.signal.aborted) throw Error('QUOTA_TIMEOUT');
+      if (['QUOTA_CLI','QUOTA_PROTOCOL','QUOTA_EMPTY'].includes(err?.message)) throw Error(err.message);
+      throw Error('QUOTA_UNAVAILABLE');
+    } finally { clearTimeout(timer);busy=false; }
+  };
+}
+export const readQuota=createQuotaReader();

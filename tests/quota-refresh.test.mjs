@@ -1,0 +1,236 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {PassThrough,Writable} from 'node:stream';
+import childProcess from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {mkdir,mkdtemp,rmdir,unlink,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {VERSION} from '../src/settings.mjs';
+import {createQuotaReader,findQuotaCli} from '../src/quota-refresh.mjs';
+
+// The production executable and default account are never contacted.
+const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
+const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
+const base={rateLimits:regular};
+function fixture(reply=base,{timeout=2000,init,hang=false}={}) {
+  const launches=[],sent=[];
+  const read=createQuotaReader({
+    timeout,locate:async()=>'/synthetic/codex.exe',
+    start(file,args,options) {
+      const child=new EventEmitter();
+      launches.push({file,args,options,child});
+      child.stdout=new PassThrough();
+      child.pid=42;
+      child.kill=()=>{child.killed=true;child.emit('exit',null,'SIGTERM');return true;};
+      child.stdin=new Writable({
+        write(raw,enc,cb) {
+          const message=JSON.parse(raw);
+          sent.push(message);
+          cb();
+          if (!message.id) return;
+          queueMicrotask(()=>{
+            if (child.killed) return;
+            if (message.id===1) {
+              const result=init||{codexHome:options.env.CODEX_HOME};
+              child.stdout.write(JSON.stringify({id:1,result})+'\r\n');
+              return;
+            }
+            if (typeof reply==='function') return reply(child);
+            const bytes=Buffer.from(JSON.stringify({method:'ignored'})+'\n'+JSON.stringify({id:2,result:reply})+'\r\n');
+            for (let i=0;i<bytes.length;i+=17) child.stdout.write(bytes.subarray(i,i+17));
+          });
+        },
+        final(cb) {
+          cb();
+          if (!hang) queueMicrotask(()=>{child.exitCode=0;child.emit('exit',0);child.emit('close',0);});
+        }
+      });
+      return child;
+    }
+  });
+  return {read,sent,launches};
+}
+const matches=code=>err=>err.message===code;
+
+test('refresh revalidates the package reference and local copy across updates without starting any CLI',
+  {skip:process.platform!=='win32'},async t=>{
+    const base=await mkdtemp(join(tmpdir(),'powertools quota ')),original=process.env.LOCALAPPDATA;
+    const bin=join(base,'OpenAI','Codex','bin'),files=[];
+    t.after(async()=>{
+      if(original===undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA=original;
+      for(const file of files){await unlink(file);await rmdir(dirname(file));}
+      for(const dir of [bin,dirname(bin),dirname(dirname(bin)),base]) await rmdir(dir);
+    });
+    process.env.LOCALAPPDATA=base;
+    await mkdir(bin,{recursive:true});
+    let reply,problem;
+    const probe=t.mock.method(childProcess,'execFile',(_file,_args,_opts,callback)=>callback(problem,reply));
+    const signal=new AbortController().signal;
+    let valid;
+    for (const build of ['1111111111111111','abcdef0123456789']) {
+      const file=join(bin,build,'codex.exe');
+      const bytes=Buffer.alloc(1024*1024+17,build);
+      await mkdir(dirname(file));
+      await writeFile(file,bytes);
+      files.push(file);
+      valid={build,size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')};
+      reply=JSON.stringify(valid)+'\r\n';
+      assert.equal(await findQuotaCli({signal}),file);
+    }
+    assert.equal(probe.mock.callCount(),2);
+    const [shell,args,opts]=probe.mock.calls[0].arguments;
+    assert.equal(shell,join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'));
+    assert.deepEqual(args,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned',
+      '-File',fileURLToPath(new URL('../src/windows.ps1',import.meta.url)),'-Mode','quotaCli']);
+    assert.equal(opts.signal,signal);
+    assert.equal(opts.shell,false);
+    assert.equal(opts.windowsHide,true);
+    assert.ok(opts.timeout>0 && opts.timeout<=18000 && opts.maxBuffer<=4096);
+    assert(!Object.hasOwn(opts.env,'OPENAI_API_KEY'));
+    let launches=0;
+    const read=createQuotaReader({start(){launches++;throw Error('unexpected launch');}});
+    for(const invalid of ['PRIVATE',null,[],{error:'PRIVATE'},{...valid,path:files[0]},
+      {...valid,error:'PRIVATE'},{...valid,build:'..'},{...valid,build:[valid.build]},
+      {...valid,digest:'0'.repeat(64)},{...valid,digest:valid.digest.toUpperCase()},
+      {...valid,size:String(valid.size)},{...valid,size:valid.size-1}]) {
+      reply=typeof invalid==='string'?invalid:JSON.stringify(invalid);
+      await assert.rejects(read(),matches('QUOTA_CLI'));
+    }
+    reply=JSON.stringify(valid);
+    problem=Error('PRIVATE');
+    await assert.rejects(read(),matches('QUOTA_CLI'));
+    problem=null;
+    // A same-size replacement with a previously accepted build ID must fail.
+    await writeFile(files[1],Buffer.alloc(valid.size,1));
+    await assert.rejects(read(),matches('QUOTA_CLI'));
+    assert.equal(launches,0);
+  });
+
+test('aborting or timing out a package lookup never starts the quota process',
+  {skip:process.platform!=='win32'},async t=>{
+    const probes=[];
+    t.mock.method(childProcess,'execFile',(_file,_args,{signal},callback)=>{
+      probes.push(signal);
+      signal.addEventListener('abort',()=>callback(Error('PRIVATE')),{once:true});
+    });
+    let launches=0;
+    const read=createQuotaReader({start(){launches++;},timeout:40});
+    const stop=new AbortController();
+    const request=read({signal:stop.signal});
+    stop.abort();
+    await assert.rejects(request,matches('QUOTA_CANCELLED'));
+    await assert.rejects(read(),matches('QUOTA_TIMEOUT'));
+    assert.deepEqual(probes.map(s=>s.aborted),[true,true]);
+    assert.equal(launches,0);
+  });
+
+test('manual refresh exchanges only the three stdio messages, redacting host and account details',async()=>{
+  const {read,sent,launches}=fixture({
+    ...base,accountId:'PRIVATE',rateLimitUpsell:{body:'sensitive'},
+    rateLimitResetCredits:{credits:[{description:'PRIVATE'}]},
+    rateLimitsByLimitId:{
+      codex:{...regular,credits:{balance:'PRIVATE'},limitName:'PRIVATE',primary:{...weekly,usedPercent:41}},
+      'codex-mini':{secondary:{usedPercent:12,windowDurationMins:300},planType:'PRIVATE'},
+      'account-private':regular,'account-personal':{primary:weekly},'user_name':{primary:weekly},
+      'sk-secret':{primary:weekly},'x@y.invalid':{primary:weekly},'x':{...regular,limitId:'y'}
+    }
+  });
+  assert.equal(launches.length,0);
+  const data=await read({threadId:'PRIVATE',url:'PRIVATE',method:'never',command:'never'});
+  const {file,args,options,child}=launches[0];
+  assert.equal(file,'/synthetic/codex.exe');
+  assert.deepEqual(args.slice(0,2),['app-server','--stdio']);
+  assert.equal(options.shell,false); assert.equal(options.windowsHide,true);
+  assert.deepEqual(options.stdio,['pipe','pipe','ignore']);
+  assert(!Object.hasOwn(options.env,'OPENAI_API_KEY'));
+  assert(!Object.hasOwn(options.env,'CODEX_THREAD_ID'));
+  assert.deepEqual(sent.map(m=>m.method),['initialize','initialized','account/rateLimits/read']);
+  assert.deepEqual(sent[0].params.clientInfo,{name:'codex_powertools',version:VERSION});
+  assert.deepEqual(sent[2],{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:true}});
+  assert(!JSON.stringify([data,sent,args]).includes('PRIVATE'));
+  assert(child.stdin.writableEnded);
+  const at=data[0].at;
+  assert.equal(new Date(at).toISOString(),at);
+  assert.deepEqual(data,[
+    {id:'codex',plan:'plus',at,windows:[{name:'primary',usedPct:41,remainingPct:59,
+      minutes:10080,resetsAt:new Date(weekly.resetsAt*1000).toISOString()}]},
+    {id:'codex-mini',plan:null,at,windows:[{name:'secondary',usedPct:12,remainingPct:88,minutes:300,resetsAt:null}]}
+  ]);
+});
+
+test('single legacy group, arbitrary durations and missing values retain uncertainty',async()=>{
+  const [one]=await fixture({rateLimits:{primary:{usedPercent:110,windowDurationMins:null,resetsAt:null},
+    secondary:{usedPercent:0,windowDurationMins:60,resetsAt:1797508800000}},ordinaryUsageAllowed:false}).read();
+  assert.equal(one.id,null);
+  assert.equal(one.blocked,true);
+  assert.deepEqual(one.windows,[
+    {name:'primary',usedPct:110,remainingPct:0,minutes:null,resetsAt:null},
+    {name:'secondary',usedPct:0,remainingPct:100,minutes:60,resetsAt:null}
+  ]);
+  const [two]=await fixture({rateLimits:{...regular,spendControlReached:true},rateLimitsByLimitId:{}}).read();
+  assert.equal(two.blocked,true);
+  assert.equal(two.windows.length,1);
+  assert.equal(two.windows[0].remainingPct,63);
+});
+test('invalid percentages and absent windows do not invent a refill',async()=>{
+  for (const primary of [null,{usedPercent:null},{usedPercent:'37'},{usedPercent:-5},{usedPercent:4.3}]) {
+    await assert.rejects(fixture({rateLimits:{...regular,primary}}).read(),matches('QUOTA_EMPTY'));
+  }
+  const rateLimitsByLimitId=Object.fromEntries(Array.from({length:33},(_,i)=>['g'+i,{primary:weekly}]));
+  await assert.rejects(fixture({rateLimitsByLimitId}).read(),matches('QUOTA_PROTOCOL'));
+});
+test('profile mismatch stops before an account request',async()=>{
+  const f=fixture(base,{init:{codexHome:'X:\\unrelated'}});
+  await assert.rejects(f.read(),matches('QUOTA_CLI'));
+  assert.deepEqual(f.sent.map(m=>m.method),['initialize']);
+  assert(f.launches[0].child.killed);
+});
+test('bounded reply parsing and transport failures expose only known codes',async()=>{
+  for(const [reply,code] of [
+    [c=>c.stdout.write('not JSON PRIVATE\n'),'QUOTA_PROTOCOL'],
+    [c=>c.stdout.write('{"id":3,"result":{}}\n'),'QUOTA_PROTOCOL'],
+    [c=>c.stdout.write('{"id":2,"method":"approval"}\n'),'QUOTA_PROTOCOL'],
+    [c=>c.stdout.write('{"id":2,"error":{"message":"PRIVATE"}}\n'),'QUOTA_UNAVAILABLE'],
+    [c=>c.stdout.write('x'.repeat(1024*1024+2)),'QUOTA_PROTOCOL'],
+    [c=>c.stdout.write('{}\n'.repeat(256)),'QUOTA_PROTOCOL'],
+    [c=>c.emit('error',Error('PRIVATE')),'QUOTA_UNAVAILABLE'],
+    [c=>c.emit('close',1),'QUOTA_UNAVAILABLE'],
+    [c=>c.stdin.emit('error',Error('PRIVATE')),'QUOTA_UNAVAILABLE']
+  ]) {
+    const f=fixture(reply);
+    await assert.rejects(f.read(),matches(code));
+    assert(f.launches[0].child.killed);
+  }
+  const read=createQuotaReader({locate:async()=>{throw Error('PRIVATE');}});
+  await assert.rejects(read(),matches('QUOTA_UNAVAILABLE'));
+});
+test('cancel before launch, cancellation in flight and timeout clean up; overlapping reads rejected',async()=>{
+  const controller=new AbortController(),signal=controller.signal;
+  const f=fixture(()=>{});
+  const running=f.read({signal});
+  await assert.rejects(f.read(),matches('QUOTA_BUSY'));
+  await new Promise(done=>setImmediate(done));
+  assert.equal(f.sent.length,3);
+  controller.abort('PRIVATE');
+  await assert.rejects(running,matches('QUOTA_CANCELLED'));
+  assert(f.launches[0].child.killed);
+  await assert.rejects(f.read({signal}),matches('QUOTA_CANCELLED'));
+  await assert.rejects(findQuotaCli({signal}),matches('QUOTA_CANCELLED'));
+  assert.equal(f.launches.length,1);
+  const t=fixture(()=>{},{timeout:25});
+  await assert.rejects(t.read(),matches('QUOTA_TIMEOUT'));
+  assert(t.launches[0].child.killed);
+});
+test('unresponsive private server receives EOF and termination even after a successful read',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f=fixture(base,{hang:true});
+  await f.read();
+  const child=f.launches[0].child;
+  assert(child.stdin.writableEnded && !child.killed);
+  t.mock.timers.tick(800);
+  assert(child.killed);
+});

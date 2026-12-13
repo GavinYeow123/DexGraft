@@ -1,0 +1,363 @@
+# Windows PowerShell 5.1. Only project-local test links are managed. No process shutdown.
+param(
+    [ValidateSet('inspect','preflight','activate','alias','check','com','ui','shortcut','link','unlink','alive','plain','quotaCli','host','normal')]
+    [string] $Mode='inspect',
+    [int] $OwnerId=0,
+    [int] $Port=0,
+    [string] $Scratch=''
+)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$family='OpenAI.Codex_2p2nqsd0c76g0'
+$appId=$family+'!App'
+# Historical identifiers for diagnostics only. Never use these to authorize a launch.
+$observedBuilds=@('26.1209.2770.0','26.1209.4107.0')
+function Assert-StandardUser {
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+    if (([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'USE_STANDARD_USER'
+    }
+}
+function Write-Result($value) { ConvertTo-Json -InputObject $value -Depth 7 -Compress }
+
+function Initialize-Activation {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Powertools {
+    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivation {
+        [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)]string id,
+            [MarshalAs(UnmanagedType.LPWStr)]string arguments, uint options, out uint processId);
+    }
+    public static class Activation {
+        public static uint Run(string id, string args, bool probe) {
+            var cls = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"), true);
+            var obj = (IActivation)Activator.CreateInstance(cls);
+            try {
+                if (probe) return 0;
+                uint pid;
+                int hr = obj.ActivateApplication(id,args,0,out pid);
+                Marshal.ThrowExceptionForHR(hr);
+                return pid;
+            } finally { Marshal.FinalReleaseComObject(obj); }
+        }
+    }
+}
+'@
+}
+function Get-PackageInfo {
+    $list=@(Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -EQ $family)
+    if ($list.Count -ne 1) { throw 'PACKAGE_COUNT' }
+    $pkg=$list[0]
+    $manifest=Get-AppxPackageManifest -Package $pkg.PackageFullName
+    $apps=@($manifest.Package.Applications.Application | Where-Object Id -EQ 'App')
+    if ($apps.Count -ne 1) { throw 'APP_ID' }
+    $relative=$apps[0].Executable.Replace('/','\')
+    if ($relative -notmatch '^app\\(ChatGPT|Codex)\.exe$') { throw 'UNKNOWN_EXECUTABLE' }
+    $script:binPath=Join-Path $pkg.InstallLocation $relative
+    $file=Get-Item -LiteralPath $script:binPath
+    $script:appAlias=Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\$family\chatgpt-desktop.exe"
+    $script:processName=$file.Name
+    $trusted=($pkg.Name -eq 'OpenAI.Codex' -and $pkg.Status -eq 'Ok' -and
+        $pkg.SignatureKind -in @('Store','System') -and $pkg.IsDevelopmentMode -ne $true)
+    $eligible=($trusted -and $pkg.Architecture -eq 'X64' -and $relative -eq 'app\ChatGPT.exe' -and
+        $apps[0].EntryPoint -eq 'Windows.FullTrustApplication')
+    $known=($eligible -and [string]$pkg.Version -in $observedBuilds -and $file.VersionInfo.FileVersion -eq '159.0.8154.59')
+    $declared=($apps[0].OuterXml -match 'Alias="chatgpt-desktop\.exe"')
+    $verified=Test-AppAlias
+    [ordered]@{
+        package=$pkg.Name; family=$pkg.PackageFamilyName; version=[string]$pkg.Version
+        architecture=[string]$pkg.Architecture; signature=[string]$pkg.SignatureKind
+        appId=$appId; executable=$relative; entry=$apps[0].EntryPoint
+        fileVersion=$file.VersionInfo.FileVersion; known=$known; trusted=$trusted
+        capabilities=@{
+            activate=$eligible
+            alias=($eligible -and $declared -and $verified)
+        }
+        aliasDeclared=$declared
+        aliasPresent=(Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\WindowsApps\chatgpt-desktop.exe")
+        aliasMatches=$verified
+    }
+}
+function Test-AppAlias {
+    # A package-scoped AppExecLink must refer to this PFN, AUMID and manifest executable.
+    # Reject symlinks, ordinary EXEs and unrecognised reparse data.
+    try {
+        if (!(Test-Path -LiteralPath $script:appAlias)) {return $false}
+        $dump=@(& "$env:SystemRoot\System32\fsutil.exe" reparsepoint query $script:appAlias 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $dump[0] -notmatch '0x8000001b') { return $false }
+        [byte[]]$bytes=foreach($line in $dump) {
+            if ($line -match '^[0-9a-f]{4}:\s+((?:[a-f0-9]{2}\s+){1,16})') {
+                foreach($v in ($Matches[1].Trim() -split '\s+')) {[Convert]::ToByte($v,16)}
+            }
+        }
+        $parts=[Text.Encoding]::Unicode.GetString($bytes,4,$bytes.Length-4).Split([char]0)
+        return ($parts[0] -eq $family -and $parts[1] -eq $appId -and $parts[2] -eq $script:binPath)
+    } catch { return $false }
+}
+function Test-LocalTestLink($link,$dir) {
+    return ($link.TargetPath -eq (Join-Path $env:SystemRoot 'System32\wscript.exe') -and
+        $link.Arguments -eq ('"'+(Join-Path $dir 'Silent.vbs')+'"') -and
+        $link.WorkingDirectory -eq $dir -and $link.Description -eq 'Local Powertools test (opt-in debugging)')
+}
+function New-LocalTestLink {
+    if (!$info.trusted) { throw 'PACKAGE_UNTRUSTED' }
+    if (!$info.capabilities.activate) { throw 'UNSUPPORTED_HOST' }
+    Assert-StandardUser
+    $dir=Split-Path -Parent $PSScriptRoot
+    $dest=Join-Path $dir 'Codex Powertools (test).lnk'
+    $scriptFile=Join-Path $dir 'Silent.vbs'
+    if (Test-Path -LiteralPath $dest) { throw 'LINK_EXISTS' }
+    foreach ($file in @($scriptFile, (Join-Path $PSScriptRoot 'silent.ps1'), (Join-Path $PSScriptRoot 'runner.mjs'))) {
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) {throw 'LINK_NO_SCRIPT'}
+    }
+    $ws=New-Object -ComObject WScript.Shell
+    $tmp=Join-Path $dir ('powertools-'+[guid]::NewGuid().ToString('N')+'.lnk')
+    try {
+        $link=$ws.CreateShortcut($tmp)
+        $link.TargetPath=Join-Path $env:SystemRoot 'System32\wscript.exe'
+        $link.Arguments='"'+$scriptFile+'"'
+        $link.IconLocation=$script:binPath+',0'
+        $link.WorkingDirectory=$dir
+        $link.Description='Local Powertools test (opt-in debugging)'
+        $link.Save()
+        $saved=$ws.CreateShortcut($tmp)
+        if (!(Test-LocalTestLink $saved $dir) -or $saved.IconLocation -ne ($script:binPath+',0')) {
+            throw 'LINK_VERIFY_FAILED'
+        }
+        # File.Move never overwrites a destination created during verification.
+        [IO.File]::Move($tmp,$dest)
+    } finally { [IO.File]::Delete($tmp) }
+    Write-Result @{created=$true; iconMatches=$true; targetMatches=$true}
+}
+function Remove-LocalTestLink {
+    $dir=Split-Path -Parent $PSScriptRoot
+    $dest=Join-Path $dir 'Codex Powertools (test).lnk'
+    if (!(Test-Path -LiteralPath $dest)) { Write-Result @{link='absent'}; return }
+    $item=Get-Item -LiteralPath $dest -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'LINK_CHANGED' }
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($dest)
+    if (!(Test-LocalTestLink $link $dir)) { throw 'LINK_CHANGED' }
+    Remove-Item -LiteralPath $dest -ErrorAction Stop
+    Write-Result @{link='removed'}
+}
+function Get-DesktopProcess {
+    $rows=@(Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe' or Name='Codex.exe'")
+    foreach($row in $rows) {
+        if (!$row.ExecutablePath -and $row.Name -eq $script:processName) { throw 'UNKNOWN_OWNER' }
+        if ($row.ExecutablePath -ne $script:binPath) {
+            # An update can leave the previous package's desktop process alive.
+            if ($row.ExecutablePath -match '\\OpenAI\.Codex_[^\\]+__2p2nqsd0c76g0\\app\\(ChatGPT|Codex)\.exe$') {
+                throw 'DESKTOP_RUNNING'
+            }
+            continue
+        }
+        if (!$row.CommandLine) { throw 'UNKNOWN_FLAGS' }
+        $role='main'
+        if ($row.CommandLine -match '(?:^|\s)--type=([a-z-]+)') { $role=$Matches[1] }
+        $debugPort=$null
+        if ($row.CommandLine -match '(?:^|\s)--remote-debugging-port=(\d+)(?:\s|$)') { $debugPort=[int]$Matches[1] }
+        [pscustomobject]@{
+            id=[int]$row.ProcessId; parent=[int]$row.ParentProcessId; role=$role
+            flagNames=@([regex]::Matches($row.CommandLine,'(?<!\S)--[\w-]+') | ForEach-Object {$_.Value})
+            port=$debugPort; loopback=($row.CommandLine -match '(?:^|\s)--remote-debugging-address=127\.0\.0\.1(?:\s|$)')
+        }
+    }
+}
+function Get-Listeners {
+    @(Get-NetTCPConnection -State Listen | Select-Object OwningProcess,LocalAddress,LocalPort)
+}
+function Get-QuotaCli {
+    # MSIX resources are the reference, not a launch path. Only accept the
+    # desktop's own direct child, never the newest directory or a PATH hit.
+    if ($main.Count -ne 1) { throw 'MAIN_COUNT' }
+    $root=Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
+    $pattern='^'+[regex]::Escape($root)+'\\([a-f0-9]{16})\\codex\.exe$'
+    $builds=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe'" | ForEach-Object {
+        if ($_.ParentProcessId -eq $main[0].id -and $_.ExecutablePath -match $pattern) {
+            $Matches[1].ToLowerInvariant()
+        }
+    } | Sort-Object -Unique)
+    if ($builds.Count -ne 1) { throw 'QUOTA_CLI' }
+    $reference=Join-Path (Split-Path -Parent $script:binPath) 'resources\codex.exe'
+    $file=Get-Item -LiteralPath $reference
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -le 0 -or $file.Length -gt 1GB) { throw 'QUOTA_CLI' }
+    $digest=(Get-FileHash -LiteralPath $reference -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Result @{build=$builds[0]; digest=$digest; size=$file.Length}
+}
+function Get-LinkFacts([string]$Path) {
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+    $kind='other'
+    if ($link.TargetPath -eq $script:binPath) { $kind='package-exe' }
+    elseif ([IO.Path]::GetFileName($link.TargetPath) -eq 'explorer.exe' -and
+        $link.Arguments.Trim('"') -eq "shell:AppsFolder\$appId") { $kind='explorer-aumid' }
+    elseif ([IO.Path]::GetFileName($link.TargetPath) -eq 'chatgpt-desktop.exe') { $kind='execution-alias' }
+    elseif (!$link.TargetPath) { $kind='shell-link' }
+    [pscustomobject]@{target=$kind; debug=($link.Arguments -match '--remote-debugging-'); argumentLength=$link.Arguments.Length}
+}
+function Get-Entrances {
+    $roots=[ordered]@{
+        desktop=[Environment]::GetFolderPath('DesktopDirectory')
+        sharedDesktop=[Environment]::GetFolderPath('CommonDesktopDirectory')
+        programs=[Environment]::GetFolderPath('Programs')
+        sharedPrograms=[Environment]::GetFolderPath('CommonPrograms')
+        taskbar="$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+    }
+    $found=[ordered]@{}
+    foreach ($key in $roots.Keys) {
+        $dir=$roots[$key]
+        if (!(Test-Path -LiteralPath $dir)) { $found[$key]=$null; continue }
+        $found[$key]=@(Get-ChildItem -LiteralPath $dir -File -Recurse:($key -match 'Programs') -Filter '*.lnk' -ErrorAction SilentlyContinue |
+            Where-Object BaseName -Match '^(Codex|ChatGPT)( - .+)?$' | ForEach-Object { Get-LinkFacts $_.FullName })
+    }
+    $found['startRegistered']=@(Get-StartApps | Where-Object AppID -EQ $appId | Select-Object Name,AppID)
+    return $found
+}
+function Test-ShortcutCopy {
+    $source=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'ChatGPT.lnk'
+    $before=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+    $facts=Get-LinkFacts $source
+    if ($facts.target -ne 'explorer-aumid') { throw 'UNKNOWN_LINK' }
+    $tmp=Join-Path (Resolve-Path -LiteralPath $Scratch).Path ('probe-'+[guid]::NewGuid().ToString('N')+'.lnk')
+    [IO.File]::Copy($source,$tmp,$false)
+    try {
+        $ws=New-Object -ComObject WScript.Shell
+        $copy=$ws.CreateShortcut($tmp)
+        $copy.Arguments+=' --powertools-probe'
+        $copy.Save()
+        $read=$ws.CreateShortcut($tmp)
+        Write-Result @{copyTarget=[IO.Path]::GetFileName($read.TargetPath); stored=$read.Arguments.EndsWith(' --powertools-probe')
+            sourceIdentical=($before -eq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash); executed=$false}
+    } finally { [IO.File]::Delete($tmp) }
+}
+function Get-WindowFacts([int]$mainId) {
+    # No window title, ValuePattern, text content, messages or keyboard input.
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+    $ae=[Windows.Automation.AutomationElement]
+    $scope=[Windows.Automation.TreeScope]
+    $condition=[Windows.Automation.PropertyCondition]
+    $root=$ae::RootElement
+    $windows=$root.FindAll($scope::Children,$condition::new($ae::ProcessIdProperty,$mainId))
+    $edits=0; $docs=0; $identified=0
+    foreach ($window in $windows) {
+        $ed=$window.FindAll($scope::Descendants,$condition::new($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Edit))
+        $edits+=$ed.Count
+        $docs+=$window.FindAll($scope::Descendants,$condition::new($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Document)).Count
+        foreach ($el in $ed) {
+            if ($el.Current.AutomationId -match '(?i)prompt|composer|chat-input') { $identified++ }
+        }
+    }
+    $tray=$root.FindFirst($scope::Children,$condition::new($ae::ClassNameProperty,'Shell_TrayWnd'))
+    $trayMatch=$null
+    if ($tray) {
+        $trayMatch=0
+        foreach ($el in $tray.FindAll($scope::Descendants,[Windows.Automation.Condition]::TrueCondition)) {
+            if ($el.Current.AutomationId -like "*$appId*") { $trayMatch++ }
+        }
+    }
+    Write-Result @{windows=$windows.Count; documents=$docs; edits=$edits; composerIds=$identified; taskbarIdMatches=$trayMatch}
+}
+try {
+    if ($Mode -eq 'unlink') { Remove-LocalTestLink; exit 0 }
+    if ($Mode -eq 'alive') {
+        if ($OwnerId -lt 1) {throw 'BAD_PID'}
+        Write-Result @{running=[bool](Get-Process -Id $OwnerId -ErrorAction SilentlyContinue)}
+        exit 0
+    }
+    if ($Mode -eq 'com') {
+        Initialize-Activation
+        [void][Powertools.Activation]::Run($appId,'',$true)
+        Write-Result @{comInterface=$true; launched=$false}
+        exit 0
+    }
+    $info=Get-PackageInfo
+    if ($Mode -eq 'link') { New-LocalTestLink; exit 0 }
+    if ($Mode -eq 'shortcut') { Test-ShortcutCopy; exit 0 }
+    $all=@(Get-DesktopProcess)
+    $main=@($all | Where-Object role -EQ 'main')
+    if ($Mode -eq 'host') {
+        Write-Result @{trusted=[bool]$info.trusted; capable=[bool]$info.capabilities.activate; version=$info.version
+            architecture=$info.architecture; running=($all.Count -gt 0); mainCount=$main.Count}
+        exit 0
+    }
+    if ($Mode -eq 'normal') {
+        if (!$info.trusted -or $main.Count -gt 1) {throw 'PACKAGE_UNTRUSTED'}
+        Assert-StandardUser
+        Initialize-Activation
+        if (![Powertools.Activation]::Run($appId,'',$false)) {throw 'NO_ACTIVATION_PID'}
+        Write-Result @{plain=$true}
+        exit 0
+    }
+    if ($Mode -eq 'inspect') {
+        $sockets=@(Get-Listeners | Where-Object { $_.OwningProcess -in $all.id })
+        $servers=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe'" | Where-Object {
+            ($_.ParentProcessId -in $all.id) -and $_.CommandLine -match '(?:^|\s)app-server(?:\s|$)'
+        })
+        $summary=@($all | Group-Object role | Select-Object Name,Count)
+        Write-Result @{os=[Environment]::OSVersion.Version.ToString(); app=$info; roles=$summary; main=$main
+            listeners=$sockets; desktopAppServers=$servers.Count; entrances=(Get-Entrances)}
+        exit 0
+    }
+    if ($Mode -eq 'ui') {
+        if ($main.Count -ne 1) { throw 'MAIN_COUNT' }
+        Get-WindowFacts $main[0].id
+        exit 0
+    }
+    if (!$info.trusted) { throw 'PACKAGE_UNTRUSTED' }
+    if ($Mode -eq 'plain') {
+        # Only before an enhanced launch has been attempted, for a trusted
+        # but unsupported host. Never take over or relaunch a current instance.
+        if ($info.capabilities.activate) { throw 'HOST_CHANGED' }
+        Assert-StandardUser
+        if ($all.Count -gt 0) { throw 'DESKTOP_RUNNING' }
+        Initialize-Activation
+        if (@(Get-DesktopProcess).Count -ne 0) { throw 'DESKTOP_RUNNING' }
+        if (![Powertools.Activation]::Run($appId,'',$false)) { throw 'NO_ACTIVATION_PID' }
+        Write-Result @{plain=$true}
+        exit 0
+    }
+    if (!$info.capabilities.activate) { throw 'UNSUPPORTED_HOST' }
+    if ($Mode -eq 'quotaCli') { Get-QuotaCli; exit 0 }
+    if ($Mode -eq 'check') {
+        if ($OwnerId -le 0 -or $Port -lt 1024 -or $Port -gt 65535 -or $main.Count -ne 1 -or
+            $main[0].id -ne $OwnerId) {throw 'OWNER_MISMATCH'}
+        if ($main[0].port -ne $Port -or !$main[0].loopback) {throw 'ARGUMENTS_MISSING'}
+        $bound=@(Get-Listeners | Where-Object LocalPort -EQ $Port)
+        if ($bound.Count -eq 0) {throw 'NO_LISTENER'}
+        if ($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1' -or $bound[0].OwningProcess -ne $OwnerId) { throw 'BIND_MISMATCH' }
+        Write-Result @{verified=$true}
+        exit 0
+    }
+    if ($all.Count -gt 0) { throw 'DESKTOP_RUNNING' }
+    Assert-StandardUser
+    if ($Mode -eq 'preflight') {
+        Write-Result @{ready=$true; capabilities=$info.capabilities; version=$info.version; fileVersion=$info.fileVersion}
+        exit 0
+    }
+    if ($Mode -eq 'activate') {
+        Initialize-Activation
+    } elseif ($Mode -ne 'alias' -or !$info.capabilities.alias) { throw 'ALIAS_NOT_VERIFIED' }
+    $reservation=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+    $reservation.Start()
+    try { $selected=$reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
+    if (@(Get-DesktopProcess).Count -ne 0) { throw 'DESKTOP_RUNNING' }
+    $flags="--remote-debugging-address=127.0.0.1 --remote-debugging-port=$selected"
+    if ($Mode -eq 'alias') {
+        $psi=[Diagnostics.ProcessStartInfo]::new($script:appAlias,$flags)
+        $psi.UseShellExecute=$false
+        $launched=[Diagnostics.Process]::Start($psi).Id
+    } else {
+        $launched=[Powertools.Activation]::Run($appId,$flags,$false)
+    }
+    if (!$launched) { throw 'NO_ACTIVATION_PID' }
+    Write-Result @{owner=[int]$launched; port=$selected; version=$info.version; fileVersion=$info.fileVersion}
+} catch {
+    $reason=$_.Exception.Message
+    if ($reason -cnotmatch '^[A-Z_]{3,48}$') { $reason="WINDOWS_$($Mode.ToUpper())_LINE_$($_.InvocationInfo.ScriptLineNumber)" }
+    Write-Result @{error=$reason}
+    exit 2
+}

@@ -1,0 +1,273 @@
+import {spawn,execFile} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
+import {join,dirname,resolve} from 'node:path';
+import {mkdir,rm,readFile,writeFile,rename,unlink,lstat,mkdtemp,readdir} from 'node:fs/promises';
+import {existsSync,lstatSync} from 'node:fs';
+import {setTimeout as wait} from 'node:timers/promises';
+import {readState,writeState,verified,undoTrial,selectBoot,locked,owner,alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,json,reason,fail,folder,skipMissing,validVersion} from './version-store.mjs';
+const run=promisify(execFile);
+const base=dirname(dirname(fileURLToPath(import.meta.url)));
+const safeCode=v=>typeof v==='string'&&/^[A-Z][A-Z_0-9]{1,63}$/.test(v)?v:'';
+const safeVersion=v=>validVersion(v)?v:'';
+const runModule=(src,name)=>import(pathToFileURL(join(src,name)).href);
+export const preferences=['settings','model-cache','insights','tasks','appearance','pricing-options','quota-options','overview-options','agent-options'].map(name=>name+'.json');
+// Only the installed, verified version supplies the reader and writer. Never
+// import code from the selected folder, even when it looks like an installation.
+async function preferenceSnapshot(source) {
+ await folder(source);
+ return Promise.all(preferences.map(async name=>{
+   const stat=await lstat(join(source,name),{bigint:true}).catch(skipMissing);
+   if(!stat)return null;
+   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n||stat.size>8192n)fail('IMPORT_INVALID');
+   return [stat.dev,stat.ino,stat.ctimeNs,stat.mtimeNs,stat.size].join('/');
+ }));
+}
+export async function migrate(home,src,legacy){
+ const source=await folder(join(resolve(legacy),'.runtime'));
+ const dest=join(home,'.runtime');
+ if(resolve(dest).toLowerCase()===source.toLowerCase())fail('SAME_DIRECTORY');
+ const tmp=await mkdtemp(join(home,'import-'));
+ try{
+   if(await lstat(dest).catch(skipMissing)){
+     await folder(dest);
+     if((await readdir(dest)).length)fail('EXISTING_DATA');
+   }
+   // Migrate recognized preferences only. The three caches can be rebuilt
+   // after the user chooses privacy settings. Never read or copy them here.
+   const before=await preferenceSnapshot(source);
+   const count=before.filter(Boolean).length;
+   if(!count)fail('NO_SETTINGS');
+   if(!before[0])fail('IMPORT_INVALID');
+   const {readSettings,saveSettings}=await runModule(src,'settings.mjs');
+   const input=await readSettings(source);
+   const after=await preferenceSnapshot(source);
+   if(input.blocked||before.some((v,i)=>v!==after[i]))fail('IMPORT_INVALID');
+   // Rebuild the digest-linked set instead of copying slots, previous values
+   // or arbitrary original JSON into the new installation.
+   await saveSettings(tmp,input.settings);
+   const rebuilt=await readSettings(tmp);
+   if(rebuilt.blocked||Object.keys(input.settings).some(k=>input.settings[k]!==rebuilt.settings[k])||
+      (await readdir(tmp)).some(name=>!preferences.includes(name)))fail('IMPORT_INVALID');
+   if(await lstat(dest).catch(skipMissing)){
+     const {rmdir}=await import('node:fs/promises');await rmdir(dest);
+   }
+   await rename(tmp,dest);
+   return count;
+ }finally{await rm(tmp,{recursive:true,force:true})}
+}
+async function ps(src,name,args){
+ const powershell=join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+ const raw=await run(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(src,name),...args],
+   {timeout:45000,windowsHide:true,encoding:'utf8',maxBuffer:65536}).catch(e=>({stdout:e.stdout}));
+ let data;try{data=JSON.parse(raw.stdout)}catch{fail('WINDOWS_CHECK')}
+ if(name==='shortcuts.ps1'&&args[1]==='scan'&&data.error)return data;
+ if(data.error||data.ok===false)fail(safeCode(data.error)||'WINDOWS_CHECK');
+ return data;
+}
+function scrub(report,live){
+ const connected=live&&report.connected===true&&report.ownerVerified===true&&report.phase==='mounted';
+ return {connected,adapter:live?safeVersion(report.adapter):'',phase:['mounted','looking','preflight','activating','attaching','waiting','stopped-with-error','stopped'].includes(report.phase)?report.phase:'unknown',
+  composer:connected&&report.composerMounted===true,sidebar:connected&&report.sidebarMounted===true,
+  failed:safeCode(report.error),debugMayRemain:report.debugMayRemain===true};
+}
+// Keep these snapshots across host and shortcut probes. Re-reading a bare
+// PID after an await could authorize removing somebody else's new lock.
+async function watchLocks(home,updates=false){
+ const activeFile=join(home,'.runtime','active.lock'),ticket=join(home,'boot.pid'),updateFile=join(home,'updates.lock');
+ const active=await inspectLease(activeFile),boot=await inspectLease(ticket);
+ const update=updates?await inspectLease(updateFile,'update'):null;
+ const reclaiming=()=>updates&&lstatSync(updateFile+'.reclaim',{throwIfNoEntry:false});
+ if(reclaiming())fail('INVALID_LOCK');
+ const verify=()=>{
+   checkLease(activeFile,active);checkLease(ticket,boot);
+   if(reclaiming())fail('LOCK_CHANGED');
+   if(updates)checkLease(updateFile,update,'update');
+ };
+ return {active,boot,update,verify};
+}
+async function checkInactive(home,updates=false){
+ const seen=await watchLocks(home,updates);
+ if(seen.active&&alive(seen.active.pid))fail('ADAPTER_RUNNING');
+ if(seen.boot&&alive(seen.boot.pid))fail('LAUNCH_BUSY');
+ if(seen.update&&alive(seen.update.pid))fail('MANAGER_BUSY');
+ return seen;
+}
+async function observe(home,runtime,s,os,links,error){
+ const st=await json(join(runtime,'status.json'),{}).catch(()=>({}));
+ let pid=0,stale=false,lockError='';
+ try{
+   const {active,boot,update}=await watchLocks(home,true);
+   if(active&&alive(active.pid))pid=active.pid;
+   stale=!!(active&&!pid||boot&&!alive(boot.pid)||update&&!alive(update.pid));
+ }catch(e){lockError=reason(e)==='LOCK_CHANGED'?'LOCK_CHANGED':'INVALID_LOCK';}
+ const report=scrub(st,pid>0&&st.adapterPid===pid&&os.running===true);
+ const basic={active:s.active,previous:s.previous,pending:s.pending,downloaded:s.downloaded,trial:s.trial,last:safeCode(s.last),node:process.versions.node,
+   safe:existsSync(join(runtime,'SAFE')),stale,lockError,running:!!os.running,capable:!!os.capable,hostVersion:/^[0-9.]{1,30}$/.test(os.version)?os.version:'',
+   hostError:safeCode(os.error),integrity:error||'OK',...report};
+ const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=10000?x:0;
+ const fields={...basic,linksError:safeCode(links.error),found:count(links.found),managed:count(links.managed),missing:count(links.missing),changed:count(links.changed),
+    adapted:count(links.adapted),hasRecord:!!links.hasRecord,reuse:!!links.reuse,login:!!links.login,
+    pinned:['official','enhanced','both'].includes(links.pinned)?links.pinned:'unknown'};
+ return {...fields,diagnostics:JSON.stringify(fields,null,2)};
+}
+async function resolveCode(home,s){
+ try{return {src:join(await verified(home,s,s.active),'src'),error:''}}catch(e){
+   const {base}=await json(join(home,'powertools.json'));
+   for(const v of [s.previous,base]) if(v && v!==s.active){
+     try{return {src:join(await verified(home,s,v),'src'),fallback:v,error:reason(e)}}catch{}
+   }
+   throw e;
+ }
+}
+async function startAdapter(home,s,runner){
+ // unref() only releases the event-loop reference. On Windows an ordinary
+ // child also belongs to the launcher's kill-on-close job. The adapter owns
+ // its session until the desktop closes, independently of this short-lived CLI.
+ const child=spawn(process.execPath,[runner,'start','--silent'],{
+   cwd:home,stdio:'ignore',windowsHide:true,detached:process.platform==='win32'
+ });
+ const exited=new Promise(resolve=>{
+   child.once('error',()=>resolve(3));child.once('exit',code=>resolve(code??3));
+ });
+ const rt=join(home,'.runtime');
+ for(let n=0;n<500;n++){
+   const done=await Promise.race([exited,wait(200).then(()=>null)]);
+   if(done!==null) return {exit:done};
+   if(await owner(join(rt,'active.lock')).catch(()=>0)!==child.pid) continue;
+   const r=await json(join(rt,'status.json'),{}).catch(()=>({}));
+   if(r.phase==='mounted'&&r.adapterPid===child.pid&&r.adapter===s.active&&r.connected&&r.ownerVerified){
+     if(s.trial && (await readState(home)).trial) continue;
+     child.unref();return {ready:true};
+   }
+ }
+ child.unref();return {timeout:true};
+}
+// The only production entry point fixes home to the parent of this script.
+// Injected probes are for tests and cannot be selected by CLI arguments.
+export async function execute(home,cmd,args=[],injected={}){
+ let s=await readState(home);
+ if(existsSync(join(home,'uninstall.pending'))&&!['diagnose','repair','uninstall','status','scan','normal'].includes(cmd))fail('UNINSTALL_PENDING');
+ const {src,error,fallback}=await resolveCode(home,s);
+ const rt=join(home,'.runtime');
+ const host=injected.host||((mode)=>ps(src,'windows.ps1',['-Mode',mode]));
+ const links=injected.links||((mode)=>ps(src,'shortcuts.ps1',['-Mode',mode,'-HomeDir',home,
+   ...(mode==='apply'&&args[0]==='1'?['-Reuse']:[]),...(mode==='apply'&&args[1]==='1'?['-Login']:[])]));
+ if(cmd==='probe')return host('host');
+ if(cmd==='scan'||cmd==='legacy')return links(cmd);
+ if(cmd!=='status'&&cmd!=='diagnose'&&await switchReserved(home))fail('SWITCH_RECOVERY');
+ if(cmd==='normal')return host('normal');
+ if(cmd==='migrate')return locked(home,async()=>{
+   await checkInactive(home);if(!args[0])fail('NO_SETTINGS');
+   return {imported:await migrate(home,src,args[0])};
+ });
+ await folder(rt,true);
+ if(cmd==='diagnose'){
+   const [os,lnk]=await Promise.all([host('host').catch(e=>({error:reason(e)})),links('scan').catch(e=>({error:reason(e)}))]);
+   return observe(home,rt,s,os,lnk,error);
+ }
+ if(['check','download','install','rollback','status'].includes(cmd)){
+   const {desktopAction}=await runModule(src,'lifecycle.mjs');
+   const view=await desktopAction({runtime:rt,action:cmd,value:cmd==='download'?safeVersion(args[0]):undefined,
+      expected:['install','rollback'].includes(cmd)?safeVersion(args[0]):undefined});
+   if(view.status==='error')fail(safeCode(view.error)||'UPDATE_FAILED');
+   return view;
+ }
+ if(['apply','restore','repair','uninstall','safe','enable'].includes(cmd))return locked(home,async()=>{
+   if(cmd==='safe'){
+     await writeFile(join(rt,'SAFE'),'',{flag:'a'});return {safe:true};
+   }
+   if(cmd==='apply'||cmd==='restore')return links(cmd);
+   const seen=await checkInactive(home,cmd==='repair');
+   if(cmd==='uninstall'){
+     if(existsSync(join(home,'updates.lock')))fail('MANAGER_BUSY');
+     const o=await host('host').catch(e=>({error:reason(e)}));
+     if(o.error&&o.error!=='PACKAGE_COUNT')fail(o.error);
+     if(o.running)fail('DESKTOP_RUNNING');
+     const token=args[0]||'';
+     if(!/^[0-9a-f]{32}$/.test(token))fail('INVALID_TOKEN');
+     seen.verify();
+     const result=await links('restore');
+     if(!result.ok||result.changed>0) fail('LINK_CHANGED');
+     seen.verify();
+     if(seen.boot)await releaseLease(seen.boot,true);
+     const pending=join(home,'uninstall.pending'),tmp=pending+'.'+process.pid;
+     await writeFile(tmp,token,{flag:'wx'});await rename(tmp,pending);
+     return result;
+   }
+   const info=await host('host');
+   if(info.running!==false)fail('DESKTOP_RUNNING');
+   seen.verify();
+   const state=await readState(home);
+   if(cmd==='repair'){
+     const l=await links('scan').catch(e=>{if(reason(e)==='LINK_INTERRUPTED')return {error:'LINK_INTERRUPTED'};throw e});
+     if(l.error&&l.error!=='LINK_INTERRUPTED')fail(safeCode(l.error)||'LINK_CHANGED');
+     if(l.changed>0)fail('LINK_CHANGED');
+     seen.verify();
+     if(l.hasRecord||l.error==='LINK_INTERRUPTED')await links('repair').catch(e=>{if(reason(e)!=='NO_LINK_RECORD')throw e});
+     seen.verify();
+     if(seen.update){
+       const {recoverUpdateLease}=await runModule(src,'updates.mjs');
+       seen.verify();
+       await recoverUpdateLease(home,seen.update);
+     }
+     if(fallback){
+       await verified(home,state,fallback);state.active=fallback;state.previous='';state.trial='';state.pending='';state.downloaded='';state.last='REPAIRED';await writeState(home,state);
+     }
+     if(state.trial)await undoTrial(home,state,'UNCONFIRMED_BOOT');
+     await unlink(join(home,'uninstall.pending')).catch(skipMissing);
+   }
+   if(seen.boot)await releaseLease(seen.boot,true);
+   if(seen.active)await releaseLease(seen.active,true);
+   await unlink(join(rt,'RELOAD')).catch(skipMissing);
+   if(cmd==='enable')await unlink(join(rt,'SAFE')).catch(skipMissing);
+   return {repaired:true};
+ });
+ if(cmd!=='start')fail('UNKNOWN_COMMAND');
+ // Reserve launch across preflight, version selection and confirmation. Never stop the host.
+ const ticket=join(home,'boot.pid');
+ const plan=await locked(home,async()=>{
+   if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
+   const seen=await watchLocks(home);
+   if(seen.boot&&alive(seen.boot.pid))return {already:true};
+   const os=await host('host');
+   if(!os.trusted)fail('PACKAGE_UNTRUSTED');
+   seen.verify();
+   const a=seen.active&&alive(seen.active.pid)?seen.active.pid:0;
+   if(os.running||!os.capable||existsSync(join(rt,'SAFE'))){
+     await host('normal');return {ordinary:!os.running||a<=0,already:os.running&&a>0,
+       ordinaryRunning:os.running&&a<=0&&os.capable&&!existsSync(join(rt,'SAFE'))};
+   }
+   if(a>0)fail('ADAPTER_RUNNING');
+   if(os.running!==false)fail('DESKTOP_RUNNING');
+   if(seen.boot)await releaseLease(seen.boot,true);
+   if(seen.active)await releaseLease(seen.active,true);
+   s=await readState(home);
+   if(fallback){
+     await verified(home,s,fallback);s.active=fallback;s.previous='';s.trial='';s.pending='';s.downloaded='';s.last='REPAIRED';await writeState(home,s);
+   }
+   const mine=await createLease(ticket);
+   try{
+     s=await selectBoot(home,s);
+     return {mine,runner:join(await verified(home,s,s.active),'src','runner.mjs')};
+   }catch(e){await releaseLease(mine);throw e}
+ });
+ if(!plan.runner)return plan;
+ try{
+   let result;
+   try{result=await (injected.startAdapter||startAdapter)(home,s,plan.runner)}catch{result={exit:3}}
+   if(result.ready)return {mounted:true};
+   if(s.trial&&!result.timeout)await locked(home,async()=>{
+     const actual=await readState(home);
+     if(actual.trial===s.trial)await undoTrial(home,actual,'BOOT_FAILED');
+   });
+   fail(result.timeout?'MOUNT_TIMEOUT':s.trial?'BOOT_REVERTED':'MOUNT_FAILED');
+ }finally{await releaseLease(plan.mine)}
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ try{
+   const result=await execute(base,process.argv[2],process.argv.slice(3));
+   console.log(JSON.stringify({ok:true,...result}));
+ }catch(e){console.log(JSON.stringify({ok:false,error:reason(e)}));process.exitCode=2}
+}
+

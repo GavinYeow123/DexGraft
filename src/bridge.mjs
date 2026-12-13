@@ -1,0 +1,492 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { Script } from 'node:vm';
+import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION} from './settings.mjs';
+import {checkedPrivacy} from './privacy.mjs';
+import {partKeys} from './composition.mjs';
+
+export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export function appURL(value) {
+  try {
+    const u=new URL(value);
+    if (u.protocol!=='app:' || u.hostname!=='-' || u.port || u.username || u.password || u.pathname!=='/index.html') return false;
+    const route=(u.searchParams.get('initialRoute')||'')+' '+u.hash;
+    return !/avatar-overlay|quick-chat|prewarm/i.test(route) && u.searchParams.getAll('initialRoute').length<=1;
+  } catch { return false; }
+}
+export function socketURL(target,port) {
+  const id=target?.id;
+  if (!Number.isInteger(port) || port<1024 || port>65535 || !/^[0-9a-f]{16,64}$/i.test(id)) throw Error('ENDPOINT');
+  const endpoint='ws://127.0.0.1:'+port+'/devtools/page/'+id;
+  if (target.webSocketDebuggerUrl!==endpoint) throw Error('ENDPOINT');
+  return endpoint;
+}
+export function selectPage(rows,port) {
+  if (!Array.isArray(rows)) throw Error('TARGETS');
+  const pages=rows.filter(t=>t?.type==='page' && appURL(t.url));
+  if (pages.length!==1) throw Error(pages.length?'AMBIGUOUS_PAGE':'NO_APP_PAGE');
+  return socketURL(pages[0],port);
+}
+// No proxy, DNS, redirects, arbitrary hosts, target URLs or CDP data in log output.
+export function listPages(port) {
+  if (!Number.isInteger(port) || port<1024 || port>65535) throw Error('PORT');
+  return new Promise((resolve,reject)=>{
+    const req=http.get({hostname:'127.0.0.1',port,path:'/json/list',agent:false},res=>{
+      if (res.statusCode!==200) { res.destroy(); reject(Error('HTTP')); return; }
+      let size=0, chunks=[];
+      res.on('data',data=>{
+        size+=data.length;
+        if (size>512*1024) { req.destroy(); reject(Error('SIZE')); return; }
+        chunks.push(data);
+      });
+      res.on('error',()=>reject(Error('HTTP')));
+      res.on('end',()=>{
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch { reject(Error('TARGETS')); }
+      });
+    });
+    req.setTimeout(2200,()=>req.destroy());
+    req.on('error',()=>reject(Error('HTTP')));
+  });
+}
+
+export async function connect(url) {
+  if (!/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/page\/[a-f0-9]+$/i.test(url)) throw Error('ENDPOINT');
+  const ws=new WebSocket(url);
+  const waiting=new Map();
+  let seq=0;
+  function finish() {
+    for (const entry of waiting.values()) entry.fail(Error('DISCONNECTED'));
+    waiting.clear();
+  }
+  ws.addEventListener('close',finish);
+  ws.addEventListener('error',finish);
+  ws.addEventListener('message', e=>{
+    if (typeof e.data!=='string' || e.data.length>1024*1024) return;
+    let msg;
+    try { msg=JSON.parse(e.data); } catch { return; }
+    const slot=waiting.get(msg?.id);
+    if (slot) {
+      waiting.delete(msg.id);
+      if (msg.error || msg.result?.exceptionDetails) slot.fail(Error('CDP_COMMAND'));
+      else slot.done(msg.result);
+    }
+  });
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{ws.close(); reject(Error('CONNECT_TIMEOUT'));},3500);
+    ws.addEventListener('open',()=>{clearTimeout(timer); resolve();},{once:true});
+    ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('CONNECT'));},{once:true});
+  });
+  return {
+    get open(){return ws.readyState===WebSocket.OPEN;},
+    get endpoint(){return url;},
+    close(){ws.close();},
+    async send(method,params={}) {
+      if (ws.readyState!==WebSocket.OPEN) throw Error('DISCONNECTED');
+      const id=++seq;
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>{waiting.delete(id); reject(Error('COMMAND_TIMEOUT'));},4000);
+        waiting.set(id,{done:r=>{clearTimeout(timer);resolve(r);},fail:e=>{clearTimeout(timer);reject(e);}});
+        ws.send(JSON.stringify({id,method,params}));
+      });
+    }
+  };
+}
+
+const api='globalThis.__codexPowertoolsStage1';
+const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
+const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js'];
+export async function readWidget() {
+  const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
+    quotaUI,quotaChart,...locales]=await Promise.all([
+    'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
+    'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
+    'context-ui.js','quota-ui.js','quota-chart.js',...localeAssets
+  ].map(asset));
+  const quota=[quotaUI,quotaChart];
+  if(locales.some(s=>!s.trim()||s.length>32000)) throw Error('WIDGET_ASSETS');
+  if(!privacyUI.trim()||privacyUI.length>17000)throw Error('WIDGET_ASSETS');
+  if (releases.length>16500) throw Error('WIDGET_SIZE');
+  if(quota.some(s=>!s.trim()||s.length>24576))throw Error('WIDGET_ASSETS');
+  if (agentUI.length>8000) throw Error('WIDGET_SIZE');
+  if (contextUI.length>18000) throw Error('WIDGET_SIZE');
+  // Keep the standalone renderer within the running 0.3.x adapter's budget.
+  if (file.length>64000 || analysis.length>24000 || models.length>28000 || insights.length>24000 || stats.length>28000 || encoder.length>10000 || design.length>24000 || hub.length>32000 || rail.length>8000) throw Error('WIDGET_SIZE');
+  new Script(file,{filename:'widget.js'});
+  const slot='/* COMPACTION_UI */';
+  if (!analysis.trim() || file.split(slot).length!==2) throw Error('WIDGET_ASSETS');
+  const modelSlot='/* MODEL_CACHE_UI */';
+  if (!models.trim() || file.split(modelSlot).length!==2) throw Error('WIDGET_ASSETS');
+  const slot6='/* INSIGHTS_UI */';
+  if (!insights.trim() || file.split(slot6).length!==2) throw Error('WIDGET_ASSETS');
+  // Legacy hosts search for this exact marker. Only the panel uses it now.
+  const slot7='/* TASKS_UI */';
+  if(file.split(slot7).length!==2) throw Error('WIDGET_ASSETS');
+  for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,hub,rail,contextUI,releases,privacyUI,...quota]) {
+    if (!source.trim()) throw Error('WIDGET_ASSETS');
+    new Script(source);
+  }
+  const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>[...locales,contextUI,design,agentUI,hub,rail,releases,privacyUI,...quota].join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
+  new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
+  return combined;
+}
+export async function readAssets() {
+  const [file,css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]=await Promise.all([
+    readWidget(),...['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
+      'quota-ui.css','quota-chart.css'].map(asset)
+  ]);
+  if (css.length>32000) throw Error('WIDGET_SIZE');
+  if (panelCss.length>40000) throw Error('WIDGET_SIZE');
+  if (!panelCss.trim()) throw Error('WIDGET_ASSETS');
+  if (!centerCss.trim() || centerCss.length>24000) throw Error('WIDGET_ASSETS');
+  if (!contextCss.trim() || contextCss.length>10000) throw Error('WIDGET_ASSETS');
+  if(quota.some(s=>!s.trim()||s.length>12500))throw Error('WIDGET_ASSETS');
+  if(!privacyCss.trim()||privacyCss.length>8000)throw Error('WIDGET_ASSETS');
+  if (!releaseCss.trim() || releaseCss.length>8000) throw Error('WIDGET_ASSETS');
+  return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
+}
+
+// Do not spread local facts into the isolated world. Only approved scalar
+// columns and bounded projections pass, even if the ledger grows new fields.
+const take=(object,names)=>Object.fromEntries(names.split(' ').map(k=>{
+    const v=object?.[k];
+    return [k,typeof v==='boolean' || Number.isFinite(v) || typeof v==='string' && v.length<=64?v:null];
+  }));
+const amounts=(obj,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,
+  Number.isFinite(obj?.[k]) && obj[k]>=0?obj[k]:null]));
+const cost=(c,overview=false)=>c?amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'+(overview?' cacheDeltaUSD':'')):null;
+function pricing(p,table=false) {
+  const source=v=>['live','cache','builtin'].includes(v)?v:null;
+  const date=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
+  const info={...amounts(p,'fx threshold'),date:date(p.date),fxDate:date(p.fxDate),
+    source:source(p.source),fxSource:source(p.fxSource),pending:p.pending===true,
+    priceError:p.priceError===true,fxError:p.fxError===true};
+  const tier=v=>v?amounts(v,'input cached write output'):null;
+  if (table) {
+    const issue=v=>typeof v==='string' && /^(HTTP_[3-5]\d\d|TIMEOUT|DNS|CONNECT|PROXY|TLS|LIMIT|FORMAT|NETWORK)$/.test(v)?v:null;
+    const time=v=>Number.isSafeInteger(v) && v>0 && v<=Date.now()+5000?v:null;
+    Object.assign(info,{priceIssue:issue(p.priceIssue),fxIssue:issue(p.fxIssue),
+      priceAt:time(p.priceAt),fxAt:time(p.fxAt),retryAt:time(p.retryAt)});
+    info.rates=p.rates.slice(0,256).map(r=>({...take(r,'model'),short:tier(r.short),long:tier(r.long)}));
+  }
+  else {
+    if (p.detail) info.detail=cost(p.detail);
+    if (p.detailPrimary && p.detailDescendants && Array.isArray(p.detailAgents)) {
+      info.detailPrimary=cost(p.detailPrimary);
+      info.detailDescendants=cost(p.detailDescendants);
+      info.detailAgents=p.detailAgents.slice(0,256).map(v=>cost(v));
+    }
+    if (p.cost && ['last','thread','turn'].includes(p.scope))
+      Object.assign(info,{scope:p.scope,cost:cost(p.cost),partial:p.partial===true});
+  }
+  return info;
+}
+function projectInsights(d) {
+  const h=d.history;
+  return {...take(d,'unassigned conflicts unplaced excluded'),
+    history:{...take(h,'model basis count excluded short outliers output durationMs rate peak from to'),
+      points:h.points.slice(-24).map(p=>take(p,'at rate'))}};
+}
+function projectStats(s,settings) {
+  const common='count input cached nonCached output reasoning base comparable hitPct model';
+  const sample=g=>({...take(g,common),
+    ...take(settings.speed?g:null,'samples rate peak ms speedOutput'),
+    ...take(settings.compaction?g:null,'compactions')});
+  const list=(a,n)=>a.filter(x=>typeof x==='string' && x.length<=48).slice(0,n);
+  const split=g=>amounts(g,'count input cached nonCached output reasoning base comparable hitPct total');
+  const agents=['pending','partial','ready','off'].includes(s.agentStatus)?{
+    agentStatus:s.agentStatus,...amounts(s,'agentCount'),primary:split(s.primary),descendants:split(s.descendants),
+    agents:(s.agents||[]).slice(0,256).map(split)
+  }:{};
+  return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced omitted groupsOmitted optionsOmitted branch child'),
+    unassigned:settings.speed?s.unassigned:null,query:take(s.query,'from to model effort project'),
+    models:list(s.models,256),efforts:list(s.efforts,128),
+    total:{...sample(s.total),...take(s.total,'total write missing zero unknownModel unknownEffort')},
+    periods:s.periods.slice(-512).map(p=>({...sample(p),...take(p,'period partial covered')})),
+    groups:s.groups.slice(0,256).map(g=>({...sample(g),...take(g,'effort')}))};
+}
+function projectModels(data) {
+  const usage=u=>u?take(u,'input cached nonCached output reasoning total write hitPct'):null;
+  const sample=s=>s?{
+    ...take(s,'at model effort settingAt settingModel settingEffort source quality mixed'),
+    usage:usage(s.usage),turn:usage(s.turn),thread:usage(s.thread),
+    context:s.context?take(s.context,'at tokens capacity quality'):null
+  }:null;
+  return {
+    ...take(data,'branch child responses conflicts unplaced excluded changeCount settingCount'),
+    changes:data.changes.slice(-32).map(c=>({
+      ...take(c,'kind at intervalMs sameTurn compact gap capacity basis contextDelta'),delta:usage(c.delta),
+      before:sample(c.before),after:sample(c.after)
+    })),
+    settings:data.settings.slice(-32).map(r=>take(r,'at model effort source scoped kind observedAt'))
+  };
+}
+
+export class IsolatedWidget {
+  constructor(connection,config={settings:defaults}) {
+    this.cdp=connection;
+    this.config=config;
+    this.generation=0;
+  }
+  async mainDocument() {
+    const {frameTree}=await this.cdp.send('Page.getFrameTree');
+    const frame=frameTree?.frame;
+    if (!appURL(frame?.url) || frame.parentId || !frame.id || !frame.loaderId) throw Error('FRAME');
+    return {id:frame.id,loader:frame.loaderId};
+  }
+  async attach(expected) {
+    const frame=await this.mainDocument();
+    if (expected && (frame.id!==expected.id || frame.loader!==expected.loader)) throw Error('FRAME_CHANGED');
+    const world=await this.cdp.send('Page.createIsolatedWorld',{
+      frameId:frame.id,worldName:'codex-powertools-poc-v1'
+    });
+    if (!Number.isInteger(world.executionContextId)) throw Error('WORLD');
+    this.context=world.executionContextId;
+    this.guard='('+appURL.toString()+')(location.href) && self === top';
+    if (await this.evaluate('true')!==true) throw Error('FRAME');
+    this.document=frame;
+  }
+  // A navigation destroys the isolated world. Only a different document
+  // in the original top frame on this still-verified socket may be mounted.
+  // Returning normally (remove/safe) or losing the socket never restarts.
+  async watchDocuments(watch,verify,readConfig,stopped) {
+    let attempts=[];
+    for(;;) {
+      try {return await watch();}
+      catch(error) {
+        if(!['CDP_COMMAND','WIDGET_GONE'].includes(error?.message) ||
+           !this.document || !this.cdp.open || stopped()) throw error;
+        const now=performance.now();
+        attempts=attempts.filter(t=>now-t<60000);
+        if(attempts.length>=3) throw error;
+        const prior=this.document;
+        const next=await this.mainDocument();
+        if(next.id!==prior.id || next.loader===prior.loader) throw error;
+        attempts.push(now);
+        await verify();
+        if(stopped())return;
+        await this.attach(next);
+        const assets=await readAssets();
+        const current=await this.mainDocument();
+        if(current.id!==next.id || current.loader!==next.loader)throw Error('FRAME_CHANGED');
+        if(stopped())return;
+        this.config=await readConfig(this.config);
+        if(stopped() || !this.cdp.open || !await this.mount(assets))return;
+      }
+    }
+  }
+  async evaluate(expression) {
+    if (!this.context || !this.guard) throw Error('WORLD');
+    const out=await this.cdp.send('Runtime.evaluate',{
+      expression:'('+this.guard+') ? ('+expression+') : null', contextId:this.context,
+      returnByValue:true,silent:true,timeout:1800,allowUnsafeEvalBlockedByCSP:false
+    });
+    return out?.result?.value;
+  }
+  async mount(assets,resume=null,policy=this.config.privacy) {
+    const {file,css,panelCss,centerCss}=assets??await readAssets();
+    const next=this.generation+1;
+    const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
+      overviewRanges:true,releases:true,defaults,choices,extensionFields,
+      // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
+      css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
+    const result=await this.evaluate(file+'('+next+','+JSON.stringify(options)+')');
+    if (result==='closing') return false;
+    if (result!==true) throw Error('MOUNT');
+    this.generation=next;
+    return true;
+  }
+  async pulse() {
+    const state=await this.evaluate(api+'?.pulse()');
+    if (!state?.alive) throw Error('WIDGET_GONE');
+    return state;
+  }
+  // A one-bit wake-up in the same isolated world, without a binding into
+  // Node. The normal heartbeat still wins if renderer timers are throttled.
+  async waitForOverview(request,ms) {
+    const idle=delay(ms);
+    if (!this.context || !this.guard || request===undefined) return idle;
+    const key=[request?.ticket,request?.reprice].map(n=>Number.isSafeInteger(n)?n:0);
+    const wake=this.cdp.send('Runtime.evaluate',{
+      expression:'('+this.guard+') && '+api+'?.waitOverview?.('+key.join(',')+','+ms+')',
+      contextId:this.context,awaitPromise:true,returnByValue:true,silent:true,allowUnsafeEvalBlockedByCSP:false
+    }).then(reply=>reply?.result?.value===true?true:idle,()=>idle);
+    return Promise.race([idle,wake]);
+  }
+  async update(id,snapshot,settings=defaults,epoch=null) {
+    // Only data for enabled modules crosses into the isolated renderer.
+    let data=null;
+    if (snapshot && settings.enabled) {
+      const {asOf,context,model,effort,last,turn,thread,paired,recentResponses}=snapshot;
+      data={asOf,model,effort,paired};
+      if (settings.context) data.context=context;
+      if (settings.usage && (settings.context || settings.speed)) {
+        const number=n=>Number.isSafeInteger(n) && n>=0?n:null;
+        if (settings.context && context && snapshot.composition) {
+          const parts=Object.fromEntries(partKeys.map(k=>[k,number(snapshot.composition[k])??0]));
+          if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) data.composition=parts;
+        }
+        if (settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
+        const summary=snapshot.speedChildren===true;
+        if ((summary?settings.speed:settings.context) && Array.isArray(snapshot.children?.rows)) {
+          const {rows,omitted,pending}=snapshot.children;
+          const label=s=>typeof s==='string' && /^[\p{L}\p{N}._ -]{1,48}$/u.test(s) &&
+            !/(?:[a-f0-9]{8}-[a-f0-9]{4}-|[a-f0-9]{16}|[0-9]{8}|(?:^|[._-])(?:sk|key|token|user|account)(?:[._-]|$))/i.test(s)?s:null;
+          data.childTicket=number(snapshot.childTicket);
+          data.children={pending:pending===true,omitted:(number(omitted)??0)+Math.max(0,rows.length-12),
+            rows:rows.slice(0,12).map(r=>{
+              const totals={input:number(r.input),cached:number(r.cached),total:number(r.total),
+                usd:settings.localStats && Number.isFinite(r.usd) && r.usd>=0?r.usd:null};
+              const counters={responses:number(r.responses),...(settings.speed?{
+                toolCalls:number(r.toolCalls),
+                ...(r.toolCalls==null && number(r.observedToolCalls)>0?{observedToolCalls:r.observedToolCalls}:{})
+              }:{})};
+              // The speed summary needs counters, not child identities or context.
+              if (summary) return {...totals,partial:r.partial!==false,...counters};
+              const details=r.partial===false && counters.responses>0 && totals.total!=null
+                ?{...counters,slot:number(r.slot)}:{};
+              return {...totals,...details,name:label(r.name),model:label(r.model),effort:label(r.effort),
+                state:['started','completed','failed','aborted'].includes(r.state)?r.state:null,
+                tokens:number(r.tokens),capacity:number(r.capacity),prior:r.prior===true,assigned:r.assigned===true,
+                rate:settings.speed && Number.isFinite(r.rate) && r.rate>0?r.rate:null};
+            })};
+        }
+      }
+      if (settings.localStats && snapshot.localStats) data.localStats=projectStats(snapshot.localStats,settings);
+      if (settings.localStats && snapshot.pricing) {
+        data.pricing=pricing(settings.usage?snapshot.pricing:{...snapshot.pricing,cost:null});
+        if (settings.speed && settings.usage && snapshot.pricing.threadCost) {
+          data.pricing.threadCost=amounts(snapshot.pricing.threadCost,'count priced usd');
+          data.pricing.threadPartial=snapshot.pricing.threadPartial!==false;
+        }
+      }
+      if (settings.modelCache && snapshot.modelCache) data.modelCache=projectModels(snapshot.modelCache);
+      if (settings.compaction && snapshot.compaction) {
+        const {markers,count,uncertain,ignored,percent,events}=snapshot.compaction;
+        const sample=s=>s?{at:s.at,tokens:s.tokens,capacity:s.capacity,quality:s.quality}:null;
+        data.compaction={markers,count,uncertain,ignored,
+          percent:settings.compactAlert?percent:null,
+          events:events.slice(-12).map(({at,intervalMs,kind,before,after,delta,reason})=>
+            ({at,intervalMs,kind,before:sample(before),after:sample(after),delta,reason}))};
+      }
+      if (settings.speed && snapshot.speed) {
+        const calls=v=>Number.isSafeInteger(v) && v>=0?v:null;
+        const inputs=p=>{
+          if (!settings.usage) return {};
+          const input=calls(p.input), cached=calls(p.cached);
+          return {input,cached:input!=null && cached<=input?cached:null};
+        };
+        const sample=({at,model,output,reasoning,durationMs,firstTokenMs,rate,toolCalls})=>
+          ({at,model,output,reasoning,durationMs,firstTokenMs,rate,...(toolCalls===undefined?{}:{toolCalls:calls(toolCalls)})});
+        const {latest,current,points}=snapshot.speed;
+        data.speed={latest:latest?sample(latest):null};
+        if (snapshot.insights) {
+          const {counts,trend}=snapshot.insights;
+          data.speed.insights=projectInsights(snapshot.insights);
+          if (counts) data.speed.counts={turns:calls(counts.turns),responses:calls(counts.responses)};
+          if (Array.isArray(trend)) data.speed.trend=trend.slice(-12).map(p=>{
+            const at=typeof p?.at==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.at) &&
+              Number.isFinite(Date.parse(p.at))?p.at:null;
+            const durationMs=calls(p?.durationMs),output=calls(p?.output);
+            const valid=at && durationMs && output && p.rate===output*1000/durationMs;
+            const first=valid?calls(p.firstTokenMs):null;
+            const usage=inputs(valid?p:{});
+            const priced=settings.localStats && usage.cached!=null && calls(p.responses)>0 &&
+              Number.isFinite(p.usd) && p.usd>=0;
+            return {at,rate:valid?p.rate:null,durationMs:valid?durationMs:null,output:valid?output:null,
+              firstTokenMs:valid && first<=durationMs?first:null,toolCalls:valid?calls(p.toolCalls):null,
+              responses:valid?calls(p.responses):null,...usage,...(priced?{usd:p.usd}:{})};
+          });
+        }
+        if (['dynamic','history'].includes(settings.speedMode) && current && Array.isArray(points)) {
+          const point=({at,model,output,reasoning,durationMs,rate,responses,input,cached})=>
+            ({at,model,output,reasoning,durationMs,rate,responses,...inputs({input,cached})});
+          data.speed.current=point(current);
+          if (current.toolCalls!==undefined) data.speed.current.toolCalls=calls(current.toolCalls);
+          data.speed.points=points.slice(-12).map(point);
+        }
+      }
+      if (settings.usage) {
+        Object.assign(data,{last,turn,thread,recentResponses});
+        if ('cacheDrop' in snapshot || snapshot.cacheGrowth) {
+          const c=snapshot.cacheDrop??snapshot.cacheGrowth;
+          data.cacheDrop=null;
+          if (c && typeof c.at==='string' && Number.isFinite(Date.parse(c.at)) &&
+              [c.prevHitPct,c.hitPct].every(n=>Number.isFinite(n)&&n>=0&&n<=100) &&
+              Number.isSafeInteger(c.nonCached) && c.nonCached>=0 &&
+              Number.isSafeInteger(c.intervalMs) && c.intervalMs>0 && c.intervalMs<300000) {
+            const pair=take(c,'at prevHitPct hitPct nonCached intervalMs');
+            if (Number.isSafeInteger(c.prevCached) && c.prevCached>0 &&
+                Number.isSafeInteger(c.cached) && c.cached>=0) {
+              pair.prevCached=c.prevCached;
+              pair.cached=c.cached;
+              if (c.cached>=c.prevCached) data.cacheGrowth=pair;
+              else if (c.cached<=c.prevCached/2) data.cacheDrop=pair;
+            } else if (c===snapshot.cacheDrop && c.prevCached==null && c.cached==null) data.cacheDrop=pair;
+          }
+        }
+      }
+      if (settings.quota) data.windows=snapshot.windows;
+    }
+    return await this.evaluate(api+'?.update('+JSON.stringify(id)+','+JSON.stringify(data)+','+JSON.stringify(epoch)+')');
+  }
+  async quotaReport(ticket,report,epoch) {
+    if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
+    return this.evaluate(api+'?.quotaReport('+ticket+','+JSON.stringify(report)+','+epoch+')');
+  }
+  async overview(ticket,report,epoch) {
+    if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
+    const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
+      ...amounts(report,'agentCount otherAgents'),
+      start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
+      unavailable:report.unavailable===true,
+      grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,
+      ...(report.pricing?{pricing:pricing(report.pricing,true)}:{}),
+      rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
+        ...(r.cost?{cost:cost(r.cost,true)}:{})}))}:null;
+    return this.evaluate(api+'?.overview?.('+ticket+','+JSON.stringify(clean)+','+epoch+')');
+  }
+  async releaseReport(data,generation,ack,basis=0) {
+    if (!Number.isSafeInteger(generation) || generation!==this.generation ||
+        !Number.isSafeInteger(ack) || ack<0 || !Number.isSafeInteger(basis) || basis<0) return false;
+    // Never pass source, filesystem, signatures, URLs or other internal fields through.
+    const safe=(v,pattern)=>typeof v==='string' && v.length<=72 && pattern.test(v)?v:'';
+    const clean={
+      status:safe(data?.status,/^[a-z-]+$/),
+      error:safe(data?.error,/^[A-Z0-9_]+$/),
+      busy:safe(data?.busy,/^[a-zA-Z]+$/),
+      channel:data?.channel==='beta'?'beta':'stable',
+      checkedAt:safe(data?.checkedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
+      notes:typeof data?.notes==='string'?data.notes.slice(0,6000).replace(/[\x00-\x08\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]/g,''):'',
+      ...amounts(data,'received total')
+    };
+    for (const k of ['current','installed','latest','downloaded','pending','previous','ignored'])
+      clean[k]=safe(data?.[k],/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify'])
+      clean[k]=data?.[k]===true;
+    return this.evaluate(api+'?.releaseReport?.('+JSON.stringify(clean)+','+generation+','+ack+','+basis+')');
+  }
+  async privacyReport(privacy,generation,ticket,outcome) {
+    if (generation!==this.generation || !Number.isSafeInteger(ticket) || ticket<1 ||
+        !['saved','cleared','cleanup-failed','failed'].includes(outcome)) return false;
+    const args=[checkedPrivacy(privacy),generation,ticket,outcome].map(v=>JSON.stringify(v));
+    const where=await this.evaluate(api+'?.privacyReport?.('+args.join(',')+')');
+    // Rebuild controls and search indices only after the matching write receipt.
+    // A new generation invalidates delayed tickets from the old language.
+    if(generation!==this.generation)return false;
+    if(['hidden','rail','settings'].includes(where) && ['saved','cleanup-failed'].includes(outcome))
+      return this.mount(undefined,{where,ticket,result:outcome},privacy);
+    return where===true;
+  }
+  async settingsSaved(revision,saved) {
+    return this.evaluate(api+'?.saved('+Number(revision)+','+Boolean(saved)+')');
+  }
+  async updateSidebar(rows,settings,epoch=null) {
+    const visible=settings.sidebarModel && rows.length===1?
+      rows.map(({id,model,effort,modelAt})=>({id,model,effort,modelAt})):[];
+    return this.evaluate(api+'?.sidebar('+JSON.stringify(visible)+','+JSON.stringify(epoch)+')');
+  }
+  async remove() {
+    return await this.evaluate('('+api+'?.dispose(), !'+api+' && !document.querySelector("[data-pt-stage-one]"))')===true;
+  }
+}

@@ -1,0 +1,301 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Diagnostics;
+using System.Security.Principal;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using Data = System.Collections.Generic.Dictionary<string,object>;
+
+[assembly: AssemblyVersion("0.15.0.0")]
+#if DEXGRAFT_REVIEW
+[assembly: AssemblyFileVersion("0.15.0.6")]
+[assembly: AssemblyInformationalVersion("1.0.0-beta+base.0.15.0")]
+#else
+[assembly: AssemblyFileVersion("0.15.0.1")]
+#endif
+[assembly: AssemblyCopyright("Copyright (c) 2026 GavinYeow123")]
+[assembly: AssemblyDescription("DexGraft - MIT License. See LICENSE and THIRD_PARTY_NOTICES.md.")]
+[assembly: AssemblyTitle("DexGraft")]
+[assembly: AssemblyProduct("DexGraft")]
+namespace Powertools {
+static partial class App {
+ internal const string Version="0.15.0";
+#if DEXGRAFT_REVIEW
+ internal static string Revision { get {return T("v1.0.0-beta   ·   公开测试","v1.0.0-beta   ·   Public beta");} }
+#else
+ internal const string Revision="R1";
+#endif
+ internal static string Me=Assembly.GetExecutingAssembly().Location;
+ internal static string Here=Path.GetDirectoryName(Me);
+ internal static string Target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPowertools");
+ internal static bool Same(string a,string b){return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);}
+ public static string Get(this Data d,string key){object v;return d!=null&&d.TryGetValue(key,out v)&&v!=null?v.ToString():"";}
+ public static bool Yes(this Data d,string key){return d.Get(key)=="True";}
+ public static string Quote(string s){
+   if(s.Contains("\"")||s.Contains("\n")||s.Contains("\r"))throw new Exception("INVALID_PARAMETER");
+   return "\""+s.TrimEnd('\\')+"\"";
+ }
+ static ProcessStartInfo ProcessInfo(string bin,string wd,string args){
+   var p=new ProcessStartInfo(bin,args){WorkingDirectory=wd,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden};
+   foreach(var key in new[]{"NODE_PATH","NODE_OPTIONS","NODE_EXTRA_CA_CERTS","NODE_TLS_REJECT_UNAUTHORIZED","NODE_V8_COVERAGE","NODE_COMPILE_CACHE","NODE_REPL_HISTORY","ELECTRON_RUN_AS_NODE"})p.EnvironmentVariables.Remove(key);
+   p.EnvironmentVariables["NODE_USE_ENV_PROXY"]="0";
+   return p;
+ }
+ public static string Hash(string path){
+   using(var s=File.OpenRead(path))using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(s)).Replace("-","").ToLowerInvariant();
+ }
+ internal static void Plain(string p){
+   if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new Exception("UNSAFE_DIRECTORY");
+ }
+ internal static Data Call(string home,string mode,params string[] args){
+   Plain(home);Plain(Path.Combine(home,"runtime"));Plain(Path.Combine(home,"bootstrap"));
+   var bin=Path.Combine(home,"runtime","node.exe");
+   var script=Path.Combine(home,"bootstrap","controller.mjs");
+   if(Hash(bin)!=Build.NodeHash || Hash(script)!=Build.ControllerHash || Hash(Path.Combine(home,"bootstrap","version-store.mjs"))!=Build.StoreHash)throw new Exception("DAMAGED_RUNTIME");
+   string line=Quote(script)+" "+mode;
+   foreach(string a in args)line+=" "+Quote(a);
+   var info=ProcessInfo(bin,home,line);info.RedirectStandardOutput=true;info.StandardOutputEncoding=Encoding.UTF8;
+   using(var p=Process.Start(info)){
+     var pending=p.StandardOutput.ReadToEndAsync();
+     if(!p.WaitForExit(mode=="download"?315000:185000))throw new Exception("MANAGER_TIMEOUT");
+     var text=pending.Result;
+     if(text.Length>131072)throw new Exception("BAD_RESULT");
+     Data d;
+     try{d=new JavaScriptSerializer().Deserialize<Data>(text);}catch{throw new Exception("MANAGER_FAILED");}
+     if(!d.Yes("ok"))throw new Exception(d.Get("error")==""?"MANAGER_FAILED":d.Get("error"));
+     return d;
+   }
+ }
+#if SETUP && DEXGRAFT_REVIEW
+ // Use the setup's own read-only probes even if Target is absent or is
+ // the original R1. Never execute a script taken from either installation.
+ static Data SwitchProbe(string resource,string receipts){
+   string script=Path.Combine(Path.GetTempPath(),"dexgraft-"+Guid.NewGuid().ToString("N")+".ps1");
+   Guard(Path.GetDirectoryName(script));
+   using(var output=new FileStream(script,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+   using(var source=typeof(App).Assembly.GetManifestResourceStream(resource))source.CopyTo(output);
+   try{
+     Plain(script);
+     using(var pin=File.OpenRead(script))
+     using(var source=typeof(App).Assembly.GetManifestResourceStream(resource)){
+       if(Digest(pin)!=Digest(source))throw new Exception("INTEGRITY");
+       string args="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "+Quote(script)+
+         (resource=="host"?" -Mode host":" -Mode scan -HomeDir "+Quote(Target)+" -SwitchReceiptRoot "+Quote(receipts));
+       var info=ProcessInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),Path.GetDirectoryName(script),args);
+       info.RedirectStandardOutput=true;info.StandardOutputEncoding=Encoding.UTF8;
+       using(var p=Process.Start(info)){
+         var pending=p.StandardOutput.ReadToEndAsync();
+         if(!p.WaitForExit(30000))throw new Exception("MANAGER_TIMEOUT");
+         string text=pending.Result;
+         if(text.Length>131072)throw new Exception("BAD_RESULT");
+         var result=new JavaScriptSerializer().Deserialize<Data>(text);
+         if(result==null||p.ExitCode!=0||result.Get("error")!="")
+           throw new Exception(result.Get("error")==""?"MANAGER_FAILED":result.Get("error"));
+         return result;
+       }
+     }
+   }finally{File.Delete(script);}
+ }
+#endif
+ public static string Explain(string key){
+   switch(key){
+    case "DESKTOP_RUNNING":return T("请等任务完成，并从托盘完全退出官方客户端后再试。","Wait for tasks to finish. Quit the desktop app and its tray icon, then try again.");
+    case "ADAPTER_RUNNING":case "MANAGER_BUSY":case "LAUNCH_BUSY":return T("等待任务结束，完全退出客户端、托盘和维护窗口后重试。切换中断时只用同批完整安装器。其他情况可用原维护中心的「修复启动」。切勿删除锁。","Finish tasks and quit the app, tray and Maintenance. For an interrupted switch use only the same full installer. Otherwise try Repair startup in the matching Maintenance. Keep all locks.");
+    case "BOOT_REVERTED":return T("更新后的首次挂载未成功，已恢复旧版本。请在完全退出后重试。","The update did not attach on first launch. The previous version was restored. Quit completely before retrying.");
+    case "MOUNT_TIMEOUT":case "MOUNT_FAILED":return T("未确认组件挂载。已保留当前窗口，请打开维护中心检查。","The component did not confirm attachment. Your window was left open. Check Maintenance.");
+    case "PACKAGE_COUNT":case "PACKAGE_UNTRUSTED":case "UNSUPPORTED_HOST":return T("没有找到兼容的官方客户端。请检查 Microsoft Store 应用和 Windows x64 架构。","No compatible desktop app was found. Check the Microsoft Store package and Windows x64 support.");
+    case "USE_STANDARD_USER":return T("请用普通用户权限运行，勿以管理员身份启动。","Run as a standard user without administrator privileges.");
+    case "LINK_CHANGED":case "LINK_CONFLICT":return T("检测到同名或已被修改的快捷方式。为保护你的更改，未强制覆盖。请检查原链接和备份。","A shortcut already exists or was modified. Your changes were preserved. Check the original shortcut and backup.");
+    case "IMPORT_INVALID":case "NO_SETTINGS":return T("旧版设置不完整或无法通过校验。请选择含有 .runtime 的旧版程序目录。","Previous settings are incomplete or invalid. Choose the old program folder containing .runtime.");
+    case "EXISTING_DATA":return T("检测到已有配置，未覆盖。","Existing settings were found and left intact.");
+    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1 ZIP.");
+    case "INSTALL_CONFLICT":return T("安装位置有其他文件。请先检查 %LOCALAPPDATA%\\CodexPowertools。","Check the existing files and registration for %LOCALAPPDATA%\\CodexPowertools.");
+    case "PREVIEW_CONFLICT":return T("仅支持原版 R1 与本次公测版（原生 0.15.0.6）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1 and this exact public beta (native build 0.15.0.6) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
+    case "SWITCH_PREPARATION":return T("切换准备中断，无法核实原安装或暂存文件。保留所有目录、锁和准备记录。关闭客户端及维护中心，再用同一安装器核验。","Setup could not verify the original or staged files. Keep all folders, locks and preparation records. Quit the app and Maintenance, then verify with the same installer.");
+    case "SWITCH_RECOVERY":return T("版本切换未完成。完全退出客户端、托盘和维护中心，再打开同一批完整安装器，选择「核验并继续」。若仍无法核实，请保留原目录、同级临时目录、切换记录和锁，勿合并或删除。","Switch interrupted. Fully quit the app, tray and Maintenance. Reopen the same full installer and choose Verify and resume. If blocked, keep the original and adjacent folders, records and locks intact.");
+    case "INVALID_LOCK":case "INVALID_PID":case "LOCK_CHANGED":return T("运行锁格式异常或已被替换。保留锁和目录，不要强制结束进程。未中断切换时，完全退出客户端和托盘后用原维护中心检查。切换中断请重开同批完整安装器。","A lock is invalid or was replaced. Keep the files and locks. Do not force quit. For an interrupted switch reopen the same full installer. Otherwise quit the app and tray, then check Maintenance.");
+    case "LINK_BACKUP_INVALID":case "LINK_INTERRUPTED":case "LINK_RECORD_MISSING":case "LINK_RECORD_INVALID":return T("快捷方式备份缺失或未完成。请使用匹配的维护中心检查原入口。","Shortcut backups are missing or incomplete. Check shortcuts in the matching maintenance tool.");
+    case "MANAGER_TIMEOUT":return T("操作超时。请先在维护中心检查当前状态，避免重复执行。","The operation timed out. Check the current state in Maintenance before retrying.");
+    case "UPDATE_NATIVE_REQUIRED":return T("此版本需要新的原生组件。请使用匹配的完整安装包，保留现有安装。","Updated native components are required. Keep your installation and use a matching full installer.");
+    case "UPDATE_CHANGED":case "UPDATE_FAILED":return T("更新已变化或校验未通过。请重新检查更新。","The update changed or failed verification. Check again.");
+    case "UNSAFE_DIRECTORY":case "UNKNOWN_INSTALL":return T("无法确认目录归属。请使用未重定向的原安装目录。","Cannot verify ownership. Use the original installation folder without redirects.");
+    case "UNEXPECTED_FILES":return T("目录含无法确认归属的文件，已停止操作。请保留全部文件并核实来源。","Unrecognized files stopped the operation. Keep all files intact and verify their origin.");
+    case "CLEANUP_RETRY":return T("原安装已隔离，部分文件仍被占用。关闭相关窗口后重试。","The old installation is isolated. Some files are still in use. Close related windows and retry.");
+    case "REPAIR_REQUIRED":case "UNINSTALL_PENDING":return T("卸载上次未能完成。请先通过维护中心修复启动或重新卸载。","The last uninstall did not finish. Repair startup in Maintenance or run uninstall again.");
+    default:return T("操作未完成，请检查安装目录，或用维护中心诊断。","The operation did not finish. Check the installation folder or run diagnostics in Maintenance.");
+   }
+ }
+ public static void Error(Exception e){
+   string code=Regex.IsMatch(e.Message,@"^[A-Z0-9_]{2,64}$")?e.Message:"LOCAL_ERROR";
+   string message=Explain(code);
+   if(code=="SWITCH_RECOVERY")message+="\n\n"+T("Keep all files. Use Verify and resume in the same installer. If there is no record, stop and check the folders manually.","保留所有文件，使用同一安装器的「核验并继续」。没有记录时，停止操作并人工核实目录。");
+   MessageBox.Show(message+"\n\n"+code,"DexGraft",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+ }
+ internal static void Open(string file,string args){
+   Process.Start(new ProcessStartInfo(file,args){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(file)});
+ }
+#if SETUP && !DEXGRAFT_REVIEW
+ // 0.15.0's updater can replace the adapter but not the native launcher.
+ // Accept only the original published local build, or a partly applied R1.
+ static readonly string[] PatchNames={@"bootstrap\controller.mjs","Maintenance.exe","Launcher.exe"};
+ static readonly string[] Before={
+   "6d7df2ee6275bc6bea3fbe3c2050f0a88c773a64cc9e7f847504efd9e4798093",
+   "c3c2459f129bbe2ae4e9c97efbe69a73dfc588726b9cc92572913c1801e889d4",
+   "c3c2459f129bbe2ae4e9c97efbe69a73dfc588726b9cc92572913c1801e889d4"};
+ static string Wanted(int i){return i==0?Build.ControllerHash:Build.MaintenanceHash;}
+ static bool NeedsR1(){
+   Guard(Target);CheckIdentity(Target,null);Plain(Path.Combine(Target,"bootstrap"));
+   if(File.Exists(Path.Combine(Target,"uninstall.pending")))throw new Exception("REPAIR_REQUIRED");
+   bool update=false;
+   for(int i=0;i<PatchNames.Length;i++){
+     var p=Path.Combine(Target,PatchNames[i]);Plain(p);var hash=Hash(p);
+     if(hash==Wanted(i))continue;
+     if(hash!=Before[i])throw new Exception("INSTALL_CONFLICT");
+     update=true;
+   }
+   return update;
+ }
+ static void RepairR1(){
+   using(var mutex=new Mutex(false,@"Local\CodexPowertools-Setup-v1")){
+     Acquire(mutex);
+     try{
+       if(!NeedsR1())return;
+       string stage=Target+"-r1-"+Guid.NewGuid().ToString("N");
+       var done=new Stack<int>();bool clean=true;
+       Extract(stage);
+       try{
+         for(int i=0;i<PatchNames.Length;i++){
+           var path=Path.Combine(Target,PatchNames[i]);
+           var next=Path.Combine(stage,PatchNames[i]);
+           var backup=next+".old";
+           if(Hash(path)==Wanted(i))continue;
+           if(Hash(path)!=Before[i]||Hash(next)!=Wanted(i))throw new Exception("INSTALL_CONFLICT");
+           File.Replace(next,path,backup);done.Push(i);
+           if(Hash(path)!=Wanted(i)||Hash(backup)!=Before[i])throw new Exception("INTEGRITY");
+         }
+         if(NeedsR1())throw new Exception("INTEGRITY");
+       }catch{
+         clean=false;
+         while(done.Count>0){
+           int i=done.Pop();var path=Path.Combine(Target,PatchNames[i]);
+           if(Hash(path)!=Wanted(i))throw new Exception("REPAIR_REQUIRED");
+           File.Replace(Path.Combine(stage,PatchNames[i])+".old",path,null);
+         }
+         clean=true;throw;
+       }finally{if(clean)DeleteOwnedTree(stage,Path.GetDirectoryName(Target));}
+     }finally{mutex.ReleaseMutex();}
+   }
+ }
+#endif
+ [STAThread] public static int Main(string[] argv){
+   AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
+   AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
+   var arg=argv.Length>0?argv[0]:"";
+#if DEXGRAFT_REVIEW
+   // The public beta retains the 0.15.0 protocol. Its new EXEs
+   // and controller must never be treated as the historical R1 repair.
+   if(arg=="--repair-r1")return 95;
+#endif
+     bool preview=Regex.IsMatch(arg,@"\A--preview(?:-upgrade|-current|-recover)?(?:-en)?\z");
+     bool test=arg=="--self-test"||preview||arg=="--test-clean";
+   try{
+     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+     if(test){
+       if(argv.Length!=2)return 81;
+       var path=Path.GetFullPath(argv[1]);
+       if(!path.StartsWith(Path.GetFullPath(Environment.CurrentDirectory).TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase))return 82;
+       if(preview) {
+         English=arg.EndsWith("-en");
+         if(File.Exists(path))return 83;
+         using(var view=new Center(
+#if SETUP
+            true
+#else
+            false
+#endif
+         ,true,false,arg.Contains("-recover")?"recover":arg.Contains("-upgrade")?"upgrade":arg.Contains("-current")?"current":"")){
+           view.ShowInTaskbar=false;view.Opacity=0;view.Show();view.PerformLayout();Application.DoEvents();
+           using(var img=new Bitmap(view.Width,view.Height)){
+             view.DrawToBitmap(img,new Rectangle(0,0,view.Width,view.Height));img.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+           }
+         }
+         return 0;
+       }
+#if SETUP
+       if(Directory.Exists(path)||File.Exists(path))return 84;
+       Extract(path);
+       var d=Call(path,"status");if(d.Get("installed")!=Version||d.Get("status")!="unconfigured")return 85;
+       if(arg=="--test-clean")DryRun(path);
+       return 0;
+#else
+       var data=Call(Here,"status");
+       if(File.Exists(path))return 87;
+       File.WriteAllText(path,new JavaScriptSerializer().Serialize(data));
+       return 0;
+#endif
+     }
+#if SETUP
+     English=ReadEnglish(Target);
+#else
+     English=ReadEnglish(arg=="--finish"?Target:Here);
+#endif
+     if(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("USE_STANDARD_USER");
+     if(!Environment.Is64BitOperatingSystem)throw new Exception("UNSUPPORTED_HOST");
+#if SETUP
+#if DEXGRAFT_REVIEW
+     string mode=ExistingSetup();
+     if(mode!=""){Application.Run(new Center(true,false,false,mode));return 0;}
+#else
+     if(arg=="--repair-r1"){RepairR1();return 0;}
+     if(File.Exists(Path.Combine(Target,"powertools.json"))){
+       if(NeedsR1()){
+         if(MessageBox.Show(T("检测到旧的 0.15.0 启动器。安装 R1 修复后台提前退出的问题？不会关闭当前客户端或修改用户设置。","An older 0.15.0 launcher was detected. Apply the R1 startup fix? Existing tasks and preferences are kept."),"DexGraft",MessageBoxButtons.YesNo)==DialogResult.Yes){
+           RepairR1();
+           MessageBox.Show(T("启动器已修复。请在任务完成后从托盘完全退出，再从原增强入口启动。","Launcher repaired. When tasks finish, quit completely including the tray icon. Then start from your existing shortcut."),"DexGraft");
+         }
+         return 0;
+       }
+       var maint=Path.Combine(Target,"Maintenance.exe");
+       if(!File.Exists(Path.Combine(Target,"installed.flag"))||!File.Exists(maint)||Hash(maint)!=Build.MaintenanceHash)throw new Exception("INSTALL_CONFLICT");
+       if(MessageBox.Show(T("已经安装。要打开维护中心检查更新或修复启动入口吗？","Already installed. Open Maintenance to check updates or repair shortcuts?"),"DexGraft",MessageBoxButtons.YesNo)==DialogResult.Yes)
+         Open(Path.Combine(Target,"Maintenance.exe"),"");
+       return 0;
+     }
+#endif
+     Application.Run(new Center(true,false));
+#else
+     if(arg=="--finish"&&(argv.Length==4||argv.Length==5)){
+       if(argv.Length==5){
+         if(argv[4]!="en"&&argv[4]!="zh-CN")return 2;
+         English=argv[4]=="en";
+       }
+       if(argv[2]!="purge"&&argv[2]!="keep")return 2;
+       Finish(argv[1],argv[2]=="purge",argv[3]);return 0;
+     }
+#if DEXGRAFT_REVIEW
+     if(Same(Here,Target)&&HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
+#endif
+     if(Path.GetFileName(Me).Equals("Maintenance.exe",StringComparison.OrdinalIgnoreCase)||arg=="--maintenance"||arg=="--uninstall"){
+       Application.Run(new Center(false,false,arg=="--uninstall"));return 0;
+     }
+     if(arg!=""&&arg!="--plain")return 2;
+     var r=Call(Here,arg=="--plain"?"normal":"start");
+     if(r.Yes("ordinaryRunning"))MessageBox.Show(T("已打开正在运行的客户端，未接管当前任务。要使用增强功能，请等任务完成，从托盘完全退出，再从增强入口启动。","The existing desktop app was brought forward. Your tasks were left running. To use enhancements, wait for tasks to finish, quit the app and tray icon, then use the enhanced shortcut."),"DexGraft",MessageBoxButtons.OK,MessageBoxIcon.Information);
+     if(r.Yes("ordinary")&&!r.Yes("already")&&File.Exists(Path.Combine(Here,".runtime","SAFE")))return 0;
+#endif
+     return 0;
+   }catch(Exception e){
+     if(arg=="--repair-r1")return e.Message=="MANAGER_BUSY"?94:e.Message=="INSTALL_CONFLICT"?93:e.Message=="USE_STANDARD_USER"?92:91;
+     if(test){File.WriteAllText(Path.Combine(Environment.CurrentDirectory,"native-test-error.log"),e.ToString());return 90;}
+     Error(e);return 2;
+   }
+ }
+}
+}

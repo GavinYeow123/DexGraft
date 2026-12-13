@@ -1,0 +1,264 @@
+import {lstat, readFile, writeFile, rename, unlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createHash, randomUUID} from 'node:crypto';
+
+export const VERSION = '0.15.0';
+// The public bundle version is independent of the adapter's directory,
+// update manifest and CLI handshake. Do not use it for those protocols.
+export const PRODUCT_VERSION = '1.0.0-beta';
+// This adapter belongs to the installer with consent-aware migration. The
+// signer reads this literal without importing code from the package tree.
+export const NATIVE_BASE = '0.15.0.6';
+const compactionDefaults={compaction:true,compactAlert:false,compactAt:'85'};
+const legacy = {
+  enabled:true, context:true, usage:true, quota:false, sidebar:false,
+  sidebarModel:true, sidebarState:false, position:'right', style:'full', scope:'all'
+};
+const shared = {
+  ...legacy, speed:true, ringSize:'16', palette:'jade', warn:'70', critical:'90',
+  quotaIcon:false, lowAlert:false, resetAlert:false, lowAt:'10', speedMode:'dynamic', ...compactionDefaults
+};
+// Keep the fourth on-disk slot for rollback. No retired opt-in reaches the renderer.
+const retired={tasks:false,taskDone:false,taskFailed:false,taskApproval:false};
+const taskKeys=Object.keys(retired);
+const appearanceDefaults={indicatorTone:'semantic',density:'standard'};
+const quotaDefaults={paceAlert:false,quotaHistory:true};
+const priceDefaults={currency:'CNY',priceUpdates:true};
+export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true});
+// Freeze the 0.4.0 key set. New independent modules must not enter the old extras group.
+export const extensionFields=Object.keys(shared).filter(k=>!Object.hasOwn(legacy,k) && k!=='speedMode' && !Object.hasOwn(compactionDefaults,k));
+const groups={extras:extensionFields,speedOptions:['speedMode'],compactionOptions:Object.keys(compactionDefaults)};
+export const choices = {
+  // Only rolling and calendar presets survive closing the overview.
+  overviewPeriod:['today','yesterday','24h','3','7','week','month','30'],
+  currency:['CNY','USD'],
+  indicatorTone:['semantic','muted'],
+  density:['standard','compact','comfortable'],
+  compactAt:['60','70','75','80','85','90','95','100'],
+  speedMode:['dynamic','last','history'],
+  position:['left','right'],
+  style:['full','compact'],
+  scope:['all','last','turn','thread'],
+  ringSize:['14','16','18','20'], palette:['jade','blue','violet'],
+  warn:['50','60','70','80'], critical:['85','90','95','100'], lowAt:['5','10','15','20']
+};
+
+export function checkedSettings(input) {
+  if (!input || typeof input!=='object' || Array.isArray(input)) throw Error('SETTINGS_FORMAT');
+  const settings={...defaults};
+  for (const [key,value] of Object.entries(input)) {
+    // Old hosts may still return these keys after a component-only reload.
+    if (key==='sidebarMeter' || key==='sidebarState' || Object.hasOwn(retired,key)) {
+      if (typeof value!=='boolean') throw Error('SETTINGS_VALUE');
+      continue;
+    }
+    if (key==='speedMode' && value==='request') continue;
+    if (!Object.hasOwn(defaults,key)) throw Error('SETTINGS_FIELD');
+    const valid=choices[key] ? choices[key].includes(value) : typeof value==='boolean';
+    if (!valid) throw Error('SETTINGS_VALUE');
+    settings[key]=value;
+  }
+  // An events-only sidebar never grants permission to start reading models.
+  if (!settings.sidebarModel) settings.sidebar=false;
+  return settings;
+}
+
+const files=['settings.json','model-cache.json','insights.json','tasks.json','appearance.json','pricing-options.json','quota-options.json','overview-options.json','agent-options.json'];
+const digest=raw=>raw===null?null:createHash('sha256').update(raw).digest('hex');
+const extended=mode=>mode==='request' || mode==='history';
+const fail=()=>{throw Error('SETTINGS_SCHEMA');};
+
+async function readOptional(file) {
+  let stat;
+  try {stat=await lstat(file);} catch (error) {
+    if (error.code==='ENOENT') return null;
+    throw error;
+  }
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size>8192) throw Error('SETTINGS_FILE');
+  const bytes=await readFile(file), raw=bytes.toString('utf8');
+  if (bytes.length>8192 || !bytes.equals(Buffer.from(raw))) throw Error('SETTINGS_FILE');
+  return raw;
+}
+
+// JSON.parse alone silently takes the last of two identically named members.
+// Scan valid JSON tokens, accounting for quoted braces, escaped names and nesting.
+function uniqueJSON(raw) {
+  const result=JSON.parse(raw), stack=[];
+  for (const [token] of raw.matchAll(/[{}]|"(?:\\.|[^"\\])*"\s*:?/g)) {
+    if (token==='{') stack.push(new Set());
+    else if (token==='}') stack.pop();
+    else if (token.endsWith(':')) {
+      const key=JSON.parse(token.slice(0,-1)), names=stack.at(-1);
+      if (names.has(key)) fail();
+      names.add(key);
+    }
+  }
+  return result;
+}
+
+function parseBase(raw) {
+  if (raw===null) return {...defaults};
+  const saved=uniqueJSON(raw);
+  if (saved?.version!==1 || Object.keys(saved).some(k=>k!=='version' && k!=='settings' && !Object.hasOwn(groups,k)) ||
+      ['modelCache','localStats','overviewPeriod','includeAgents',...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
+        .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
+  if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
+  let settings=checkedSettings(saved.settings);
+  for (const [name,keys] of Object.entries(groups)) {
+    if (!Object.hasOwn(saved,name)) continue;
+    const data=saved[name];
+    if (!data || typeof data!=='object' || Array.isArray(data) ||
+        Object.keys(data).some(k=>!keys.includes(k)||Object.hasOwn(saved.settings,k))) fail();
+    settings=checkedSettings({...settings,...data});
+  }
+  if (['context','usage','quota'].every(k=>saved.settings[k]===false) &&
+      !Object.hasOwn(saved.settings,'speed') && !Object.hasOwn(saved.extras??{},'speed')) settings.speed=false;
+  if (!settings.context && !settings.usage && !settings.speed && !settings.quota &&
+      !Object.hasOwn(saved.settings,'compaction') && !Object.hasOwn(saved.compactionOptions??{},'compaction')) {
+    settings.compaction=false;
+  }
+  settings.modelCache=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction;
+  return settings;
+}
+
+const boolean=value=>typeof value==='boolean';
+const slotSchemas={
+  models:{modelCache:boolean},
+  stats:{speedMode:value=>value===null || extended(value),localStats:boolean},
+  tasks:Object.fromEntries(taskKeys.map(key=>[key,boolean])),
+  appearance:{
+    indicatorTone:value=>choices.indicatorTone.includes(value),
+    density:value=>choices.density.includes(value)
+  },
+  quota:{paceAlert:boolean,quotaHistory:boolean},
+  agents:{includeAgents:boolean},
+  overview:{overviewPeriod:value=>choices.overviewPeriod.includes(value)},
+  pricing:{currency:value=>choices.currency.includes(value),priceUpdates:boolean}
+};
+
+function parseSlot(raw,kind) {
+  if (raw===null) return null;
+  const slot=uniqueJSON(raw), schema=slotSchemas[kind];
+  function valid(value,previous) {
+    return value && typeof value==='object' && !Array.isArray(value) &&
+      Object.entries(schema).every(([key,test])=>Object.hasOwn(value,key) && test(value[key])) &&
+      (typeof value.baseSha256==='string' && /^[a-f0-9]{64}$/.test(value.baseSha256) ||
+        previous && value.baseSha256===null) &&
+      Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) ||
+        !previous && (k==='version' || k==='previous'));
+  }
+  if (slot?.version!==1 || !valid(slot,false) ||
+      Object.hasOwn(slot,'previous') && (!valid(slot.previous,true) || slot.previous.baseSha256===slot.baseSha256)) fail();
+  return slot;
+}
+
+async function load(dir) {
+  const raw=await Promise.all(files.map(name=>readOptional(join(dir,name))));
+  const [base,extra,insights,tasks,appearance,pricing,quota,overview,agents]=raw;
+  const settings=parseBase(base), baseSha256=digest(base), fallback=settings.speedMode;
+  function match(slot) {
+    if (!slot) return null;
+    if (slot.baseSha256===baseSha256) return slot;
+    if (slot.previous?.baseSha256===baseSha256) return slot.previous;
+    if (base===null) throw Error('SETTINGS_MISSING_BASE');
+    return null;
+  }
+  const models=parseSlot(extra,'models'), stats=parseSlot(insights,'stats');
+  const pairedModel=match(models), pairedStats=match(stats);
+  // A missing side file from our own writer cannot imply consent. The archived
+  // writers use two spaces, while each generation here uses three or four.
+  const own=base?.startsWith('{\n   "settings":') || base?.startsWith('{\n    "settings":');
+  match(parseSlot(tasks,'tasks')); // Preserve corruption and interruption checks only.
+  // Old installs have no appearance file. Ignore an intact but stale slot if
+  // a rolled-back writer has since committed its own base.
+  const style=match(parseSlot(appearance,'appearance'));
+  if (style) for (const key of Object.keys(appearanceDefaults)) settings[key]=style[key];
+  const priceSlot=parseSlot(pricing,'pricing'), prices=match(priceSlot);
+  if (prices) {
+    settings.currency=prices.currency;
+    settings.priceUpdates=prices.priceUpdates;
+  } else if (priceSlot?.priceUpdates===false || priceSlot?.previous?.priceUpdates===false || base?.endsWith('\n\n\n\n')) {
+    // A legacy resave or a lost side file must not silently restore networking.
+    settings.priceUpdates=false;
+  }
+  const quotaSlot=parseSlot(quota,'quota'), qt=match(quotaSlot);
+  if (qt) for (const key of Object.keys(quotaDefaults)) settings[key]=qt[key];
+  else if (quotaSlot?.quotaHistory===false || quotaSlot?.previous?.quotaHistory===false) settings.quotaHistory=false;
+  settings.overviewPeriod=match(parseSlot(overview,'overview'))?.overviewPeriod??defaults.overviewPeriod;
+  settings.includeAgents=match(parseSlot(agents,'agents'))?.includeAgents??defaults.includeAgents;
+  const primary=settings.modelCache;
+  settings.modelCache=pairedModel?.modelCache ?? (primary && (models?.modelCache ?? !own));
+  settings.localStats=pairedStats?.localStats ?? ((primary || settings.modelCache) && (stats?.localStats ?? !own));
+  if (pairedStats?.speedMode) settings.speedMode=pairedStats.speedMode==='request'?'dynamic':pairedStats.speedMode;
+  return {settings,raw,baseSha256,fallback};
+}
+
+export async function readSettings(dir) {
+  try {return {settings:(await load(dir)).settings};} catch {
+    return {settings:{...defaults,enabled:false},blocked:true};
+  }
+}
+
+export async function saveSettings(dir,values) {
+  const settings=checkedSettings(values);
+  const old=await load(dir).catch(()=>{throw Error('SETTINGS_BLOCKED');});
+  const data={};
+  for (const [name,keys] of Object.entries({settings:Object.keys(legacy),...groups})) {
+    data[name]=Object.fromEntries(keys.map(k=>[k,settings[k]]));
+  }
+  if (extended(settings.speedMode)) data.speedOptions.speedMode=old.fallback;
+  data.version=1;
+  // Rotate indentation for changes confined to a side file. The fourth LF
+  // distinguishes this digest from the 0.9.0 writer that rotates the same way.
+  const body=JSON.stringify(data,null,old.raw[0]?.startsWith('{\n    "settings":')?3:4)+'\n\n\n\n';
+  const baseSha256=digest(body);
+  const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
+    retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
+    {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents}];
+  const prior=parts(old.settings);
+  const slots=parts(settings).map((part,i)=>({version:1,baseSha256,...part,
+    previous:{baseSha256:old.baseSha256,...prior[i]}}));
+  const paths=files.map(name=>join(dir,name)), temps=paths.map(file=>file+'.'+randomUUID()+'.tmp');
+  const expected=old.raw.slice(), created=new Set();
+  const serialize=slot=>JSON.stringify(slot,null,2)+'\n';
+  const stage=async(i,text)=>{
+    if (Buffer.byteLength(text)>8192) throw Error('SETTINGS_FILE');
+    await writeFile(temps[i],text,{flag:'wx',mode:0o600});
+    created.add(temps[i]);
+  };
+  // Optimistic conflict detection, not a transaction lock across processes.
+  const replace=async(i,text)=>{
+    const current=await Promise.all(paths.map(readOptional));
+    if (current.some((s,n)=>s!==expected[n])) throw Error('SETTINGS_CHANGED');
+    await rename(temps[i],paths[i]);
+    created.delete(temps[i]);
+    expected[i]=text;
+  };
+  try {
+    // A preset change on an existing installation needs only one atomic
+    // side-file replacement. Keep the committed base and all other slots intact.
+    const changed=Object.keys(settings).filter(k=>settings[k]!==old.settings[k]);
+    const field=changed[0];
+    if (old.baseSha256 && changed.length===1 && ['overviewPeriod','includeAgents'].includes(field)) {
+      const i=files.indexOf(field==='includeAgents'?'agent-options.json':'overview-options.json');
+      const text=serialize({version:1,baseSha256:old.baseSha256,[field]:settings[field]});
+      await stage(i,text);
+      await replace(i,text);
+      return;
+    }
+    const staged=[body,...slots.map(serialize)];
+    const sides=slots.map((_,i)=>i+1);
+    for (const i of [0,...sides]) await stage(i,staged[i]);
+    // Readers use the old slots until the final base rename commits the set.
+    for (const i of [...sides,0]) await replace(i,staged[i]);
+    // Retire prior digests so a legacy resave cannot select stale options.
+    for (const i of sides) {
+      delete slots[i-1].previous;
+      const text=serialize(slots[i-1]);
+      await stage(i,text);
+      await replace(i,text);
+    }
+  } finally {
+    for (const path of created) await unlink(path).catch(error=>{if (error.code!=='ENOENT') throw error;});
+  }
+}

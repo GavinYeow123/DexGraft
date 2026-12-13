@@ -1,0 +1,2 @@
+# Preserve the exact reviewed bytes for reproducible releases.
+* -text

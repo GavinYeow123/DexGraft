@@ -1,0 +1,1258 @@
+import {checkEnglishDetails} from './detail-en.mjs';
+import {checkPrivacy} from './privacy-layout.mjs';
+import {optedIn,grantFixture} from './privacy-fixture.mjs';
+// Independent Chrome or Edge user-data directory. The production URL gate is never widened.
+import assert from 'node:assert/strict';
+import { spawn, execFileSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, realpath, readFile, writeFile, appendFile, rm, lstat, mkdir, copyFile, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, resolve, basename, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { once } from 'node:events';
+import { IsolatedWidget, listPages, socketURL, connect, delay } from '../src/bridge.mjs';
+import { usage, findRollout, Tail, uuid } from '../src/telemetry.mjs';
+import { checkLayout } from './layout.mjs';
+import { checkBinding } from './binding.mjs';
+import { modelExample } from './model-cache-layout.mjs';
+import { readSettings } from '../src/settings.mjs';
+import { browserGroup } from './profiles.mjs';
+import { checkSmoke } from './ui-smoke.mjs';
+import { checkReleasePanel } from './release-layout.mjs';
+import { bundled } from '../src/price-feed.mjs';
+import { currentOverview } from '../src/overview.mjs';
+import { priceOverview } from '../src/cost.mjs';
+
+const group=browserGroup(process.argv.slice(2));
+const bin=['C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+if (!bin) {console.error('NO_TEST_BROWSER');process.exit(2);}
+const fixture=new URL('./fixture.html',import.meta.url).href;
+const base=await realpath(tmpdir());
+const dir=await mkdtemp(join(base,'pt-isolated-'));
+const browser=spawn(bin,['--headless=new','--no-first-run','--no-default-browser-check',
+  '--disable-sync','--disable-background-networking','--disable-extensions','--disable-component-update',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--disable-gpu',
+  '--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+dir,
+  '--window-size=900,510',fixture],{windowsHide:true,stdio:'ignore'});
+const closed=once(browser,'exit').catch(()=>{});
+const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
+const sample=usage({input_tokens:12000,cached_input_tokens:9000,output_tokens:500,
+  reasoning_output_tokens:300,cache_write_input_tokens:0,total_tokens:12500});
+const data={model:'fixture',effort:'test',paired:true,asOf:'2026-12-12T04:00:00Z',
+  context:{at:'2026-12-12T04:00:00Z',percent:25,tokens:12500,capacity:50000},
+  thread:sample,turn:sample,last:sample};
+let conn,verified=false;
+let passed=0;
+function ok(label) { console.log('PASS '+label); passed++; }
+const query='document.querySelector("[data-pt-stage-one]")';
+const panel=query+'.shadowRoot';
+const pin='document.querySelector("[data-above-composer-conversation-id]")';
+const page=async expr=>(await conn.send('Runtime.evaluate',{expression:expr,returnByValue:true})).result.value;
+
+// A DOM click() can trigger a hidden button. Hit-test the visible control, then
+// dispatch a pointer click to this verified fixture tab only.
+async function clickControl(selector) {
+  // Allow popover relayout after a previous action and scroll before the hit test.
+  await conn.send('Runtime.evaluate',{expression:'new Promise(resolve=>{'+panel+
+    '.querySelector('+JSON.stringify(selector)+')?.scrollIntoView({block:"center",behavior:"instant"});'+
+    'requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))})',awaitPromise:true});
+  const point=await page(`(()=>{
+    const root=${panel};
+    const button=root.querySelector(${JSON.stringify(selector)});
+    if (!button || button.disabled || !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return null;
+    button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    const box=button.getBoundingClientRect();
+    const x=box.left+box.width/2, y=box.top+box.height/2;
+    if (document.elementFromPoint(x,y)!==root.host || !button.contains(root.elementFromPoint(x,y))) return null;
+    return {x,y};
+  })()`);
+  assert(point,'Control hidden or obstructed: '+selector);
+  for (const type of ['mousePressed','mouseReleased']) {
+    await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  }
+  if (selector.includes('summary')) await conn.send('Runtime.evaluate',{expression:
+    'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',awaitPromise:true});
+}
+
+async function checkNoStatusFooter() {
+  assert.equal(await page(panel+'.querySelector(".actions,.pt-live-pill")'),null);
+  assert.doesNotMatch(await page(panel+'.querySelector(".panel").textContent'),/暂停统计|恢复统计|监听中|已暂停/);
+}
+
+async function openSettingsPanel() {
+  assert.equal(await page(panel+'.querySelector(".label").textContent'),'DexGraft');
+  assert.equal(await page(panel+'.querySelector(".panel").hidden'),true);
+  await clickControl('.entry');
+  assert.equal(await page(panel+'.querySelector(".entry").getAttribute("aria-expanded")'),'true');
+  assert.equal(await page(panel+'.querySelector(".panel").hidden'),false);
+}
+
+const rail='<nav id="pt-test-rail" role="navigation"><div data-app-action-sidebar-scroll>'+
+    '<div data-sidebar-nav-list style="display:flex;flex-direction:column">'+
+    '<button data-sidebar-destination data-sidebar-cycle-item>新对话</button>'+
+    '<button class="sidebar-item" data-state="closed"><div><span class="icon-leading-slot"></span>'+
+    '<span class="text-fade-truncate">更多</span></div></button></div></div></nav>';
+
+// Use the same native sidebar as the desktop. Enter activates the real rail
+// button even when a compact popover would cover it on the narrow fixture.
+clickControl.openHub=async()=>{
+  if (await page(panel+'.querySelector(".hub-head").checkVisibility()')) {
+    await clickControl('.hub-home');
+    return;
+  }
+  await page('(()=>{if(document.querySelector("#pt-test-rail"))return;'+
+    'const scope=document.querySelector("#binding-test,#pt-layout")||document.body;'+
+    'scope.insertAdjacentHTML("beforeend",'+JSON.stringify(rail)+');'+
+    'document.querySelector("#pt-test-rail").style.cssText="position:fixed;right:0;top:0;width:160px;padding:0";})()');
+  const button='document.querySelector("#pt-test-rail [data-pt-rail-entry]")';
+  for(let n=0;n<25 && !await page('!!'+button);n++) await delay(20);
+  assert(await page('(()=>{const b='+button+';if(!b?.checkVisibility())return false;b.focus();return document.activeElement===b})()'));
+  for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+    {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+  assert(await page(panel+'.querySelector(".hub-overview").checkVisibility()'));
+};
+clickControl.settings=async()=>{
+  if (!await page(panel+'.querySelector(".hub-head").checkVisibility()')) await clickControl.openHub();
+  await clickControl('.hub-settings');
+};
+clickControl.reopen=async(button='.entry')=>{
+  if (await page(panel+'.querySelector(".prefs .configure").checkVisibility()')) {
+    await clickControl('.prefs .configure');
+    return;
+  }
+  await clickControl('.hub-dismiss');
+  const selector=await page('(()=>{const r='+panel+';return '+JSON.stringify([button,'.entry','#pt-speed','#pt-quota'])+
+    '.find(s=>r.querySelector(s)?.checkVisibility())})()');
+  assert(selector,'composer button missing after closing settings');
+  await clickControl(selector);
+};
+
+async function checkModelShares(widget,p,now) {
+  const at=new Date(now).toISOString();
+  const item=(model,input,cached)=>({at,model,usage:{input,cached,write:0,output:0,total:input}});
+  const make=responses=>priceOverview(currentOverview({responses},now,bundled.threshold),{
+    ...bundled,fx:7,rates:{alpha:{short:{input:10,cached:5,output:20}},beta:{short:{input:1,cached:.1,output:2}},
+      'gpt-zero':{short:{input:1,cached:.1,output:2}}}});
+  const send=r=>widget.overview(p.overview.ticket,r,p.epoch);
+  const shareRows=()=>page('[...'+panel+'.querySelectorAll(".hub-model")].map(b=>[b.querySelector(".hub-name").textContent,b.querySelector("strong").textContent])');
+  const text=sel=>page(panel+'.querySelector('+JSON.stringify(sel)+')?.textContent||""');
+  const stripe=()=>page(panel+'.querySelector(".hub-stripe")?.style.background||""');
+  const mixed=make([item('alpha',100000,50000),item('alpha',1000,null),item('beta',250000,0),item('gpt-zero',0,0),item('unknown',400000,0)]);
+  // Include a genuinely zero-price model. A model with no usable tariff stays last.
+  const zero=make([item('beta',0,0)]);
+  assert(await send(mixed));
+  assert.equal((await shareRows())[0][0],'unknown');
+  assert.match(await text('.hub-cache-delta'),/\$0\.25/);
+  const tokenStripe=await stripe();
+  await clickControl('[data-opt=share-usd]');
+  assert.deepEqual(await shareRows(),[['alpha','75%'],['beta','25%'],['gpt-zero','0%'],['unknown','—']]);
+  assert.match(await text('.hub-distribution>.hub-copy'),/3 \/ 5 次.*部分/);
+  assert.match(await text('.hub-model-cost'),/\$0\.75 \*/);
+  assert.notEqual(await stripe(),tokenStripe);assert.match(await stripe(),/75%/);
+  await clickControl('[data-opt=currency-CNY]');
+  assert.match(await text('.hub-cache-delta'),/¥1\.75/);
+  assert.deepEqual((await shareRows())[0],['alpha','75%']);
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:790,deviceScaleFactor:1,mobile:false});
+  await delay(160);
+  for(const metric of ['total','usd']){
+    await clickControl('[data-opt=share-'+metric+']');
+    assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'model share layout fits 320px');
+  }
+  await conn.send('Emulation.clearDeviceMetricsOverride');await delay(100);
+  await clickControl('[data-opt=currency-USD]');
+  delete mixed.rows.find(r=>r.model==='alpha').cost.cacheDeltaUSD;
+  assert(await send(mixed));assert.equal(await text('.hub-cache-delta'),'');
+  assert(await send(zero));assert.deepEqual(await shareRows(),[['beta','—']]);
+  assert.equal(await stripe(),'');assert.match(await text('.hub-cache-delta'),/\$0\.00/);
+  assert(await send(make([item('unknown',400,0)])));
+  assert.deepEqual(await shareRows(),[['unknown','—']]);assert.equal(await stripe(),'');
+  assert.equal(await text('.hub-cache-delta'),'');
+  await clickControl('[data-opt=share-total]');
+  assert.equal((await widget.pulse()).overview.ticket,p.overview.ticket);
+  ok('model shares and stripe switch together at 320px, preserve null vs zero, partial coverage, comparison currency and legacy data');
+}
+
+async function checkAgentScope(widget,request,epoch,now) {
+  const at=new Date(now).toISOString(), child='a'.repeat(64);
+  const item=(model,input,agent)=>({at,model,agent,usage:{input,cached:0,write:0,output:0,total:input}});
+  const book={...bundled,fx:7,rates:{alpha:{short:{input:10,output:20}},beta:{short:{input:1,output:2}}}};
+  const responses=[item('alpha',100000),item('beta',200000,child),item('unknown',100000,child)];
+  const text=sel=>page(panel+'.querySelector('+JSON.stringify(sel)+')?.textContent||""');
+  const send=req=>{
+    const data=currentOverview({responses,files:1,limited:true,skipped:3,childrenSkipped:1,otherAgents:4},now,book.threshold,req);
+    return widget.overview(req.ticket,priceOverview(data,book),epoch);
+  };
+  assert.equal(request.includeAgents,true);
+  assert(await send(request));
+  assert.equal(await text('.hub-number'),'3');
+  assert.match(await text('.hub-agent-main'),/100,000 Token.*25%.*¥7\.00/);
+  assert.match(await text('.hub-agent-child'),/子智能体 · 1 个.*300,000 Token.*75%.*¥1\.40（部分）/);
+  assert.match(await text('.hub-note'),/1 份子智能体日志.*另跳过 2 份/);
+  if(request.scope==='device') assert.match(await text('.hub-note'),/4 份系统辅助/);
+  else {
+    assert.match(await text('.hub-agent-main'),/当前会话/);
+    assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'agent split fits narrow view');
+    return;
+  }
+  await clickControl('[data-opt=model-beta]');
+  const filtered=await text('.hub-agent-child');
+  assert.match(filtered,/200,000 Token.*100%/);
+  assert.doesNotMatch(filtered,/1 个/,'do not show a full period agent count under a model filter');
+  await clickControl('[data-opt=model-beta]');
+  await clickControl('[data-opt=agents]');
+  const off=await widget.pulse();
+  assert.equal(off.settings.includeAgents,false);
+  assert.equal(off.overview.includeAgents,false);
+  assert.equal(off.overview.scan,request.scan);
+  assert.equal(await text('.hub-number'),'','a cached preview with children must not appear under the other scope');
+  assert(!await send(request));
+  assert(await send(off.overview));
+  assert.equal(await text('.hub-number'),'1');
+  assert.equal(await text('.hub-agent-split'),'');
+  assert.equal(await text('[data-opt=model-beta]'),'');
+  await clickControl('[data-opt=agents]');
+  const on=(await widget.pulse()).overview;
+  assert.equal(on.includeAgents,true);
+  assert.equal(await text('.hub-number'),'');
+  assert(!await send(off.overview));
+  assert(await send(on));
+  ok('subagent toggle updates the whole overview, shares, prices and gaps, rejects stale scans and filters');
+  return on;
+}
+
+async function checkRailCenter(widget) {
+  const saved=widget.config;
+  const selector='document.querySelector("[data-pt-rail-entry]")';
+  await page('document.getElementById("pt-test-rail")?.remove()');
+  await page('document.querySelector("main").hidden=true');
+  await page('document.body.insertAdjacentHTML("afterbegin",'+JSON.stringify(rail)+')');
+  try {
+    await widget.mount();
+    const detached=await widget.pulse();
+    assert.equal(detached.sidebarMounted,true);
+    assert.equal(detached.composerMounted,false);
+    assert(detached.mounted && !detached.id && !detached.kind && !detached.overview);
+    assert.equal(await page(query),null);
+    const clickRail=async()=>{
+      const hit=await page('(()=>{const b='+selector+';if(b?.previousElementSibling.textContent!=="更多")return null;'+
+        'const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;'+
+        'return b.contains(document.elementFromPoint(x,y))?{x,y}:null})()');
+      assert(hit);
+      for(const type of ['mousePressed','mouseReleased'])
+        await conn.send('Input.dispatchMouseEvent',{type,...hit,button:'left',clickCount:1});
+    };
+    await clickRail();
+    const p=await widget.pulse();
+    assert.equal(p.overview?.scope,'device');
+    assert(await page(panel+'.querySelector(".hub-overview").checkVisibility()'));
+    await checkNoStatusFooter();
+    assert(await page(panel+'.querySelector(".hub-stats").hidden'));
+    assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'true');
+    if (group!=='light') {
+      const now=Date.now(),at=new Date(now).toISOString();
+      const usage={input:100000,cached:80000,write:5000,output:2500,reasoning:1200,total:102500};
+      const report=currentOverview({responses:[{at,model:'gpt-6.3-astra',usage},{at,model:'unknown-model',usage}]},now,bundled.threshold);
+      const send=(book,retryAt)=>widget.overview(p.overview.ticket,priceOverview(report,book,false,retryAt),p.epoch);
+      const money=()=>page(panel+'.querySelector(".hub-price-card .hub-number").textContent');
+      assert(await send({...bundled,fx:7}));
+      assert.equal(await money(),'¥2.11');
+      assert.match(await page(panel+'.querySelector(".hub-price-card").innerText'),/1 \/ 2 次.*部分/);
+      await clickControl('[data-opt=currency-USD]');
+      assert.equal(await money(),'$0.30');
+      assert.equal((await widget.pulse()).settings.currency,'USD');
+      await clickControl('[data-opt=prices]');
+      assert.match(await page(panel+'.querySelector(".hub-tariffs").innerText'),/\$40\.00/);
+      await clickControl('[data-opt=update-prices]');
+      const after=await widget.pulse();
+      assert.equal(after.overview.ticket,p.overview.ticket);
+      assert.equal(after.overview.reprice,1);
+      const old={...bundled,source:'cache',priceAt:now-1000,fxError:true,fxIssue:'TIMEOUT'};
+      assert(await send({...old,priceError:true,priceIssue:'HTTP_403'},Date.now()+1500));
+      const prices=()=>page(panel+'.querySelector(".hub-prices").innerText');
+      const disabled=()=>page(panel+'.querySelector("[data-opt=update-prices]").disabled');
+      assert.match(await prices(),/单价更新失败.*HTTP 403.*代理/);
+      assert.match(await prices(),/上次更新成功.*单价/);
+      assert.doesNotMatch(await prices(),/汇率更新失败/);
+      assert(await disabled());
+      assert.match(await prices(),/秒后可更新/);
+      await delay(1800);
+      assert(!await disabled());
+      assert(await send({...old,priceError:true,priceIssue:'FORMAT'}));
+      assert.match(await prices(),/数据校验失败/);
+      await clickControl('[data-opt=currency-CNY]');
+      assert.match(await prices(),/汇率更新失败.*超时/);
+      await clickControl('[data-opt=currency-USD]');
+      assert(await send({...bundled,source:'live',priceAt:now}));
+      assert.doesNotMatch(await prices(),/更新失败/);
+      assert.match(await prices(),/在线/);
+      ok('price errors are source-specific, retry countdown clears, and the last good estimate survives recovery');
+      assert.equal(await money(),'$0.30');
+      await checkModelShares(widget,p,now);
+      assert(await send({...bundled,fx:7}));
+      await clickControl('[data-opt=metric-usd]');
+      await clickControl('[data-opt=model-unknown-model]');
+      assert.equal(await money(),'—');
+      await clickControl('[data-opt=currency-CNY]');
+      ok('API estimate in CNY and USD, partial coverage, rate breakdown, refresh without rescanning and unpriced model filter');
+    }
+    await clickControl('.hub-settings');
+    assert(await page(panel+'.querySelector(".prefs [name=enabled]").checkVisibility()'));
+    await checkNoStatusFooter();
+    assert(!await widget.overview(p.overview.ticket,{rows:[]},p.epoch));
+    await checkReleasePanel({widget,conn,page,panel,selector,click:clickControl,ok});
+    await clickControl('.hub-dismiss');
+    assert.equal(await page(query),null);
+    assert(await page('document.activeElement==='+selector));
+    assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false');
+    assert.equal((await widget.pulse()).overview,null);
+    assert(await widget.remove());
+    assert.equal(await page(selector),null);
+    ok('sidebar More opens overview and settings without an editor, discards late data, restores focus and removes cleanly');
+    await page('document.querySelector("main").hidden=false');
+    await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
+    widget.config={...saved,settings:{...saved.settings,quota:true}};
+    await widget.mount();
+    const session=await widget.pulse();
+    assert.equal(session.kind,'composer');
+    assert.equal(session.composerMounted,true);
+    const draft='尚未发送的草稿';
+    const editor='document.querySelector("main [contenteditable=true]")';
+    await page(editor+'.textContent='+JSON.stringify(draft));
+    const check=async (expected,step)=>{
+      await delay(85);
+      const shown=await page('(()=>{const p='+panel+'.querySelector(".panel");'+
+        'return !p.hidden && p.matches(":popover-open")?p.dataset.hub:null})()');
+      assert.equal(await page(editor+'.textContent'),draft);
+      assert.equal((await widget.pulse()).epoch,session.epoch);
+      assert.equal(shown,expected,step+' · host focus redirects '+await page('window.ptRedirects||0'));
+    };
+    await clickRail();
+    await check('home','open from sidebar');
+    // Capture phase simulates a host which acts before bubble guards. These
+    // listeners live in the page world, not the isolated widget world.
+    await page('(()=>{window.ptRedirects=0;window.ptHostEvents=new AbortController();const host='+query+',editor='+editor+';'+
+      'window.ptBubbled=[];for (const type of ["pointerdown","mousedown","click"])'+
+      'document.addEventListener(type,e=>{if(e.composedPath().includes(host))window.ptBubbled.push(type)},'+
+      '{signal:window.ptHostEvents.signal});'+
+      'const reclaim=()=>{window.ptRedirects++;editor.focus({preventScroll:true})};'+
+      'window.ptReclaim=(type,ms=0)=>{const listener=e=>{if(!e.isTrusted||!e.composedPath().includes(host))return;'+
+      'document.removeEventListener(type,listener,true);if(ms)setTimeout(reclaim,ms);else reclaim()};'+
+      'document.addEventListener(type,listener,{capture:true,signal:window.ptHostEvents.signal})};})()');
+    await page('window.ptReclaim("mousedown")');
+    await clickControl('.hub-quota');
+    await check('quota','mousedown redirected into editor while choosing quota');
+    assert.equal(await page('window.ptRedirects'),1);
+    await page('window.ptReclaim("click")');
+    await clickControl('.hub-settings');
+    await check('settings','focus restored to composer during settings switch');
+    assert.equal(await page('window.ptRedirects'),2);
+    await clickControl('.pt-search input');
+    assert(await page(panel+'.activeElement==='+panel+'.querySelector(".pt-search input")'));
+    await conn.send('Input.insertText',{text:'圆环直径'});
+    assert.equal(await page(panel+'.querySelector(".pt-search input").value'),'圆环直径');
+    assert(await page(panel+'.querySelector("[name=ringSize]").checkVisibility()'));
+    await check('settings','search accepts Chinese input without touching draft');
+    await clickControl('.hub-home');
+    await page('window.ptReclaim("pointerdown",30)');
+    await clickControl('select[data-opt=days]');
+    await check('home','asynchronous editor focus after selector click');
+    assert.equal(await page('window.ptRedirects'),3);
+    const key=async (key,code)=>{
+      for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key,code:key,windowsVirtualKeyCode:code});
+    };
+    const period=panel+'.querySelector("select[data-opt=days]")';
+    assert.equal(await page(period+'.value'),'7');
+    await clickControl('select[data-opt=days]');
+    await key('ArrowDown',40);
+    await key('Enter',13);
+    await check('home','choosing a period from the native selector');
+    assert.equal(await page(period+'.value'),'week');
+    assert.deepEqual(await page('window.ptBubbled'),[],'panel gestures must not reach editor handlers');
+    await key('Escape',27);
+    await check(null,'Escape dismisses panel');
+    await clickRail();
+    await check('home','second sidebar activation');
+    assert.equal(await page(period+'.value'),'week','the manually selected preset survives reopening');
+    assert.equal((await widget.pulse()).settings.overviewPeriod,'week');
+    if(group!=='light'){
+      const focus=sel=>page(panel+'.querySelector('+JSON.stringify(sel)+').focus()');
+      const opt=name=>'[data-opt='+name+']';
+      const periodKey=async(keyName,code)=>{
+        await focus(opt('days'));
+        await key(keyName,code);
+        return (await widget.pulse()).overview;
+      };
+      let current=await periodKey('ArrowUp',38);
+      assert.equal(current.scope,'device');assert.equal(current.period,'7');
+      const now=Date.now(),day=new Date(now);
+      current=await checkAgentScope(widget,current,session.epoch,now);
+      const at=d=>new Date(d).toISOString();
+      const earlier=n=>+new Date(day.getFullYear(),day.getMonth(),day.getDate()-n,11,32);
+      const responses=[now,earlier(1),earlier(10),earlier(430)].map((time,i)=>({
+        at:at(time),model:'gpt-6.3-astra',effort:'medium',usage:{input:20000,cached:14000,output:3000,total:23000}
+      }));
+      const send=async req=>{
+        const report=currentOverview({responses},now,bundled.threshold,req);
+        return widget.overview(req.ticket,priceOverview(report,bundled),session.epoch);
+      };
+      const count=()=>page(panel+'.querySelector(".hub-number")?.textContent');
+      assert(await send(current));
+      assert.equal(await count(),'2');
+      await clickControl('.hub-dismiss');
+      const opening=widget.waitForOverview(null,900);
+      await clickRail();
+      assert.equal(await opening,true,'opening wakes the controller');
+      assert.equal(await count(),'2','a fresh matching preview paints synchronously');
+      const reused=(await widget.pulse()).overview;
+      assert(reused.scan!==current.scan);
+      const waking=widget.waitForOverview(reused,900);
+      const today=await periodKey('Home',36);
+      assert.equal(await waking,true,'period selection wakes the controller');
+      assert.equal(today.period,'today');assert.equal(today.scan,reused.scan);
+      assert(!await send(reused),'previous filter rejected');
+      assert(await send(today));assert.equal(await count(),'1');
+      const cells=()=>page(panel+'.querySelectorAll(".hub-grid i").length');
+      assert.equal(await cells(),96);
+      const yesterday=await periodKey('ArrowDown',40);
+      assert.equal(yesterday.period,'yesterday');assert(await send(yesterday));
+      assert.equal(await count(),'1');
+      const rolling=await periodKey('ArrowDown',40);
+      assert.equal(rolling.period,'24h');assert(await send(rolling));
+      assert.match(await page(panel+'.querySelector(".hub-time").textContent'),/\d\d:\d\d:\d\d — /);
+      const custom=await periodKey('End',35);
+      assert.equal(custom.period,'custom');
+      assert(await send(custom));
+      assert(await page(panel+'.querySelector(".hub-custom").checkVisibility()'));
+      await focus(opt('from'));
+      await page('window.ptDateField='+panel+'.activeElement');
+      assert(await send(custom));
+      assert(await page('window.ptDateField.isConnected && window.ptDateField==='+panel+'.activeElement'));
+      await page('delete window.ptDateField');
+      const date=n=>new Date(earlier(n)-new Date(earlier(n)).getTimezoneOffset()*60000).toISOString().slice(0,10);
+      for(const [name,n] of [['from',2],['to',12]]) await page(panel+'.querySelector("[data-opt='+name+']").value="'+date(n)+'"');
+      await clickControl(opt('apply'));
+      const applied=(await widget.pulse()).overview;
+      assert.equal(applied.scan,reused.scan);
+      assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
+      assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','never persist custom dates');
+      assert(await send(applied));assert.equal(await count(),'1');
+      assert.equal(await cells(),11);
+      await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
+      await delay(150);
+      assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'custom dates fit at 375px');
+      const all=await periodKey('ArrowUp',38);
+      assert.equal(all.period,'all');assert(await send(all));
+      assert.equal(await count(),'4');
+      const cycle=await periodKey('ArrowUp',38);
+      assert.equal(cycle.period,'cycle');assert(await send(cycle));
+      assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','all-time and quota windows are temporary');
+      assert.match(await page(panel+'.querySelector(".hub-status").innerText'),/周限额周期/);
+      const month=await periodKey('ArrowUp',38);
+      assert.equal(month.period,'30');assert(await send(month));
+      assert.equal(await count(),'3');assert.equal(await cells(),30);
+      await focus(opt('scope'));await key('End',35);
+      const single=(await widget.pulse()).overview;
+      assert.equal(single.scope,'thread');assert.equal(single.period,'30');assert(!await send(month));
+      await checkAgentScope(widget,single,session.epoch,now);
+      await clickControl('.hub-dismiss');await clickRail();
+      const reopened=(await widget.pulse()).overview;
+      assert.equal(reopened.scope,'device');assert.equal(reopened.period,'30');
+      assert.equal(await count(),undefined,'do not display the old 7-day preview under a different period');
+      assert(!await send(single),'late single-session report rejected after reopen');
+      ok('manual rolling preset survives closing with a different scope, custom dates and quota periods stay transient');
+      assert(await send(reopened));await clickControl('.hub-refresh');
+      const forced=(await widget.pulse()).overview;
+      assert(forced.force && forced.scan!==reopened.scan);assert.equal(await count(),'3');
+      await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
+      await delay(100);
+      ok('all conversations default, wake-up, cached preview, rolling and calendar periods, custom dates, responsive heatmap, stale reports and manual refresh');
+    }
+
+    for(const type of ['mousePressed','mouseReleased'])
+      await conn.send('Input.dispatchMouseEvent',{type,x:3,y:3,button:'left',clickCount:1});
+    await check(null,'real outside pointerdown dismisses panel');
+    ok('sidebar panel survives redirected composer focus on quota, settings and dropdown, Escape and outside close with draft intact');
+  } finally {
+    widget.config=saved;
+    await widget.remove();
+    await page('window.ptHostEvents?.abort();delete window.ptHostEvents;delete window.ptReclaim;delete window.ptRedirects;delete window.ptBubbled;'+
+      'document.querySelector("main [contenteditable=true]").textContent=""');
+    await page('document.getElementById("pt-test-rail").remove();document.querySelector("main").hidden=false');
+  }
+}
+
+try {
+  let port;
+  for (let i=0;i<100;i++) {
+    try {port=Number((await readFile(join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0]);if(port) break;} catch {}
+    if (browser.exitCode!==null) throw Error('BROWSER_EXIT');
+    await delay(150);
+  }
+  assert(Number.isInteger(port) && port>=1024 && port<=65535 && browser.pid>0);
+  const verify='$t=@(Get-NetTCPConnection -State Listen -LocalPort '+port+
+    '); if($t.Count -eq 1 -and $t[0].LocalAddress -eq "127.0.0.1" -and $t[0].OwningProcess -eq '+browser.pid+
+    '){ "OK" }else{ "count=$($t.Count) address=$($t.LocalAddress) owner=$($t.OwningProcess) wanted='+browser.pid+'" }';
+  const checked=execFileSync(join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',verify],{windowsHide:true,encoding:'utf8',timeout:18000});
+  assert.equal(checked.trim(),'OK');
+  let target;
+  for (let i=0;i<30;i++) {
+    target=(await listPages(port)).find(t=>t.type==='page' && t.url===fixture);
+    if (target) break;
+    await delay(100);
+  }
+  assert(target,'No exact local fixture target');
+  conn=await connect(socketURL(target,port));
+  assert.equal(await page('location.href'),fixture);
+  verified=true;
+  ok('loopback owner + real CDP WebSocket');
+  const w=new IsolatedWidget(conn);
+  await assert.rejects(()=>w.attach(),/FRAME/);
+  ok('production gate rejects file URL');
+  const {frameTree}=await conn.send('Page.getFrameTree');
+  const world=await conn.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'pt-fixture-only'});
+  w.context=world.executionContextId;
+  w.guard='self===top && location.href.split("#")[0]==='+JSON.stringify(fixture);
+  const snap=async name=>{
+    if (!process.argv.includes('--capture')) return;
+    const {data}=await conn.send('Page.captureScreenshot',{format:'png'});
+    await writeFile(fileURLToPath(new URL('../evidence/p0-'+name+'.png',import.meta.url)),Buffer.from(data,'base64'));
+  };
+  if (group==='full'||group==='quick') await checkPrivacy({w,conn,page,click:clickControl,panel,ok});
+  if(group==='full') await checkEnglishDetails({w,conn,page,click:clickControl,panel,ok,A,data});
+  w.config={...w.config,privacy:optedIn};
+  const smoke=quick=>checkSmoke({widget:w,conn,page,click:clickControl,ok,panel,query,A,data,checkNoStatusFooter,quick});
+  if (group==='quick' || group==='light') {
+    await smoke(group==='quick');
+    if (group==='light') await checkRailCenter(w);
+  } else if (group==='rail') {
+    await checkRailCenter(w);
+  } else if (group==='binding') {
+    await checkBinding({dir,widget:w,page,click:clickControl,ok});
+  } else if (group==='watch') {
+    await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
+    await checkLoop(w,snap);
+  } else if (group!=='full') {
+    await checkLayout({widget:w,conn,page,clickControl,ok,dir,group});
+  } else {
+  await smoke(false);
+  await checkBinding({dir,widget:w,page,click:clickControl,ok});
+  await w.mount();
+  const p=await w.pulse();
+  assert(p.mounted && p.id===A && p.kind==='composer');
+  assert.equal(await page('typeof globalThis.__codexPowertoolsStage1'),'undefined');
+  assert.equal(await page(query+'.nextElementSibling.tagName'),'FORM');
+  assert(await w.update(A,data));
+  assert.match(await page(panel+'.querySelector(".label").textContent'),/25%/);
+  ok('isolated JS + CSS + composer anchor + values');
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
+  await page(panel+'.querySelector(".entry").click()');
+  await checkNoStatusFooter();
+  assert.match(await page(panel+'.querySelector(".pt-step-cache p.pt-cr-pct").textContent'),/75%/);
+  await delay(100);
+  await snap('fixture');
+  await page('document.body.classList.add("dark")');
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:355,height:780,deviceScaleFactor:1,mobile:false});
+  await delay(150);
+  assert(await page('document.documentElement.scrollWidth<=innerWidth'));
+  assert(await page('(()=>{const t='+panel+'.querySelector(".table-scroll");return t.scrollWidth<=t.clientWidth})()'));
+  await snap('narrow');
+  ok('details, dark theme, 355px viewport');
+  await page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+B+'")');
+  await delay(170);
+  assert.doesNotMatch(await page(panel+'.querySelector(".label").textContent'),/25%/);
+  assert.equal((await w.pulse()).id,B);
+  assert.equal(await w.update(A,data),false);
+  assert(await w.update(B,{...data,context:{...data.context,percent:92}}));
+  assert.match(await page(panel+'.querySelector(".label").textContent'),/92%/);
+  ok('A to B clears old UI and refuses late A');
+  await page('document.querySelector("form").replaceWith(document.querySelector("form").cloneNode(true))');
+  await delay(170);
+  assert.equal(await page(query+'.nextElementSibling.tagName'),'FORM');
+  assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
+  ok('remount on editor replacement');
+  await page('location.hash="/local/'+A+'"');
+  await delay(120);
+  assert.equal((await w.pulse()).id,null);
+  assert.equal(await w.update(B,data),false);
+  assert.equal(await w.update(A,data),false);
+  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+  assert.equal(await page(panel+'.querySelector(".label").textContent'),'DexGraft · 会话未识别');
+  await page('location.hash=""');
+  assert.equal((await w.pulse()).id,B);
+  assert.equal((await w.pulse()).hasData,false);
+  ok('conflicting identities fail closed');
+  const panels='<section id="test-prefs"><button data-settings-panel-slug="general">General</button>'+
+    '<button data-settings-panel-slug="appearance">Appearance</button></section>';
+  await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(panels)+')');
+  await delay(160);
+  assert.equal(await page(query+'.parentNode.id'),'test-prefs');
+  await openSettingsPanel();
+  await clickControl('.entry');
+  assert.equal(await page(panel+'.querySelector(".panel").hidden'),true);
+  assert.equal(await page('document.querySelectorAll("#test-prefs [data-settings-panel-slug]").length'),2);
+  ok('panel-slug settings entry opens and closes with pointer clicks');
+  await page('document.getElementById("test-prefs").remove()');
+  await delay(160);
+  const brief=await w.pulse();
+  assert.equal(brief.kind,'composer'); assert(brief.settingsSeen);
+  await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(panels+panels.replace('test-prefs','other-prefs'))+')');
+  await delay(160);
+  assert.equal((await w.pulse()).kind,'composer');
+  await page('document.querySelectorAll("#test-prefs,#other-prefs").forEach(n=>n.remove())');
+  ok('settings panel IDs, brief visit retained, ambiguous groups rejected');
+  await page('document.body.insertAdjacentHTML("beforeend",\'<nav aria-label="设置"></nav>\')');
+  await delay(150);
+  assert.equal((await w.pulse()).kind,'settings');
+  assert.equal(await page(query+'.parentNode.tagName'),'NAV');
+  await openSettingsPanel();
+  await clickControl('[name=enabled]');
+  assert.equal((await w.pulse()).active,false);
+  await w.mount();
+  assert.equal((await w.pulse()).active,false);
+  await openSettingsPanel();
+  await checkNoStatusFooter();
+  await clickControl('[name=enabled]');
+  assert.equal((await w.pulse()).active,true);
+  await page('document.querySelector("nav").remove()');
+  await delay(200);
+  assert.equal((await w.pulse()).id,B);
+  assert.equal(await page(panel+'.querySelector(".panel").hidden'),true);
+  assert.equal(await page(query+'.nextElementSibling.tagName'),'FORM');
+  assert(await w.update(B,data));
+  ok('settings master switch survives reload and re-enables reading on return to the composer');
+  await clickControl('.entry');
+  await clickControl.settings();
+  await clickControl('[data-module=config]');
+  await clickControl('.pt-reload');
+  assert.equal((await w.pulse()).action,'reload');
+  await w.mount(); await w.mount();
+  assert.equal((await w.pulse()).generation,p.generation+3);
+  assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
+  ok('three reloads, single widget');
+  if (!process.argv.includes('--fixture-only') && uuid.test(process.env.CODEX_THREAD_ID)) {
+    const id=process.env.CODEX_THREAD_ID;
+    const t=new Tail(await findRollout(id),id);
+    let v; do {v=await t.refresh();} while(!t.caughtUp);
+    assert(v?.context && v.thread && v.last);
+    assert(await w.update(B,v)); // numeric DTO, simulated UI identity
+    assert((await page(panel+'.querySelector(".label").textContent')).includes(v.context.tokens.toLocaleString('zh-CN')));
+    ok('current rollout numeric snapshot in isolated fixture');
+  }
+  await assert.rejects(()=>w.evaluate('(()=>{ throw new Error("test") })()'),/CDP_COMMAND/);
+  assert(await page('document.querySelector("form").isConnected'));
+  ok('isolated exception leaves editor usable');
+  assert(await w.remove());assert(await w.remove());
+  await page('document.querySelector("form").replaceWith(document.querySelector("form").cloneNode(true))');
+  await delay(170);
+  assert.equal(await page(query),null);
+  ok('idempotent dispose, no observer resurrection');
+  await checkRailCenter(w);
+  await checkLayout({widget:w,conn,page,clickControl,ok,dir});
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
+  await checkLoop(w,snap);
+  ok('log reader + real watch loop + rapid return + reload and recovery scripts');
+  await w.mount();
+  await w.evaluate('(()=>{const real=Date.now; Date.now=()=>real()+30000;return true})()');
+  await delay(2300);
+  assert.equal(await page(query),null);
+  assert.equal(await w.evaluate('typeof globalThis.__codexPowertoolsStage1'),'undefined');
+  await page('document.querySelector("form").replaceWith(document.querySelector("form").cloneNode(true))');
+  await delay(170);
+  assert.equal(await page(query),null);
+  assert(await page('document.querySelector("form [contenteditable]").isContentEditable'));
+  ok('heartbeat expiry removes the widget and prevents resurrection after a redraw');
+  }
+  assert(passed>2,'No browser checks ran for '+group);
+  console.log(passed+' browser checks passed ('+group+')');
+} finally {
+  // Only this test's fresh headless process, never the desktop application.
+  if (verified && conn?.open && browser.exitCode===null) {
+    await conn.send('Browser.close').catch(()=>{});
+  }
+  conn?.close();
+  if (browser.exitCode===null) await Promise.race([closed,delay(1800)]);
+  if (browser.exitCode===null) {
+    // ChildProcess is the handle returned by spawn of the isolated test above.
+    browser.kill(); await closed;
+  }
+  const path=await realpath(dir);
+  if (path===resolve(dir) && dirname(path)===base && /^pt-isolated-[a-zA-Z0-9]{6}$/.test(basename(path))
+      && !(await lstat(dir)).isSymbolicLink()) {
+    await rm(path,{recursive:true,maxRetries:6,retryDelay:250});
+  }
+}
+
+// Exercise the shipping controller in a copy under the disposable profile, with
+// two artificial rollouts. This never calls the activation code or the live adapter.
+async function checkLoop(widget,snap) {
+  const lab=join(dir,'pt-loop');
+  const src=join(lab,'src'), run=join(lab,'.runtime'), logs=join(lab,'sessions','2026','12','12');
+  for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
+  for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','rollout.mjs','compaction.mjs',
+    'sidebar.mjs','settings.mjs','widget.js','widget.css','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','agent-overview.js','center.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
+    await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
+  }
+  const logFile=id=>join(logs,'rollout-test-'+id+'.jsonl');
+  const tokens=n=>({
+    total_tokens:12500*n,input_tokens:12000*n,cached_input_tokens:9000*n,
+    output_tokens:500*n,reasoning_output_tokens:300*n
+  });
+  for (const [id,factor,capacity] of [[A,1,25000],[B,2,100000]]) {
+    const one=tokens(factor), turn=tokens(2*factor), thread=tokens(3*factor);
+    const rows=[
+      {type:'session_meta',payload:{id}},
+      {type:'turn_context',payload:{turn_id:'one',model:'gpt-6.3-astra',effort:'max'}},
+      {type:'token_usage_record',payload:{thread_id:id,turn_id:'one',response_id:'r',usage:one,turn_token_usage:turn,thread_token_usage:thread}},
+      {type:'event_msg',payload:{type:'task_complete',turn_id:'one',duration_ms:20000,time_to_first_token_ms:1500}},
+      {type:'event_msg',payload:{type:'token_count',info:{last_token_usage:one,total_token_usage:thread,model_context_window:capacity,last_usage_includes_reasoning:true}}}
+    ];
+    const reset=Math.floor(Date.now()/1000)+10800;
+    for (const used of [9,14,19]) {
+      rows.push({type:'event_msg',payload:{type:'token_count',rate_limits:{
+        limit_id:'codex',plan_type:'pro',primary:{used_percent:used,window_minutes:300,resets_at:reset},
+        secondary:{used_percent:35,window_minutes:10080,resets_at:1000000}
+      }}});
+    }
+    await writeFile(logFile(id),rows.map((x,i)=>JSON.stringify({timestamp:new Date(Date.UTC(2026,11,12,3,0,i)),...x})).join('\n')+'\n');
+  }
+  const file=join(src,'runner.mjs'), lock=join(run,'active.lock');
+  // Sidebar navigation visits Overview. Keep this temporary controller offline.
+  const {PriceFeed}=await import(pathToFileURL(join(src,'price-feed.mjs')).href);
+  PriceFeed.prototype.refresh=async function(){return this.current;};
+  const {watch}=await import(pathToFileURL(file).href);
+  const act=mode=>promisify(execFile)(process.execPath,[file,mode],{windowsHide:true,timeout:15000});
+  const report={switches:0,reloads:0};
+  const until=async check=>{
+    for(let k=0;k<60;k++){if(await check()) return; await delay(100);}
+    throw Error('LOOP_TIMEOUT');
+  };
+  const shown=async n=>(await page(panel+'.querySelector(".label").textContent')).includes(n+'%');
+  const point=id=>page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+id+'")');
+  const checkUsage=async expected=>{
+    assert.equal(await page(panel+'.querySelector(".label").textContent'),expected.label);
+    assert.equal(await page(panel+'.querySelector(".speed-label").textContent'),expected===usageA?'50.0 tok/s':'100.0 tok/s');
+    await clickControl('.entry');
+    await clickControl('.pt-usage > summary');
+    const values=await page(`[...${panel}.querySelectorAll(".numbers span:nth-child(7n)")]
+      .slice(1).filter(cell=>cell.checkVisibility()).map(cell=>cell.textContent)`);
+    assert.deepEqual(values,expected.totals);
+  };
+  const usageA={label:'上报 50% · 12,500 / 25,000',totals:['12,500','25,000','37,500']};
+  const usageB={label:'上报 25% · 25,000 / 100,000',totals:['25,000','50,000','75,000']};
+  await point(A);
+  await writeFile(lock,String(process.pid));
+  await grantFixture(run);
+  const runLoop=(target,fields)=>watch(target,fields,join(lab,'sessions'));
+  let done, stopped=false;
+  try {
+    await checkRejectedReload(widget,src,runLoop,act);
+    await widget.mount();
+    done=runLoop(widget,report).then(async()=>{
+      stopped=await widget.remove();
+      await unlink(lock);
+    });
+    done.catch(()=>{});
+    await until(()=>shown(50));
+    await point(B); await delay(165); await point(A);
+    assert.equal(await widget.update(B,data),false);
+    await until(async()=>report.switches===2 && await shown(50));
+    assert.equal(report.pairedSwitches,0);
+    await checkUsage(usageA);
+    const child='33333333-3333-4333-8333-333333333333';
+    const line=(when,type,payload)=>JSON.stringify({timestamp:new Date(Date.UTC(2026,11,12,3,1,when)),type,payload})+'\n';
+    const childSample=n=>line(n,'token_usage_record',{thread_id:child,turn_id:'child',model:'gpt-5.4-mini',
+      response_id:'child-'+n,usage:tokens(n),turn_token_usage:tokens(n),thread_token_usage:tokens(n)})+
+      line(n,'event_msg',{type:'token_count',info:{last_token_usage:tokens(n),total_token_usage:tokens(n),
+        model_context_window:100000,last_usage_includes_reasoning:true}});
+    await writeFile(logFile(child),line(0,'session_meta',{id:child,forked_from_id:A,parent_thread_id:A,
+      source:{subagent:{thread_spawn:{parent_thread_id:A}}}})+childSample(1));
+    await appendFile(logFile(A),line(1,'event_msg',{type:'item_completed',thread_id:A,turn_id:'one',
+      item:{type:'SubAgentActivity',kind:'started',agent_thread_id:child,agent_path:'/root/layout_check'}}));
+    const agents=()=>page(panel+'.querySelector(".ctx-agents").innerText');
+    await until(async()=> (await agents()).includes('layout_check'));
+    assert.match(await agents(),/gpt-5.4-mini[\s\S]*12.5%/);
+    await appendFile(logFile(child),childSample(2));
+    await until(async()=> (await agents()).includes('25.0%'));
+    assert(await shown(50));
+    assert.doesNotMatch(await agents(),/33333333|thread_id/);
+    ok('verified child refreshes independently of parent offset and never changes the parent total');
+    await point(B); await until(()=>shown(25));
+    await checkUsage(usageB);
+    assert.equal(await agents(),'');
+    await act('reload');
+    await until(async()=>report.reloads===1 && await shown(25));
+    await checkUsage(usageB);
+    assert(report.contextSeen && report.composerSeen);
+    assert.equal(report.switches,3); assert.equal(report.pairedSwitches,1);
+    await point(A);
+    await until(async()=>report.pairedSwitches===2 && await shown(50));
+    await checkUsage(usageA);
+    ok('A to B to A shows distinct speed, response, turn and thread totals across reload');
+    const readStatus=async()=>JSON.parse(await readFile(join(run,'status.json'),'utf8'));
+    await until(async()=>(await readStatus()).pairedSwitches===2);
+    const saved=await readStatus();
+    assert.equal(saved.switches,4); assert.equal(saved.pairedSwitches,2);
+    assert(!JSON.stringify(saved).includes(A) && !JSON.stringify(saved).includes(B));
+    ok('independent observed and paired switches survive reload without persisting IDs');
+    await checkPreferences(run,until,shown,snap,widget);
+
+    // A matching filename with the wrong session header must not reuse either view.
+    const validB=await readFile(logFile(B));
+    await writeFile(logFile(B),JSON.stringify({type:'session_meta',payload:{id:A}})+'\n');
+    await point(B);
+    await until(()=>report.data==='THREAD_MISMATCH');
+    assert.equal((await widget.pulse()).hasData,false);
+    assert.equal(await page(panel+'.querySelector(".speed-label").textContent'),'—');
+    assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+    await point(A);
+    await until(()=>shown(50));
+    await checkUsage(usageA);
+    assert.equal(report.pairedSwitches,2);
+    ok('wrong session header clears data, skips pairing and permits a valid return');
+    await writeFile(logFile(B),validB);
+
+    // Append to an actual disposable rollout, without faking the renderer clock or speed.
+    const speedText=()=>page(panel+'.querySelector(".speed-label").textContent');
+    const seconds=Date.UTC(2026,11,12,4)/1000;
+    const append=async (offset,type,payload)=>appendFile(logFile(A),
+      JSON.stringify({timestamp:new Date((seconds+offset)*1000),type,payload})+'\n');
+    const checkpoint=(offset,num,n,turnId='two')=>append(offset,'token_usage_record',{
+      thread_id:A,turn_id:turnId,response_id:'reply-'+num,model:'fixture',usage:tokens(num===2?2:1),
+      turn_token_usage:tokens(n),thread_token_usage:tokens(3+n)
+    });
+    await clickControl('.entry');
+    await append(0,'event_msg',{type:'task_started',turn_id:'two',started_at:seconds});
+    await checkpoint(5,1,1);
+    await until(async()=>await speedText()==='≈100.0 tok/s');
+    assert(report.dynamicSpeedSeen);
+    await checkpoint(5,1,1);
+    await delay(1150);
+    assert.equal(await speedText(),'≈100.0 tok/s');
+    await checkpoint(12,2,3);
+    await until(async()=>await speedText()==='≈125.0 tok/s');
+    await clickControl('#pt-speed');
+    await checkNoStatusFooter();
+    const dots=()=>page(panel+'.querySelectorAll(".turn-chart button").length');
+    assert.equal(await dots(),2);
+    assert.equal(await page(panel+'.querySelectorAll(".speed-graph button").length'),0);
+    ok('watch loop joins a real synthetic start and cumulative updates, freezes through idle and duplicate records');
+
+    const changeMode=async (key,code,mode)=>{
+      await clickControl.settings();
+      await clickControl('[data-module="display"]');
+      await page(panel+'.querySelector("[name=speedMode]").focus()');
+      for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+      await until(async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).speedOptions.speedMode===mode);
+      await clickControl.reopen('#pt-speed');
+    };
+    await changeMode('End',35,'last');
+    assert.equal(await speedText(),'50.0 tok/s');
+    assert.equal(await dots(),0);
+    await act('reload');
+    await until(async()=>report.reloads===2 && await speedText()==='50.0 tok/s');
+    assert.equal((await widget.pulse()).settings.speedMode,'last');
+    await clickControl('#pt-speed');
+    await changeMode('Home',36,'dynamic');
+    await until(async()=>await speedText()==='≈125.0 tok/s');
+    assert.equal(await dots(),2);
+    ok('trusted keyboard mode change, last-only preferences on disk and reload, then dynamic mode resumes');
+    await append(25,'event_msg',{type:'task_complete',turn_id:'two',duration_ms:24000,time_to_first_token_ms:600});
+    await until(async()=>await speedText()==='62.5 tok/s');
+    assert.equal(await dots(),0);
+    assert.equal(await page(panel+'.querySelectorAll(".speed-graph button").length'),0);
+    assert.equal(await page(panel+'.querySelector(".pt-speed-value").textContent'),'62.5 tok/s');
+    await append(30,'event_msg',{type:'task_started',turn_id:'three',started_at:seconds+30});
+    await checkpoint(40,1,1,'three');
+    await until(async()=>await speedText()==='≈50.0 tok/s');
+    assert.equal(await dots(),0); // one point cannot form a trend
+    await append(45,'event_msg',{type:'turn_aborted',turn_id:'three'});
+    await until(async()=>await speedText()==='—');
+    assert.equal(await dots(),0);
+    assert.equal(await page(panel+'.querySelectorAll(".speed-graph button").length'),0);
+    assert((await readStatus()).dynamicSpeedSeen);
+    assert.doesNotMatch(JSON.stringify(await readStatus()),/reply-|tok\/s|durationMs|responses|output|points/);
+    ok('official duration calibrates to 62.5, estimates excluded from weighted history, abort and diagnostics stay clean');
+
+    // No active desktop. These rows go only into the disposable fixture under tmpdir().
+    await clickControl('.entry');
+    const details=()=>page(panel+'.querySelector(".pt-compression").hidden ? "" : '+panel+'.querySelector(".pt-compression").textContent');
+    const notify=()=>page(panel+'.querySelector(".compaction-notice").checkVisibility()');
+    const input=name=>clickControl('[name="'+name+'"]');
+    const disableReading=async()=>{
+      await clickControl.settings();
+      await input('enabled');
+      await until(async()=>report.data==='paused' && !(await widget.pulse()).hasData);
+    };
+    const enableReading=async()=>{
+      await input('enabled');
+      await clickControl.reopen();
+    };
+    const pair=async (offset,n,reply)=>{
+      await append(offset,'token_usage_record',{thread_id:A,turn_id:'four',response_id:reply,
+        model:'fixture',usage:tokens(n),turn_token_usage:tokens(n),thread_token_usage:tokens(n)});
+      await append(offset+1,'event_msg',{type:'token_count',info:{last_token_usage:tokens(n),
+        total_token_usage:tokens(n),model_context_window:50000,last_usage_includes_reasoning:true}});
+    };
+    await append(48,'event_msg',{type:'task_started',turn_id:'four'});
+    await pair(49,3,'before');
+    await until(()=>shown(75));
+    assert(!await notify());
+    await append(52,'compacted',{compaction_response_id:'installed',message:'MUST_NOT_RENDER'});
+    await append(53,'event_msg',{type:'token_count',info:{model_context_window:50000,
+      last_token_usage:{...tokens(0),total_tokens:12500},last_usage_includes_reasoning:true}});
+    await append(54,'event_msg',{type:'context_compacted'});
+    await until(async()=>report.compactionEventSeen && (await details()).includes('等待压缩后'));
+    await clickControl('.pt-compact-pill');
+    assert(!await shown(75));
+    assert.match(await details(),/已确认 1 次[\s\S]*原始标志 2 条/);
+    await pair(57,1,'after');
+    await until(()=>shown(25));
+    assert.match(await details(),/37,500[\s\S]*12,500[\s\S]*-25,000/);
+    assert.doesNotMatch(await details(),/MUST_NOT_RENDER|installed/);
+    assert.doesNotMatch(JSON.stringify(await readStatus()),/MUST_NOT_RENDER|installed|before|tokens|delta|events/);
+    ok('live fixture loop counts a checkpoint once, skips a recomputed estimate and joins the first fresh report');
+    await clickControl.settings();
+    for (const name of ['context','speed','usage','modelCache','localStats']) await input(name);
+    const active=await widget.pulse();
+    assert(active.active && active.id===A && active.settings.compaction && !active.settings.modelCache);
+    await clickControl('[data-module="alerts"]');
+    await input('compactAlert');
+    assert((await widget.pulse()).settings.compactAlert,'compaction preference reached renderer');
+    const savedCompaction=async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).compactionOptions;
+    await until(async()=> (await savedCompaction()).compactAlert);
+    await clickControl.reopen();
+    await until(async()=> (await details()).includes('-25,000'));
+    await pair(60,4,'rise');
+    await until(notify);
+    assert.match(await page(panel+'.querySelector(".compaction-notice").innerText'),/100%.*85%/);
+    assert(!await page(panel+'.querySelector(".speed-button").checkVisibility()'));
+    await disableReading();
+    assert(!await notify());
+    assert.equal(await details(),'');
+    await act('reload');
+    await until(async()=>report.reloads===3 && !(await widget.pulse()).active);
+    await clickControl('.entry');
+    await enableReading();
+    await until(async()=> (await details()).includes('-25,000'));
+    assert(!await notify());
+    assert.equal((await widget.pulse()).settings.compactAlert,true);
+    ok('compaction-only reading and persisted local alert survive reload while disabled without duplicating the reminder');
+    await point(B);
+    await until(async()=>report.switches===7 && (await widget.pulse()).hasData);
+    await clickControl('.entry');
+    assert.match(await details(),/暂无记录|暂无已确认/);
+    assert.doesNotMatch(await details(),/25,000/);
+    await point(A);
+    await until(async()=>report.switches===8 && (await widget.pulse()).hasData);
+    await clickControl('.entry');
+    assert.match(await details(),/-25,000/);
+    assert(!await notify());
+    ok('watch switches compaction-only A to B to A, no stale pairs or repeated high-water notice');
+
+    // Start the analysis-only watch on B with one reported response, then append
+    // the switch, its paired count and a replay. Do not inject the result via update().
+    const {first,second,replay}=modelExample(B);
+    await writeFile(logFile(B),first);
+    const mc='.model-cache-details';
+    const analysis=()=>page(panel+'.querySelector(".model-cache-details").innerText');
+    const openAnalysis=async()=>{
+      await clickControl('.entry');
+      assert(await page(panel+'.querySelector(".model-cache-details").checkVisibility()'));
+      assert(!await page(panel+'.querySelector(".pt-compression").checkVisibility()'));
+      assert(!await page(panel+'.querySelector(".speed-button").checkVisibility()'));
+      assert(!await page(panel+'.querySelector(".numbers").checkVisibility()'));
+    };
+    await clickControl.settings();
+    await input('compaction');
+    assert(!(await widget.pulse()).active);
+    await input('modelCache');
+    await until(async()=>!(await widget.pulse()).dirty && (await readSettings(run)).settings.modelCache);
+    const enabled=(await readSettings(run)).settings;
+    assert(!['context','speed','usage','compaction','quota','sidebar'].some(k=>enabled[k]));
+    assert(!JSON.stringify(JSON.parse(await readFile(join(run,'settings.json'),'utf8'))).includes('modelCache'));
+    await point(B);
+    await until(async()=>report.switches===9 && (await widget.pulse()).hasData);
+    await openAnalysis();
+    assert.doesNotMatch(await analysis(),/gpt-beta/);
+    await appendFile(logFile(B),second+replay);
+    await until(async()=>report.modelCacheSeen && report.modelChangeSeen && (await analysis()).includes('gpt-beta'));
+    assert.match(await analysis(),/gpt-alpha/);
+    assert.match(await analysis(),/[-−]80(?:\.0+)?/);
+    assert.doesNotMatch(await analysis(),/private-response|private-turn|MUST_NOT_RENDER/);
+    assert.equal(await page(panel+'.querySelector("[data-mc=summary]")===null'),true);
+    await until(async()=>(await readStatus()).modelChangeSeen);
+    const phase=await readStatus();
+    assert(phase.modelCacheSeen && phase.modelChangeSeen);
+    assert.doesNotMatch(JSON.stringify(phase),/gpt-|private-|MUST_NOT_RENDER|9,000|2026-12-11|cached|nonCached/);
+    ok('analysis-only live watch joins a switch, rejects replay, avoids a duplicate summary without logging samples');
+    await disableReading();
+    assert.equal(await analysis(),'');
+    await act('reload');
+    await until(async()=>report.reloads===4 && !(await widget.pulse()).active);
+    await clickControl('.entry');
+    await enableReading();
+    await until(async()=> (await analysis()).includes('gpt-beta'));
+    await point(A);
+    await until(async()=>report.switches===10 && (await widget.pulse()).hasData);
+    await openAnalysis();
+    assert.doesNotMatch(await analysis(),/gpt-beta/);
+    await point(B);
+    await until(async()=>report.switches===11 && (await widget.pulse()).hasData);
+    await openAnalysis();
+    assert.match(await analysis(),/gpt-beta/);
+    ok('watch replays only the newly selected thread after reload while disabled and B to A to B');
+    await clickControl.settings();
+    await input('modelCache');
+    await until(async()=>!(await widget.pulse()).dirty && !(await readSettings(run)).settings.modelCache);
+    await input('localStats');
+    await until(async()=>!(await widget.pulse()).dirty && (await readSettings(run)).settings.localStats);
+    await clickControl.reopen();
+    const stats=()=>page(panel+'.querySelector(".pt-stats").textContent');
+    await until(async()=>report.localStatsSeen && (await stats()).includes('8,200'));
+    assert.match(await stats(),/18%/);
+    assert.match(await stats(),/速度已关闭/);
+    assert.match(await stats(),/压缩已关闭/);
+    assert(!(await widget.pulse()).settings.modelCache);
+    await clickControl('.pt-week');
+    await until(async()=>await page(panel+'.querySelector(".pt-json")!==null'));
+    await clickControl('.pt-export-menu > summary');
+    await clickControl('.pt-json');
+    await until(async()=>await page(panel+'.querySelector(".pt-preview")!==null'));
+    await disableReading();
+    assert.equal(await stats(),'');
+    await enableReading();
+    assert(!await page(panel+'.querySelector(".panel").hidden'));
+    await until(async()=> (await stats()).includes('8,200'));
+    assert(!await page(panel+'.querySelector(".pt-preview")!==null'));
+    await clickControl.settings();
+    await input('localStats');
+    await until(async()=>!(await widget.pulse()).dirty && !(await readSettings(run)).settings.localStats);
+    ok('P1 statistics-only watch, no speed, compaction or model cache, disabling clears filters and preview');
+    const disabled=await widget.pulse();
+    assert(!disabled.hasData && !disabled.active && !disabled.id);
+    assert.equal(await analysis(),'');
+    await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(
+      '<aside id="test-side" style="position:fixed;left:4px;top:6px;width:180px;height:30px" data-app-action-sidebar-thread-id="'+B+'">会话 B</aside>')+')');
+    await input('sidebar');
+    assert.deepEqual((await widget.pulse()).sideIds,[]);
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:12});
+    await until(()=>page(panel+'.querySelector(".side-tip").matches(":popover-open")'));
+    const tip=await page(panel+'.querySelector(".side-tip").textContent');
+    assert.match(tip,/gpt-beta/);
+    assert.doesNotMatch(tip,/%|缓存|上下文|压缩|速度|tok\/s|8,200|gpt-alpha/);
+    assert.equal(await page('document.getElementById("test-side").childElementCount'),0);
+    assert(!(await widget.pulse()).hasData);
+    assert.equal(await analysis(),'');
+    await page('document.getElementById("test-side").remove()');
+    ok('all-off watch stops reading, then selected sidebar-only metadata does not revive analysis or expose its history');
+
+    assert.equal(typeof (await widget.pulse()).taskAction,'undefined');
+    assert.equal(await page(panel+'.querySelector(".tasks-tab")===null'),true);
+    ok('retired task view is absent and no polling action is sent');
+    await act('recover'); await done;
+    assert(stopped && existsSync(join(run,'SAFE')) && !existsSync(lock));
+    assert.equal(await page(query),null);
+    await act('recover');
+    await assert.rejects(act('reload'),error=>error.code===2 && error.stderr.includes('NOT_ACTIVE'));
+    const state=JSON.parse((await act('status')).stdout);
+    assert(state.safeMode && !state.lockPresent && !existsSync(join(run,'RELOAD')));
+    ok('repeated recovery preserves safe mode and blocks stale reloads');
+    // This is the scratch profile's marker, never the source directory.
+    await unlink(join(run,'SAFE'));
+    await widget.mount();
+    await clickControl('.entry');
+    await clickControl.settings();
+    await clickControl('[data-module=config]');
+    await clickControl('.safe');
+    assert.equal(await page(query+'.isConnected'),true);
+    await clickControl('.safe');
+    assert.equal(await widget.mount(),false);
+    assert.equal(await page(query),null);
+    await runLoop(widget,{switches:0,reloads:0});
+    assert(existsSync(join(run,'SAFE')) && await widget.remove());
+    ok('confirmed in-app safe mode writes SAFE in the disposable profile and removes the widget');
+  } finally {
+    await writeFile(join(run,'SAFE'),'');
+    await done?.catch(()=>{});
+  }
+}
+
+async function checkPreferences(run,until,shown,snap,widget) {
+  const tooltip=panel+'.querySelector(".side-tip")';
+  const title=panel+'.querySelector(".label").textContent';
+  const read=async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).settings;
+  const preferences=()=>clickControl.settings();
+  const close=()=>clickControl.reopen();
+  const toggle=name=>clickControl('input[name="'+name+'"]');
+  await page('document.body.classList.remove("dark")');
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:920,height:980,deviceScaleFactor:1,mobile:false});
+  assert(await page(panel+'.querySelector(".limits").hidden'));
+  assert(!existsSync(join(run,'settings.json')));
+  await preferences();
+  await toggle('quota');
+  await toggle('sidebar');
+  await until(async()=>existsSync(join(run,'settings.json')) && (await read()).sidebar);
+  assert((await read()).quota);
+  assert(!JSON.stringify(await read()).includes(A));
+  await snap('settings');
+  await close();
+  await until(()=>shown(50));
+  assert(await page(panel+'.querySelector(".limits").hidden'));
+  await clickControl.openHub();
+  await clickControl('.hub-quota');
+  await checkNoStatusFooter();
+  const quota=await page(panel+'.querySelector(".limits").textContent');
+  assert.match(quota,/pro/i);
+  assert.match(quota,/5 小时/);
+  assert.match(quota,/剩余 81%/);
+  assert.match(quota,/7 天/);
+  assert.match(quota,/已过期/);
+  assert.equal(await page(panel+'.querySelector(".pt-qd-chart").dataset.samples'),"3");
+  ok('opt-in dynamic quota duration, remaining, history and expired snapshot');
+  await snap('quota');
+  await clickControl('.hub-dismiss');
+  await clickControl('.entry');
+
+  const aside='<aside id="list" style="width:300px;position:fixed;left:8px;top:12px">'+
+    [A,B].map((id,i)=>'<div data-app-action-sidebar-thread-id="'+id+'" style="height:32px">示例 '+(i+1)+'</div>').join('')+'</aside>';
+  await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(aside)+')');
+  assert.equal(await page(panel+'.querySelector("[name=sidebarMeter]")'),null);
+  const hoverRow=async y=>{
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:40,y});
+    await until(()=>page(tooltip+'.matches(":popover-open")'));
+  };
+  assert.deepEqual((await widget.pulse()).sideIds,[]);
+  await hoverRow(58);
+  assert.deepEqual((await widget.pulse()).sideIds,[B]);
+  assert.doesNotMatch(await page(tooltip+'.textContent'),/最近事件|完成/);
+  assert.match(await page(tooltip+'.textContent'),/gpt-6.3-astra/);
+  assert.doesNotMatch(await page(tooltip+'.textContent'),/%|上报|上下文/);
+  assert.equal(await page('document.querySelectorAll("[data-pt-sidebar]").length'),0);
+  await page('document.querySelector("#list").lastElementChild.setAttribute("data-app-action-sidebar-thread-id","remote:invalid")');
+  await until(async()=>!await page(tooltip+'.matches(":popover-open")'));
+  await preferences();
+  await toggle('sidebar');
+  await until(async()=>!(await read()).sidebar);
+  assert.deepEqual((await widget.pulse()).sideIds,[]);
+  assert(!await page(tooltip+'.matches(":popover-open")'));
+  await page('document.getElementById("list").remove()');
+  await toggle('quota');
+  await toggle('context');
+  await toggle('usage');
+  await toggle('compaction');
+  await toggle('modelCache');
+  await toggle('localStats');
+  await until(async()=>await page(panel+'.querySelector(".speed-label").textContent')==='50.0 tok/s');
+  assert(await page(panel+'.querySelector(".entry").hidden'));
+  await toggle('speed');
+  const hidden=await widget.pulse();
+  assert.equal(hidden.id,null);
+  assert(!hidden.active && hidden.sideIds.length===0);
+  await until(async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).extras.speed===false);
+  assert.equal((await readSettings(run)).settings.speed,false);
+  ok('speed-only delivery, then persistent independent disable and zero active readers');
+  await toggle('modelCache');
+  await toggle('localStats');
+  await toggle('compaction');
+  await toggle('usage');
+  await toggle('context');
+  await toggle('speed');
+  await toggle('sidebar');
+  ok('metadata-only hover, legacy meter retired, native rows intact and recycled id cleared');
+
+  const key=async (name,code)=>{
+    for (const type of ['keyDown','keyUp']) {
+      await conn.send('Input.dispatchKeyEvent',{type,key:name,code:name,windowsVirtualKeyCode:code});
+    }
+  };
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:440,height:680,deviceScaleFactor:2,mobile:false});
+  await clickControl('[data-module=display]');
+  await page(panel+'.querySelector("select[name=scope]").focus()');
+  await key('End',35);
+  await until(async()=>(await read()).scope==='thread');
+  await close();
+  await until(()=>shown(50));
+  if (!await page('!!'+panel+'.querySelector(".pt-ctx-pop")?.checkVisibility()')) await clickControl('.entry');
+  if (!await page('!!'+panel+'.querySelector(".pt-ctx-pop")?.checkVisibility()')) await clickControl('.entry');
+  await clickControl('.pt-usage > summary');
+  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),14);
+  assert.match(await page(panel+'.querySelector(".numbers").textContent'),/37,500/);
+  assert(await page('document.documentElement.scrollWidth<=innerWidth'));
+  await key('Escape',27);
+  assert(await page(panel+'.querySelector(".panel").hidden'));
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:920,height:980,deviceScaleFactor:1,mobile:false});
+  await delay(160);
+  await clickControl('.entry');
+  await preferences();
+  await clickControl('[data-module=config]');
+  await clickControl('.pt-reset-all');
+  await clickControl('.pt-reset-all');
+  await clickControl('[data-module=common]');
+  await until(async()=>(await read()).scope==='all');
+  ok('keyboard settings, selected scope, Escape and high-density narrow viewport');
+
+  await toggle('context');
+  await close();
+  await until(async()=>await page(title)==='会话 37,500 Token');
+  await preferences();
+  await toggle('context');
+  await toggle('usage');
+  await close();
+  await until(()=>shown(50));
+  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+  await preferences();
+  await toggle('enabled');
+  await until(async()=>!(await read()).enabled);
+  assert.equal(await page(title),'DexGraft · 已关闭');
+  await clickControl('[data-module=config]');
+  await clickControl('.pt-reset-all');
+  await clickControl('.pt-reset-all');
+  await clickControl('[data-module=common]');
+  await until(async()=>!(await read()).quota && (await read()).enabled);
+  await close();
+  await until(()=>shown(50));
+  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),28);
+  assert(await page(panel+'.querySelector(".limits").hidden'));
+  ok('settings persist, context and usage can be disabled independently, reset restores defaults');
+}
+
+async function checkRejectedReload(fixtureWidget,src,watch,act) {
+  // The copied bridge resolves widget.js relative to its own temporary directory.
+  const {IsolatedWidget:LocalWidget}=await import(pathToFileURL(join(src,'bridge.mjs')).href);
+  const widget=new LocalWidget(fixtureWidget.cdp);
+  widget.config={...widget.config,privacy:optedIn};
+  widget.guard=fixtureWidget.guard;
+  widget.context=fixtureWidget.context;
+  const script=join(src,'widget.js');
+  await widget.mount();
+  try {
+    assert(await widget.update(A,data));
+    const part=join(src,'model-cache-ui.js');
+    await writeFile(part,'function badModelUI(');
+    await act('reload');
+    await assert.rejects(watch(widget,{switches:0,reloads:0}),SyntaxError);
+    const original=await widget.pulse();
+    assert(original.generation===1 && original.hasData && original.settings.modelCache);
+    await copyFile(new URL('../src/model-cache-ui.js',import.meta.url),part);
+    ok('invalid model UI fails syntax verification before replacing the mounted widget');
+    await writeFile(script,'(function invalid(');
+    await act('reload');
+    const report={switches:0,reloads:0};
+    await assert.rejects(watch(widget,report),SyntaxError);
+    assert.equal(report.reloads,0);
+    const state=await widget.pulse();
+    assert(state.generation===1 && state.hasData);
+    assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
+    assert(await widget.remove());
+    assert.equal(await page(query),null);
+    assert(await page('document.querySelector("form [contenteditable]").isContentEditable'));
+    ok('malformed reload rejected before replacement, original widget remains removable');
+  } finally {
+    await copyFile(new URL('../src/widget.js',import.meta.url),script);
+  }
+}

@@ -1,0 +1,102 @@
+// Exercise the release writer offline. The temporary signing key stays in RAM.
+// Alternatively verify an existing release with --verify <dir> <public-key.pem>.
+import {deepEqual,equal,ok,rejects,throws} from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {gunzipSync} from 'node:zlib';
+import {buildRelease} from '../scripts/sign-release.mjs';
+import {VERSION,NATIVE_BASE} from '../src/settings.mjs';
+import {digest,manifestName,signatureName,packageName,verifyManifest,unpackEntries,maxPackage} from '../src/update-package.mjs';
+
+const project=fileURLToPath(new URL('../',import.meta.url));
+const args=process.argv.slice(2);
+const preview5=args.at(-2)==='--preview5-verifier'?args.splice(-2)[1]:null;
+const preview4=args.at(-2)==='--preview4-verifier'?args.splice(-2)[1]:null;
+const preview=args.at(-2)==='--preview-verifier'?args.splice(-2)[1]:null;
+const r1=args.length===3 && args[1]==='--r1-verifier'?args.splice(1)[1]:null;
+const verifyOnly=args[0]==='--verify';
+if (args.length!==(verifyOnly?3:1)) throw Error('Expected <new-test-folder> or --verify <release-folder> <public-key.pem>');
+const dir=resolve(args[verifyOnly?1:0]);
+
+const notice='DexGraft-'+VERSION+'-Notices.txt';
+let key;
+if (verifyOnly) key=await readFile(resolve(args[2]));
+else {
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  key=publicKey;
+  const {assets}=await buildRelease({root:project,version:VERSION,privateKey});
+  deepEqual([...assets.keys()],[manifestName,signatureName,packageName(VERSION),notice]);
+  await mkdir(dir,{mode:0o700});
+  for(const [name,bytes] of assets) await writeFile(join(dir,name),bytes,{flag:'wx',mode:0o600});
+  if(r1){
+    // The review harness extracts only this original pure verification module.
+    // Pin its exact bytes before evaluating it. No historical launcher runs.
+    const code=await readFile(r1);
+    equal(digest(code),'eb744c2c4f2d878884d8501c4d84d3c7d8125b518709b1b0db9785cebee3586d');
+    const legacy=await import('data:text/javascript;base64,'+code.toString('base64'));
+    throws(()=>legacy.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION),/UPDATE_MANIFEST/);
+    console.log('PASS pinned R1 verifier rejects the signed native-dependent package');
+  }
+  if(preview){
+    const code=await readFile(preview);
+    equal(digest(code),'fa0406df1c1122f92d3acfe0fdc7e88b5ae7262029b6487cd7fcd1c467d089c7');
+    const previous=await import('data:text/javascript;base64,'+code.toString('base64'));
+    equal(previous.nativeBase,'0.15.0.3');
+    throws(()=>previous.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
+    console.log('PASS pinned 0.15.0.3 verifier rejects the signed native-dependent package');
+  }
+  if(preview4){
+    const code=await readFile(preview4);
+    equal(digest(code),'ecf2fbf07450a3bb768758d0889664bf5d43a1011dc389d959cd564262fb382a');
+    const previous=await import('data:text/javascript;base64,'+code.toString('base64'));
+    equal(previous.nativeBase,'0.15.0.4');
+    throws(()=>previous.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
+    console.log('PASS pinned 0.15.0.4 verifier rejects the signed native-dependent package');
+  }
+  if(preview5){
+    const code=await readFile(preview5);
+    equal(digest(code),'2db7d81a80b9aab219f154026c3cfe289c459036f780aa8a95f4510911bf2564');
+    const previous=await import('data:text/javascript;base64,'+code.toString('base64'));
+    equal(previous.nativeBase,'0.15.0.5');
+    throws(()=>previous.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
+    console.log('PASS pinned 0.15.0.5 verifier rejects the signed native-dependent package');
+  }
+  console.log('Offline test assets only. No production signing key was used.');
+}
+
+async function verify(read) {
+  const manifest=verifyManifest(await read(manifestName),await read(signatureName),key,VERSION,NATIVE_BASE);
+  const pkg=await read(packageName(VERSION));
+  ok(pkg.length<=maxPackage);
+  equal(pkg.length,manifest.bytes);
+  equal(digest(pkg),manifest.sha256);
+  const rows=JSON.parse(gunzipSync(pkg,{maxOutputLength:16*1024*1024}));
+  const files=unpackEntries(rows,VERSION);
+  const embedded=files.get('src/distribution-notices.mjs');
+  ok(embedded,'The signed update lacks its notices');
+  const lines=embedded.toString('utf8').split(/\r\n|[\n\r\u2028\u2029]/);
+  ok(lines.every(line=>line.startsWith('// ')),'The notice module must contain comments only');
+  const decoded=embedded.toString('utf8').replace(/^\/\/ /gm,'');
+  const sidecar=await read(notice);
+  equal(digest(Buffer.from(decoded)),digest(sidecar),'Standalone notices differ from the signed update');
+  const sections=[];
+  for (const path of ['LICENSE','THIRD_PARTY_NOTICES.md','PRIVACY.md','licenses/agy-powertools-LICENSE.txt','licenses/Node-LICENSE.txt','licenses/Node-extra.txt']) {
+    sections.push('===== '+path+' =====\n'+await readFile(join(project,path),'utf8'));
+  }
+  equal(digest(sidecar),digest(Buffer.from(sections.join('\n\n'))),'Notices differ from the release sources');
+}
+const read=name=>readFile(join(dir,name));
+await verify(read);
+if(!verifyOnly) {
+  for(const target of [manifestName,signatureName,packageName(VERSION),notice]){
+    await rejects(verify(async name=>{
+      const bytes=await read(name);
+      if(name===target) bytes[Math.floor(bytes.length/2)]^=1;
+      return bytes;
+    }),target+' tampering should be detected');
+  }
+  console.log('PASS all four independent tampering tests (manifest, signature, package, notices)');
+}
+console.log('PASS signed archive, manifest, standalone notices and six embedded distribution documents');

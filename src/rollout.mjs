@@ -1,0 +1,200 @@
+// Projection for mixed rollout records. Skip unselected strings in place, including
+// summaries, replacement history, messages, tool output and instruction fields.
+// A JSON reviver would materialize them all before it could discard them.
+const fields=(...keys)=>Object.fromEntries(keys.map(key=>[key,true]));
+const usage=fields('input_tokens','output_tokens','cached_input_tokens','reasoning_output_tokens',
+  'total_tokens','cache_write_input_tokens');
+const ids=fields('thread_id','turn_id','response_id','model');
+const windowId=fields('salt','ordinal','value');
+const marker={...fields('compaction_response_id','trigger'),window_id:windowId};
+const windows=fields('used_percent','window_minutes','resets_at');
+const subagent={thread_spawn:fields('parent_thread_id')};
+const common={
+  session_meta:{...fields('id','cli_version','forked_from_id'),source:{subagent:'present'}},
+  turn_context:fields('model','effort','turn_id','thread_id'),
+  event_msg:{...fields('type','thread_id','turn_id','started_at','status','success'),
+    error:'present',thread_settings:fields('model','reasoning_effort','effort')}
+};
+const schemas={
+  ...common,
+  // Tool identifiers are hashed immediately for replay protection. No names,
+  // arguments, input, tool results or message fields are selected.
+  response_item:fields('type','thread_id','turn_id','call_id','id'),
+  session_meta:{...common.session_meta,cwd:true,parent_thread_id:true,source:{subagent}},
+  turn_context:{...common.turn_context,cwd:true},
+  token_usage_record:{...ids,...fields('kind','role'),usage,turn_token_usage:usage,thread_token_usage:usage},
+  compacted:{...marker,thread_id:true,turn_id:true},
+  event_msg:{...common.event_msg,...marker,duration_ms:true,time_to_first_token_ms:true,
+    item:fields('type','id'),
+    info:{model_context_window:true,last_token_usage:usage,total_token_usage:usage,last_usage_includes_reasoning:true},
+    rate_limits:{limit_id:true,plan_type:true}}
+};
+const metadata={...common,token_usage_record:ids};
+
+// These projections are opt-in. Untrusted strings become only lengths or a
+// fixed enum. Never return a block, a tool definition, or a plaintext prefix.
+const block={type:'blockType',text:'measure'};
+const definition={name:'mcp'};
+const detailed={
+  ...schemas,
+  event_msg:{...schemas.event_msg,item:fields('type','id','agent_thread_id','agent_path','model','reasoning_effort','kind')},
+  response_item:{...schemas.response_item,role:'role',content:'blocks',tools:'definitions',output:'output'}
+};
+const prefixes=[
+  ['<environment_context>','environment'],['<skills_instructions>','skills'],['<skill>','skills'],
+  ['<permissions instructions>','rules'],['<user_instructions>','rules'],['# AGENTS.md instructions','rules'],
+  ['<tools>','tools'],['<recommended_plugins>','plugins']
+];
+function add(map,key,n) {
+  if (n>0) map[key]=(map[key]||0)+n;
+}
+function weights({type,role,content,tools,output}) {
+  if (type==='additional_tools') return tools||{};
+  if (type==='custom_tool_call_output' || type==='function_call_output') return output||{};
+  const result={};
+  if (type==='agent_message') role='agents';
+  else if (type!=='message' || !role) return result;
+  for (const [key,n] of Object.entries(content||{}))
+    add(result,role==='agents'||key==='plain'?role:key,n);
+  return result;
+}
+
+export function projectLine(line,type,metadataOnly=false,details=false,childRefs=false) {
+  // Child discovery needs only the activity event. Never enable message or
+  // tool-output measurement when the context breakdown is disabled.
+  const expanded=details || childRefs && type==='event_msg';
+  const payload=(metadataOnly?metadata:expanded?detailed:schemas)[type];
+  if (!payload) return null;
+  let pos=0;
+  const invalid=()=>{throw Error('INVALID_ROW');};
+  const space=/[\n\r\t ]*/y;
+  const atom=/(?:null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+  const quote=/["\\\x00-\x1f]/g;
+  function next() {
+    space.lastIndex=pos;
+    space.test(line);
+    pos=space.lastIndex;
+    return line[pos];
+  }
+  function string(limit) {
+    const start=pos++;
+    for (;;) {
+      quote.lastIndex=pos;
+      if (!quote.test(line)) invalid();
+      pos=quote.lastIndex;
+      if (line[pos-1]==='"') break;
+      if (line[pos-1]!=='\\') invalid();
+      const escape=line[pos++];
+      if (escape==='u') {
+        if (!/^[a-f0-9]{4}$/i.test(line.slice(pos,pos+4))) invalid();
+        pos+=4;
+      } else if (!'"\\/bfnrt'.includes(escape)) invalid();
+    }
+    if (!limit) return;
+    if (pos-start>limit) invalid();
+    return JSON.parse(line.slice(start,pos));
+  }
+  // A coarse weight, not a tokenizer. Work on the validated span in place.
+  // Four ASCII characters or one CJK character contribute roughly one token.
+  // Count a JSON escape once instead of charging for its serialized spelling.
+  function measure(start,end) {
+    let units=0;
+    for (let i=start;i<end;i++) {
+      let c=line.charCodeAt(i);
+      if (c===92) {
+        if (line[++i]==='u') {
+          c=parseInt(line.slice(i+1,i+5),16);
+          i+=4;
+        } else c=32;
+      }
+      units+=c<128?1:c<0x2e80?2:4;
+    }
+    return Math.ceil(units/4);
+  }
+  function metric(spec,start,end) {
+    if (spec==='mcp') return line.startsWith('mcp__',start);
+    if (spec==='role' || spec==='blockType') {
+      const allowed=spec==='role'?['user','developer','system']:['text','input_text'];
+      return allowed.find(s=>s.length===end-start && line.startsWith(s,start));
+    }
+    if (spec==='measure') {
+      const key=prefixes.find(([s])=>line.startsWith(s,start))?.[1]||'plain';
+      return {key,n:measure(start,end)};
+    }
+    if (spec==='output') {
+      const n=measure(start,end);
+      return n?{results:n}:{};
+    }
+  }
+  function value(spec,depth) {
+    if (depth>96) invalid();
+    const c=next();
+    const start=pos;
+    const present=spec==='present' || spec===subagent;
+    if (c==='"') {
+      if (spec===true || spec===windowId) return string(8192);
+      string(0);
+      if (present) return true;
+      if (spec) return metric(spec,start+1,pos-1);
+      return;
+    }
+    if (c!=='{' && c!=='[') {
+      atom.lastIndex=pos;
+      if (!atom.test(line)) invalid();
+      pos=atom.lastIndex;
+      if (present) return c==='n'?null:true;
+      return spec===true?JSON.parse(line.slice(start,pos)):undefined;
+    }
+    if (spec===true) invalid();
+    const obj=c==='{', end=obj?'}':']';
+    const out=obj && spec && typeof spec==='object'?Object.create(null):undefined;
+    const totals=!obj && (spec==='blocks' || spec==='output' || spec==='definitions')?{}:null;
+    pos++;
+    if (next()!==end) {
+      for (;;) {
+        let selected,key;
+        if (obj) {
+          if (next()!=='"') invalid();
+          if (spec===definition || spec===block) {
+            // Even arbitrary keys within a tool definition or a content
+            // block must not be materialized for this projection.
+            const offset=pos+1;
+            string(0);
+            for (const k in spec) if (k.length===pos-offset-1 && line.startsWith(k,offset)) key=k;
+          } else key=string(out?256:0);
+          if (next()!==':') invalid();
+          pos++;
+          if (out && key!=null) {
+            if (Object.hasOwn(out,key)) invalid();
+            if (Object.hasOwn(spec,key)) selected=spec[key];
+            else if (spec===schemas.event_msg.rate_limits && /^[a-z][\w.-]{0,47}$/i.test(key)) selected=windows;
+          }
+        } else if (totals) {
+          selected=spec==='definitions'?definition:block;
+          next();
+        }
+        const from=pos;
+        const item=value(selected,depth+1);
+        if (totals) {
+          if (selected===definition && item) add(totals,item.name?'mcp':'tools',measure(from,pos));
+          if (selected===block && item?.type && item.text)
+            add(totals,spec==='output'?'results':item.text.key,item.text.n);
+        } else if (selected) out[key]=item;
+        if (next()!==',') break;
+        pos++;
+      }
+    }
+    if (line[pos++]!==end) invalid();
+    if (spec===subagent && out?.thread_spawn?.parent_thread_id) return out;
+    return present?true:totals||out;
+  }
+  const row=value(type==='response_item'
+    ? {type:true,timestamp:true,thread_id:true,turn_id:true,payload}
+    : {type:true,timestamp:true,payload},0);
+  if (next()!==undefined || row?.type!==type || !row.payload) invalid();
+  if (payload===detailed.response_item) {
+    const {role,content,tools,output,...ids}=row.payload;
+    row.payload=Object.assign(Object.create(null),ids,{weights:weights({type:ids.type,role,content,tools,output})});
+  }
+  return row;
+}

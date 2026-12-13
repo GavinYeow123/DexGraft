@@ -1,0 +1,428 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {overviewRange,currentOverview,readOverview,scanOverview,descendants} from '../src/overview.mjs';
+
+const now=+new Date(2026,0,3,17,26);
+const earlier=+new Date(2025,11,28);
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const row=(type,payload,at=now)=>JSON.stringify({timestamp:new Date(at).toISOString(),type,payload})+'\n';
+const header=(n,extra={})=>row('session_meta',{id:id(n),cwd:'PRIVATE',instructions:'PRIVATE',...extra},earlier);
+const keyOf=n=>createHash('sha256').update(id(n)).digest('hex');
+const spawn=(n,parent,extra={})=>header(n,{source:{subagent:{thread_spawn:{parent_thread_id:id(parent)}}},...extra});
+const activity=(n,agent,kind='started')=>row('event_msg',{type:'item_completed',thread_id:id(n),
+  turn_id:'turn',item:{type:'SubAgentActivity',agent_thread_id:id(agent),kind}});
+function response(n,key,{at=now,input=10,cached=6,output=8,model='alpha',effort='high',owner=id(n)}={}) {
+  const usage={input_tokens:input,cached_input_tokens:cached===null?undefined:cached,
+    output_tokens:output,total_tokens:input+output};
+  const scope={thread_id:owner,turn_id:'turn-'+key,model};
+  return row('turn_context',{...scope,effort,cwd:'PRIVATE'},at)+
+    row('token_usage_record',{...scope,response_id:'secret-'+key,usage,
+      turn_token_usage:usage,thread_token_usage:usage},at);
+}
+async function fixture(t) {
+  const root=await mkdtemp(join(tmpdir(),'pt-overview-'));
+  const directory=join(root,'sessions');
+  const cleanup=[()=>rmdir(root)];
+  t.after(async()=>{for (const remove of cleanup.reverse()) await remove();});
+  const dirs=new Set();
+  async function dir(path) {
+    if (!dirs.has(path)) {
+      await mkdir(path);
+      dirs.add(path);
+      cleanup.push(()=>rmdir(path));
+    }
+    return path;
+  }
+  await dir(directory);
+  const folder=async date=>{
+    let path=directory;
+    for (const part of date.split('-')) path=await dir(join(path,part));
+    return path;
+  };
+  const archive=join(root,'archived_sessions');
+  const log=async (n,text,date='2026-01-03',name='rollout-'+date+'T12-00-00-'+id(n)+'.jsonl',archived=false)=>{
+    const path=join(archived?await dir(archive):await folder(date),name);
+    await writeFile(path,text,{flag:'wx'});
+    cleanup.push(()=>unlink(path));
+    return path;
+  };
+  const archived=(n,text)=>log(n,text,'2024-02-29',undefined,true);
+  return {directory,root,folder,log,archive,archived,cleanup,read:(signal)=>readOverview({directory,now,signal})};
+}
+
+test('overview combines ordinary sessions by local day, hour, model and effort with paired cache coverage',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'a')+response(1,'a')+
+    response(1,'b',{input:90,cached:null})+response(1,'c',{model:'beta',cached:null})+
+    response(1,'d',{effort:'low',cached:0})+response(1,'e',{at:now-3600000})+
+    row('response_item',{type:'message',id:'PRIVATE',content:[{text:'PRIVATE'}]}));
+  await f.log(2,header(2)+response(2,'a',{input:40,cached:20})+
+    response(2,'prev',{at:earlier})+response(2,'outside',{at:earlier-1})+response(2,'future',{at:now+1}),
+    '2025-12-28');
+  // A conversation created before the time filter can still be active today.
+  await f.log(3,header(3)+response(3,'a'),'2025-12-27');
+  await f.log(4,header(4)+response(4,'a'),'2026-01-04');
+  await f.log(5,header(5)+response(5,'a'),'2026-01-03','other-'+id(5)+'.jsonl');
+  const data=await f.read();
+  assert.deepEqual([data.files,data.skipped,data.limited,data.rows.length],[3,0,false,5]);
+  assert.deepEqual(data.rows.map(r=>[r.day,r.hour,r.model,r.effort,r.count,r.input,r.cached,r.base,r.output,r.total]),[
+    ['2025-12-28',0,'alpha','high',1,10,6,10,8,18],
+    ['2026-01-03',16,'alpha','high',1,10,6,10,8,18],
+    ['2026-01-03',17,'alpha','high',4,150,32,60,32,182],
+    ['2026-01-03',17,'alpha','low',1,10,0,10,8,18],
+    ['2026-01-03',17,'beta','high',1,10,null,null,8,18]
+  ]);
+  assert.doesNotMatch(JSON.stringify(data),/PRIVATE|secret|rollout|jsonl|turn-|00000000-0000/);
+});
+
+test('snapshot covers all calendar partitions and the flat archive without retaining identities or text',async t=>{
+  const f=await fixture(t);
+  const old=+new Date(2024,1,29,12,15);
+  await f.log(1,header(1)+response(1,'old',{at:old})+response(1,'new'),'2024-02-29');
+  await f.archived(2,header(2)+response(2,'archived',{model:'user-secret'}));
+  await f.log(3,header(3)+response(3,'repeated'));
+  await f.archived(3,header(3)+response(3,'repeated'));
+  for (const bad of ['2025-02-29','2026-01-04','2025-13-30','misc','2026-1-02'])
+    await f.log(4,header(4)+response(4,'wrong'),bad);
+  const scan=await scanOverview({directory:f.directory,now});
+  assert.deepEqual([scan.files,scan.skipped,scan.limited,scan.responses.length],[2,2,true,3]);
+  const r=scan.responses.find(v=>v.at===new Date(old).toISOString());
+  assert.deepEqual(r,{at:new Date(old).toISOString(),model:'alpha',effort:'high',invalidWrite:false,
+    project:'unknown',owner:keyOf(1),root:keyOf(1),
+    usage:{input:10,cached:6,write:null,output:8,total:18,reasoning:null,nonCached:4}});
+  assert(scan.responses.some(v=>v.model===null && v.effort===null));
+  assert.doesNotMatch(JSON.stringify(scan),/PRIVATE|secret|thread|rollout|jsonl|turn-|00000000-0000/);
+});
+
+test('own spawned usage counts once, excluding inheritance, unknown owners, replay conflicts and delayed checkpoints',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'first')+response(1,'wrong',{owner:id(2)})+
+    response(1,'bad',{owner:null})+response(1,'changed')+response(1,'changed',{output:7})+
+    response(1,'compaction')+row('compacted',{compaction_response_id:'secret-compaction'}));
+  await f.log(2,header(2,{forked_from_id:id(1)})+header(1)+response(1,'first')+response(2,'branch'));
+  await f.log(3,header(3,{source:{subagent:{thread_spawn:{parent_thread_id:id(1)}}}})+response(3,'child'));
+  const data=await f.read();
+  assert.deepEqual([data.files,data.skipped,data.limited],[2,0,true]);
+  assert.equal(data.rows.reduce((sum,r)=>sum+r.count,0),3);
+  assert.equal(data.rows.reduce((sum,r)=>sum+r.total,0),54);
+});
+
+test('verified trees include >12 children, archived descendants and own claims without inheriting a parent baseline',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'root')+activity(1,2)+activity(1,2,'completed'));
+  await f.log(2,spawn(2,1,{forked_from_id:id(1),parent_thread_id:id(1)})+header(1)+
+    response(1,'root')+response(2,'child')+response(2,'child')+activity(2,3));
+  await f.archived(3,spawn(3,2)+response(3,'archive',{at:earlier})+response(3,'later',{model:'beta'}));
+  for (let n=4;n<=16;n++) await f.log(n,spawn(n,1)+response(n,'own'));
+  await f.log(17,header(17)+response(17,'root')+activity(17,1,'interacted'));
+  await f.log(18,header(18,{source:{subagent:{other:'guardian'}},parent_thread_id:id(17)})+response(18,'review'));
+  const cache=memoryCache();
+  const scan=()=>scanOverview({directory:f.directory,now,cache});
+  for (const data of [await scan(),await scan()]) {
+    assert.deepEqual([data.files,data.children,data.childrenSkipped,data.otherAgents,data.limited],[2,15,0,1,false]);
+    const d=descendants(data,id(1));
+    assert.equal(d.responses.length,16);
+    assert.equal(d.children,15);
+    assert(d.responses.every(r=>r.owner===r.agent && r.root===keyOf(1)));
+    assert.deepEqual(descendants(data,keyOf(2)).responses.map(r=>r.owner),[keyOf(3),keyOf(3)]);
+    for (const n of [3,17]) assert.equal(descendants(data,id(n)).responses.length,0);
+    assert.equal(descendants(data,id(1000)).limited,true);
+    const read=query=>currentOverview(data,now,123,query);
+    const combined=read({period:'all'}),main=read({period:'all',includeAgents:false});
+    const total=r=>r.rows.reduce((s,r)=>s+r.total,0);
+    assert.deepEqual([total(combined),combined.agentCount,total(main),main.agentCount],[18*18,15,2*18,0]);
+    assert.equal(total(read({period:'today'})),17*18);
+    assert.equal(read({period:'custom',from:'2025-12-28',to:'2025-12-28'}).agentCount,1);
+    assert.doesNotMatch(JSON.stringify(combined),/[a-f0-9]{64}|PRIVATE|secret|00000000-0000/);
+  }
+  assert.equal(cache.hits,18);
+  assert.doesNotMatch(JSON.stringify([...cache.entries]),/PRIVATE|secret|00000000-0000|guardian|cwd/);
+});
+
+test('orphan, cyclic, conflicting, missing and unverified spawn records create explicit gaps',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'root')+activity(1,8)+activity(1,9)+activity(1,9,'completed'));
+  await f.log(2,spawn(2,45)+response(2,'orphan'));
+  await f.log(3,spawn(3,2)+response(3,'orphan-descendant'));
+  await f.log(4,spawn(4,5)+response(4,'cycle'));
+  await f.log(5,spawn(5,4)+response(5,'cycle'));
+  await f.log(6,spawn(6,6)+response(6,'self'));
+  await f.log(7,spawn(7,1)+response(1,'parent'));
+  await f.log(8,spawn(8,1,{forked_from_id:id(2)})+response(8,'conflict'));
+  await f.log(10,header(10)+response(10,'independent'));
+  const data=await scanOverview({directory:f.directory,now});
+  assert.deepEqual([data.files,data.children,data.childrenSkipped,data.skipped,data.limited],[2,0,8,8,true]);
+  const d=descendants(data,id(1));
+  assert.deepEqual([d.responses.length,d.childrenSkipped,d.limited],[0,3,true]);
+  assert.equal(descendants(data,id(10)).limited,false);
+});
+
+test('cache hits revalidate edges after parent removal and archive migration',async t=>{
+  const f=await fixture(t), cache=memoryCache();
+  await f.log(2,spawn(2,1)+response(2,'agent'));
+  await f.log(1,header(1)+response(1,'root'));
+  const scan=()=>scanOverview({directory:f.directory,now,cache});
+  assert.equal((await scan()).children,1);
+  await f.cleanup.pop()();
+  const gap=await scan();
+  assert.deepEqual([gap.children,gap.childrenSkipped,gap.limited],[0,1,true]);
+  await f.archived(1,header(1)+response(1,'restored'));
+  const restored=await scan();
+  assert.deepEqual([restored.children,restored.childrenSkipped,restored.limited],[1,0,false]);
+});
+
+test('ambiguous logs, mismatched headers, oversize files and hard links are skipped without disclosing identifiers',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'a'));
+  await f.log(1,header(1)+response(1,'b'),'2026-01-02');
+  await f.log(2,header(22)+response(22,'a'));
+  const huge=await f.log(3,header(3)+response(3,'a'));
+  await truncate(huge,64*1024*1024+1);
+  const hard=await f.log(4,header(4)+response(4,'a'));
+  const other=join(f.root,'outside');
+  await link(hard,other);
+  f.cleanup.push(()=>unlink(other));
+  await f.log(5,header(5)+response(5,'a'));
+  const data=await f.read();
+  assert.deepEqual([data.files,data.skipped,data.limited,data.rows.length],[1,5,true,1]);
+  assert.equal(data.rows[0].count,1);
+});
+
+test('only an absolute sessions directory and plain local calendar directories are accepted',async t=>{
+  const f=await fixture(t);
+  for (const directory of [undefined,f.root,'sessions',f.directory+'/../sessions','//host/share/sessions'])
+    await assert.rejects(readOverview({directory,now}),/INVALID_OVERVIEW_DIRECTORY/);
+  await f.log(1,header(1)+response(1,'a'),'2025-12-27');
+  const redirect=join(await f.folder('2026-01'),'03');
+  await symlink(await f.folder('2025-12-27'),redirect,'junction');
+  f.cleanup.push(()=>unlink(redirect));
+  const data=await f.read();
+  assert.deepEqual([data.files,data.limited,data.rows.length],[1,true,1]);
+  assert.equal(data.rows[0].count,1);
+});
+
+test('the optional archive cannot redirect the scanner to another folder',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+response(1,'a'));
+  await symlink(await f.folder('2026-01-03'),f.archive,'junction');
+  f.cleanup.push(()=>unlink(f.archive));
+  const data=await f.read();
+  assert.deepEqual([data.files,data.limited,data.rows[0].count],[1,true,1]);
+});
+
+test('reading beyond the former 96-file sample supports cancellation before and during I/O',async t=>{
+  const f=await fixture(t);
+  for (let n=1;n<=97;n++) await f.log(n,header(n)+response(n,'ok'));
+  const aborted=new AbortController();
+  aborted.abort();
+  await assert.rejects(f.read(aborted.signal),{name:'AbortError'});
+  const ctrl=new AbortController();
+  const pending=f.read(ctrl.signal);
+  setImmediate(()=>ctrl.abort());
+  await assert.rejects(pending,{name:'AbortError'});
+  const data=await f.read();
+  assert.deepEqual([data.files,data.skipped,data.limited,data.rows[0].count],[97,0,false,97]);
+});
+
+test('current overview allows the selected child, never reads a directory, sanitizes labels and bounds output',()=>{
+  assert.deepEqual(currentOverview(null,now),{at:new Date(now).toISOString(),files:0,skipped:0,agentCount:0,limited:false,rows:[],start:earlier,end:now+1,grain:'hour'});
+  const r={at:new Date(now).toISOString(),model:'alpha',effort:'high',project:'PRIVATE',
+    usage:{input:100,cached:null,output:10,total:110}};
+  const data=currentOverview({child:true,responses:[r,{...r,model:'user-secret'}, {...r,model:'a@b.test'}]},now);
+  assert.equal(data.files,1);
+  assert.equal(data.rows.length,2);
+  assert.equal(data.rows.find(x=>!x.model).count,2);
+  assert.doesNotMatch(JSON.stringify(data),/PRIVATE|secret|@|project|child/);
+  const responses=Array.from({length:1501},(_,n)=>({...r,model:'m'+n}));
+  const bounded=currentOverview({responses},now);
+  assert.deepEqual([bounded.rows.length,bounded.limited],[1500,true]);
+});
+
+test('invalid counters, unknown dates and overflows cannot corrupt totals or leak values',()=>{
+  const usage={input:1,cached:0,output:1,total:2};
+  const r={at:new Date(now).toISOString(),model:'alpha',effort:'high',usage};
+  const huge={input:Number.MAX_SAFE_INTEGER,output:0,total:Number.MAX_SAFE_INTEGER};
+  const data=currentOverview({responses:[
+    {...r,usage:huge}, {...r,usage:{...usage,input:'PRIVATE'}}, {...r,usage:{...usage,cached:2}},
+    {...r,conflict:true}, {...r,at:null}, {...r,at:'invalid'}, null, r
+  ]},now);
+  assert.equal(data.limited,true);
+  assert.deepEqual(data.rows,[{day:'2026-01-03',hour:17,model:'alpha',effort:'high',
+    count:1,input:1,cached:0,base:1,output:1,total:2}]);
+});
+
+test('overview periods use local Monday and calendar boundaries, keeping rolling 24h separate',()=>{
+  const time=+new Date(2026,0,4,17,26,10,321); // Sunday
+  const range=period=>overviewRange({period},time);
+  const end=time+1;
+  assert.deepEqual(range('all'),{start:-Infinity,end});
+  assert.deepEqual(range('24h'),{start:time-86400000,end});
+  assert.deepEqual(range('yesterday'),{start:+new Date(2026,0,3),end:+new Date(2026,0,4)});
+  for (const [period,day] of [['today',4],['3',2],['7',-2],['30',-25],['week',-2],['month',1]]) {
+    assert.deepEqual(range(period),{start:+new Date(2026,0,day),end});
+  }
+  assert.deepEqual(overviewRange({},time),range('7'));
+  assert.equal(overviewRange({period:'week'},+new Date(2026,0,5,1)).start,+new Date(2026,0,5));
+  for (const bad of [null,7,[],{},'','14','toString']) assert.equal(range(bad),null);
+});
+
+test('custom dates include both days, reject rollover, swap endpoints and clip at the snapshot',()=>{
+  const time=+new Date(2024,2,3,18);
+  const range=(from,to)=>overviewRange({period:'custom',from,to},time);
+  assert.deepEqual(range('2024-03-01','2024-02-29'),{start:+new Date(2024,1,29),end:+new Date(2024,2,2)});
+  assert.deepEqual(range('2024-02-29','2024-02-29'),{start:+new Date(2024,1,29),end:+new Date(2024,2,1)});
+  assert.deepEqual(range('2024-03-02','2025-01-01'),{start:+new Date(2024,2,2),end:time+1});
+  assert.equal(range('2024-03-04','2024-03-08'),null);
+  for (const bad of [undefined,'','2023-02-29','2024-02-30','2024-02-01Z','2024-01-00',['2024-02-29']])
+    assert.equal(range('2024-03-01',bad),null);
+});
+
+test('quota cycle requires exactly one distinct active weekly reset, never a calendar-week guess',()=>{
+  const time=+new Date(2026,0,4,17,26), day=86400000;
+  const window=(days,minutes=10080)=>({minutes,resetsAt:new Date(time+days*day).toISOString()});
+  const cycle=windows=>overviewRange({period:'cycle'},time,[{windows}]);
+  assert.equal(overviewRange({period:'cycle'},time),null);
+  assert.equal(cycle([window(0),window(8),window(1,300),{minutes:10080,resetsAt:null}]),null);
+  assert.equal(cycle([window(1),window(2)]),null);
+  assert.deepEqual(cycle([window(2),window(2),window(-1)]),{start:time-5*day,end:time+1});
+});
+
+test('one snapshot serves every period, cutting exactly at the rolling boundary before grouping',async t=>{
+  const f=await fixture(t), before=now-86400000;
+  const times=[+new Date(2024,1,29),earlier,before-1,before,before+1,+new Date(2026,0,3),now,now+1];
+  await f.log(1,header(1)+times.map((at,i)=>response(1,i,{at})).join(''),'2024-02-29');
+  const scan=await scanOverview({directory:f.directory,now});
+  const read=(period,dates)=>currentOverview(scan,now,123,{period,...dates});
+  for (const [period,count,grain] of [['today',2,'quarter'],['24h',4,'quarter'],['yesterday',3,'quarter'],
+    ['week',5,'hour'],['month',5,'hour'],['7',6,'hour'],['30',6,'day'],['all',7,'month']]) {
+    const r=read(period);
+    assert.equal(r.grain,grain,period);
+    assert.equal(r.rows.reduce((n,r)=>n+r.count,0),count,period);
+    assert.equal(r.rows.reduce((n,r)=>n+r.total,0),count*18,period);
+    assert.equal(r.rows.reduce((n,r)=>n+r.bands.flat().reduce((q,b)=>q+b.count,0),0),count,period);
+  }
+  assert.equal(read('24h').rows[0].minute,15);
+  assert.equal(read('cycle').unavailable,true);
+  assert.equal(read('custom',{from:'2024-02-29',to:'2024-02-29'}).rows[0].count,1);
+  assert.equal(read('custom',{from:'2024-02-30',to:'2024-02-29'}).unavailable,true);
+});
+test('large overviews coarsen time buckets before discarding valid model totals',()=>{
+  const responses=Array.from({length:1800},(_,i)=>({at:new Date(now-Math.floor(i/15)*3600000).toISOString(),
+    model:'gpt-'+(i%15),usage:{input:10,output:3,total:13}}));
+  const data=currentOverview({responses},now);
+  assert.equal(data.grain,'day');
+  assert.equal(data.limited,false);
+  assert.equal(data.rows.reduce((n,r)=>n+r.count,0),1800);
+});
+
+function memoryCache() {
+  return {
+    entries:new Map(),lookups:0,hits:0,writes:0,
+    get(key,stamp) {
+      this.lookups++;
+      const entry=this.entries.get(key);
+      if (entry?.stamp===stamp) { this.hits++; return entry; }
+    },
+    async replace(entries,signal) {
+      signal?.throwIfAborted();
+      this.entries=entries;
+      this.writes++;
+    }
+  };
+}
+
+test('cache hits skip Tail for both ordinary logs and children, changed files and forced refresh re-read',async t=>{
+  const {createHash}=await import('node:crypto');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const reader=t.mock.method(Tail.prototype,'refresh');
+  const f=await fixture(t), cache=memoryCache();
+  const scan=(opts={})=>scanOverview({directory:f.directory,now,cache,...opts});
+  const file=await f.log(1,header(1)+response(1,'a'));
+  await f.archived(2,header(2,{source:{subagent:{}}})+response(2,'child'));
+  const data=await scan();
+  assert.deepEqual([data.files,data.skipped,data.otherAgents,data.limited,reader.mock.callCount()],[1,0,1,false,2]);
+  const key=n=>createHash('sha256').update(id(n)).digest('hex');
+  const stamp=cache.entries.get(key(1)).stamp;
+  assert.match(stamp,/^[a-f0-9]{64}$/);
+  assert.equal(cache.entries.get(key(2)).child,true);
+  assert.deepEqual(cache.entries.get(key(2)).responses,[]);
+  assert.doesNotMatch(JSON.stringify([...cache.entries]),/PRIVATE|secret|project|thread|rollout|jsonl|turn-|00000000-0000/);
+  assert.deepEqual(await scan(),data);
+  assert.deepEqual([cache.hits,reader.mock.callCount()],[2,2]);
+  await writeFile(file,header(1)+response(1,'b',{input:100}));
+  const changed=await scan();
+  assert.equal(changed.responses[0].usage.input,100);
+  assert.notEqual(cache.entries.get(key(1)).stamp,stamp);
+  assert.deepEqual([cache.hits,reader.mock.callCount()],[3,3]);
+  cache.entries.get(key(1)).responses=[]; // simulate bad metadata hit
+  assert.deepEqual(await scan({force:true}),changed);
+  assert.deepEqual([cache.lookups,reader.mock.callCount()],[6,5]);
+});
+
+test('cache is pruned for absent, ambiguous, hard-linked and oversized logs before lookup',async t=>{
+  const f=await fixture(t), cache=memoryCache();
+  const scan=()=>scanOverview({directory:f.directory,now,cache});
+  const ordinary=await f.log(1,header(1)+response(1,'x'));
+  const huge=await f.log(2,header(2)+response(2,'x'));
+  await f.log(3,header(3)+response(3,'x'));
+  await f.log(4,header(4)+response(4,'x'));
+  assert.equal((await scan()).files,4);
+  assert.equal(cache.entries.size,4);
+  await f.cleanup.pop()(); // delete log 4
+  await f.archived(3,header(3)+response(3,'duplicate'));
+  await truncate(huge,64*1024*1024+1);
+  const alias=join(f.root,'outside');
+  await link(ordinary,alias);
+  f.cleanup.push(()=>unlink(alias));
+  const data=await scan();
+  assert.deepEqual([data.files,data.skipped,data.limited,data.responses.length],[0,4,true,0]);
+  assert.deepEqual([cache.lookups,cache.entries.size],[4,0]);
+});
+
+test('partial, mismatched and changing logs never produce a reusable entry',async t=>{
+  const f=await fixture(t), cache=memoryCache();
+  const {writeFileSync}=await import('node:fs');
+  const path=await f.log(1,header(1)+response(1,'initial'));
+  cache.get=()=>{writeFileSync(path,header(1)+response(1,'changed')+response(1,'later'));};
+  const scan=()=>scanOverview({directory:f.directory,now,cache});
+  assert.equal((await scan()).limited,true);
+  assert.equal(cache.entries.size,0);
+  cache.get=()=>undefined;
+  await writeFile(path,header(1)+response(1,'a')+'{"type":');
+  await f.log(2,header(22)+response(22,'wrong'));
+  const data=await scan();
+  assert.deepEqual([cache.entries.size,data.files,data.skipped,data.limited],[0,1,1,true]);
+});
+
+test('aborted scans never publish a partial cache, and a cache I/O failure preserves live statistics',async t=>{
+  const f=await fixture(t), cache=memoryCache(), ctrl=new AbortController();
+  await f.log(1,header(1)+response(1,'x'));
+  const scan=signal=>scanOverview({directory:f.directory,now,cache,signal});
+  const complete=await scan();
+  cache.get=()=>ctrl.abort();
+  await assert.rejects(scan(ctrl.signal),{name:'AbortError'});
+  assert.equal(cache.writes,1);
+  cache.get=cache.replace=()=>{throw Error('cache unavailable');};
+  assert.deepEqual(await scan(),complete);
+});
+
+test('a new cache instance can reopen the scanner projection without reading unchanged logs',async t=>{
+  const {OverviewCache}=await import('../src/overview-cache.mjs');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const f=await fixture(t), first=new OverviewCache(f.root);
+  await f.log(1,header(1)+response(1,'a',{cached:null}));
+  await f.archived(2,header(2)+response(2,'b'));
+  await f.log(3,header(3,{source:{subagent:{}}})+response(3,'child'));
+  const scan=cache=>scanOverview({directory:f.directory,now,cache});
+  const original=await scan(first);
+  f.cleanup.push(()=>unlink(first.file));
+  const reopened=new OverviewCache(f.root);
+  assert.equal(await reopened.load(),true);
+  const reader=t.mock.method(Tail.prototype,'refresh');
+  assert.deepEqual(await scan(reopened),original);
+  assert.equal(reader.mock.callCount(),0);
+});

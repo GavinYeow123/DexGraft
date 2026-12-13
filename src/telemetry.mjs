@@ -1,0 +1,892 @@
+import { open, readdir, lstat, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Compactions } from './compaction.mjs';
+import { summarize } from './local-stats.mjs';
+import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
+import { ModelCache } from './model-cache.mjs';
+import { projectLine } from './rollout.mjs';
+import { Composition, observeActivity } from './composition.mjs';
+
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const safeKey = x => typeof x === 'string' && /^[\w.:-]{1,100}$/.test(x) ? x : null;
+const count = x => Number.isSafeInteger(x) && x >= 0 ? x : null;
+const time = x => typeof x === 'string' && Number.isFinite(Date.parse(x)) ? new Date(x).toISOString() : null;
+const pct = (n,d) => n != null && d > 0 ? Math.round(10000*n/d)/100 : null;
+const totals = ['input','cached','output','reasoning','total','write'];
+const same = (a,b) => !!a && !!b && totals.every(k=>a[k]===b[k]);
+
+export function usage(raw) {
+  if (!raw) return null;
+  const input=count(raw.input_tokens), cached=count(raw.cached_input_tokens);
+  const output=count(raw.output_tokens), total=count(raw.total_tokens);
+  const reasoning=count(raw.reasoning_output_tokens), write=count(raw.cache_write_input_tokens);
+  if ([input,output,total].includes(null) || cached>input || reasoning>output ||
+      total!==input+output) return null; // includes synthetic fill/estimate records
+  return {input,cached,write,nonCached:cached==null?null:input-cached,output,reasoning,total,
+          hitPct:pct(cached,input)};
+}
+
+const historySize=12;
+const older=(at,previous)=>!!at && !!previous && at<previous;
+const toolKinds=new Set(['function_call','custom_tool_call','web_search_call']);
+const toolKind=head=>/"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+// Public PlanType values in the bundled 0.177.1 GetAccountRateLimitsResponse schema.
+const planNames=new Set(['free','go','plus','pro','prolite','promax','team','self_serve_business_prolite',
+  'self_serve_business_usage_based','business','ent26','hc_consumption','law','finserv',
+  'enterprise_cbp_automation','enterprise_cbp_usage_based','enterprise','edu','edu_plus','edu_pro',
+  'sci','sci_plus','unknown']);
+export const quotaPlan=v=>planNames.has(v)?v:null;
+
+// Display only short product/window slugs. Internal turn and response keys never reach the UI.
+function label(value) {
+  if (typeof value!=='string' || !/^[a-z][a-z0-9._-]{0,47}$/i.test(value)) return null;
+  if (uuid.test(value) || /(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}/i.test(value)) return null;
+  return value;
+}
+
+function limits(raw,previous,at) {
+  const windows=[];
+  for (const [name,row] of Object.entries(raw)) {
+    if (!row || typeof row!=='object' || !Number.isFinite(row.used_percent) || row.used_percent<0) continue;
+    const key=label(name);
+    if (!key) continue;
+    const seconds=count(row.resets_at);
+    const window={name:key,usedPct:row.used_percent,
+      remainingPct:Number(Math.max(0,100-row.used_percent).toFixed(6)), minutes:count(row.window_minutes),
+      resetsAt:seconds!=null && seconds<8640000000000?new Date(seconds*1000).toISOString():null};
+    const prior=previous?.windows.find(w=>w.name===key);
+    // A changed or unknown reset time cannot establish a continuous cycle.
+    // Some reports round a Unix reset to the adjacent second. Keep the first
+    // boundary only while both observations belong to both reported windows.
+    if (prior && window.minutes>=60 && prior.minutes===window.minutes &&
+        Math.abs(Date.parse(prior.resetsAt)-Date.parse(window.resetsAt))===1000 &&
+        Date.parse(at)<Math.min(Date.parse(prior.resetsAt),Date.parse(window.resetsAt)) &&
+        Date.parse(previous.at)>=Math.max(Date.parse(prior.resetsAt),Date.parse(window.resetsAt))-window.minutes*60000)
+      window.resetsAt=prior.resetsAt;
+    if (prior && window.resetsAt && prior.resetsAt===window.resetsAt && prior.minutes===window.minutes) {
+      // Retain timestamps separately so a missing value never shifts later samples.
+      window.observed=[...(prior.observed ?? [previous.at]),at].slice(-historySize);
+      window.history=[...(prior.history ?? [prior.usedPct]),window.usedPct].slice(-historySize);
+    }
+    windows.push(window);
+  }
+  return windows;
+}
+
+// Only the per-turn cumulative output enters this calculation. Some rollouts
+// omit the other breakdowns entirely. If present, reject inconsistent counters.
+function turnOutput(raw) {
+  const output=count(raw?.output_tokens);
+  if (output==null || count(raw.reasoning_output_tokens)>output) return null;
+  for (const key of ['reasoning_output_tokens','cached_input_tokens','cache_write_input_tokens']) {
+    if (raw[key]!=null && count(raw[key])==null) return null;
+  }
+  if ((raw.input_tokens!=null || raw.total_tokens!=null) && !usage(raw)) return null;
+  return output;
+}
+
+// Date.parse alone accepts ambiguous inputs such as "1" or a date only.
+function precise(raw,at) {
+  if (!at || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(raw)) return null;
+  const day=raw.slice(0,10);
+  return new Date(day).toISOString().slice(0,10)===day ? Date.parse(at) : null;
+}
+function startMs(p,raw,at) {
+  const event=precise(raw,at);
+  if (event==null || p.started_at==null) return event;
+  const n=count(p.started_at);
+  if (!n) return null;
+  // Unix seconds are truncated. Use envelope precision for those, preserving
+  // explicit millisecond starts. Reject future starts or skew over one second.
+  const seconds=n<1e11, delta=event-(seconds?n*1000:n);
+  if (delta<0 || delta>1000) return null;
+  return seconds?event:n;
+}
+
+// Compare adjacent ordinary responses, never the rounded session average. Only
+// two local references are needed even when all historical modules are off.
+function cacheChange(prev,curr) {
+  if (!prev || prev.model!==curr.model) return null;
+  const intervalMs=Date.parse(curr.at)-Date.parse(prev.at);
+  if (!(intervalMs>0 && intervalMs<300000)) return null;
+  const a=prev.single, b=curr.single;
+  if (b.hitPct>50 || a.hitPct<65 || a.cached<4000 || b.input<4000) return null;
+  // Use exact integer ratios near the thresholds, including the 30-point tie.
+  const n=BigInt(a.cached), d=BigInt(a.input), m=BigInt(b.cached), e=BigInt(b.input);
+  if (n*100n<65n*d || m*2n>=e || (n*e-m*d)*10n<3n*d*e) return null;
+  // A much smaller prompt is not a comparable workload. When the input
+  // grows and the cached numerator holds steady or rises, show context
+  // without raising a warning. Only a loss of at least half is highlighted.
+  if (5n*e<3n*d || (m<n && m*2n>n)) return null;
+  return {at:curr.at,prevHitPct:a.hitPct,hitPct:b.hitPct,nonCached:b.nonCached,intervalMs,
+    prevCached:a.cached,cached:b.cached};
+}
+
+// Completion and usage may arrive in either order, even after a new turn
+// starts. Keep this join independent of the current-turn/context cursor.
+class TurnSpeeds {
+  turns=new Map();
+  retired=new Set();
+  toolIds=new Map();
+  sequence=0;
+  watermark='';
+
+  constructor(facts) { this.facts=facts; }
+
+  closed(id) {
+    const t=this.turns.get(id);
+    return this.retired.has(id) || t?.ended || t?.closed;
+  }
+  focus(id,at) {
+    if (id && this.closed(id) || older(at,this.watermark) || this.active?.id===id) return;
+    if (this.active) {
+      this.active.closed=true;
+      this.active.points=null;
+    }
+    this.active=null;
+    if (!id) return;
+    const t=this.get(id,at);
+    if (t && !t.ended && !t.closed) this.active=t;
+  }
+  start(p,raw,at) {
+    const id=safeKey(p.turn_id);
+    this.focus(id,at);
+    const t=this.active;
+    if (!t || id!==t.id) return;
+    const ms=startMs(p,raw,at);
+    if (t.start===undefined && (t.seen.size || ms!=null && ms<=this.unclaimedToolMs)) t.toolGap=true;
+    t.start=t.start!==undefined && t.start!==ms?null:ms;
+    t.points=null;
+  }
+  toolGap(t=this.active) {
+    if (t) {
+      t.toolGap=true;
+      if (t.ended) this.facts?.toolGap(t.id);
+    }
+  }
+  tool(p,raw,at) {
+    const explicit=safeKey(p.turn_id);
+    if (p.turn_id!=null && !explicit) return this.toolGap();
+    const t=explicit?(this.turns.get(explicit)??null):this.active;
+    const ms=precise(raw,at);
+    const key=p.call_id??p.id;
+    if (key!=null) {
+      if (typeof key!=='string' || !key || key.length>512) return this.toolGap(t);
+      const digest=createHash('sha256').update(key).digest('base64url');
+      const prior=this.toolIds.get(digest);
+      if (prior) {
+        if (prior.type!==p.type) {
+          prior.afterReport=false;
+          this.toolGap(t);
+          for (const turn of this.turns.values()) if (turn.seq===prior.seq) this.toolGap(turn);
+        }
+        return; // a replay may have a different envelope time or no turn ID
+      }
+      // If the replay set cannot be maintained, hide the count instead of
+      // evicting identifiers that could legitimately be replayed later.
+      if (this.toolIds.size>=65536) return this.toolGap(t);
+      const entry={seq:t?.seq,type:p.type};
+      // A child without a start can only prove calls observed after a
+      // verified usage record. A turn_context alone doesn't establish that.
+      if (t?.usageAt && t===this.active && t.start==null && ms!=null && !older(at,t.usageAt))
+        entry.afterReport=true;
+      this.toolIds.set(digest,entry);
+    }
+    if (!t) {
+      // A later start cannot establish a complete count if a call was
+      // already observed inside its time interval.
+      if (ms!=null && !this.closed(explicit)) this.unclaimedToolMs=Math.max(this.unclaimedToolMs??ms,ms);
+      return;
+    }
+    if (t!==this.active || t.start==null || ms==null || ms<t.start ||
+        ms<t.lastToolMs || older(at,t.usageAt)) return this.toolGap(t);
+    // Some web searches have no ID. A timestamp collision for two such
+    // events is indistinguishable from replay. Do not guess a count.
+    if (ms!==t.lastToolMs) t.unkeyed=null;
+    if (key==null) {
+      t.unkeyed??=new Set();
+      if (t.unkeyed.has(p.type)) return this.toolGap(t);
+      t.unkeyed.add(p.type);
+    }
+    t.lastToolMs=ms;
+    t.calls=(t.calls??0)+1;
+  }
+  toolCalls(t) {
+    return t?.start==null || t.toolGap?null:count(t.calls??0);
+  }
+  withTools(sample,t) {
+    if (!sample) return null;
+    return {...sample,toolCalls:this.toolCalls(t)};
+  }
+  points() {
+    const t=this.active;
+    if (!t || t.ended || t.failed || t.start==null) return [];
+    if (t.points) return t.points;
+    // Reuse the deduplication map and only rebuild after a new report.
+    // Late arrivals change the response counts of later points too.
+    const rows=[...t.seen.values()].sort((a,b)=>a.ms-b.ms || a.output-b.output ||
+      (a.fact?.turnUsage?.input??0)-(b.fact?.turnUsage?.input??0));
+    const points=[];
+    const coverage={};
+    let model=null, missing=false, responses=0, previous=0;
+    for (const r of rows) {
+      if (r.ms==null || r.ms<t.start || r.output<previous) return t.points=[];
+      previous=r.output;
+      responses++;
+      addCoverage(coverage,r.fact);
+      if (!r.model) missing=true;
+      else if (!model) model=r.model;
+      else if (model!==r.model) model='多模型';
+      const durationMs=r.ms-t.start;
+      if (!durationMs || !r.output) continue;
+      if (points.at(-1)?.durationMs===durationMs) points.pop();
+      points.push({at:new Date(r.ms).toISOString(),model:missing && model!=='多模型'?null:model,
+        output:r.output,reasoning:r.reasoning,durationMs,rate:r.output*1000/durationMs,responses,
+        ...verifiedInputs(coverage,r.fact?.turnUsage)});
+      if (points.length>historySize) points.shift();
+    }
+    return t.points=points;
+  }
+  ordered() {
+    return [...this.turns.values()].sort((a,b)=>a.order<b.order?-1:a.order>b.order?1:a.seq-b.seq);
+  }
+  get(id,at) {
+    if (this.retired.has(id)) return null;
+    if (at && at>this.watermark && !this.closed(id)) this.watermark=at;
+    if (this.turns.has(id)) return this.turns.get(id);
+    // Retain the last 12 valid samples plus room for delayed/incomplete
+    // turns. Only replay-protection keys survive eviction.
+    if (this.turns.size>=2*historySize) {
+      const ordered=this.ordered();
+      const keep=new Set(ordered.filter(t=>t.sample).slice(-historySize));
+      if (this.active) keep.add(this.active);
+      keep.add(ordered.findLast(t=>t.ended)); // keep a latest unavailable marker, too
+      const drop=ordered.find(t=>!keep.has(t));
+      this.turns.delete(drop.id);
+      if (drop.id) this.retired.add(drop.id);
+    }
+    const t={id,order:at||this.watermark,seq:++this.sequence,seen:new Map()};
+    this.turns.set(id,t);
+    return t;
+  }
+  record(p,at,raw,conflict=false) {
+    const id=safeKey(p.turn_id);
+    if (!id) return;
+    const t=this.turns.get(id)??this.get(id,at);
+    if (!t || t.failed) return;
+    const response=safeKey(p.response_id);
+    const output=turnOutput(p.turn_token_usage);
+    const reasoning=count(p.turn_token_usage?.reasoning_output_tokens);
+    const model=label(p.model);
+    if (conflict || !response || !at || output==null) {
+      t.failed=true;
+    } else if (t.seen.has(response)) {
+      const prior=t.seen.get(response);
+      if (prior.output===output && prior.reasoning===reasoning && prior.model===model) return;
+      t.failed=true; // conflicting duplicates cannot establish a final count
+    } else {
+      if (t.ended || older(at,t.usageAt) || t.lastToolMs>Date.parse(at)) this.toolGap(t);
+      if (!t.ended && !t.closed) {
+        this.focus(id,at);
+        if (at>this.watermark) this.watermark=at;
+      }
+      t.points=null;
+      const fact=this.facts?.byResponse.get(id+'/'+response);
+      t.seen.set(response,{output,reasoning,model,ms:precise(raw,at),fact});
+      if (!model) t.missingModel=true;
+      else if (!t.model) t.model=model;
+      else if (t.model!==model) t.model='多模型';
+      // Late earlier snapshots cannot lower the final count. A genuine
+      // decrease in chronological order makes this turn ambiguous.
+      const earlier=older(at,t.usageAt);
+      if (earlier && output>t.output || older(t.usageAt,at) && output<t.output) t.failed=true;
+      if (!earlier && (at!==t.usageAt || output>=t.output)) {
+        Object.assign(t,{output,reasoning,usageAt:at});
+      }
+    }
+    this.sample(t);
+  }
+  checkpoint(response) {
+    // A late checkpoint may identify a previously ordinary response. Until
+    // the next turn, a cumulative point containing it is no longer reliable.
+    if (!response) return;
+    for (const t of this.turns.values()) {
+      if (!t.seen.has(response)) continue;
+      t.failed=true;
+      t.sample=t.points=null;
+    }
+  }
+  finish(p,at,current,started,complete) {
+    // An unscoped failure can veto the active turn. An unscoped completion
+    // must never supply a duration, even when there is one pending record.
+    let id=safeKey(p.turn_id);
+    if (!complete && p.turn_id==null && !older(at,started)) {
+      // A turn-output-only record need not advance the full usage cursor.
+      // Veto that turn too, without overwriting an earlier successful one.
+      id=current??null;
+      let since=started;
+      for (const turn of this.turns.values()) {
+        if (!turn.ended && turn.usageAt && !older(at,turn.usageAt) && !older(turn.usageAt,since)) {
+          id=turn.id;
+          since=turn.usageAt;
+        }
+      }
+    }
+    const unseen=!this.turns.has(id) && !this.retired.has(id);
+    const wasActive=this.active?.id===id;
+    if (this.active && (id===this.active.id || (!id || unseen) && !older(at,this.watermark))) {
+      this.active.closed=true;
+      this.active.points=null;
+      this.active=null;
+    }
+    const t=this.get(id,at);
+    if (!t) return id;
+    if (!t.ended && (!wasActive || older(at,t.usageAt) || t.lastToolMs>Date.parse(at))) this.toolGap(t);
+    if (!t.ended || !id && !older(at,t.at)) {
+      t.ended=true;
+      t.at=at;
+      // Order tied timestamps by first observation of each turn. The
+      // watermark only orders missing-data markers, never a duration.
+      t.order=at||this.watermark;
+      if (!id || !at) t.seq=++this.sequence;
+    }
+    const ms=count(p.duration_ms);
+    if (!id || !at || !complete || !ms || t.durationMs!=null && t.durationMs!==ms) t.failed=true;
+    t.durationMs=ms;
+    const first=count(p.time_to_first_token_ms);
+    if (first!=null && first<=ms && t.firstTokenMs!=null && t.firstTokenMs!==first) t.clockConflict=true;
+    t.firstTokenMs=t.clockConflict?null:(t.firstTokenMs??(first!=null && first<=ms?first:null));
+    this.sample(t);
+    return id;
+  }
+  sample(t) {
+    const {at,output,reasoning,durationMs,firstTokenMs}=t;
+    if (t.ended && !t.failed && t.seen.size>1) {
+      const ordered=[...t.seen.values()].sort((a,b)=>a.ms-b.ms || a.output-b.output);
+      if (ordered.some((r,i)=>i && r.ms!=null && ordered[i-1].ms!=null && r.output<ordered[i-1].output)) t.failed=true;
+    }
+    const model=t.missingModel && t.model!=='多模型'?null:t.model;
+    t.sample=!t.failed && output>0 && durationMs>0
+      ? {at,model,output,reasoning,durationMs,firstTokenMs,rate:output*1000/durationMs}
+      : null;
+  }
+  view() {
+    const done=this.ordered().filter(t=>t.ended);
+    const samples=done.filter(t=>t.sample).slice(-historySize).map(t=>t.sample);
+    let total=0, ms=0, peak=null;
+    for (const sample of samples) {
+      total+=sample.output;
+      ms+=sample.durationMs;
+      peak=Math.max(peak,sample.rate);
+    }
+    const points=this.points();
+    const latest=done.at(-1);
+    return {current:this.withTools(points.at(-1),this.active),points,latest:this.withTools(latest?.sample,latest),
+      samples,average:ms?total*1000/ms:null,peak};
+  }
+}
+
+// Totals are replacements. Never add a token_count to a token_usage_record.
+// No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
+export class Ledger {
+  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=false}={}) {
+    if (!uuid.test(id)) throw Error('INVALID_THREAD');
+    this.id=id.toLowerCase();
+    this.metadataOnly=metadataOnly;
+    if (details && !metadataOnly) this.composition=new Composition();
+    if ((details || childRefs) && !metadataOnly) this.childRefs=new Map();
+    if (!metadataOnly) this.compactions=new Compactions(compaction);
+    if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same});
+    if (!metadataOnly) this.speeds=new TurnSpeeds(speed?this.facts:null);
+    this.modules={modelCache,speed,localStats,compaction};
+    if (modelCache) this.models=this.facts;
+    this.responses=new Set();
+    this.rates=new Map();
+    this.recentResponses=[];
+    this.pastTurns=new Set();
+    this.audit={records:0,duplicates:0,counts:0,matched:0,sameLastOnly:0,unmatched:0,foreign:0,parentHeaders:0,
+      turnChecks:0,turnDifferences:0,threadChecks:0,threadDifferences:0,ignoredLines:0,
+      compactionMarkers:0,checkpoints:0,legacyCompactions:0,completedItems:0,toolItems:0};
+  }
+  cacheSample(rec=null) {
+    const prior=this.cacheAnchor;
+    this.cacheAnchor=rec?.model && rec.precise && rec.single.hitPct!=null?rec:null;
+    const change=this.cacheAnchor?cacheChange(prior,rec):null;
+    this.cacheBefore=change?prior:null;
+    // Keep neutral growth separate so old renderers cannot mistake it for a warning.
+    this.cacheGrowth=change && change.cached>=change.prevCached?change:null;
+    this.cacheDrop=this.cacheGrowth?null:change;
+  }
+  // A damaged final usage record can leave an otherwise consistent prefix.
+  // Restrict the uncertainty to the named turn or the currently open one.
+  usageGap(turn) {
+    if (!this.modules.speed || !this.facts) return;
+    const key=safeKey(turn)??this.speeds.active?.id;
+    if (!key) return;
+    (this.facts.incompleteTurns??=new Set()).add(key);
+    this.facts.cached=null;
+  }
+  apply(row) {
+    const p=row?.payload, at=time(row?.timestamp);
+    if (!p || typeof p!=='object') {
+      if (row?.type==='token_usage_record' && !this.inherited) this.usageGap();
+      return;
+    }
+    if (row.type==='session_meta') {
+      if (this.bound && this.parent && p.id===this.parent && !this.record) {
+        // Some forked rollouts include the parent's original header. Ignore inherited
+        // unscoped events until an own, explicitly attributed record is seen.
+        this.audit.parentHeaders++;
+        this.inherited=true;
+        return;
+      }
+      if (typeof p.id!=='string' || p.id.toLowerCase()!==this.id) throw Error('THREAD_MISMATCH');
+      if (this.bound) return;
+      this.bound=true;
+      this.parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
+      this.inherited=!!this.parent;
+      this.project=!this.metadataOnly && typeof p.cwd==='string'?p.cwd:null;
+      this.child=!!p.source?.subagent;
+      const spawn=p.source?.subagent?.thread_spawn?.parent_thread_id;
+      this.spawnDeclared=spawn!=null;
+      this.spawnParent=typeof spawn==='string' && uuid.test(spawn) &&
+        [p.parent_thread_id,p.forked_from_id].every(k=>k==null || k===spawn)?spawn.toLowerCase():null;
+      this.cli=safeKey(p.cli_version);
+      return;
+    }
+    if (!this.bound) throw Error('MISSING_IDENTITY');
+    const observed=this.facts && precise(row.timestamp,at)!=null?at:null;
+    // An unidentified request interrupts adjacency. A valid foreign UUID is
+    // explicitly out of scope and must not alter this thread's timeline.
+    if (row.type==='token_usage_record' && !this.inherited && !uuid.test(p.thread_id)) {
+      this.facts?.unattributed(observed);
+      if (![p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s)))
+        this.usageGap(p.turn_id);
+      this.cacheSample();
+    }
+    if (p.thread_id!=null && p.thread_id!==this.id) { this.audit.foreign++; return; }
+    if (this.inherited && row.type!=='token_usage_record') return;
+    if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
+      if (p.thread_id===this.id && safeKey(p.turn_id) && typeof p.item.agent_thread_id==='string' &&
+          p.item.agent_thread_id.toLowerCase()!==this.id)
+        observeActivity(this.childRefs,p.item,uuid,label);
+      return;
+    }
+    if (row.type==='response_item') {
+      if (row.thread_id!=null && row.thread_id!==this.id) { this.audit.foreign++; return; }
+      if (this.composition && p.weights && (!p.turn_id || !row.turn_id || row.turn_id===p.turn_id) &&
+          (!this.turnId || !(p.turn_id??row.turn_id) || (p.turn_id??row.turn_id)===this.turnId) &&
+          !older(at,this.boundaryAt) && !older(at,this.record?.at)) this.composition.observe(p.weights);
+      if (this.metadataOnly || !this.modules.speed || !toolKinds.has(p.type)) return;
+      this.audit.toolItems++;
+      if (row.turn_id!=null && p.turn_id!=null && row.turn_id!==p.turn_id) return this.speeds.toolGap();
+      this.speeds.tool({type:p.type,turn_id:p.turn_id??row.turn_id,call_id:p.call_id,id:p.id},row.timestamp,at);
+      return;
+    }
+    if (row.type==='turn_context') {
+      this.facts?.setting('turn',p,observed);
+      if (this.speeds?.closed(p.turn_id) && p.turn_id!==this.turnId) return;
+      if (!this.setTurn(p.turn_id,at)) return;
+      if (safeKey(p.turn_id)) this.speeds?.focus(p.turn_id,at);
+      this.settings(p,at);
+      if (!this.metadataOnly && typeof p.cwd==='string') this.project=p.cwd;
+      return;
+    }
+    if (row.type==='token_usage_record') {
+      if ([p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s))) {
+        if (p.thread_id===this.id) {
+          this.facts?.unattributed(observed);
+          this.cacheSample();
+        }
+        return;
+      }
+      let conflict=false;
+      if (p.thread_id===this.id) {
+        if (!safeKey(p.turn_id) || !safeKey(p.response_id) ||
+            !observed && !this.facts?.byResponse.has(p.turn_id+'/'+p.response_id)) this.usageGap(p.turn_id);
+        conflict=this.facts?.response(p,observed);
+        if (!this.facts?.checkpoints.has(p.response_id)) this.speeds?.record(p,at,row.timestamp,conflict);
+      }
+      if (p.thread_id!==this.id || !safeKey(p.turn_id) || !safeKey(p.response_id)) {
+        this.cacheSample();
+        this.audit.ignoredLines++; return;
+      }
+      const key=p.turn_id+'/'+p.response_id;
+      if (this.responses.has(key)) {
+        this.audit.duplicates++;
+        for (const r of [this.cacheAnchor,this.cacheBefore]) {
+          if (r && r.id===p.turn_id && r.response===p.response_id &&
+              (conflict || r.model!==label(p.model) || !same(r.single,usage(p.usage)) ||
+               !same(r.turn,usage(p.turn_token_usage)) || !same(r.thread,usage(p.thread_token_usage)))) this.cacheSample();
+        }
+        return;
+      }
+      const single=this.metadataOnly?null:usage(p.usage);
+      const turn=this.metadataOnly?null:usage(p.turn_token_usage);
+      const thread=this.metadataOnly?null:usage(p.thread_token_usage);
+      if (!this.metadataOnly && (!single || !turn || !thread)) {
+        this.cacheSample();
+        this.audit.ignoredLines++; return;
+      }
+      if (older(at,this.record?.at) || older(at,this.boundaryAt) ||
+          this.boundaryAt && (precise(row.timestamp,at)==null || this.compactions.requests.has(p.response_id)) ||
+          !this.setTurn(p.turn_id,at)) {
+        this.cacheSample();
+        this.audit.ignoredLines++; return;
+      }
+      this.responses.add(key);
+      this.inherited=false;
+      if (this.metadataOnly) {
+        this.record={at,id:p.turn_id,model:label(p.model)};
+        if (this.record.model) this.settings({model:this.record.model},at);
+        return;
+      }
+      this.recentResponses.push({at,input:single.input,cached:single.cached,total:single.total});
+      if (this.recentResponses.length>historySize) this.recentResponses.shift();
+      this.audit.records++;
+      const prev=this.record;
+      for (const [scope,curr] of [['turn',turn],['thread',thread]]) {
+        const prior=prev?.[scope];
+        if (!prior || scope==='turn' && prev.id!==p.turn_id) continue;
+        this.audit[scope+'Checks']++;
+        if (totals.some(k=>[curr[k],prior[k],single[k]].every(Number.isSafeInteger) &&
+              curr[k]!==prior[k]+single[k])) this.audit[scope+'Differences']++;
+      }
+      this.record={at,id:p.turn_id,response:p.response_id,precise:precise(row.timestamp,at)!=null,model:label(p.model),single,turn,thread};
+      this.composition?.commit(single);
+      this.compactions.advance(p.response_id);
+      this.needsResponse=false;
+      if (this.record.model) this.settings({model:this.record.model},at);
+      this.cacheSample(!conflict && this.record.model===this.model?this.record:null);
+      return;
+    }
+    const checkpoint=row.type==='compacted';
+    const completion=row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='ContextCompaction';
+    if (checkpoint || completion || row.type==='event_msg' && p.type==='context_compacted') {
+      if (this.metadataOnly) return;
+      if (completion && (p.thread_id!==this.id || !safeKey(p.turn_id) || !safeKey(p.item.id))) return;
+      this.audit.compactionMarkers++;
+      this.audit[checkpoint?'checkpoints':completion?'completedItems':'legacyCompactions']++;
+      const stale=older(at,this.contextAt) || older(at,this.record?.at) || older(at,this.turnAt) ||
+        older(at,this.boundaryAt) || this.pastTurns.has(p.turn_id);
+      const when=precise(row.timestamp,at)!=null?at:null;
+      const before=this.compactions.count;
+      const accepted=this.compactions.boundary(checkpoint,p,when,stale);
+      if (accepted || stale && (!when || !older(when,this.cacheBefore?.at??this.cacheAnchor?.at))) this.cacheSample();
+      this.facts?.boundary(p,when,checkpoint,accepted,stale,this.compactions.count>before);
+      if (checkpoint && this.facts?.checkpoints.has(p.compaction_response_id))
+        this.speeds?.checkpoint(p.compaction_response_id);
+      if (!accepted) return;
+      this.clearContext(when);
+      return;
+    }
+    if (row.type!=='event_msg') return;
+    if (p.type==='thread_settings_applied' && p.thread_settings && typeof p.thread_settings==='object') {
+      this.facts?.setting('thread',p,observed);
+    }
+    // The protocol also accepts turn_started / turn_complete aliases.
+    if (p.type==='task_started' || p.type==='turn_started') {
+      if (this.speeds?.closed(p.turn_id) || !this.setTurn(p.turn_id,at) || older(at,this.stateAt)) return;
+      this.speeds?.start(p,row.timestamp,at);
+      this.state='started';
+      this.stateAt=at;
+    }
+    if (p.type==='thread_settings_applied' && p.thread_settings && typeof p.thread_settings==='object' &&
+        !this.pastTurns.has(p.turn_id)) {
+      this.settings(p.thread_settings,at);
+    }
+    let terminal=p.type;
+    if (p.type==='task_complete' || p.type==='turn_complete') {
+      const failed=p.error!=null || p.success===false ||
+        p.status!=null && !['completed','success','succeeded'].includes(p.status);
+      terminal=failed?'error':'task_complete';
+    }
+    if (['task_complete','turn_aborted','error'].includes(terminal)) {
+      const key=this.speeds?.finish(p,at,this.turnId,this.turnAt,terminal==='task_complete');
+      if (this.modules.speed) this.facts?.finish(p,observed,key,terminal==='task_complete',
+        this.speeds?.toolCalls(this.speeds.turns.get(key)));
+      if ((!p.turn_id || !this.turnId || p.turn_id===this.turnId) && !older(at,this.stateAt) && !older(at,this.turnAt)) {
+        this.state=terminal;
+        this.stateAt=at;
+      }
+    }
+    if (p.type!=='token_count' || this.metadataOnly) return;
+    const raw=p.rate_limits;
+    if (raw && typeof raw==='object' && !Array.isArray(raw)) {
+      const id=label(raw.limit_id);
+      const previous=this.rates.get(id);
+      if ((id || raw.limit_id==null) && !older(at,previous?.at)) {
+        const plan=quotaPlan(raw.plan_type);
+        const windows=limits(raw,previous?.plan===plan?previous:null,at);
+        // Preserve the timestamp of an empty replacement to reject delayed older reports.
+        this.rates.set(id,{id,at,plan,windows});
+      }
+    }
+    if (!p.info) return; // a quota-only notification
+    this.facts?.report(p,observed);
+    if (this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
+        this.record && this.record.id!==this.turnId ||
+        p.turn_id && this.turnId && p.turn_id!==this.turnId || older(at,this.turnAt) ||
+        older(at,this.record?.at) || older(at,this.contextAt)) return;
+    const single=usage(p.info.last_token_usage), thread=usage(p.info.total_token_usage);
+    if (!this.record && same(single,this.retiredLegacy)) return;
+    this.contextAt=at;
+    this.audit.counts++;
+    if (!this.record) this.legacySample=single;
+    this.snapshot={thread,at};
+    const paired=same(single,this.record?.single);
+    const exact=paired && same(thread,this.record?.thread);
+    if (this.record) this.audit[exact?'matched':paired?'sameLastOnly':'unmatched']++;
+    const capacity=count(p.info.model_context_window);
+    // The last breakdown can still match when the two cumulative series diverge.
+    // Spending-only events lack the reasoning marker in this build.
+    this.context=single && single.total>0 && (!this.record || paired) &&
+      !(this.record && typeof p.info.last_usage_includes_reasoning!=='boolean')
+      ? {at,tokens:single.total,capacity:capacity||null,percent:pct(single.total,capacity),
+         quality:exact?'paired':paired?'last-only':'reported-only'} : null;
+    this.pairedWith=paired?this.record:null;
+    if (this.composition) this.reportParts=paired && this.context?this.composition.view(this.context.tokens):null;
+    this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null);
+    const ctx=this.context, base=this.deltaBase;
+    if (ctx) ctx.delta=null;
+    if (ctx?.capacity && at && paired && this.record.model) {
+      if (base && base.model===this.record.model && base.capacity===ctx.capacity) {
+        // Repeated reports for one response must not reset its delta to zero.
+        ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
+      }
+      this.deltaBase={...ctx,model:this.record.model,record:this.record};
+    } else this.deltaBase=null;
+  }
+  clearContext(at) {
+    this.composition?.reset();
+    this.reportParts=null;
+    if (!this.record && this.legacySample) this.retiredLegacy=this.legacySample;
+    this.context=this.pairedWith=this.deltaBase=null;
+    this.boundaryAt=at??[this.contextAt,this.record?.at,this.boundaryAt].filter(Boolean).sort().at(-1);
+    this.contextAt=this.boundaryAt;
+    this.needsResponse=!!this.record || !at;
+  }
+  unreadable(head) {
+    this.audit.ignoredLines++;
+    if (!this.bound || this.inherited || this.metadataOnly) return;
+    if (/^\s*\{[^{}]*?"type"\s*:\s*"token_usage_record"/.test(head)) this.usageGap();
+    if (/^\s*\{[^{}]*?"type"\s*:\s*"response_item"/.test(head)) {
+      const kind=toolKind(head);
+      if (!kind || toolKinds.has(kind)) this.speeds?.toolGap();
+      return;
+    }
+    if (/^\s*\{[^{}]*?"type"\s*:\s*"(?:compacted|token_usage_record|turn_context)"/.test(head) ||
+        /"payload"\s*:\s*\{\s*"type"\s*:\s*"(?:thread_settings_applied|context_compacted|item_completed)"/.test(head)) {
+      this.facts?.gap();
+      this.cacheSample();
+    }
+    // A truncated checkpoint is not evidence of a count, but it is unsafe
+    // to compare readings across its position or revive the prior ring.
+    if (/^\s*\{[^{}]*?"type"\s*:\s*"compacted"/.test(head)) {
+      this.compactions.gap();
+      this.clearContext(null);
+    }
+  }
+  settings(p,at) {
+    if (older(at,this.settingsAt)) return;
+    const model=label(p.model);
+    if (model && this.model!==model) {
+      if (this.model) this.compactions?.modelChanged();
+      this.cacheSample();
+      this.deltaBase=null;
+      this.model=model;
+      this.effort=null;
+      this.pairedWith=null;
+      if (this.record && this.record.model!==model) this.needsResponse=true;
+    }
+    if ('reasoning_effort' in p || 'effort' in p) this.effort=label(p.reasoning_effort ?? p.effort);
+    this.settingsAt=at;
+  }
+  setTurn(id,at) {
+    if (!safeKey(id) || id===this.turnId) return true;
+    if (this.pastTurns.has(id) || older(at,this.turnAt) || older(at,this.record?.at) || older(at,this.stateAt)) return false;
+    if (this.turnId) this.pastTurns.add(this.turnId);
+    this.turnId=id;
+    this.turnAt=at;
+    this.state=null;
+    this.stateAt=null;
+    return true;
+  }
+  view(query=null) {
+    if (!this.bound) return null;
+    const metadata={
+      modelAt:this.settingsAt??null, model:this.model??null, effort:this.effort??null,
+      state:this.state??null, stateAt:this.stateAt??null
+    };
+    if (this.metadataOnly) return metadata;
+    const cache=this.facts?.view(this.parent,this.child);
+    if (cache && (this.modules.speed || this.modules.localStats) && this.previous!==cache) {
+      this.analysis=analyze(this.facts,this.modules.speed);
+      Object.assign(this.analysis,{child:!!this.child,branch:!!this.parent});
+      this.previous=cache;
+    }
+    const rec=this.record;
+    const current=rec && rec.id===this.turnId;
+    const context=this.context || null;
+    const paired=!!(context && rec && this.pairedWith===rec && current);
+    return {
+      ...metadata,
+      asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,
+      ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
+      last:rec?.single??null, turn:current?rec.turn:null, thread:rec?.thread??this.snapshot?.thread??null,
+      paired,
+      ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
+      source:rec?'token_usage_record':this.snapshot?'token_count':'none',
+      ...(this.modules.speed?{speed:this.speeds.view()}:{}),
+      ...(this.models?{modelCache:cache}:{}),
+      ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
+      ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
+      ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,
+        context && rec && this.pairedWith===rec && current && !this.needsResponse)}:{}),
+      recentResponses:this.recentResponses.slice(),
+      windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
+    };
+  }
+  ingest(line) {
+    // Discard everything other than the envelope and allowlisted event types.
+    const head=line.slice(0,640);
+    const type=/^\s*\{[^{}]*?"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+    if (type==='response_item') {
+      if (!this.bound || this.inherited || this.metadataOnly || !(this.modules.speed || this.composition)) return;
+      const kind=toolKind(head);
+      const incoming=this.composition && /^(?:message|agent_message|additional_tools|custom_tool_call_output|function_call_output)$/.test(kind);
+      if (!incoming && kind && (!this.modules.speed || !toolKinds.has(kind))) return;
+      if (!incoming && line.length>65536) return this.unreadable(head);
+    } else if (!['session_meta','event_msg','token_usage_record','compacted','turn_context'].includes(type)) return;
+    if (this.metadataOnly && type==='compacted') return;
+    if (type==='event_msg') {
+      const event=/"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+      if (event && !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_completed)$/.test(event)) return;
+      if (this.metadataOnly && ['token_count','context_compacted','item_completed'].includes(event)) return;
+      if (event==='item_completed' && !/"item"\s*:\s*\{\s*"type"\s*:\s*"ContextCompaction"/.test(head) &&
+          !(this.childRefs && /"item"\s*:\s*\{\s*"type"\s*:\s*"SubAgentActivity"/.test(head))) return;
+    }
+    let row;
+    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs); } catch { this.unreadable(head); return; }
+    this.apply(row);
+  }
+}
+
+export function sessionRoot() {
+  return join(process.env.CODEX_HOME || join(homedir(),'.codex'),'sessions');
+}
+async function folders(dir,re,signal) {
+  signal?.throwIfAborted();
+  return (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory() && !e.isSymbolicLink() && re.test(e.name)).map(e=>e.name).sort().reverse();
+}
+// Resolve an exact UUID by filename only. Never fall back to the newest thread.
+export async function findRollout(id,root=sessionRoot(),signal) {
+  signal?.throwIfAborted();
+  if (!uuid.test(id)) throw Error('INVALID_THREAD');
+  const base=await realpath(root);
+  for (const y of await folders(base,/^\d{4}$/,signal)) {
+    for (const m of await folders(join(base,y),/^\d{2}$/,signal)) {
+      for (const d of await folders(join(base,y,m),/^\d{2}$/,signal)) {
+        signal?.throwIfAborted();
+        const dir=join(base,y,m,d);
+        const files=(await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile() &&
+          e.name.startsWith('rollout-') && e.name.toLowerCase().endsWith('-'+id.toLowerCase()+'.jsonl'));
+        if (files.length>1) throw Error('AMBIGUOUS_LOG');
+        if (files.length===1) {
+          const file=join(dir,files[0].name);
+          if (await realpath(file)!==resolve(file)) throw Error('INVALID_LOG');
+          signal?.throwIfAborted();
+          return file;
+        }
+      }
+    }
+  }
+  signal?.throwIfAborted();
+  throw Error('NO_LOG');
+}
+
+// Read whole lines only. A split UTF-8 character or incomplete final line stays buffered.
+// Retain the usual 1 MiB line bound except for compacted checkpoints.
+// Large replacement histories are skipped by projectLine, but the trailing
+// compaction_response_id is needed to retract a previously observed response.
+function overLimit(prefix,length) {
+  if (length<=1048576) return false;
+  return length>4194304 || !/^\s*\{[^{}]*?"type"\s*:\s*"compacted"/.test(prefix.toString('utf8',0,640));
+}
+export class Tail {
+  constructor(file,id,options) { this.file=file; this.id=id; this.options=options; this.reset(); }
+  reset() {
+    this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
+    this.ledger=new Ledger(this.id,this.options);
+    this.stamp=null; this.caughtUp=false; this.identityOffset=null;
+  }
+  async refresh(budget=8*1024*1024,query=null,signal=null) {
+    signal?.throwIfAborted();
+    const link=await lstat(this.file);
+    if (!link.isFile() || link.isSymbolicLink() || (await realpath(this.file))!==resolve(this.file)) throw Error('INVALID_LOG');
+    const file=await open(this.file,'r');
+    try {
+      const stat=await file.stat({bigint:true});
+      const stamp=String(stat.dev)+'/'+stat.ino+'/'+stat.birthtimeNs;
+      const size=Number(stat.size);
+      if (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs)) this.reset();
+      // Truncate + refill can grow a file between two polls without changing
+      // its inode. Re-check only the exact quoted UUID and the last complete
+      // record delimiter on growth, not the history. Charge both to the budget.
+      this.verificationBytes=0;
+      if (this.ledger.bound && size>this.offset && this.mtime!==stat.mtimeNs) {
+        if (budget<40) throw Error('READ_BUDGET');
+        const check=Buffer.alloc(39);
+        let matches=false;
+        if (this.identityOffset!=null) {
+          signal?.throwIfAborted();
+          this.verificationBytes=(await file.read(check,0,38,this.identityOffset)).bytesRead;
+          matches=this.verificationBytes===38 && check.toString('utf8',0,38).toLowerCase()===JSON.stringify(this.id.toLowerCase());
+          if (matches && !this.skip && this.offset>this.rest.length) {
+            this.verificationBytes+=(await file.read(check,38,1,this.offset-this.rest.length-1)).bytesRead;
+            matches=check[38]===10;
+          }
+        }
+        budget-=this.verificationBytes;
+        if (!matches) this.reset();
+      }
+      this.stamp=stamp; this.mtime=stat.mtimeNs;
+      const buf=this.offset<size?Buffer.allocUnsafe(65536):null;
+      while (this.offset<size && budget>0) {
+        signal?.throwIfAborted();
+        const {bytesRead:n}=await file.read(buf,0,Math.min(size-this.offset,buf.length,budget),this.offset);
+        signal?.throwIfAborted();
+        if (!n) break;
+        this.offset+=n; budget-=n;
+        let start=0;
+        for (let i=0;i<n;i++) {
+          if (buf[i]!==10) continue;
+          const bytes=buf.subarray(start,i);
+          if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
+            this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
+          } else if (!this.ledger.bound) {
+            const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
+            const line=full.toString('utf8');
+            this.ledger.ingest(line);
+            if (this.ledger.bound) {
+              const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
+              if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
+                this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
+            }
+          } else this.ledger.ingest((this.rest.length?Buffer.concat([this.rest,bytes]):bytes).toString('utf8'));
+          this.skip=false; this.rest=Buffer.alloc(0); start=i+1;
+        }
+        if (!this.skip && start<n) {
+          this.rest=Buffer.concat([this.rest,buf.subarray(start,n)]);
+          if (overLimit(this.rest,this.rest.length)) {
+            this.skip=true; this.rest=Buffer.from(this.rest.subarray(0,640));
+          }
+        }
+      }
+      this.caughtUp=this.offset>=size;
+      return this.caughtUp?this.ledger.view(query):null;
+    } finally { await file.close(); }
+  }
+}

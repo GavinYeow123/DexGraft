@@ -1,0 +1,896 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
+import {summarize} from './local-stats.mjs';
+import {scanOverview,currentOverview,descendants} from './overview.mjs';
+import {readPrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
+import {OverviewCache} from './overview-cache.mjs';
+import {PriceFeed} from './price-feed.mjs';
+import {priceOverview,priceSnapshot} from './cost.mjs';
+import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
+import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
+import { checkedSettings, readSettings, saveSettings, VERSION } from './settings.mjs';
+import { SidebarReader } from './sidebar.mjs';
+import { QuotaReader } from './quota-reader.mjs';
+import { ChildReader } from './children.mjs';
+
+const root=dirname(dirname(fileURLToPath(import.meta.url)));
+export function runtimeFor(directory) {
+  const parent=dirname(directory), home=dirname(parent);
+  const managed=basename(parent)==='versions' &&
+    /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})(?:-(?:alpha|beta|rc)(?:\.(?:0|[1-9]\d{0,8}))?)?$/.test(basename(directory)) &&
+    existsSync(join(home,'powertools.json'));
+  return join(managed?home:directory,'.runtime');
+}
+const runtime=runtimeFor(root);
+const safe=join(runtime,'SAFE'), reload=join(runtime,'RELOAD');
+const state=join(runtime,'status.json'), lock=join(runtime,'active.lock');
+const run=promisify(execFile);
+const reason=e=>/^[A-Z0-9_]{2,64}$/.test(e?.message)?e.message:'LOCAL_ERROR';
+const out=x=>console.log(JSON.stringify(x,null,2));
+// Only human guidance is localized. Status JSON, error codes and flags stay stable.
+let cliLanguage='zh-CN';
+const say=(zh,en)=>cliLanguage==='en'?en:zh;
+const note=()=>say('调试接口在客户端手动完全退出前可能继续开放。请用原入口重新打开客户端。',
+  'The debugging port may stay open until you quit the app and its tray process. Reopen from the original shortcut.');
+const shell=join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+
+async function windows(mode,args=[]) {
+  if (process.platform!=='win32') throw Error('WINDOWS_ONLY');
+  let raw;
+  try {
+    raw=(await run(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+      join(root,'src','windows.ps1'),'-Mode',mode,...args.map(String)],
+      {windowsHide:true,encoding:'utf8',timeout:mode==='activate'?45000:20000,maxBuffer:256*1024})).stdout;
+  } catch (e) { raw=e.stdout; }
+  let result;
+  try {result=JSON.parse(raw);} catch {throw Error('WINDOWS_'+mode.toUpperCase());}
+  if (result.error) throw Error(result.error);
+  return result;
+}
+async function initRuntime() {
+  await mkdir(runtime,{recursive:true});
+  const s=await lstat(runtime);
+  if (!s.isDirectory() || s.isSymbolicLink()) throw Error('RUNTIME_DIR');
+}
+async function consume(path) {
+  try { await unlink(path); return true; } catch (e) { if (e.code!=='ENOENT') throw e; return false; }
+}
+async function save(fields) {
+  const tmp=state+'.'+process.pid+'.new';
+  await writeFile(tmp,JSON.stringify({...fields,at:new Date().toISOString()},null,2),{flag:'wx'});
+  await rename(tmp,state);
+}
+async function status() {
+  try { return JSON.parse(await readFile(state,'utf8')); } catch { return {}; }
+}
+let stopping=false;
+const stopRequested=()=>stopping||existsSync(safe);
+
+async function inspect() {
+  const info=await windows('inspect');
+  out(info);
+  for (const name of ['com','ui']) {
+    try {out(await windows(name));} catch (e) {out({check:name,unavailable:reason(e)});}
+  }
+  console.log(say('已完成只读检测。不会启动或结束桌面端。','Read-only checks complete. The desktop app was left as it was.'));
+}
+
+async function telemetry(id) {
+  if (!id) {
+    console.log(say('未指定会话。可运行 node src/runner.mjs data <线程 UUID>。不会猜测最近会话。',
+      'Specify a chat with node src/runner.mjs data <thread UUID>. The most recent chat is never selected automatically.'));
+    return;
+  }
+  if (!uuid.test(id)) throw Error('INVALID_THREAD');
+  // A UUID supplied at the command line is not bound to the visible chat.
+  async function authorized() {
+    const policy=await readPrivacy(runtime);
+    if (!policy.reviewed || !policy.history || !(await readSettings(runtime)).settings.enabled ||
+        stopRequested()) throw Error('PRIVACY_REQUIRED');
+  }
+  await authorized();
+  const tail=new Tail(await findRollout(id),id);
+  let view;
+  // Revalidate after lookup, between bounded chunks and before publishing.
+  do {
+    await authorized();
+    view=await tail.refresh();
+  } while(!tail.caughtUp);
+  await authorized();
+  if (!view) throw Error('NO_METADATA');
+  const t=tail.ledger;
+  out({observedAt:new Date().toISOString(),threadMatched:t.bound,cli:t.cli,
+    hasProject:!!t.project,subagent:t.child,usage:view,audit:t.audit});
+}
+
+async function checkOwner(start) {
+  const ok=await windows('check',['-OwnerId',start.owner,'-Port',start.port]);
+  if (ok.verified!==true) throw Error('UNVERIFIED');
+}
+async function attach(start,report) {
+  if (!Number.isInteger(start.owner) || !Number.isInteger(start.port)) throw Error('BAD_ACTIVATION');
+  const until=Date.now()+45000;
+  let last='WAITING';
+  while (Date.now()<until && !stopRequested()) {
+    try {
+      await checkOwner(start);
+      report.ownerVerified=true;
+      const url=selectPage(await listPages(start.port),start.port);
+      await checkOwner(start);
+      if (stopRequested()) throw Error('STOPPED');
+      return await connect(url);
+    } catch (e) {
+      last=reason(e);
+      if (!['OWNER_MISMATCH','NO_LISTENER','HTTP','NO_APP_PAGE','CONNECT'].includes(last)) throw e;
+      await delay(850);
+    }
+  }
+  throw Error(stopRequested()?'STOPPED':last);
+}
+// No new launch or target selection on navigation. The same listener,
+// owner and exact page must still be present. Never retain its identity
+// in status output, and never adopt a new permission from a page reload.
+export async function verifyReload(session,connection,probe=checkOwner,pages=listPages) {
+  if(!connection.open || !connection.endpoint)throw Error('DISCONNECTED');
+  await probe(session);
+  const current=selectPage(await pages(session.port),session.port);
+  if(current!==connection.endpoint)throw Error('TARGET_CHANGED');
+  await probe(session);
+  if(!connection.open)throw Error('DISCONNECTED');
+}
+export function reloadedPrivacy(prior,current) {
+  if(current.reviewed && !samePrivacy(prior,current))return checkedPrivacy({blocked:true});
+  return checkedPrivacy(current);
+}
+async function enableSafety() {
+  await writeFile(safe,'',{flag:'a'});
+  await consume(reload);
+}
+
+// One updater per adapter. Network activity never holds the renderer heartbeat.
+// Page requests are one-shot intents, with no endpoints, paths or package names.
+export class ReleaseController {
+  constructor(call=async args=>(await import('./lifecycle.mjs')).desktopAction(args),now=Date.now()) {
+    this.call=call;
+    this.next=now+15_000;
+    this.state={current:VERSION,installed:VERSION,status:'idle'};
+    this.revision=0;
+    this.sent=-1;
+    this.generation=0;
+    this.ticket=0;
+    this.ack=0;
+  }
+  run(action,value,ticket,expected) {
+    const progress=({received,total})=>{
+      if (!this.job || !Number.isSafeInteger(received) || !Number.isSafeInteger(total) ||
+        total<=0 || received<0 || received>total) return;
+      this.state={...this.state,received,total};
+      this.revision++;
+    };
+    this.state={...this.state,busy:action,received:0,total:0};
+    this.revision++;
+    const generation=this.generation;
+    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress})).then(data=>{
+      this.state={...data,current:VERSION};
+    }).catch(e=>{
+      this.state={...this.state,status:'error',error:reason(e)};
+    }).finally(()=>{
+      if (ticket && generation===this.generation) this.ack=ticket;
+      this.state.busy='';
+      this.state.received=this.state.total=0;
+      this.revision++;
+      this.job=null;
+    });
+  }
+  async step(widget,p,now=Date.now()) {
+    if (!widget.releaseReport || !p.mounted || !Number.isSafeInteger(p.generation) || p.generation<1) return;
+    if (this.generation!==p.generation) {
+      this.generation=p.generation;
+      this.sent=-1;
+      this.ticket=this.ack=0;
+      if (!this.job) this.run('status');
+    }
+    // During an auto-check the page keeps a newer explicit request until acknowledged.
+    const request=p.release;
+    if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
+      const {action,value,ticket}=request;
+      const valid=['status','check','download','install','ignore','later','rollback'].includes(action)
+        ? value===undefined || value===null
+        : action==='channel'?['stable','beta'].includes(value)
+        : ['autoCheck','autoDownload','autoInstall'].includes(action) && typeof value==='boolean';
+      this.ticket=ticket;
+      // Use only versions returned by the local lifecycle service. Never allow
+      // a renderer string to choose a target, even after a maintenance race.
+      const latest=['download','ignore','later'].includes(action);
+      const intent=['install','rollback'].includes(action);
+      const expected=intent?this.state[action==='install'?'downloaded':'previous']:undefined;
+      const currentView=request.basis===this.sent && this.sent===this.revision;
+      if (valid && (!(latest || intent) || currentView) && (!latest || (this.state.available && this.state.latest)) &&
+          (!intent || expected && !this.state.pending))
+        this.run(action,latest?this.state.latest:value,ticket,expected);
+      else {
+        this.ack=ticket;
+        this.state={...this.state,status:'error',error:valid?'STATE_CHANGED':'BAD_ACTION'};
+        this.revision++;
+      }
+    }
+    if (!this.job && now>=this.next && p.settings?.enabled && this.state.autoCheck!==false) {
+      this.next=now+6*60*60*1000;
+      this.run('auto');
+    }
+    if (this.sent===this.revision) return;
+    const rev=this.revision;
+    if (await widget.releaseReport(this.state,this.generation,this.ack,rev)) this.sent=rev;
+    return true; // A renderer round trip took place, even if not acknowledged.
+  }
+}
+
+export async function watch(widget,report,sessionDirectory) {
+  const sidebar=new SidebarReader({root:sessionDirectory});
+  try {
+    const stop=new AbortController();
+    try {await watchPage(widget,report,sidebar,sessionDirectory,stop.signal);} finally {stop.abort();}
+  } finally {
+    sidebar.clear();
+  }
+}
+
+// The renderer is never a source of free-form status text or identities.
+function sessionStatus(p) {
+  const pick=(value,allowed,fallback)=>allowed.includes(value)?value:fallback;
+  return {
+    activeComposerFound:p.activeComposerFound===true,provisionalSidebar:p.provisionalSidebar===true,
+    scopedPinCount:Number.isSafeInteger(p.scopedPinCount) && p.scopedPinCount>=0?Math.min(99,p.scopedPinCount):0,
+    sessionSource:pick(p.sessionSource,['composer','sidebar','url'],'none'),
+    sessionState:pick(p.sessionState,['identified','waiting','conflict','unsupported'],'inactive'),
+    sessionReason:pick(p.sessionReason,['local','waiting','conflict','unsupported','provisional'],'inactive'),
+    rolloutMatched:false,statsLoaded:false
+  };
+}
+async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
+  const releases=new ReleaseController();
+  let confirmed=false,confirmAfter=0,attempts=0;
+  let job=null, lastOverview='', lastAnalysis;
+  let children;
+  const clearChildren=()=>{children?.stop.abort();children=null;};
+  let privacy=checkedPrivacy(widget.config?.privacy);
+  const grants=privacyPulse(runtime);
+  let revoked, retiredGeneration, access=0;
+  let primary=new AbortController();
+  let primarySignal=AbortSignal.any([signal,primary.signal]);
+  function stopBackground() {
+    job?.stop.abort();
+    children?.stop.abort();
+    network?.abort();
+    quotas.clear();
+    sidebar.clear();
+  }
+  // A background task can be the first to see a revocation. Retire its
+  // whole generation immediately, even if the old file later reappears.
+  async function permits(policy,foreground=false) {
+    if (!policy.reviewed || privacy!==policy || revoked || stopRequested()) return false;
+    const stamp=access;
+    const current=await (foreground?grants.read():readPrivacy(runtime));
+    if (stamp!==access || privacy!==policy || revoked || stopRequested()) return false;
+    if (samePrivacy(current,policy)) return true;
+    revoked=current;
+    primary.abort();
+    stopBackground();
+    return false;
+  }
+  const makeCache=policy=>new OverviewCache(runtime,policy,()=>policy.history && permits(policy));
+  let cache=makeCache(privacy);
+  let loaded, privacyGeneration=-1, privacyTicket=0, privacyIntent, privacyResult;
+  let overviewGeneration=-1, seenOverview=0, retiredOverview=0, retiredDetails;
+  function retireRequests(p) {
+    retiredOverview=seenOverview;
+    retiredDetails=p.epoch;
+  }
+  const clearReads=async(closeGrant=true)=>{
+    access++;
+    const old=job;
+    old?.stop.abort();
+    job=null;
+    clearChildren();
+    network?.abort(); network=null; refreshKey='';
+    quotas.clear();
+    sidebar.clear();
+    tail=selected=binding=null;
+    lastRows=lastDTO=lastOverview='';
+    lastAnalysis=lastLedger=undefined;
+    loaded=undefined;
+    await Promise.all([old?.pending,closeGrant && grants.close()]);
+  };
+  async function validateGrants() {
+    if(!privacy.reviewed) return true;
+    // A changed file cannot extend live grants. Mount a fresh, paused page
+    // when the local choice is missing, corrupt or replaced out of band.
+    if(await permits(privacy,true))return true;
+    if(stopRequested())return false;
+    const current=revoked;
+    await Promise.all([clearReads(),cache.close()]);
+    primary=new AbortController();
+    primarySignal=AbortSignal.any([signal,primary.signal]);
+    privacy=checkedPrivacy(current?.reviewed?{blocked:true}:current);
+    revoked=null;
+    widget.config.privacy=privacy;
+    cache=makeCache(privacy);
+    retiredGeneration=widget.generation;
+    if(widget.mount && await widget.mount())report.reloads++;
+    return false;
+  }
+  async function permission(p,next) {
+    if (!p.privacy) return false;
+    // A retried receipt can arrive with a later filter ticket, still tied
+    // to the same pre-clear scan. Discard both, including on stale retries.
+    if (retiredDetails!==undefined) retireRequests(p);
+    // Invalid and stale intents must never fall through to the normal scan
+    // path. They may be delivered alongside an old device or detail request.
+    if (!p.mounted || !widget.privacyReport || p.generation===retiredGeneration ||
+        !Number.isSafeInteger(p.generation) || p.generation<1 || p.generation!==widget.generation) {
+      await delay(100);
+      return true;
+    }
+    if (privacyGeneration!==p.generation) {privacyTicket=0;privacyGeneration=p.generation;}
+    const {ticket}=p.privacy;
+    if (!Number.isSafeInteger(ticket) || ticket<1 || ticket<privacyTicket) {
+      await delay(100);
+      return true;
+    }
+    const intent=JSON.stringify(next);
+    if (ticket===privacyTicket) {
+      // Only a retry of the exact normalized request can reuse its receipt.
+      const result=intent===privacyIntent?privacyResult:'failed';
+      if(!await widget.privacyReport(privacy,p.generation,ticket,result)) await delay(100);
+      return true; // Discard even the overview request accompanying a retried clear.
+    }
+    privacyTicket=ticket;
+    privacyIntent=intent;
+    let outcome='failed';
+    try {
+      if(next===undefined) throw Error('PRIVACY_INVALID');
+      if (next) {
+        await clearReads();
+        const drop=(!privacy.reviewed || privacy.retention!=='memory') && next.retention==='memory';
+        privacy=await savePrivacy(runtime,next,privacy);
+        retireRequests(p);
+        widget.config.privacy=privacy;
+        // Saving a restrictive policy takes precedence over a failed cleanup.
+        const cleared=!drop || await cache.clear().catch(()=>false);
+        await cache.close();
+        cache=makeCache(privacy);
+        const expired=await cache.expireIfNeeded();
+        outcome=cleared && expired?'saved':'cleanup-failed';
+      } else {
+        // center.forget() drops the active request but keeps its increasing
+        // serial. Only a newly opened overview may rebuild a cleared cache.
+        retireRequests(p);
+        // Invalidate the cache epoch immediately and drain the cancelled
+        // scan in parallel. Keep this pulse's descriptor for the final
+        // fresh byte check. Nothing here can modify the policy file.
+        const [,cleared]=await Promise.all([clearReads(false),cache.clear()]);
+        if(cleared) outcome='cleared';
+      }
+    } catch { /* With an intact file the original choices survive a rejected write. */ }
+    if(!await validateGrants())return true;
+    privacyResult=outcome;
+    await widget.privacyReport(privacy,p.generation,ticket,outcome);
+    return true;
+  }
+  function rescan(target,force=false) {
+    const signal=target.stop.signal;
+    target.pending=(loaded??=cache.load()).then(()=>scanOverview({
+      directory:sessionDirectory??sessionRoot(),signal,cache,force
+    })).then(data=>{target.data=data;},()=>{target.data=null;}).finally(()=>{
+      target.next=Date.now()+15000;
+      target.revision++;
+      target.pending=null;
+    });
+  }
+  sidebar.permit=()=>privacy.history && permits(privacy);
+  const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
+  const feed=new PriceFeed(runtime);
+  await feed.load();
+  let book=feed.current, priceRevision=0, refreshKey='', network;
+  signal.addEventListener('abort',()=>job?.stop.abort(),{once:true});
+  let tail=null, selected=null, lastDTO='', retryAt=0, lastReport='', lastPaired=null;
+  let lastRows='', binding, lastError, misses=0, lastLedger;
+  report.pairedSwitches=0;
+  let noAnchorAt=Date.now();
+  try {
+  // A dated header check can discover a revocation during startup.
+  // Initialize every cancellable reader before the first permission check.
+  if(privacy.history) await cache.expireIfNeeded();
+  while (!stopRequested() && widget.cdp.open) {
+    await grants.close(); // also covers early returns to the pulse loop
+    const p=await widget.pulse();
+    const settings=effectiveSettings(checkedSettings(p.settings),privacy);
+    // Stop the old scan before waiting on permission I/O or a settings
+    // receipt. A malformed or replayed ticket must not strand a live job.
+    let nextChoice;
+    if (p.privacy) {
+      try {nextChoice=privacyRequest(p.privacy);} catch { /* send a failed receipt */ }
+    }
+    if (nextChoice!==undefined && p.mounted && widget.privacyReport && p.generation===widget.generation &&
+        Number.isSafeInteger(p.generation) && p.generation>0 && p.generation!==retiredGeneration &&
+        (p.generation!==privacyGeneration || p.privacy.ticket>privacyTicket) &&
+        (p.generation!==overviewGeneration || retiredDetails===undefined || p.epoch>=retiredDetails)) {
+      stopBackground();
+    }
+    // Revoke the old operation before acknowledging a saved setting or remounting.
+    if(!settings.enabled || !p.active || !settings.localStats || !settings.priceUpdates ||
+        p.action || p.privacy || p.overviewHidden) {
+      network?.abort(); network=null; refreshKey='';
+    }
+    if (p.action!=='remove' && p.action!=='safe' && !await validateGrants()) continue;
+    report.switches=Math.max(report.switches,p.transitions);
+    report.settingsSeen=!!(report.settingsSeen || p.settingsSeen);
+    report.composerSeen=!!(report.composerSeen || p.composerSeen);
+    if (p.action==='safe') await enableSafety();
+    if (p.dirty) {
+      try {
+        await saveSettings(runtime,p.settings);
+        report.settings='saved';
+      } catch {
+        report.settings='save-error';
+      }
+      await widget.settingsSaved(p.dirty,report.settings==='saved');
+      lastDTO='';
+      lastRows='';
+    }
+    if (p.action==='remove' || p.action==='safe' || stopRequested()) return;
+    if (p.mounted) {
+      noAnchorAt=Date.now();
+    } else if (Date.now()-noAnchorAt>90000) { throw Error('NO_KNOWN_ANCHOR'); }
+    if (Number.isSafeInteger(widget.generation) && p.generation!==widget.generation) {
+      await clearReads();
+      await delay(100);
+      continue;
+    }
+    if (overviewGeneration!==p.generation) {
+      overviewGeneration=p.generation;
+      seenOverview=retiredOverview=0;
+      retiredDetails=undefined;
+    }
+    if (retiredDetails!==undefined && (!Number.isSafeInteger(p.epoch) || p.epoch<retiredDetails)) {
+      await delay(100);
+      continue;
+    }
+    if (Number.isSafeInteger(p.overview?.ticket)) seenOverview=Math.max(seenOverview,p.overview.ticket);
+    // A same-pulse hot reload must never discard a pending clear or a
+    // restrictive save. A language change may already have remounted.
+    const handled=await permission(p,nextChoice);
+    if (handled && p.generation!==widget.generation) continue;
+    if (await consume(reload) || p.action==='reload') {
+      await clearReads();
+      if (!await validateGrants()) continue;
+      if (await widget.mount()) report.reloads++;
+      continue;
+    }
+    if (handled) continue;
+    const sentRelease=privacy.reviewed && await releases.step(widget,p);
+    if ((p.dirty || sentRelease) && !await validateGrants()) continue;
+    const active=settings.enabled && p.active;
+    const current=p.generation+'/'+p.epoch;
+    const scan=Number.isSafeInteger(p.overview?.scan) && p.overview.scan>0?p.overview.scan:p.overview?.ticket;
+    const req=active && !p.overviewHidden && settings.localStats &&
+      (p.overview?.scope==='thread' || privacy.history && p.overview?.scope==='device') &&
+      Number.isSafeInteger(p.overview?.ticket) && p.overview.ticket>retiredOverview && scan>retiredOverview?p.overview:null;
+    const session=req?current+'/'+req.scope+'/'+scan:'';
+    const token=req?session+'/'+req.ticket:'';
+    // Only the visible overview can initiate a request. The page has no say
+    // in either URL or the contents of an HTTP request. Never await the web
+    // in the heartbeat loop. Reprice the same rows when a new tariff arrives.
+    if (settings.priceUpdates && req) {
+      const manual=Number.isSafeInteger(req.reprice) && req.reprice>0?req.reprice:0;
+      const key=session+'/'+manual;
+      const action=key+'/'+settings.currency;
+      if (refreshKey!==action) {
+        network??=new AbortController();
+        const force=manual>0 && !refreshKey.startsWith(key+'/');
+        refreshKey=action;
+        void feed.refresh({currency:settings.currency,force,signal:AbortSignal.any([signal,network.signal])});
+      }
+    } else {
+      network?.abort(); network=null; refreshKey='';
+    }
+    if (book!==feed.current) { book=feed.current; priceRevision++; }
+    // Only public source labels and normalized failure codes belong in Status.
+    report.pricing={price:book.source,fx:book.fxSource,priceIssue:book.priceIssue??null,fxIssue:book.fxIssue??null};
+    const pendingPrice=feed.pending,priceRetry=feed.retryAt(settings.currency);
+    const valuation=priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
+    const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
+    const id=active && showPrimary && uuid.test(p.id)?p.id:null;
+    // The overview and its detail tab share one scan while visible. A filter
+    // change only reprojects. Never initiate a history scan for a popover.
+    const detail=id && !p.overviewHidden && settings.localStats && p.statsQuery && !p.overview &&
+      (retiredDetails===undefined || p.epoch!==retiredDetails);
+    const includeAgents=settings.includeAgents && req?.includeAgents!==false;
+    const needTree=includeAgents && id && (detail || req?.scope==='thread');
+    const needsScan=req?.scope==='device' || needTree;
+    if (job && (!needsScan || job.current!==current || job.id!==id ||
+        req && (req.force===true || job.scope===req.scope) && job.session!==session)) {
+      job.stop.abort();job=null;
+    }
+    if (needsScan) {
+      if (!job) {
+        job={current,id,stop:new AbortController(),revision:0};
+        rescan(job,req?.force===true);
+      } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
+      if (req) { job.session=session; job.scope=req.scope; }
+    }
+    const details=privacy.content && settings.context && settings.usage;
+    const childRefs=privacy.history && !details && settings.speed && settings.usage;
+    const summary=p.speedChildren===true;
+    const eligible=summary?settings.speed && settings.usage:details;
+    const ticket=privacy.history && eligible && id && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
+    if (!ticket || children?.ticket!==ticket || children.summary!==summary) clearChildren();
+    // A → B → A or a replaced editor may be observed entirely between two polls.
+    // Never carry a previous tail, cooldown or pending UI commit into that binding.
+    if (id!==selected || binding!==current || tail && (tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
+      clearChildren();
+      tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current;
+      sidebar.clear();
+    }
+    Object.assign(report,sessionStatus(p));
+    report.anchor=p.kind;
+    report.phase=p.mounted?'mounted':'looking';
+    report.sidebarMounted=p.sidebarMounted===true;
+    report.composerMounted=p.composerMounted===true;
+    if (p.mounted && !confirmed && report.connected && report.ownerVerified &&
+        dirname(runtime)!==root && attempts<3 && Date.now()>=confirmAfter) {
+      attempts++;
+      try {
+        await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION);
+        confirmed=true;
+        delete report.confirmError;
+      } catch (e) {
+        report.confirmError=reason(e);
+        confirmAfter=Date.now()+15_000;
+      }
+      if(!await validateGrants()) continue;
+    }
+    report.data=active?'no-id':'paused';
+    let snapshot=null, firstChildren, sentPrimary=false;
+    if (id) {
+      try {
+        if (!tail && Date.now()>=retryAt) {
+          const path=await findRollout(id,sessionDirectory,primarySignal);
+          // Walking a large session tree can outlive a grant. Recheck before
+          // opening the selected file, including after a composer rebind.
+          if (!await validateGrants()) continue;
+          tail=new Tail(path,id,{details,childRefs,compaction:settings.compaction,
+            modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed});
+        }
+        if (tail) {
+          snapshot=await tail.refresh(undefined,null,primarySignal);
+          misses=0;
+        }
+        report.data=snapshot?(snapshot.paired?'paired':'snapshot'):tail?'loading':lastError;
+      } catch (e) {
+        // A renderer failure while revoking a grant is not a recoverable
+        // rollout error. Never continue this pulse with the old snapshot.
+        if (!privacy.reviewed) throw e;
+        report.data=lastError=reason(e);
+        tail=null; lastLedger=null;
+        // Wait briefly for the first flush, then back off on a persistently absent log.
+        retryAt=Date.now()+(lastError==='NO_LOG'?Math.min(10000,800*2**Math.min(misses++,4)):10000);
+      }
+      // An unchanged tail may still be re-sent after a renderer reset, a
+      // price change or completion of a background scan.
+      if (!await validateGrants()) continue;
+      // The page can signal visibility, never which files to read. A background
+      // pass is scoped to this opening and this ledger, including log rotation.
+      if (children && children.ledger!==tail?.ledger) clearChildren();
+      if (privacy.history && snapshot && settings.speed && settings.usage && tail.ledger.childRefs?.size)
+        snapshot.childCount=tail.ledger.childRefs.size;
+      if (ticket && snapshot && tail.ledger.childRefs?.size) {
+        // A changed set of references or price book invalidates every sum.
+        // Compare only the bounded selection and count; no IDs cross the bridge.
+        const refs=[...tail.ledger.childRefs.values()];
+        const version=JSON.stringify([refs.length,refs.slice(-12),priceRevision]);
+        if (children && children.version!==version) clearChildren();
+        if (!children) {
+          const stop=new AbortController();
+          const reader=new ChildReader({parentId:id,directory:sessionDirectory,speed:settings.speed,summary,
+            signal:AbortSignal.any([stop.signal,signal]),permit:()=>privacy.history && permits(privacy)});
+          children={reader,stop,ticket,summary,version,ledger:tail.ledger,busy:null,result:null};
+        }
+        const state=children;
+        if (!state.busy) {
+          state.busy=state.reader.refresh(refs,settings.localStats?book:null).then(result=>{state.result=result;},
+            ()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
+        }
+        if (!state.result) firstChildren=state.busy;
+        if (summary) snapshot.speedChildren=true;
+        snapshot.children=state.result || {rows:[],omitted:0,pending:true};
+        snapshot.childTicket=ticket;
+      }
+      // The live ledger owns the selected thread, even if it is itself a
+      // child. Attach only strict descendants and never alter its own facts.
+      if (needTree && job.revision && job.treeRevision!==job.revision) {
+        job.tree=descendants(job.data,id);
+        job.treeRevision=job.revision;
+      }
+      const tree=needTree?job.tree:null;
+      const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited?'partial':'ready';
+      // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
+      const key=snapshot?JSON.stringify([tail.offset,p.statsQuery,detail && new Date().toDateString(),
+        detail && agentStatus,detail && job?.revision,settings.speedMode,
+        settings.scope,priceRevision,ticket,snapshot.speedChildren,snapshot.children]):'empty';
+      if (stopRequested()) return;
+      if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData)) {
+        let detailAnalysis;
+        if (snapshot && detail && tail.ledger.analysis) {
+          const a=tail.ledger.analysis;
+          detailAnalysis={...a,memo:null,agentStatus,responses:tree?a.responses.concat(tree.responses):a.responses};
+          snapshot.localStats=summarize(detailAnalysis,tail.ledger.modules,p.statsQuery);
+        }
+        if (!await widget.update(id,priceSnapshot(snapshot,tail?.ledger,settings,book,detailAnalysis),settings,p.epoch)) {
+          binding=null;
+          await delay(100);
+          continue;
+        }
+        sentPrimary=true;
+        lastDTO=key;
+        lastLedger=tail?.ledger;
+        if (snapshot?.localStats) report.localStatsSeen=true;
+        if (settings.modelCache && snapshot?.modelCache) {
+          report.modelCacheSeen=true;
+          if (snapshot.modelCache.changeCount>0) report.modelChangeSeen=true;
+        }
+        if (settings.compaction && snapshot?.compaction) {
+          report.compactionSeen=true;
+          if (snapshot.compaction.count>0) report.compactionEventSeen=true;
+        }
+        if (settings.speed && snapshot?.insights?.request) report.requestOutputSeen=true;
+        if (settings.speed && snapshot?.insights?.history.count) report.modelSpeedSeen=true;
+        if (settings.speed && snapshot?.speed?.latest) report.speedSeen=true;
+        if (settings.speed && settings.speedMode==='dynamic' && snapshot?.speed?.current) report.dynamicSpeedSeen=true;
+        if (settings.context && snapshot?.context) report.contextSeen=true;
+        if (settings.context && snapshot?.context && snapshot.paired) {
+          if (lastPaired && lastPaired!==id) report.pairedSwitches++;
+          lastPaired=id;
+        }
+      }
+      report.rolloutMatched=!!tail?.ledger.bound;
+      report.statsLoaded=!!(snapshot && (snapshot.context || snapshot.last || snapshot.thread || snapshot.speed?.latest ||
+        snapshot.speed?.current || snapshot.localStats?.total.count || snapshot.compaction?.markers || snapshot.modelCache?.responses ||
+        snapshot.modelCache?.settings.length || snapshot.windows?.length));
+    }
+    if (stopRequested()) return;
+    const readSide=active && settings.sidebar && settings.sidebarModel && Array.isArray(p.sideIds) && p.sideIds.length===1;
+    // A renderer round trip can outlive the primary read's grant.
+    if ((!id || sentPrimary) && (req || readSide || p.quotaRequest) && !await validateGrants()) continue;
+    if (!req) {lastOverview='';lastAnalysis=undefined;}
+    const windows=settings.quota?snapshot?.windows:undefined;
+    const quotaJob=quotas.step(p,settings,current,windows,widget);
+    const cycle=req?.period==='cycle'?JSON.stringify(windows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
+    const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
+    const query=req && {...req,includeAgents};
+    let sentOverview=false;
+    if (req?.scope==='device') {
+      const key=reportKey+'/'+job.revision;
+      if (job.revision && lastOverview!==key) {
+        const data=job.data && currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,windows);
+        await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
+        sentOverview=true;
+        lastOverview=key;
+      }
+    } else if (req?.scope==='thread' && (!needTree || job.revision)) {
+      const now=Date.now();
+      const tick=['24h','cycle'].includes(req.period)?Math.floor(now/15000):new Date(now).toDateString();
+      const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0);
+      if ((lastOverview!==key || lastAnalysis!==tail?.ledger.analysis) && (!tail || tail.caughtUp)) {
+        const main=tail?.ledger?.analysis;
+        const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
+        const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
+        const data=currentOverview(selected,now,book.threshold,query,windows);
+        await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
+        sentOverview=true;
+        lastOverview=key;lastAnalysis=tail?.ledger.analysis;
+      }
+    }
+    const pendingScan=job?.pending;
+    // Outside the overview, only the requested sidebar row is eligible.
+    if (readSide) {
+      if (sentOverview && !await validateGrants()) continue;
+      const rows=sidebar.poll(p.sideIds,id,snapshot);
+      const nextRows=JSON.stringify(rows);
+      if ((lastRows!==nextRows || p.needSide) && await widget.updateSidebar(rows,settings,p.epoch)) lastRows=nextRows;
+    } else {
+      sidebar.clear();
+      lastRows='';
+    }
+    await grants.close();
+    const next=JSON.stringify(report);
+    if (lastReport!==next) { await save(report); lastReport=next; }
+    // Yield between large chunks without waiting a full idle poll each time.
+    const timeout=tail && !tail.caughtUp ? 100 : 900;
+    const idle=widget.waitForOverview?.(p.overview,timeout)??delay(timeout);
+    await (pendingScan || firstChildren || quotaJob?Promise.race([idle,pendingScan,firstChildren,quotaJob].filter(Boolean)):idle);
+  }
+  if (!stopRequested()) throw Error('DISCONNECTED');
+  } finally {
+    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear();
+    await Promise.all([cache.close(),grants.close()]);
+  }
+}
+// The renderer socket can close several seconds before the desktop process.
+export async function desktopExited(error,report,owner,probe=windows,wait=delay) {
+  if (!report.connected || !report.ownerVerified || !Number.isInteger(owner) || owner<1 ||
+      !['DISCONNECTED','CDP_COMMAND','COMMAND_TIMEOUT'].includes(reason(error))) return false;
+  try {
+    for (const ms of [300,1000,2000]) {
+      await wait(ms);
+      const result=await probe('alive',['-OwnerId',owner]);
+      if (result.running===false) return true;
+      if (result.running!==true) return false;
+    }
+  } catch { /* Keep the original warning when ownership cannot be checked. */ }
+  return false;
+}
+// A version number is diagnostic only. An ordinary launch is safe only if
+// preflight rejected the host before any activation request was dispatched.
+export async function launchDesktop(report,silent,probe=windows,persist=save,cancelled=stopRequested) {
+  let host;
+  try {
+    host=await probe('preflight');
+  } catch (error) {
+    if (!silent || report.method!=='activate' || reason(error)!=='UNSUPPORTED_HOST' || cancelled()) throw error;
+    try {
+      const result=await probe('plain');
+      report.fallback=result.plain===true?'ordinary':'failed';
+    } catch (failure) {
+      report.fallback='failed';
+      report.fallbackError=reason(failure);
+    }
+    throw error;
+  }
+  if (host.ready!==true || !host.capabilities?.activate) throw Error('PREFLIGHT_FAILED');
+  report.build=host.version;
+  report.fileVersion=host.fileVersion;
+  if (report.method==='alias' && !host.capabilities.alias) throw Error('ALIAS_NOT_VERIFIED');
+  if (cancelled()) throw Error('STOPPED');
+  report.phase='activating';
+  await persist(report);
+  if (cancelled()) throw Error('STOPPED');
+  report.debugMayRemain=true;
+  const session=await probe(report.method);
+  report.build=session.version;
+  report.fileVersion=session.fileVersion;
+  return session;
+}
+async function start(method,silent) {
+  await initRuntime();
+  if (stopRequested()) throw Error('SAFE_MODE');
+  const report={phase:'preflight',adapter:VERSION,adapterPid:process.pid,overviewRanges:true,method,ownerVerified:false,connected:false,composerSeen:false,
+    requestOutputSeen:false,modelSpeedSeen:false,localStatsSeen:false,
+    settingsSeen:false,contextSeen:false,speedSeen:false,dynamicSpeedSeen:false,
+    compactionSeen:false,compactionEventSeen:false,modelCacheSeen:false,modelChangeSeen:false,
+    switches:0,reloads:0,removed:false};
+  const {createLease,releaseLease}=await import('./version-store.mjs');
+  let mine;
+  try {mine=await createLease(lock);}
+  catch {throw Error('ALREADY_ACTIVE_OR_STALE_LOCK');}
+  let connection,widget,session;
+  try {
+    await consume(reload);
+    await save(report);
+    // Validate before launching. Keep the exact validated snapshot for the
+    // first mount only. Reloads and language changes reread the current files.
+    let initialAssets=await readAssets();
+    const config=await readSettings(runtime);
+    if (config.blocked) report.settings='blocked';
+    session=await launchDesktop(report,silent);
+    report.phase='waiting'; await save(report);
+    connection=await attach(session,report);
+    report.phase='attaching';
+    widget=new IsolatedWidget(connection,{...config,privacy:await readPrivacy(runtime),build:session.version});
+    await widget.attach();
+    report.connected=true;
+    report.phase='mounting';
+    if (!stopRequested()) {
+      await widget.mount(initialAssets);
+      initialAssets=null;
+      await widget.watchDocuments(
+        ()=>watch(widget,report),
+        ()=>verifyReload(session,connection),
+        async prior=>{
+          const next=await readSettings(runtime);
+          const privacy=reloadedPrivacy(prior.privacy,await readPrivacy(runtime));
+          report.reloads++;
+          return {...next,privacy,build:session.version};
+        },stopRequested);
+    }
+  } catch (e) {
+    if (await desktopExited(e,report,session?.owner)) {
+      report.connected=false;
+      report.debugMayRemain=false;
+      report.stopReason='DESKTOP_EXITED';
+      return;
+    }
+    report.failedAt=report.phase;
+    report.error=reason(e);
+    throw e;
+  } finally {
+    if (widget?.context && connection?.open) {
+      try { report.removed=await widget.remove(); } catch { /* renderer lease */ }
+    }
+    connection?.close();
+    report.connected=false;
+    report.phase=report.error?'stopped-with-error':'stopped';
+    try { await save(report); } finally { await releaseLease(mine); }
+    out(report);
+  }
+}
+async function control(mode) {
+  await initRuntime();
+  if (mode==='status') {
+    const config=await readSettings(runtime);
+    out({version:VERSION,safeMode:existsSync(safe),lockPresent:existsSync(lock),
+      settings:config.blocked?'blocked':config.settings,last:await status()});
+    return;
+  }
+  if (mode==='reload') {
+    if (!existsSync(lock) || existsSync(safe)) throw Error('NOT_ACTIVE');
+    await writeFile(reload,'',{flag:'a'}); console.log(say('已请求重载本地组件。','Local component reload requested.')); return;
+  }
+  if (mode==='recover' || mode==='uninstall') {
+    await enableSafety();
+    for(let n=0;n<40 && existsSync(lock);n++) await delay(250);
+    out(await status());
+    console.log(existsSync(lock)?say('安全模式已开启，尚未收到移除确认。','Safe mode is on. Waiting for confirmation of removal.'):
+      say('安全模式已开启，适配器未在运行。','Safe mode is on. The adapter is stopped.'));
+    console.log(note());
+    if (mode==='uninstall') out(await windows('unlink'));
+    return;
+  }
+  if (mode==='enable') {
+    await windows('preflight'); // clear stale lock only after a clean desktop shutdown
+    const {inspectLease,releaseLease}=await import('./version-store.mjs');
+    const prior=await inspectLease(lock);
+    if (prior) {
+      const active=await windows('alive',['-OwnerId',prior.pid]);
+      if (active.running!==false) throw Error('ADAPTER_RUNNING');
+      await releaseLease(prior,true);
+    }
+    await consume(safe); await consume(reload);
+    console.log(say('已解除安全模式。未启动客户端。','Safe mode is off. The app has not been started.'));return;
+  }
+  throw Error('BAD_MODE');
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) try {
+  for (const s of ['SIGINT','SIGTERM','SIGBREAK']) process.on(s,()=>{stopping=true;});
+  const mode=process.argv[2]||'inspect';
+  cliLanguage=(await readPrivacy(runtime)).language;
+  const [major,minor]=process.versions.node.split('.').map(Number);
+  if (major<22 || (major===22 && minor<15)) throw Error('NEED_NODE_22');
+  if (mode==='inspect') await inspect();
+  else if (mode==='data') await telemetry(process.argv[3]);
+  else if (mode==='link') out(await windows('link'));
+  else if (mode==='start' || mode==='alias') { console.log(note()); await start(mode==='start'?'activate':'alias',process.argv[3]==='--silent'); }
+  else await control(mode);
+} catch(e) {
+  console.error('DexGraft · '+reason(e));
+  if (reason(e)==='DESKTOP_RUNNING') console.error(say('检测到客户端仍在运行，已跳过启动。','The desktop app is already running. Launch skipped.'));
+  if (reason(e)==='SAFE_MODE') console.error(say('安全模式已开启。请完全退出客户端和托盘，再从维护中心解除。源码版可运行 node src/runner.mjs enable。',
+    'Quit the app and tray process, then exit safe mode in Maintenance. For a source checkout, run node src/runner.mjs enable.'));
+  process.exitCode=2;
+  // Only local setup issues need a dialog. Host updates, attachment failures
+  // and disconnections stay in status.json, including future error codes.
+  if (process.argv[3]==='--silent' && ['start','alias'].includes(process.argv[2]) &&
+      ['NEED_NODE_22','SAFE_MODE','ALREADY_ACTIVE_OR_STALE_LOCK','USE_STANDARD_USER'].includes(reason(e))) {
+    try {
+      await run(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',
+        join(root,'src','silent.ps1'),'-Reason',reason(e)],{windowsHide:true});
+    } catch {
+      process.exitCode=1; // Ask the VBS wrapper to show the fallback message.
+    }
+  }
+}
+

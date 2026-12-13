@@ -1,0 +1,34 @@
+# Local state, evidence and lab output
+.runtime/
+evidence/
+backups/
+staging/
+work/
+tests/r1-lab-*/
+NativeLab-*/
+node_modules/
+*.log
+*.jsonl
+*.sqlite*
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+*.ppk
+
+# Installed copies and generated distribution artifacts
+/runtime/
+/versions/
+/current.json
+/powertools.json
+/installed.flag
+/dist/
+/build/
+*.exe
+*.zip
+*.ptgz
+*.sig
+powertools-manifest.json

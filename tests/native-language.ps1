@@ -1,0 +1,120 @@
+# Isolated WinForms layout checks. The test harness has no controller, install
+# or client implementation. No windows are shown or user directories opened.
+$ErrorActionPreference='Stop'
+$source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native'))
+$work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
+if ([IO.Path]::GetFileName($work.TrimEnd('\')) -ne 'work') {throw 'Run from an isolated work/<source>/tests directory'}
+for ($d=[IO.DirectoryInfo]::new($work);$null -ne $d;$d=$d.Parent) {
+    if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link'}
+}
+$lab=Join-Path $work ('LanguageLab-'+[guid]::NewGuid().ToString('N').Substring(0,12))
+[void](New-Item -ItemType Directory -Path $lab)
+$center=[IO.File]::ReadAllText((Join-Path $source 'Center.cs'))
+$center=$center.Replace('class Center:Form','partial class Center:Form')
+# The form reads its display scale in production. Here the harness supplies
+# each scale explicitly and excludes the entire shortcut detector.
+$center=$center -replace '(?s)   using\(var g=Graphics\.FromHwnd.+?\n   \}', '   zoom=TestScale;'
+$center=$center -replace '(?s) void Detect\(\)\{.+?\n \}\r?\n void StartInstall',' void Detect(){throw new Exception("NO_PROBE");} void StartInstall'
+if ($center -match 'Process\.Start|ProcessStartInfo|GetTempPath|Graphics.FromHwnd') {throw 'Live boundary detected'}
+[IO.File]::WriteAllText((Join-Path $lab 'Center.cs'),$center,[Text.UTF8Encoding]::new($true))
+$test=@'
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Text.RegularExpressions;
+using Data=System.Collections.Generic.Dictionary<string,object>;
+namespace Powertools {
+static partial class App {
+ public static string Me=System.Reflection.Assembly.GetExecutingAssembly().Location;
+ public static string Here=Path.GetDirectoryName(Me),Target=Here;
+ public static string Revision {get{return T("v1.0.0-beta   ·   公开测试","v1.0.0-beta   ·   Public beta");}}
+ public static string Get(this Data d,string k){object v;return d.TryGetValue(k,out v)?v.ToString():"";}
+ public static bool Yes(this Data d,string k){return Get(d,k)=="True";}
+ static Exception Deny(){return new Exception("LIVE_BOUNDARY");}
+ static void Plain(string s){throw Deny();}static void Guard(string s){throw Deny();}
+ public static bool Same(string a,string b){throw Deny();}
+ public static void Error(Exception e){throw Deny();}
+ public static string Explain(string code){throw Deny();}
+ public static void Open(string path,string arg){throw Deny();}
+ public static Data Call(string path,string mode,params string[] args){throw Deny();}
+ public static string Install(bool a,bool b,string c){throw Deny();}
+ public static string ExistingSetup(){throw Deny();}
+ public static string RecoverSwitch(){throw Deny();}
+ public static void SwitchInstall(string s){throw Deny();}
+ public static void Remove(bool b){throw Deny();}
+}
+partial class Center {
+ static float TestScale;
+ static int checks;
+ static void Require(bool condition,string reason){
+   checks++;if(!condition)throw new Exception("Scale "+TestScale+" "+reason);
+ }
+ void ValidateView(){
+   var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
+   Require(labels.Any(s=>s.Contains("v1.0.0-beta")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
+   Require(labels.Any(s=>s.Contains(App.T("未签名","Unsigned"))&&s.Contains(App.T("生产更新","Production updates"))&&s.Contains(App.T("真机验收","acceptance testing"))),"beta scope");
+   foreach(Control c in Controls){
+     Require(c.Left>=0&&c.Top>=0&&c.Right<=ClientSize.Width&&c.Bottom<=ClientSize.Height,"bounds: "+c.Text);
+     if(c is Button||c is CheckBox||c is TextBox){
+       Require(!String.IsNullOrWhiteSpace(c.AccessibilityObject.Name),"accessibility: "+c.Text);
+       Require(c.TabStop,"keyboard: "+c.Text);
+     }
+     if(c is TextBox||c.Text=="")continue;
+     if(App.English&&c!=language)Require(!Regex.IsMatch(c.Text,@"[\u3400-\u9fff]"),"untranslated: "+c.Text);
+     int width=c.Width-(c is CheckBox?D(24):c is Button?D(10):0);
+     var flags=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+     Size used=TextRenderer.MeasureText(c.Text,c.Font,new Size(width,10000),flags);
+     Require(used.Width<=width&&used.Height<=c.Height,"clipped: "+c.Text+" "+used+" in "+c.Size);
+   }
+ }
+ void TestSwitch(){
+   if(reuse!=null){reuse.Checked=true;login.Checked=true;}
+   if(import!=null){import.Checked=true;start.Checked=true;old.Text="X:\\Lab folder\\"+new string('a',150);}
+   var msg=new Message();
+   busy=true;
+   Require(ProcessCmdKey(ref msg,Keys.Control|Keys.L)&&!App.English,"busy language changed");
+   busy=false;
+   ValidateView();
+   foreach(bool en in new[]{true,false}){
+     Require(ProcessCmdKey(ref msg,Keys.Control|Keys.L)&&App.English==en,"Ctrl+L");
+     Require(!language.IsDisposed&&language.AccessibleName.Contains("Ctrl+L"),"language button");
+     Require(reuse==null||(reuse.Checked&&login.Checked),"shortcut choices");
+     Require(import==null||(import.Checked&&start.Checked&&old.Text.EndsWith(new string('a',150))),"import choices");
+     ValidateView();
+     if(!setup){
+       ShowState(new Data{{"active","0.15.0"},{"pending","0.16.0-rc.3"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       ValidateView();
+       ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
+       ValidateView();
+       ShowState(new Data{{"stale",true},{"reuse",true},{"login",true}});
+       ValidateView();
+     }
+   }
+ }
+ [STAThread] public static int Main(){
+   try{
+     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+     foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
+       TestScale=scale;
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","recover"}){
+         bool setup=mode!="maintenance";
+         using(var view=new Center(setup,true,false,mode=="current"||mode=="upgrade"||mode=="recover"?mode:"")){
+           view.PerformLayout();view.TestSwitch();
+         }
+       }
+     }
+     Console.WriteLine("PASS native bilingual layout, Ctrl+L, accessibility names, draft preservation: 5 views x 5 scales, "+checks+" assertions.");
+     return 0;
+   }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+ }
+}
+}
+'@
+[IO.File]::WriteAllText((Join-Path $lab 'Test.cs'),$test,[Text.UTF8Encoding]::new($true))
+$exe=Join-Path $lab 'LanguageLab.exe'
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /define:SETUP /define:DEXGRAFT_REVIEW /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Accessibility.dll "/out:$exe" (Join-Path $source 'Language.cs') (Join-Path $lab 'Center.cs') (Join-Path $lab 'Test.cs')
+if ($LASTEXITCODE) {throw 'Compilation failed'}
+& $exe
+if ($LASTEXITCODE) {throw "Native language lab failed in $lab"}

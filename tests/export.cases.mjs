@@ -1,0 +1,146 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {Script} from 'node:vm';
+
+// Exercise exactly the browser source in an empty world without document, Node or a network API.
+async function encoder() {
+  const source=await readFile(new URL('../src/export-ui.js',import.meta.url),'utf8');
+  return new Script(source+'\nmakeExport').runInNewContext({});
+}
+
+// Parse quoted cells including CRLF within labels, independently of the production encoder.
+function parseCSV(text) {
+  assert.equal(text[0],'\ufeff');
+  const rows=[];
+  let row=[], field='', quoted=false;
+  for (let n=1;n<text.length;n++) {
+    const c=text[n];
+    if (quoted) {
+      if (c!=='"') field+=c;
+      else if (text[n+1]==='"') {field+='"'; n++;}
+      else quoted=false;
+    } else if (c==='"') {
+      assert.equal(field,''); quoted=true;
+    } else if (c===',' || c==='\r') {
+      row.push(field); field='';
+      if (c==='\r') {
+        assert.equal(text[++n],'\n');
+        rows.push(row); row=[];
+      }
+    } else field+=c;
+  }
+  assert(!quoted && !field && !row.length);
+  const [headers,...lines]=rows;
+  assert.equal(new Set(headers).size,headers.length);
+  return {headers,rows:lines.map(line=>{
+    assert.equal(line.length,headers.length);
+    return Object.fromEntries(headers.map((k,i)=>[k,line[i]]));
+  })};
+}
+const total={count:2,input:10000,cached:1800,nonCached:8200,output:1200,reasoning:120,base:10000,
+  comparable:2,hitPct:18,compactions:1,samples:1,rate:40,peak:40,model:'新模型',ms:30000,speedOutput:1200};
+const data={zone:'Asia/Hong_Kong',today:'2026-12-12',from:'2026-12-01',to:'2026-12-12',grain:'week',
+  query:{from:'2026-12-01',to:'',model:'新模型',effort:'?',project:'other'},
+  conflicts:3,excluded:4,unplaced:5,unassigned:6,omitted:7,groupsOmitted:8,child:true,branch:false,
+  total,periods:[{...total,period:'2026-11-30',partial:false,covered:true},
+    {...total,count:null,period:'2026-12-07',partial:true,covered:false,input:null,hitPct:null,rate:null}],
+  groups:[{...total,effort:null}]};
+
+test('export preview snapshot preserves all reported metrics, coverage, local filters and omissions in both formats',async()=>{
+  const make=await encoder();
+  const before=JSON.stringify(data), json=make(data,'json'), csv=make(data,'csv');
+  assert.equal(JSON.stringify(data),before);
+  const {统计:rows,...meta}=JSON.parse(json.text);
+  const parsed=parseCSV(csv.text);
+  assert.equal(json.rows,4);
+  assert.equal(csv.rows,json.rows);
+  assert.equal(parsed.rows.length,json.rows);
+  assert.deepEqual([...json.fields],parsed.headers);
+  assert.deepEqual([...csv.fields],parsed.headers);
+  assert.deepEqual(rows.map(r=>r.类别),['合计','周期','周期','模型与档位']);
+  assert.deepEqual([rows[0].响应数,rows[0].可比输入,rows[0].缓存输入,rows[0].未缓存输入,rows[0]['命中率（%）']],
+    [2,10000,1800,8200,18]);
+  assert.deepEqual([rows[0].整轮样本数,rows[0].整轮输出,rows[0]['整轮耗时（ms）'],rows[0]['整轮均速（tok/s）']],
+    [1,1200,30000,40]);
+  assert.deepEqual([rows[1].周期起日,rows[2].已覆盖,rows[2].周期未完整,rows[2].输入],['2026-11-30',false,true,null]);
+  assert.deepEqual([meta.时区,meta.范围起日,meta.范围止日,meta.粒度,meta.模型筛选,meta.档位筛选,meta.目录筛选],
+    ['Asia/Hong_Kong','2026-12-01','2026-12-12','周','新模型','未知','其他目录']);
+  assert.deepEqual([meta.冲突数,meta.已排除数,meta.缺时间数,meta.未归属轮数,meta.省略早期周期数,meta.省略分布行数],
+    [3,4,5,6,7,8]);
+  for(const [index,row] of rows.entries()) {
+    const all={...row,...meta};
+    assert.deepEqual(Object.keys(all),parsed.headers);
+    for(const [name,v] of Object.entries(all)) assert.equal(parsed.rows[index][name],String(v??''));
+  }
+});
+
+test('export neutralizes spreadsheet formulas after whitespace and tabs and round-trips quoted Chinese text',async()=>{
+  const make=await encoder();
+  const dangerous=['=1+2','  +3',' -9','@value','\tword',' \t +1','\ncmd','\r\n =10','\u00a0\u200b=SUM(1,2)','＝A1'];
+  const labels=[...dangerous,'模型, "例"\r\n第二行','中文-正常','a+b'];
+  const d={...data,periods:[],query:{...data.query,model:'  =4',effort:'\t@a'},
+    groups:labels.map(model=>({...total,model,effort:model}))};
+  const json=JSON.parse(make(d,'json').text);
+  const {rows}=parseCSV(make(d,'csv').text);
+  assert.equal(rows[0].模型筛选,"'  =4");
+  assert.equal(rows[0].档位筛选,"'\t@a");
+  for(const [i,name] of labels.entries()) {
+    const expected=dangerous.includes(name)?"'"+name:name;
+    assert.equal(json.统计[i+1].模型,name);
+    assert.equal(rows[i+1].模型,expected);
+    assert.equal(rows[i+1].档位,expected);
+  }
+});
+
+test('export never serializes unrelated keys, nested objects, menu values, raw IDs or paths',async()=>{
+  const make=await encoder();
+  const bad={thread_id:'PRIVATE',response_id:'PRIVATE',cwd:'PRIVATE',windows:['PRIVATE'],message:'PRIVATE'};
+  const d={...data,...bad,query:{...bad,project:'PRIVATE',effort:bad},models:['PRIVATE'],efforts:['PRIVATE'],
+    total:{...total,...bad,model:bad,input:'PRIVATE',output:Infinity},
+    periods:[{...bad,period:'PRIVATE',count:bad}],groups:[{...bad,model:bad,effort:bad}]};
+  for(const format of ['json','csv']) {
+    const {text}=make(d,format);
+    assert.doesNotMatch(text,/PRIVATE|thread_id|response_id|cwd|windows|message|Infinity|object Object/);
+  }
+  assert.throws(()=>make(d,'html'));
+});
+
+test('export keeps empty aggregates and genuine zeros distinct from unavailable metrics without a mutable snapshot reference',async()=>{
+  const make=await encoder();
+  const d={...data,periods:[],groups:[],query:{},total:{count:0,output:0,reasoning:null,samples:null,compactions:null}};
+  const json=make(d,'json'), csv=make(d,'csv');
+  d.total.count=77;
+  d.query.model='changed';
+  assert.equal(json.rows,1);
+  assert.equal(csv.rows,1);
+  const aggregate=JSON.parse(json.text).统计[0];
+  assert.equal(aggregate.输出,0);
+  assert.equal(aggregate.其中推理,null);
+  assert.equal(aggregate.已确认压缩,null);
+  assert.equal(aggregate.整轮样本数,null);
+  const first=parseCSV(csv.text).rows[0];
+  assert.equal(first.响应数,'0');
+  assert.equal(first.其中推理,'');
+  assert.equal(first.模型筛选,'全部');
+});
+
+test('agent exports label verified subtotals, omissions and USD coverage, without private agent keys',async()=>{
+  const make=await encoder();
+  const primary={count:1,input:6000,output:800};
+  const descendants={count:1,input:4000,output:400,agent:'PRIVATE',owner:'PRIVATE'};
+  const d={...data,agentStatus:'partial',primary,descendants,agentCount:1,agents:[descendants]};
+  const quote={count:1,priced:1,usd:.03,agent:'PRIVATE'};
+  const pricing={detail:{count:2,priced:2,usd:.06},detailPrimary:quote,detailDescendants:quote,detailAgents:[quote]};
+  const json=make(d,'json',pricing),csv=make(d,'csv',pricing);
+  assert.doesNotMatch(json.text+csv.text,/PRIVATE|owner|agent/);
+  const {统计:rows,...meta}=JSON.parse(json.text),parsed=parseCSV(csv.text);
+  assert.match(meta.子智能体口径,/记录不完整/);
+  assert.equal(meta.省略子智能体数,0);
+  assert.deepEqual(rows.slice(-3).map(r=>[r.类别,r.子智能体序号,r['Token 合计'],r.已计价响应数,r['API 估算（USD）']]),
+    [['本会话',null,6800,1,.03],['子智能体合计',null,4400,1,.03],['子智能体',1,4400,1,.03]]);
+  for (const [i,r] of rows.entries()) for (const [k,v] of Object.entries({...r,...meta}))
+    assert.equal(parsed.rows[i][k],String(v??''));
+  assert.equal(make({...d,agentStatus:'off'},'json').rows,4);
+  assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
+});

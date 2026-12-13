@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdtemp,mkdir,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {ReleaseController,runtimeFor} from '../src/runner.mjs';
+import {IsolatedWidget} from '../src/bridge.mjs';
+import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
+
+test('a mount pins the public product version separately from the adapter handshake',async()=>{
+  const widget=new IsolatedWidget(null,{version:'other',productVersion:'other'});
+  widget.evaluate=async expression=>{
+    const options=JSON.parse(expression.slice(expression.indexOf(',')+1,-1));
+    assert.equal(options.productVersion,PRODUCT_VERSION);
+    assert.equal(options.productVersion,'1.0.0-beta');
+    assert.equal(options.version,VERSION);
+    assert.equal(options.version,'0.15.0');
+    return true;
+  };
+  assert(await widget.mount({file:'fixture',css:'',panelCss:'',centerCss:''}));
+});
+
+const pulse={generation:1,mounted:true,settings:{enabled:true}};
+function make(adapter) {
+  const calls=[],reports=[];
+  const widget={releaseReport:async (state,generation,ack)=>{
+    reports.push({...state,generation,ack});
+    return true;
+  }};
+  const updates=new ReleaseController(async args=>{
+    calls.push(args);
+    return adapter?.(args) || {autoCheck:true,installed:VERSION,status:'current'};
+  },0);
+  const step=(release,at=0,fields={})=>updates.step(widget,{...pulse,...fields,release:release&&{basis:updates.sent,...release}},at);
+  const finish=async (...args)=>{
+    await step(...args);
+    await updates.job;
+    await step(...args);
+  };
+  return {updates,step,finish,calls,reports};
+}
+test('managed installs use one shared runtime, ordinary checkouts do not inherit an unrelated parent',async t=>{
+  const temp=await mkdtemp(join(tmpdir(),'pt013 bridge '));
+  const parts=join(temp,'versions'), state=join(temp,'powertools.json');
+  t.after(async()=>{await unlink(state);await rmdir(parts);await rmdir(temp);});
+  await mkdir(parts);
+  const active=join(parts,'0.15.0');
+  assert.equal(runtimeFor(active),join(active,'.runtime'));
+  await writeFile(state,'{}');
+  for (const version of ['0.15.0','1.0.0-beta.1','1.0.1-rc.2'])
+    assert.equal(runtimeFor(join(parts,version)),join(temp,'.runtime'));
+  for (const root of [join(parts,'archive'),join(parts,'0.1.2-..'),join(temp,'src','0.15.0')])
+    assert.equal(runtimeFor(root),join(root,'.runtime'));
+});
+test('first status is local, automatic polls are delayed and manual checks bypass scheduling',async()=>{
+  const {step,finish,calls}=make();
+  await step(null,0,{mounted:false});
+  assert.equal(calls.length,0);
+  await finish();
+  assert.deepEqual(calls.map(c=>c.action),['status']);
+  await step(null,14999);
+  await step(null,15000,{settings:{enabled:false}});
+  assert.equal(calls.length,1);
+  await finish(null,15000);
+  await finish({action:'check',ticket:1},16000);
+  await step(null,15000+6*3600_000-1);
+  assert.deepEqual(calls.map(c=>c.action),['status','auto','check']);
+  await finish(null,15000+6*3600_000);
+  assert.equal(calls.at(-1).action,'auto');
+});
+test('untrusted action names, paths, URLs, booleans and forged automatic checks are denied',async()=>{
+  const {calls,finish}=make();
+  await finish();
+  let ticket=0;
+  for(const [action,value] of [['__proto__'],['auto'],['exec'],['install'],['rollback'],
+      ['channel','stable/../'],['autoDownload','true'],['download','file:///data'],['ignore',{v:'2.0.0'}],
+      ['autoInstall',1],['check',{url:'https://evil.invalid'}]]) await finish({ticket:++ticket,action,value});
+  assert.equal(calls.length,1);
+  await finish({ticket:++ticket,action:'channel',value:'beta'});
+  await finish({ticket:++ticket,action:'autoInstall',value:true});
+  assert.deepEqual(calls.slice(1).map(c=>c.value),['beta',true]);
+});
+test('controller accepts each intent once, pins version to backend facts and rejects stale generation acknowledgements',async()=>{
+  const {calls,finish,reports}=make(()=>({available:true,latest:'0.16.0',downloaded:'0.16.0',previous:'0.14.0',autoCheck:false}));
+  await finish();
+  let ticket=0;
+  for(const action of ['ignore','later','download','install','rollback']) {
+    const intent={action,ticket:++ticket,extra:'private'};
+    await finish(intent);
+    await finish(intent);
+    assert.equal(calls.length,1+ticket);
+    assert.equal(calls.at(-1).extra,undefined);
+    assert.equal(reports.at(-1).ack,ticket);
+  }
+  assert.deepEqual(calls.slice(1).map(c=>c.expected??c.value),['0.16.0','0.16.0','0.16.0','0.16.0','0.14.0']);
+  await finish(null,90000);
+  assert(!calls.some(c=>c.action==='auto'));
+  await finish(null,90000,{generation:2});
+  assert.equal(reports.at(-1).ack,0);
+  assert.equal(reports.at(-1).generation,2);
+});
+test('an automatic check cannot substitute a different target after the user chooses a displayed release',async()=>{
+  const {finish,calls,reports,updates}=make(({action})=>({available:true,latest:action==='auto'?'0.17.0':'0.16.0',autoCheck:true}));
+  await finish();
+  const basis=updates.sent;
+  await finish(null,16000);
+  await finish({action:'download',ticket:1,basis},17000);
+  assert.deepEqual(calls.map(c=>c.action),['status','auto']);
+  assert.equal(reports.at(-1).error,'STATE_CHANGED');
+  assert.equal(reports.at(-1).ack,1);
+});
+test('network waits never block the pulse, progress is bounded and errors expose only normalized codes',async()=>{
+  let complete;
+  const slow=new Promise(resolve=>{complete=resolve;});
+  const {step,finish,calls,reports,updates}=make(({action})=>{
+    if (action==='download') return slow;
+    if (action==='check') throw Error('SECRET/private');
+    return {available:true,latest:'0.16.0',autoCheck:true};
+  });
+  await finish();
+  await step({action:'download',ticket:1});
+  assert.equal(calls.length,2);
+  const {onProgress}=calls.at(-1);
+  onProgress({received:33,total:99});
+  onProgress({received:101,total:99});
+  await step({action:'check',ticket:2});
+  assert.equal(reports.at(-1).received,33);
+  assert.equal(reports.at(-1).ack,0);
+  assert.equal(calls.length,2);
+  complete({status:'downloaded'});
+  await updates.job;
+  await finish({action:'check',ticket:2});
+  assert.equal(calls.length,3);
+  assert.equal(reports.at(-1).error,'LOCAL_ERROR');
+  assert.equal(reports.at(-1).ack,2);
+});
+test('only the bounded public projection enters the isolated renderer',async()=>{
+  const widget=new IsolatedWidget(null);
+  let rendered;
+  widget.generation=3;
+  widget.evaluate=s=>{rendered=JSON.parse('['+s.slice(s.indexOf('(')+1,-1)+']');return true;};
+  assert(!await widget.releaseReport({},2,0));
+  assert(!await widget.releaseReport({},3,-1));
+  const payload={current:'0.15.0',latest:'0.16.0-beta.2',autoInstall:'true',notify:true,channel:'unsafe',
+    previous:'file:///PRIVATE',error:'unsafe/PRIVATE',source:{repo:'PRIVATE'},stage:'PRIVATE',
+    notes:'\u202e'+ 'x'.repeat(8000)};
+  assert(await widget.releaseReport(payload,3,0));
+  const [data,generation,ack]=rendered;
+  assert.equal(generation,3);assert.equal(ack,0);
+  assert.equal(data.latest,payload.latest);
+  assert.equal(data.autoInstall,false);assert.equal(data.channel,'stable');
+  assert(data.notes.length<=6000);assert.doesNotMatch(JSON.stringify(data),/PRIVATE|\u202e/);
+});

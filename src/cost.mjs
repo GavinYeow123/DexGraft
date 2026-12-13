@@ -1,0 +1,156 @@
+// All amounts are Standard text-token equivalents in unrounded USD. This
+// module only sees local ledger projections, never the public network client.
+import {calendar,matchesGroup} from './local-stats.mjs';
+
+const day=calendar();
+const valid=n=>Number.isSafeInteger(n) && n>=0;
+const ratesFor=(book,model)=>{
+  if (typeof model!=='string') return null;
+  const key=model.toLowerCase();
+  if (Object.hasOwn(book.rates,key)) return book.rates[key];
+  // A dated snapshot may use its exact base rate. Never strip a model variant.
+  const base=key.replace(/-\d{4}-\d{2}-\d{2}$/,'');
+  return Object.hasOwn(book.rates,base)?book.rates[base]:null;
+};
+
+// Up to eight groups per model/hour, independent of the number of requests.
+// Keep long requests and requests requiring a read/write rate separate so a
+// refreshed tariff can be applied without opening the session directory again.
+export function meter(bands,u,threshold) {
+  const {input,output}=u, cached=u.cached??0, write=u.write??0;
+  if (!valid(input)||!valid(output)||!valid(cached)||!valid(write)||
+      input>0 && u.cached==null || cached>input || write>input-cached ||
+      !Number.isSafeInteger(input+output) || u.total!==input+output) return;
+  const long=input>threshold;
+  const i=(long?4:0)+(cached?2:0)+(write?1:0);
+  const b=bands[i]??={long,count:0,input:0,cached:0,write:0,output:0,assumed:0};
+  if (u.write==null && input>cached) b.assumed++;
+  b.count++;
+  b.input+=input-cached-write;
+  b.cached+=cached;
+  b.write+=write;
+  b.output+=output;
+}
+
+function empty() {
+  return {count:0,priced:0,usd:null,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,
+    cacheDeltaUSD:null,long:0,assumed:0,missingUsage:0,missingRate:0};
+}
+function add(cost,tariff,bands,count) {
+  cost.count+=count;
+  cost.missingUsage+=count;
+  for(const b of bands) {
+    if(!b) continue;
+    cost.missingUsage-=b.count;
+    const p=b.long && tariff?.long || tariff?.short;
+    if(!p || !Number.isFinite(p.input) || !Number.isFinite(p.output) ||
+        b.cached && !Number.isFinite(p.cached) || b.write && !Number.isFinite(p.write)) {
+      cost.missingRate+=b.count;
+      continue;
+    }
+    cost.priced+=b.count;
+    if (b.long && tariff.long) cost.long+=b.count;
+    if (p.write!=null) cost.assumed+=b.assumed;
+    cost.inputUSD+=b.input*p.input/1e6;
+    cost.readUSD+=b.cached*(p.cached??0)/1e6;
+    // Reprice only the reads at this request tier's ordinary input rate.
+    // Keep this comparison out of the bill and distinguish $0 from no coverage.
+    cost.cacheDeltaUSD=(cost.cacheDeltaUSD??0)+b.cached*(p.input-(p.cached??0))/1e6;
+    cost.writeUSD+=b.write*(p.write??0)/1e6;
+    cost.outputUSD+=b.output*p.output/1e6;
+  }
+  cost.usd=cost.priced?cost.inputUSD+cost.readUSD+cost.writeUSD+cost.outputUSD:null;
+  return cost;
+}
+export function quote(responses,book) {
+  const cost=empty(), bands=[];
+  for (const r of responses) {
+    if (!r?.usage || r.conflict) continue;
+    bands.length=0;
+    if (!r.invalidWrite) meter(bands,r.usage,book.threshold);
+    add(cost,ratesFor(book,r.model),bands,1);
+  }
+  return cost;
+}
+const metadata=({date,source,fx,fxDate,fxSource,priceError,fxError,threshold})=>
+  ({date,source,fx,fxDate,fxSource,priceError,fxError,threshold});
+export function priceOverview(report,book,pending=false,retryAt=0) {
+  if (!report) return null;
+  const rates=new Map(report.rows.length?[]:Object.entries(book.rates));
+  const rows=report.rows.map(({bands,...row})=>{
+    const tariff=ratesFor(book,row.model);
+    if (tariff) rates.set(row.model,tariff);
+    return {...row,cost:add(empty(),tariff,bands||[],row.count)};
+  });
+  const {priceAt,fxAt,priceIssue,fxIssue}=book;
+  return {...report,rows,pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
+    rates:[...rates].map(([model,t])=>({model,...t}))}};
+}
+
+// The popover includes the full selected thread, even when the overview is
+// showing only today. Match a turn/response by its private key in Node only.
+export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledger?.analysis) {
+  if (!settings.localStats || !ledger?.analysis || !snapshot) return snapshot;
+  const {responses}=ledger.analysis, pricing=metadata(book);
+  if (settings.usage) {
+    const scope=['last','turn'].includes(settings.scope)?settings.scope:'thread';
+    const u=snapshot[scope], rec=ledger.record;
+    if (u) {
+      const selected=scope==='thread'?responses:ledger.facts.timeline.requests
+        .map(x=>x.record).filter(r=>rec && r.turn===rec.id && (scope==='turn'||r.response===rec.response)
+          && !r.conflict && r.usage);
+      const cost=quote(selected,book);
+      const covered=selected.reduce((n,r)=>n+r.usage.total,0);
+      pricing.scope=scope;
+      pricing.partial=covered!==u.total;
+      pricing.cost=cost;
+    }
+    // The trend is scoped to verified completed turns only. Point identity
+    // separates even simultaneous turns. Never mutate the unpriced ledger.
+    if (settings.speed && snapshot.insights?.trend?.length && ledger.analysis.trendRows) {
+      const trend=snapshot.insights.trend.map(point=>{
+        const rows=ledger.analysis.trendRows.get(point);
+        if (!rows?.length || rows.length!==point.responses) return point;
+        const c=quote(rows,book);
+        return c.priced===rows.length && Number.isFinite(c.usd) ? {...point,usd:c.usd} : point;
+      });
+      snapshot={...snapshot,insights:{...snapshot.insights,trend}};
+    }
+    // The speed popover always shows the primary thread. A response/turn
+    // selection affects only the context popover. Reuse the default quote.
+    if (settings.speed && snapshot.thread) {
+      const useScope=pricing.scope==='thread';
+      const amount=useScope?pricing.cost:quote(responses,book);
+      const missing=useScope?pricing.partial:
+        responses.reduce((n,r)=>n+r.usage.total,0)!==snapshot.thread.total;
+      const h=ledger.analysis.insights;
+      pricing.threadCost=amount;
+      pricing.threadPartial=!!(missing || !amount.count || amount.count!==amount.priced ||
+        h?.conflicts || h?.unplaced || ledger.facts?.bad);
+    }
+  }
+  const d=snapshot.localStats;
+  if (d && !d.invalid) {
+    const selected=detailAnalysis.responses.filter(r=>{
+      if(!matchesGroup(r,d.query)) return false;
+      const date=day(r.at);
+      return (!d.from || date>=d.from) && (!d.to || date<=d.to);
+    });
+    if (selected.length===d.total.count) {
+      pricing.detail=quote(selected,book);
+      if (d.agentStatus && d.agentStatus!=='off') {
+        const byAgent=new Map(), primary=[], children=[];
+        for (const r of selected) {
+          if (!r.agent) { primary.push(r);continue; }
+          children.push(r);
+          if (!byAgent.has(r.agent) && byAgent.size<256) byAgent.set(r.agent,[]);
+          byAgent.get(r.agent)?.push(r);
+        }
+        pricing.detailPrimary=quote(primary,book);
+        pricing.detailDescendants=quote(children,book);
+        pricing.detailAgents=Array.from(byAgent.values(),items=>quote(items,book));
+      }
+    }
+  }
+  return {...snapshot,pricing};
+}

@@ -1,0 +1,207 @@
+// Only a trusted gesture on this settings panel can emit one of the fixed intents.
+// No links, executable HTML, paths or configuration contents are sent to the host.
+function createReleaseUI(body) {
+  const box=element(body,'div','pt-releases');
+  box.hidden=true;
+  const header=element(box,'div','pt-release-head');
+  const identity=element(header,'div','pt-release-title');
+  element(identity,'strong',null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
+  const status=element(identity,'span','pt-release-status');
+  status.setAttribute('role','status');
+  const actions=new Map();
+  const controls=new Map();
+  const policy=[
+    ['autoCheck',tr('自动检查更新'),tr('启动后检查，通常每 12 小时联网一次。')],
+    ['autoDownload',tr('自动下载更新'),tr('自动检查发现新版后，下载并验证更新包。')],
+    ['autoInstall',tr('自动安装更新'),tr('同一主版本自动下载后，下次启动时安装，不会中断当前任务。')]
+  ];
+  const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
+    !box.hidden && box.checkVisibility() && !document.hidden;
+  let serial=0, pending=null, ask=null, loaded=false, basis=-1;
+  let info={current:options.version,installed:options.version,autoCheck:true,channel:'stable'};
+  function button(parent,key,title,act) {
+    const b=element(parent,'button','pt-release-'+key,title);
+    b.onclick=e=>{
+      if (!e.isTrusted || b.disabled || b.hidden || !visible() || !b.checkVisibility()) return;
+      act();
+    };
+    actions.set(key,b);
+    return b;
+  }
+  const check=button(header,'check',tr('检查更新'),()=>send('check'));
+  const versions=element(box,'div','pt-release-versions');
+  const values=new Map();
+  for (const [k,title] of [['current',tr('运行中的适配器')],['installed',tr('已安装的适配器')],['latest',tr('最新适配器')]]) {
+    const cell=element(versions,'div');
+    element(cell,'span',null,title);
+    values.set(k,element(cell,'strong','pt-release-'+k));
+  }
+  const message=element(box,'div','pt-release-message');
+  message.setAttribute('role','status');
+  const progress=element(box,'progress','pt-release-progress');
+  progress.setAttribute('aria-label',tr('更新包下载进度'));
+  const stamps=element(box,'div','pt-release-stamp');
+  const bar=element(box,'div','pt-release-tools');
+  const download=button(bar,'download',tr('下载更新'),()=>send('download'));
+  const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
+  const later=button(bar,'later',tr('稍后提醒'),()=>send('later'));
+  const ignore=button(bar,'ignore',tr('忽略此版本'),()=>send('ignore'));
+  const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
+  const confirmation=element(box,'div','pt-release-confirmation');
+  const prompt=element(confirmation,'p');
+  const confirm=button(confirmation,'yes',tr('确认'),()=>{
+    if (!ask || ask.to!==target(ask.action) || !ask.to || ask.expires<Date.now()) {cancel();paint();return;}
+    const {action}=ask;
+    cancel();
+    send(action);
+  });
+  button(confirmation,'no',tr('取消'),()=>{cancel();paint();});
+  const notes=element(box,'details','pt-release-notes');
+  const summary=element(notes,'summary',null,tr('更新日志'));
+  const description=element(notes,'div');
+  const list=element(box,'div','pt-option-list');
+  function row(key,name,caption) {
+    const label=element(list,'label','option');
+    const text=element(label,'span',null,name);
+    text.dataset.help=caption;
+    const select=key==='channel';
+    const control=element(label,select?'select':'input','pt-release-'+key);
+    if (!select) {
+      control.type='checkbox';
+      control.setAttribute('role','switch');
+    }
+    control.setAttribute('aria-label',name);
+    control.onchange=e=>{
+      if (!e.isTrusted || !visible() || !control.checkVisibility() || control.disabled) return paint();
+      if (select && !['stable','beta'].includes(control.value)) return paint();
+      send(key,select?control.value:control.checked);
+    };
+    controls.set(key,control);
+    return control;
+  }
+  const channel=row('channel',tr('更新渠道'),tr('切回稳定版不会自动降级。'));
+  element(channel,'option',null,tr('稳定版 Stable')).value='stable';
+  element(channel,'option',null,tr('测试版 Beta')).value='beta';
+  for (const entry of policy) row(...entry);
+  element(box,'div','pt-release-foot',tr('此处仅管理适配器更新。升级 DexGraft 请使用完整安装器或新的便携包。更新选项单独保存在本机，不包含在偏好导出中。'));
+  const target=action=>action==='rollback'?info.previous:info.downloaded;
+  function cancel() {ask=null;confirmation.hidden=true;}
+  function requestConfirm(action) {
+    const to=target(action);
+    if (!to || info.busy || pending) return;
+    ask={action,to,expires:Date.now()+60_000};
+    const restore=action==='rollback';
+    prompt.textContent=tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
+    confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
+    paint();
+    confirm.focus({preventScroll:true});
+    confirmation.scrollIntoView({block:'nearest'});
+  }
+  function send(action,value) {
+    if (info.busy || pending || !visible()) return;
+    cancel();
+    pending={action,value,ticket:++serial,basis};
+    paint();
+  }
+  function failure(code) {
+    if (code==='UPDATE_NATIVE_REQUIRED') return tr('此版本需要新的安装器，原安装保持不变。');
+    if (/STATE_CHANGED|UPDATE_CHANGED|RESTART_REQUIRED/.test(code)) return tr('版本状态已变化，请重新打开本页核对。');
+    if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY/.test(code)) return tr('更新包未通过验证，已停止安装。');
+    if (/RATE_LIMIT|HTTP_(403|429)/.test(code)) return tr('GitHub 限制了访问，请稍后重试。');
+    if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS|PROXY/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
+    if (/LOCK|BUSY/.test(code)) return tr('另一项维护操作正在进行，请稍后重试。');
+    if (/NOT_MANAGED|UNMANAGED/.test(code)) return tr('当前从源码启动，请使用安装版或便携版更新。');
+    return tr('无法完成操作。请重试，或在维护工具中检查。');
+  }
+  function paint() {
+    const busy=info.busy || pending?.action;
+    const error=info.status==='error' || !!info.error;
+    const configured=info.status!=='unconfigured';
+    const canDownload=info.available && info.latest && !info.pending && configured;
+    const waiting=info.pending || (info.current!==info.installed && info.installed);
+    const stillDownloading=busy==='download' || (busy==='auto' && info.total>0);
+    let label=tr('尚未检查'), explanation='';
+    if (!loaded || busy==='status') label=tr('读取中…');
+    else if (busy) {
+      label=stillDownloading?tr('正在下载并验证…'):['auto','check'].includes(busy)?tr('正在检查…'):tr('正在保存…');
+    } else if (info.error==='UNMANAGED') {
+      label=tr('源码运行');
+      explanation=tr('请使用安装版或便携版管理更新。');
+    } else if (error) {
+      label=tr('操作未完成');
+      explanation=failure(info.error||'')+(info.error?' ('+info.error+')':'');
+    } else if (waiting) {
+      label=tr('等待重启');
+      explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
+    } else if (!configured) {
+      label=tr('更新源未配置');
+      explanation=tr('此构建尚未连接发布仓库。当前版本可继续使用，配置发布源后再检查。');
+    } else if (info.downloaded) {
+      label=tr('已下载并验证');
+      explanation=tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
+    } else if (canDownload) {
+      label=tr('有新版本');
+      if (info.ignored===info.latest) explanation=tr`已忽略 ${info.latest} 的自动提醒，仍可手动下载。`;
+      else if (info.notify===false) explanation=tr('已暂停本次版本提醒。');
+    } else if (info.status==='no-release') label=tr('当前渠道暂无发布');
+    else if (info.status==='current') label=tr('已是最新版本');
+    status.textContent=label;
+    status.dataset.state=error?'error':!configured?'muted':waiting || info.downloaded?'ok':canDownload?'new':'muted';
+    message.hidden=!explanation;
+    message.textContent=explanation;
+    message.classList.toggle('error',error);
+    check.textContent=busy && ['check','auto'].includes(busy)?tr('正在检查…'):tr('检查更新');
+    for (const [k,v] of values) v.textContent=info[k]?'v'+info[k]:'—';
+    const mark=Date.parse(info.checkedAt);
+    stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
+    progress.hidden=!stillDownloading;
+    if (stillDownloading && info.total>0) {
+      progress.max=info.total;
+      progress.value=info.received || 0;
+      stamps.textContent=tr('已下载 ')+Math.floor(progress.value/info.total*100)+'% · '+
+        (progress.value/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB';
+    } else progress.removeAttribute('value');
+    notes.hidden=!info.notes;
+    summary.textContent=(info.latest?'v'+info.latest+' ':'')+tr('更新日志');
+    if (description.textContent!==(info.notes||'')) description.textContent=info.notes||'';
+    download.hidden=!canDownload || info.downloaded===info.latest;
+    install.hidden=!info.downloaded || !!info.pending;
+    install.textContent=info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
+    rollback.hidden=!info.previous || !!info.pending;
+    rollback.textContent=info.previous?tr`恢复 ${info.previous}`:tr('恢复上一版');
+    ignore.hidden=!canDownload || info.ignored===info.latest;
+    later.hidden=!canDownload || !info.notify;
+    bar.hidden=!!ask || [...bar.children].every(b=>b.hidden);
+    confirmation.hidden=!ask;
+    const disabled=!!busy || !loaded;
+    for (const [key,b] of actions) b.disabled=disabled || (!!ask && key!=='yes' && key!=='no');
+    for (const [key,control] of controls) {
+      control.disabled=disabled || !!ask || info.error==='UNMANAGED' || (key==='channel' && !!info.pending);
+      const v=pending?.action===key?pending.value:info[key];
+      if (key==='channel') control.value=v==='beta'?'beta':'stable';
+      else control.checked=!!v;
+    }
+  }
+  function section() {
+    const wasHidden=box.hidden;
+    box.hidden=category!=='updates';
+    if (box.hidden) return cancel();
+    if (wasHidden && !pending && !info.busy) pending={action:'status',ticket:++serial};
+    paint();
+  }
+  function reset() {cancel();box.hidden=true;}
+  function deliver(next,which,ack,revision) {
+    if (!alive || which!==generation || revision<basis) return false;
+    basis=revision;
+    if (pending && pending.ticket===ack) pending=null;
+    if (ask && (next.busy || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
+    info=next;
+    loaded=true;
+    const dot=info.notify && !info.pending;
+    categories.querySelector('[data-module="updates"]').classList.toggle('pt-has-release',dot);
+    center?.badge?.(dot);
+    if (!box.hidden) paint();
+    return true;
+  }
+  return {request:()=>pending,deliver,section,reset};
+}

@@ -1,0 +1,263 @@
+#if SETUP && DEXGRAFT_REVIEW
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Linq;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading;
+using System.Security.Cryptography;
+using Microsoft.Win32;
+
+namespace Powertools {
+static partial class App {
+ // Full setup is deliberately separate from the adapter update and R1 patch.
+ // Anchored to the original 61-file Windows x64 R1 portable archive. No code
+ // in the installed R1 tree or in a user-supplied ZIP is executed by setup.
+ internal const string R1Archive="99c4c319ec9497848eb4b8b218878f838219da9503f8e48a876b20da608c7dd7";
+ const string R1Files="e463fd6fb3d0fbb2eea12f7e5ceddf41e82f67ae6aa7726ce09b0a738c1150c8";
+ const string R1Exe="3e633adfa7344269e6230478663919ce671fdfb276bb9cb57028ab2cdf61eb99";
+ const string PriorName="Codex Powertools",CurrentName="DexGraft";
+ static string Recovery {get{return Target+"-switch-recovery-v1";}}
+
+ internal static string ExistingSetup(){
+   Guard(Target);
+   if(SwitchPending())return "recover";
+   if(Present(Recovery))throw new Exception("SWITCH_RECOVERY");
+   if(!File.Exists(Path.Combine(Target,"powertools.json")))return "";
+   CheckIdentity(Target,null);
+   if(File.Exists(Path.Combine(Target,"uninstall.pending")))throw new Exception("REPAIR_REQUIRED");
+   string exe=Path.Combine(Target,"Maintenance.exe"),launch=Path.Combine(Target,"Launcher.exe");
+   if(!File.Exists(exe)||!File.Exists(launch))throw new Exception("PREVIEW_CONFLICT");
+   Plain(exe);Plain(launch);
+   var hash=Hash(exe);
+   if(hash!=Hash(launch))throw new Exception("PREVIEW_CONFLICT");
+   if(hash==R1Exe)return "upgrade";
+   if(hash==Build.MaintenanceHash)return "current";
+   throw new Exception("PREVIEW_CONFLICT");
+ }
+ static string Registration(string expected,string replace=null){
+   using(var key=Registry.CurrentUser.OpenSubKey(Key,replace!=null)){
+     string tool=Quote(Path.Combine(Target,"Maintenance.exe"));
+     if(key==null||key.ValueCount!=7||key.SubKeyCount!=0||!Object.Equals(key.GetValue("NoRepair",null),1)||
+        !Object.Equals(key.GetValue("InstallLocation",null),Target)||
+        !Object.Equals(key.GetValue("DisplayIcon",null),Path.Combine(Target,"Launcher.exe"))||
+        !Object.Equals(key.GetValue("UninstallString",null),tool+" --uninstall")||
+        !Object.Equals(key.GetValue("ModifyPath",null),tool)||
+        !Object.Equals(key.GetValue("DisplayVersion",null),Version)||
+        (expected!=null&&!Object.Equals(key.GetValue("DisplayName",null),expected)))throw new Exception("INSTALL_CONFLICT");
+     foreach(string field in new[]{"InstallLocation","DisplayIcon","UninstallString","ModifyPath","DisplayVersion","DisplayName","NoRepair"})
+       if(key.GetValueKind(field)!=(field=="NoRepair"?RegistryValueKind.DWord:RegistryValueKind.String))throw new Exception("INSTALL_CONFLICT");
+     if(replace!=null){
+       try{
+         key.SetValue("DisplayName",replace);key.Flush();
+         if(!Object.Equals(key.GetValue("DisplayName",null),replace))throw new Exception("INSTALL_CONFLICT");
+       }catch{
+         // Do not overwrite a third-party registry change during rollback.
+         if(Object.Equals(key.GetValue("DisplayName",null),replace))key.SetValue("DisplayName",expected);
+         throw;
+       }
+     }
+     return key.GetValue("DisplayName",null) as string;
+   }
+ }
+ // SHA-256 of ordinal-sorted "slash/path lowercase-sha256\n" rows.
+ // Pin current.json as well. A pending update, a trial, extra code or an
+ // earlier preview must be resolved using its own installer first.
+ static void Rows(string root,string prefix,List<string> rows){
+   Plain(root);
+   foreach(var path in Directory.GetFileSystemEntries(root)){
+     Plain(path);
+     string rel=prefix+Path.GetFileName(path);
+     if(rel==".runtime"||rel=="backups"||rel=="lifecycle.lock"||
+        rel=="installed.flag"||rel=="updates.json")continue;
+     if(Directory.Exists(path))Rows(path,rel+"/",rows);
+     else rows.Add(rel+" "+Hash(path));
+   }
+ }
+ internal static string PackageFingerprint(string root){
+   var rows=new List<string>();Rows(root,"",rows);rows.Sort(StringComparer.Ordinal);
+   using(var h=SHA256.Create()){
+     byte[] bytes=Encoding.UTF8.GetBytes(String.Join("\n",rows)+"\n");
+     return BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+   }
+ }
+ static void CheckSwitchTree(string dir,string holder,string expected,bool installed){
+   Guard(dir);
+   foreach(string file in new[]{"boot.pid","updates.lock","uninstall.pending",@".runtime\active.lock",@"backups\links\commit.lock",@"backups\links\pending.json"}){
+     string path=Path.Combine(dir,file);
+     if(File.Exists(path)||Directory.Exists(path))throw new Exception("MANAGER_BUSY");
+   }
+   if(holder==null&&Present(Path.Combine(dir,"lifecycle.lock")))throw new Exception("MANAGER_BUSY");
+   Inventory(dir,"",true,holder);
+   if(installed)CheckIdentity(dir,null);
+   if(PackageFingerprint(dir)!=expected)throw new Exception("PREVIEW_CONFLICT");
+ }
+ static void CarryLinks(string source,StageTree dest){
+   string from=Path.Combine(source,@"backups\links"),to=Path.Combine(dest.Root,@"backups\links");
+   Guard(from);Guard(to);
+   if(!Directory.Exists(from))return;
+   dest.Ensure(to);
+   foreach(string file in Directory.GetFiles(from)){
+     string name=Path.GetFileName(file),path=Path.Combine(to,name);
+     Plain(file);
+     if(!Owned("backups/links/"+name,false)||new FileInfo(file).Length>262144)throw new Exception("LINK_BACKUP_INVALID");
+     string hash=Hash(file);
+     if(name!="state.json"&&!name.Equals(hash+".bin",StringComparison.OrdinalIgnoreCase))throw new Exception("LINK_BACKUP_INVALID");
+     File.Copy(file,path,false);
+     if(Hash(path)!=hash)throw new Exception("LINK_BACKUP_INVALID");
+     dest.Record(path);
+   }
+ }
+ static void CheckEnvironment(string receipts){
+   var links=SwitchProbe("links",receipts);
+   if(!links.Yes("ok")||links.Get("changed")!="0"||links.Get("missing")!="0"||links.Get("error")!="")throw new Exception("LINK_CHANGED");
+   var probe=SwitchProbe("host",receipts);
+   if(!probe.Yes("trusted")||!probe.Yes("capable")||!probe.ContainsKey("running")||!(probe["running"] is bool))throw new Exception("UNSUPPORTED_HOST");
+   if(probe.Yes("running"))throw new Exception("DESKTOP_RUNNING");
+ }
+ // A name from Owned() alone never confers ownership. Record only the
+ // files this preparation wrote, with their file identities and digests.
+ // Compare the exact set before publication and before ordinary cleanup.
+ sealed class StageTree {
+   internal readonly string Root,Id;
+   readonly List<string> files=new List<string>();
+   readonly Dictionary<string,string> dirs=new Dictionary<string,string>(StringComparer.Ordinal);
+   internal StageTree(string root){
+     Root=root;
+     Id=NewFolder(root);
+     dirs.Add(root,Id);
+   }
+   string Relative(string path){
+     RequireSwitch(path.StartsWith(Root+"\\",StringComparison.Ordinal));
+     return path.Substring(Root.Length+1).Replace('\\','/');
+   }
+   internal void Ensure(string dir){
+     string id;
+     if(dirs.TryGetValue(dir,out id)){RequireSwitch(DirId(dir)==id);return;}
+     string rel=Relative(dir);
+     RequireSwitch(Owned(rel,true));
+     Ensure(Path.GetDirectoryName(dir));
+     dirs.Add(dir,NewFolder(dir));files.Add(rel+"/");
+   }
+#if SWITCH_LAB
+   bool recordedFirst;
+#endif
+   internal void Record(string path){
+     string rel=Relative(path);
+     RequireSwitch(Owned(rel,false)&&dirs[Path.GetDirectoryName(path)]==DirId(Path.GetDirectoryName(path)));
+     files.Add(rel+" "+Stamp(path));
+#if SWITCH_LAB
+     if(!recordedFirst){recordedFirst=true;Boundary("extracting");}
+#endif
+   }
+   internal void ExtractPackage(Stream stream,string hash){
+     ExtractContent(Root,stream,hash,Ensure,Record);
+   }
+   internal void Preferences(bool migrated){
+     string rt=Path.Combine(Root,".runtime");
+     if(migrated){
+       // The pinned controller atomically renames the rebuilt preference set.
+       // It alone creates this folder. Never adopt extra files alongside it.
+       dirs.Add(rt,DirId(rt));files.Add(".runtime/");
+     }
+     foreach(string name in Prefs)Record(Path.Combine(rt,name));
+   }
+   internal string[] Verify(){
+     foreach(var d in dirs)RequireSwitch(DirId(d.Key)==d.Value);
+     var actual=Snapshot(Root,null);
+     RequireSwitch(actual.SequenceEqual(files.OrderBy(s=>s,StringComparer.Ordinal)));
+     return actual;
+   }
+   internal void Discard(){
+     var rows=Verify();
+     TrimVerified(Root,rows,null,dirs);
+     DropFolder(Root,Id);
+   }
+ }
+ // Verify the old installation before creating a single staging path.
+ // The preparation receipt is durable before any sibling tree is created.
+ internal static void SwitchInstall(string r1Zip){
+   using(var mutex=new Mutex(false,@"Local\CodexPowertools-Setup-v1")){
+     Acquire(mutex);
+     try{
+       var tx=new SwitchRecord(r1Zip!=null);
+       if(ExistingSetup()!=(tx.Down?"current":"upgrade"))throw new Exception("PREVIEW_CONFLICT");
+       tx.PinSource();
+       Registration(tx.Before);
+       if(tx.Down){
+         r1Zip=Path.GetFullPath(r1Zip);
+         Guard(Path.GetDirectoryName(r1Zip));Plain(r1Zip);
+         if(new FileInfo(r1Zip).Length>180*1024*1024||Hash(r1Zip)!=R1Archive)throw new Exception("INTEGRITY");
+       }
+       string work=Target+"-new-"+tx.Id;
+       if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
+       CheckSwitchTree(Target,null,tx.OldPackage,true);
+       CheckEnvironment(Target);
+       tx.Begin();
+       StageTree fresh=null,legacy=null;
+       try{
+         Boundary("preparing");
+         fresh=new StageTree(work);
+         Boundary("creating");
+         using(var stream=typeof(App).Assembly.GetManifestResourceStream("bundle")){
+           if(stream==null)throw new Exception("NO_BUNDLE");
+           fresh.ExtractPackage(stream,Build.BundleHash);
+         }
+         if(tx.Down){
+           Guard(Path.GetDirectoryName(r1Zip));Plain(r1Zip);
+           using(var stream=File.OpenRead(r1Zip)){
+             if(stream.Length>180*1024*1024)throw new Exception("INTEGRITY");
+             legacy=new StageTree(tx.Stage);
+             legacy.ExtractPackage(stream,R1Archive);
+           }
+         }
+         StageTree next=legacy??fresh;
+         Boundary("extracted");
+         string runtime=Path.Combine(Target,".runtime"),dest=Path.Combine(next.Root,".runtime");
+         if(Prefs.Any(name=>File.Exists(Path.Combine(runtime,name)))){
+           RequireSwitch(!Present(Path.Combine(work,".runtime")));
+           RequireSwitch(ProgramHash(fresh.Verify())==CurrentPackage.Value);
+           Call(work,"migrate",Target);
+           fresh.Preferences(true);
+           if(tx.Down){
+             next.Ensure(dest);
+             CopyPrefs(work,next.Root);
+             next.Preferences(false);
+           }
+         }
+         next.Ensure(dest);
+         if(tx.Down||File.Exists(Path.Combine(runtime,"SAFE"))){
+           string safe=Path.Combine(dest,"SAFE");
+           using(File.Open(safe,FileMode.CreateNew)){}
+           next.Record(safe);
+         }
+         CarryLinks(Target,next);
+         string flag=Path.Combine(next.Root,"installed.flag");
+         using(var writer=new StreamWriter(File.Open(flag,FileMode.CreateNew)))writer.Write(Version);
+         next.Record(flag);
+         if(tx.Down){fresh.Discard();fresh=null;}
+         Boundary("staged");
+         CheckSwitchTree(next.Root,null,tx.NewPackage,true);
+         tx.New=next.Verify();tx.NewId=next.Id;
+         ValidatePair(tx);
+         tx.ValidateSource();
+         tx.Publish();
+         Advance(tx,false);
+       }finally{
+         // ExitProcess and a power loss skip this block. A later process
+         // has no in-memory creation list and must preserve partial output.
+         if(!JournalPending()&&tx.PreparationStamp!=null){
+           tx.ValidateSource();
+           tx.DiscardReservations();
+           if(fresh!=null)fresh.Discard();
+           if(legacy!=null)legacy.Discard();
+           tx.EndPreparation();
+         }
+       }
+     }finally{mutex.ReleaseMutex();}
+   }
+ }
+}
+}
+#endif

@@ -1,0 +1,193 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {appendFile,link,mkdir,mkdtemp,rmdir,symlink,truncate,unlink,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {scanQuota} from '../src/quota-history.mjs';
+
+const hour=3600000,week=168*hour,now=Date.parse('2026-05-08T12:12:00.000Z');
+const end=now+hour, iso=t=>new Date(t).toISOString();
+const id=n=>'00000000-0123-4567-abcd-'+String(n).padStart(12,'0');
+const window=(name='primary',minutes=10080,reset=end)=>({name,minutes,resetsAt:iso(reset)});
+const group=(windows=[window()],plan='pro')=>({id:'codex',plan,at:iso(now),windows});
+const row=(type,payload,at=now)=>JSON.stringify({type,timestamp:iso(at),payload})+'\n';
+const header=(n,extra={})=>row('session_meta',{id:id(n),cwd:'PRIVATE',instructions:'PRIVATE',...extra});
+const slot=(used_percent,window_minutes=10080,reset=end)=>({used_percent,window_minutes,resets_at:reset/1000});
+const rate=(at,pct,extra={},scope={})=>row('event_msg',{type:'token_count',...scope,info:null,
+  rate_limits:{limit_id:'codex',plan_type:'pro',primary:slot(pct),...extra}},at);
+const point=(at,remainingPct)=>({at:iso(at),remainingPct});
+async function fixture(t) {
+  const root=await mkdtemp(join(tmpdir(),'pt-quota-')), directory=join(root,'sessions');
+  const remove=[()=>rmdir(root)], dirs=new Set();
+  t.after(async()=>{for (const fn of remove.reverse()) await fn();});
+  async function folder(...parts) {
+    let path=root;
+    for (const p of parts) {
+      path=join(path,p);
+      if (dirs.has(path)) continue;
+      await mkdir(path); dirs.add(path);
+      const created=path;
+      remove.push(()=>rmdir(created));
+    }
+    return path;
+  }
+  await folder('sessions');
+  async function log(n,data,partition='2026-05-08') {
+    const dir=partition==='archive'?await folder('archived_sessions'):await folder('sessions',...partition.split('-'));
+    const path=join(dir,'rollout-'+partition+'-'+id(n)+'.jsonl');
+    await writeFile(path,data,{flag:'wx'});
+    remove.push(()=>unlink(path));
+    return path;
+  }
+  const read=(windows=[group()],extra={})=>scanQuota({directory,now,windows,...extra});
+  return {root,directory,folder,remove,log,read};
+}
+
+test('quota: merge dated and archived reports by exact window and timestamp, without leaking log fields',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+rate(now,25)+rate(now-hour,15)+rate(now-hour,15)+
+    row('response_item',{type:'message',data:rate(now,88),content:[{text:'PRIVATE'}]})+
+    rate(now-10,90,{plan_type:'plus'})+rate(now-20,91,{limit_id:'other'})+
+    rate(now-30,92,{primary:slot(92,10080,end+2000)})+rate(now-40,93,{primary:slot(93,300)})+
+    rate(now-42,93,{primary:slot(-1)})+rate(now+1,94)+rate(end-week-1,99));
+  await f.log(2,header(2)+rate(now-2*hour,10),'2024-02-29');
+  await f.log(3,header(3)+rate(end-week,0)+rate(now-hour,15),'archive');
+  const result=await f.read();
+  assert.deepEqual(result,{files:3,limited:false,series:[{id:'codex',plan:'pro',...window(),previous:[],
+    points:[point(end-week,100),point(now-2*hour,90),point(now-hour,85),point(now,75)]}]});
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|0123-4567|jsonl|rollout|thread|cwd|token_count/);
+});
+
+test('quota: allow only three fully aligned prior weekly periods and a unique moved slot',async t=>{
+  const f=await fixture(t);
+  let text=header(1);
+  for (let n=0;n<=4;n++) {
+    const reset=end-n*week;
+    text+=rate(reset-hour,10,{primary:null,secondary:slot(10+n,10080,reset)})+
+      rate(reset-1,98,{primary:slot(98,10080,reset-1000)})+
+      rate(reset,88,{primary:slot(88,10080,reset)})+
+      rate(reset-week-1,77,{primary:slot(77,10080,reset)});
+  }
+  text+=rate(now-1,35,{secondary:slot(60)})+rate(now-2,10,{primary:null,other:slot(70),secondary:slot(51)})+
+    rate(now-3,10,{primary:slot(12,300)})+rate(now-5*hour,10,{primary:slot(9,300,end-5*hour)});
+  await f.log(1,text);
+  const result=await f.read([group([window(),window('secondary',300)])]);
+  assert.deepEqual(result.series[0].points,[point(now-1,65),point(now,90)]);
+  assert.deepEqual(result.series[0].previous,[1,2,3].map(n=>({
+    resetsAt:iso(end-n*week),points:[point(now-n*week,90-n)]})));
+  assert.deepEqual(result.series[1].points,[point(now-3,88)]);
+  assert.deepEqual(result.series[1].previous,[]);
+  const dual=await f.read([group([window(),window('secondary')])]);
+  assert.deepEqual(dual.series[0].points,[point(now-1,65)]);
+  assert.deepEqual(dual.series[1].points,[point(now-2,49),point(now-1,40),point(now,90)]);
+});
+
+test('quota: a missing plan is not a wildcard, unknown IDs and expired or incomplete windows cannot be joined',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+rate(now-1,10,{plan_type:null})+rate(now,12,{plan_type:undefined})+
+    rate(now-2,9)+rate(now-3,8,{plan_type:'other'})+rate(now-4,7,{limit_id:null,plan_type:null}));
+  const q=await f.read([group([window()],null)]);
+  assert.deepEqual(q.series[0].points,[point(now-1,90),point(now,88)]);
+  assert.equal(q.series[0].plan,null);
+  assert.deepEqual(await f.read([{...group(),id:null},{...group(),id:'user-private'},group([window('primary',10080,now),
+    window('primary',0),{name:'secondary',minutes:300,resetsAt:null}])]),{files:0,limited:false,series:[]});
+});
+
+test('quota: skip child, foreign and inherited history, reject conflicting percentages at one instant',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+rate(now-500,4)+rate(now-400,8,{}, {thread_id:id(3)})+rate(now-300,8));
+  await f.log(2,header(2,{forked_from_id:id(1)})+header(1)+rate(now-200,98)+
+    row('token_usage_record',{thread_id:id(2),turn_id:'turn',response_id:'response'})+
+    rate(now-300,7)+rate(now,10));
+  await f.log(3,header(3,{source:{subagent:{thread_spawn:{parent_thread_id:id(1)}}}})+rate(now-100,99));
+  await f.log(4,header(4)+rate(now-300,8));
+  const q=await f.read();
+  assert.deepEqual([q.files,q.limited],[3,true]);
+  assert.deepEqual(q.series[0].points,[point(now-500,96),point(now,90)]);
+});
+
+test('quota: cache rechecks signatures, handles split records and invalidates on file edits and cycles',async t=>{
+  const f=await fixture(t);
+  const first=header(1)+row('response_item',{type:'message',content:[{text:'多'.repeat(87340)}]})+rate(now-1,4);
+  const path=await f.log(1,first+rate(now,22).trimEnd());
+  const before=await f.read();
+  assert.deepEqual(before.series[0].points,[point(now-1,96)]);
+  assert(before.limited);
+  assert.deepEqual(await f.read(),before);
+  await appendFile(path,'\n');
+  const after=await f.read();
+  assert.deepEqual(after.series[0].points,[point(now-1,96),point(now,78)]);
+  assert(!after.limited);
+  assert.deepEqual(await f.read(),after);
+  assert.deepEqual((await f.read([group([window('primary',10080,end+1000)])])).series[0].points,after.series[0].points);
+  assert.deepEqual((await f.read([group([window('primary',10080,end+2000)])])).series[0].points,[]);
+  await writeFile(path,header(1)+rate(now,44));
+  assert.deepEqual((await f.read()).series[0].points,[point(now,56)]);
+  await writeFile(path,header(1)+rate(now,55));
+  assert.deepEqual((await f.read()).series[0].points,[point(now,45)]);
+  await f.log(1,header(1)+rate(now,44),'archive');
+  assert.deepEqual((await f.read()).series[0].points,[]);
+});
+
+test('quota: an oversized message cannot hide later reports; dense observations preserve endpoints and hourly coverage',async t=>{
+  const f=await fixture(t);
+  let data=header(1)+row('response_item',{type:'message',content:[{text:'x'.repeat(1300000)}]});
+  for (let i=0;i<=1000;i++) data+=rate(now-(1000-i)*9*60000,i/10);
+  await f.log(1,data);
+  const q=await f.read(), a=q.series[0].points;
+  assert(q.limited && a.length===320);
+  assert.deepEqual(a[0],point(now-150*hour,100));
+  assert.deepEqual(a.at(-1),point(now,0));
+  assert(a.every((p,i)=>!i || p.at>a[i-1].at));
+  assert.equal(new Set(a.map(p=>p.at.slice(0,13))).size,151);
+  const days=new Map();
+  for(let i=0;i<=1000;i++) {
+    const at=now-(1000-i)*9*60000,day=new Date(at).toDateString();
+    if(!days.has(day)) days.set(day,[]);
+    days.get(day).push(iso(at));
+  }
+  for(const [day,times] of days) {
+    const selected=a.filter(p=>new Date(p.at).toDateString()===day);
+    assert.deepEqual([selected[0].at,selected.at(-1).at],[times[0],times.at(-1)]);
+  }
+  assert.deepEqual(a.slice(-12).map(p=>p.at),Array.from({length:12},(_,i)=>iso(now-(11-i)*9*60000)));
+});
+
+test('quota: repeated levels at distinct times remain available to the recent and daily tabs',async t=>{
+  const f=await fixture(t);
+  const times=Array.from({length:20},(_,i)=>now-(19-i)*60000);
+  await f.log(1,header(1)+times.map(at=>rate(at,7)).join(''));
+  const q=await f.read();
+  assert.deepEqual(q.series[0].points,times.map(at=>point(at,93)));
+  assert(!q.limited);
+});
+
+test('quota: reject redirects, hard links, header mismatches and oversize files without returning private paths',async t=>{
+  const f=await fixture(t);
+  for (const directory of [undefined,f.root,'sessions',f.directory+'/../sessions','//host/share/sessions'])
+    await assert.rejects(f.read(undefined,{directory}),/INVALID_QUOTA_DIRECTORY/);
+  const path=await f.log(1,header(1)+rate(now,50));
+  const hard=join(f.root,'linked');
+  await link(path,hard);
+  f.remove.push(()=>unlink(hard));
+  await f.log(2,header(3)+rate(now,55));
+  const huge=await f.log(3,header(3)+rate(now,88));
+  await truncate(huge,64*1024*1024+1);
+  await f.log(4,header(4)+rate(now,23));
+  const linkPath=join(f.root,'archived_sessions');
+  await symlink(await f.folder('sessions','2026','05','08'),linkPath,'junction');
+  f.remove.push(()=>unlink(linkPath));
+  const q=await f.read();
+  assert.deepEqual([q.files,q.limited,q.series[0].points],[1,true,[point(now,77)]]);
+});
+
+test('quota: cancellation propagates before and during filesystem work',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+rate(now,5));
+  const ctrl=new AbortController();
+  const pending=f.read(undefined,{signal:ctrl.signal});
+  setImmediate(()=>ctrl.abort());
+  await assert.rejects(pending,{name:'AbortError'});
+  await assert.rejects(f.read(undefined,{signal:ctrl.signal}),{name:'AbortError'});
+  assert.deepEqual((await f.read()).series[0].points,[point(now,95)]);
+});

@@ -1,0 +1,127 @@
+DexGraft   /   Windows x64   /   v1.0.0-beta   /   公开测试 Public beta
+为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
+
+简体中文   ·   English below
+
+本公开测试版尚未完成真机验收，Windows 程序未签名，未启用生产更新。
+仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
+原生文件版本为 0.15.0.6，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+
+启动前
+增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
+请仅在可信设备上使用。停止统计不能关闭端口，必须完全退出官方客户端及托盘。
+本地会话日志可能含对话正文，统计可能跨账号。请先阅读 PRIVACY.md。
+首次打开 DexGraft 后确认隐私选项，之后可以在「隐私与数据」更改或清除概览缓存。
+默认仅在内存保留概览。允许跨会话后可选保留 1、7 或 30 天。增量刷新不延期。
+如不使用增强模式，可从官方入口或 Maintenance.exe 的「普通启动」进入。
+
+安装与启动
+安装版为当前用户配置，含 Node.js。兼容入口仍名为 Codex Powertools。
+旧版导入只校验并重建普通偏好，保留原文件。缓存和隐私选择不会迁移。
+便携版须完整解压到独立、可写目录。请勿合并目录或在压缩包内运行。
+等现有任务结束，完全退出客户端及托盘后再打开 Launcher.exe。
+普通客户端已运行时，增强启动不会自动接管或强制结束任务。
+原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。语言切换不代表同意读取日志。
+
+维护与恢复
+Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
+移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装后需重新授权。
+安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
+仅支持原版 0.15.0 R1 与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
+升级或回退保留普通偏好、快捷方式及备份，重置缓存、隐私选择及软件更新选项。
+升级会保留原有安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
+回退须在本次安装器中选原版 R1 便携 ZIP。回退后以安全模式启动。
+R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
+页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
+切换中断（本批原生 0.15.0.6）
+1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
+   同级 -switch-recovery-v1、-new-、-r1-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
+2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
+   核对通过后按原方向完成，已开始回滚则完成回滚。再次中断可重复此步骤。
+3. 若仍被阻止，请保留两侧数据、登记和快捷方式，记录错误代码。请勿强行结束进程。
+   没有中断记录但提示忙时，完全退出后在匹配的维护中心选择「修复启动」。
+   无法核实、已被替换的锁或旧批次孤立目录请人工核查，切勿清空锁目录。
+4. 若提示准备阶段已中止，说明原安装仍在。保留未核实的暂存文件，重新打开安装器开始切换。
+旧预览 0.15.0.3、0.15.0.4、0.15.0.5 不支持直接覆盖。保留原安装，用该版维护中心还原入口，完全退出，
+按该版卸载流程保留普通偏好后再全新安装。未完成切换时请勿卸载。
+仅更新 src 的包不能替换原生组件，旧版 R1 补丁不能用于此次切换。
+
+支持范围
+本版面向通过身份检测的 Windows x64 Microsoft Store OpenAI.Codex / ChatGPT.exe。
+安装包和便携包均未绑定生产更新源或验签公钥。
+自有代码使用 MIT 许可。详见 LICENSE、THIRD_PARTY_NOTICES.md 和 licenses 目录。
+DexGraft 是独立第三方项目，与 OpenAI 无官方隶属或背书关系。
+
+English
+
+This public beta has not completed desktop acceptance testing. Windows binaries
+are unsigned and production updates are off. Use trusted downloads and verify
+their SHA-256 checksums. Keep Windows security protections enabled.
+The native file version is 0.15.0.6. The adapter and Windows uninstall entry
+retain version 0.15.0 for compatibility.
+
+Before starting
+Enhanced startup opens a local debugging port (CDP). Local programs may read
+or control the page. Use only on a trusted device. To close the port, fully
+quit the desktop app and its tray icon. Turning off statistics leaves it open.
+Logs may contain chat text. Totals may combine accounts. Read PRIVACY.md.
+Review privacy choices when you first open DexGraft. Change them or clear the
+overview cache in Privacy & data. The overview stays in memory by default.
+With cross-session access, you can retain a snapshot for 1, 7 or 30 days.
+Incremental refreshes do not extend that period.
+For normal startup, use the official shortcut or Start normally in Maintenance.exe.
+
+Installation and startup
+Setup installs for the current user and includes Node.js. The compatibility
+shortcuts retain the name Codex Powertools. Import rebuilds validated general
+preferences and leaves the originals intact. Caches and permissions are skipped.
+Extract the entire portable ZIP to a separate writable folder. Do not merge
+installations or launch from inside the ZIP. Let tasks finish, fully quit the
+app and its tray icon, then run Launcher.exe. Enhanced startup leaves an
+existing normal session and its tasks running.
+In a native window, Ctrl+L changes the language for that window only.
+Esc closes the window. Changing language never grants access to logs.
+
+Maintenance and recovery
+Use Maintenance.exe to check status, copy diagnostics, repair shortcuts, switch
+safe mode or restore original icons. Restore icons before moving a portable
+copy. You can keep general preferences during uninstall. Review privacy again
+on reinstall. The legacy Start menu entries 普通启动 and 维护与更新 correspond
+to Start normally and Maintenance.
+Before switching installations, fully quit the app, tray icon and Maintenance.
+Use the full installer from this build. It supports only the original 0.15.0 R1
+and this exact build. Leave unmatched installations intact. For an R1 repair,
+use its original installer. Switching keeps general preferences, shortcuts and
+backups, and resets caches, privacy choices and software update preferences.
+An upgrade preserves safe mode. For enhanced startup, quit the app and tray
+process completely, then choose Exit safe mode in Maintenance.
+To downgrade, select the original R1 portable ZIP in this build's installer.
+R1 starts in safe mode and has no new privacy controls. Leaving safe mode can
+read logs across accounts and fetch prices online.
+A page reload can recover on the same verified process, port and page only.
+Closing the app will not relaunch it.
+Interrupted switch (native build 0.15.0.6)
+1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
+   original and adjacent -switch-recovery-v1, -new-, -r1-, -a-, -b- folders, all
+   -switch-v2.* records and locks. Do not move, merge or delete them.
+2. Reopen the same full installer. Press Ctrl+L for English if needed.
+   Choose Verify and resume. After verification it finishes the recorded
+   switch or rollback. Repeat these steps after another interruption.
+3. If blocked, keep both copies, registration and shortcuts. Note the error
+   code. Never force quit or clear locks. If busy without a pending switch,
+   quit fully and use Repair startup in the matching Maintenance. Have
+   unverified locks and orphaned folders from older builds checked manually.
+4. If preparation stopped with your installation unchanged, keep unverified
+   files and reopen setup to start the switch again.
+Keep earlier 0.15.0.3, 0.15.0.4 and 0.15.0.5 builds intact. To replace one, restore shortcuts
+in that build, quit fully and use its own uninstaller to keep preferences
+before installing afresh. Never uninstall during an interrupted switch.
+A src-only update cannot replace native components. The R1 startup patch
+cannot resume this switch.
+
+Scope
+The public beta checks for the Microsoft Store OpenAI.Codex / ChatGPT.exe
+package on Windows x64. No production update source or key is configured.
+Original code is licensed under MIT. See LICENSE,
+THIRD_PARTY_NOTICES.md and licenses. DexGraft is an independent third-party
+project with no official affiliation with or endorsement by OpenAI.

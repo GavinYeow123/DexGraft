@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {bundled} from '../src/price-feed.mjs';
+import {priceOverview,priceSnapshot,quote} from '../src/cost.mjs';
+import {currentOverview} from '../src/overview.mjs';
+import {Ledger} from '../src/telemetry.mjs';
+import {defaults} from '../src/settings.mjs';
+import {IsolatedWidget} from '../src/bridge.mjs';
+
+const now=+new Date(2026,11,13,11,45), at=new Date(now).toISOString();
+const model='gpt-6.3-astra', id='11111111-1111-4111-8111-111111111111';
+const response=(input=100000,cached=80000,write=5000,output=2500,name=model)=>
+  ({at,model:name,effort:'high',usage:{input,cached,write,output,total:input+output,reasoning:output}});
+const close=(a,b)=>assert(Math.abs(a-b)<1e-10,a+' vs '+b);
+const project=responses=>currentOverview({responses},now,bundled.threshold);
+
+test('cache writes replace ordinary input, reasoning is included in output, source totals are not added',()=>{
+  const c=quote([{...response(),turn:response().usage,thread:response().usage}],bundled);
+  assert.equal(c.priced,1);
+  close(c.inputUSD,.12);close(c.readUSD,.032);close(c.writeUSD,.05);close(c.outputUSD,.1);
+  close(c.usd,.302);
+  close(c.cacheDeltaUSD,.608);
+});
+test('read comparison reprices the same cached input per tier, preserving the original subtotal and all writes',()=>{
+  const short=response(272000,100000,10000,3000), long=response(272001,100000,10000,3000);
+  const mixed=[short,long,response(200,null,0),response(100,35,0,5,'unpriced')];
+  const baseline=quote(mixed,bundled);
+  const ordinary=quote(mixed.map(r=>r.usage.cached==null?r:{...r,usage:{...r.usage,cached:0}}),bundled);
+  assert.deepEqual([baseline.priced,baseline.count],[2,4]);
+  close(baseline.cacheDeltaUSD,2.28);
+  close(baseline.cacheDeltaUSD,ordinary.usd-baseline.usd);
+  close(baseline.writeUSD,ordinary.writeUSD);close(baseline.outputUSD,ordinary.outputUSD);
+  const report=project(mixed);
+  const [priced,unknown]=priceOverview(report,bundled).rows;
+  close(priced.cost.cacheDeltaUSD,baseline.cacheDeltaUSD);
+  assert.equal(unknown.cost.cacheDeltaUSD,null);
+  const old=bundled.rates[model], changed={...bundled,rates:{[model]:{...old,short:{...old.short,cached:1}}}};
+  close(priceOverview(report,changed).rows[0].cost.cacheDeltaUSD,2.22);
+  close(priceOverview(report,bundled).rows[0].cost.cacheDeltaUSD,2.28);
+  assert.equal(quote([response(23000,0,1000)],bundled).cacheDeltaUSD,0);
+  assert.equal(quote([response(200,null,0)],bundled).cacheDeltaUSD,null);
+});
+test('threshold applies per request to input including cached tokens and reprices the whole response',()=>{
+  const short=response(272000,100000,10000,3000), long=response(272001,100000,10000,3000);
+  const rows=[short,short,long];
+  const expected=(2*(162000*8+100000*.4+10000*10+3000*40)+162001*16+100000*.8+10000*20+3000*60)/1e6;
+  const report=project(rows);
+  assert.equal(report.rows.length,1);
+  const c=priceOverview(report,bundled).rows[0].cost;
+  assert.deepEqual([c.priced,c.long],[3,1]);close(c.usd,expected);
+  close(quote(rows,bundled).usd,expected);
+  const old=bundled.rates[model];
+  const changed={...bundled,rates:{[model]:{...old,short:{...old.short,output:50}}}};
+  close(priceOverview(report,changed).rows[0].cost.usd,expected+.06);
+  close(priceOverview(report,bundled).rows[0].cost.usd,expected);
+});
+test('only exact IDs and dated snapshots match. Unknown cache data and unusable rates remain unpriced',()=>{
+  const bad=[response(100,null,0),response(10,9,2),response(10,1,-1),response(10,1,0,40,'gpt-5.5-pro'),
+    response(42,20,1,2,'gpt-5.4'),response(1,1,0,2,model+'-custom'),response(1,1,0,2,'constructor')];
+  const all=quote(bad,bundled);
+  assert.deepEqual([all.usd,all.priced,all.missingUsage,all.missingRate],[null,0,3,4]);
+  assert.equal(quote([],bundled).usd,null);
+  const c=quote([...bad,response(),response(100000,80000,5000,2500,model+'-2026-12-10')],bundled);
+  assert.equal(c.priced,2);close(c.usd,.604);
+  const mixed=priceOverview(project([response(),...bad]),bundled);
+  const row=mixed.rows.find(r=>r.model===model);
+  assert.deepEqual([row.cost.priced,row.cost.missingUsage],[1,3]);
+  close(row.cost.usd,.302);
+});
+test('true zero, absent writes, unsupported cache tariffs, and small charges remain distinguishable',()=>{
+  assert.equal(quote([response(0,null,null,0)],bundled).usd,0);
+  const uncertain=quote([response(100,0,null,0)],bundled);
+  assert.equal(uncertain.assumed,1);close(uncertain.usd,.0008);
+  const flat=quote([response(300000,100000,0,0,'gpt-5.4-mini')],bundled);
+  assert.equal(flat.long,0);close(flat.usd,.1575);
+  close(quote([response(1,0,0,0,'gpt-6-luna')],bundled).usd,1e-7);
+});
+
+function fixture() {
+  const ledger=new Ledger(id,{localStats:true,speed:false});
+  const add=(type,payload,t=now)=>ledger.ingest(JSON.stringify({type,timestamp:new Date(t).toISOString(),payload}));
+  add('session_meta',{id,cwd:'PRIVATE'},now-95000000);
+  function push(turn,key,name,input,t=now,write=0) {
+    const usage={input_tokens:input,cached_input_tokens:0,cache_write_input_tokens:write,
+      output_tokens:100,reasoning_output_tokens:90,total_tokens:input+100};
+    const scope={thread_id:id,turn_id:turn,model:name};
+    add('turn_context',{...scope,effort:'high',cwd:'PRIVATE'},t);
+    add('token_usage_record',{...scope,response_id:key,usage,turn_token_usage:usage,thread_token_usage:usage},t);
+  }
+  return {add,push,ledger};
+}
+test('scope follows latest ID, turn and thread across model changes. Details use independent date/model filters',()=>{
+  const {ledger,push}=fixture();
+  push('first','a','gpt-6.2-sol',10000,now-86400000);
+  push('second','b',model,10000,now-1000);
+  push('second','c',model,50000);
+  push('second','c',model,50000);
+  const d=ledger.view({from:'2026-12-13',model,effort:'high'});
+  // Sol adds 10,000 × 2 + 100 × 10 per million to the 0.488 USD Astra turn.
+  for (const [scope,n,total] of [['all',3,.509],['thread',3,.509],['turn',2,.488],['last',1,.404]]) {
+    const p=priceSnapshot(d,ledger,{...defaults,scope},bundled).pricing;
+    assert.equal(p.cost.count,n);close(p.cost.usd,total);
+    assert.equal(p.detail.count,2);close(p.detail.usd,.488);
+    assert.equal(p.partial,n>1);
+  }
+  assert.equal(priceSnapshot(d,ledger,{...defaults,localStats:false},bundled),d);
+  assert.equal(priceSnapshot(d,ledger,{...defaults,usage:false},bundled).pricing.cost,undefined);
+});
+test('malformed write data, duplicate conflicts and checkpoint retractions never become a zero-dollar quote',()=>{
+  const {ledger,push,add}=fixture();
+  push('first','a',model,100,now-20,-1);
+  push('first','b',model,100,now-10);
+  push('first','b',model,500,now-10);
+  push('first','c',model,200);
+  add('compacted',{compaction_response_id:'c'});
+  const snapshot=ledger.view({});
+  const p=priceSnapshot(snapshot,ledger,defaults,bundled).pricing;
+  assert.equal(p.detail.count,1);
+  assert.equal(p.detail.missingUsage,1);assert.equal(p.detail.usd,null);
+  const item=priceOverview(project(ledger.analysis.responses),bundled).rows[0];
+  assert.equal(item.cost.usd,null);
+  const old=priceSnapshot({thread:{total:99}},{analysis:{responses:[]}},defaults,bundled);
+  assert.equal(old.pricing.cost.usd,null);
+});
+test('bridge exposes numbers and public rate data only, without private counters, paths, IDs or network errors',async()=>{
+  const widget=new IsolatedWidget(null);
+  let result;
+  widget.evaluate=s=>{result=JSON.parse('['+s.split('(').at(-1).slice(0,-1)+']')[1];return true;};
+  const report=priceOverview(project([response()]),bundled,true);
+  report.pricing.url='PRIVATE';report.pricing.priceError='PRIVATE';report.pricing.fxSource='PRIVATE';
+  Object.assign(report.pricing,{priceIssue:'PRIVATE',fxIssue:'HTTP_403',priceAt:'PRIVATE',fxAt:Date.now(),retryAt:1e15});
+  report.rows[0].cost.path='PRIVATE';
+  report.pricing.rates[0].short={...report.pricing.rates[0].short,private:'PRIVATE'};
+  await widget.overview(1,report,2);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|bands/);
+  assert.equal(result.pricing.pending,true);assert.equal(result.pricing.rates[0].short.input,8);
+  assert.equal(result.pricing.priceIssue,null);assert.equal(result.pricing.fxIssue,'HTTP_403');
+  assert.equal(result.pricing.fxAt,report.pricing.fxAt);assert.equal(result.pricing.retryAt,null);
+  close(result.rows[0].cost.usd,.302);
+  close(result.rows[0].cost.cacheDeltaUSD,.608);
+  delete report.rows[0].cost.cacheDeltaUSD;
+  await widget.overview(1,report,2);
+  assert.equal(result.rows[0].cost.cacheDeltaUSD,null);
+  const data={pricing:{...report.pricing,cost:report.rows[0].cost,scope:'thread'}};
+  await widget.update(id,data,{...defaults,usage:false},1);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|inputUSD|rates/);
+  await widget.update(id,data,{...defaults,localStats:false},1);
+  assert(!result.pricing);
+});

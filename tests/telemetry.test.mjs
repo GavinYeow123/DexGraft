@@ -1,0 +1,871 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Ledger, findRollout } from '../src/telemetry.mjs';
+
+const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const stamp=sec=>new Date(Date.UTC(2026,11,12,0,0,sec)).toISOString();
+const row=(sec,type,payload)=>({timestamp:stamp(sec),type,payload});
+const event=(sec,type,data={})=>row(sec,'event_msg',{type,...data});
+const tokens=n=>({input_tokens:n*8,cached_input_tokens:n*3,output_tokens:n*2,total_tokens:n*10});
+const record=(sec,n,turn='a')=>row(sec,'token_usage_record',{
+  thread_id:id,turn_id:turn,response_id:`r${n}`,model:'test-model',
+  usage:tokens(n),turn_token_usage:tokens(n),thread_token_usage:tokens(n)
+});
+const report=(sec,n)=>event(sec,'token_count',{info:{
+  last_token_usage:tokens(n),total_token_usage:tokens(n),model_context_window:100,
+  last_usage_includes_reasoning:true
+}});
+function ledger(...rows) {
+  const result=new Ledger(id);
+  for (const item of [row(0,'session_meta',{id}),...rows]) result.ingest(JSON.stringify(item));
+  return result;
+}
+
+test('response history is bounded, distinct and independent of cumulative reports',()=>{
+  const log=ledger();
+  for (let n=1;n<=15;n++) {
+    log.apply(record(n,n));
+    log.apply(report(n,n));
+    log.apply(record(n,n));
+  }
+  const history=log.view().recentResponses;
+  assert.equal(history.length,12);
+  assert.deepEqual(history[0],{at:stamp(4),input:32,cached:12,total:40});
+  assert.equal(history.at(-1).total,150);
+  log.apply(record(16,16));
+  assert.equal(history.at(-1).total,150);
+});
+
+test('dynamic quota history follows only a known reset cycle, empty reports clear prior windows',()=>{
+  const log=ledger();
+  const quota=(n,reset,extra={})=>event(n,'token_count',{rate_limits:{
+    limit_id:'sample',burst:{used_percent:n,window_minutes:30,resets_at:reset},primary:null,...extra
+  }});
+  const burst=()=>log.view().windows[0].windows[0];
+  for (let n=1;n<=15;n++) log.apply(quota(n,1900000000));
+  assert.deepEqual(burst().history,Array.from({length:12},(_,i)=>i+4));
+  log.apply(quota(16,1900001800));
+  assert.equal(burst().history,undefined);
+  log.apply(quota(17,null));
+  log.apply(quota(18,null));
+  assert.equal(burst().history,undefined);
+  log.apply(quota(20,null,{burst:null}));
+  log.apply(quota(19,null));
+  assert.deepEqual(log.view().windows,[]);
+});
+
+test('account-like labels and non-window fields do not enter the view',()=>{
+  const data={used_percent:2};
+  const log=ledger(event(1,'token_count',{rate_limits:{limit_id:id,primary:data}}),
+    event(2,'token_count',{rate_limits:{limit_id:'sample',secondary:data,
+      'acct-private':data,[id]:data,'<markup>':data,credits:{balance:2}}}));
+  const view=log.view();
+  assert.equal(view.windows.length,1);
+  assert.deepEqual(view.windows[0].windows.map(w=>w.name),['secondary']);
+  assert.doesNotMatch(JSON.stringify(view),/private|aaaaaaaa|markup|balance/);
+});
+
+test('quota trends reset on plan changes and ignore non-public plan labels',()=>{
+  const quota=plan=>event(1,'token_count',{rate_limits:{limit_id:'sample',plan_type:plan,
+    primary:{used_percent:20,window_minutes:300,resets_at:1900000000}}});
+  const log=ledger(quota('plus'),quota('pro'));
+  assert.equal(log.view().windows[0].plan,'pro');
+  assert.equal(log.view().windows[0].windows[0].history,undefined);
+  log.apply(quota('private-field'));
+  assert.doesNotMatch(JSON.stringify(log.view()),/private-field/);
+});
+
+test('late counts cannot revive compacted or retired responses',()=>{
+  const log=ledger(record(1,1),report(2,1),event(3,'context_compacted'),report(4,1));
+  assert.equal(log.view().context,null);
+  log.apply(record(5,2));
+  log.apply(report(6,2));
+  log.apply(report(2,1));
+  assert.equal(log.view().context.tokens,20);
+  log.apply(event(7,'task_started',{turn_id:'b'}));
+  log.apply(report(8,2));
+  log.apply(record(9,3,'a'));
+  assert.equal(log.view().paired,false);
+  assert.equal(log.view().turn,null);
+  assert.equal(log.view().context.at,stamp(6));
+  assert.equal(log.view().thread.total,20);
+});
+
+test('legacy reports and task timestamps remain distinct, including after compaction',()=>{
+  const legacy=report(1,1);
+  delete legacy.payload.info.last_usage_includes_reasoning;
+  const log=ledger(legacy,event(2,'task_complete',{turn_id:'old'}));
+  assert.equal(log.view().context.quality,'reported-only');
+  assert.equal(log.view().last,null);
+  assert.equal(log.view().asOf,stamp(1));
+  assert.equal(log.view().stateAt,stamp(2));
+  log.apply(row(3,'compacted',{}));
+  log.apply(legacy);
+  assert.equal(log.view().context,null);
+  log.apply(report(4,2));
+  assert.equal(log.view().context.tokens,20);
+});
+
+test('changed models do not inherit stale effort or regress on delayed events',()=>{
+  const log=ledger(row(1,'turn_context',{turn_id:'a',model:'m1',effort:'high'}),
+    event(4,'thread_settings_applied',{thread_settings:{model:'m2'}}),
+    event(3,'thread_settings_applied',{thread_settings:{model:'m1',reasoning_effort:'low'}}),
+    event(6,'task_complete',{turn_id:'a'}),event(5,'task_started',{turn_id:'a'}));
+  const view=log.view();
+  assert.deepEqual([view.model,view.effort,view.state,view.stateAt],['m2',null,'task_complete',stamp(6)]);
+});
+
+test('aborted sidebar lookup stops before touching its root',async()=>{
+  await assert.rejects(findRollout(id,'synthetic-not-a-directory',AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('sidebar metadata skips context, usage history, paths and quota snapshots',()=>{
+  const log=new Ledger(id,{metadataOnly:true});
+  log.apply(row(0,'session_meta',{id,cwd:'private-directory'}));
+  log.apply(record(1,1));
+  log.ingest(JSON.stringify(report(2,1)));
+  log.apply(event(3,'token_count',{rate_limits:{primary:{used_percent:30}}}));
+  assert.deepEqual(log.view(),{modelAt:stamp(1),model:'test-model',effort:null,state:null,stateAt:null});
+  assert.equal(log.audit.counts,0);
+  assert.equal(log.project,null);
+  assert.equal(log.rates.size,0);
+  assert.equal(log.recentResponses.length,0);
+});
+
+test('a new model waits for its own response before pairing a repeated count',()=>{
+  const log=ledger(record(1,1),report(2,1),event(3,'thread_settings_applied',{thread_settings:{model:'m2'}}),
+    report(4,1),event(5,'thread_settings_applied',{thread_settings:'malformed'}));
+  assert.equal(log.view().paired,false);
+  assert.equal(log.view().context.at,stamp(2));
+  const next=record(6,2);
+  next.payload.model='m2';
+  log.apply(next);
+  log.apply(report(7,2));
+  assert.equal(log.view().paired,true);
+});
+
+const done=(sec,turn='a',duration=30000,extra={})=>
+  event(sec,'task_complete',{turn_id:turn,duration_ms:duration,...extra});
+function cumulative(sec,turn,response,output,model='model-a') {
+  const item=record(sec,1,turn);
+  Object.assign(item.payload,{response_id:response,model,turn_token_usage:tokens(output/2),
+    thread_token_usage:tokens(output/2)});
+  return item;
+}
+const unavailable={current:null,points:[],latest:null,samples:[],average:null,peak:null};
+
+test('turn speed joins final cumulative output to whole-turn time and counts reasoning once',()=>{
+  const a=cumulative(1,'a','first',300);
+  const b=cumulative(2,'a','second',900);
+  b.payload.turn_token_usage.reasoning_output_tokens=200;
+  const end=done(30,'a',30000,{time_to_first_token_ms:5000});
+  const log=ledger(a,a,b,report(3,1),a);
+  assert.deepEqual(log.view().speed,unavailable);
+  log.apply(end);
+  log.apply(end);
+  log.apply(b);
+  const sample={at:stamp(30),model:'model-a',output:900,reasoning:200,
+    durationMs:30000,firstTokenMs:5000,rate:30};
+  assert.deepEqual(log.view().speed,{current:null,points:[],latest:{...sample,toolCalls:null},samples:[sample],average:30,peak:30});
+  log.apply(event(31,'task_started',{turn_id:'b'}));
+  assert.deepEqual(log.view().speed.latest,{...sample,toolCalls:null});
+  log.apply(cumulative(32,'b','first',400,'model-b'));
+  log.apply(done(40,'b',10000));
+  const {latest,samples,average,peak}=log.view().speed;
+  assert.deepEqual(samples.map(s=>s.model),['model-a','model-b']);
+  assert.deepEqual([latest.rate,latest.reasoning,latest.firstTokenMs,average,peak],[40,null,null,32.5,40]);
+});
+
+test('late finishes and late usage fill their own turns without moving the active cursor back',()=>{
+  const a=cumulative(2,'a','two',900);
+  const b=cumulative(32,'b','one',600);
+  const log=ledger(a,b,done(40,'b',10000),done(30),cumulative(1,'a','one',300));
+  assert.deepEqual(log.view().speed.samples.map(s=>s.rate),[30,60]);
+  assert.equal(log.view().speed.latest.at,stamp(40));
+  assert.equal(log.view().turn.output,600);
+  log.apply(done(41,'c',2000));
+  assert.equal(log.view().speed.latest,null);
+  log.apply(cumulative(42,'c','one',100));
+  log.apply(cumulative(43,'c','two',160));
+  assert.deepEqual(log.view().speed.samples.map(s=>s.rate),[30,60,80]);
+  const inverse=ledger(done(30),b,done(40,'b',10000),a,a);
+  assert.deepEqual(inverse.view().speed.samples.map(s=>s.rate),[30,60]);
+  assert.equal(inverse.view().turn.output,600);
+});
+
+test('no rate can be inferred from timestamps, a different turn, missing keys, legacy totals or TTFT',()=>{
+  const item=cumulative(1,'a','one',900);
+  for (const events of [
+    [item,event(30,'task_complete',{turn_id:'a',time_to_first_token_ms:100})],
+    [item,done(30,'b')],[item,done(30,null)],[item,done(30,'')],
+    [item,{...done(30),timestamp:'invalid'}],[{...item,timestamp:null},done(30)],
+    [event(1,'task_started',{turn_id:'a'}),report(2,3),done(30)],
+    [item,event(30,'turn_aborted',{turn_id:'a',duration_ms:5000})]
+  ]) assert.deepEqual(ledger(...events).view().speed,unavailable);
+  for (const key of ['thread_id','turn_id','response_id','turn_token_usage']) {
+    const copy=structuredClone(item);
+    delete copy.payload[key];
+    assert.deepEqual(ledger(copy,done(30)).view().speed,unavailable);
+  }
+  const minimal=row(1,'token_usage_record',{thread_id:id,turn_id:'a',response_id:'one',
+    turn_token_usage:{output_tokens:900}});
+  assert.equal(ledger(minimal,done(30)).view().speed.latest.rate,30);
+  const log=ledger(item,done(30),event(31,'task_started',{turn_id:'b'}),
+    event(32,'task_complete',{duration_ms:1000}));
+  assert.equal(log.view().speed.latest,null);
+  assert.equal(log.view().speed.samples.length,1);
+});
+
+test('invalid timing, zero output, malformed or conflicting counters stay unavailable',()=>{
+  const item=cumulative(1,'a','one',900);
+  for (const invalid of [0,-1,1.25,Number.MAX_SAFE_INTEGER+1,'1000',null,NaN,Infinity]) {
+    assert.deepEqual(ledger(item,done(30,'a',invalid)).view().speed,unavailable);
+    const bad=structuredClone(item);
+    bad.payload.turn_token_usage={output_tokens:invalid};
+    assert.deepEqual(ledger(bad,done(30)).view().speed,unavailable);
+  }
+  for (const fields of [{reasoning_output_tokens:901},{reasoning_output_tokens:-1},
+      {total_tokens:1},{input_tokens:-1},{cached_input_tokens:1e6}]) {
+    const bad=structuredClone(item);
+    Object.assign(bad.payload.turn_token_usage,fields);
+    assert.deepEqual(ledger(bad,done(30)).view().speed,unavailable);
+  }
+  for (const bad of [cumulative(2,'a','one',1200),cumulative(2,'a','two',800),done(31,'a',31000)]) {
+    assert.deepEqual(ledger(item,done(30),bad).view().speed,unavailable);
+  }
+  for (const ttft of [-1,30001,1.5,'5000']) {
+    const value=ledger(item,done(30,'a',30000,{time_to_first_token_ms:ttft})).view().speed.latest;
+    assert.deepEqual([value.rate,value.firstTokenMs],[30,null]);
+  }
+});
+
+test('failure and interruption veto a sample before or after its completion event',()=>{
+  const item=cumulative(1,'a','one',900);
+  for (const failure of [event(3,'turn_aborted',{turn_id:'a',duration_ms:2000}),
+    event(3,'turn_aborted'),event(3,'error',{turn_id:'a'}),event(3,'error'),
+    done(3,'a',30000,{error:{message:'PRIVATE'}}),done(3,'a',30000,{status:'failed'}),
+    done(3,'a',30000,{success:false})]) {
+    assert.deepEqual(ledger(item,failure,done(30)).view().speed,unavailable);
+    assert.deepEqual(ledger(item,done(30),failure).view().speed,unavailable);
+  }
+  const log=ledger(item,done(30),cumulative(31,'b','one',900),event(32,'turn_aborted'));
+  assert.equal(log.view().speed.latest,null);
+  assert.equal(log.view().speed.samples.length,1);
+  const partial=row(31,'token_usage_record',{thread_id:id,turn_id:'b',response_id:'one',
+    turn_token_usage:{output_tokens:60}});
+  const failed=ledger(item,done(30),partial,event(32,'error'),done(33,'b',1000));
+  assert.equal(failed.view().speed.latest,null);
+  assert.deepEqual(failed.view().speed.samples.map(s=>s.output),[900]);
+});
+
+test('protocol aliases share the join and an embedded completion error is a failure',()=>{
+  const log=ledger(event(1,'turn_started',{turn_id:'a'}),cumulative(2,'a','r',900));
+  assert.equal(log.view().state,'started');
+  log.ingest(JSON.stringify(event(30,'turn_complete',{
+    turn_id:'a',error:null,duration_ms:30000,time_to_first_token_ms:0
+  })));
+  log.apply(done(31));
+  assert.equal(log.view().state,'task_complete');
+  assert.equal(log.view().speed.latest.rate,30);
+  assert.equal(log.view().speed.latest.firstTokenMs,0);
+  log.apply(done(32,'a',30000,{error:{message:'PRIVATE'}}));
+  assert.equal(log.view().state,'error');
+  assert.deepEqual(log.view().speed,unavailable);
+  assert.doesNotMatch(JSON.stringify(log.view()),/PRIVATE/);
+});
+
+test('speed never pairs inherited or foreign records and does not expose private identifiers',()=>{
+  const child='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const log=new Ledger(child);
+  const foreign=cumulative(1,'private-turn','private-response',2000,'account-private');
+  log.apply(row(0,'session_meta',{id:child,forked_from_id:id,source:{subagent:{}}}));
+  log.apply(row(0,'session_meta',{id}));
+  log.apply(foreign);
+  log.apply(done(2,'private-turn',100));
+  const own=cumulative(3,'private-turn','private-response',120,'account-private');
+  own.payload.thread_id=child;
+  log.apply(own);
+  log.apply(done(4,'private-turn',500,{thread_id:id}));
+  log.apply(foreign);
+  assert.deepEqual(log.view().speed,unavailable);
+  log.apply(done(5,'private-turn',2000,{thread_id:child}));
+  const value=log.view().speed;
+  assert.deepEqual([value.latest.rate,value.latest.model,value.samples.length],[60,null,1]);
+  assert.doesNotMatch(JSON.stringify(value),/private|aaaaaaaa|bbbbbbbb/);
+  const side=new Ledger(child,{metadataOnly:true});
+  side.apply(row(0,'session_meta',{id:child}));
+  side.apply(own);
+  side.apply(done(5,'private-turn',2000));
+  assert.equal(side.speeds,undefined);
+  assert.equal(side.view().speed,undefined);
+});
+
+test('mixed models are marked and history is bounded, immutable across refreshes and replay-safe',()=>{
+  const log=ledger(cumulative(1,'a','one',100),cumulative(2,'a','two',300,'model-b'),done(30));
+  const first=log.view().speed;
+  assert.equal(first.latest.model,'多模型');
+  for (let i=1;i<=60;i++) {
+    log.apply(cumulative(31+2*i,'turn-'+i,'r',i*2));
+    log.apply(done(32+2*i,'turn-'+i,1000));
+  }
+  log.apply(cumulative(200,'a','one',100));
+  log.apply(done(201,'a',1000));
+  assert.deepEqual(log.view().speed.samples.map(s=>s.rate),Array.from({length:12},(_,i)=>(49+i)*2));
+  assert.deepEqual([first.latest.rate,first.samples.length,log.view().speed.average,log.view().speed.peak],
+    [10,1,109,120]);
+  assert.ok(log.speeds.turns.size<=24);
+});
+
+test('tied completion times use first sight of the turn, pending turns do not revive stale rates',()=>{
+  const log=ledger(cumulative(1,'a','r',300),cumulative(1,'b','r',900),done(2,'b'),done(2,'a'));
+  assert.deepEqual(log.view().speed.samples.map(s=>s.rate),[10,30]);
+  log.apply(event(3,'task_complete',{duration_ms:2000}));
+  for (let i=4;i<=40;i++) log.apply(cumulative(i,'pending-'+i,'r',10));
+  assert.equal(log.view().speed.latest,null);
+  assert.equal(log.view().speed.samples.length,2);
+});
+
+test('context delta deduplicates reports, preserves zero and resets on discontinuities',()=>{
+  const log=ledger(record(1,1),report(2,1));
+  const delta=()=>log.view().context?.delta;
+  assert.equal(delta(),null);
+  log.apply(record(3,3));
+  log.apply(report(4,3));
+  log.apply(report(5,3));
+  assert.equal(delta(),20);
+  log.apply(record(6,2));
+  log.apply(report(7,2));
+  assert.equal(delta(),-10);
+  log.apply(record(8,2,'b'));
+  log.apply(report(9,2));
+  assert.equal(delta(),0);
+  const resized=report(10,2);
+  resized.payload.info.model_context_window=200;
+  log.apply(resized);
+  assert.equal(delta(),null);
+  log.apply(report(11,2));
+  assert.equal(delta(),null);
+  log.apply(event(12,'context_compacted'));
+  log.apply(record(13,4,'b'));
+  log.apply(report(14,4));
+  assert.equal(delta(),null);
+  log.apply(report(15,5)); // mismatched
+  assert.equal(log.view().context,null);
+  log.apply(record(16,5,'b'));
+  log.apply(report(17,5));
+  assert.equal(delta(),null);
+  const changed=record(18,6,'b');
+  changed.payload.model='new-model';
+  log.apply(changed);
+  log.apply(report(19,6));
+  assert.equal(delta(),null);
+  assert.equal(ledger(report(1,2),report(2,3)).view().context.delta,null);
+});
+
+const start=(sec,turn='a',data={})=>event(sec,'task_started',{turn_id:turn,...data});
+const live=log=>log.view().speed;
+const tool=(sec,key,type='function_call',extra={})=>row(sec,'response_item',{type,
+  name:'PRIVATE-name',arguments:'PRIVATE-arguments',call_id:key,...extra});
+const foreignId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+test('tool counts use start ownership, not the number of responses, repeated envelopes or outputs',()=>{
+  const first=tool(1,'PRIVATE-id','function_call',{arguments:'PRIVATE'.repeat(1024)});
+  const log=ledger(start(0),first,tool(2,'second','custom_tool_call',{turn_id:'a'}),
+    tool(3,'third','web_search_call'),tool(4,null,'web_search_call'),tool(5,'fifth'),
+    tool(6,'ignored','function_call_output'),tool(7,'ignored','message'),first,
+    tool(7,'PRIVATE-id'),tool(7,'foreign','function_call',{thread_id:foreignId}),
+    {...tool(7,'foreign-envelope'),thread_id:foreignId},tool(7,'other-turn','function_call',{turn_id:'other'}),
+    cumulative(8,'a','usage',160));
+  assert.equal(live(log).current.toolCalls,5);
+  assert.ok(!Object.hasOwn(live(log).points[0],'toolCalls'));
+  log.apply(done(9,'a',9000));
+  log.apply(start(10,'b'));
+  log.ingest(JSON.stringify(tool(11,'PRIVATE-id'))); // re-stamped replay across turns
+  log.apply(cumulative(12,'b','usage',42));
+  assert.deepEqual([live(log).latest.toolCalls,live(log).current.toolCalls],[5,0]);
+  assert.ok(!Object.hasOwn(live(log).samples[0],'toolCalls'));
+  assert.doesNotMatch(JSON.stringify(log.view()),/PRIVATE|foreign|other-turn|call_id/);
+  assert.doesNotMatch(JSON.stringify([...log.speeds.toolIds]),/PRIVATE/);
+});
+
+test('unavailable tool totals do not masquerade as zero or invalidate valid speed samples',()=>{
+  const own=cumulative(6,'a','usage',60);
+  for (const rows of [
+    [],[tool(1,'early'),start(0)],[start(0),tool(1,'s'),tool(2,'s','custom_tool_call')],
+    [start(0),tool(2,'later'),tool(1,'earlier')],
+    [start(0),tool(2,null),tool(2,null)],
+    [start(0),tool(1,'key','function_call',{arguments:'x'.repeat(70000)})],
+    [start(0),{...tool(2,'key'),timestamp:'invalid'}],
+    [start(0),{...tool(2,'key','function_call',{turn_id:'a'}),turn_id:'b'}],
+    [start(0),tool(1,'key','function_call',{turn_id:'invalid id'})],
+    [start(0),tool(1,'key','function_call',{turn_id:'a'}),start(3,'b')]
+  ]) {
+    const log=ledger(...rows,own,done(7,'a',6000));
+    assert.deepEqual([live(log).latest.rate,live(log).latest.toolCalls],[10,null]);
+  }
+  const late=ledger(start(0),own,done(7,'a',6000));
+  assert.equal(live(late).latest.toolCalls,0);
+  late.apply(tool(3,'new','function_call',{turn_id:'a'}));
+  assert.equal(live(late).latest.toolCalls,null);
+  const cut=ledger(start(0),own);
+  cut.ingest(JSON.stringify(tool(7,'new')).slice(0,-1));
+  assert.equal(live(cut).current.toolCalls,null);
+});
+
+test('tools skip parent history, disabled readers and metadata-only readers',()=>{
+  const log=new Ledger(id);
+  for (const item of [row(0,'session_meta',{id,forked_from_id:foreignId}),start(1),tool(2,'parent'),
+      cumulative(3,'a','owned',120),done(4),start(5,'b'),tool(6,'owned'),cumulative(7,'b','r',80)]) {
+    log.ingest(JSON.stringify(item));
+  }
+  assert.deepEqual([live(log).latest.toolCalls,live(log).current.toolCalls,log.audit.toolItems],[null,1,1]);
+  for (const options of [{metadataOnly:true},{speed:false}]) {
+    const side=new Ledger(id,options);
+    for (const item of [row(0,'session_meta',{id}),start(1),tool(2,'x'),record(3,3)]) side.ingest(JSON.stringify(item));
+    assert.equal(side.audit.toolItems,0);
+    assert.equal(side.view().speed,undefined);
+  }
+});
+
+test('tool projection selects only event identity, skipping argument, name and nested secrets',async()=>{
+  const {projectLine}=await import('../src/rollout.mjs');
+  const item=tool(1,'key','custom_tool_call',{input:{secret:'PRIVATE-content',call_id:'PRIVATE-embedded'},
+    turn_id:'a',thread_id:id,output:'PRIVATE-output'});
+  const projected=projectLine(JSON.stringify(item),'response_item');
+  assert.deepEqual({...projected.payload},{type:'custom_tool_call',call_id:'key',thread_id:id,turn_id:'a'});
+  assert.doesNotMatch(JSON.stringify(projected),/PRIVATE/);
+  assert.equal(projectLine(JSON.stringify(item),'response_item',true),null);
+  assert.throws(()=>projectLine('{"type":"response_item","payload":{"type":"function_call","call_id":"x","call_id":"x"}}','response_item'));
+});
+
+test('current uses each cumulative snapshot once, freezes on waits and settles separately',()=>{
+  const first=cumulative(3,'a','x',120);
+  first.payload.turn_token_usage.reasoning_output_tokens=24;
+  const log=ledger(start(1),first,first,report(9,1));
+  const point={at:stamp(3),model:'model-a',output:120,reasoning:24,durationMs:2000,rate:60,responses:1};
+  assert.deepEqual(live(log),{...unavailable,current:{...point,toolCalls:0},points:[point]});
+  log.apply(cumulative(11,'a','y',320,'model-b'));
+  const next={at:stamp(11),model:'多模型',output:320,reasoning:null,durationMs:10000,rate:32,responses:2};
+  assert.deepEqual(live(log),{...unavailable,current:{...next,toolCalls:0},points:[point,next]});
+  log.apply(done(12,'a',16000));
+  assert.equal(live(log).latest.rate,20);
+  log.apply(start(13));
+  log.apply(cumulative(14,'a','z',400));
+  assert.equal(live(log).current,null);
+  assert.deepEqual(live(log).points,[]);
+  assert.equal(live(log).latest.rate,25);
+});
+
+test('millisecond event and Unix second start agreement, exact millisecond starts and aliases',()=>{
+  const base=Date.parse(stamp(1));
+  for (const type of ['task_started','turn_started']) {
+    const begin=event(1,type,{turn_id:'a',started_at:base/1000});
+    begin.timestamp=new Date(base+750).toISOString();
+    const usage=cumulative(2,'a','x',100);
+    assert.equal(live(ledger(begin,begin,usage)).current.rate,400);
+    begin.payload.started_at=base+500;
+    assert.equal(live(ledger(begin,usage)).current.rate,200);
+    for (const bad of [0,base/1000-2,base+800,1.2,'bad']) {
+      begin.payload.started_at=bad;
+      const log=ledger(begin,usage);
+      assert.deepEqual(live(log),unavailable);
+      log.apply(done(10,'a',5000));
+      assert.equal(live(log).latest.rate,20);
+    }
+  }
+});
+
+test('missing, conflicting, ambiguous and nonpositive timings suppress provisional readings',()=>{
+  const a=cumulative(2,'a','x',100);
+  for (const rows of [[a],[start(1,'b'),a],[start(2),a],[start(3),a],[start(0),start(1),a],
+    [start(1),a,cumulative(3,'a','x',120)],[start(1),a,cumulative(3,'a','y',80)],
+    [start(1),cumulative(2,'a','x',0)],[start(1),report(2,1)]]) assert.deepEqual(live(ledger(...rows)),unavailable);
+  for (const timestamp of [null,'1','2026-12-12','2026-02-30T00:00:00Z','bad']) {
+    assert.deepEqual(live(ledger({...start(1),timestamp},a)),unavailable);
+    assert.deepEqual(live(ledger(start(1),{...a,timestamp})),unavailable);
+  }
+});
+
+test('late reports reorder points and response counts, tied times merge and history is bounded',()=>{
+  const log=ledger(start(0));
+  for (let i=30;i>=1;i--) log.apply(cumulative(i,'a',`r${i}`,10*i));
+  const before=live(log);
+  assert.deepEqual(before.points.map(p=>p.responses),Array.from({length:12},(_,i)=>19+i));
+  assert.ok(before.points.every(p=>p.rate===10));
+  log.apply(cumulative(30,'a','extra',330));
+  assert.equal(live(log).points.length,12);
+  assert.equal(live(log).current.responses,31);
+  assert.equal(live(log).current.rate,11);
+  assert.equal(before.current.rate,10);
+  log.apply(cumulative(5,'a','late',14));
+  assert.equal(live(log).current,null);
+});
+
+test('scope changes, failure and interruption close a provisional series permanently',()=>{
+  for (const end of [event(4,'turn_aborted'),event(4,'error',{turn_id:'a'}),done(4,'a',3000,{success:false}),
+    event(4,'task_complete'),row(4,'turn_context',{turn_id:'b'}),start(4,'b'),cumulative(4,'b','x',60)]) {
+    const log=ledger(start(1),cumulative(3,'a','x',120));
+    assert.equal(live(log).current.rate,60);
+    log.apply(end);
+    log.apply(cumulative(5,'a','z',180));
+    assert.deepEqual(live(log),unavailable);
+  }
+  const log=ledger(start(0),cumulative(1,'a','x',100),start(2,'b'),cumulative(3,'b','x',40),done(4));
+  assert.equal(live(log).current.rate,40);
+  assert.equal(live(log).latest.output,100);
+});
+
+test('inherited starts, foreign data and metadata cannot supply provisional speed',()=>{
+  const parent='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const own=cumulative(2,'a','secret-response',120,'user-private');
+  const log=new Ledger(id);
+  log.apply(row(0,'session_meta',{id,forked_from_id:parent}));
+  log.apply(start(1));
+  log.apply(own);
+  assert.deepEqual(live(log),unavailable);
+  log.apply(start(3,'b'));
+  log.apply(cumulative(4,'b','secret-response',40,'user-private'));
+  const other=cumulative(5,'b','other',100);
+  other.payload.thread_id=parent;
+  log.apply(other);
+  log.apply(done(6,'b',6000,{thread_id:parent}));
+  assert.equal(live(log).current.rate,40);
+  assert.doesNotMatch(JSON.stringify(live(log)),/secret|private|aaaaaaaa|bbbbbbbb/);
+  const side=new Ledger(id,{metadataOnly:true});
+  for (const item of [row(0,'session_meta',{id}),start(1),own]) side.apply(item);
+  assert.equal(side.speeds,undefined);
+  assert.equal(side.view().speed,undefined);
+});
+
+test('replayed old starts and contexts with new times cannot displace the active series',()=>{
+  const log=ledger(start(1),cumulative(2,'a','r',20),start(3,'b'),cumulative(4,'b','r',80));
+  for (const delayed of [start(90),row(91,'turn_context',{turn_id:'a'}),done(92),start(93),
+    row(94,'turn_context',{turn_id:'a'}),cumulative(95,'a','extra',40)]) {
+    log.apply(delayed);
+    assert.equal(live(log).current.rate,80);
+  }
+  log.apply(cumulative(96,'b','r',80)); // identical replay must not advance the cursor
+  log.apply(start(5,'c'));
+  log.apply(cumulative(6,'c','r',100));
+  assert.equal(live(log).current.rate,100);
+});
+
+test('late history churn does not evict active turn or revive it after completion',()=>{
+  const log=ledger(start(1),cumulative(2,'a','r',20));
+  for (let i=0;i<40;i++) log.apply(done(0,`older${i}`));
+  assert.ok(log.speeds.turns.size<=24);
+  assert.equal(log.speeds.turns.get('a'),log.speeds.active);
+  log.apply(cumulative(3,'a','extra',80));
+  assert.equal(live(log).current.rate,40);
+  log.apply(done(4));
+  for (let i=0;i<40;i++) log.apply(done(5+i,`newer${i}`));
+  log.apply(start(50));
+  log.apply(cumulative(51,'a','late',100));
+  assert.equal(live(log).current,null);
+  assert.equal(log.speeds.active,null);
+});
+
+const checkpoint=(s,key,more={})=>row(s,'compacted',{compaction_response_id:key,...more});
+function hit(sec,cached,denominator=10000,model='m',response='r'+sec) {
+  const item=record(sec,1);
+  Object.assign(item.payload,{response_id:response,model,
+    usage:{input_tokens:denominator,cached_input_tokens:cached,output_tokens:1,total_tokens:denominator+1}});
+  return item;
+}
+test('cache drop is a same-model, short-interval response pair and clears on recovery or boundaries',()=>{
+  const hi=hit(1,9000), low=hit(31,1800);
+  const drop={at:stamp(31),prevHitPct:90,hitPct:18,nonCached:8200,intervalMs:30000,
+    prevCached:9000,cached:1800};
+  const log=ledger(hi,low);
+  assert.deepEqual(log.view().cacheDrop,drop);
+  log.apply(hi); log.apply(low);
+  assert.deepEqual(log.view().cacheDrop,drop);
+  log.apply(hit(32,8500));
+  assert.equal(log.view().cacheDrop,null);
+  const conflict=structuredClone(hi);
+  conflict.payload.thread_token_usage=tokens(20);
+  for (const item of [checkpoint(32,'compact'),checkpoint(20,'delayed'),conflict,
+      event(32,'thread_settings_applied',{thread_settings:{model:'other'}}),
+      row(32,'turn_context',{turn_id:'b',model:'other'}),hit(31,2100),hit(1,7500),hit(40,null)]) {
+    assert.equal(ledger(hi,low,item).view().cacheDrop,null);
+  }
+  const minimal=new Ledger(id,{speed:false,modelCache:false,compaction:false});
+  for (const item of [row(0,'session_meta',{id}),hi,low]) minimal.ingest(JSON.stringify(item));
+  assert.deepEqual(minimal.view().cacheDrop,drop);
+});
+
+test('cache drop excludes unknown evidence, gaps, different models and precise thresholds',()=>{
+  assert.ok(ledger(hit(0,6500),hit(299,2800,8000)).view().cacheDrop);
+  assert.ok(ledger(hit(0,9900),hit(2,0)).view().cacheDrop);
+  for (const pair of [
+    [hit(0,9000),hit(300,1800)], [hit(0,9000),hit(301,1800)], [hit(0,9000),hit(0,1800,10000,'m','second')],
+    [hit(0,9000),hit(30,1800,10000,'other')], [hit(0,9000),hit(30,3000,6000)],
+    [hit(0,64999,100000),hit(30,18000,100000)], [hit(0,65000,100000),hit(30,21001,60000)],
+    [hit(0,null),hit(30,1800)], [hit(0,9000),hit(30,0,0)],
+    [hit(0,9000),hit(30,null)], [hit(0,9000),hit(30,1800,10000,null)],
+    [hit(0,9000),{...hit(30,1800),timestamp:'invalid'}]
+  ]) assert.equal(ledger(...pair).view().cacheDrop,null);
+  for (const item of [checkpoint(20,'x'),event(20,'context_compacted'),hit(20,null),
+    row(20,'token_usage_record',{thread_id:id,turn_id:'a',response_id:'broken'}),
+    event(20,'thread_settings_applied',{thread_settings:{model:'other'}})]) {
+    assert.equal(ledger(hit(0,9000),item,hit(30,1800)).view().cacheDrop,null);
+  }
+  const log=ledger(hit(1,9000));
+  log.ingest('{"type":"compacted","payload":');
+  log.apply(hit(31,1800));
+  assert.equal(log.view().cacheDrop,null);
+});
+
+test('cache dilution preserves the warning channel and withdraws either comparison at a boundary',()=>{
+  const hi=hit(1,9000);
+  for (const cached of [9000,10000]) {
+    const next=hit(31,cached,25000);
+    const log=ledger(hi,next);
+    assert.equal(log.view().cacheDrop,null);
+    assert.deepEqual(log.view().cacheGrowth,{prevCached:9000,cached,at:stamp(31),
+      intervalMs:30000,prevHitPct:90,hitPct:cached/250,nonCached:25000-cached});
+    for (const change of [checkpoint(20,'break'),hit(1,8900),hit(31,7000,25000),hit(32,9500),
+      event(32,'thread_settings_applied',{thread_settings:{model:'other'}})]) {
+      const after=ledger(hi,next,change).view();
+      assert(!after.cacheDrop && !after.cacheGrowth);
+    }
+  }
+});
+
+test('cache warnings require comparable input and both a percentage and absolute loss',()=>{
+  for (const [before,after] of [
+    [hit(1,90,100),hit(31,0,100)],[hit(1,3999,4000),hit(31,0,4000)],
+    [hit(1,4000,5000),hit(31,0,3999)],[hit(1,9000),hit(31,0,5999)],
+    [hit(1,9000),hit(31,4501,12500)],[hit(1,9000),hit(31,8500)]
+  ]) {
+    const d=ledger(before,after).view();
+    assert(!d.cacheGrowth && !d.cacheDrop);
+  }
+  for (const [before,after,left] of [
+    [hit(1,4000,5000),hit(31,0,4000),0],[hit(1,9000),hit(31,4500,12500),4500],
+    [hit(1,9000),hit(31,1000,6000),1000]
+  ]) {
+    const d=ledger(before,after).view();
+    assert.equal(d.cacheDrop?.cached,left);
+    assert(!d.cacheGrowth);
+  }
+});
+
+const legacy=s=>event(s,'context_compacted');
+const completeItem=(s,itemId='separate')=>event(s,'item_completed',{
+  thread_id:id,turn_id:'a',item:{type:'ContextCompaction',id:itemId}
+});
+const analysis=log=>log.view().compaction;
+const recent=log=>analysis(log).events.at(-1);
+const newRecord=(s,n,response,model='test-model')=>{
+  const r=record(s,n);
+  Object.assign(r.payload,{response_id:response,model});
+  return r;
+};
+
+test('one installation is counted, an empty legacy completion and an independent item are not installation proof',()=>{
+  const log=ledger(record(1,8),report(2,8),checkpoint(3,'c1'),legacy(4),completeItem(5),completeItem(6));
+  assert.deepEqual([log.audit.checkpoints,log.audit.legacyCompactions,log.audit.completedItems],[1,1,2]);
+  const {count,markers,uncertain,ignored}=analysis(log);
+  assert.deepEqual([count,markers,uncertain,ignored],[1,4,2,1]);
+  assert.equal(recent(log).at,stamp(3));
+  assert.equal(recent(log).kind,'unknown');
+  assert.equal(recent(log).reason,'waiting');
+  assert.equal(recent(log).before.tokens,80);
+  assert.equal(recent(log).after,null);
+  assert.equal(log.view().context,null);
+  assert.equal(analysis(log).percent,null);
+  for (const mark of [legacy(2),completeItem(2),checkpoint(2,null,{window_number:3}),checkpoint(2,'??')]) {
+    const c=analysis(ledger(mark));
+    assert.deepEqual([c.count,c.markers,c.uncertain,c.events.length],[0,1,1,0]);
+  }
+});
+
+test('known response and typed window keys deduplicate replays even after fresh samples and ignore numeric sequence numbers',()=>{
+  for (const window_id of ['11111111-1111-7111-8111-111111111111',{salt:'window',ordinal:5,value:11}]) {
+    const log=ledger(record(1,9),report(2,9),checkpoint(3,'cid',{window_id}),record(4,2),report(5,2),
+      checkpoint(8,'cid'),event(9,'context_compacted',{window_id}),event(10,'context_compacted',{compaction_response_id:'cid'}));
+    assert.equal(analysis(log).count,1);
+    assert.equal(analysis(log).ignored,3);
+    assert.equal(recent(log).delta,-70);
+    assert.equal(log.view().context.tokens,20);
+    log.apply(checkpoint(11,'conflict',{window_id}));
+    assert.equal(analysis(log).count,1);
+    assert.equal(analysis(log).uncertain,1);
+  }
+  const c=analysis(ledger(checkpoint(1,'one',{window_id:1}),checkpoint(1,'two',{window_id:1})));
+  assert.equal(c.count,2);
+  assert.equal(c.events[1].intervalMs,0);
+});
+
+test('distinct installations in one turn, no time heuristic, signed deltas, true zero and explicit triggers only',()=>{
+  const log=ledger(record(1,8),report(2,8),checkpoint(3,'a',{trigger:'manual'}),record(4,2),report(4,2),
+    checkpoint(4,'b',{trigger:'auto'}),newRecord(5,2,'equal'),report(5,2),
+    checkpoint(5,'c',{reason:'automatic',message:'manual'}),record(6,4),report(7,4));
+  const events=analysis(log).events;
+  assert.deepEqual(events.map(e=>[e.kind,e.delta,e.intervalMs]),[['manual',-60,null],['auto',0,1000],['unknown',20,1000]]);
+  assert.equal(analysis(log).percent,40);
+  assert.equal(log.view().context.delta,null);
+  log.apply(record(8,7));
+  assert.equal(analysis(log).percent,null);
+  log.apply(report(9,7));
+  assert.equal(recent(log).after.tokens,40);
+  assert.equal(log.view().context.delta,30);
+});
+
+test('no new response, old duplicates, invalid times, spikes and recomputed estimates never supply the post value',()=>{
+  const estimate=report(4,0);
+  estimate.payload.info.last_token_usage.total_tokens=50;
+  const log=ledger(record(1,8),report(2,8),checkpoint(3,'cx'),estimate,record(5,8),report(6,8),
+    newRecord(7,7,'cx'),report(8,7),{...record(8,2),timestamp:null},report(9,2));
+  assert.equal(recent(log).reason,'waiting');
+  assert.equal(log.view().context,null);
+  log.apply(record(10,2));
+  log.apply(report(11,8));
+  assert.equal(recent(log).after,null);
+  const good=report(12,2);
+  good.payload.info.total_token_usage=tokens(55);
+  log.apply(good);
+  assert.deepEqual(recent(log).after,{at:stamp(12),tokens:20,quality:'last-only',capacity:100});
+  assert.equal(recent(log).delta,-60);
+  assert.equal(analysis(log).percent,20);
+});
+
+test('compaction spending can precede an install with or without a paired count and must never replace the baseline',()=>{
+  for (const counts of [[],[report(4,6)]]) {
+    const log=ledger(record(1,9),report(2,9),newRecord(3,6,'summary'),...counts,
+      checkpoint(5,'summary'),record(6,2),report(7,2));
+    assert.equal(recent(log).before.tokens,90);
+    assert.equal(recent(log).delta,-70);
+  }
+  const c=analysis(ledger(record(1,9),report(2,9),checkpoint(3,'c1'),newRecord(4,6,'c2'),report(5,6),
+    checkpoint(6,'c2'),record(7,2),report(8,2)));
+  assert.deepEqual(c.events.map(e=>e.reason),['missing-after','missing-before']);
+  assert.equal(c.events[0].after,null);
+  assert.equal(c.events[1].before,null);
+  assert(c.events.every(e=>e.delta===null));
+});
+
+test('legacy-only, interrupted pair, inconsistent breakdown and stale earlier response yield missing rather than zero',()=>{
+  for (const prior of [[],[report(1,4)],[record(1,4),report(2,3)],[record(1,2),report(1,2),record(2,5)]]) {
+    const log=ledger(...prior,checkpoint(3,'x'),record(4,1),report(5,1));
+    assert.equal(recent(log).reason,'missing-before');
+    assert.equal(recent(log).delta,null);
+  }
+  const log=ledger(record(1,5),report(1,5),checkpoint(2,'x'),checkpoint(3,'y'));
+  assert.equal(analysis(log).events[0].reason,'missing-after');
+  assert.equal(recent(log).reason,'waiting');
+  assert.equal(recent(log).before,null);
+});
+
+test('model and capacity breaks keep observed samples separate and suppress misleading deltas',()=>{
+  for (const [model,capacity,reason] of [['other',100,'model'],['test-model',null,'capacity'],['test-model',120,'capacity']]) {
+    const after=report(5,1);
+    after.payload.info.model_context_window=capacity;
+    const log=ledger(record(1,9),report(2,9),checkpoint(3,'c'),newRecord(4,1,'next',model),after);
+    assert.equal(recent(log).reason,reason);
+    assert.equal(recent(log).delta,null);
+    assert.equal(recent(log).before.tokens,90);
+  }
+  const setting=(s,model)=>event(s,'thread_settings_applied',{thread_settings:{model}});
+  const log=ledger(record(1,8),report(2,8),checkpoint(3,'i'),setting(4,'other'),setting(5,'test-model'),record(6,2),report(7,2));
+  assert.equal(recent(log).reason,'model');
+});
+
+test('late, malformed or skipped checkpoints break continuity without adding a second reliable event',()=>{
+  for (const late of [checkpoint(4,'late'),{...checkpoint(4,'bad'),timestamp:'bad'}]) {
+    const log=ledger(record(1,9),report(2,9),checkpoint(3,'x'),record(5,3),late,report(6,3));
+    assert.equal(analysis(log).count,1);
+    assert.equal(analysis(log).ignored,1);
+    assert.equal(recent(log).reason,'order');
+    assert.equal(recent(log).delta,null);
+  }
+  const seen=ledger(record(1,9),report(2,9),checkpoint(3,'x'),record(5,3),report(6,3),checkpoint(4,'late'));
+  assert.equal(recent(seen).reason,'order');
+  assert.equal(seen.view().context.tokens,30);
+  seen.ingest('{"type":"compacted","payload":{"message":"incomplete"');
+  assert.equal(seen.view().context,null);
+  seen.apply(report(8,3));
+  assert.equal(seen.view().context,null);
+});
+
+test('fork headers, retired turns, foreign completions, no metadata history and no disabled history',()=>{
+  const other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const rows=[row(0,'session_meta',{id,forked_from_id:other,source:{subagent:{}}}),
+    row(0,'session_meta',{id:other}),checkpoint(1,'parent'),legacy(2),record(3,2),report(4,2),
+    checkpoint(5,'foreign',{thread_id:other}),start(6,'b'),checkpoint(7,'retired',{turn_id:'a'}),checkpoint(8,'own')];
+  const log=new Ledger(id);
+  for (const x of rows) log.ingest(JSON.stringify(x));
+  assert.equal(log.child,true);
+  assert.deepEqual([analysis(log).count,analysis(log).markers,analysis(log).ignored],[1,2,1]);
+  for (const opts of [{metadataOnly:true},{compaction:false}]) {
+    const l=new Ledger(id,opts);
+    for (const x of rows) l.ingest(JSON.stringify(x));
+    assert.equal(l.view().compaction,undefined);
+    assert.equal(l.compactions?.events.length??0,0);
+    if (opts.metadataOnly) assert.equal(l.audit.compactionMarkers,0);
+  }
+});
+
+test('bounded history retains lifetime counts, rejects evicted replays and does not export identities',()=>{
+  const log=ledger();
+  for (let i=1;i<=20;i++) log.apply(checkpoint(i,'private-'+i));
+  log.apply(checkpoint(25,'private-1'));
+  const c=analysis(log);
+  assert.deepEqual([c.markers,c.count,c.events.length,c.ignored],[21,20,12,1]);
+  assert.equal(c.events[0].at,stamp(9));
+  assert.equal(c.events[0].intervalMs,1000);
+  assert.doesNotMatch(JSON.stringify(c),/private|response_id|thread_id|window_id|aaaaaa/);
+});
+
+test('projection skips escaped summaries, nested lookalike keys, private bodies, unknown items and malformed JSON',async()=>{
+  const {projectLine}=await import('../src/rollout.mjs');
+  const item=checkpoint(1,'actual',{message:'PRIVATE " \\ \n ] }',replacement_history:[
+    {type:'compacted',compaction_response_id:'PRIVATE',content:[{text:'PRIVATE'}]}],
+    latest_token_usage_record:{response_id:'PRIVATE'},resume_metadata:{trigger:'manual'}});
+  const projected=projectLine(JSON.stringify(item),'compacted');
+  assert.doesNotMatch(JSON.stringify(projected),/PRIVATE|message|replacement|trigger/);
+  assert.equal(projected.payload.compaction_response_id,'actual');
+  assert.throws(()=>projectLine('{"type":"compacted","payload":{"window_id":1,"window_id":2}}','compacted'));
+  assert.throws(()=>projectLine('{"type":"compacted","payload":{"message":"\\x"}}','compacted'));
+  const item2=event(2,'item_completed',{thread_id:id,item:{type:'AgentMessage',text:'PRIVATE'}});
+  const log=ledger(item,item2);
+  assert.deepEqual([analysis(log).count,analysis(log).markers],[1,1]);
+  assert.equal(recent(log).kind,'unknown');
+});
+
+test('tail defers partial rows, breaks on oversized checkpoints, resets on replacement and truncation',async t=>{
+  const {mkdtemp,writeFile,appendFile,unlink,rename,rmdir}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'pt-compaction-'));
+  const file=join(dir,'synthetic.jsonl'), second=join(dir,'second.jsonl');
+  t.after(async()=>{for(const path of [file,second]) await unlink(path).catch(()=>{});await rmdir(dir);});
+  const lines=(...rows)=>rows.map(r=>JSON.stringify(r)+'\n').join('');
+  const start=lines(row(0,'session_meta',{id}));
+  await writeFile(file,start+lines(record(1,9),report(2,9))+JSON.stringify(checkpoint(3,'first')));
+  const tail=new Tail(file,id);
+  assert.equal((await tail.refresh()).compaction.count,0);
+  await appendFile(file,'\n'+lines(checkpoint(5,'oversize',{message:'x'.repeat(4200000)}),record(6,3),report(7,3)));
+  let view;
+  do { view=await tail.refresh(64001); } while (!tail.caughtUp);
+  assert.equal(view.compaction.count,1);
+  assert.equal(view.compaction.events[0].reason,'gap');
+  assert.equal(view.context.delta,null);
+  assert.equal(tail.ledger.audit.ignoredLines,1);
+  await writeFile(second,start+lines(checkpoint(1,'replacement')));
+  await rename(second,file);
+  assert.equal((await tail.refresh()).compaction.events[0].at,stamp(1));
+  await writeFile(file,start);
+  assert.equal((await tail.refresh()).compaction.count,0);
+});
+
+test('a relabelled pre-boundary report cannot revive a retired legacy context or trigger an alert',()=>{
+  const log=ledger(report(1,9),checkpoint(2,'a'),report(3,9));
+  assert.equal(log.view().context,null);
+  log.apply(report(4,1));
+  assert.equal(log.view().context.quality,'reported-only');
+  assert.equal(analysis(log).percent,null);
+  assert.equal(recent(log).after,null);
+});

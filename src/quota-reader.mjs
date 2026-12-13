@@ -1,0 +1,79 @@
+// A quota page owns at most one local scan and one explicit refresh. No I/O
+// starts in the constructor. The UI can send counters, never a file, a URL or a profile.
+const scanDefault=async args=>(await import('./quota-history.mjs')).scanQuota(args);
+const readDefault=async args=>(await import('./quota-refresh.mjs')).readQuota(args);
+const positive=v=>Number.isSafeInteger(v)&&v>0;
+const known=new Set(['QUOTA_CLI','QUOTA_TIMEOUT','QUOTA_CANCELLED','QUOTA_PROTOCOL','QUOTA_EMPTY','QUOTA_BUSY']);
+const cycleKey=groups=>JSON.stringify(groups?.map(g=>[g.id,g.plan,g.windows.map(w=>[w.name,w.minutes,w.resetsAt])]));
+export class QuotaReader {
+  constructor({directory,signal,scan=scanDefault,read=readDefault,now=Date.now,permit}) {
+    Object.assign(this,{directory,signal,scan,read,now,permit});
+    this.nextRead=0;
+    this.lastManual=null;
+    signal?.addEventListener('abort',()=>this.clear(),{once:true});
+  }
+  clear(){
+    this.job?.stop.abort();
+    this.job=null;
+  }
+  step(p,settings,binding,windows,widget) {
+    const req=p.quotaRequest;
+    if(!settings.enabled||!settings.quota||!p.active||!positive(req?.ticket)||!p.mounted||
+       p.kind!=='composer'||!Number.isSafeInteger(p.epoch)||this.signal?.aborted) {
+      this.clear();
+      return;
+    }
+    const key=binding+'/'+req.ticket;
+    if (this.binding===binding && req.ticket<this.ticket) return;
+    this.binding=binding;
+    this.ticket=req.ticket;
+    if(this.job?.key!==key){
+      this.clear();
+      this.job={key,stop:new AbortController(),nextScan:0};
+    }
+    const job=this.job,signal=job.stop.signal;
+    const send=async (data,scope=signal)=>{
+      if (scope.aborted) return;
+      try { if (this.permit && await this.permit()!==true) return; }
+      catch { return; }
+      if(!scope.aborted) await widget.quotaReport(req.ticket,data,p.epoch).catch(()=>false);
+    };
+    const canScan=settings.localStats&&settings.quotaHistory&&windows?.length&&req.local===true;
+    const cycle=canScan?cycleKey(windows):'';
+    if(job.cycle!==cycle){
+      job.scanStop?.abort();
+      job.scanStop=null;job.cycle=cycle;job.nextScan=0;job.local=null;
+    }
+    if(canScan&&!job.local&&!p.overviewHidden&&this.now()>=job.nextScan){
+      const stop=job.scanStop=new AbortController();
+      const combined=AbortSignal.any([signal,stop.signal]);
+      job.local=Promise.resolve().then(()=>{
+        combined.throwIfAborted();
+        return this.scan({directory:this.directory,windows,signal:combined});
+      }).then(
+        data=>send({kind:'local',data},combined),
+        ()=>send({kind:'local',error:'QUOTA_HISTORY'},combined)
+      ).finally(()=>{
+        if(job.scanStop===stop){job.local=null;job.nextScan=this.now()+60000;}
+      });
+    }
+    if(positive(req.manual)&&!job.online&&(this.lastManual?.key!==key || req.manual>this.lastManual.value)){
+      this.lastManual={key,value:req.manual};
+      const respond=fields=>send({kind:'online',manual:req.manual,...fields});
+      if(this.now()<this.nextRead || p.overviewHidden){
+        job.online=respond({error:'QUOTA_BUSY'}).finally(()=>{job.online=null;});
+      }else{
+        this.nextRead=this.now()+5000;
+        job.online=Promise.resolve().then(()=>{
+          signal.throwIfAborted();
+          return this.read({signal});
+        }).then(
+          groups=>respond({groups}),
+          err=>respond({error:known.has(err?.message)?err.message:'QUOTA_UNAVAILABLE'})
+        ).finally(()=>{job.online=null;});
+      }
+    }
+    if(job.online&&job.local)return Promise.race([job.online,job.local]);
+    return job.online||job.local;
+  }
+}

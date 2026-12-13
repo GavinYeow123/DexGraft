@@ -1,0 +1,283 @@
+import {lstat,open,opendir,realpath} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {basename,isAbsolute,join,resolve} from 'node:path';
+import {projectLine} from './rollout.mjs';
+import {uuid,quotaPlan} from './telemetry.mjs';
+
+// An observation is a percentage reported by the host. It is not a debit,
+// an account identifier or proof that two conversations use the same account.
+const MiB=1024*1024, week=10080, hour=3600000;
+const cap={entries:32768,files:2048,bytes:256*MiB,file:64*MiB,ms:6000,
+  rows:96000,perFile:16000,series:8,points:320};
+const stop=Symbol('quota-budget');
+const slug=s=>typeof s==='string' && /^[a-z][\w.-]{0,47}$/i.test(s) && !uuid.test(s) &&
+  !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}/i.test(s);
+const iso=t=>new Date(t).toISOString();
+const digest=s=>createHash('sha256').update(s).digest('hex');
+const stamp=s=>[s.dev,s.ino,s.birthtimeNs,s.ctimeNs,s.mtimeNs,s.size].join('/');
+const key=(id,plan)=>id+'|'+(plan??'');
+// Cache just one scan in RAM. Keys are digests; values contain numeric
+// observations indexed by the ordered window selection. Never retain a
+// path, thread ID, log buffer, or content in the cache.
+let cache=new Map();
+
+function select(windows,now,result) {
+  const groups=new Map(), seen=new Set();
+  for (const g of Array.isArray(windows)?windows:[]) {
+    if (!slug(g?.id) || g.plan!=null && !quotaPlan(g.plan) || !Array.isArray(g.windows)) continue;
+    const id=g.id, plan=g.plan??null, k=key(id,plan);
+    for (const w of g.windows) {
+      const minutes=w?.minutes, reset=typeof w?.resetsAt==='string'?Date.parse(w.resetsAt):NaN;
+      if (!slug(w?.name) || !Number.isSafeInteger(minutes) || minutes<=0 ||
+          !Number.isSafeInteger(minutes*60000) || !Number.isFinite(reset) ||
+          reset<=now || reset-now>minutes*60000) continue;
+      const signature=[k,w.name,minutes,reset].join('|');
+      if (seen.has(signature)) continue;
+      if (seen.size>=cap.series) { result.limited=true; return groups; }
+      seen.add(signature);
+      if (!groups.has(k)) groups.set(k,[]);
+      const index=result.series.length;
+      groups.get(k).push({index,name:w.name,minutes,reset});
+      result.series.push({id,plan,name:w.name,minutes,resetsAt:iso(reset),points:[],previous:[]});
+    }
+  }
+  return groups;
+}
+
+// Reuse the allowlisted projection. No JSON.parse on a whole log line.
+// A missing plan matches only another missing plan. A slot can move from
+// primary to secondary only when both sides uniquely identify its period.
+function collect(row,groups,rows) {
+  const raw=row.payload.rate_limits;
+  if (!raw || !slug(raw.limit_id) || raw.plan_type!=null && !quotaPlan(raw.plan_type)) return;
+  const targets=groups.get(key(raw.limit_id,raw.plan_type));
+  if (!targets || typeof row.timestamp!=='string' ||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(row.timestamp)) return;
+  const at=Date.parse(row.timestamp);
+  if (!Number.isFinite(at)) return;
+  const slots=Object.entries(raw).filter(([name,w])=>slug(name) && w && typeof w==='object');
+  for (const {index,name,minutes,reset} of targets) {
+    const span=minutes*60000;
+    const cycle=w=>Math.round((reset-w.resets_at*1000)/span);
+    const same=slots.filter(([,w])=>w.window_minutes===minutes && Number.isSafeInteger(w.resets_at) &&
+      cycle(w)>=0 && cycle(w)<=(minutes===week?3:0) &&
+      Math.abs(reset-w.resets_at*1000-cycle(w)*span)<=(minutes>=60?1000:0));
+    const exact=same.find(([slot])=>slot===name);
+    const one=exact || (same.length===1 && targets.filter(t=>t.minutes===minutes && t.reset===reset).length===1?same[0]:null);
+    if (!one) continue;
+    const w=one[1], end=w.resets_at*1000;
+    const aligned=reset-cycle(w)*span;
+    if (at<Math.max(end,aligned)-span || at>=Math.min(end,aligned) || !Number.isFinite(w.used_percent) || w.used_percent<0) continue;
+    if (rows.length>=cap.perFile) throw Error('QUOTA_LOG_LIMIT');
+    rows.push([index,Math.max(0,cycle(w)),at,Number(Math.max(0,100-w.used_percent).toFixed(6))]);
+  }
+}
+
+async function plainDir(path) {
+  const s=await lstat(path);
+  if (!s.isDirectory() || s.isSymbolicLink() || await realpath(path)!==path) throw Error('INVALID_QUOTA_DIRECTORY');
+}
+async function plainFile(path) {
+  const s=await lstat(path,{bigint:true});
+  if (!s.isFile() || s.isSymbolicLink() || s.nlink!==1n || await realpath(path)!==path) throw Error('INVALID_LOG');
+  return s;
+}
+
+// Partition dates are creation dates, so old conversations can have new reports.
+// Find duplicate IDs across both stores before accepting either occurrence.
+async function discover(root,now,check,result) {
+  const archive=join(root,'..','archived_sessions'), date=new Date(now);
+  const today=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(v=>String(v).padStart(2,'0')).join('-');
+  const parts=[/^[1-9]\d{3}$/, /^(0[1-9]|1[012])$/, /^(0[1-9]|[12]\d|3[01])$/];
+  const files=new Map();
+  let entries=0;
+  async function visit(path,depth,prefix='') {
+    check();
+    try {
+      await plainDir(path);
+      for await (const ent of await opendir(path)) {
+        check();
+        if (++entries>cap.entries) throw stop;
+        if (depth<3) {
+          if (!parts[depth].test(ent.name)) continue;
+          const day=prefix+ent.name;
+          if (day>today || depth===2 && iso(Date.parse(day)).slice(0,10)!==day) continue;
+          if (!ent.isDirectory() || ent.isSymbolicLink()) {result.limited=true;continue;}
+          await visit(join(path,ent.name),depth+1,day+'-');
+          continue;
+        }
+        const id=/^rollout-[\w.-]{1,64}-([a-f0-9-]{36})\.jsonl$/i.exec(ent.name)?.[1].toLowerCase();
+        if (!id || !uuid.test(id)) continue;
+        if (!ent.isFile() || ent.isSymbolicLink() || files.has(id)) {
+          result.limited=true;
+          files.set(id,null);
+          continue;
+        }
+        files.set(id,{id,path:join(path,ent.name),name:ent.name});
+      }
+    } catch (error) {
+      check();
+      if (error===stop || path===root) throw error;
+      if (path!==archive || error.code!=='ENOENT') result.limited=true;
+    }
+  }
+  await visit(root,0);
+  await visit(archive,3);
+  return [...files.values()].filter(Boolean).sort((a,b)=>a.name<b.name?1:a.name>b.name?-1:0);
+}
+
+const meta=Buffer.from('"session_meta"'), rates=Buffer.from('"rate_limits"'), usage=Buffer.from('"token_usage_record"');
+async function readLog({path,id},stat,groups,check,budget,buf) {
+  const file=await open(path,'r');
+  const rows=[];
+  let bound=false, parent=null, inherited=false, child=false, limited=false;
+  function parse(line) {
+    if (bound && !line.includes(rates) && !line.includes(meta) && !(inherited && line.includes(usage))) return;
+    const type=/^\s*\{[^{}]*?"type"\s*:\s*"(\w+)"/.exec(line.toString('utf8',0,640))?.[1];
+    if (type==='session_meta') {
+      const p=projectLine(line.toString('utf8'),type,true).payload;
+      if (bound && parent && p.id===parent) {inherited=true;return;}
+      if (typeof p.id!=='string' || p.id.toLowerCase()!==id) throw Error('THREAD_MISMATCH');
+      if (bound) return;
+      bound=true;
+      child=!!p.source?.subagent;
+      parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
+      inherited=!!parent;
+      return;
+    }
+    if (!bound) throw Error('MISSING_IDENTITY');
+    if (inherited && type==='token_usage_record') {
+      const p=projectLine(line.toString('utf8'),type,true).payload;
+      if (p.thread_id===id && p.turn_id && p.response_id) inherited=false;
+      return;
+    }
+    if (inherited || type!=='event_msg' || !line.includes(rates)) return;
+    let row;
+    try {row=projectLine(line.toString('utf8'),type);} catch {limited=true;return;}
+    const p=row.payload;
+    if (p.type==='token_count' && (p.thread_id==null || p.thread_id===id)) collect(row,groups,rows);
+  }
+  try {
+    if (stamp(await file.stat({bigint:true}))!==stamp(stat)) throw Error('CHANGED_LOG');
+    const size=Number(stat.size);
+    let offset=0,rest=0,skip=false;
+    while (offset<size && !child) {
+      check();
+      const want=Math.min(256*1024,size-offset,budget.left);
+      if (!want) throw stop;
+      const n=(await file.read(buf,rest,want,offset)).bytesRead;
+      if (!n) throw Error('SHORT_LOG');
+      offset+=n; budget.left-=n;
+      check();
+      const block=buf.subarray(0,rest+n);
+      let start=0,end;
+      while ((end=block.indexOf(10,start))!==-1) {
+        if (!skip && end-start<=MiB) parse(block.subarray(start,end));
+        else limited=true;
+        if (child) break;
+        start=end+1; skip=false;
+      }
+      if (block.length-start>MiB) skip=true;
+      rest=skip?0:block.length-start;
+      if (rest && !child) block.copy(buf,0,start);
+    }
+    if (!bound) throw Error('MISSING_IDENTITY');
+    if (stamp(await file.stat({bigint:true}))!==stamp(stat) || stamp(await plainFile(path))!==stamp(stat))
+      throw Error('CHANGED_LOG');
+    return {child,rows,limited:!child && (limited || !!rest || skip)};
+  } finally {await file.close();}
+}
+
+// Preserve actual observations, never synthesize 100% at the cycle boundary.
+// Daily first/last values must match the local-day detail, including zones
+// with non-integer UTC offsets. The recent tab needs the last 12 readings.
+function points(map,result) {
+  const list=[...map].filter(([,pct])=>pct!==null).sort((a,b)=>a[0]-b[0]);
+  const format=([at,remainingPct])=>({at:iso(at),remainingPct});
+  if (list.length<=cap.points) return list.map(format);
+  result.limited=true;
+  const edges=[],hours=[],changes=[],other=[];
+  let previousDay;
+  const localDay=t=>new Date(t).setHours(0,0,0,0);
+  let day=localDay(list[0][0]);
+  for (let i=0;i<list.length;i++) {
+    const next=i+1<list.length?localDay(list[i+1][0]):undefined;
+    if (i>=list.length-12 || day!==previousDay || day!==next) edges.push(i);
+    else if (Math.floor(list[i][0]/hour)!==Math.floor(list[i+1][0]/hour)) hours.push(i);
+    else if (list[i][1]!==list[i-1][1]) changes.push(i);
+    else other.push(i);
+    previousDay=day;
+    day=next;
+  }
+  const chosen=[];
+  for (const items of [edges,hours,changes,other]) {
+    const n=Math.min(items.length,cap.points-chosen.length);
+    for (let i=0;i<n;i++) chosen.push(items[Math.round(i*(items.length-1)/Math.max(1,n-1))]);
+  }
+  return chosen.sort((a,b)=>a-b).map(i=>format(list[i]));
+}
+
+export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
+  signal?.throwIfAborted();
+  if (typeof directory!=='string' || !isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
+      directory.split(/[\\/]/).includes('..') || basename(directory)!=='sessions' ||
+      !Number.isSafeInteger(now) || !Number.isFinite(+new Date(now))) throw Error('INVALID_QUOTA_DIRECTORY');
+  const result={series:[],limited:false,files:0}, groups=select(windows,now,result);
+  if (!groups.size) return result;
+  const deadline=performance.now()+cap.ms, budget={left:cap.bytes};
+  function check() {
+    signal?.throwIfAborted();
+    if (performance.now()>=deadline) throw stop;
+  }
+  const signature=digest(JSON.stringify(result.series)), next=new Map();
+  const sets=result.series.map(()=>Array.from({length:4},()=>new Map()));
+  let attempted=0,total=0;
+  try {
+    const logs=await discover(resolve(directory),now,check,result);
+    const buf=Buffer.allocUnsafe(MiB+256*1024);
+    for (const log of logs) {
+      check();
+      if (++attempted>cap.files) throw stop;
+      try {
+        const stat=await plainFile(log.path);
+        if (stat.size>cap.file) {result.limited=true;continue;}
+        const k=digest(signature+'|'+log.path+'|'+stamp(stat));
+        let entry=cache.get(k);
+        if (!entry) {
+          if (stat.size>budget.left) {result.limited=true;continue;}
+          entry=await readLog(log,stat,groups,check,budget,buf);
+        }
+        check();
+        if ((total+=entry.rows.length)>cap.rows) throw stop;
+        next.set(k,entry);
+        if (entry.child) continue;
+        if (entry.limited) result.limited=true;
+        result.files++;
+        for (const [i,cycle,at,pct] of entry.rows) {
+          if (at>now) continue;
+          const map=sets[i][cycle];
+          if (map.has(at) && map.get(at)!==pct) {map.set(at,null);result.limited=true;}
+          else map.set(at,pct);
+        }
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error===stop) throw error;
+        result.limited=true;
+      }
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error!==stop) throw Error('INVALID_QUOTA_DIRECTORY');
+    result.limited=true;
+  }
+  signal?.throwIfAborted();
+  cache=next;
+  for (const [i,s] of result.series.entries()) {
+    s.points=points(sets[i][0],result);
+    for (let n=1;n<=3;n++) {
+      const data=points(sets[i][n],result);
+      if (data.length) s.previous.push({resetsAt:iso(Date.parse(s.resetsAt)-n*week*60000),points:data});
+    }
+  }
+  return result;
+}

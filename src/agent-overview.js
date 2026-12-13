@@ -1,0 +1,55 @@
+function createAgentOverview(load) {
+  if (!Object.hasOwn(prefs,'includeAgents')) return null;
+  function toggle(filters) {
+    const label=element(filters,'label','hub-agents',tr('包含子智能体'));
+    label.title=tr('汇总可核实的各级子智能体响应，同时应用到当前会话明细与导出。');
+    const box=element(label,'input');
+    box.type='checkbox';
+    box.setAttribute('role','switch');
+    box.dataset.opt='agents';
+    box.checked=prefs.includeAgents;
+    box.disabled=!!options.blocked;
+    box.onchange=e=>{
+      if(!e.isTrusted || box.disabled) {box.checked=prefs.includeAgents;return;}
+      setAgentScope(box.checked);
+      load(false,false);
+    };
+  }
+  function split(home,source,report,rows,total,percentage,unfiltered) {
+    if(!prefs.includeAgents || !rows.some(r=>r.agent)) return;
+    const wrap=element(home,'section','hub-agent-split');
+    wrap.setAttribute('aria-label',tr('按会话来源拆分用量'));
+    const parent=source==='device'?tr('主会话'):tr('当前会话');
+    const agents=unfiltered && report.agentCount?tr`子智能体 · ${fmt(report.agentCount)} 个`:tr('子智能体');
+    for(const [child,label] of [[false,parent],[true,agents]]) {
+      const t=overviewSum(rows.filter(r=>!!r.agent===child));
+      const group=element(wrap,'div',child?'hub-agent-child':'hub-agent-main');
+      const line=element(group,'div','hub-label');
+      element(line,'span',null,label);
+      if(!t.count) {
+        element(group,'div','hub-copy',tr('筛选范围内无可核实的响应'));
+        continue;
+      }
+      element(line,'strong',null,fmt(t.total)+' Token');
+      const share=total.total?tr` · Token 占比 ${percentage(t.total*100/total.total)}`:'';
+      const text=element(group,'div','hub-copy',tr`${fmt(t.count)} 次响应`+share);
+      if(report.pricing) {
+        const part=t.priced && t.priced<t.count?tr('（部分）'):'';
+        const money=element(text,'span',null,tr`API 估算 ${priceText(t.usd,report.pricing)}`+part);
+        money.title=priceCoverage(t)+tr(' · 标准价估算，不代表订阅扣款');
+      }
+    }
+  }
+  function note(report,source) {
+    const device=source==='device';
+    const gaps=report?.childrenSkipped||0, others=report?.otherAgents||0;
+    const skipped=(report?.skipped||0)-gaps;
+    let s=device?tr('按响应时间汇总本机对话，含归档。'):tr('按响应时间统计当前会话。');
+    s+=prefs.includeAgents?tr('包含可核实的各级子智能体用量。'):tr('未计入子智能体的独立用量。');
+    if(prefs.includeAgents && gaps) s+=tr`${fmt(gaps)} 份子智能体日志未能核实。`;
+    if(device && others) s+=tr`已排除 ${fmt(others)} 份系统辅助或其他代理日志。`;
+    if(skipped>0) s+=tr`另跳过 ${fmt(skipped)} 份日志。`;
+    return s;
+  }
+  return {toggle,split,note};
+}

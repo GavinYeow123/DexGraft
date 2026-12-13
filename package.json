@@ -1,0 +1,12 @@
+{
+  "name": "dexgraft",
+  "private": true,
+  "description": "An independent enhancement toolkit for the Codex desktop experience.",
+  "license": "MIT",
+  "author": "GavinYeow123",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GavinYeow123/DexGraft-Releases.git"
+  },
+  "version": "1.0.0-beta"
+}

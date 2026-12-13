@@ -1,0 +1,209 @@
+import {randomUUID} from 'node:crypto';
+import {alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,skipMissing} from './version-store.mjs';
+import {lstat,readFile,open,rename,unlink,writeFile} from 'node:fs/promises';
+import {join,isAbsolute,resolve} from 'node:path';
+import {compareVersions,parseVersion,publicKeyOf,plainDir,requireUpdate,UpdateError,
+  digest,verifyManifest,stagePackage,manifestName,signatureName,packageName,installable,nativeBase} from './update-package.mjs';
+import {downloadBytes} from './update-network.mjs';
+export {compareVersions,parseVersion};
+
+// Set BOTH constants at release build time. No renderer, environment variable,
+// local preference or GitHub response can change the production trust root.
+const RELEASE=Object.freeze({repo:'',publicKey:''});
+const period=12*60*60*1000, backoff=30*60*1000;
+const switches=['autoCheck','autoDownload','autoInstall'];
+const defaults=()=>({v:1,channel:'stable',autoCheck:true,autoDownload:false,autoInstall:false,
+  ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:'',source:''});
+const textNotes=text=>typeof text==='string'?text.slice(0,4096)
+  .replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g,'').trim():'';
+const safeCode=e=>e instanceof UpdateError&&/^UPDATE_[A-Z0-9_]{1,45}$/.test(e.message)?e.message:'UPDATE_STORAGE';
+const channelOK=s=>s==='stable'||s==='beta';
+const validVersion=v=>v===''||!!parseVersion(v);
+async function load(file) {
+  let info;
+  try {info=await lstat(file);}
+  catch(e) {if(e.code==='ENOENT') return defaults();throw e;}
+  requireUpdate(info.isFile()&&info.nlink===1&&!info.isSymbolicLink()&&info.size<=32768,'STATE');
+  const raw=await readFile(file);
+  let state;
+  try {state=JSON.parse(raw);} catch {}
+  const {sha256,...s}=state||{};
+  requireUpdate(raw.length<=32768&&s.v===1&&digest(JSON.stringify(s))===sha256&&
+    Object.keys(s).length===Object.keys(defaults()).length&&channelOK(s.channel)&&
+    switches.every(name=>typeof s[name]==='boolean')&&
+    [s.ignored,s.later,s.latest].every(validVersion)&&s.notes===textNotes(s.notes)&&
+    [s.until,s.checked,s.failed].every(t=>Number.isSafeInteger(t)&&t>=0&&t<8640000000000000)&&
+    typeof s.source==='string'&&(!s.source||/^[0-9a-f]{64}$/.test(s.source)),'STATE');
+  return s;
+}
+async function save(file,s,lease) {
+  const tmp=file+'.'+randomUUID()+'.tmp';
+  const data=JSON.stringify({...s,sha256:digest(JSON.stringify(s))});
+  await writeFile(tmp,data,{flag:'wx',mode:0o600});
+  try {
+    try {checkLease(lease.file,lease,'update');} catch {throw new UpdateError('BUSY');}
+    await rename(tmp,file);
+  }
+  catch(e){await unlink(tmp).catch(()=>{});throw e;}
+}
+
+// Reclaim only the exact observed token under an exclusive guard. An old
+// empty file or interrupted guard cannot establish ownership by age alone.
+async function reclaimUpdate(file,prior){
+  if(!prior||prior.file!==file||prior.type!=='update'||alive(prior.pid))throw new UpdateError('BUSY');
+  const guard=await createLease(file+'.reclaim','update').catch(()=>{throw new UpdateError('BUSY')});
+  try {await releaseLease(prior,true);}
+  finally {await releaseLease(guard);}
+}
+async function claim(file) {
+  if(await lstat(file+'.reclaim').catch(skipMissing))throw new UpdateError('BUSY');
+  try {return await createLease(file,'update');}
+  catch(e) {if(e.code!=='EEXIST')throw e;}
+  try {
+    await reclaimUpdate(file,await inspectLease(file,'update'));
+    // A concurrent claimant may win here. Never unlink their new token.
+    return await createLease(file,'update');
+  } catch {throw new UpdateError('BUSY');}
+}
+// Maintenance captures the original identity before running host/link probes.
+// Do not acquire a replacement lock or alter update preferences on repair.
+export async function recoverUpdateLease(home,expected) {
+  await plainDir(home);
+  const file=join(home,'updates.lock');
+  const prior=expected===undefined?await inspectLease(file,'update'):expected;
+  if(prior)await reclaimUpdate(file,prior);
+}
+async function latestRelease(source,channel) {
+  const stable=channel==='stable';
+  const url='https://api.github.com/repos/'+source.repo+'/releases'+(stable?'/latest':'?per_page=100');
+  let raw;
+  try {raw=await downloadBytes(url,{source,limit:4*1024*1024});}
+  catch(e){if(e.message==='UPDATE_HTTP_404') return null;throw e;}
+  let data;
+  try {data=JSON.parse(raw);} catch {throw new UpdateError('RESPONSE');}
+  requireUpdate(stable?data&&typeof data.tag_name==='string':Array.isArray(data)&&data.length<=100,'RESPONSE');
+  let selected=null;
+  for (const r of stable?[data]:data) {
+    if (!r||r.draft!==false||typeof r.prerelease!=='boolean'||typeof r.tag_name!=='string'||!r.tag_name.startsWith('v')) continue;
+    const v=r.tag_name.slice(1),parsed=parseVersion(v);
+    if(!installable(v)||!parsed||stable&&(r.prerelease||parsed.ids.length)) continue;
+    if(!selected||compareVersions(v,selected.version)>0) selected={version:v,notes:textNotes(r.body),assets:r.assets};
+  }
+  if (stable&&!selected) throw new UpdateError('RESPONSE');
+  return selected;
+}
+
+// Read the installer marker, never an adapter preference, release body or
+// renderer field. A missing marker denotes a legacy home.
+async function nativeInstall(home) {
+  const path=join(home,'powertools.json');
+  const st=await lstat(path).catch(e=>{if(e.code!=='ENOENT')throw e;});
+  if(!st)return '';
+  requireUpdate(st.isFile()&&!st.isSymbolicLink()&&st.nlink===1&&st.size<=4096,'NATIVE_REQUIRED');
+  const h=await open(path,'r');
+  try {
+    const now=await h.stat();
+    requireUpdate(now.ino===st.ino&&now.dev===st.dev&&now.size===st.size,'NATIVE_REQUIRED');
+    let meta;
+    try {meta=JSON.parse(await h.readFile('utf8'));} catch {}
+    requireUpdate(meta?.product==='CodexPowertools'&&meta.format===1&&installable(meta.base)&&
+      (!Object.hasOwn(meta,'native')||meta.native===nativeBase),'NATIVE_REQUIRED');
+    return meta.native||'';
+  } finally {await h.close();}
+}
+async function downloadRelease(home,release,source,onProgress) {
+  const {version,assets}=release;
+  requireUpdate(Array.isArray(assets)&&assets.length<=256,'ASSET');
+  const get=(name,limit,total=0)=>{
+    const matches=assets.filter(a=>a?.name===name);
+    requireUpdate(matches.length===1&&matches[0].state==='uploaded'&&
+      Number.isSafeInteger(matches[0].size)&&matches[0].size>0&&matches[0].size<=limit,'ASSET');
+    // Reconstruct from the pinned repository. Never follow URLs in the release body or assets.
+    const path='https://github.com/'+source.repo+'/releases/download/v'+version+'/'+name;
+    return downloadBytes(path,{asset:true,source,limit,total,onProgress});
+  };
+  const bytes=await get(manifestName,4096), sig=await get(signatureName,64);
+  const manifest=verifyManifest(bytes,sig,source.publicKey,version,await nativeInstall(home));
+  const body=await get(packageName(version),manifest.bytes,manifest.bytes);
+  return stagePackage(home,manifest,body);
+}
+function reset(s) {
+  Object.assign(s,{ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:''});
+}
+function adjust(s,action,value,now) {
+  if(switches.includes(action)) {
+    requireUpdate(typeof value==='boolean','ACTION');
+    s[action]=value;
+  } else if(action==='channel') {
+    requireUpdate(channelOK(value),'ACTION');
+    if(s.channel!==value){s.channel=value;reset(s);}
+  } else if(action==='ignore'||action==='later') {
+    requireUpdate(s.latest&&(!value||value===s.latest),'CHANGED');
+    if (action==='ignore') s.ignored=s.latest;
+    else {s.later=s.latest;s.until=now+2*period;}
+  } else throw new UpdateError('ACTION');
+}
+
+// source is an explicit dependency-injection point for isolated tests only.
+// Callers must whitelist action/value and must not spread untrusted objects here.
+export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false}) {
+  let state=defaults(),enabled=false,lease;
+  const now=source.clock?.()??Date.now();
+  const view=(status,details={})=>{
+    const {channel,autoCheck,autoDownload,autoInstall,checked,ignored,until,later}=state;
+    const latest=enabled?state.latest:'',notes=enabled?state.notes:'';
+    const available=!!(latest&&parseVersion(installed)&&compareVersions(latest,installed)>0);
+    const notify=available&&latest!==ignored&&!(latest===later&&until>now);
+    const checkedAt=enabled&&checked?new Date(checked).toISOString():'';
+    const display=!enabled?'unconfigured':!checked?'idle':!latest?'no-release':available?'available':'current';
+    return {status:status||display,current:running||'',installed:installed||'',latest,notes,
+      channel,autoCheck,autoDownload,autoInstall,checkedAt,ignored,available,notify,...details};
+  };
+  try {
+    requireUpdate(typeof home==='string'&&isAbsolute(home),'PATH');
+    requireUpdate(parseVersion(installed)&&(!running||parseVersion(running)),'VERSION');
+    home=resolve(home);
+    await plainDir(home);
+    if(action!=='status') {
+      requireUpdate(!await switchReserved(home),'BUSY');
+      lease=await claim(join(home,'updates.lock'));
+      requireUpdate(!await switchReserved(home),'BUSY');
+    }
+    const file=join(home,'updates.json');
+    state=await load(file);
+    enabled=!!(source.repo&&source.publicKey);
+    if(enabled) {
+      requireUpdate(/^[\w-]{1,100}\/[\w-][\w.-]{0,99}$/.test(source.repo),'REPOSITORY');
+      const key=publicKeyOf(source.publicKey).export({format:'pem',type:'spki'});
+      const id=digest(source.repo+'\n'+key);
+      if (state.source!==id) {reset(state);state.source=id;}
+    }
+    if(action==='status') return view();
+    if(!['auto','check','download'].includes(action)) {
+      adjust(state,action,value,now);
+      await save(file,state,lease);
+      return view();
+    }
+    if(!enabled) return view();
+    const fresh=(at,ttl)=>at>0&&at<=now&&now-at<ttl;
+    if(action==='auto'&&(!state.autoCheck||fresh(state.checked,period)||fresh(state.failed,backoff))) return view();
+    const expected=value||state.latest;
+    let release;
+    try {release=await latestRelease(source,state.channel);}
+    catch(e) {state.failed=now;await save(file,state,lease);throw e;}
+    Object.assign(state,{checked:now,failed:0,latest:release?.version||'',notes:release?.notes||''});
+    await save(file,state,lease);
+    if(action==='download'&&expected&&state.latest!==expected) throw new UpdateError('CHANGED');
+    const info=view();
+    if(info.available&&(action==='download'||action==='auto'&&info.autoDownload&&info.notify&&
+       skipDownloaded!==info.latest&&avoidDownload!==true&&avoidDownload!==info.latest)) {
+      const stage=await downloadRelease(home,release,source,onProgress);
+      return view('downloaded',{stage,notify:false});
+    }
+    return info;
+  } catch(e) {
+    return view('error',{error:safeCode(e),notify:false});
+  } finally {
+    if(lease)await releaseLease(lease).catch(()=>{});
+  }
+}

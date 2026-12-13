@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {currentOverview} from '../src/overview.mjs';
+import {priceOverview} from '../src/cost.mjs';
+import {bundled} from '../src/price-feed.mjs';
+import {sampleLog} from './insights-layout.mjs';
+
+// Only called by the disposable local browser fixture. The adapter's file I/O
+// and permission checks run separately in privacy-policy.test.mjs.
+export async function checkPrivacy({w,conn,page,click,panel,ok}) {
+  const q=key=>panel+'.querySelector('+JSON.stringify(key)+')';
+  const visible=key=>page(q(key)+'?.checkVisibility()');
+  const change=async (selector,key,number)=>{
+    await page(q(selector)+'.focus()');
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
+      type,key,code:key,windowsVirtualKeyCode:number
+    });
+  };
+  const shot=async language=>{
+    if(!process.argv.includes('--capture'))return;
+    const {data}=await conn.send('Page.captureScreenshot',{format:'png'});
+    await writeFile(new URL('../evidence/privacy-'+language+'.png',import.meta.url),Buffer.from(data,'base64'));
+  };
+  const saved=w.config;
+  try {
+    if(process.argv.includes('--capture')) await conn.send('Emulation.setDeviceMetricsOverride',
+      {width:1100,height:850,deviceScaleFactor:1,mobile:false});
+    await w.mount();
+    const start=await w.pulse();
+    assert(!start.active&&!start.id&&!start.privacy&&!start.overview);
+    await click('.entry');
+    assert(await visible('.dg-p-apply'));
+    assert.equal(await page(q('.dg-p-retention')+'.disabled'),true);
+    for(const name of ['content','history','pricing'])
+      assert.equal(await page(q('.dg-p-'+name)+'.checked'),false);
+    assert.match(await page(q('.dg-port')+'.textContent'),/调试端口/);
+    assert(!await visible('.hub-tabs'));
+    assert(!await visible('.pt-rail'));
+    await new Promise(resolve=>setTimeout(resolve,260));
+    await shot('zh-CN');
+    // Neither scripted clicks nor setting checkbox state directly may grant access.
+    await page(q('.dg-p-history')+'.click()');
+    await page(q('.dg-p-pricing')+'.closest("label").click()');
+    assert(!await page(q('.dg-p-history')+'.checked'));
+    assert(!await page(q('.dg-p-pricing')+'.checked'));
+    await page(q('.dg-p-history')+'.checked=true');
+    await page(q('.dg-p-apply')+'.click()');
+    assert.equal((await w.pulse()).privacy,null);
+    await change('.dg-language','End',35);
+    assert.equal(await page(q('.dg-p-history')+'.checked'),false);
+    const draft=await w.pulse();
+    assert.equal(draft.privacy,null);
+    assert(!draft.active && !draft.id && !draft.overview && !draft.release);
+    assert.match(await page(q('.dg-p-heading')+'.textContent'),/Choose/);
+    await w.pulse();
+    assert.equal(await page(q('.panel')+'.getAttribute("aria-label")'),'DexGraft · Privacy & data');
+    if(process.argv.includes('--capture')){
+      await page("document.body.classList.add('dark')");
+      await w.pulse();
+      await new Promise(resolve=>setTimeout(resolve,240));
+    }
+    await shot('en');
+    await click('.dg-p-apply');
+    const req=(await w.pulse()).privacy;
+    assert.deepEqual(req.value,{language:'en',content:false,pricing:false,history:false,retention:'memory'});
+    assert(!(await w.pulse()).active);
+    const local={...req.value,reviewed:true};
+    assert.equal(await w.privacyReport(local,w.generation+1,req.ticket,'saved'),false);
+    assert.equal(await w.privacyReport(local,w.generation,req.ticket+1,'saved'),false);
+    const generation=w.generation;
+    assert(await w.privacyReport(local,generation,req.ticket,'saved'));
+    assert.equal(w.generation,generation+1);
+    assert.equal(await page(panel+'.host.lang'),'en');
+    assert.equal(await w.privacyReport(local,generation,req.ticket,'saved'),false);
+    assert.equal(await page(q('.hub-dismiss')+'.getAttribute("aria-label")'),'Close DexGraft (Esc)');
+    ok('language drafts never grant access and saved locale invalidates stale receipts');
+    const now=await w.pulse();
+    assert(now.active && !now.privacy);
+    assert.equal(await page(q('.dg-p-result')+'.textContent'),'Choices saved.');
+    assert(await visible('.hub-tabs'));
+    assert(await visible('.pt-rail'));
+    await click('.dg-p-history');
+    await change('.dg-p-retention','End',35);
+    await click('.dg-p-content');
+    await click('.dg-p-pricing');
+    await click('.dg-p-apply');
+    const all=(await w.pulse()).privacy;
+    assert.deepEqual(all.value,{language:'en',history:true,content:true,pricing:true,retention:'30'});
+    assert(await w.privacyReport(local,w.generation,all.ticket,'failed'));
+    assert.match(await page(q('.dg-p-result')+'.textContent'),/Could not/);
+    assert.equal(await page(q('.dg-p-history')+'.checked'),false);
+    assert.equal(await page(q('.dg-p-pricing')+'.checked'),false);
+    assert.equal(await page(q('.dg-p-retention')+'.value'),'memory');
+    await click('.dg-p-clear');
+    const clear=(await w.pulse()).privacy;
+    assert.deepEqual(clear,{action:'clear',ticket:3});
+    assert(await w.privacyReport(local,w.generation,clear.ticket,'cleared'));
+    assert.match(await page(q('.dg-p-result')+'.textContent'),/cleared/);
+    await click('.hub-home');
+    const request=(await w.pulse()).overview;
+    assert.equal(request.scope,'thread');
+    assert.equal(request.includeAgents,false);
+    assert.equal(await page(q('[data-opt=scope]')+'.options.length'),1);
+    assert(!await visible('.hub-agents'));
+    // Exercise the real overview, including missing prices and accessible names.
+    const english=async name=>{
+      const remaining=await page(`(()=>{
+        const root=${panel}, out=[root.querySelector('.panel').innerText];
+        for(const el of root.querySelectorAll('button,input,textarea,select,svg,[title],[aria-label],[aria-description],[data-help]')){
+          if(!el.checkVisibility())continue;
+          for(const attr of ['aria-label','aria-description','title','data-help','placeholder'])out.push(el.getAttribute(attr)||'');
+        }
+        return out.join(' ').replaceAll('简体中文','').match(/.{0,20}[\\u3400-\\u9fff].{0,22}/g)||[];
+      })()`);
+      assert.deepEqual(remaining,[],name);
+      assert.equal(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),true,name);
+    };
+    const time=Date.now(),at=new Date(time).toISOString();
+    const usage={input:100000,cached:80000,write:5000,output:2500,reasoning:1200,total:102500};
+    const overview=currentOverview({responses:[{at,model:'gpt-6.3-astra',usage},{at,model:'unknown-model',usage}]},time,bundled.threshold);
+    assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/1 \/ 2 responses.*Partial/i);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/¥2\.11/);
+    await english('English overview and filters');
+    await click('[data-opt=prices]');
+    await english('English price details');
+    assert.match(await page(q('.hub-prices')+'.innerText'),/Online updates off/);
+    assert.match(await page(q('.hub-grid')+'.getAttribute("aria-label")'),/Local time/);
+    await shot('en-overview');
+    ok('English overview, price coverage, offline action, currency and heat map labels');
+    await click('.hub-stats');
+    const detail=await w.pulse();
+    const snapshot=sampleLog(detail.id).view(detail.statsQuery);
+    snapshot.localStats={...snapshot.localStats,agentStatus:'off'};
+    assert(await w.update(detail.id,snapshot,detail.settings,detail.epoch));
+    assert.match(await page(q('.pt-stats')+'.innerText'),/Cross-session access is off/);
+    assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话|Summarizing (the )?current session/i);
+    await english('English session details');
+    await click('.hub-settings');
+    for(const key of ['common','display','alerts','config','updates','privacy']){
+      await click('[data-module='+key+']');
+      if(key==='updates'){
+        const r=(await w.pulse()).release;
+        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta');
+        assert.match(await page(q('.pt-release-versions')+'.innerText'),/Running adapter/);
+        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta · Adapter v0\.15\.0 · /);
+        assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
+        assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
+      }
+      if(key==='config'){
+        await click('.export');
+        const obj=JSON.parse(await page(q('.transfer textarea')+'.value'));
+        assert.equal(obj.version,1);
+        assert(!('language' in obj.settings||'privacy' in obj.settings));
+        assert.equal(obj.settings.scope,detail.settings.scope);
+        await click('.import');
+        assert.match(await page(q('.transfer')+'.innerText'),/Confirm import/);
+      }
+      await english('English '+key);
+    }
+    ok('English settings, maintenance, import preview, native incompatibility and accessible controls');
+    await click('[data-module=common]');
+    await click('.pt-search input');
+    await conn.send('Input.insertText',{text:'ring diameter'});
+    assert.equal(await page(q('[data-module=display]')+'.getAttribute("aria-pressed")'),'true');
+    await change('.pt-search input','Escape',27);
+    assert.equal(await page(q('.pt-search input')+'.value'),'');
+    assert(await visible('.hub-settings'));
+    await conn.send('Emulation.setDeviceMetricsOverride',{width:400,height:680,deviceScaleFactor:1.5,mobile:false});
+    await page("document.body.classList.add('dark');document.documentElement.style.zoom='1.25'");
+    await w.pulse();
+    await new Promise(resolve=>setTimeout(resolve,160));
+    await english('narrow display controls at 125% zoom');
+    await click('[data-module=privacy]');
+    await english('narrow dark privacy controls');
+    await shot('en-narrow');
+    await change('.dg-language','Home',36);
+    const preview=await w.pulse();
+    assert(!preview.privacy && preview.active);
+    await click('.dg-p-apply');
+    const reverse=(await w.pulse()).privacy;
+    assert.deepEqual(reverse.value,{...req.value,language:'zh-CN'});
+    assert(await w.privacyReport({...local,language:'zh-CN'},w.generation,reverse.ticket,'saved'));
+    assert.equal(await page(panel+'.host.lang'),'zh-CN');
+    assert.equal(await page(q('.hub-home')+'.textContent'),'概览');
+    assert.equal(await page(q('.dg-p-history')+'.checked'),false);
+    await click('.hub-home');
+    await click('.hub-stats');
+    const back=await w.pulse();
+    assert(await w.update(back.id,snapshot,back.settings,back.epoch));
+    assert.match(await page(q('.pt-stats')+'.innerText'),/跨会话读取已关闭/);
+    assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/);
+    ok('English search, Escape, dark narrow 125% zoom and Chinese round trip with identical grants');
+    assert.equal(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),true);
+    ok('DexGraft first-run privacy, bilingual choices, trusted clicks, stale acknowledgments and cache clear');
+  } finally {
+    await w.remove();
+    await page("document.body.classList.remove('dark');document.documentElement.style.zoom=''");
+    await conn.send('Emulation.clearDeviceMetricsOverride');
+    w.config=saved;
+  }
+}

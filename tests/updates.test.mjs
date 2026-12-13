@@ -1,0 +1,358 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {tmpdir} from 'node:os';
+import {mkdtemp,mkdir,readFile,readdir,rename,rm,unlink,utimes,writeFile,symlink} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+import {gzipSync} from 'node:zlib';
+import {inspectLease} from '../src/version-store.mjs';
+import {updateAction,compareVersions,parseVersion,recoverUpdateLease} from '../src/updates.mjs';
+import {manifestName,signatureName,packageName,unpackEntries,digest} from '../src/update-package.mjs';
+import {route} from '../src/update-network.mjs';
+import {buildRelease} from '../scripts/sign-release.mjs';
+import {copyDocuments} from '../scripts/distribution-docs.mjs';
+
+const hours=3600000;
+const version='0.16.0', notes='First line\r\nSecond\u0000\u202eline';
+const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+const pem=publicKey.export({type:'spki',format:'pem'});
+const sourceFile=v=>"export const VERSION = '"+v+"';\n";
+const script="console.log('isolated');\n";
+const api='https://api.github.com/repos/test/repo/releases';
+async function fixture(t) {
+  const root=await mkdtemp(join(tmpdir(),'powertools-update-'));
+  t.after(async()=>{await rm(root,{recursive:true,force:true,maxRetries:3});});
+  const home=join(root,'中文 空格'),src=join(root,'src');
+  await mkdir(home);await mkdir(src);
+  await writeFile(join(src,'runner.mjs'),script);
+  await writeFile(join(src,'settings.mjs'),sourceFile(version));
+  await copyDocuments(root);
+  const bundle=await buildRelease({root,privateKey,version,notes});
+  const f={root,home,...bundle,urls:[],time:new Date('2026-12-13T00:00:00Z').getTime()};
+  f.source={repo:'test/repo',publicKey:pem,retryMs:0,clock:()=>f.time,fetcher:async(url,opts)=>{
+    f.urls.push(url);
+    assert.equal(opts.redirect,'manual');
+    assert.equal(opts.headers.Authorization,undefined);
+    if (f.handler) {const r=await f.handler(url,opts);if(r)return r;}
+    if (url===api+'/latest')return Response.json(f.release);
+    if (url===api+'?per_page=100')return Response.json(f.beta||[f.release]);
+    return new Response(f.assets.get(url.split('/').pop()));
+  }};
+  f.act=(action='status',value,extra={})=>updateAction({home,installed:'0.15.0',running:'0.14.0',source:f.source,action,value,...extra});
+  return f;
+}
+test('SemVer uses numeric release and pre-release order, no leading zeros, ignores build metadata',()=>{
+  const list=['0.9.9','0.10.0','1.0.0-alpha','1.0.0-alpha.1','1.0.0-beta.9','1.0.0-beta.11','1.0.0-rc.1','1.0.0'];
+  for (const [i,v] of list.entries()) for(const [j,u] of list.entries()) assert.equal(compareVersions(v,u),Math.sign(i-j));
+  assert.equal(compareVersions('1.0.0+abc','1.0.0+def'),0);
+  assert.equal(compareVersions('1.0.0-a.12345678901234567890','1.0.0-a.12345678901234567891'),-1);
+  for (const v of [null,'1.0.0.0','1.0.0-beta.01','01.2.3','1.0.0/','v1.2.3','1.0.0-']) assert.equal(parseVersion(v),null);
+});
+
+test('Unconfigured build is offline, preserves preferences, validates settings',async t=>{
+  const f=await fixture(t);
+  for(const source of [undefined,{}, {...f.source,repo:''},{...f.source,publicKey:''}]) {
+    for (const a of ['auto','check','status','download']) {
+      const r=await f.act(a,undefined,{source});assert.equal(r.status,'unconfigured');assert.equal(r.latest,'');
+    }
+  }
+  assert.equal((await f.act('autoCheck',false,{source:undefined})).autoCheck,false);
+  assert.equal((await f.act('status',undefined,{source:undefined})).autoCheck,false);
+  assert.equal((await f.act('channel','nightly')).error,'UPDATE_ACTION');
+  assert.equal((await f.act('autoCheck','true')).error,'UPDATE_ACTION');
+  assert.equal((await f.act('repo','unsafe')).error,'UPDATE_ACTION');
+  assert.equal((await f.act('auto')).status,'idle');
+  assert.deepEqual(f.urls,[]);
+  await writeFile(join(f.home,'updates.json'),'{"autoCheck":true,"url":"SECRET"}');
+  const failed=await f.act('auto');
+  assert.equal(failed.error,'UPDATE_STATE');
+  assert.equal(f.urls.length,0);
+  assert.doesNotMatch(JSON.stringify(failed),/SECRET/);
+});
+
+test('status does not contact GitHub, auto checks every 12 hours, manual bypasses fresh cache',async t=>{
+  const f=await fixture(t),idle=await f.act();
+  assert.equal(idle.status,'idle');
+  assert.equal(idle.autoCheck,true);
+  assert.equal(idle.autoDownload,false);
+  assert.equal(idle.autoInstall,false);
+  assert.equal(idle.channel,'stable');
+  assert.equal(idle.current,'0.14.0');
+  assert.equal(idle.installed,'0.15.0');
+  assert.deepEqual(await readdir(f.home),[]);
+  const before=await f.act('auto');
+  assert.equal(before.status,'available');
+  assert.equal(before.latest,version);
+  assert.equal(before.checkedAt,new Date(f.time).toISOString());
+  assert.equal(before.notes,'First line\nSecondline');
+  assert.equal(before.notify,true);
+  f.time+=12*hours-1;
+  assert.deepEqual(await f.act(),before);
+  assert.deepEqual(await f.act('auto'),before);
+  assert.deepEqual(f.urls,[api+'/latest']);
+  f.time++;
+  await f.act('auto');
+  await f.act('check');
+  assert.equal(f.urls.length,3);
+  const installed=await f.act('status',undefined,{installed:version});
+  assert.equal(installed.notify,false);assert.equal(installed.status,'current');
+  await f.act('autoCheck',false);
+  f.time+=24*hours;
+  await f.act('auto');
+  assert.equal(f.urls.length,3);
+  await f.act('check');
+  assert.equal(f.urls.length,4);
+});
+
+test('beta sorts published releases, channel resets cached releases, stable never downgrades',async t=>{
+  const f=await fixture(t);
+  const tagged=(v,draft=false)=>({...f.release,tag_name:'v'+v,prerelease:true,draft});
+  f.beta=[tagged('0.17.0-beta.2'),tagged('1.0.0-alpha.1',true),tagged('1.0.0-beta.012'),
+    f.release,tagged('0.17.0-beta.11'),tagged('1.0.0-test.2')];
+  await f.act('channel','beta');
+  const b=await f.act('auto');
+  assert.equal(b.latest,'0.17.0-beta.11');assert.deepEqual(f.urls,[api+'?per_page=100']);
+  assert.equal((await f.act('channel','stable')).status,'idle');
+  const s=await f.act('download',undefined,{installed:b.latest});
+  assert.equal(s.status,'current');assert.equal(s.latest,version);assert.equal(s.stage,undefined);
+  f.release=tagged('1.0.0-beta.1');
+  assert.equal((await f.act('check')).error,'UPDATE_RESPONSE');
+  f.handler=()=>new Response(null,{status:404});
+  assert.equal((await f.act('check')).status,'no-release');
+});
+
+test('later and ignore suppress prompts and auto downloads only for the target version',async t=>{
+  const f=await fixture(t);
+  await f.act('check');await f.act('autoDownload',true);
+  assert.equal((await f.act('later')).notify,false);
+  f.time+=13*hours;
+  const r=await f.act('auto');assert.equal(r.available,true);assert.equal(r.notify,false);assert.equal(r.stage,undefined);
+  f.time+=12*hours;
+  assert.equal((await f.act('check')).notify,true);
+  assert.equal((await f.act('ignore','0.15.0')).error,'UPDATE_CHANGED');
+  assert.equal((await f.act('ignore')).ignored,version);
+  f.time+=25*hours;
+  assert.equal((await f.act('auto')).notify,false);
+  assert.equal((await f.act('check')).available,true);
+  f.release.tag_name='v0.16.1';
+  assert.equal((await f.act('check')).notify,true);
+});
+
+test('full signed release exercises the same stage and progress path used by manual and automatic download',async t=>{
+  const f=await fixture(t);
+  const progress=[];
+  await f.act('check');
+  f.release.assets.forEach(a=>{a.browser_download_url='https://not-allowed.invalid/'+a.name;});
+  const r=await f.act('download',version,{onProgress:v=>progress.push(v)});
+  assert.equal(r.status,'downloaded');
+  assert.equal(dirname(r.stage),join(f.home,'staging'));
+  assert.equal(await readFile(join(r.stage,'src','runner.mjs'),'utf8'),script);
+  assert.equal(await readFile(join(r.stage,'src','settings.mjs'),'utf8'),sourceFile(version));
+  assert.equal(f.urls.length,5);
+  assert.doesNotMatch(f.urls.join(' '),/not-allowed/);
+  const total=f.assets.get(packageName(version)).length;
+  assert.deepEqual(progress[0],{received:0,total});
+  assert.deepEqual(progress.at(-1),{received:total,total});
+  await f.act('autoDownload',true);await f.act('autoInstall',true);
+  f.time+=13*hours;
+  assert.equal((await f.act('auto',undefined,{skipDownloaded:version})).stage,undefined);
+  f.time+=13*hours;
+  assert.equal((await f.act('auto',undefined,{avoidDownload:true})).stage,undefined);
+  f.time+=13*hours;
+  const auto=await f.act('auto');
+  assert.equal(auto.status,'downloaded');assert.equal(auto.autoInstall,true);
+  assert.notEqual(auto.stage,r.stage);
+  assert.equal((await f.act('auto')).stage,undefined);
+  assert.equal((await f.act('status')).stage,undefined);
+});
+
+test('new version between UI check and click aborts before the first asset request',async t=>{
+  const f=await fixture(t);
+  await f.act('check');
+  f.release.tag_name='v0.17.0';
+  const r=await f.act('download');
+  assert.equal(r.error,'UPDATE_CHANGED');assert.equal(r.latest,'0.17.0');assert.equal(f.urls.length,2);
+});
+
+test('release requires complete notices, honors legacy source-only paths and rejects duplicate notice entries',async t=>{
+  const f=await fixture(t);
+  const signUpdate=()=>buildRelease({root:f.root,privateKey,version});
+  for (const name of ['LICENSE','THIRD_PARTY_NOTICES.md','licenses/agy-powertools-LICENSE.txt',
+      'licenses/Node-LICENSE.txt','licenses/Node-extra.txt']) {
+    const path=join(f.root,name);
+    const original=await readFile(path);
+    await writeFile(path,'Truncated license');
+    await assert.rejects(signUpdate,/UPDATE_NOTICES/);
+    await writeFile(path,original);
+  }
+  await writeFile(join(f.root,'src','distribution-notices.mjs'),'// duplicate');
+  await assert.rejects(signUpdate,/UPDATE_PATH/);
+  await rm(join(f.root,'LICENSE'));
+  await assert.rejects(signUpdate,{code:'ENOENT'});
+});
+
+test('malformed, tampered, duplicate and unsigned assets cannot reach staging',async t=>{
+  const f=await fixture(t);
+  const sig=f.assets.get(signatureName),pkg=f.assets.get(packageName(version)),manifest=f.assets.get(manifestName);
+  f.assets.set(signatureName,Buffer.alloc(64));
+  assert.equal((await f.act('download')).error,'UPDATE_SIGNATURE');
+  f.assets.set(signatureName,sig);
+  f.assets.set(manifestName,Buffer.from(manifest.toString().replace('sha256','sha257')));
+  assert.equal((await f.act('download')).error,'UPDATE_SIGNATURE');
+  f.assets.set(manifestName,manifest);
+  f.assets.set(packageName(version),Buffer.alloc(pkg.length));
+  assert.equal((await f.act('download')).error,'UPDATE_DIGEST');
+  f.assets.set(packageName(version),pkg);
+  f.release.assets.push(f.release.assets[0]);
+  assert.equal((await f.act('download')).error,'UPDATE_ASSET');
+  f.release.assets=[];
+  assert.equal((await f.act('download')).error,'UPDATE_ASSET');
+  assert.deepEqual(await readdir(f.home),['updates.json']);
+});
+
+test('signed malformed payloads cannot escape the stage or change installed data',async t=>{
+  const f=await fixture(t);
+  const b64=v=>Buffer.from(v).toString('base64');
+  const good=[['src/runner.mjs',b64(script)],['src/settings.mjs',b64(sourceFile(version))]];
+  for(const name of ['src/../settings.mjs','src\\file.mjs','src/NUL.js','src/CON.ps1','/file','C:stream.js',
+    'src/x/.mjs','src/Runner.mjs','src/runner.mjs','src/file.txt','src/abc/def.js','src/readme.md:ads']) {
+    assert.throws(()=>unpackEntries([...good,[name,b64('x')]],version),/UPDATE_PATH/);
+  }
+  assert.throws(()=>unpackEntries(good,'0.15.0'),/UPDATE_VERSION/);
+  assert.throws(()=>unpackEntries([...good,['src/file.mjs','!',{link:true}]],version),/UPDATE_ARCHIVE/);
+  const m=JSON.parse(f.assets.get(manifestName));
+  const body=gzipSync(JSON.stringify([...good,['../current.json',b64('x')]]));
+  const manifest=Buffer.from(JSON.stringify({...m,bytes:body.length,sha256:digest(body)}));
+  f.assets.set(manifestName,manifest);f.assets.set(signatureName,sign(null,manifest,privateKey));
+  f.assets.set(m.name,body);
+  f.release.assets.find(a=>a.name===m.name).size=body.length;
+  assert.equal((await f.act('download')).error,'UPDATE_PATH');
+  assert.deepEqual(await readdir(f.home),['updates.json']);
+});
+test('reject an existing staging junction',async t=>{
+  const f=await fixture(t);
+  await symlink(join(f.root,'src'),join(f.home,'staging'),'junction');
+  assert.equal((await f.act('download')).error,'UPDATE_PATH');
+  assert.deepEqual((await readdir(join(f.root,'src'))).sort(),['runner.mjs','settings.mjs']);
+});
+
+test('concurrent actions see cached state, updater refuses to race a live lock and recovers stale ownership',async t=>{
+  const f=await fixture(t);
+  await f.act('check');
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  f.handler=async()=>{started.resolve();await finish.promise;};
+  const check=f.act('check');
+  await started.promise;
+  assert.equal((await f.act('status')).latest,version);
+  assert.equal((await f.act('auto')).error,'UPDATE_BUSY');
+  assert.equal((await f.act('channel','beta')).error,'UPDATE_BUSY');
+  finish.resolve();assert.equal((await check).status,'available');
+  await writeFile(join(f.home,'updates.lock'),'2147483647 12345678-0000-0000-0000-0123456789ab');
+  assert.equal((await f.act('check')).status,'available');
+  assert.deepEqual(await readdir(f.home),['updates.json']);
+});
+
+test('proxy is destination aware, process proxy wins, secrets are absent from arguments and output errors',async()=>{
+  const env=Object.freeze({HTTP_PROXY:'http://user:SECRET@localhost:3128',NO_PROXY:'example.invalid'});
+  const out=await route(api,undefined,env,()=>{throw Error();});
+  assert.equal(out.HTTPS_PROXY,env.HTTP_PROXY);
+  assert.equal(out.NO_PROXY,env.NO_PROXY);
+  const p=await route(api,undefined,{},async(exe,args,options)=>{
+    assert.ok(exe.endsWith('powershell.exe'));assert.ok(options.windowsHide);
+    assert.doesNotMatch(args.join(' '),/test\/repo/);
+    assert.equal(options.env.PT_UPDATE_DESTINATION,api);
+    return {stdout:'http://127.0.0.1:12345/\r\n'};
+  });
+  assert.equal(p.HTTPS_PROXY,'http://127.0.0.1:12345');
+  await assert.rejects(route(api,undefined,{},async()=>({stdout:'https://SECRET@localhost:3128'})),{message:'UPDATE_PROXY'});
+  const direct=await route(api,undefined,{},async()=>({stdout:'DIRECT'}));
+  assert.deepEqual(direct,{});
+});
+
+test('transient errors retry once, no direct fallback on failure, 30 minute failure backoff, bounded timeouts',async t=>{
+  const f=await fixture(t);
+  f.handler=()=>{throw Error('do not expose SECRET');};
+  const failed=await f.act('auto');
+  assert.equal(failed.error,'UPDATE_NETWORK');assert.equal(f.urls.length,2);
+  assert.doesNotMatch(JSON.stringify(failed),/SECRET/);
+  await f.act('auto');assert.equal(f.urls.length,2);
+  f.time+=31*60*1000;
+  f.handler=()=>f.urls.length===3?new Response(null,{status:503}):null;
+  assert.equal((await f.act('auto')).status,'available');assert.equal(f.urls.length,4);
+  f.handler=()=>new Response(null,{status:429});
+  assert.equal((await f.act('check')).error,'UPDATE_HTTP_429');assert.equal(f.urls.length,5);
+  f.source.timeout=20;f.handler=()=>new Promise(()=>{});
+  const r=await f.act('check');
+  assert.equal(r.error,'UPDATE_TIMEOUT');assert.equal(f.urls.length,7);
+  assert.equal(r.latest,version);
+});
+
+test('GitHub asset redirects are allowlisted, bytes and metadata bounded, no redirect from API',async t=>{
+  const f=await fixture(t);
+  f.handler=()=>Response.redirect('https://release-assets.githubusercontent.com/pkg',302);
+  assert.equal((await f.act('check')).error,'UPDATE_REDIRECT');
+  f.handler=url=>url.endsWith(manifestName)?Response.redirect('https://release-assets.githubusercontent.com.elsewhere.invalid/file'):null;
+  assert.equal((await f.act('download')).error,'UPDATE_REDIRECT');
+  f.handler=url=>url.endsWith(manifestName)?Response.redirect('https://release-assets.githubusercontent.com/'+manifestName+'?signature=abc'):url.includes('signature=abc')?new Response(f.assets.get(manifestName)):null;
+  assert.equal((await f.act('download')).status,'downloaded');
+  f.handler=url=>url.endsWith(manifestName)?new Response(Buffer.alloc(4100)):null;
+  assert.equal((await f.act('download')).error,'UPDATE_LIMIT');
+  f.handler=()=>new Response(null,{headers:{'content-length':String(5*1024*1024)}});
+  assert.equal((await f.act('check')).error,'UPDATE_LIMIT');
+});
+
+test('a consent-aware tree cannot be signed under the R1 namespace by dropping the native declaration',async t=>{
+  const f=await fixture(t);
+  await writeFile(join(f.root,'src','privacy.mjs'),'export const fixture=true;');
+  await assert.rejects(buildRelease({root:f.root,privateKey,version}),/UPDATE_NATIVE_REQUIRED/);
+  const {nativeBase,verifyManifest}=await import('../src/update-package.mjs');
+  assert.throws(()=>verifyManifest(f.assets.get(manifestName),f.assets.get(signatureName),publicKey,
+    version,nativeBase),/UPDATE_NATIVE_REQUIRED/);
+});
+
+test('old empty, malformed and guarded updater leases are never reclaimed by age alone',async t=>{
+  const f=await fixture(t),file=join(f.home,'updates.lock'),guard=file+'.reclaim';
+  for(const text of ['', '2147483647 '+'-'.repeat(36),'2147483647','0 12345678-0000-0000-0000-0123456789ab']){
+    await writeFile(file,text);
+    await utimes(file,1,1);
+    assert.equal((await f.act('check')).error,'UPDATE_BUSY');
+    await assert.rejects(recoverUpdateLease(f.home),/INVALID_LOCK/);
+    assert.equal(await readFile(file,'utf8'),text);
+  }
+  await unlink(file);await writeFile(guard,'keep');
+  assert.equal((await f.act('check')).error,'UPDATE_BUSY');
+  assert.deepEqual(await readdir(f.home),['updates.lock.reclaim']);
+  assert.equal(await readFile(guard,'utf8'),'keep');
+  assert.deepEqual(f.urls,[]);
+});
+test('updater preserves a byte-identical replacement during both stale recovery and an active request',async t=>{
+  const f=await fixture(t),file=join(f.home,'updates.lock');
+  const stale='2147483647 12345678-0000-0000-0000-0123456789ab';
+  await writeFile(file,stale);
+  const seen=await inspectLease(file,'update');
+  await rename(file,join(f.root,'old'));await writeFile(file,stale);
+  await assert.rejects(recoverUpdateLease(f.home,seen),/LOCK_CHANGED/);
+  assert.equal(await readFile(file,'utf8'),stale);
+  await recoverUpdateLease(f.home);
+  assert.deepEqual(await readdir(f.home),[]);
+  let token;
+  f.handler=async()=>{
+    token=await readFile(file,'utf8');
+    await rename(file,join(f.root,'during'));await writeFile(file,token);
+  };
+  assert.equal((await f.act('check')).error,'UPDATE_BUSY');
+  assert.deepEqual(await readdir(f.home),['updates.lock']);
+  assert.equal(await readFile(file,'utf8'),token);
+});
+
+test('standalone updater status remains available but installer reservations block requests and preference writes',async t=>{
+  const f=await fixture(t),dir=join(f.home,'lifecycle.lock');
+  await mkdir(dir);
+  await writeFile(join(dir,'switch-12345678-0000-0000-0000-0123456789ab'),'2147483647');
+  assert.equal((await f.act('status')).status,'idle');
+  for(const action of ['check','auto','download','autoCheck']){
+    assert.equal((await f.act(action,false)).error,'UPDATE_BUSY');
+  }
+  assert.deepEqual(f.urls,[]);
+  assert.deepEqual(await readdir(f.home),['lifecycle.lock']);
+});

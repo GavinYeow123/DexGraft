@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Composition,partKeys} from '../src/composition.mjs';
+import {Ledger} from '../src/telemetry.mjs';
+import {IsolatedWidget} from '../src/bridge.mjs';
+import {defaults} from '../src/settings.mjs';
+
+const id='aaaaaaaa-1111-4111-8111-111111111111';
+const foreign='bbbbbbbb-1111-4111-8111-111111111111';
+const total=p=>Object.values(p).reduce((s,x)=>s+x,0);
+const usage=(n,o=15,r=5)=>({input_tokens:n,cached_input_tokens:Math.floor(n/2),
+  output_tokens:o,reasoning_output_tokens:r,total_tokens:n+o});
+function fixture(options={}) {
+  const ledger=new Ledger(id,{details:true,speed:false,localStats:false,modelCache:false,...options});
+  let n=0;
+  const emit=(type,payload)=>ledger.ingest(JSON.stringify({type,payload,timestamp:new Date(1700000000000+n++).toISOString()}));
+  emit('session_meta',{id});
+  const rec=(rid,u)=>emit('token_usage_record',{thread_id:id,turn_id:'turn',response_id:rid,model:'test',
+    usage:u,turn_token_usage:u,thread_token_usage:u});
+  const report=u=>emit('event_msg',{type:'token_count',info:{last_token_usage:u,total_token_usage:u,
+    model_context_window:1000,last_usage_includes_reasoning:true}});
+  return {ledger,emit,rec,report,view:()=>ledger.view()};
+}
+test('largest remainders preserve totals for tiny segments, shrinking inputs and omitted records',()=>{
+  const a=new Composition();
+  a.observe({user:3,tools:1,plugins:2,rules:1,invalid:5,agents:-12});
+  a.commit({input:4,output:2,reasoning:1,total:6});
+  assert.equal(total(a.view(6)),6);
+  assert.equal(a.view(6).invalid,undefined);
+  assert.equal(a.view(6).user,2);
+  assert.equal(a.view(6).assistant,1);
+  assert.equal(a.view(4),null);
+  for (let i=1;i<=120;i++) {
+    const input=i*23%139;
+    a.observe({results:i,environment:17,skills:6,mcp:8});
+    a.commit({input,output:11,reasoning:4,total:input+11});
+    const parts=a.view(input+11);
+    assert.equal(total(parts),input+11);
+    assert(Object.values(parts).every(n=>Number.isSafeInteger(n) && n>0));
+  }
+  a.reset();
+  a.commit({input:50,output:0,total:50});
+  assert.deepEqual(a.view(50),{other:50});
+});
+
+test('commits are aligned with paired windows, not cumulative usage, response arrivals or duplicate reports',()=>{
+  const {emit,rec,report,view}=fixture();
+  const msg=(role,text)=>emit('response_item',{type:'message',role,content:[{type:'input_text',text}]});
+  const a=usage(100), b=usage(150);
+  msg('developer','1234');msg('user','问题');
+  emit('response_item',{type:'function_call_output',output:'x'.repeat(80),thread_id:foreign});
+  emit('response_item',{type:'agent_message',content:[{type:'input_text',text:'abcd'}]});
+  rec('a',a);report(a);
+  const first={developer:1,user:2,agents:1,other:96,assistant:10,reasoning:5};
+  assert.deepEqual(view().composition,first);
+  emit('response_item',{type:'custom_tool_call_output',output:'x'.repeat(160)});
+  rec('a',a);report(a);rec('b',b);
+  assert.equal(view().paired,false);
+  assert.deepEqual(view().composition,first);
+  report(b);
+  assert.equal(view().paired,true);
+  assert.deepEqual(view().composition,{...first,results:35,assistant:20,reasoning:10});
+  assert.equal(total(view().composition),view().context.tokens);
+  report(usage(151));
+  assert.equal(view().composition,undefined);
+});
+
+test('a confirmed checkpoint retires every old category, including pending items, and cannot replay',()=>{
+  const {emit,rec,report,view}=fixture();
+  const u=usage(500),v=usage(200);
+  emit('response_item',{type:'function_call_output',output:'classify'.repeat(100)});
+  rec('first',u);report(u);
+  emit('response_item',{type:'function_call_output',output:'old'});
+  emit('compacted',{compaction_response_id:'c',message:'secret'});
+  assert(!view().composition && !view().context);
+  report(u);assert(!view().context);
+  rec('fresh',v);report(v);
+  assert.deepEqual(view().composition,{other:200,assistant:10,reasoning:5});
+  emit('compacted',{compaction_response_id:'c'});
+  assert.equal(view().compaction.count,1);
+  assert.equal(total(view().composition),215);
+});
+test('child activity and content histograms stay out of secondary and disabled ledgers',()=>{
+  for (const options of [{details:false},{metadataOnly:true}]) {
+    const {ledger,emit}=fixture(options);
+    emit('response_item',{type:'message',role:'user',content:[{type:'input_text',text:'secret'}]});
+    emit('event_msg',{type:'item_completed',thread_id:id,turn_id:'t',item:{type:'SubAgentActivity',agent_thread_id:foreign}});
+    assert(!ledger.childRefs && !ledger.composition);
+    assert.doesNotMatch(JSON.stringify(ledger.view()),/secret|childRefs|composition/);
+  }
+});
+
+test('bridge caps child rows, checks totals, strips non-display fields and gates child pricing and speed',async()=>{
+  const w=new IsolatedWidget(null);
+  let projected;
+  w.evaluate=async expression=>{
+    const args=expression.match(/update\((.*)\)$/s)[1];
+    projected=JSON.parse('['+args+']')[1];
+    return true;
+  };
+  const data={context:{tokens:17},paired:true,composition:{user:10,assistant:7,body:'PRIVATE'},
+    children:{rows:Array.from({length:14},()=>({id:foreign,name:'worker',model:'m',rate:12,total:4,
+      input:3,cached:2,secret:'PRIVATE',usd:1.2,path:'PRIVATE',state:'started'})),omitted:1}};
+  await w.update(id,data);
+  assert.equal(projected.children.rows.length,12);
+  assert.equal(projected.children.omitted,3);
+  assert.equal(projected.children.rows[0].usd,1.2);
+  assert.deepEqual(Object.keys(projected.composition),partKeys);
+  assert.doesNotMatch(JSON.stringify(projected),/bbbbbbbb|PRIVATE/);
+  data.composition.user=12;
+  await w.update(id,data,{...defaults,speed:false,localStats:false});
+  assert(!projected.composition);
+  assert.equal(projected.children.rows[0].usd,null);
+  assert.equal(projected.children.rows[0].rate,null);
+  for (const key of ['context','usage']) {
+    await w.update(id,data,{...defaults,[key]:false});
+    assert(!projected.children && !projected.composition);
+  }
+});
