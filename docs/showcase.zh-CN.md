@@ -1,0 +1,165 @@
+# DexGraft 功能图册 · v1.0.0-beta
+
+[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta)
+
+> 以下桌面界面为隔离测试环境中的原版 Beta 组件，使用模拟样本或测试偏好，并非真实客户端验收。安装与维护画面来自发行程序内置预览，未执行安装或恢复。Windows x64 Beta 未签名，生产自动更新未启用；使用前请阅读[隐私说明](../PRIVACY.md)和[使用指南](../native/START-HERE.txt)。
+
+## 深色界面
+
+### 01 · 用量总览
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png)
+
+*隔离演示，模拟数据。 30 天概览、热力图与模型分布；费用为标准文本 API 单价折算的估算，不是实际账单。*
+
+### 02 · 工作区集成
+
+![工作区集成](showcase/v1.0.0-beta/screenshots/zh-CN/dark/workspace.png)
+
+*隔离演示，模拟数据。 侧栏入口与输入框同屏；宿主结构为测试布景。*
+
+### 03 · 输入框指标
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer.png)
+
+*隔离演示，模拟数据。 最近上报的窗口占用、轮级速度及额度入口；并非逐字实时计数。*
+
+### 04 · 圆环展开
+
+![圆环展开](showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer-context.png)
+
+*隔离演示，模拟数据。 点击圆环查看 Token、缓存及窗口信息。*
+
+### 05 · 上下文构成
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/context.png)
+
+*隔离演示，模拟数据。 分类为估算，分母为整个窗口；需要单独授权。*
+
+### 06 · 压缩记录
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png)
+
+*隔离演示，模拟数据。 可配对的前后快照；差值可能包含期间新增输入，不保证节省量。*
+
+### 07 · 轮级速度与首 Token
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed.png)
+
+*隔离演示，模拟数据。 整轮平均包含思考、工具和等待；本轮动态速度为估算，缺少独立请求流式计时。*
+
+### 08 · 同模型近期历史
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed-history.png)
+
+*隔离演示，模拟数据。 有效样本及分位数随覆盖情况显示；示例不能用于性能基准。*
+
+### 09 · 模型及档位切换对比
+
+![模型及档位切换对比](showcase/v1.0.0-beta/screenshots/zh-CN/dark/model-cache.png)
+
+*隔离演示，模拟数据。 观察缓存读取与输入变化；不能证明因果关系。*
+
+### 10 · 额度窗口与趋势
+
+![额度窗口与趋势](showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota.png)
+
+*隔离演示，模拟数据。 展示最近上报的模拟套餐、额度及重置时间，历史可能跨账号。周额度节奏为估算。*
+
+### 11 · 额度提醒
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota-alerts.png)
+
+*隔离演示，模拟数据。 可选低额度、重置及预计提前耗尽提醒，默认关闭，限当前窗口。*
+
+### 12 · 会话统计
+
+![会话统计](showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics.png)
+
+*隔离演示，模拟数据。 按日期、模型、档位及目录关系筛选，缺测不等于零。*
+
+### 13 · 统计导出
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics-export.png)
+
+*隔离演示，模拟数据。 预览 JSON / CSV 汇总，分享前检查时间、模型与用量等信息。*
+
+### 14 · 子智能体
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png)
+
+*隔离演示，模拟数据。 独立窗口和可核实用量；需相应授权，不将独立上下文合并到主窗口。*
+
+### 15 · 模块化设置
+
+[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png)
+
+*隔离演示，测试偏好。 测试环境选择，不代表默认开启。*
+
+### 16 · 隐私与数据
+
+![隐私与数据](showcase/v1.0.0-beta/screenshots/zh-CN/dark/privacy.png)
+
+*隔离演示，测试偏好。 测试授权状态；跨会话、构成、联网价格与磁盘快照需分别授权。*
+
+## 浅色主题精选
+
+[用量总览](showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png) · 隔离演示，模拟数据。 30 天概览、热力图与模型分布；费用为标准文本 API 单价折算的估算，不是实际账单。
+
+[输入框指标](showcase/v1.0.0-beta/screenshots/zh-CN/light/composer.png) · 隔离演示，模拟数据。 最近上报的窗口占用、轮级速度及额度入口；并非逐字实时计数。
+
+[模型及档位切换对比](showcase/v1.0.0-beta/screenshots/zh-CN/light/model-cache.png) · 隔离演示，模拟数据。 观察缓存读取与输入变化；不能证明因果关系。
+
+## 安装与维护预览
+
+### 安装器
+
+[查看原生预览](showcase/v1.0.0-beta/screenshots/zh-CN/light/installer.png)
+
+*发行程序内置预览。 当前用户安装与启动选项，未执行安装。*
+
+### 维护中心
+
+[查看原生预览](showcase/v1.0.0-beta/screenshots/zh-CN/light/maintenance.png)
+
+*发行程序内置预览。 状态、修复及还原入口，状态与检查结果均为内置示例。*
+
+### 中断恢复
+
+[查看原生预览](showcase/v1.0.0-beta/screenshots/zh-CN/light/recovery.png)
+
+*发行程序内置预览。 完整安装器的核验流程，仅支持规定版本；未执行恢复。*
+
+## 动态演示
+
+以下录制均来自隔离环境和模拟样本。视频及动图经过剪辑或调整停留时间，不代表真实响应时间；语言切换未写入真实偏好。
+
+### 侧栏与用量概览 · 13.42 秒
+
+![侧栏与用量概览](showcase/v1.0.0-beta/demo/demo-overview.gif)
+
+*隔离环境录制，模拟数据。*
+
+### 输入框与圆环 · 11.67 秒
+
+![输入框与圆环](showcase/v1.0.0-beta/demo/demo-composer.gif)
+
+*隔离环境录制，模拟数据。*
+
+### 模型、缓存与压缩分析 · 15 秒
+
+[打开 GIF](showcase/v1.0.0-beta/demo/demo-insights.gif)
+
+*隔离环境录制，模拟数据。*
+
+### 模块与语言切换 · 14.08 秒
+
+[打开 GIF](showcase/v1.0.0-beta/demo/demo-settings.gif)
+
+*隔离环境录制，模拟数据。*
+
+[观看 27.53 秒综合演示视频（MP4，720p，无音轨）](showcase/v1.0.0-beta/demo/demo-dexgraft.mp4)
+
+*隔离演示，模拟数据；剪辑视频，不代表真实响应时间。*
+
+DexGraft 为独立第三方项目，与 OpenAI 无官方隶属或背书关系。

@@ -1,40 +1,118 @@
 <p align="center">
-  <img src="docs/brand/hero.zh-CN.svg" alt="DexGraft，为 Codex 嫁接新的能力" width="100%">
+  <img src="docs/brand/hero.zh-CN.svg" alt="DexGraft，为 Codex 嫁接新的能力。" width="100%">
 </p>
 
-<p align="center"><strong>简体中文</strong> &nbsp; | &nbsp; <a href="README.en.md">English</a></p>
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-# DexGraft v1.0.0-beta
+# DexGraft
 
-DexGraft 是面向 Codex 桌面端的独立增强工具。你可以在原生侧栏打开用量概览，在输入框旁查看当前会话的上下文、Token 用量和速度，也可以单独关闭不需要的模块。
+**看见上下文余量，读懂每一次 Token 消耗。**
 
-**Windows x64 公开测试版，程序未签名。** 已进行隔离自动化测试，未进行真实客户端集中验收。使用增强模式会开启本机调试端口，同机程序可能访问页面。日志可能含有对话正文，多账号共用目录时汇总可能混合账号。请先阅读[隐私说明](PRIVACY.md)。
+DexGraft 是面向 Codex 桌面端的独立增强工具。在输入框旁查看上下文占用与轮级速度，在原生侧栏查看用量概览、缓存复用与模型分布，并深入分析上下文压缩、模型切换和账号额度变化。
 
-## 下载
+**Windows x64 · v1.0.0-beta · MIT License · 简体中文 / English**
 
-| 选择 | 使用方法 |
+> [!WARNING]
+> **公开测试版：Windows 程序未签名，尚未完成真实客户端集中验收，生产自动更新未启用。** 增强启动会开放本机调试端口，同机程序可能读取或控制页面；本地日志可能含有对话正文，设备汇总可能跨账号。请仅在可信设备上使用，先阅读[隐私说明](PRIVACY.md)，保持系统安全防护开启。
+
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta"><strong>下载 Windows Beta</strong></a> · <a href="docs/showcase.zh-CN.md">浏览功能图册</a> · <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a> · <a href="https://github.com/GavinYeow123/DexGraft-Releases/issues">反馈问题</a></p>
+
+<p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png" alt="DexGraft 侧栏与用量概览：热力图、模型分布和 Token 统计，隔离演示" width="100%"></p>
+
+*隔离演示，数据为模拟样本；API 费用为估算，并非实际账单。画面不代表真机验收。 [浅色主题](docs/showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png)*
+
+## 核心功能
+
+### 01 · 不用离开输入框，就能查看上下文余量
+
+圆环展示最近上报的窗口占用，速度读数展示可用的轮级指标。点开圆环查看 Token 与缓存明细；可选构成分析、上下文占用提醒及压缩记录。
+
+![输入框旁的上下文圆环及轮级速度，隔离演示](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer.png)
+
+*隔离演示，模拟数据；Token 明细需展开。本轮动态均速为估算，并非独立请求的流式速度。* [展开明细](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer-context.png) · [压缩分析](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png)
+
+### 02 · 用量不再是一串孤立的数字
+
+从原生侧栏进入概览，按时间、模型与档位筛选可归属的记录，查看热力图、Token 消耗、缓存命中率与模型分布。允许跨会话读取后，可汇总本机多会话与已核实的子智能体；可计价响应提供标准文本 API 单价折算的费用估算。
+
+<details>
+<summary>观看侧栏与热力图操作演示（GIF）</summary>
+
+![侧栏与热力图演示](docs/showcase/v1.0.0-beta/demo/demo-overview.gif)
+
+*隔离环境交互录制，模拟数据；演示不代表真实响应时间。* 
+</details>
+
+### 03 · 切换模型之后，缓存发生了什么变化？
+
+对比模型或思考档位变化前后的缓存命中率、Token 与上下文快照，结合设置记录检查观测差异。还可查看本轮估算速度、上轮均速、首 Token 等待与同模型近期计时。
+
+![模型与档位切换前后的缓存对比，隔离演示](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/model-cache.png)
+
+*隔离演示，模拟数据；观测差异不能证明模型切换导致缓存失效。轮级计时包含思考、工具和等待，不是请求级流式计时。* [速度分析](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed.png) · [同模型历史](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed-history.png)
+
+### 04 · 了解额度消耗节奏
+
+按需开启账号额度模块，查看最近上报的剩余比例、重置时间及可用历史趋势。可配置低额度提醒、重置提醒与周额度预计提前耗尽提醒。
+
+![账号额度窗口与历史趋势，隔离演示](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota.png)
+
+*隔离演示，模拟套餐与额度；不同账号的可用窗口可能不同。预测为估算，提醒限当前窗口，不增加账号额度。历史可能跨账号且存在缺测。* [提醒配置](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota-alerts.png)
+
+### 05 · 并行任务与每个会话的用量
+
+查看当前会话的统计明细，按日期、模型、档位及目录关系筛选，预览并导出 JSON / CSV 汇总。另行允许相应数据访问后，可区分已核实的主会话和子智能体用量，查看子智能体独立上下文。
+
+[统计明细](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics.png) · [子智能体](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png) · [导出预览](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics-export.png)（均为隔离演示，模拟数据）
+
+### 06 · 只启用你需要的功能
+
+支持简体中文和 English、深浅色界面与独立模块开关。跨会话读取、上下文构成分析、联网价格和磁盘概览缓存分别授权，默认未获许可。概览默认仅保留在内存；允许跨会话后可选 1、7 或 30 天磁盘快照保留期。关闭统计不会关闭调试端口，需完全退出客户端及托盘。
+
+[模块设置](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png) · [隐私与数据](docs/showcase/v1.0.0-beta/screenshots/zh-CN/dark/privacy.png)（隔离演示，测试偏好，并非默认设置）
+
+[查看双语功能图册及演示视频 →](docs/showcase.zh-CN.md)
+
+## 下载与快速开始
+
+| 下载 | 适用场景 |
 | --- | --- |
-| [安装器](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
-| [便携包](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Portable-x64.zip) | 解压到独立可写的空目录，阅读 START-HERE.txt 后打开 Launcher.exe |
-| [源码 ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Source.zip) | 含完整构建脚本、测试和许可文件 |
-| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/SHA256SUMS.txt) | 用 PowerShell 执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'` 并比对对应行 |
+| [Windows 安装版 · EXE](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
+| [Windows 便携版 · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Portable-x64.zip) | 完整解压到独立、可写的空目录 |
+| [源码包 · ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/DexGraft-1.0.0-beta-Source.zip) | 本次发行验证使用的源码、构建脚本、测试与许可 |
+| [SHA-256 校验](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta/SHA256SUMS.txt) | 校验下载文件完整性 |
 
-[发行说明](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta) · [中英文使用与恢复指南](native/START-HERE.txt) · [问题反馈](https://github.com/GavinYeow123/DexGraft-Releases/issues)
+1. 确认环境：Windows x64、通过身份检查的 Microsoft Store OpenAI.Codex 桌面应用、Windows PowerShell、.NET Framework 4.x。安装版和便携版均内置 Node.js。使用普通用户权限。
+2. 下载后核对 SHA-256。等任务结束，完全退出客户端与托盘。选择安装版或便携版，不合并程序目录；如系统阻止运行，请保持安全防护开启。
+3. 打开增强入口（便携版先阅读 `START-HERE.txt` 后运行 `Launcher.exe`），通过侧栏或输入框打开 DexGraft，选择语言并确认允许的数据范围。
+4. 在设置中按需开启模块、管理授权及清除概览缓存。
 
-## 开始使用
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'
+```
 
-1. 使用普通用户权限。目标环境是 Windows x64 和通过身份检查的 Microsoft Store OpenAI.Codex 桌面应用。需有 Windows PowerShell、.NET Framework 4.x。安装器与便携版均内置 Node.js，无需单独安装 Node。
-2. 等任务完成，完全退出客户端和托盘。安装和便携方式二选一。遇系统策略阻止时请保留防护。
-3. 打开增强入口，在侧栏或输入框旁打开 DexGraft，选择简体中文或 English，确认允许的数据范围。跨会话、上下文构成、联网价格和磁盘缓存分别可选，默认不启用。
-4. 使用设置管理模块、导出统计或清除概览缓存。默认仅内存，可选 1、7 或 30 天。价格为估算，缺少计时证据时无法计算的请求级流式速度会标明缺测。生产自动更新未启用。
+将输出与 `SHA256SUMS.txt` 对应行比对。校验用于核对文件完整性，不能替代数字签名或安全防护。
 
-## 退出与恢复
+[发行说明](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta) · [安装、退出与恢复指南](native/START-HERE.txt) · [原生安装与维护预览](docs/showcase.zh-CN.md#安装与维护预览)
 
-维护中心可切换安全模式、还原快捷方式和卸载。停止增强后还需完全退出客户端及托盘才能关闭调试端口。移除便携版前先还原入口。
+## 使用前需要知道
 
-产品版本为 1.0.0-beta，原生文件为 0.15.0.6。兼容入口仍名为 Codex Powertools，内部适配器和卸载登记沿用 0.15.0。完整切换仅支持原始 R1 和本批精确文件。请勿覆盖旧预览或混合两个程序目录。切换中断时保留原目录、同级暂存目录、记录和锁，重新打开同一安装器，选择「核验并继续」。如果仅准备阶段中断，按提示重新发起切换。
+| 问题 | 说明 |
+| --- | --- |
+| 这是官方插件吗？ | 不是。DexGraft 是独立第三方工具，与 OpenAI 无官方隶属或背书关系，不提升模型能力或扩大额度。 |
+| 统计是实时且精确的吗？ | 使用最近可用的本机日志上报，可能滞后。构成、动态轮级速度、API 费用与周额度预测为估算；缺测不是零。 |
+| 支持网页版、macOS 或远程会话吗？ | 此 Beta 仅面向通过身份检查的 Windows x64 Microsoft Store 桌面应用；宿主布局或日志归属变化可能使功能不可用。 |
+| 会读取哪些信息？ | 基础授权后的统计可能经过含正文的日志行。其他权限逐项确认；多账号共享目录可能混合统计。联网、保留期限及清除范围见[隐私说明](PRIVACY.md)。 |
+| 如何退出和恢复？ | 使用维护中心切换安全模式、还原快捷方式或卸载；移除便携版前先还原入口。完全退出客户端及托盘才会关闭本机调试端口。 |
 
-## 从源码构建
+<details>
+<summary>兼容版本、旧版切换与恢复</summary>
+
+产品版本为 1.0.0-beta，原生文件为 0.15.0.6。兼容入口仍名为 Codex Powertools，内部适配器和卸载登记沿用 0.15.0。完整切换仅支持原始 R1 和本批精确文件。请勿覆盖旧预览或混合两个程序目录。切换中断时保留原目录、同级暂存目录、记录和锁，重新打开同一安装器，选择「核验并继续」。如果仅准备阶段中断，按提示重新发起切换。不要强制结束进程或清空锁目录。完整步骤见 [START-HERE.txt](native/START-HERE.txt)。
+</details>
+
+<details>
+<summary>从源码构建与独立审查</summary>
 
 使用 Windows x64、PowerShell 7.7、Node.js 24.19.0 x64、.NET Framework 4.x 和 Chrome 或 Edge。构建脚本核验指定 Node 二进制摘要。在新建的 `work/source` 中解压源码并进入含 `scripts` 的根目录，避免使用安装目录。完整审查需要不含 .git 和运行数据的独立源码副本。
 
@@ -43,14 +121,17 @@ pwsh -NoProfile -File scripts/build.ps1 -Destination ../build-beta
 pwsh -NoProfile -File scripts/review.ps1
 ```
 
-完整审查包含独立构建、解包、合成页面、隔离安装实验和临时密钥验签。缺少对应历史 ZIP 时，脚本会提示跳过部分历史版本验证。请勿发布测试签名附件。反馈时请提供版本和脱敏错误代码，勿上传日志、令牌、对话或安装目录。
+完整审查包含独立构建、解包、合成页面、隔离安装实验和临时密钥验签。缺少对应历史 ZIP 时，脚本会提示跳过部分历史版本验证。请勿发布测试签名附件。隔离测试不等于真实客户端验收。
+</details>
 
-## 致谢
+## 参与 Beta 测试
+
+欢迎通过 [Issues](https://github.com/GavinYeow123/DexGraft-Releases/issues) 反馈入口兼容性、统计口径、布局或维护问题。请仅提供版本、脱敏的错误代码与复现步骤；不要上传日志、令牌、对话、私人路径或安装目录。若项目对你有帮助，欢迎 Star。
+
+## 致谢与许可
 
 感谢 WhiteBr1ck 和 [agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 的贡献者。其侧栏入口、用量面板和统计展示启发了 DexGraft 的设计。我们也参考并改写了速度采样与异常值筛选规则，以及让实时读数保持稳定宽度的界面样式。原项目的[版权与 MIT 许可](licenses/agy-powertools-LICENSE.txt)随附保留。
 
+DexGraft 自有代码采用 [MIT License](LICENSE)，版权所有 © 2026 GavinYeow123。第三方组件保留各自的许可与声明，详见[第三方声明](THIRD_PARTY_NOTICES.md)与[隐私说明](PRIVACY.md)。
+
 DexGraft 为独立第三方项目，与 OpenAI 无官方隶属关系，也未获得其官方背书。
-
-## 许可与隐私
-
-DexGraft 自有代码采用 [MIT License](LICENSE)，版权所有 © 2026 GavinYeow123。第三方组件保留各自的许可与声明，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
