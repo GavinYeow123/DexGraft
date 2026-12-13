@@ -278,7 +278,15 @@ test('Silent launcher restricts arguments and propagates the synthetic runner ex
     const dir=await mkdtemp(join(await realpath(tmpdir()),'powertools launcher '));
     t.after(async()=>{
       for(const file of ['modes','Silent.vbs','src/silent.ps1','src/runner.mjs','nodejs/node.exe']) {
-        await rm(join(dir,file),{force:true});
+        // An exited Windows image can remain mapped briefly on hosted runners.
+        // Retry only transient sharing errors on this fixture's known files.
+        for(let attempt=0;;attempt++){
+          try{await rm(join(dir,file),{force:true});break}
+          catch(e){
+            if(attempt===12||!['EBUSY','EPERM','EACCES'].includes(e.code))throw e;
+            await new Promise(done=>setTimeout(done,150*(attempt+1)));
+          }
+        }
       }
       await rmdir(join(dir,'src'));
       await rmdir(join(dir,'nodejs'));

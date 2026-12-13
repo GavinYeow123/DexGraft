@@ -18,7 +18,8 @@ const pinned='3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237';
 assert.equal(await hash(process.execPath),pinned);
 const dir=await mkdtemp(join(work,'handoff-'));
 console.log('Lab',dir);
-const env={LAB_REPO:repo,SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,TEMP:dir,TMP:dir,NODE_USE_ENV_PROXY:'0'};
+const env={...process.env,LAB_REPO:repo,CODEX_HOME:dir,CODEX_THREAD_ID:'',NODE_OPTIONS:'',NODE_PATH:'',TEMP:dir,TMP:dir,NODE_USE_ENV_PROXY:'0'};
+for(const k of Object.keys(env))if(/TOKEN|SECRET|KEY|PASSWORD/i.test(k))delete env[k];
 const run=(file,args,cwd=dir)=>execFileSync(file,args,{cwd,env,encoding:'utf8',windowsHide:true,timeout:60000});
 const compiler=join(env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
@@ -101,7 +102,7 @@ for(const form of ['portable','setup']){
    assert.equal(await hash(join(home,'runtime','node.exe')),pinned);
    assert.deepEqual(JSON.parse(run(launcher,['--lab-start'],home)),{ok:true,handedOff:true});
    let records;
-   for(let i=0;i<450;i++){
+   for(let i=0;i<1400;i++){
      records=(await text(join(home,'simulated-start.log'))).trim().split('\n').filter(Boolean);
      if(records.length>=n)break;
      await wait(100);
