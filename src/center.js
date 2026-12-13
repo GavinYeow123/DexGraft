@@ -135,8 +135,8 @@ function createCenter() {
   }
   function place() {
     const z=panel.currentCSSZoom||1,w=document.documentElement.clientWidth/z,h=document.documentElement.clientHeight/z;
-    const width=Math.min(policy.reviewed?1160:720,Math.max(1,w-(w<620?12:48)));
-    const height=Math.min(policy.reviewed?920:710,Math.max(1,h-(h<570?12:Math.min(96,h*.11))));
+    const width=Math.min(1160,Math.max(1,w-(w<620?12:48)));
+    const height=Math.min(920,Math.max(1,h-(h<570?12:Math.min(96,h*.11))));
     const round=n=>Math.round(n*100)/100+'px';
     const styles={width:round(width),height:round(height),maxHeight:'none',maxWidth:'none',left:round((w-width)/2),top:round((h-height)/2)};
     for (const [key,v] of Object.entries(styles)) if (panel.style[key]!==v) panel.style[key]=v;
@@ -203,14 +203,14 @@ function createCenter() {
     pages.get('home').textContent=page==='stats'?tr('← 返回概览'):tr('概览');
     pages.get('quota').hidden=!enabled || !prefs.quota;
     for(const [key,b] of pages) b.setAttribute('aria-pressed',String(page===key || key==='home' && page==='stats'));
-    dock.hidden=false; ret.hidden=origin==='rail';
+    dock.hidden=false; ret.hidden=origin==='rail'||!policy.reviewed;
+    tabs.hidden=!policy.reviewed;
     rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
     panel.dataset.hub=page;
     
     if (origin==='rail') for (const b of triggers) b.setAttribute('aria-expanded','false');
     panel.dataset.compact='false';
-    panel.setAttribute('aria-label','DexGraft · '+(policy.reviewed?names[page]:
-      panel.dataset.dgLanguage==='en'?'Privacy & data':tr('隐私与数据')));
+    panel.setAttribute('aria-label','DexGraft · '+names[page]);
     home.hidden=page!=='home';
     content.hidden=!['stats','quota'].includes(page);
     settings.hidden=page!=='settings';

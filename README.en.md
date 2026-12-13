@@ -4,7 +4,7 @@
 
 <p align="center"><a href="README.md">简体中文</a> &nbsp; | &nbsp; <strong>English</strong></p>
 
-# DexGraft v1.0.0-beta.1
+# DexGraft v1.0.0-beta.2
 
 DexGraft adds usage views and optional controls to the Codex desktop app. Open the overview from the native sidebar or check context, tokens and speed next to the composer. Turn individual modules off in Settings.
 
@@ -14,19 +14,20 @@ DexGraft adds usage views and optional controls to the Codex desktop app. Open t
 
 | File | Use |
 | --- | --- |
-| [Installer](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
-| [Portable ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Portable-x64.zip) | Extract into a separate, empty, writable folder. Read START-HERE.txt and run Launcher.exe |
-| [Source ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Source.zip) | Source, build tools, test fixtures and license files |
-| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/SHA256SUMS.txt) | Run `Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'` in PowerShell and compare the matching entry |
+| [Installer](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
+| [Portable ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | Extract into a separate, empty, writable folder. Read START-HERE.txt and run Launcher.exe |
+| [Source ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | Source, build tools, test fixtures and license files |
+| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | Run `Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'` in PowerShell and compare the matching entry |
 
-[Release notes](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1) · [Startup and recovery](native/START-HERE.txt) · [Report an issue](https://github.com/GavinYeow123/DexGraft-Releases/issues)
+[Release notes](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2) · [Startup and recovery](native/START-HERE.txt) · [Report an issue](https://github.com/GavinYeow123/DexGraft-Releases/issues)
 
 ## Getting started
 
 1. Run as a standard user. This build targets Windows x64 and the Microsoft Store OpenAI.Codex app after package checks. Windows PowerShell and .NET Framework 4.x are required. Node.js is included.
 2. Wait for active tasks and quit the desktop app and tray completely. Choose either setup or portable. Keep system protections enabled.
-3. Start the enhanced entry and open DexGraft in the sidebar or by the composer. Choose English or 简体中文 and confirm your data preferences. Cross-session access, composition estimates, online pricing and disk snapshots are separate opt-ins.
-4. Manage modules, export statistics or clear the overview cache in Settings. Snapshots stay in memory by default. Optional retention is 1, 7 or 30 days. Costs are estimates. Request streaming speed may be unavailable without reliable timing. Production automatic updates are disabled.
+3. Click **Install now** and open **Codex Powertools**. **Customize** offers sign-in startup, shortcut reuse, opening after setup and importing preferences. For portable use, extract the full archive into an empty writable folder and run Launcher.exe.
+4. Statistics, composition estimates, cross-session access, quota alerts and on-demand price and exchange rate updates are enabled on first launch. Turn individual options off in **Settings → Features** or **Alerts**.
+5. Change access, network, language and overview storage under **Settings → Privacy & data**. Retention defaults to seven days. Choose memory only, one, seven or 30 days and click **Save choices**.
 
 ## When DexGraft disappears after a Codex update
 
@@ -42,7 +43,7 @@ DexGraft never stops the active client. Cancel leaves no pending restart. Read-o
 
 Use Maintenance for safe mode, shortcut restoration or uninstall. Fully quit the app and tray to close the debugging port. Restore shortcuts before removing a portable copy.
 
-The product version is 1.0.0-beta.1. The native file version is 0.15.0.7. Legacy shortcuts keep the name Codex Powertools and the adapter and registration retain 0.15.0. Use the full installer to upgrade from the original R1 or v1.0.0-beta, or select the corresponding original portable ZIP in this installer to roll back. Switching keeps preferences and shortcuts, resets caches, privacy choices and update options, and enables safe mode on rollback.
+The product version is 1.0.0-beta.2 and the native build is 0.15.0.8. The adapter and registration retain 0.15.0. The full installer supports upgrades from the original R1, v1.0.0-beta or v1.0.0-beta.1, and rollback with the matching original portable ZIP. Switching keeps general preferences and shortcuts and resets caches and software update options. In-place upgrades from both Beta builds keep saved privacy settings. Downgrades reset privacy settings and enable safe mode.
 
 Never overwrite previews or merge program folders. After an interruption preserve all folders, records and locks. Reopen the same installer and choose **Verify and resume**. If only preparation was interrupted, follow the prompt to start the switch again.
 

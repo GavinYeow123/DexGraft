@@ -88,13 +88,27 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
     ['功能','显示','提醒','维护','隐私与数据','关于与更新']);
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),28);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),29);
   assert(await visible('[name=quotaHistory]'));
+  assert(await visible('[name=includeAgents]'));
+  assert.equal((await status()).settings.includeAgents,true);
+  await toggle('includeAgents');
+  assert.equal((await status()).settings.includeAgents,false);
+  await toggle('includeAgents');
   for (const old of ['tasks','taskDone','taskFailed','taskApproval','sidebarState','sidebarModel','style'])
     assert.equal(await page(q('[name="'+old+'"]')),null);
   assert.equal(await page(q('[name=speedMode] option[value=request]')),null);
+  assert.equal((await status()).settings.quota,true);
+  await toggle('quota');
   await module('alerts');
   assert(await visible('[name=compactAlert]') && !await visible('[name=lowAlert]'));
+  await module('common');
+  await toggle('quota');
+  // Changing a reader invalidates the previous snapshot. Use its new epoch.
+  assert(!(await status()).hasData);
+  await push(main);
+  await module('alerts');
+  assert(await visible('[name=lowAlert]'));
   await module('display');
   const displayBefore=await status();
   assert.equal(displayBefore.settings.currency,'CNY');
@@ -132,7 +146,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('six settings groups, 28 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('six settings groups, 29 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');
@@ -196,7 +210,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const optedIn=(await status()).settings;
   assert(optedIn.sidebar && optedIn.sidebarModel && !optedIn.sidebarState);
   await module('config');
-  ok('obsolete task and sidebar event fields stay inactive, old speed mode migrates and sidebar model is opt-in');
+  ok('obsolete task and sidebar event fields stay inactive, old speed mode migrates and sidebar model can be re-enabled');
   await paste(source);
   assert.equal(await page(box+'.value'),source);
   await click('.import');
@@ -206,12 +220,16 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.transfer .hint'),/已应用/);
   assert.deepEqual((await status()).settings,before.settings);
   ok('settings-only JSON round trip, invalid and future formats, v1 migration and confirmation before changes');
-  await module('common');
-  await toggle('quota');
   await module('display');
   await toggle('quotaIcon');
+  assert.equal((await status()).settings.quotaIcon,false);
+  await toggle('quotaIcon');
   await module('alerts');
-  for (const k of ['lowAlert','resetAlert']) await toggle(k);
+  for (const k of ['lowAlert','resetAlert','paceAlert']) {
+    await toggle(k);
+    assert.equal((await status()).settings[k],false);
+    if(k!=='paceAlert') await toggle(k);
+  }
   await click('.hub-dismiss');
   const future=new Date(Date.now()+3600000).toISOString();
   const data={...main,windows:[{id:'codex',at:main.asOf,windows:[

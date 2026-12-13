@@ -16,6 +16,10 @@ class Center:Form {
  Label info,progress,headline;
  CheckBox reuse,login,import,start;
  Button install,restore,fix,apply,undo,guard,del;
+ Button customize;
+ Control[] setupOptions,setupIntro;
+ Label optionSummary;
+ bool expanded,scanned;
  TextBox old;
  Data report=new Data();
  Label[] stats=new Label[6];
@@ -60,7 +64,7 @@ class Center:Form {
    FormClosed+=delegate{timer.Dispose();};
    Shown+=delegate{
      if(preview||transition!="")return;
-     if(setup)Detect();else RefreshState(remove);
+     if(setup)install.Focus();else RefreshState(remove);
    };
  }
  protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
@@ -80,7 +84,7 @@ class Center:Form {
      DrawView();
      if(!setup&&report.Count>0)ShowState(report);
      if(reuse!=null){reuse.Checked=used;login.Checked=auto;}
-     if(import!=null){import.Checked=migrate;start.Checked=launch;old.Text=path;}
+     if(import!=null){import.Checked=migrate;start.Checked=launch;old.Text=path;ShowOptions(expanded);}
      language.Focus();
    }finally{ResumeLayout(true);}
  }
@@ -129,8 +133,8 @@ class Center:Form {
      "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f);
    Rule(250);
    L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,accent);
-   L(App.T("切换保留普通偏好和入口，重置缓存、更新选项和隐私选择。回退时使用安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
-     "Switching keeps preferences and shortcuts. Caches, update settings and privacy\nchoices reset. Downgrades start in safe mode. If verification fails, keep folders,\nrecords and locks. Do not merge folders, delete files or reinstall."),30,304,644,115,9.5f);
+   L(App.T("切换保留普通偏好和入口，重置缓存和更新选项。升级保留已有的隐私设置。\n回退会清除隐私设置，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
+     "Switches keep preferences and shortcuts but reset caches and update options.\nUpgrades keep existing privacy settings. Downgrades clear them and start in\nsafe mode. If verification fails, keep all folders, records and locks intact.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f);
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
      if(!Ask(App.T("按原记录继续切换或清理？R1 没有新版隐私控制，解除安全模式前请核对读取和联网范围。",
@@ -139,7 +143,7 @@ class Center:Form {
        ()=>new Data{{"result",App.RecoverSwitch()}},d=>{
          string outcome=d.Get("result");
          MessageBox.Show(this,outcome=="down"?App.T("已回退，安全模式已开启。","Downgrade complete. Safe mode is on."):
-           outcome=="up"?App.T("升级已完成。首次进入时请确认隐私选项。","Upgrade complete. Choose privacy settings on first use."):
+           outcome=="up"?App.T("升级已完成。可在 DexGraft 设置中调整功能和隐私选项。","Upgrade complete. Manage features and privacy in DexGraft settings."):
            outcome=="prepared"?App.T("原安装未变。准备阶段已中止，请保留未核实的临时文件。需要切换时可重新打开安装器。","Your installation is unchanged. Preparation stopped. Keep unverified temporary files. Reopen setup to start a new switch."):
            outcome=="reverted"?App.T("已完成回退清理，保留原安装。","Rollback cleanup complete. The original installation remains."):
            App.T("没有待恢复的切换。","No pending switch."),Text);
@@ -151,7 +155,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta"?
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta1"?
+     App.T("从 v1.0.0-beta.1 升级","Upgrade from v1.0.0-beta.1"):transition=="beta"?
      App.T("从 v1.0.0-beta 升级","Upgrade from v1.0.0-beta"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
    info.Text=App.T("将完整切换程序版本。请先结束任务，完全退出官方客户端、托盘及维护中心。",
                    "Finish tasks and quit the app, its tray icon and Maintenance before switching.");
@@ -160,13 +165,17 @@ class Center:Form {
            "General preferences are validated and rebuilt. Shortcuts and backups stay in place.\nThe app stays closed. The installation and uninstall paths stay the same."),30,178,644,54,9.5f,false,ink);
    Rule(250);
    L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,accent);
-   L(App.T("不会保留概览、价格、汇率缓存或隐私选择。软件更新选项将重置。",
-           "Overview, price and exchange caches, privacy choices and update options are reset."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("请选择原版 R1 或 v1.0.0-beta 便携 ZIP。回退后进入安全模式。R1 不提供首次授权控制，\n退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Choose the original R1 or v1.0.0-beta portable ZIP. Both start in safe mode.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
-          App.T("本次使用完整安装包，不能用于修复 R1。首次使用时需要重新选择隐私选项。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
-                "This is a full installation. Use the R1 installer to repair R1. Review privacy on first use.\nEnhanced startup opens a local debugging port. Local apps may control the page."),
-     30,347,644,78,9.5f,false,ink);
+   L(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
+                "Downgrades reset privacy, caches and update options, and start in safe mode."):
+     transition=="upgrade"?App.T("R1 没有独立的隐私设置。升级会重置缓存和软件更新选项。",
+                 "R1 has no separate privacy settings. Caches and update options will reset."):
+           App.T("升级保留已有隐私设置，重置缓存及软件更新选项。",
+                 "Upgrades keep saved privacy settings and reset caches and update options."),30,302,644,38,9.5f,false,ink);
+   L(down?App.T("请选择原版 R1、v1.0.0-beta 或 v1.0.0-beta.1 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Choose the original R1, v1.0.0-beta or v1.0.0-beta.1 portable ZIP.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
+          App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
+                "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
+     30,344,644,103,9.5f,false,ink);
    B(App.T("取消","Cancel"),30,458,110,Close);
    if(down)B(App.T("打开维护中心","Maintenance"),495,458,179,delegate{
      if(App.ExistingSetup()!="current")throw new Exception("PREVIEW_CONFLICT");
@@ -175,16 +184,16 @@ class Center:Form {
    B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至公开测试版","Upgrade to public beta"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1 或 v1.0.0-beta 便携包","Choose the original R1 or v1.0.0-beta portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta 或 v1.0.0-beta.1 便携包","Choose the original R1, v1.0.0-beta or v1.0.0-beta.1 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
      }
      if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
-                  App.T("确认升级到公开测试版并清除缓存、隐私选择及更新选项？","Upgrade to the public beta and clear caches, privacy choices and update options?")))return;
+                  App.T("确认升级到公开测试版并重置缓存和软件更新选项？","Upgrade to the public beta and reset caches and software update options?")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
        MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
-         App.T("升级完成。若已开启安全模式，请在客户端完全退出后从维护中心解除。首次进入 DexGraft 时请确认隐私选项。","Upgrade complete. If safe mode was on, fully quit the client and leave safe mode in Maintenance. Review privacy options when you first open DexGraft."),Text);
+         App.T("升级完成。可在 DexGraft 设置中调整功能和隐私选项。若已开启安全模式，请在客户端完全退出后从维护中心解除。","Upgrade complete. Manage features and privacy in DexGraft settings. If safe mode was on, fully quit the app and leave safe mode in Maintenance."),Text);
        Close();
      });
    },!down);
@@ -192,26 +201,56 @@ class Center:Form {
  }
 #endif
  void SetupView(){
-   info.Text=App.T("仅为当前用户安装。兼容入口仍名为 Codex Powertools。","For this Windows user only. Shortcuts keep the name Codex Powertools.");
-   L(App.T("启动选项","Startup options"),30,141,600,25,10,true);
-   reuse=C(App.T("沿用已有的 ChatGPT 或 Codex 桌面图标，先备份原链接","Reuse existing ChatGPT or Codex desktop shortcuts after backing them up"),30,173,645,false);
-   login=C(App.T("登录 Windows 后自动启动增强版","Start enhancements at Windows sign-in"),30,204,330,false);
-   start=C(App.T("安装后启动增强版","Start after installation"),380,204,275,false);
-   import=C(App.T("仅导入旧版偏好，不迁移缓存或隐私选择，保留原文件","Import general preferences only. Keep originals and skip caches and privacy choices."),30,236,640,false);
-   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.FixedSingle,BackColor=paper},30,277,527,30);
+   info.Text=App.T("仅为当前 Windows 用户安装，已包含所需运行环境。","Installs for the current Windows user and includes the required runtime.");
+   setupIntro=new Control[]{
+     L(App.T("安装后，从桌面打开 Codex Powertools","Open Codex Powertools on your desktop after installation"),30,147,644,32,11,true),
+     L(App.T("使用量、上下文、速度、额度提醒和侧栏提示等功能默认开启。\n可随时在 DexGraft 设置中逐项关闭。",
+             "Usage, context, speed, quota alerts and sidebar hints are on by default.\nYou can turn off individual features in DexGraft settings."),30,182,644,55,10),
+     optionSummary=L("",30,241,644,55,9.5f,false,soft)
+   };
+   customize=B("",30,458,180,()=>ShowOptions(!expanded));
+   reuse=C(App.T("沿用已有的 ChatGPT 或 Codex 桌面图标，先备份原链接","Reuse existing ChatGPT or Codex desktop shortcuts after backing them up"),30,134,645,false);
+   login=C(App.T("登录 Windows 后自动启动增强版","Start enhancements at Windows sign-in"),30,165,330,false);
+   start=C(App.T("安装后启动增强版","Start after installation"),380,165,275,false);
+   import=C(App.T("仅导入旧版普通偏好，保留原文件。缓存和隐私设置不导入。","Import general preferences only. Keep original files and skip caches and privacy settings."),30,197,640,false);
+   // Only look for the old shortcut when the user actually asks to import.
+   import.Click+=delegate{
+     if(import.Checked&&!scanned&&old.Text==""){scanned=true;Detect();}
+     else progress.Text="";
+   };
+   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.FixedSingle,BackColor=paper},30,245,527,30);
    inputs.Add(old);
-   B(App.T("选择旧目录","Browse"),566,271,108,delegate{
+   var browse=B(App.T("选择旧目录","Browse"),566,239,108,delegate{
      using(var box=new FolderBrowserDialog{Description=App.T("请选择包含 .runtime 的旧版 Codex Powertools 文件夹","Choose the old Codex Powertools folder containing .runtime"),ShowNewFolderButton=false}){
-       if(box.ShowDialog(this)==DialogResult.OK){old.Text=box.SelectedPath;import.Checked=true;}
+       if(box.ShowDialog(this)==DialogResult.OK){old.Text=box.SelectedPath;import.Checked=true;progress.Text="";}
      }
    });
-   Rule(324);
-   L(App.T("增强启动会开放本机调试端口（CDP）","Enhanced startup opens a local debugging port (CDP)"),30,337,640,25,10,true,accent);
-   L(App.T("同机程序可能读取或控制页面，请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。","Local apps can read or control the page. Use only on a trusted device.\nTo close the port, fully quit the app and tray icon. Pausing statistics leaves it open."),30,365,644,46,9.5f,false,ink);
-   L(App.T("本地日志可能含对话正文，统计可能跨账号。请先阅读 PRIVACY.md。","Logs may include chats. Totals can span accounts. Read PRIVACY.md first."),30,412,640,30,9.5f,false,soft);
+   setupOptions=new Control[]{reuse,login,start,import,old,browse};
+   ShowOptions(expanded);
+   Rule(301);
+   L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,accent);
+   L(App.T("默认读取本机日志，可能包含正文及多个账号的记录。概览缓存保留 7 天，按需联网\n更新单价和汇率。可在「隐私与数据」中关闭，详见 PRIVACY.md。",
+           "Local logs may include chats across accounts. Defaults include a 7-day overview cache\nand online price and rate updates on demand. See Privacy & data and PRIVACY.md."),30,338,644,49,9.5f);
+   L(App.T("增强启动会开放本机调试端口（CDP），同机程序可能读取或控制页面。请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。",
+           "Enhanced startup opens a debug port (CDP). Local apps may read or control the page.\nUse a trusted device. To close the port, fully quit the app and its tray icon."),30,390,644,55,9.5f,false,soft);
    B(App.T("取消","Cancel"),405,458,110,Close);
-   install=B(App.T("安装到当前用户","Install for me"),525,458,149,StartInstall,true);
+   install=B(App.T("立即安装","Install now"),525,458,149,StartInstall,true);
    progress.Text=App.T("程序位置     %LOCALAPPDATA%\\CodexPowertools","Location     %LOCALAPPDATA%\\CodexPowertools");
+ }
+ void ShowOptions(bool show){
+   expanded=show;
+   customize.Text=show?App.T("收起选项","Hide options"):App.T("自定义安装","Customize");
+   foreach(var c in setupOptions)c.Visible=show;
+   foreach(var c in setupIntro)c.Visible=!show;
+   var chosen=new List<string>();
+   if(reuse.Checked)chosen.Add(App.T("沿用桌面图标","Reuse icons"));
+   if(login.Checked)chosen.Add(App.T("登录时启动","Start at sign-in"));
+   if(start.Checked)chosen.Add(App.T("安装后启动","Launch after setup"));
+   if(import.Checked)chosen.Add(App.T("导入普通偏好","Import preferences"));
+   optionSummary.Text=chosen.Count==0?
+     App.T("保留原桌面图标，登录时不自动启动。如需导入旧版偏好，请展开「自定义安装」。",
+           "Original shortcuts stay in place. Sign-in startup is off. Choose Customize to import preferences."):
+     App.T("已选择    ","Selected    ")+String.Join("   ·   ",chosen);
  }
  void Detect(){
    // No production action during preview or the unattended package self-test.
@@ -230,16 +269,17 @@ class Center:Form {
          return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Data>(result.Result)??new Data();
        }
      }catch{return new Data();}finally{try{File.Delete(script);}catch{}}
-   },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已识别旧版。可选择导入普通偏好，首次使用时请重新选择隐私选项。","Previous version found. Import preferences if desired. Review privacy options on first use."):App.T("程序位置     %LOCALAPPDATA%\\CodexPowertools","Location     %LOCALAPPDATA%\\CodexPowertools");});
+   },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已识别旧版。将仅导入普通偏好。","Previous version found. Only general preferences will be imported."):App.T("未找到旧版，请选择旧版程序目录。","Previous version not found. Browse to the previous installation folder.");});
  }
  void StartInstall(){
-   if(import.Checked&&old.Text==""){progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");return;}
+   if(import.Checked&&old.Text==""){ShowOptions(true);progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");return;}
    bool use=reuse.Checked,auto=login.Checked,launch=start.Checked;string legacy=import.Checked?old.Text:"";
    Run(App.T("正在检查官方客户端、安装运行环境和配置入口","Checking the desktop app, installing the runtime and setting up shortcuts"),()=>new Data{{"summary",App.Install(use,auto,legacy)}},d=>{
      progress.Text=d.Get("summary");headline.Text=App.T("安装完成","Installation complete");
-     foreach(var c in inputs)c.Enabled=false;
+     ShowOptions(false);
+     foreach(var c in inputs){c.Enabled=false;c.Visible=false;}
+     optionSummary.Text="";
      info.Text=App.T("请等任务完成并完全退出客户端和托盘，再从兼容入口 Codex Powertools 启动。","Quit the app and tray icon after tasks finish. Then start Codex Powertools.");
-     install.Text=App.T("完成","Done");install.Visible=false;
      B(App.T("完成","Done"),525,458,149,Close,true);
      B(App.T("维护与更新","Maintenance"),405,458,110,delegate{App.Open(Path.Combine(App.Target,"Maintenance.exe"),"");});
      if(launch)App.Open(Path.Combine(App.Target,"Launcher.exe"),"");

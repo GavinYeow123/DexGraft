@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 export const product='codex-powertools/windows-x64/app-v1';
 // R1 checks the exact signed product but ignores new manifest fields. Never
 // use its product for an adapter that requires a newer native installer.
-export const nativeBase='0.15.0.7';
+export const nativeBase='0.15.0.8';
 export const nativeProduct=product+'/native-'+nativeBase;
 export function packageProduct(files) {
   const text=files.get('src/settings.mjs')?.toString()||'';

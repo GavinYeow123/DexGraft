@@ -70,6 +70,33 @@ async function read(dir,pulse) {
 }
 export const readPrivacy=dir=>read(dir);
 
+// Only the first mount of an enhanced launch may install defaults. The wire
+// flag "reviewed" denotes a usable policy, including the initial defaults.
+// Never synthesize one during a read, reload, diagnostic or preference import.
+export async function initializePrivacy(dir,locale=Intl.DateTimeFormat().resolvedOptions().locale) {
+  try {
+    const current=await inspect(dir);
+    const marker=join(dir,'privacy.initialized');
+    const initialized=await lstat(marker).catch(e=>{if(e.code!=='ENOENT')throw e;});
+    if (initialized) {
+      check(initialized.isFile() && !initialized.isSymbolicLink() && initialized.nlink===1 && initialized.size===0);
+      // Losing a file after opt-out must not restore access on the next boot.
+      return current?.value??undecided;
+    }
+    if (!current) {
+      const value={language:/^zh(?:-|$)/i.test(locale)?'zh-CN':'en',
+        history:true,content:true,pricing:true,retention:'7'};
+      // Exclusive creation leaves a concurrent save intact. Incomplete writes
+      // are blocked by inspect(), just like a damaged existing file.
+      const h=await open(join(dir,'privacy.json'),'wx',0o600);
+      try {await h.writeFile(encode(value));await h.sync();} finally {await h.close();}
+    }
+    const mark=await open(marker,'wx',0o600);
+    await mark.close();
+    return readPrivacy(dir);
+  } catch {return {...undecided,blocked:true};}
+}
+
 // The foreground loop may look up, read and present a chat within one
 // heartbeat. Reuse only its open descriptor, never an earlier permission.
 // Every check still validates the directory, current path and handle, reads

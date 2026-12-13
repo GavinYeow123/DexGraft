@@ -4,7 +4,7 @@
 
 <p align="center"><strong>简体中文</strong> &nbsp; | &nbsp; <a href="README.en.md">English</a></p>
 
-# DexGraft v1.0.0-beta.1
+# DexGraft v1.0.0-beta.2
 
 DexGraft 是面向 Codex 桌面端的独立增强工具。你可以在原生侧栏打开用量概览，在输入框旁查看当前会话的上下文、Token 用量和速度，也可以单独关闭不需要的模块。
 
@@ -14,19 +14,20 @@ DexGraft 是面向 Codex 桌面端的独立增强工具。你可以在原生侧�
 
 | 选择 | 使用方法 |
 | --- | --- |
-| [安装器](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
-| [便携包](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Portable-x64.zip) | 解压到独立可写的空目录，阅读 START-HERE.txt 后打开 Launcher.exe |
-| [源码 ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/DexGraft-1.0.0-beta.1-Source.zip) | 含完整构建脚本、测试和许可文件 |
-| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.1/SHA256SUMS.txt) | 用 PowerShell 执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'` 并比对对应行 |
+| [安装器](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Setup-x64.exe) | 当前用户安装，含运行时和维护中心 |
+| [便携包](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Portable-x64.zip) | 解压到独立可写的空目录，阅读 START-HERE.txt 后打开 Launcher.exe |
+| [源码 ZIP](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/DexGraft-1.0.0-beta.2-Source.zip) | 含完整构建脚本、测试和许可文件 |
+| [SHA-256](https://github.com/GavinYeow123/DexGraft-Releases/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) | 用 PowerShell 执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '<下载文件>'` 并比对对应行 |
 
-[发行说明](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.1) · [中英文使用与恢复指南](native/START-HERE.txt) · [问题反馈](https://github.com/GavinYeow123/DexGraft-Releases/issues)
+[发行说明](https://github.com/GavinYeow123/DexGraft-Releases/releases/tag/v1.0.0-beta.2) · [中英文使用与恢复指南](native/START-HERE.txt) · [问题反馈](https://github.com/GavinYeow123/DexGraft-Releases/issues)
 
 ## 开始使用
 
 1. 使用普通用户权限。目标环境是 Windows x64 和通过身份检查的 Microsoft Store OpenAI.Codex 桌面应用。需有 Windows PowerShell、.NET Framework 4.x。安装器与便携版均内置 Node.js，无需单独安装 Node。
 2. 等任务完成，完全退出客户端和托盘。安装和便携方式二选一。遇系统策略阻止时请保留防护。
-3. 打开增强入口，在侧栏或输入框旁打开 DexGraft，选择简体中文或 English，确认允许的数据范围。跨会话、上下文构成、联网价格和磁盘缓存分别可选，默认不启用。
-4. 使用设置管理模块、导出统计或清除概览缓存。默认仅内存，可选 1、7 或 30 天。价格为估算，缺少计时证据时无法计算的请求级流式速度会标明缺测。生产自动更新未启用。
+3. 新安装点 **立即安装**，从桌面的 **Codex Powertools** 启动。需要设置登录启动、复用图标、安装后启动或导入普通偏好时，展开「自定义安装」。便携版请完整解压到可写空目录并运行 Launcher.exe。
+4. 首次运行直接显示指标。统计、上下文构成、跨会话读取、额度提醒和按需联网更新单价与汇率默认开启。到「设置 → 功能」或「提醒」关闭不需要的选项。
+5. 「设置 → 隐私与数据」可修改读取范围、联网、语言及概览缓存。默认保留 7 天，可选仅内存、1 天、7 天或 30 天。修改后点「保存选择」。
 
 ## Codex 更新后看不到 DexGraft
 
@@ -42,7 +43,7 @@ Codex 可能在更新后自行重启，丢失增强启动参数。若 DexGraft �
 
 维护中心可切换安全模式、还原快捷方式和卸载。停止增强后还需完全退出客户端及托盘才能关闭调试端口。移除便携版前先还原入口。
 
-产品版本为 1.0.0-beta.1，原生文件为 0.15.0.7。兼容入口仍名为 Codex Powertools，内部适配器和卸载登记沿用 0.15.0。完整安装器支持从原版 R1 或 v1.0.0-beta 升级，也可选择对应的原版便携 ZIP 回退。切换保留普通偏好与快捷方式，重置缓存、隐私选择和更新选项。回退后进入安全模式。
+产品版本为 1.0.0-beta.2，原生文件为 0.15.0.8。内部适配器和卸载登记沿用 0.15.0。完整安装器支持从原版 R1、v1.0.0-beta 或 v1.0.0-beta.1 升级，也可选择对应的原版便携 ZIP 回退。切换保留普通偏好与快捷方式，重置缓存和软件更新选项。从两个 Beta 版本原位升级会保留已保存的隐私设置。回退会重置隐私设置并进入安全模式。
 
 请勿覆盖旧预览或混合两个程序目录。切换中断时保留原目录、同级暂存目录、记录和锁，重新打开同一安装器，选择「核验并继续」。如果仅准备阶段中断，按提示重新发起切换。
 

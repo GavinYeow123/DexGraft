@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
+import {mkdir,writeFile,unlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {initializePrivacy,savePrivacy} from '../src/privacy.mjs';
+import {readSettings} from '../src/settings.mjs';
 import {currentOverview} from '../src/overview.mjs';
 import {priceOverview} from '../src/cost.mjs';
 import {bundled} from '../src/price-feed.mjs';
 import {sampleLog} from './insights-layout.mjs';
 
-// Only called by the disposable local browser fixture. The adapter's file I/O
-// and permission checks run separately in privacy-policy.test.mjs.
-export async function checkPrivacy({w,conn,page,click,panel,ok}) {
+// The isolated browser owns this entire directory, including its synthetic settings.
+export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
   const q=key=>panel+'.querySelector('+JSON.stringify(key)+')';
   const visible=key=>page(q(key)+'?.checkVisibility()');
   const change=async (selector,key,number)=>{
@@ -22,22 +24,47 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
     await writeFile(new URL('../evidence/privacy-'+language+'.png',import.meta.url),Buffer.from(data,'base64'));
   };
   const saved=w.config;
+  const runtime=join(dir,'privacy-test');
+  await mkdir(runtime);
   try {
     if(process.argv.includes('--capture')) await conn.send('Emulation.setDeviceMetricsOverride',
       {width:1100,height:850,deviceScaleFactor:1,mobile:false});
+    const initial=await initializePrivacy(runtime,'zh-CN');
+    w.config={...await readSettings(runtime),privacy:initial};
     await w.mount();
     const start=await w.pulse();
-    assert(!start.active&&!start.id&&!start.privacy&&!start.overview);
+    assert(start.active && start.id && !start.privacy && !start.overview && !start.release);
+    assert(!await visible('.panel'));
     await click('.entry');
+    assert(await visible('.content'));
+    assert(!await visible('.dg-privacy'));
+    await click('.entry');
+    await click.openHub();
+    const home=await w.pulse();
+    assert.equal(home.overview.scope,'device');
+    assert(home.overview.includeAgents);
+    await click('.hub-settings');
+    assert(await visible('[name=enabled]'));
+    for(const name of ['context','usage','quota','sidebar','modelCache','localStats','speed','compaction',
+      'includeAgents','quotaHistory','priceUpdates','quotaIcon','compactAlert','lowAlert','resetAlert','paceAlert']){
+      assert.equal(start.settings[name],true,name);
+      assert.equal(await page(q('[name='+name+']')+'.checked'),true,name);
+    }
+    await click('[data-module=privacy]');
     assert(await visible('.dg-p-apply'));
-    assert.equal(await page(q('.dg-p-retention')+'.disabled'),true);
+    assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
+    assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
     for(const name of ['content','history','pricing'])
-      assert.equal(await page(q('.dg-p-'+name)+'.checked'),false);
+      assert.equal(await page(q('.dg-p-'+name)+'.checked'),true);
     assert.match(await page(q('.dg-port')+'.textContent'),/调试端口/);
-    assert(!await visible('.hub-tabs'));
-    assert(!await visible('.pt-rail'));
+    assert(await visible('.hub-tabs'));
+    assert(await visible('.pt-rail'));
     await new Promise(resolve=>setTimeout(resolve,260));
     await shot('zh-CN');
+    ok('first mount opens the composer and device overview directly with all feature switches on');
+    for(const name of ['content','history','pricing']) await click('.dg-p-'+name);
+    assert.equal(await page(q('.dg-p-retention')+'.value'),'memory');
+    assert.equal(await page(q('.dg-p-retention')+'.disabled'),true);
     // Neither scripted clicks nor setting checkbox state directly may grant access.
     await page(q('.dg-p-history')+'.click()');
     await page(q('.dg-p-pricing')+'.closest("label").click()');
@@ -50,10 +77,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
     assert.equal(await page(q('.dg-p-history')+'.checked'),false);
     const draft=await w.pulse();
     assert.equal(draft.privacy,null);
-    assert(!draft.active && !draft.id && !draft.overview && !draft.release);
-    assert.match(await page(q('.dg-p-heading')+'.textContent'),/Choose/);
-    await w.pulse();
-    assert.equal(await page(q('.panel')+'.getAttribute("aria-label")'),'DexGraft · Privacy & data');
+    assert(draft.active && draft.id && !draft.overview && !draft.release);
+    assert.match(await page(q('.dg-p-heading')+'.textContent'),/Data access/);
+    assert.equal(await page(panel+'.host.lang'),'zh-CN');
     if(process.argv.includes('--capture')){
       await page("document.body.classList.add('dark')");
       await w.pulse();
@@ -63,8 +89,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
     await click('.dg-p-apply');
     const req=(await w.pulse()).privacy;
     assert.deepEqual(req.value,{language:'en',content:false,pricing:false,history:false,retention:'memory'});
-    assert(!(await w.pulse()).active);
-    const local={...req.value,reviewed:true};
+    const local=await savePrivacy(runtime,{...req.value,reviewed:true},initial);
+    assert.deepEqual(await initializePrivacy(runtime,'zh-CN'),local);
     assert.equal(await w.privacyReport(local,w.generation+1,req.ticket,'saved'),false);
     assert.equal(await w.privacyReport(local,w.generation,req.ticket+1,'saved'),false);
     const generation=w.generation;
@@ -79,6 +105,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
     assert.equal(await page(q('.dg-p-result')+'.textContent'),'Choices saved.');
     assert(await visible('.hub-tabs'));
     assert(await visible('.pt-rail'));
+    for (const name of ['sidebar','quotaHistory','includeAgents','priceUpdates']) {
+      assert(await page(q('[name='+name+']')+'.disabled'));
+      assert(!await page(q('[name='+name+']')+'.checked'));
+    }
     await click('.dg-p-history');
     await change('.dg-p-retention','End',35);
     await click('.dg-p-content');
@@ -141,9 +171,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
       await click('[data-module='+key+']');
       if(key==='updates'){
         const r=(await w.pulse()).release;
-        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.1');
+        assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v1.0.0-beta.2');
         assert.match(await page(q('.pt-release-versions')+'.innerText'),/Running adapter/);
-        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.1 · Adapter v0\.15\.0 · /);
+        assert.match(await page(q('.safety .hint')+'.textContent'),/^DexGraft v1\.0\.0-beta\.2 · Adapter v0\.15\.0 · /);
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
       }
@@ -192,9 +222,39 @@ export async function checkPrivacy({w,conn,page,click,panel,ok}) {
     assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/);
     ok('English search, Escape, dark narrow 125% zoom and Chinese round trip with identical grants');
     assert.equal(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),true);
-    ok('DexGraft first-run privacy, bilingual choices, trusted clicks, stale acknowledgments and cache clear');
+    ok('privacy opt-outs, bilingual choices, trusted clicks, stale acknowledgments and cache clear');
+    await w.remove();
+    await unlink(join(runtime,'privacy.json'));
+    const missing=await initializePrivacy(runtime,'zh-CN');
+    w.config={...saved,privacy:missing};
+    await w.mount();
+    const paused=await w.pulse();
+    assert(!paused.active && !paused.id && !paused.overview && !paused.privacy);
+    assert(!await visible('.panel'));
+    await click('.entry');
+    assert.match(await page(q('.dg-intro')+'.textContent'),/找不到隐私设置文件/);
+    assert(await visible('.pt-rail'));
+    assert(!await visible('.hub-tabs'));
+    await click('.dg-p-apply');
+    const retry=(await w.pulse()).privacy;
+    assert.deepEqual(retry.value,{...req.value,language:'zh-CN'});
+    const recovered=await savePrivacy(runtime,{...retry.value,reviewed:true},missing);
+    assert(await w.privacyReport(recovered,w.generation,retry.ticket,'saved'));
+    assert((await w.pulse()).active);
+    assert(await visible('.hub-tabs'));
+    await w.remove();
+    await writeFile(join(runtime,'privacy.json'),'damaged');
+    w.config={...saved,privacy:await initializePrivacy(runtime,'zh-CN')};
+    await w.mount();
+    assert(!(await w.pulse()).active);
+    await click('.entry');
+    assert.match(await page(q('.dg-intro')+'.textContent'),/privacy\.json/);
+    assert(await page(q('.dg-p-apply')+'.disabled'));
+    assert(await page(q('.dg-p-history')+'.disabled'));
+    ok('missing privacy file pauses reading and permits manual recovery, damaged file blocks changes');
   } finally {
     await w.remove();
+    await page('document.getElementById("pt-test-rail")?.remove()');
     await page("document.body.classList.remove('dark');document.documentElement.style.zoom=''");
     await conn.send('Emulation.clearDeviceMetricsOverride');
     w.config=saved;

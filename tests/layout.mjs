@@ -372,7 +372,10 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     if (group==='all'||group==='panel') await checkQuotaLayout(context);
     for (const [name,check] of Object.entries(suites)) {
       if (name==='settings' || (group!=='all' && group!==name)) continue;
-      widget.config=config;
+      // These suites exercise a single remaining reader and isolated module reset.
+      widget.config=['model','compaction'].includes(name)?{...config,settings:{
+        ...config.settings,quota:false,sidebar:false,compactAlert:false
+      }}:config;
       if (name!=='panel') {
         // checkPanelDesign owns its own mounts across multiple viewports.
         await widget.mount();

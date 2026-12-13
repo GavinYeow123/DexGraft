@@ -1,42 +1,46 @@
-DexGraft   /   Windows x64   /   v1.0.0-beta.1   /   公开测试 Public beta
+DexGraft   /   Windows x64   /   v1.0.0-beta.2   /   公开测试 Public beta
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
-本公开测试版尚未完成真机验收，Windows 程序未签名，未启用生产更新。
+公开测试版尚未完成真机验收，Windows 程序未签名，未启用生产更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.7，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+原生文件版本为 0.15.0.8，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
 
 启动前
 增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
 请仅在可信设备上使用。停止统计不能关闭端口，必须完全退出官方客户端及托盘。
 本地会话日志可能含对话正文，统计可能跨账号。请先阅读 PRIVACY.md。
-首次打开 DexGraft 后确认隐私选项，之后可以在「隐私与数据」更改或清除概览缓存。
-默认仅在内存保留概览。允许跨会话后可选保留 1、7 或 30 天。增量刷新不延期。
+首次增强启动时功能默认开启，无需逐项选择。可在 DexGraft 设置中逐项关闭。
+「功能」可暂停统计。「隐私与数据」可关闭上下文分析、跨会话读取及按需联网更新单价和汇率。
+概览缓存默认保存 7 天，可改为仅内存、1 天或 30 天，也可手动清除。增量刷新不延期。
 如不使用增强模式，可从官方入口或 Maintenance.exe 的「普通启动」进入。
 
 安装与启动
-安装版为当前用户配置，含 Node.js。兼容入口仍名为 Codex Powertools。
-旧版导入只校验并重建普通偏好，保留原文件。缓存和隐私选择不会迁移。
+安装版点击「立即安装」即可，含 Node.js。等现有任务结束，完全退出客户端和托盘后，
+从桌面打开 Codex Powertools。默认保留原桌面图标，不设置登录启动。
+「自定义安装」可调整启动选项或导入旧版普通偏好。导入保留原文件，跳过缓存和隐私设置。
 便携版须完整解压到独立、可写目录。请勿合并目录或在压缩包内运行。
 等现有任务结束，完全退出客户端及托盘后再打开 Launcher.exe。
 普通客户端已运行时，增强启动不会自动接管或强制结束任务。
 Codex 更新后可能以普通模式重启。若增强入口消失，打开 Codex Powertools 或 Launcher.exe。
 等任务完成，从托盘完全退出 Codex，再点「重试」。取消后不会自动重启。
 维护中心若显示「更新后未连接」，也可在完全退出 Codex 后直接点「恢复增强」。
-原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。语言切换不代表同意读取日志。
+新安装根据系统语言显示中文或英文。原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。
 
 维护与恢复
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
-移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装后需重新授权。
+移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装时隐私设置恢复默认。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1、v1.0.0-beta（原生 0.15.0.6）与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
-升级或回退保留普通偏好、快捷方式及备份，重置缓存、隐私选择及软件更新选项。
-升级会保留原有安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回退须在本次安装器中选原版 R1 或 v1.0.0-beta 便携 ZIP。回退后以安全模式启动。
+仅支持原版 0.15.0 R1、v1.0.0-beta、v1.0.0-beta.1 与本次构建。校验失败请保留原安装。请勿用本包修复 R1。
+升级或回退保留普通偏好、快捷方式及备份，重置缓存及软件更新选项。
+从 beta 或 beta.1 原位升级保留已保存的隐私设置。此前没有单独设置时，使用新版默认值。
+升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
+回退须在本次安装器中选择原版 R1、v1.0.0-beta 或 v1.0.0-beta.1 便携 ZIP。
+回退会清除隐私设置，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.7）
+切换中断（本批原生 0.15.0.8）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
    同级 -switch-recovery-v1、-new-、-r1-、-beta-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
@@ -60,7 +64,7 @@ English
 This public beta has not completed desktop acceptance testing. Windows binaries
 are unsigned and production updates are off. Use trusted downloads and verify
 their SHA-256 checksums. Keep Windows security protections enabled.
-The native file version is 0.15.0.7. The adapter and Windows uninstall entry
+The native file version is 0.15.0.8. The adapter and Windows uninstall entry
 retain version 0.15.0 for compatibility.
 
 Before starting
@@ -68,16 +72,20 @@ Enhanced startup opens a local debugging port (CDP). Local programs may read
 or control the page. Use only on a trusted device. To close the port, fully
 quit the desktop app and its tray icon. Turning off statistics leaves it open.
 Logs may contain chat text. Totals may combine accounts. Read PRIVACY.md.
-Review privacy choices when you first open DexGraft. Change them or clear the
-overview cache in Privacy & data. The overview stays in memory by default.
-With cross-session access, you can retain a snapshot for 1, 7 or 30 days.
-Incremental refreshes do not extend that period.
+On the first enhanced launch, features are on by default. Turn them off
+individually in DexGraft settings. Use Features to pause statistics.
+In Privacy & data, turn off context analysis, cross-session access or
+on-demand online price and exchange rate updates. The overview cache lasts
+7 days by default. You can switch to memory only, 1 or 30 days, or clear it
+manually. Incremental refreshes do not extend the retention period.
 For normal startup, use the official shortcut or Start normally in Maintenance.exe.
 
 Installation and startup
-Setup installs for the current user and includes Node.js. The compatibility
-shortcuts retain the name Codex Powertools. Import rebuilds validated general
-preferences and leaves the originals intact. Caches and permissions are skipped.
+Choose Install now to install for the current user. Node.js is included.
+Let tasks finish and quit the app and its tray icon completely. Open Codex
+Powertools on your desktop. Setup keeps existing icons and leaves sign-in
+startup off by default. Choose Customize to change startup options or import
+general preferences. Import leaves originals intact and skips caches and privacy settings.
 Extract the entire portable ZIP to a separate writable folder. Do not merge
 installations or launch from inside the ZIP. Let tasks finish, fully quit the
 app and its tray icon, then run Launcher.exe. Enhanced startup leaves an
@@ -86,28 +94,31 @@ Codex may reopen without enhancements after an update. Open Codex Powertools
 or Launcher.exe. Finish tasks, quit Codex from the tray and choose Retry.
 Cancel leaves no pending restart. If Maintenance detects the update restart,
 you can also quit Codex completely and choose Reconnect there.
-In a native window, Ctrl+L changes the language for that window only.
-Esc closes the window. Changing language never grants access to logs.
+New installs use Chinese or English based on your system language. In a native
+window, Ctrl+L changes the language for that window only. Esc closes it.
 
 Maintenance and recovery
 Use Maintenance.exe to check status, copy diagnostics, repair shortcuts, switch
 safe mode or restore original icons. Restore icons before moving a portable
-copy. You can keep general preferences during uninstall. Review privacy again
-on reinstall. The legacy Start menu entries 普通启动 and 维护与更新 correspond
+copy. You can keep general preferences during uninstall. Reinstalling resets
+privacy settings to defaults. The Start menu entries 普通启动 and 维护与更新 correspond
 to Start normally and Maintenance.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta (native build 0.15.0.6) and this exact build. Leave unmatched installations intact. For an R1 repair,
+v1.0.0-beta, v1.0.0-beta.1 and this exact build. Leave unmatched installations intact. For an R1 repair,
 use its original installer. Switching keeps general preferences, shortcuts and
-backups, and resets caches, privacy choices and software update preferences.
+backups, and resets caches and software update preferences. In-place upgrades
+from beta or beta.1 preserve saved privacy settings. If none were saved, the
+new defaults apply.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, select the original R1 or v1.0.0-beta portable ZIP in this build's installer.
-Both start in safe mode. R1 has no new privacy controls. Leaving safe mode can
+To downgrade, select the original R1, v1.0.0-beta or v1.0.0-beta.1 portable ZIP
+in this build's installer. Downgrades clear privacy settings and start in safe mode.
+R1 has no new privacy controls. Leaving safe mode in R1 can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.7)
+Interrupted switch (native build 0.15.0.8)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
    original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.

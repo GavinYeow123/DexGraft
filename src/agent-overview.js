@@ -10,8 +10,10 @@ function createAgentOverview(load) {
     box.checked=prefs.includeAgents;
     box.disabled=!!options.blocked;
     box.onchange=e=>{
-      if(!e.isTrusted || box.disabled) {box.checked=prefs.includeAgents;return;}
-      setAgentScope(box.checked);
+      if(!e.isTrusted || box.disabled || options.blocked) {box.checked=prefs.includeAgents;return;}
+      if (prefs.includeAgents===box.checked) return;
+      prefs.includeAgents=box.checked;
+      changed();
       load(false,false);
     };
   }

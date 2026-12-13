@@ -1,14 +1,6 @@
 /* Only in the DexGraft settings shadow tree. */
 .dark .hub-brand {--dg-ice:#c7d2fe;--dg-main:#9b8cff}
 .panel[data-hub] .hub-brand .hub-mark {background:transparent}
-.panel[data-hub][data-dg-intro] :is(.hub-return,.hub-tabs,.pt-options-head,.prefs>.pt-head,.pt-rail,.pt-options>.hint) {display:none}
-.panel[data-hub][data-dg-intro] {--gutter:clamp(15px,3vw,32px)}
-.panel[data-hub][data-dg-intro] .hub-head {border-bottom:1px solid var(--line)}
-.panel[data-dg-intro] .dg-privacy {padding-top:15px}
-.panel[data-dg-intro] .dg-p-heading {font-size:20px}
-.panel[data-dg-intro] .dg-p-line {padding-block:13px}
-.panel[data-dg-intro] .dg-p-actions {margin-top:18px}
-.panel[data-dg-intro] .dg-p-actions button {padding:8px 16px}
 .dg-privacy {
   --dg-accent:#5146b8;--dg-button:#5146b8;--dg-on:#fff;
   color:var(--text);font-size:13px;line-height:1.5;min-width:0;

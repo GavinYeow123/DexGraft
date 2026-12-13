@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
-import {checkedPrivacy,effectiveSettings,privacyRequest,readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
+import {checkedPrivacy,effectiveSettings,initializePrivacy,privacyRequest,readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
 import {checkedSettings,defaults,readSettings,saveSettings} from '../src/settings.mjs';
 
 const current='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
@@ -25,6 +25,46 @@ async function fixture(t) {
   await mkdir(rt);
   return {dir,rt,file:join(rt,'privacy.json'),cache:join(rt,'overview-cache.json')};
 }
+
+test('enhanced startup sets all features once, follows the system language and keeps later opt-outs',async t=>{
+  for (const [locale,language] of [['zh-CN','zh-CN'],['zh-HK','zh-CN'],['en-US','en'],['de-DE','en']]) {
+    const {rt,file}=await fixture(t);
+    assert.deepEqual(await readPrivacy(rt),undecided);
+    assert.deepEqual(await readdir(rt),[]);
+    const initial=await initializePrivacy(rt,locale);
+    assert.deepEqual(initial,reviewed({...dated,content:true,pricing:true,language}));
+    const settings=effectiveSettings((await readSettings(rt)).settings,initial);
+    assert.deepEqual(settings,defaults);
+    await savePrivacy(rt,reviewed(local),initial);
+    const before=await readFile(file);
+    assert.deepEqual(await initializePrivacy(rt,'zh-CN'),reviewed(local));
+    assert.deepEqual(await readFile(file),before);
+    await unlink(file);
+    assert.deepEqual(await initializePrivacy(rt,'zh-CN'),undecided);
+    await assert.rejects(lstat(file),{code:'ENOENT'});
+    await savePrivacy(rt,reviewed(local),undecided);
+    assert.deepEqual(await initializePrivacy(rt,'zh-CN'),reviewed(local));
+  }
+});
+
+test('startup respects pre-existing policies and never overwrites a damaged or redirected file',async t=>{
+  const {rt,dir,file}=await fixture(t);
+  await savePrivacy(rt,reviewed(local),undecided);
+  assert.deepEqual(await initializePrivacy(rt,'zh-CN'),reviewed(local));
+  await writeFile(file,'{}');
+  assert.equal((await initializePrivacy(rt)).blocked,true);
+  assert.equal(await readFile(file,'utf8'),'{}');
+  const second=await fixture(t);
+  const redirected=join(dir,'redirect');
+  await symlink(second.rt,redirected,'junction');
+  try {
+    assert.equal((await initializePrivacy(redirected)).blocked,true);
+    assert.deepEqual(await readdir(second.rt),[]);
+  } finally {await unlink(redirected);}
+  await mkdir(join(second.rt,'privacy.initialized'));
+  assert.equal((await initializePrivacy(second.rt)).blocked,true);
+  await assert.rejects(lstat(second.file),{code:'ENOENT'});
+});
 
 test('privacy grants are exact one-shot intents, independent of portable and legacy feature preferences',async t=>{
   const {rt}=await fixture(t);
@@ -177,6 +217,25 @@ async function adapter(t) {
 
 const requested={sideIds:[other],needSide:true,contextTicket:1,speedChildren:true,
   overview:{scope:'device',ticket:1,scan:1,reprice:1,includeAgents:true,period:'7'}};
+
+test('first mount works without a settings action and a later opt-out stops history, pricing and disk caching',async t=>{
+  const {rt,run,cache}=await adapter(t);
+  await initializePrivacy(rt,'zh-CN');
+  let saved=false;
+  const calls=await run(async(i,c)=>{
+    if(!c.summaries.length)return {overview:requested.overview};
+    if(!saved){
+      assert.doesNotMatch(await readFile(cache,'utf8'),/PRIVATE|rollout|11111111-/);
+      saved=true;
+      return {privacy:save(local)};
+    }
+  });
+  assert.equal(calls.summaries[0].data.rows.reduce((n,r)=>n+r.total,0),26);
+  assert(calls.network.length>0);
+  assert.equal(calls.acks.at(-1)[3],'saved');
+  await assert.rejects(lstat(cache),{code:'ENOENT'});
+  assert.deepEqual(await initializePrivacy(rt,'zh-CN'),reviewed(local));
+});
 
 test('unreviewed and blocked watches reject forged activity, device and thread requests without opening a session',async t=>{
   const {run,cache,file}=await adapter(t);
