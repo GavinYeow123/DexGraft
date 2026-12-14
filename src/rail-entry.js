@@ -72,8 +72,16 @@ function createRailEntry(openCenter) {
     openCenter(event);
   }
   button.addEventListener('click',activate);
-  // Share layout tokens only. No colors, host state, variant selectors, arbitrary
-  // values, transitions, destinations, shortcut labels or menu action classes.
+  // sidebar-item only provides the corner radius. Keep the host's theme and
+  // density tokens, but never mirror menu state, actions or arbitrary values.
+  const navigation=new Set([
+    'relative','overflow-hidden','cursor-interaction','text-default',
+    'h-[var(--nav-item-height,var(--height-token-row))]',
+    'px-[var(--padding-row-cell-x,var(--padding-row-x))]','py-row-y','in-data-[sidebar-flat]:pe-2',
+    'gap-nav-row-content','min-w-[var(--icon-leading-size)]',
+    'hover:bg-secondary-ghost-hover','focus-visible:outline-solid','focus-visible:outline-2',
+    'focus-visible:outline-ring','focus-visible:outline-offset-[-2px]'
+  ]);
   const base=/^(?:sidebar-item|icon-leading-slot|text-fade-truncate|(?:inline-)?flex|flex-(?:1|auto|none|row)|(?:grow|shrink)(?:-0)?|items-center|justify-(?:center|start|between)|truncate|w-full|min-w-0|text-(?:left|start|sm|xs|base)|font-(?:normal|medium)|rounded(?:-sm|-md|-lg|-xl|-2xl|-full)?|(?:gap(?:-x)?|p[xytrblse]?|h|w)-\d+(?:\.5)?)$/;
   function sync() {
     if (disposed) return;
@@ -85,7 +93,14 @@ function createRailEntry(openCenter) {
     const {anchor,row,slot,label}=match;
     for (const [to,from,fallback] of [[button,anchor,'sidebar-item'],[line,row,'flex items-center gap-2'],
       [lead,slot,'icon-leading-slot'],[title,label,'text-fade-truncate']]) {
-      const classes=[...(from?.classList||[])].filter(name=>base.test(name)).join(' ') || fallback;
+      const tokens=[...(from?.classList||[])].filter(name=>base.test(name) || navigation.has(name));
+      // Without More, the last destination can be the currently selected page.
+      if (to===button && anchor.classList.contains('text-emphasis')) {
+        for (const name of ['text-default','hover:bg-secondary-ghost-hover']) {
+          if (!tokens.includes(name)) tokens.push(name);
+        }
+      }
+      const classes=tokens.join(' ') || fallback;
       if (to.className!==classes) to.className=classes;
     }
     if (anchor.nextElementSibling!==button) anchor.after(button);

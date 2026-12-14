@@ -16,23 +16,52 @@ function checkFixture() {
   const expect=(valid,name)=>{ if (!valid) throw Error(name); };
   let nav=document.querySelector('nav');
   const more=()=>nav.querySelector('button[data-state]');
+  function metrics(button) {
+    const rect=button.getBoundingClientRect();
+    const icon=button.querySelector('svg').getBoundingClientRect();
+    const label=button.querySelector('.text-fade-truncate');
+    const text=label.getBoundingClientRect();
+    const css=getComputedStyle(label);
+    return {width:rect.width,height:rect.height,iconLeft:icon.left,iconTop:icon.top-rect.top,
+      iconWidth:icon.width,iconHeight:icon.height,textLeft:text.left,textTop:text.top-rect.top,
+      font:css.fontFamily,size:css.fontSize,weight:css.fontWeight,lineHeight:css.lineHeight,color:css.color,
+      iconColor:getComputedStyle(button.querySelector('svg')).color};
+  }
+  function checkLayout(name) {
+    const entry=rail.button(), native=more();
+    const expected=metrics(native), actual=metrics(entry);
+    for (const key of Object.keys(expected)) {
+      expect(actual[key]===expected[key],name+' '+key+' expected '+expected[key]+', got '+actual[key]);
+    }
+    const distance=el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().top;
+    expect(distance(entry)===distance(native),name+' row spacing');
+    return actual;
+  }
   rail.sync();
   const original=rail.button();
   expect(one()===1 && more().nextElementSibling===original,'next sibling without composer');
   expect(original.querySelector('svg') && original.textContent==='DexGraft','label and icon');
-  expect(original.className===more().className && original.clientHeight===more().clientHeight,'native size');
+  const normal=checkLayout('native geometry and typography');
+  nav.classList.add('compact');
+  const compact=checkLayout('live theme and density change');
+  expect(['height','iconWidth','textLeft','size','color'].every(key=>normal[key]!==compact[key]),
+    'fixture exercises variable styles');
+  nav.classList.remove('compact');
   expect(!original.matches('[data-state],[data-sidebar-destination],[data-sidebar-cycle-item],[aria-controls]'),'no action reuse');
   expect(original.querySelectorAll('svg path[fill=currentColor]').length===2 &&
-    original.querySelector('svg').getAttribute('width')==='18' && original.title.includes('用量概览'),'brand and title');
+    original.title.includes('用量概览'),'brand and title');
   rail.badge(true);
   expect(original.title.includes('有新版本') && original.querySelector('[data-pt-release-dot]'),'update title');
+  checkLayout('update badge');
   rail.badge(false);
-  more().classList.add('active','selected','open','bg-token-selected','foo','items-center','p-2','hover:bg-blue');
+  const normalClasses=more().className, rowClasses=more().firstElementChild.className;
+  more().classList.add('active','selected','open','bg-token-selected','foo','p-2','hover:bg-blue',
+    'text-emphasis','data-[state=open]:bg-secondary-ghost-hover','h-[99px]','px-[50px]');
   more().firstElementChild.classList.add('bg-token-active','text-token-active');
   more().dataset.state='open';
   rail.sync();
-  expect(original.className==='sidebar-item items-center p-2' && original.firstElementChild.className==='flex',
-    'only layout tokens are inherited');
+  expect(original.className===normalClasses+' p-2' && original.firstElementChild.className===rowClasses,
+    'keep native layout, default text, hover and focus without menu state or arbitrary styles');
   original.click();
   expect(!clicks,'untrusted click rejected');
   for(let i=0;i<20;i++) rail.sync();
@@ -97,10 +126,14 @@ function checkFixture() {
   expect(one()===1,'restored');
   const dest=nav.querySelector('[data-sidebar-destination]');
   const second=dest.cloneNode(true);
+  second.classList.replace('text-default','text-emphasis');
+  second.classList.replace('hover:bg-secondary-ghost-hover','bg-secondary-ghost-hover');
   dest.after(second);
   target.remove();
   rail.sync();
   expect(rail.button()===original && second.nextElementSibling===original,'fallback after last destination');
+  expect(original.classList.contains('text-default') && original.classList.contains('hover:bg-secondary-ghost-hover') &&
+    !original.matches('.text-emphasis,.bg-secondary-ghost-hover'),'selected destination keeps entry neutral');
   second.hidden=true;
   rail.sync();
   expect(original.previousElementSibling===dest,'hidden destinations ignored');
@@ -125,12 +158,33 @@ test('native sidebar mount, safe identity checks, replacement, collapse and clea
   const dir=await mkdtemp(join(base,'pt-rail-test-'));
   const page=join(dir,'rail.html');
   try {
-    const row='<button class="sidebar-item" data-state="closed" aria-controls="menu">'+
-      '<div class="flex"><span class="icon-leading-slot"></span><span class="text-fade-truncate">更多</span></div></button>';
-    await writeFile(page,'<!doctype html><meta charset="utf-8"><style>nav{width:291px}'+
-      '[data-sidebar-nav-list]{display:flex;flex-direction:column;gap:1px}.sidebar-item{height:33px}</style>'+
+    // Codex desktop uses utility classes for the row. sidebar-item alone only rounds the corners.
+    const classes='sidebar-item relative flex w-full shrink-0 items-center overflow-hidden text-start text-sm '+
+      'h-[var(--nav-item-height,var(--height-token-row))] gap-2 px-[var(--padding-row-cell-x,var(--padding-row-x))] '+
+      'py-row-y text-default cursor-interaction hover:bg-secondary-ghost-hover focus-visible:outline-solid '+
+      'focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]';
+    const row='<button class="'+classes+'" data-state="closed" aria-controls="menu">'+
+      '<div class="flex min-w-0 items-center gap-nav-row-content text-base flex-1">'+
+      '<span class="flex icon-leading-slot min-w-[var(--icon-leading-size)] shrink-0 items-center justify-center">'+
+      '<svg viewBox="0 0 16 16"></svg></span><span class="text-fade-truncate">更多</span></div></button>';
+    await writeFile(page,'<!doctype html><meta charset="utf-8"><style>'+`
+      nav{width:291px;--height-token-row:31px;--padding-row-cell-x:8px;--icon-leading-size:16px;
+        --spacing-nav-row-content:8px;--text-base:14px;--color-text:#c8cbcf}
+      nav.compact{--nav-item-height:28px;--padding-row-cell-x:6px;--icon-leading-size:15px;
+        --icon-leading-artwork-size:13px;--spacing-nav-row-content:5px;--text-base:13px;--color-text:#292a30}
+      [data-sidebar-nav-list]{display:flex;flex-direction:column;gap:1px}
+      button{font:500 13px/1.5 system-ui;padding:0;border:0;color:white}
+      .flex{display:flex}.flex-1{flex:1}.items-center{align-items:center}.justify-center{justify-content:center}
+      [class~="h-[var(--nav-item-height,var(--height-token-row))]"]{height:var(--nav-item-height,var(--height-token-row))}
+      [class~="px-[var(--padding-row-cell-x,var(--padding-row-x))]"]{padding-inline:var(--padding-row-cell-x,var(--padding-row-x))}
+      .py-row-y{padding-block:5px}.gap-nav-row-content{gap:var(--spacing-nav-row-content)}
+      [class~="min-w-[var(--icon-leading-size)]"]{min-width:var(--icon-leading-size)}
+      .icon-leading-slot svg[viewBox="0 0 16 16"]{width:var(--icon-leading-artwork-size,var(--icon-leading-size));height:var(--icon-leading-artwork-size,var(--icon-leading-size))}
+      .text-default{color:var(--color-text)}.text-base{font-size:var(--text-base)}.text-start{text-align:start}
+      .text-fade-truncate{width:100%;min-width:0}
+      </style>`+
       '<nav role="navigation"><div data-app-action-sidebar-scroll><div><div data-sidebar-nav-list>'+
-      '<button data-sidebar-destination data-sidebar-cycle-item>新对话</button>'+row+
+      '<button class="'+classes+'" data-sidebar-destination data-sidebar-cycle-item>新对话</button>'+row+
       '<div data-app-action-sidebar-thread-id="example">'+row+'</div></div></div></div></nav>'+
       '<aside>'+row+'</aside><script>'+source+'\ntry{('+checkFixture.toString()+')()}catch(e){'+
       'document.body.replaceChildren(String(e))}</script>');

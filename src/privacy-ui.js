@@ -1,15 +1,18 @@
-// Paths and color pairs from docs/brand/logo-{dark,light}.svg.
+// The sidebar uses a lighter 16px cut of the two links so Codex can size it
+// like its other leading icons. Keep the full docs/brand mark in the panel.
 function graftMark(parent,mono=false) {
   const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
-  svg.setAttribute('viewBox','0 0 96 96');
+  svg.setAttribute('viewBox',mono?'0 0 16 16':'0 0 96 96');
   svg.setAttribute('aria-hidden','true');
-  const size=mono?'18':'26';
+  const size=mono?'16':'26';
   svg.setAttribute('width',size);svg.setAttribute('height',size);
   for(const i of [0,1]) {
     const path=document.createElementNS(ns,'path');
-    path.setAttribute('d','M18 12H50L64 26V44H50V32L44 26H24L18 32V64L24 70H26V84H18L4 70V26Z');
+    path.setAttribute('d',mono?
+      'M3.25 2.25H8L10.25 4.5V7.25H9V5L7.5 3.5H3.75L2.25 5V11L3.75 12.5H4.5V13.75H3.25L1 11.5V4.5Z':
+      'M18 12H50L64 26V44H50V32L44 26H24L18 32V64L24 70H26V84H18L4 70V26Z');
     path.setAttribute('fill',mono?'currentColor':i?'var(--dg-ice,#6E7DFF)':'var(--dg-main,#5146B8)');
-    if(i)path.setAttribute('transform','rotate(180 48 48)');
+    if(i)path.setAttribute('transform',mono?'rotate(180 8 8)':'rotate(180 48 48)');
     svg.append(path);
   }
   parent.append(svg);
