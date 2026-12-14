@@ -47,6 +47,7 @@
 | 功能 | 触发条件与传输内容 |
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
+| 核对会话耗时 | 仅在速度浮窗主动选择核对时，向核验过的本机官方 CLI 传入当前主会话标识，按页读取轮次计时元数据，要求不加载消息事项。版本、身份或返回内容无法核实时沿用本地记录。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
 | 软件更新 | 新装 v1.0.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 
@@ -127,6 +128,8 @@ Cross-session access allows scans of `sessions` and `archived_sessions` for devi
 ### Connections and files
 
 The overview can request prices from [OpenAI](https://developers.openai.com/api/docs/pricing.md) and, for CNY, rates from the [European Central Bank](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml). These requests omit session content, identifiers and usage. Successful data is normally reused for 24 hours. Disable online pricing under either **Privacy & data** or **Display** to stop these requests.
+
+Checking session times from the speed popover sends only the bound main thread ID and pagination options to the verified local CLI. It requests timing metadata without loading items. Unsupported versions or unverified results fall back to local observations.
 
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 

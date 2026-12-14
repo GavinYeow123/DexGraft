@@ -289,3 +289,198 @@ test('long trends retain 24 verified positions, full-turn history and missing cl
   assert.deepEqual(expanded.trend,speed.trend);
   assert.doesNotMatch(JSON.stringify(speed),/PRIVATE|turn_id|response_id|reasonCode/);
 });
+
+// Timing belongs to the primary ledger, independently of speed sampling.
+const ms=n=>Date.parse(at(n));
+const historical=(id,n,durationMs,status='completed')=>({id,startedAt:ms(n)/1000,
+  completedAt:Math.floor((ms(n)+durationMs)/1000),durationMs,status,items:[]});
+
+test('runtime starts before output; display ticks never change a sampled denominator',()=>{
+  const log=make(start(10,'PRIVATE'));
+  const initial=log.view();
+  assert.equal(initial.speed.current,null);
+  const clock=initial.timing;
+  assert.equal(clock.status,'running');
+  assert.equal(clock.startMs,ms(10));
+  assert.equal(clock.turnMs,null);
+  assert.equal(clock.totalMs,null);
+  assert.equal(ms(72)-clock.startMs,62000);
+  assert(clock.liveUntilMs>ms(72) && clock.liveUntilMs<ms(86410));
+  log.ingest(record(13,'PRIVATE','r',u(10,0,300)));
+  assert.equal(log.view().speed.current.rate,100);
+  assert.equal(log.view().timing.startMs,clock.startMs);
+  log.ingest(finish(14,'PRIVATE',3917,0));
+  const end=log.view();
+  assert.equal(end.speed.latest.rate,300000/3917);
+  assert.deepEqual([end.timing.status,end.timing.turnMs,end.timing.totalMs,end.timing.firstTokenMs],
+    ['completed',3917,3917,0]);
+  assert.equal(clock.status,'running');
+  assert.doesNotMatch(JSON.stringify(end.timing),/PRIVATE|modelMs/);
+});
+
+test('runtime joins all known intervals, including failures, without counting idle gaps, replays or child time',()=>{
+  const log=make();
+  for(let i=0;i<34;i++) {
+    const n=i*86400,t='t'+i;
+    log.ingest(start(n,t));log.ingest(finish(n+4,t,4000,i*10));
+    log.ingest(start(n,t));log.ingest(finish(n+4,t,4000,i*10));
+  }
+  const n=34*86400;
+  log.ingest(event(n,'bad','turn_started'));
+  log.ingest(event(n+8,'bad','turn_aborted'));
+  log.ingest(start(n+10,'err'));
+  log.ingest(record(n+11,'err','r',u(100,0,30)));
+  log.ingest(event(n+15,'err','error'));
+  log.ingest(event(n+20,'foreign','task_complete',{duration_ms:5000,thread_id:other}));
+  const result=log.view(), t=result.timing;
+  assert.equal(result.speed.latest,null);
+  assert.equal(result.insights.history.count,0);
+  assert.deepEqual([t.status,t.turnMs,t.totalMs,t.valid,t.turns,t.interrupted,t.failed,t.partial],
+    ['failed',5000,149000,36,36,1,1,false]);
+  assert.deepEqual([t.firstTokenMs,t.averageFirstTokenMs,t.firstTokenCount],[null,165,34]);
+  log.ingest(start(n+20,'new'));
+  log.ingest(event(n+25,undefined,'turn_aborted'));
+  assert.notEqual(log.view().timing.status,'running');
+});
+
+test('overlaps are merged and the running turn contributes only once',()=>{
+  const log=make(start(0,'a'),start(5,'b'),finish(10,'a',10000));
+  const active=log.view().timing;
+  assert.deepEqual([active.status,active.startMs,active.totalMs,active.closedMs],['running',ms(5),5000,10000]);
+  log.ingest(finish(15,'b',10000));
+  assert.equal(log.view().timing.totalMs,15000);
+  log.ingest(start(30,'c'));
+  log.ingest(start(40,'d'));
+  log.ingest(finish(41,'d',1000,1501));
+  const partial=log.view().timing;
+  assert.deepEqual([partial.turns,partial.valid,partial.totalMs,partial.partial,partial.firstTokenMs],
+    [4,3,16000,true,null]);
+  log.ingest(finish(41,'d',1000,501));
+  log.ingest(finish(41,'d',1000,502));
+  assert.equal(log.view().timing.firstTokenMs,null);
+  log.ingest(finish(41,'d',8000,502));
+  assert.equal(log.view().timing.totalMs,15000);
+});
+
+test('history stays scoped, accepts only timing metadata and cannot replace the live cursor',()=>{
+  const log=make(start(10,'a'),finish(15,'a',5000),start(100,'live'));
+  const rows=[historical('a',10,5000),historical('b',30,30000),historical('live',100,8000,'interrupted')];
+  assert.equal(log.mergeTimingHistory(other,rows),false);
+  assert.equal(log.mergeTimingHistory(id,[{...rows[0],items:[{text:'PRIVATE'}]}]),false);
+  assert.equal(log.mergeTimingHistory(id,rows),true);
+  assert.equal(log.mergeTimingHistory(id,rows),true);
+  const t=log.view().timing;
+  assert.deepEqual([t.status,t.startMs,t.totalMs,t.valid,t.turns,t.interrupted],['running',ms(100),35000,2,3,0]);
+  log.ingest(finish(103,'live',3000));
+  assert.equal(log.view().timing.totalMs,38000);
+  log.mergeTimingHistory(id,[historical('a',10,20000),...rows.slice(1)]);
+  const conflict=log.view().timing;
+  assert.equal(conflict.partial,true);
+  assert.equal(conflict.totalMs,33000);
+  const incomplete=make(start(1,'one'),start(5,'two'));
+  incomplete.mergeTimingHistory(id,[historical('one',1,3512)]);
+  assert.equal(incomplete.view().timing.totalMs,3512);
+  const empty=make();
+  empty.mergeTimingHistory(id,[historical('a',0,800000),historical('b',1000,700000),historical('c',2000,600000),
+    historical('d',3000,598000),historical('e',4000,24000,'interrupted')]);
+  assert.deepEqual([empty.view().timing.totalMs,empty.view().timing.valid,empty.view().timing.turns,
+    empty.view().timing.interrupted,empty.view().timing.partial],[2698000,4,5,0,true]);
+});
+
+test('unreliable local starts, truncated terminal events, forks and opt-out cannot leave a running timer',()=>{
+  const log=make(start(0,'a'),event(70,'b','task_started',{started_at:1}));
+  assert.notEqual(log.view().timing.status,'running');
+  log.ingest(start(80,'c'));
+  log.ingest('{"type":"event_msg","payload":{"type":"turn_complete","turn_id":"c"');
+  assert.notEqual(log.view().timing.status,'running');
+  assert.equal(log.view().timing.partial,true);
+  for(const opts of [{speed:false},{metadataOnly:true}]) {
+    const l=new Ledger(id,opts);
+    l.ingest(row(0,'session_meta',{id}));l.ingest(start(0,'a'));
+    assert(!l.view().timing);
+    assert.equal(l.mergeTimingHistory(id,[historical('a',0,5000)]),false);
+  }
+  const fork=new Ledger(id);
+  fork.ingest(row(0,'session_meta',{id,forked_from_id:other}));
+  fork.ingest(start(1,'inherited'));
+  assert(!fork.view().timing);
+  assert.equal(fork.mergeTimingHistory(id,[historical('inherited',1,3000)]),false);
+});
+
+test('tool clocks require explicitly matched item timestamps, trim to turn and merge overlap',()=>{
+  const item=(n,key,kind,begins,fields={})=>event(n,'t',begins?'item_started':'item_completed',{
+    thread_id:id,item:{id:key,type:kind,arguments:'PRIVATE',output:'PRIVATE'},
+    [begins?'started_at_ms':'completed_at_ms']:ms(n),...fields});
+  const log=make(start(0,'t'));
+  for(const [a,b,key,kind] of [[-1,10,'PRIVATE-a','CommandExecution'],[5,15,'PRIVATE-b','McpToolCall'],
+      [17,24,'PRIVATE-c','DynamicToolCall']]) {
+    log.ingest(item(a,key,kind,true));
+    log.ingest(item(b,key,kind,false));
+    log.ingest(item(b,key,kind,false));
+  }
+  log.ingest(item(1,'d','McpToolCall',true,{thread_id:other}));
+  log.ingest(item(2,'d','McpToolCall',false,{thread_id:other}));
+  log.ingest(finish(20,'t',20000));
+  const measured=log.view().timing;
+  assert.deepEqual([measured.toolMs,measured.timedTools,measured.toolCalls],[18000,3,3]);
+  assert.doesNotMatch(JSON.stringify(measured),/PRIVATE|output|arguments/);
+  log.ingest(item(8,'PRIVATE-b','McpToolCall',false));
+  assert.equal(log.view().timing.toolMs,13000);
+  assert.equal(log.view().timing.partialTools,true);
+  const onlyCounts=make(start(0,'t'),tool(1,'t','PRIVATE'),finish(3,'t',3000));
+  assert.equal(onlyCounts.view().timing.toolMs,null);
+  assert.equal(onlyCounts.view().speed.latest,null);
+});
+
+test('history and trend use the same effort and weighted turn clock, identifying fallback when sparse',()=>{
+  const log=make();
+  for(const [n,effort,output,span] of [[0,'low',2000,1],[5,'high',100,2],[10,'high',200,3]]) {
+    const t='turn-'+n;
+    log.ingest(row(n,'turn_context',{turn_id:t,model:'alpha',effort}));
+    log.ingest(record(n+1,t,'r',u(20,0,output)));log.ingest(finish(n+span,t,span*1000));
+    const {history:h,trend}=log.view().insights;
+    if (n===5) assert.deepEqual([h.count,h.crossEffort],[2,true]);
+    if (n===10) {
+      assert.deepEqual([h.basis,h.effort,h.count,h.rate,h.crossEffort],['turn','high',2,60,false]);
+      assert.deepEqual(trend.map(p=>p.at),[at(7),at(13)]);
+    }
+  }
+});
+
+test('timing cache survives repeats and unverified CLI state never replaces active or historical local evidence',()=>{
+  const log=make(start(0,'known'),finish(4,'known'),start(9,'live'));
+  const before=log.view().timing;
+  assert.equal(before,log.view().timing);
+  assert.deepEqual([before.firstTokenMs,before.previousFirstTokenMs],[null,350]);
+  const response=record(12,'live','r',u(20,0,30));
+  log.ingest(response);
+  const live=log.view().timing;
+  assert.equal(live.liveUntilMs-before.liveUntilMs,3000);
+  log.ingest(response);
+  assert.equal(log.view().timing,live);
+  log.ingest(response.replace(at(12),at(900)));
+  assert.equal(log.view().timing,live); // replay cannot keep a lost turn alive
+  const page=[{...historical('known',0,4000),durationMs:null},
+    historical('live',9,3000,'completed')];
+  assert.equal(log.mergeTimingHistory(id,page),true);
+  const t=log.view().timing;
+  assert.deepEqual([t.status,t.valid,t.totalMs,t.startMs,t.partial],['running',1,4000,ms(9),true]);
+  for(const item of [{...page[0],threadId:other},{...page[0],itemsView:'loaded'}]) {
+    assert.equal(log.mergeTimingHistory(id,[item]),false);
+    assert.equal(log.view().timing,t);
+  }
+  log.ingest(finish(12,'live',3000));
+  assert.deepEqual([log.view().timing.status,log.view().timing.totalMs,log.view().timing.partial],['completed',7000,false]);
+});
+
+test('a missing start is not a zero, terminal conflicts stay unknown, unchanged tool metadata cannot invent a duration',()=>{
+  const log=make(event(2,'empty','task_complete'),start(3,'bad'),start(5,'bad'));
+  assert.deepEqual([log.view().timing.totalMs,log.view().timing.valid,log.view().timing.status],[null,0,'unknown']);
+  log.ingest(finish(9,'bad'));
+  log.ingest(event(9,'bad','turn_aborted'));
+  assert.deepEqual([log.view().timing.status,log.view().timing.totalMs,log.view().timing.partial],['unknown',null,true]);
+  const otherLog=make(start(10,'t'),event(11,'t','item_started',{thread_id:id,
+    item:{type:'McpToolCall',id:'PRIVATE'}}),event(14,'t','item_completed',{thread_id:id,
+    item:{type:'McpToolCall',id:'PRIVATE',durationMs:2500}}),finish(16,'t',6000));
+  assert.deepEqual([otherLog.view().timing.toolMs,otherLog.view().timing.timedTools],[null,0]);
+});

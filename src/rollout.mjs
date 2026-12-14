@@ -25,6 +25,7 @@ const schemas={
   token_usage_record:{...ids,...fields('kind','role'),usage,turn_token_usage:usage,thread_token_usage:usage},
   compacted:{...marker,thread_id:true,turn_id:true},
   event_msg:{...common.event_msg,...marker,duration_ms:true,time_to_first_token_ms:true,
+    ...fields('started_at_ms','completed_at_ms','startedAtMs','completedAtMs'),
     item:fields('type','id'),
     info:{model_context_window:true,last_token_usage:usage,total_token_usage:usage,last_usage_includes_reasoning:true},
     rate_limits:{limit_id:true,plan_type:true}}

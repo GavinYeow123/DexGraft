@@ -31,7 +31,7 @@
   max-width: none;
   pointer-events: auto;
 }
-:host([data-pt-inline]) .row { margin: 0 }
+:host([data-pt-inline]) .row { position: relative; margin: 0 }
 .ring-hint, .side-tip, .quota-notice[popover], .pt-notices {
   position: fixed;
   inset: auto;
@@ -84,8 +84,9 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
 }
 /* fitButtons reserves a 28px hit target around the 17px quota glyph. */
 .quota-button { width: 28px; padding-inline: 5px }
+.quota-button.by-model { position: absolute; width: var(--pt-quota-width) }
 .speed-button > *, .quota-button > * { pointer-events: none }
-.speed-label, .context-percent, .measure-text {
+.speed-label, .context-percent, .quota-label, .measure-text {
   font: 500 11.5px/1.3 system-ui, "Microsoft YaHei", sans-serif;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

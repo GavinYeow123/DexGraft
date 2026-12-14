@@ -1,5 +1,5 @@
 import childProcess,{spawn} from 'node:child_process';
-import {quotaPlan} from './telemetry.mjs';
+import {quotaPlan,uuid} from './telemetry.mjs';
 import {VERSION} from './settings.mjs';
 import {createHash} from 'node:crypto';
 import {lstat,open,realpath} from 'node:fs/promises';
@@ -121,7 +121,35 @@ function options(file,home) {
   }
   return {env,cwd:dirname(file),windowsHide:true,shell:false,stdio:['pipe','pipe','ignore']};
 }
-function query(child,home,signal) {
+// A separate, explicit request can read turn times from a verified local
+// installation. Do not load items or retain errors, text, or CLI identifiers.
+function turnPages(threadId){
+  const rows=[],seen=new Set(),cursors=new Set();
+  let cursor=null;
+  return {
+    request:()=>({method:'thread/turns/list',params:{threadId,itemsView:'notLoaded',cursor,limit:100}}),
+    accept(result){
+      if(result.threadId!=null && result.threadId!==threadId || !Array.isArray(result.data) ||
+          result.data.length>100 || rows.length+result.data.length>5000)throw Error();
+      for(const row of result.data){
+        if(!object(row) || typeof row.id!=='string' || !row.id || row.id.length>128 ||
+            seen.has(row.id) || row.threadId!=null && row.threadId!==threadId ||
+            !Array.isArray(row.items) || row.items.length ||
+            row.itemsView!=null && row.itemsView!=='notLoaded')throw Error();
+        seen.add(row.id);
+        const time=n=>Number.isSafeInteger(n) && n>=0?n:null;
+        rows.push({id:row.id,status:row.status==='completed'?'completed':'unknown',
+          startedAt:time(row.startedAt),completedAt:time(row.completedAt),durationMs:time(row.durationMs)});
+      }
+      cursor=result.nextCursor;
+      if(cursor==null)return rows;
+      if(typeof cursor!=='string'||!cursor||cursor.length>4096||cursors.size>=50||cursors.has(cursor))throw Error();
+      cursors.add(cursor);
+      return null;
+    }
+  };
+}
+function query(child,home,signal,pages) {
   return new Promise((resolve,reject)=>{
     let stage=1,bytes=0,lines=0,text='',complete=false;
     function finish(code,data) {
@@ -168,9 +196,14 @@ function query(child,home,signal) {
           if (!object(response.result)) return finish('QUOTA_PROTOCOL');
           if (stage===1) {
             if (!samePath(response.result.codexHome,home)) return finish('QUOTA_CLI');
+            if (pages && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
             stage=2;
             write({method:'initialized'});
-            write({id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:true}});
+            write(pages?{id:2,...pages.request()}:{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:true}});
+          } else if(pages){
+            const done=pages.accept(response.result);
+            if(done)return finish(null,done);
+            write({id:++stage,...pages.request()});
           } else return finish(null,groups(response.result));
         }
       } catch (err) {finish(err.message==='QUOTA_EMPTY'?'QUOTA_EMPTY':'QUOTA_PROTOCOL');}
@@ -187,9 +220,10 @@ function query(child,home,signal) {
 }
 
 // Hooks for isolated tests stay in Node, never in the widget or a page DTO.
-export function createQuotaReader({locate=findQuotaCli,start=spawn,timeout=18000}={}) {
+function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFor=null) {
   let busy=false;
-  return async ({signal}={})=>{
+  return async ({signal,threadId}={})=>{
+    const pages=pagesFor?.(threadId);
     check(signal);
     if (busy) throw Error('QUOTA_BUSY');
     busy=true;
@@ -201,7 +235,7 @@ export function createQuotaReader({locate=findQuotaCli,start=spawn,timeout=18000
       check(request);
       const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
         '-c','check_for_update_on_startup=false'],options(file,home));
-      return await query(child,home,request);
+      return await query(child,home,request,pages);
     } catch (err) {
       check(signal);
       if (stop.signal.aborted) throw Error('QUOTA_TIMEOUT');
@@ -210,4 +244,10 @@ export function createQuotaReader({locate=findQuotaCli,start=spawn,timeout=18000
     } finally { clearTimeout(timer);busy=false; }
   };
 }
+export const createQuotaReader=hooks=>createReader(hooks);
+export const createHistoryReader=hooks=>createReader(hooks,id=>{
+  if(typeof id!=='string'||!uuid.test(id))throw Error('INVALID_THREAD');
+  return turnPages(id);
+});
+export const readTimingHistory=createHistoryReader();
 export const readQuota=createQuotaReader();

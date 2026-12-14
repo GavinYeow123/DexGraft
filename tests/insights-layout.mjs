@@ -50,6 +50,44 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await resize(1150,940);
   await push();
   await click('#pt-speed');
+  // The clock must run before the first usage report, independent of the speed mode.
+  const timing={status:'running',startMs:Date.now()-59000,liveUntilMs:Date.now()+60000,
+    totalMs:2698000,closedMs:2698000,valid:4,turns:5,firstTokenCount:3,averageFirstTokenMs:6600,
+    timedTools:2,toolCalls:2,toolMs:15000};
+  await push({speed:{},timing});
+  assert.match(await content(),/本轮已运行[\s\S]*会话累计运行[\s\S]*含本轮/);
+  assert.match(await content(),/平均首 Token 延迟[\s\S]*6.6 秒/);
+  assert.match(await content(),/工具用时[\s\S]*15 秒/);
+  const held=await page(`globalThis.heldClock=${q('.pt-clock strong')},heldClock.textContent`);
+  await delay(1200);
+  assert.notEqual(await page('heldClock.textContent'),held);
+  assert.match(await page('heldClock.textContent'),/1 分/);
+  await click('#pt-speed');
+  const stopped=await page('heldClock.textContent');
+  await delay(1200);
+  assert.equal(await page('heldClock.textContent'),stopped);
+  await click('#pt-speed');
+  await push({speed:{},timing:{...timing,liveUntilMs:Date.now()-1}});
+  assert.doesNotMatch(await content(),/含本轮|本轮已运行/);
+  assert.match(await content(),/已记录[\s\S]*44 分 58 秒/);
+  await push({speed:{},timing:{...timing,status:'failed',turnMs:15200,failed:1,partial:true}});
+  assert.match(await content(),/失败[\s\S]*15 秒/);
+  await push();
+  const demo={...s.speed.current,at:new Date().toISOString(),output:6106,durationMs:192000,rate:6106/192,toolCalls:2};
+  await push({...s,speed:{...s.speed,current:demo,points:[demo]},timing:{...timing,startMs:Date.now()-192000,averageFirstTokenMs:6600,
+    timedTools:6,toolCalls:6,toolMs:132000,previousFirstTokenMs:2400},timingCheck:'available'});
+  assert.match(await content(),/本轮已运行[\s\S]+3 分/);
+  assert.equal((await widget.pulse()).timingTicket,0);
+  await snap('session-runtime');
+  await click('.pt-speed-history > summary');
+  await page(q('.pt-speed-history button.pt-speed-switch')+'.click()');
+  assert.equal((await widget.pulse()).timingTicket,0);
+  await click('.pt-speed-history button.pt-speed-switch');
+  assert((await widget.pulse()).timingTicket>0);
+  await click('#pt-speed');
+  assert.equal((await widget.pulse()).timingTicket,0);
+  await click('#pt-speed');
+  await push();
   const live=await label();
   assert.match(live,/^≈\d+\.\d tok\/s$/);
   assert.match(await content(),/本轮估算/);
@@ -225,7 +263,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await countPoints(),12);
   ok('dual-axis trend preserves hover, accessible ranges, raw spike values, weighted mean, charges and gaps across heartbeats');
   await push(last);
-  assert.match(await content(),usd?/\$2\.00/:/¥14\.00/);
+  assert.match(await page(q('.pt-speed-history')+'.textContent'),usd?/\$2\.00/:/¥14\.00/);
   assert.equal((await widget.pulse()).contextTicket,0);
   assert.equal((await widget.pulse()).speedChildren,false);
   const usage={input:100,cached:90,total:120,usd:1,responses:1,toolCalls:2,partial:false};
@@ -270,7 +308,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   ok('trusted summary link opens direct subagent windows with a new ticket and rejects the old counters');
   await click('.pt-speed-agents > summary');await delay(60);
   await push({...last,childCount:0,pricing:{...last.pricing,threadPartial:true}});
-  assert.match(await content(),/API 估算 · 部分/);
+  assert.doesNotMatch(await content(),/主会话累计 API 估算/);
+  assert.match(await page(q('.pt-speed-history')+'.textContent'),/主会话累计 API 估算 · 部分/);
   ok('dual curves, whole-thread pricing, on-demand children, weighted cache, partial results and stale ticket rejection');
   await click('.pt-speed-history > summary');
   await page(q('.pt-speed-history > summary')+'.focus()');

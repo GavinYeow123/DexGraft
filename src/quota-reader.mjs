@@ -77,3 +77,45 @@ export class QuotaReader {
     return job.online||job.local;
   }
 }
+
+// A speed popover can request metadata for its own verified rollout. The
+// renderer supplies a monotone gesture counter, never a path or a thread ID.
+export class HistoryCheck {
+  constructor({signal,permit,read=async options=>(await import('./quota-refresh.mjs')).readTimingHistory(options)}){
+    Object.assign(this,{signal,permit,read});
+    signal.addEventListener('abort',()=>this.clear(),{once:true});
+  }
+  clear(){
+    this.job?.stop.abort();
+    this.job=null;
+  }
+  step(p,ledger){
+    const allow=ledger && ledger.id===p.id && !ledger.child && !ledger.parent &&
+      ledger.cliVersion==='0.177.4' && p.sessionSource==='composer' && p.sessionState==='identified' &&
+      p.active && p.mounted && p.kind==='composer' && !p.overviewHidden && !p.action && !p.privacy && !this.signal.aborted;
+    const key=allow && positive(p.timingTicket)?[p.generation,p.epoch,p.timingTicket].join('/'):null;
+    if(this.job && (!key || key!==this.job.key || this.job.ledger!==ledger))this.clear();
+    if(!allow)return;
+    if(!key)return 'available';
+    if(!this.job){
+      if(this.generation===p.generation && this.last>=p.timingTicket)return 'unavailable';
+      this.last=p.timingTicket;
+      this.generation=p.generation;
+      const job=this.job={key,ledger,stop:new AbortController(),state:'pending'};
+      const signal=job.stop.signal;
+      job.pending=(async()=>{
+        try {
+          if(!await this.permit() || signal.aborted)return;
+          const rows=await this.read({signal,threadId:ledger.id});
+          if(!signal.aborted && await this.permit() && !signal.aborted &&
+              ledger.mergeTimingHistory(ledger.id,rows)) job.state='verified';
+        } catch { /* keep the local ledger */ }
+        finally {
+          if(job.state==='pending')job.state='unavailable';
+          job.pending=null;
+        }
+      })();
+    }
+    return this.job.state;
+  }
+}

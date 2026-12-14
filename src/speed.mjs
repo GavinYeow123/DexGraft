@@ -53,11 +53,21 @@ const request=r=>r.basis==null || r.basis==='stream' || r.basis==='whole';
 // The caller supplies unique ordinary events in stable event-time order.
 // A null basis is a request gap. A turn gap keeps basis='turn' and rate=null.
 // Exclusions and breaks only refer to the selected family (requests or turns).
-export function history(rows,model) {
+export function history(rows,model,effort=null,basis=null) {
+  // Prefer two comparable samples. With a single reading, broaden effort
+  // only when this adds usable samples of the same timing family.
+  const own=effort?poolHistory(rows,model,effort,basis):null;
+  if (own?.count>=2) return {...own,effort,crossEffort:false};
+  const all=poolHistory(rows,model,null,basis??own?.basis);
+  if (own && all.count<=own.count) return {...own,effort,crossEffort:false};
+  return {...all,effort:null,crossEffort:all.count>0};
+}
+
+function poolHistory(rows,model,effort,selectedBasis) {
   const known=typeof model==='string' && !!model && !isMultiModel(model);
   const requests=[], completed=[];
   if (known) for (const r of rows) {
-    if (r?.model!==model) continue;
+    if (r?.model!==model || effort && r.effort!==effort || selectedBasis && r.basis && r.basis!==selectedBasis) continue;
     if (r.basis==='turn') completed.push(r);
     else if (request(r)) requests.push(r);
   }

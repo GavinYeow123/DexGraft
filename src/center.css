@@ -283,3 +283,10 @@
  .pt-velocity .pt-fold .pt-wait {display:grid;justify-items:start;gap:0}
  .pt-velocity .pt-fold .pt-wait strong {white-space:normal}
 }
+
+.pt-clock {margin:7px 0 9px;padding:6px 10px;border-radius:10px;background:var(--soft);font-variant-numeric:tabular-nums}
+.pt-clock:empty {display:none}
+.pt-clock .pt-kv-row {font-size:12px;gap:4px;flex-wrap:wrap}
+.pt-clock .pt-kv-row strong {margin-left:auto}
+.pt-clock.running .pt-kv-row:first-child strong {color:var(--ok)}
+.pt-clock-note {font-size:11px;color:var(--sub);text-align:right;line-height:1.5}

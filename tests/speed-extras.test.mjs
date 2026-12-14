@@ -246,3 +246,12 @@ for (const history of [true,false]) test('context, no content analysis or speed:
   assert(done);
   assert.equal(refresh.mock.callCount()>0,history);
 });
+
+test('session timing is numeric, status-limited and only sent with speed enabled',async()=>{
+  const data={speed:{},timing:{valid:2,turns:3,totalMs:4000,turnMs:-1,startMs:'secret',item:'secret',status:'secret'}};
+  const t=(await project(data)).speed.timing;
+  assert.equal(t.totalMs,4000);
+  assert.equal(t.turnMs,null);
+  assert.doesNotMatch(JSON.stringify(t),/secret/);
+  assert.equal((await project(data,{...options,speed:false})).speed,undefined);
+});

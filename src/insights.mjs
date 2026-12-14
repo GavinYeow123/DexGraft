@@ -103,13 +103,13 @@ export function analyze(facts,includeSpeed=true) {
   }
   if (!ordered) turns.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
   const model=request?.model??null;
-  const h=history(!hasTurns?timed:hasClock?[...timed,...turns]:turns,model);
+  const h=history(!hasTurns?timed:hasClock?[...timed,...turns]:turns,model,request?.effort,request?.basis);
   // Keep only references to the selected turns' anonymous rows, in Node.
   // A later price change can reprice each response without re-reading logs.
   const trendRows=new Map();
   // Select by the same model and completion order as history. Match by the
   // actual sample, never by an array index, timestamp or re-used response ID.
-  const trend=h.model && h.basis==='turn'?turns.filter(r=>r.model===h.model).slice(-24).map(sample=>{
+  const trend=h.model && h.basis==='turn'?turns.filter(r=>r.model===h.model && (!h.effort || r.effort===h.effort)).slice(-24).map(sample=>{
     const {at,rate,output,durationMs}=sample;
     const row=metrics.get(sample);
     if (!row) return {at,rate:null};

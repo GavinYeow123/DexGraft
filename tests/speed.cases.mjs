@@ -154,3 +154,18 @@ test('C2 | four cumulative snapshots replace each other, no fallback from the la
   assert.equal(speed.current,null);
   assert.equal(measure({output:last.output,reportGapMs:5000}).rate,null);
 });
+
+test('an effort fallback keeps the requested clock, never mixing stream, whole request and turn rates',()=>{
+  const rows=[{...turn(600,3000),effort:'high'},
+    {...request(500,5000,6000),effort:'low'},
+    {...turn(100,7000),effort:'low'},
+    {...request(900,null,3000),effort:'low'}];
+  const h=history(rows,model,'high','turn');
+  assert.deepEqual([h.basis,h.count,h.rate,h.crossEffort],['turn',2,70,true]);
+  const s=history(rows,model,'high','stream');
+  assert.deepEqual([s.count,s.rate,s.crossEffort],[1,100,true]);
+  const w=history(rows,model,'low','whole');
+  assert.deepEqual([w.count,w.rate,w.effort,w.crossEffort],[1,300,'low',false]);
+  const t=history([...rows,{...turn(200,1000),effort:'high'}],model,'high');
+  assert.deepEqual([t.basis,t.rate,t.count,t.effort,t.crossEffort],['turn',200,2,'high',false]);
+});

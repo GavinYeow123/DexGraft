@@ -180,6 +180,10 @@ measureText.setAttribute('aria-hidden','true');
 const quotaButton=element(row,'button','quota-button');
 quotaButton.id='pt-quota';
 element(quotaButton,'span','quota-glyph').setAttribute('aria-hidden','true');
+const quotaLabel=element(quotaButton,'span','quota-label');
+const measureQuota=element(root,'span','measure-text');
+for (const el of [quotaLabel,measureQuota]) el.setAttribute('aria-hidden','true');
+quotaLabel.hidden=true;
 const triggers=[entry,speedButton,quotaButton];
 let target=entry, hovered=null, view='overview';
 entry.id='pt-context-ring';
@@ -346,6 +350,7 @@ let epoch=prior?.epoch?.() || 0, session={}, editorNode;
 const ttl=20000;
 let observedSurface=null, observedControls=[], layoutFrame=0;
 const resize=new ResizeObserver(scheduleLayout);
+const pickerAttrs=['aria-label','title','data-testid','aria-haspopup','data-model-selector','data-model-picker'];
 function composerSurface(editor,anchor) {
 	const input=editor.getBoundingClientRect();
 	let fallback=editor;
@@ -364,7 +369,7 @@ let dock=null;
 function approvalSlot(editor,anchor,surface) {
 	const scope=anchor;
 	const input=editor.getBoundingClientRect();
-	const control='button,[role="button"],[role="combobox"],[aria-haspopup], [data-testid*="approval" i],[data-testid*="permission" i]';
+	const control='button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input,[data-testid*="approval" i],[data-testid*="permission" i]';
 	const controls=[...scope.querySelectorAll(control)].filter(el=>
 		!editor.contains(el) && !el.contains(editor) &&
 		!el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="menu"],[role="dialog"]') &&
@@ -399,7 +404,7 @@ function approvalSlot(editor,anchor,surface) {
 	const button=candidates[0];
 	const rect=button.getBoundingClientRect();
 	const frame=surface.getBoundingClientRect();
-	const scale=rect.width/(button.offsetWidth || rect.width);
+	const scale=rect.height/(button.offsetHeight || rect.height);
 	const size=28*scale;
 	let right=Math.min(innerWidth,frame.right)-3;
 	const left=rect.right+4*scale, top=rect.top+(rect.height-size)/2;
@@ -419,9 +424,33 @@ function approvalSlot(editor,anchor,surface) {
 			break;
 		}
 	}
-	return {button,scope:parent,space:(right-left)/scale,controls};
+	return {button,scope:parent,space:(right-left)/scale,controls,left,top,scale,frame,owner:editor.closest(composer)};
 }
-function fitButtons(space) {
+// Measure in the approval row's CSS pixels. Keep the middle of the native
+// toolbar outside the host's hit box, even when only quota is enabled.
+function modelSlot({button,controls,left,top,scale,frame,owner}) {
+	const label=/^(?:模型选择|选择模型|切换模型|模型(?:$|[： :])|(?:change|select|choose|switch) (?:a )?model\b|model(?:$|\s+(?:picker|selector)\b|:)|gpt[- ‐‑–]?\d|o\d\b)/i;
+	const candidates=controls.filter(el=>el!==button && el.closest(composer)===owner && !el.closest('aside,nav') &&
+		el.matches('button,[role=button],[role=combobox],[aria-haspopup],select') &&
+		!el.matches('[type=submit]') && el.checkVisibility?.({opacityProperty:true})!==false &&
+		(el.matches('[data-model-selector],[data-model-picker]') ||
+		/(?:^|-)model-(?:selector|select|switcher|picker|dropdown|button)(?:-|$)/i.test(el.dataset.testid || '') ||
+		[el.getAttribute('aria-label'),el.title,el.textContent].some(s=>label.test(s?.trim() || ''))));
+	const unique=candidates.filter(el=>!candidates.some(other=>other!==el && other.contains(el)));
+	if (unique.length!==1) return null;
+	const model=unique[0], rect=model.getBoundingClientRect();
+	const y=rect.top+rect.height/2-14*scale, x=rect.left-4*scale;
+	if (!rect.width || !rect.height || Math.abs(y-top)>4*scale || rect.right>Math.min(innerWidth,frame.right) ||
+		y<Math.max(frame.top,0) || y+28*scale>Math.min(innerHeight,frame.bottom)) return null;
+	let start=left;
+	for (const el of controls) {
+		if (el.contains(model) || model.contains(el)) continue;
+		const b=el.getBoundingClientRect();
+		if (b.left<rect.left && b.top<y+28*scale && b.bottom>y) start=Math.max(start,b.right+4*scale);
+	}
+	return {start:(start-left)/scale,end:(x-left)/scale,dy:(y-top)/scale};
+}
+function fitButtons(space,model) {
 	const hasSpeed=active() && modern && prefs.speed;
 	const hasQuota=active() && prefs.quota && prefs.quotaIcon;
 	entry.hidden=kind==='composer' && active() && !prefs.context && (hasSpeed || hasQuota);
@@ -433,7 +462,10 @@ function fitButtons(space) {
 	speedButton.hidden=!hasSpeed || space<used+(used?30:28);
 	quotaButton.hidden=!hasQuota;
 	if (!speedButton.hidden) used+=used?30:28;
-	if (!quotaButton.hidden) {
+	const room=()=>model.end-Math.max(model.start,used?used+3:0);
+	const beside=!!(hasQuota && model && room()>=28);
+	if (beside) space=Math.min(space,model.end-31);
+	else if (!quotaButton.hidden) {
 		if (space<used+(used?30:28)) quotaButton.hidden=true;
 		else used+=used?30:28;
 	}
@@ -441,6 +473,15 @@ function fitButtons(space) {
 		const extra=measureText.offsetWidth+4;
 		speedButton.classList.toggle('compact',used+extra>space);
 		if (used+extra<=space) used+=extra;
+	}
+	quotaButton.classList.toggle('by-model',beside);
+	const extra=beside && quotaLabel.textContent?measureQuota.offsetWidth+5:0;
+	quotaLabel.hidden=!extra || room()<28+extra;
+	if (beside) {
+		const width=quotaLabel.hidden?28:28+extra;
+		quotaButton.style.setProperty('--pt-quota-width',width+'px');
+		quotaButton.style.left=model.end-width+'px';
+		quotaButton.style.top=model.dy+'px';
 	}
 	host.style.setProperty('--pt-width',used+'px');
 	if (target.hidden) {
@@ -474,7 +515,7 @@ function placeComposer(next) {
 		mounts++;
 	}
 	const wasHidden=speedButton.hidden;
-	fitButtons(slot?.space ?? surface.clientWidth);
+	fitButtons(slot?.space ?? surface.clientWidth,slot && active() && prefs.quota && prefs.quotaIcon && modelSlot(slot));
 	if (wasHidden!==speedButton.hidden && !panel.hidden && panel.dataset.compact==='true') design?.syncMenuButtons?.(true);
 	if (changed) {
 		resize.disconnect();
@@ -490,7 +531,7 @@ function placeComposer(next) {
 		else resize.observe(host);
 	}
 	const base=host.getBoundingClientRect();
-	if (slot && base.width && base.height) {
+	if (slot && base.height) {
 		const button=slot.button.getBoundingClientRect();
 		const scale=base.height/28;
 		moveHost('--pt-x',button.right+4*scale-base.left,scale);
@@ -701,6 +742,15 @@ function changed() {
 	draw();
 	scheduleLayout();
 }
+let timingTicket=0,timingRequest=0,clockTick;
+function stopClock(){
+	clearTimeout(clockTick);
+	clockTick=undefined;
+}
+function closeTiming(){
+	stopClock();
+	if(timingRequest){timingRequest=0;notifyRunner();}
+}
 let contextTicket=0,speedChildrenOpen=false,wakeRevision=0;
 // A revision also covers gestures between the last pulse and wait registration.
 function notifyRunner() {
@@ -729,6 +779,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	// Passive composer rebinds also close the panel. They are not user read requests.
 	if (open && !showSettings && !hub && view==='overview' || speedChildrenOpen || value?.childTicket) notifyRunner();
 	speedChildrenOpen=false;
+	closeTiming();
 	speedKey='';
 	speedDetails.replaceChildren();
 	if (value?.childTicket) delete value.children;
@@ -889,6 +940,8 @@ function dispose() {
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.removeEventListener(type,sideEvent,true);
 	clearTimeout(timer);
 	clearInterval(lease);
+	stopClock();
+	document.removeEventListener('visibilitychange',clockVisible);
 	clearSide();
 	center?.dispose();
 	host.remove();
@@ -976,6 +1029,23 @@ function quotaReminders(group,window,label,messages) {
 	cycles.set(key,state);
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
+function lowQuotaLabel(groups) {
+	const now=Date.now();
+	let low,count=0;
+	for (const g of groups) for (const w of g.windows) {
+		// The glyph represents the first two windows. Never label a different one.
+		if (++count>2) break;
+		const at=Date.parse(w.liveAt || g.at), reset=Date.parse(w.resetsAt);
+		if ((w.liveBlocked ?? g.blocked) || !(reset>now && at<reset && at<=now+60000 && now-at<=1800000 &&
+			reset-at<=w.minutes*60000 && Number.isFinite(w.remainingPct) && w.remainingPct>=0 &&
+			w.remainingPct<=Number(prefs.lowAt))) continue;
+		nextReset=Math.min(nextReset,at+1800001);
+		if (!low || w.remainingPct<low.remainingPct) low=w;
+	}
+	if (!low) return '';
+	const pct=low.remainingPct>0 && low.remainingPct<.1?'<0.1':Number(low.remainingPct.toFixed(1));
+	return low.minutes===10080?tr`周余 ${pct}%`:tr`${period(low.minutes)}余 ${pct}%`;
+}
 function drawQuotas() {
 	const state=desk?.snapshot();
 	const groups=state?.groups || value?.windows || [];
@@ -986,9 +1056,14 @@ function drawQuotas() {
 	const enabled=prefs.quota && active() && kind==='composer';
 	limits.hidden=!enabled || panel.hidden || editing || view!=='quota';
 	quotaButton.dataset.hint=tr('暂无额度窗口数据');
-	quotaButton.setAttribute('aria-label',tr('额度窗口'));
+	quotaButton.setAttribute('aria-label',tr('账号额度'));
 	quotaButton.removeAttribute('aria-description');
-	quotaButton.classList.remove('low');
+	const badge=enabled && !state?.conflict && !state?.separate?lowQuotaLabel(groups):'';
+	if (quotaLabel.textContent!==badge) {
+		quotaLabel.textContent=measureQuota.textContent=badge;
+		scheduleLayout();
+	}
+	quotaButton.classList.toggle('low',!!badge);
 	design?.drawQuotaRing(enabled?groups:[]);
 	if (!enabled) return;
 	const messages=[], descriptions=[];
@@ -1002,7 +1077,6 @@ function drawQuotas() {
 			const expired=Date.parse(window.resetsAt)<=Date.now();
 			const caption=[group.id,group.plan,name,period(window.minutes)].filter(Boolean).join(' · ');
 			descriptions.push(caption+(window.liveAt?' · '+tr('实时查询'):'')+'\n'+(expired?tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
-			if (!expired && window.remainingPct<=Number(prefs.lowAt)) quotaButton.classList.add('low');
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages);
 			if (limits.hidden || wide) continue;
 			const box=element(limits,'div','limit');
@@ -1089,6 +1163,7 @@ function drawSpeed() {
 	speedButton.setAttribute('aria-description',lines.slice(1).join(tr('，')));
 	speedDetails.hidden=panel.hidden || editing || view!=='speed';
 	if(speedDetails.hidden){
+		closeTiming();
 		if(speedChildrenOpen){
 			speedChildrenOpen=false;contextTicket++;notifyRunner();
 			if(value?.childTicket)delete value.children;
@@ -1359,6 +1434,7 @@ const api={
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
+			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
 			mounted:host.isConnected || !!center?.button(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
@@ -1388,6 +1464,12 @@ const api={
 		return true;
 	}
 };
+function clockVisible(){
+	stopClock();
+	if(!document.hidden && alive && !speedDetails.hidden && !panel.hidden){
+		speedKey='';drawSpeed();
+	}
+}
 globalThis[KEY]=api;
 try {
 	observer=new MutationObserver(records=>{
@@ -1408,6 +1490,12 @@ try {
 			// Never defer identity changes, even A -> B -> A in one batch.
 			if (attr===pinKey || attr===sideKey || editorNode && !editorNode.isConnected) return reconcile();
 			if (node===host || node.closest('[data-message-id],[data-turn-key]') && !node.contains(editorNode)) continue;
+			// A picker can move without changing dimensions. Re-measure the new
+			// toolbar before paint instead of waiting for the next data pulse.
+			if (kind==='composer' && editorNode && !editorNode.contains(node) &&
+				(observedSurface?.contains(node) || observedControls.includes(node)) &&
+				(attr || [...e.addedNodes,...e.removedNodes].some(n=>n!==host))) scheduleLayout();
+			if (pickerAttrs.includes(attr)) continue;
 			if (attr==='style' || attr==='class') {
 				if (node.contains(editorNode) || node.matches(footer+','+composer+',body,html') ||
 					node.closest('[data-sidebar-nav-list],nav[role=navigation]')) later=true;
@@ -1418,9 +1506,10 @@ try {
 		if (later) schedule();
 	});
 	observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,
-		attributeFilter:[pinKey,sideKey,'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
+		attributeFilter:[pinKey,sideKey,...pickerAttrs,'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
 			'aria-current','aria-selected','aria-hidden','hidden','data-settings-navigation',
 			'data-settings-panel-slug','contenteditable']});
+	document.addEventListener('visibilitychange',clockVisible);
 	window.addEventListener('popstate',reconcile);
 	window.addEventListener('hashchange',reconcile);
 	window.addEventListener('resize',scheduleLayout);

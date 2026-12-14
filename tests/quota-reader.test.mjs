@@ -231,3 +231,33 @@ test('online failure sends sanitized error codes only and does not replay the fa
     assert.deepEqual(f.replies,[{ticket:1,epoch:4,report:{kind:'online',manual:1,error:expected}}]);
   }
 });
+
+test('history check needs an identified local session, a gesture and a matching live binding',async()=>{
+  const {HistoryCheck}=await import('../src/quota-reader.mjs');
+  const ctl=new AbortController(),calls=[],commits=[];
+  const reader=new HistoryCheck({signal:ctl.signal,permit:async()=>true,read:opts=>new Promise(resolve=>calls.push({opts,resolve}))});
+  const id='aaaaaaaa-1111-2222-3333-000000000000';
+  const p={id,epoch:1,generation:1,kind:'composer',mounted:true,active:true,sessionState:'identified',sessionSource:'composer'};
+  const ledger={id,cliVersion:'0.177.4',mergeTimingHistory(id,rows){commits.push(rows);return true;}};
+  const poll=(over={},target=ledger)=>reader.step({...p,...over},target);
+  assert.equal(poll(),'available');
+  assert.equal(poll({timingTicket:1,sessionSource:'sidebar'}),undefined);
+  assert.equal(poll({timingTicket:1},{...ledger,cliVersion:'0.176.0'}),undefined);
+  assert.equal(calls.length,0);
+  assert.equal(poll({timingTicket:1}),'pending');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls[0].opts.threadId,id);
+  assert.equal(poll({timingTicket:1}),'pending');
+  poll({epoch:2,id:null});
+  assert(calls[0].opts.signal.aborted);
+  calls[0].resolve([1]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(commits,[]);
+  assert.equal(poll({epoch:3,timingTicket:2}),'pending');
+  await new Promise(resolve=>setImmediate(resolve));
+  calls[1].resolve([2]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(poll({epoch:3,timingTicket:2}),'verified');
+  assert.deepEqual(commits,[[2]]);
+  assert.equal(calls.length,2);
+});

@@ -105,7 +105,7 @@ test('CRLF assets can share JS and CSS budgets, but exceeding either by one unit
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
   await local.readAssets();
   for(const [ext,cap,large,other] of [
-    ['js',400*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
+    ['js',448*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
   ]){
     const room=cap-totals[ext],target=join(dir,other);
     assert(room>=0,ext);

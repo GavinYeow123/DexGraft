@@ -9,15 +9,15 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {VERSION} from '../src/settings.mjs';
-import {createQuotaReader,findQuotaCli} from '../src/quota-refresh.mjs';
+import {createQuotaReader,createHistoryReader,findQuotaCli} from '../src/quota-refresh.mjs';
 
 // The production executable and default account are never contacted.
 const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
 const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
 const base={rateLimits:regular};
-function fixture(reply=base,{timeout=2000,init,hang=false}={}) {
+function fixture(reply=base,{timeout=2000,init,hang=false,history=false}={}) {
   const launches=[],sent=[];
-  const read=createQuotaReader({
+  const read=(history?createHistoryReader:createQuotaReader)({
     timeout,locate:async()=>'/synthetic/codex.exe',
     start(file,args,options) {
       const child=new EventEmitter();
@@ -34,7 +34,7 @@ function fixture(reply=base,{timeout=2000,init,hang=false}={}) {
           queueMicrotask(()=>{
             if (child.killed) return;
             if (message.id===1) {
-              const result=init||{codexHome:options.env.CODEX_HOME};
+              const result={codexHome:options.env.CODEX_HOME,userAgent:'codex_cli_rs/0.177.4 (Windows)',...init};
               child.stdout.write(JSON.stringify({id:1,result})+'\r\n');
               return;
             }
@@ -261,4 +261,32 @@ test('unresponsive private server receives EOF and termination even after a succ
   assert(child.stdin.writableEnded && !child.killed);
   t.mock.timers.tick(800);
   assert(child.killed);
+});
+
+const threadId='aaaaaaaa-bbbb-cccc-dddd-123456789abc';
+test('only current-thread timing metadata survives bounded, notLoaded pagination',async()=>{
+  for(const mode of ['ok','items','cursor','version','foreign','duplicate','cancel']){
+    const stop=new AbortController();
+    let page=0;
+    const x=fixture(child=>{
+      page++;
+      const row={id:'turn-'+(mode==='duplicate'?1:page),status:'completed',startedAt:100,completedAt:110,durationMs:10000,
+        items:mode==='items'?[{text:'secret'}]:[],error:'secret'};
+      const result={data:[row],nextCursor:page===1||mode==='cursor'?'next':null};
+      if(mode==='foreign')result.threadId='00000000-0000-0000-0000-000000000000';
+      if(mode==='cancel')stop.abort();
+      else child.stdout.write(JSON.stringify({id:page+1,result})+'\n');
+    },{history:true,init:mode==='version'?{userAgent:'cli/0.176.0'}:null});
+    const request=x.read({threadId,signal:stop.signal});
+    if(mode!=='ok'){
+      await assert.rejects(request);
+      if(mode==='version')assert.equal(page,0);
+    }else{
+      const rows=await request;
+      assert.equal(rows.length,2);
+      assert.doesNotMatch(JSON.stringify(rows),/secret|items/);
+      assert.deepEqual(x.sent.slice(2).map(r=>[r.method,r.params.threadId,r.params.itemsView,r.params.cursor]),
+        [['thread/turns/list',threadId,'notLoaded',null],['thread/turns/list',threadId,'notLoaded','next']]);
+    }
+  }
 });

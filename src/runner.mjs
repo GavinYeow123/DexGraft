@@ -15,7 +15,7 @@ import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
-import { QuotaReader } from './quota-reader.mjs';
+import { QuotaReader, HistoryCheck } from './quota-reader.mjs';
 import {clearQuotaHistoryCache} from './quota-history.mjs';
 import { ChildReader } from './children.mjs';
 
@@ -278,7 +278,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
-    quotas.clear();
+    quotas.clear(); historyCheck.clear();
     sidebar.clear();
   }
   // A background task can be the first to see a revocation. Retire its
@@ -310,7 +310,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job=null;
     clearChildren();
     network?.abort(); network=null; refreshKey='';
-    quotas.clear();
+    quotas.clear(); historyCheck.clear();
     clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
@@ -413,6 +413,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     });
   }
   sidebar.permit=()=>privacy.history && permits(privacy);
+  const historyCheck=new HistoryCheck({signal,permit:()=>permits(privacy)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
   const feed=new PriceFeed(runtime);
   await feed.load();
@@ -437,6 +438,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const settings=effectiveSettings(checkedSettings(p.settings),privacy);
     const current=p.generation+'/'+p.epoch;
     const allowChildren=privacy.history && settings.enabled && settings.includeAgents && settings.usage && p.active;
+    if(!settings.enabled || !settings.speed || p.privacy || p.action || p.overviewHidden ||
+        p.id!==selected || current!==binding || !p.timingTicket) historyCheck.clear();
     const summary=p.speedChildren===true;
     const ticket=allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
       (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
@@ -624,6 +627,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // The page can signal visibility, never which files to read. A background
       // pass is scoped to this opening and this ledger, including log rotation.
       if (children && children.ledger!==tail?.ledger) clearChildren();
+      const timingCheck=historyCheck.step(p,settings.speed && snapshot?tail.ledger:null);
+      if(timingCheck)snapshot.timingCheck=timingCheck;
+      // A history result can land while awaiting a grant check after refresh().
+      if(timingCheck==='verified')snapshot.timing=tail.ledger.timing.view(tail.ledger.speeds.active?.id);
       if (childRefs && snapshot && settings.speed && tail.ledger.childRefs?.size)
         snapshot.childCount=tail.ledger.childRefs.size;
       if (ticket && snapshot && !summary && !tail.ledger.childRefs?.size && (snapshot.composition?.agents || p.agentWindows)) {
@@ -666,7 +673,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
-      const key=snapshot?JSON.stringify([tail.offset,p.statsQuery,detail && new Date().toDateString(),
+      const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,snapshot.speedChildren,snapshot.children]):'empty';
       if (stopRequested()) return;
@@ -764,11 +771,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // Yield between large chunks without waiting a full idle poll each time.
     const timeout=tail && !tail.caughtUp ? 100 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
-    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide].filter(Boolean));
+    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
-    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear();
+    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear(); historyCheck.clear();
     clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
   }

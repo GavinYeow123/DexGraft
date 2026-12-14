@@ -115,6 +115,7 @@ src/tasks-ui.js
 src/telemetry.mjs
 src/thinking-words.js
 src/thinking.js
+src/timing.mjs
 src/update-network.mjs
 src/update-package.mjs
 src/updates.mjs

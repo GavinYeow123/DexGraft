@@ -111,7 +111,7 @@ export async function readWidget() {
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
     'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js',...localeAssets
-  ],400*1024);
+  ],448*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
@@ -230,7 +230,7 @@ function pricing(p,table=false) {
 function projectInsights(d) {
   const h=d.history;
   return {...take(d,'unassigned conflicts unplaced excluded'),
-    history:{...take(h,'model basis count excluded short outliers output durationMs rate peak from to'),
+    history:{effort:slug(h.effort),crossEffort:h.crossEffort===true,...take(h,'model basis count excluded short outliers output durationMs rate peak from to'),
       points:h.points.slice(-24).map(p=>take(p,'at rate'))}};
 }
 function projectStats(s,settings) {
@@ -439,6 +439,14 @@ export class IsolatedWidget {
           ...(p.toolCalls===undefined?{}:{toolCalls:calls(p.toolCalls)})});
         const {latest,current,points}=snapshot.speed;
         data.speed={latest:latest?sample(latest):null};
+        const t=snapshot.timing;
+        if (t) {
+          data.speed.timing={...amounts(t,'startMs liveUntilMs turnMs totalMs closedMs valid turns interrupted failed firstTokenMs previousFirstTokenMs averageFirstTokenMs firstTokenCount toolMs timedTools toolCalls'),
+            partial:t.partial===true,partialTools:t.partialTools===true,
+            status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
+        }
+        if (['available','pending','verified','unavailable'].includes(snapshot.timingCheck))
+          data.speed.check=snapshot.timingCheck;
         if (snapshot.insights) {
           const {counts,trend}=snapshot.insights;
           data.speed.insights=projectInsights(snapshot.insights);

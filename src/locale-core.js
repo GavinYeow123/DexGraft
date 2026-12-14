@@ -314,7 +314,9 @@ function coreMessages() {
     "调整浮窗和设置列表的字号与间距。": "Adjust font size and spacing in popovers and settings.",
     "整轮耗时包含思考、工具执行与等待时间。": "Turn time includes reasoning, tools and waits.",
     "选择上下文浮窗的统计范围。": "Select the range for context panel statistics.",
-    "在输入框旁增加双环额度入口。": "Add a two-ring quota button by the composer.",
+    "在模型选择器旁显示账号额度，空间不足时自动调整。": "Show account quota by the model selector when space permits.",
+    "周余 {0}%": "Week · {0}% left",
+    "{0}余 {1}%": "{0} · {1}% left",
     "根据实际占用提示，不会主动压缩会话。": "Alert at the actual usage level without starting compaction.",
     "在窗口剩余额度达到阈值时提示。": "Alert when remaining quota reaches the threshold.",
     "在已知的额度重置时间到达时提示。": "Alert when the reported reset time arrives.",
@@ -482,7 +484,7 @@ function settingHints() {
     paceAlert:tr('根据本周用量节奏，提示额度可能在重置前耗尽。'),
     modelCache:tr('在当前会话明细中对照模型切换前后的用量。'),quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('鼠标停留或键盘聚焦时读取对应会话的模型信息。'),
     indicatorTone:tr('静谧灰仅在达到预警阈值时突出显示颜色。'),density:tr('调整浮窗和设置列表的字号与间距。'),
-    speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('选择上下文浮窗的统计范围。'),quotaIcon:tr('在输入框旁增加双环额度入口。'),
+    speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('选择上下文浮窗的统计范围。'),quotaIcon:tr('在模型选择器旁显示账号额度，空间不足时自动调整。'),
     compactAlert:tr('根据实际占用提示，不会主动压缩会话。'),lowAlert:tr('在窗口剩余额度达到阈值时提示。'),resetAlert:tr('在已知的额度重置时间到达时提示。')
   };
   for (const [k,s] of Object.entries(descriptions)) {
