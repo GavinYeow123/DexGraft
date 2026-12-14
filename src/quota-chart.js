@@ -1,22 +1,26 @@
 // All dates and percentages come from the selected window. Ordinal history
 // predates the timestamped samples, so it must never enter time-based views.
-function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,expired,limited,loading,mode,onMode}) {
+function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status}) {
   const day=86400000,now=Date.now(),end=Date.parse(resetsAt);
   const span=Number.isSafeInteger(minutes)&&minutes>0&&Number.isSafeInteger(minutes*60000)?minutes*60000:0;
   const start=end-span,weekly=minutes===10080;
-  const modes={recent:tr('最近上报'),day:tr('过去 24 小时'),cycle:tr('本周期'),daily:tr('每日变化'),compare:tr('周期对比')};
+  const shortWindow=span>0&&span<=day;
+  const modes={recent:tr('最近上报')};
+  if(!shortWindow) modes.day=tr('过去 24 小时');
+  modes.cycle=tr('本周期');
+  if(!shortWindow) modes.daily=tr('每日变化');
   // The bounded local scan currently collects earlier cycles only for weeks.
-  if(!weekly&&!previous?.length) delete modes.compare;
+  if(!shortWindow&&(weekly||previous?.length)) modes.compare=tr('周期对比');
   if(!Object.hasOwn(modes,mode)) mode='recent';
   const box=element(parent,'section','pt-qc-wrap');
   box.setAttribute('aria-label',tr('额度剩余变化'));
   if(expired) box.style.setProperty('--pt-qc-ink','var(--sub)');
   const head=element(box,'div','pt-qc-head');
-  element(head,'strong',null,expired?tr('剩余变化 · 已过期'):tr('剩余变化'));
+  element(head,'strong',null,(windowTitle?windowTitle+' · ':'')+(expired?tr('剩余变化 · 已过期'):tr('剩余变化')));
   const tabs=element(head,'div','pt-qc-tabs');
   navigateButtons(tabs,tr('查看剩余变化'));
-  const select=element(head,'select','pt-qc-select');
-  select.setAttribute('aria-label',tr('查看剩余变化'));
+  const select=shortWindow?null:element(head,'select','pt-qc-select');
+  if(status) head.append(status);
   function switchTo(key,selector) {
     if(key===mode) return;
     const scope=parent.closest('.panel')||parent;
@@ -27,11 +31,14 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
     const button=element(tabs,'button','pt-qc-tab',name);
     button.dataset.mode=key;
     button.setAttribute('aria-pressed',String(key===mode));
-    button.onclick=()=>switchTo(key,'.pt-qc-tab[data-mode="'+key+'"]');
-    element(select,'option',null,name).value=key;
+    button.onclick=e=>{if(e.isTrusted)switchTo(key,'.pt-qc-tab[data-mode="'+key+'"]');};
+    if(select) element(select,'option',null,name).value=key;
   }
-  select.value=mode;
-  select.onchange=()=>switchTo(select.value,'.pt-qc-select');
+  if(select) {
+    select.setAttribute('aria-label',tr('查看剩余变化'));
+    select.value=mode;
+    select.onchange=e=>{if(e.isTrusted)switchTo(select.value,'.pt-qc-select');};
+  }
 
   const pct=n=>String(Number(n.toFixed(2)))+'%';
   const pad=n=>String(n).padStart(2,'0');
@@ -72,10 +79,11 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
   // x is actual elapsed time, except for the explicitly labelled legacy view.
   function plot(target,rows,left,right,reset,ordinal=false) {
     const first=rows[0],last=rows.at(-1),n=rows.length;
-    const pace=weekly&&!ordinal&&Number.isFinite(reset)&&left>=reset-span&&right<=reset&&rows.some(p=>p.v<100);
+    const pace=weekly&&!ordinal&&Number.isFinite(reset)&&left>=reset-span&&right<=reset&&(n===1||rows.some(p=>p.v<100));
     const expected=t=>100*(reset-t)/span;
+    const reading=p=>(ordinal?tr`第 ${p.t+1} 次`:md(p.t)+' '+time(p.t,true))+tr(' · 剩余 ')+pct(p.v);
     const info=element(target,'div','pt-qc-info');
-    element(info,'span',null,pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
+    element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
     const read=element(info,'span','pt-qc-read');
     const chart=element(target,'div','pt-qc-plot');
     const art=svg(chart,'svg',{width:'100%',height:'100%','aria-hidden':'true'});
@@ -89,6 +97,28 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
       element(chart,'span','pt-qc-axis',pct(v)).style.top=top;
     }
     const ink='var(--pt-qc-ink,var(--blue))';
+    if(pace) svg(art,'line',{x1:0,x2:'100%',y1:y(expected(left))+'%',y2:y(expected(right))+'%',
+      stroke:'var(--sub)','stroke-width':1.2,'stroke-dasharray':'5 4',opacity:.8});
+    const axis=element(target,'div','pt-qc-times');
+    const seconds=right-left<120000;
+    const label=t=>ordinal?tr`第 ${t+1} 次`:(sameDate(left,right)?'':md(t)+' ')+time(t,seconds);
+    const middle=ordinal?Math.floor((n-1)/2):(left+right)/2;
+    element(axis,'span',null,label(left));
+    if(middle>left) element(axis,'span','pt-qc-mid',label(middle)).style.left=x(middle)+'%';
+    const endLabel=element(axis,'span',null,label(right));
+    if(!ordinal&&right===reset) endLabel.title=tr('重置时间')+' · '+stamp(reset);
+    const legend=element(target,'div','pt-qc-meta');
+    element(legend,'span','pt-qc-actual',ordinal?tr('按上报顺序 · 无时间记录'):tr`${fmt(n)} 次观测`);
+    if(pace) element(legend,'span','pt-qc-pace',tr('周匀速参考'));
+    if(!ordinal&&mode==='day') element(legend,'span',null,tr('仅本周期'));
+    // One weekly sample has a position and a pace reference, but no observed slope.
+    const marker={r:4.6,fill:ink,stroke:'var(--bg)','stroke-width':1.8};
+    if(n===1) {
+      chart.dataset.single='true';
+      read.textContent=reading(first);
+      svg(art,'circle',{...marker,cx:x(first.t)+'%',cy:y(first.v)+'%'});
+      return;
+    }
     const id='pt-qc-fill-'+(renderQuotaChart.uid=(renderQuotaChart.uid||0)+1);
     const fade=svg(svg(art,'defs',{}),'linearGradient',{id,x1:0,y1:0,x2:0,y2:1});
     svg(fade,'stop',{'stop-color':ink,'stop-opacity':.17});
@@ -96,34 +126,20 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
     const layer=svg(art,'svg',{width:'100%',height:'100%',viewBox:'0 0 100 100',preserveAspectRatio:'none',overflow:'visible'});
     const coords=rows.map(p=>x(p.t).toFixed(4)+','+y(p.v).toFixed(4)).join(' ');
     svg(layer,'polygon',{points:x(first.t)+',100 '+coords+' '+x(last.t)+',100',fill:'url(#'+id+')'});
-    if(pace) svg(art,'line',{x1:0,x2:'100%',y1:y(expected(left))+'%',y2:y(expected(right))+'%',
-      stroke:'var(--sub)','stroke-width':1.2,'stroke-dasharray':'5 4',opacity:.8});
     svg(layer,'polyline',{points:coords,fill:'none',stroke:ink,'stroke-width':2,
       'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
     for(const p of n<=32?rows:[first,last]) svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
     const guide=svg(art,'line',{y1:0,y2:'100%',stroke:ink,opacity:.48,'stroke-dasharray':'3 3'});
-    const dot=svg(art,'circle',{r:4.6,fill:ink,stroke:'var(--bg)','stroke-width':1.8});
+    const dot=svg(art,'circle',marker);
     const control=element(chart,'input','pt-qc-slider');
     control.type='range';control.min='1';control.max=String(n);
     control.setAttribute('aria-label',tr('逐次查看剩余额度'));
-    const axis=element(target,'div','pt-qc-times');
-    const seconds=right-left<120000;
-    const label=t=>ordinal?tr`第 ${t+1} 次`:(sameDate(left,right)?'':md(t)+' ')+time(t,seconds);
-    const middle=ordinal?Math.floor((n-1)/2):(left+right)/2;
-    element(axis,'span',null,label(left));
-    if(middle>left) element(axis,'span','pt-qc-mid',label(middle)).style.left=x(middle)+'%';
-    element(axis,'span',null,label(right));
-    const legend=element(target,'div','pt-qc-meta');
-    element(legend,'span','pt-qc-actual',ordinal?tr('按上报顺序 · 无时间记录'):tr`${fmt(n)} 次观测`);
-    if(pace) element(legend,'span','pt-qc-pace',tr('周匀速参考'));
-    if(!ordinal&&mode==='day') element(legend,'span',null,tr('仅本周期'));
     let active=-1;
     function show(i) {
       if(active===i) return;
       active=i;
       const p=rows[i],pos=x(p.t)+'%';
-      const when=ordinal?tr`第 ${i+1} 次`:md(p.t)+' '+time(p.t,true);
-      read.textContent=when+tr(' · 剩余 ')+pct(p.v);
+      read.textContent=reading(p);
       control.value=String(i+1);
       control.dataset.sample=String(p.t);
       control.setAttribute('aria-valuetext',read.textContent+(pace?tr('，匀速参考 ')+pct(expected(p.t)):''));
@@ -146,6 +162,7 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
     }
     chart.onpointermove=inspect;
     chart.onpointerdown=e=>{control.focus({preventScroll:true});inspect(e);};
+    chart.onpointerleave=()=>show(n-1);
     show(n-1);
   }
   function trend() {
@@ -167,7 +184,10 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,at,ex
     } else if(!span||!Number.isFinite(end)) {
       return empty(tr('无法确认周期范围'),tr('等待包含窗口时长和重置时间的上报。'));
     }
-    if(rows.length<2) {
+    if(rows.length===1&&weekly&&Number.isFinite(end)) {
+      // A single recent sample needs the full cycle for its time axis.
+      if(mode==='recent'||left>=right) {left=start;right=end;}
+    } else if(rows.length<2) {
       const one=rows.length?stamp(new Date(rows[0].t))+tr(' · 剩余 ')+pct(rows[0].v):'';
       return empty(one||tr('所选范围内暂无观测'),expired?tr('此窗口已过期，等待新周期上报。'):tr('同一周期内至少需要两次带时间的上报才能绘图。'));
     }

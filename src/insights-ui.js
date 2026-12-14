@@ -376,11 +376,11 @@ function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
 }
 
 // SVG Concentric Dual-Ring Quota Icon + Quota pace marker enhancement.
-function renderQuotaRingSvg(quotaGlyph,value,prevSig) {
+function renderQuotaRingSvg(quotaGlyph,groups,prevSig) {
   if (!quotaGlyph) return prevSig;
   const ns='http://www.w3.org/2000/svg';
   const wins=[];
-  for (const g of value?.windows || []) for (const w of g.windows || []) {
+  for (const g of groups) for (const w of g.windows || []) {
     wins.push({rem:Number.isFinite(w.remainingPct)?Math.max(0,Math.min(100,w.remainingPct)):0,exp:Date.parse(w.resetsAt)<=Date.now()});
   }
   const sig=prefs.lowAt+JSON.stringify(wins.slice(0,2));
@@ -406,9 +406,9 @@ function renderQuotaRingSvg(quotaGlyph,value,prevSig) {
   return sig;
 }
 
-function enhanceQuotaPopover(limits,value) {
+function enhanceQuotaPopover(limits,groups) {
   if (desk && center?.opened()) return;
-  const flat=(value?.windows||[]).flatMap(g=>(g.windows||[]).map(w=>({...w,at:g.at})));
+  const flat=groups.flatMap(g=>g.windows.map(w=>({...w,at:w.liveAt||g.at})));
   const headStrong=limits.querySelector(':scope > strong');
   if (headStrong && !headStrong.dataset.styled) {
     headStrong.dataset.styled='1'; headStrong.textContent=tr('账号额度'); headStrong.className='pt-pop-title';
@@ -433,9 +433,10 @@ function enhanceQuotaPopover(limits,value) {
     mark.style.left=expected.toFixed(1)+'%';
     mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
     const row=document.createElement('div'); row.className='pt-pace-row';
-    const pill=element(row,'span','pt-pace-pill',delta>=5?tr`节奏宽裕 +${delta} 个百分点`:delta<=-8?tr`消耗偏快 ${delta} 个百分点`:tr('接近匀速'));
+    const pill=element(row,'span','pt-pace-pill',delta>=5?tr`领先匀速 +${delta}%`:delta<=-8?tr`落后匀速 ${delta}%`:tr('接近匀速'));
+    pill.title=tr('差值和日均可用量均以整个窗口额度为基准。');
     pill.dataset.tone=delta>=5?'ok':delta<=-8?'warn':'neutral';
-    if (w.minutes>=1440 && leftMs>=86400000) element(row,'span','pt-pace-daily',tr`每天可用约 ${(w.remainingPct/(leftMs/86400000)).toFixed(1)} 个百分点`);
+    if (w.minutes>=1440 && leftMs>=86400000) element(row,'span','pt-pace-daily',tr`剩余日均可用 ${(w.remainingPct/(leftMs/86400000)).toFixed(1)}%`);
     meterEl.after(row);
   }
 }

@@ -555,6 +555,7 @@ function showHover(e) {
 let kbd=0;
 function outside(e) {
 	kbd=0;
+	desk?.dismiss(e);
 	if (!panel.hidden && !e.composedPath().includes(host) && !e.composedPath().includes(center?.button())) showPanel(false);
 }
 let restoringFocus=false;
@@ -783,6 +784,7 @@ function escape(e) {
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
 	if (e.key!=='Escape' || e.isComposing || panel.hidden) return;
+	if (desk?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (center?.opened()) return center.escape(e);
 	if (!e.composedPath().includes(host) && !editorFocused()) return;
 	e.stopPropagation();
@@ -926,7 +928,9 @@ function quotaReminders(group,window,label,messages) {
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
 function drawQuotas() {
-	nextReset=Infinity;
+	const state=desk?.snapshot();
+	const groups=state?.groups || value?.windows || [];
+	nextReset=state?.until ?? Infinity;
 	const wide=desk && center?.opened() && view==='quota' && !editing && !panel.hidden;
 	const restoreTrend=!wide && design?.quotaState();
 	if (!wide) limits.replaceChildren();
@@ -936,18 +940,19 @@ function drawQuotas() {
 	quotaButton.setAttribute('aria-label',tr('额度窗口'));
 	quotaButton.removeAttribute('aria-description');
 	quotaButton.classList.remove('low');
+	design?.drawQuotaRing(enabled?groups:[]);
 	if (!enabled) return;
 	const messages=[], descriptions=[];
-	if (wide) desk.render();
+	if (wide) desk.render(state);
 	else if (!limits.hidden) element(limits,'strong',null,tr('额度窗口'));
 	let count=0;
-	for (const group of value?.windows || []) {
+	for (const group of groups) {
 		for (const window of group.windows) {
 			count++;
 			const name=window.name==='primary'?tr('主窗口'):window.name==='secondary'?tr('次窗口'):window.name || tr('窗口');
 			const expired=Date.parse(window.resetsAt)<=Date.now();
 			const caption=[group.id,group.plan,name,period(window.minutes)].filter(Boolean).join(' · ');
-			descriptions.push(caption+'\n'+(expired?tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
+			descriptions.push(caption+(window.liveAt?' · '+tr('实时查询'):'')+'\n'+(expired?tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
 			if (!expired && window.remainingPct<=Number(prefs.lowAt)) quotaButton.classList.add('low');
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages);
 			if (limits.hidden || wide) continue;
@@ -962,13 +967,15 @@ function drawQuotas() {
 				bar.style.background=desk?.tone(window.remainingPct) || color(window.usedPct);
 			}
 			const resetAt=window.resetsAt?stamp(window.resetsAt)+' · ':'';
-			const status=element(box,'p','hint',tr('上报 ')+stamp(group.at)+tr(' · 已用 ')+window.usedPct+'%');
-			status.title=tr('额度为上次上报的账户快照');
+			const when=window.liveAt?tr('实时查询')+' '+stamp(window.liveAt):tr('上报 ')+stamp(group.at);
+			const status=element(box,'p','hint',when+tr(' · 已用 ')+window.usedPct+'%');
+			status.title=window.liveAt?when:tr('额度为上次上报的账户快照');
 			element(box,'p','hint',resetAt+countdown(window.resetsAt));
-			if (!expired && window.history?.length>1) {
+			const history=window.liveAt?[...(window.history||[100-window.reportedPct]),window.usedPct].slice(-12):window.history;
+			if (!expired && history?.length>1) {
 				const more=element(box,'details','pt-quota-change');
 				element(more,'summary',null,tr('查看已用趋势'));
-				spark(more,window.history,tr('已用'),true);
+				spark(more,history,tr('已用'),true);
 				restoreTrend?.(more,caption,window.resetsAt);
 			}
 		}
@@ -980,7 +987,7 @@ function drawQuotas() {
 	if (messages.length && host.isConnected && notice.showPopover) {
 		showNotice(quotaNotice,messages.join('\n'));
 	}
-	design?.enhanceQuotas?.();
+	design?.enhanceQuotas?.(groups);
 }
 function spark(parent,values,title,percent=false) {
 	const row=element(parent,'div','spark');

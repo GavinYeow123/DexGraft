@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict';
 
 // Synthetic fixture only. No runner, real session directory, account or CLI.
-export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,ids,app,main}) {
+export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,root,q,ids,app,main}) {
   const saved=widget.config,id=ids[0];
   const settings={...saved.settings,enabled:true,quota:true,quotaIcon:true,quotaHistory:true,
     localStats:true,sidebar:true,paceAlert:false,lowAlert:false,resetAlert:false};
   const original=await page('[innerWidth,innerHeight,devicePixelRatio]');
   const hadRail=await page('!!document.getElementById("pt-test-rail")');
-  const text=sel=>page(q(sel)+'.textContent');
+  const text=async sel=>{
+    const value=await page(q(sel)+'?.textContent');
+    assert.equal(typeof value,'string','missing quota element '+sel);
+    return value;
+  };
   const visible=sel=>page('!!'+q(sel)+'?.checkVisibility()');
   const count=sel=>page(root+'.querySelectorAll('+JSON.stringify(sel)+').length');
+  const ring=()=>page(`[...${root}.querySelectorAll('.quota-glyph circle[stroke-dashoffset]')].map(c=>
+    Math.round(100*(1-c.getAttribute('stroke-dashoffset')/c.getAttribute('stroke-dasharray'))))`);
+  const point=(sel,left=false)=>page(`(()=>{
+    const el=${q(sel)};
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    const r=el.getBoundingClientRect();
+    return {x:r.left+${left?'1':'r.width/2'},y:r.top+r.height/2};
+  })()`);
   const key=async(key,windowsVirtualKeyCode)=>{
     for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode,
       ...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
@@ -44,7 +56,8 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     assert.equal(await count('.pt-qd-card'),1);
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qd-meter i')+'.style.left'),'50%');
-    assert.match(await text('.pt-qd-card'),/17\.7 个百分点/);
+    assert.match(await text('.pt-qd-card'),/剩余日均可用\s*17\.7%/);
+    assert.doesNotMatch(await text('.pt-qd-card'),/个百分点/);
     assert.match(await text('.pt-qd-forecast'),/预计可用到重置/);
     assert.match(await text('.pt-qc-meta'),/按上报顺序/);
     assert(!await send(local,req.ticket+1));
@@ -54,6 +67,10 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
     assert(await visible('.pt-qc-pace'));
     assert.match(await text('.pt-qc-note'),/部分观测/);
+    await move(await point('.pt-qc-plot',true));
+    assert.match(await text('.pt-qc-read'),/剩余 88%/);
+    await move({x:1,y:1});
+    assert.match(await text('.pt-qc-read'),/剩余 62%/);
     await page(q('.pt-qc-slider')+'.focus()');
     await key('Home',36);
     assert.match(await text('.pt-qc-read'),/剩余 88%/);
@@ -88,6 +105,23 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     await mode('recent');
     ok('rail quota weekly pace, legacy series, bounded local observations, keyboard, daily and cycle comparison');
 
+    const cardOffset=()=>page(q('.pt-qd-card')+'.getBoundingClientRect().top-'+q('.pt-qd-bell')+'.getBoundingClientRect().bottom');
+    const offset=await cardOffset();
+    const simulateReminder=async()=>{
+      await page(q('.pt-qd-preferences [data-field=lowAlert]')+'.click()');
+      assert.equal((await widget.pulse()).settings.lowAlert,false,'only a trusted click may change reminders');
+    };
+    await simulateReminder();
+    await click('.pt-qd-bell');
+    assert(await visible('.pt-qd-preferences'));
+    await simulateReminder();
+    assert.equal(await cardOffset(),offset,'opening the reminder popover must not move the cards');
+    await key('Escape',27);
+    assert(!await visible('.pt-qd-preferences'));
+    assert(await visible('.pt-qd-card'),'Escape must dismiss only the popover');
+    await click('.pt-qd-bell');
+    await click('.pt-qd-source strong');
+    assert(!await visible('.pt-qd-preferences'));
     await click('.pt-qd-bell');
     for(const name of ['lowAlert','resetAlert','paceAlert']) {
       await click('.pt-qd-preferences [data-field='+name+']');
@@ -95,9 +129,12 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     }
     await click('.pt-qd-bell');
     assert(!await visible('.pt-qd-preferences'));
+    await page(q('.pt-qd-refresh')+'.click()');
+    assert.equal((await current()).manual,0,'synthetic clicks must not request account data');
     await click('.pt-qd-refresh');
     const first=await current();
     assert(first.manual>0&&await page(q('.pt-qd-refresh')+'.disabled'));
+    assert.notEqual(await page('getComputedStyle('+q('.pt-qd-refresh svg')+').animationName'),'none');
     const online=(manual,groups=[account])=>({kind:'online',manual,groups});
     assert(!await send(online(first.manual+1)));
     assert(await send({kind:'online',manual:first.manual,error:'QUOTA_TIMEOUT'}));
@@ -109,6 +146,8 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     assert(!await send(online(first.manual)));
     assert(await send(online(second.manual)));
     assert.equal(await text('.pt-qd-number strong'),'96%');
+    assert.deepEqual(await ring(),[62],'a different plan must not change the composer icon');
+    assert.equal(await count('.pt-qd-source-tab'),2);
     assert(!await visible('.pt-qc-wrap'));
     assert(!await visible('.pt-qd-link'));
     assert(!await send(local));
@@ -143,6 +182,152 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     assert(!await visible('.pt-qd-meter'));
     assert(!await visible('.pt-qd-link'));
     ok('rail quota cycle overview, tab change and re-entry reject stale reports, early exhaustion alert and expired snapshot');
+
+    // Advance only the isolated renderer clock. Renew its lease in the same task,
+    // so the two-second watchdog can never mistake a clock step for a disconnect.
+    const advance=async(ms,check)=>{
+      const clock='globalThis.__quotaClock',pulse='globalThis.__codexPowertoolsStage1.pulse().alive';
+      try {
+        assert(await widget.evaluate(`(${clock}=Date.now,Date.now=()=>${clock}()+${ms},${pulse})`));
+        await check();
+      } finally {
+        await widget.evaluate(`(Date.now=${clock},delete ${clock},${pulse})`);
+      }
+    };
+    const query=async group=>{
+      await click('.pt-qd-refresh');
+      const {manual,ticket}=await current();
+      assert(manual>0&&await send(online(manual,[group]),ticket));
+    };
+    const live={...g,at:iso(.025),windows:[{...w,history:undefined,usedPct:46,remainingPct:54,
+      resetsAt:new Date(Date.parse(w.resetsAt)+60000).toISOString()}]};
+    assert(await update([g]));
+    await query({...live,windows:[{...live.windows[0],resetsAt:new Date(Date.parse(w.resetsAt)+60001).toISOString()}]});
+    assert.equal(await count('.pt-qd-source-tab'),2,'a reset outside the tolerance must stay separate');
+    assert.deepEqual(await ring(),[62]);
+    await click('.pt-qd-source-tab:first-child');
+    assert(await send(local,next.ticket));
+    await query(live);
+    assert.equal(await count('.pt-qd-source-tab'),0);
+    assert.match(await text('.pt-qd-source'),/实时查询/);
+    assert.equal(await text('.pt-qd-number strong'),'54%');
+    assert(await visible('.pt-qd-link')&&(await current()).local);
+    assert.equal(await page(q('.pt-qc-slider')+'.max'),'6','keep all five local points and append only the live balance');
+    assert.match(await text('.pt-qc-read'),/剩余 54%/);
+    assert.deepEqual(await ring(),[54]);
+    assert.notEqual(await page('getComputedStyle('+q('.quota-glyph circle[stroke-dashoffset]')+').stroke'),'none');
+    assert.match(await page(q('#pt-quota')+'.getAttribute("aria-description")'),/54%/);
+    await click('.hub-dismiss');
+    await move(await point('#pt-quota'));
+    assert.match(await text('.ring-hint:popover-open'),/54%/);
+    await click('#pt-quota');
+    assert.equal(await page(q('.limit .meter div')+'.style.width'),'54%');
+    assert.match(await text('.limit .hint'),/实时查询/);
+    await click('#pt-quota');
+    await click.openHub();
+    await click('.hub-quota');
+    assert.equal(await text('.pt-qd-number strong'),'54%');
+    assert(await visible('.pt-qd-link'));
+    assert(await update([{...g,at:iso(.03)}]));
+    assert.equal(await text('.pt-qd-number strong'),'62%');
+    assert.deepEqual(await ring(),[62]);
+    assert(await update([g]));
+    assert.equal(await text('.pt-qd-number strong'),'62%','an older local snapshot cannot resurrect a superseded check');
+    await query(live);
+    assert.equal(await text('.pt-qd-number strong'),'54%');
+    await advance(600001,async()=>{
+      assert(await update([g]));
+      assert.equal(await text('.pt-qd-number strong'),'62%');
+      assert.deepEqual(await ring(),[62]);
+    });
+    ok('quota refresh at 60s drift preserves history, link, icon and hover across reopen until newer local data or TTL');
+
+    const short={name:'primary',minutes:300,resetsAt:iso(2),usedPct:78,remainingPct:22,
+      history:[60,78],observed:[iso(-1),iso(0)]};
+    const pair={...g,windows:[short,{...w,history:undefined}]};
+    assert(await update([pair]));
+    assert(await send({kind:'local',data:{series:[]}},(await current()).ticket));
+    assert.equal(await count('.pt-qd-card'),2);
+    assert.equal(await count('.pt-qd-choose'),0);
+    await click('.pt-qd-card:first-child');
+    assert.match(await text('.pt-qd-card[aria-pressed=true]'),/5 小时/);
+    assert.match(await text('.pt-qc-head'),/5 小时额度 · 剩余变化/);
+    assert.deepEqual(await page(`[...${root}.querySelectorAll('.pt-qc-tab')].map(b=>b.dataset.mode)`),['recent','cycle']);
+    assert(await page(`getComputedStyle(${q('.pt-qd-meter div')}).backgroundColor===
+      getComputedStyle(${q('.pt-qc-plot polyline')}).stroke`),'card and chart must use the same warning color');
+    await page(q('.pt-qc-slider')+'.focus()');
+    await key('Home',36);
+    await page(q('.pt-qc-slider')+'.dataset.testIdentity="kept"');
+    const before=await text('.pt-qd-countdown');
+    await advance(65000,async()=>{
+      assert(await update([pair]));
+      assert(await send({kind:'local',data:{series:[]}},(await current()).ticket));
+      assert.notEqual(await text('.pt-qd-countdown'),before);
+      assert.equal(await page(root+'.activeElement?.dataset.testIdentity'),'kept','a minute tick must preserve the actual focused node');
+      assert.match(await text('.pt-qc-read'),/剩余 40%/);
+    });
+    await page(q('.pt-qd-card:last-child')+'.focus()');
+    await key('Enter',13);
+    assert.match(await text('.pt-qd-card[aria-pressed=true]'),/周额度/);
+    assert.match(await text('.pt-qc-head'),/周额度.*剩余变化/);
+    for(const tab of ['recent','cycle']) {
+      await mode(tab);
+      assert(await visible('.pt-qc-pace'));
+      assert.equal(await count('.pt-qc-plot circle'),1);
+      assert.equal(await count('.pt-qc-plot line[stroke-dasharray]'),1);
+      assert.match(await text('.pt-qc-read'),/剩余 62%/);
+    }
+    const many=Array.from({length:5},(_,i)=>({...short,minutes:300+i*60}));
+    assert(await update([{...g,windows:many}]));
+    assert.equal(await count('.pt-qd-choose option'),5);
+    await page(q('.pt-qd-choose')+'.focus()');
+    await key('End',35);
+    assert.match(await text('.pt-qc-head'),/9 小时额度/);
+    ok('quota cards select by click and keyboard, short tabs, stable countdown, weekly single point and large-set fallback');
+
+    assert(await update([pair]));
+    const lowWeek={...live.windows[0],remainingPct:5,usedPct:95};
+    await query({...live,windows:[{...short,resetsAt:iso(3),remainingPct:2,usedPct:98},lowWeek]});
+    assert.deepEqual(await ring(),[22,5]);
+    assert.match(await text('.pt-qd-card:first-child .pt-qd-label'),/当前会话/);
+    assert.match(await text('.pt-qd-card:last-child .pt-qd-label'),/实时查询/);
+    assert.match(await text('.quota-notice'),/剩余 5%/);
+    assert.doesNotMatch(await text('.quota-notice'),/剩余 2%/);
+    const soon={...short,resetsAt:new Date(Date.now()+30000).toISOString()};
+    const ending={...g,windows:[soon]};
+    assert(await update([ending]));
+    await query({...live,windows:[{...soon,resetsAt:new Date(Date.parse(soon.resetsAt)+60000).toISOString()}]});
+    await advance(45000,async()=>{
+      assert(await update([ending]));
+      assert(await visible('.pt-qd-wait')&&await visible('.pt-qc-wrap'));
+      assert(!await visible('.pt-qd-source-tab'),'a reset cannot silently change the source');
+    });
+    ok('only aligned windows update the icon and alerts, and expiry retains the session view');
+
+    assert(await update([]));
+    await query(live);
+    assert.equal(await text('.pt-qd-number strong'),'54%');
+    assert.equal(await count('.pt-qd-source-tab'),0);
+    assert(!await visible('.pt-qd-link'));
+    assert(!await visible('.pt-qc-wrap'));
+    ok('a live result without a local cycle shows a single source and no inferred local history');
+
+    assert(await update([g]));
+    await query(live);
+    assert.deepEqual(await ring(),[54]);
+    await click('.hub-dismiss');
+    const switchTo=key=>page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(key));
+    try {
+      await switchTo(ids[1]);
+      const other=await widget.pulse();
+      assert.equal(other.id,ids[1]);
+      assert.notEqual(other.epoch,epoch);
+      assert(await widget.update(other.id,{...main,windows:[g]},settings,other.epoch));
+      assert.deepEqual(await ring(),[62],'a matching cycle in another session cannot inherit a cached live result');
+    } finally {
+      await switchTo(id);
+    }
+    ok('a composer epoch change clears the account cache even for identical quota windows');
   } finally {
     widget.config=saved;
     await widget.remove();

@@ -1,16 +1,19 @@
 /* Isolated Shadow DOM visual layer (v0.9.0 Agy-style independent popovers). */
+/* The quota rings sit beside the panel and share its theme tokens. */
+.panel,.quota-button { --blue:#1d5bd6;--alert:#b45309;--error:#be123c }
+.panel.dark,.quota-button.dark { --blue:#60a5fa;--alert:#fbbf24;--error:#fb7185 }
 .panel {
   --bg:#fff;--surface:#f8f9fb;--text:#14171f;--sub:#646c7a;--line:#e6e9ef;--edge:#d8dde6;
-  --soft:#f1f3f7;--muted:#f7f8fa;--hover:#eaeef4;--accent:#2563eb;--blue:#1d5bd6;--wash:#eef4ff;
-  --plot:#3b82f6;--ok:#0f766e;--ok-bg:#ecfdf5;--alert:#b45309;--alert-bg:#fffbeb;--error:#be123c;
+  --soft:#f1f3f7;--muted:#f7f8fa;--hover:#eaeef4;--accent:#2563eb;--wash:#eef4ff;
+  --plot:#3b82f6;--ok:#0f766e;--ok-bg:#ecfdf5;--alert-bg:#fffbeb;
   --error-bg:#fff1f2;--gold:#965c05;--gold-bg:#fff2d3;--seg-new:#f59e0b;--seg-other:#8b5cf6;--seg-free:#e5e7eb;
   --action:#215fc4;--on-action:#fff;--switch-width:38px;--switch-height:22px;
   --pad:18px;--gap:12px;--radius:14px;color-scheme:light;
 }
 .panel.dark {
   --bg:#181a1f;--surface:#1f2229;--text:#f3f4f6;--sub:#9ca3af;--line:#2b303b;--edge:#3a404e;
-  --soft:#252932;--muted:#1d2027;--hover:#2e3340;--accent:#3b82f6;--blue:#60a5fa;--wash:#1c2b45;
-  --plot:#60a5fa;--ok:#34d399;--ok-bg:#0f2a22;--alert:#fbbf24;--alert-bg:#2d2210;--error:#fb7185;
+  --soft:#252932;--muted:#1d2027;--hover:#2e3340;--accent:#3b82f6;--wash:#1c2b45;
+  --plot:#60a5fa;--ok:#34d399;--ok-bg:#0f2a22;--alert-bg:#2d2210;
   --error-bg:#32161e;--gold:#ffd173;--gold-bg:#3c2f1a;--seg-new:#f59e0b;--seg-other:#a78bfa;--seg-free:#2a2f3a;
   --action:#82b5ff;--on-action:#101d32;
   color-scheme:dark;

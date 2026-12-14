@@ -16,18 +16,65 @@ function quotaPace(w,at,now=Date.now()){
 function sameQuotaCycle(resets) {
   return resets.length>0 && Math.max(...resets)-Math.min(...resets)<=1000;
 }
+
+// CLI reset timestamps may be rounded independently of session reports. This
+// tolerance applies only to a live observation, never to local history keys.
+function validQuotaCycle(w,now){
+  const left=Date.parse(w.resetsAt)-now;
+  return Number.isSafeInteger(w.minutes)&&Number.isSafeInteger(w.minutes*60000)&&left>0&&left<=w.minutes*60000;
+}
+function quotaMatch(online,g,w,now){
+  if(!g.id||!validQuotaCycle(w,now))return;
+  const group=online.find(o=>o.id===g.id&&o.plan===g.plan);
+  if(!group)return;
+  const same=v=>v.minutes===w.minutes&&validQuotaCycle(v,now)&&
+    Math.abs(Date.parse(v.resetsAt)-Date.parse(w.resetsAt))<=60000;
+  const choices=group.windows.filter(same);
+  // Prefer a stable slot, and allow a renamed slot only for a unique period.
+  const window=choices.find(v=>v.name===w.name)||
+    (choices.length===1&&g.windows.filter(same).length===1?choices[0]:null);
+  if(window)return {group,window};
+}
+function matchesLocalCycle(online,local,now=Date.now()){
+  return local.some(g=>g.windows.some(w=>quotaMatch(online,g,w,now)));
+}
+function mergeQuotaGroups(online,local,now){
+  // Retain the original reset, slot, history and per-window sample time.
+  // A matching week must not replace a different five-hour period.
+  return local.map(g=>({...g,windows:g.windows.map(w=>{
+    const hit=quotaMatch(online,g,w,now);
+    if(!hit||!(Date.parse(hit.group.at)>Date.parse(g.at)))return w;
+    const {usedPct,remainingPct}=hit.window;
+    return {...w,usedPct,remainingPct,liveAt:hit.group.at,liveBlocked:!!hit.group.blocked,
+      reportedPct:w.remainingPct};
+  })}));
+}
 function createQuotaDesk(){
   let serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false;
   let mode='recent',selected='',displayPrefs=false,signature='',revision=0,timeout;
+  let timers=[],bell,preferences;
   const num=v=>Number(v.toFixed(1)).toString();
   const fmtPct=p=>p>0&&p<.01?'<0.01%':Number(p.toFixed(2))+'%';
   const key=(g,w)=>[g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|');
   const title=w=>w.minutes===10080?tr('周额度'):w.minutes?tr`${period(w.minutes)}额度`:tr('周期未知');
-  const tone=p=>p<=Number(prefs.lowAt)?'#df6556':p<=Math.max(25,Number(prefs.lowAt))?'#c78a23':'#189985';
+  const tone=p=>p<=Number(prefs.lowAt)?'var(--error)':p<=25?'var(--alert)':'var(--blue)';
   const visible=()=>active()&&prefs.quota&&kind==='composer'&&center?.opened()&&!panel.hidden&&!editing&&view==='quota';
   const source=()=>value?.windows||[];
   const canScan=()=>policy.history&&prefs.quotaHistory&&prefs.localStats;
-  const validCycle=w=>w.minutes>0 && Date.parse(w.resetsAt)>Date.now() && Date.parse(w.resetsAt)-Date.now()<=w.minutes*60000;
+  const latest=groups=>Math.max(...groups.map(g=>Date.parse(g.at)).filter(Number.isFinite));
+  function snapshot(){
+    const groups=source(),now=Date.now();
+    if(online&&(online.epoch!==epoch||!prefs.quota||!active()||now>=online.until||latest(groups)>online.at))online=null;
+    if(!online)return {groups};
+    const match=matchesLocalCycle(online.groups,groups,now);
+    // After an aligned check, expiry must not change the chosen account.
+    if(match)online.showRemote=false;
+    const conflict=!match&&groups.some(g=>g.windows.some(w=>validQuotaCycle(w,now)));
+    // Preserve an explicit session selection when its last window expires.
+    const separate=!match&&(!groups.length||online.showRemote);
+    const merged=match?mergeQuotaGroups(online.groups,groups,now):groups;
+    return {groups:merged,separate,conflict,until:online.until};
+  }
   const tag=(parent,cls,text,type='span')=>element(parent,type,'pt-qd-'+cls,text);
   const errors={QUOTA_CLI:tr('无法核实官方 CLI 或默认配置目录，已保留本地额度'),QUOTA_EMPTY:tr('默认账号没有返回额度窗口'),
     QUOTA_TIMEOUT:tr('额度查询超时'),QUOTA_BUSY:tr('请稍等几秒再刷新'),QUOTA_PROTOCOL:tr('无法识别额度数据'),
@@ -36,7 +83,8 @@ function createQuotaDesk(){
     if(!ticket)return;
     clearTimeout(timeout);
     ticket=manual=0;binding=-1;pending=remote=failed=displayPrefs=false;
-    online=local=null;mode='recent';signature=selected=problem='';
+    local=null;mode='recent';signature=selected=problem='';
+    timers=[];bell=preferences=null;
     limits.replaceChildren();
   }
   function request(){
@@ -49,14 +97,22 @@ function createQuotaDesk(){
       clearTimeout(timeout);
       pending=false;
       if(r.groups?.length){
-        online=r.groups;remote=true;problem=selected='';mode='recent';
+        const at=latest(r.groups),now=Date.now();
+        if(Number.isFinite(at)&&at<=now+60000){
+          online={groups:r.groups,at,epoch,until:Math.min(now,at)+600000,showRemote:true};
+          problem='';
+        }else problem=errors.QUOTA_PROTOCOL;
       }else problem=errors[r.error]||errors.QUOTA_UNAVAILABLE;
-    } else if(r?.kind==='local'&&canScan()&&!remote){
-      if(!r.error&&r.data) local=r.data;
+      drawQuotas();
+    }else if(r?.kind==='local'&&canScan()&&!remote){
+      // The reader repeats the bounded scan every minute, often unchanged.
+      if(!r.error&&r.data&&JSON.stringify(local)!==JSON.stringify(r.data)){
+        local=r.data;
+        revision++;
+      }
       failed=!!r.error;
-    } else return false;
-    revision++;
-    render();
+      render();
+    }else return false;
     return true;
   }
   function button(parent,cls,text,callback){
@@ -80,6 +136,8 @@ function createQuotaDesk(){
       pending=false;problem=errors.QUOTA_TIMEOUT;render();
     },24000);
   }
+  const canEdit=(e,node)=>e.isTrusted&&displayPrefs&&visible()&&!options.blocked&&
+    !node.disabled&&preferences?.contains(node)&&node.checkVisibility();
   function optionRow(parent,k,name){
     const label=tag(parent,'option',null,'label');
     const control=element(label,'input');
@@ -87,13 +145,15 @@ function createQuotaDesk(){
     control.setAttribute('role','switch');control.dataset.field=k;
     element(label,'span',null,name);
     control.onchange=e=>{
-      if(!e.isTrusted||options.blocked||!visible()){control.checked=!!prefs[k];return;}
+      if(!canEdit(e,control)){control.checked=!!prefs[k];return;}
       prefs[k]=control.checked;changed();
     };
     return label;
   }
   function reminders(parent){
     const block=tag(parent,'preferences',null,'div');
+    // Cancel synthetic label activation before it produces a trusted change.
+    block.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
     const low=tag(block,'low',null,'div');
     optionRow(low,'lowAlert',tr('低额度提醒'));
     const select=element(low,'select');
@@ -101,16 +161,36 @@ function createQuotaDesk(){
     for(const v of options.choices.lowAt)element(select,'option',null,tr`剩余 ≤ ${v}%`).value=v;
     select.value=prefs.lowAt;select.disabled=!!options.blocked;
     select.onchange=e=>{
-      if(!e.isTrusted||options.blocked||!options.choices.lowAt.includes(select.value)||!visible())return;
+      if(!canEdit(e,select)||!options.choices.lowAt.includes(select.value)){select.value=prefs.lowAt;return;}
       prefs.lowAt=select.value;changed();
     };
     optionRow(block,'resetAlert',tr('到达重置时间'));
     optionRow(block,'paceAlert',tr('周额度预计提前耗尽'));
-    tag(block,'small',tr('按本会话上报判断，同一周期每类提醒一次，仅在当前窗口显示。'),'div');
+    tag(block,'small',tr('按当前会话和同周期查询结果判断，每类提醒每周期仅在本窗口显示一次。'),'div');
+    block.id='pt-qd-alerts';
+    block.setAttribute('role','group');
+    block.setAttribute('aria-label',tr('提醒'));
+    block.hidden=!displayPrefs;
+    return block;
+  }
+  function toggleReminders(open){
+    displayPrefs=open;
+    preferences.hidden=!open;
+    bell.setAttribute('aria-expanded',String(open));
+  }
+  function dismiss(e){
+    if(!displayPrefs||!e.isTrusted)return false;
+    if(e.type==='pointerdown'){
+      const path=e.composedPath();
+      if(path.includes(bell)||path.includes(preferences))return false;
+    }
+    toggleReminders(false);
+    if(e.key==='Escape')bell.focus({preventScroll:true});
+    return true;
   }
   function alert(g,w,label,messages,state){
-    if(!prefs.paceAlert||state.pace||g.blocked||w.remainingPct<=Number(prefs.lowAt)&&prefs.lowAlert)return;
-    const pace=quotaPace(w,g.at);
+    if(!prefs.paceAlert||state.pace||(w.liveBlocked??g.blocked)||w.remainingPct<=Number(prefs.lowAt)&&prefs.lowAlert)return;
+    const pace=quotaPace(w,w.liveAt||g.at);
     if(!pace?.fast||pace.delta>-5)return;
     messages.push(tr`${label} 按本轮均速，预计提前 ${duration((pace.days-pace.forecast)*86400000)} 耗尽`);
     state.pace=true;
@@ -121,8 +201,7 @@ function createQuotaDesk(){
     if(h)return h+tr(' 小时')+(m?' '+m+tr(' 分钟'):'');
     return n+tr(' 分钟');
   }
-  // Only a same-slot, same-plan and same-reset local series is comparable.
-  // A separate, explicitly requested default account is never joined to logs.
+  // Device history can add chart samples, never replace a card or trigger an alert.
   function observation(g,w){
     const reset=Date.parse(w.resetsAt),start=reset-w.minutes*60000;
     const series=!remote&&canScan()&&local?.series?.find(s=>key(s,s)===key(g,w));
@@ -136,90 +215,130 @@ function createQuotaDesk(){
     for(const p of series?.points||[])add(p.at,p.remainingPct);
     if(w.observed?.length&&w.observed.length===w.history?.length)
       w.observed.forEach((t,i)=>add(t,Math.max(0,100-w.history[i])));
-    add(g.at,w.remainingPct);
+    add(g.at,w.reportedPct??w.remainingPct);
+    if(w.liveAt)add(w.liveAt,w.remainingPct);
     const points=[...byTime.entries()].sort((a,b)=>a[0]-b[0]).map(pair=>pair[1]);
-    // Cross-session observations cannot prove account identity. Keep them
-    // confined to the chart. The card, icon and alerts share a single source.
-    return {g,w,points,previous:series?.previous||[],at:g.at,expired:reset<=Date.now(),key:key(g,w)};
+    return {g,w,points,aggregated:!!series,previous:series?.previous||[],at:w.liveAt||g.at,
+      expired:reset<=Date.now(),key:key(g,w)};
   }
-  function stat(parent,label,value){
-    const block=tag(parent,'stat',null,'div');
-    element(block,'span',null,label);element(block,'strong',null,value);
+  function updateTimers(now){
+    for(const update of timers)update(now);
   }
-  function card(parent,item,distinguish){
+  function timedText(node,format){
+    timers.push(now=>{
+      const text=format(now);
+      if(node.textContent!==text)node.textContent=text;
+    });
+  }
+  function age(at,now){
+    const minutes=Math.floor((now-Date.parse(at))/60000);
+    if(minutes<0||minutes>=60)return stamp(at);
+    return minutes?tr`${minutes} 分钟前`:tr('刚刚');
+  }
+  function shortStatus(w,g){
+    const at=Date.parse(w.liveAt||g.at);
+    const since=Math.max(at-7200000,Date.parse(w.resetsAt)-w.minutes*60000);
+    const seen=w.observed||[],history=w.history||[];
+    const i=seen.length===history.length?seen.findIndex(t=>Date.parse(t)>=since&&Date.parse(t)<at):-1;
+    const start=i>=0?Date.parse(seen[i]):Date.parse(g.at);
+    const before=i>=0?Math.max(0,100-history[i]):w.reportedPct;
+    if(start>=since&&at>start&&before>=w.remainingPct)
+      return tr`近 ${duration(at-start)} 消耗 ${fmtPct(before-w.remainingPct)}`;
+    return (w.liveAt||remote?tr('实时查询'):tr('上报时间'))+' '+stamp(w.liveAt||g.at);
+  }
+  function card(parent,item,{distinguish,selectable,pressed,mixed}){
     const {w,g,at,expired}=item,rem=w.remainingPct;
     const reset=Date.parse(w.resetsAt),seen=Date.parse(at);
-    const pace=g.blocked?null:quotaPace(w,at);
-    const old=!Number.isFinite(seen)||Date.now()-seen>1800000||seen>Date.now()+60000;
-    const box=tag(parent,'card',null,'article');
-    const left=tag(box,'main',null,'div'),head=tag(left,'label',null,'div');
+    const blocked=w.liveBlocked??g.blocked;
+    const pace=blocked?null:quotaPace(w,at);
+    const box=selectable?button(parent,'card',null,()=>chooseWindow(item)):tag(parent,'card',null,'article');
+    if(selectable){
+      box.setAttribute('aria-pressed',String(pressed));
+      box.setAttribute('aria-controls','pt-qd-trend');
+    }
+    const head=tag(box,'label');
     const label=title(w)+(w.minutes===10080?tr(' · 7 天'):'')+(distinguish?' · '+w.name:'');
     element(head,'strong',null,label);
-    const badge=(text,tone)=>{tag(head,'badge',text).dataset.tone=tone;};
+    if(mixed&&!expired){
+      const source=tag(head,'small');
+      timedText(source,now=>(w.liveAt?tr('实时查询'):tr('当前会话'))+' · '+age(at,now));
+    }
+    const badge=tag(head,'badge');
     if(expired){
-      badge(tr('已过期'),'muted');
-      tag(left,'wait',tr('已到重置时间，等待新上报'),'div');
-      tag(left,'small',tr`上次剩余 ${fmtPct(rem)}`+' · '+stamp(at));
-      const meta=tag(box,'meta',null,'div');stat(meta,tr('原重置时间'),stamp(w.resetsAt));
+      badge.textContent=tr('已过期');
+      tag(box,'wait',tr('已到重置时间，等待新上报'));
+      tag(box,'small',tr`上次剩余 ${fmtPct(rem)}`+' · '+stamp(at));
+      tag(box,'meta',tr('原重置时间')+' '+stamp(w.resetsAt));
       return;
     }
-    if(g.blocked)badge(tr('常规使用受限'),'bad');
-    else if(old)badge(tr('较早快照'),'muted');
-    else if(!rem)badge(tr('额度用尽'),'bad');
-    else if(rem<=Number(prefs.lowAt))badge(tr('额度偏低'),'bad');
-    else if(pace?.early)badge(tr('周期刚开始'),'muted');
-    else if(pace?.final)badge(tr('最后一天'),'muted');
-    else if(pace&&rem===100)badge(tr('尚未消耗'),'ok');
-    else if(pace)badge(pace.delta<=-5?tr('消耗偏快'):pace.delta>=5?tr('节奏宽裕'):tr('接近匀速'),
-      pace.delta<=-5?'warn':pace.delta>=5?'ok':'muted');
-    else if(rem<=25)badge(tr('余量较少'),'warn');
-    const numRow=tag(left,'number',null,'div');
+    const status=blocked?[tr('常规使用受限'),'bad']:!rem?[tr('额度用尽'),'bad']:
+      rem<=Number(prefs.lowAt)?[tr('额度偏低'),'bad']:pace?.early?[tr('周期刚开始')]:
+      pace?.final?[tr('最后一天')]:pace&&rem===100?[tr('尚未消耗'),'ok']:
+      pace?pace.delta<=-5?[tr('消耗偏快'),'warn']:pace.delta>=5?[tr('节奏宽裕'),'ok']:[tr('接近匀速')]:
+      rem<=25?[tr('余量较少'),'warn']:selectable&&pressed?[tr('查看中')]:[];
+    const numRow=tag(box,'number');
     element(numRow,'span',null,tr('剩余 '));
     element(numRow,'strong',null,fmtPct(rem));
     tag(numRow,'used',tr`已用 ${fmtPct(w.usedPct)}`);
-    const m=tag(left,'meter',null,'div');
+    const m=tag(box,'meter');
     m.setAttribute('role','meter');m.setAttribute('aria-label',tr`${title(w)}剩余`);
     m.setAttribute('aria-valuemin','0');m.setAttribute('aria-valuemax','100');m.setAttribute('aria-valuenow',String(rem));
-    const bar=element(m,'div');bar.style.width=rem+'%';bar.style.background=old?'var(--sub)':tone(rem);
-    const legend=tag(left,'legend',null,'div');
-    if(pace&&!old&&!pace.early&&rem<100){
+    const bar=element(m,'div');bar.style.width=rem+'%';bar.style.background=tone(rem);
+    const meta=tag(box,'meta');
+    if(Number.isFinite(reset)){
+      timedText(tag(meta,'countdown'),now=>tr('距重置')+' '+duration(reset-now));
+      tag(meta,'reset',tr('重置时间')+' '+stamp(w.resetsAt));
+    }else tag(meta,'reset',tr('重置时间未知'));
+    const note=tag(box,'forecast');
+    const numbers=tag(note,'legend');
+    if(pace&&!pace.early&&rem<100){
       const tick=element(m,'i');tick.style.left=pace.expected+'%';
       tick.title=tr`按上报时刻计算的匀速参考剩余 ${num(pace.expected)}%`;
-      tag(legend,'target',tr`匀速参考 ${num(pace.expected)}%`);
       const d=Number(pace.delta.toFixed(1));
-      element(legend,'span',null,d?(d>0?tr`比参考多 ${Math.abs(d)} 个百分点`:tr`比参考少 ${Math.abs(d)} 个百分点`):tr('与参考持平'));
-    }else tag(legend,'small',old?tr('仅供参考，请获取新上报'):g.blocked?tr('服务端报告常规使用受限'):prefs.lowAlert?tr`低额提醒阈值 ${prefs.lowAt}%`:tr('低额度提醒已关闭'));
-    const right=tag(box,'meta',null,'div');
-    if(Number.isFinite(reset)){
-      stat(right,tr('距重置'),duration(reset-Date.now()));
-      stat(right,tr('重置时间'),stamp(w.resetsAt));
-    }else stat(right,tr('重置时间'),tr('暂未上报'));
-    if(pace?.budget!=null&&rem>0)stat(right,tr('余下时间平均每天可用'),num(pace.budget)+tr(' 个百分点'));
-    else if(!Number.isFinite(reset)||!pace||old)stat(right,remote?tr('默认账号查询于'):tr('上报时间'),stamp(at));
-    if(pace?.forecast!=null){
-      const note=tag(box,'forecast',null,'div');
-      element(note,'span',null,tr`截至上报，平均每天用掉 ${num(pace.rate)} 个百分点`);
-      const result=element(note,'strong',null,pace.fast?tr`按此速度，预计仅够用 ${duration(pace.forecast*86400000)}`:tr('按此速度，预计可用到重置'));
-      if(pace.fast)result.dataset.fast='true';
-      note.title=tr('按本周期已用比例和已过时间估算。任务强度变化会影响结果。');
+      const lead=tag(numbers,'target',d>0?tr`领先匀速 +${d}%`:d<0?tr`落后匀速 ${d}%`:tr('与参考持平'));
+      lead.title=tick.title;
+      if(pace.budget!=null&&rem>0)tag(numbers,'budget',tr`剩余日均可用 ${num(pace.budget)}%`);
+      if(pace.forecast!=null){
+        tag(numbers,'rate',tr`当前日均消耗 ${num(pace.rate)}%`);
+        const result=element(note,'strong',null,pace.fast?tr`按此速度，预计仅够用 ${duration(pace.forecast*86400000)}`:tr('按此速度，预计可用到重置'));
+        if(pace.fast)result.dataset.fast='true';
+      }
+      note.title=tr('均以整周额度为基准。领先或落后表示上报时剩余比例与匀速参考的百分点差。日均消耗按已过时间计算，日均可用按剩余时间计算。');
+    }else{
+      tag(numbers,'recent',blocked?tr('服务端报告常规使用受限'):shortStatus(w,g));
+      if(!remote)tag(numbers,'threshold',prefs.lowAlert?tr`低额提醒阈值 ${prefs.lowAt}%`:tr('低额度提醒已关闭'));
     }
+    const stale=tag(box,'stale',tr('仅供参考，请获取新上报'));
+    let wasOld;
+    timers.push(now=>{
+      const old=!Number.isFinite(seen)||now-seen>1800000||seen>now+60000;
+      if(wasOld===old)return;
+      wasOld=old;
+      const [text,tint]=old&&!blocked?[tr('较早快照')]:status;
+      badge.hidden=!text;badge.textContent=text||'';badge.dataset.tone=tint||'muted';
+      note.hidden=old;stale.hidden=!old;
+      const tick=m.querySelector('i');
+      if(tick)tick.hidden=old;
+    });
   }
-  function rebuild(){
-    if(!visible())return;
-    signature='';
-    render();
+  function chooseWindow(item){
+    if(item.key===selected)return;
+    selected=item.key;mode='recent';render();
   }
-  function render(){
+  function render(state=snapshot()){
     if(!visible())return;
     if(binding!==epoch){close();binding=epoch;ticket=++serial;}
-    const data=remote?online:source();
-    const now=Date.now(), sig=JSON.stringify([ticket,manual,pending,remote,problem,revision,displayPrefs,selected,mode,
-      prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,prefs.quotaHistory,prefs.localStats,
-      Math.floor(now/60000),data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
-    if(sig===signature&&limits.childElementCount)return;
+    remote=!!state.separate;
+    const data=remote?online.groups:state.groups;
+    const now=Date.now(),valid=w=>validQuotaCycle(w,now);
+    const sig=JSON.stringify([ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
+      prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,
+      data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
+    if(sig===signature&&limits.childElementCount)return updateTimers(now);
     signature=sig;
+    timers=[];
     const savedScroll=panel.scrollTop,focus=root.activeElement;
-    const all=()=>[...limits.querySelectorAll('button,input,select')];
+    const all=()=>[...limits.querySelectorAll('button,input,select,[tabindex]')];
     const pos=focus&&limits.contains(focus)?all().indexOf(focus):-1;
     const chartBefore=limits.querySelector('.pt-qd-chart');
     const expanded=new Set([...limits.querySelectorAll('.pt-qc-interval[aria-expanded=true]')].map(b=>b.dataset.period));
@@ -234,26 +353,42 @@ function createQuotaDesk(){
     const groups=[...new Set(entries.map(x=>x.g))];
     const desc=g=>[(g.id==='codex'?'Codex':g.id)||tr('账号额度'),g.plan?.toUpperCase()].filter(Boolean).join(' · ');
     element(origin,'strong',null,groups.length===1?desc(groups[0]):tr('账号额度'));
+    const live=entries.some(x=>x.w.liveAt);
+    const mixed=live&&entries.some(x=>!x.w.liveAt&&!x.expired);
     const asOf=entries.map(x=>x.at).filter(Boolean).sort().at(-1);
-    const label=remote?tr('默认账号查询'):tr('当前会话上报');
-    if(asOf)tag(origin,'small',label+' · '+stamp(asOf));
-    const bell=button(tools,'bell',prefs.lowAlert||prefs.resetAlert||prefs.paceAlert?tr('提醒已开'):tr('提醒'),()=>{
-      displayPrefs=!displayPrefs;render();limits.querySelector('.pt-qd-bell')?.focus({preventScroll:true});
-    });
+    if(asOf){
+      const label=remote?tr('CLI 默认账号'):live?tr('实时查询'):tr('当前会话');
+      const updated=tag(origin,'updated');
+      if(live||remote)updated.dataset.live='true';
+      updated.title=label+' · '+stamp(asOf);
+      timedText(updated,now=>label+' · '+age(asOf,now));
+    }
+    bell=button(tools,'bell',tr('提醒'),()=>toggleReminders(!displayPrefs));
     bell.setAttribute('aria-expanded',String(displayPrefs));
+    bell.setAttribute('aria-controls','pt-qd-alerts');
+    if(prefs.lowAlert||prefs.resetAlert||prefs.paceAlert){
+      bell.dataset.on='true';
+      bell.setAttribute('aria-label',tr('提醒已开'));
+    }
     symbol(bell,'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0');
+    preferences=reminders(tools);
     const update=button(tools,'refresh',pending?tr('正在查询…'):tr('刷新额度'),refresh);
     update.title=tr('用本机官方 Codex 查询默认账号，不会发送会话内容');
     update.disabled=pending;
+    update.setAttribute('aria-busy',String(pending));
     symbol(update,'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6');
-    if(displayPrefs)reminders(fragment);
-    if(online){
-      const tabs=tag(fragment,'switch',null,'div');
-      for(const [on,name] of [[false,tr('本地上报')],[true,tr('默认账号查询')]]){
-        const b=button(tabs,'source-tab',name,()=>{remote=on;selected='';mode='recent';rebuild();});
+    if(state.conflict){
+      const row=tag(fragment,'conflict',null,'div');
+      const tabs=tag(row,'switch',null,'div');
+      navigateButtons(tabs,tr('额度来源'));
+      for(const [on,name] of [[false,tr('当前会话')],[true,tr('CLI 默认账号')]]){
+        const b=button(tabs,'source-tab',name,()=>{
+          if(!online||remote===on)return;
+          online.showRemote=on;selected='';mode='recent';render();
+        });
         b.setAttribute('aria-pressed',String(remote===on));
       }
-      if(remote)tag(fragment,'small',tr('官方 Codex 默认账号可能与当前会话不同。查询结果单独展示，不与本机记录合并。'),'div');
+      tag(row,'small',tr('CLI 默认账号与当前会话的额度周期或套餐不一致，已分开展示。'));
     }
     if(problem||failed&&!remote){
       tag(fragment,'problem',problem?tr`${problem}，已保留之前的数据。`:tr('本机历史读取失败，已保留现有上报。'),'div').setAttribute('role','status');
@@ -263,51 +398,63 @@ function createQuotaDesk(){
       element(empty,'strong',null,tr('暂未收到额度窗口数据'));
       element(empty,'span',null,tr('可刷新默认账号额度，或等待当前会话下一次上报。'));
     }
-    for(const g of groups){
-      const list=entries.filter(x=>x.g===g);
-      if(groups.length>1)tag(fragment,'group',desc(g)+' · '+stamp(g.at),'strong');
+    const item=entries.find(x=>x.key===selected)||entries[0];
+    const dropdown=!remote&&entries.length>4;
+    if(dropdown){
+      const choose=tag(fragment,'choose',null,'select');
+      choose.setAttribute('aria-label',tr('查看哪个额度窗口'));
+      for(const [i,e] of entries.entries()){
+        const name=(groups.length>1?desc(e.g)+' · ':'')+title(e.w)+
+          (entries.some(x=>x!==e&&x.g===e.g&&x.w.minutes===e.w.minutes)?' · '+e.w.name:'');
+        const o=element(choose,'option',null,name);o.value=String(i);o.selected=e===item;
+      }
+      choose.onchange=e=>{if(e.isTrusted&&visible()&&entries[choose.selectedIndex])chooseWindow(entries[choose.selectedIndex]);};
+    }
+    for(const g of dropdown?[item.g]:groups){
+      const list=dropdown?[item]:entries.filter(x=>x.g===g);
+      if(groups.length>1&&!dropdown)tag(fragment,'group',desc(g),'strong');
       const grid=tag(fragment,'grid',null,'div');
       if(list.length>1)grid.dataset.pair='true';
-      for(const e of list)card(grid,e,list.some(x=>x!==e&&x.w.minutes===e.w.minutes));
+      for(const e of list)card(grid,e,{distinguish:list.some(x=>x!==e&&x.w.minutes===e.w.minutes),
+        selectable:!remote&&!dropdown,pressed:e===item,mixed});
     }
-    if(entries.length&&!remote){
-      const item=entries.find(x=>x.key===selected) || entries[0];
-      const eligible=canScan()&&source().some(g=>g.windows.some(validCycle));
-      const context=tag(fragment,'context',null,'div');
-      if(entries.length>1){
-        const choose=tag(context,'choose',null,'select');
-        choose.setAttribute('aria-label',tr('查看哪个额度窗口'));
-        for(const [i,e] of entries.entries()){
-          const name=(groups.length>1?desc(e.g)+' · ':'')+title(e.w)+
-            (entries.some(x=>x!==e&&x.g===e.g&&x.w.minutes===e.w.minutes)?' · '+e.w.name:'');
-          const o=element(choose,'option',null,name);o.value=String(i);o.selected=e===item;
-        }
-        choose.onchange=()=>{selected=entries[Number(choose.value)].key;rebuild();};
+    if(remote&&!state.conflict){
+      tag(fragment,'small',tr('当前会话还没有有效的额度上报，收到上报后将显示趋势。'),'div');
+    }
+    if(item&&!remote){
+      const eligible=canScan()&&!!item.g.id&&valid(item.w)&&(!local||item.aggregated);
+      const summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):
+        tr('本机同周期汇总');
+      const status=tag(fragment,'scope',summary+(eligible?' ⓘ':''));
+      if(eligible){
+        status.tabIndex=0;
+        const tip=tag(status,'info',tr('仅按限制类型、套餐、周期和重置时刻匹配。共享电脑上可能包含不同账号，可在设置 → 功能关闭本机历史。'));
+        tip.id='pt-qd-summary-help';
+        tip.setAttribute('role','tooltip');
+        status.setAttribute('aria-describedby',tip.id);
       }
-      const status=!eligible||!validCycle(item.w)?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):
-        tr('趋势汇总本机同周期记录 · 未核验账号归属');
-      const sub=tag(context,'small',status);
-      sub.title=tr('仅按限制类型、套餐、周期和重置时刻匹配。共享电脑上可能包含不同账号，可在设置 → 功能关闭本机历史。');
       const chart=tag(fragment,'chart',null,'div');
+      chart.id='pt-qd-trend';
       chart.dataset.scope=JSON.stringify([item.key,mode]);
-      if(item.w.remainingPct<=Number(prefs.lowAt))chart.style.setProperty('--pt-qc-ink','var(--error)');
+      chart.style.setProperty('--pt-qc-ink',tone(item.w.remainingPct));
       const history=item.w.history;
       chart.dataset.samples=String(item.points.length>1?item.points.length:history?.length||item.points.length);
-      renderQuotaChart(chart,{...item.w,at:item.at,points:item.points,previous:item.previous,expired:item.expired,
-        limited:!!local?.limited||failed,loading:eligible&&!local&&!failed,mode,onMode:next=>{mode=next;rebuild();}});
+      renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,points:item.points,previous:item.previous,expired:item.expired,
+        limited:eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,onMode:next=>{mode=next;render();}});
       if(chartBefore?.dataset.scope===chart.dataset.scope){
         for(const b of chart.querySelectorAll('button.pt-qc-interval'))
           if(expanded.has(b.dataset.period))b.click();
       }
       if(prefs.localStats){
-        const cycles=entries.filter(e=>e.w.minutes===10080&&validCycle(e.w)).map(e=>Date.parse(e.w.resetsAt));
+        const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt));
         const unique=sameQuotaCycle(cycles);
         const foot=tag(fragment,'foot',null,'div');
-        tag(foot,'small',unique?tr('本机所有对话的 Token 用量仅供对照，无法分摊账号额度。'):
+        tag(foot,'small',unique?(policy.history?tr('本周期本机 Token 用量对照'):tr('本周期当前会话 Token 用量对照')):
           cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
         if(unique)button(foot,'link',tr('查看本轮用量 ›'),()=>center.cycle());
       }
     }
+    updateTimers(now);
     limits.append(fragment);
     const next=pos>=0?all()[pos]:null;
     if(next?.tagName===focus?.tagName&&next&&next.className===focus.className){
@@ -316,5 +463,5 @@ function createQuotaDesk(){
     }
     panel.scrollTop=savedScroll;
   }
-  return {request,deliver,render,close,tone,alert};
+  return {request,deliver,snapshot,render,close,tone,alert,dismiss};
 }

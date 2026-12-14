@@ -106,8 +106,8 @@ function createPanelUI() {
 
   const quotaGlyph=quotaButton.querySelector('.quota-glyph');
   let lastQuotaSig='';
-  const drawQuotaRing=()=>{ if (typeof renderQuotaRingSvg==='function') lastQuotaSig=renderQuotaRingSvg(quotaGlyph,value,lastQuotaSig); };
-  const enhanceQuotas=()=>{ if (!panel.hidden && !editing && view==='quota' && typeof enhanceQuotaPopover==='function') enhanceQuotaPopover(limits,value); };
+  const drawQuotaRing=groups=>{ if (typeof renderQuotaRingSvg==='function') lastQuotaSig=renderQuotaRingSvg(quotaGlyph,groups,lastQuotaSig); };
+  const enhanceQuotas=groups=>{ if (!panel.hidden && !editing && view==='quota' && typeof enhanceQuotaPopover==='function') enhanceQuotaPopover(limits,groups); };
 
   settingsHeader.querySelector('strong').remove();
   brand(settingsHeader,tr('DexGraft 设置'));
@@ -306,12 +306,11 @@ function createPanelUI() {
   const detectTheme=()=>{
     const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
     const dark=rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
-    for (const el of [panel,hover,sideTip,notice]) el?.classList.toggle('dark',!!dark);
+    for (const el of [panel,hover,sideTip,notice,quotaButton]) el?.classList.toggle('dark',!!dark);
   };
   icon(refresh,'refresh'); icon(remove,'remove');
   function render(overview,ctx,model,title) {
     detectTheme();
-    drawQuotaRing();
     const res=speedLabel.textContent && speedLabel.textContent!=='—'?(speedButton.classList.contains('estimating')?'≈88.8 tok/s':'88.8 tok/s'):'';
     if (res) speedLabel.dataset.reserve=measureText.dataset.reserve=res;
     else { delete speedLabel.dataset.reserve; delete measureText.dataset.reserve; }
@@ -340,7 +339,6 @@ function createPanelUI() {
     context.render(overview && !editing && !center?.opened(),ctx,model);
     foot.hidden=!center || !(prefs.localStats || prefs.modelCache);
 
-    enhanceQuotas();
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
@@ -355,5 +353,5 @@ function createPanelUI() {
       if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
     };
   }
-  return {contextHint:context.preview,contextScope:context.scope,dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,enhanceQuotas,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
 }

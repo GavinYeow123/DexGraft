@@ -57,3 +57,41 @@ test('the weekly usage link accepts a one-second spread but never chains unrelat
   assert(!same([now,now+1000,now+2000]));
   assert(!same([]));
 });
+
+const {matchesLocalCycle,mergeQuotaGroups}=runInNewContext(source+'\n;({matchesLocalCycle,mergeQuotaGroups})');
+const bucket=(windows,overrides={})=>({id:'codex',plan:'plus',at:iso(now-1000),windows,...overrides});
+const week={...row(50),name:'secondary',usedPct:50};
+test('live alignment requires the same product, plan and active period with at most a minute of drift',()=>{
+  const local=[bucket([week])],end=Date.parse(week.resetsAt);
+  const matches=(change,group)=>matchesLocalCycle([bucket([{...week,...change}],group)],local,now);
+  for(const ms of [-60000,0,60000])assert(matches({resetsAt:iso(end+ms)}));
+  for(const ms of [-60001,60001])assert(!matches({resetsAt:iso(end+ms)}));
+  for(const override of [{id:'other'},{id:null},{plan:null},{plan:'pro'}])assert(!matches({},override));
+  assert(!matchesLocalCycle(local,[],now));
+  assert(!matches({minutes:10079}));
+  for(const change of [{minutes:0},{minutes:null},{resetsAt:null},{resetsAt:iso(now)},{resetsAt:iso(now+8*day)}]){
+    const invalid=[bucket([{...week,...change}])];
+    assert(!matchesLocalCycle(invalid,invalid,now));
+  }
+});
+test('only aligned newer observations change a balance, retaining the session cycle and its history',()=>{
+  const short={name:'primary',minutes:300,remainingPct:74,usedPct:26,resetsAt:iso(now+3600000)};
+  const weekly={...week,history:[30,50],observed:[iso(now-5000),iso(now-1000)]};
+  const local=[bucket([short,weekly])],before=JSON.stringify(local);
+  const other={...short,resetsAt:iso(now+7200000),remainingPct:5,usedPct:95};
+  const live={...week,name:'primary',remainingPct:12,usedPct:88,resetsAt:iso(Date.parse(week.resetsAt)+60000)};
+  const groups=at=>[bucket([other,live],{at,blocked:true})];
+  const query=groups(iso(now));
+  assert(matchesLocalCycle(query,local,now));
+  const [first,second]=mergeQuotaGroups(query,local,now)[0].windows;
+  assert.deepEqual(first,short);
+  assert.equal(second.liveAt,iso(now));
+  assert.equal(second.liveBlocked,true);
+  assert.equal(second.reportedPct,50);
+  assert.equal(second.remainingPct,12);
+  assert.equal(second.usedPct,88);
+  for(const k of ['resetsAt','minutes','name','history','observed'])assert.deepEqual(second[k],weekly[k]);
+  assert.equal(JSON.stringify(local),before);
+  for(const at of [iso(now-1000),iso(now-2000)])
+    assert.equal(JSON.stringify(mergeQuotaGroups(groups(at),local,now)),before);
+});
