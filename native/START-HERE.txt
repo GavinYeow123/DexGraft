@@ -1,17 +1,18 @@
-DexGraft   /   Windows x64   /   v1.0.0   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.1.0   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.12，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+原生文件版本为 0.15.0.13，适配器为 0.16.0。
+为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
 增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
 请仅在可信设备上使用。停止统计不能关闭端口，必须完全退出官方客户端及托盘。
 本地会话日志可能含对话正文，统计可能跨账号。请先阅读 PRIVACY.md。
-首次增强启动时功能默认开启，无需逐项选择。可在 DexGraft 设置中逐项关闭。
+首次增强启动时统计默认开启。可在 DexGraft 设置中逐项关闭。「趣味思考」默认关闭。
 「功能」可暂停统计。「隐私与数据」可关闭上下文分析、跨会话读取及按需联网更新单价和汇率。
 概览缓存默认保存 7 天，可改为仅内存、1 天或 30 天，也可手动清除。增量刷新不延期。
 如不使用增强模式，可从官方入口或 Maintenance.exe 的「普通启动」进入。
@@ -28,13 +29,19 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 维护中心若显示「更新后未连接」，也可在完全退出 Codex 后直接点「恢复增强」。
 新安装根据系统语言显示中文或英文。原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。
 
+查看统计
+点输入框左侧的速度读数，查看本轮和会话累计运行时间。轮间空闲与子智能体独立耗时不计入。
+点模型选择器旁的账号额度环，再点「查看额度详情」。空间不足时也可以从侧栏进入。
+周额度和 5 小时额度都默认显示本周期。官方消耗分析在默认浏览器中打开，使用浏览器登录账号。
+概览可在热力图与每日构成之间切换。多账号共用目录时，本机数据与官方分析可能不同。
+
 在线更新
 已发布的 beta.2 和更早版本须先手动升级一次。安装版使用完整安装器，支持范围见下文。
 便携版在旧版「设置 → 维护」导出普通偏好，先还原受管理的入口。完成任务并完全退出后，
 将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
 请保留旧目录，不要合并或覆盖。
 
-在「设置 → 关于与更新」检查产品版本。公开版 beta.3 和 beta.5 均可在线获取 v1.0.0 完整包。
+在「设置 → 关于与更新」检查产品版本。v1.0.0、公开版 beta.3 和 beta.5 均可在线获取 v1.1.0 完整包。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
 自动检查默认开启，通常每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 安装版与便携版按兼容性获取适配器增量包或各自的完整包。程序用内置公钥核对清单签名，
@@ -42,25 +49,27 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 选「下次启动安装」后可继续工作。等任务结束，完全退出客户端及托盘，再从增强入口启动。
 自动安装限同一主版本的自动下载。在线升级保留本机数据和一份上一版程序。
 有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
+如配置过「趣味思考」，回退前请先导出普通偏好，再恢复该组默认值并等候保存完成。
+旧版维护工具可能无法识别该偏好文件。自定义短句会随偏好导出，请妥善保存。
 在线更新中断时，请保留更新文件，完全退出客户端及托盘，再按维护中心、启动器或安装器的恢复提示操作。
 
 维护与恢复
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
 移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装时隐私设置恢复默认。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 与本次构建。校验失败请保留原安装。
-安装器升级或回退保留普通偏好、快捷方式及备份。从这些 Beta 原位升级还保留已保存的
+仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 与本次构建。校验失败请保留原安装。
+安装器升级或回退保留普通偏好、快捷方式及备份。从 v1.0.0 或上述 Beta 原位升级还保留已保存的
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到旧版须在本次安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3 或 beta.5 便携 ZIP。
+回到旧版须在 v1.1.0 安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 或 v1.0.0 便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.12）
+切换中断（本批原生 0.15.0.13）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
-   同级 -switch-recovery-v1、-new-、-r1-、-beta-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
+   同级 -switch-recovery-v1、-new-、-r1-、-beta-、-stable-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
    核对通过后按原方向完成，已开始回滚则完成回滚。再次中断可重复此步骤。
 3. 若仍被阻止，请保留两侧数据、登记和快捷方式，记录错误代码。请勿强行结束进程。
@@ -82,16 +91,16 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.12. The adapter and Windows uninstall entry
-retain version 0.15.0 for compatibility.
+The native file version is 0.15.0.13 and the adapter version is 0.16.0.
+The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
 Enhanced startup opens a local debugging port (CDP). Local programs may read
 or control the page. Use only on a trusted device. To close the port, fully
 quit the desktop app and its tray icon. Turning off statistics leaves it open.
 Logs may contain chat text. Totals may combine accounts. Read PRIVACY.md.
-On the first enhanced launch, features are on by default. Turn them off
-individually in DexGraft settings. Use Features to pause statistics.
+Statistics start on the first enhanced launch. Turn individual features off
+in DexGraft settings. Playful thinking starts off. Use Features to pause statistics.
 In Privacy & data, turn off context analysis, cross-session access or
 on-demand online price and exchange rate updates. The overview cache lasts
 7 days by default. You can switch to memory only, 1 or 30 days, or clear it
@@ -115,6 +124,15 @@ you can also quit Codex completely and choose Reconnect there.
 New installs use Chinese or English based on your system language. In a native
 window, Ctrl+L changes the language for that window only. Esc closes it.
 
+Reading your statistics
+Select the speed reading on the left for turn and session runtime. Idle time
+between turns and separate subagent runtimes are excluded.
+Open the account quota ring beside the model picker and select View quota details.
+The sidebar also offers access. Weekly and five-hour charts open on this cycle.
+Official usage analytics opens in the default browser with its signed-in account.
+In Overview, switch between the heatmap and Daily breakdown. Device totals may
+differ from official analytics when several accounts share the same folder.
+
 Online updates
 Public beta.2 and earlier builds need one manual upgrade. Installed copies use
 the full installer described below. For an old portable copy, export general
@@ -123,8 +141,8 @@ tasks finish, quit the app and tray process, then extract the new ZIP into an
 empty, writable folder. Run Launcher.exe, import preferences and review privacy
 and update settings. Keep the old folder intact and separate.
 
-Open Settings → About & updates to check the product version. Public beta.3
-and beta.5 builds can both download the full v1.0.0 package from this page.
+Open Settings → About & updates to check the product version. Users of v1.0.0,
+public beta.3 and public beta.5 can download the full v1.1.0 package there.
 New installations default to Stable. Upgrades retain saved update preferences.
 Switching channels never downgrades your copy.
 Automatic checks are on by default, usually once every 12 hours. Automatic
@@ -138,6 +156,9 @@ the app and tray completely, then use the enhanced launcher. Automatic installs
 apply only to automatic downloads in the same major version. Online upgrades
 keep local data and one previous program version. When available, choose
 Restore under About & updates to revert on the next enhanced launch.
+If you customized Playful thinking, export preferences, reset that group to
+its defaults and wait for the save to finish before rolling back. Older tools
+may reject the extra file. Keep the export secure as it includes custom phrases.
 After an interrupted online update, keep the update files and fully quit the
 app and tray. Follow the recovery prompts in Maintenance, Launcher or Setup.
 
@@ -149,25 +170,25 @@ privacy settings to defaults. English Start menu entries are Normal Launch and M
 Existing Chinese shortcuts keep their original names.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 and this exact build. Leave unmatched
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0 and this build. Leave unmatched
 installations intact. For an R1 repair, use its original installer. Switching keeps general
-preferences, shortcuts and backups. In-place upgrades from these beta builds
+preferences, shortcuts and backups. Upgrades from v1.0.0 and the listed betas
 also retain saved privacy settings, the initialization marker, update preferences
 and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, select the original R1, v1.0.0-beta, beta.1, beta.2, beta.3 or beta.5
-portable ZIP in this build's installer. Restore English Start menu shortcuts in Maintenance
-before reverting to an older version. Installer downgrades clear privacy settings, caches
+To downgrade, use v1.1.0 Setup and select the original portable ZIP for R1,
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or v1.0.0. Restore English
+Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.
 R1 has no new privacy controls. Leaving safe mode in R1 can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.12)
+Interrupted switch (native build 0.15.0.13)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
-   original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -a-, -b- folders, all
+   original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -stable-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.
 2. Reopen the same full installer. Press Ctrl+L for English if needed.
    Choose Verify and resume. After verification it finishes the recorded
@@ -185,7 +206,7 @@ A src-only update cannot replace native components. The R1 startup patch
 cannot resume this switch.
 
 Scope
-The public beta checks for the Microsoft Store OpenAI.Codex / ChatGPT.exe
+DexGraft checks for the Microsoft Store OpenAI.Codex / ChatGPT.exe
 package on Windows x64. Online updates use
 https://github.com/GavinYeow123/DexGraft/releases
 Original code is licensed under MIT. See LICENSE,

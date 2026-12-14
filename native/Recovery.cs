@@ -194,27 +194,28 @@ static partial class App {
  sealed class SwitchRecord {
    internal readonly bool Down;
    internal readonly string Prior;
-   bool Beta {get{return Prior!="upgrade";}}
-   internal bool KeepPrivacy {get{return !Down&&Beta;}}
+   bool IsDexGraft {get{return Prior!="upgrade";}}
+   internal bool KeepPrivacy {get{return !Down&&IsDexGraft;}}
    internal string Id,OriginalLease,ReplacementLease,JournalStamp;
    internal int Pid;
    internal string[] Old,New;
    internal string NewId;
-   // The public betas share registration details.
+   // All DexGraft releases share registration details with the public betas.
    // Keep the predecessor explicit in both records even after either move.
-   string Direction {get{return (Down?"down":"up")+(Beta?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:Beta?BetaFiles:R1Files;}}
-   internal string Before {get{return Down||Beta?CurrentName:PriorName;}}
-   internal string After {get{return Down&&!Beta?PriorName:CurrentName;}}
+   string Direction {get{return (Down?"down":"up")+(IsDexGraft?"-"+Prior:"");}}
+   string PriorPackage {get{return Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
+   internal string Before {get{return Down||IsDexGraft?CurrentName:PriorName;}}
+   internal string After {get{return Down&&!IsDexGraft?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
    internal string NewPackage {get{return Down?PriorPackage:CurrentPackage.Value;}}
    internal string Holder {get{return "switch-"+Id;}}
-   internal string Stage {get{return Target+(!Down?"-new-":Beta?"-beta-":"-r1-")+Id;}}
+   internal string Stage {get{return Target+(!Down?"-new-":Prior=="stable100"?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5");
+     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100");
      Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
    }
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
+     direction.EndsWith("-stable100",StringComparison.Ordinal)?"stable100":
      direction.EndsWith("-beta5",StringComparison.Ordinal)?"beta5":
      direction.EndsWith("-beta3",StringComparison.Ordinal)?"beta3":
      direction.EndsWith("-beta2",StringComparison.Ordinal)?"beta2":

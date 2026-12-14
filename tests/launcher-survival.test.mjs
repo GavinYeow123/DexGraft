@@ -90,7 +90,11 @@ test('adapter survives real controller exit, pulses twice and handles a later re
     async function waitFor(label){
       for(let i=0;i<140;i++){
         if((await events()).includes(label+'\n'))return;
-        if((await owner(lock))===-1)assert.fail('Mounted adapter died with its controller and left a stale lock');
+        // The fixture unlinks this lock before appending "stopped". Do not
+        // race that unlink with the reader's second identity check. Verify
+        // removal and the exact event sequence after the final acknowledgement.
+        if(label!=='stopped' && (await owner(lock))===-1)
+          assert.fail('Mounted adapter died with its controller and left a stale lock');
         await delay(30);
       }
       assert.fail('Missing post-launch event '+label);

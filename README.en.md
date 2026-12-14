@@ -16,19 +16,19 @@
 </p>
 
 <p align="center">
-  <strong>See how much context is left beside the Codex composer.</strong><br>
-  Find busy hours in the sidebar and zoom into a day on the heatmap.<br>
-  After a model switch, compare turn speed and cache hit rate.
+  <strong>See remaining context and session runtime in the Codex composer.</strong><br>
+  Check weekly quota beside the model picker.<br>
+  Switch between the heatmap and daily breakdown in the sidebar.
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.1.0/DexGraft-1.1.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.1.0/DexGraft-1.1.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.1.0/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0">v1.0.0</a> · The tour uses isolated components and synthetic data.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.1.0">v1.1.0</a> · The gallery and preview show v1.0.0 with synthetic data in isolation.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
@@ -45,17 +45,19 @@
 
 | Question | Where to look |
 | --- | --- |
-| What is filling the context window? | Open the ring beside the composer. The breakdown ranks tools and results, messages, instructions and settings, reasoning, and other context by size. Watch the threshold marker. When space gets tight, consider sending `/compact`, then compare before and after in **Compactions**. |
-| Will my quota last until reset? | The two rings show short and weekly windows. Select a card under **Account quota** to change the chart. A newer reading from a manual refresh extends the matching local cycle, keeping its history and reset time. |
-| When did usage spike? | Open DexGraft from the linked rings in the sidebar. The fixed header connects Overview, Current session, Account quota and Settings. Filter by time, model and effort. Drill into a day for 15-minute intervals and switch between tokens, responses, output and estimated cost. A recent matching snapshot can appear while the overview refreshes. |
+| How long has this session run? | Select the speed reading on the left for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. |
+| How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. |
+| Will my quota last until reset? | Select the account quota ring beside the model picker, then **View quota details**. It can move to the left in tight spaces. The sidebar also offers access. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. |
+| When did usage spike? | Open DexGraft from the sidebar. Filter by time, model and effort. Zoom into 15-minute intervals on the heatmap. **Daily breakdown** groups an individual day or the full period by main sessions and subagents, model or effort. Active main sessions are counted once per filtered selection. |
 | What changed when I switched models? | Choose Dynamic, Same-model history or Last turn. Compare speed and cache hit rate across 12 or 24 turns. Open **Model and effort changes** for a one-line finding and five before-and-after metrics. The comparison spans the full session. |
 | Which agent is still running? | Hover over a sidebar thread or focus it to see the last model and effort. The context ring lists direct subagents with active ones first. Expand the speed summary for totals or use session filters to inspect usage across all levels. |
 | How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. |
+| Can I change the “Thinking” label? | Turn on **Settings → Playful thinking**. It starts off. Choose English, Chinese or custom phrases. Specific progress, timers and prompts stay visible. |
 | Where do I manage access and updates? | Search Settings, discard pending privacy changes or choose an update channel. After an interrupted update, Maintenance, Launcher or Setup can guide you through verification and recovery. |
 
 ## Download and get started
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.1.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.1.0/DexGraft-1.1.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
 
 1. Use a standard Windows x64 account with the Microsoft Store OpenAI.Codex package, Windows PowerShell and .NET Framework 4.x. DexGraft checks the app’s identity. Both editions include Node.js.
 2. In the download folder, run the command below. For portable use, substitute the ZIP filename. Compare the result with the matching SHA-256 entry above. Finish your work and fully quit Codex, including the tray process. Review the local debugging port and data access notes below before your first enhanced launch.
@@ -63,23 +65,25 @@
 4. The initial language follows your system. Adjust **Features**, **Display** and **Alerts** in Settings. Use **Privacy & data** to change language, access or cache retention and save your choices.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.0.0-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.1.0-Setup-x64.exe
 ```
 
 ## Updating DexGraft
 
-**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.0.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
+**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.1.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
 
-DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Public beta.3 and beta.5 builds can both download the full v1.0.0 package through the updater.** Choose **Install on next launch** to continue working. Once your tasks finish, fully quit Codex and the tray process, then use the enhanced launcher. Automatic installation applies only to automatic downloads within the same major version. If a previous version is available, schedule a restore from the same page.
+DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.1.0 from v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** Choose **Install on next launch** to continue working. Once your tasks finish, fully quit Codex and the tray process, then use the enhanced launcher. Automatic installation applies only to automatic downloads within the same major version. If a previous version is available, schedule a restore from the same page.
 
 <details>
 <summary>Manual migration, compatibility and rollback</summary>
 
-Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.0.0 installer supports in-place upgrades from original 0.15.0 R1, beta, beta.1, beta.2, beta.3 and beta.5. It keeps general preferences, shortcuts and safe mode. Beta upgrades also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
+Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.1.0 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 and v1.0.0. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
 
 For a manual portable upgrade, export general preferences from **Settings → Maintenance** and restore managed shortcuts first. Extract the new copy into a fresh folder, launch it and import the preferences. Review privacy and update options separately. Keep the original folder intact.
 
-To return to one of those versions through v1.0.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
+If you customized Playful thinking, export your preferences before rollback, reset that group to its defaults and wait for the save to finish. Older maintenance tools may reject the extra preferences file.
+
+To return to one of those versions through v1.1.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 
 </details>
 
@@ -94,12 +98,12 @@ An automatic client restart can lose the enhanced launch arguments. Open **Codex
 
 | Topic | What to know |
 | --- | --- |
-| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.0.0 has native file version 0.15.0.12. The adapter and uninstall registration remain at 0.15.0. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
+| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.1.0 uses native file version 0.15.0.13 and adapter 0.16.0. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
 | Debugging and exit | Use a trusted device. Other local software may read or control the page through the debugging port. Even after pausing stats or enabling safe mode, fully quit the client and tray process to close the port. Use Maintenance to restore shortcuts or uninstall. Restore managed shortcuts before removing a portable copy. |
 | Default access | New installs enable stats, cross-session access, context analysis and on-demand price and exchange-rate updates. Local logs can include text and mix accounts sharing a directory. Overview snapshots omit conversation text and default to 7 days. Memory only, 1 day and 30 days are available. Manual quota checks and software updates have separate network access. |
 | Context and agents | The latest report supplies the total. Category shares estimate used space. The parent window counts messages it receives from agents. Independent usage requires both cross-session access and **Include subagents**. Context shows up to 12 direct windows. Speed receives authorized numeric totals only. Overview, session details and exports can include verified anonymous figures at every depth. |
-| Speed and cache | Turn averages include reasoning, tools and waits. The current turn is an estimate. First-token latency measures waiting time. Neither these metrics nor gaps between reports measure request streaming speed. Changes around a model switch show association only. |
-| Quota and cost | Manual refresh uses the official CLI’s default account, which may differ from the session. The ±60-second reset tolerance applies only to matching a live reading for display. Local history and weekly usage retain ±1,000 ms. Weekly projections and standard text API equivalents are estimates. Missing observations stay unknown. Refer to your provider for billing. |
+| Speed and cache | Turn averages include reasoning, tools and waits. Live speed is estimated. Time to first token already counts toward runtime. Partial samples are labeled. You can ask the local CLI to verify past turn times for this session. Cache hit rate uses comparable input only. Input coverage shows how much of the total input was comparable. |
+| Quota and cost | Manual refresh uses the official CLI’s default account and keeps matching local history. Available resets appear when reported. Only **Check expiry** requests details. Official usage analytics opens in the default browser using its signed-in account. The browser, CLI and current session can use different accounts. Weekly forecasts and standard text API costs are estimates. Check your provider’s bill for actual charges. |
 
 ## Contribute
 

@@ -32,6 +32,9 @@ static partial class App {
  const string Beta5Archive="9ea5a0dac0cab97add21121ed76103228acefc1832f5936757e4f347c98a429b";
  const string Beta5Files="c58fbc5bbe55dac9266848079b091f115dcd62d50ecc2ab718737ee89ecc7ece";
  const string Beta5Exe="108e29e5e7de9c07dea49335f7c9037110d47092b87b2cc00f388136bcd8a8b0";
+ const string Stable100Archive="ec518c3a0ba5d7b3e5c0a096ec40bdf1cacb3826bb7566f845a8a44be083d9a6";
+ const string Stable100Files="601d58dfda8fd6ad84a57fad2cd4d752736dbce12f2659013e8ea54a837f0e94";
+ const string Stable100Exe="143254b8748faab63d4026fee816378be38439b373e19f0f279311851def34fc";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -58,6 +61,7 @@ static partial class App {
    if(hash==Beta2Exe)return "beta2";
    if(hash==Beta3Exe)return "beta3";
    if(hash==Beta5Exe)return "beta5";
+   if(hash==Stable100Exe)return "stable100";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -258,15 +262,15 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5"&&mode!="stable100")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive)throw new Exception("INTEGRITY");
-         mode=archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive&&archive!=Stable100Archive)throw new Exception("INTEGRITY");
+         mode=archive==Stable100Archive?"stable100":archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();
@@ -274,6 +278,7 @@ static partial class App {
        string work=Target+"-new-"+tx.Id;
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
+       if(down&&HasThinkingOptions(Target))throw new Exception("THINKING_DOWNGRADE");
        CheckEnvironment(Target,tx.Down);
        tx.Begin();
        StageTree fresh=null,legacy=null;
@@ -302,6 +307,7 @@ static partial class App {
            bool thinking=Call(work,"migrate",Target).Yes("thinking");
            fresh.Preferences(true,thinking);
            if(tx.Down){
+             if(thinking)throw new Exception("THINKING_DOWNGRADE");
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
              next.Preferences(false,thinking);

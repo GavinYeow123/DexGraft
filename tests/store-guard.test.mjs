@@ -273,6 +273,21 @@ test('worker cleanup streams exact hashes, skips a running image and ignores unk
     assert((await readFile(linked)).equals(data));
   }finally{worker.stdin.end();await done;}
   await unlink(alias);
+  // A Windows child can emit close before its image is writable again.
+  // Wait for the OS to release the fixture, then require one cleanup pass.
+  if (process.platform==='win32') {
+    for(let attempt=0;;attempt++) {
+      let pin;
+      try {pin=await fs.open(exe,'r+');}
+      catch(error) {
+        if(attempt>=100 || !['EBUSY','EPERM','EACCES'].includes(error.code))throw error;
+        await sleep(25);
+        continue;
+      }
+      await pin.close();
+      break;
+    }
+  }
   await finish();
   assert.equal(await readFile(bad,'utf8'),'foreign');
   assert.equal(await readFile(other,'utf8'),'foreign');

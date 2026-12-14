@@ -17,7 +17,9 @@ import {deflateRawSync} from 'node:zlib';
 import {copyDocuments} from '../scripts/distribution-docs.mjs';
 import {buildRelease} from '../scripts/sign-release.mjs';
 
-const target='1.1.0',adapter='0.99.0';
+// The mock release must be newer and remain in the same product major.
+const [major,minor]=PRODUCT_VERSION.split('.').map(Number);
+const target=major+'.'+(minor+1)+'.0',adapter='0.99.0';
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 async function fixture(t,{full=false,onAsset}={}){
  const root=await mkdtemp(join(tmpdir(),'dg-signed-')),home=join(root,'user'),runtime=join(home,'.runtime');

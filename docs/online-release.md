@@ -34,7 +34,7 @@ node scripts/publish.mjs verify-source ../ci-source.zip
 
 源码 ZIP 的目录、文件头、文件名、CRC 和解压字节须与本地同版源码清单及文件匹配。签名前和上传前会重复核验。复查已发布文件请使用相同标签的可信检出副本，保留原始换行符。签名清单覆盖程序包，源码包另由逐项比对及 SHA-256 校验。
 
-本地完整审查可用 `scripts/review.ps1`。历史输入 `Previous8Zip` 对应公开 beta.2，`Previous9Zip` 对应 beta.3，`Previous11Zip` 对应 beta.5。beta.4 未公开发行安装包。连同 R1、三版旧预览、首次公开 beta 和 beta.1 共九份，缺少任何一份都会标记历史覆盖不完整。请使用发行页的原版便携 ZIP，脚本会核对固定 SHA-256。
+本地完整审查可用 `scripts/review.ps1`。历史输入 `Previous8Zip` 对应公开 beta.2，`Previous9Zip` 对应 beta.3，`Previous11Zip` 对应 beta.5，`Previous12Zip` 对应 v1.0.0。beta.4 未公开发行安装包。连同 R1、三版旧预览、首次公开 beta 和 beta.1 共十份，缺少任何一份都会标记历史覆盖不完整。请使用发行页的原版便携 ZIP，脚本会核对固定 SHA-256。
 
 ## 从源码测试 Windows 启动
 
@@ -44,8 +44,9 @@ node scripts/publish.mjs verify-source ../ci-source.zip
 
 ## 发布一个版本
 
-- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据和发布说明。构建与审查会自动读取包版本，若与运行时代码不符即停止。产品标签形如 `v1.0.0-beta.5` 或 `v1.0.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
+- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据和发布说明。构建与审查会自动读取包版本，若与运行时代码不符即停止。产品标签形如 `v1.0.0-beta.5` 或 `v1.1.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
 - 仅更新适配器时保持 `NATIVE_BASE` 一致并递增 `VERSION`，同步所有适配器目录和握手版本。需要更新启动器、控制器、运行时、安装器或根目录文件时，务必递增原生版本，更新原生兼容规则和验证。适配器版本没有增加时，客户端也会选择完整包。
+- v1.1.0 的产品版本、适配器和原生文件版本分别为 `1.1.0`、`0.16.0`、`0.15.0.13`。Windows 卸载登记与 `installed.flag` 保留旧安装标识 `0.15.0`，在线整包切换不会重写这两项。原生更新后请分别验证从上个正式版和可用预发布版升级、确认启动及回退。
 - 新增发行源码文件时，把相对路径按序加入 `scripts/source-files.txt`。发布源包由该清单构建，不会打包开发仓库的 Git 历史、未列出的本地文件或宣传素材。
 - 将已审核的提交合入 `main` 后，推送与产品版本完全相同的受保护标签。也可以通过 `gh workflow run release.yml --ref <现有标签>` 对未发布的标签手动触发。推送标签会启动发布流程，单纯提交代码不会创建发行版。
 - 审阅待部署提交和测试结果后批准 `release` 环境。工作流使用 Windows x64、PowerShell 7.4+ 和固定 SHA-256 的 Node 24.19.0。它会在独立 runner 上复核源码、运行隔离测试、生成完整包、执行交付验证、构建增量包并签名。发布优先使用源码清单中的 `docs/release-<标签>.md`，内容限制为 4096 个字符。缺少该文件时使用 GitHub 自动生成的说明。
@@ -74,11 +75,11 @@ node scripts/publish.mjs verify-source ../ci-source.zip
 ```powershell
 node --test tests/publish.test.mjs
 node scripts/publish.mjs source work/review
-node scripts/publish.mjs verify path-to-release v1.0.0
+node scripts/publish.mjs verify path-to-release v1.1.0
 ```
 
 常见失败包括 `PUBLISH_NO_KEY`（环境密钥未配置）、`PUBLISH_KEY_MISMATCH`（与内置公钥不配对）、`PUBLISH_TAG_MOVED`（标签已移动）、`PUBLISH_EXISTS`（版本已存在）、`PUBLISH_OLDER`（版本不高于相应渠道的已有版本）、`PUBLISH_REMOTE_ASSET`（远端文件校验失败）。不要通过关闭签名检查或覆盖现有发布来绕过这些错误。
 
 ## 完整包切换断电恢复
 
-通常的写入异常会当场撤销。若在换文件时断电且安装目录存在 `online/switch.json`，保留整个目录，完全退出 Codex、托盘和其他维护窗口。优先打开 1.0.0 的维护中心、启动器或安装器，按恢复页提示核验并恢复。需要命令行恢复时，从本次可信源码包独立解压的目录使用 Node 24.19.0 运行 `node scripts/recover-online.mjs "完整安装目录"`。该命令只复原上一份程序文件，不启动程序。它会检查客户端状态、互斥锁及两套程序的完整指纹。若检测失败，保留两侧文件及记录待核验，不要手工删除锁或合并目录。恢复后原更新意图仍在，下次增强启动会重新校验和尝试更新。此流程只针对在线更新，旧版首次安装迁移中断遵循原安装器的恢复说明。
+通常的写入异常会当场撤销。若在换文件时断电且安装目录存在 `online/switch.json`，保留整个目录，完全退出 Codex、托盘和其他维护窗口。优先打开与中断版本匹配的维护中心、启动器或安装器，按恢复页提示核验并恢复。需要命令行恢复时，从本次可信源码包独立解压的目录使用 Node 24.19.0 运行 `node scripts/recover-online.mjs "完整安装目录"`。该命令只复原上一份程序文件，不启动程序。它会检查客户端状态、互斥锁及两套程序的完整指纹。若检测失败，保留两侧文件及记录待核验，不要手工删除锁或合并目录。恢复后原更新意图仍在，下次增强启动会重新校验和尝试更新。此流程只针对在线更新，旧版首次安装迁移中断遵循原安装器的恢复说明。

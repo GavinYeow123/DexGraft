@@ -28,6 +28,7 @@ docs/online-release.md
 docs/release-v1.0.0-beta.3.md
 docs/release-v1.0.0-beta.5.md
 docs/release-v1.0.0.md
+docs/release-v1.1.0.md
 docs/roadmap.en.md
 docs/roadmap.zh-CN.md
 docs/showcase.en.md

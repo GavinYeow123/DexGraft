@@ -1,8 +1,10 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.1.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.1.0)
 
 Explore **v1.0.0** in 19 views, each available in both languages and themes. Native windows and the update page were captured with v1.0.0 in isolation. The image pairs a crop of Overview with a separately captured context popover.
+
+For v1.1.0 changes to the quota ring, speed popover, quota charts and Overview, see the [roadmap](roadmap.en.md).
 
 <p align="center">
   <picture>
@@ -215,4 +217,4 @@ Setup explains that the executable lacks a Windows signature and describes data 
 
 The interface components ran in an isolated headless Chrome profile on Windows 10 22H2 with temporary settings and synthetic sessions. The host composer and sidebar are fixtures. Quotas, costs, models and sessions are examples. Setup, Maintenance and Recovery show isolated WinForms client areas without system title bars. The animation cycles through captures at fixed intervals.
 
-The images illustrate controls and measurement scope. They do not verify live accounts, production updates or Windows 11. Settings and samples can vary between views. See the [release notes](release-v1.0.0.md) for the downloadable build and read the [privacy notice](../PRIVACY.md#privacy-and-local-data) before use.
+The images illustrate controls and measurement scope. They do not verify live accounts, production updates or Windows 11. Settings and samples can vary between views. See the [v1.0.0 release notes](release-v1.0.0.md) for the build shown here and read the [privacy notice](../PRIVACY.md#privacy-and-local-data) before use.

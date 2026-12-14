@@ -45,6 +45,20 @@ static partial class App {
      finally{FindClose(search);}
    }
  }
+ // Legacy uninstallers reject this optional slot as an unknown file.
+ // Check its presence only, without opening the user's phrase list.
+ internal static bool HasThinkingOptions(string home){
+   Guard(home);Plain(home);
+   string runtime=Path.Combine(home,".runtime");
+   try{
+     Plain(runtime);
+     string slot=Path.Combine(runtime,"thinking-options.json");
+     Plain(slot);
+     if(Directory.Exists(slot))throw new Exception("UNEXPECTED_FILES");
+     return true;
+   }catch(FileNotFoundException){return false;}
+   catch(DirectoryNotFoundException){return false;}
+ }
  internal static bool OnlinePending(string home){
    Guard(home);
    string online=Path.Combine(home,"online");

@@ -149,6 +149,8 @@ function createReleaseUI(body) {
     tick();
     const restore=action==='rollback';
     prompt.textContent=tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
+    if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
+      prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
     confirm.focus({preventScroll:true});

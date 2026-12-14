@@ -8,10 +8,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   const root=sel=>panel+'.querySelector('+JSON.stringify(sel)+')';
   const label=()=>page(root('.pt-releases')+'.innerText');
   const request=async()=> (await widget.pulse()).release;
-  const send=(data,ack=0)=>widget.releaseReport({
+  const send=(data,ack=0,revision)=>widget.releaseReport({
     current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,
     distribution:'setup',autoCheck:true,channel:'stable',...data
-  },widget.generation,ack);
+  },widget.generation,ack,revision);
   await click('[data-module=updates]');
   const peek=await request();
   assert.equal(peek.action,'status');
@@ -101,6 +101,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-no');
   assert.equal(await request(),null);
   await click('.pt-release-rollback');
+  assert.doesNotMatch(await label(),/趣味思考偏好/);
   assert.equal(await request(),null);
   await click('.pt-release-yes');
   const restore=await request();
@@ -197,4 +198,16 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.match(await label(),/等待重启/);
   assert.deepEqual(calls.map(c=>c.action),['status','channel','download','install']);
   ok('renderer and controller carry trusted channel changes, pin the displayed release and wait for cold start');
+  await click('[data-module=thinking]');
+  await click('[name=playfulThinking]');
+  await click('[data-module=updates]');
+  const read=await request();
+  assert(await send({status:'idle',previous:'1.0.0'},read.ticket,1000));
+  await click('.pt-release-rollback');
+  assert.match(await label(),/趣味思考偏好/);
+  await click('.pt-release-no');
+  assert.equal(await request(),null);
+  await click('[data-module=thinking]');
+  await click('[name=playfulThinking]');
+  ok('rollback to 1.0.0 warns only for custom thinking preferences without changing them');
 }

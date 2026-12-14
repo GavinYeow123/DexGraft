@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Local Windows review only. No login, release publishing or production keys.
-param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip)
+param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip)
 $ErrorActionPreference='Stop'
 $src=[IO.DirectoryInfo]::new((Split-Path $PSScriptRoot -Parent))
 $work=$src.Parent
@@ -67,6 +67,12 @@ if($Previous11Zip){
         throw 'Expected the original v1.0.0-beta.5 portable ZIP.'
     }
 }
+if($Previous12Zip){
+    $Previous12Zip=(Resolve-Path -LiteralPath $Previous12Zip).Path
+    if((Get-FileHash -LiteralPath $Previous12Zip).Hash -ne 'ec518c3a0ba5d7b3e5c0a096ec40bdf1cacb3826bb7566f845a8a44be083d9a6'){
+        throw 'Expected the original v1.0.0 portable ZIP.'
+    }
+}
 $node=Join-Path $env:ProgramFiles 'nodejs\node.exe'
 if((Get-FileHash -LiteralPath $node).Hash -ne '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'){
     throw 'Unexpected Windows x64 Node 24.19.0 runtime.'
@@ -110,6 +116,8 @@ Write-Output 'PASS duplicate builds match byte for byte'
 Invoke-DexGraftStep $node @('tests/verify-delivery.mjs',$first)
 $online=@('tests/verify-online.mjs',$first)
 if($Previous11Zip){$online+=$Previous11Zip}
+elseif($Previous12Zip){$online+='-'}
+if($Previous12Zip){$online+=$Previous12Zip}
 Invoke-DexGraftStep $node $online
 Invoke-DexGraftStep $pwsh @('-NoProfile','-File','tests/native-language.ps1')
 Invoke-DexGraftStep $pwsh @('-NoProfile','-File','tests/native-process.ps1')
@@ -133,13 +141,15 @@ if($Previous9Zip){$arguments+=@('-Previous9Zip',$Previous9Zip)}
 else {Write-Warning 'No v1.0.0-beta.3 ZIP. Public beta.3 upgrade and downgrade coverage is incomplete.'}
 if($Previous11Zip){$arguments+=@('-Previous11Zip',$Previous11Zip)}
 else {Write-Warning 'No v1.0.0-beta.5 ZIP. Public beta.5 upgrade and downgrade coverage is incomplete.'}
+if($Previous12Zip){$arguments+=@('-Previous12Zip',$Previous12Zip)}
+else {Write-Warning 'No v1.0.0 ZIP. Public stable upgrade and downgrade coverage is incomplete.'}
 Invoke-DexGraftStep $pwsh $arguments
 $notices=@('tests/verify-release-notices.mjs',$signed)
 # Keep the same argument order as the offline verifier. Only these pinned
 # archives may supply a historical module.
 $archives=[ordered]@{
     r1=$R1Zip; preview=$PreviousZip; preview4=$Previous4Zip; preview5=$Previous5Zip
-    beta=$Previous6Zip; beta1=$Previous7Zip; beta2=$Previous8Zip; beta3=$Previous9Zip; beta5=$Previous11Zip
+    beta=$Previous6Zip; beta1=$Previous7Zip; beta2=$Previous8Zip; beta3=$Previous9Zip; beta5=$Previous11Zip; stable100=$Previous12Zip
 }
 foreach($pair in $archives.GetEnumerator()){
     if(!$pair.Value){continue}
@@ -216,6 +226,6 @@ $manifest=foreach($original in (Join-Path $first $setup),(Join-Path $first $port
     "$digest  $leaf"
 }
 [IO.File]::WriteAllLines((Join-Path $internals 'SHA256SUMS.txt'),[string[]]$manifest)
-Write-Output "PASS release review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip -and $Previous6Zip -and $Previous7Zip -and $Previous8Zip -and $Previous9Zip -and $Previous11Zip))"
+Write-Output "PASS release review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip -and $Previous6Zip -and $Previous7Zip -and $Previous8Zip -and $Previous9Zip -and $Previous11Zip -and $Previous12Zip))"
 [IO.File]::WriteAllLines((Join-Path $run 'SHA256SUMS.txt'),[string[]]$checks)
 Write-Output "PASS local review. R1 exercised = $([bool]$R1Zip). Products under $internals"

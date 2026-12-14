@@ -438,6 +438,7 @@ function detailMessages() {
     "恢复至": "Restore",
     "安装": "Install",
     "确认恢复": "Confirm restore",
+    "旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。": "The older version cannot read Thinking preferences. Export your preferences and reset Thinking before rolling back.",
     "确认安装": "Confirm install",
     "此版本需要新的安装器，原安装保持不变。": "This version needs a new installer. Your current installation is unchanged.",
     "版本状态已变化，请重新打开本页核对。": "Version information changed. Reopen this page to review it.",

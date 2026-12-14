@@ -1,8 +1,10 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.1.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.1.0)
 
 这里展示 **v1.0.0 的功能**。19 个画面均有中英文和深浅色版本。更新页和原生窗口取自 v1.0.0 的隔离测试环境。下图把两个独立画面并排放置，左边是概览节选，右边是上下文浮窗。
+
+v1.1.0 调整了额度环位置、速度浮窗、额度曲线与概览。改动见[路线图](roadmap.zh-CN.md)。
 
 <p align="center">
   <picture>
@@ -215,4 +217,4 @@
 
 在 Windows 10 22H2 上，用独立的无头 Chrome、临时配置和合成会话运行界面组件。输入框和侧栏宿主为测试布景，额度、费用、模型与会话均为示例。安装、维护、恢复画面来自隔离的 WinForms 客户区，不含系统标题栏。动图按固定间隔切换截图。
 
-这些画面用于说明操作与统计范围，未测试真实账号、生产更新或 Windows 11 客户端。不同画面的设置和样本可能不同。公开下载的变化以[发行说明](release-v1.0.0.md)为准。使用前请阅读[隐私与数据](../PRIVACY.md)。
+这些画面用于说明操作与统计范围，未测试真实账号、生产更新或 Windows 11 客户端。不同画面的设置和样本可能不同。[v1.0.0 发行说明](release-v1.0.0.md)与图册对应。使用前请阅读[隐私与数据](../PRIVACY.md)。
