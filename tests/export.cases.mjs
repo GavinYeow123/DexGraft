@@ -9,10 +9,11 @@ async function encoder() {
   return new Script(source+'\nmakeExport').runInNewContext({});
 }
 
-async function englishEncoder() {
+async function englishEncoder(overview=false) {
   const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
   const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
-  return new Script(sources.join('\n')+"\nconst en=translator('en'); (d,f,p)=>makeExport(d,f,p,en)").runInNewContext({});
+  return new Script(sources.join('\n')+"\nconst en=translator('en'); "+
+    (overview?"(d,f)=>makeOverviewExport(d,f,en)":"(d,f,p)=>makeExport(d,f,p,en)")).runInNewContext({});
 }
 
 // Parse quoted cells including CRLF within labels, independently of the production encoder.
@@ -44,6 +45,32 @@ function parseCSV(text) {
     return Object.fromEntries(headers.map((k,i)=>[k,line[i]]));
   })};
 }
+// Every measurement stays in the rectangular CSV. Verify all scope/filter
+// metadata once on the total and every detailed note in the JSON instead.
+function verifyCompact(json,csv,records,meta,english=false) {
+  const parsed=parseCSV(csv.text),key=english?'Metadata':'元数据';
+  const fields=Object.keys(records[0]);
+  assert.deepEqual([...json.fields],[...fields,...Object.keys(meta)]);
+  assert.deepEqual([...csv.fields],parsed.headers);
+  assert.deepEqual(parsed.headers,[...fields,key]);
+  assert(parsed.headers.length<=26);
+  assert.equal(parsed.rows.length,records.length);
+  for (const [i,r] of records.entries()) {
+    assert.deepEqual(Object.keys(r),fields);
+    for (const [k,v] of Object.entries(r)) assert.equal(parsed.rows[i][k],String(v??''),k);
+    if (i>0) assert.equal(parsed.rows[i][key],'');
+  }
+  const compact={...meta};
+  const notes=english?['Attribution method','Calculation method','Missing values','Pricing notes']:
+    ['归属口径','计算口径','缺口说明','计价说明'];
+  if (meta[english?'Subagent scope':'子智能体口径']) notes.push(english?'Breakdown notes':'拆分说明');
+  for (const note of notes) {
+    assert(meta[note].length>10);
+    assert(!csv.text.includes(meta[note]));
+    delete compact[note];
+  }
+  assert.deepEqual(JSON.parse(parsed.rows[0][key]),compact);
+}
 const total={count:2,input:10000,cached:1800,nonCached:8200,output:1200,reasoning:120,base:10000,
   comparable:2,hitPct:18,compactions:1,samples:1,rate:40,peak:40,model:'新模型',ms:30000,speedOutput:1200};
 const data={zone:'Asia/Hong_Kong',today:'2026-12-12',from:'2026-12-01',to:'2026-12-12',grain:'week',
@@ -62,8 +89,7 @@ test('export preview snapshot preserves all reported metrics, coverage, local fi
   assert.equal(json.rows,4);
   assert.equal(csv.rows,json.rows);
   assert.equal(parsed.rows.length,json.rows);
-  assert.deepEqual([...json.fields],parsed.headers);
-  assert.deepEqual([...csv.fields],parsed.headers);
+  verifyCompact(json,csv,rows,meta);
   assert.deepEqual(rows.map(r=>r.类别),['合计','周期','周期','模型与档位']);
   assert.deepEqual([rows[0].响应数,rows[0].可比输入,rows[0].缓存输入,rows[0].未缓存输入,rows[0]['命中率（%）']],
     [2,10000,1800,8200,18]);
@@ -74,11 +100,6 @@ test('export preview snapshot preserves all reported metrics, coverage, local fi
     ['Asia/Hong_Kong','2026-12-01','2026-12-12','周','新模型','未知','其他目录']);
   assert.deepEqual([meta.冲突数,meta.已排除数,meta.缺时间数,meta.未归属轮数,meta.省略早期周期数,meta.省略分布行数],
     [3,4,5,6,7,8]);
-  for(const [index,row] of rows.entries()) {
-    const all={...row,...meta};
-    assert.deepEqual(Object.keys(all),parsed.headers);
-    for(const [name,v] of Object.entries(all)) assert.equal(parsed.rows[index][name],String(v??''));
-  }
 });
 
 test('export neutralizes spreadsheet formulas after whitespace and tabs and round-trips quoted Chinese text',async()=>{
@@ -89,8 +110,8 @@ test('export neutralizes spreadsheet formulas after whitespace and tabs and roun
     groups:labels.map(model=>({...total,model,effort:model}))};
   const json=JSON.parse(make(d,'json').text);
   const {rows}=parseCSV(make(d,'csv').text);
-  assert.equal(rows[0].模型筛选,"'  =4");
-  assert.equal(rows[0].档位筛选,"'\t@a");
+  assert.equal(JSON.parse(rows[0].元数据).模型筛选,"'  =4");
+  assert.equal(JSON.parse(rows[0].元数据).档位筛选,"'\t@a");
   for(const [i,name] of labels.entries()) {
     const expected=dangerous.includes(name)?"'"+name:name;
     assert.equal(json.统计[i+1].模型,name);
@@ -104,10 +125,11 @@ test('export never serializes unrelated keys, nested objects, menu values, raw I
   const bad={thread_id:'PRIVATE',response_id:'PRIVATE',cwd:'PRIVATE',windows:['PRIVATE'],message:'PRIVATE'};
   const d={...data,...bad,query:{...bad,project:'PRIVATE',effort:bad},models:['PRIVATE'],efforts:['PRIVATE'],
     total:{...total,...bad,model:bad,input:'PRIVATE',output:Infinity},
-    periods:[{...bad,period:'PRIVATE',count:bad}],groups:[{...bad,model:bad,effort:bad}]};
+    periods:[{...bad,period:'PRIVATE',count:bad}],groups:[{...bad,model:bad,effort:bad},
+      {model:'C:\\PRIVATE\\folder',effort:'/home/PRIVATE'}, {model:'11111111-1111-4111-8111-111111111111',effort:'\\\\PRIVATE\\path'}]};
   for(const format of ['json','csv']) {
     const {text}=make(d,format);
-    assert.doesNotMatch(text,/PRIVATE|thread_id|response_id|cwd|windows|message|Infinity|object Object/);
+    assert.doesNotMatch(text,/PRIVATE|11111111|thread_id|response_id|cwd|windows|message|Infinity|object Object/);
   }
   assert.throws(()=>make(d,'html'));
 });
@@ -128,7 +150,7 @@ test('export keeps empty aggregates and genuine zeros distinct from unavailable 
   const first=parseCSV(csv.text).rows[0];
   assert.equal(first.响应数,'0');
   assert.equal(first.其中推理,'');
-  assert.equal(first.模型筛选,'全部');
+  assert.equal(JSON.parse(first.元数据).模型筛选,'全部');
 });
 
 test('agent exports label verified subtotals, omissions and USD coverage, without private agent keys',async()=>{
@@ -140,13 +162,12 @@ test('agent exports label verified subtotals, omissions and USD coverage, withou
   const pricing={detail:{count:2,priced:2,usd:.06},detailPrimary:quote,detailDescendants:quote,detailAgents:[quote]};
   const json=make(d,'json',pricing),csv=make(d,'csv',pricing);
   assert.doesNotMatch(json.text+csv.text,/PRIVATE|owner|agent/);
-  const {统计:rows,...meta}=JSON.parse(json.text),parsed=parseCSV(csv.text);
+  const {统计:rows,...meta}=JSON.parse(json.text);
   assert.match(meta.子智能体口径,/记录不完整/);
   assert.equal(meta.省略子智能体数,0);
   assert.deepEqual(rows.slice(-3).map(r=>[r.类别,r.子智能体序号,r['Token 合计'],r.已计价响应数,r['API 估算（USD）']]),
     [['本会话',null,6800,1,.03],['子智能体合计',null,4400,1,.03],['子智能体',1,4400,1,.03]]);
-  for (const [i,r] of rows.entries()) for (const [k,v] of Object.entries({...r,...meta}))
-    assert.equal(parsed.rows[i][k],String(v??''));
+  verifyCompact(json,csv,rows,meta);
   assert.equal(make({...d,agentStatus:'off'},'json').rows,4);
   assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
 });
@@ -160,9 +181,7 @@ test('English exports localize the same approved fields, aggregate notes and sta
   const pricing={detail:{count:2,priced:1,usd:.01,token:'PRIVATE'}};
   const json=make(d,'json',pricing),csv=make(d,'csv',pricing);
   assert.doesNotMatch(json.text+csv.text,/[\u3400-\u9fff]|PRIVATE|thread_id/);
-  const {Statistics:rows,...meta}=JSON.parse(json.text),parsed=parseCSV(csv.text);
-  assert.deepEqual([...json.fields],parsed.headers);
-  assert.deepEqual([...csv.fields],parsed.headers);
+  const {Statistics:rows,...meta}=JSON.parse(json.text);
   assert.deepEqual(rows.map(r=>r.Category),['Total','Period','Model and effort','This session','Subagent total','Subagents']);
   assert.equal(rows[0]['API estimate (USD)'],.01);
   assert.equal(rows[1].Covered,false);
@@ -171,13 +190,67 @@ test('English exports localize the same approved fields, aggregate notes and sta
   assert.equal(meta['Omitted subagents'],1);
   assert.match(meta['Subagent scope'],/incomplete/i);
   assert.deepEqual([meta['Model filter'],meta['Effort filter'],meta['Folder filter']],['All','Unknown','Other folders']);
-  for(const [i,r] of rows.entries()) for(const [k,v] of Object.entries({...r,...meta}))
-    assert.equal(parsed.rows[i][k],String(v??''));
+  verifyCompact(json,csv,rows,meta,true);
   for(const [grain,agentStatus] of [['day','ready'],['month','off']])
     assert.doesNotMatch(make({...d,grain,agentStatus},'json').text,/[\u3400-\u9fff]/);
   d.groups[0].model='未知';
   d.query.model='\u200b=SUM(1,2)';
   assert.equal(JSON.parse(make(d,'json').text).Statistics[2].Model,'未知');
-  assert.equal(parseCSV(make(d,'csv').text).rows[0]['Model filter'],"'\u200b=SUM(1,2)");
+  assert.equal(JSON.parse(parseCSV(make(d,'csv').text).rows[0].Metadata)['Model filter'],"'\u200b=SUM(1,2)");
   assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
+});
+
+test('totals and period/group quotes work independently of agent scope and preserve free vs. missing costs',async()=>{
+  const make=await encoder();
+  const valid={count:2,priced:1,usd:.125};
+  const quote={detail:valid,detailPeriods:[{...valid,usd:0},valid],detailGroups:[valid]};
+  for (const agentStatus of [undefined,null,'off']) {
+    const sample={...data,agentStatus};
+    const json=make(sample,'json',quote),csv=make(sample,'csv',quote);
+    const {统计:rows,...meta}=JSON.parse(json.text);
+    verifyCompact(json,csv,rows,meta);
+    assert.deepEqual(rows.map(r=>[r['Token 合计'],r.已计价响应数,r['API 估算（USD）']]),
+      [[11200,1,.125],[11200,1,0],[null,null,null],[11200,1,.125]]);
+    const mismatch=JSON.parse(make(sample,'json',{detail:{...valid,count:3},detailGroups:[{...valid,priced:3}]}).text).统计;
+    assert.equal(mismatch[0]['API 估算（USD）'],null);
+    assert.equal(mismatch[3].已计价响应数,null);
+    assert.equal(JSON.parse(make(sample,'json').text).统计[0]['Token 合计'],11200);
+  }
+});
+
+test('overview uses filtered totals, chronological buckets, model charges and only allowed bilingual fields',async()=>{
+  const source=await readFile(new URL('../src/export-ui.js',import.meta.url),'utf8');
+  const zh=new Script(source+'\nmakeOverviewExport').runInNewContext({}),en=await englishEncoder(true);
+  const hidden={agent:'PRIVATE',thread_id:'PRIVATE',response_id:'PRIVATE',cwd:'PRIVATE',body:'PRIVATE'};
+  const t={...hidden,count:2,total:1100,input:1000,output:100,base:1000,cached:800,rate:80,priced:1,usd:.5};
+  const d={...hidden,first:data.from,last:data.to,zone:data.zone,source:'device',agents:true,
+    model:'gpt-alpha',effort:'high',total:t,groups:[{...t,name:'gpt-alpha'}],
+    slots:[{k:'2026-12-12 11:00',t},null,{k:'PRIVATE',t},{k:'2026-12-12 10:45',t:{...t,count:0,priced:0,usd:null}}],
+    report:{...hidden,pricing:hidden,rows:[hidden],limited:true,stale:true,grain:'quarter',skipped:4,
+      start:Date.parse('2026-12-01T00:00:00Z'),end:Date.parse('2026-12-12T12:00:00Z')}};
+  const frozen=JSON.stringify(d);
+  const json=zh(d,'json'),csv=zh(d,'csv'),english=en(d,'json'),sheet=en(d,'csv');
+  assert.equal(JSON.stringify(d),frozen);
+  assert.doesNotMatch(json.text+csv.text+english.text+sheet.text,/PRIVATE|thread_id|response_id|cwd|body/);
+  assert.doesNotMatch(english.text+sheet.text,/[\u3400-\u9fff]/);
+  const {统计:rows,...meta}=JSON.parse(json.text);
+  assert.deepEqual(rows.map(r=>[r.类别,r.统计时段起点,r.模型,r['API 估算（USD）']]),[
+    ['合计',null,null,.5],['周期','2026-12-12 10:45',null,null],['周期','2026-12-12 11:00',null,.5],['模型用量',null,'gpt-alpha',.5]
+  ]);
+  assert.deepEqual([meta.范围,meta.粒度,meta.包含子智能体,meta.模型筛选,meta.档位筛选,meta.数据不完整,meta.显示上次结果,meta.已排除数],
+    ['所有对话','15 分钟',true,'gpt-alpha','high',true,true,4]);
+  assert.equal(meta['区间终点（UTC，不含）'],'2026-12-12T12:00:00.000Z');
+  const parsed=parseCSV(csv.text);
+  assert.deepEqual(parsed.headers,[...Object.keys(rows[0]),'元数据']);
+  assert.equal(parsed.rows.length,4);
+  assert.equal(JSON.parse(parsed.rows[0].元数据).时区,d.zone);
+  assert.equal(parsed.rows[1].元数据,'');
+  assert.equal(parsed.rows[3]['Token 合计'],'1100');
+  assert.equal(JSON.parse(english.text).Statistics[0]['Hit rate (%)'],80);
+  assert.equal(parseCSV(sheet.text).rows[3]['API estimate (USD)'],'0.5');
+  d.groups[0].name=d.model='\u200b+SUM(1,2)';
+  const dangerous=parseCSV(en(d,'csv').text);
+  assert.equal(dangerous.rows[3].Model,"'\u200b+SUM(1,2)");
+  assert.equal(JSON.parse(dangerous.rows[0].Metadata)['Model filter'],"'\u200b+SUM(1,2)");
+  assert.throws(()=>zh(d,'html'),/EXPORT_FORMAT/);
 });

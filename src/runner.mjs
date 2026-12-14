@@ -535,7 +535,13 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const includeAgents=settings.includeAgents && req?.includeAgents!==false;
     const needTree=includeAgents && id && (detail || req?.scope==='thread');
     const needsScan=req?.scope==='device' || needTree;
-    if (job && (!needsScan || job.current!==current || job.id!==id ||
+    // A tab switch can park the matching *completed* scan. No timer or
+    // history read runs for a parked job. Close, expiry or revocation drops it.
+    const paused=!req && active && privacy.history && settings.localStats && !p.overviewHidden &&
+      Number.isSafeInteger(p.pausedOverview) && p.pausedOverview>retiredOverview &&
+      job?.data && !job.pending && Date.now()<job.next+45000 &&
+      job.session===current+'/'+job.scope+'/'+p.pausedOverview;
+    if (job && (!needsScan && !paused || job.current!==current || job.id!==id ||
         req && (req.force===true || job.scope===req.scope) && job.session!==session)) {
       job.stop.abort();job=null;
     }

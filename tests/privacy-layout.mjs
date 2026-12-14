@@ -283,7 +283,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       const single=currentOverview({responses:[{at,model:'test',usage:row}]},time,bundled.threshold);
       assert(await w.overview(request.ticket,single,(await w.pulse()).epoch));
       assert.equal(await page(q('[data-opt=metric-total]')+'.textContent'),'Tokens');
-      assert.equal(await page(q('.hub-grid i[data-level]:not([data-level="0"])')+'.title.split(" · ").at(-1)'),expected);
+      const populated='.hub-cell[title$=" · '+expected+'"]';
+      assert.equal(await page(q(populated)+'.title.split(" · ").at(-1)'),expected);
+      assert.equal(await page(q(populated)+'.dataset.level'),total===0?'0':'4');
       assert.equal(await page(q('.hub-amount')+'.textContent'),total>1e6?'47.2M tokens':expected);
     }
     ok('English overview and heatmap preserve token counts for zero, one, plural and compact millions');
@@ -292,6 +294,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('.hub-price-card')+'.innerText'),/1 \/ 2 responses.*Partial/i);
     assert.equal((await w.pulse()).settings.currency,start.settings.currency);
     assert.match(await page(q('.hub-price-card')+'.innerText'),start.settings.currency==='USD'?/\$0\.30/:/¥2\.11/);
+    assert.match(await page(q('.hub-model .hub-sub')+'.textContent'),/response/i);
     await english('English overview and filters');
     await click('[data-opt=prices]');
     await english('English price details');
@@ -306,6 +309,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.update(detail.id,snapshot,detail.settings,detail.epoch));
     assert.match(await page(q('.pt-stats')+'.innerText'),/Cross-session access is off/);
     assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话|Summarizing (the )?current session/i);
+    assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-grain button")].map(el=>el.textContent)'),['Day','Week','Month']);
     await english('English session details');
     await click('.hub-settings');
     for(const key of ['common','display','alerts','config','updates','privacy']){

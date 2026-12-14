@@ -1297,7 +1297,7 @@ const api={
 			active:reading || sideIds.length>0,hasData:!!value,
 			speedChildren,contextTicket:visiblePanel && (view==='overview' || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide,
-			mounted:host.isConnected || !!center?.button(),quotaRequest:desk?.request(),overview:center?.request(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
+			mounted:host.isConnected || !!center?.button(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
 	},

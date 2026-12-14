@@ -168,7 +168,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
           await check('.hub-home','.hub-grid');
           const cards=()=>page('[...'+root+'.querySelectorAll(".hub-number")].map(n=>n.textContent)');
           assert.deepEqual(await cards(),['3','530','80%']);
-          assert.equal(await page(root+'.querySelectorAll(".hub-grid i").length'),168);
+          assert.equal(await page(root+'.querySelectorAll(".hub-grid button.hub-cell").length'),168);
           await click('[data-opt="metric-count"]');
           assert(await page(q('[data-opt="metric-count"]')+'.getAttribute("aria-pressed")==="true"'));
           await click('.hub-model');

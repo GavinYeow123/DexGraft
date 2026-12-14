@@ -36,29 +36,34 @@ test('after a cold mount the sidebar delivers device totals, keeps pulsing and r
     const settings={...defaults,priceUpdates:false,quota:false};
     const status=async()=>JSON.parse(await readFile(join(rt,'status.json'),'utf8'));
     const view={adapter:VERSION,adapterPid:process.pid,ownerVerified:true,connected:true,switches:0};
-    const delivered=[],changed=new Set();
+    const delivered=[],times=[],changed=new Set();
     let stage='mount',pulses=0,lastDelivery=0,epoch=1;
     await grantFixture(rt);
     const widget={config:{privacy:optedIn},
       cdp:{open:true},
       async pulse(){
         assert(++pulses<800,'sidebar timed out in '+stage);
-        let overview=null,action;
+        let overview=null,action,pausedOverview;
         if(stage==='mount')stage='first';
         else if(stage==='first'){
           if(pulses===2)assert.equal((await status()).phase,'mounted');
           overview={scope:'device',ticket:1,scan:1,period:'7'};
+        }else if(stage==='park'){
+          pausedOverview=1;
+          if(pulses-lastDelivery>=3)stage='resume';
+        }else if(stage==='resume'){
+          overview={scope:'device',ticket:2,scan:1,period:'30'};
         }else if(stage==='close'){
           if(pulses-lastDelivery>=3){epoch=2;stage='second';}
         }else if(stage==='second'){
-          overview={scope:'thread',ticket:2,scan:2,period:'7'};
+          overview={scope:'thread',ticket:3,scan:3,period:'7'};
         }else if(stage==='reopen'){
           if(pulses-lastDelivery>=2)stage='third';
         }else if(stage==='third'){
-          overview={scope:'device',ticket:3,scan:3,period:'7'};
+          overview={scope:'device',ticket:4,scan:4,period:'7'};
         }else if(stage==='done' && pulses-lastDelivery>=3)action='remove';
         return {generation:1,epoch,id:ids[epoch-1],settings,transitions:epoch-1,kind:'composer',
-          mounted:true,active:true,composerMounted:true,sidebarMounted:true,hasData:false,overview,action};
+          mounted:true,active:true,composerMounted:true,sidebarMounted:true,hasData:false,overview,pausedOverview,action};
       },
       async waitForOverview(){await pause(8);},
       async releaseReport(){return true;},
@@ -69,12 +74,15 @@ test('after a cold mount the sidebar delivers device totals, keeps pulsing and r
         assert.ok(data?.rows.length,'missing overview rows');
         delivered.push(data.rows.reduce((n,row)=>n+row.total,0));
         lastDelivery=pulses;
-        stage=['close','reopen','done'][ticket-1];
+        times.push(data.at);
+        stage=['park','close','reopen','done'][ticket-1];
         return true;
       }
     };
     await watch(widget,view,sessions);
-    assert.deepEqual(delivered,[340,220,340]);
+    assert.deepEqual(delivered,[340,340,220,340]);
+    assert.equal(times[1],times[0],'a parked scan reprojects without reading the directory again');
+    assert.notEqual(times[3],times[0],'a new binding cannot use the parked scan');
     assert.deepEqual([...changed],ids);
     assert(pulses>=lastDelivery+3);
     const last=await status();

@@ -201,8 +201,10 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.equal(request.includeAgents,true);
   assert(await send(request));
   assert.equal(await text('.hub-number'),'3');
-  assert.match(await text('.hub-agent-main'),/100,000 Token.*25%.*¥7\.00/);
-  assert.match(await text('.hub-agent-child'),/子智能体 · 1 个.*300,000 Token.*75%.*¥1\.40（部分）/);
+  assert.match(await text('.hub-agent-main'),/10\.00万 Token.*25%.*¥7\.00/);
+  assert.match(await text('.hub-agent-child'),/子智能体 · 1 个.*30\.00万 Token.*75%.*¥1\.40（部分）/);
+  assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".hub-agent-split strong")].map(n=>n.title)'),
+    ['100,000 Token','300,000 Token']);
   assert.match(await text('.hub-note'),/1 份子智能体日志.*另跳过 2 份/);
   if(request.scope==='device') assert.match(await text('.hub-note'),/4 份系统辅助/);
   else {
@@ -212,7 +214,7 @@ async function checkAgentScope(widget,request,epoch,now) {
   }
   await clickControl('[data-opt=model-beta]');
   const filtered=await text('.hub-agent-child');
-  assert.match(filtered,/200,000 Token.*100%/);
+  assert.match(filtered,/20\.00万 Token.*100%/);
   assert.doesNotMatch(filtered,/1 个/,'do not show a full period agent count under a model filter');
   await clickControl('[data-opt=model-beta]');
   await clickControl('[data-opt=agents]');
@@ -260,7 +262,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
       for(const report of reports){
         assert(await widget.overview(overview.ticket,report,epoch));
         samples.push(await page(`(()=>{
-          const root=${panel},grid=root.querySelector('.hub-grid'),cells=[...grid.querySelectorAll('i')];
+          const root=${panel},grid=root.querySelector('.hub-grid'),cells=[...grid.querySelectorAll('button.hub-cell')];
           const {width,height}=cells[0].getBoundingClientRect();
           const ramp=[...root.querySelectorAll('.hub-ramp i')].map(el=>getComputedStyle(el).backgroundColor);
           const ctx=document.createElement('canvas').getContext('2d');
@@ -276,6 +278,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
       assert.deepEqual(samples.map(s=>s.columns),[7,12,24,28],detail);
       for(const s of samples){
         assert(s.fits&&s.ratio>0&&s.ratio<=2.6,detail);
+        if(s.columns===7) assert(s.ratio>=1 && s.ratio<=1.6,detail);
         assert.deepEqual(s.levels,[1,2,3,4],detail);
         assert(s.dark===dark&&s.matches&&s.green.length===5,detail);
         assert(s.green.slice(1).every((g,i)=>(g-s.green[i])*(dark?1:-1)>=20),detail);
@@ -296,6 +299,27 @@ async function checkHeatMap(widget,{overview,epoch}) {
   };
   const focus=opt=>page(panel+'.querySelector("[data-opt='+opt+']").focus()');
   const active=()=>page(panel+'.activeElement?.dataset.opt');
+  await refresh();
+  await clickControl('[data-opt=metric-output]');
+  assert.equal(await page(panel+'.querySelectorAll(".hub-cell:not([data-level=\\\"0\\\"])").length'),0,
+    'real responses with zero output stay at level zero');
+  await clickControl('[data-opt=metric-total]');
+  await page('window.ptOriginalGrid='+panel+'.querySelector(".hub-grid")');
+  assert(await widget.overview(overview.ticket,{...priced,at:new Date(Date.parse(priced.at)+15000).toISOString()},epoch));
+  assert(await page('window.ptOriginalGrid==='+panel+'.querySelector(".hub-grid")'),'clock-only refresh keeps the grid');
+  await page('delete window.ptOriginalGrid');
+  const rates=structuredClone(reports[0]);
+  rates.rows.forEach((r,i)=>Object.assign(r,{base:100,cached:78+2*i}));
+  assert(await widget.overview(overview.ticket,rates,epoch));
+  assert(await page(`(()=>{
+    const spark=${panel}.querySelector('.hub-card:nth-child(3) .hub-spark');
+    return spark.querySelector('line') && spark.querySelector('path[stroke]').getBBox().height>15;
+  })()`),'a six point cache rate swing uses the available height');
+  assert(await widget.overview(overview.ticket,{...rates,rows:rates.rows.slice(0,1)},epoch));
+  assert(await page(`(()=>{
+    const spark=${panel}.querySelector('.hub-card:nth-child(3) .hub-spark'),dot=spark.querySelector('i').getBoundingClientRect();
+    return dot.width>0 && dot.width===dot.height && !spark.querySelector('circle');
+  })()`),'a lone cache sample is a round dot independent of the SVG scale');
   await refresh();
   for(const [from,to] of [['currency-CNY','currency-USD'],['metric-total','metric-count']]){
     await focus(from);
@@ -613,7 +637,7 @@ async function checkRailCenter(widget) {
       assert.equal(today.period,'today');assert.equal(today.scan,reused.scan);
       assert(!await send(reused),'previous filter rejected');
       assert(await send(today));assert.equal(await count(),'1');
-      const cells=()=>page(panel+'.querySelectorAll(".hub-grid i").length');
+      const cells=()=>page(panel+'.querySelectorAll(".hub-grid button.hub-cell").length');
       assert.equal(await cells(),96);
       const yesterday=await periodKey('ArrowDown',40);
       assert.equal(yesterday.period,'yesterday');assert(await send(yesterday));
@@ -633,12 +657,42 @@ async function checkRailCenter(widget) {
       const date=n=>new Date(earlier(n)-new Date(earlier(n)).getTimezoneOffset()*60000).toISOString().slice(0,10);
       for(const [name,n] of [['from',2],['to',12]]) await page(panel+'.querySelector("[data-opt='+name+']").value="'+date(n)+'"');
       await clickControl(opt('apply'));
-      const applied=(await widget.pulse()).overview;
+      let applied=(await widget.pulse()).overview;
       assert.equal(applied.scan,reused.scan);
       assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','never persist custom dates');
       assert(await send(applied));assert.equal(await count(),'1');
       assert.equal(await cells(),11);
+      async function roundTrip(req,n,tab) {
+        const scroll=await page(`(()=>{
+          const root=${panel},box=root.querySelector('.panel');
+          window.ptTabs=root.querySelector('.hub-inner>.hub-tabs');
+          box.scrollTop=65;
+          root.querySelector('.hub-'+${JSON.stringify(tab)}).focus({preventScroll:true});
+          return box.scrollTop;
+        })()`);
+        for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+          {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+        const off=await widget.pulse();
+        assert.equal(off.overview,null);
+        assert.equal(off.pausedOverview,req.scan);
+        assert(!await send(req));
+        assert(await page('window.ptTabs.querySelector(".hub-'+tab+'").getAttribute("aria-pressed")==="true"'));
+        await clickControl('.hub-home');
+        assert.equal(await count(),n,'matching preview visible before any new delivery');
+        assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),scroll);
+        assert(await page('window.ptTabs==='+panel+'.querySelector(".hub-inner>.hub-tabs") && '+
+          'window.ptTabs.querySelector(".hub-stats") && window.ptTabs.querySelectorAll("[aria-pressed=true]").length===1'));
+        await page('delete window.ptTabs');
+        const resumed=(await widget.pulse()).overview;
+        assert.deepEqual({...resumed,ticket:req.ticket},req);
+        assert.notEqual(resumed.ticket,req.ticket);
+        assert(!await send(req));assert(await send(resumed));
+        return resumed;
+      }
+      applied=await roundTrip(applied,'1','stats');
+      assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
+      ok('custom range and scroll survive fixed-tab navigation without a second scan or a stale ticket');
       await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
       await delay(150);
       assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'custom dates fit at 375px');
@@ -649,9 +703,25 @@ async function checkRailCenter(widget) {
       assert.equal(cycle.period,'cycle');assert(await send(cycle));
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','all-time and quota windows are temporary');
       assert.match(await page(panel+'.querySelector(".hub-status").innerText'),/周限额周期/);
-      const month=await periodKey('ArrowUp',38);
+      let month=await periodKey('ArrowUp',38);
       assert.equal(month.period,'30');assert(await send(month));
       assert.equal(await count(),'3');assert.equal(await cells(),30);
+      await clickControl('.hub-model');
+      month=await roundTrip(month,'3','quota');
+      assert.equal(await page(panel+'.querySelector("[data-opt=model]").value'),'gpt-6.3-astra');
+      const chosenDate=date(10),selector='[data-opt=heat-'+chosenDate+']';
+      await page(panel+'.querySelector("'+selector+'").click()');
+      assert.equal((await widget.pulse()).overview.ticket,month.ticket,'synthetic click must not change dates');
+      await clickControl(selector);
+      const drilled=(await widget.pulse()).overview;
+      assert.deepEqual([drilled.period,drilled.from,drilled.to,drilled.scan],['custom',chosenDate,chosenDate,month.scan]);
+      assert(await send(drilled));
+      assert.equal(await count(),'1');assert.equal(await cells(),96);
+      await clickControl(opt('restore'));
+      month=(await widget.pulse()).overview;
+      assert.equal(month.period,'30');assert.equal(month.scan,drilled.scan);
+      assert(await send(month));assert.equal(await count(),'3');
+      ok('30-day snapshot, model and scan survive quota navigation, day drill-down and restore');
       await focus(opt('scope'));await key('End',35);
       const single=(await widget.pulse()).overview;
       assert.equal(single.scope,'thread');assert.equal(single.period,'30');assert(!await send(month));

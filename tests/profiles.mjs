@@ -8,6 +8,8 @@ const standard = {
   speed: ['speed.cases.mjs','insights.cases.mjs','speed-trend.test.mjs','speed-extras.test.mjs'],
   compaction: ['telemetry.test.mjs'],
   stats: ['local-stats.cases.mjs','export.cases.mjs'],
+  export: ['export.cases.mjs'],
+  'local-stats': ['local-stats.cases.mjs'],
   model: ['model-cache.test.mjs'],
   rail: ['sidebar.test.mjs','rail-entry.mjs'],
   overview: ['overview.test.mjs','overview-cache.test.mjs'],
@@ -50,7 +52,7 @@ export function plan(args, files=[]) {
     const name=module ?? (level==='standard'?'settings':'data');
     if (!Object.hasOwn(map,name)) throw Error('Unknown '+level+' module '+name);
     unit=map[name];
-    group=({overview:'rail',pricing:'rail',data:'binding',context:'panel',quota:'panel'})[name] || name;
+    group=({overview:'rail',pricing:'rail',export:'stats','local-stats':'stats',data:'binding',context:'panel',quota:'panel'})[name] || name;
   } else if (level==='ui') {
     group=module ?? 'light';
   } else {

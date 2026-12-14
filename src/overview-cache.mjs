@@ -13,7 +13,7 @@ function check(ok) { if (!ok) throw Error('OVERVIEW_CACHE'); }
 
 // Rebuild every record from primitives in both directions. Never serialize
 // a caller's object, including any future ledger fields or toJSON hooks.
-function project({at,model,effort,invalidWrite,usage}) {
+function project({at,model,effort,invalidWrite,usage},intern) {
   const {input,cached,write,output,reasoning,total}=usage;
   check(typeof at==='string' && at.length===24 && new Date(at).toISOString()===at);
   check(label(model) && label(effort) && (model!==null || effort===null));
@@ -21,21 +21,29 @@ function project({at,model,effort,invalidWrite,usage}) {
     (cached===null || count(cached) && cached<=input) &&
     (reasoning===null || count(reasoning) && reasoning<=output) &&
     typeof invalidWrite==='boolean' && (write===null || !invalidWrite && count(write)));
-  return Object.freeze({at,model,effort,invalidWrite,usage:Object.freeze({input,cached,write,output,reasoning,total})});
+  return Object.freeze({at,model:intern(model),effort:intern(effort),invalidWrite,
+    usage:Object.freeze({input,cached,write,output,reasoning,total})});
 }
-function snapshot(pairs,memoryOnly=false,prior,digest) {
-  check(pairs.length<=maxFiles);
-  let rows=0, edges=0, same=prior?.size===pairs.length;
-  const entries=new Map();
-  for (const [key,{stamp,child,parent,refs,partial,responses}] of pairs) {
-    check(hash(key) && hash(stamp) && !entries.has(key) && typeof child==='boolean' &&
+// One budget for the entire snapshot, including when reading one file at a time.
+function projection(prior) {
+  let rows=0, edges=0;
+  const entries=new Map(), labels=new Map();
+  // Repeated slugs dominate strings in long histories. Share only already
+  // validated model and effort labels within this one bounded projection.
+  function intern(x) {
+    if (!x) return x;
+    const hit=labels.get(x);
+    if (hit) return hit;
+    if (labels.size<1024) labels.set(x,x);
+    return x;
+  }
+  function append([key,{stamp,child,parent,refs,partial,responses}]) {
+    check(entries.size<maxFiles && hash(key) && hash(stamp) && !entries.has(key) && typeof child==='boolean' &&
       (parent===undefined || child && hash(parent)) && (partial===undefined || partial===true) &&
       Array.isArray(responses) && responses.length<=(child&&!parent?0:16384));
     // Only reuse arrays previously projected and deep-frozen by this instance.
     // A matching filename, stamp or caller-supplied frozen object is insufficient.
     const hit=prior?.get(key);
-    same &&= !!hit && hit.stamp===stamp && hit.child===child && hit.parent===parent &&
-      hit.partial===partial && hit.refs===refs && hit.responses===responses;
     let links;
     if (refs!==undefined) {
       check(Array.isArray(refs) && refs.length<=maxFiles);
@@ -49,15 +57,28 @@ function snapshot(pairs,memoryOnly=false,prior,digest) {
     }
     rows+=responses.length;
     check(rows<=maxRows);
-    entries.set(key,{stamp,child,...(parent?{parent}:{}),...(links?{refs:Object.freeze(links)}:{}),
+    const entry={stamp,child,...(parent?{parent}:{}),...(links?{refs:Object.freeze(links)}:{}),
       ...(partial?{partial:true}:{}),responses:responses===hit?.responses ? responses :
-        Object.freeze(Array.from(responses,project))});
+        Object.freeze(Array.from(responses,r=>project(r,intern)))};
+    check(entry.responses.length===responses.length);
+    entries.set(key,entry);
+    return [key,entry];
   }
-  // No disk format, extra serialized copy or digest is needed in memory.
-  if (memoryOnly) return {entries};
-  // An unchanged snapshot can reuse its digest. Defer encoding until a changed
-  // on-disk destination or an intervening queued publication requires a rewrite.
-  return {entries,sha256:same?digest:undefined};
+  return {entries,append};
+}
+// Compare only our private projections. A hot scan typically shares the frozen
+// arrays. An explicit rescan may supply new arrays with the same contents.
+function equal(a,b) {
+  if (a===b) return true;
+  if (!a || !b || typeof a!=='object' || typeof b!=='object') return false;
+  if (Array.isArray(a)) return a.length===b.length && a.every((v,i)=>equal(v,b[i]));
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length && keys.every(k=>equal(a[k],b[k]));
+}
+function unchanged(entries,prior) {
+  if (entries.size!==prior.size) return false;
+  for (const [key,item] of entries) if (!equal(item,prior.get(key))) return false;
+  return true;
 }
 // Keep the v2 projection and its canonical full-file digest. Dated writes
 // also bind a fixed-width timestamp and its own checksum before any rows.
@@ -72,12 +93,26 @@ function header(firstWrite) {
   return dated+firstWrite+'","firstWriteHash":"'+digest+'","entries":';
 }
 const headerSize=header(new Date(0).toISOString()).length;
-function encode(entries,firstWrite) {
-  const ordered=[...entries].sort(([a],[b])=>a<b?-1:a>b?1:0);
-  const body=header(firstWrite)+JSON.stringify(ordered)+'}';
-  check(Buffer.byteLength(body)+80<=maxBytes);
-  const sha256=createHash('sha256').update(body).digest('hex');
-  return {entries,sha256,firstWrite,text:body.slice(0,-1)+',"sha256":"'+sha256+'"}'};
+const chunkSize=256*1024, footerLength=',"sha256":"'.length+64+2;
+// All strings in a valid v2 projection are ASCII. Stream only private, sorted
+// pairs, binding the original closing brace to the hash as in legacy v2.
+async function encode(handle,entries,firstWrite,active) {
+  const digest=createHash('sha256');
+  let text=header(firstWrite)+'[', separator='', written=0;
+  for (const key of [...entries.keys()].sort()) {
+    text+=separator+JSON.stringify([key,entries.get(key)]);
+    separator=',';
+    check(written+text.length+1+footerLength<=maxBytes && active());
+    if (text.length>=chunkSize) {
+      digest.update(text);
+      await handle.writeFile(text);
+      written+=text.length;
+      text='';
+    }
+  }
+  const sha256=digest.update(text).update(']}').digest('hex');
+  check(active());
+  await handle.writeFile(text+'],"sha256":"'+sha256+'"}');
 }
 
 // Recheck both the runtime directory and destination before publication.
@@ -123,26 +158,103 @@ async function readHeader(file,stat,active) {
     return firstWrite;
   } finally {await handle.close();}
 }
+// A matching digest alone does not exclude duplicate/extra keys or noncanonical
+// numbers. Match the exact tokens of our validated projection against a single
+// pair, without re-serializing the cache. Its strings never require JSON escaping.
+function canonical(text,pair) {
+  let i=0;
+  function token(t) {
+    check(text.startsWith(t,i));
+    i+=t.length;
+  }
+  function value(x) {
+    if (typeof x==='string') {token('"');token(x);token('"');}
+    else if (!x || typeof x!=='object') token(String(x));
+    else if (Array.isArray(x)) {
+      token('[');
+      for (let j=0;j<x.length;j++) {if (j) token(',');value(x[j]);}
+      token(']');
+    } else {
+      token('{');
+      let comma=false;
+      for (const k in x) {
+        if (!Object.hasOwn(x,k)) continue;
+        if (comma) token(',');
+        token('"');token(k);token('":');value(x[k]);
+        comma=true;
+      }
+      token('}');
+    }
+  }
+  value(pair);
+  check(i===text.length);
+}
 async function read(file,stat,active) {
-  check(stat && stat.size>0n && stat.size<=maxBytes);
+  check(stat && stat.size>=legacy.length+2+footerLength && stat.size<=maxBytes);
   const handle=await open(file,'r');
   try {
     const same=async()=>identity(await handle.stat({bigint:true}))===identity(stat);
-    check(await same() && active());
-    const bytes=Buffer.alloc(Number(stat.size));
-    let offset=0;
-    while (offset<bytes.length) {
-      const {bytesRead}=await handle.read(bytes,offset,Math.min(1024*1024,bytes.length-offset),offset);
-      check(bytesRead>0 && active());
-      offset+=bytesRead;
+    const bytes=Buffer.alloc(chunkSize), end=Number(stat.size)-footerLength;
+    async function chunk(at,limit) {
+      const size=Math.min(limit-at,bytes.length);
+      let n=0;
+      while (n<size) {
+        check(active());
+        const {bytesRead}=await handle.read(bytes,n,size-n,at+n);
+        check(bytesRead>0 && active());
+        n+=bytesRead;
+      }
+      return bytes.subarray(0,n);
     }
+    // Authenticate the exact body before parsing, retaining only a bounded
+    // scratch buffer. Verify the same handle and deadline across both passes.
     check(await same() && active());
-    const parsed=JSON.parse(bytes.toString('utf8'));
-    check(parsed?.v===version && hash(parsed.sha256) && Array.isArray(parsed.entries));
-    const data=encode(snapshot(parsed.entries,true).entries,parsed.firstWrite);
-    // Canonical equality also rejects extra and duplicate JSON keys.
-    check(bytes.equals(Buffer.from(data.text)));
-    return {entries:data.entries,sha256:data.sha256,firstWrite:data.firstWrite,id:identity(stat)};
+    const digest=createHash('sha256');
+    let opening;
+    for (let i=0;i<end;i+=chunkSize) {
+      const part=await chunk(i,end);
+      if (!i) {
+        const lead=part.toString('latin1',0,headerSize+1);
+        const firstWrite=lead.startsWith(dated)?lead.slice(dated.length,dated.length+24):undefined;
+        opening=header(firstWrite)+'[';
+        check(lead.startsWith(opening));
+      }
+      digest.update(part);
+      if (i+part.length===end) check(part.at(-1)===93); // final ']'
+    }
+    const sha256=digest.update('}').digest('hex');
+    const tail=await chunk(end,Number(stat.size));
+    check(tail.toString('latin1')===',"sha256":"'+sha256+'"}' && await same() && active());
+    // The final responses array always ends each v2 pair with "]}]". Neither
+    // a model slug nor a date/hash can contain that delimiter. Even the
+    // largest valid pair (16,384 rows and 8,192 references) fits in 8 MiB.
+    const {entries,append}=projection();
+    const verify=createHash('sha256').update(opening);
+    const maxPair=8*1024*1024, scratch=Buffer.alloc(Math.min(end,maxPair+chunkSize));
+    let size=0, previous='';
+    for (let i=opening.length;i<end-1;i+=chunkSize) {
+      const part=await chunk(i,end-1);
+      verify.update(part);
+      let from=Math.max(0,size-2);
+      size+=part.copy(scratch,size);
+      const pending=scratch.subarray(0,size);
+      let pos=0, stop;
+      while ((stop=pending.indexOf(']}]',from))!==-1) {
+        if (previous) check(pending[pos++]===44); // comma
+        check(stop+3-pos<=maxPair);
+        const raw=pending.toString('latin1',pos,stop+3);
+        const pair=append(JSON.parse(raw));
+        check(pair[0]>previous);
+        canonical(raw,pair);
+        previous=pair[0];
+        from=pos=stop+3;
+      }
+      if (pos) scratch.copyWithin(0,pos,size);
+      size-=pos;
+      check(size<=maxPair);
+    }
+    check(!size && verify.update(']}').digest('hex')===sha256 && await same() && active());
+    return {entries,id:identity(stat)};
   } finally {await handle.close();}
 }
 
@@ -165,7 +277,7 @@ async function existingSnapshot(dir,file) {
 export class OverviewCache {
   #entries=new Map();
   #queue=Promise.resolve();
-  #saved;
+  #savedId;
   #metadata;
   #epoch=0;
   #closed=false;
@@ -200,7 +312,7 @@ export class OverviewCache {
   }
   #forget() {
     this.#entries.clear();
-    this.#saved=undefined;
+    this.#savedId=undefined;
     this.#metadata=undefined;
     this.#deadline=Infinity;
     clearTimeout(this.#timer);
@@ -310,16 +422,16 @@ export class OverviewCache {
       try {
         const stat=await inspect(this.dir,this.file);
         if (!await this.#fresh(stat,epoch)) return false;
-        const {entries,sha256,firstWrite,id}=await read(this.file,stat,()=>this.#current(epoch) && Date.now()<this.#deadline);
+        const {entries,id}=await read(this.file,stat,()=>this.#current(epoch) && Date.now()<this.#deadline);
         if (!await this.#authorized(epoch) || Date.now()>=this.#deadline) return false;
         check(identity(await inspect(this.dir,this.file))===id);
         if (!this.#current(epoch) || Date.now()>=this.#deadline) return false;
         this.#entries=entries;
-        this.#saved={sha256,id,firstWrite};
+        this.#savedId=id;
         return true;
       } catch {
         this.#entries.clear();
-        this.#saved=undefined;
+        this.#savedId=undefined;
         return false;
       }
     });
@@ -327,10 +439,12 @@ export class OverviewCache {
   replace(entries,signal,epoch=this.#epoch) {
     // A new scan can start while the previous atomic rename is in flight.
     // Serialize publication and take a private copy before yielding.
-    let data;
+    let projected;
     try {
       check(this.#current(epoch) && !signal?.aborted && entries instanceof Map && entries.size<=maxFiles);
-      data=snapshot([...entries],this.#memory,this.#entries,this.#saved?.sha256);
+      const copy=projection(this.#entries);
+      for (const pair of entries) copy.append(pair);
+      projected=copy.entries;
     } catch {return Promise.resolve(false);}
     const active=()=>this.#current(epoch) && !signal?.aborted && Date.now()<this.#deadline;
     // The watch heartbeat can be waiting on the renderer while a scan ends.
@@ -340,7 +454,7 @@ export class OverviewCache {
       if (!active()) return false;
       if (this.#memory) {
         if (!await allowed()) return false;
-        this.#entries=data.entries;
+        this.#entries=projected;
         return true;
       }
       let tmp,created;
@@ -348,20 +462,19 @@ export class OverviewCache {
         const stat=await inspect(this.dir,this.file);
         if (!await this.#fresh(stat,epoch)) return false;
         const before=identity(stat);
-        const firstWrite=this.#ttl?new Date(Number.isFinite(this.#deadline)?
-          this.#deadline-this.#ttl:Date.now()).toISOString():undefined;
-        // Compare against the loaded encoding first. An unchanged legacy
-        // snapshot does not need to be rewritten merely to add the header.
-        if (!data.sha256) data=encode(data.entries,before===this.#saved?.id?this.#saved.firstWrite:firstWrite);
-        if (!before || before!==this.#saved?.id || data.sha256!==this.#saved?.sha256) {
+        // Compare inside the queue: a prior publication may have changed
+        // the destination or the snapshot since this scan began. A legacy
+        // cache never needs a rewrite just to add a timestamp.
+        if (!before || before!==this.#savedId || !unchanged(projected,this.#entries)) {
           if (!await allowed()) return false;
-          if (!data.text || data.firstWrite!==firstWrite) data=encode(data.entries,firstWrite);
+          const firstWrite=this.#ttl?new Date(Number.isFinite(this.#deadline)?
+            this.#deadline-this.#ttl:Date.now()).toISOString():undefined;
           const path=this.file+'.'+randomUUID()+'.tmp';
           const handle=await open(path,'wx',0o600);
           tmp=path;
           try {
             created=await handle.stat({bigint:true});
-            await handle.writeFile(data.text);
+            await encode(handle,projected,firstWrite,active);
             if (this.#ttl) {
               const start=new Date(firstWrite);
               await handle.utimes(start,start);
@@ -386,17 +499,17 @@ export class OverviewCache {
             await removeSnapshot(this.dir,this.file,published);
             return false;
           }
-          if (!await this.#fresh(published,epoch,data) || !active()) return false;
-          this.#saved={sha256:data.sha256,id:identity(published),firstWrite};
+          if (!await this.#fresh(published,epoch,{firstWrite}) || !active()) return false;
+          this.#savedId=identity(published);
         } else if (!await allowed()) return false;
         if (!active()) return false;
-        this.#entries=data.entries;
+        this.#entries=projected;
         return true;
       } catch {
         if (await allowed()) {
           if (!Number.isFinite(this.#deadline)) this.#arm(Date.now()+this.#ttl);
-          this.#saved=undefined;
-          this.#entries=data.entries; // read-only media: memory only
+          this.#savedId=undefined;
+          this.#entries=projected; // read-only media: memory only
         }
         return false;
       } finally {

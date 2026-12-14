@@ -1,16 +1,27 @@
 // Pure encoder. Freeze the returned text for confirmation and save that same string.
 // Never expand an incoming object into an export, including the filters or group rows.
-function makeExport(d,format,pricing,tr=text=>text) {
-  if (format!=='json' && format!=='csv') throw Error('EXPORT_FORMAT');
-  if (d.agentStatus==='pending') throw Error('EXPORT_PENDING');
+function exportSchema(tr) {
   const number=v=>Number.isFinite(v) && v>=0?v:null;
   const flag=v=>typeof v==='boolean'?v:null;
-  const label=v=>typeof v==='string' && v.length>0 && v.length<=128?v:null;
+  // Recheck labels even when a snapshot came from an older adapter. IANA
+  // zones may contain slashes, but never start with a drive or path prefix.
+  const label=v=>typeof v==='string' && v.length>0 && v.length<=128 &&
+    !/^\s*(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}|[a-f\d]{16}/i.test(v)?v:null;
   const date=v=>typeof v==='string' && /^\d{4}-\d\d-\d\d$/.test(v)?v:null;
   // Translate only authored keys and captions. Model, effort and time zone
   // values are literal data, even when they happen to be dictionary keys.
   const localize=record=>Object.fromEntries(Object.entries(record).map(([name,value])=>[tr(name),value]));
   const choice=v=>v==='?'?tr('未知'):v==='' || v==null?tr('全部'):label(v);
+  function estimate(x,cost) {
+    const priced=number(x.count)!=null && cost?.count===x.count && number(cost.priced)!=null && cost.priced<=x.count;
+    return {已计价响应数:priced?cost.priced:null,'API 估算（USD）':priced && cost.priced?number(cost.usd):null};
+  }
+  return {number,flag,label,date,choice,localize,estimate};
+}
+
+function makeExport(d,format,pricing,tr=text=>text) {
+  if (d.agentStatus==='pending') throw Error('EXPORT_PENDING');
+  const {number,flag,label,date,choice,localize,estimate}=exportSchema(tr);
   const q=d.query || {};
   const scope=d.agentStatus==='ready'?tr('包含子智能体'):d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
     d.agentStatus==='off'?tr('不含子智能体'):null;
@@ -23,27 +34,28 @@ function makeExport(d,format,pricing,tr=text=>text) {
       q.project==='' || q.project==null?tr('全部'):null,
     子会话:flag(d.child),分支会话:flag(d.branch),
     冲突数:number(d.conflicts),已排除数:number(d.excluded),缺时间数:number(d.unplaced),未归属轮数:number(d.unassigned),
-    省略早期周期数:number(d.omitted),省略分布行数:number(d.groupsOmitted),
-    归属口径:tr('唯一普通响应按上报日，整轮按完成日，压缩按检查点日。周一起算，自然月。'),
-    计算口径:tr('输出含推理。命中率按可比输入加权。整轮均速按同模型耗时加权，峰值为最快一轮均速。'),
-    缺口说明:tr('空值表示缺测、未覆盖、开关关闭或无法归属。省略行不影响合计。')
+    省略早期周期数:number(d.omitted),省略分布行数:number(d.groupsOmitted)
   };
   if (scope) Object.assign(metadata,{
     子智能体口径:scope,子智能体数:split?number(d.agentCount):null,
-    省略子智能体数:split && number(d.agentCount)!=null?number(d.agentCount-d.agents.length):null,
-    拆分说明:tr('本会话与子智能体合计组成总用量。序号仅用于本次筛选。各行不可重复相加。整轮、压缩和排除项仅指本会话。'),
-    计价说明:tr('仅汇总与拆分行按已计价响应估算 API 标准费用，单位为美元。')
+    省略子智能体数:split && number(d.agentCount)!=null?number(d.agentCount-d.agents.length):null
   });
-  const meta=localize(metadata);
+  if (format==='json') Object.assign(metadata,{
+    归属口径:tr('唯一普通响应按上报日，整轮按完成日，压缩按检查点日。周一起算，自然月。'),
+    计算口径:tr('输出含推理。命中率按可比输入加权。整轮均速按同模型耗时加权，峰值为最快一轮均速。'),
+    缺口说明:tr('空值表示缺测、未覆盖、开关关闭或无法归属。省略行不影响合计。'),
+    计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。'),
+    ...(scope?{拆分说明:tr('本会话与子智能体合计组成总用量。序号仅用于本次筛选。各行不可重复相加。整轮、压缩和排除项仅指本会话。')}:{})
+  });
   function row(kind,x={},cost,ordinal=null) {
     const period=kind==='周期';
-    const priced=cost && number(x.count)!=null && cost.count===x.count;
     const input=number(x.input),output=number(x.output);
     return localize({
       类别:tr(kind),周期起日:period?date(x.period):null,已覆盖:period?flag(x.covered):null,
       周期未完整:period?flag(x.partial):null,模型:label(x.model),档位:kind==='模型与档位'?label(x.effort):null,
-      ...(scope?{子智能体序号:ordinal,'Token 合计':input!=null && output!=null && Number.isSafeInteger(input+output)?input+output:null,
-        已计价响应数:priced?number(cost.priced):null,'API 估算（USD）':priced?number(cost.usd):null}:{}),
+      ...(split?{子智能体序号:ordinal}:{}),
+      'Token 合计':input!=null && output!=null && Number.isSafeInteger(input+output)?input+output:number(x.total),
+      ...estimate(x,cost),
       响应数:number(x.count),输入:number(x.input),可比响应数:number(x.comparable),可比输入:number(x.base),
       缓存输入:number(x.cached),未缓存输入:number(x.nonCached),'命中率（%）':number(x.hitPct),
       输出:number(x.output),其中推理:number(x.reasoning),已确认压缩:number(x.compactions),
@@ -51,27 +63,248 @@ function makeExport(d,format,pricing,tr=text=>text) {
       '整轮均速（tok/s）':number(x.rate),'整轮峰值（tok/s）':number(x.peak)
     });
   }
-  const records=[row('合计',d.total,pricing?.detail),...d.periods.map(x=>row('周期',x)),...d.groups.map(x=>row('模型与档位',x))];
+  const records=[row('合计',d.total,pricing?.detail),
+    ...d.periods.map((x,i)=>row('周期',x,pricing?.detailPeriods?.[i])),
+    ...d.groups.map((x,i)=>row('模型与档位',x,pricing?.detailGroups?.[i]))];
   if (split) {
     records.push(row('本会话',d.primary,pricing?.detailPrimary),row('子智能体合计',d.descendants,pricing?.detailDescendants));
     d.agents.forEach((x,i)=>records.push(row('子智能体',x,pricing?.detailAgents?.[i],i+1)));
   }
-  const fields=[...Object.keys(records[0]),...Object.keys(meta)];
-  const rows=records.length;
-  if (format==='json') return {text:JSON.stringify({...meta,[tr('统计')]:records},null,2)+'\n',fields,rows};
+  return encodeExport(format,localize(metadata),records,tr);
+}
 
+function makeOverviewExport(d,format,tr=text=>text) {
+  const {number,label,date,choice,localize,estimate}=exportSchema(tr);
+  const {report,first,last,source,agents,model,effort,slots,total,groups}=d;
+  const iso=v=>Number.isSafeInteger(v) && Math.abs(v)<=8.64e15?new Date(v).toISOString():null;
+  const grain=report.grain||'hour';
+  const meta=localize({
+    范围:source==='device'?tr('所有对话'):tr('当前本地会话'),时区:label(d.zone),
+    范围起日:date(first),范围止日:date(last),'区间起点（UTC）':iso(report.start),'区间终点（UTC，不含）':iso(report.end),
+    粒度:grain==='month'?tr('月'):grain==='day'?tr('日'):grain==='quarter'?tr('15 分钟'):tr('小时'),
+    模型筛选:choice(model),档位筛选:choice(effort),包含子智能体:agents===true,
+    数据不完整:report.limited===true,显示上次结果:report.stale===true,已排除数:number(report.skipped),
+    ...(format==='json'?{计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。')}:{})
+  });
+  function row(kind,x,k=null,name=null) {
+    return localize({
+      类别:tr(kind),统计时段起点:k,模型:name==='?'?tr('未知'):label(name),
+      响应数:number(x.count),'Token 合计':number(x.total),输入:number(x.input),输出:number(x.output),
+      可比输入:number(x.base),缓存输入:number(x.cached),'命中率（%）':number(x.rate),
+      ...estimate(x,report.pricing?x:null)
+    });
+  }
+  const records=[row('合计',total)];
+  // A quarter-hour matrix is drawn by minute before hour. Files use time order.
+  const periods=slots.filter(s=>s && typeof s.k==='string' && /^\d{4}-\d\d(?:-\d\d(?: \d\d:\d\d)?)?$/.test(s.k));
+  periods.sort((a,b)=>a.k.localeCompare(b.k));
+  for (const s of periods) records.push(row('周期',s.t,s.k));
+  for (const g of groups) records.push(row('模型用量',g,null,g.name));
+  return encodeExport(format,meta,records,tr);
+}
+
+function encodeExport(format,meta,records,tr) {
+  const columns=Object.keys(records[0]);
+  const rows=records.length;
+  if (format==='json') return {text:JSON.stringify({...meta,[tr('统计')]:records},null,2)+'\n',
+    fields:[...columns,...Object.keys(meta)],rows};
+  if (format!=='csv') throw Error('EXPORT_FORMAT');
+
+  // Formula guards also apply to filters extracted from the metadata cell.
+  const safe=v=>typeof v==='string' && /^[\s\p{Cf}]*[=+\-@\t\r\n＝＋－＠]/u.test(v)?"'"+v:v;
   function cell(v) {
     if (v==null) return '';
     if (typeof v!=='string') return String(v);
     // Quoting alone won't neutralize spreadsheet formulas. Include leading tabs,
     // line breaks, Unicode spacing and invisible formatting marks in this check.
-    const value=/^[\s\p{Cf}]*[=+\-@\t\r\n＝＋－＠]/u.test(v)?"'"+v:v;
-    return '"'+value.replaceAll('"','""')+'"';
+    return '"'+safe(v).replaceAll('"','""')+'"';
   }
   const line=values=>values.map(cell).join(',');
-  const suffix=','+line(Object.values(meta));
-  const text='\ufeff'+[line(fields),...records.map(r=>line(Object.values(r))+suffix)].join('\r\n')+'\r\n';
+  // Retain scope, filters, coverage and omissions once on the total. Every
+  // row still has the same width, with no multiline prose or comment prefix.
+  const fields=[...columns,tr('元数据')];
+  const filters=JSON.stringify(meta,(_,v)=>safe(v));
+  const text='\ufeff'+[line(fields),...records.map((r,i)=>line([...Object.values(r),i?null:filters]))].join('\r\n')+'\r\n';
   return {text,fields,rows};
+}
+
+function previewButton(parent,cls,title,action) {
+  const b=element(parent,'button',cls,title);
+  b.type='button';
+  b.dataset.focus=b.dataset.opt=cls;
+  b.onclick=e=>{if(e.isTrusted) action(b);};
+  return b;
+}
+
+function exportMenu(parent,open) {
+  const menu=element(parent,'details','pt-export-menu');
+  const button=element(menu,'summary',null,tr('导出统计'));
+  button.dataset.focus=button.dataset.opt='pt-export-menu';
+  const options=element(menu,'div','pt-toolbar');
+  for (const format of ['json','csv']) {
+    previewButton(options,'pt-'+format,tr('预览 ')+format.toUpperCase(),()=>{
+      menu.open=false;
+      open(format);
+    });
+  }
+  return menu;
+}
+
+const previewBack=new WeakMap();
+function dismissExport(e) {
+  if (!e.isTrusted) return false;
+  const menu=panel.querySelector('.pt-export-menu[open]');
+  if (menu) {
+    menu.open=false;
+    menu.firstElementChild.focus({preventScroll:true});
+    return true;
+  }
+  const back=previewBack.get(panel.querySelector('.pt-preview'));
+  if (!back) return false;
+  back();
+  return true;
+}
+
+// One owner for both kinds of frozen exports. A preview retains no reference
+// to the next delivered report, and the mount owns every pending revocation.
+function createExporter() {
+  const downloads=new Map();
+  let copyTimer,body;
+  function release(url) {
+    clearTimeout(downloads.get(url));
+    downloads.delete(url);
+    URL.revokeObjectURL(url);
+  }
+  function close() {
+    clearTimeout(copyTimer);
+    body?.remove();
+    body=null;
+  }
+  function dispose() {
+    close();
+    for(const url of downloads.keys()) release(url);
+  }
+  function open(parent,{format,name,canRead,encode,notes,label,restore}) {
+    close();
+    const start=epoch;
+    const box=body=element(parent,'div','pt-preview');
+    const back=()=>{
+      close();
+      restore();
+    };
+    previewBack.set(box,back);
+    const allowed=()=>{
+      reconcile();
+      return body===box && box.isConnected && epoch===start && !panel.hidden && canRead();
+    };
+    const title=element(box,'strong');
+    for(const note of notes) element(box,'div','pt-small',note);
+    const schema=element(box,'div','pt-toolbar');
+    const count=element(schema,'span','pt-small');
+    const toggle=previewButton(schema,'pt-export-language','',()=>{
+      if (allowed()) show(original?(uiLocale==='en'?'zh-CN':'en'):uiLocale);
+    });
+    const field=element(box,'textarea');
+    field.readOnly=true;
+    field.setAttribute('aria-label',tr('汇总导出内容'));
+    const row=element(box,'div','pt-toolbar');
+    const cancel=previewButton(row,'pt-cancel',label,back);
+    const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
+      if (!allowed()) return;
+      const snapshot=data;
+      field.focus();field.select();
+      let result;
+      try { await navigator.clipboard.writeText(snapshot.text);result=tr('已复制'); }
+      catch { result=tr('请按 Ctrl+C 复制'); }
+      if(body!==box || snapshot!==data || !b.isConnected) return;
+      clearTimeout(copyTimer);
+      b.textContent=result;
+      copyTimer=setTimeout(()=>{ if (b.isConnected) b.textContent=tr('复制内容'); },1500);
+    });
+    previewButton(row,'pt-confirm',tr('确认导出 ')+format.toUpperCase(),()=>{
+      if (!allowed()) return;
+      const link=document.createElement('a');
+      const type=format==='csv'?'text/csv':'application/json';
+      const url=URL.createObjectURL(new Blob([data.text],{type:type+';charset=utf-8'}));
+      link.href=url;
+      link.download='DexGraft-'+name+'.'+format;
+      downloads.set(url,setTimeout(()=>release(url),30000));
+      link.click();
+      field.focus();field.select();
+      status.textContent=tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。');
+    });
+    const status=element(box,'p','pt-download');
+    let data,original;
+    function show(lang) {
+      original=lang===uiLocale;
+      const translate=original?tr:translator(lang);
+      data=encode(translate);
+      title.textContent=tr`${format.toUpperCase()} 导出预览 · ${fmt(data.rows)} 行（含合计）`;
+      count.textContent=translate('中文字段 · ')+data.fields.length;
+      count.title=data.fields.join(tr('、'));
+      toggle.textContent=original?tr('切换为英文字段'):tr('恢复界面语言');
+      copy.textContent=tr('复制内容');
+      status.textContent=tr('只导出白名单汇总。空值表示缺测、关闭或无法归属。');
+      field.value=data.text;
+    }
+    show(uiLocale);
+    panel.scrollTop=0;
+    cancel.focus({preventScroll:true});
+  }
+  return {open,opened:()=>!!body,close,dispose};
+}
+
+function createOverviewExport(home) {
+  const exporter=createExporter();
+  let current;
+  function outside(e) {
+    const menu=panel.querySelector('.pt-export-menu[open]');
+    if (menu && !menu.contains(e.target)) menu.open=false;
+  }
+  panel.addEventListener('pointerdown',outside,true);
+  panel.addEventListener('focusin',outside,true);
+  function open(format) {
+    if (!current || exporter.opened()) return;
+    // Capture the latest reporting boundaries once. Subsequent deliveries
+    // must not alter the preview, even if the field language is switched.
+    const d={...current.data,agents:current.agents,zone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+    if (!d.report || d.report.unavailable || current.epoch!==epoch) return;
+    const canRead=()=>active() && prefs.localStats && !home.hidden && panel.dataset.hub==='home' &&
+      (policy.history || d.source==='thread' && !d.agents) && d.agents===!!(policy.history && prefs.includeAgents);
+    if (!canRead()) return;
+    const scope=d.source==='device'?tr('所有对话'):tr('当前本地会话');
+    const notes=[scope+' · '+d.first+' — '+d.last+' · '+d.zone+tr(' · 快照已固定'),
+      [d.model||tr('全部模型'),d.effort||tr('全部档位'),d.agents?tr('包含子智能体'):tr('不含子智能体')]
+        .map(v=>v==='?'?tr('未知'):v).join(' · ')];
+    if (d.report.limited) notes.push(tr('仅部分数据'));
+    if (d.report.stale) notes.push(tr('刷新失败，显示上次结果'));
+    exporter.open(panel,{format,name:'overview-'+d.first+'-'+d.last,canRead,
+      encode:t=>makeOverviewExport(d,format,t),notes,label:tr('返回总览'),
+      restore:()=>(home.querySelector('.pt-export-menu > summary')||panel).focus()});
+  }
+  function menu(filters,d) {
+    const prior=filters.querySelector('.pt-export-menu');
+    if (!d) {
+      current=null;
+      prior?.remove();
+      return;
+    }
+    current={data:d,epoch,agents:!!(policy.history && prefs.includeAgents)};
+    if (!prior) {
+      const menu=exportMenu(filters,open);
+      filters.insertBefore(menu,filters.querySelector('.hub-custom,.hub-time,.hub-upgrade'));
+    }
+  }
+  function close() {
+    current=null;
+    exporter.close();
+  }
+  return {menu,close,dispose(){
+    panel.removeEventListener('pointerdown',outside,true);
+    panel.removeEventListener('focusin',outside,true);
+    current=null;
+    exporter.dispose();
+  }};
 }
 
 // Preference import validation shares the legacy transfer module. It has no access to privacy grants.

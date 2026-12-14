@@ -191,7 +191,7 @@ function projectQuota(report) {
     previous:list(s?.previous).slice(0,3).map(c=>({resetsAt:stamp(c?.resetsAt),points:points(c)}))}));
   return {kind:'local',data:{...amounts(data,'files'),limited:data.limited===true||data.series.length>8,series}};
 }
-const cost=(c,overview=false)=>c?amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'+(overview?' cacheDeltaUSD':'')):null;
+const cost=(c,includeDelta=false)=>c?amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'+(includeDelta?' cacheDeltaUSD':'')):null;
 function pricing(p,table=false) {
   const source=v=>['live','cache','builtin'].includes(v)?v:null;
   const date=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
@@ -207,7 +207,13 @@ function pricing(p,table=false) {
     info.rates=p.rates.slice(0,256).map(r=>({...take(r,'model'),short:tier(r.short),long:tier(r.long)}));
   }
   else {
-    if (p.detail) info.detail=cost(p.detail);
+    if (p.detail) {
+      info.detail=cost(p.detail,true);
+      // Keep identical slices and null placeholders to preserve the row-to-quote mapping.
+      const subtotal=v=>v?amounts(v,'count priced usd'):null;
+      if (Array.isArray(p.detailPeriods)) info.detailPeriods=p.detailPeriods.slice(-512).map(subtotal);
+      if (Array.isArray(p.detailGroups)) info.detailGroups=p.detailGroups.slice(0,256).map(subtotal);
+    }
     if (p.detailPrimary && p.detailDescendants && Array.isArray(p.detailAgents)) {
       info.detailPrimary=cost(p.detailPrimary);
       info.detailDescendants=cost(p.detailDescendants);

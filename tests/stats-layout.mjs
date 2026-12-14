@@ -4,6 +4,9 @@ import {join} from 'node:path';
 import {sampleLog} from './insights-layout.mjs';
 import {delay} from '../src/bridge.mjs';
 import {summarize} from '../src/local-stats.mjs';
+import {currentOverview} from '../src/overview.mjs';
+import {priceOverview} from '../src/cost.mjs';
+import {bundled} from '../src/price-feed.mjs';
 
 export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,app,measure,checkRows,dir}) {
   const [a,b]=ids;
@@ -31,6 +34,16 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   };
   const readout=()=>get('.pt-stats','innerText');
   const preview=()=>get('.pt-preview textarea','value');
+  const focused=selector=>page(q(selector)+'.matches(":focus")');
+  async function checkPreviewKeys() {
+    assert(await focused('.pt-cancel'));
+    await key('Tab',9);
+    assert(await focused('.pt-copy-export'));
+    await key('Tab',9);
+    assert(await focused('.pt-confirm'));
+    await key('Tab',9);
+    assert(await focused('.hub-home'),'Tab must wrap to the first visible Hub control');
+  }
   async function expand(cls) {
     if (!await get(cls,'open')) await click(cls+' > summary');
   }
@@ -60,6 +73,41 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:18,y:16});
   await delay(60);await fit();await snap('statistics-060');
   ok('P1 current session daily chart, full count and split model speeds on real parsed records');
+  await page(q('.pt-day')+'.focus()');
+  await key('End',35);
+  assert(await focused('.pt-month'));
+  await key('ArrowLeft',37);
+  assert(await focused('.pt-week'));
+  assert.equal((await widget.pulse()).statsQuery.grain,'day');
+  const priced=(usd,count=18)=>({view(query) {
+    const snapshot=l.view(query),t=snapshot.localStats.total;
+    return {...snapshot,localStats:{...snapshot.localStats,total:{...t,input:47204509,output:57828000}},
+      pricing:{fx:7,detail:{count,priced:count,usd,cacheDeltaUSD:.5}}};
+  }});
+  await push(priced(1));
+  assert.equal(await get('.pt-summary.hub-cards','childElementCount'),4);
+  assert.equal(await get('.pt-summary','getBoundingClientRect().height'),await get('.pt-summary .hub-card','getBoundingClientRect().height'));
+  assert.match(await get('.pt-summary'),/4720\.45万.*5782\.80万/);
+  assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'57,828,000 Token');
+  assert.match(await get('.pt-summary .hub-saving'),/缓存省下/);
+  const originalCurrency=(await widget.pulse()).settings.currency;
+  assert(['USD','CNY'].includes(originalCurrency));
+  const cur=code=>'.pt-summary [data-opt="currency-'+code+'"]';
+  const switchTo=originalCurrency==='USD'?'CNY':'USD';
+  await click(cur(switchTo));
+  assert.equal(await get('.pt-stats-cost .hub-number'),switchTo==='CNY'?'¥7.00':'$1.00');
+  assert(await focused(cur(switchTo)));
+  await click(cur(originalCurrency));
+  await page(q('.pt-trend')+'.dataset.probe="retained"');
+  await push(priced(1));
+  assert.equal(await get('.pt-trend','dataset.probe'),'retained');
+  await push(priced(2));
+  assert.equal(await get('.pt-stats-cost .hub-number'),originalCurrency==='CNY'?'¥14.00':'$2.00');
+  await push(priced(2,17));
+  assert.equal(await get('.pt-summary','childElementCount'),3);
+  assert(await page(q('.pt-stats-cost')+'===null'));
+  await push();
+  ok('session cards share the overview style, compact counts retain precise titles, unchanged delivery preserves nodes, quotes follow currency and coverage');
   const choice='.pt-breakdown > button';
   assert.equal(await page(q('.pt-breakdown')+'.querySelectorAll("button").length'),d.groups.length);
   const first=d.groups[0];
@@ -88,8 +136,18 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   ok('P1 weekly Monday and natural month totals equal daily totals after repeated UI switches');
   assert(!await get('.pt-filter-menu','open'));
   assert(!await get('.pt-export-menu','open'));
+  const beforeMenu=await get('.pt-summary','getBoundingClientRect().top');
+  await expand('.pt-export-menu');
+  assert.equal(await get('.pt-summary','getBoundingClientRect().top'),beforeMenu);
+  assert(await page(q('.pt-json')+'.checkVisibility()'));
+  await key('Escape',27);
+  assert(!await get('.pt-export-menu','open'));
+  assert.equal(await get('.panel','dataset.hub'),'stats');
   assert(!await get('.pt-stat-info','open'));
-  assert.equal(await get('.hub-home'),'← 返回概览');
+  assert.equal(await get('.hub-home'),'概览');
+  assert.equal(await get('.hub-home','getAttribute("aria-pressed")'),'false');
+  assert.equal(await get('.hub-inner > .hub-tabs .hub-stats'),'当前会话');
+  assert.equal(await get('.hub-stats','getAttribute("aria-pressed")'),'true');
   assert(await page(q('.model-cache-tab')+'===null'));
   await expand('.pt-filter-menu');
   let filtered=await choose('model');
@@ -100,7 +158,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(filtered.total.count,2);
   await click('.pt-filter-menu > summary');
   assert(!await get('.pt-filter-menu','open'));
-  assert.match(await get('.pt-filter-menu > summary'),/gpt-alpha.*high.*当前目录/);
+  assert.equal(await get('.pt-filter-menu > summary'),'筛选 (3)');
+  assert.match(await get('.pt-chips','innerText'),/gpt-alpha[\s\S]*high[\s\S]*当前目录/);
   assert(await page(q('.pt-clear')+'.checkVisibility()'));
   await expand('.pt-stat-info');
   assert.match(await readout(),/不能归属/);
@@ -110,6 +169,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   ok('single stats navigation keeps applied filters and clear visible when collapsed, details cover filtered usage and attribution');
   await download('json');
   const frozen=await preview();
+  await checkPreviewKeys();
   assert.equal(JSON.parse(frozen).统计[0].响应数,2);
   assert.doesNotMatch(frozen,/private-|usage|response_id|thread_id|cwd|windows/);
   assert.match(await readout(),/中文字段/);
@@ -118,7 +178,12 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   newer.apply({type:'compacted',timestamp:'2026-12-12T05:00:00Z',payload:{compaction_response_id:'private-response-15'}});
   assert.equal((await push(newer)).total.count,1);
   assert.equal(await preview(),frozen);
+  await click('.pt-export-language');
+  assert.equal(JSON.parse(await preview()).Statistics[0].Responses,2);
+  await click('.pt-export-language');
+  assert.equal(await preview(),frozen);
   await click('.pt-cancel');
+  assert(await focused('.pt-export-menu > summary'));
   assert.deepEqual(await readdir(folder),[]);
   await push();
   ok('P1 trusted model, effort and directory filters, frozen JSON preview, late retraction and cancel without a file');
@@ -210,6 +275,63 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(again.total.count,18);assert(!again.query.model);
   assert(!await page(q('.pt-preview')+'!==null'));
   ok('P1 narrow 110% at double density, same-batch A-B-A removes chart, filters and frozen download, rejects old epoch');
+  await click('.hub-home');
+  const destination=join(folder,'overview');
+  await mkdir(destination);
+  await conn.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:destination});
+  const {overview,epoch}=await widget.pulse();
+  const now=+new Date(2026,8,26,12,32);
+  const send=async (time,count)=>{
+    const at=new Date(now).toISOString();
+    const item=model=>({at,model,effort:'high',message:'private-message',thread_id:'private-thread',
+      usage:{input:1000,cached:0,write:0,output:100,total:1100}});
+    const responses=[item('beta'),...Array.from({length:count},()=>item('alpha'))];
+    const report=currentOverview({responses},time,bundled.threshold,{period:'today'});
+    const book={...bundled,rates:{alpha:{short:{input:10,cached:1,output:20}}}};
+    assert(await widget.overview(overview.ticket,priceOverview(report,book),epoch));
+  };
+  await send(now,1);
+  await click('[data-opt=model-alpha]');
+  const cardsY=await get('.hub-cards','getBoundingClientRect().top');
+  await expand('.pt-export-menu');
+  assert.equal(await get('.hub-cards','getBoundingClientRect().top'),cardsY);
+  await send(now+1000,1);
+  assert(await get('.pt-export-menu','open'));
+  await click('.pt-json');
+  const raw=await preview(),report=JSON.parse(raw);
+  await checkPreviewKeys();
+  assert.equal(await get('.hub-overview','checkVisibility()'),false);
+  assert.equal(report.模型筛选,'alpha');
+  assert.equal(report['区间终点（UTC，不含）'],new Date(now+1001).toISOString());
+  assert.doesNotMatch(raw,/beta|private-|thread_id|message/);
+  assert.equal(report.统计[0].响应数,1);
+  assert.equal(report.统计[0]['Token 合计'],1100);
+  assert.equal(report.统计[0]['API 估算（USD）'],.012);
+  assert.equal(report.统计.at(-1).模型,'alpha');
+  assert.equal(report.统计.at(-1)['API 估算（USD）'],.012);
+  const slots=report.统计.filter(r=>r.类别==='周期');
+  assert.equal(slots.length,51);
+  assert.equal(slots.at(-1).统计时段起点,'2026-09-26 12:30');
+  assert.equal(slots.at(-1).响应数,1);
+  await send(now+2000,2);
+  assert.equal(await preview(),raw);
+  await click('.pt-export-language');
+  assert.equal(JSON.parse(await preview()).Statistics[0].Responses,1);
+  await key('Escape',27);
+  assert(await page(q('.hub-overview')+'.checkVisibility()'));
+  assert(await focused('.pt-export-menu > summary'));
+  assert.equal(await get('.hub-number'),'2');
+  await expand('.pt-export-menu');
+  await click('.hub-home');
+  assert(!await get('.pt-export-menu','open'));
+  for (const format of ['json','csv']) {
+    const actual=await confirmDownload(format,destination);
+    if (format==='json') assert.equal(JSON.parse(actual).统计[0].响应数,2);
+    else assert.match(actual,/^\ufeff"类别","统计时段起点"/);
+    assert.doesNotMatch(actual,/beta|private-|thread_id|message/);
+    await click('.pt-cancel');
+  }
+  ok('filtered overview exports freeze exact bounds, chronological heat cells and model charges, both formats download only after confirmation');
   await click('.hub-dismiss');
   assert.deepEqual((await measure()).hits,[true,true,true]);
 
@@ -221,6 +343,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     widget.config={...saved,privacy:{...saved.privacy,language:'en'}};
     await widget.mount();
     await push();await click.openHub();await click('.hub-stats');await push();
+    assert.equal(await get('.pt-grain .pt-month'),'Month');
     assert(await widget.evaluate(`(()=>{
       const start=setTimeout,stop=clearTimeout,create=URL.createObjectURL,revoke=URL.revokeObjectURL;
       const urls=new Set(),timers=new Map();

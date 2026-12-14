@@ -83,13 +83,28 @@ export function matchesGroup(r,{model,effort,project}) {
   return (!model || (r.model??'?')===model) && (!effort || (r.effort??'?')===effort) &&
     (!project || (r.project??'unknown')===project);
 }
+// Statistics and charges must select exactly the same local-day response set.
+// Options intentionally include allowed rows outside the current filters.
+export const splitAgents=status=>status==='ready' || status==='partial';
+export const groupKey=r=>JSON.stringify([r.model,r.effort]);
+function rangeDay(at,{from,to}) {
+  if (at==null) return null;
+  const d=day(at);
+  return !valid(d) || from && d<from || to && d>to ? null : d;
+}
+export function selectedDay(r,query,split,models,efforts) {
+  if (r.conflict || !split && r.agent) return null;
+  if (r.model) models?.add(r.model);
+  if (r.effort) efforts?.add(r.effort);
+  return matchesGroup(r,query)?rangeDay(r.at,query):null;
+}
 export function summarize(a,modules,params={},now=new Date()) {
   const grain=['day','week','month'].includes(params.grain)?params.grain:'day';
   const today=day(now);
   const source=['from','to','model','effort','project'];
   const query=Object.fromEntries(source.map(k=>[k,typeof params[k]==='string'?params[k]:'']));
   const agentStatus=['ready','partial','pending','off'].includes(a.agentStatus)?a.agentStatus:null;
-  const split=agentStatus==='ready' || agentStatus==='partial';
+  const split=splitAgents(agentStatus);
   const key=JSON.stringify([grain,today,query,agentStatus]);
   if (a.memo?.key===key && a.memo.source===a.responses) return a.memo.value;
   const {from,to,model,effort,project}=query;
@@ -109,9 +124,8 @@ export function summarize(a,modules,params={},now=new Date()) {
     return {count,input,output,reasoning,cached,nonCached,base,comparable,hitPct,total:plus(input,output)};
   };
   let min=null,max=null;
-  const inRange=at=>{
-    const d=day(at);
-    if (invalid || !valid(d) || from && d<from || to && d>to) return null;
+  const recordDay=d=>{
+    if (invalid || !d) return null;
     if (!min || min>d) min=d;
     if (!max || max<d) max=d;
     return d;
@@ -122,12 +136,9 @@ export function summarize(a,modules,params={},now=new Date()) {
     return periods.get(k);
   };
   const accept=r=>{
-    if (r.model) models.add(r.model);
-    if (r.effort) efforts.add(r.effort);
-    if (!matchesGroup(r,query)) return;
-    const d=inRange(r.at);
+    const d=recordDay(selectedDay(r,query,split,models,efforts));
     if (!d) return;
-    const k=JSON.stringify([r.model,r.effort]);
+    const k=groupKey(r);
     if (!groups.has(k)) groups.set(k,{...bucket(speed,false),effort:r.effort,groupModel:r.model});
     add(total,r); add(period(d),r); add(groups.get(k),r);
     if (split && r.usage) {
@@ -140,10 +151,10 @@ export function summarize(a,modules,params={},now=new Date()) {
       }
     }
   };
-  for (const r of a.responses) if (split || !r.agent) accept(r);
+  for (const r of a.responses) accept(r);
   if (speed) for (const t of a.turns) if (!t.agent && t.rate>0) accept(t);
   if (compact) for (const at of a.installs) {
-    const d=inRange(at);
+    const d=recordDay(rangeDay(at,query));
     if (d) { total.compactions++;period(d).compactions++; }
   }
   const start=from || min, end=to || max;

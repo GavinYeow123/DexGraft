@@ -1,8 +1,7 @@
 // All amounts are Standard text-token equivalents in unrounded USD. This
 // module only sees local ledger projections, never the public network client.
-import {calendar,matchesGroup} from './local-stats.mjs';
+import {groupKey,periodOf,selectedDay,splitAgents} from './local-stats.mjs';
 
-const day=calendar();
 const valid=n=>Number.isSafeInteger(n) && n>=0;
 const ratesFor=(book,model)=>{
   if (typeof model!=='string') return null;
@@ -62,13 +61,17 @@ function add(cost,tariff,bands,count) {
   cost.usd=cost.priced?cost.inputUSD+cost.readUSD+cost.writeUSD+cost.outputUSD:null;
   return cost;
 }
+function measure(r,book,bands) {
+  bands.length=0;
+  if (!r.invalidWrite) meter(bands,r.usage,book.threshold);
+  return ratesFor(book,r.model);
+}
 export function quote(responses,book) {
   const cost=empty(), bands=[];
   for (const r of responses) {
     if (!r?.usage || r.conflict) continue;
-    bands.length=0;
-    if (!r.invalidWrite) meter(bands,r.usage,book.threshold);
-    add(cost,ratesFor(book,r.model),bands,1);
+    const tariff=measure(r,book,bands);
+    add(cost,tariff,bands,1);
   }
   return cost;
 }
@@ -85,6 +88,40 @@ export function priceOverview(report,book,pending=false,retryAt=0) {
   const {priceAt,fxAt,priceIssue,fxIssue}=book;
   return {...report,rows,pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
     rates:[...rates].map(([model,t])=>({model,...t}))}};
+}
+
+// Price each included response at its own tier once. Reuse that measurement
+// for the visible (bounded, sorted) export rows and anonymous agent subtotals.
+function priceDetails(pricing,d,responses,book) {
+  const split=splitAgents(d.agentStatus);
+  const detail=empty(), bands=[];
+  const periods=new Map((d.periods??[]).map(p=>[p.period,empty()]));
+  const groups=new Map((d.groups??[]).map(g=>[groupKey(g),empty()]));
+  const primary=split && empty(), children=split && empty(), agents=split && new Map();
+  for (const r of responses) {
+    if (!r?.usage || r.conflict) continue;
+    const date=selectedDay(r,d.query,split);
+    if (!date) continue;
+    const tariff=measure(r,book,bands);
+    add(detail,tariff,bands,1);
+    const period=periods.get(periodOf(date,d.grain)), group=groups.get(groupKey(r));
+    if (period) add(period,tariff,bands,1);
+    if (group) add(group,tariff,bands,1);
+    if (!split) continue;
+    add(r.agent?children:primary,tariff,bands,1);
+    if (r.agent) {
+      if (!agents.has(r.agent) && agents.size<256) agents.set(r.agent,empty());
+      const agent=agents.get(r.agent);
+      if (agent) add(agent,tariff,bands,1);
+    }
+  }
+  if (detail.count!==d.total.count) return;
+  const subtotal=({count,priced,usd})=>count?{count,priced,usd}:null;
+  pricing.detail=detail;
+  pricing.detailPeriods=Array.from(periods.values(),subtotal);
+  pricing.detailGroups=Array.from(groups.values(),subtotal);
+  if (split) Object.assign(pricing,{detailPrimary:primary,detailDescendants:children,
+    detailAgents:[...agents.values()]});
 }
 
 // The popover includes the full selected thread, even when the overview is
@@ -136,27 +173,6 @@ export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledge
     }
   }
   const d=snapshot.localStats;
-  if (d && !d.invalid) {
-    const selected=detailAnalysis.responses.filter(r=>{
-      if(!matchesGroup(r,d.query)) return false;
-      const date=day(r.at);
-      return (!d.from || date>=d.from) && (!d.to || date<=d.to);
-    });
-    if (selected.length===d.total.count) {
-      pricing.detail=quote(selected,book);
-      if (d.agentStatus && d.agentStatus!=='off') {
-        const byAgent=new Map(), primary=[], children=[];
-        for (const r of selected) {
-          if (!r.agent) { primary.push(r);continue; }
-          children.push(r);
-          if (!byAgent.has(r.agent) && byAgent.size<256) byAgent.set(r.agent,[]);
-          byAgent.get(r.agent)?.push(r);
-        }
-        pricing.detailPrimary=quote(primary,book);
-        pricing.detailDescendants=quote(children,book);
-        pricing.detailAgents=Array.from(byAgent.values(),items=>quote(items,book));
-      }
-    }
-  }
+  if (d && !d.invalid) priceDetails(pricing,d,detailAnalysis.responses,book);
   return {...snapshot,pricing};
 }

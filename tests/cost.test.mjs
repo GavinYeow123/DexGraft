@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bundled} from '../src/price-feed.mjs';
 import {priceOverview,priceSnapshot,quote} from '../src/cost.mjs';
+import {summarize} from '../src/local-stats.mjs';
 import {currentOverview} from '../src/overview.mjs';
 import {Ledger} from '../src/telemetry.mjs';
 import {defaults} from '../src/settings.mjs';
@@ -112,6 +113,50 @@ test('scope follows latest ID, turn and thread across model changes. Details use
   assert.equal(priceSnapshot(d,ledger,{...defaults,localStats:false},bundled),d);
   assert.equal(priceSnapshot(d,ledger,{...defaults,usage:false},bundled).pricing.cost,undefined);
 });
+test('detail costs reject invalid days and unsplit agents while keeping the exact filtered main quote',()=>{
+  const main={...response(),project:'current'},child={...main,agent:'PRIVATE'};
+  for (const agentStatus of [undefined,'pending','off','partial','ready']) {
+    const analysis={agentStatus,insights:{},responses:[
+      main,child,{...main,conflict:true},{...main,at:'bad'},{...main,at:null},{...child,at:'bad'},
+      {...main,effort:'low'},{...main,project:'other'},{...main,model:'unselected'}
+    ]};
+    const localStats=summarize(analysis,{},{model,effort:'high',project:'current'});
+    const {pricing:p}=priceSnapshot({localStats},{analysis},{localStats:true},bundled);
+    const split=['partial','ready'].includes(agentStatus);
+    assert.equal(localStats.total.count,split?2:1);
+    assert.deepEqual(p.detail,quote(split?[main,child]:[main],bundled));
+    if (split) {
+      assert.deepEqual(p.detailPrimary,quote([main],bundled));
+      assert.deepEqual(p.detailDescendants,quote([child],bundled));
+      assert.deepEqual(p.detailAgents,[quote([child],bundled)]);
+    } else {
+      for (const name of ['detailPrimary','detailDescendants','detailAgents']) assert(!(name in p));
+    }
+    assert.doesNotMatch(JSON.stringify(p),/PRIVATE/);
+  }
+});
+
+test('detail subtotals follow the displayed order, gaps, filters and exact per-response tariff tiers',()=>{
+  const atDay=n=>new Date(2026,11,n,12).toISOString();
+  const short={...response(),at:atDay(10)},long={...response(300000),at:atDay(12)};
+  const unknown={...long,model:'unpriced'},different={...long,effort:'low'};
+  const analysis={insights:{},responses:[unknown,long,short,different,{...short,at:atDay(9)}]};
+  const one=(...rows)=>{
+    const {count,priced,usd}=quote(rows,bundled);
+    return {count,priced,usd};
+  };
+  for (const grain of ['day','week','month']) {
+    const localStats=summarize(analysis,{},{grain,from:'2026-12-10',to:'2026-12-12'});
+    const {pricing:p}=priceSnapshot({localStats},{analysis},{localStats:true},bundled);
+    const all=[unknown,long,short,different];
+    assert.deepEqual(p.detail,quote(all,bundled));
+    assert.deepEqual(p.detailPeriods,grain==='day'?[one(short),null,one(unknown,long,different)]:[one(...all)]);
+    assert.deepEqual(p.detailGroups,[one(long,short),one(unknown),one(different)]);
+    const stale={...analysis,responses:analysis.responses.slice(1)};
+    assert.equal(priceSnapshot({localStats},{analysis},{localStats:true},bundled,stale).pricing.detail,undefined);
+  }
+});
+
 test('malformed write data, duplicate conflicts and checkpoint retractions never become a zero-dollar quote',()=>{
   const {ledger,push,add}=fixture();
   push('first','a',model,100,now-20,-1);
@@ -159,6 +204,28 @@ test('bridge exposes numbers and public rate data only, without private counters
   await widget.update(id,data,{...defaults,usage:false},1);
   assert.equal(result.pricing.contextCosts,undefined);
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|inputUSD|rates/);
+  await widget.update(id,data,{...defaults,localStats:false},1);
+  assert(!result.pricing);
+});
+
+test('the detail bridge keeps bounded aligned subtotals, including gaps and zero, without leaking identifiers',async()=>{
+  const widget=new IsolatedWidget(null);
+  let result;
+  widget.evaluate=s=>{result=JSON.parse('['+s.split('(').at(-1).slice(0,-1)+']')[1];return true;};
+  const rows=Array.from({length:513},(_,i)=>({count:1,priced:1,usd:i,owner:'PRIVATE',other:1}));
+  rows[2]=null;
+  const data={pricing:{detail:quote([response()],bundled),detailPeriods:rows,detailGroups:rows}};
+  await widget.update(id,data,{...defaults,usage:false},1);
+  const {detail,detailPeriods,detailGroups}=result.pricing;
+  close(detail.cacheDeltaUSD,.608);
+  assert.equal(detailPeriods.length,512);
+  assert.equal(detailGroups.length,256);
+  assert.deepEqual(detailPeriods.slice(0,2),[{count:1,priced:1,usd:1},null]);
+  assert.deepEqual(detailGroups[0],{count:1,priced:1,usd:0});
+  assert.equal(detailGroups[2],null);
+  assert.equal(detailGroups.at(-1).usd,255);
+  assert.equal(detailPeriods.at(-1).usd,512);
+  assert.doesNotMatch(JSON.stringify(result),/owner|PRIVATE|"other"/);
   await widget.update(id,data,{...defaults,localStats:false},1);
   assert(!result.pricing);
 });

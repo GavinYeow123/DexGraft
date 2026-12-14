@@ -61,6 +61,8 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await click('.hub-stats');
     await paint();
     await check('session stats',/Unique responses/);
+    assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-breakdown > div > b")].map(el=>el.textContent).filter(t=>/^(Response|Full turn)/.test(t))'),
+      ['Responses','Full turns']);
     await click('.pt-stat-info summary');
     await check('diagnostics',/Missing cache data/);
     await click('.pt-export-menu summary');

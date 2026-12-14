@@ -70,6 +70,72 @@ test('unchanged order-independent snapshot leaves disk untouched, refresh order 
   assert.deepEqual(await readdir(dir),['overview-cache.json']);
 });
 
+test('multi-chunk v2 reads and unchanged forced scans do not serialize. Dated migration encodes each pair once',async t=>{
+  const {dir,file,cache}=await fixture(t);
+  const original=entries();
+  original.get(key).responses=Array(4096).fill(sample);
+  original.set(other,{stamp,child:true,parent:key,refs:[key],responses:[sample]});
+  assert(await cache.replace(original));
+  const stat=await lstat(file,{bigint:true});
+  assert(stat.size>512*1024);
+  const fresh=new OverviewCache(dir,{retention:'7'});
+  t.after(()=>fresh.close());
+  const stringify=JSON.stringify;
+  const encoded=[];
+  t.mock.method(JSON,'stringify',value=>{
+    if (Array.isArray(value)) encoded.push(value[0]);
+    return stringify(value);
+  });
+  assert(await fresh.load());
+  assert.equal(fresh.get(key,stamp).responses.length,4096);
+  assert.deepEqual(fresh.get(other,stamp).responses,[sample]);
+  assert(await fresh.replace(new Map([...original].reverse())));
+  assert.deepEqual(encoded,[]);
+  const untouched=await lstat(file,{bigint:true});
+  assert.deepEqual([untouched.ino,untouched.ctimeNs],[stat.ino,stat.ctimeNs]);
+  // A changed projected counter alone still requires publication.
+  original.get(key).responses[4095]={...sample,usage:{...sample.usage,cached:0}};
+  assert(await fresh.replace(original));
+  assert.deepEqual(encoded,[key,other]);
+  const {sha256,...body}=JSON.parse(await readFile(file,'utf8'));
+  assert.equal(Date.parse(body.firstWrite),Number(stat.mtimeMs));
+  assert.equal(sha256,createHash('sha256').update(stringify(body)).digest('hex'));
+  assert(await cache.load());
+  assert.equal(cache.get(key,stamp).responses.at(-1).usage.cached,0);
+  assert.deepEqual(encoded,[key,other]);
+});
+
+test('the body must pass its raw digest before parsing, then every signed pair must be canonical',async t=>{
+  const {file,cache}=await fixture(t);
+  const data=entries();
+  data.set(other,{stamp,child:true,responses:[]});
+  assert(await cache.replace(data));
+  const raw=await readFile(file,'utf8');
+  const jsonParse=JSON.parse;
+  let reads=0;
+  t.mock.method(JSON,'parse',value=>{reads++;return jsonParse(value);});
+  await writeFile(file,raw.replace('"input":200','"input":201'));
+  assert.equal(await cache.load(),false);
+  assert.equal(reads,0);
+  const body=raw.slice(0,raw.lastIndexOf(',"sha256"'))+'}';
+  for (const altered of [
+    body.replace('"input":200','"input":1,"input":200'),
+    body.replace('"cached":100','"cached":1e2'),
+    body.replace('"output":75','"output":75,"unknown":true'),
+    body.replace('"child":false','"child":false,"child":false'),
+    body.replace('"responses":','"responses": '),
+    body.replace('"v":2','"v":2,"v":2'),
+    JSON.stringify({v:2,entries:[...data].reverse()})
+  ]) {
+    assert.notEqual(altered,body);
+    const hash=createHash('sha256').update(altered).digest('hex');
+    await writeFile(file,altered.slice(0,-1)+',"sha256":"'+hash+'"}');
+    assert.equal(await cache.load(),false);
+    assert.equal(cache.get(key,stamp),undefined);
+  }
+  assert(reads>0);
+});
+
 test('only hashed spawn edges, usage and explicit gap flags survive a cache restart',async t=>{
   const {dir,file,cache}=await fixture(t);
   const data=entries();

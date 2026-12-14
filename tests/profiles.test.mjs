@@ -28,6 +28,11 @@ test('feature profiles have local unit files and a matching, isolated browser gr
     assert.equal(browserGroup(browser.slice(1)),browser.at(-1).slice(8));
   }
 });
+test('export and local stats each run their own cases and the real stats layout suite',()=>{
+  for(const name of ['export','local-stats']) assert.deepEqual(schedule('standard',name).steps,[
+    ['--test','--test-reporter=spec','tests/'+name+'.cases.mjs'],ui('stats')
+  ]);
+});
 test('full includes all unit suites and the independent rail test once, without duplicating core imports',()=>{
   const [unit,browser]=schedule('full').steps;
   assert.equal(unit.length,new Set(unit).size);

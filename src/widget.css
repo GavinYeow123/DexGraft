@@ -436,11 +436,6 @@ input[role=switch]:checked::before { transform: translateX(12px) }
 .pt-filters input { font-family:system-ui,sans-serif; font-size:11px }
 .pt-filters label { min-width:0 }
 .pt-filters span { opacity:.8; font-size:11px }
-.pt-summary { margin:8px 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
-.pt-summary > div { border-radius:9px; background:var(--soft); padding:8px 11px }
-.pt-summary strong { font-size:21px; font-weight:650; letter-spacing:-.35px }
-.pt-summary > :nth-child(2) { background:color-mix(in srgb,#11bc94 12%,transparent) }
-.pt-summary > :nth-child(2) strong { color:color-mix(in srgb,#0da582 74%,currentColor) }
 .pt-range { margin:5px 0 }
 .pt-stats .pt-trend { height:72px }
 .pt-stats .pt-spark .partial { border:1.5px solid #25af98; background:transparent }
@@ -457,7 +452,5 @@ input[role=switch]:checked::before { transform: translateX(12px) }
 .pt-download { margin-top:6px; font-size:11px }
 @media(max-width:590px) {
   .pt-filters { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .pt-summary strong { font-size:16px }
-  .pt-summary > div { padding:6px }
   .pt-breakdown > :is(div,button) { font-size:10px; gap:3px; padding-inline:2px }
 }
