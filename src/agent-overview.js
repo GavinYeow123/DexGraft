@@ -32,7 +32,7 @@ function createAgentOverview(load) {
         element(group,'div','hub-copy',tr('筛选范围内无可核实的响应'));
         continue;
       }
-      element(line,'strong',null,fmt(t.total)+' Token');
+      element(line,'strong',null,tokenCount(t.total));
       const share=total.total?tr` · Token 占比 ${percentage(t.total*100/total.total)}`:'';
       const text=element(group,'div','hub-copy',tr`${fmt(t.count)} 次响应`+share);
       if(report.pricing) {

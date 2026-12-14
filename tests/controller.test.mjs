@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {existsSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {copyFile,link,mkdir,mkdtemp,readFile,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {VERSION,defaults,readSettings,saveSettings} from '../src/settings.mjs';
 
@@ -57,6 +58,7 @@ async function setup(t) {
     },
     links:async mode=>{
       f.operations.push(mode);
+      if(f.onLinks)await f.onLinks(mode);
       if(f.linkError) throw f.linkError;
       return f.links;
     },
@@ -70,6 +72,7 @@ async function setup(t) {
       return f.onBoot?f.onBoot(state):{ready:true};
     }
   };
+  f.stubs=stubs;
   f.read=()=>store.readState(home);
   f.execute=(cmd,...args)=>api.execute(home,cmd,args,stubs);
   f.stage=async()=>{
@@ -394,21 +397,111 @@ async function withLocks(t){
   f.update=join(f.home,'updates.lock');
   return f;
 }
-test('repair reclaims only confirmed dead tickets, preserves safe mode and update preferences, and can repeat',async t=>{
+async function withUpdater(t){
   const f=await withLocks(t);
   // Real updater lease helper, inert host, no download or installation.
-  for(const name of ['version-store','updates','release-source','product-release','update-package','update-network','network-env']){
+  for(const name of ['version-store','updates','release-source','product-release','full-update','update-package','update-network','network-env']){
     await copyFile(new URL('../src/'+name+'.mjs',import.meta.url),join(f.first,'src',name+'.mjs'));
   }
   const state=await f.read();
   state.hashes[VERSION]=await f.store.treeHash(f.first,VERSION);
   await f.store.writeState(f.home,state);
+  return f;
+}
+const sha=data=>createHash('sha256').update(data).digest('hex');
+async function queuedProduct(t){
+  const f=await withUpdater(t);
+  f.online=join(f.home,'online');
+  await mkdir(f.online);
+  const s=await f.read();
+  s.bundle={form:'portable',id:uuid,version:next,queued:true};
+  f.pkg=join(f.online,uuid+'.pkg');
+  await writeFile(f.pkg,Buffer.from([1,2,3]));
+  await f.store.writeState(f.home,s);
+  f.stubs.worker=join(f.online,'worker-'+'a'.repeat(64)+'.exe').toUpperCase();
+  f.stubs.relaunch=async()=>({simulated:true});
+  f.switch=async()=>f.execute('switch-product',gone,gone,sha(JSON.stringify(await f.read())));
+  return f;
+}
+test('cold full handoff recovers abandoned guards first and refuses to dispatch over a live update',async t=>{
+  const f=await queuedProduct(t);
+  const guard=f.update+'.reclaim';
+  f.stubs.handoff=async()=>({simulated:true});
+  await writeFile(guard,gone+' '+uuid);
+  await writeFile(f.update,process.pid+' '+uuid);
+  await assert.rejects(f.execute('start'),/MANAGER_BUSY/);
+  await assert.rejects(f.switch(),/MANAGER_BUSY/);
+  assert.equal(await collect(f.update),process.pid+' '+uuid);
+  await writeFile(f.update,gone+' '+uuid);
+  assert.deepEqual(await f.execute('start'),{simulated:true});
+  assert.ok(!existsSync(guard)&&!existsSync(f.update));
+  await f.assertClean();
+});
+test('full worker accepts Windows path case changes only, drops a truncated bundle and diagnoses a failed relaunch',async t=>{
+  const f=await queuedProduct(t);
+  const worker=f.stubs.worker;
+  f.stubs.worker=worker.replace('ONLINE','OTHER');
+  await assert.rejects(f.switch(),/BAD_ACTION/);
+  assert.equal((await f.read()).bundle.queued,true);
+  f.stubs.worker=worker;
+  f.stubs.relaunch=async()=>{throw Error('RELAUNCH_FAILED')};
+  await assert.rejects(f.switch(),/RELAUNCH_FAILED/);
+  const state=await f.read();
+  assert.equal(state.last,'UPDATE_CORRUPT');
+  assert.equal(state.bundle,undefined);
+  assert.deepEqual(await readdir(f.online),[]);
+  assert.equal((await f.execute('diagnose')).last,'RELAUNCH_FAILED');
+  await f.assertClean();
+});
+test('transient full-worker errors keep the exact queued package, with no raw paths in diagnostics',async t=>{
+  const f=await queuedProduct(t);
+  const before=await f.read(),bytes=await readFile(f.pkg);
+  for(const code of ['EPERM','EBUSY','EACCES']){
+    f.hostError=Object.assign(Error('PRIVATE '+f.home),{code});
+    await assert.rejects(f.switch(),/MANAGER_BUSY/);
+    assert.deepEqual(await f.read(),before);
+    assert.deepEqual(await readFile(f.pkg),bytes);
+    const report=await f.execute('diagnose');
+    assert.equal(report.last,'MANAGER_BUSY');
+    assert.doesNotMatch(report.diagnostics,/PRIVATE/);
+    assert.deepEqual(Object.keys(JSON.parse(await collect(join(f.runtime,'switch-error.json')))).sort(),['code','state']);
+    await f.assertClean();
+  }
+  f.hostError=null;
+  assert.deepEqual(await f.switch(),{simulated:true});
+  assert.equal(existsSync(join(f.runtime,'switch-error.json')),false);
+});
+test('repair detaches missing or damaged rollback metadata only for a verified current program',async t=>{
+  const f=await withUpdater(t);
+  const backup=join(f.home,'online','backup-'+uuid);
+  const restore={id:uuid,hash:'0'.repeat(64),version:next};
+  for(const flags of [{testing:'started'},{revert:true},{testing:'ready'}]){
+    const s={...await f.read(),...flags,restore};
+    await f.store.writeState(f.home,s);
+    await f.execute('repair');
+    const repaired=await f.read();
+    assert.equal(repaired.active,VERSION);
+    assert.equal(repaired.last,'UPDATE_RECOVERY');
+    assert.ok(!repaired.restore&&!repaired.revert&&!repaired.testing);
+    await mkdir(backup,{recursive:true});
+    await writeFile(join(backup,'keep.txt'),'preserve');
+  }
+  assert.equal(await collect(join(backup,'keep.txt')),'preserve');
+  const blocked={...await f.read(),testing:'started',restore};
+  await f.store.writeState(f.home,blocked);
+  await writeFile(join(f.first,'src','runner.mjs'),'edited');
+  await assert.rejects(f.execute('repair'),/INTEGRITY/);
+  assert.deepEqual(await f.read(),blocked);
+});
+test('repair reclaims only confirmed dead tickets, preserves safe mode and update preferences, and can repeat',async t=>{
+  const f=await withUpdater(t);
   const pref=join(f.home,'updates.json'),safe=join(f.runtime,'SAFE');
   await writeFile(pref,'DO_NOT_EDIT');
   await writeFile(safe,'');
   await writeFile(f.active,gone);
   await writeFile(f.boot,gone);
   await writeFile(f.update,gone+' '+uuid);
+  await writeFile(f.update+'.reclaim',gone+' '+uuid);
   assert.equal((await f.execute('diagnose')).stale,true);
   for(let i=0;i<2;i++){
     assert.deepEqual(await f.execute('repair'),{repaired:true});
@@ -418,6 +511,25 @@ test('repair reclaims only confirmed dead tickets, preserves safe mode and updat
     assert.equal((await f.execute('diagnose')).stale,false);
     await f.assertClean();
   }
+});
+test('repair checks lone shortcut and update guards without a receipt and never clears a live lock',async t=>{
+  const f=await withUpdater(t),guard=f.update+'.reclaim';
+  const dir=join(f.home,'backups','links'),lock=join(dir,'commit.lock');
+  await mkdir(dir,{recursive:true});await writeFile(lock,'');
+  f.links.hasRecord=false;
+  await writeFile(guard,process.pid+' '+uuid);
+  await assert.rejects(f.execute('repair'),/MANAGER_BUSY/);
+  assert.deepEqual(f.operations,[]);
+  await writeFile(guard,gone+' '+uuid);
+  f.onLinks=async mode=>{if(mode==='repair')throw Error('LINK_BUSY')};
+  await assert.rejects(f.execute('repair'),/LINK_BUSY/);
+  assert.ok(existsSync(lock)&&existsSync(guard));
+  f.onLinks=async mode=>{
+    if(mode==='repair'){await unlink(lock);throw Error('NO_LINK_RECORD')}
+  };
+  await f.execute('repair');
+  assert.deepEqual(f.operations,['scan','repair','scan','repair']);
+  assert.ok(!existsSync(lock)&&!existsSync(guard));
 });
 test('repair keeps all PID files for a live host, invalid host response, running updater or modified shortcut',async t=>{
   const f=await withLocks(t);
@@ -459,8 +571,8 @@ test('diagnostic and repair reject malformed, hard-linked or ambiguous locks wit
 });
 test('repair rejects byte-identical replacements or a lock appearing during the host probe',async t=>{
   const f=await withLocks(t);
-  for(const file of [f.active,f.boot,f.update]){
-    const token=file===f.update?gone+' '+uuid:gone;
+  for(const file of [f.active,f.boot,f.update,f.update+'.reclaim']){
+    const token=file.startsWith(f.update)?gone+' '+uuid:gone;
     await writeFile(file,token);
     f.onHost=async()=>{await rename(file,file+'.old');await writeFile(file,token);};
     await assert.rejects(f.execute('repair'),/LOCK_CHANGED/);

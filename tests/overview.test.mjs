@@ -65,7 +65,7 @@ test('overview combines ordinary sessions by local day, hour, model and effort w
     '2025-12-28');
   // A conversation created before the time filter can still be active today.
   await f.log(3,header(3)+response(3,'a'),'2025-12-27');
-  await f.log(4,header(4)+response(4,'a'),'2026-01-04');
+  await f.log(4,header(4)+response(4,'a'),'2026-01-06');
   await f.log(5,header(5)+response(5,'a'),'2026-01-03','other-'+id(5)+'.jsonl');
   const data=await f.read();
   assert.deepEqual([data.files,data.skipped,data.limited,data.rows.length],[3,0,false,5]);
@@ -86,7 +86,7 @@ test('snapshot covers all calendar partitions and the flat archive without retai
   await f.archived(2,header(2)+response(2,'archived',{model:'user-secret'}));
   await f.log(3,header(3)+response(3,'repeated'));
   await f.archived(3,header(3)+response(3,'repeated'));
-  for (const bad of ['2025-02-29','2026-01-04','2025-13-30','misc','2026-1-02'])
+  for (const bad of ['2025-02-29','2026-01-06','2025-13-30','misc','2026-1-02'])
     await f.log(4,header(4)+response(4,'wrong'),bad);
   const scan=await scanOverview({directory:f.directory,now});
   assert.deepEqual([scan.files,scan.skipped,scan.limited,scan.responses.length],[2,2,true,3]);
@@ -281,7 +281,15 @@ test('custom dates include both days, reject rollover, swap endpoints and clip a
     assert.equal(range('2024-03-01',bad),null);
 });
 
-test('quota cycle requires exactly one distinct active weekly reset, never a calendar-week guess',()=>{
+test('UTC partitions cross the year without changing the actual response-time cutoff',async t=>{
+  const f=await fixture(t),time=Date.parse('2025-12-31T23:00:00Z');
+  await f.log(1,header(1)+response(1,'valid',{at:time})+response(1,'future',{at:time+1}),'2026-01-01');
+  await f.log(2,header(2)+response(2,'far',{at:time}),'2026-01-02');
+  const data=await readOverview({directory:f.directory,now:time,query:{period:'all'}});
+  assert.deepEqual([data.files,data.rows.length,data.rows[0]?.count],[1,1,1]);
+});
+
+test('quota cycle requires one active weekly reset within one second, never a calendar-week guess',()=>{
   const time=+new Date(2026,0,4,17,26), day=86400000;
   const window=(days,minutes=10080)=>({minutes,resetsAt:new Date(time+days*day).toISOString()});
   const cycle=windows=>overviewRange({period:'cycle'},time,[{windows}]);
@@ -289,6 +297,11 @@ test('quota cycle requires exactly one distinct active weekly reset, never a cal
   assert.equal(cycle([window(0),window(8),window(1,300),{minutes:10080,resetsAt:null}]),null);
   assert.equal(cycle([window(1),window(2)]),null);
   assert.deepEqual(cycle([window(2),window(2),window(-1)]),{start:time-5*day,end:time+1});
+  const shifted=ms=>({...window(2),resetsAt:new Date(time+2*day+ms).toISOString()});
+  for(const windows of [[shifted(0),shifted(1000)],[shifted(1000),shifted(0)]])
+    assert.deepEqual(cycle(windows),{start:time-5*day+1000,end:time+1});
+  assert.equal(cycle([shifted(0),shifted(1001)]),null);
+  assert.equal(cycle([shifted(0),shifted(-1000),shifted(1000)]),null);
 });
 
 test('one snapshot serves every period, cutting exactly at the rolling boundary before grouping',async t=>{

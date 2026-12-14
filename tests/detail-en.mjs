@@ -33,8 +33,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
   const check=async (name,pattern)=>{
     await w.pulse();
     await delay(100);
-    // Reading innerText does not include the textarea value. The payload
-    // intentionally preserves the original Chinese wire keys in both locales.
+    // Textarea values are checked separately from visible labels.
     const {content,labels,fit}=await page(`(()=>{
       const box=${panel}.querySelector('.panel');
       const nodes=[...box.querySelectorAll('*')].filter(e=>e.checkVisibility());
@@ -66,16 +65,18 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('diagnostics',/Missing cache data/);
     await click('.pt-export-menu summary');
     await click('.pt-json');
-    await check('frozen JSON export',/Field guide/);
+    await check('frozen JSON export',/English fields/);
     const raw=await page(q('.pt-preview textarea')+'.value');
-    assert.equal(JSON.parse(raw).统计[0].响应数,18);
+    assert.equal(JSON.parse(raw).Statistics[0].Responses,18);
+    assert.doesNotMatch(raw,/[\u3400-\u9fff]|private-|MUST_NOT_RENDER/);
     await resize(390,1.25);
-    await check('narrow export',/Field guide/);
+    await check('narrow export',/English fields/);
+    assert.equal(await page(q('.pt-preview textarea')+'.value'),raw);
     await click('.pt-cancel');
     await check('narrow stats',/Unique responses/);
-    await page(q('.pt-breakdown [role=button]')+'.focus()');
+    await page(q('.pt-breakdown > button')+'.focus()');
     for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
-      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13
+      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})
     });
     await paint();
     await check('keyboard model filter',/Clear filters/);
@@ -84,8 +85,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await resize(1060);
     await click('.pt-export-menu summary');
     await click('.pt-csv');
-    await check('frozen CSV export',/Field guide/);
-    assert.match(await page(q('.pt-preview textarea')+'.value'),/^\ufeff"类别","周期起日"/);
+    await check('frozen CSV export',/English fields/);
+    const csv=await page(q('.pt-preview textarea')+'.value');
+    assert.match(csv,/^\ufeff"Category","Period start"/);
+    assert.doesNotMatch(csv,/[\u3400-\u9fff]|private-|MUST_NOT_RENDER/);
     await click('.pt-cancel');
 
     const e=modelExample(A),model=new Ledger(A,{localStats:true,modelCache:true});
@@ -136,6 +139,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(model,{childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
       total:25000,tokens:12000,capacity:48000,input:20000,cached:10000,slot:1,responses:2,
       observedToolCalls:3,partial:false}]}});
+    assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session tokens');
+    assert.match(await page(q('.pt-cr-total .pt-cr-pct')+'.title'),/^[\d,]+ tokens$/);
+    assert.equal(await page(q('.ctx-child-usage > span:last-child')+'.title'),'12,000 / 48,000 tokens');
     await click('.ctx-summary');
     await check('subagent context and lower-bound tool count',/Tool calls ≥ 3/);
     await click('.pt-compact-pill');

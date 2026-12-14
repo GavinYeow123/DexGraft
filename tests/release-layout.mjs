@@ -94,8 +94,11 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   const toggle=await request();
   assert.equal(toggle.action,'autoCheck');
   assert.equal(toggle.value,false);
+  assert.match(await label(),/正在保存/);
+  assert(!await page(root('.save-state')+'.checkVisibility()'));
   assert(await send({status:'idle',autoCheck:false},toggle.ticket));
   assert(!await page(root('.pt-release-autoCheck')+'.checked'));
+  assert.match(await label(),/更新设置已保存/);
   assert(await page('(()=>{const p='+root('.panel')+';return p.scrollWidth<=p.clientWidth+1})()'));
   ok('release controls, red dot, offline, safe notes, progress, restart, confirmations and deferrals');
   // Real renderer <-> controller with a synthetic local service. No file, host

@@ -96,34 +96,33 @@ export async function connect(url) {
 const api='globalThis.__codexPowertoolsStage1';
 const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js'];
+// Budget raw UTF-16 code units before parsing. Each group shares its allowance
+// across modules, including translations, regardless of the split into files.
+async function readGroup(names,limit) {
+  const parts=await Promise.all(names.map(asset));
+  if (parts.reduce((total,s)=>total+s.length,0)>limit) throw Error('WIDGET_SIZE');
+  if (parts.some(s=>!s.trim())) throw Error('WIDGET_ASSETS');
+  return parts;
+}
 export async function readWidget() {
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,...locales]=await Promise.all([
+    quotaUI,quotaChart,...locales]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
     'context-ui.js','quota-ui.js','quota-chart.js',...localeAssets
-  ].map(asset));
+  ],384*1024);
   const quota=[quotaUI,quotaChart];
-  if(locales.some(s=>!s.trim()||s.length>32000)) throw Error('WIDGET_ASSETS');
-  if(!privacyUI.trim()||privacyUI.length>17000)throw Error('WIDGET_ASSETS');
-  if (releases.length>16500) throw Error('WIDGET_SIZE');
-  if(quota.some(s=>!s.trim()||s.length>24576))throw Error('WIDGET_ASSETS');
-  if (agentUI.length>8000) throw Error('WIDGET_SIZE');
-  if (contextUI.length>18000) throw Error('WIDGET_SIZE');
-  // Keep the standalone renderer within the running 0.3.x adapter's budget.
-  if (file.length>64000 || analysis.length>24000 || models.length>28000 || insights.length>24000 || stats.length>28000 || encoder.length>10000 || design.length>24000 || hub.length>32000 || rail.length>8000) throw Error('WIDGET_SIZE');
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
-  if (!analysis.trim() || file.split(slot).length!==2) throw Error('WIDGET_ASSETS');
+  if (file.split(slot).length!==2) throw Error('WIDGET_ASSETS');
   const modelSlot='/* MODEL_CACHE_UI */';
-  if (!models.trim() || file.split(modelSlot).length!==2) throw Error('WIDGET_ASSETS');
+  if (file.split(modelSlot).length!==2) throw Error('WIDGET_ASSETS');
   const slot6='/* INSIGHTS_UI */';
-  if (!insights.trim() || file.split(slot6).length!==2) throw Error('WIDGET_ASSETS');
+  if (file.split(slot6).length!==2) throw Error('WIDGET_ASSETS');
   // Legacy hosts search for this exact marker. Only the panel uses it now.
   const slot7='/* TASKS_UI */';
   if(file.split(slot7).length!==2) throw Error('WIDGET_ASSETS');
   for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,hub,rail,contextUI,releases,privacyUI,...quota]) {
-    if (!source.trim()) throw Error('WIDGET_ASSETS');
     new Script(source);
   }
   const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>[...locales,contextUI,design,agentUI,hub,rail,releases,privacyUI,...quota].join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
@@ -131,18 +130,10 @@ export async function readWidget() {
   return combined;
 }
 export async function readAssets() {
-  const [file,css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]=await Promise.all([
-    readWidget(),...['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
-      'quota-ui.css','quota-chart.css'].map(asset)
+  const [file,[css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]]=await Promise.all([
+    readWidget(),readGroup(['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
+      'quota-ui.css','quota-chart.css'],128*1024)
   ]);
-  if (css.length>32000) throw Error('WIDGET_SIZE');
-  if (panelCss.length>40000) throw Error('WIDGET_SIZE');
-  if (!panelCss.trim()) throw Error('WIDGET_ASSETS');
-  if (!centerCss.trim() || centerCss.length>24000) throw Error('WIDGET_ASSETS');
-  if (!contextCss.trim() || contextCss.length>10000) throw Error('WIDGET_ASSETS');
-  if(quota.some(s=>!s.trim()||s.length>12500))throw Error('WIDGET_ASSETS');
-  if(!privacyCss.trim()||privacyCss.length>8000)throw Error('WIDGET_ASSETS');
-  if (!releaseCss.trim() || releaseCss.length>8000) throw Error('WIDGET_ASSETS');
   return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
 }
 
@@ -154,6 +145,52 @@ const take=(object,names)=>Object.fromEntries(names.split(' ').map(k=>{
   }));
 const amounts=(obj,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,
   Number.isFinite(obj?.[k]) && obj[k]>=0?obj[k]:null]));
+const list=v=>Array.isArray(v)?v:[];
+const stamp=v=>typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(v) &&
+  Number.isFinite(Date.parse(v))?v:null;
+const slug=v=>typeof v==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(v) &&
+  !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(v)?v:null;
+const speedModel=v=>v==='多模型'?v:slug(v);
+const quotaKey=g=>({id:slug(g?.id),plan:slug(g?.plan)});
+const quotaWindow=w=>({name:slug(w?.name),minutes:Number.isSafeInteger(w?.minutes)&&w.minutes>0?w.minutes:null,
+  resetsAt:stamp(w?.resetsAt)});
+function projectWindows(groups,online=false) {
+  const result=[];
+  for (const g of list(groups).slice(0,32)) {
+    const windows=[];
+    for (const w of list(g?.windows).slice(0,32)) {
+      const item={...quotaWindow(w),...amounts(w,'remainingPct usedPct')};
+      if (!item.name || item.usedPct===null || item.remainingPct===null || item.remainingPct>100) continue;
+      // Only local reports may carry a trend. Keep timestamps paired with percentages.
+      const history=list(w.history).slice(-12),observed=list(w.observed).slice(-12);
+      if (!online && history.length && history.every(n=>Number.isFinite(n)&&n>=0)) {
+        item.history=history;
+        if (observed.length===history.length && observed.every(stamp)) item.observed=observed;
+      }
+      windows.push(item);
+    }
+    if (windows.length) result.push({...quotaKey(g),at:stamp(g.at),windows,...(g.blocked===true?{blocked:true}:{})});
+  }
+  return result;
+}
+function projectQuota(report) {
+  if (report?.kind==='online') {
+    const {manual,error}=report;
+    if (!Number.isSafeInteger(manual) || manual<1) return null;
+    const groups=error?[]:projectWindows(report.groups,true);
+    const known=['QUOTA_CLI','QUOTA_TIMEOUT','QUOTA_CANCELLED','QUOTA_PROTOCOL','QUOTA_EMPTY','QUOTA_BUSY'];
+    return {kind:'online',manual,...(groups.length?{groups}:{error:known.includes(error)?error:'QUOTA_UNAVAILABLE'})};
+  }
+  if (report?.kind!=='local') return null;
+  const {data}=report;
+  if (report.error || !Array.isArray(data?.series)) return {kind:'local',error:'QUOTA_HISTORY'};
+  // Match scanQuota's limits on windows, previous cycles and observations.
+  const points=s=>list(s?.points).slice(-320).map(p=>({at:stamp(p?.at),...amounts(p,'remainingPct')}))
+    .filter(p=>p.at && p.remainingPct!==null && p.remainingPct<=100);
+  const series=data.series.slice(0,8).map(s=>({...quotaKey(s),...quotaWindow(s),points:points(s),
+    previous:list(s?.previous).slice(0,3).map(c=>({resetsAt:stamp(c?.resetsAt),points:points(c)}))}));
+  return {kind:'local',data:{...amounts(data,'files'),limited:data.limited===true||data.series.length>8,series}};
+}
 const cost=(c,overview=false)=>c?amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'+(overview?' cacheDeltaUSD':'')):null;
 function pricing(p,table=false) {
   const source=v=>['live','cache','builtin'].includes(v)?v:null;
@@ -199,7 +236,7 @@ function projectStats(s,settings) {
     agents:(s.agents||[]).slice(0,256).map(split)
   }:{};
   return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced omitted groupsOmitted optionsOmitted branch child'),
-    unassigned:settings.speed?s.unassigned:null,query:take(s.query,'from to model effort project'),
+    ...amounts(settings.speed?s:null,'unassigned'),query:take(s.query,'from to model effort project'),
     models:list(s.models,256),efforts:list(s.efforts,128),
     total:{...sample(s.total),...take(s.total,'total write missing zero unknownModel unknownEffort')},
     periods:s.periods.slice(-512).map(p=>({...sample(p),...take(p,'period partial covered')})),
@@ -315,11 +352,13 @@ export class IsolatedWidget {
   }
   async update(id,snapshot,settings=defaults,epoch=null) {
     // Only data for enabled modules crosses into the isolated renderer.
+    if (id!=null && (typeof id!=='string' || id.length>64) || epoch!=null && !Number.isSafeInteger(epoch)) return false;
     let data=null;
     if (snapshot && settings.enabled) {
       const {asOf,context,model,effort,last,turn,thread,paired,recentResponses}=snapshot;
-      data={asOf,model,effort,paired};
-      if (settings.context) data.context=context;
+      data={asOf:stamp(asOf),model:slug(model),effort:slug(effort),paired:paired===true};
+      if (settings.context) data.context=context?{at:stamp(context.at),...amounts(context,'tokens capacity percent'),
+        delta:Number.isSafeInteger(context.delta)?context.delta:null,quality:slug(context.quality)}:null;
       if (settings.usage && (settings.context || settings.speed)) {
         const number=n=>Number.isSafeInteger(n) && n>=0?n:null;
         if (settings.context && context && snapshot.composition) {
@@ -362,12 +401,11 @@ export class IsolatedWidget {
       }
       if (settings.modelCache && snapshot.modelCache) data.modelCache=projectModels(snapshot.modelCache);
       if (settings.compaction && snapshot.compaction) {
-        const {markers,count,uncertain,ignored,percent,events}=snapshot.compaction;
-        const sample=s=>s?{at:s.at,tokens:s.tokens,capacity:s.capacity,quality:s.quality}:null;
-        data.compaction={markers,count,uncertain,ignored,
-          percent:settings.compactAlert?percent:null,
-          events:events.slice(-12).map(({at,intervalMs,kind,before,after,delta,reason})=>
-            ({at,intervalMs,kind,before:sample(before),after:sample(after),delta,reason}))};
+        const sample=s=>s?take(s,'at tokens capacity quality'):null;
+        data.compaction={...amounts(snapshot.compaction,'markers count uncertain ignored'),
+          ...amounts(settings.compactAlert?snapshot.compaction:null,'percent'),
+          events:snapshot.compaction.events.slice(-12).map(e=>({...take(e,'at intervalMs kind delta reason'),
+            before:sample(e.before),after:sample(e.after)}))};
       }
       if (settings.speed && snapshot.speed) {
         const calls=v=>Number.isSafeInteger(v) && v>=0?v:null;
@@ -376,8 +414,8 @@ export class IsolatedWidget {
           const input=calls(p.input), cached=calls(p.cached);
           return {input,cached:input!=null && cached<=input?cached:null};
         };
-        const sample=({at,model,output,reasoning,durationMs,firstTokenMs,rate,toolCalls})=>
-          ({at,model,output,reasoning,durationMs,firstTokenMs,rate,...(toolCalls===undefined?{}:{toolCalls:calls(toolCalls)})});
+        const sample=p=>({at:stamp(p.at),model:speedModel(p.model),...amounts(p,'output reasoning durationMs firstTokenMs rate'),
+          ...(p.toolCalls===undefined?{}:{toolCalls:calls(p.toolCalls)})});
         const {latest,current,points}=snapshot.speed;
         data.speed={latest:latest?sample(latest):null};
         if (snapshot.insights) {
@@ -399,15 +437,16 @@ export class IsolatedWidget {
           });
         }
         if (['dynamic','history'].includes(settings.speedMode) && current && Array.isArray(points)) {
-          const point=({at,model,output,reasoning,durationMs,rate,responses,input,cached})=>
-            ({at,model,output,reasoning,durationMs,rate,responses,...inputs({input,cached})});
+          const point=p=>({at:stamp(p.at),model:speedModel(p.model),...amounts(p,'output reasoning durationMs rate responses'),...inputs(p)});
           data.speed.current=point(current);
           if (current.toolCalls!==undefined) data.speed.current.toolCalls=calls(current.toolCalls);
           data.speed.points=points.slice(-12).map(point);
         }
       }
       if (settings.usage) {
-        Object.assign(data,{last,turn,thread,recentResponses});
+        const usage=u=>u?amounts(u,'input cached write nonCached output reasoning total hitPct'):null;
+        Object.assign(data,{last:usage(last),turn:usage(turn),thread:usage(thread),
+          recentResponses:list(recentResponses).slice(-12).map(r=>({at:stamp(r?.at),...amounts(r,'input cached total')}))});
         if ('cacheDrop' in snapshot || snapshot.cacheGrowth) {
           const c=snapshot.cacheDrop??snapshot.cacheGrowth;
           data.cacheDrop=null;
@@ -426,20 +465,22 @@ export class IsolatedWidget {
           }
         }
       }
-      if (settings.quota) data.windows=snapshot.windows;
+      if (settings.quota) data.windows=projectWindows(snapshot.windows);
     }
     return await this.evaluate(api+'?.update('+JSON.stringify(id)+','+JSON.stringify(data)+','+JSON.stringify(epoch)+')');
   }
   async quotaReport(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
-    return this.evaluate(api+'?.quotaReport('+ticket+','+JSON.stringify(report)+','+epoch+')');
+    const clean=projectQuota(report);
+    if (!clean) return false;
+    return this.evaluate(api+'?.quotaReport('+ticket+','+JSON.stringify(clean)+','+epoch+')');
   }
   async overview(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
     const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
       ...amounts(report,'agentCount otherAgents'),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
-      unavailable:report.unavailable===true,
+      unavailable:report.unavailable===true,...(report.stale===true?{stale:true}:{}),
       grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,
       ...(report.pricing?{pricing:pricing(report.pricing,true)}:{}),
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),

@@ -50,3 +50,10 @@ test('public plan variants and adjacent reset seconds preserve ordered weekly sa
   send(4,2,'promax');assert.equal(win().history,undefined);
   send(5,2+7*86400);assert.equal(win().history,undefined);
 });
+
+test('the weekly usage link accepts a one-second spread but never chains unrelated cycles',()=>{
+  const same=runInNewContext(source+'\nsameQuotaCycle');
+  assert(same([now,now+1000]));
+  assert(!same([now,now+1000,now+2000]));
+  assert(!same([]));
+});

@@ -5,7 +5,7 @@ import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promise
 import {basename,dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {realpath} from 'node:fs/promises';
-import {gunzipSync} from 'node:zlib';
+import {crc32,gunzipSync,inflateRawSync} from 'node:zlib';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
 import {buildRelease} from './sign-release.mjs';
@@ -37,22 +37,79 @@ async function file(path,max) {
   return readFile(path);
 }
 
+async function sourceCatalog() {
+  const path='scripts/source-files.txt';
+  const text=(await file(join(root,path),4*1024*1024)).toString('utf8').replaceAll('\r\n','\n');
+  const catalog=text.trimEnd().split('\n');
+  requireBuild(catalog.includes(path)&&text===catalog.toSorted().join('\n')+'\n'&&
+    new Set(catalog.map(name=>name.toLowerCase())).size===catalog.length,'CATALOG');
+  for(const name of catalog) {
+    requireBuild(name.split('/').every(p=>/^[a-zA-Z0-9_.-]+$/.test(p)&&p!=='.'&&p!=='..'),'PATH');
+  }
+  return catalog;
+}
+
+async function sourceFile(name) {
+  let dir=root;
+  for (const part of name.split('/').slice(0,-1)) {dir=join(dir,part);await plainDir(dir);}
+  const data=await file(join(root,name),4*1024*1024);
+  inspectText(name,data);
+  return data;
+}
+
 // No .git, test output, local keys or incidental files from the checkout.
 export async function prepareSource(dest) {
-  const catalog=(await readFile(join(root,'scripts/source-files.txt'),'utf8')).trimEnd().split(/\r?\n/);
+  const catalog=await sourceCatalog();
   await mkdir(dirname(dest),{recursive:true});
   await mkdir(dest);
   for(const name of catalog) {
-    const parts=name.split('/');
-    requireBuild(parts.every(p=>/^[a-zA-Z0-9_.-]+$/.test(p)&&p!=='.'&&p!=='..'),'PATH');
-    let dir=root;
-    for (const part of parts.slice(0,-1)) {dir=join(dir,part);await plainDir(dir);}
-    const data=await file(join(root,name),4*1024*1024);
-    inspectText(name,data);
+    const data=await sourceFile(name);
     await mkdir(dirname(join(dest,name)),{recursive:true});
     await writeFile(join(dest,name),data,{flag:'wx'});
   }
   return inventory(dest);
+}
+
+// Accept only New-DexGraftArchive's single-disk ZIP format. Walk both views
+// together, allowing neither hidden local records nor alternate central names.
+// Use the checkout's catalog, never a catalog supplied by the archive.
+export async function verifySourceZip(zip) {
+  const check=ok=>requireBuild(ok,'SOURCE_ZIP');
+  check(Buffer.isBuffer(zip)&&zip.length>=22&&zip.length<=limits.get(source));
+  const catalog=await sourceCatalog(),pending=new Set(catalog);
+  const end=zip.length-22,start=zip.readUInt32LE(end+16);
+  check(zip.readUInt32LE(end)===0x06054b50&&zip.readUInt32LE(end+4)===0&&
+    zip.readUInt16LE(end+8)===pending.size&&zip.readUInt16LE(end+10)===pending.size&&
+    start+zip.readUInt32LE(end+12)===end&&zip.readUInt16LE(end+20)===0);
+  let local=0,central=start;
+  while(pending.size) {
+    check(local+30<=start&&central+46<=end&&zip.readUInt32LE(local)===0x04034b50&&
+      zip.readUInt32LE(central)===0x02014b50&&zip.readUInt32LE(central+42)===local);
+    // Version, flags, method, time, CRC, both sizes and name length must agree.
+    // No encryption, descriptors, extra fields, comments, links or attributes.
+    check(zip.subarray(local+4,local+28).equals(zip.subarray(central+6,central+30))&&
+      zip.readUInt16LE(local+6)===0&&zip.readUInt16LE(local+28)===0&&
+      zip.subarray(central+30,central+42).every(b=>b===0));
+    const method=zip.readUInt16LE(local+8),compressed=zip.readUInt32LE(local+18);
+    const size=zip.readUInt32LE(local+22),length=zip.readUInt16LE(local+26);
+    const data=local+30+length;
+    check((method===0||method===8)&&compressed>0&&data+compressed<=start&&central+46+length<=end);
+    const nameBytes=zip.subarray(local+30,data),name=nameBytes.toString('latin1');
+    check(nameBytes.equals(zip.subarray(central+46,central+46+length))&&pending.delete(name));
+    const expected=await sourceFile(name);
+    check(size===expected.length&&zip.readUInt32LE(local+14)===crc32(expected));
+    const payload=zip.subarray(data,data+compressed);
+    if(method===8) {
+      let result;
+      try {result=inflateRawSync(payload,{info:true,maxOutputLength:size});}
+      catch {throw Error('PUBLISH_SOURCE_ZIP');}
+      check(result.engine.bytesWritten===compressed&&result.buffer.equals(expected));
+    } else check(payload.equals(expected));
+    local=data+compressed;
+    central+=46+length;
+  }
+  check(local===start&&central===end);
+  return catalog.length;
 }
 
 export function channelFor(tag) {
@@ -98,10 +155,11 @@ export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEAS
   await plainDir(build);await plainDir(tree);
   const meta=JSON.parse(await file(join(tree,'powertools.json'),4096));
   requireBuild(meta.base===adapter&&meta.native===native&&basename(sourceZip)===source,'BUILD');
+  const archive=await file(sourceZip,limits.get(source));
+  await verifySourceZip(archive);
   const {assets}=await buildRelease({root,version:adapter,privateKey:key,repo});
-  for(const name of [setup,portable,source]) {
-    assets.set(name,await file(name===source?sourceZip:join(build,name),limits.get(name)));
-  }
+  for(const name of [setup,portable])assets.set(name,await file(join(build,name),limits.get(name)));
+  assets.set(source,archive);
   const bytes=Buffer.from(JSON.stringify(descriptor(assets,await baseHash(tree))));
   assets.set(manifest,bytes);
   assets.set(signature,sign(null,bytes,key));
@@ -126,6 +184,7 @@ export async function verifyAssets(assets,tag,publicKey=RELEASE.publicKey) {
   requireBuild(delta.sha256===digest(assets.get(increment))&&delta.bytes===assets.get(increment).length,'ADAPTER');
   requireBuild(assets.get(notice).equals((await releaseDocuments(root)).notice),'NOTICES');
   requireBuild(assets.get(checksums).equals(sums(assets)),'CHECKSUMS');
+  await verifySourceZip(assets.get(source));
 }
 
 async function readAssets(dir,tag) {
@@ -224,6 +283,9 @@ async function main([cmd,...args]) {
   if (cmd==='source'&&args.length===1) {
     const result=await prepareSource(resolve(args[0]));
     console.log('Source',result.files,result.sha256);
+  } else if (cmd==='verify-source'&&args.length===1) {
+    const archive=await file(resolve(args[0]),limits.get(source));
+    console.log('Verified source ZIP',await verifySourceZip(archive),'files',digest(archive));
   } else if (cmd==='sign'&&args.length===4) {
     const privateKey=process.env.DEXGRAFT_SIGNING_KEY;
     delete process.env.DEXGRAFT_SIGNING_KEY;

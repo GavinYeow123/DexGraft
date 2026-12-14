@@ -8,6 +8,19 @@ function createStats() {
   const dirs={current:tr('当前目录'),other:tr('其他目录'),unknown:tr('未知目录')};
   const pct=n=>n==null?'—':Number(n.toFixed(2))+'%';
   let query=initial(),serial=0,binding,preview=null,last=null,shown=null,menu=null;
+  const downloads=new Map();
+  let copyTimer,disposed=false;
+  function release(url) {
+    clearTimeout(downloads.get(url));
+    downloads.delete(url);
+    URL.revokeObjectURL(url);
+  }
+  function dispose() {
+    disposed=true;
+    clearTimeout(copyTimer);
+    for(const url of downloads.keys()) release(url);
+    reset();
+  }
   const enabled=()=>active() && prefs.localStats && !!id && kind==='composer';
   const visible=()=>enabled() && !editing && !panel.hidden && view==='stats';
   const info=(box,t)=>element(box,'div','pt-small',t);
@@ -19,10 +32,12 @@ function createStats() {
   };
   const key=()=>generation+'/'+epoch+'/'+id;
   function close() {
+    clearTimeout(copyTimer);
     preview=null;
     if (pane.querySelector('.pt-preview')) { last=null; pane.replaceChildren(); }
   }
   function reset() {
+    clearTimeout(copyTimer);
     query=initial();
     serial++;
     preview=menu=shown=last=null;
@@ -109,12 +124,12 @@ function createStats() {
     if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
     const share=t.total && d.descendants.total!=null?tr(' · 占 ')+pct(d.descendants.total*100/t.total):'';
     const split=section(pane,'pt-fold pt-agent-usage',tr`子智能体 · ${fmt(d.agentCount)} 个`);
-    element(split.firstChild,'span',null,fmt(d.descendants.total)+' Token'+share);
+    element(split.firstChild,'span',null,tokenCount(d.descendants.total)+share);
     function part(box,name,x,cost) {
       const line=element(box,'div','pt-api-cost');
       const priced=cost?.count===x.count && cost.count>0 && typeof priceText==='function';
       element(line,'span',null,name+' · '+tr`${fmt(x.count)} 条响应`);
-      element(line,'strong',null,fmt(x.total)+' Token'+(priced?' · '+priceText(cost.usd,p):''));
+      element(line,'strong',null,tokenCount(x.total)+(priced?' · '+priceText(cost.usd,p):''));
       info(box,tr('输入 ')+fmt(x.input)+tr(' · 输出 ')+fmt(x.output)+tr(' · 命中 ')+pct(x.hitPct)+
         (priced && cost.priced<cost.count?' · '+priceCoverage(cost):''));
     }
@@ -189,11 +204,12 @@ function createStats() {
     }
     if (!d.groups.length) return;
     const breakdown=element(pane,'div','pt-breakdown');
-    const row=(items,header=false,group=null)=>{
-      const r=element(breakdown,'div');
+    const headers=[tr('模型 / 档位'),tr('响应'),tr('输出'),tr('命中率'),...(prefs.speed?[tr('整轮'),'tok/s']:[])];
+    const row=(items,group=null)=>{
+      const r=element(breakdown,group?'button':'div');
       for(const [idx,v] of items.entries()) {
-        const cell=element(r,header?'b':'span',null,v);
-        if (!header && idx===3 && group?.hitPct!=null) {
+        const cell=element(r,group?'span':'b',null,v);
+        if (idx===3 && group?.hitPct!=null) {
           if (group.hitPct>=75) cell.className='pt-hit-high';
           else if (group.hitPct<40) cell.className='pt-hit-low';
         }
@@ -203,23 +219,21 @@ function createStats() {
         const activeRow=query.model===mVal && (!query.effort || query.effort===eVal);
         if (activeRow) r.dataset.active='true';
         r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
-        r.tabIndex=0;
-        r.setAttribute('role','button');
         r.setAttribute('aria-pressed',String(activeRow));
-        r.setAttribute('aria-label',items[0]+' · '+r.title);
+        const values=items.map((v,i)=>i?headers[i]+' '+v:v);
+        r.setAttribute('aria-label',[...values,r.title].join(' · '));
         r.dataset.focus='breakdown-'+breakdown.childElementCount;
-        r.onclick=r.onkeydown=e=>{
-          if (!e.isTrusted || e.type==='keydown' && (e.repeat || !['Enter',' '].includes(e.key))) return;
-          if (e.type==='keydown') e.preventDefault();
+        r.onclick=e=>{
+          if (!e.isTrusted) return;
           if (activeRow) update({model:'',effort:''});
           else update({model:mVal,effort:eVal});
         };
       }
     };
     breakdown.classList.toggle('pt-no-speed',!prefs.speed);
-    row([tr('模型 / 档位'),tr('响应'),tr('输出'),tr('命中率'),...(prefs.speed?[tr('整轮'),'tok/s']:[])],true);
+    row(headers);
     for(const g of d.groups) row([(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),fmt(g.count),fmt(g.output),
-      pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],false,g);
+      pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],g);
   }
   function coverage(d) {
     const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
@@ -233,19 +247,22 @@ function createStats() {
   }
   function openPreview(format,d) {
     if (!visible() || d!==shown || d.agentStatus==='pending') return;
-    preview={...makeExport(d,format,value?.pricing),d,format,key:key()};
+    preview={...makeExport(d,format,value?.pricing,tr),d,format,key:key()};
     draw();
     pane.querySelector('.pt-cancel')?.focus();
   }
   function save(data) {
     reconcile();
-    if (!visible() || data!==preview || data.key!==key()) return;
+    if (disposed || !visible() || data!==preview || data.key!==key()) return;
     const link=document.createElement('a');
     const type=data.format==='csv'?'text/csv':'application/json';
     const url=URL.createObjectURL(new Blob([data.text],{type:type+';charset=utf-8'}));
     link.href=url;
     link.download='DexGraft-'+data.d.grain+'-'+data.d.today+'.'+data.format;
-    try { link.click(); } finally { setTimeout(()=>URL.revokeObjectURL(url),30000); }
+    // Keep the Blob alive while the browser starts the download. The mount
+    // also owns pending revocations if a reload happens within that window.
+    downloads.set(url,setTimeout(()=>release(url),30000));
+    link.click();
     const field=pane.querySelector('.pt-preview textarea');
     field.focus();field.select();
     pane.querySelector('.pt-download').textContent=tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。');
@@ -258,22 +275,25 @@ function createStats() {
     info(body,[q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')].map(v=>v==='?'?tr('未知'):v).join(' · '));
     info(body,tr`${fmt(t.count)} 条响应 · 可比 ${fmt(t.comparable)} · 整轮 ${fmt(t.samples)} · 输出 ${fmt(t.output)}`);
     info(body,gaps(d));
-    info(body,tr('字段 · ')+fields.map(name=>tr(name)).join(tr('、')));
+    info(body,tr('中文字段 · ')+fields.join(tr('、')));
     const field=element(body,'textarea');
     field.readOnly=true;
     field.setAttribute('aria-label',tr('汇总导出内容'));
     field.value=data.text;
     const row=element(body,'div','pt-toolbar');
     button(row,'pt-cancel',tr('返回统计'),()=>{
+      clearTimeout(copyTimer);
       preview=null;last=null;draw();pane.querySelector('.pt-export-menu > summary')?.focus();
     });
     button(row,'pt-copy-export',tr('复制内容'),async b=>{
       field.focus(); field.select();
-      try {
-        await navigator.clipboard.writeText(data.text);
-        b.textContent=tr('已复制');
-      } catch { b.textContent=tr('请按 Ctrl+C 复制'); }
-      setTimeout(()=>{ if (b.isConnected) b.textContent=tr('复制内容'); },1500);
+      let result;
+      try { await navigator.clipboard.writeText(data.text);result=tr('已复制'); }
+      catch { result=tr('请按 Ctrl+C 复制'); }
+      if(disposed || preview!==data || !b.isConnected) return;
+      clearTimeout(copyTimer);
+      b.textContent=result;
+      copyTimer=setTimeout(()=>{ if (b.isConnected) b.textContent=tr('复制内容'); },1500);
     });
     button(row,'pt-confirm',tr('确认导出 ')+format.toUpperCase(),()=>save(data));
     element(body,'p','pt-download',tr('只导出白名单汇总。空值表示缺测、关闭或无法归属。'));
@@ -301,7 +321,7 @@ function createStats() {
     else {
       const bar=element(pane,'div','pt-range');
       info(bar,coverage(d));
-      if (d.agentCount) info(bar,tr`合计 ${fmt(d.total.total)} Token · 整轮速度和压缩仅统计本会话`);
+      if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total)} · 整轮速度和压缩仅统计本会话`);
       if (d.omitted || d.groupsOmitted || d.optionsOmitted) {
         info(bar,tr('显示范围已截短，合计仍覆盖全部匹配样本。')+gaps(d));
       }
@@ -314,7 +334,7 @@ function createStats() {
       pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
   }
   tab.onclick=()=>{view='stats';draw();};
-  return {render,reset,close,query:()=>visible()?{...query,serial}:null};
+  return {render,reset,close,dispose,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.
@@ -365,7 +385,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
     const tabs=element(hdr,'div','hub-tabs');
     tabs.setAttribute('role','group');
     tabs.setAttribute('aria-label',tr('模型排序与占比'));
-    for(const [k,name] of [['total','Token'],['usd',tr('API 估算')]]) {
+    for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')]]) {
       const b=btn(tabs,'',name,()=>onMetric(k));
       b.dataset.opt='share-'+k;
       b.setAttribute('aria-pressed',String(key===k));
@@ -391,7 +411,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
     element(b,'span','hub-name',g.name==='?'?tr('未知模型'):g.name);
     element(b,'span','hub-sub',tr`${fmt(g.count)} 次`);
     element(b,'span','hub-sub',tr('命中 ')+percentage(g.rate));
-    element(b,'span','hub-amount',compact(g.total)+' Token');
+    element(b,'span','hub-amount',tokenCount(g.total,compact));
     if(pricing) {
       const price=priceText(g.usd,pricing);
       const partial=price!=='—' && g.priced>0 && g.priced<g.count;

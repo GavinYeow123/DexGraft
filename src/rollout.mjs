@@ -59,12 +59,23 @@ function weights({type,role,content,tools,output}) {
   return result;
 }
 
+// Fast path for the ordinary envelope. A nested "type" must never select a
+// schema. For reordered fields, walk the JSON once with only the outer type
+// selected, skipping all payload strings in place.
+const typeOnly=Symbol('type');
+export const prefixType=head=>/^\s*\{\s*(?:"timestamp"\s*:\s*"[-+0-9:.TZ]+"\s*,\s*)?"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+export function envelopeType(line) {
+  const type=prefixType(line.slice(0,640));
+  if (type) return type;
+  if (!/"(?:session_meta|turn_context|token_usage_record|event_msg|response_item|compacted)"/.test(line)) return null;
+  try {return projectLine(line,typeOnly);} catch {return null;}
+}
 export function projectLine(line,type,metadataOnly=false,details=false,childRefs=false) {
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
   const expanded=details || childRefs && type==='event_msg';
   const payload=(metadataOnly?metadata:expanded?detailed:schemas)[type];
-  if (!payload) return null;
+  if (!payload && type!==typeOnly) return null;
   let pos=0;
   const invalid=()=>{throw Error('INVALID_ROW');};
   const space=/[\n\r\t ]*/y;
@@ -187,6 +198,10 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     if (line[pos++]!==end) invalid();
     if (spec===subagent && out?.thread_spawn?.parent_thread_id) return out;
     return present?true:totals||out;
+  }
+  if (type===typeOnly) {
+    const row=value({type:true},0);
+    return next()===undefined?row?.type:null;
   }
   const row=value(type==='response_item'
     ? {type:true,timestamp:true,thread_id:true,turn_id:true,payload}

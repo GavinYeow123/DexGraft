@@ -196,7 +196,7 @@ export async function checkBinding(params) {
     await click('summary[data-mc=compare]');
     await until(async()=>(await text('.model-cache-details')).includes(s.model),'compare filled');
     const details=await text('.model-cache-details');
-    assert(details.includes(s.model) && details.includes(s.cache+'%') && details.includes(s.context),details);
+    assert(details.includes(s.model) && details.includes(Number(s.cache).toFixed(2)+'%') && details.includes(s.context),details);
     for (const other of keys.filter(k=>k!==id)) assert(!details.includes(example(other).model));
   }
   try {
@@ -367,6 +367,51 @@ export async function checkBinding(params) {
     ok('P0 17 · remote or malformed composer metadata cannot fall back to a selected local conversation');
     await page(pin+'.removeAttribute("data-above-composer-conversation-id")');
     await paired(A,'sidebar');
+    // The same editor survives the whole A -> B -> A change. Mutation delivery
+    // sees only the final DOM, so checking the visible ID alone is insufficient.
+    const snapshot=await new Tail(log(A),A).refresh();
+    for(const [attribute,active] of [['aria-current','page'],['aria-selected','true']]){
+      await page(`(()=>{
+        const a=${side};
+        a.removeAttribute("aria-current");a.setAttribute("${attribute}","${active}");
+        const b=a.cloneNode(true);
+        b.id="alternate-thread";b.removeAttribute("${attribute}");
+        b.dataset.appActionSidebarThreadId=${JSON.stringify(B)};
+        a.after(b);
+      })()`);
+      const start=await paired(A,'sidebar');
+      assert.equal(start.scopedPinCount,0);
+      await page(`(()=>{
+        const a=${side},b=document.getElementById("alternate-thread");
+        a.removeAttribute("${attribute}");b.setAttribute("${attribute}","${active}");
+        b.removeAttribute("${attribute}");a.setAttribute("${attribute}","${active}");
+      })()`);
+      assert.equal(await local.update(A,snapshot,start.settings,start.epoch),false,attribute+' stale delivery');
+      assert((await paired(A,'sidebar')).epoch>start.epoch);
+      await page('document.getElementById("alternate-thread").remove()');
+    }
+    const selected=await paired(A,'sidebar');
+    await page(`(()=>{
+      const row=${side};
+      row.dataset.appActionSidebarThreadId=${JSON.stringify(B)};
+      row.dataset.appActionSidebarThreadId=${JSON.stringify(A)};
+    })()`);
+    assert.equal(await local.update(A,snapshot,selected.settings,selected.epoch),false);
+    const rebound=await paired(A,'sidebar');
+    await page(`(()=>{
+      const chat=document.createElement('div'),row=${side}.cloneNode(true);
+      chat.dataset.messageId='example';row.id='ignored-thread';
+      row.dataset.appActionSidebarThreadId=${JSON.stringify(B)};
+      chat.append(row);document.body.append(chat);
+      const unrelated=document.createElement('button');
+      document.body.append(unrelated);
+      for(const el of [row,unrelated]) {
+        el.setAttribute('aria-selected','false');el.setAttribute('aria-selected','true');
+      }
+      chat.remove();unrelated.remove();
+    })()`);
+    assert.equal((await pulse()).epoch,rebound.epoch);
+    ok('sidebar-only selection and ID round trips reject old results without invalidating chat content or unrelated selections');
     await page('(()=>{'+side+'.hidden=true;location.hash="/local/'+B+'"})()');
     await paired(B,'url');
     await page(composer+'.querySelector("span").dataset.aboveComposerConversationId='+JSON.stringify(A));

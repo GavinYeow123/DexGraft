@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve} from 'node:path';
 import {calendar} from './local-stats.mjs';
 import {meter} from './cost.mjs';
-import {Tail,uuid} from './telemetry.mjs';
+import {Tail,uuid,partitionLimit,partition,rolloutId} from './telemetry.mjs';
 
 // Partitions denote creation, not activity. Scan all plain date directories
 // and the flat archive, then apply the requested interval to response times.
@@ -34,13 +34,15 @@ export function overviewRange(query={},now=Date.now(),windows) {
     case 'month': return {start:midnight(date,1-date.getDate()),end};
     case '3': case '7': case '30': return {start:midnight(date,1-Number(period)),end};
     case 'cycle': {
-      const starts=new Set();
+      let first=Infinity,last=-Infinity;
       for (const group of windows||[]) for (const w of group.windows||[]) {
         if (w.minutes!==10080 || typeof w.resetsAt!=='string') continue;
         const reset=Date.parse(w.resetsAt), start=reset-10080*60000;
-        if (start<=now && reset>now) starts.add(start);
+        if (start<=now && reset>now) {first=Math.min(first,start);last=Math.max(last,start);}
       }
-      return starts.size===1?{start:starts.values().next().value,end}:null;
+      // Only count time common to all reported windows. Compare extremes so
+      // a chain of adjacent one-second differences cannot merge two cycles.
+      return Number.isFinite(last) && last-first<=1000?{start:last,end}:null;
     }
     case 'custom': {
       let {from,to}=query;
@@ -158,7 +160,8 @@ async function plainDirectory(path) {
 }
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
-const logStamp=s=>digest([s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
+// Discard old cache hits that may have silently skipped reordered records.
+const logStamp=s=>digest(['projection-3',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
 async function plainLog(path) {
   const stat=await lstat(path,{bigint:true});
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || await realpath(path)!==path)
@@ -263,7 +266,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   if (typeof directory!=='string' || !isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
       directory.split(/[\\/]/).includes('..') || basename(directory)!=='sessions')
     throw Error('INVALID_OVERVIEW_DIRECTORY');
-  const root=resolve(directory), today=dayOf(now);
+  const root=resolve(directory), limit=partitionLimit(now);
   const result={at:new Date(now).toISOString(),files:0,skipped:0,children:0,childrenSkipped:0,otherAgents:0,limited:false,responses:[]};
   const nodes=new Map();
   let rows=0;
@@ -278,7 +281,6 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     if (performance.now()>=deadline) throw stop;
   }
   const files=[], seen=new Set(), ambiguous=new Set();
-  const parts=[/^[1-9]\d{3}$/, /^(0[1-9]|1[012])$/, /^(0[1-9]|[12]\d|3[01])$/];
   async function visit(path,depth,prefix='') {
     check();
     try {
@@ -287,15 +289,14 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         check();
         if (++entries>limits.entries) throw stop;
         if (depth<3) {
-          if (!parts[depth].test(ent.name)) continue;
-          const date=prefix+ent.name;
-          if (date>today || depth===2 && new Date(date).toISOString().slice(0,10)!==date) continue;
+          const date=partition(ent.name,depth,prefix,limit);
+          if (!date) continue;
           if (ent.isSymbolicLink() || !ent.isDirectory()) { result.limited=true; continue; }
           await visit(join(path,ent.name),depth+1,date+'-');
           continue;
         }
-        const id=/^rollout-[\w.-]{1,64}-([a-f0-9-]{36})\.jsonl$/i.exec(ent.name)?.[1].toLowerCase();
-        if (!id || !uuid.test(id)) continue;
+        const id=rolloutId(ent.name);
+        if (!id) continue;
         if (ent.isSymbolicLink() || !ent.isFile()) { result.skipped++; result.limited=true; continue; }
         // Discover ambiguous IDs across both trees before accepting any log.
         if (seen.has(id)) ambiguous.add(id);

@@ -25,7 +25,7 @@ async function quotaReference(signal) {
     if (process.env[key]) env[key]=process.env[key];
   }
   const raw=await new Promise((done,fail)=>{
-    childProcess.execFile(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned',
+    childProcess.execFile(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
       '-File',script,'-Mode','quotaCli'],{env,cwd:dirname(script),windowsHide:true,shell:false,
       encoding:'utf8',signal,timeout:18000,maxBuffer:4096},(err,stdout)=>err?fail(err):done(stdout));
   });

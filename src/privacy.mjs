@@ -1,7 +1,8 @@
 // Deliberately separate from the portable preference format and its legacy defaults.
 // The adapter, never an imported setting or an overview request, owns these grants.
 import {randomUUID} from 'node:crypto';
-import {lstat,open,realpath,rename,unlink} from 'node:fs/promises';
+import {linkSync,unlinkSync} from 'node:fs';
+import {lstat,open,readdir,realpath,rename,unlink} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 
 export const undecided=Object.freeze({
@@ -38,14 +39,16 @@ export function privacyRequest(req) {
 // Compare full-width device, file and change identifiers. Replacing the path
 // while an old handle is open must not keep a revoked choice active.
 const identity=s=>[s.dev,s.ino,s.birthtimeNs,s.ctimeNs,s.mtimeNs,s.size,s.nlink].join('/');
-async function inspect(dir,pulse) {
+async function inspect(dir,pulse,recover=false) {
   check(isAbsolute(dir) && !/^[\\/]{2}/.test(dir));
   const [folder,canonical]=await Promise.all([lstat(dir),realpath(dir)]);
   check(folder.isDirectory() && !folder.isSymbolicLink() && canonical===resolve(dir));
   const file=join(dir,'privacy.json');
   const st=await lstat(file,{bigint:true}).catch(e=>{if(e.code!=='ENOENT')throw e;});
   if (!st) return null;
-  check(st.isFile() && !st.isSymbolicLink() && st.nlink===1n && st.size>0n && st.size<=1024n);
+  check(st.isFile() && !st.isSymbolicLink() && st.size>0n && st.size<=1024n);
+  const interrupted=recover && st.nlink===2n && st.ino!==0n;
+  check(st.nlink===1n || interrupted);
   const h=pulse?.handle??await open(file,'r');
   if(pulse) pulse.handle=h;
   try {
@@ -60,6 +63,11 @@ async function inspect(dir,pulse) {
     const {version,...input}=JSON.parse(raw.toString('utf8'));
     const v=choices(input);
     check(version===1 && raw.equals(encode(v)));
+    if (interrupted) {
+      check(raw.equals(encode(initialPolicy(v.language))));
+      await finishInitialization(dir,file,id);
+      return inspect(dir);
+    }
     return {value:{reviewed:true,...v},raw,id};
   } finally {if(!pulse)await h.close();}
 }
@@ -70,29 +78,57 @@ async function read(dir,pulse) {
 }
 export const readPrivacy=dir=>read(dir);
 
+const initialPolicy=language=>({language,history:true,content:true,pricing:true,retention:'7'});
+async function hasMarker(marker) {
+  const st=await lstat(marker).catch(e=>{if(e.code!=='ENOENT')throw e;});
+  if (!st) return false;
+  check(st.isFile() && !st.isSymbolicLink() && st.nlink===1 && st.size===0);
+  return true;
+}
+// A crash between publishing the link and removing its temporary name can
+// leave exactly two names. Never repair a shared policy on ordinary reads.
+async function finishInitialization(dir,file,id) {
+  check(!await hasMarker(join(dir,'privacy.initialized')));
+  for (const name of await readdir(dir)) {
+    if (!/^privacy\.json\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/.test(name)) continue;
+    const temp=join(dir,name);
+    const other=await lstat(temp,{bigint:true});
+    if (!other.isFile() || other.isSymbolicLink() || identity(other)!==id) continue;
+    check(identity(await lstat(file,{bigint:true}))===id);
+    await unlink(temp);
+    return;
+  }
+  throw Error('PRIVACY_INVALID');
+}
+
 // Only the first mount of an enhanced launch may install defaults. The wire
 // flag "reviewed" denotes a usable policy, including the initial defaults.
 // Never synthesize one during a read, reload, diagnostic or preference import.
 export async function initializePrivacy(dir,locale=Intl.DateTimeFormat().resolvedOptions().locale) {
   try {
-    const current=await inspect(dir);
+    const current=await inspect(dir,undefined,true);
     const marker=join(dir,'privacy.initialized');
-    const initialized=await lstat(marker).catch(e=>{if(e.code!=='ENOENT')throw e;});
-    if (initialized) {
-      check(initialized.isFile() && !initialized.isSymbolicLink() && initialized.nlink===1 && initialized.size===0);
-      // Losing a file after opt-out must not restore access on the next boot.
-      return current?.value??undecided;
-    }
+    // Losing a file after opt-out must not restore access on the next boot.
+    if (await hasMarker(marker)) return readPrivacy(dir);
     if (!current) {
-      const value={language:/^zh(?:-|$)/i.test(locale)?'zh-CN':'en',
-        history:true,content:true,pricing:true,retention:'7'};
-      // Exclusive creation leaves a concurrent save intact. Incomplete writes
-      // are blocked by inspect(), just like a damaged existing file.
-      const h=await open(join(dir,'privacy.json'),'wx',0o600);
-      try {await h.writeFile(encode(value));await h.sync();} finally {await h.close();}
+      const value=initialPolicy(/^zh(?:-|$)/i.test(locale)?'zh-CN':'en');
+      const file=join(dir,'privacy.json'),temp=file+'.'+randomUUID()+'.tmp';
+      const h=await open(temp,'wx',0o600);
+      try {
+        try {await h.writeFile(encode(value));await h.sync();} finally {await h.close();}
+        if (await hasMarker(marker)) return readPrivacy(dir);
+        // rename() overwrites a concurrent opt-out. Publish without replacing
+        // anything and drop our extra name within the same event-loop turn.
+        try {linkSync(temp,file);}
+        catch (e) {
+          if (['ENOTSUP','EOPNOTSUPP','ENOSYS','EPERM'].includes(e.code)) return readPrivacy(dir);
+          if (e.code!=='EEXIST') throw e;
+        }
+      } finally {unlinkSync(temp);}
+      check(await inspect(dir));
     }
-    const mark=await open(marker,'wx',0o600);
-    await mark.close();
+    try {await (await open(marker,'wx',0o600)).close();}
+    catch (e) {if(e.code!=='EEXIST' || !await hasMarker(marker)) throw e;}
     return readPrivacy(dir);
   } catch {return {...undecided,blocked:true};}
 }

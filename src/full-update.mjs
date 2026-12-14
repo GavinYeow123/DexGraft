@@ -1,12 +1,13 @@
 // Only reached at a cold enhanced start. No host termination, shell commands,
 // registry or shortcut changes. The immutable program and user data are disjoint.
-import {randomUUID} from 'node:crypto';
-import {inflateRawSync} from 'node:zlib';
+import {randomUUID,createHash} from 'node:crypto';
+import {createInflateRaw} from 'node:zlib';
+import {pipeline} from 'node:stream/promises';
 import {join,dirname} from 'node:path';
-import {mkdir,readdir,lstat,writeFile,rename,unlink,rmdir,copyFile} from 'node:fs/promises';
+import {mkdir,readdir,lstat,open,rename,unlink,rmdir,copyFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {bytes,folder,readState,writeState,json,verified,validVersion,skipMissing,fail,atomic} from './version-store.mjs';
-import {digest,requireUpdate,compareVersions,validName} from './update-package.mjs';
+import {bytes,fileDigest,folder,readState,writeState,json,verified,validVersion,skipMissing,fail,atomic} from './version-store.mjs';
+import {digest,requireUpdate,compareVersions,validName,UpdateError} from './update-package.mjs';
 import {declaredProduct,readPayload,discardBundle} from './product-release.mjs';
 import {RELEASE} from './release-source.mjs';
 
@@ -22,31 +23,65 @@ const previousPath=(home,id)=>{
  return join(home,'online','backup-'+id);
 };
 
+const fileLimit=name=>name==='runtime/node.exe'?150*1024*1024:8*1024*1024;
+async function extractEntry(path,read,compressed,size,method){
+ const output=await open(path,'wx'),hash=createHash('sha256');
+ const inflate=method===8?createInflateRaw({chunkSize:64*1024}):null;
+ let written=0;
+ async function* input(){
+   for(let n=0;n<compressed;n+=128*1024)yield await read(Math.min(128*1024,compressed-n));
+ }
+ try{
+   await pipeline(input(),...(inflate?[inflate]:[]),async chunks=>{
+     for await(const part of chunks){
+       written+=part.length;
+       requireUpdate(written<=size,'ARCHIVE');
+       hash.update(part);
+       await output.writeFile(part);
+     }
+   });
+   requireUpdate(written===size&&(!inflate||inflate.bytesWritten===compressed),'ARCHIVE');
+   return hash.digest('hex');
+ }catch(e){
+   // Local storage failures must remain retryable, not corrupt the download.
+   if(/^Z_/.test(e.code))throw new UpdateError('ARCHIVE');
+   throw e;
+ }finally{await output.close()}
+}
 // Recognise only the deliberately narrow deterministic ZIP format emitted by
 // New-DexGraftArchive. Do not materialise link metadata or arbitrary paths.
 export async function extractProgram(dir,{zip,m}){
  let pos=0,total=0;
  const hashes=new Map(),seen=new Set();
- while(pos+30<=zip.length&&zip.readUInt32LE(pos)===0x04034b50){
-   const flags=zip.readUInt16LE(pos+6),method=zip.readUInt16LE(pos+8);
-   const compressed=zip.readUInt32LE(pos+18),size=zip.readUInt32LE(pos+22);
-   const length=zip.readUInt16LE(pos+26),extra=zip.readUInt16LE(pos+28);
-   const name=zip.toString('latin1',pos+30,pos+30+length);
-   pos+=30+length+extra;total+=size;
-   requireUpdate(!flags&&[0,8].includes(method)&&size>0&&total<=180*1024*1024&&
+ async function read(n){
+   requireUpdate(n>0&&pos+n<=zip.length,'ARCHIVE');
+   const part=Buffer.isBuffer(zip)?zip.subarray(pos,pos+n):await zip.read(n);
+   requireUpdate(part.length===n,'ARCHIVE');
+   pos+=n;
+   return part;
+ }
+ for(;;){
+   const magic=(await read(4)).readUInt32LE(0);
+   if(magic===0x02014b50)break;
+   requireUpdate(magic===0x04034b50,'ARCHIVE');
+   const header=await read(26);
+   const flags=header.readUInt16LE(2),method=header.readUInt16LE(4);
+   const compressed=header.readUInt32LE(14),size=header.readUInt32LE(18);
+   const length=header.readUInt16LE(22),extra=header.readUInt16LE(24);
+   const name=(await read(length)).toString('latin1');
+   if(extra)await read(extra);
+   total+=size;
+   requireUpdate(!flags&&[0,8].includes(method)&&compressed>0&&(method!==0||compressed===size)&&
+     size>0&&size<=fileLimit(name)&&total<=180*1024*1024&&
      pos+compressed<=zip.length&&seen.size<320&&!seen.has(name.toLowerCase())&&allowed(name,m.adapter),'ARCHIVE');
    seen.add(name.toLowerCase());
-   const input=zip.subarray(pos,pos+compressed);
-   const data=method===0?input:inflateRawSync(input,{maxOutputLength:size});
-   requireUpdate(data.length===size,'ARCHIVE');
-   pos+=compressed;
    const path=join(dir,name);
    let parent=dir;
    for(const part of name.split('/').slice(0,-1))parent=await folder(join(parent,part),true);
-   await writeFile(path,data,{flag:'wx'});
-   if(base.includes(name))hashes.set(name,digest(data));
+   const hash=await extractEntry(path,read,compressed,size,method);
+   if(base.includes(name))hashes.set(name,hash);
  }
- requireUpdate(zip.readUInt32LE(pos)===0x02014b50&&entries.every(n=>seen.has(n.toLowerCase()))&&
+ requireUpdate(entries.every(n=>seen.has(n.toLowerCase()))&&
   fingerprint(hashes)===m.baseHash&&hashes.get('Launcher.exe')===hashes.get('Maintenance.exe'),'DIGEST');
  const s=await readState(dir),marker=await json(join(dir,'powertools.json'));
  requireUpdate(s.active===m.adapter&&marker.base===m.adapter&&marker.native===m.native&&!s.previous&&!s.trial&&
@@ -60,7 +95,7 @@ async function productAt(dir,s){
 }
 // A backup is never a copy of .runtime, account data, shortcuts or preferences.
 // Verify the complete program set again before restoring or pruning it.
-async function inventory(dir,strict=true,locations=null){
+async function inventory(dir,strict=true,locations=null,partial=false){
  await folder(dir);
  const files=new Map();
  if(strict)requireUpdate((await readdir(dir)).every(name=>roots.includes(name)),'PATH');
@@ -74,32 +109,58 @@ async function inventory(dir,strict=true,locations=null){
      for(const child of await readdir(path))await scan(name+'/'+child);
    }else{
      requireUpdate(entries.includes(name)||top==='versions'&&validVersion(v)&&leaf&&allowed(name,v),'PATH');
-     files.set(name,digest(await bytes(path,name==='runtime/node.exe'?150*1024*1024:8*1024*1024)));
+     files.set(name,await fileDigest(path,fileLimit(name)));
    }
  }
- for(const name of roots)await scan(name);
- requireUpdate(entries.every(n=>files.has(n))&&files.get('Launcher.exe')===files.get('Maintenance.exe'),'INTEGRITY');
+ for(const name of partial?await readdir(dir):roots)await scan(name);
+ if(!partial)requireUpdate(entries.every(n=>files.has(n))&&files.get('Launcher.exe')===files.get('Maintenance.exe'),'INTEGRITY');
  return files;
 }
 async function prune(home,restore){
  return removeVerified(previousPath(home,restore.id),restore.hash);
 }
 async function removeVerified(dir,expected){
- const files=await inventory(dir);
- requireUpdate(fingerprint(files)===expected,'DIGEST');
+ // Only an unpublished stage created in this call can have an incomplete tree.
+ const files=await inventory(dir,true,null,expected===undefined);
+ if(expected!==undefined)requireUpdate(fingerprint(files)===expected,'DIGEST');
  const dirs=new Set();
  for(const [name,hash] of files){
    const path=join(dir,name);
-   requireUpdate(digest(await bytes(path,150*1024*1024))===hash,'DIGEST');
+   requireUpdate(await fileDigest(path,fileLimit(name))===hash,'DIGEST');
    await unlink(path);
    for(let p=dirname(path);p!==dir;p=dirname(p))dirs.add(p);
  }
  for(const p of [...dirs].sort((a,b)=>b.length-a.length))await rmdir(p);
  await rmdir(dir);
 }
-async function copyBackup(home,restore,stage){
+async function backupFiles(home,restore){
+ await folder(join(home,'online'));
  const dir=previousPath(home,restore.id),files=await inventory(dir);
  requireUpdate(fingerprint(files)===restore.hash,'DIGEST');
+ return {dir,files};
+}
+// Repair cannot exchange executables running in Maintenance. Leave a valid
+// rollback for the cold worker. Detach a demonstrably unusable backup only
+// after checking the current adapter; keep the backup itself for inspection.
+export async function repairFull(home,s){
+ if(!s.testing&&!s.revert)return;
+ await productAt(home,s);
+ try{
+   const {dir}=await backupFiles(home,s.restore);
+   requireUpdate(await productAt(dir,await readState(dir))===s.restore.version,'VERSION');
+ }catch(e){
+   if(e.code!=='ENOENT'&&!['UPDATE_DIGEST','UPDATE_INTEGRITY','UPDATE_VERSION','UPDATE_PATH',
+     'INTEGRITY','INVALID_STATE','MISSING_STATE','UNSAFE_FILE','UNSAFE_DIRECTORY','UNKNOWN_INSTALL'].includes(e.message))throw e;
+   delete s.testing;delete s.revert;delete s.restore;
+   s.last='UPDATE_RECOVERY';
+   await writeState(home,s);
+   return;
+ }
+ s.last=s.testing==='ready'?'VERIFYING_BOOT':'ROLLBACK_PENDING';
+ await writeState(home,s);
+}
+async function copyBackup(home,restore,stage){
+ const {dir,files}=await backupFiles(home,restore);
  for(const name of files.keys()){
    const to=join(stage,name);
    let parent=stage;
@@ -124,37 +185,48 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
  const stage=join(store,'next-'+id),backup=previousPath(home,id),journal=join(store,'switch.json');
  requireUpdate(!await lstat(journal).catch(skipMissing),'RECOVERY');
  const current=await productAt(home,s);
- let next,target;
- if(revert){
-   requireUpdate(s.restore,'STATE');
-   await mkdir(stage);
-   next=await copyBackup(home,s.restore,stage);
-   target=s.restore.version;
- }else{
-   const data=await readPayload(home,s.bundle,key);
-   target=data.m.version;
-   requireUpdate(compareVersions(target,current)>0,'VERSION');
-   await mkdir(stage);
-   next=await extractProgram(stage,data);
- }
- const old=await inventory(home,false);
- const restore={id,version:current,hash:fingerprint(old)};
- for(const name of ['bundle','revert','testing','restore'])delete next[name];
- next.pending=next.downloaded=next.trial='';
- if(s.testing==='started'){
-   next.last='BOOT_REVERTED';
- }else{
-   next.restore=restore;
-   next.testing='ready';
-   next.last='VERIFYING_BOOT';
- }
- await writeState(stage,next);
- const after=fingerprint(await inventory(stage));
+ let next,target,restore,after,createdBackup=false;
+ await mkdir(stage);
  try{
+   if(revert){
+     requireUpdate(s.restore,'STATE');
+     next=await copyBackup(home,s.restore,stage);
+     target=s.restore.version;
+   }else{
+     try{
+       next=await readPayload(home,s.bundle,key,async data=>{
+         target=data.m.version;
+         requireUpdate(compareVersions(target,current)>0,'VERSION');
+         return extractProgram(stage,data);
+       });
+     }catch(e){
+       // Only errors from the download itself may invalidate intent. Local
+       // inventory, I/O and rollback errors must never discard the package.
+       if(e instanceof UpdateError&&['UPDATE_FORMAT','UPDATE_DIGEST','UPDATE_MANIFEST','UPDATE_SIGNATURE','UPDATE_ARCHIVE','UPDATE_VERSION'].includes(e.message)||
+         e.code==='ENOENT'||['INVALID_STATE','MISSING_STATE','INTEGRITY','UNKNOWN_INSTALL'].includes(e.message))
+         e.invalidBundle=true;
+       throw e;
+     }
+   }
+   restore={id,version:current,hash:fingerprint(await inventory(home,false))};
+   for(const name of ['bundle','revert','testing','restore'])delete next[name];
+   next.pending=next.downloaded=next.trial='';
+   if(s.testing==='started'){
+     next.last='BOOT_REVERTED';
+   }else{
+     next.restore=restore;
+     next.testing='ready';
+     next.last='VERIFYING_BOOT';
+   }
+   await writeState(stage,next);
+   after=fingerprint(await inventory(stage));
    requireUpdate(fingerprint(await inventory(home,false))===restore.hash,'CHANGED');
    await check();
    await mkdir(backup);
+   createdBackup=true;
+   await atomic(journal,{id,from:current,to:target,before:restore.hash,after,roots});
  }catch(e){
+   if(createdBackup)await rmdir(backup).catch(()=>{});
    await removeVerified(stage,after).catch(()=>{});
    throw e;
  }
@@ -163,7 +235,6 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
    requireUpdate(!await lstat(to).catch(skipMissing),'PATH');
    await rename(from,to);moves.push([from,to]);
  }
- await atomic(journal,{id,from:current,to:target,before:restore.hash,after,roots});
  try{
    for(const name of roots){
      await move(join(home,name),join(backup,name));

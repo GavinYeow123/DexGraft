@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 13 日。适用于 Windows x64 v1.0.0-beta.3。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 14 日。适用于 Windows x64 v1.0.0-beta.4。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -69,9 +69,9 @@
 
 在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。旧版首次迁移需手动升级。旧便携版应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
 
-beta.3 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。Beta 原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+beta.4 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 和 beta.3 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。Beta 原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
 
-原生版本 0.15.0.9 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
+原生版本 0.15.0.10 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与隐私设置，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -80,7 +80,7 @@ beta.3 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2 �
 ## 复制、导出与反馈
 
 - 复制会话摘要或维护中心的「复制诊断」会写入系统剪贴板。维护诊断按固定字段生成，包含版本、功能状态、入口数量和错误代码等。开发命令输出可能包含更多系统或统计信息。
-- 导出的统计 JSON / CSV 可包含时区、日期、筛选条件、模型与档位、Token 数、速度、费用估算和子智能体分项等。英文导出预览附字段对照。JSON 和 CSV 的字段名及机器可读值沿用旧格式。导出偏好会在页面上显示可复制的 JSON。下载位置、剪贴板历史和云同步受所在系统及客户端设置影响。
+- 导出的统计 JSON / CSV 可包含时区、日期、筛选条件、模型与档位、Token 数、速度、费用估算和子智能体分项等。统计 JSON 和 CSV 的字段名与固定说明跟随界面语言。中文保留原格式。偏好 JSON 的字段不受语言影响。导出偏好会在页面上显示可复制的 JSON。下载位置、剪贴板历史和云同步受所在系统及客户端设置影响。
 - 反馈前请先检查和遮盖个人信息。不要直接上传会话日志、整个安装目录、快捷方式备份、登录配置、令牌或含私人内容的截图。公开 Issue 中的内容可能被其他人看到。
 
 ## 停止读取与清理
@@ -93,7 +93,7 @@ beta.3 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1 和 beta.2 �
 
 ## Privacy and local data
 
-Windows x64 · v1.0.0-beta.3 · 13 December 2026
+Windows x64 · v1.0.0-beta.4 · 14 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -141,14 +141,14 @@ Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 
 
 A legacy import rebuilds only general preferences and leaves the source folder intact. Older builds need one manual upgrade. For an old portable copy, extract the new build into a fresh folder and review its privacy and update settings separately.
 
-The beta.3 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1 or beta.2. It keeps validated general preferences, managed shortcuts and their backups. In-place beta upgrades also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+The beta.4 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2 or beta.3. It keeps validated general preferences, managed shortcuts and their backups. In-place beta upgrades also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
 
-The 0.15.0.9 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The 0.15.0.10 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 
 Within a foreground poll, checks can reuse a read-only handle. Each check still reads the bytes and verifies the path and file identity. Authorization is never extended across polls. Cancellation cannot recall system calls or UI requests already dispatched.
 
-Copied summaries and diagnostics enter the system clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. They retain the original Chinese schema. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
+Copied summaries and diagnostics enter the system clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. Statistics exports use the interface language for field names and fixed labels. Chinese retains the original format. Preference JSON keys stay the same in both languages. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
 
 Uninstall can keep general preferences or remove all add-on settings. Either way, it removes caches, privacy settings and the initialization marker. Reinstalling restores default privacy settings on the first enhanced launch. Restore shortcuts before removing a portable folder. Check for warnings about locked files, changed links or incomplete cleanup. Uninstall does not remove original sessions, other copies, manual exports, clipboard history or separate backups.

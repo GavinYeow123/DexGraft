@@ -1,19 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {mkdtemp,mkdir,cp,writeFile,readFile,rm} from 'node:fs/promises';
+import fs,{mkdtemp,mkdir,cp,writeFile,readFile,readdir,rm,link,unlink,appendFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
-import {initialize,readState,selectBoot,verified} from '../src/version-store.mjs';
+import {initialize,readState,writeState,selectBoot,verified} from '../src/version-store.mjs';
 import {perform,confirmBoot} from '../src/lifecycle.mjs';
-import {digest,packageName} from '../src/update-package.mjs';
+import {digest,packageName,UpdateError} from '../src/update-package.mjs';
+import {readPayload,payloadPath} from '../src/product-release.mjs';
+import {extractProgram} from '../src/full-update.mjs';
+import {deflateRawSync} from 'node:zlib';
 import {copyDocuments} from '../scripts/distribution-docs.mjs';
 import {buildRelease} from '../scripts/sign-release.mjs';
 
 const target='1.1.0',adapter='0.99.0';
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
-async function fixture(t){
+async function fixture(t,{full=false,onAsset}={}){
  const root=await mkdtemp(join(tmpdir(),'dg-signed-')),home=join(root,'user'),runtime=join(home,'.runtime');
  t.after(()=>rm(root,{recursive:true,maxRetries:3}));
  await mkdir(runtime,{recursive:true});
@@ -26,20 +31,138 @@ async function fixture(t){
  await writeFile(settings,(await readFile(settings,'utf8')).replace("'"+VERSION+"'","'"+adapter+"'").replace(PRODUCT_VERSION,target));
  const {assets}=await buildRelease({root,version:adapter,privateKey});
  const row=(name,b=Buffer.from('fixture'))=>({name,bytes:b.length,sha256:digest(b)});
- const manifest=Buffer.from(JSON.stringify({schema:1,product:'DexGraft/windows-x64',version:target,adapter,native:NATIVE_BASE,
+ const manifest=Buffer.from(JSON.stringify({schema:1,product:'DexGraft/windows-x64',version:target,adapter,native:full?'9.0.0.0':NATIVE_BASE,
   setup:row('DexGraft-'+target+'-Setup-x64.exe'),portable:row('DexGraft-'+target+'-Portable-x64.zip'),
   incremental:row(packageName(adapter),assets.get(packageName(adapter))),baseHash:'0'.repeat(64)}));
  assets.set('dexgraft-release.json',manifest);assets.set('dexgraft-release.sig',sign(null,manifest,privateKey));
+ if(full)assets.set('DexGraft-'+target+'-Portable-x64.zip',Buffer.from('fixture'));
  const r={tag_name:'v'+target,draft:false,prerelease:false,body:'New product',published_at:'2026-12-11T10:00:00Z',
    assets:[...assets].map(([name,data])=>({name,size:data.length,state:'uploaded'}))};
  const calls=[],source={publicKey,product:true,repo:'test/repo',fetcher:async url=>{
    calls.push(url);
    if(url.endsWith('/latest'))return Response.json(r);
    if(url.includes('/releases?'))return Response.json([r]);
+   if(onAsset&&/\.(zip|ptgz)$/.test(url))await onAsset(home);
    return new Response(assets.get(url.split('/').pop()));
  }};
- return {home,runtime,calls,r,assets,act:(action,value,expected)=>perform({runtime,source,action,value,expected})};
+ return {home,runtime,calls,r,assets,source,act:(action,value,expected)=>perform({runtime,source,action,value,expected})};
 }
+test('full download publishes only a complete payload, short lengths and ZIP tails are typed update errors',async t=>{
+ const {act,home}=await fixture(t,{full:true});
+ assert.equal((await act('download')).status,'downloaded');
+ const {bundle}=await readState(home);
+ const path=payloadPath(home,bundle.id);
+ assert.deepEqual(await readdir(join(home,'online')),[bundle.id+'.pkg']);
+ assert.equal(await readPayload(home,bundle,publicKey,async({zip})=>(await zip.read(zip.length)).toString()),'fixture');
+ const original=await readFile(path);
+ for(const data of [0,1,2,3,4,68,original.length-1].map(n=>original.subarray(0,n)).concat(Buffer.alloc(80,255))){
+   await writeFile(path,data);
+   await assert.rejects(readPayload(home,bundle,publicKey,()=>assert.fail('Unverified package')),e=>e instanceof UpdateError);
+ }
+ for(let n=0;n<4;n++){
+   const zip=Buffer.alloc(n);
+   await assert.rejects(extractProgram(home,{zip,m:{}}),e=>e instanceof UpdateError&&e.message==='UPDATE_ARCHIVE');
+ }
+});
+test('setup locates a split ZIP signature and verifies the embedded bytes before any consumer',async t=>{
+ const {home,assets}=await fixture(t,{full:true});
+ const bundle={form:'setup',id:'b'.repeat(36),version:target},path=payloadPath(home,bundle.id);
+ await mkdir(join(home,'online'));
+ await writeFile(join(home,'installed.flag'),'fixture');
+ const m=JSON.parse(assets.get('dexgraft-release.json'));
+ const archive=Buffer.concat([Buffer.from([80,75,3,4]),Buffer.alloc(320*1024,37)]);
+ const setup=Buffer.concat([Buffer.alloc(128*1024-2,55),archive,Buffer.from('suffix')]);
+ Object.assign(m.setup,{bytes:setup.length,sha256:digest(setup)});
+ Object.assign(m.portable,{bytes:archive.length,sha256:digest(archive)});
+ async function save(){
+   const raw=Buffer.from(JSON.stringify(m)),len=Buffer.alloc(4);
+   len.writeUInt32LE(raw.length);
+   await writeFile(path,Buffer.concat([len,raw,sign(null,raw,privateKey),setup]));
+ }
+ await save();
+ const read=fn=>readPayload(home,bundle,publicKey,fn);
+ await read(async({zip})=>{
+   assert.equal(zip.length,archive.length);
+   await assert.rejects(zip.read(zip.length),/UPDATE_FORMAT/);
+   for(let p=0;p<zip.length;p+=65000){
+     const part=archive.subarray(p,p+65000);
+     assert.deepEqual(await zip.read(part.length),part);
+   }
+   await assert.rejects(zip.read(1),/UPDATE_ARCHIVE/);
+ });
+ const other=join(home,'other');
+ await link(path,other);
+ await assert.rejects(read(()=>assert.fail()),/UNSAFE_FILE/);
+ await unlink(other);
+ await assert.rejects(read(async()=>appendFile(path,'changed')),/UPDATE_CHANGED/);
+ await save();
+ await assert.rejects(read(async()=>{
+   await appendFile(path,'changed');
+   throw new UpdateError('ARCHIVE');
+ }),/UPDATE_CHANGED/);
+ m.portable.sha256='0'.repeat(64);
+ await save();
+ await assert.rejects(read(()=>assert.fail()),/UPDATE_DIGEST/);
+});
+test('ZIP extraction bounds each read and expanded output and preserves local I/O errors',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'dg-unpack-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const data=Buffer.alloc(410000,31),name=Buffer.from('runtime/node.exe');
+ function make(method,compressed,size=data.length,interrupt=false){
+   const local=Buffer.alloc(30);
+   local.writeUInt32LE(0x04034b50);
+   local.writeUInt16LE(method,8);
+   local.writeUInt32LE(compressed.length,18);
+   local.writeUInt32LE(size,22);
+   local.writeUInt16LE(name.length,26);
+   const body=Buffer.concat([local,name,compressed,Buffer.from([80,75,1,2])]);
+   let pos=0;
+   return {length:body.length,async read(n){
+     assert.ok(n<=128*1024);
+     if(interrupt&&pos>128*1024)throw Object.assign(Error('Local sharing violation'),{code:'EBUSY'});
+     pos+=n;
+     return body.subarray(pos-n,pos);
+   }};
+ }
+ const unpack=async(dir,zip)=>{
+   await mkdir(join(root,dir));
+   return extractProgram(join(root,dir),{zip,m:{adapter}});
+ };
+ const deflated=deflateRawSync(data,{level:0});
+ for(const [method,packed] of [[0,data],[8,deflated]]){
+   const dir='test-'+method;
+   // One valid entry only. The final complete-program fingerprint must fail.
+   await assert.rejects(unpack(dir,make(method,packed)),/UPDATE_DIGEST/);
+   assert.deepEqual(await readFile(join(root,dir,'runtime','node.exe')),data);
+ }
+ await assert.rejects(unpack('excess',make(8,deflateRawSync(data),3)),/UPDATE_ARCHIVE/);
+ assert.equal((await readFile(join(root,'excess','runtime','node.exe'))).length,0);
+ await assert.rejects(unpack('short',make(8,deflated.subarray(0,-10))),/UPDATE_ARCHIVE/);
+ await assert.rejects(unpack('busy',make(8,deflated,data.length,true)),{code:'EBUSY'});
+});
+for(const full of [false,true])test('a changed install discards only the new '+(full?'payload':'adapter stage'),async t=>{
+ const {home,act}=await fixture(t,{full,onAsset:async root=>{
+   await writeState(root,{...await readState(root),last:'CONCURRENT'});
+ }});
+ const dir=join(home,full?'online':'staging');
+ await mkdir(dir);await writeFile(join(dir,'keep.txt'),'untouched');
+ await assert.rejects(act('download'),/STATE_CHANGED/);
+ assert.equal((await readState(home)).last,'CONCURRENT');
+ assert.deepEqual(await readdir(dir),['keep.txt']);
+});
+test('a failed lifecycle lock and an adapter import collision leave no uncommitted artifacts',async t=>{
+ const full=await fixture(t,{full:true,onAsset:async root=>{
+   const lock=join(root,'lifecycle.lock');
+   await mkdir(lock);await writeFile(join(lock,'unknown'),'keep');
+ }});
+ await assert.rejects(full.act('download'),/INVALID_LOCK/);
+ assert.deepEqual(await readdir(join(full.home,'online')),[]);
+ const delta=await fixture(t),collision=join(delta.home,'versions',adapter);
+ await mkdir(collision);await writeFile(join(collision,'other.txt'),'keep');
+ await assert.rejects(delta.act('download'),/VERSION_COLLISION/);
+ assert.deepEqual(await readdir(join(delta.home,'staging')),[]);
+ assert.equal(await readFile(join(collision,'other.txt'),'utf8'),'keep');
+});
 test('signed product selects delta, schedules compatible auto-update and rolls back by product label',async t=>{
  const {home,runtime,calls,act}=await fixture(t);
  assert.equal((await act('status')).channel,PRODUCT_VERSION.includes('-')?'beta':'stable');
@@ -81,4 +204,82 @@ test('switching channels discards staged intent and preserves an explicit Stable
  assert.equal(reset.downloaded,'');assert.equal(reset.latest,'');
  assert.equal((await act('status')).channel,'stable');
  await assert.rejects(act('install',undefined,target),/STATE_CHANGED/);
+});
+
+test('a slow full download streams past the idle deadline, restarts at the header and publishes once',async t=>{
+ const {home,runtime,source,assets,r}=await fixture(t,{full:true});
+ const meta=JSON.parse(assets.get('dexgraft-release.json'));
+ const chunk=Buffer.alloc(128*1024,37),count=10,bytes=count*chunk.length;
+ const name=meta.portable.name;
+ Object.assign(meta.portable,{bytes,sha256:digest(Buffer.concat(Array(count).fill(chunk)))});
+ r.assets.find(row=>row.name===name).size=bytes;
+ const raw=Buffer.from(JSON.stringify(meta));
+ assets.set('dexgraft-release.json',raw);
+ assets.set('dexgraft-release.sig',sign(null,raw,privateKey));
+ const get=source.fetcher,progress=[],seen=[],dir=join(home,'online');
+ let attempts=0;
+ source.retryMs=0;source.timeout=400;
+ source.fetcher=async(url,options)=>{
+   if(!url.endsWith(name))return get(url,options);
+   const attempt=++attempts;
+   let n=0;
+   return new Response(new ReadableStream({async pull(c){
+     if(attempt===1) {
+       if(!n++)c.enqueue(Buffer.alloc(chunk.length,8));
+       return new Promise(()=>{});
+     }
+     await delay(70);
+     if(++n<=count)c.enqueue(chunk);
+     else c.close();
+   }}));
+ };
+ const result=await perform({runtime,source,action:'download',onProgress:({received})=>{
+   progress.push(received);
+   if(received>0&&received<bytes)seen.push(readdir(dir).then(async names=>
+     [names.length,names[0].endsWith('.pkg.tmp'),(await fs.stat(join(dir,names[0]))).size]));
+ }});
+ assert.equal(result.status,'downloaded',result.error);
+ assert.equal(attempts,2);
+ assert.equal(progress[0],0);assert.equal(progress.at(-1),bytes);
+ assert(progress.every((v,i)=>!i||progress[i-1]<v));
+ assert(seen.length>=2);
+ const sizes=await Promise.all(seen);
+ for(const [n,temp,size] of sizes)assert(n===1&&temp&&size>raw.length+68&&size<raw.length+68+bytes);
+ const {bundle}=await readState(home);
+ assert.deepEqual(await readdir(dir),[bundle.id+'.pkg']);
+ await readPayload(home,bundle,publicKey,async({zip})=>assert.deepEqual(await zip.read(chunk.length),chunk));
+});
+
+test('failed full downloads preserve existing files and never publish partial or invalid data',async t=>{
+ const {home,source,act}=await fixture(t,{full:true});
+ const dir=join(home,'online');
+ await mkdir(dir);await writeFile(join(dir,'keep.txt'),'keep');
+ const get=source.fetcher;
+ source.retryMs=0;
+ for(const [error,reply] of [
+   ['DIGEST',()=>new Response('changed')],['DIGEST',()=>new Response('short')],
+   ['LIMIT',()=>new Response('oversize')],['LIMIT',()=>new Response('fixture',{headers:{'Content-Length':'8'}})],
+   ['REDIRECT',()=>Response.redirect('https://unapproved.invalid/file')],
+   ['NETWORK',()=>{throw Error('private');}]
+ ]){
+   source.fetcher=(url,options)=>url.endsWith('.zip')?reply():get(url,options);
+   assert.equal((await act('download')).error,'UPDATE_'+error);
+   assert.deepEqual(await readdir(dir),['keep.txt']);
+ }
+ source.fetcher=get;
+ for(const step of ['write','sync','rename']){
+   const open=fs.open,rename=fs.rename;
+   const fail=()=>{throw Object.assign(Error('locked'),{code:'EBUSY'});};
+   const hook=step==='rename'?t.mock.method(fs,'rename',(tmp,path)=>tmp.endsWith('.pkg.tmp')?fail():rename(tmp,path)):
+     t.mock.method(fs,'open',async(path,...args)=>{
+       const handle=await open(path,...args);
+       if(path.endsWith('.pkg.tmp'))handle[step]=fail;
+       return handle;
+     });
+   syncBuiltinESMExports();
+   try{assert.equal((await act('download')).error,'UPDATE_STORAGE');}
+   finally{hook.mock.restore();syncBuiltinESMExports();}
+   assert.deepEqual(await readdir(dir),['keep.txt']);
+   assert.equal((await readState(home)).bundle,undefined);
+ }
 });

@@ -1,13 +1,13 @@
 import {createHash, createPublicKey, verify} from 'node:crypto';
-import {lstat, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {lstat, mkdir, mkdtemp, readdir, rm, writeFile} from 'node:fs/promises';
+import {basename,dirname,join} from 'node:path';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
 
 export const product='codex-powertools/windows-x64/app-v1';
 // R1 checks the exact signed product but ignores new manifest fields. Never
 // use its product for an adapter that requires a newer native installer.
-export const nativeBase='0.15.0.9';
+export const nativeBase='0.15.0.10';
 export const nativeProduct=product+'/native-'+nativeBase;
 export function packageProduct(files) {
   const text=files.get('src/settings.mjs')?.toString()||'';
@@ -109,6 +109,20 @@ export async function plainDir(dir,create=false) {
   }
   const stat=await lstat(dir);
   requireUpdate(stat.isDirectory()&&!stat.isSymbolicLink(),'PATH');
+}
+// Only discard an uncommitted mkdtemp tree returned by stagePackage. Never
+// follow a replaced parent, or remove a version already moved into versions/.
+export async function discardStage(home,stage) {
+  const parent=join(home,'staging');
+  requireUpdate(dirname(stage)===parent&&/^update-[a-zA-Z0-9]{6}$/.test(basename(stage)),'PATH');
+  await plainDir(home);
+  await plainDir(parent);
+  await plainDir(stage);
+  requireUpdate((await readdir(stage)).every(name=>name==='src'),'PATH');
+  await plainDir(join(stage,'src'));
+  const entries=await readdir(join(stage,'src'),{withFileTypes:true});
+  requireUpdate(entries.every(e=>e.isFile()&&validName('src/'+e.name)),'PATH');
+  await rm(stage,{recursive:true,force:true,maxRetries:3});
 }
 export async function stagePackage(home,manifest,bytes) {
   requireUpdate(bytes.length===manifest.bytes&&digest(bytes)===manifest.sha256,'DIGEST');

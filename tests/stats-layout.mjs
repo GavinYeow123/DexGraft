@@ -21,7 +21,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     return s.localStats;
   };
   const key=async(key,code)=>{
-    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode:code,
+      ...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const choose=async (name,keyName='ArrowDown')=>{
     await page(q('[data-stat='+name+']')+'.focus()');
@@ -59,6 +60,24 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:18,y:16});
   await delay(60);await fit();await snap('statistics-060');
   ok('P1 current session daily chart, full count and split model speeds on real parsed records');
+  const choice='.pt-breakdown > button';
+  assert.equal(await page(q('.pt-breakdown')+'.querySelectorAll("button").length'),d.groups.length);
+  const first=d.groups[0];
+  assert.match(await get(choice,'getAttribute("aria-label")'),/响应 .*输出 .*命中率/);
+  await page(q(choice)+'.click()');
+  assert.equal((await widget.pulse()).statsQuery.model,'');
+  await page(q(choice)+'.focus()');
+  await key('Enter',13);
+  const chosen=await push();
+  assert.equal(chosen.query.model,first.model);
+  assert.equal(chosen.query.effort,first.effort);
+  assert.equal(await get(choice,'getAttribute("aria-pressed")'),'true');
+  await page(q(choice)+'.focus()');
+  await key(' ',32);
+  const cleared=await push();
+  assert.equal(cleared.query.model,'');
+  assert.equal(cleared.query.effort,'');
+  ok('model rows use native keyboard buttons with spoken values and trusted activation');
   for(const [grain,n] of [['week',3],['month',2],['day',18]]){
     await click('.pt-'+grain);
     const data=await push();
@@ -93,7 +112,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   const frozen=await preview();
   assert.equal(JSON.parse(frozen).统计[0].响应数,2);
   assert.doesNotMatch(frozen,/private-|usage|response_id|thread_id|cwd|windows/);
-  assert.match(await readout(),/字段/);
+  assert.match(await readout(),/中文字段/);
   await snap('preview-060');
   const newer=sampleLog(a);
   newer.apply({type:'compacted',timestamp:'2026-12-12T05:00:00Z',payload:{compaction_response_id:'private-response-15'}});
@@ -103,20 +122,26 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.deepEqual(await readdir(folder),[]);
   await push();
   ok('P1 trusted model, effort and directory filters, frozen JSON preview, late retraction and cancel without a file');
-  for(const f of ['json','csv']) {
+  async function confirmDownload(f,destination) {
     await download(f);
     const text=await preview();
+    await page(q('.pt-confirm')+'.click()');
+    assert(!(await readdir(destination)).some(name=>name.endsWith('.'+f)));
     await click('.pt-confirm');
     let path;
     for (let n=0;n<60;n++) {
-      const name=(await readdir(folder)).find(x=>x.endsWith('.'+f));
-      if (name) { path=join(folder,name);break; }
+      const name=(await readdir(destination)).find(x=>x.endsWith('.'+f));
+      if (name) { path=join(destination,name);break; }
       await delay(50);
     }
     assert(path,'no '+f+' download');
     const actual=await readFile(path,'utf8');
     // A textarea exposes normalized LF. The frozen CSV bytes use CRLF and a BOM.
     assert.equal(actual,f==='csv'?text.replaceAll('\n','\r\n'):text);
+    return actual;
+  }
+  for(const f of ['json','csv']) {
+    const actual=await confirmDownload(f,folder);
     if (f==='csv') assert(actual.startsWith('\ufeff') && actual.includes('整轮均速'));
     else assert.deepEqual(JSON.parse(actual),JSON.parse(frozen));
     await click('.pt-cancel');
@@ -187,4 +212,53 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   ok('P1 narrow 110% at double density, same-batch A-B-A removes chart, filters and frozen download, rejects old epoch');
   await click('.hub-dismiss');
   assert.deepEqual((await measure()).hits,[true,true,true]);
+
+  // Observe only this disposable isolated world. No real clipboard calls.
+  const saved=widget.config,english=join(folder,'en');
+  await mkdir(english);
+  await conn.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:english});
+  try {
+    widget.config={...saved,privacy:{...saved.privacy,language:'en'}};
+    await widget.mount();
+    await push();await click.openHub();await click('.hub-stats');await push();
+    assert(await widget.evaluate(`(()=>{
+      const start=setTimeout,stop=clearTimeout,create=URL.createObjectURL,revoke=URL.revokeObjectURL;
+      const urls=new Set(),timers=new Map();
+      const probe=globalThis.exportProbe={
+        state:()=>[urls.size,...timers.values()],
+        restore:()=>{
+          setTimeout=start;clearTimeout=stop;URL.createObjectURL=create;URL.revokeObjectURL=revoke;
+          delete navigator.clipboard;delete globalThis.exportProbe;
+        }
+      };
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        writeText:()=>probe.copied?new Promise(resolve=>{probe.resolve=resolve;}):Promise.resolve(probe.copied=true)
+      }});
+      URL.createObjectURL=blob=>{const url=create(blob);urls.add(url);return url;};
+      URL.revokeObjectURL=url=>{urls.delete(url);revoke(url);};
+      setTimeout=(fn,ms,...args)=>{
+        const id=start(fn,ms,...args);
+        if(ms===1500||ms===30000)timers.set(id,ms);
+        return id;
+      };
+      clearTimeout=id=>{timers.delete(id);stop(id);};
+      return Object.hasOwn(navigator,'clipboard');
+    })()`));
+    const json=await confirmDownload('json',english);
+    assert.equal(JSON.parse(json).Statistics[0].Responses,18);
+    assert.match(await readout(),/English fields/);
+    await click('.pt-cancel');
+    const csv=await confirmDownload('csv',english);
+    assert.match(csv,/^\ufeff"Category","Period start"/);
+    assert.doesNotMatch(json+csv,/[\u3400-\u9fff]|private-|response_id/);
+    await click('.pt-copy-export');await click('.pt-copy-export');
+    assert.deepEqual(await widget.evaluate('exportProbe.state()'),[2,30000,30000,1500]);
+    assert(await widget.remove());
+    await widget.evaluate('exportProbe.resolve()');
+    assert.deepEqual(await widget.evaluate('exportProbe.state()'),[0]);
+    ok('English confirmed downloads match previews and teardown releases Blob URLs and timers even after late copy completion');
+  } finally {
+    await widget.evaluate('globalThis.exportProbe?.restore()');
+    widget.config=saved;
+  }
 }

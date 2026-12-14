@@ -255,9 +255,9 @@ test('concurrent actions see cached state, updater refuses to race a live lock a
 });
 
 test('proxy is destination aware, process proxy wins, secrets are absent from arguments and output errors',async()=>{
-  const env=Object.freeze({HTTP_PROXY:'http://user:SECRET@localhost:3128',NO_PROXY:'example.invalid'});
+  const env=Object.freeze({HTTPS_PROXY:'http://user:SECRET@localhost:3128',NO_PROXY:'example.invalid'});
   const out=await route(api,undefined,env,()=>{throw Error();});
-  assert.equal(out.HTTPS_PROXY,env.HTTP_PROXY);
+  assert.equal(out.HTTPS_PROXY,env.HTTPS_PROXY);
   assert.equal(out.NO_PROXY,env.NO_PROXY);
   const p=await route(api,undefined,{},async(exe,args,options)=>{
     assert.ok(exe.endsWith('powershell.exe'));assert.ok(options.windowsHide);
@@ -326,6 +326,32 @@ test('old empty, malformed and guarded updater leases are never reclaimed by age
   assert.deepEqual(await readdir(f.home),['updates.lock.reclaim']);
   assert.equal(await readFile(guard,'utf8'),'keep');
   assert.deepEqual(f.urls,[]);
+});
+test('dead reclaim guards recover alone or alongside dead requests, live guards block every writer',async t=>{
+  const f=await fixture(t),file=join(f.home,'updates.lock'),guard=file+'.reclaim';
+  const id=' 12345678-0000-0000-0000-0123456789ab',dead='2147483647'+id;
+  await writeFile(guard,dead);
+  assert.equal((await f.act('status')).status,'idle');
+  assert.equal(await readFile(guard,'utf8'),dead);
+  assert.equal((await f.act('check')).status,'available');
+  assert.deepEqual(await readdir(f.home),['updates.json']);
+  await writeFile(file,dead);await writeFile(guard,process.pid+id);
+  await assert.rejects(recoverUpdateLease(f.home),/UPDATE_BUSY/);
+  assert.equal((await f.act('check')).error,'UPDATE_BUSY');
+  assert.equal(await readFile(file,'utf8'),dead);
+  await writeFile(guard,dead);await writeFile(file,process.pid+id);
+  assert.equal((await f.act('check')).error,'UPDATE_BUSY');
+  assert.equal(await readFile(guard,'utf8'),dead);
+  await writeFile(file,dead);
+  assert.equal((await f.act('autoCheck',false)).autoCheck,false);
+  assert.deepEqual(await readdir(f.home),['updates.json']);
+  await writeFile(guard,dead);
+  const seen=await inspectLease(guard,'update');
+  await rename(guard,join(f.root,'prior'));await writeFile(guard,dead);
+  await assert.rejects(recoverUpdateLease(f.home,null,seen),/LOCK_CHANGED/);
+  assert.equal(await readFile(guard,'utf8'),dead);
+  await recoverUpdateLease(f.home);
+  assert.deepEqual(await readdir(f.home),['updates.json']);
 });
 test('updater preserves a byte-identical replacement during both stale recovery and an active request',async t=>{
   const f=await fixture(t),file=join(f.home,'updates.lock');

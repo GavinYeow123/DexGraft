@@ -215,15 +215,13 @@ test('bridge chooses individual scalar fields, filters hidden module and never e
   await w.updateSidebar([{...s,id}],defaults);
   assert.doesNotMatch(raw,/modelCache|unknownEffort|settingAt|usage|cached|turn_id|PRIVATE/);
 });
-test('old hot-load byte budgets in UTF-16 and independent injection slots remain compatible',async()=>{
-  for(const [name,max] of [['widget.js',64000],['widget.css',32000],['compaction-ui.js',24000],['model-cache-ui.js',28000]]) {
-    const source=await readFile(new URL('../src/'+name,import.meta.url),'utf8');
-    assert(source.length<=max);
-    if (name==='widget.js') for(const marker of ['COMPACTION_UI','MODEL_CACHE_UI']) {
-      assert.equal(source.split('/* '+marker+' */').length,2);
-    }
+test('model and compaction injection slots remain independent for legacy hosts',async()=>{
+  const source=await readFile(new URL('../src/widget.js',import.meta.url),'utf8');
+  for(const marker of ['COMPACTION_UI','MODEL_CACHE_UI']) {
+    assert.equal(source.split('/* '+marker+' */').length,2);
   }
   const {file}=await readAssets();
+  assert.match(file,/function createCompaction\(/);
   assert.match(file,/function createModelCache\(/);
   assert.doesNotMatch(file,/\/\* (MODEL_CACHE|COMPACTION)_UI \*\//);
 });

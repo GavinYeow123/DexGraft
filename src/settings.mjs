@@ -5,10 +5,10 @@ import {createHash, randomUUID} from 'node:crypto';
 export const VERSION = '0.15.0';
 // The public bundle version is independent of the adapter's directory,
 // update manifest and CLI handshake. Do not use it for those protocols.
-export const PRODUCT_VERSION = '1.0.0-beta.3';
+export const PRODUCT_VERSION = '1.0.0-beta.4';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
-export const NATIVE_BASE = '0.15.0.9';
+export const NATIVE_BASE = '0.15.0.10';
 const compactionDefaults={compaction:true,compactAlert:true,compactAt:'85'};
 const legacy = {
   enabled:true, context:true, usage:true, quota:true, sidebar:true,
@@ -23,7 +23,8 @@ const retired={tasks:false,taskDone:false,taskFailed:false,taskApproval:false};
 const taskKeys=Object.keys(retired);
 const appearanceDefaults={indicatorTone:'semantic',density:'standard'};
 const quotaDefaults={paceAlert:true,quotaHistory:true};
-const priceDefaults={currency:'CNY',priceUpdates:true};
+const systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
+const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',priceUpdates:true};
 export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
@@ -210,6 +211,8 @@ export async function readSettings(dir) {
 export async function saveSettings(dir,values) {
   const settings=checkedSettings(values);
   const old=await load(dir).catch(()=>{throw Error('SETTINGS_BLOCKED');});
+  // Older renderers can omit pricing preferences on an unrelated save.
+  for (const key of Object.keys(priceDefaults)) if (!Object.hasOwn(values,key)) settings[key]=old.settings[key];
   const data={};
   for (const [name,keys] of Object.entries({settings:Object.keys(legacy),...groups})) {
     data[name]=Object.fromEntries(keys.map(k=>[k,settings[k]]));

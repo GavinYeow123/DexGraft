@@ -2,13 +2,6 @@
 .pt-releases[hidden],.pt-releases [hidden] {display:none!important}
 .panel .pt-releases :is(button,input,select) {font-size:13px}
 .panel .pt-releases button {border-radius:8px;padding:6px 12px;line-height:1.5;background:var(--soft);white-space:normal}
-.panel .pt-releases button:is(.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes) {
- color:var(--bg);background:var(--text)
-}
-.panel .pt-releases button:hover:enabled {background:var(--hover);color:var(--text)}
-.panel .pt-releases button:is(.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes):hover:enabled {
- background:color-mix(in srgb,var(--text) 84%,var(--bg));color:var(--bg)
-}
 .pt-release-head,.pt-release-title,.pt-release-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .pt-release-head {justify-content:space-between}
 .panel .pt-release-title strong {font-size:17px;letter-spacing:-.35px}
@@ -40,12 +33,9 @@
  display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:#e44949;border-radius:50%;margin-inline-start:4px
 }
 @container (max-width:440px) {
- .panel:not([data-hub]) .categories:has([data-module=updates]) {grid-template-columns:repeat(4,1fr) minmax(70px,1.7fr)}
- .panel[data-hub] .categories:has([data-module=updates]) button {padding-inline:4px}
  .pt-release-versions>div {padding:8px}
  .pt-release-versions strong {font-size:13px}
  .pt-releases .option {padding-inline:9px}
- .pt-releases .option>span[data-help]::after {font-size:12px}
 }
 @container (max-width:315px) {
  .pt-release-versions {display:block;padding:0 10px}
@@ -54,5 +44,4 @@
  .pt-release-versions>div+div {border:0;border-top:1px solid var(--line)}
  .pt-release-technical .pt-release-versions {padding:0;row-gap:5px}
  .pt-release-technical .pt-release-versions>div+div {border-top:0}
- .panel[data-hub] .categories:has([data-module=updates]) {border-radius:10px}
 }

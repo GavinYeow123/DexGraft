@@ -59,12 +59,12 @@ function createCompaction() {
       element(col,'span',null,label);
       element(col,'strong',null,fmt(report?.tokens));
       const time=element(col,'small',null,clock(report?.at));
-      if (report) time.title=when(report.at)+tr` · 窗口 ${fmt(report.capacity)} Token`;
+      if (report) time.title=when(report.at)+tr` · 窗口 ${tokenCount(report.capacity)}`;
     }
     const diff=element(samples,'div');
     element(diff,'span',null,tr('变化量'));
     element(diff,'strong',null,signed(event.delta));
-    element(diff,'small',null,'Token');
+    element(diff,'small',null,tokenUnit(event.delta));
     const cause=reasons[event.reason];
     const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):tr('前后上报已配对');
     element(box,'p','compaction-explanation',tr`距上次 ${interval(event.intervalMs)}`+' · '+(cause || quality));
@@ -109,7 +109,7 @@ function createCompaction() {
       b.dataset.point=index+'-'+at;
       const measured=Number.isSafeInteger(delta);
       b.setAttribute('aria-label',tr`第 ${index} 次，${when(at)}，${mode(event.kind)}，`+
-        (measured?tr`变化 ${signed(delta)} Token`:reasons[event.reason] || tr('缺少数据')));
+        (measured?tr`变化 ${tokenCount(delta,signed)}`:reasons[event.reason] || tr('缺少数据')));
       if (measured) {
         if (!segment) {
           segment=document.createElementNS(svg.namespaceURI,'polyline');

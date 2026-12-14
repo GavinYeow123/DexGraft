@@ -2,12 +2,15 @@
 // must reject this exact fixture. No real client or profile is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,realpath,lstat} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {grantFixture,optedIn} from './privacy-fixture.mjs';
+import fs,{cp,mkdir,mkdtemp,readFile,readdir,rm,realpath,lstat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,basename,join} from 'node:path';
 import {IsolatedWidget,delay} from '../src/bridge.mjs';
 import {undecided} from '../src/privacy.mjs';
-import {defaults} from '../src/settings.mjs';
+import {defaults,readSettings} from '../src/settings.mjs';
 import {verifyReload,reloadedPrivacy} from '../src/runner.mjs';
 import {withOfflineFixture} from './perf-mount.mjs';
 
@@ -138,4 +141,104 @@ test('document churn is bounded and a navigation during world creation cannot re
   assert.equal(w.generation,3);
   frame.url='https://invalid.example/';
   await assert.rejects(w.mainDocument(),/FRAME/);
+});
+
+async function polling(t) {
+  const root=await mkdtemp(join(await realpath(tmpdir()),'dg-pulse-'));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:4}));
+  const src=join(root,'src'),rt=join(root,'.runtime'),sessions=join(root,'sessions');
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  await mkdir(rt);await mkdir(sessions);await grantFixture(rt);
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+  const settings={...defaults,priceUpdates:false};
+  const run=async(next,extra={})=>{
+    let i=0;
+    const widget={generation:2,config:{privacy:optedIn},cdp:{open:true},
+      async pulse(){
+        assert(i<100,'unexpected extra heartbeat');
+        return {settings,mounted:true,active:true,generation:2,epoch:1,transitions:0,kind:'composer',
+          ...(await next(i++)??{action:'remove'})};
+      },
+      async waitForOverview(){await delay(5);},...extra};
+    return watch(widget,{switches:0,reloads:0},sessions);
+  };
+  return {run,rt,settings,sessions};
+}
+
+test('a retired generation or invalid dirty counter cannot save or acknowledge preferences',async t=>{
+  const {run,rt,settings}=await polling(t);
+  const writes=[],file=join(rt,'settings.json');
+  const bad=[{generation:1,dirty:3},{generation:'2',dirty:2},
+    ...[false,0,-1,'5',1.2,Number.MAX_SAFE_INTEGER+1].map(dirty=>({dirty}))];
+  await run(async i=>{
+    await assert.rejects(lstat(file),{code:'ENOENT'});
+    return bad[i]?{...bad[i],settings:{...settings,enabled:false}}:i===bad.length?{dirty:6,action:'remove'}:undefined;
+  },{async settingsSaved(n,ok){writes.push([n,ok]);}});
+  assert.deepEqual(writes,[[6,true]]);
+  await lstat(file);
+  assert.deepEqual((await readSettings(rt)).settings,settings);
+});
+
+test('status publication survives PID reuse, failed writes, flushes and renames without deleting other files',async t=>{
+  const {run,rt}=await polling(t),file=join(rt,'status.json'),old=file+'.'+process.pid+'.new';
+  await writeFile(file,'previous');await writeFile(old,'unrelated');
+  const once=()=>run(i=>i?undefined:{});
+  const original=fs.open;
+  for(const step of ['writeFile','sync','rename']) {
+    const fail=async()=>{throw Error('BUSY');};
+    const hook=step==='rename'?t.mock.method(fs,'rename',fail):
+      t.mock.method(fs,'open',async(path,...args)=>{
+        const h=await original(path,...args);
+        if(path.startsWith(file+'.')) h[step]=fail;
+        return h;
+      });
+    syncBuiltinESMExports();
+    try {await assert.rejects(once(),/BUSY/);}
+    finally {hook.mock.restore();syncBuiltinESMExports();}
+    assert.equal(await readFile(file,'utf8'),'previous');
+    assert.deepEqual((await readdir(rt)).filter(n=>n.startsWith('status.json.')),[basename(old)]);
+  }
+  await once();
+  assert.equal(JSON.parse(await readFile(file,'utf8')).phase,'mounted');
+  assert.equal(await readFile(old,'utf8'),'unrelated');
+});
+
+test('a failed periodic overview keeps the last snapshot only until a successful rescan',async t=>{
+  const {run,sessions}=await polling(t),day=join(sessions,'2025','01','01');
+  await mkdir(day,{recursive:true});
+  const id='11111111-1111-4111-8111-111111111111',path=join(day,'rollout-test-'+id+'.jsonl');
+  const line=(type,payload)=>JSON.stringify({type,payload,timestamp:'2025-01-01T12:00:00Z'})+'\n';
+  const usage={input_tokens:10,cached_input_tokens:5,output_tokens:2,total_tokens:12};
+  await writeFile(path,line('session_meta',{id})+line('token_usage_record',{
+    thread_id:id,turn_id:'turn',response_id:'reply',model:'gpt-5.4',usage,turn_token_usage:usage,thread_token_usage:usage}));
+  let now=Date.now(),reads=0;
+  t.mock.method(Date,'now',()=>now);
+  const reports=[],original=fs.opendir;
+  const hook=t.mock.method(fs,'opendir',async(file,...args)=>{
+    if(file===sessions && ++reads===2)throw Object.assign(Error('busy'),{code:'EBUSY'});
+    return original(file,...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await run(()=>reports.length<3?{overview:{scope:'device',ticket:1,scan:1,period:'all'}}:undefined,{
+      async overview(n,data){
+        reports.push(data);
+        if(reports.length===2)await fs.unlink(path);
+        now+=16000;
+        return true;
+      }
+    });
+  } finally {hook.mock.restore();syncBuiltinESMExports();}
+  assert.equal(reads,3);
+  assert.equal(reports[0].files,1);
+  assert.equal(reports[0].rows[0].total,12);
+  assert.deepEqual(reports[1],{...reports[0],stale:true});
+  assert.equal(reports[2].files,0);
+  assert(!reports[2].stale);
+  const w=new IsolatedWidget({});
+  let sent;
+  w.evaluate=async expr=>{sent=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];};
+  await w.overview(1,{...reports[1],internal:'private'},1);
+  assert.equal(sent.stale,true);
+  assert(!Object.hasOwn(sent,'internal'));
 });

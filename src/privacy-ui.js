@@ -18,7 +18,10 @@ function graftMark(parent) {
 // grants by themselves. Only trusted edits affect the draft; save needs a click.
 function createPrivacyUI(body) {
   const box=element(body,'section','dg-privacy');
-  box.hidden=true;
+  const reminder=element(panel,'div','dg-draft',tr('隐私选择尚未保存，关闭面板将放弃更改。'));
+  panel.prepend(reminder);
+  reminder.setAttribute('role','status');
+  box.hidden=reminder.hidden=true;
   const dict={
     scope:['统计范围与语言','Data access and language'],
     info:['统计会读取当前会话的本机日志，原始记录可能含正文。可在「功能」关闭「启用统计」。导入或重置普通偏好不会改变以下设置。','Statistics use the current session log on this device, which may contain message text. Turn off statistics under Features to stop reading logs. Importing or resetting preferences leaves these settings unchanged.'],
@@ -101,6 +104,12 @@ function createPrivacyUI(body) {
     lang=policy.language;
     for(const name of entries.keys()) draft[name]=policy[name];
   };
+  // Search the labels of the active UI language, even before the page first opens.
+  const topics=new Map([[header,[t('language'),language.textContent]],[clear,[t('clear')]],[save,[t('apply')]]]);
+  for(const [name,{key,input}] of entries) {
+    const terms=name==='retention'?[t('memory'),t('time')]:[t(key+'Info')];
+    topics.set(input.parentElement,[t(key),...terms]);
+  }
   function paint() {
     box.lang=lang;
     language.value=lang;language.disabled=!!pending;
@@ -121,6 +130,8 @@ function createPrivacyUI(body) {
         desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');
       }
     }
+    const changed=lang!==policy.language || [...entries.keys()].some(name=>draft[name]!==policy[name]);
+    reminder.hidden=!changed || pending?.action==='save';
     save.disabled=!!pending||!!policy.blocked;
     clear.disabled=!!pending;
     save.textContent=t('apply');
@@ -129,7 +140,7 @@ function createPrivacyUI(body) {
     note.classList.toggle('dg-error',feedback.includes('failed'));
   }
   language.onchange=e=>{
-    if(trusted(e,language)) lang=language.value==='en'?'en':'zh-CN';
+    if(trusted(e,language)) { lang=language.value==='en'?'en':'zh-CN'; feedback=''; }
     paint();
   };
   function send(e,action) {
@@ -142,12 +153,13 @@ function createPrivacyUI(body) {
   clear.onclick=e=>send(e,'clear');
   function deliver(next,gen,ticket,result) {
     if(!alive || !pending || gen!==generation || pending.ticket!==ticket)return false;
+    const clearing=pending.action==='clear';
     pending=null;
     feedback=result;
-    if(result==='failed')copyPolicy();
+    if(result==='failed') { if(!clearing) copyPolicy(); }
     else {
       policy=next;
-      copyPolicy();
+      if(!clearing) copyPolicy();
       // Reject publications from the old policy and discard old render data.
       epoch++; value=null; contextTicket++; speedChildrenOpen=false;
       clearSide(); clearNotice(); desk?.close(); localUI?.reset?.();
@@ -172,10 +184,10 @@ function createPrivacyUI(body) {
     box.hidden=category!=='privacy';
     if(!box.hidden) paint();
   }
-  function reset() {
-    if(!pending){copyPolicy();feedback='';}
+  function reset(keepDraft) {
+    if(!keepDraft){reminder.hidden=true;if(!pending){copyPolicy();feedback='';}}
     box.hidden=true;
   }
   copyPolicy();
-  return {section,reset,deliver,resume,request:()=>pending};
+  return {section,reset,deliver,resume,topics,request:()=>pending};
 }

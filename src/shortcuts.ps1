@@ -1,6 +1,6 @@
 ﻿# Windows PowerShell 5.1. Per-user links only. No app launch, pinning, registry or shared-folder writes.
 param(
-    [ValidateSet('scan','apply','repair','restore','legacy')][string] $Mode='scan',
+    [ValidateSet('scan','apply','repair','restore','legacy','unlock')][string] $Mode='scan',
     [string] $HomeDir='',
     [switch] $Reuse,
     [switch] $Login,
@@ -23,15 +23,44 @@ $marker='Codex Powertools'
 $hex='^[0-9A-F]{64}$'
 $lock=$null
 
+function Test-LinkCloudDirectory([string]$p) {
+    try {
+        # Match only IO_REPARSE_TAG_CLOUD through _F. The label is localized.
+        $rows=@(& "$env:SystemRoot\System32\fsutil.exe" reparsepoint query $p 2>$null)
+        return ($LASTEXITCODE -eq 0 -and $rows.Count -gt 0 -and $rows[0] -match '\b0x9000[0-9a-f]01a\s*$')
+    } catch { return $false }
+}
 function Get-LinkRoot([string]$p) {
     if ($p -notmatch '^[a-z]:\\' -or $p.Substring(2).Contains(':')) { throw 'LINK_PATH' }
     $full=[IO.Path]::GetFullPath($p).TrimEnd('\')
     if ($full.Length -lt 4) { throw 'LINK_PATH' }
-    # Do not follow a junction out of the selected user's folders.
-    for ($d=[IO.DirectoryInfo]::new($full); $null -ne $d; $d=$d.Parent) {
-        if ($d.Exists -and ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'LINK_REDIRECTED' }
+    # Check parents first, including inaccessible paths and dangling links.
+    $ancestors=[Collections.Generic.Stack[string]]::new()
+    for ($d=[IO.DirectoryInfo]::new($full); $null -ne $d; $d=$d.Parent) { $ancestors.Push($d.FullName) }
+    foreach ($name in $ancestors) {
+        try { $attrs=[IO.File]::GetAttributes($name) }
+        catch [IO.FileNotFoundException],[IO.DirectoryNotFoundException] { continue }
+        catch { throw 'LINK_REDIRECTED' }
+        if (($attrs -band [IO.FileAttributes]::ReparsePoint) -and
+            (!($attrs -band [IO.FileAttributes]::Directory) -or !(Test-LinkCloudDirectory $name))) { throw 'LINK_REDIRECTED' }
     }
     return $full
+}
+function Remove-StaleLinkLock([string]$lockFile) {
+    try { $attrs=[IO.File]::GetAttributes($lockFile) }
+    catch [IO.FileNotFoundException],[IO.DirectoryNotFoundException] { return }
+    catch { throw 'LINK_BUSY' }
+    # A live writer holds FileShare.None until DeleteOnClose. Deny all readers
+    # and writers while validating and deleting an abandoned empty marker.
+    $unsafe=[IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory
+    try {
+        if ($attrs -band $unsafe) { throw 'LINK_BUSY' }
+        $lease=[IO.File]::Open($lockFile,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::Delete)
+        try {
+            if ($lease.Length -ne 0 -or ([IO.File]::GetAttributes($lockFile) -band $unsafe)) { throw 'LINK_BUSY' }
+            [IO.File]::Delete($lockFile)
+        } finally { $lease.Dispose() }
+    } catch { throw 'LINK_BUSY' }
 }
 function Get-LinkHash([string]$p) {
     if ([IO.Directory]::Exists($p)) { throw 'LINK_CONFLICT' }
@@ -161,6 +190,11 @@ function Get-LinkPath([string]$kind,[string]$name) {
         if (!(Test-OriginalName $name)) { throw 'LINK_RECORD_INVALID' }
         return Join-Path $desktop $name
     }
+    # Old receipts and pending steps have an empty name and always mean
+    # the Chinese path. Resolve the other variant from constants only.
+    if ($englishMenu.ContainsKey($kind) -and $name -ceq $englishMenu[$kind]) {
+        return Join-Path $menu $englishMenu[$kind]
+    }
     if ($name -or !$fixed.Contains($kind)) { throw 'LINK_RECORD_INVALID' }
     return $fixed[$kind]
 }
@@ -228,6 +262,8 @@ function Assert-LinkRecord($state) {
     $paths=@{}
     foreach ($entry in $state.items) {
         $p=Get-LinkPath $entry.kind $entry.name
+        # Both localized names occupy a single required slot in a receipt.
+        if ($englishMenu.ContainsKey($entry.kind)) { $p=$fixed[$entry.kind] }
         if ($paths.ContainsKey($p) -or $entry.hash -cnotmatch $hex) { throw 'LINK_RECORD_INVALID' }
         $paths[$p]=$true
         if ($entry.kind -eq 'reuse') {
@@ -304,9 +340,20 @@ function Invoke-LinkManager {
     }
     $receipt=Join-Path $archive 'state.json'
     $journal=Join-Path $archive 'pending.json'
+    $lockFile=Join-Path $archive 'commit.lock'
     if ($SandboxDir) {
         $sandbox=Get-LinkRoot $SandboxDir
         if (!$HomeDir.StartsWith($sandbox+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'LINK_SANDBOX' }
+    } elseif ($Mode -ne 'scan') {
+        $user=[Security.Principal.WindowsIdentity]::GetCurrent()
+        if (([Security.Principal.WindowsPrincipal]$user).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'USE_STANDARD_USER'
+        }
+    }
+    # Offline recovery can run while both sets of program files are incomplete.
+    # It must not create folders, touch shortcuts, or use an alternate receipt root.
+    if ($Mode -eq 'unlock') { Remove-StaleLinkLock $lockFile; return }
+    if ($SandboxDir) {
         $desktop=Get-LinkRoot (Join-Path $sandbox 'Desktop')
         $programs=Get-LinkRoot (Join-Path $sandbox 'Programs')
         $startup=Get-LinkRoot (Join-Path $sandbox 'Startup')
@@ -316,13 +363,10 @@ function Invoke-LinkManager {
         $programs=Get-LinkRoot ([Environment]::GetFolderPath('Programs',[Environment+SpecialFolderOption]::DoNotVerify))
         $startup=Get-LinkRoot ([Environment]::GetFolderPath('Startup',[Environment+SpecialFolderOption]::DoNotVerify))
         $taskbar=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
-        $user=[Security.Principal.WindowsIdentity]::GetCurrent()
-        if ($Mode -ne 'scan' -and ([Security.Principal.WindowsPrincipal]$user).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            throw 'USE_STANDARD_USER'
-        }
     }
     $menu=Get-LinkRoot (Join-Path $programs 'Codex Powertools')
     $scope=$HomeDir+'|'+$desktop+'|'+$menu+'|'+$startup
+    $englishMenu=@{plain='Normal Launch.lnk'; maintenance='Maintenance & Updates.lnk'}
     $fixed=[ordered]@{
         desktop=(Join-Path $desktop 'Codex Powertools.lnk')
         launch=(Join-Path $menu 'Codex Powertools.lnk')
@@ -334,8 +378,7 @@ function Invoke-LinkManager {
         if ($Mode -eq 'restore' -and ![IO.Directory]::Exists($archive)) { return }
         if ($Mode -ne 'restore' -and (![IO.File]::Exists($launcher) -or ![IO.File]::Exists($maintenance))) { throw 'LINK_PROGRAM_MISSING' }
         [void][IO.Directory]::CreateDirectory($archive)
-        $lockFile=Join-Path $archive 'commit.lock'
-        if ([IO.File]::Exists($lockFile)) { throw 'LINK_BUSY' }
+        Remove-StaleLinkLock $lockFile
         try {
             $script:lock=[IO.FileStream]::new($lockFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,
                 [IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
@@ -350,9 +393,17 @@ function Invoke-LinkManager {
     }
     if ($SwitchReceiptRoot) {
         if (!$state) { throw 'LINK_RECORD_MISSING' }
+        # Pinned legacy managers reject non-empty fixed-slot names. Report only
+        # a compatibility flag to the setup probe, never link names or paths.
+        $result.englishMenu=$false
+        foreach ($item in $state.items) {
+            if ($englishMenu.ContainsKey($item.kind) -and $item.name) { $result.englishMenu=$true }
+        }
         if (!$state.items.Count -and ($state.reuse -or $state.login -or $state.ownMenu)) { throw 'LINK_RECORD_INVALID' }
         foreach ($kind in $fixed.Keys) {
             if ((!$state.items.Count -or ($kind -eq 'login' -and !$state.login)) -and (Get-LinkHash $fixed[$kind])) { throw 'LINK_CONFLICT' }
+            if (!$state.items.Count -and $englishMenu.ContainsKey($kind) -and
+                (Get-LinkHash (Get-LinkPath $kind $englishMenu[$kind]))) { throw 'LINK_CONFLICT' }
         }
     }
     $pending=Read-LinkJson $journal
@@ -415,8 +466,17 @@ function Invoke-LinkManager {
         foreach ($kind in $fixed.Keys) {
             $p=$fixed[$kind]
             if ($existing.ContainsKey($p) -or ($kind -eq 'login' -and !$wantLogin)) { continue }
+            $name=''
+            if ($englishMenu.ContainsKey($kind)) {
+                $other=Get-LinkPath $kind $englishMenu[$kind]
+                if ($existing.ContainsKey($other)) { continue }
+                if (Get-LinkHash $other) { throw 'LINK_CONFLICT' }
+                if ([Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -ne 'zh') {
+                    $name=$englishMenu[$kind]
+                }
+            }
             if (Get-LinkHash $p) { throw 'LINK_CONFLICT' }
-            $entry=New-ManagedLink $kind '' '' ''
+            $entry=New-ManagedLink $kind $name '' ''
             $next.items+=$entry
             $steps+=@(Get-LinkStep $entry '' $entry.hash)
         }

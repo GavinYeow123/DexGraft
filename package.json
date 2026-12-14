@@ -8,5 +8,13 @@
     "type": "git",
     "url": "https://github.com/GavinYeow123/DexGraft.git"
   },
-  "version": "1.0.0-beta.3"
+  "version": "1.0.0-beta.4",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "test": "node tests/run.mjs light",
+    "test:full": "node tests/run.mjs full",
+    "check:source": "node scripts/source-check.mjs"
+  }
 }

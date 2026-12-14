@@ -119,11 +119,19 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   for (const value of ['gpt-alpha','gpt-beta','1,000','9,000','900','8,100','1,200','9,300']) {
     assert(comparison.includes(value),value+' in '+comparison);
   }
-  assert.match(comparison,/90(?:\.0+)?%/);
-  assert.match(comparison,/10(?:\.0+)?%/);
-  assert.match(comparison,/[-−]80(?:\.0+)?/);
+  const rates=()=>page('[...'+q(pane)+'.querySelectorAll(".mc-rate")].map(n=>n.textContent)');
+  assert.deepEqual(await rates(),['90.00%','10.00%']);
+  assert.match(comparison,/[-−]80\.00 个百分点/);
   assert.doesNotMatch(comparison,/private-|MUST_NOT_RENDER|aaaaaaaa-/);
   ok('model comparison via real parser and pointer hits at 110% zoom and 2x shows 90%, 10%, -80 points, context and usage');
+  const fractional=snapshot(a,first.replaceAll('"cached_input_tokens":900','"cached_input_tokens":773')+
+    second.replaceAll('"cached_input_tokens":900','"cached_input_tokens":7088')
+      .replaceAll('"cached_input_tokens":1800','"cached_input_tokens":7861'));
+  await push(fractional);
+  assert.deepEqual(await rates(),['77.30%','78.76%']);
+  assert.match(await text(),/\+1\.46 个百分点/);
+  await push(two);
+  ok('cache percentages and point differences keep two decimals after rounding and repaint');
   await select('scope','turn');
   assert.match(await text(),/9,300/);
   await select('scope','thread');
@@ -218,11 +226,13 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   const changes=await page('[...'+q(mc('change'))+'.options].map(o=>o.value)');
   assert.equal(changes.length,3);
+  assert.deepEqual(await rates(),['0.00%','—']);
   await select('change',changes[1]);
   assert.match(await text(),/low/);
   assert.match(await text(),/跨压缩/);
   assert.match(await text(),/窗口容量变化/);
   assert.match(await text(),/30 分钟/);
+  assert.deepEqual(await rates(),['10.00%','0.00%']);
   await select('change',changes.at(-1));
   await select('change',changes[0]);
   assert.notEqual(await get(mc('change'),'value'),changes.at(-1));

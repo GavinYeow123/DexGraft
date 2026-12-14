@@ -15,21 +15,29 @@ try{
  await folder(join(home,'online'));
  await folder(join(home,'.runtime'));
  if(!await lstat(join(home,'online','switch.json')).catch(skipMissing))fail('NO_JOURNAL');
- async function check(){
-   const script=fileURLToPath(new URL('../src/windows.ps1',import.meta.url));
+ async function probe(name,args){
+   const script=fileURLToPath(new URL('../src/'+name,import.meta.url));
    const {stdout}=await promisify(execFile)(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
-     ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-Mode','host'],
+     ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,...args],
      {cwd:dirname(script),windowsHide:true,timeout:45000,maxBuffer:65536});
-   const os=JSON.parse(stdout);
+   return JSON.parse(stdout);
+ }
+ const commit='backups/links/commit.lock';
+ async function check(beforeRecovery=false){
+   const os=await probe('windows.ps1',['-Mode','host']);
    if(!os.trusted||os.running!==false)fail('DESKTOP_RUNNING');
-   for(const file of ['.runtime/active.lock','boot.pid','updates.lock.reclaim','backups/links/commit.lock','uninstall.pending'])
+   for(const file of ['.runtime/active.lock','boot.pid','uninstall.pending',...(beforeRecovery?[]:[commit,'updates.lock.reclaim'])])
      if(await lstat(join(home,file)).catch(skipMissing))fail('MANAGER_BUSY');
  }
- await check();
+ await check(true);
  await locked(home,async()=>{
    await recoverUpdateLease(home);
    const lease=await createLease(join(home,'updates.lock'),'update');
    try{
+     if(await lstat(join(home,commit)).catch(skipMissing)){
+       const link=await probe('shortcuts.ps1',['-Mode','unlock','-HomeDir',home]).catch(()=>null);
+       if(!link?.ok)fail('LINK_BUSY');
+     }
      await recoverInterrupted(home,async()=>{await check();checkLease(lease.file,lease,'update')});
    }finally{await releaseLease(lease)}
  });

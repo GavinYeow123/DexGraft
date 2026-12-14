@@ -68,30 +68,35 @@ function createReleaseUI(body) {
   const values=new Map();
   for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
                               ['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
+  const topics=new Map([[check,[tr('检查更新')]],[technical,[technical.textContent]]]);
   const list=element(box,'div','pt-option-list');
   function row(key,name,caption) {
     const label=element(list,'label','option');
-    const text=element(label,'span',null,name);
-    text.dataset.help=caption;
+    element(label,'span',null,name);
     const select=key==='channel';
     const control=element(label,select?'select':'input','pt-release-'+key);
     if (!select) {
       control.type='checkbox';
       control.setAttribute('role','switch');
     }
-    control.setAttribute('aria-label',name);
+    describeOption(control,'release-'+key,caption);
     control.onchange=e=>{
       if (!e.isTrusted || !visible() || !control.checkVisibility() || control.disabled) return paint();
       if (select && !['stable','beta'].includes(control.value)) return paint();
       send(key,select?control.value:control.checked);
     };
+    topics.set(label,[name,caption]);
     controls.set(key,control);
     return control;
   }
   const channel=row('channel',tr('更新渠道'),tr('切回稳定版不会自动降级。'));
   element(channel,'option',null,tr('稳定版 Stable')).value='stable';
   element(channel,'option',null,tr('测试版 Beta')).value='beta';
+  topics.get(channel.parentElement).push(channel.textContent);
   for (const entry of policy) row(...entry);
+  const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
+  receipt.hidden=true;
+  receipt.setAttribute('role','status');
   element(box,'div','pt-release-foot',tr('DexGraft 会从 GitHub 获取更新，校验签名和文件完整性。更新选项单独保存在本机，不包含在偏好导出中。'));
   const target=action=>action==='rollback'?info.previous:info.downloaded;
   function cancel() {ask=null;confirmation.hidden=true;}
@@ -109,6 +114,7 @@ function createReleaseUI(body) {
   function send(action,value) {
     if (info.busy || pending || !visible()) return;
     cancel();
+    receipt.hidden=true;
     pending={action,value,ticket:++serial,basis};
     paint();
   }
@@ -209,14 +215,22 @@ function createReleaseUI(body) {
     const wasHidden=box.hidden;
     box.hidden=category!=='updates';
     if (box.hidden) return cancel();
-    if (wasHidden && !pending && !info.busy) pending={action:'status',ticket:++serial};
+    if (wasHidden && !pending && !info.busy) {
+      receipt.hidden=true;
+      pending={action:'status',ticket:++serial};
+    }
     paint();
   }
   function reset() {cancel();box.hidden=true;}
   function deliver(next,which,ack,revision) {
     if (!alive || which!==generation || revision<basis) return false;
     basis=revision;
-    if (pending && pending.ticket===ack) pending=null;
+    if (next.status==='error' || next.error || next.busy) receipt.hidden=true;
+    if (pending && pending.ticket===ack) {
+      receipt.hidden=!controls.has(pending.action) || next.status==='error' || !!next.error || !!next.busy ||
+        next[pending.action]!==pending.value;
+      pending=null;
+    }
     if (ask && (next.busy || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
     info=next;
     loaded=true;
@@ -226,5 +240,5 @@ function createReleaseUI(body) {
     if (!box.hidden) paint();
     return true;
   }
-  return {request:()=>pending,deliver,section,reset};
+  return {request:()=>pending,deliver,section,reset,topics};
 }

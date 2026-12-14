@@ -21,6 +21,52 @@ function ledger(...rows) {
   return result;
 }
 
+test('rollout discovery accepts the next UTC date and only falls back to a plain flat archive',async t=>{
+  const {mkdtemp,mkdir,writeFile,rm,rmdir,link,symlink,unlink}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const root=await mkdtemp(join(tmpdir(),'pt-discovery-')),sessions=join(root,'sessions');
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const archive=join(root,'archived_sessions'),now=Date.parse('2024-02-28T23:10:00Z');
+  const lookup=()=>findRollout(id,sessions,undefined,now);
+  const name='rollout-test-'+id+'.jsonl',active=join(sessions,'2024','02','29');
+  for(const path of [active,join(sessions,'2024','03','01'),join(sessions,'2023','02','29')]) {
+    await mkdir(path,{recursive:true});
+    await writeFile(join(path,name),'');
+  }
+  const archived=join(archive,name);
+  await mkdir(archive);
+  await writeFile(archived,'');
+  assert.equal(await lookup(),join(active,name));
+  await unlink(join(active,name));
+  assert.equal(await lookup(),archived);
+  const duplicate=join(archive,'rollout-second-'+id+'.jsonl');
+  await writeFile(duplicate,'');
+  await assert.rejects(lookup(),/AMBIGUOUS_LOG/);
+  await unlink(duplicate);
+  await link(archived,join(root,'other'));
+  await assert.rejects(lookup(),/INVALID_LOG/);
+  await unlink(archived);
+  await rmdir(archive);
+  await symlink(active,archive,'junction');
+  await assert.rejects(lookup(),/INVALID_LOG/);
+});
+
+test('reordered top-level and nested types use the bounded projection without exposing message text',()=>{
+  const log=new Ledger(id),privateText='PRIVATE'.repeat(150);
+  const reorder=({payload,timestamp,type})=>JSON.stringify({payload,other:{type:'compacted',privateText},timestamp,type});
+  for(const item of [row(0,'session_meta',{id}),record(1,2)])log.ingest(reorder(item));
+  log.ingest(JSON.stringify({other:{payload:{type:'irrelevant'},privateText},...report(2,2)}));
+  assert.equal(log.view().context.tokens,20);
+  const completed=event(3,'item_completed',{thread_id:id,turn_id:'a',
+    item:{body:privateText,id:'compaction',type:'ContextCompaction'}});
+  log.ingest(JSON.stringify(completed));
+  assert.equal(log.audit.completedItems,1);
+  log.ingest(reorder(row(4,'unknown',report(4,5).payload)));
+  assert.equal(log.view().context,null);
+  assert.doesNotMatch(JSON.stringify(log.view()),/PRIVATE/);
+});
+
 test('response history is bounded, distinct and independent of cumulative reports',()=>{
   const log=ledger();
   for (let n=1;n<=15;n++) {
@@ -854,6 +900,9 @@ test('tail defers partial rows, breaks on oversized checkpoints, resets on repla
   assert.equal(view.compaction.events[0].reason,'gap');
   assert.equal(view.context.delta,null);
   assert.equal(tail.ledger.audit.ignoredLines,1);
+  await appendFile(file,JSON.stringify({payload:{message:'x'.repeat(1100000),compaction_response_id:'reordered'},
+    timestamp:stamp(8),type:'compacted'})+'\n');
+  assert.equal((await tail.refresh()).compaction.count,2);
   await writeFile(second,start+lines(checkpoint(1,'replacement')));
   await rename(second,file);
   assert.equal((await tail.refresh()).compaction.events[0].at,stamp(1));

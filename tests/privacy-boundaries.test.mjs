@@ -621,3 +621,41 @@ test('clearing an in-flight disk load stops before another read or JSON parsing'
     await assert.rejects(readFile(cache.file),{code:'ENOENT'});
   } finally {hook.mock.restore();syncBuiltinESMExports();await cache.close();}
 });
+
+test('a clear or loss of history permission evicts quota RAM before receipt or remount',async t=>{
+  for(const action of ['clear','save','external']) {
+    const {run,load,sessions,log,policyFile}=await adapter(t);
+    const {scanQuota}=await load('quota-history');
+    const now=Date.parse('2025-06-01T12:00:00Z');
+    const scan=()=>scanQuota({directory:sessions,now,windows:[{id:'codex',plan:'pro',
+      windows:[{name:'primary',minutes:300,resetsAt:new Date(now+3600000).toISOString()}]}]});
+    const original=fs.open;
+    let reads=0,verified=false;
+    const hook=t.mock.method(fs,'open',(file,...args)=>{
+      if(file===log) reads++;
+      return original(file,...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const {reviewed,...value}={...policy,history:false,retention:'memory'};
+      const verify=async()=>{
+        assert.equal((await scan()).files,1);
+        assert.equal(reads,2,action);
+        verified=true;
+        return true;
+      };
+      await run(async i=>{
+        if(i) return;
+        assert.equal((await scan()).files,1);
+        assert.equal((await scan()).files,1);
+        assert.equal(reads,1);
+        if(action==='external') {await unlink(policyFile);return {};}
+        return {privacy:action==='clear'?{action,ticket:1}:{action,ticket:1,value}};
+      },{async privacyReport(_p,_g,_t,status){
+        assert.equal(status,action==='clear'?'cleared':'saved');
+        return verify();
+      },async mount(){this.generation++;return verify();}});
+      assert(verified,action);
+    } finally {hook.mock.restore();syncBuiltinESMExports();}
+  }
+});

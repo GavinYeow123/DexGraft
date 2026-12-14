@@ -36,7 +36,7 @@ function createContextUI(pop) {
   const pct=(n,d)=>Number.isSafeInteger(n) && d>0?n>0 && 100*n/d<.05?'<0.1%':(100*n/d).toFixed(1)+'%':'—';
   function amount(el,n) {
     el.textContent=short(n);
-    el.title=fmt(n)+' Token';
+    el.title=tokenCount(n);
   }
   const groups=[
     ['messages',tr('消息'),'#3478ed',[['user',tr('用户消息')],['assistant',tr('模型输出（含调用）')]]],
@@ -109,7 +109,7 @@ function createContextUI(pop) {
         seg.dataset.seg=key;
         seg.style.width=100*n/Math.max(cap,used)+'%';
         seg.style.background=tone;
-        seg.title=name+' · '+fmt(n)+' Token · '+pct(n,cap);
+        seg.title=name+' · '+tokenCount(n)+' · '+pct(n,cap);
       }
       if (items?.length>1) {
         const more=element(rows,'details','ctx-group');
@@ -166,12 +166,12 @@ function createContextUI(pop) {
         if (w>=Number(prefs.warn)) percent.style.color=fill.style.background=w>=Number(prefs.critical)?'var(--error)':'var(--alert)';
       }
       const windowText=element(usage,'span',null,r.tokens==null?tr('等待窗口上报'):(r.prior?tr('上次 '):'')+short(r.tokens)+' / '+short(known?r.capacity:null));
-      windowText.title=r.tokens==null?tr('未收到配对的窗口数据'):fmt(r.tokens)+' / '+fmt(r.capacity)+' Token';
+      windowText.title=r.tokens==null?tr('未收到配对的窗口数据'):fmt(r.tokens)+' / '+tokenCount(r.capacity);
       const info=element(top,'span','ctx-child-info');
       const total=element(info,'span',null,tr`累计 ${short(r.total)}`);
-      total.title=tr`可核对的独立响应合计 ${fmt(r.total)} Token`;
+      total.title=tr`可核对的独立响应合计 ${tokenCount(r.total)}`;
       if (r.input>0 && r.cached!=null && r.cached<=r.input)
-        element(info,'span',null,tr`缓存 ${pct(r.cached,r.input)}`).title=fmt(r.cached)+' / '+fmt(r.input)+' Token';
+        element(info,'span',null,tr`缓存 ${pct(r.cached,r.input)}`).title=fmt(r.cached)+' / '+tokenCount(r.input);
       if (prefs.speed && r.rate>0) element(info,'span',null,(r.state==='started'?'≈':'')+Number(r.rate.toFixed(1))+' tok/s');
       if (prefs.localStats && r.usd!=null && typeof priceText==='function') {
         const estimate=priceText(r.usd,value?.pricing);
@@ -226,7 +226,7 @@ function createContextUI(pop) {
       const ratio=q('.pt-ctx-ratio');
       const cap=ctx.capacity>=ctx.tokens?ctx.capacity:null;
       if (!cap) q('.context-summary').textContent='—';
-      ratio.title=fmt(ctx.tokens)+' / '+fmt(cap)+' Token';
+      ratio.title=fmt(ctx.tokens)+' / '+tokenCount(cap);
       ratio.textContent=short(ctx.tokens)+' / '+short(cap)+(value.paired?'':tr(' · 快照'));
       renderParts(ctx);
     } else {last='';rows.replaceChildren();bar.replaceChildren();}
@@ -247,7 +247,7 @@ function createContextUI(pop) {
       amount(tags[1],u?.nonCached);
       const sum=value[prefs.scope==='all'?'thread':prefs.scope];
       const sumEl=q('.pt-cr-total .pt-cr-pct');
-      sumEl.title=fmt(sum?.total)+' Token';
+      sumEl.title=tokenCount(sum?.total);
       if (sum?.total>=10000000) amount(sumEl,sum.total);
     }
     renderAgents(usage && prefs.context?value.children:null);

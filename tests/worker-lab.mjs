@@ -24,11 +24,12 @@ const run=(file,args,cwd=dir)=>execFileSync(file,args,{cwd,env,encoding:'utf8',w
 const compiler=join(env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const pub=publicKey.export({type:'spki',format:'pem'});
-const prod='1.0.0-beta.3',target='1.0.0-beta.4',adapter='0.15.0',native='0.15.0.9';
+import {PRODUCT_VERSION as target,VERSION as adapter,NATIVE_BASE as native} from '../src/settings.mjs';
+const prod='1.0.0-beta.3';
 const files=['runtime/node.exe','bootstrap/controller.mjs','bootstrap/version-store.mjs',
  'licenses/Node-LICENSE.txt','licenses/Node-extra.txt','licenses/agy-powertools-LICENSE.txt',
  'LICENSE','THIRD_PARTY_NOTICES.md','PRIVACY.md','START-HERE.txt','Maintenance.exe','Launcher.exe'];
-const prepare=async(root,version)=>{
+const prepare=async(root,version,nativeVersion)=>{
   const src=join(root,'versions',adapter,'src');
   for(const folder of ['bootstrap','runtime','licenses',src])await mkdir(folder===src?src:join(root,folder),{recursive:true});
   await copyFile(process.execPath,join(root,'runtime','node.exe'));
@@ -44,7 +45,7 @@ const prepare=async(root,version)=>{
     '[IO.File]::AppendAllText((Join-Path (Get-Location) "probes.log"), "host" + [Environment]::NewLine)',
     'Write-Output \'{"ok":true,"trusted":true,"capable":true,"running":false}\''
   ].join('\n'));
-  await writeFile(join(src,'settings.mjs'),"export const VERSION = '"+adapter+"';\nexport const PRODUCT_VERSION = '"+version+"';\nexport const NATIVE_BASE = '"+native+"';\n");
+  await writeFile(join(src,'settings.mjs'),"export const VERSION = '"+adapter+"';\nexport const PRODUCT_VERSION = '"+version+"';\nexport const NATIVE_BASE = '"+nativeVersion+"';\n");
   await writeFile(join(src,'release-source.mjs'),'export const RELEASE={publicKey:'+JSON.stringify(pub)+'};\n');
   for(const f of files.slice(3,-2))await writeFile(join(root,f),'FIXTURE '+version+' '+f);
   const source=join(dir,version+'.cs');
@@ -60,11 +61,11 @@ const prepare=async(root,version)=>{
   ].join('\n'));
   run(compiler,['/nologo','/target:exe','/platform:x64','/out:'+join(root,'Launcher.exe'),source]);
   await copyFile(join(root,'Launcher.exe'),join(root,'Maintenance.exe'));
-  await initialize(root,adapter,native);
+  await initialize(root,adapter,nativeVersion);
   return hash(join(root,'Launcher.exe'));
 };
 const destination=join(dir,'target');
-const newHash=await prepare(destination,target);
+const newHash=await prepare(destination,target,native);
 const zipPath=join(dir,'fixture.zip'),exePath=join(dir,'fixture-setup.exe');
 await writeFile(join(dir,'zip.ps1'),[
  '$ErrorActionPreference="Stop"',
@@ -84,7 +85,7 @@ const sig=sign(null,raw,privateKey);
 const text=async path=>(await readFile(path,'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e}));
 for(const form of ['portable','setup']){
  const home=join(dir,form),store=join(home,'online'),id=randomUUID();
- const oldHash=await prepare(home,prod);
+ const oldHash=await prepare(home,prod,'0.15.0.9');
  assert.notEqual(oldHash,newHash);
  await mkdir(store);
  await mkdir(join(home,'.runtime'));

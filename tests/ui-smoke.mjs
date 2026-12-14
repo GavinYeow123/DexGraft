@@ -72,12 +72,18 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
       assert((await widget.pulse()).hasData);
       ok('master switch clears readings, blocks updates and resumes from settings');
     }
+    if(quick) await click.settings();
     const generation=(await widget.pulse()).generation;
     assert(await widget.mount());
     const after=await widget.pulse();
     assert(after.mounted && after.generation===generation+1 && after.id===A && after.active);
     assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
     assert.equal(await page(editor+'.textContent'),draft);
+    if(quick) {
+      assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));
+      await page('document.getElementById("pt-test-rail")?.remove()');
+    } else assert.equal(await page(panel+'.activeElement?.id'),'pt-quota');
+    assert(!await page(q('.panel')+'.hasAttribute("aria-modal")'));
     ok('hot reload keeps one widget, the same conversation and the unsent draft');
   } finally {
     widget.config=saved;

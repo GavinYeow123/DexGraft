@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.0.0-beta.3   /   公开测试 Public beta
+DexGraft   /   Windows x64   /   v1.0.0-beta.4   /   公开测试 Public beta
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.9，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
+原生文件版本为 0.15.0.10，适配器与 Windows 卸载登记保留兼容版本 0.15.0。
 
 启动前
 增强启动会开放本机调试端口（CDP）。同机其他程序可能读取或控制页面。
@@ -46,16 +46,17 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
 移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装时隐私设置恢复默认。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 与本次构建。校验失败请保留原安装。
-安装器升级或回退保留普通偏好、快捷方式及备份。从这三个 Beta 原位升级还保留已保存的
+仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3 与本次构建。校验失败请保留原安装。
+安装器升级或回退保留普通偏好、快捷方式及备份。从这些 Beta 原位升级还保留已保存的
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到旧版须在本次安装器中选择原版 R1、v1.0.0-beta、beta.1 或 beta.2 便携 ZIP。
+回到旧版须在本次安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携 ZIP。
+若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.9）
+切换中断（本批原生 0.15.0.10）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
    同级 -switch-recovery-v1、-new-、-r1-、-beta-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
@@ -79,7 +80,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.9. The adapter and Windows uninstall entry
+The native file version is 0.15.0.10. The adapter and Windows uninstall entry
 retain version 0.15.0 for compatibility.
 
 Before starting
@@ -138,26 +139,27 @@ Maintenance and recovery
 Use Maintenance.exe to check status, copy diagnostics, repair shortcuts, switch
 safe mode or restore original icons. Restore icons before moving a portable
 copy. You can keep general preferences during uninstall. Reinstalling resets
-privacy settings to defaults. The Start menu entries 普通启动 and 维护与更新 correspond
-to Start normally and Maintenance.
+privacy settings to defaults. English Start menu entries are Normal Launch and Maintenance & Updates.
+Existing Chinese shortcuts keep their original names.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, beta.1, beta.2 and this exact build. Leave unmatched installations
+v1.0.0-beta, beta.1, beta.2, beta.3 and this exact build. Leave unmatched installations
 intact. For an R1 repair, use its original installer. Switching keeps general
-preferences, shortcuts and backups. In-place upgrades from all three beta builds
+preferences, shortcuts and backups. In-place upgrades from these beta builds
 also retain saved privacy settings, the initialization marker, update preferences
 and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, select the original R1, v1.0.0-beta, beta.1 or beta.2 portable ZIP
-in this build's installer. Installer downgrades clear privacy settings, caches
+To downgrade, select the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP
+in this build's installer. Restore English Start menu shortcuts in Maintenance
+before reverting to an older version. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.
 R1 has no new privacy controls. Leaving safe mode in R1 can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.9)
+Interrupted switch (native build 0.15.0.10)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
    original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.

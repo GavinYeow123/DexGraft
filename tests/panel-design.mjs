@@ -278,6 +278,20 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
       assert(!await visible('.numbers'));
       await click('.pt-usage > summary');
       assert(await visible('.numbers'));
+      const {nodes}=await conn.send('Accessibility.getFullAXTree');
+      const index=new Map(nodes.map(n=>[n.nodeId,n]));
+      const usage=nodes.find(n=>n.role.value==='table' && n.name?.value==='Token 用量');
+      assert(usage,'usage table should be exposed in the compact popover');
+      const rows=usage.childIds.map(id=>index.get(id));
+      assert.equal(rows.length,scope==='all'?4:2);
+      for(const [i,row] of rows.entries()) {
+        assert.equal(row.role.value,'row');
+        const cells=row.childIds.map(id=>index.get(id));
+        assert.deepEqual(cells.map(c=>c.role.value),i?['rowheader',...Array(6).fill('cell')]:Array(7).fill('columnheader'));
+        assert(cells.every(c=>c.name?.value));
+        if(!i)assert.deepEqual(cells.map(c=>c.name.value),['范围','输入','缓存','未缓存','输出','其中推理','合计']);
+      }
+      assert.equal(rows.some(r=>index.get(r.childIds[6]).name.value===amount),true);
       assert(await page(q('.trend svg')+'.getAttribute("aria-label").includes("18、172、0")'));
       assert(await widget.update(id,{...sample,recentResponses:[{total:18},{total:null}]},config,p.epoch));
       assert(!await page('!!'+q('.trend svg')));

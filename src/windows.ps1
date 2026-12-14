@@ -21,32 +21,80 @@ function Assert-StandardUser {
 }
 function Write-Result($value) { ConvertTo-Json -InputObject $value -Depth 7 -Compress }
 
-function Initialize-Activation {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-namespace Powertools {
-    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"),
-     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivation {
-        [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)]string id,
-            [MarshalAs(UnmanagedType.LPWStr)]string arguments, uint options, out uint processId);
+function Get-ActivationRoot {
+    $src=[IO.DirectoryInfo]::new($PSScriptRoot)
+    if ($src.Name -cne 'src' -or $src.FullName -notmatch '^[A-Z]:\\') { throw 'UNSAFE_DIRECTORY' }
+    $base=$src.Parent
+    if ($base.Parent.Name -ceq 'versions') {
+        if ($base.Name -cnotmatch '^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-(?:alpha|beta|rc)(?:\.\d{1,9})?)?$') { throw 'UNSAFE_DIRECTORY' }
+        $root=$base.Parent.Parent
+        $dirs=@($root,$base.Parent,$base,$src)
+    } else {
+        # Source-only entry points require an explicit build from this checkout.
+        if (![IO.File]::Exists((Join-Path $base.FullName 'native\Program.cs'))) {throw 'UPDATE_NATIVE_REQUIRED'}
+        $root=[IO.DirectoryInfo]::new((Join-Path $base.FullName 'work\build\portable'))
+        $dirs=@($base,$src,$root.Parent.Parent,$root.Parent,$root)
     }
-    public static class Activation {
-        public static uint Run(string id, string args, bool probe) {
-            var cls = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"), true);
-            var obj = (IActivation)Activator.CreateInstance(cls);
-            try {
-                if (probe) return 0;
-                uint pid;
-                int hr = obj.ActivateApplication(id,args,0,out pid);
-                Marshal.ThrowExceptionForHR(hr);
-                return pid;
-            } finally { Marshal.FinalReleaseComObject(obj); }
-        }
+    foreach ($dir in $dirs) {
+        if (!$dir.Exists) { throw 'UPDATE_NATIVE_REQUIRED' }
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'UNSAFE_DIRECTORY' }
     }
+    return $root.FullName
 }
-'@
+function Invoke-Activation {
+    $dir=Get-ActivationRoot
+    $pins=@()
+    $child=$null
+    try {
+        foreach ($name in 'Launcher.exe','Maintenance.exe','powertools.json') {
+            $path=Join-Path $dir $name
+            if (![IO.File]::Exists($path)) {throw 'UPDATE_NATIVE_REQUIRED'}
+            $file=Get-Item -LiteralPath $path -Force
+            if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.LinkType -or
+                $file.Length -lt 1 -or $file.Length -gt 16MB) {throw 'INTEGRITY'}
+            $pins+=[IO.File]::OpenRead($path)
+        }
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try {
+            if ($pins[2].Length -gt 4096 -or
+                [BitConverter]::ToString($sha.ComputeHash($pins[0])) -cne
+                [BitConverter]::ToString($sha.ComputeHash($pins[1]))) {throw 'INTEGRITY'}
+        } finally { $sha.Dispose() }
+        $launcher=Join-Path $dir 'Launcher.exe'
+        $marker=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $dir 'powertools.json')))
+        $ver=[Diagnostics.FileVersionInfo]::GetVersionInfo($launcher)
+        if ($marker.format -ne 1 -or $marker.product -cne 'CodexPowertools' -or
+            $ver.ProductName -cne 'DexGraft' -or $ver.FileVersion -cne $marker.native -or
+            [Reflection.AssemblyName]::GetAssemblyName($launcher).Name -cne 'Launcher') {throw 'INTEGRITY'}
+        # Keep the validated pair read-locked until the helper exits. The only
+        # input is the operation. The helper chooses its own loopback port.
+        $psi=[Diagnostics.ProcessStartInfo]::new($launcher,'--activate-host')
+        $psi.WorkingDirectory=$dir
+        $psi.UseShellExecute=$false
+        $psi.CreateNoWindow=$true
+        $psi.RedirectStandardInput=$true
+        $psi.RedirectStandardOutput=$true
+        if ($Mode -in 'plain','activate' -and @(Get-DesktopProcess).Count -ne 0) {throw 'DESKTOP_RUNNING'}
+        $child=[Diagnostics.Process]::Start($psi)
+        $reply=$child.StandardOutput.ReadToEndAsync()
+        $child.StandardInput.WriteLine($Mode.ToLowerInvariant())
+        $child.StandardInput.Close()
+        if (!$child.WaitForExit(12000) -or !$reply.Wait(1000)) {throw 'MANAGER_TIMEOUT'}
+        if ($child.ExitCode -ne 0 -or $reply.Result.Trim() -cnotmatch '^activated:(\d{1,10}):(\d{1,5})$') {throw 'NO_ACTIVATION_PID'}
+        $launched=[int]$Matches[1]
+        $selected=[int]$Matches[2]
+        if (($Mode -eq 'com') -ne ($launched -eq 0)) {throw 'NO_ACTIVATION_PID'}
+        if ($Mode -eq 'activate') {
+            if ($selected -lt 1024 -or $selected -gt 65535) {throw 'ARGUMENTS_MISSING'}
+        } elseif ($selected -ne 0) {throw 'ARGUMENTS_MISSING'}
+        return @{owner=$launched;port=$selected}
+    } finally {
+        if ($child) {
+            try { if (!$child.HasExited) { $child.Kill(); [void]$child.WaitForExit(1000) } } catch {}
+            $child.Dispose()
+        }
+        foreach ($pin in $pins) { $pin.Dispose() }
+    }
 }
 function Get-PackageInfo {
     $list=@(Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -EQ $family)
@@ -288,8 +336,7 @@ try {
         exit 0
     }
     if ($Mode -eq 'com') {
-        Initialize-Activation
-        [void][Powertools.Activation]::Run($appId,'',$true)
+        [void](Invoke-Activation)
         Write-Result @{comInterface=$true; launched=$false}
         exit 0
     }
@@ -307,8 +354,7 @@ try {
     if ($Mode -eq 'normal') {
         if (!$info.trusted -or $main.Count -gt 1) {throw 'PACKAGE_UNTRUSTED'}
         Assert-StandardUser
-        Initialize-Activation
-        if (![Powertools.Activation]::Run($appId,'',$false)) {throw 'NO_ACTIVATION_PID'}
+        [void](Invoke-Activation)
         Write-Result @{plain=$true}
         exit 0
     }
@@ -334,9 +380,7 @@ try {
         if ($info.capabilities.activate) { throw 'HOST_CHANGED' }
         Assert-StandardUser
         if ($all.Count -gt 0) { throw 'DESKTOP_RUNNING' }
-        Initialize-Activation
-        if (@(Get-DesktopProcess).Count -ne 0) { throw 'DESKTOP_RUNNING' }
-        if (![Powertools.Activation]::Run($appId,'',$false)) { throw 'NO_ACTIVATION_PID' }
+        [void](Invoke-Activation)
         Write-Result @{plain=$true}
         exit 0
     }
@@ -358,21 +402,21 @@ try {
         Write-Result @{ready=$true; capabilities=$info.capabilities; version=$info.version; fileVersion=$info.fileVersion}
         exit 0
     }
-    if ($Mode -eq 'activate') {
-        Initialize-Activation
-    } elseif ($Mode -ne 'alias' -or !$info.capabilities.alias) { throw 'ALIAS_NOT_VERIFIED' }
-    $reservation=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
-    $reservation.Start()
-    try { $selected=$reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
-    if (@(Get-DesktopProcess).Count -ne 0) { throw 'DESKTOP_RUNNING' }
-    $flags="--remote-debugging-address=127.0.0.1 --remote-debugging-port=$selected"
     if ($Mode -eq 'alias') {
+        if (!$info.capabilities.alias) { throw 'ALIAS_NOT_VERIFIED' }
+        $reservation=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        $reservation.Start()
+        try { $selected=$reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
+        if (@(Get-DesktopProcess).Count -ne 0) { throw 'DESKTOP_RUNNING' }
+        $flags="--remote-debugging-address=127.0.0.1 --remote-debugging-port=$selected"
         $psi=[Diagnostics.ProcessStartInfo]::new($script:appAlias,$flags)
         $psi.UseShellExecute=$false
         $launched=[Diagnostics.Process]::Start($psi).Id
-    } else {
-        $launched=[Powertools.Activation]::Run($appId,$flags,$false)
-    }
+    } elseif ($Mode -eq 'activate') {
+        $result=Invoke-Activation
+        $launched=$result.owner
+        $selected=$result.port
+    } else { throw 'ALIAS_NOT_VERIFIED' }
     if (!$launched) { throw 'NO_ACTIVATION_PID' }
     Write-Result @{owner=[int]$launched; port=$selected; version=$info.version; fileVersion=$info.fileVersion}
 } catch {

@@ -1,3 +1,24 @@
+function navigateButtons(bar,name) {
+  bar.setAttribute('role','group');
+  bar.setAttribute('aria-label',name);
+  bar.addEventListener('keydown',e=>{
+    if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+    const items=[...bar.children].filter(b=>b.matches('button:enabled') && b.checkVisibility());
+    const i=items.indexOf(e.target), n=items.length;
+    if (i<0) return;
+    const at={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowUp:(i+n-1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[e.key];
+    if (!Number.isInteger(at)) return;
+    e.preventDefault();e.stopPropagation();
+    items[at].focus();
+  });
+}
+function describeOption(control,id,description) {
+  const title=control.previousElementSibling;
+  control.setAttribute('aria-label',title.textContent);
+  const help=element(title,'span','pt-control-help',description);
+  help.id='pt-help-'+id;
+  control.setAttribute('aria-describedby',help.id);
+}
 function createPanelUI(usageFold) {
   if (!usageFold) return null;
   const ns='http://www.w3.org/2000/svg';
@@ -34,22 +55,8 @@ function createPanelUI(usageFold) {
     bar.prepend(b);
     return b;
   }
-  function navigation(bar,name) {
-    bar.setAttribute('role','group');
-    bar.setAttribute('aria-label',name);
-    bar.addEventListener('keydown',e=>{
-      if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
-      const items=[...bar.children].filter(b=>!b.hidden && !b.disabled && b.dataset.menuHide!=='true');
-      const i=items.indexOf(e.target), n=items.length;
-      if (i<0) return;
-      const at={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowUp:(i+n-1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[e.key];
-      if (!Number.isInteger(at)) return;
-      e.preventDefault(); e.stopPropagation();
-      items[at].focus();
-    });
-  }
-  navigation(nav,tr('快捷入口'));
-  navigation(categories,tr('设置分类'));
+  navigateButtons(nav,tr('快捷入口'));
+  navigateButtons(categories,tr('设置分类'));
 
   heading.classList.add('pt-head');
   settingsHeader.classList.add('pt-head');
@@ -222,7 +229,7 @@ function createPanelUI(usageFold) {
       details.textContent=hitRound!=null?hitRound+'%':'—';
       crNew.tok.textContent=fmt(u?.nonCached);
       crNew.pct.textContent=newPct!=null?newPct+'%':'—';
-      crTotLbl.textContent=scope+' Token';
+      crTotLbl.textContent=scope+' '+tokenUnit();
       crTotOut.textContent=tr('输出 ')+fmt(amounts?.output);
       crTotVal.textContent=fmt(amounts?.total);
       const change=value.cacheDrop??value.cacheGrowth;
@@ -234,7 +241,7 @@ function createPanelUI(usageFold) {
         cacheBadge.textContent=!known?tr('最近命中率下降'):b>=a?tr('输入增加，复用量')+(b===a?tr('持平'):tr('上升')):
           b===0?tr('本次未命中缓存'):tr('缓存复用量骤降');
         cacheBadge.title=tr('最近两次响应命中率 ')+prevHitPct+'% → '+hitPct+'%'+
-          (known?tr(' · 缓存读取 ')+fmt(a)+' → '+fmt(b)+' Token':'')+tr(' · 未缓存 ')+fmt(nonCached)+' Token';
+          (known?tr(' · 缓存读取 ')+fmt(a)+' → '+tokenCount(b):'')+tr(' · 未缓存 ')+tokenCount(nonCached);
       }
     }
     rich?.render(show,ctx,usage,blank);
@@ -308,14 +315,30 @@ function createPanelUI(usageFold) {
     categories.append(button);
     icon(button,key);
     const [name,fields]=modules[key];
-    index.set(button,[name,...fields.map(k=>itemText.get(k)||controls.get(k)?.previousElementSibling?.textContent),
+    const topics=(key==='privacy'?privacy:key==='updates'?updates:null)?.topics;
+    const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase()]):
+      fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k)]);
+    const badge=element(button,'span','pt-match-count');
+    badge.title=tr('匹配的设置');
+    badge.hidden=true;
+    const terms=[name,
       key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
       key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
-      key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase());
+      key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase();
+    index.set(button,{terms,items,badge,topics});
   }
   function applyItemFilter() {
     const query=field.value.trim().toLowerCase();
     clearBtn.hidden=!query;
+    // Never hide consent actions, language or update confirmations behind a search.
+    for(const {topics,items} of index.values()) if(topics) {
+      const matches=query && items.some(([el,s])=>el.matches('label') && s.includes(query));
+      for(const [el,s] of items) {
+        const hit=query && s.includes(query);
+        if(el.matches('label')) el.hidden=!!matches && !hit;
+        if(hit) el.dataset.match='true'; else delete el.dataset.match;
+      }
+    }
     const titleHit=!query || modules[category][0].toLowerCase().includes(query);
     for (const [name,control] of controls) {
       const rowEl=control.parentElement;
@@ -334,10 +357,13 @@ function createPanelUI(usageFold) {
   const filter=()=>{
     const query=field.value.trim().toLowerCase();
     let best,rank=Infinity;
-    for (const [button,names] of index) {
+    for (const [button,{terms,items,badge}] of index) {
       const key=button.dataset.module;
       const title=modules[key][0].toLowerCase();
-      button.hidden=!names.includes(query);
+      const hits=query?items.filter(([,text])=>text.includes(query)).length:0;
+      button.hidden=!hits && !terms.includes(query);
+      badge.hidden=!query || button.hidden;
+      badge.textContent=badge.hidden?'':String(hits||1);
       if (!button.hidden) {
         const score=title===query?0:title.includes(query)?1:key==='common'?3:2;
         if (score<rank) { best=key; rank=score; }
@@ -372,6 +398,7 @@ function createPanelUI(usageFold) {
     if (Number.isFinite(hit)) parts.push(tr('缓存命中 ')+Number(hit.toFixed(1))+'%');
     if (sp?.rate) parts.push((sp===value.speed?.current?tr('本轮估 ≈'):tr('上轮 '))+rate(sp.rate)+' tok/s');
     const done=()=>{
+      if (!alive) return;
       clearTimeout(copyTimer); copyBtn.dataset.copied='true'; copyBtn.lastChild.textContent=tr('已复制');
       copyTimer=setTimeout(()=>{ delete copyBtn.dataset.copied; copyBtn.lastChild.textContent=tr('复制摘要'); },1800);
     };
@@ -409,6 +436,7 @@ function createPanelUI(usageFold) {
 
   let previous='', sectionKey='';
   function section() {
+    preferenceStatus.hidden=category==='privacy' || category==='updates';
     updates?.section();privacy?.section();
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !controls.has('position');
@@ -416,12 +444,13 @@ function createPanelUI(usageFold) {
     sectionKey=category;
     queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
   }
-  function resetDesign() {
-    updates?.reset();privacy?.reset();
+  function resetDesign(keepDraft) {
+    updates?.reset();privacy?.reset(keepDraft);
     rich?.clear();
     previous=sectionKey='';
     panel.scrollTop=0; field.value=''; clearBtn.hidden=true; advanced.open=false;
-    for (const b of index.keys()) b.hidden=false;
+    for (const [b,{badge}] of index) { b.hidden=false;badge.hidden=true;badge.textContent=''; }
+    applyItemFilter();
     for (const control of controls.values()) delete control.parentElement.dataset.match;
     body.hidden=false; empty.hidden=true;
   }
@@ -476,5 +505,5 @@ function createPanelUI(usageFold) {
       if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
     };
   }
-  return {render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,enhanceQuotas,updates,privacy};
+  return {dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,enhanceQuotas,updates,privacy};
 }

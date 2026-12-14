@@ -1,15 +1,16 @@
 // Exercise the real release files with ephemeral signing keys. No host or network access.
 import {generateKeyPairSync} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,cp,rm,mkdir,unlink} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,cp,rm,mkdir,unlink,open} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
+import {createSourceArchive} from './source-archive.mjs';
 import {assemble} from '../scripts/publish.mjs';
 import {spawnSync} from 'node:child_process';
 import {applyFull,recoverInterrupted} from '../src/full-update.mjs';
-import {readState,writeState,treeHash,selectBoot,finishBoot,locked} from '../src/version-store.mjs';
+import {readState,writeState,treeHash,selectBoot,finishBoot,locked,fileDigest} from '../src/version-store.mjs';
 
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
 import {payloadPath} from '../src/product-release.mjs';
@@ -23,7 +24,7 @@ const prefix='DexGraft-'+PRODUCT_VERSION;
 const old='0.0.1';
 try{
  const sourceZip=join(dir,prefix+'-Source.zip');
- await writeFile(sourceZip,'unused source fixture');
+ await createSourceArchive(sourceZip);
  const assets=await assemble({build,sourceZip,privateKey,tag},publicKey);
  const release={tag_name:tag,draft:false,prerelease:tag.includes('-'),body:'fixture',
    assets:[...assets].map(([name,b])=>({name,size:b.length,state:'uploaded'}))};
@@ -71,12 +72,24 @@ try{
    const apply=(hook)=>locked(home,async()=>applyFull(home,await readState(home),async()=>{},publicKey,hook));
    if(form==='setup'){
      const pkg=payloadPath(home,(await readState(home)).bundle.id);
-     const raw=await readFile(pkg);
-     raw[raw.length-1]^=1;await writeFile(pkg,raw);
+     const original=await fileDigest(pkg,180*1024*1024+8260);
+     async function toggle(){
+       const handle=await open(pkg,'r+'),byte=Buffer.alloc(1);
+       try{
+         const pos=(await handle.stat()).size-1;
+         assert.equal((await handle.read(byte,0,1,pos)).bytesRead,1);
+         byte[0]^=1;
+         assert.equal((await handle.write(byte,0,1,pos)).bytesWritten,1);
+       }finally{await handle.close()}
+     }
+     await toggle();
      await assert.rejects(apply(),/UPDATE_DIGEST/);
-     raw[raw.length-1]^=1;await writeFile(pkg,raw);
-     await assert.rejects(apply(n=>{if(n==='versions')throw Error('FAULT')}),/FAULT/);
+     await toggle();
+     await assert.rejects(apply(n=>{
+       if(n==='versions')throw Object.assign(Error('Temporary file contention'),{code:'EBUSY'});
+     }),{code:'EBUSY'});
      assert.equal((await readState(home)).bundle.queued,true);
+     assert.equal(await fileDigest(pkg,180*1024*1024+8260),original);
      assert.equal(await treeHash(version,VERSION),before.hashes[VERSION]);
    }
    assert.equal(await apply(),PRODUCT_VERSION);
@@ -101,6 +114,10 @@ try{
      assert.equal(await recoverInterrupted(home,async()=>{}),PRODUCT_VERSION);
      console.log('PASS interrupted product transaction recovered without running either tree');
    }
+   await execute(home,'repair',[],{...probes,links:async()=>({ok:true,changed:0})});
+   const repaired=await readState(home);
+   assert.equal(repaired.last,'ROLLBACK_PENDING');
+   assert.equal(form==='setup'?repaired.revert:repaired.testing,form==='setup'?true:'started');
    assert.equal(await apply(),old);
    assert.equal(await treeHash(version,VERSION),before.hashes[VERSION]);
    for(const file of ['settings.json','privacy.json','overview-cache.json'])

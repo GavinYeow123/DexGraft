@@ -32,6 +32,7 @@ const active=()=>policy.reviewed && prefs.enabled;
 const showSide=()=>active() && policy.history && prefs.sidebar && prefs.sidebarModel;
 const seen=prior?.observations?.() || {last:null,switches:0,settings:false,composer:false};
 const cycles=prior?.cycles?.() || new Map();
+const restoreEntry=prior?.focusEntry?.();
 prior?.dispose?.();
 const HOST='data-pt-stage-one';
 const ID=/^(?:local:)?([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
@@ -39,6 +40,9 @@ const pick=s=>ID.exec(s||'')?.[1]?.toLowerCase()||null;
 const pinKey='data-above-composer-conversation-id', sideKey='data-app-action-sidebar-thread-id';
 const pin='['+pinKey+']', composer='[data-codex-composer-root]', footer='[data-thread-scroll-footer]';
 const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
+// Choose grammatical number from the raw count before localization or abbreviation.
+const tokenUnit=n=>uiLocale==='en'?(Math.abs(n)===1?'token':'tokens'):'Token';
+const tokenCount=(n,format=fmt)=>format(n)+' '+tokenUnit(n);
 const clock=x=>x?new Date(x).toLocaleTimeString(uiLocale,{hour12:false}):'—';
 const visible=el=>!!el && !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
 	!!el.getClientRects().length && getComputedStyle(el).visibility!=='hidden';
@@ -367,11 +371,23 @@ function approvalSlot(editor,anchor,surface) {
 		!el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="menu"],[role="dialog"]') &&
 		visible(el) && el.getBoundingClientRect().top>=input.bottom-10);
 	const approval=/帮我批准|交给我批准|帮我审批|自动审查|审批模式|默认权限|完全访问权限|approve for me|auto[- ]review|approval mode|default permissions|full access/i;
-	const matches=controls.filter(el=>{
-		const attributes=['aria-label','title','data-testid'].map(name=>el.getAttribute(name) || '').join(' ');
-		return approval.test(attributes) || /approval|permission[-_ ]?(mode|picker|selector)/i.test(attributes) ||
-			approval.test(el.textContent);
-	});
+	// A stable action id takes precedence over localized labels. For an unknown
+	// language require a single menu at the end of the leading toolbar group.
+	const stable=controls.filter(el=>el.matches('[data-testid*="approval" i],[data-testid*="permission" i],[data-approval-mode],[data-permission-mode]'));
+	const matches=stable.length?stable:controls.filter(el=>
+		approval.test(el.getAttribute('aria-label')||'') || approval.test(el.title) || approval.test(el.textContent));
+	if (!matches.length) {
+		const menus=controls.filter(el=>el.matches('[aria-haspopup="menu"],[aria-haspopup="listbox"],[role=combobox]') &&
+			!el.matches('[type=submit],[disabled],[aria-disabled=true]') && !el.closest('aside,nav'));
+		for (const el of menus) {
+			const rect=el.getBoundingClientRect();
+			const row=controls.filter(other=>other.parentElement===el.parentElement &&
+				Math.abs(other.getBoundingClientRect().bottom-rect.bottom)<8);
+			if (row.length<3 || !row.some(b=>b.getBoundingClientRect().left>=rect.right+32)) continue;
+			if (row.some(b=>b!==el && b.getBoundingClientRect().left>=rect.right && b.getBoundingClientRect().left<rect.right+32)) continue;
+			matches.push(el);
+		}
+	}
 	if (!matches.length) {
 		for (const el of scope.querySelectorAll('span,div')) {
 			if (el.childElementCount || el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="dialog"]')) continue;
@@ -546,7 +562,17 @@ function outside(e) {
 	kbd=0;
 	if (!panel.hidden && !e.composedPath().includes(host) && !e.composedPath().includes(center?.button())) showPanel(false);
 }
+let restoringFocus=false;
 function focusOutside(e) {
+	if (center?.opened() && !panel.hidden && !restoringFocus && !e.composedPath().includes(panel)) {
+		// The host can reclaim the composer on a delayed click. Never blur an
+		// external dialog, or recursively compete with a second focus guard.
+		if (editorFocused()) {
+			restoringFocus=true;
+			try { panel.focus({preventScroll:true}); } finally { restoringFocus=false; }
+		}
+		return;
+	}
 	if (kind==='settings' && !center?.opened() && panel.matches(':popover-open')) outside(e);
 }
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'])
@@ -689,7 +715,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if (!open || !showSettings) { discardImport(); jsonBox.value=''; }
 	category=policy.reviewed || !modules.privacy?'common':'privacy';
 	editing=showSettings;
-	design?.reset();
+	design?.reset(inPlace);
 	content.hidden=editing;
 	settings.hidden=!editing;
 	back.hidden=kind==='settings' && !pane;
@@ -744,7 +770,20 @@ back.onclick=()=>{
 	if (kind==='settings') { showPanel(false); entry.focus(); }
 	else { showPanel(true,false); (configure.checkVisibility()?configure:panel).focus({preventScroll:true}); }
 };
+function cycleDialogFocus(e) {
+	const stops=[...panel.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex]')]
+		.filter(el=>el.tabIndex>=0 && !el.matches(':disabled') && visible(el) && el.checkVisibility());
+	const current=root.activeElement;
+	// Preserve native Tab behavior inside the dialog, including date fields.
+	if (stops.includes(current) && current!==(e.shiftKey?stops[0]:stops.at(-1))) return;
+	e.preventDefault();
+	e.stopPropagation();
+	(e.shiftKey?stops.at(-1):stops[0])?.focus();
+	if (!stops.length) panel.focus({preventScroll:true});
+}
 function escape(e) {
+	if (e.key==='Tab' && center?.opened() && !panel.hidden && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
+		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
 	if (e.key!=='Escape' || e.isComposing || panel.hidden) return;
 	if (center?.opened()) return center.escape(e);
@@ -778,18 +817,27 @@ confirmAction(remove,tr('确认移除本次增强'),()=>requestRemoval('remove')
 confirmAction(safeButton,tr('确认移除并启用安全模式'),()=>requestRemoval('safe'));
 refresh.onclick=e=>{if (e.isTrusted) command='reload';};
 function requestRemoval(action) {
+	if (!alive || globalThis[KEY]!==api) return;
 	command=action;
-	observer?.disconnect();
-	resize.disconnect();
-	hideHover();
-	clearNotice();
-	clearSide();
-	center?.dispose();
-	host.remove();
+	// Stop the mount immediately. Only the final command and any outstanding
+	// preference write must survive until the runner's next heartbeat.
+	const receipt={alive:true,action,active:false,mounted:false,id:null,generation,epoch,dirty,
+		settings:exportPrefs(),transitions:seen.switches,settingsSeen:seen.settings,composerSeen:seen.composer};
+	dispose();
+	const expires=Date.now()+ttl;
+	globalThis[KEY]={
+		closing:()=>Date.now()<=expires,
+		pulse:()=>receipt,
+		saved(number){if (receipt.dirty===number) receipt.dirty=0;},
+		dispose(){if(globalThis[KEY]===this) delete globalThis[KEY];}
+	};
 }
 function dispose() {
+	if (!alive) return;
 	alive=false;
 	desk?.close();
+	localUI?.dispose?.();
+	design?.dispose?.();
 	clearNotice();
 	hideHover();
 	document.removeEventListener('pointerdown',outside,true);
@@ -937,7 +985,7 @@ function spark(parent,values,title,percent=false) {
 	for (const n of values) {
 		const item=element(row,'i');
 		item.style.height=Math.max(percent?4:2,Math.round((percent?26:20)*n/max))+'px';
-		item.title=percent?n+'%':fmt(n)+' Token';
+		item.title=percent?n+'%':tokenCount(n);
 	}
 	element(row,'span',null,(percent?values[0]+'%':fmt(values[0]))+' → '+(percent?values.at(-1)+'%':fmt(values.at(-1))));
 }
@@ -949,16 +997,26 @@ function drawUsage() {
 	usageScope.textContent=({all:tr('响应 · 本轮 · 会话'),last:tr('最近响应'),turn:tr('本轮'),thread:tr('会话')})[prefs.scope];
 	trend.hidden=true;
 	if (tableWrap.hidden) return;
-	const cells=[tr('范围'),tr('输入'),tr('缓存'),tr('未缓存'),tr('输出'),tr('其中推理'),tr('合计')];
+	const headers=[tr('范围'),tr('输入'),tr('缓存'),tr('未缓存'),tr('输出'),tr('其中推理'),tr('合计')];
+	function row(values,heading=false) {
+		const line=element(grid,'div');
+		line.setAttribute('role','row');
+		for (const [index,v] of values.entries()) {
+			const cell=element(line,'span',null,v);
+			cell.setAttribute('role',heading?'columnheader':index?'cell':'rowheader');
+			cell.title=v;
+			if (!heading && index) {
+				cell.dataset.caption=headers[index];
+				// The compact visual caption repeats the accessible column header.
+				cell.setAttribute('aria-label',v);
+			}
+		}
+	}
+	row(headers,true);
 	for (const [key,name] of [['last',tr('响应')],['turn',tr('本轮')],['thread',tr('会话')]]) {
 		if (prefs.scope!=='all' && prefs.scope!==key) continue;
 		const u=value[key];
-		cells.push(name,...[u?.input,u?.cached,u?.nonCached,u?.output,u?.reasoning,u?.total].map(fmt));
-	}
-	for (const [index,v] of cells.entries()) {
-		const cell=element(grid,'span',null,v);
-		cell.title=v;
-		if (index>=7 && index%7) cell.dataset.caption=cells[index%7];
+		row([name,...[u?.input,u?.cached,u?.nonCached,u?.output,u?.reasoning,u?.total].map(fmt)]);
 	}
 	const recent=value.recentResponses || [];
 	if (recent.length>1) {
@@ -972,13 +1030,13 @@ const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能
 function speedLines(sample) {
 	if (!sample) return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
 	return [tr('上轮均速  ')+rate(sample.rate)+' tok/s',
-		tr('输出 ')+fmt(sample.output)+' Token'+(sample.reasoning==null?'':tr('（其中推理 ')+fmt(sample.reasoning)+tr('）')),
+		tr('输出 ')+tokenCount(sample.output)+(sample.reasoning==null?'':tr('（其中推理 ')+fmt(sample.reasoning)+tr('）')),
 		tr('整轮 ')+elapsed(sample.durationMs)+(sample.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(sample.firstTokenMs)),
 		(sample.model==='多模型'?tr('多模型'):sample.model || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
 }
 function currentLines(p) {
 	return [tr('本轮动态均速（估）  ')+rate(p.rate)+' tok/s',
-		tr('输出 ')+fmt(p.output)+' Token'+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
+		tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
 		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
 		(p.model==='多模型'?tr('多模型'):p.model || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
@@ -994,7 +1052,7 @@ function drawSpeed() {
 	const caption=main?(live?'≈':'')+rate(main.rate)+' tok/s':'—';
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
 	const lines=historical?[title+' '+caption,h.model+' · '+fmt(h.count)+tr(' 个样本'),
-		fmt(h.output)+tr(' 输出 Token / ')+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
+		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
 	speedButton.classList.toggle('estimating',!!live);
 	speedLabel.textContent=measureText.textContent=caption;
@@ -1063,7 +1121,7 @@ function draw() {
 	else if (setting) title='DexGraft';
 	else if (!prefs.enabled) title=tr('DexGraft · 已关闭');
 	else if (!id) title=session.sessionState==='waiting'?tr('DexGraft · 等待会话创建'):tr('DexGraft · 会话未识别');
-	else if (!prefs.context) title=prefs.usage && value?.thread?tr('会话 ')+fmt(value.thread.total)+' Token':'DexGraft';
+	else if (!prefs.context) title=prefs.usage && value?.thread?tr('会话 ')+tokenCount(value.thread.total):'DexGraft';
 	else if (!value) title=tr('DexGraft · 暂无数据');
 	else if (!ctx) title=tr('上下文不可用');
 	else {
@@ -1076,7 +1134,7 @@ function draw() {
 	summary.textContent=ctx?tr('上下文 · ')+(known?ctx.percent+'% · ':'')+fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+(value.paired?'':tr(' · 快照')):title;
 	remaining.hidden=!ctx || !overview;
 	remaining.textContent=ctx?[
-		tr('剩余 ')+(ctx.capacity?fmt(Math.max(0,ctx.capacity-ctx.tokens))+' Token':'—'),
+		tr('剩余 ')+(ctx.capacity?tokenCount(Math.max(0,ctx.capacity-ctx.tokens)):'—'),
 		ctx.delta==null?'':tr('较上次 ')+(ctx.delta>0?'+':'')+fmt(ctx.delta)
 	].filter(Boolean).join('  ·  '):'';
 	const model=[value?.model,value?.effort].filter(Boolean).join(' / ');
@@ -1087,7 +1145,7 @@ function draw() {
 	if (!overview) details.textContent=view==='speed'?tr('输出速度'):view==='stats'?tr('当前会话'):tr('账号额度');
 	const description=[];
 	if (ctx) description.push(tr('上下文 ')+fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+' · '+stamp(ctx.at),remaining.textContent);
-	if (prefs.usage && value?.thread) description.push(tr('会话 ')+fmt(value.thread.total)+tr(' Token · 未缓存 ')+fmt(value.thread.nonCached));
+	if (prefs.usage && value?.thread) description.push(tr('会话 ')+tokenCount(value.thread.total)+tr(' · 未缓存 ')+fmt(value.thread.nonCached));
 	const lines=setting?[tr('打开 DexGraft 设置')]:[summary.hidden?title:summary.textContent,model,
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
 	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
@@ -1176,7 +1234,11 @@ function sideEvent(e) {
 }
 function scheduleLayout(e) {
 	if (!alive || api.closing()) return;
-	if (e?.type==='scroll') hideSideTip();
+	if (e?.type==='scroll') {
+		if (e.composedPath().includes(host) || e.target.closest?.('[data-message-id],[data-turn-key]')) return;
+		hideSideTip();
+		return schedule();
+	}
 	if (!layoutFrame) layoutFrame=requestAnimationFrame(()=>{
 		layoutFrame=0;
 		if (!alive || api.closing() || !kind && !center?.opened()) return;
@@ -1206,7 +1268,7 @@ function reconcile() {
 		}
 		if (!next.anchor) {
 			resetDock(); clearSide();
-			if (center?.opened()) center.place();
+			if (center?.opened()) { design?.theme(); center.place(); }
 			else host.remove();
 			return;
 		}
@@ -1231,6 +1293,12 @@ function schedule() {
 }
 const api={
 	dispose, preferences:exportPrefs, revision:()=>revision, dirty:()=>dirty,epoch:()=>epoch,
+	focusEntry(){
+		if (document.activeElement===center?.button()) return 'rail';
+		if (!root.activeElement) return null;
+		if (center?.fromRail()) return 'rail';
+		return triggers.indexOf(panel.contains(root.activeElement)?center?.returnTarget()||target:root.activeElement);
+	},
 	closing:()=>command==='safe' || command==='remove',
 	observations:()=>({...seen}),cycles:()=>cycles,compactCycles:()=>compactUI?.cycles,
 	saved(number,ok) {
@@ -1292,17 +1360,27 @@ globalThis[KEY]=api;
 try {
 	observer=new MutationObserver(records=>{
 		const touched=new Set();
-		for (const r of records) if (r.attributeName===pinKey || r.attributeName===sideKey) {
-			if (touched.has(r.target)) editorNode=null;
-			touched.add(r.target);
+		for (const {target,attributeName:attr} of records) {
+			// The thread ID can be stable on each sidebar row while the active
+			// selection moves twice. Ignore selection widgets inside chat content.
+			if (attr!==pinKey && attr!==sideKey &&
+				!((attr==='aria-current' || attr==='aria-selected') && target.hasAttribute(sideKey) &&
+					!target.closest('[contenteditable],[data-message-id],[data-turn-key]'))) continue;
+			if (touched.has(target)) editorNode=null;
+			touched.add(target);
 		}
 		let later=false;
 		for (const e of records) {
-			if (e.attributeName==='style' || e.attributeName==='class') {
-				if (!e.target.contains(editorNode||null) && !e.target.matches(footer+','+composer)) continue;
-			} else if (!e.attributeName && (!editorNode || editorNode.isConnected)) { later=true; continue; }
-			reconcile();
-			return;
+			const node=e.target, attr=e.attributeName;
+			// Never defer identity changes, even A -> B -> A in one batch.
+			if (attr===pinKey || attr===sideKey || editorNode && !editorNode.isConnected) return reconcile();
+			if (node===host || node.closest('[data-message-id],[data-turn-key]') && !node.contains(editorNode)) continue;
+			if (attr==='style' || attr==='class') {
+				if (node.contains(editorNode) || node.matches(footer+','+composer+',body,html') ||
+					node.closest('[data-sidebar-nav-list],nav[role=navigation]')) later=true;
+			} else if (!attr) {
+				if ([...e.addedNodes,...e.removedNodes].some(n=>n!==host && n!==center?.button())) later=true;
+			} else return reconcile();
 		}
 		if (later) schedule();
 	});
@@ -1332,6 +1410,10 @@ try {
 	},2000);
 	reconcile();
 	if (options.resume) design?.privacy?.resume(options.resume);
+	else if (restoreEntry==='rail' || Number.isInteger(restoreEntry) && restoreEntry>=0) {
+		const button=restoreEntry==='rail'?center?.button():triggers[restoreEntry];
+		(visible(button)?button:triggers.find(visible))?.focus({preventScroll:true});
+	}
 	return alive;
 } catch { dispose(); return false; }
 })

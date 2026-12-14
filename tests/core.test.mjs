@@ -143,7 +143,6 @@ test('four archival insertion points remain parseable, the panel has no task or 
   const combined=await readWidget();
   for(const name of ['TASKS','INSIGHTS','COMPACTION','MODEL_CACHE']) assert.equal(raw.split('/* '+name+'_UI */').length,2);
   for(const text of [combined,raw,panel]) for(const end of ['\n','\r\n']) new Script(text.replace(/\r?\n/g,end));
-  assert(raw.replace(/\r?\n/g,'\r\n').length<=64000);
   assert.equal(combined.split(panel).length,2);
   assert.doesNotMatch(combined,/createTasks\(|setupTasks\(|createSessions\(|taskMemory|taskAction|taskRemovals|pt-task-notice/);
   assert.equal(IsolatedWidget.prototype.updateTasks,undefined);
@@ -178,7 +177,7 @@ test('a stale task-only pulse cannot activate a reader, reload and rejected prim
   const dir=await mkdtemp(join(tmpdir(),'pt-single-'));
   const src=join(dir,'src'),run=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const logs=join(sessions,'2026','02','01');
-  const names=['runner','privacy','quota-reader','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','settings','telemetry','rollout','sidebar','compaction','speed','insights',
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','settings','telemetry','rollout','sidebar','compaction','speed','insights',
     'local-stats','model-cache'].map(name=>name+'.mjs');
   const file=join(logs,'rollout-test-'+A+'.jsonl');
   t.after(async()=>{
@@ -223,7 +222,7 @@ test('a stale task-only pulse cannot activate a reader, reload and rejected prim
   assert.equal(report.tasksSeen,undefined);
   assert.doesNotMatch(await readFile(join(run,'status.json'),'utf8'),/11111111|22222222|taskAction|tasksSeen/);
 });
-test('panel assets are bounded, isolated from the host theme and compatible with legacy style budgets',async()=>{
+test('panel assets are isolated from the host theme and retired visual elements',async()=>{
   const {readAssets}=await import('../src/bridge.mjs');
   const {readFile}=await import('node:fs/promises');
   const {file,css,panelCss}=await readAssets();
@@ -231,11 +230,8 @@ test('panel assets are bounded, isolated from the host theme and compatible with
   assert.equal(file.split('function createPanelUI(').length,2);
   assert.doesNotMatch(module,/document\.(querySelector|body|documentElement)|setInterval|localStorage|sessionStorage/);
   assert.doesNotMatch(panelCss,/@import|url\(|:host-context/i);
-  assert.doesNotMatch(css,/\.pt-preferences/);
-  for(const [source,limit] of [[module,24000],[panelCss,40000],[css,32000]]) {
-    assert(source.trim());
-    assert(source.replace(/\r?\n/g,'\r\n').length<=limit);
-  }
+  assert.doesNotMatch(css,/\.(?:pt-preferences|pt-readout|pt-speeds|speed-stats|turn-speed|speed-graph|mc-menu|mc-hero)\b/);
+  for(const source of [module,panelCss,css]) assert(source.trim());
 });
 
 test('Windows preflight checks identity, capabilities and CLI provenance independently of version',
@@ -370,12 +366,79 @@ test('bridge only exposes safe numerical tool counts, confirmed cache changes an
   assert.equal(data[0],45);assert.equal(data[2],8);assert.equal(data[1].rows[0].count,5);
   assert(!JSON.stringify(data).includes('PRIVATE'));
 });
+test('bridge projects live quota, usage and context down to bounded display fields',async()=>{
+  const w=new IsolatedWidget(null), extra={body:'PRIVATE'};
+  let data;
+  w.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE/);
+    data=JSON.parse('['+expr.split('?.update(')[1].slice(0,-1)+']')[1];
+    return true;
+  };
+  const at='2026-12-12T02:00:40Z', expected=usage(number(1)), contaminated={...extra,...expected};
+  const window={...extra,name:'primary',minutes:60,remainingPct:75,usedPct:25,resetsAt:at,
+    history:[extra,...Array(15).fill(25)],observed:[extra,...Array(15).fill(at)]};
+  const group={...extra,id:'codex',at,plan:'plus',windows:[window]};
+  await w.update(A,{...extra,model:extra,effort:extra,asOf:extra,paired:extra,
+    context:{...extra,at,capacity:30,tokens:10,delta:-5,quality:'paired'},
+    last:contaminated,turn:contaminated,thread:contaminated,recentResponses:Array(15).fill({...contaminated,at}),
+    speed:{latest:{at,output:extra,model:'多模型'},current:{model:extra},points:[{rate:extra,model:'多模型'}]},
+    compaction:{count:extra,events:[{...extra,before:{tokens:extra},after:{at:extra},delta:extra}]},
+    windows:[group]});
+  assert.deepEqual([data.speed.latest.model,data.speed.points[0].model],['多模型','多模型']);
+  assert.equal(data.context.delta,-5);
+  for (const key of ['last','turn','thread']) assert.deepEqual(data[key],expected);
+  assert.equal(data.recentResponses.length,12);
+  assert.deepEqual(data.recentResponses[0],{at,input:8,cached:5,total:10});
+  assert.deepEqual(data.windows[0].windows[0].observed,Array(12).fill(at));
+  assert.deepEqual(data.windows[0].windows[0].history,Array(12).fill(25));
+  await w.update(A,{windows:[group],context:extra,thread:contaminated},{...defaults,quota:false,context:false,usage:false});
+  for (const key of ['windows','context','thread','recentResponses']) assert(!Object.hasOwn(data,key));
+});
+test('bridge separates local quota history and manual results, including nested points and failures',async()=>{
+  const w=new IsolatedWidget(null),extra={path:'PRIVATE'};
+  let report;
+  w.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE/);
+    const [ticket,r,epoch]=JSON.parse('['+expr.split('?.quotaReport(')[1].slice(0,-1)+']');
+    assert.deepEqual([ticket,epoch],[2,4]);
+    report=r;
+    return true;
+  };
+  const at='2026-12-12T02:00:40Z',resetsAt='2026-12-12T03:00:40Z';
+  const point={...extra,at,remainingPct:50},points=Array(325).fill(point);
+  const cycle={...extra,resetsAt,points};
+  const series={...cycle,id:'codex',plan:'plus',name:'secondary',minutes:10080,previous:Array(4).fill(cycle)};
+  const local={...extra,kind:'local',manual:extra,groups:extra,data:{...extra,files:2,limited:true,series:Array(9).fill(series)}};
+  assert(await w.quotaReport(2,local,4));
+  assert.deepEqual(Object.keys(report).sort(),['data','kind']);
+  assert.equal(report.data.series.length,8);
+  const first=report.data.series[0];
+  assert.deepEqual([first.id,first.plan,first.name,first.minutes,first.resetsAt],['codex','plus','secondary',10080,resetsAt]);
+  assert.equal(first.points.length,320);
+  assert.equal(first.previous.length,3);
+  assert.equal(first.previous[0].points.length,320);
+  assert.deepEqual(first.previous[0].points[0],{at,remainingPct:50});
+  const window={...extra,resetsAt,name:'primary',minutes:300,remainingPct:75,usedPct:25};
+  const group={...extra,at,plan:'pro',id:'codex',blocked:true,windows:[window]};
+  const online={...extra,kind:'online',manual:3,data:extra,groups:[group]};
+  assert(await w.quotaReport(2,online,4));
+  assert.deepEqual(report,{kind:'online',manual:3,groups:[{id:'codex',at,plan:'pro',blocked:true,windows:[
+    {resetsAt,name:'primary',minutes:300,remainingPct:75,usedPct:25}]}]});
+  for (const error of ['QUOTA_TIMEOUT','PRIVATE']) {
+    assert(await w.quotaReport(2,{...online,error},4));
+    assert.deepEqual(report,{kind:'online',manual:3,error:error==='PRIVATE'?'QUOTA_UNAVAILABLE':error});
+  }
+  assert(await w.quotaReport(2,{...local,error:'PRIVATE'},4));
+  assert.deepEqual(report,{kind:'local',error:'QUOTA_HISTORY'});
+  assert.equal(await w.quotaReport(2,{kind:'PRIVATE'},4),false);
+  assert.equal(await w.quotaReport(2,{...online,manual:extra},4),false);
+});
 test('device overview without a composer reuses the scan across periods, rejects stale work and refreshes from disk',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-hub-run-'));
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const at=new Date(), pad=n=>String(n).padStart(2,'0');
   const y=join(sessions,String(at.getFullYear())),m=join(y,pad(1+at.getMonth())),day=join(m,pad(at.getDate()));
-  const modules=['runner','privacy','quota-reader','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
+  const modules=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
   const file=join(day,'rollout-test-'+B+'.jsonl');
   t.after(async()=>{
     for(const path of [...modules.map(s=>join(src,s+'.mjs')),file,join(rt,'overview-cache.json'),join(rt,'status.json'),join(rt,'privacy.json')])
@@ -415,7 +478,7 @@ test('device overview without a composer reuses the scan across periods, rejects
 test('watch joins only selected descendants, projects independent prices and rebinds safely',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-agent-watch-'));
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions'),logs=join(sessions,'2025','02','01');
-  const names=['runner','privacy','quota-reader','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
   const paths=[];
   t.after(async()=>{
     for (const file of paths.concat([join(rt,'status.json'),join(rt,'overview-cache.json'),join(rt,'privacy.json')]))

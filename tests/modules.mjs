@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {delay} from '../src/bridge.mjs';
+import {defaults} from '../src/settings.mjs';
 
 export async function checkModules({widget,conn,page,clickControl:click,ok,resize,snap,root,q,main,ids,app,move,inspectSpeed}) {
   const module=name=>click('[data-module="'+name+'"]');
@@ -111,13 +112,13 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(await visible('[name=lowAlert]'));
   await module('display');
   const displayBefore=await status();
-  assert.equal(displayBefore.settings.currency,'CNY');
+  assert.equal(displayBefore.settings.currency,defaults.currency);
   assert.equal(displayBefore.settings.priceUpdates,true);
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'美元'});
   assert(await visible('[name=currency]') && !await visible('[name=priceUpdates]'));
-  await choose('currency');
-  assert.equal((await status()).settings.currency,'USD');
+  await choose('currency',defaults.currency==='CNY');
+  assert.equal((await status()).settings.currency,defaults.currency==='CNY'?'USD':'CNY');
   await click('.pt-search-clear');
   await conn.send('Input.insertText',{text:'汇率'});
   assert(!await visible('[name=currency]') && await visible('[name=priceUpdates]'));
@@ -127,10 +128,10 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.pt-search-clear');
   await module('config');
   await restoreModule('localStats');
-  assert.equal((await status()).settings.currency,'CNY');
+  assert.equal((await status()).settings.currency,defaults.currency);
   assert.equal((await status()).settings.priceUpdates,true);
   await module('display');
-  ok('search, switch to USD, turn off price updates and reset pricing preferences without losing the session');
+  ok('search, switch currency, turn off price updates and reset pricing preferences without losing the session');
   assert(!await visible('[name=position]'));
   await click('.pt-advanced summary');
   assert(await visible('[name=position]'));

@@ -7,14 +7,43 @@ using System.Diagnostics;
 using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 namespace Powertools {
 static partial class App {
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexPowertools";
  static readonly string[] Prefs={"settings.json","model-cache.json","insights.json","tasks.json","appearance.json","pricing-options.json","quota-options.json","overview-options.json","agent-options.json"};
+ // FindFirstFileW returns the tag of the link itself in WIN32_FIND_DATAW.dwReserved0.
+ [StructLayout(LayoutKind.Explicit,Size=592)]
+ struct FindData {
+   [FieldOffset(0)] public FileAttributes Attributes;
+   [FieldOffset(36)] public uint ReparseTag;
+ }
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+ static extern IntPtr FindFirstFile(string path,out FindData data);
+ [DllImport("kernel32.dll")]
+ static extern bool FindClose(IntPtr search);
+ static bool CloudDirectory(FindData data){
+   const FileAttributes required=FileAttributes.Directory|FileAttributes.ReparsePoint;
+   // MS-FSCC IO_REPARSE_TAG_CLOUD through _F. No other 0x9000xxxx tag qualifies.
+   return (data.Attributes&required)==required&&(data.ReparseTag&0xffff0fffu)==0x9000001au;
+ }
  static void Guard(string path){
-   for(var d=new DirectoryInfo(path);d!=null;d=d.Parent)if(d.Exists)Plain(d.FullName);
+   var ancestors=new Stack<string>();
+   for(var d=new DirectoryInfo(path);d!=null;d=d.Parent)ancestors.Push(d.FullName);
+   foreach(string name in ancestors){
+     FileAttributes attrs;
+     try{attrs=File.GetAttributes(name);}
+     catch(FileNotFoundException){continue;}
+     catch(DirectoryNotFoundException){continue;}
+     if((attrs&FileAttributes.ReparsePoint)==0)continue;
+     FindData data;
+     IntPtr search=FindFirstFile(name,out data);
+     if(search==new IntPtr(-1))throw new Exception("UNSAFE_DIRECTORY");
+     try{if(!CloudDirectory(data))throw new Exception("UNSAFE_DIRECTORY");}
+     finally{FindClose(search);}
+   }
  }
  static bool HasSwitchEvidence(){
    foreach(var suffix in new[]{"-switch-recovery-v1","-switch-v2.preparing","-switch-v2.pending","-switch-v2.committed","-switch-v2.reverting","-switch-v2.reverted"}){
@@ -66,7 +95,7 @@ static partial class App {
    "LICENSE","THIRD_PARTY_NOTICES.md","PRIVACY.md"};
  // Only an in-place upgrade between compatible builds carries privacy choices.
  // A general preference import must never import these two files.
- static readonly string[] Cache={"overview-cache.json","price-book.json","price-fx.json","privacy.json","privacy.initialized","status.json","SAFE","RELOAD","active.lock"};
+ static readonly string[] Cache={"overview-cache.json","price-book.json","price-fx.json","privacy.json","privacy.initialized","status.json","switch-error.json","SAFE","RELOAD","active.lock"};
  static bool Match(string text,string rule){return System.Text.RegularExpressions.Regex.IsMatch(text,@"\A(?:"+rule+@")\z");}
  static void Acquire(Mutex mutex){
    try{if(!mutex.WaitOne(0))throw new Exception("MANAGER_BUSY");}
@@ -76,6 +105,7 @@ static partial class App {
    if(name=="online")return directory;
    if(name.StartsWith("online/")){
      if(!directory&&Match(name,@"online/(?:[0-9a-f-]{36}\.pkg|worker-[a-f0-9]{64}\.exe)"))return true;
+     if(!directory&&Match(name,@"online/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.pkg\.tmp"))return true;
      var path=name.Split('/');
      if(path.Length<2||!Match(path[1],@"(?:backup|next)-[0-9a-f-]{36}"))return false;
      if(path.Length==2)return directory;
@@ -93,14 +123,17 @@ static partial class App {
    }
    return Match(name,@"runtime/node\.exe|bootstrap/(?:controller|version-store)\.mjs|licenses/Node-LICENSE\.txt|backups/links/(?:state\.json|[A-Fa-f0-9]{64}\.bin)|(?:versions/\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?|staging/update-[a-zA-Z0-9_-]{6})/src/[A-Za-z0-9_-]+\.(?:mjs|js|cmd|ps1|css)");
  }
- static void Inventory(string dir,string prefix,bool exclusive,string holder=null){
+ static void Inventory(string dir,string prefix,bool exclusive,string holder=null,bool beforeRestore=false){
    Plain(dir);
    foreach(string path in Directory.GetFileSystemEntries(dir)){
      Plain(path);
      bool folder=Directory.Exists(path);
      string name=prefix+Path.GetFileName(path);
+     // Only the preflight may defer a regular commit marker to the exclusive
+     // shortcut restore. All subsequent checks still require its absence.
+     if(beforeRestore&&!folder&&name=="backups/links/commit.lock")continue;
      if(!Owned(name,folder)&&!(holder!=null&&(folder?name=="lifecycle.lock":name=="lifecycle.lock/"+holder)))throw new Exception("UNEXPECTED_FILES");
-     if(folder)Inventory(path,name+"/",exclusive,holder);
+     if(folder)Inventory(path,name+"/",exclusive,holder,beforeRestore);
      else if(exclusive){
        if((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0)throw new Exception("MANAGER_BUSY");
        try{using(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None)){}}
@@ -153,7 +186,7 @@ static partial class App {
      throw;
    }
  }
- public static string Install(bool reuse,bool login,string legacy){
+ public static Dictionary<string,object> Install(bool reuse,bool login,string legacy){
    var parent=Path.GetDirectoryName(Target);Guard(Target);
    string stage=Path.Combine(parent,"CodexPowertools-setup-"+Guid.NewGuid().ToString("N"));
    string preserved=Target+"-retained-v1";
@@ -189,9 +222,9 @@ static partial class App {
        Register();
        if(prior){
          try{CheckRetained(preserved);DeleteOwnedTree(preserved,parent);}
-         catch{return T("安装完成。原偏好备份仍保存在 CodexPowertools-retained-v1。","Installed. The original backup remains in CodexPowertools-retained-v1.");}
+         catch{return new Dictionary<string,object>{{"retained",true}};}
        }
-       return String.Format(T("安装完成    ·    导入 {0} 项    ·    沿用 {1} 个图标","Installed    ·    Preferences imported: {0}    ·    Shortcuts reused: {1}"),imported,result.Get("adapted"));
+       return new Dictionary<string,object>{{"imported",imported},{"adapted",result.Get("adapted")}};
      }catch{
        if(moved){
          if(links||Directory.Exists(Path.Combine(Target,"backups","links")))Call(Target,"restore");
@@ -215,32 +248,40 @@ static partial class App {
      if(!Match(token,"[a-f0-9]{32}")||File.ReadAllText(pending)!=token)throw new Exception("UNKNOWN_INSTALL");
    }
  }
+ static string CleanupPath(string token){return Target+"-uninstall-"+token+".exe";}
+ static string FinishArgs(string owner,bool purge,string token){
+   return "--finish "+owner+(purge?" purge ":" keep ")+token+(English?" en":" zh-CN");
+ }
  public static void Remove(bool purge){
    if(!Same(Here,Target))throw new Exception("UNKNOWN_INSTALL");
    if(HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
    CheckIdentity(Target,null);
-   if(!File.Exists(Path.Combine(Target,"backups","links","pending.json"))&&!File.Exists(Path.Combine(Target,"boot.pid"))&&!Directory.Exists(Path.Combine(Target,"lifecycle.lock")))Inventory(Target,"",false);
+   if(!File.Exists(Path.Combine(Target,"backups","links","pending.json"))&&!File.Exists(Path.Combine(Target,"boot.pid"))&&!Directory.Exists(Path.Combine(Target,"lifecycle.lock")))Inventory(Target,"",false,beforeRestore:true);
    var token=Guid.NewGuid().ToString("N");
-   string tmp=Path.Combine(Path.GetTempPath(),"CodexPowertools-uninstall-"+token);
-   Guard(tmp);Directory.CreateDirectory(tmp);Guard(tmp);
-   string copy=Path.Combine(tmp,"Cleanup.exe");bool requested=false;
+   // A retry can outlive TEMP. Never put an uninstall command in a shared
+   // temporary directory or leave it pointing at a detached Maintenance.exe.
+   string copy=CleanupPath(token);bool requested=false,created=false;
    try{
-     File.Copy(Me,copy,false);
-     if(Hash(copy)!=Hash(Me))throw new Exception("INTEGRITY");
-     Call(Target,"uninstall",token);requested=true;
-     CheckIdentity(Target,token);
-     Inventory(Target,"",false);
-     Open(copy,"--finish "+Process.GetCurrentProcess().Id+(purge?" purge ":" keep ")+token+(English?" en":" zh-CN"));
-   }catch{
-     if(requested){
+     File.Copy(Me,copy,false);created=true;
+     Plain(copy);
+     using(File.OpenRead(copy)){
+       if(Hash(copy)!=Hash(Me))throw new Exception("INTEGRITY");
+       Call(Target,"uninstall",token);requested=true;
        CheckIdentity(Target,token);
-       File.Delete(Path.Combine(Target,"uninstall.pending"));
+       Inventory(Target,"",false);
+       Open(copy,FinishArgs(Process.GetCurrentProcess().Id.ToString(),purge,token));
      }
-     File.Delete(copy);Directory.Delete(tmp,false);
+   }catch{
+     try{
+       if(requested){
+         CheckIdentity(Target,token);
+         File.Delete(Path.Combine(Target,"uninstall.pending"));
+       }
+     }finally{if(created)File.Delete(copy);}
      throw;
    }
  }
- static void Clean(string dir,bool purge,string token){
+ static void Clean(string dir,bool purge,string token,Action registerRetry=null){
    CheckIdentity(dir,token);
    string parent=Path.GetDirectoryName(dir),retired=dir+"-removing-"+token;
    if(Directory.Exists(retired))throw new Exception("INSTALL_CONFLICT");
@@ -253,37 +294,145 @@ static partial class App {
    try{
      Inventory(retired,"",true);
      if(!purge)CopyPrefs(retired,dir);
+     if(registerRetry!=null)registerRetry();
    }catch{
      if(Directory.Exists(dir)){CheckRetained(dir);DeleteOwnedTree(dir,parent);}
      Directory.Move(retired,dir);throw;
    }
-   try{DeleteOwnedTree(retired,parent);}
-   catch{throw new Exception("CLEANUP_RETRY");}
+   DeleteRetired(dir,token);
  }
- static void Finish(string parent,bool purge,string token){
-   int id;if(!int.TryParse(parent,out id)||id<=0||Same(Here,Target))throw new Exception("UNKNOWN_INSTALL");
-   if(!Match(token,"[a-f0-9]{32}")||!Same(Path.GetDirectoryName(Here),Path.GetTempPath())||
-     Path.GetFileName(Here)!="CodexPowertools-uninstall-"+token||Path.GetFileName(Me)!="Cleanup.exe")throw new Exception("UNKNOWN_INSTALL");
-   Guard(Here);
-   try{using(var p=Process.GetProcessById(id)){if(!p.WaitForExit(20000))throw new Exception("MANAGER_BUSY");}}catch(ArgumentException){}
-   using(var mutex=new Mutex(false,@"Local\CodexPowertools-Setup-v1")){
-     Acquire(mutex);
-     try{
-       if(HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
-       CheckIdentity(Target,token);
-       if(Hash(Me)!=Hash(Path.Combine(Target,"Maintenance.exe")))throw new Exception("UNKNOWN_INSTALL");
-       using(var k=Registry.CurrentUser.OpenSubKey(Key)){
-         if(k!=null&&!Same((string)k.GetValue("InstallLocation",""),Target))throw new Exception("INSTALL_CONFLICT");
-       }
-       try{Clean(Target,purge,token);}
-       catch(Exception e){
-         if(e.Message=="CLEANUP_RETRY")Registry.CurrentUser.DeleteSubKey(Key,false);
+ // The token is removed last. A retry may find a partially deleted tree,
+ // an empty directory or no directory at all after a registry failure.
+ static void DeleteRetired(string dir,string token){
+   string retired=dir+"-removing-"+token,marker=Path.Combine(retired,"uninstall.pending");
+   Guard(retired);
+   try{Plain(retired);}catch(DirectoryNotFoundException){return;}catch(FileNotFoundException){return;}
+   Inventory(retired,"",true);
+   if(Directory.GetFileSystemEntries(retired).Length!=0){
+     Plain(marker);
+     if(new FileInfo(marker).Length!=32||File.ReadAllText(marker)!=token)throw new Exception("UNKNOWN_INSTALL");
+     foreach(var path in Directory.GetFileSystemEntries(retired)){
+       if(Same(path,marker))continue;
+       Plain(path);
+       if(Directory.Exists(path))DeleteOwnedTree(path,retired);
+       else File.Delete(path);
+     }
+     File.Delete(marker);
+   }
+   Directory.Delete(retired,false);
+ }
+ static void CleanupRegistration(string expected,string next=null){
+   using(var k=Registry.CurrentUser.OpenSubKey(Key,next!=null)){
+     if(k==null||k.SubKeyCount!=0||k.ValueCount!=7||
+        !Object.Equals(k.GetValue("InstallLocation",null),Target)||
+        !Object.Equals(k.GetValue("ModifyPath",null),Quote(Path.Combine(Target,"Maintenance.exe")))||
+        !Object.Equals(k.GetValue("DisplayName",null),"DexGraft")||
+        !Object.Equals(k.GetValue("DisplayVersion",null),Version)||
+        !Object.Equals(k.GetValue("DisplayIcon",null),Path.Combine(Target,"Launcher.exe"))||
+        !Object.Equals(k.GetValue("NoRepair",null),1)||
+        k.GetValueKind("UninstallString")!=RegistryValueKind.String||
+        !Object.Equals(k.GetValue("UninstallString",null),expected))throw new Exception("INSTALL_CONFLICT");
+     if(next!=null){
+       try{
+         k.SetValue("UninstallString",next);k.Flush();
+         if(!Object.Equals(k.GetValue("UninstallString",null),next))throw new Exception("INSTALL_CONFLICT");
+       }catch{
+         if(Object.Equals(k.GetValue("UninstallString",null),next))k.SetValue("UninstallString",expected);
          throw;
        }
-       Registry.CurrentUser.DeleteSubKey(Key,false);
-     }finally{mutex.ReleaseMutex();}
+     }
    }
-   MessageBox.Show(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，重装时隐私选项恢复默认。","Uninstalled. General preferences were kept. Privacy settings return to their defaults on reinstall."),"DexGraft");
+ }
+ // Remove only the verified helper image after it exits. No generated
+ // script, interpolated command text, recursive deletion or reboot task.
+ static Process StartCleanup(string digest){
+   const string script="$ErrorActionPreference='Stop';[Console]::WriteLine('ready');if([Console]::ReadLine() -ne 'done'){exit 1};"+
+     "$p=$env:DG_CLEAN_FILE;for($i=0;$i -lt 80;$i++){try{"+
+     "if([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint){exit 2};"+
+     "$f=[IO.File]::Open($p,'Open','Read','Read,Delete');try{"+
+     "$h=[Security.Cryptography.SHA256]::Create();try{"+
+     "if([BitConverter]::ToString($h.ComputeHash($f)).Replace('-','') -ne $env:DG_CLEAN_HASH){exit 3}"+
+     "}finally{$h.Dispose()};[IO.File]::Delete($p)}finally{$f.Dispose()};exit 0"+
+     "}catch [IO.IOException]{}catch [UnauthorizedAccessException]{};[Threading.Thread]::Sleep(125)};exit 4";
+   var system=Environment.SystemDirectory;
+   var command=new ProcessStartInfo(Path.Combine(system,@"WindowsPowerShell\v1.0\powershell.exe"),
+     "-NoProfile -NonInteractive -NoLogo -Command "+Quote(script)){
+       WorkingDirectory=system,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true};
+   command.EnvironmentVariables.Clear();
+   command.EnvironmentVariables["SystemRoot"]=Path.GetDirectoryName(system);
+   command.EnvironmentVariables["DG_CLEAN_FILE"]=Me;
+   command.EnvironmentVariables["DG_CLEAN_HASH"]=digest;
+   var child=Process.Start(command);
+   try{
+     var ready=child.StandardOutput.ReadLineAsync();
+     if(!ready.Wait(8000)||ready.Result!="ready")throw new Exception("CLEANUP_RETRY");
+     return child;
+   }catch{
+     try{if(!child.HasExited)child.Kill();}catch{}
+     child.Dispose();throw;
+   }
+ }
+ static void SignalCleanup(Process child){
+   try{using(child)using(var input=child.StandardInput)input.WriteLine("done");}
+   catch{} // A failed handoff must not mask the original result.
+ }
+ static void Finish(string parent,bool purge,string token){
+   if(!Match(token,"[a-f0-9]{32}")||!Same(Me,CleanupPath(token)))throw new Exception("UNKNOWN_INSTALL");
+   Guard(Here);Plain(Me);
+   string hash=Hash(Me),retry="retry-"+hash;
+   string original=Quote(Path.Combine(Target,"Maintenance.exe"))+" --uninstall";
+   string resume=Quote(Me)+" "+FinishArgs(retry,purge,token);
+   bool continuing=parent==retry,registered=continuing,done=false,owned=false;
+   Process release=null;
+   try{
+     if(!continuing){
+       int id;if(!int.TryParse(parent,out id)||id<=0)throw new Exception("UNKNOWN_INSTALL");
+       CheckIdentity(Target,token);
+       if(hash!=Hash(Path.Combine(Target,"Maintenance.exe")))throw new Exception("UNKNOWN_INSTALL");
+       owned=true;
+       try{using(var p=Process.GetProcessById(id)){if(!p.WaitForExit(20000))throw new Exception("MANAGER_BUSY");}}catch(ArgumentException){}
+     }
+     using(var mutex=new Mutex(false,@"Local\CodexPowertools-Setup-v1")){
+       Acquire(mutex);
+       try{
+         if(HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
+         if(continuing){
+           CleanupRegistration(resume);
+           if(Directory.Exists(Target))CheckRetained(Target);
+           DeleteRetired(Target,token);
+         }else{
+           CheckIdentity(Target,token);
+           if(hash!=Hash(Path.Combine(Target,"Maintenance.exe")))throw new Exception("UNKNOWN_INSTALL");
+           CleanupRegistration(original);
+           Clean(Target,purge,token,delegate{CleanupRegistration(original,resume);registered=true;});
+         }
+         CleanupRegistration(resume);
+         release=StartCleanup(hash);
+         CleanupRegistration(resume);
+         Registry.CurrentUser.DeleteSubKey(Key,false);
+         done=true;
+       }finally{mutex.ReleaseMutex();}
+     }
+     MessageBox.Show(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，重装时隐私选项恢复默认。","Uninstalled. General preferences were kept. Privacy settings return to their defaults on reinstall."),"DexGraft");
+   }catch{
+     if(registered&&!done)throw new Exception("CLEANUP_RETRY");
+     throw;
+   }finally{
+     // An early timeout or a failed detach leaves Maintenance in place. Never
+     // discard a registered retry helper, even if a registry write threw.
+     try{
+       if(owned&&!registered){
+         CleanupRegistration(original);
+         release=StartCleanup(hash);
+       }
+       if(release!=null){
+         // The caller can still display an error dialog after Finish throws.
+         // Start bounded delete retries only when that dialog is closed.
+         if(done||!registered)AppDomain.CurrentDomain.ProcessExit+=delegate{SignalCleanup(release);};
+         else using(release)release.StandardInput.Close();
+       }
+     }catch{} // Preserve the original outcome if the helper is unavailable.
+   }
  }
  // Use only disposable fixtures underneath a freshly extracted test installation.
  internal static void DryRun(string path){

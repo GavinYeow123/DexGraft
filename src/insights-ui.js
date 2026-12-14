@@ -18,7 +18,7 @@ function speedTrend(parent,points,dynamic,main) {
   const card=element(parent,'div','pt-spark-card');
   const head=element(card,'div','pt-spark-head');
   const title=element(head,'span'),meta=element(head,'span');
-  const box=element(card,'div',dynamic?'turn-chart':'pt-sample-chart');
+  const plot=element(card,'div','pt-speed-plot');
   const legend=element(card,'div','pt-spark-legend');
   const blue=element(legend,'span');
   const note=element(card,'div','pt-speed-note');
@@ -42,9 +42,19 @@ function speedTrend(parent,points,dynamic,main) {
   const sum=k=>good.reduce((a,p)=>a+p[k],0);
   // Each live point includes earlier reports so averaging them would double count.
   const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
-  const rates=good.map(p=>p.rate),lo=Math.min(...rates)*.72,hi=Math.max(...rates)*1.15;
+  // Keep labels outside the stretched SVG; both scales share an 8px inset.
+  const peak=Math.max(...good.map(p=>p.rate));
+  const axis=(top,bottom)=>{
+    const ticks=element(plot,'div','pt-speed-axis');
+    ticks.setAttribute('aria-hidden','true');
+    element(ticks,'span',null,top);
+    element(ticks,'span',null,bottom);
+  };
+  axis(peak>=100000?peak.toExponential(1):rate(peak),'0');
+  const box=element(plot,'div',dynamic?'turn-chart':'pt-sample-chart');
+  if(cache)axis('100%','0%');
   const W=280,H=72,X=i=>6+i*(W-12)/(points.length-1);
-  const Y=n=>H-8-(H-16)*(n-lo)/(hi-lo);
+  const Y=fraction=>H-8-(H-16)*fraction;
   const add=(parent,tag,attrs)=>{
     const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
     for(const [key,v] of Object.entries(attrs)) node.setAttribute(key,v);
@@ -53,11 +63,11 @@ function speedTrend(parent,points,dynamic,main) {
   const svg=add(box,'svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'none','aria-hidden':true});
   const gradient=add(add(svg,'defs',{}),'linearGradient',{id:'pt-speed-fill',x1:0,x2:0,y1:0,y2:1});
   for(const [offset,a] of [[0,.24],[1,0]]) add(gradient,'stop',{offset,'stop-color':'var(--pt-s)','stop-opacity':a});
-  const guide=add(svg,'line',{x1:6,x2:W-6,y1:Y(mean),y2:Y(mean),stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
+  const guide=add(svg,'line',{x1:6,x2:W-6,y1:Y(mean/peak),y2:Y(mean/peak),stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
   const baseline=(dynamic?tr('本轮累计均速 '):tr('图内加权均速 '))+rate(mean)+' tok/s';
   add(guide,'title',{}).textContent=baseline;
   const strokes=['var(--pt-s)','var(--pt-c)'];
-  const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate):null,hit(p)==null?null:8+(1-hit(p))*(H-16)]);
+  const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
   const markers=[];
   for(let n=1;n<=(cache?2:1);n++){
     const stroke=strokes[n-1],width=n===1?2.1:1.65;
@@ -113,7 +123,7 @@ function speedTrend(parent,points,dynamic,main) {
     b.dataset.point=(dynamic?'live-'+p.responses:'done-'+i)+'-'+p.at;
     b.setAttribute('aria-label',[(dynamic?tr`本轮第 ${fmt(p.responses)} 次响应`:tr('整轮'))+' · '+stamp(p.at),
       ok(p)?(dynamic?tr('估算 '):'')+rate(p.rate)+' tok/s · '+short(p):tr('未入选或缺测'),
-      hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+fmt(p.input)+tr(' Token，命中 ')+(100*hit(p)).toFixed(1)+'%',
+      hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+tokenCount(p.input)+tr('，命中 ')+(100*hit(p)).toFixed(1)+'%',
       p.toolCalls==null?'':tr`工具 ${fmt(p.toolCalls)} 次`,extraFor(p)].filter(Boolean).join(tr('，')));
     b.onfocus=b.onpointerenter=b.onclick=()=>show(i);
     b.onblur=()=>show(null);
@@ -208,7 +218,7 @@ function speedAgents(parent,open) {
     const money=usd!=null?priceText(usd,value.pricing):'—';
     if(money!=='—') speedRow(group,tr('子智能体 API 估算'),money);
     if(all && Number.isSafeInteger(main) && Number.isSafeInteger(main+total)){
-      speedRow(group,tr('含子智能体总计'),speedAmount(main+total)+' Token',fmt(main+total)+' Token').classList.add('pt-combined');
+      speedRow(group,tr('含子智能体总计'),tokenCount(main+total,speedAmount),tokenCount(main+total)).classList.add('pt-combined');
       if(money!=='—' && cost && !cost.partial)
         speedRow(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
     }
@@ -289,7 +299,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   }
   if(th){
     const group=element(hero,'div','pt-speed-usage');
-    speedRow(group,tr('主会话累计'),speedAmount(th.total)+' Token',fmt(th.total)+tr(' Token，不含子智能体。'));
+    speedRow(group,tr('主会话累计'),tokenCount(th.total,speedAmount),tokenCount(th.total)+tr('，不含子智能体。'));
     if(th.input>0 && th.cached!=null && th.cached<=th.input)
       speedRow(group,tr('会话缓存命中'),(100*th.cached/th.input).toFixed(1)+'%',fmt(th.cached)+' / '+fmt(th.input));
     const c=speedPrice();
@@ -352,7 +362,7 @@ function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
     if (s.free) barSeg.dataset.free='true';
     barSeg.style.width=Math.max(pct>0?1.2:0,pct).toFixed(2)+'%';
     barSeg.style.background=s.color;
-    barSeg.title=s.lbl+tr('：')+fmt(s.tok)+' Token ('+pct.toFixed(1)+'%)';
+    barSeg.title=s.lbl+tr('：')+tokenCount(s.tok)+' ('+pct.toFixed(1)+'%)';
     const row=element(ctxRows,'div','pt-ctx-row');
     row.dataset.seg=s.k;
     const sw=element(row,'span','pt-ctx-sw');

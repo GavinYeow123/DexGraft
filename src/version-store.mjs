@@ -2,7 +2,7 @@
 // The only executable paths are versions/<validated tag>/src/<known filename>.
 import {join,dirname,resolve,basename} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,writeFile,rename,readdir,lstat,unlink,open,rmdir} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile,rename,readdir,lstat,unlink,open,rmdir} from 'node:fs/promises';
 import {lstatSync,openSync,fstatSync,readSync,closeSync,writeFileSync,unlinkSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -30,8 +30,10 @@ export async function json(p,def){
 export async function atomic(p,obj){
  const tmp=p+'.'+randomUUID()+'.tmp';
  const fd=await open(tmp,'wx');
- try{await fd.writeFile(JSON.stringify(obj,null,2)+'\n');await fd.sync()} finally {await fd.close()}
- try{await rename(tmp,p)}catch(e){await unlink(tmp).catch(()=>{});throw e}
+ try{
+   try{await fd.writeFile(JSON.stringify(obj,null,2)+'\n');await fd.sync()} finally {await fd.close()}
+   await rename(tmp,p);
+ }catch(e){await unlink(tmp).catch(()=>{});throw e}
 }
 export function alive(pid){
  if(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647)fail('INVALID_PID');
@@ -47,6 +49,24 @@ export async function owner(file){
 const guid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const identity=s=>[s.dev,s.ino,s.birthtimeNs].join('/');
 const stamp=s=>[identity(s),s.size,s.nlink,s.ctimeNs,s.mtimeNs].join('/');
+// Bound runtime/worker verification independently of executable size. The
+// path, open handle and exact byte count must refer to the same plain file.
+export async function fileDigest(path,max=150*1024*1024){
+ const before=await lstat(path,{bigint:true});
+ if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1n||before.size>max)fail('UNSAFE_FILE');
+ const size=Number(before.size),key=stamp(before),fd=await open(path,'r');
+ try{
+   if(stamp(await fd.stat({bigint:true}))!==key)fail('INTEGRITY');
+   const hash=createHash('sha256'),buffer=Buffer.allocUnsafe(Math.min(size,256*1024));
+   for(let offset=0;offset<size;){
+     const {bytesRead}=await fd.read(buffer,0,Math.min(size-offset,buffer.length),offset);
+     if(!bytesRead)fail('INTEGRITY');
+     hash.update(buffer.subarray(0,bytesRead));offset+=bytesRead;
+   }
+   if(stamp(await fd.stat({bigint:true}))!==key||stamp(await lstat(path,{bigint:true}))!==key)fail('INTEGRITY');
+   return hash.digest('hex');
+ }finally{await fd.close()}
+}
 const stat=p=>lstatSync(p,{bigint:true,throwIfNoEntry:false});
 function parentId(file){
  const dir=stat(dirname(file));
@@ -164,7 +184,7 @@ export async function locked(home,fn){
    if(!got)fail('MANAGER_BUSY');
    mine.file=join(p,name);
    checkLease(mine.file,mine);
-   return await fn();
+   return await fn(mine);
  }finally{
    if(mine)await releaseLease(mine);
    await removeEmpty(got?p:temp);
@@ -190,7 +210,7 @@ export async function readState(home){
  return s;
 }
 export const writeState=(home,s)=>atomic(join(home,'current.json'),s);
-export async function treeHash(root,v){
+export async function treeHash(root,v,inventory){
  if(!validVersion(v))fail('INVALID_VERSION');
  await folder(root);
  const src=await folder(join(root,'src'));
@@ -201,7 +221,12 @@ export async function treeHash(root,v){
  if(files.length>300)fail('INCOMPLETE_VERSION');
  for(const f of files){
    if(!/^[a-zA-Z0-9_-]+\.(?:mjs|js|css|ps1|cmd)$/.test(f))fail('UNSAFE_FILENAME');
-   const data=await bytes(join(src,f),4*1024*1024);
+   const file=join(src,f),before=inventory&&stamp(stat(file));
+   const data=await bytes(file,4*1024*1024);
+   if(inventory){
+     if(stamp(stat(file))!==before)fail('INTEGRITY');
+     inventory.set(f,before);
+   }
    if(f==='settings.mjs' && data.toString().match(/export\s+const\s+VERSION\s*=\s*['"]([^'"]+)['"]/)?.[1]!==v) fail('VERSION_MISMATCH');
    h.update(f+'\0'+data.length+'\0').update(data);
  }
@@ -278,8 +303,94 @@ export async function selectBoot(home,s){
  }
  return s;
 }
+// Retire only a complete signed tree whose stored digest still matches.
+// Move src into a private staging slot first. On a failed state commit a
+// normal retry finds the original installation, not a half-deleted version.
+async function retireVersion(home,s,v,guard){
+ const root=await verified(home,s,v),src=join(root,'src');
+ if((await readdir(root)).length!==1)return;
+ const staging=await folder(join(home,'staging'),true);
+ const temp=await mkdtemp(join(staging,'update-')),target=join(temp,'src');
+ const files=new Map(),hashes={...s.hashes},tempId=identity(stat(temp));
+ delete hashes[v];
+ let moved=false;
+ try{
+   guard();
+   await rename(src,target);moved=true;
+   if(await treeHash(temp,v,files)!==s.hashes[v])fail('INTEGRITY');
+   guard();
+   await writeState(home,{...s,hashes});
+   s.hashes=hashes;
+ }catch(e){
+   if(moved)await rename(target,src);
+   await rmdir(temp);
+   throw e;
+ }
+ await rmdir(root);
+ // New or replaced entries are never swept up in recursive deletion.
+ const stagedId=parentId(join(target,'runner.mjs'));
+ for(const [name,key] of files){
+   const file=join(target,name);
+   if(parentId(target)!==tempId||parentId(file)!==stagedId||stamp(stat(file))!==key)fail('INTEGRITY');
+   unlinkSync(file);
+ }
+ await rmdir(target);await rmdir(temp);
+}
+const workerName=/^worker-([a-f0-9]{64})\.exe$/;
+async function retireWorker(path,hash,guard){
+ if(resolve(path).toLowerCase()===resolve(process.execPath).toLowerCase())return;
+ const st=await lstat(path,{bigint:true});
+ if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1n||!st.size||st.size>150*1024*1024)return;
+ // Windows denies write access to mapped EXEs. Keep that non-truncating
+ // handle pinned through the hash check and unlink; never kill a worker.
+ const pin=await open(path,'r+');
+ try{
+   const key=stamp(st);
+   if(stamp(await pin.stat({bigint:true}))!==key||await fileDigest(path)!==hash)return;
+   guard();
+   if(stamp(stat(path))===key)unlinkSync(path);
+ }finally{await pin.close()}
+}
+async function cleanupHistory(home,s,lifecycle){
+ if(s.trial||s.testing||s.revert||s.bundle||s.last!=='BOOT_OK')return;
+ const mark=join(home,'powertools.json'),current=join(home,'current.json'),baseKey=stamp(stat(mark));
+ const keep=new Set([(await json(mark)).base,s.active,s.previous,s.pending,s.downloaded].filter(Boolean));
+ const old=Object.keys(s.hashes).filter(v=>!keep.has(v));
+ const online=await folder(join(home,'online')).catch(skipMissing);
+ const workers=online?(await readdir(online)).filter(name=>workerName.test(name)):[];
+ if(!old.length&&!workers.length)return;
+ const activeFile=join(home,'.runtime','active.lock'),bootFile=join(home,'boot.pid');
+ const active=await inspectLease(activeFile),boot=await inspectLease(bootFile);
+ if(active&&active.pid!==process.pid||boot&&![process.pid,process.ppid].includes(boot.pid))return;
+ const versions=join(home,'versions','current'),journal=join(home,'online','switch.json');
+ const versionsId=parentId(versions),onlineId=parentId(journal);
+ const lease=await createLease(join(home,'updates.lock'),'update');
+ try{
+   let stateKey=stamp(stat(current));
+   if(JSON.stringify(await readState(home))!==JSON.stringify(s))return;
+   const guard=()=>{
+     checkLease(lifecycle.file,lifecycle);
+     checkLease(lease.file,lease,'update');
+     checkLease(activeFile,active);checkLease(bootFile,boot);
+     if(stat(join(home,'uninstall.pending'))||stat(join(home,'updates.lock.reclaim'))||
+        parentId(versions)!==versionsId||parentId(journal)!==onlineId||stat(journal)||
+        stamp(stat(mark))!==baseKey||stamp(stat(current))!==stateKey)
+       fail('STATE_CHANGED');
+   };
+   guard();
+   for(const v of keep)await verified(home,s,v);
+   for(const v of old){
+     await retireVersion(home,s,v,guard).catch(()=>{});
+     stateKey=stamp(stat(current));
+     if(JSON.stringify(await readState(home))!==JSON.stringify(s))return;
+   }
+   for(const name of workers){
+     await retireWorker(join(online,name),workerName.exec(name)[1],guard).catch(()=>{});
+   }
+ }finally{await releaseLease(lease)}
+}
 export async function finishBoot(home,version){
- return locked(home,async()=>{
+ return locked(home,async lifecycle=>{
    const s=await readState(home);
    if(s.testing==='started'&&s.active===version){
      delete s.testing;s.last='BOOT_OK';await writeState(home,s);
@@ -287,6 +398,9 @@ export async function finishBoot(home,version){
    if(s.trial===version && s.active===version){
      s.trial='';s.last='BOOT_OK';await writeState(home,s);
    }
+   // Confirmation is already durable. Busy images, unknown files and failed
+   // cleanup are non-fatal; a later successful mount can try again.
+   if(s.active===version)await cleanupHistory(home,s,lifecycle).catch(()=>{});
  });
 }
 

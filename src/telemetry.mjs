@@ -1,12 +1,12 @@
 import { open, readdir, lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Compactions } from './compaction.mjs';
 import { summarize } from './local-stats.mjs';
 import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
 import { ModelCache } from './model-cache.mjs';
-import { projectLine } from './rollout.mjs';
+import { projectLine, envelopeType, prefixType } from './rollout.mjs';
 import { Composition, observeActivity } from './composition.mjs';
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,7 +31,9 @@ export function usage(raw) {
 const historySize=12;
 const older=(at,previous)=>!!at && !!previous && at<previous;
 const toolKinds=new Set(['function_call','custom_tool_call','web_search_call']);
-const toolKind=head=>/"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+// Only skip a record on the strength of its own payload, never a nested
+// lookalike. Noncanonical layouts fall through to the field projection.
+const payloadKind=head=>/^\s*\{\s*(?:(?:"timestamp"\s*:\s*"[-+0-9:.TZ]+"|"type"\s*:\s*"\w+")\s*,\s*){0,2}"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
 // Public PlanType values in the bundled 0.177.1 GetAccountRateLimitsResponse schema.
 const planNames=new Set(['free','go','plus','pro','prolite','promax','team','self_serve_business_prolite',
   'self_serve_business_usage_based','business','ent26','hc_consumption','law','finserv',
@@ -668,23 +670,23 @@ export class Ledger {
     this.contextAt=this.boundaryAt;
     this.needsResponse=!!this.record || !at;
   }
-  unreadable(head) {
+  unreadable(head,type=prefixType(head)) {
     this.audit.ignoredLines++;
     if (!this.bound || this.inherited || this.metadataOnly) return;
-    if (/^\s*\{[^{}]*?"type"\s*:\s*"token_usage_record"/.test(head)) this.usageGap();
-    if (/^\s*\{[^{}]*?"type"\s*:\s*"response_item"/.test(head)) {
-      const kind=toolKind(head);
+    if (type==='token_usage_record') this.usageGap();
+    if (type==='response_item') {
+      const kind=payloadKind(head);
       if (!kind || toolKinds.has(kind)) this.speeds?.toolGap();
       return;
     }
-    if (/^\s*\{[^{}]*?"type"\s*:\s*"(?:compacted|token_usage_record|turn_context)"/.test(head) ||
+    if (['compacted','token_usage_record','turn_context'].includes(type) ||
         /"payload"\s*:\s*\{\s*"type"\s*:\s*"(?:thread_settings_applied|context_compacted|item_completed)"/.test(head)) {
       this.facts?.gap();
       this.cacheSample();
     }
     // A truncated checkpoint is not evidence of a count, but it is unsafe
     // to compare readings across its position or revive the prior ring.
-    if (/^\s*\{[^{}]*?"type"\s*:\s*"compacted"/.test(head)) {
+    if (type==='compacted') {
       this.compactions.gap();
       this.clearContext(null);
     }
@@ -749,27 +751,31 @@ export class Ledger {
       windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
     };
   }
-  ingest(line) {
+  ingest(line,bytes=0) {
     // Discard everything other than the envelope and allowlisted event types.
     const head=line.slice(0,640);
-    const type=/^\s*\{[^{}]*?"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+    const type=envelopeType(line);
+    if (bytes>1048576 && type!=='compacted') return this.unreadable(head,type);
     if (type==='response_item') {
       if (!this.bound || this.inherited || this.metadataOnly || !(this.modules.speed || this.composition)) return;
-      const kind=toolKind(head);
+      let kind=payloadKind(head);
+      if (!kind && this.composition && line.length>65536) {
+        try {kind=projectLine(line,type).payload.type;} catch {return this.unreadable(head,type);}
+      }
       const incoming=this.composition && /^(?:message|agent_message|additional_tools|custom_tool_call_output|function_call_output)$/.test(kind);
       if (!incoming && kind && (!this.modules.speed || !toolKinds.has(kind))) return;
-      if (!incoming && line.length>65536) return this.unreadable(head);
+      if (!incoming && line.length>65536) return this.unreadable(head,type);
     } else if (!['session_meta','event_msg','token_usage_record','compacted','turn_context'].includes(type)) return;
     if (this.metadataOnly && type==='compacted') return;
     if (type==='event_msg') {
-      const event=/"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
+      const event=payloadKind(head);
       if (event && !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_completed)$/.test(event)) return;
       if (this.metadataOnly && ['token_count','context_compacted','item_completed'].includes(event)) return;
-      if (event==='item_completed' && !/"item"\s*:\s*\{\s*"type"\s*:\s*"ContextCompaction"/.test(head) &&
-          !(this.childRefs && /"item"\s*:\s*\{\s*"type"\s*:\s*"SubAgentActivity"/.test(head))) return;
+      if (event==='item_completed' && !line.includes('"ContextCompaction"') &&
+          !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
     }
     let row;
-    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs); } catch { this.unreadable(head); return; }
+    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs); } catch { this.unreadable(head,type); return; }
     this.apply(row);
   }
 }
@@ -777,30 +783,63 @@ export class Ledger {
 export function sessionRoot() {
   return join(process.env.CODEX_HOME || join(homedir(),'.codex'),'sessions');
 }
-async function folders(dir,re,signal) {
+// Partition days describe file creation. Allow the UTC day and the following
+// day (including UTC+14), independent of local report cutoffs and DST.
+export const partitionLimit=now=>new Date(now+86400000).toISOString().slice(0,10);
+const parts=[/^[1-9]\d{3}$/, /^(0[1-9]|1[012])$/, /^(0[1-9]|[12]\d|3[01])$/];
+export function partition(name,depth,prefix,limit) {
+  if (!parts[depth].test(name)) return null;
+  const date=prefix+name;
+  if (date>limit || depth===2 && new Date(date).toISOString().slice(0,10)!==date) return null;
+  return date;
+}
+export function rolloutId(name) {
+  const id=/^rollout-[\w.-]{1,64}-([a-f0-9-]{36})\.jsonl$/i.exec(name)?.[1].toLowerCase();
+  return uuid.test(id)?id:null;
+}
+async function folders(dir,depth,prefix,limit,signal) {
   signal?.throwIfAborted();
-  return (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory() && !e.isSymbolicLink() && re.test(e.name)).map(e=>e.name).sort().reverse();
+  return (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory() && !e.isSymbolicLink() &&
+    partition(e.name,depth,prefix,limit)).map(e=>e.name).sort().reverse();
 }
 // Resolve an exact UUID by filename only. Never fall back to the newest thread.
-export async function findRollout(id,root=sessionRoot(),signal) {
+export async function findRollout(id,root=sessionRoot(),signal,now=Date.now()) {
   signal?.throwIfAborted();
-  if (!uuid.test(id)) throw Error('INVALID_THREAD');
-  const base=await realpath(root);
-  for (const y of await folders(base,/^\d{4}$/,signal)) {
-    for (const m of await folders(join(base,y),/^\d{2}$/,signal)) {
-      for (const d of await folders(join(base,y,m),/^\d{2}$/,signal)) {
-        signal?.throwIfAborted();
-        const dir=join(base,y,m,d);
-        const files=(await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile() &&
-          e.name.startsWith('rollout-') && e.name.toLowerCase().endsWith('-'+id.toLowerCase()+'.jsonl'));
-        if (files.length>1) throw Error('AMBIGUOUS_LOG');
-        if (files.length===1) {
-          const file=join(dir,files[0].name);
-          if (await realpath(file)!==resolve(file)) throw Error('INVALID_LOG');
-          signal?.throwIfAborted();
-          return file;
+  if (typeof id!=='string'||!uuid.test(id)) throw Error('INVALID_THREAD');
+  const base=resolve(root),limit=partitionLimit(now),wanted=id.toLowerCase();
+  async function directory(path) {
+    signal?.throwIfAborted();
+    const stat=await lstat(path).catch(error=>{if (error.code!=='ENOENT') throw error;});
+    if (!stat) return false;
+    if (stat.isSymbolicLink() || !stat.isDirectory() || await realpath(path)!==path) throw Error('INVALID_LOG');
+    return true;
+  }
+  async function match(dir) {
+    signal?.throwIfAborted();
+    const files=(await readdir(dir,{withFileTypes:true})).filter(e=>rolloutId(e.name)===wanted);
+    if (files.length>1) throw Error('AMBIGUOUS_LOG');
+    if (!files.length) return null;
+    const file=join(dir,files[0].name), stat=await lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1 || await realpath(file)!==file) throw Error('INVALID_LOG');
+    signal?.throwIfAborted();
+    return file;
+  }
+  if (await directory(base)) {
+    for (const y of await folders(base,0,'',limit,signal)) {
+      for (const m of await folders(join(base,y),1,y+'-',limit,signal)) {
+        for (const d of await folders(join(base,y,m),2,y+'-'+m+'-',limit,signal)) {
+          const file=await match(join(base,y,m,d));
+          if (file) return file;
         }
       }
+    }
+  }
+  // A custom root (e.g. a standalone log reader) does not grant access to siblings.
+  if (basename(base)==='sessions') {
+    const archive=join(base,'..','archived_sessions');
+    if (await directory(archive)) {
+      const file=await match(archive);
+      if (file) return file;
     }
   }
   signal?.throwIfAborted();
@@ -813,7 +852,11 @@ export async function findRollout(id,root=sessionRoot(),signal) {
 // compaction_response_id is needed to retract a previously observed response.
 function overLimit(prefix,length) {
   if (length<=1048576) return false;
-  return length>4194304 || !/^\s*\{[^{}]*?"type"\s*:\s*"compacted"/.test(prefix.toString('utf8',0,640));
+  if (length>4194304) return true;
+  const type=prefixType(prefix.toString('utf8',0,640));
+  // A trailing envelope type is unknown until newline. Defer the 1 MiB
+  // decision, keeping the hard 4 MiB limit even for reordered checkpoints.
+  return !!type && type!=='compacted';
 }
 export class Tail {
   constructor(file,id,options) { this.file=file; this.id=id; this.options=options; this.reset(); }
@@ -825,10 +868,11 @@ export class Tail {
   async refresh(budget=8*1024*1024,query=null,signal=null) {
     signal?.throwIfAborted();
     const link=await lstat(this.file);
-    if (!link.isFile() || link.isSymbolicLink() || (await realpath(this.file))!==resolve(this.file)) throw Error('INVALID_LOG');
+    if (!link.isFile() || link.isSymbolicLink() || link.nlink!==1 || (await realpath(this.file))!==resolve(this.file)) throw Error('INVALID_LOG');
     const file=await open(this.file,'r');
     try {
       const stat=await file.stat({bigint:true});
+      if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
       const stamp=String(stat.dev)+'/'+stat.ino+'/'+stat.birthtimeNs;
       const size=Number(stat.size);
       if (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs)) this.reset();
@@ -866,16 +910,17 @@ export class Tail {
           const bytes=buf.subarray(start,i);
           if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
             this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
-          } else if (!this.ledger.bound) {
+          } else {
             const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
             const line=full.toString('utf8');
-            this.ledger.ingest(line);
-            if (this.ledger.bound) {
+            const bound=this.ledger.bound;
+            this.ledger.ingest(line,full.length);
+            if (!bound && this.ledger.bound) {
               const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
               if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
                 this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
             }
-          } else this.ledger.ingest((this.rest.length?Buffer.concat([this.rest,bytes]):bytes).toString('utf8'));
+          }
           this.skip=false; this.rest=Buffer.alloc(0); start=i+1;
         }
         if (!this.skip && start<n) {

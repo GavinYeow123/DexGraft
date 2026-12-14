@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Local Windows review only. No login, release publishing or production keys.
-param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip)
+param([string]$R1Zip,[string]$IconDirectory,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip)
 $ErrorActionPreference='Stop'
 $src=[IO.DirectoryInfo]::new((Split-Path $PSScriptRoot -Parent))
 $work=$src.Parent
@@ -55,6 +55,12 @@ if($Previous8Zip){
         throw 'Expected the original v1.0.0-beta.2 portable ZIP.'
     }
 }
+if($Previous9Zip){
+    $Previous9Zip=(Resolve-Path -LiteralPath $Previous9Zip).Path
+    if((Get-FileHash -LiteralPath $Previous9Zip).Hash -ne 'f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff'){
+        throw 'Expected the original v1.0.0-beta.3 portable ZIP.'
+    }
+}
 $node=Join-Path $env:ProgramFiles 'nodejs\node.exe'
 if((Get-FileHash -LiteralPath $node).Hash -ne '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'){
     throw 'Unexpected Windows x64 Node 24.19.0 runtime.'
@@ -65,8 +71,11 @@ $run=Join-Path $work.FullName ('review-'+[guid]::NewGuid().ToString('N').Substri
 $first=Join-Path $run 'first'
 $second=Join-Path $run 'second'
 $signed=Join-Path $run 'offline-test-only'
-$portable='DexGraft-1.0.0-beta.3-Portable-x64.zip'
-$setup='DexGraft-1.0.0-beta.3-Setup-x64.exe'
+$metadata=& $node 'scripts/initialize.mjs' --versions
+if($LASTEXITCODE){throw 'Build version check failed.'}
+$product=($metadata | ConvertFrom-Json).product
+$portable="DexGraft-$product-Portable-x64.zip"
+$setup="DexGraft-$product-Setup-x64.exe"
 $pwsh=Join-Path $PSHOME 'pwsh.exe'
 function Invoke-DexGraftStep([string]$Tool,[string[]]$Arguments){
     & $Tool @Arguments
@@ -95,6 +104,8 @@ Write-Output 'PASS duplicate builds match byte for byte'
 Invoke-DexGraftStep $node @('tests/verify-delivery.mjs',$first)
 Invoke-DexGraftStep $node @('tests/verify-online.mjs',$first)
 Invoke-DexGraftStep $pwsh @('-NoProfile','-File','tests/native-language.ps1')
+Invoke-DexGraftStep $pwsh @('-NoProfile','-File','tests/native-process.ps1')
+Invoke-DexGraftStep $node @('tests/worker-lab.mjs')
 $arguments=@('-NoProfile','-File','tests/native-lab.ps1',(Join-Path $first $portable))
 if($R1Zip){$arguments+=@('-R1Zip',$R1Zip)}
 else {Write-Warning 'No original R1 ZIP provided. Upgrade and downgrade coverage is incomplete.'}
@@ -110,88 +121,39 @@ if($Previous7Zip){$arguments+=@('-Previous7Zip',$Previous7Zip)}
 else {Write-Warning 'No v1.0.0-beta.1 ZIP. Public beta.1 upgrade and downgrade coverage is incomplete.'}
 if($Previous8Zip){$arguments+=@('-Previous8Zip',$Previous8Zip)}
 else {Write-Warning 'No v1.0.0-beta.2 ZIP. Public beta.2 upgrade and downgrade coverage is incomplete.'}
+if($Previous9Zip){$arguments+=@('-Previous9Zip',$Previous9Zip)}
+else {Write-Warning 'No v1.0.0-beta.3 ZIP. Public beta.3 upgrade and downgrade coverage is incomplete.'}
 Invoke-DexGraftStep $pwsh $arguments
 $notices=@('tests/verify-release-notices.mjs',$signed)
-if($R1Zip){
-    $verifier=Join-Path $run 'r1-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($R1Zip)
+# Keep the same argument order as the offline verifier. Only these pinned
+# archives may supply a historical module.
+$archives=[ordered]@{
+    r1=$R1Zip; preview=$PreviousZip; preview4=$Previous4Zip; preview5=$Previous5Zip
+    beta=$Previous6Zip; beta1=$Previous7Zip; beta2=$Previous8Zip; beta3=$Previous9Zip
+}
+foreach($pair in $archives.GetEnumerator()){
+    if(!$pair.Value){continue}
+    $name=$pair.Key
+    $verifier=Join-Path $run "$name-verifier.mjs"
+    $old=[IO.Compression.ZipFile]::OpenRead($pair.Value)
     try {
         $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected R1 verifier.'}
+        if(!$entry -or $entry.Length -gt 32768){throw "Unexpected $name verifier."}
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$verifier,$false)
     } finally {$old.Dispose()}
-    $notices+=@('--r1-verifier',$verifier)
-}
-if($PreviousZip){
-    $preview=Join-Path $run 'preview-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($PreviousZip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected preview verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$preview,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--preview-verifier',$preview)
-}
-if($Previous4Zip){
-    $preview4=Join-Path $run 'preview4-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($Previous4Zip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected preview verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$preview4,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--preview4-verifier',$preview4)
-}
-if($Previous5Zip){
-    $preview5=Join-Path $run 'preview5-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($Previous5Zip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected preview verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$preview5,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--preview5-verifier',$preview5)
-}
-if($Previous6Zip){
-    $beta=Join-Path $run 'beta-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($Previous6Zip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected public beta verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$beta,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--beta-verifier',$beta)
-}
-if($Previous7Zip){
-    $beta1=Join-Path $run 'beta1-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($Previous7Zip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected beta.1 verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$beta1,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--beta1-verifier',$beta1)
-}
-if($Previous8Zip){
-    $beta2=Join-Path $run 'beta2-verifier.mjs'
-    $old=[IO.Compression.ZipFile]::OpenRead($Previous8Zip)
-    try {
-        $entry=$old.GetEntry('versions/0.15.0/src/update-package.mjs')
-        if(!$entry -or $entry.Length -gt 32768){throw 'Unexpected beta.2 verifier.'}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$beta2,$false)
-    } finally {$old.Dispose()}
-    $notices+=@('--beta2-verifier',$beta2)
+    $notices+=@("--$name-verifier",$verifier)
 }
 Invoke-DexGraftStep $node $notices
 # Re-scan the original, archive only verified inputs and rebuild the
 # actual source ZIP with the same offline tools. Do not copy test keys.
 if((Read-DexGraftSource).sha256 -cne $inventory.sha256){throw 'Source changed during review.'}
-$sourceZip=Join-Path $run 'DexGraft-1.0.0-beta.3-Source.zip'
+$sourceZip=Join-Path $run "DexGraft-$product-Source.zip"
 $rebuild=Join-Path $run 'rebuild'
 $restore=Join-Path $work.FullName ('source-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 . "$PSScriptRoot\native-build.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-DexGraftArchive -Directory $src.FullName -Destination $sourceZip
+Invoke-DexGraftStep $node @('scripts/publish.mjs','verify-source',$sourceZip)
 $zip=[IO.Compression.ZipFile]::OpenRead($sourceZip)
 try{
     if($zip.Entries.Count -ne $inventory.files){throw 'Source archive count mismatch.'}
@@ -244,6 +206,6 @@ $manifest=foreach($original in (Join-Path $first $setup),(Join-Path $first $port
     "$digest  $leaf"
 }
 [IO.File]::WriteAllLines((Join-Path $internals 'SHA256SUMS.txt'),[string[]]$manifest)
-Write-Output "PASS beta review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip -and $Previous6Zip -and $Previous7Zip))"
+Write-Output "PASS beta review bundle. No test signing materials. Full historical coverage = $([bool]($R1Zip -and $PreviousZip -and $Previous4Zip -and $Previous5Zip -and $Previous6Zip -and $Previous7Zip -and $Previous8Zip -and $Previous9Zip))"
 [IO.File]::WriteAllLines((Join-Path $run 'SHA256SUMS.txt'),[string[]]$checks)
 Write-Output "PASS local review. R1 exercised = $([bool]$R1Zip). Products under $internals"

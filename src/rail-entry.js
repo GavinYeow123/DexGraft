@@ -43,12 +43,23 @@ function createRailEntry(openCenter) {
       const nav=group.closest('nav[role="navigation"]');
       const area=nav.getBoundingClientRect();
       if (area.width<120 || area.right<=0 || area.left>=innerWidth) continue;
-      for (const anchor of group.querySelectorAll(':scope > button.sidebar-item[data-state]')) {
-        if (anchor.hasAttribute('data-sidebar-destination') || anchor.hasAttribute('data-app-action-sidebar-thread-id')) continue;
+      const destination='[data-sidebar-destination],[data-app-action-sidebar-thread-id],[data-pt-rail-entry]';
+      const items=[...group.querySelectorAll(':scope > button')].filter(el=>!el.matches(destination) &&
+        el.checkVisibility({opacityProperty:true,visibilityProperty:true}));
+      for (const anchor of items) {
         const row=anchor.querySelector(':scope > div');
-        const slot=row?.querySelector(':scope > span.icon-leading-slot');
-        const label=row?.querySelector(':scope > span.text-fade-truncate');
-        if (!slot || !label || !/^(更多|More)$/i.test(label.textContent.trim())) continue;
+        if (!row || anchor.disabled || anchor.closest('[hidden],[inert],[aria-hidden=true]')) continue;
+        const keyed=anchor.matches('[data-testid="sidebar-more"],[data-sidebar-more]');
+        const menu=anchor.matches('[aria-haspopup="menu"][data-state]') &&
+          items.length===1 && anchor.previousElementSibling?.matches('[data-sidebar-destination][data-sidebar-cycle-item]');
+        const slot=row.querySelector(':scope > span.icon-leading-slot') || row.querySelector(':scope > span:first-child');
+        const label=row.querySelector(':scope > span.text-fade-truncate') || row.querySelector(':scope > span:last-child');
+        if (!slot || !label || slot===label) continue;
+        // Accept translated menus only in a proven navigation group. Keep
+        // the original signature for hosts with no stable menu attributes.
+        if (!keyed && !menu && !(anchor.matches('.sidebar-item[data-state]') &&
+            slot.matches('.icon-leading-slot') && label.matches('.text-fade-truncate') &&
+            /^(更多|More)$/i.test(label.textContent.trim()))) continue;
         const rect=anchor.getBoundingClientRect();
         if (rect.width<120 || rect.height<20 || rect.height>72 ||
             !anchor.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;

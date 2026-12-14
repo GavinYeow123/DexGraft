@@ -16,9 +16,9 @@ function createModelCache() {
     ['output',tr('输出')],['reasoning',tr('其中推理')],['total',tr('Token 合计')]
   ];
   const signed=(n,format=fmt)=>!Number.isFinite(n)?'—':(n>0?'+':n<0?'−':'')+format(Math.abs(n));
-  const percent=n=>!Number.isFinite(n)?'—':Number(n.toFixed(2))+'%';
+  const percent=n=>!Number.isFinite(n)?'—':n.toFixed(2)+'%';
   const hit=u=>u?.cached!=null && u.input>0?100*u.cached/u.input:null;
-  const points=(a,b)=>a==null || b==null?'—':signed(Number((b-a).toFixed(2)),n=>n+tr(' 个百分点'));
+  const points=(a,b)=>a==null || b==null?'—':signed(Number((b-a).toFixed(2)),n=>n.toFixed(2)+tr(' 个百分点'));
   const when=x=>x?new Date(x).toLocaleString(uiLocale,{month:'2-digit',day:'2-digit',
     hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}):'—';
   const since=ms=>ms<1000?ms+tr(' 毫秒'):ms<60000?Number((ms/1000).toFixed(2))+tr(' 秒'):

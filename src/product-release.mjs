@@ -1,10 +1,10 @@
-import {verify,randomUUID} from 'node:crypto';
+import {verify,randomUUID,createHash as payloadHash} from 'node:crypto';
 import {join} from 'node:path';
-import {lstat,readFile,open,unlink} from 'node:fs/promises';
-import {digest,installable,requireUpdate,publicKeyOf,packageName,maxPackage,compareVersions,plainDir,stagePackage,nativeProduct} from './update-package.mjs';
+import {lstat,readFile,open,rename,unlink} from 'node:fs/promises';
+import {digest,installable,requireUpdate,publicKeyOf,packageName,maxPackage,compareVersions,plainDir,stagePackage,discardStage,nativeProduct} from './update-package.mjs';
 import {downloadBytes} from './update-network.mjs';
 import {NATIVE_BASE,VERSION} from './settings.mjs';
-import {bytes,skipMissing} from './version-store.mjs';
+import {skipMissing} from './version-store.mjs';
 
 export const maxFull=180*1024*1024;
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig';
@@ -27,12 +27,12 @@ export async function distribution(home){
   requireUpdate(flag.isFile()&&!flag.isSymbolicLink()&&flag.nlink===1&&flag.size<=128,'STATE');
   return 'setup';
 }
-function getAsset(release,source,name,limit,onProgress,total=0){
+function getAsset(release,source,name,limit,onProgress,total=0,destination){
   const matches=release.assets.filter(a=>a?.name===name);
   requireUpdate(matches.length===1&&matches[0].state==='uploaded'&&Number.isSafeInteger(matches[0].size)&&
     matches[0].size>0&&matches[0].size<=limit&&(!total||matches[0].size===total),'ASSET');
   const url='https://github.com/'+source.repo+'/releases/download/v'+release.version+'/'+name;
-  return downloadBytes(url,{source,asset:true,limit,total,onProgress});
+  return downloadBytes(url,{source,asset:true,limit,total,onProgress,destination});
 }
 export async function describeProduct(release,source){
   const {assets,version}=release;
@@ -59,37 +59,114 @@ export async function downloadProduct(home,release,source,desc,onProgress){
   requireUpdate(!desc.manualOnly&&m,'SIGNATURE');
   const form=await distribution(home);
   const a=kind==='adapter'?m.incremental:m[form];
-  const data=await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes);
-  requireUpdate(data.length===a.bytes&&digest(data)===a.sha256,'DIGEST');
   if(kind==='adapter'){
+    const data=await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes);
+    requireUpdate(data.length===a.bytes&&digest(data)===a.sha256,'DIGEST');
     const stage=await stagePackage(home,{...a,version:m.adapter,product:nativeProduct},data);
-    requireUpdate(declaredProduct(await readFile(join(stage,'src','settings.mjs'),'utf8'))===m.version,'VERSION');
-    return {stage,adapter:m.adapter};
+    try{
+      requireUpdate(declaredProduct(await readFile(join(stage,'src','settings.mjs'),'utf8'))===m.version,'VERSION');
+      return {stage,adapter:m.adapter};
+    }catch(e){await discardStage(home,stage).catch(()=>{});throw e}
   }
   await plainDir(join(home,'online'),true);
   const id=randomUUID(),length=Buffer.alloc(4);
   length.writeUInt32LE(raw.length);
-  const path=payloadPath(home,id);
-  const handle=await open(path,'wx',0o600);
+  const path=payloadPath(home,id),tmp=path+'.tmp';
+  const handle=await open(tmp,'wx',0o600);
+  let identity;
+  const owned=async()=>{
+    const st=await lstat(tmp,{bigint:true});
+    return st.isFile()&&!st.isSymbolicLink()&&st.nlink===1n&&identity&&
+      ['dev','ino','birthtimeNs'].every(k=>identity[k]===st[k]);
+  };
   try{
-    for(const part of [length,raw,sig,data])await handle.writeFile(part);
-    await handle.sync();
-  }finally{await handle.close()}
+    try{
+      identity=await handle.stat({bigint:true});
+      const offset=length.length+raw.length+sig.length;
+      for(const part of [length,raw,sig])await handle.writeFile(part);
+      await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes,{handle,offset,sha256:a.sha256});
+      requireUpdate((await handle.stat()).size===offset+a.bytes,'DIGEST');
+      await handle.sync();
+    }finally{await handle.close()}
+    requireUpdate(await owned(),'CHANGED');
+    await rename(tmp,path);
+  }catch(e){
+    if(await owned().catch(()=>false))await unlink(tmp).catch(()=>{});
+    throw e;
+  }
   return {bundle:{id,version:m.version,form,queued:false}};
 }
-export async function readPayload(home,bundle,key){
+const chunkSize=128*1024;
+async function readBlock(file,pos,length){
+  requireUpdate(Number.isSafeInteger(length)&&length>0&&length<=chunkSize,'FORMAT');
+  const data=Buffer.allocUnsafe(length);
+  for(let n=0;n<length;){
+    const {bytesRead}=await file.read(data,n,length-n,pos+n);
+    requireUpdate(bytesRead>0,'FORMAT');
+    n+=bytesRead;
+  }
+  return data;
+}
+// A setup resource may start across a block boundary. Keep the three
+// preceding bytes until locating its ZIP header, never the installer itself.
+async function checkAsset(file,start,asset,setup=false){
+  const hash=payloadHash('sha256'),magic=Buffer.from([80,75,3,4]);
+  let offset=setup?-1:0,tail=Buffer.alloc(0);
+  for(let pos=0;pos<asset.bytes;pos+=chunkSize){
+    const data=await readBlock(file,start+pos,Math.min(chunkSize,asset.bytes-pos));
+    hash.update(data);
+    if(offset<0){
+      const span=Buffer.concat([tail,data]),index=span.indexOf(magic);
+      if(index>=0)offset=pos-tail.length+index;
+      tail=span.subarray(-3);
+    }
+  }
+  requireUpdate(offset>=0&&hash.digest('hex')===asset.sha256,'DIGEST');
+  return offset;
+}
+export async function readPayload(home,bundle,key,consume){
   await plainDir(join(home,'online'));
-  const data=await bytes(payloadPath(home,bundle.id),maxFull+8260);
-  const len=data.readUInt32LE(0);
-  const m=signedProduct(data.subarray(4,4+len),data.subarray(4+len,68+len),key,bundle.version);
-  const payload=data.subarray(68+len),form=await distribution(home),asset=m[form];
-  requireUpdate(form===bundle.form&&payload.length===asset.bytes&&digest(payload)===asset.sha256,'DIGEST');
-  // The .NET setup embeds the exact, separately signed portable ZIP as its bundle resource.
-  // Never execute an installer with command-line paths selected by the network.
-  const offset=form==='setup'?payload.indexOf(Buffer.from([80,75,3,4])):0;
-  const zip=payload.subarray(offset,offset+m.portable.bytes);
-  requireUpdate(offset>=0&&zip.length===m.portable.bytes&&digest(zip)===m.portable.sha256,'DIGEST');
-  return {m,zip};
+  const path=payloadPath(home,bundle.id),before=await lstat(path,{bigint:true});
+  if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1n||before.size>maxFull+8260)throw Error('UNSAFE_FILE');
+  const file=await open(path,'r');
+  const same=s=>s.isFile()&&s.nlink===1n&&['dev','ino','birthtimeNs','mtimeNs','ctimeNs','size'].every(k=>before[k]===s[k]);
+  async function check(){
+    requireUpdate(same(await file.stat({bigint:true}))&&same(await lstat(path,{bigint:true})),'CHANGED');
+  }
+  try{
+    await check();
+    const len=(await readBlock(file,0,4)).readUInt32LE(0),start=68+len;
+    requireUpdate(len>0&&len<=8192&&start<before.size,'FORMAT');
+    const header=await readBlock(file,4,len+64);
+    const m=signedProduct(header.subarray(0,len),header.subarray(len),key,bundle.version);
+    const form=await distribution(home),asset=m[form];
+    requireUpdate(form===bundle.form&&Number(before.size)-start===asset.bytes,'DIGEST');
+    const offset=await checkAsset(file,start,asset,form==='setup'),length=m.portable.bytes;
+    requireUpdate(offset+length<=asset.bytes,'DIGEST');
+    if(form==='setup')await checkAsset(file,start+offset,m.portable);
+    await check();
+    // Verify the exact bytes consumed, including the central directory.
+    // A mutable path cannot substitute a second input between verification
+    // and extraction. No program tree is published inside this callback.
+    const hash=payloadHash('sha256');
+    let pos=0;
+    const zip={length,async read(n){
+      requireUpdate(n<=length-pos,'ARCHIVE');
+      const data=await readBlock(file,start+offset+pos,n);
+      pos+=n;hash.update(data);
+      return data;
+    }};
+    const result=await consume({m,zip});
+    while(pos<length)await zip.read(Math.min(chunkSize,length-pos));
+    await check();
+    requireUpdate(hash.digest('hex')===m.portable.sha256,'DIGEST');
+    return result;
+  }catch(error){
+    // A concurrent change can look like a short read or invalid deflate.
+    // Only classify a stable input as corrupt. Preserve system I/O errors.
+    if(!error.code&&error.message!=='UPDATE_CHANGED')await check();
+    throw error;
+  }finally{await file.close()}
 }
 export async function discardBundle(home,bundle){
   if(!bundle?.id)return;

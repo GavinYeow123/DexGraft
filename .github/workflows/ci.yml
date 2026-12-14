@@ -1,0 +1,61 @@
+name: Windows CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          architecture: x64
+          package-manager-cache: false
+      - name: Export the release inventory
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $homeDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')
+          "CODEX_HOME=$($homeDir.FullName)" >> $env:GITHUB_ENV
+          node scripts/publish.mjs source work/ci
+          Set-Location work/ci
+          node scripts/source-check.mjs > ../inventory.json
+      - name: Run unit and isolated browser tests
+        working-directory: work/ci
+        run: node tests/run.mjs full
+      - name: Test native dialogs and child processes
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./tests/native-language.ps1
+          ./tests/native-process.ps1
+      - name: Build Setup and portable packages and verify delivery
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination ../build
+          node tests/verify-delivery.mjs ../build
+      - name: Recheck the source tree and the actual ZIP
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/source-check.mjs > ../after.json
+          if ((Get-FileHash ../inventory.json).Hash -cne (Get-FileHash ../after.json).Hash) {
+            throw 'Sources changed during CI'
+          }
+          . ./scripts/native-build.ps1
+          New-DexGraftArchive -Directory (Get-Location).Path -Destination ../ci-source.zip
+          node scripts/publish.mjs verify-source ../ci-source.zip

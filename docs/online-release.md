@@ -9,13 +9,46 @@
 3. 在受控位置保留密钥恢复备份。更换公钥前，使用旧密钥签发能识别新密钥的迁移版本。若密钥丢失或疑似泄露，先停止自动发布，通过独立可信渠道提供新的完整包。
 4. 允许 Actions 在发布作业中使用具有 `contents: write` 权限的 `GITHUB_TOKEN`。私钥仅传给签名步骤，上传步骤只使用 GitHub 的短期令牌。仓库必须允许使用工作流中锁定的 checkout 和 setup-node 版本。
 
+## 本地与持续集成检查
+
+基础命令需要 Node.js 22.15.0 以上版本。完整验证请用 Windows x64、PowerShell 7.4 或更高版本、Node.js 24.19.0 x64，以及 Chrome 或 Edge。构建会核对 Node 的 SHA-256。图标生成仅用 Node 内置模块，更新品牌 SVG 时须一起检查生成脚本的几何参数、源文件摘要和像素基线。浏览器用于合成页面测试。
+
+推向 main 的提交及以 main 为目标的 PR 会触发只读的 Windows CI。它从清单导出独立副本，检查测试前后源码一致性、原生窗口和子进程、安装版和便携版，并核验实际源码压缩包。该工作流没有发布环境、签名私钥或上传步骤。
+
+在仓库根目录执行以下命令。导出目标必须尚不存在。无需安装 npm 依赖。源码清单检查只能在不含 Git 元数据和构建输出的 work 下一级独立目录运行。
+
+```powershell
+node scripts/publish.mjs source work/ci
+Set-Location work/ci
+npm run check:source
+npm test
+npm run test:full
+./tests/native-language.ps1
+./tests/native-process.ps1
+./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination (Join-Path $PWD '../build')
+node tests/verify-delivery.mjs ../build
+. ./scripts/native-build.ps1
+New-DexGraftArchive -Directory $PWD.Path -Destination (Join-Path $PWD '../ci-source.zip')
+node scripts/publish.mjs verify-source ../ci-source.zip
+```
+
+源码 ZIP 的目录、文件头、文件名、CRC 和解压字节须与本地同版源码清单及文件匹配。签名前和上传前会重复核验。复查已发布文件请使用相同标签的可信检出副本，保留原始换行符。签名清单覆盖程序包，源码包另由逐项比对及 SHA-256 校验。
+
+本地完整审查可用 `scripts/review.ps1`。历史输入 `Previous8Zip` 对应公开 beta.2，`Previous9Zip` 对应 beta.3。连同 R1、三版旧预览、首次公开 beta 和 beta.1 共八份，缺少任何一份都会标记历史覆盖不完整。
+
+## 从源码测试 Windows 启动
+
+安装版和便携版已随包提供原生激活程序。根目录 `Silent.vbs` 仅供源码开发和项目内测试快捷方式使用，旧版偏好迁移仍会检查它。测试源码中的 COM 探测或启动入口前，在该源码目录执行 `pwsh -NoProfile -File scripts/build.ps1 -Destination work/build`。目标目录需尚未创建。源码入口固定读取这次构建的 `work/build/portable`，检查启动器和维护程序是否一致、原生版本是否匹配。请使用可信源码和同一次构建的完整文件。
+
+构建本身不会激活 Codex。启动入口会实际打开客户端，增强模式使用临时回环端口。只验证启动逻辑时，在独立源码副本中运行 `node --test tests/compat-launch.test.mjs`，该测试使用模拟激活程序和合成数据。
+
 ## 发布一个版本
 
-- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据、构建脚本、交付测试与发布说明。产品标签形如 `v1.0.0-beta.3` 或 `v1.0.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
+- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据和发布说明。构建与审查会自动读取包版本，若与运行时代码不符即停止。产品标签形如 `v1.0.0-beta.4` 或 `v1.0.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
 - 仅更新适配器时保持 `NATIVE_BASE` 一致并递增 `VERSION`，同步所有适配器目录和握手版本。需要更新启动器、控制器、运行时、安装器或根目录文件时，务必递增原生版本，更新原生兼容规则和验证。适配器版本没有增加时，客户端也会选择完整包。
 - 新增发行源码文件时，把相对路径按序加入 `scripts/source-files.txt`。发布源包由该清单构建，不会打包开发仓库的 Git 历史、未列出的本地文件或宣传素材。
 - 将已审核的提交合入 `main` 后，推送与产品版本完全相同的受保护标签。也可以通过 `gh workflow run release.yml --ref <现有标签>` 对未发布的标签手动触发。推送标签会启动发布流程，单纯提交代码不会创建发行版。
-- 审阅待部署提交和测试结果后批准 `release` 环境。工作流使用 Windows x64、PowerShell 7 和固定 SHA-256 的 Node 24.19.0。它会在独立 runner 上复核源码、运行隔离测试、生成完整包、执行交付验证、构建增量包并签名。发布优先使用源码清单中的 `docs/release-<标签>.md`，内容限制为 4096 个字符。缺少该文件时使用 GitHub 自动生成的说明。
+- 审阅待部署提交和测试结果后批准 `release` 环境。工作流使用 Windows x64、PowerShell 7.4+ 和固定 SHA-256 的 Node 24.19.0。它会在独立 runner 上复核源码、运行隔离测试、生成完整包、执行交付验证、构建增量包并签名。发布优先使用源码清单中的 `docs/release-<标签>.md`，内容限制为 4096 个字符。缺少该文件时使用 GitHub 自动生成的说明。
 
 ## 每次发布的十个文件
 
@@ -41,7 +74,7 @@
 ```powershell
 node --test tests/publish.test.mjs
 node scripts/publish.mjs source work/review
-node scripts/publish.mjs verify path-to-release v1.0.0-beta.3
+node scripts/publish.mjs verify path-to-release v1.0.0-beta.4
 ```
 
 常见失败包括 `PUBLISH_NO_KEY`（环境密钥未配置）、`PUBLISH_KEY_MISMATCH`（与内置公钥不配对）、`PUBLISH_TAG_MOVED`（标签已移动）、`PUBLISH_EXISTS`（版本已存在）、`PUBLISH_OLDER`（版本不高于相应渠道的已有版本）、`PUBLISH_REMOTE_ASSET`（远端文件校验失败）。不要通过关闭签名检查或覆盖现有发布来绕过这些错误。

@@ -7,6 +7,7 @@ function coreMessages() {
     "速度": "Speed",
     "上轮均速": "Last turn avg.",
     "额度": "Quota",
+    "Token": "Tokens",
     "Token 用量": "Token usage",
     "用量明细": "Usage details",
     "DexGraft 设置": "DexGraft settings",
@@ -167,7 +168,7 @@ function coreMessages() {
     "上一轮": "Last turn",
     "输出速度": "Output speed",
     " 个样本": " samples",
-    " 输出 Token / ": " output tokens / ",
+    " 输出 ": " output ",
     "同模型历史暂无合格样本。": "No eligible samples for this model yet.",
     "，": ", ",
     "DexGraft · 请重启完整新版": "DexGraft · Restart with the full update",
@@ -186,13 +187,15 @@ function coreMessages() {
     "当前会话": "Current session",
     "账号额度": "Account quota",
     "上下文 ": "Context ",
-    " Token · 未缓存 ": " tokens · Uncached ",
     "打开 DexGraft 设置": "Open DexGraft settings",
     "DexGraft 上下文": "DexGraft context",
     "上次上报的上下文与最新用量尚未配对。": "The last context report and latest usage are still unpaired.",
     "最近响应相符，累计值有差异。": "Latest response matches, but totals differ.",
     "上次上报后的输入尚未计入。": "Input after the last report is excluded.",
     " 用量更新于 ": " Usage updated at ",
+    "隐私选择尚未保存，关闭面板将放弃更改。": "Privacy choices are unsaved. Closing the panel will discard them.",
+    "更新设置已保存": "Update preferences saved",
+    "匹配的设置": "Matching settings",
     "已保存到本机": "Saved on this device",
     "仅在本窗口生效，保存失败": "Save failed. Changes apply only to this window.",
     "快捷入口": "Quick links",
@@ -270,7 +273,7 @@ function coreMessages() {
     "用量概览": "Usage overview",
     "按 API 单价估算用量费用，不代表实际扣款。": "Estimates based on API rates. Actual charges may differ.",
     "需在「隐私与数据」允许联网更新。关闭后使用本地单价和汇率。": "Requires online updates under Privacy & data. When off, saved prices and rates are used.",
-    "关闭后停止读取数据，保留当前设置和侧栏入口。": "Pause data access. Preferences and the sidebar entry are kept.",
+    "关闭后停止读取数据，保留当前设置和侧栏入口。": "When off, pauses data access. Preferences and the sidebar entry are kept.",
     "在输入框旁显示上下文占用，点击圆环查看构成。": "See context usage by the composer. Select the ring for a breakdown.",
     "在上下文浮窗查看输入、输出和缓存复用。": "See input, output and cache reuse in the context panel.",
     "记录压缩前后的上下文变化，缺少样本时保留空值。": "Compare context before and after compaction. Missing samples stay blank.",
@@ -313,7 +316,7 @@ function coreMessages() {
     " 输出": " output",
     "含缓存输入": "Includes cached input",
     "缓存命中率": "Cache hit rate",
-    "已复用 {0} Token": "Reused {0} tokens",
+    "已复用 {0}": "Reused {0}",
     "暂无可比输入": "No comparable input",
     "可比输入 ": "Comparable input ",
     "不计作零命中": "Missing data is excluded",
@@ -382,8 +385,8 @@ function coreMessages() {
     "小时": "hour",
     "用量热力图 · 每": "Usage by ",
     "费用": "Cost",
-    "按本地时间分组，每格按{0}统计，颜色越深用量越高。": "Local time. Cell interval · {0}. Darker colors show higher usage.",
-    "本地时间 · 浅灰表示无样本": "Local time · Gray means no sample",
+    "按本地时间分组，每格按{0}统计，颜色越鲜明用量越高。": "Local time. Cell interval · {0}. More intense colors indicate higher usage.",
+    "本地时间 · 灰色表示无样本": "Local time · Gray means no sample",
     "少": "Low",
     "多": "High",
     "无样本": "No sample",
@@ -423,6 +426,7 @@ function coreMessages() {
     " 份日志。": " logs. ",
     "只统计当前会话中可归属的响应。": "Only responses attributable to this session are included. ",
     "周期按当前会话上报的周限额计算。": "The weekly quota cycle comes from the current session.",
+    "刷新失败，显示上次结果": "Refresh failed. Showing the previous results.",
     "仅部分数据": "Partial data",
     "DexGraft，有新版本": "DexGraft, update available"
   };
@@ -441,7 +445,7 @@ function settingHints() {
     compactAlert:tr('根据实际占用提示，不会主动压缩会话。'),lowAlert:tr('在窗口剩余额度达到阈值时提示。'),resetAlert:tr('在已知的额度重置时间到达时提示。')
   };
   for (const [k,s] of Object.entries(descriptions)) {
-    const title=controls.get(k)?.previousElementSibling;
-    if(title) title.dataset.help=s;
+    const control=controls.get(k);
+    if(control) describeOption(control,k,s);
   }
 }

@@ -2,6 +2,7 @@ import {join,dirname} from 'node:path';
 import {existsSync} from 'node:fs';
 import {VERSION,PRODUCT_VERSION} from './settings.mjs';
 import {updateAction} from './updates.mjs';
+import {discardStage} from './update-package.mjs';
 import {RELEASE} from './release-source.mjs';
 import {declaredProduct,distribution,discardBundle} from './product-release.mjs';
 import {readState,writeState,owner,locked,importStage,queueVersion,finishBoot,reason,fail,folder,bytes,verified,validVersion} from './version-store.mjs';
@@ -49,7 +50,8 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  const {stage,bundle,adapter,...info}=result;
  const reset=channelBefore&&channelBefore!==info.channel&&!info.error&&initial.downloaded;
  if(!info.error&&(stage||bundle||intent||reset)){
-   await locked(home,async()=>{
+   let committed=false;
+   try{await locked(home,async()=>{
      const s=await readState(home);
      if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
      if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
@@ -69,8 +71,12 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
        if(action==='rollback'){delete s.bundle;s.downloaded=''}
        await queueVersion(home,s,action);
      }
+     committed=true;
      if(old&&old.id!==s.bundle?.id)await discardBundle(home,old).catch(()=>{});
-   });
+   })}finally{
+     if(!committed&&stage)await discardStage(home,stage).catch(()=>{});
+     if(!committed&&bundle)await discardBundle(home,bundle).catch(()=>{});
+   }
  }
  const s=await readState(home),view=await labels(home,s,source.product);
  return {...info,...view,last:s.last,notify:!!info.notify&&!view.pending&&info.latest!==view.downloaded};

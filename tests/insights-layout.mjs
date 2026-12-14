@@ -73,6 +73,24 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await content(),/首 Token 延迟/);
   assert.equal(await page(q('.pt-sample-chart')+'.querySelectorAll("button").length'),12);
   assert(await page(q('.pt-rate-line')+'!==null && '+q('.pt-cache-line')+'!==null'));
+  const ticks=()=>page('[...'+q('.pt-spark-card')+'.querySelectorAll(".pt-speed-axis span")].map(t=>t.textContent)');
+  const peak=Math.max(...s.insights.trend.map(p=>p.rate));
+  assert.deepEqual(await ticks(),[peak.toFixed(1),'0','100%','0%']);
+  assert(await page(`(()=>{
+    const box=${q('.pt-sample-chart')},plot=box.getBoundingClientRect();
+    const left=box.previousElementSibling,right=box.nextElementSibling;
+    const y=t=>(t.getBoundingClientRect().top-plot.top+t.getBoundingClientRect().height/2)/plot.height;
+    return left.getBoundingClientRect().right<=plot.left && right.getBoundingClientRect().left>=plot.right &&
+      [left,right].every(axis=>axis.checkVisibility() && Math.abs(y(axis.firstChild)-8/72)<.01 &&
+        Math.abs(y(axis.lastChild)-64/72)<.01) && plot.width>100 &&
+      box.querySelector('.pt-rate-line').getAttribute('d').startsWith('M6 8 ');
+  })()`));
+  const firstLive={...s.speed.current,at:s.speed.latest.at,rate:20,output:20,durationMs:1000,cached:null};
+  const current={...s.speed.current,responses:2};
+  await push({...s,speed:{...s.speed,current,points:[firstLive,current]}});
+  assert.deepEqual(await ticks(),[current.rate.toFixed(1),'0']);
+  assert(!await page(q('.pt-cache-line')+'!==null'));
+  ok('trend ticks align with the plotted peak and zero, and a single cache sample adds no second axis');
   const last={...s,speed:{...s.speed,current:null,points:[]},childCount:2,
     pricing:{scope:'last',partial:false,fx:7,cost:{usd:1,count:1,priced:1},
       threadCost:{usd:2,count:17,priced:17},threadPartial:false}};
@@ -82,12 +100,14 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     return push({...last,insights:{...s.insights,trend}});
   };
   await recent(10);
+  const usd=(await widget.pulse()).settings.currency==='USD';
+  const firstCost=usd?/\$1\.00/:/¥7\.00/;
   const first=q('.pt-sample-chart button');
   await page(first+'.focus()');
-  assert.match(await page(q('.pt-turn-usage')+'.textContent'),/未缓存 [\d,]+ · 1 次响应 · API 估算 ¥7\.00/);
+  assert.match(await page(q('.pt-turn-usage')+'.textContent'),new RegExp('未缓存 [\\d,]+ · 1 次响应 · API 估算 '+firstCost.source));
   assert.match(await page(first+'.getAttribute("aria-label")'),/未缓存 .+次响应 · API 估算/);
   await page(q('.pt-sample-chart button:last-child')+'.focus()');
-  assert.doesNotMatch(await page(q('.pt-turn-usage')+'.textContent'),/¥7\.00/);
+  assert.doesNotMatch(await page(q('.pt-turn-usage')+'.textContent'),firstCost);
   await click('.pt-speed-history > summary');
   assert.match(await content(),/同模型首 Token · 10 轮\s*中位 1\.1 秒 · P90 1\.82 秒/);
   await recent(3);
@@ -98,7 +118,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await click('.pt-speed-history > summary');
   ok('historical point charges, uncached inputs and TTFT percentiles respect selected points, gaps and minimum samples');
   await push(last);
-  assert.match(await content(),/¥14\.00/);
+  assert.match(await content(),usd?/\$2\.00/:/¥14\.00/);
   assert.equal((await widget.pulse()).contextTicket,0);
   assert.equal((await widget.pulse()).speedChildren,false);
   const usage={input:100,cached:90,total:120,usd:1,responses:1,toolCalls:2,partial:false};
@@ -115,10 +135,12 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const sum=()=>page(q('.pt-children-sum')+'.innerText');
   assert.match(await sum(),/60\.0%/);
   assert.match(await sum(),/≥ 5 次/);
-  assert.match(await sum(),/¥28\.00/);
+  const totalCost=usd?/\$4\.00/:/¥28\.00/;
+  assert.match(await sum(),totalCost);
   assert.equal((await widget.pulse()).contextTicket,ticket);
   await children([usage,{...partial,usd:null}]);
-  assert.doesNotMatch(await sum(),/含子智能体估算|¥28\.00/);
+  assert.doesNotMatch(await sum(),/含子智能体估算/);
+  assert.doesNotMatch(await sum(),totalCost);
   await click('.pt-speed-agents > summary');await delay(60);
   assert.equal((await widget.pulse()).contextTicket,0);
   await click('.pt-speed-agents > summary');await delay(60);

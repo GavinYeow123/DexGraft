@@ -4,10 +4,10 @@ import {EventEmitter} from 'node:events';
 import {PassThrough,Writable} from 'node:stream';
 import childProcess from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,rmdir,unlink,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readdir,readFile,rm,rmdir,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {VERSION} from '../src/settings.mjs';
 import {createQuotaReader,findQuotaCli} from '../src/quota-refresh.mjs';
 
@@ -55,6 +55,34 @@ function fixture(reply=base,{timeout=2000,init,hang=false}={}) {
 }
 const matches=code=>err=>err.message===code;
 
+test('zone-marked quota helper runs in Windows PowerShell and the local digest is still enforced',
+  {skip:process.platform!=='win32'},async t=>{
+    const root=await mkdtemp(join(tmpdir(),'pt quota zone ')),prior=process.env.LOCALAPPDATA;
+    t.after(async()=>{
+      if (prior===undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA=prior;
+      await rm(root,{recursive:true,force:true});
+    });
+    process.env.LOCALAPPDATA=root;
+    const src=new URL('../src/',import.meta.url);
+    for (const name of await readdir(src)) {
+      if (name.endsWith('.mjs')) await copyFile(new URL(name,src),join(root,name));
+    }
+    const build='0123456789abcdef',bytes=Buffer.from('fixture, never launched');
+    const file=join(root,'OpenAI','Codex','bin',build,'codex.exe');
+    await mkdir(dirname(file),{recursive:true});
+    await writeFile(file,bytes);
+    const ref={build,size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')};
+    const script=join(root,'windows.ps1'),zone='[ZoneTransfer]\r\nZoneId=3\r\n';
+    await writeFile(script,"param($Mode)\nif ($Mode -ne 'quotaCli') { exit 2 }\n'"+JSON.stringify(ref)+"'");
+    await writeFile(script+':Zone.Identifier',zone);
+    const isolated=await import(pathToFileURL(join(root,'quota-refresh.mjs')).href);
+    assert.equal(await isolated.findQuotaCli(),file);
+    await writeFile(file,Buffer.alloc(bytes.length));
+    await assert.rejects(isolated.findQuotaCli(),matches('QUOTA_CLI'));
+    assert.equal(await readFile(script+':Zone.Identifier','utf8'),zone);
+  });
+
 test('refresh revalidates the package reference and local copy across updates without starting any CLI',
   {skip:process.platform!=='win32'},async t=>{
     const base=await mkdtemp(join(tmpdir(),'powertools quota ')),original=process.env.LOCALAPPDATA;
@@ -84,7 +112,7 @@ test('refresh revalidates the package reference and local copy across updates wi
     assert.equal(probe.mock.callCount(),2);
     const [shell,args,opts]=probe.mock.calls[0].arguments;
     assert.equal(shell,join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'));
-    assert.deepEqual(args,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned',
+    assert.deepEqual(args,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
       '-File',fileURLToPath(new URL('../src/windows.ps1',import.meta.url)),'-Mode','quotaCli']);
     assert.equal(opts.signal,signal);
     assert.equal(opts.shell,false);

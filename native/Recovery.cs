@@ -200,10 +200,10 @@ static partial class App {
    internal int Pid;
    internal string[] Old,New;
    internal string NewId;
-   // The first public beta and its successor share registration details.
+   // The public betas share registration details.
    // Keep the predecessor explicit in both records even after either move.
    string Direction {get{return (Down?"down":"up")+(Beta?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:Beta?BetaFiles:R1Files;}}
+   string PriorPackage {get{return Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:Beta?BetaFiles:R1Files;}}
    internal string Before {get{return Down||Beta?CurrentName:PriorName;}}
    internal string After {get{return Down&&!Beta?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
@@ -211,10 +211,11 @@ static partial class App {
    internal string Holder {get{return "switch-"+Id;}}
    internal string Stage {get{return Target+(!Down?"-new-":Beta?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2");
+     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3");
      Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
    }
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
+     direction.EndsWith("-beta3",StringComparison.Ordinal)?"beta3":
      direction.EndsWith("-beta2",StringComparison.Ordinal)?"beta2":
      direction.EndsWith("-beta1",StringComparison.Ordinal)?"beta1":direction.EndsWith("-beta",StringComparison.Ordinal)?"beta":"upgrade"){
      RequireSwitch(direction==Direction);

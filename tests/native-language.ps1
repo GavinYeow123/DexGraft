@@ -11,17 +11,44 @@ $lab=Join-Path $work ('LanguageLab-'+[guid]::NewGuid().ToString('N').Substring(0
 [void](New-Item -ItemType Directory -Path $lab)
 $center=[IO.File]::ReadAllText((Join-Path $source 'Center.cs'))
 $center=$center.Replace('class Center:Form','partial class Center:Form')
+[xml]$manifest=[IO.File]::ReadAllText((Join-Path $source 'desktop.manifest'))
+$ns=[Xml.XmlNamespaceManager]::new($manifest.NameTable)
+$ns.AddNamespace('v3','urn:schemas-microsoft-com:asm.v3')
+$ns.AddNamespace('legacy','http://schemas.microsoft.com/SMI/2005/WindowsSettings')
+$ns.AddNamespace('modern','http://schemas.microsoft.com/SMI/2016/WindowsSettings')
+if ($manifest.SelectSingleNode('//v3:windowsSettings/legacy:dpiAware',$ns).InnerText -ne 'true' -or
+    $manifest.SelectSingleNode('//v3:windowsSettings/modern:dpiAwareness',$ns).InnerText -cne 'PerMonitorV2,PerMonitor,System') {
+    throw 'Per-monitor DPI manifest or legacy system fallback missing'
+}
 # The form reads its display scale in production. Here the harness supplies
 # each scale explicitly and excludes the entire shortcut detector.
-$center=$center -replace '(?s)   using\(var g=Graphics\.FromHwnd.+?\n   \}', '   TopLevel=false;zoom=TestScale;'
+$center=$center.Replace('AutoScaleMode=AutoScaleMode.None;', 'AutoScaleMode=AutoScaleMode.None; TopLevel=false;zoom=TestScale;')
+$center=$center.Replace('[DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);','')
+$center=$center.Replace('using(var g=CreateGraphics())return g.DpiX;', 'return 120;')
+$center=$center.Replace('Screen.FromHandle(Handle).WorkingArea','TestArea')
+$center=$center.Replace('Screen.FromRectangle(suggested).WorkingArea','TestArea')
+$center=$center.Replace('m.Msg==WM_DPICHANGED&&TopLevel','m.Msg==WM_DPICHANGED&&SimulateMove')
+$center=$center.Replace('if(TopLevel)FitWindow','if(SimulateMove)FitWindow')
 $center=$center -replace '(?s) void Detect\(\)\{.+?\n \}\r?\n void StartInstall',' void Detect(){throw new Exception("NO_PROBE");} void StartInstall'
-if ($center -match 'Process\.Start|ProcessStartInfo|GetTempPath|Graphics.FromHwnd') {throw 'Live boundary detected'}
+if ($center -match 'Process\.Start|ProcessStartInfo|GetTempPath|Graphics.FromHwnd|CreateGraphics|DllImport|Screen\.From') {throw 'Live boundary detected'}
 [IO.File]::WriteAllText((Join-Path $lab 'Center.cs'),$center,[Text.UTF8Encoding]::new($true))
+# Exercise only pure argument and message formatting from the real launcher.
+$program=[IO.File]::ReadAllText((Join-Path $source 'Program.cs'))
+$revision=[regex]::Match($program,'(?m)^ internal static string Revision \{ get \{return T\("[^"]+","[^"]+"\);\} \}')
+if (!$revision.Success) {throw 'Missing native release label'}
+$product=(Get-Content -LiteralPath (Join-Path $source '..\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+if ($product -cnotmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$') {throw 'Invalid product version'}
+$formatters=foreach ($name in 'Quote','Explain','ErrorMessage') {
+    $method=[regex]::Match($program,"(?ms)^ (?:public|internal) static string $name\(string \w+\)\{.*?^ \}")
+    if (!$method.Success -or $method.Value -match 'MessageBox\.|Process\.') {throw "Invalid formatter $name"}
+    $method.Value
+}
 $test=@'
 using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using Data=System.Collections.Generic.Dictionary<string,object>;
@@ -29,18 +56,23 @@ namespace Powertools {
 static partial class App {
  public static string Me=System.Reflection.Assembly.GetExecutingAssembly().Location;
  public static string Here=Path.GetDirectoryName(Me),Target=Here;
- public static string Revision {get{return T("v1.0.0-beta.3   ·   公开测试","v1.0.0-beta.3   ·   Public beta");}}
+ __REVISION__
  public static string Get(this Data d,string k){object v;return d.TryGetValue(k,out v)?v.ToString():"";}
  public static bool Yes(this Data d,string k){return Get(d,k)=="True";}
  static Exception Deny(){return new Exception("LIVE_BOUNDARY");}
  static void Plain(string s){throw Deny();}static void Guard(string s){throw Deny();}
  public static bool Same(string a,string b){throw Deny();}
  public static void Error(Exception e){throw Deny();}
- public static string Explain(string code){throw Deny();}
- public static void Open(string path,string arg){throw Deny();}
+ __FORMATTERS__
+ public static bool PermitLaunch,Current=true;
+ public static int Launches;
+ public static void Open(string path,string arg){
+   if(!PermitLaunch||path!=Path.Combine(Target,"Launcher.exe")||arg!="")throw Deny();
+   Launches++;
+ }
  public static Data Call(string path,string mode,params string[] args){throw Deny();}
- public static string Install(bool a,bool b,string c){throw Deny();}
- public static string ExistingSetup(){throw Deny();}
+ public static Data Install(bool a,bool b,string c){throw Deny();}
+ public static string ExistingSetup(){if(!PermitLaunch)throw Deny();return Current?"current":"recover";}
  public static string RecoverSwitch(){throw Deny();}
  public static void SwitchInstall(string s){throw Deny();}
  public static void Remove(bool b){throw Deny();}
@@ -51,10 +83,41 @@ partial class Center {
  static void Require(bool condition,string reason){
    checks++;if(!condition)throw new Exception("Scale "+TestScale+" "+reason);
  }
+ static void TestFormatters(){
+   Require(App.Quote(@"C:\")=="\"C:\\\\\"","preserve drive root");
+   Require(App.Quote(@"C:\test folder\\")=="\"C:\\test folder\\\\\\\\\"","double trailing backslashes");
+   Require(App.Quote(@"C:\test folder\entry")=="\"C:\\test folder\\entry\""&&App.Quote("")=="\"\"","quote paths");
+   foreach(string invalid in new[]{"\"","\n","\r"}){
+     try{App.Quote(invalid);throw new Exception("accepted invalid argument");}
+     catch(Exception e){Require(e.Message=="INVALID_PARAMETER","invalid argument");}
+   }
+   foreach(bool en in new[]{true,false}){
+     App.English=en;
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.10"),"supported native versions");
+     Require(App.Explain("INTEGRITY").Contains("beta.3"),"supported downgrade archive");
+     foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
+       Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
+       string[] parts=App.ErrorMessage(code).Split(new[]{"\n\n"},StringSplitOptions.None);
+       Require(parts.Last()==code&&parts.Length==(code=="SWITCH_RECOVERY"?3:2),"error parts "+code);
+       foreach(string text in parts.Take(parts.Length-1))
+         Require(text.Length>10&&Regex.IsMatch(text,@"[\u3400-\u9fff]")!=en,"wrong language "+code);
+     }
+   }
+ }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
-   Require(labels.Any(s=>s.Contains("v1.0.0-beta.3")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
+   Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
    Require(labels.Any(s=>s.Contains(App.T("无 Windows 签名","No Windows signature"))&&s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates"))),"update scope");
+   Require(language.Left>D(540)&&language.Top<D(20)&&language.Visible,"top right language control");
+   var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
+   Require(warnings.Length>0&&warnings.All(c=>c.ForeColor==caution&&c.BackColor==amber),"warning contrast");
+   Require(Controls.OfType<Label>().Where(c=>c.Text.StartsWith("Windows x64")).All(c=>c.Right<language.Left),"header collision");
+   if(transition=="recover")
+     Require(Controls.OfType<Label>().Count(c=>c.Text.Contains("\n")&&c.TextAlign==ContentAlignment.TopLeft)==2,"recovery alignment");
+   if(!setup){
+     Require(guard.Top==undo.Top&&del.Top==guard.Top&&guard.Top>fix.Bottom,"separate recovery group");
+     Require(guard.ForeColor==caution&&undo.ForeColor==caution&&del.ForeColor==danger,"recovery emphasis");
+   }
    if(import!=null){
      Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.All(c=>c.Visible!=expanded),"show only the selected setup view");
      Require(install.Visible&&customize.Visible&&install.Enabled&&customize.Enabled,"install always available");
@@ -77,6 +140,70 @@ partial class Center {
      Size used=TextRenderer.MeasureText(c.Text,c.Font,new Size(width,10000),flags);
      Require(used.Width<=width&&used.Height<=c.Height,"clipped: "+c.Text+" "+used+" in "+c.Size);
    }
+ }
+ static bool SimulateMove;
+ static Rectangle TestArea;
+ static int TestDpiValue;
+ static uint GetDpiForWindow(IntPtr window){
+   if(TestDpiValue<0)throw new EntryPointNotFoundException();
+   return (uint)TestDpiValue;
+ }
+ static bool Released(Font font){
+   try{font.GetHeight(96);return false;}catch(ArgumentException){return true;}
+ }
+ static void TestDpi(){
+   TestScale=1;
+   App.English=false;
+   Font last;
+   using(var host=new Panel())
+   using(var view=new Center(true,true)){
+     view.FormBorderStyle=FormBorderStyle.None;host.Controls.Add(view);
+     host.ClientSize=view.ClientSize;view.Visible=true;
+     foreach(int value in new[]{-1,0,144}){
+       TestDpiValue=value;
+       Require(view.WindowDpi()==(value>0?value:120),"legacy DPI fallback");
+     }
+     Require(!String.IsNullOrEmpty(view.face)&&ReferenceEquals(view.F(10,false),view.F(10,false))&&
+       !ReferenceEquals(view.F(10,false),view.F(10,true)),"cached typeface, distinct style");
+     Require(FirstFace("__missing_DexGraft_family__",view.face)==view.face&&
+       !String.IsNullOrEmpty(FirstFace("__missing_DexGraft_family__")),"missing system face fallback");
+     var first=view.F(10,false);
+     for(int i=0;i<8;i++)view.SwitchLanguage();
+     Require(view.fonts.Count<16&&ReferenceEquals(first,view.F(10,false))&&view.layoutSteps.Count==view.Controls.Count,"bounded resources after redraw");
+     view.ShowOptions(true);view.reuse.Checked=true;view.old.Text="X:\\mock";
+     view.ActiveControl=view.old;
+     var controls=view.Controls.Cast<Control>().ToArray();
+     var initial=controls.Select(c=>c.Bounds).ToArray();
+     view.busy=true;view.progress.Text="checking";
+     TestArea=new Rectangle(-2200,-100,2200,1600);
+     var rect=Marshal.AllocHGlobal(16);
+     try{
+       SimulateMove=true;
+       Marshal.Copy(new[]{-2040,10,-632,1134},0,rect,4);
+       foreach(int dpi in new[]{192,120,168,96}){
+         var oldFont=view.F(10,false);
+         var m=Message.Create(view.Handle,0x02E0,(IntPtr)((dpi<<16)|dpi),rect);
+         view.WndProc(ref m);
+         Require(m.Result==IntPtr.Zero&&view.zoom==dpi/96f&&view.Location==new Point(-2040,10),"monitor origin and scale");
+         Require(view.ClientSize==new Size(view.D(704),view.D(562))&&view.language.Height==view.D(30),"scaled form and language control");
+         Require(view.Controls.Cast<Control>().SequenceEqual(controls)&&view.ActiveControl==view.old&&
+           view.reuse.Checked&&view.old.Text=="X:\\mock"&&view.busy&&view.progress.Text=="checking","DPI preserves focus, inputs and operation");
+         Require(Released(oldFont)&&ReferenceEquals(view.headline.Font,view.F(19,true))&&
+           Math.Abs(view.old.Font.Size-9.5f*dpi/72f)<.01f,"retire previous fonts and rescale from points");
+       }
+       Require(initial.SequenceEqual(controls.Select(c=>c.Bounds)),"DPI round trip without layout drift");
+     }finally{SimulateMove=false;Marshal.FreeHGlobal(rect);}
+     var small=new Rectangle(800,50,850,700);
+     view.FitWindow(192,small,new Point(1600,740));
+     Require(view.zoom<1.2f&&small.Contains(view.Bounds),"fit working area");
+     try{
+       SimulateMove=true;TestDpiValue=192;
+       view.OnResizeEnd(EventArgs.Empty);
+       Require(view.zoom==2&&TestArea.Contains(view.Bounds),"same DPI drag into larger working area");
+     }finally{SimulateMove=false;}
+     last=view.Font;
+   }
+   Require(Released(last),"window releases fonts on disposal");
  }
  void TestSwitch(){
    if(import!=null){
@@ -116,9 +243,11 @@ partial class Center {
      }
      if(transition=="beta1")Require(headline.Text.Contains("v1.0.0-beta.1"),"upgrade source");
      if(transition=="beta2")Require(headline.Text.Contains("v1.0.0-beta.2"),"upgrade source");
+     if(transition=="beta3")Require(headline.Text.Contains("v1.0.0-beta.3"),"upgrade source");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("beta.3")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup){
-       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","1.0.0-beta.3"},{"pending","1.0.0-beta.4"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="1.0.0-beta.3"&&stats[5].Text=="1.0.0-beta.4"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.0-beta.5"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.0-beta.5"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        ValidateView();
@@ -132,15 +261,46 @@ partial class Center {
      }
    }
  }
+ void TestFinish(bool auto){
+   Require(!App.English,"start finish check in Chinese");
+   int before=App.Launches;
+   App.PermitLaunch=true;
+   try{
+     CompleteInstall(auto?new Data{{"retained",true}}:new Data{{"imported",17},{"adapted",3}},auto);
+     Require(App.Launches==before+(auto?1:0),"opt-in launch");
+     foreach(bool en in new[]{false,true,false}){
+       if(App.English!=en)SwitchLanguage();
+       Require(installed&&import==null&&install==null&&language.Enabled,"only completion controls");
+       Require(headline.Text==App.T("安装完成","Installation complete"),"completion title");
+       Require(launchNow.Visible&&launchNow.Enabled!=auto&&launchNow.BackColor==accent,"launch emphasis");
+       Require(progress.Text.Contains(auto?"CodexPowertools-retained-v1":"17"),"translated outcome");
+       Require(launchNow.Text==(auto?App.T("已请求启动","Launch requested"):App.T("立即启动 DexGraft","Launch DexGraft now")),"translated launch");
+       ValidateView();
+     }
+     if(!auto){
+       App.Current=false;
+       try{LaunchInstalled();throw new Exception("changed setup launched");}
+       catch(Exception e){Require(e.Message=="PREVIEW_CONFLICT"&&App.Launches==before&&launchNow.Enabled,"reject changed installation");}
+       App.Current=true;
+     }
+     // Button events only reach the strict stub above. No installation or real launch code is linked.
+     preview=false;launchNow.PerformClick();launchNow.PerformClick();preview=true;
+     Require(!launchNow.Enabled&&App.Launches==before+1,"one request across language switches and repeat clicks");
+     SwitchLanguage();ValidateView();SwitchLanguage();
+     Require(App.Launches==before+1&&!launchNow.Enabled,"completion redraw never launches");
+   }finally{App.PermitLaunch=false;App.Current=true;preview=true;}
+ }
  [STAThread] public static int Main(){
    try{
+     TestFormatters();
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+     TestDpi();
      foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","recover"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","recover","auto"}){
          bool setup=mode!="maintenance";
          using(var host=new Panel())
-         using(var view=new Center(setup,true,false,mode=="setup"||mode=="maintenance"?"":mode)){
+         using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode)){
            // Parent hermetically so Visible reflects child state without a top-level window.
            view.TopLevel=false;
            view.FormBorderStyle=FormBorderStyle.None;
@@ -153,17 +313,19 @@ partial class Center {
            if(view.ClientSize!=canvas)throw new Exception("Unexpected fixture size: "+view.ClientSize);
            view.Visible=true;
            view.PerformLayout();view.TestSwitch();
+           if(mode=="setup"||mode=="auto")view.TestFinish(mode=="auto");
          }
        }
      }
-     Console.WriteLine("PASS native bilingual layout, one-click setup, Ctrl+L, accessibility names, draft preservation: 8 views x 5 scales, "+checks+" assertions.");
+     Console.WriteLine("PASS native bilingual layout, one-click setup, Ctrl+L, accessibility names, draft preservation: 9 views plus manual and automatic completion at 5 scales, "+checks+" assertions.");
      return 0;
    }catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }
 }
 }
 '@
-[IO.File]::WriteAllText((Join-Path $lab 'Test.cs'),$test,[Text.UTF8Encoding]::new($true))
+$test=$test.Replace('__REVISION__',$revision.Value).Replace('__PRODUCT__',$product)
+[IO.File]::WriteAllText((Join-Path $lab 'Test.cs'),$test.Replace('__FORMATTERS__',($formatters -join [Environment]::NewLine)),[Text.UTF8Encoding]::new($true))
 $exe=Join-Path $lab 'LanguageLab.exe'
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /define:SETUP /define:DEXGRAFT_REVIEW /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Accessibility.dll "/out:$exe" (Join-Path $source 'Language.cs') (Join-Path $lab 'Center.cs') (Join-Path $lab 'Test.cs')
 if ($LASTEXITCODE) {throw 'Compilation failed'}

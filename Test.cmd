@@ -2,9 +2,11 @@
 setlocal
 if /i "%~1"=="legacy" goto legacy
 chcp 65001 >nul
-set "PT_NODE=%ProgramFiles%\nodejs\node.exe"
+set "PT_NODE="
+for %%N in (node.exe) do set "PT_NODE=%%~$PATH:N"
+if not defined PT_NODE set "PT_NODE=%ProgramFiles%\nodejs\node.exe"
 if not exist "%PT_NODE%" (
-  echo Node.js 22.15+ in Program Files is required. See README.md.
+  echo Node.js 22.15+ on PATH or in Program Files is required. See README.md.
   exit /b 2
 )
 set "NODE_OPTIONS="

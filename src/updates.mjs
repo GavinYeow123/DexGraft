@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,skipMissing} from './version-store.mjs';
+import {alive,locked,switchReserved,inspectLease,createLease,checkLease,releaseLease,skipMissing} from './version-store.mjs';
 import {lstat,readFile,open,rename,unlink,writeFile} from 'node:fs/promises';
 import {join,isAbsolute,resolve} from 'node:path';
 import {compareVersions,parseVersion,publicKeyOf,plainDir,requireUpdate,UpdateError,
@@ -51,31 +51,37 @@ async function save(file,s,lease) {
   catch(e){await unlink(tmp).catch(()=>{});throw e;}
 }
 
-// Reclaim only the exact observed token under an exclusive guard. An old
-// empty file or interrupted guard cannot establish ownership by age alone.
-async function reclaimUpdate(file,prior){
-  if(!prior||prior.file!==file||prior.type!=='update'||alive(prior.pid))throw new UpdateError('BUSY');
-  const guard=await createLease(file+'.reclaim','update').catch(()=>{throw new UpdateError('BUSY')});
-  try {await releaseLease(prior,true);}
-  finally {await releaseLease(guard);}
+// Serialize stale cleaners on the crash-recoverable lifecycle lease. Keep any
+// legacy .reclaim guard until its owner's *and* the update's identity check out.
+// Maintenance and offline recovery already hold the lifecycle lease.
+export async function recoverUpdateLease(home,expected,expectedGuard) {
+  await plainDir(home);
+  const file=join(home,'updates.lock'),guardFile=file+'.reclaim';
+  const prior=expected===undefined?await inspectLease(file,'update'):expected;
+  const guard=expectedGuard===undefined?await inspectLease(guardFile,'update'):expectedGuard;
+  checkLease(file,prior,'update');
+  checkLease(guardFile,guard,'update');
+  if((prior&&alive(prior.pid))||(guard&&alive(guard.pid)))throw new UpdateError('BUSY');
+  if(prior)await releaseLease(prior,true);
+  if(guard)await releaseLease(guard,true);
 }
-async function claim(file) {
-  if(await lstat(file+'.reclaim').catch(skipMissing))throw new UpdateError('BUSY');
-  try {return await createLease(file,'update');}
-  catch(e) {if(e.code!=='EEXIST')throw e;}
+async function claim(home) {
+  const file=join(home,'updates.lock');
   try {
-    await reclaimUpdate(file,await inspectLease(file,'update'));
+    const guard=await inspectLease(file+'.reclaim','update');
+    if(!guard){
+      try {return await createLease(file,'update');}
+      catch(e) {if(e.code!=='EEXIST')throw e;}
+    }
+    const prior=await inspectLease(file,'update');
+    if((prior&&alive(prior.pid))||(guard&&alive(guard.pid)))throw new UpdateError('BUSY');
+    await locked(home,()=>recoverUpdateLease(home,prior,guard));
     // A concurrent claimant may win here. Never unlink their new token.
     return await createLease(file,'update');
-  } catch {throw new UpdateError('BUSY');}
-}
-// Maintenance captures the original identity before running host/link probes.
-// Do not acquire a replacement lock or alter update preferences on repair.
-export async function recoverUpdateLease(home,expected) {
-  await plainDir(home);
-  const file=join(home,'updates.lock');
-  const prior=expected===undefined?await inspectLease(file,'update'):expected;
-  if(prior)await reclaimUpdate(file,prior);
+  } catch(e) {
+    if(e.code&&e.code!=='EEXIST'&&e.code!=='ENOENT')throw e;
+    throw new UpdateError('BUSY');
+  }
 }
 async function latestRelease(source,channel) {
   const stable=channel==='stable';
@@ -170,7 +176,7 @@ export async function updateAction({home,installed,running,action='status',value
     await plainDir(home);
     if(action!=='status') {
       requireUpdate(!await switchReserved(home),'BUSY');
-      lease=await claim(join(home,'updates.lock'));
+      lease=await claim(home);
       requireUpdate(!await switchReserved(home),'BUSY');
     }
     const file=join(home,'updates.json');

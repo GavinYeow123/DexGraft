@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {readSettings, saveSettings, defaults, choices, checkedSettings, extensionFields, VERSION} from '../src/settings.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
+import {PriceFeed} from '../src/price-feed.mjs';
 
 const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
   compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
@@ -398,11 +399,39 @@ const stage=(next,old)=>{
   return JSON.stringify({...JSON.parse(next),previous});
 };
 
+test('first-run currency follows the system locale, skips FX for USD and never replaces a saved choice',async t=>{
+  for (const [locale,currency] of [['zh','CNY'],['zh-Hant-HK','CNY'],['zh-CN','CNY'],['en-US','USD'],['de-DE','USD']]) {
+    const {dir,pricing}=await fixture(t);
+    // Load a fresh settings module just as a new adapter process would.
+    const hook=t.mock.method(Intl.DateTimeFormat.prototype,'resolvedOptions',()=>({locale}));
+    let system;
+    try {system=await import('../src/settings.mjs?system='+locale);}
+    finally {hook.mock.restore();}
+    const initial=await system.readSettings(dir);
+    assert.equal(initial.settings.currency,currency);
+    assert.equal(system.checkedSettings({}).currency,currency);
+    const calls=[];
+    const feed=new PriceFeed(null,{get:kind=>{calls.push(kind);throw Error('offline');}});
+    await feed.refresh({currency:initial.settings.currency});
+    assert.deepEqual(calls,currency==='CNY'?['price','fx']:['price']);
+    assert.deepEqual(await readdir(dir),[]);
+    const chosen=currency==='USD'?'CNY':'USD';
+    const saved={...defaults,currency:chosen,priceUpdates:false};
+    await saveSettings(dir,saved);
+    const before=await readText(pricing);
+    assert.deepEqual(await system.readSettings(dir),{settings:saved});
+    assert.equal(await readText(pricing),before);
+    const {currency:omitted,priceUpdates:ignored,...legacy}=saved;
+    await system.saveSettings(dir,{...legacy,position:'left'});
+    assert.deepEqual(await system.readSettings(dir),{settings:{...saved,position:'left'}});
+  }
+});
+
 test('0.9.1 currency and public updates are independent of legacy slots and remain strict',async t=>{
   const {dir,file,pricing}=await fixture(t);
   assert.equal(VERSION,'0.15.0');
   assert.deepEqual(choices.currency,['CNY','USD']);
-  assert.equal(defaults.currency,'CNY');
+  assert(choices.currency.includes(defaults.currency));
   assert.equal(defaults.priceUpdates,true);
   for (const key of ['currency','priceUpdates']) assert(!extensionFields.includes(key));
   const others=diskNames.filter(name=>name!=='pricing-options.json').map(name=>join(dir,name));
@@ -681,7 +710,7 @@ test('interrupted first save falls back to exact unsaved defaults without rewrit
   for(const [path,previous] of [[side,{modelCache:true}],[insights,{localStats:true,speedMode:null}],
     [join(dir,'tasks.json'),{tasks:false,taskDone:false,taskFailed:false,taskApproval:false}],
     [join(dir,'appearance.json'),{indicatorTone:'semantic',density:'standard'}],
-    [join(dir,'pricing-options.json'),{currency:'CNY',priceUpdates:true}],
+    [join(dir,'pricing-options.json'),{currency:defaults.currency,priceUpdates:true}],
     [join(dir,'quota-options.json'),{paceAlert:true,quotaHistory:true}],
     [join(dir,'overview-options.json'),{overviewPeriod:'7'}],
     [join(dir,'agent-options.json'),{includeAgents:true}]]) {

@@ -206,7 +206,7 @@ test('overlapping updates coalesce by source, aborted requests never publish or 
 });
 
 test('Windows route is per destination, refreshes on demand and never enters curl arguments',async()=>{
-  const env=Object.freeze({NO_PROXY:'example.invalid'});
+  const env=Object.freeze({NO_PROXY:'example.invalid',HTTP_PROXY:'http://ignored.invalid:3128'});
   const routes=['http://127.0.0.1:12345/','DIRECT','http://localhost:23456/'];
   const sent=[];
   const get=createDownloader({env,platform:'win32',exec:async(file,args,opt)=>{
@@ -214,7 +214,7 @@ test('Windows route is per destination, refreshes on demand and never enters cur
     if (file.endsWith('powershell.exe')) {
       assert(args.includes('-NoProfile') && args.includes('-NonInteractive'));
       assert.match(args.at(-1),/GetSystemWebProxy/);
-      assert(args.at(-1).includes(sent.length===1?'www.ecb.europa.eu':'developers.openai.com'));
+      assert.equal(new URL(opt.env.PT_UPDATE_DESTINATION).hostname,sent.length===1?'www.ecb.europa.eu':'developers.openai.com');
       return {stdout:routes.shift()+'\r\n'};
     }
     assert(file.endsWith('curl.exe'));
@@ -230,8 +230,32 @@ test('Windows route is per destination, refreshes on demand and never enters cur
   for (const k of ['other','constructor','__proto__']) await assert.rejects(get(k),/PRICE_FORMAT/);
 });
 
-test('HTTPS, ALL and HTTP proxies take precedence over Windows lookup without exposing credentials',async()=>{
-  for (const key of ['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy','HTTP_PROXY','http_proxy']) {
+test('a null Windows system proxy resolves to DIRECT for pricing and FX',
+  {skip:process.platform!=='win32'},async()=>{
+    const {execFile}=await import('node:child_process');
+    const {promisify}=await import('node:util');
+    const run=promisify(execFile);
+    let probes=0;
+    const get=createDownloader({env:{SystemRoot:process.env.SystemRoot},exec:async(file,args,opt)=>{
+      if (file.endsWith('powershell.exe')) {
+        // Exercise the actual PowerShell branch without querying Internet Options.
+        const code=args.at(-1).replace('[Net.WebRequest]::GetSystemWebProxy().GetProxy($u)','$null');
+        assert.doesNotMatch(code,/GetSystemWebProxy/);
+        const result=await run(file,[...args.slice(0,-1),code],opt);
+        assert.equal(result.stdout.trim(),'DIRECT');
+        probes++;
+        return result;
+      }
+      assert(file.endsWith('curl.exe'));
+      assert(!Object.hasOwn(opt.env,'HTTPS_PROXY'));
+      return {stdout:'ok\n200 000'};
+    }});
+    for (const kind of ['price','fx']) assert.equal(await get(kind),'ok');
+    assert.equal(probes,2);
+  });
+
+test('HTTPS and ALL proxies take precedence over Windows lookup without exposing credentials',async()=>{
+  for (const key of ['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy']) {
     const url='http://user:SECRET@localhost:12345';
     const env=Object.freeze({HTTP_PROXY:'http://fallback.invalid:1234',[key]:url,no_proxy:'localhost'});
     const get=createDownloader({env,platform:'win32',exec:async(file,args,opt)=>{

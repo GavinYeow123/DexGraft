@@ -1,3 +1,4 @@
+#requires -Version 7.4
 # Build with the Roslyn assemblies included with PowerShell 7. Reference the
 # desktop .NET Framework, never the PowerShell runtime. No NuGet or network.
 function New-DexGraftNative {

@@ -7,9 +7,123 @@ import {tmpdir} from 'node:os';
 import {VERSION} from '../src/settings.mjs';
 import {readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
 
+test('the native activation helper uses fixed modes and a verified local pair, including marked files',
+  {skip:process.platform!=='win32',timeout:90000},async t=>{
+    const root=await mkdtemp(join(tmpdir(),'pt native '));
+    t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200}));
+    const script=await readFile(new URL('../src/windows.ps1',import.meta.url),'utf8');
+    assert.doesNotMatch(script,/Add-Type\s+-TypeDefinition|ActivateApplication|FromCLSID/i);
+    const native=await readFile(new URL('../native/Program.cs',import.meta.url),'utf8');
+    assert.match(native,/if\(arg=="--activate-host"\)return Activation\.Dispatch\(argv\)/);
+    assert.match(native,/manager\.ActivateApplication\(AppId,flags,0,out pid\)/);
+    // Compile just the shipped argument/port selection as a .NET Framework
+    // WinExe. Never include a COM object or the actual application entry point.
+    const dispatch=native.match(/internal static int Dispatch\(string\[\] args\) \{[\s\S]*?\n   \}/)?.[0];
+    assert(dispatch && !/Activator|FromCLSID|Process\.Start/.test(dispatch));
+    const source=`
+      using System;
+      using System.Net;
+      using System.Net.Sockets;
+      using System.Globalization;
+      [assembly:System.Reflection.AssemblyProduct("DexGraft")]
+      [assembly:System.Reflection.AssemblyFileVersion("1.2.3.4")]
+      static class Fixture {
+        [STAThread] public static int Main(string[] args){return Dispatch(args);}
+        ${dispatch.replace(/new WindowsPrincipal\([^;]+?WindowsBuiltInRole\.Administrator\)/,'false')}
+        static uint Run(string flags,bool probe) {
+          System.IO.File.WriteAllText("called",probe?"probe":flags);
+          if (System.IO.File.Exists("stall")) System.Threading.Thread.Sleep(30000);
+          return probe?0u:12345u;
+        }
+      }`;
+    assert.doesNotMatch(source,/WindowsPrincipal/);
+    await writeFile(join(root,'Fixture.cs'),source);
+    const build=join(root,'compile.ps1');
+    await writeFile(build,String.raw`
+      $ErrorActionPreference='Stop'
+      $framework=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
+      [Microsoft.CodeAnalysis.MetadataReference[]]$refs=foreach($name in 'mscorlib','System'){
+        [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile((Join-Path $framework "$name.dll"))
+      }
+      $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Fixture.cs')))
+      $options=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::WindowsApplication)
+      $code=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create('Launcher',[Microsoft.CodeAnalysis.SyntaxTree[]]@($tree),$refs,$options)
+      $resources=$code.CreateDefaultWin32Resources($true,$false,$null,$null)
+      $file=[IO.File]::Create((Join-Path $PSScriptRoot 'Launcher.exe'))
+      try {
+        $result=$code.Emit($file,$null,$null,$resources,[Collections.Generic.List[Microsoft.CodeAnalysis.ResourceDescription]]::new(),$null,[Threading.CancellationToken]::None)
+        if(!$result.Success){throw ($result.Diagnostics -join ' ')}
+      } finally {$file.Dispose();$resources.Dispose()}
+    `);
+    const exec=(exe,args,input)=>spawnSync(exe,args,{cwd:root,windowsHide:true,encoding:'utf8',timeout:20000,input});
+    const compiled=exec('pwsh',['-NoProfile','-NonInteractive','-File',build]);
+    assert.ifError(compiled.error);
+    assert.equal(compiled.status,0,compiled.stderr);
+    const launcher=join(root,'Launcher.exe'),maintenance=join(root,'Maintenance.exe');
+    assert.equal(exec(launcher,['--activate-host','1234'],'activate\n').status,2);
+    assert.equal(exec(launcher,['--activate-host'],'anything\n').status,2);
+    const original=await readFile(launcher);
+    const marker=JSON.stringify({format:1,product:'CodexPowertools',native:'1.2.3.4'});
+    const zone='[ZoneTransfer]\r\nZoneId=3\r\n';
+    const entry=join(root,'versions','1.2.3','src','windows.ps1');
+    await mkdir(join(root,'versions','1.2.3','src'),{recursive:true});
+    const simulated=script.replace(/function Assert-StandardUser \{[\s\S]*?\n\}/,'function Assert-StandardUser {}')
+      .replace(/function Get-PackageInfo \{[\s\S]*?\n\}/,`function Get-PackageInfo {
+        return @{trusted=$true;capabilities=@{activate=($Mode -ne 'plain')}}
+      }`)
+      .replace(/function Get-DesktopProcess \{[\s\S]*?\n\}/,`function Get-DesktopProcess {
+        if ($script:checked -and $env:PT_SIM -eq 'busy') {return @{role='main'}}
+        $script:checked=$true
+      }`)
+      .replace('$child.WaitForExit(12000)','$child.WaitForExit(2000)');
+    assert.doesNotMatch(simulated,/Get-AppxPackage|function Get-DesktopProcess \{[^}]*Get-CimInstance|WindowsIdentity/);
+    await writeFile(entry,simulated);
+    await writeFile(entry+':Zone.Identifier',zone);
+    await writeFile(launcher+':Zone.Identifier',zone);
+    await writeFile(join(root,'powertools.json'),marker);
+    const shell=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+    const run=(mode,expected=0,probe=entry,scenario='')=>{
+      const result=spawnSync(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',probe,'-Mode',mode],{
+        cwd:root,env:{...process.env,PT_SIM:scenario},windowsHide:true,timeout:12000,encoding:'utf8'});
+      assert.ifError(result.error);
+      assert.equal(result.status,expected,result.stderr+result.stdout);
+      return JSON.parse(result.stdout);
+    };
+    assert.equal(run('com',2).error,'UPDATE_NATIVE_REQUIRED');
+    await writeFile(maintenance,'mismatch');
+    assert.equal(run('com',2).error,'INTEGRITY');
+    await writeFile(maintenance,original);
+    assert.equal(run('activate',2,entry,'busy').error,'DESKTOP_RUNNING');
+    assert(!(await readdir(root)).includes('called'));
+    const called=()=>readFile(join(root,'called'),'utf8');
+    assert.deepEqual(run('com'),{comInterface:true,launched:false});
+    assert.equal(await called(),'probe');
+    for (const mode of ['normal','plain']) {
+      assert.deepEqual(run(mode),{plain:true});
+      assert.equal(await called(),'');
+    }
+    const result=run('activate');
+    assert.equal(result.owner,12345);
+    assert(result.port>=1024&&result.port<=65535);
+    assert.equal(await called(),'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+result.port);
+    assert.equal(await readFile(launcher+':Zone.Identifier','utf8'),zone);
+    const sourceRoot=join(root,'source'),dev=join(sourceRoot,'src','windows.ps1');
+    const bin=join(sourceRoot,'work','build','portable');
+    for(const path of [join(sourceRoot,'src'),join(sourceRoot,'native'),bin]) await mkdir(path,{recursive:true});
+    await writeFile(dev,simulated);
+    await writeFile(join(sourceRoot,'native','Program.cs'),'// fixture');
+    assert.equal(run('com',2,dev).error,'UPDATE_NATIVE_REQUIRED');
+    for(const file of ['powertools.json','Launcher.exe','Maintenance.exe'])await copyFile(join(root,file),join(bin,file));
+    assert.deepEqual(run('com',0,dev),{comInterface:true,launched:false});
+    await writeFile(join(root,'stall'),'');
+    assert.equal(run('com',2).error,'MANAGER_TIMEOUT');
+    // A leaked WinExe would still be mapped and prevent opening for write.
+    await writeFile(launcher,original);
+  });
+
 // Exercise the real runner, including its silent error handler and final
 // status/lock cleanup. No activation code, network or page is in the fixture.
-test('silent cold start handles host changes without dialogs, duplicate launches or stale locks',
+test('silent cold start from a zone-marked archive only notifies for updates and setup issues',
   {skip:process.platform!=='win32',timeout:180000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'pt-cold-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
@@ -22,7 +136,15 @@ test('silent cold start handles host changes without dialogs, duplicate launches
       if (name.endsWith('.mjs') && name!=='bridge.mjs')
         await copyFile(new URL(name,original),join(src,name));
     }
-    await writeFile(join(src,'silent.ps1'),"param($Reason)\nSet-Content -LiteralPath (Join-Path $PSScriptRoot 'dialog') -Value $Reason");
+    const notice=join(src,'silent.ps1');
+    await writeFile(notice,[
+      'param($Reason)',
+      "if ((Get-ExecutionPolicy -Scope Process) -ne 'Bypass') { exit 3 }",
+      "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'dialog') -Value $Reason"
+    ].join('\n'));
+    const zone='[ZoneTransfer]\r\nZoneId=3\r\n';
+    await writeFile(notice+':Zone.Identifier',zone);
+    assert.equal(await readFile(notice+':Zone.Identifier','utf8'),zone);
     await writeFile(join(src,'windows.ps1'),[
       'param($Mode,$OwnerId,$Port)',
       "Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls') -Value $Mode",
@@ -96,4 +218,13 @@ test('silent cold start handles host changes without dialogs, duplicate launches
         assert.deepEqual(calls,['preflight','activate','check','check']);
       }
     }
+    // The setup-error handler is a second independent silent.ps1 call site.
+    await writeFile(join(state,'SAFE'),'');
+    const blocked=spawnSync(process.execPath,[join(src,'runner.mjs'),'start','--silent'],{
+      cwd:root,env:{...process.env,CODEX_HOME:root},windowsHide:true,timeout:30000
+    });
+    assert.ifError(blocked.error);
+    assert.equal(blocked.status,2,blocked.stderr.toString());
+    assert.equal((await readFile(join(src,'dialog'),'utf8')).trim(),'SAFE_MODE');
+    assert.equal(await readFile(notice+':Zone.Identifier','utf8'),zone);
   });

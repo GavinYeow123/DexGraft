@@ -3,6 +3,7 @@ using System.IO;
 using System.Drawing;
 using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Data=System.Collections.Generic.Dictionary<string,object>;
@@ -27,17 +28,48 @@ class Center:Form {
  int dots;
  string status="";
  float zoom=1;
+ readonly string face=ChooseFace();
+ readonly List<Action> layoutSteps=new List<Action>();
+ Dictionary<Tuple<float,bool>,Font> fonts=new Dictionary<Tuple<float,bool>,Font>();
+ Icon appIcon;
+ bool changingDpi;
+ static string ChooseFace(){
+   using(var system=SystemFonts.MessageBoxFont)return FirstFace(system.Name,"Segoe UI","Microsoft YaHei UI");
+ }
+ static string FirstFace(params string[] names){
+   foreach(string name in names){
+     try{
+       using(var family=new FontFamily(name)){
+         if(family.IsStyleAvailable(FontStyle.Regular)&&family.IsStyleAvailable(FontStyle.Bold))return family.Name;
+       }
+     }catch(ArgumentException){} // Missing family on this installation.
+   }
+   using(var fallback=FontFamily.GenericSansSerif)return fallback.Name;
+ }
  int D(int v){return (int)Math.Round(v*zoom);}
- Font F(float size,bool bold){return new Font("Microsoft YaHei UI",size*zoom*96f/72f,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
+ Font F(float size,bool bold){
+   var key=Tuple.Create(size,bold);
+   Font value;
+   if(!fonts.TryGetValue(key,out value))
+     fonts[key]=value=new Font(face,size*zoom*96f/72f,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
+   return value;
+ }
  T At<T>(T c,int x,int y,int w,int h)where T:Control{
+   // Retain logical units, never re-scale a rounded pixel rectangle. Keep
+   // controls in place during an async operation or while editing options.
+   var spec=fonts.FirstOrDefault(pair=>ReferenceEquals(pair.Value,c.Font)).Key;
+   layoutSteps.Add(delegate{
+     if(spec!=null)c.Font=F(spec.Item1,spec.Item2);
+     c.SetBounds(D(x),D(y),D(w),D(h));
+   });
    c.SetBounds(D(x),D(y),D(w),D(h));Controls.Add(c);c.BringToFront();return c;
  }
  Label L(string text,int x,int y,int w,int h,float size=10,bool bold=false,Color? color=null){
    return At(new Label{Text=text,Font=F(size,bold),ForeColor=color??ink,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,BackColor=Color.Transparent},x,y,w,h);
  }
- Button B(string name,int x,int y,int w,Action run,bool primary=false){
+ Button B(string name,int x,int y,int w,Action run,bool primary=false,int height=36){
    var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,Font=F(9.6f,primary),BackColor=primary?accent:Color.White,
-     ForeColor=primary?Color.White:ink,UseVisualStyleBackColor=false},x,y,w,36);
+     ForeColor=primary?Color.White:ink,UseVisualStyleBackColor=false},x,y,w,height);
    b.TabIndex=inputs.Count;
    b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?accent:line;b.Click+=delegate{if(!busy&&!preview)try{run();}catch(Exception e){App.Error(e);}};
    inputs.Add(b);return b;
@@ -51,42 +83,112 @@ class Center:Form {
    setup=installMode;preview=mock;remove=uninstall;
    transition=mode;
    AutoScaleMode=AutoScaleMode.None;
-   using(var g=Graphics.FromHwnd(IntPtr.Zero)){
-     var bounds=Screen.PrimaryScreen.WorkingArea;
-     zoom=Math.Max(.8f,Math.Min(g.DpiX/96f,Math.Min((bounds.Width-30)/704f,(bounds.Height-85)/562f)));
-   }
    Font=F(10,false);
    BackColor=Color.White;ClientSize=new Size(D(704),D(562));FormBorderStyle=FormBorderStyle.FixedSingle;
-   StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;Icon=Icon.ExtractAssociatedIcon(App.Me);
+   StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;Icon=appIcon=Icon.ExtractAssociatedIcon(App.Me);
    DrawView();
    timer.Interval=420;timer.Tick+=delegate{progress.Text=status+new string('·',++dots%4);};
    FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;else timer.Stop();};
-   FormClosed+=delegate{timer.Dispose();};
    Shown+=delegate{
      if(preview||transition!="")return;
      if(setup)install.Focus();else RefreshState(remove);
    };
+ }
+ protected override void Dispose(bool disposing){
+   if(disposing)timer.Dispose();
+   base.Dispose(disposing);
+   if(disposing){
+     layoutSteps.Clear();
+     foreach(var font in fonts.Values)font.Dispose();
+     fonts.Clear();
+     if(appIcon!=null){appIcon.Dispose();appIcon=null;}
+   }
+ }
+ [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+ float WindowDpi(){
+   try{
+     uint dpi=GetDpiForWindow(Handle);
+     if(dpi>0)return dpi;
+   }catch(EntryPointNotFoundException){} // System-aware Windows before 10 1607.
+   using(var g=CreateGraphics())return g.DpiX;
+ }
+ protected override void OnLoad(EventArgs e){
+   if(TopLevel)FitWindow(WindowDpi(),Screen.FromHandle(Handle).WorkingArea,null);
+   base.OnLoad(e);
+ }
+ protected override void OnResizeEnd(EventArgs e){
+   // A drag between equally scaled displays need not send WM_DPICHANGED.
+   if(TopLevel)FitWindow(WindowDpi(),Screen.FromHandle(Handle).WorkingArea,Location);
+   base.OnResizeEnd(e);
+ }
+ protected override void WndProc(ref Message m){
+   const int WM_DPICHANGED=0x02E0;
+   if(m.Msg==WM_DPICHANGED&&TopLevel&&!changingDpi&&m.LParam!=IntPtr.Zero){
+     var r=m.LParam;
+     var suggested=Rectangle.FromLTRB(Marshal.ReadInt32(r),Marshal.ReadInt32(r,4),Marshal.ReadInt32(r,8),Marshal.ReadInt32(r,12));
+     FitWindow(m.WParam.ToInt64()&0xffff,Screen.FromRectangle(suggested).WorkingArea,suggested.Location);
+     m.Result=IntPtr.Zero;
+     return;
+   }
+   base.WndProc(ref m);
+ }
+ void FitWindow(float dpi,Rectangle work,Point? suggested){
+   if(changingDpi||dpi<=0)return;
+   changingDpi=true;
+   SuspendLayout();
+   try{
+     var next=Math.Max(.8f,Math.Min(dpi/96f,Math.Min((work.Width-30)/704f,(work.Height-85)/562f)));
+     if(next!=zoom){
+       zoom=next;
+       var retired=fonts;
+       fonts=new Dictionary<Tuple<float,bool>,Font>();
+       Font=F(10,false);
+       foreach(var apply in layoutSteps)apply();
+       foreach(var font in retired.Values)font.Dispose();
+     }
+     ClientSize=new Size(D(704),D(562));
+     var origin=suggested??new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
+     Location=new Point(Math.Max(work.Left,Math.Min(origin.X,work.Right-Width)),
+                        Math.Max(work.Top,Math.Min(origin.Y,work.Bottom-Height)));
+   }finally{changingDpi=false;ResumeLayout(true);}
  }
  protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
    if(keyData==Keys.Escape&&!busy){Close();return true;}
    if(keyData==(Keys.Control|Keys.L)){if(!busy&&language.Enabled)SwitchLanguage();return true;}
    return base.ProcessCmdKey(ref msg,keyData);
  }
+ void ClearView(){
+   inputs.Clear();
+   layoutSteps.Clear();
+   while(Controls.Count>0)Controls[0].Dispose();
+ }
  void SwitchLanguage(){
-   bool used=reuse!=null&&reuse.Checked,auto=login!=null&&login.Checked;
-   bool migrate=import!=null&&import.Checked,launch=start!=null&&start.Checked;
-   string path=old==null?"":old.Text;
+   bool used=reuse!=null&&!reuse.IsDisposed&&reuse.Checked,auto=login!=null&&!login.IsDisposed&&login.Checked;
+   bool migrate=import!=null&&!import.IsDisposed&&import.Checked,launch=start!=null&&!start.IsDisposed&&start.Checked;
+   string path=old==null||old.IsDisposed?"":old.Text;
    SuspendLayout();
    try{
      App.English=!App.English;
-     inputs.Clear();
-     while(Controls.Count>0)Controls[0].Dispose();
+     ClearView();
      DrawView();
      if(!setup&&report.Count>0)ShowState(report);
-     if(reuse!=null){reuse.Checked=used;login.Checked=auto;}
-     if(import!=null){import.Checked=migrate;start.Checked=launch;old.Text=path;ShowOptions(expanded);}
+     if(reuse!=null&&!reuse.IsDisposed){reuse.Checked=used;login.Checked=auto;}
+     if(import!=null&&!import.IsDisposed){import.Checked=migrate;start.Checked=launch;old.Text=path;ShowOptions(expanded);}
      language.Focus();
    }finally{ResumeLayout(true);}
+ }
+ static readonly Color caution=Color.FromArgb(113,63,18),amber=Color.FromArgb(255,244,213);
+ static readonly Color danger=Color.FromArgb(150,38,48);
+ Data completed;
+ bool installed { get {return completed!=null;} }
+ bool launchRequested;
+ Button launchNow;
+ Label Warning(string text,int y,int h){
+   var note=L(text,30,y,644,h,9,false,caution);
+   note.BackColor=amber;
+   note.TextAlign=ContentAlignment.MiddleCenter;
+   note.AccessibleRole=AccessibleRole.Alert;
+   return note;
  }
  void DrawView(){
    Text=setup?App.T("安装 DexGraft","Install DexGraft"):App.T("DexGraft 维护中心","DexGraft Maintenance");
@@ -94,20 +196,18 @@ class Center:Form {
    var mark=At(new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,TabStop=false},30,13,28,28);
    mark.Disposed+=delegate{brandImage.Dispose();};
    L("DexGraft",63,11,98,31,12,true,accent);
-   language=B(App.T("English","简体中文"),166,9,105,SwitchLanguage);
-   language.Height=D(30);
+   language=B(App.T("English","简体中文"),569,11,105,SwitchLanguage,false,30);
    language.AccessibleName=App.T("切换至 English (Ctrl+L)","Switch to 简体中文 (Ctrl+L)");
-   L("Windows x64   ·   "+App.Revision,285,14,389,27,9,false,soft).TextAlign=ContentAlignment.MiddleRight;
+   L("Windows x64   ·   "+App.Revision,165,13,389,27,9,false,soft).TextAlign=ContentAlignment.MiddleRight;
    headline=L(setup?App.T("安装桌面增强工具","Install desktop enhancements"):App.T("维护与更新","Maintenance"),28,41,645,42,19,true);
    info=L("",30,83,646,22,9.5f,false,soft);info.AutoEllipsis=true;
-   L(App.T("安装程序无 Windows 签名。默认向 GitHub 检查更新，下载后验证发布签名。",
-           "No Windows signature. Checks GitHub by default and verifies signed updates."),30,105,646,22,9,false,accent);
-   Rule(128);
+   Warning(App.T("安装程序无 Windows 签名。默认向 GitHub 检查更新，下载后验证发布签名。",
+           "No Windows signature. Checks GitHub by default and verifies signed updates."),105,24);
    progress=L("",30,500,644,43,9.5f,false,soft);progress.AccessibleRole=AccessibleRole.StatusBar;progress.AutoEllipsis=true;
 #if SETUP && DEXGRAFT_REVIEW
    if(transition!=""){SwitchView();return;}
 #endif
-   if(setup)SetupView();else ToolsView();
+   if(installed)FinishView();else if(setup)SetupView();else ToolsView();
  }
  async void Run(string label,Func<Data> job,Action<Data> finish){
    if(busy||preview)return;busy=true;status=label+"  ";progress.Text=status;timer.Start();
@@ -130,11 +230,11 @@ class Center:Form {
    info.Text=App.T("等任务完成，完全退出客户端、托盘和维护中心。","Finish tasks, then quit the app, its tray icon and Maintenance.");
    L(App.T("先核对，再继续","Verify before continuing"),30,143,644,32,11,true);
    L(App.T("安装器会核对本批记录、两个目录、登记、运行锁和快捷方式。\n一致时继续上次选择的切换，或完成已回退操作的清理。不会启动客户端。",
-     "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f);
+     "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
    L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,accent);
    L(App.T("切换保留普通偏好和入口。从 Beta 升级保留已有隐私设置、更新选项和有效概览缓存。\n回退会重置隐私设置、缓存及更新选项，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
-     "Preferences and shortcuts stay. Beta upgrades also keep privacy and update\nsettings and eligible overview caches. Downgrades reset those and enable safe\nmode. If verification fails, keep all folders, records and locks intact.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f);
+     "Preferences and shortcuts stay. Beta upgrades also keep privacy and update\nsettings and eligible overview caches. Downgrades reset those and enable safe\nmode. If verification fails, keep all folders, records and locks intact.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
      if(!Ask(App.T("按原记录继续切换或清理？R1 没有新版隐私控制，解除安全模式前请核对读取和联网范围。",
@@ -155,7 +255,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta2"?
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta3"?
+     App.T("从 v1.0.0-beta.3 升级","Upgrade from v1.0.0-beta.3"):transition=="beta2"?
      App.T("从 v1.0.0-beta.2 升级","Upgrade from v1.0.0-beta.2"):transition=="beta1"?
      App.T("从 v1.0.0-beta.1 升级","Upgrade from v1.0.0-beta.1"):transition=="beta"?
      App.T("从 v1.0.0-beta 升级","Upgrade from v1.0.0-beta"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
@@ -172,8 +273,8 @@ class Center:Form {
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("请选择原版 R1、v1.0.0-beta、beta.1 或 beta.2 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Choose the original R1, v1.0.0-beta, beta.1 or beta.2 portable ZIP.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
+   L(down?App.T("请选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Choose the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
                 "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
      30,344,644,103,9.5f,false,ink);
@@ -185,7 +286,7 @@ class Center:Form {
    B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至公开测试版","Upgrade to public beta"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1 或 beta.2 便携包","Choose the original R1, v1.0.0-beta, beta.1 or beta.2 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
@@ -232,8 +333,8 @@ class Center:Form {
    L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,accent);
    L(App.T("默认读取本机日志，可能包含正文及多个账号的记录。概览缓存保留 7 天，按需联网\n更新单价和汇率。可在「隐私与数据」中关闭，详见 PRIVACY.md。",
            "Local logs may include chats across accounts. Defaults include a 7-day overview cache\nand online price and rate updates on demand. See Privacy & data and PRIVACY.md."),30,338,644,49,9.5f);
-   L(App.T("增强启动会开放本机调试端口（CDP），同机程序可能读取或控制页面。请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。",
-           "Enhanced startup opens a debug port (CDP). Local apps may read or control the page.\nUse a trusted device. To close the port, fully quit the app and its tray icon."),30,390,644,55,9.5f,false,soft);
+   Warning(App.T("增强启动会开放本机调试端口（CDP），同机程序可能读取或控制页面。请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。",
+           "Enhanced startup opens a debug port (CDP). Local apps may read or control the page.\nUse a trusted device. To close the port, fully quit the app and its tray icon."),390,55);
    B(App.T("取消","Cancel"),405,458,110,Close);
    install=B(App.T("立即安装","Install now"),525,458,149,StartInstall,true);
    progress.Text=App.T("程序位置     %LOCALAPPDATA%\\CodexPowertools","Location     %LOCALAPPDATA%\\CodexPowertools");
@@ -255,60 +356,93 @@ class Center:Form {
  }
  void Detect(){
    // No production action during preview or the unattended package self-test.
-   var script=Path.Combine(Path.GetTempPath(),"pt-scan-"+Guid.NewGuid().ToString("N")+".ps1");
    Run(App.T("正在识别旧版入口","Looking for earlier shortcuts"),delegate{
-     try{
-       using(var s=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("links")){
-         if(s==null)return new Data();
-         using(var f=new FileStream(script,FileMode.CreateNew))s.CopyTo(f);
-       }
-       var bin=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
-       var p=new System.Diagnostics.ProcessStartInfo(bin,"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "+App.Quote(script)+" -Mode legacy"){
-         CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
-       using(var job=System.Diagnostics.Process.Start(p)){
-         var result=job.StandardOutput.ReadToEndAsync();if(!job.WaitForExit(8000))return new Data();
-         return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Data>(result.Result)??new Data();
-       }
-     }catch{return new Data();}finally{try{File.Delete(script);}catch{}}
+     try{return App.EmbeddedProbe("links","-Mode legacy",8000);}
+     catch{return new Data();}
    },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已识别旧版。将仅导入普通偏好。","Previous version found. Only general preferences will be imported."):App.T("未找到旧版，请选择旧版程序目录。","Previous version not found. Browse to the previous installation folder.");});
  }
  void StartInstall(){
    if(import.Checked&&old.Text==""){ShowOptions(true);progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");return;}
    bool use=reuse.Checked,auto=login.Checked,launch=start.Checked;string legacy=import.Checked?old.Text:"";
-   Run(App.T("正在检查官方客户端、安装运行环境和配置入口","Checking the desktop app, installing the runtime and setting up shortcuts"),()=>new Data{{"summary",App.Install(use,auto,legacy)}},d=>{
-     progress.Text=d.Get("summary");headline.Text=App.T("安装完成","Installation complete");
-     ShowOptions(false);
-     foreach(var c in inputs){c.Enabled=false;c.Visible=false;}
-     optionSummary.Text="";
-     info.Text=App.T("请等任务完成并完全退出客户端和托盘，再从兼容入口 Codex Powertools 启动。","Quit the app and tray icon after tasks finish. Then start Codex Powertools.");
-     B(App.T("完成","Done"),525,458,149,Close,true);
-     B(App.T("维护与更新","Maintenance"),405,458,110,delegate{App.Open(Path.Combine(App.Target,"Maintenance.exe"),"");});
-     if(launch)App.Open(Path.Combine(App.Target,"Launcher.exe"),"");
-   });
+   Run(App.T("正在检查官方客户端、安装运行环境和配置入口","Checking the desktop app, installing the runtime and setting up shortcuts"),()=>App.Install(use,auto,legacy),d=>CompleteInstall(d,launch));
+ }
+ void CompleteInstall(Data summary,bool launch){
+   if(installed)return;
+   completed=summary;
+   SuspendLayout();
+   try{
+     ClearView();
+     reuse=login=import=start=null;
+     install=customize=null;old=null;setupIntro=setupOptions=null;optionSummary=null;
+     DrawView();
+   }finally{ResumeLayout(true);}
+   launchNow.Focus();
+   if(launch)LaunchInstalled();
+ }
+ void OpenInstalled(string file){
+#if SETUP && DEXGRAFT_REVIEW
+   if(App.ExistingSetup()!="current")throw new Exception("PREVIEW_CONFLICT");
+#endif
+   App.Open(Path.Combine(App.Target,file),"");
+ }
+ void LaunchInstalled(){
+   if(!installed||launchRequested||busy)return;
+   OpenInstalled("Launcher.exe");
+   launchRequested=true;
+   LaunchState();
+ }
+ void LaunchState(){
+   launchNow.Enabled=!launchRequested;
+   launchNow.Text=launchRequested?App.T("已请求启动","Launch requested"):App.T("立即启动 DexGraft","Launch DexGraft now");
+ }
+ void FinishView(){
+   headline.Text=App.T("安装完成","Installation complete");
+   info.Text=App.T("已为当前 Windows 用户安装 DexGraft。","DexGraft is installed for this Windows user.");
+   L(App.T("从桌面或开始菜单打开 Codex Powertools","Open Codex Powertools from the desktop or Start menu"),30,155,644,33,11,true);
+   L(App.T("请先完成手头的任务，完全退出 Codex 和托盘进程，再启动增强版。","Finish your work and quit Codex, including the tray process, before launching."),30,192,644,48).TextAlign=ContentAlignment.TopLeft;
+   Rule(246);
+   L(App.T("数据与设备安全","Data and device security"),30,262,644,28,11,true);
+   L(App.T("本机日志可能包含正文及多个账号的记录。默认保留 7 天概览缓存，按需联网更新单价和汇率。可在「隐私与数据」中调整。","Local logs may contain chats across accounts. A 7-day cache and online price and rate updates are on by default. Manage them in Privacy & data."),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
+   Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面。完全退出客户端和托盘后才会关闭端口。","Enhanced startup opens a debug port. Local apps may control the page.\nTo close the port, quit the app and its tray icon."),369,60);
+   B(App.T("维护与更新","Maintenance"),30,458,154,delegate{OpenInstalled("Maintenance.exe");});
+   B(App.T("完成","Done"),351,458,108,Close);
+   launchNow=B("",469,458,205,LaunchInstalled,true);
+   LaunchState();
+   progress.Text=completed.Yes("retained")?
+     App.T("原偏好备份仍保存在 CodexPowertools-retained-v1。","The original backup remains in CodexPowertools-retained-v1."):
+     String.Format(App.T("导入 {0} 项普通偏好    ·    沿用 {1} 个图标","Preferences imported: {0}    ·    Shortcuts reused: {1}"),completed.Get("imported"),completed.Get("adapted"));
  }
  void ToolsView(){
    info.Text=App.T("检查 Windows 客户端、增强组件和本地入口。更新与回退均在下次完全启动时生效。","Check the app and shortcuts. Updates and rollbacks apply after a full restart.");
    string[] names={App.T("官方客户端","Desktop app"),App.T("后台连接","Connection"),App.T("挂载区域","Attached to"),App.T("启动入口","Shortcuts"),App.T("当前 DexGraft","Current DexGraft"),App.T("待启用版本","Queued version")};
    for(int i=0;i<6;i++){
-     int x=30+i%3*217,y=143+i/3*70;
-     L(names[i],x,y,207,22,9,false,soft);stats[i]=L(App.T("检测中","Checking"),x,y+21,211,33,i==3?10:11,true);
+     int x=30+i%3*217,y=134+i/3*62;
+     L(names[i],x,y,207,22,9,false,soft);stats[i]=L(App.T("检测中","Checking"),x,y+22,211,33,i==3?10:11,true);
      stats[i].AutoEllipsis=true;
    }
-   Rule(282);
-   reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,291,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,291,160,false);
-   apply=B(App.T("保存入口","Save shortcuts"),398,288,126,SaveLinks);restore=B(App.T("还原原图标","Restore icons"),534,288,140,RestoreLinks);
-   B(App.T("重新检测","Refresh"),30,340,144,()=>RefreshState());fix=B(App.T("修复启动","Repair startup"),184,340,145,delegate{
+   Rule(266);
+   reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,275,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,275,160,false);
+   apply=B(App.T("保存入口","Save shortcuts"),398,272,126,SaveLinks);restore=B(App.T("还原原图标","Restore icons"),534,272,140,RestoreLinks);
+   B(App.T("重新检测","Refresh"),30,318,122,()=>RefreshState());fix=B(App.T("修复启动","Repair startup"),160,318,142,delegate{
      if(report.Yes("updateRestart"))Run(App.T("正在重新检测","Checking again"),()=>App.Call(App.Here,"retry"),d=>{if(d.Yes("handedOff"))Close();else RefreshState();});
      else Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts"));
    });
-   B(App.T("复制诊断","Copy diagnostics"),339,340,156,delegate{if(report.Get("diagnostics")!=""){Clipboard.SetText(report.Get("diagnostics"));progress.Text=App.T("已复制脱敏诊断，只包含状态、数量、版本与错误代码。","Copied safe diagnostics. Only status, counts, versions and error codes are included.");}});
-   B(App.T("检查更新","Check for updates"),505,340,169,Check,true);
-   guard=B(App.T("安全模式","Safe mode"),30,388,144,Safe);B(App.T("普通启动","Start normally"),184,388,145,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
-   undo=B(App.T("回退上一版","Roll back"),339,388,156,Rollback);del=B(App.T("卸载与恢复","Uninstall"),505,388,169,Uninstall);
-   Rule(444);
-   L(App.T("旧版兼容入口仍名为 Codex Powertools，任务栏固定需手动确认。","Shortcuts keep the name Codex Powertools. Check taskbar pins manually."),30,448,646,24,9.5f,false,soft);
-   L(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),30,472,646,25,9,false,accent);
-   if(preview)ShowState(new Data{{"current","1.0.0-beta.3"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   B(App.T("复制诊断","Copy diagnostics"),310,318,164,delegate{if(report.Get("diagnostics")!=""){Clipboard.SetText(report.Get("diagnostics"));progress.Text=App.T("已复制脱敏诊断，只包含状态、数量、版本与错误代码。","Copied safe diagnostics. Only status, counts, versions and error codes are included.");}});
+   B(App.T("检查更新","Check for updates"),482,318,192,Check,true);
+   B(App.T("普通启动","Start normally"),30,364,144,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
+   L(App.T("通过兼容入口 Codex Powertools 启动增强版，任务栏固定需手动确认。","Enhanced shortcut: Codex Powertools. Check taskbar pins manually."),185,361,489,42,9,false,soft);
+   Rule(409);
+   L(App.T("安全与恢复","Safety & recovery"),30,416,143,36,10,true,caution);
+   guard=B(App.T("安全模式","Safe mode"),183,416,157,Safe);
+   undo=B(App.T("回退上一版","Roll back"),348,416,151,Rollback);
+   del=B(App.T("卸载与恢复","Uninstall"),507,416,167,Uninstall);
+   foreach(var b in new[]{guard,undo,del}){
+     b.ForeColor=b==del?danger:caution;
+     b.BackColor=b==del?Color.FromArgb(255,243,244):Color.White;
+     b.FlatAppearance.BorderColor=b==del?Color.FromArgb(229,181,184):Color.FromArgb(227,206,163);
+   }
+   Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
+   if(preview)ShowState(new Data{{"current","1.0.0-beta.4"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{

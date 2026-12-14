@@ -2,11 +2,11 @@ import {spawn,execFile} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
-import {join,dirname,resolve,basename} from 'node:path';
+import {join,dirname,resolve,basename,win32} from 'node:path';
 import {copyFile,mkdir,rm,readFile,writeFile,rename,unlink,lstat,mkdtemp,readdir} from 'node:fs/promises';
-import {constants,existsSync,lstatSync} from 'node:fs';
+import {constants,existsSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {bytes,readState,writeState,verified,undoTrial,selectBoot,locked,owner,alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,json,reason,fail,folder,skipMissing,validVersion} from './version-store.mjs';
+import {fileDigest,readState,writeState,verified,undoTrial,selectBoot,locked,owner,alive,switchReserved,inspectLease,createLease,checkLease,releaseLease,json,atomic,reason,fail,folder,skipMissing,validVersion} from './version-store.mjs';
 const run=promisify(execFile);
 const base=dirname(dirname(fileURLToPath(import.meta.url)));
 const safeCode=v=>typeof v==='string'&&/^[A-Z][A-Z_0-9]{1,63}$/.test(v)?v:'';
@@ -83,32 +83,34 @@ async function watchLocks(home,updates=false){
  const activeFile=join(home,'.runtime','active.lock'),ticket=join(home,'boot.pid'),updateFile=join(home,'updates.lock');
  const active=await inspectLease(activeFile),boot=await inspectLease(ticket);
  const update=updates?await inspectLease(updateFile,'update'):null;
- const reclaiming=()=>updates&&lstatSync(updateFile+'.reclaim',{throwIfNoEntry:false});
- if(reclaiming())fail('INVALID_LOCK');
+ const guard=updates?await inspectLease(updateFile+'.reclaim','update'):null;
  const verify=()=>{
    checkLease(activeFile,active);checkLease(ticket,boot);
-   if(reclaiming())fail('LOCK_CHANGED');
+   if(updates)checkLease(updateFile+'.reclaim',guard,'update');
    if(updates)checkLease(updateFile,update,'update');
  };
- return {active,boot,update,verify};
+ return {active,boot,update,guard,verify};
 }
 async function checkInactive(home,updates=false){
  const seen=await watchLocks(home,updates);
  if(seen.active&&alive(seen.active.pid))fail('ADAPTER_RUNNING');
  if(seen.boot&&alive(seen.boot.pid))fail('LAUNCH_BUSY');
- if(seen.update&&alive(seen.update.pid))fail('MANAGER_BUSY');
+ if([seen.update,seen.guard].some(lock=>lock&&alive(lock.pid)))fail('MANAGER_BUSY');
  return seen;
 }
 async function observe(home,runtime,s,os,links,error){
  const st=await json(join(runtime,'status.json'),{}).catch(()=>({}));
  let pid=0,stale=false,lockError='';
  try{
-   const {active,boot,update}=await watchLocks(home,true);
+   const {active,boot,update,guard}=await watchLocks(home,true);
    if(active&&alive(active.pid))pid=active.pid;
-   stale=!!(active&&!pid||boot&&!alive(boot.pid)||update&&!alive(update.pid));
+   stale=!!(active&&!pid||boot&&!alive(boot.pid)||update&&!alive(update.pid)||guard&&!alive(guard.pid));
  }catch(e){lockError=reason(e)==='LOCK_CHANGED'?'LOCK_CHANGED':'INVALID_LOCK';}
  const report=scrub(st,pid>0&&st.adapterPid===pid&&os.running===true);
- const basic={active:s.active,previous:s.previous,pending:s.pending,downloaded:s.downloaded,trial:s.trial,last:safeCode(s.last),node:process.versions.node,
+ const failure=await json(join(runtime,'switch-error.json'),{}).catch(()=>({}));
+ const last=existsSync(join(home,'online','switch.json'))?'UPDATE_RECOVERY':
+   failure?.state===digest(JSON.stringify(s))&&safeCode(failure.code)||safeCode(s.last);
+ const basic={active:s.active,previous:s.previous,pending:s.pending,downloaded:s.downloaded,trial:s.trial,last,node:process.versions.node,
    safe:existsSync(join(runtime,'SAFE')),stale,lockError,running:!!os.running,capable:!!os.capable,hostVersion:/^[0-9.]{1,30}$/.test(os.version)?os.version:'',
    hostError:safeCode(os.error),integrity:error||'OK',...report};
  const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=10000?x:0;
@@ -155,10 +157,10 @@ async function startAdapter(home,s,runner,retry){
 // the lifecycle lease stay in the stable home, outside every exchanged path.
 async function handoff(home,s){
  const store=await folder(join(home,'online'));
- const hash=digest(await bytes(process.execPath,150*1024*1024));
+ const hash=await fileDigest(process.execPath);
  const exe=join(store,'worker-'+hash+'.exe');
  try{await copyFile(process.execPath,exe,constants.COPYFILE_EXCL)}catch(e){if(e.code!=='EEXIST')throw e}
- if(digest(await bytes(exe,150*1024*1024))!==hash)fail('INTEGRITY');
+ if(await fileDigest(exe)!==hash)fail('INTEGRITY');
  const child=spawn(exe,[fileURLToPath(import.meta.url),'switch-product',String(process.pid),String(process.ppid),digest(JSON.stringify(s))],
    {cwd:home,stdio:'ignore',windowsHide:true,detached:true});
  await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});
@@ -166,19 +168,45 @@ async function handoff(home,s){
  return {handedOff:true};
 }
 const digest=data=>createHash('sha256').update(data).digest('hex');
-async function switchProduct(home,src,args,host){
+const windowsPath=p=>win32.toNamespacedPath(p).toLowerCase();
+const switchCode=e=>['EBUSY','EPERM','EACCES'].includes(e.code)?'MANAGER_BUSY':reason(e);
+async function switchProduct(home,src,args,host,worker=process.execPath,relaunch){
  const [controller,launcher,stateHash]=args;
- if(!/^\d+$/.test(controller)||!/^\d+$/.test(launcher)||!/^worker-[0-9a-f]{64}\.exe$/.test(basename(process.execPath))||
-   dirname(process.execPath)!==join(home,'online'))fail('BAD_ACTION');
+ if(!/^\d+$/.test(controller)||!/^\d+$/.test(launcher)||!/^[0-9a-f]{64}$/.test(stateHash)||!/^worker-[0-9a-f]{64}\.exe$/i.test(basename(worker))||
+   windowsPath(dirname(worker))!==windowsPath(join(home,'online')))fail('BAD_ACTION');
+ let diagnosticState=stateHash;
+ try{
+   diagnosticState=await switchUnderLease(home,src,controller,launcher,stateHash,host);
+   if(relaunch)return await relaunch();
+   const child=spawn(join(home,'Launcher.exe'),[],{cwd:home,stdio:'ignore',windowsHide:true,detached:true});
+   await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});
+   child.unref();
+   return {switched:true};
+ }catch(e){
+   // The detached worker has no console. Tie a bounded code to this state
+   // without editing either program tree, even during journal recovery.
+   const code=existsSync(join(home,'online','switch.json'))?'UPDATE_RECOVERY':switchCode(e);
+   try{
+     const rt=await folder(join(home,'.runtime'));
+     await atomic(join(rt,'switch-error.json'),{state:diagnosticState,code});
+   }catch{}
+   fail(code);
+ }
+}
+async function switchUnderLease(home,src,controller,launcher,stateHash,host){
  for(let i=0;alive(+controller)||alive(+launcher);i++){
    if(i>=150)fail('MANAGER_BUSY');
    await wait(100);
  }
  const {applyFull,needsSwitch}=await runModule(src,'full-update.mjs');
- await locked(home,async()=>{
+ return locked(home,async()=>{
    const s=await readState(home);
    if(stateHash!==digest(JSON.stringify(s))||!needsSwitch(s))fail('STATE_CHANGED');
-   const lease=await createLease(join(home,'updates.lock'),'update');
+   const rt=await folder(join(home,'.runtime'));
+   const lease=await createLease(join(home,'updates.lock'),'update').catch(e=>{
+     if(e.code==='EEXIST')fail('MANAGER_BUSY');
+     throw e;
+   });
    const check=async()=>{
      const os=await host('host');
      if(!os.trusted||!os.capable||os.running!==false)fail('DESKTOP_RUNNING');
@@ -189,17 +217,18 @@ async function switchProduct(home,src,args,host){
    try{
      await applyFull(home,s,check);
    }catch(e){
-     if(existsSync(join(home,'online','switch.json'))||s.testing==='started'||['DESKTOP_RUNNING','MANAGER_BUSY'].includes(reason(e)))throw e;
-     // An invalid download or a reversed transaction must not block the known good app.
+     if(existsSync(join(home,'online','switch.json'))||!s.bundle||!e.invalidBundle)throw e;
+     // Cancel only a proven bad download, after verifying the original tree.
      if(digest(JSON.stringify(await readState(home)))!==stateHash)throw e;
      await verified(home,s,s.active);
-     delete s.bundle;delete s.revert;s.last='UPDATE_CORRUPT';await writeState(home,s);
+     const {discardBundle}=await runModule(src,'product-release.mjs');
+     const bundle=s.bundle;
+     delete s.bundle;s.last='UPDATE_CORRUPT';await writeState(home,s);
+     await discardBundle(home,bundle);
    }finally{await releaseLease(lease)}
+   await unlink(join(await folder(rt),'switch-error.json')).catch(()=>{});
+   return digest(JSON.stringify(await readState(home)));
  });
- const child=spawn(join(home,'Launcher.exe'),[],{cwd:home,stdio:'ignore',windowsHide:true,detached:true});
- await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});
- child.unref();
- return {switched:true};
 }
 
 // The only production entry point fixes home to the parent of this script.
@@ -212,7 +241,7 @@ export async function execute(home,cmd,args=[],injected={}){
  const host=injected.host||((mode)=>ps(src,'windows.ps1',['-Mode',mode]));
  const links=injected.links||((mode)=>ps(src,'shortcuts.ps1',['-Mode',mode,'-HomeDir',home,
    ...(mode==='apply'&&args[0]==='1'?['-Reuse']:[]),...(mode==='apply'&&args[1]==='1'?['-Login']:[])]));
- if(cmd==='switch-product')return switchProduct(home,src,args,host);
+ if(cmd==='switch-product')return switchProduct(home,src,args,host,injected.worker,injected.relaunch);
  if(cmd==='probe')return host('host');
  if(cmd==='scan'||cmd==='legacy')return links(cmd);
  if(cmd!=='status'&&cmd!=='diagnose'&&await switchReserved(home))fail('SWITCH_RECOVERY');
@@ -230,6 +259,7 @@ export async function execute(home,cmd,args=[],injected={}){
  if(['check','download','install','rollback','status'].includes(cmd)){
    const {desktopAction}=await runModule(src,'lifecycle.mjs');
    const view=await desktopAction({runtime:rt,action:cmd,value:cmd==='download'?safeVersion(args[0]):undefined,
+      onProgress:cmd==='download'?injected.onProgress:undefined,
       expected:['install','rollback'].includes(cmd)?safeVersion(args[0]):undefined});
    if(view.status==='error')fail(safeCode(view.error)||'UPDATE_FAILED');
    return view;
@@ -265,17 +295,22 @@ export async function execute(home,cmd,args=[],injected={}){
      if(l.error&&l.error!=='LINK_INTERRUPTED')fail(safeCode(l.error)||'LINK_CHANGED');
      if(l.changed>0)fail('LINK_CHANGED');
      seen.verify();
-     if(l.hasRecord||l.error==='LINK_INTERRUPTED')await links('repair').catch(e=>{if(reason(e)!=='NO_LINK_RECORD')throw e});
+     if(l.hasRecord||l.error==='LINK_INTERRUPTED'||existsSync(join(home,'backups','links','commit.lock')))
+       await links('repair').catch(e=>{if(reason(e)!=='NO_LINK_RECORD')throw e});
      seen.verify();
-     if(seen.update){
+     if(seen.update||seen.guard){
        const {recoverUpdateLease}=await runModule(src,'updates.mjs');
        seen.verify();
-       await recoverUpdateLease(home,seen.update);
+       await recoverUpdateLease(home,seen.update,seen.guard);
      }
      if(fallback){
        await verified(home,state,fallback);state.active=fallback;state.previous='';state.trial='';state.pending='';state.downloaded='';state.last='REPAIRED';await writeState(home,state);
      }
      if(state.trial)await undoTrial(home,state,'UNCONFIRMED_BOOT');
+     if(state.testing||state.revert){
+       const {repairFull}=await runModule(src,'full-update.mjs');
+       await repairFull(home,state);
+     }
      await unlink(join(home,'uninstall.pending')).catch(skipMissing);
    }
    if(seen.boot)await releaseLease(seen.boot,true);
@@ -322,7 +357,16 @@ export async function execute(home,cmd,args=[],injected={}){
      await verified(home,s,fallback);s.active=fallback;s.previous='';s.trial='';s.pending='';s.downloaded='';s.last='REPAIRED';await writeState(home,s);
    }
    if(s.bundle?.queued||s.revert||s.testing==='started'){
-     if(existsSync(join(home,'updates.lock'))||existsSync(join(home,'online','switch.json')))fail('MANAGER_BUSY');
+     if(existsSync(join(home,'online','switch.json')))fail('UPDATE_RECOVERY');
+     // Never send a worker into a known busy switch. The lifecycle lease
+     // serializes this with repair and the independent updater's stale cleanup.
+     const locks=await checkInactive(home,true);
+     if(locks.update||locks.guard){
+       const {recoverUpdateLease}=await runModule(src,'updates.mjs');
+       locks.verify();
+       await recoverUpdateLease(home,locks.update,locks.guard);
+     }
+     if(existsSync(join(home,'backups','links','commit.lock')))await links('unlock');
      return (injected.handoff||handoff)(home,s);
    }
    const mine=await createLease(ticket);
@@ -345,7 +389,12 @@ export async function execute(home,cmd,args=[],injected={}){
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  try{
-   const result=await execute(base,process.argv[2],process.argv.slice(3));
+   // Maintenance extends its idle deadline on progress only. Keep stdout
+   // exclusively for the final JSON response, never forward URLs or bytes.
+   let next=0;
+   const result=await execute(base,process.argv[2],process.argv.slice(3),{onProgress(){
+     if(Date.now()>=next){process.stderr.write('DG_PROGRESS\n');next=Date.now()+1000;}
+   }});
    console.log(JSON.stringify({ok:true,...result}));
  }catch(e){console.log(JSON.stringify({ok:false,error:reason(e)}));process.exitCode=2}
 }

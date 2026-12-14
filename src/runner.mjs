@@ -3,7 +3,8 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
 import {scanOverview,currentOverview,descendants} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
@@ -15,6 +16,7 @@ import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } fro
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader } from './quota-reader.mjs';
+import {clearQuotaHistoryCache} from './quota-history.mjs';
 import { ChildReader } from './children.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -60,9 +62,18 @@ async function consume(path) {
   try { await unlink(path); return true; } catch (e) { if (e.code!=='ENOENT') throw e; return false; }
 }
 async function save(fields) {
-  const tmp=state+'.'+process.pid+'.new';
-  await writeFile(tmp,JSON.stringify({...fields,at:new Date().toISOString()},null,2),{flag:'wx'});
-  await rename(tmp,state);
+  const tmp=state+'.'+randomUUID()+'.tmp';
+  const file=await open(tmp,'wx',0o600);
+  try {
+    try {
+      await file.writeFile(JSON.stringify({...fields,at:new Date().toISOString()},null,2));
+      await file.sync();
+    } finally {await file.close();}
+    await rename(tmp,state);
+  } catch (error) {
+    await unlink(tmp).catch(()=>{});
+    throw error;
+  }
 }
 async function status() {
   try { return JSON.parse(await readFile(state,'utf8')); } catch { return {}; }
@@ -279,6 +290,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (stamp!==access || privacy!==policy || revoked || stopRequested()) return false;
     if (samePrivacy(current,policy)) return true;
     revoked=current;
+    clearQuotaHistoryCache();
     primary.abort();
     stopBackground();
     return false;
@@ -299,6 +311,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     clearChildren();
     network?.abort(); network=null; refreshKey='';
     quotas.clear();
+    clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
     lastRows=lastDTO=lastOverview='';
@@ -386,7 +399,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const signal=target.stop.signal;
     target.pending=(loaded??=cache.load()).then(()=>scanOverview({
       directory:sessionDirectory??sessionRoot(),signal,cache,force
-    })).then(data=>{target.data=data;},()=>{target.data=null;}).finally(()=>{
+    })).then(data=>{
+      target.data=data;
+      target.stale=false;
+    },()=>{
+      // Only this binding can reuse its previous scan. A new request, clear
+      // or revocation retires the entire job along with this snapshot.
+      target.stale=!!target.data;
+    }).finally(()=>{
       target.next=Date.now()+15000;
       target.revision++;
       target.pending=null;
@@ -409,6 +429,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   while (!stopRequested() && widget.cdp.open) {
     await grants.close(); // also covers early returns to the pulse loop
     const p=await widget.pulse();
+    if (Number.isSafeInteger(widget.generation) && p.generation!==widget.generation) {
+      await clearReads();
+      await delay(100);
+      continue;
+    }
     const settings=effectiveSettings(checkedSettings(p.settings),privacy);
     // Stop the old scan before waiting on permission I/O or a settings
     // receipt. A malformed or replayed ticket must not strand a live job.
@@ -432,14 +457,16 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     report.settingsSeen=!!(report.settingsSeen || p.settingsSeen);
     report.composerSeen=!!(report.composerSeen || p.composerSeen);
     if (p.action==='safe') await enableSafety();
-    if (p.dirty) {
+    const dirty=Number.isSafeInteger(p.dirty) && p.dirty>0 && Number.isSafeInteger(p.generation) &&
+      p.generation>0 && p.generation===widget.generation;
+    if (dirty) {
       try {
         await saveSettings(runtime,p.settings);
         report.settings='saved';
       } catch {
         report.settings='save-error';
       }
-      await widget.settingsSaved(p.dirty,report.settings==='saved');
+      if(p.generation===widget.generation)await widget.settingsSaved(p.dirty,report.settings==='saved');
       lastDTO='';
       lastRows='';
     }
@@ -447,11 +474,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (p.mounted) {
       noAnchorAt=Date.now();
     } else if (Date.now()-noAnchorAt>90000) { throw Error('NO_KNOWN_ANCHOR'); }
-    if (Number.isSafeInteger(widget.generation) && p.generation!==widget.generation) {
-      await clearReads();
-      await delay(100);
-      continue;
-    }
     if (overviewGeneration!==p.generation) {
       overviewGeneration=p.generation;
       seenOverview=retiredOverview=0;
@@ -474,7 +496,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     }
     if (handled) continue;
     const sentRelease=privacy.reviewed && await releases.step(widget,p);
-    if ((p.dirty || sentRelease) && !await validateGrants()) continue;
+    if ((dirty || sentRelease) && !await validateGrants()) continue;
     const active=settings.enabled && p.active;
     const current=p.generation+'/'+p.epoch;
     const scan=Number.isSafeInteger(p.overview?.scan) && p.overview.scan>0?p.overview.scan:p.overview?.ticket;
@@ -618,7 +640,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         job.treeRevision=job.revision;
       }
       const tree=needTree?job.tree:null;
-      const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited?'partial':'ready';
+      const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
       const key=snapshot?JSON.stringify([tail.offset,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
@@ -677,7 +699,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (req?.scope==='device') {
       const key=reportKey+'/'+job.revision;
       if (job.revision && lastOverview!==key) {
-        const data=job.data && currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,windows);
+        const data=job.data?currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,windows):null;
+        if (data && job.stale) data.stale=true;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
         sentOverview=true;
         lastOverview=key;
@@ -691,6 +714,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
         const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
         const data=currentOverview(selected,now,book.threshold,query,windows);
+        if (tree && job.stale) data.stale=true;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
         sentOverview=true;
         lastOverview=key;lastAnalysis=tail?.ledger.analysis;
@@ -718,6 +742,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
     job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear();
+    clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
   }
 }
@@ -850,7 +875,7 @@ async function start(method,silent,retry) {
       const cancelled=()=>stopRequested()||existsSync(lock)||existsSync(join(dirname(runtime),'boot.pid'))||
         existsSync(join(dirname(runtime),'uninstall.pending'))||existsSync(join(dirname(runtime),'lifecycle.lock'));
       await notifyUpdateRestart(report,windows,()=>run(shell,[
-        '-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',join(root,'src','silent.ps1'),
+        '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(root,'src','silent.ps1'),
         '-Reason','DESKTOP_UPDATED'
       ],{windowsHide:true,timeout:25000}),cancelled);
     }
@@ -914,7 +939,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) tr
   if (process.argv[3]==='--silent' && ['start','alias'].includes(process.argv[2]) &&
       ['NEED_NODE_22','SAFE_MODE','ALREADY_ACTIVE_OR_STALE_LOCK','USE_STANDARD_USER'].includes(reason(e))) {
     try {
-      await run(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',
+      await run(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
         join(root,'src','silent.ps1'),'-Reason',reason(e)],{windowsHide:true});
     } catch {
       process.exitCode=1; // Ask the VBS wrapper to show the fallback message.

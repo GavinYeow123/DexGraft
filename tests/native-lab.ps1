@@ -1,7 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-# Exercise both directions with the original public beta, beta.1 and beta.2.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip)
+# Exercise both directions with the original public beta, beta.1, beta.2 and beta.3.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -46,7 +46,12 @@ if ($Previous8Zip) {
     if ((Get-FileHash -LiteralPath $Previous8Zip).Hash -ne $beta2Hash -or $hash -eq $beta2Hash) {throw 'Expected distinct v1.0.0-beta.2 and current archives.'}
     Copy-Item -LiteralPath $Previous8Zip -Destination (Join-Path $lab 'Beta2.zip')
 }
-if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip) {
+if ($Previous9Zip) {
+    $beta3Hash='f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff'
+    if ((Get-FileHash -LiteralPath $Previous9Zip).Hash -ne $beta3Hash -or $hash -eq $beta3Hash) {throw 'Expected distinct v1.0.0-beta.3 and current archives.'}
+    Copy-Item -LiteralPath $Previous9Zip -Destination (Join-Path $lab 'Beta3.zip')
+}
+if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -93,6 +98,8 @@ $body=[IO.File]::ReadAllText((Join-Path (Split-Path $source -Parent) $part))
 $body=$body.Replace('using Microsoft.Win32.SafeHandles;','').Replace('using Microsoft.Win32;','').Replace('using System.Windows.Forms;','')
 $body=$body.Replace('Registry.CurrentUser','MockStore.CurrentUser').Replace('MessageBox.Show','LabMessage')
 $body=$body.Replace('Path.GetTempPath()','LabTemp').Replace('Process.GetCurrentProcess().Id','1')
+$body=$body.Replace('var system=Environment.SystemDirectory;','var system=LabSystem;').Replace('var child=Process.Start(command);','var child=LabStartCleanup(command);')
+$body=$body.Replace('AppDomain.CurrentDomain.ProcessExit+=delegate{SignalCleanup(release);};','SignalCleanup(release);')
 $body=$body.Replace('try{using(var p=Process.GetProcessById(pid))return !p.HasExited;}','try{return SimulatedLive;}')
 $body=$body.Replace('Local\CodexPowertools-Setup-v1',$mutexName)
 $body=$body -replace '(?m)^\s*try\{using\(var p=Process.GetProcessById\(id\)\).+$','   if(id!=1)throw new Exception("LAB_PID");'
@@ -114,17 +121,19 @@ static class Build { public const string BundleHash="__HASH__",MaintenanceHash="
 enum RegistryValueKind { DWord, String }
 partial class MockStore : IDisposable {
  public static MockStore CurrentUser=new MockStore(),Entry;
- public static bool Fail,FailSwitch,FailAfter;
+ public static bool Fail,FailSwitch,FailAfter,FailDelete;
+ public static Action BeforeCleanup;
  Data values=new Data();
  public int ValueCount {get{return values.Count;}}
  public int SubKeyCount {get{return 0;}}
  public MockStore OpenSubKey(string key,bool writable=false){return Entry;}
  public MockStore CreateSubKey(string key){return Entry=new MockStore();}
- public void DeleteSubKey(string key,bool unused){Entry=null;}
+ public void DeleteSubKey(string key,bool unused){if(FailDelete)throw new IOException();Entry=null;}
  public object GetValue(string k,object def){return values.ContainsKey(k)?values[k]:def;}
  public void SetValue(string k,object v,RegistryValueKind kind=RegistryValueKind.DWord){
   if((Fail&&k=="DisplayVersion")||(FailSwitch&&k=="DisplayName"))throw new Exception("REGISTRATION_FAILED");
   values[k]=v;
+  if(k=="UninstallString"&&v.ToString().Contains(" --finish ")&&BeforeCleanup!=null)BeforeCleanup();
   if(FailAfter&&k=="DisplayName"){FailAfter=false;throw new Exception("POST_WRITE_FAILURE");}
  }
  public RegistryValueKind GetValueKind(string name){return values[name] is int?RegistryValueKind.DWord:RegistryValueKind.String;}
@@ -135,6 +144,7 @@ static partial class App {
  const string Version="0.15.0",Nonce="__LAB_NONCE__";
  static string Root,Target,Me,Here,LabTemp;
  static bool capable=true,running=false;
+ static string MenuLanguage="zh-CN";
  static int checks=0;
  static bool SimulatedLive,IsInterrupted;
  static string stopAt;
@@ -156,12 +166,79 @@ static partial class App {
  static string Hash(string file){using(var h=SHA256.Create())using(var f=File.OpenRead(file))return BitConverter.ToString(h.ComputeHash(f)).Replace("-","").ToLowerInvariant();}
  static bool Yes(this Data d,string k){return d.ContainsKey(k)&&(bool)d[k];}
  static string Get(this Data d,string k){return d[k].ToString();}
+ static string LabSystem {get{return Environment.SystemDirectory;}}
+ static Process LabStartCleanup(ProcessStartInfo command){
+  Check(command.FileName==Path.Combine(LabSystem,@"WindowsPowerShell\v1.0\powershell.exe")&&
+    command.CreateNoWindow&&!command.UseShellExecute&&command.RedirectStandardInput,"CLEANUP_SHELL");
+  Check(command.EnvironmentVariables.Count==3&&command.EnvironmentVariables["DG_CLEAN_FILE"]==Me&&
+    command.EnvironmentVariables["DG_CLEAN_HASH"]==Hash(Me),"CLEANUP_ENV");
+  Check(Same(Here,Root)&&Match(Path.GetFileName(Me),@"App-uninstall-[a-f0-9]{32}\.exe")&&
+    Same(Path.GetDirectoryName(Me),Root),"CLEANUP_SCOPE");
+  Guard(Root);Plain(Me);
+  return Process.Start(command);
+ }
+ static string cleanupFile,cleanupArgs;
+ static void AwaitRelease(){
+  for(int i=0;i<180&&File.Exists(cleanupFile);i++)System.Threading.Thread.Sleep(100);
+  Check(!File.Exists(cleanupFile)&&Directory.GetFileSystemEntries(LabTemp).Length==0,"NO_HELPER_LEAK");
+  Check(Directory.GetFileSystemEntries(Root,"App-uninstall-*").Length==0&&
+    Directory.GetFileSystemEntries(Root,"App-removing-*").Length==0,"NO_RETIRED_LEAK");
+ }
  static void Open(string file,string args){
   Check(args.StartsWith("--finish 1 "),"BLOCK_EXECUTE");
+  cleanupFile=file;cleanupArgs=args;
+ }
+ static void LabFinish(string args){
   var words=args.Split(' ');
   Check(words.Length==5&&words[4]==(English?"en":"zh-CN"),"CLEANUP_LANGUAGE");
-  Here=Path.GetDirectoryName(file);Me=file;
-  Finish(words[1],words[2]=="purge",words[3]);Here=Target;Me=Path.Combine(Here,"Maintenance.exe");
+  Here=Path.GetDirectoryName(cleanupFile);Me=cleanupFile;
+  try{Finish(words[1],words[2]=="purge",words[3]);}
+  finally{Here=Target;Me=Path.Combine(Here,"Maintenance.exe");}
+ }
+ static void LabRemove(bool purge){
+  Remove(purge);
+  if(purge){
+   MockStore.BeforeCleanup=delegate{throw new IOException("REGISTRATION_FAILED");};
+   try{Expect(()=>LabFinish(cleanupArgs),"REGISTRATION_FAILED");}
+   finally{MockStore.BeforeCleanup=null;}
+  }else using(File.Open(Path.Combine(Target,@".runtime\privacy.json"),FileMode.Open,FileAccess.Read,FileShare.None)){
+   Expect(()=>LabFinish(cleanupArgs),"MANAGER_BUSY");
+  }
+  AwaitRelease();
+  Check(File.Exists(Me)&&Object.Equals(MockStore.Entry.GetValue("UninstallString",""),Quote(Me)+" --uninstall"),"ROLLBACK_REGISTRATION");
+  Remove(purge);
+  string token=cleanupArgs.Split(' ')[3],retired=Target+"-removing-"+token;
+  string command=Quote(cleanupFile)+" "+FinishArgs("retry-"+Hash(cleanupFile),purge,token);
+  string retry=command.Substring(Quote(cleanupFile).Length+1);
+  FileStream held=null;
+  MockStore.BeforeCleanup=delegate{held=File.Open(Path.Combine(retired,@".runtime\privacy.json"),FileMode.Open,FileAccess.Read,FileShare.None);};
+  try{Expect(()=>LabFinish(cleanupArgs),"CLEANUP_RETRY");}
+  finally{MockStore.BeforeCleanup=null;if(held!=null)held.Dispose();}
+  Check(held!=null&&File.Exists(cleanupFile)&&Directory.Exists(retired)&&
+    Object.Equals(MockStore.Entry.GetValue("UninstallString",""),command),"DURABLE_RETRY");
+  MockStore.Entry.SetValue("UninstallString","foreign");
+  Expect(()=>LabFinish(retry),"CLEANUP_RETRY");
+  Check(Directory.Exists(retired)&&Object.Equals(MockStore.Entry.GetValue("UninstallString",""),"foreign"),"KEEP_CHANGED_REGISTRATION");
+  MockStore.Entry.SetValue("UninstallString",command);
+  Expect(()=>LabFinish(retry.Replace(purge?" purge ":" keep ",purge?" keep ":" purge ")),"CLEANUP_RETRY");
+  string foreign=Path.Combine(retired,"unrelated.txt");
+  File.WriteAllText(foreign,"keep");
+  Expect(()=>LabFinish(retry),"CLEANUP_RETRY");
+  Check(File.ReadAllText(foreign)=="keep","UNKNOWN_RETAINED");File.Delete(foreign);
+  string marker=Path.Combine(retired,"uninstall.pending");
+  File.WriteAllText(marker,new string('f',32));
+  Expect(()=>LabFinish(retry),"CLEANUP_RETRY");
+  Check(File.Exists(cleanupFile)&&File.Exists(marker),"KEEP_CHANGED_TOKEN");File.WriteAllText(marker,token);
+  File.Delete(Path.Combine(retired,"installed.flag")); // interrupted after partial deletion
+  MockStore.FailDelete=true;
+  try{Expect(()=>LabFinish(retry),"CLEANUP_RETRY");}finally{MockStore.FailDelete=false;}
+  Check(!Directory.Exists(retired)&&File.Exists(cleanupFile)&&MockStore.Entry!=null,"KEEP_REGISTRY_RETRY");
+  using(File.OpenRead(cleanupFile)){
+   LabFinish(retry);
+   System.Threading.Thread.Sleep(500);
+   Check(File.Exists(cleanupFile),"WAIT_FOR_IMAGE_UNLOCK");
+  }
+  AwaitRelease();
  }
  static Data Call(string home,string mode,params string[] args){
   Check(Same(Path.GetDirectoryName(home),Root),"ROOT");
@@ -184,8 +261,9 @@ static partial class App {
   bool uninstall=mode=="uninstall";
   if(uninstall)mode="restore";
   if(mode!="restore"&&mode!="apply"&&mode!="scan")throw new Exception("NO_EXTERNAL_CALLS");
-  string script=Path.Combine(Root,"shortcuts.ps1");
-  var line="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "+Quote(script)+" -Mode "+mode+" -SandboxDir "+Quote(Root)+" -HomeDir "+Quote(home);
+  string script=Path.Combine(Root,"lab-links.ps1");
+  var line="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "+Quote(script)+" -Culture "+MenuLanguage+
+    " -Mode "+mode+" -SandboxDir "+Quote(Root)+" -HomeDir "+Quote(home);
   if(mode=="scan"&&args.Length==1)line+=" -SwitchReceiptRoot "+Quote(args[0]);
   if(mode=="apply"){if(args[0]=="1")line+=" -Reuse";if(args[1]=="1")line+=" -Login";}
   var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),line);
@@ -319,12 +397,12 @@ static partial class App {
  }
  static void BetaSwitch(string orig,string prefs,string privacy,int n){
   string tail=n==0?"":n.ToString(),zip=Path.Combine(Root,"Beta"+tail+".zip");
-  string prior="beta"+tail,files=n==2?Beta2Files:n==1?Beta1Files:BetaFiles;
+  string prior="beta"+tail,files=n==3?Beta3Files:n==2?Beta2Files:n==1?Beta1Files:BetaFiles;
   if(!File.Exists(zip))return;
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),cache=Path.Combine(runtime,"overview-cache.json");
   string links=Path.Combine(Target,@"backups\links\state.json"),state=Path.Combine(Target,"current.json");
   string fresh=PackageFingerprint(Target),icons=Hash(orig),receipt=Hash(links);
-  Check(Hash(zip)==(n==2?Beta2Archive:n==1?Beta1Archive:BetaArchive),"BETA_PIN");
+  Check(Hash(zip)==(n==3?Beta3Archive:n==2?Beta2Archive:n==1?Beta1Archive:BetaArchive),"BETA_PIN");
   string initialized=Path.Combine(runtime,"privacy.initialized");
   File.WriteAllText(initialized,"");
   File.WriteAllText(prefs,"{\"version\":1,\"settings\":{\"enabled\":false,\"position\":\"left\"}}");
@@ -352,11 +430,22 @@ static partial class App {
     File.WriteAllBytes(file,valid);
   }
   running=true;Expect(()=>SwitchInstall(null),"DESKTOP_RUNNING");running=false;
-  string policy=n==2?Grant.Replace("\"history\":false","\"history\":true").Replace("memory","7"):Grant;
+  if(n==3){
+    // A pending online payload is not part of the pinned beta.3 program.
+    // A manual upgrade must stop before writing a receipt or removing it.
+    string online=Path.Combine(Target,"online"),payload=Path.Combine(online,Guid.NewGuid().ToString()+".pkg");
+    Directory.CreateDirectory(online);
+    File.WriteAllText(payload,"pending fixture");
+    var before=Snapshot(Target,null);
+    Expect(()=>SwitchInstall(null),"PREVIEW_CONFLICT");
+    Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(before,Snapshot(Target,null)),"BETA_PENDING_PRESERVED");
+    File.Delete(payload);Directory.Delete(online);
+  }
+  string policy=n>=2?Grant.Replace("\"history\":false","\"history\":true").Replace("memory","7"):Grant;
   string raw="{\"v\":2,\"entries\":[]",snapshot=raw+",\"sha256\":\""+Digest(raw+"}")+"\"}";
   File.WriteAllText(privacy,policy);File.WriteAllText(initialized,"");
   File.WriteAllText(cache,snapshot);File.WriteAllText(updates,"{\"autoCheck\":false}");
-  if(n==2){
+  if(n>=2){
     foreach(int age in new[]{1,8}){
       var date=DateTime.UtcNow.AddDays(-age).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture);
       string prefix="{\"v\":2,\"firstWrite\":\""+date;
@@ -370,7 +459,7 @@ static partial class App {
   Check(!KeepOverview(runtime),"EXPIRED_CACHE");
   File.SetLastWriteTimeUtc(cache,DateTime.UtcNow.AddDays(-1));
   DateTime stamp=File.GetLastWriteTimeUtc(cache);
-  Check(KeepOverview(runtime)==(n==2),"DISK_HISTORY_POLICY");
+  Check(KeepOverview(runtime)==(n>=2),"DISK_HISTORY_POLICY");
   MockStore.FailSwitch=true;
   Interrupted("published",()=>SwitchInstall(null));
   Check(SwitchRecord.ReadPreparation().Prior==prior&&SwitchRecord.Read(Pending).Prior==prior,"BETA_UP_RECEIPTS");
@@ -386,9 +475,34 @@ static partial class App {
   MockStore.FailSwitch=false;
   Check(File.Exists(safe)&&File.ReadAllText(privacy)==policy&&File.Exists(initialized)&&File.ReadAllText(prefs).Contains("\"position\": \"left\""),"BETA_UP_DATA");
   Check(File.ReadAllText(updates)=="{\"autoCheck\":false}","UPDATE_PREFERENCES");
-  Check(n==2?File.ReadAllText(cache)==snapshot&&File.GetLastWriteTimeUtc(cache)==stamp:!File.Exists(cache),"RETAIN_ELIGIBLE_CACHE_ONLY");
+  Check(n>=2?File.ReadAllText(cache)==snapshot&&File.GetLastWriteTimeUtc(cache)==stamp:!File.Exists(cache),"RETAIN_ELIGIBLE_CACHE_ONLY");
   Check(Hash(orig)==icons&&Hash(links)==receipt&&!HasSwitchEvidence()&&!Directory.Exists(Recovery),"BETA_UP_LINKS");
   Console.WriteLine("PASS "+prior+" full upgrade and downgrade, pinned files, interrupted resume, preferences, preserved opt-outs and unchanged registration.");
+ }
+ static void EnglishMenuPreflight(string orig,string initial){
+  string menu=Path.Combine(Root,@"Programs\Codex Powertools"),plain=Path.Combine(menu,"Normal Launch.lnk"),
+    maintenance=Path.Combine(menu,"Maintenance & Updates.lnk");
+  var source=Snapshot(Target,null);
+  string icons=Hash(orig),launch=Hash(plain),maint=Hash(maintenance);
+  // Detect from the receipt even if the OS language changed after setup.
+  MenuLanguage="zh-CN";
+  CheckEnvironment(Target);
+  Expect(()=>CheckEnvironment(Target,true),"LINK_DOWNGRADE_LANGUAGE");
+  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip"}){
+   string zip=Path.Combine(Root,name);
+   if(File.Exists(zip))Expect(()=>SwitchInstall(zip),"LINK_DOWNGRADE_LANGUAGE");
+  }
+  Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(source,Snapshot(Target,null))&&
+    Registration(null)==CurrentName&&Hash(orig)==icons&&Hash(plain)==launch&&Hash(maintenance)==maint,"ENGLISH_MENU_PRESERVED");
+  Call(Target,"restore");
+  Check(Hash(orig)==initial&&!File.Exists(plain)&&!File.Exists(maintenance),"ENGLISH_MENU_RESTORED");
+  CheckEnvironment(Target,true);
+  // Exercise unchanged legacy-format receipts through all historical switches.
+  Call(Target,"apply","1","1");
+  CheckEnvironment(Target,true);
+  Check(Hash(orig)!=initial&&File.Exists(Path.Combine(menu,"普通启动.lnk"))&&
+    File.Exists(Path.Combine(menu,"维护与更新.lnk")),"LEGACY_MENU_READY");
+  Console.WriteLine("PASS English menu downgrade blocked before preparation; restore and legacy receipts accepted.");
  }
  static void NativeSwitch(string orig,string prefs,string privacy){
   string zip=Path.Combine(Root,"R1.zip");
@@ -399,7 +513,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
-  for(int n=0;n<=2;n++)BetaSwitch(orig,prefs,privacy,n);
+  for(int n=0;n<=3;n++)BetaSwitch(orig,prefs,privacy,n);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");
@@ -476,6 +590,18 @@ static partial class App {
   Check(Path.GetFileName(Path.GetDirectoryName(Root)).Equals("work",StringComparison.OrdinalIgnoreCase),"WORK_SCOPE");
  }
  static void RunLab(){
+  Expect(()=>Guard(Path.Combine(Root,@"Redirect\child")),"UNSAFE_DIRECTORY");
+  var data=new FindData{Attributes=FileAttributes.ReparsePoint|FileAttributes.Directory};
+  for(uint i=0;i<16;i++){
+    data.ReparseTag=0x9000001au|(i<<12);
+    Check(CloudDirectory(data),"CLOUD_DIRECTORY");
+  }
+  foreach(uint tag in new uint[]{0,0xa000000c,0xa0000003,0x9000001b,0x90001018,0x9000ffff}){
+    data.ReparseTag=tag;Check(!CloudDirectory(data),"REJECT_UNTRUSTED_TAG");
+  }
+  data.ReparseTag=0x9000001au;
+  data.Attributes=FileAttributes.ReparsePoint;Check(!CloudDirectory(data),"REJECT_CLOUD_FILE");
+  data.Attributes=FileAttributes.Directory;Check(!CloudDirectory(data),"REJECT_STALE_TAG");
   var orig=Path.Combine(Root,@"Desktop\ChatGPT.lnk");string initial=Hash(orig);
   var prefs=Path.Combine(Target,@".runtime\settings.json");
   capable=false;
@@ -486,6 +612,7 @@ static partial class App {
   Expect(()=>Install(true,true,""),"REGISTRATION_FAILED");
   Check(!Directory.Exists(Target)&&Hash(orig)==initial&&MockStore.Entry==null,"UNDO_INSTALL");
   MockStore.Fail=false;
+  MenuLanguage="en-US";
   Install(true,true,"");
   Check(Hash(orig)!=initial&&MockStore.Entry!=null,"INSTALLED");
   Check((string)MockStore.Entry.GetValue("InstallLocation","")==Target,"REGISTERED");
@@ -503,6 +630,7 @@ static partial class App {
   File.WriteAllText(prefs,"{}");
   var privacy=Path.Combine(Target,@".runtime\privacy.json");
   NativeLanguage(privacy);
+  EnglishMenuPreflight(orig,initial);
   NativeSwitch(orig,prefs,privacy);
   // Signed online payloads and retained program backups may be present on
   // uninstall. Never classify unrelated files or user state as a backup.
@@ -511,8 +639,12 @@ static partial class App {
   Directory.CreateDirectory(Path.Combine(backup,@"versions\0.15.0\src"));
   File.WriteAllText(Path.Combine(backup,@"versions\0.15.0\src\runner.mjs"),"fixture");
   File.WriteAllText(Path.Combine(online,Guid.NewGuid().ToString()+".pkg"),"fixture");
+  File.WriteAllText(Path.Combine(online,Guid.NewGuid().ToString()+".pkg.tmp"),"fixture");
+  File.WriteAllText(Path.Combine(Target,@".runtime\switch-error.json"),"{}");
+  File.WriteAllText(Path.Combine(Target,@".runtime\switch-error.json."+Guid.NewGuid().ToString()+".tmp"),"{}");
   File.WriteAllText(Path.Combine(online,"worker-"+new string('a',64)+".exe"),"fixture");
-  foreach(string file in new[]{Path.Combine(online,"switch.json"),Path.Combine(backup,"updates.json"),Path.Combine(backup,"my-file.txt")}){
+  foreach(string file in new[]{Path.Combine(online,"switch.json"),Path.Combine(backup,"updates.json"),Path.Combine(backup,"my-file.txt"),
+      Path.Combine(online,new string('a',36)+".pkg.tmp"),Path.Combine(online,"personal.pkg.tmp"),Path.Combine(Target,@".runtime\switch-error.json.bak")}){
     File.WriteAllText(file,"keep");
     Expect(()=>Remove(false),"UNEXPECTED_FILES");
     Check(File.ReadAllText(file)=="keep","KEEP_UNKNOWN_ONLINE_FILE");
@@ -526,9 +658,17 @@ static partial class App {
   File.WriteAllText(foreign,"keep");
   Expect(()=>Remove(false),"UNEXPECTED_FILES");Check(File.Exists(foreign),"KEEP_UNKNOWN_PRIVACY");File.Delete(foreign);
   var blocked=Path.Combine(Target,"must-not-delete.txt");File.WriteAllText(blocked,"keep");
+  var marker=Path.Combine(Target,@"backups\links\commit.lock");
+  File.WriteAllText(marker,"");
   Expect(()=>Remove(false),"UNEXPECTED_FILES");Check(File.Exists(blocked),"NO_DELETE");File.Delete(blocked);
+  Check(File.Exists(marker)&&Hash(orig)!=initial,"NO_EARLY_RESTORE");
+  Expect(()=>Inventory(Target,"",false),"UNEXPECTED_FILES");
+  using(File.Open(marker,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    Expect(()=>Remove(false),"LINK_BUSY");
+    Check(File.Exists(marker)&&Hash(orig)!=initial,"KEEP_LIVE_LOCK");
+  }
   English=true;
-  Remove(false);
+  LabRemove(false);
   English=false;
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial&&MockStore.Entry==null,"KEEP");
   Check(!File.Exists(privacy)&&!File.Exists(Path.Combine(Target,@".runtime\privacy.initialized")),"NO_RETAINED_CONSENT");
@@ -541,7 +681,7 @@ static partial class App {
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial,"REINSTALL");
   Check(!File.Exists(privacy),"NO_IMPLICIT_CONSENT");
   File.WriteAllText(privacy,"{}");
-  Remove(true);
+  LabRemove(true);
   Check(!Directory.Exists(Target)&&MockStore.Entry==null&&Hash(orig)==initial,"PURGE");
   Console.WriteLine("PASS native install, registration rollback, opt-in links, keep, reinstall and purge: "+checks+" checks.");
  }
@@ -552,6 +692,21 @@ static partial class App {
 $links=Join-Path $PSScriptRoot '..\src\shortcuts.ps1'
 if ([IO.File]::ReadAllText($links) -notmatch 'if \(\$SandboxDir\) \{ return \}') {throw 'Missing sandbox'}
 Copy-Item -LiteralPath $links -Destination (Join-Path $lab 'shortcuts.ps1')
+# Set culture in the disposable child only. The production script remains byte-identical.
+$runner=@'
+param(
+    [Parameter(Mandatory=$true)][ValidateSet('zh-CN','en-US')][string]$Culture,
+    [Parameter(Mandatory=$true)][string]$SandboxDir,
+    [string]$HomeDir,[string]$Mode,[switch]$Reuse,[switch]$Login,[string]$SwitchReceiptRoot
+)
+$ErrorActionPreference='Stop'
+if ($SandboxDir -ne $PSScriptRoot) { throw 'Lab sandbox required' }
+[Threading.Thread]::CurrentThread.CurrentUICulture=[Globalization.CultureInfo]::GetCultureInfo($Culture)
+[void]$PSBoundParameters.Remove('Culture')
+& (Join-Path $PSScriptRoot 'shortcuts.ps1') @PSBoundParameters
+exit $LASTEXITCODE
+'@
+[IO.File]::WriteAllText((Join-Path $lab 'lab-links.ps1'),$runner,[Text.UTF8Encoding]::new($true))
 $exe=Join-Path $lab 'Lab.exe'
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "/resource:$bundle,bundle" "/out:$exe" /define:SETUP /define:DEXGRAFT_REVIEW /define:SWITCH_LAB @subjects (Join-Path $lab 'Test.cs') (Join-Path $PSScriptRoot 'native-process.cs')
 if ($LASTEXITCODE) {throw 'Compilation failed'}

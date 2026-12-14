@@ -1,4 +1,5 @@
 .gitattributes
+.github/workflows/ci.yml
 .github/workflows/release.yml
 .gitignore
 LICENSE
@@ -19,6 +20,7 @@ docs/brand/logo-dark.svg
 docs/brand/logo-light.svg
 docs/online-release.md
 docs/release-v1.0.0-beta.3.md
+docs/release-v1.0.0-beta.4.md
 licenses/Node-LICENSE.txt
 licenses/Node-extra.txt
 licenses/agy-powertools-LICENSE.txt
@@ -107,6 +109,8 @@ src/widget.js
 src/windows.ps1
 tests/binding.mjs
 tests/browser.mjs
+tests/build-icons.test.mjs
+tests/build.test.mjs
 tests/cache-policy.test.mjs
 tests/children.test.mjs
 tests/compaction-layout.mjs
@@ -132,6 +136,7 @@ tests/modules.mjs
 tests/native-lab.ps1
 tests/native-language.ps1
 tests/native-process.cs
+tests/native-process.ps1
 tests/navigation-016.test.mjs
 tests/network-env.test.mjs
 tests/overview-after-boot.test.mjs
@@ -168,6 +173,7 @@ tests/shortcuts-lab.ps1
 tests/shortcuts.test.mjs
 tests/sidebar.test.mjs
 tests/silent-disconnect.test.mjs
+tests/source-archive.mjs
 tests/source-check.test.mjs
 tests/speed-extras.test.mjs
 tests/speed-trend.test.mjs

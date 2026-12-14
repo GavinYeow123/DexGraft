@@ -1,10 +1,9 @@
-// Standalone asset build. Never changes an existing installation or R1 package.
-import {execFileSync} from 'node:child_process';
+// Standalone, offline asset build. Each frame is rendered at its target size.
+import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {crc32,deflateSync} from 'node:zlib';
 
 const windows=[16,20,24,32,40,48,64,128,256];
 // PNG representations for standard and Retina sizes. A slot describes a
@@ -14,54 +13,82 @@ const apple={icp4:16,icp5:32,icp6:64,ic07:128,ic08:256,ic09:512,
 const sizes=[...new Set([...windows,...Object.values(apple)])];
 const master=new URL('../docs/brand/app-icon.svg',import.meta.url);
 
-async function rasterize() {
-  const browser=[
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/chromium','/usr/bin/google-chrome'
-  ].find(existsSync);
-  if (!browser) throw Error('Chrome, Edge or Chromium is required for the offline icon build.');
-  const svg=await readFile(master,'base64');
-  const temp=await mkdtemp(join(tmpdir(),'dexgraft-icon-'));
-  try {
-    const html=join(temp,'render.html');
-    // Use the SVG as an image, never as executable page markup. Render at
-    // each target resolution from the vector, including small taskbar sizes.
-    await writeFile(html,[
-      '<!doctype html><meta charset="utf-8">',
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; script-src \'unsafe-inline\'">',
-      '<body><img alt="" src="data:image/svg+xml;base64,'+svg+'">',
-      '<script>window.onload=()=>{',
-      'const img=document.images[0], frames={};',
-      'if (!img.naturalWidth || img.naturalWidth!==img.naturalHeight) return;',
-      'for (const n of '+JSON.stringify(sizes)+') {',
-      '  const canvas=document.createElement("canvas");',
-      '  canvas.width=canvas.height=n;',
-      '  canvas.getContext("2d").drawImage(img,0,0,n,n);',
-      '  frames[n]=canvas.toDataURL("image/png").split(",")[1];',
-      '}',
-      'document.body.textContent=JSON.stringify(frames);',
-      '};</script>'
-    ].join('\n'));
-    const dom=execFileSync(browser,['--headless=new','--no-first-run','--no-default-browser-check',
-      '--disable-sync','--disable-extensions','--disable-component-update','--disable-background-networking',
-      '--host-resolver-rules=MAP * ~NOTFOUND','--disable-gpu','--user-data-dir='+join(temp,'profile'),
-      '--dump-dom',pathToFileURL(html).href],{windowsHide:true,timeout:45000,encoding:'utf8',
-        maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']});
-    const match=dom.match(/<body>(\{[^<]+\})<\/body>/);
-    if (!match) throw Error('Could not render the square SVG master.');
-    const frames=JSON.parse(match[1]);
-    return new Map(sizes.map(n=>{
-      const png=Buffer.from(frames[n],'base64');
-      if (png.readUInt32BE(0)!==0x89504e47 || png.readUInt32BE(16)!==n ||
-          png.readUInt32BE(20)!==n || png[25]!==6) throw Error('Expected RGBA PNG at '+n+' px');
-      return [n,png];
-    }));
-  } finally {
-    await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+// This is deliberately specific to the two straight-line paths and rounded
+// tile in app-icon.svg. Fail on a changed master instead of drawing stale art.
+const fingerprint='2758cae61d51ad58f20ae700529fd334d4e095161517bc305e90a51b9a7b1029';
+const path=[[18,12],[50,12],[64,26],[64,44],[50,44],[50,32],[44,26],[24,26],
+  [18,32],[18,64],[24,70],[26,70],[26,84],[18,84],[4,70],[4,26]];
+
+// Compute the x crossings of a horizontal scanline in the SVG's 256-unit
+// viewBox. The second half rotates 180 degrees about the tile center.
+function crossings(y,rotate) {
+  const row=((rotate?256-y:y)-50)/1.625;
+  const xs=[];
+  let [x0,y0]=path.at(-1);
+  for(const [x1,y1] of path){
+    if((y0>row)!==(y1>row)){
+      const x=50+1.625*(x0+(x1-x0)*(row-y0)/(y1-y0));
+      xs.push(rotate?256-x:x);
+    }
+    x0=x1;y0=y1;
   }
+  return xs.sort((a,b)=>a-b);
+}
+
+function rasterize(n) {
+  const stride=1+4*n;
+  const pixels=Buffer.alloc(n*stride); // Each scanline starts with PNG filter 0.
+  const scale=256/n,samples=n<=128?16:8;
+  for(let j=0;j<n;j++){
+    const row=new Float64Array(4*n);
+    for(let k=0;k<samples;k++){
+      const y=(j+(k+0.5)/samples)*scale;
+      // Centerline radius 58 and stroke width 2. Integrate coverage along x
+      // exactly, supersampling vertically to smooth small taskbar frames.
+      const dy=Math.max(0,Math.abs(y-128)-65);
+      if(dy>=59)continue;
+      const outer=63-Math.sqrt(59*59-dy*dy);
+      const inner=dy>=57?128:63-Math.sqrt(57*57-dy*dy);
+      const purple=crossings(y,false),light=crossings(y,true);
+      for(let i=0;i<n;i++){
+        const left=i*scale,right=(i+1)*scale;
+        const overlap=(a,b)=>Math.max(0,Math.min(b,right)-Math.max(a,left));
+        const alpha=overlap(outer,256-outer);
+        if(!alpha)continue;
+        let a=0,b=0;
+        for(let p=0;p<purple.length;p+=2)a+=overlap(purple[p],purple[p+1]);
+        for(let p=0;p<light.length;p+=2)b+=overlap(light[p],light[p+1]);
+        const tile=overlap(inner,256-inner),stroke=alpha-tile,bg=tile-a-b;
+        // Diagonal gradient #20263A to #0B0D12 across (5,5)..(251,251).
+        // The stroke is #353A55, and the two fills are #9B8CFF and #C7D2FE.
+        const t=((left+right)/2+y-10)/492;
+        row[4*i]+=(32-21*t)*bg+53*stroke+155*a+199*b;
+        row[4*i+1]+=(38-25*t)*bg+58*stroke+140*a+210*b;
+        row[4*i+2]+=(58-40*t)*bg+85*stroke+255*a+254*b;
+        row[4*i+3]+=alpha;
+      }
+    }
+    for(let i=0;i<4*n;i+=4){
+      const pos=j*stride+1+i,alpha=row[i+3];
+      if(!alpha)continue;
+      for(let c=0;c<3;c++)pixels[pos+c]=Math.round(row[i+c]/alpha);
+      pixels[pos+3]=Math.round(255*alpha/(samples*scale));
+    }
+  }
+  const header=Buffer.alloc(13);
+  header.writeUInt32BE(n);header.writeUInt32BE(n,4);
+  header[8]=8;header[9]=6; // 8-bit RGBA
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),pngChunk('IHDR',header),
+    pngChunk('IDAT',deflateSync(pixels,{level:9})),pngChunk('IEND',Buffer.alloc(0))]);
+}
+
+function pngChunk(type,data) {
+  const chunk=Buffer.alloc(12+data.length);
+  chunk.writeUInt32BE(data.length);
+  chunk.write(type,4,4,'ascii');
+  data.copy(chunk,8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),8+data.length);
+  return chunk;
 }
 
 function ico(frames) {
@@ -92,7 +119,9 @@ function chunk(id,data) {
 if (process.argv.length!==3) throw Error('Usage: node scripts/build-icons.mjs <new-directory>');
 const out=resolve(process.argv[2]);
 if (existsSync(out)) throw Error('Choose a new output directory.');
-const frames=await rasterize();
+if(createHash('sha256').update(await readFile(master)).digest('hex')!==fingerprint)
+  throw Error('Icon master changed. Update the renderer and verify all sizes.');
+const frames=new Map(sizes.map(n=>[n,rasterize(n)]));
 const icns=chunk('icns',Buffer.concat(Object.entries(apple).map(([id,n])=>chunk(id,frames.get(n)))));
 await mkdir(out);
 await writeFile(join(out,'DexGraft.ico'),ico(frames),{flag:'wx'});

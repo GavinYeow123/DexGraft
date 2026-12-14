@@ -12,6 +12,10 @@ function quotaPace(w,at,now=Date.now()){
   return {expected,delta,days,rate,early,stale,final,forecast,fast:forecast!==null&&forecast<days-1e-8,
     budget:final||early||stale?null:p/days};
 }
+// Match overviewRange: one second of reporting drift is still one cycle.
+function sameQuotaCycle(resets) {
+  return resets.length>0 && Math.max(...resets)-Math.min(...resets)<=1000;
+}
 function createQuotaDesk(){
   let serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false;
   let mode='recent',selected='',displayPrefs=false,signature='',revision=0,timeout;
@@ -296,11 +300,12 @@ function createQuotaDesk(){
           if(expanded.has(b.dataset.period))b.click();
       }
       if(prefs.localStats){
-        const cycles=new Set(entries.filter(e=>e.w.minutes===10080&&validCycle(e.w)).map(e=>Date.parse(e.w.resetsAt)));
+        const cycles=entries.filter(e=>e.w.minutes===10080&&validCycle(e.w)).map(e=>Date.parse(e.w.resetsAt));
+        const unique=sameQuotaCycle(cycles);
         const foot=tag(fragment,'foot',null,'div');
-        tag(foot,'small',cycles.size===1?tr('本机所有对话的 Token 用量仅供对照，无法分摊账号额度。'):
-          cycles.size?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
-        if(cycles.size===1)button(foot,'link',tr('查看本轮用量 ›'),()=>center.cycle());
+        tag(foot,'small',unique?tr('本机所有对话的 Token 用量仅供对照，无法分摊账号额度。'):
+          cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
+        if(unique)button(foot,'link',tr('查看本轮用量 ›'),()=>center.cycle());
       }
     }
     limits.append(fragment);

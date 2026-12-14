@@ -322,6 +322,25 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     checkRows(await measure());
     ok('quiet ring hover, click to open, drawer, window resizing and fixed-height scrolling');
 
+    const mode=app+'.querySelector(".approve")';
+    await page(mode+'.querySelector("span").textContent="Vollzugriff"');
+    await page(mode+'.setAttribute("aria-haspopup","menu")');
+    await widget.pulse();
+    checkRing(await measure());
+    await page(app+'.querySelector(".model").setAttribute("aria-haspopup","menu")');
+    await page(mode+'.setAttribute("data-testid","permission-picker")');
+    await widget.pulse();
+    checkRing(await measure());
+    await page(mode+'.removeAttribute("data-testid")');
+    await page(app+'.querySelector(".controls button").setAttribute("aria-haspopup","menu")');
+    await page(app+'.querySelector(".controls button").style.marginLeft="auto"');
+    await page(mode+'.style.marginLeft="auto"');
+    await widget.pulse();
+    assert(!(await measure()).inline,'ambiguous toolbar with multiple potential gaps');
+    await page(mode+'.style.removeProperty("margin-left")');
+    await page(app+'.querySelector(".controls button").style.removeProperty("margin-left")');
+    await page(app+'.querySelectorAll(".controls button").forEach(b=>b.removeAttribute("aria-haspopup"))');
+    ok('localized permission picker, explicit stable test identity and ambiguous toolbar fallback');
     await page(app+'.querySelector(".approve").setAttribute("aria-label","Approve for me")');
     await page(app+'.querySelector(".approve span").textContent=""');
     await delay(140);

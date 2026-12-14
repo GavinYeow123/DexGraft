@@ -1,3 +1,4 @@
+#requires -Version 7.4
 param([Parameter(Mandatory=$true)][string]$Destination,[string]$NodePath="$env:ProgramFiles\nodejs\node.exe",
       [string]$IconDirectory)
 $ErrorActionPreference='Stop'
@@ -11,8 +12,11 @@ function Get-PtDigest([string]$p) {
 }
 if ((Get-PtDigest $node) -ne '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'){throw 'Use approved Windows x64 Node 24.19.0 (verify the runtime and license before updating).'}
 $env:NODE_OPTIONS='';$env:NODE_PATH='';$env:NODE_USE_ENV_PROXY='0'
-$version=(& $node --input-type=module -e "import {pathToFileURL} from 'node:url'; console.log((await import(pathToFileURL(process.argv[1]))).VERSION)" "$root\src\settings.mjs")
-if ($version -notmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$'){throw 'Invalid adapter version'}
+$metadata=& $node "$root\scripts\initialize.mjs" --versions
+if ($LASTEXITCODE){throw 'Product, adapter or native version mismatch.'}
+$versions=$metadata | ConvertFrom-Json
+$version=$versions.adapter
+$product=$versions.product
 $pkg=Join-Path $target 'portable';$v=Join-Path $pkg "versions\$version"
 foreach($p in @("$pkg\bootstrap","$pkg\runtime","$pkg\licenses","$v\src")){[void][IO.Directory]::CreateDirectory($p)}
 & $node "$root\scripts\distribution-docs.mjs" $pkg
@@ -57,8 +61,8 @@ function Invoke-PtCompiler([string]$outPath,[string]$archive) {
 }
 Invoke-PtCompiler "$pkg\Launcher.exe" ''
 Copy-Item -LiteralPath "$pkg\Launcher.exe" -Destination "$pkg\Maintenance.exe"
-$file=Join-Path $target "DexGraft-1.0.0-beta.3-Portable-x64.zip"
+$file=Join-Path $target "DexGraft-$product-Portable-x64.zip"
 New-DexGraftArchive -Directory $pkg -Destination $file
-Invoke-PtCompiler "$target\DexGraft-1.0.0-beta.3-Setup-x64.exe" $file
-Write-Output "DexGraft v1.0.0-beta.3 (adapter $version) built under $target. Use the original installer for R1 repairs."
+Invoke-PtCompiler "$target\DexGraft-$product-Setup-x64.exe" $file
+Write-Output "DexGraft v$product (adapter $version) built under $target. Use the original installer for R1 repairs."
 

@@ -10,21 +10,21 @@
 
 DexGraft is an independent enhancement for the Codex desktop app. See context occupancy and turn-level speed beside the composer, explore token usage, cache reuse and model distribution from the native sidebar, and examine compaction history, model changes and quota trends.
 
-**Windows x64 · v1.0.0-beta.3 · MIT License · English / 简体中文**
+**Windows x64 · v1.0.0-beta.4 · MIT License · English / 简体中文**
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="Download Windows Beta (v1.0.0-beta.3)" src="https://img.shields.io/badge/Download%20Beta.3-Windows%20x64-7865D4?style=for-the-badge"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.4"><img alt="Download Windows Beta (v1.0.0-beta.4)" src="https://img.shields.io/badge/Download%20Beta.4-Windows%20x64-7865D4?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3B825D?style=flat-square"></a>
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.4"><img alt="Public prerelease" src="https://img.shields.io/badge/Release-Public%20beta-555B70?style=flat-square"></a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">Report an issue</a></p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.4"><strong>Download Windows Beta</strong></a> · <a href="docs/showcase.en.md">Feature gallery</a> · <a href="docs/showcase.en.md#demos">Watch demos</a> · <a href="https://github.com/GavinYeow123/DexGraft/issues">Report an issue</a></p>
 
 <p align="center"><img src="docs/showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png" alt="DexGraft sidebar and usage overview with heatmap, model distribution and token statistics; isolated demo" width="100%"></p>
 
 *Demo with synthetic data and estimated API costs. [Light theme](docs/showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)*
 
-New installations of **v1.0.0-beta.3** work immediately without a first-run questionnaire. Gallery images and GIFs show the original **v1.0.0-beta** in isolation. The installer and switch positions may differ from the current release.
+New installations of **v1.0.0-beta.4** work immediately without a first-run questionnaire. Gallery images and GIFs show the original **v1.0.0-beta** in isolation. The installer and switch positions may differ from the current release.
 
 ## What DexGraft adds
 
@@ -86,10 +86,10 @@ DexGraft supports English and Simplified Chinese, light and dark views, and indi
 
 | Download | Choose this for |
 | --- | --- |
-| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
-| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
-| [Source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/DexGraft-1.0.0-beta.3-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
-| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) | Checking download integrity |
+| [Windows Setup · EXE](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.4/DexGraft-1.0.0-beta.4-Setup-x64.exe) | Per-user installation with the runtime and Maintenance |
+| [Windows Portable · ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.4/DexGraft-1.0.0-beta.4-Portable-x64.zip) | Extracting into a separate, empty, writable folder |
+| [Source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.4/DexGraft-1.0.0-beta.4-Source.zip) | The source, build scripts, tests and licenses used for this release's verification |
+| [SHA-256 checksums](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.4/SHA256SUMS.txt) | Checking download integrity |
 
 1. Check your environment: Windows x64, the Microsoft Store OpenAI.Codex desktop app after package checks, Windows PowerShell and .NET Framework 4.x. Both distributions include Node.js. Use a standard user account.
 2. Verify SHA-256 after downloading. Finish active tasks and fully quit the desktop app and tray. Choose setup or portable; do not merge installations. Keep system protections enabled if blocked.
@@ -102,7 +102,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'
 
 Compare the result with the matching entry in `SHA256SUMS.txt`. A checksum checks integrity; it is not a substitute for a digital signature or system security protections.
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.4) · [Setup, exit and recovery](native/START-HERE.txt) · [Native setup and maintenance previews](docs/showcase.en.md#setup-and-maintenance-previews)
 
 ## Updating DexGraft
 
@@ -138,11 +138,11 @@ DexGraft never stops the active client. Cancel leaves no pending restart.
 <details>
 <summary>Compatibility, legacy builds and recovery</summary>
 
-Beta.3 uses native file version 0.15.0.9. Shortcuts keep the name Codex Powertools. The bundled adapter and Windows uninstall registration retain 0.15.0.
+Beta.4 uses native file version 0.15.0.10. Shortcuts keep the name Codex Powertools. The bundled adapter and Windows uninstall registration retain 0.15.0.
 
-The full beta.3 installer can upgrade original 0.15.0 R1, v1.0.0-beta, beta.1 and beta.2 in place. It keeps general preferences, shortcuts and safe mode. Beta upgrades also keep saved privacy settings, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and uses the new privacy defaults.
+The full beta.4 installer can upgrade original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2 and beta.3 in place. It keeps general preferences, shortcuts and safe mode. Beta upgrades also keep saved privacy settings, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and uses the new privacy defaults.
 
-To return to one of those legacy builds using the beta.3 installer, select the matching original portable ZIP. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update preferences, and enables safe mode. Uninstalling and reinstalling can retain only general preferences.
+To return to one of those legacy builds using the beta.4 installer, select the matching original portable ZIP. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update preferences, and enables safe mode. Uninstalling and reinstalling can retain only general preferences.
 
 Never overwrite earlier previews or merge program folders. After an interruption preserve all folders, records and locks. Reopen the same installer and choose **Verify and resume**. If only preparation was interrupted, follow the prompt to start the switch again. Do not force quit or clear lock folders. See [START-HERE.txt](native/START-HERE.txt) for full instructions.
 </details>
@@ -150,9 +150,9 @@ Never overwrite earlier previews or merge program folders. After an interruption
 <details>
 <summary>Build from source and review</summary>
 
-Use Windows x64, PowerShell 7.7, Node.js 24.19.0 x64, .NET Framework 4.x and Chrome or Edge. The build verifies the Node executable digest. Extract the source ZIP into a fresh `work/source` directory and run from the root containing `scripts`. Keep Git metadata, installations and personal data out of the review copy.
+Use Windows x64, PowerShell 7.4+, Node.js 24.19.0 x64, .NET Framework 4.x and Chrome or Edge. The build verifies the Node executable digest. Extract the source ZIP into a fresh `work/source` directory and run from the root containing `scripts`. Keep Git metadata, installations and personal data out of the review copy.
 
-For the full review, use the named `DexGraft-1.0.0-beta.3-Source.zip` asset or the tagged source. The main branch also contains separate gallery files outside the release inventory.
+For the full review, use the named `DexGraft-1.0.0-beta.4-Source.zip` asset or the tagged source. The main branch also contains separate gallery files outside the release inventory.
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Destination ../build-beta

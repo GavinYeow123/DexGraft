@@ -3,10 +3,11 @@ import {equal,deepEqual,rejects,throws} from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {assemble,channelFor,publishDraft,verifyAssets} from '../scripts/publish.mjs';
+import {assemble,channelFor,publishDraft,verifyAssets,verifySourceZip} from '../scripts/publish.mjs';
+import {createSourceArchive} from './source-archive.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
 import {signedProduct} from '../src/product-release.mjs';
 import {digest,packageName} from '../src/update-package.mjs';
@@ -27,6 +28,37 @@ test('release signing without the environment secret stops before reading any bu
   equal(result.stderr.trim(),'PUBLISH_NO_KEY');
 });
 
+test('Source.zip covers every reviewed file exactly once, including dotfiles and raw bytes',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'dg-zip-'));
+  t.after(()=>rm(dir,{recursive:true,maxRetries:5}));
+  const path=join(dir,'Source.zip'),count=await createSourceArchive(path);
+  const zip=await readFile(path);
+  equal(await verifySourceZip(zip),count);
+  const end=zip.length-22,central=zip.readUInt32LE(end+16);
+  equal(zip.subarray(30,44).toString(),'.gitattributes');
+  const invalid=async edit=>{
+    const bytes=Buffer.from(zip);
+    edit(bytes);
+    await rejects(verifySourceZip(bytes),/PUBLISH_SOURCE_ZIP/);
+  };
+  for(const bad of [Buffer.alloc(1),zip.subarray(0,-1),Buffer.concat([zip,Buffer.alloc(1)])])
+    await rejects(verifySourceZip(bad),/PUBLISH_SOURCE_ZIP/);
+  for(const delta of [-1,1])await invalid(b=>{
+    b.writeUInt16LE(count+delta,end+8);b.writeUInt16LE(count+delta,end+10);
+  });
+  await invalid(b=>{b[30]^=1;}); // Local name only
+  await invalid(b=>{b[central+46]^=1;}); // Central name only
+  for(const name of ['../outside.txt','.GitAttributes','src/bridge.mjs'])await invalid(b=>{
+    equal(name.length,14);
+    b.write(name,30);b.write(name,central+46);
+  });
+  await invalid(b=>{b[central+42]^=1;}); // Central offset
+  await invalid(b=>{b[central+41]^=1;}); // File attributes
+  await invalid(b=>{b[14]^=1;b[central+16]^=1;}); // CRC
+  await invalid(b=>{b.writeUInt32LE(0xffffffff,22);b.writeUInt32LE(0xffffffff,central+24);});
+  await invalid(b=>{b[44]^=1;}); // Deflate stream with unchanged headers
+});
+
 test('both full packages and the adapter are bound to one product manifest and pinned public key',async t=>{
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const build=await mkdtemp(join(tmpdir(),'dg-publish-'));
@@ -45,6 +77,9 @@ test('both full packages and the adapter are bound to one product manifest and p
   const params={build,sourceZip,privateKey,tag};
   await rejects(assemble(params),/KEY_MISMATCH/);
   await rejects(assemble({...params,tag:'v0.0.1'},publicKey),/VERSION/);
+  await rejects(assemble(params,publicKey),/PUBLISH_SOURCE_ZIP/);
+  await rm(sourceZip);
+  await createSourceArchive(sourceZip);
   const assets=await assemble(params,publicKey);
   equal(assets.size,10);
   const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
@@ -58,6 +93,13 @@ test('both full packages and the adapter are bound to one product manifest and p
     copy.set(name,changed);
     await rejects(verifyAssets(copy,tag,publicKey),name);
   }
+  // Source.zip is outside the product signature. Recomputing the unsigned
+  // checksum list must not permit a replacement source archive.
+  const swapped=new Map(assets);
+  swapped.set(prefix+'-Source.zip',Buffer.from('other sources'));
+  swapped.set('SHA256SUMS.txt',Buffer.from([...swapped.keys()].filter(k=>k!=='SHA256SUMS.txt')
+    .sort().map(name=>digest(swapped.get(name))+'  '+name+'\n').join('')));
+  await rejects(verifyAssets(swapped,tag,publicKey),/PUBLISH_SOURCE_ZIP/);
   await writeFile(exe,'wrong installer');
   await rejects(assemble(params,publicKey),/BUNDLE/);
 });
@@ -79,10 +121,8 @@ function fakeGitHub(fault) {
     if(path==='/releases?per_page=100&page=1')return fault==='exists'?[{tag_name:tag}]:[];
     if(path==='/releases'&&method==='POST'){
       equal(body.draft,true);
-      if(tag==='v1.0.0-beta.3'){
-        assertNotes(body.body);
-        equal(body.generate_release_notes,undefined);
-      }
+      assertNotes(body.body);
+      equal(body.generate_release_notes,undefined);
       equal(body.prerelease,channelFor(tag)==='beta');
       return release={...body,id:42,assets:[]};
     }

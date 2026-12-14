@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {appendFile,link,mkdir,mkdtemp,rmdir,symlink,truncate,unlink,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {scanQuota} from '../src/quota-history.mjs';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import {scanQuota,clearQuotaHistoryCache} from '../src/quota-history.mjs';
 
 const hour=3600000,week=168*hour,now=Date.parse('2026-05-08T12:12:00.000Z');
 const end=now+hour, iso=t=>new Date(t).toISOString();
@@ -56,6 +58,19 @@ test('quota: merge dated and archived reports by exact window and timestamp, wit
   assert.deepEqual(result,{files:3,limited:false,series:[{id:'codex',plan:'pro',...window(),previous:[],
     points:[point(end-week,100),point(now-2*hour,90),point(now-hour,85),point(now,75)]}]});
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|0123-4567|jsonl|rollout|thread|cwd|token_count/);
+});
+
+test('quota: UTC day buffer and reordered headers preserve only matched observations',async t=>{
+  const f=await fixture(t);
+  const reorder=text=>text.trim().split('\n').map(line=>{
+    const {type,timestamp,payload}=JSON.parse(line);
+    return JSON.stringify({payload,other:{type:'PRIVATE',body:'PRIVATE'.repeat(120)},timestamp,type})+'\n';
+  }).join('');
+  await f.log(1,reorder(header(1)+rate(now,12)+rate(now+1,13)),'2026-05-09');
+  await f.log(2,header(2)+rate(now-hour,22),'2026-05-10');
+  const result=await f.read();
+  assert.deepEqual([result.files,result.limited,result.series[0].points],[1,false,[point(now,88)]]);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
 });
 
 test('quota: allow only three fully aligned prior weekly periods and a unique moved slot',async t=>{
@@ -190,4 +205,26 @@ test('quota: cancellation propagates before and during filesystem work',async t=
   await assert.rejects(pending,{name:'AbortError'});
   await assert.rejects(f.read(undefined,{signal:ctrl.signal}),{name:'AbortError'});
   assert.deepEqual((await f.read()).series[0].points,[point(now,95)]);
+});
+
+test('quota: clear invalidates cached observations and an in-flight scan cannot refill them',async t=>{
+  const f=await fixture(t), path=await f.log(1,header(1)+rate(now,20));
+  const original=fs.open;
+  let reads=0;
+  const hook=t.mock.method(fs,'open',async(file,...args)=>{
+    if(file===path && ++reads===2) clearQuotaHistoryCache();
+    return original(file,...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    const first=await f.read();
+    assert.deepEqual(first.series[0].points,[point(now,80)]);
+    assert.deepEqual(await f.read(),first);
+    assert.equal(reads,1);
+    clearQuotaHistoryCache();
+    assert.deepEqual(await f.read(),first);
+    assert.equal(reads,2);
+    assert.deepEqual(await f.read(),first);
+    assert.equal(reads,3);
+  } finally {hook.mock.restore();syncBuiltinESMExports();clearQuotaHistoryCache();}
 });

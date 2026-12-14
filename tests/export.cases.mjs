@@ -9,6 +9,12 @@ async function encoder() {
   return new Script(source+'\nmakeExport').runInNewContext({});
 }
 
+async function englishEncoder() {
+  const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
+  const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
+  return new Script(sources.join('\n')+"\nconst en=translator('en'); (d,f,p)=>makeExport(d,f,p,en)").runInNewContext({});
+}
+
 // Parse quoted cells including CRLF within labels, independently of the production encoder.
 function parseCSV(text) {
   assert.equal(text[0],'\ufeff');
@@ -142,5 +148,36 @@ test('agent exports label verified subtotals, omissions and USD coverage, withou
   for (const [i,r] of rows.entries()) for (const [k,v] of Object.entries({...r,...meta}))
     assert.equal(parsed.rows[i][k],String(v??''));
   assert.equal(make({...d,agentStatus:'off'},'json').rows,4);
+  assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
+});
+
+test('English exports localize the same approved fields, aggregate notes and statuses without translating data',async()=>{
+  const make=await englishEncoder();
+  const primary={count:2,input:10000,output:1200,model:'alpha',owner:'PRIVATE'};
+  const d={...data,total:primary,primary,query:{effort:'?',model:'',project:'other'},agentStatus:'partial',
+    descendants:primary,agentCount:2,agents:[primary],periods:[{...primary,period:data.from,covered:false}],
+    groups:[{...primary,effort:'high'}],thread_id:'PRIVATE'};
+  const pricing={detail:{count:2,priced:1,usd:.01,token:'PRIVATE'}};
+  const json=make(d,'json',pricing),csv=make(d,'csv',pricing);
+  assert.doesNotMatch(json.text+csv.text,/[\u3400-\u9fff]|PRIVATE|thread_id/);
+  const {Statistics:rows,...meta}=JSON.parse(json.text),parsed=parseCSV(csv.text);
+  assert.deepEqual([...json.fields],parsed.headers);
+  assert.deepEqual([...csv.fields],parsed.headers);
+  assert.deepEqual(rows.map(r=>r.Category),['Total','Period','Model and effort','This session','Subagent total','Subagents']);
+  assert.equal(rows[0]['API estimate (USD)'],.01);
+  assert.equal(rows[1].Covered,false);
+  assert.equal(rows[1]['API estimate (USD)'],null);
+  assert.equal(rows[5]['Subagent number'],1);
+  assert.equal(meta['Omitted subagents'],1);
+  assert.match(meta['Subagent scope'],/incomplete/i);
+  assert.deepEqual([meta['Model filter'],meta['Effort filter'],meta['Folder filter']],['All','Unknown','Other folders']);
+  for(const [i,r] of rows.entries()) for(const [k,v] of Object.entries({...r,...meta}))
+    assert.equal(parsed.rows[i][k],String(v??''));
+  for(const [grain,agentStatus] of [['day','ready'],['month','off']])
+    assert.doesNotMatch(make({...d,grain,agentStatus},'json').text,/[\u3400-\u9fff]/);
+  d.groups[0].model='未知';
+  d.query.model='\u200b=SUM(1,2)';
+  assert.equal(JSON.parse(make(d,'json').text).Statistics[2].Model,'未知');
+  assert.equal(parseCSV(make(d,'csv').text).rows[0]['Model filter'],"'\u200b=SUM(1,2)");
   assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
 });

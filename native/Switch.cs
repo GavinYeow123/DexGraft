@@ -26,6 +26,9 @@ static partial class App {
  const string Beta2Archive="6e31fd7ab942050ea6fed7acbe84b7d47c66005d3215829a0268b27dc73ad8aa";
  const string Beta2Files="7bc1bde1b06494fbee3989c1c7da371e7f7bbfc99f394a1cd54cf8e2bf9ba8c3";
  const string Beta2Exe="ee4c6c004daa1d654a985bd55551491a676e0cebf641b5de678cf224dca19ec8";
+ const string Beta3Archive="f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff";
+ const string Beta3Files="659506057f4cbecdedc1780f6be7ae24919267983a859424d41400dccfaa4f49";
+ const string Beta3Exe="af7df63b982bfb28ed81e9795674ca6e92854e8c268f134680417d1e8893294e";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -45,6 +48,7 @@ static partial class App {
    if(hash==BetaExe)return "beta";
    if(hash==Beta1Exe)return "beta1";
    if(hash==Beta2Exe)return "beta2";
+   if(hash==Beta3Exe)return "beta3";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -121,9 +125,15 @@ static partial class App {
      dest.Record(path);
    }
  }
- static void CheckEnvironment(string receipts){
+ static void CheckEnvironment(string receipts,bool downgrade=false){
    var links=SwitchProbe("links",receipts);
    if(!links.Yes("ok")||links.Get("changed")!="0"||links.Get("missing")!="0"||links.Get("error")!="")throw new Exception("LINK_CHANGED");
+   // R1 and the public betas cannot restore or uninstall a non-empty
+   // fixed-slot name. Never start a downgrade with an unreadable receipt.
+   if(downgrade){
+     if(!links.ContainsKey("englishMenu")||!(links["englishMenu"] is bool))throw new Exception("LINK_RECORD_INVALID");
+     if(links.Yes("englishMenu"))throw new Exception("LINK_DOWNGRADE_LANGUAGE");
+   }
    var probe=SwitchProbe("host",receipts);
    if(!probe.Yes("trusted")||!probe.Yes("capable")||!probe.ContainsKey("running")||!(probe["running"] is bool))throw new Exception("UNSUPPORTED_HOST");
    if(probe.Yes("running"))throw new Exception("DESKTOP_RUNNING");
@@ -232,15 +242,15 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive)throw new Exception("INTEGRITY");
-         mode=archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive)throw new Exception("INTEGRITY");
+         mode=archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();
@@ -248,7 +258,7 @@ static partial class App {
        string work=Target+"-new-"+tx.Id;
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
-       CheckEnvironment(Target);
+       CheckEnvironment(Target,tx.Down);
        tx.Begin();
        StageTree fresh=null,legacy=null;
        try{

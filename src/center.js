@@ -17,8 +17,10 @@ function createCenter() {
   let page='', origin='', previous='overview', source=startSource(), serial=0, requested=0, scan=0, report, binding=-1;
   const preferred=()=>extended && options.choices.overviewPeriod?.includes(prefs.overviewPeriod)?prefs.overviewPeriod:'7';
   let model='',effort='',metric='total',period=preferred(),from='',to='',draft=[];
+  let priceTimer;
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
-  let modelMetric='total';
+  let modelMetric='total',opener;
+  const returnTarget=()=>origin==='rail'?rail.button():opener||target;
   function wait(ticket,price,ms) {
     wake?.(false);
     const current=request();
@@ -79,17 +81,11 @@ function createCenter() {
   if(typeof graftMark==='function') graftMark(mark);else icon(mark,'brand');
   element(brand,'strong',null,'DexGraft');
   const tabs=element(inner,'div','hub-tabs');
-  tabs.setAttribute('role','group');tabs.setAttribute('aria-label',tr('DexGraft 页面'));
+  navigateButtons(tabs,tr('DexGraft 页面'));
   const names={home:tr('概览'),stats:tr('当前会话明细'),quota:tr('账号额度'),settings:tr('设置')};
   const pages=new Map();
   for (const [key,name] of Object.entries(names))
     pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
-  tabs.onkeydown=e=>{
-    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
-    e.stopPropagation();e.preventDefault();
-    const bs=[...tabs.children].filter(b=>!b.hidden),i=bs.indexOf(e.target);
-    bs[e.key==='Home'?0:e.key==='End'?bs.length-1:(i+bs.length+(e.key==='ArrowRight'?1:-1))%bs.length].focus();
-  };
   const detail=pages.get('stats');
   function badge(show) {
     rail.badge?.(show);
@@ -111,17 +107,17 @@ function createCenter() {
   function reset() {
     if (!page) return;
     modelMetric='total';
-    page=origin='';dock.hidden=home.hidden=true;
+    page=origin='';opener=null;dock.hidden=home.hidden=true;
     report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
     wake?.(true);
-    home.replaceChildren();panel.removeAttribute('data-hub');
+    home.replaceChildren();panel.removeAttribute('data-hub');panel.removeAttribute('aria-modal');
     rail.button()?.setAttribute('aria-expanded','false');
     if (host.hasAttribute('data-pt-detached')) {host.remove();host.removeAttribute('data-pt-detached');}
   }
   function close() {
-    const focus=origin==='rail'?rail.button():target;
+    const focus=returnTarget();
     showPanel(false);
-    if (focus?.isConnected) focus.focus({preventScroll:true});
+    (visible(focus)?focus:triggers.find(visible))?.focus({preventScroll:true});
   }
   function goBack() {
     if (origin==='rail'||kind!=='composer') return close();
@@ -136,13 +132,13 @@ function createCenter() {
   function place() {
     const z=panel.currentCSSZoom||1,w=document.documentElement.clientWidth/z,h=document.documentElement.clientHeight/z;
     const width=Math.min(1160,Math.max(1,w-(w<620?12:48)));
-    const height=Math.min(920,Math.max(1,h-(h<570?12:Math.min(96,h*.11))));
+    const height=Math.min(1080,Math.max(1,h-(h<570?12:Math.min(48,h*.055))));
     const round=n=>Math.round(n*100)/100+'px';
     const styles={width:round(width),height:round(height),maxHeight:'none',maxWidth:'none',left:round((w-width)/2),top:round((h-height)/2)};
     for (const [key,v] of Object.entries(styles)) if (panel.style[key]!==v) panel.style[key]=v;
   }
   function open(next,viaRail=false) {
-    if(!page) {previous=view;origin=viaRail?'rail':'popover';period=preferred();}
+    if(!page) {opener=target;previous=view;origin=viaRail?'rail':'popover';period=preferred();}
     if(!host.isConnected) {
       host.setAttribute('data-pt-detached','');document.body.append(host);
     }
@@ -207,7 +203,7 @@ function createCenter() {
     tabs.hidden=!policy.reviewed;
     rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
     panel.dataset.hub=page;
-    
+    panel.setAttribute('aria-modal','true');
     if (origin==='rail') for (const b of triggers) b.setAttribute('aria-expanded','false');
     panel.dataset.compact='false';
     panel.setAttribute('aria-label','DexGraft · '+names[page]);
@@ -304,7 +300,7 @@ function createCenter() {
     for (const [key,title,main,sub,more] of [
       ['count',tr('响应次数'),fmt(t.count),(ms.size-Number(ms.has('?')))+tr(' 个已识别模型'),tr('已排除重复上报')],
       ['total',tr('累计 Token'),compact(t.total),compact(t.input)+tr(' 输入 / ')+compact(t.output)+tr(' 输出'),tr('含缓存输入')],
-      ['rate',tr('缓存命中率'),percentage(t.rate),t.base?tr`已复用 ${compact(t.cached)} Token`:tr('暂无可比输入'),t.base?tr('可比输入 ')+compact(t.base):tr('不计作零命中')]
+      ['rate',tr('缓存命中率'),percentage(t.rate),t.base?tr`已复用 ${tokenCount(t.cached,compact)}`:tr('暂无可比输入'),t.base?tr('可比输入 ')+compact(t.base):tr('不计作零命中')]
     ]) {
       const card=element(line,'article','hub-card');
       const top=element(card,'div','hub-label',title); icon(element(top,'span','hub-mark'),key);
@@ -329,7 +325,7 @@ function createCenter() {
   }
   function currency(parent) {
     const box=element(parent,'div','hub-tabs hub-currency');
-    box.setAttribute('role','group');box.setAttribute('aria-label',tr('API 估算币种'));
+    navigateButtons(box,tr('API 估算币种'));
     for (const [key,label] of [['CNY',tr('人民币')],['USD',tr('美元')]]) {
       const b=btn(box,'',key,()=>{
         if(prefs.currency===key||options.blocked||!options.choices.currency?.includes(key)) return;
@@ -365,7 +361,7 @@ function createCenter() {
         const left=Math.ceil((p.retryAt-Date.now())/1000);
         sync.disabled=left>0;
         sync.textContent=left>0?left+tr(' 秒后可更新'):label;
-        if(left>0) setTimeout(()=>{if(sync.isConnected)tick();},250);
+        if(left>0) priceTimer=setTimeout(()=>{if(sync.isConnected)tick();},250);
       };
       tick();
     }
@@ -466,42 +462,83 @@ function createCenter() {
     }
     return {labels,slots,ticks,series,unit:monthly?tr('月'):daily?tr('天'):q?tr('15 分钟'):tr('小时')};
   }
-  function matrix(parent,{labels,slots,ticks,unit}) {
+  function matrix(parent,{labels,slots,ticks,unit},cursor) {
     const box=element(parent,'section','hub-block');
     const title=element(box,'div','hub-label');
-    element(title,'strong',null,tr('用量热力图 · 每')+unit);
+    const heading=element(title,'strong',null,tr('用量热力图 · 每')+unit);
     const switches=element(title,'div','hub-tabs');
-    const opts={total:'Token',count:tr('响应'),output:tr('输出'),...(report.pricing?{usd:tr('费用')}:{})};
+    navigateButtons(switches,heading.textContent);
+    const opts={total:tr('Token'),count:tr('响应'),output:tr('输出'),...(report.pricing?{usd:tr('费用')}:{})};
     for(const [k,v] of Object.entries(opts)) {
       const b=btn(switches,'',v,()=>{metric=k;paint();});
       b.setAttribute('aria-pressed',String(metric===k));b.dataset.opt='metric-'+k;
     }
     const grid=element(box,'div','hub-grid');
-    grid.style.setProperty('--columns',ticks.length);
+    box.style.setProperty('--columns',ticks.length);
     if(report.grain==='quarter') grid.classList.add('hub-quarters');
-    grid.setAttribute('role','img');grid.setAttribute('aria-label',tr`按本地时间分组，每格按${unit}统计，颜色越深用量越高。`);
+    grid.setAttribute('role','grid');grid.setAttribute('aria-readonly','true');
+    grid.setAttribute('aria-label',tr`按本地时间分组，每格按${unit}统计，颜色越鲜明用量越高。`);
     const peak=Math.max(1e-12,...slots.map(s=>s?.t[metric]||0).filter(Number.isFinite));
     const hover=element(box,'div','hub-legend');
-    const hint=tr('本地时间 · 浅灰表示无样本');
+    const hint=tr('本地时间 · 灰色表示无样本');
     const tip=element(hover,'span',null,hint);
     const ramp=element(hover,'span','hub-ramp',tr('少'));
     for(const n of [0,1,2,3,4]) element(ramp,'i').dataset.level=n;
     element(ramp,'span',null,tr('多'));
+    let selected,firstSample;
     for(const [i,label] of labels.entries()){
-      element(grid,'span','hub-day',label);
+      const row=element(grid,'div');
+      row.setAttribute('role','row');
+      element(row,'span','hub-day',label).setAttribute('role','rowheader');
       for(let h=0;h<ticks.length;h++){
         const slot=slots[i*ticks.length+h];
-        if(!slot){element(grid,'span');continue;}
-        const {t:s,k}=slot,n=s[metric],cell=element(grid,'i');
-        cell.dataset.level=s.count && n!=null?1+Math.round(Math.sqrt(n/peak)*3):0;
-        const text=metric==='usd'?priceText(n,report.pricing)+' · '+priceCoverage(s):fmt(n)+' '+opts[metric];
+        if(!slot){element(row,'span').setAttribute('aria-hidden','true');continue;}
+        const {t:s,k}=slot,n=s[metric],cell=element(row,'i');
+        cell.setAttribute('role','gridcell');
+        cell.setAttribute('aria-colindex',String(h+2));
+        cell.tabIndex=-1;cell.dataset.opt='heat-'+k;
+        if(cell.dataset.opt===cursor) selected=cell;
+        if(!firstSample && s.count) firstSample=cell;
+        // Equal intervals keep mid-range activity distinct. Reserve zero for missing samples.
+        cell.dataset.level=s.count && Number.isFinite(n)?Math.max(1,Math.ceil(4*n/peak)):0;
+        const text=metric==='usd'?priceText(n,report.pricing)+' · '+priceCoverage(s):
+          metric==='total'?tokenCount(n):fmt(n)+' '+opts[metric];
         cell.title=k+' · '+(s.count?text:tr('无样本'));
-        cell.onpointerenter=()=>{tip.textContent=cell.title;};
+        cell.setAttribute('aria-label',cell.title);
       }
     }
-    element(grid,'span');
-    for(const text of ticks) element(grid,'span','hub-hour',text);
-    grid.onpointerleave=()=>{tip.textContent=hint;};
+    const axis=element(grid,'div');
+    axis.setAttribute('aria-hidden','true');
+    element(axis,'span');
+    for(const text of ticks) element(axis,'span','hub-hour',text);
+    // One Tab stop even on the largest range. Retain the date, not the cell
+    // index, when a refresh changes the first displayed day.
+    selected=selected||firstSample||grid.querySelector('i');
+    if(selected) selected.tabIndex=0;
+    grid.addEventListener('focusin',({target})=>{
+      if(selected) selected.tabIndex=-1;
+      selected=target;selected.tabIndex=0;
+      tip.textContent=selected.title;
+    });
+    grid.addEventListener('focusout',()=>{tip.textContent=hint;});
+    grid.onpointerover=({target})=>{if(target.matches('i'))tip.textContent=target.title;};
+    grid.onpointerleave=()=>{tip.textContent=selected && root.activeElement===selected?selected.title:hint;};
+    grid.onkeydown=e=>{
+      if(e.altKey||e.metaKey||e.isComposing||!e.target.matches('i')) return;
+      const row=e.target.parentElement,col=Number(e.target.getAttribute('aria-colindex'))-1;
+      let next;
+      if(e.key==='Home'||e.key==='End'){
+        const cells=(e.ctrlKey?grid:row).querySelectorAll('i');
+        next=cells[e.key==='Home'?0:cells.length-1];
+      } else if(e.ctrlKey) return;
+      else if(e.key==='ArrowLeft') next=e.target.previousElementSibling;
+      else if(e.key==='ArrowRight') next=e.target.nextElementSibling;
+      else if(e.key==='ArrowUp') next=row.previousElementSibling?.children[col];
+      else if(e.key==='ArrowDown') next=row.nextElementSibling?.children[col];
+      else return;
+      e.preventDefault();e.stopPropagation();
+      if(next?.matches('i')) next.focus();
+    };
   }
   function models(parent,rows,ms,t) {
     overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing:report.pricing,metric:modelMetric,
@@ -509,7 +546,9 @@ function createCenter() {
       onModel:name=>{model=model===name?'':name;paint();panel.scrollTop=0;}});
   }
   function paint(delivery=false){
+    clearTimeout(priceTimer);
     const at=root.activeElement?.dataset?.opt,pos=panel.scrollTop;
+    const cursor=home.querySelector('.hub-grid i[tabindex="0"]')?.dataset.opt;
     // Preserve open native pickers and partially typed dates while a new
     // snapshot or tariff arrives. Change the results and timestamp in place.
     const keep=delivery && home.querySelector('.hub-filters');
@@ -568,7 +607,7 @@ function createCenter() {
       const t=sum(rows),ms=new Set(rows.map(r=>r.model||'?')),chart=timeline(rows,first,last);
       cards(home,t,chart.series,ms);
       agents?.split(home,source,report,rows,t,percentage,!model&&!effort);
-      matrix(home,chart);models(home,rows,ms,t);
+      matrix(home,chart,cursor);models(home,rows,ms,t);
     } else {
       status(source==='thread'&&!id?tr('尚未选择本地会话'):tr('没有符合条件的响应'),
         model||effort?tr('可以更换模型、档位或清除筛选。'):tr('可以切换统计时段或统计来源。'));
@@ -585,13 +624,19 @@ function createCenter() {
       (extended?tr('按响应时间汇总本机对话，含归档，不含子代理。'):tr('本机近 7 天目录抽样，不含归档和子代理，不区分登录账号。'))+
       (children?tr('已排除 ')+children+tr(' 份子代理日志。'):'')+(skipped?tr('另跳过 ')+skipped+tr(' 份日志。'):''):tr('只统计当前会话中可归属的响应。');
     if(period==='cycle')note.textContent+=tr('周期按当前会话上报的周限额计算。');
+    if(report?.stale) element(filters,'span','hub-partial',tr('刷新失败，显示上次结果'));
     if(report?.limited) element(filters,'span','hub-partial',tr('仅部分数据'));
-    if(at) [...home.querySelectorAll('[data-opt]')].find(e=>e.dataset.opt===at)?.focus({preventScroll:true});
+    if(at) {
+      let target=[...home.querySelectorAll('[data-opt]')].find(e=>e.dataset.opt===at);
+      if(!target && /^(heat|metric|currency)-/.test(at))
+        target=home.querySelector('.hub-grid i[tabindex="0"]')||home.querySelector('[data-opt=days]');
+      target?.focus({preventScroll:true});
+    }
     panel.scrollTop=pos;
   }
   return {cycle(){source=startSource();period='cycle';metric='total';pricesOpen=false;switchTo('home',true);},
     forget(){report=lastDevice=undefined;requested=0;binding=-1;home.replaceChildren();},
-    fromRail:()=>origin==='rail',open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
-    dispose(){wake?.(false);rail.dispose();},request,deliver,wait};
+    fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
+    dispose(){clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
 

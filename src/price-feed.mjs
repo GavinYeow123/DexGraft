@@ -1,9 +1,7 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {join} from 'node:path';
 import {lstat, readFile, rename, unlink, writeFile} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
-import {configuredProxy,curlEnv,resolverEnv} from './network-env.mjs';
+import {curlReason,resolveRoute,runCurl} from './network-env.mjs';
 
 // The updater only knows two public documents. Never pass model IDs, logs,
 // account data or renderer-provided URLs to the download process.
@@ -13,55 +11,27 @@ const urls={
 };
 const files={price:'price-book.json',fx:'price-fx.json'};
 const day=86400000, threshold=272000;
-const run=promisify(execFile);
-const system32=join(process.env.SystemRoot || 'C:\\Windows','System32');
 const manualDelay=5000;
-// Windows PowerShell uses the current user's Internet Options, including
-// per-host exclusions. Resolve the fixed destination again on each update.
-async function windowsProxy(url,exec,signal,env) {
-  const script=[
-    "$ErrorActionPreference='Stop'",
-    "$u=[uri]'"+url+"'",
-    '$p=[Net.WebRequest]::GetSystemWebProxy().GetProxy($u)',
-    "if($p -eq $u){'DIRECT'}else{$p.AbsoluteUri}"
-  ].join(';');
-  try {
-    const {stdout}=await exec(join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
-      ['-NoLogo','-NoProfile','-NonInteractive','-Command',script],
-      {windowsHide:true,encoding:'utf8',timeout:5000,maxBuffer:4096,signal,env:resolverEnv(env)});
-    if (stdout.trim()==='DIRECT') return '';
-    const p=new URL(stdout.trim());
-    if (!['http:','https:','socks5:','socks5h:'].includes(p.protocol) || !p.hostname ||
-        p.username || p.password || p.search || p.hash || (p.pathname && p.pathname!=='/')) throw Error();
-    return p.protocol+'//'+p.host;
-  } catch { throw Error('PRICE_PROXY'); }
-}
-function curlFailure(code,stdout,killed) {
+function curlFailure({stdout,code,killed},signal) {
   const [,status,tunnel]=/\n(\d{3}) (\d{3})$/.exec(stdout||'')||[];
   const denied=[status,tunnel].find(v=>/^[3-5]\d\d$/.test(v));
   if (denied) return Error('PRICE_HTTP_'+denied);
-  const reason=killed?'TIMEOUT':({5:'PROXY',6:'DNS',7:'CONNECT',28:'TIMEOUT',35:'TLS',
-    51:'TLS',60:'TLS',63:'LIMIT',77:'TLS',97:'PROXY',ERR_CHILD_PROCESS_STDIO_MAXBUFFER:'LIMIT'})[code];
-  return Error('PRICE_'+(reason||'NETWORK'));
+  return Error('PRICE_'+curlReason({code,killed},signal));
 }
-export function createDownloader({env=process.env,platform=process.platform,exec=run}={}) {
+export function createDownloader({env=process.env,platform=process.platform,exec}={}) {
   return async (kind,signal)=>{
     if (!Object.hasOwn(urls,kind)) throw Error('PRICE_FORMAT');
     const url=urls[kind];
-    // curl honors NO_PROXY itself. Never put proxy credentials on the command
-    // line, mutate the parent environment or retry a configured proxy directly.
-    let proxy=configuredProxy(env);
-    if (!proxy && platform==='win32') proxy=await windowsProxy(url,exec,signal,env);
-    const child=curlEnv(env,proxy);
+    let child;
+    try {child=await resolveRoute(url,signal,{env,exec,platform});}
+    catch {throw Error('PRICE_PROXY');}
     const limit=kind==='price'?512*1024:32*1024;
     let stdout;
     try {
-      ({stdout}=await exec(join(system32,'curl.exe'),['-q','--silent','--fail','--proto','=https',
-        '--max-redirs','0','--max-time','10','--max-filesize',String(limit),
-        '--write-out','\n%{http_code} %{http_connect}',url],
-        {windowsHide:true,encoding:'utf8',timeout:12000,maxBuffer:limit+32,signal,env:child}));
-    } catch (e) {throw curlFailure(e.code,e.stdout,e.killed);}
-    if (!/\n200 \d{3}$/.test(stdout)) throw curlFailure(0,stdout);
+      ({stdout}=await runCurl(url,{env:child,signal,exec,limit,seconds:10,timeout:12000,
+        encoding:'utf8',extraBytes:32,options:['--fail'],writeOut:'\n%{http_code} %{http_connect}'}));
+    } catch (e) {throw curlFailure(e,signal);}
+    if (!/\n200 \d{3}$/.test(stdout)) throw curlFailure({stdout},signal);
     return stdout.slice(0,-8);
   };
 }

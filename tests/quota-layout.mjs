@@ -11,7 +11,8 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
   const visible=sel=>page('!!'+q(sel)+'?.checkVisibility()');
   const count=sel=>page(root+'.querySelectorAll('+JSON.stringify(sel)+').length');
   const key=async(key,windowsVirtualKeyCode)=>{
-    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});
+    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode,
+      ...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const seen=Date.now()-120000,hour=3600000,iso=h=>new Date(seen+h*hour).toISOString();
   const w={name:'secondary',minutes:10080,resetsAt:iso(84),usedPct:38,remainingPct:62,history:[20,29,38]};
@@ -59,7 +60,17 @@ export async function checkQuotaLayout({widget,conn,page,click,ok,resize,root,q,
     await key('End',35);
     assert.match(await text('.pt-qc-read'),/剩余 62%/);
     const mode=m=>click('.pt-qc-tab[data-mode='+m+']');
-    await mode('day');
+    await page(q('.pt-qc-tab[data-mode=recent]')+'.focus()');
+    for(const [name,code,expected] of [['ArrowLeft',37,'compare'],['ArrowRight',39,'recent'],
+      ['End',35,'compare'],['Home',36,'recent'],['ArrowRight',39,'day']]){
+      await key(name,code);
+      assert.equal(await page(root+'.activeElement.dataset.mode'),expected);
+      assert.equal(await page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode'),'recent');
+    }
+    await key('Enter',13);
+    assert.equal(await page(root+'.activeElement.dataset.mode'),'day');
+    assert.equal(await page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode'),'day');
+    ok('quota mode arrows wrap, Home and End move focus, and Enter activates with focus restored');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'3');
     await mode('cycle');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');

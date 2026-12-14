@@ -1,8 +1,8 @@
 import {lstat,open,opendir,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve} from 'node:path';
-import {projectLine} from './rollout.mjs';
-import {uuid,quotaPlan} from './telemetry.mjs';
+import {projectLine,envelopeType} from './rollout.mjs';
+import {uuid,quotaPlan,partitionLimit,partition,rolloutId} from './telemetry.mjs';
 
 // An observation is a percentage reported by the host. It is not a debit,
 // an account identifier or proof that two conversations use the same account.
@@ -19,7 +19,11 @@ const key=(id,plan)=>id+'|'+(plan??'');
 // Cache just one scan in RAM. Keys are digests; values contain numeric
 // observations indexed by the ordered window selection. Never retain a
 // path, thread ID, log buffer, or content in the cache.
-let cache=new Map();
+let cache=new Map(), epoch=0;
+export function clearQuotaHistoryCache() {
+  cache.clear();
+  epoch++; // A read already in progress must not repopulate a retired cache.
+}
 
 function select(windows,now,result) {
   const groups=new Map(), seen=new Set();
@@ -86,9 +90,7 @@ async function plainFile(path) {
 // Partition dates are creation dates, so old conversations can have new reports.
 // Find duplicate IDs across both stores before accepting either occurrence.
 async function discover(root,now,check,result) {
-  const archive=join(root,'..','archived_sessions'), date=new Date(now);
-  const today=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(v=>String(v).padStart(2,'0')).join('-');
-  const parts=[/^[1-9]\d{3}$/, /^(0[1-9]|1[012])$/, /^(0[1-9]|[12]\d|3[01])$/];
+  const archive=join(root,'..','archived_sessions'), limit=partitionLimit(now);
   const files=new Map();
   let entries=0;
   async function visit(path,depth,prefix='') {
@@ -99,15 +101,14 @@ async function discover(root,now,check,result) {
         check();
         if (++entries>cap.entries) throw stop;
         if (depth<3) {
-          if (!parts[depth].test(ent.name)) continue;
-          const day=prefix+ent.name;
-          if (day>today || depth===2 && iso(Date.parse(day)).slice(0,10)!==day) continue;
+          const day=partition(ent.name,depth,prefix,limit);
+          if (!day) continue;
           if (!ent.isDirectory() || ent.isSymbolicLink()) {result.limited=true;continue;}
           await visit(join(path,ent.name),depth+1,day+'-');
           continue;
         }
-        const id=/^rollout-[\w.-]{1,64}-([a-f0-9-]{36})\.jsonl$/i.exec(ent.name)?.[1].toLowerCase();
-        if (!id || !uuid.test(id)) continue;
+        const id=rolloutId(ent.name);
+        if (!id) continue;
         if (!ent.isFile() || ent.isSymbolicLink() || files.has(id)) {
           result.limited=true;
           files.set(id,null);
@@ -133,9 +134,9 @@ async function readLog({path,id},stat,groups,check,budget,buf) {
   let bound=false, parent=null, inherited=false, child=false, limited=false;
   function parse(line) {
     if (bound && !line.includes(rates) && !line.includes(meta) && !(inherited && line.includes(usage))) return;
-    const type=/^\s*\{[^{}]*?"type"\s*:\s*"(\w+)"/.exec(line.toString('utf8',0,640))?.[1];
+    const text=line.toString('utf8'),type=envelopeType(text);
     if (type==='session_meta') {
-      const p=projectLine(line.toString('utf8'),type,true).payload;
+      const p=projectLine(text,type,true).payload;
       if (bound && parent && p.id===parent) {inherited=true;return;}
       if (typeof p.id!=='string' || p.id.toLowerCase()!==id) throw Error('THREAD_MISMATCH');
       if (bound) return;
@@ -147,13 +148,13 @@ async function readLog({path,id},stat,groups,check,budget,buf) {
     }
     if (!bound) throw Error('MISSING_IDENTITY');
     if (inherited && type==='token_usage_record') {
-      const p=projectLine(line.toString('utf8'),type,true).payload;
+      const p=projectLine(text,type,true).payload;
       if (p.thread_id===id && p.turn_id && p.response_id) inherited=false;
       return;
     }
     if (inherited || type!=='event_msg' || !line.includes(rates)) return;
     let row;
-    try {row=projectLine(line.toString('utf8'),type);} catch {limited=true;return;}
+    try {row=projectLine(text,type);} catch {limited=true;return;}
     const p=row.payload;
     if (p.type==='token_count' && (p.thread_id==null || p.thread_id===id)) collect(row,groups,rows);
   }
@@ -229,7 +230,7 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
     signal?.throwIfAborted();
     if (performance.now()>=deadline) throw stop;
   }
-  const signature=digest(JSON.stringify(result.series)), next=new Map();
+  const signature=digest(JSON.stringify(result.series)), next=new Map(), started=epoch;
   const sets=result.series.map(()=>Array.from({length:4},()=>new Map()));
   let attempted=0,total=0;
   try {
@@ -271,7 +272,7 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
     result.limited=true;
   }
   signal?.throwIfAborted();
-  cache=next;
+  if(started===epoch) cache=next;
   for (const [i,s] of result.series.entries()) {
     s.points=points(sets[i][0],result);
     for (let n=1;n<=3;n++) {

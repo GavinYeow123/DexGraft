@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,readdir} from 'node:fs/promises';
+import {appendFile,copyFile,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {readAssets} from '../src/bridge.mjs';
 
 const source=new URL('../src/',import.meta.url);
 const read=name=>readFile(new URL(name,source),'utf8');
 const definitions=['locale-core.js','locale-details.js','locale-details-stats.js','locale.js'];
+const migrationStubs=['sessions-ui.js','tasks-ui.js'];
 const files=await Promise.all(definitions.map(read));
 const scope=runInNewContext(files.join('\n')+
   '\n;({translator,compactEnglish,groups:[coreMessages(),detailMessages(),detailMessages2()]})',
@@ -46,16 +50,48 @@ test('unsupported language and missing entries fall back to the authored source,
   assert.deepEqual([null,0,100,12300,1230000,1230000000].map(scope.compactEnglish),
     ['—','0','100','12.3K','1.23M','1.23B']);
 });
-test('assembled renderer includes each locale once and respects the legacy CRLF budgets',async()=>{
+test('English usage units, switch direction and heatmap encoding are unambiguous in both themes',()=>{
+  const en=scope.translator('en');
+  assert.equal(en('关闭后停止读取数据，保留当前设置和侧栏入口。'),
+    'When off, pauses data access. Preferences and the sidebar entry are kept.');
+  assert.equal(en('Token'),'Tokens');
+  assert.match(en`按本地时间分组，每格按${'day'}统计，颜色越鲜明用量越高。`,/^Local time.*day.*intens/i);
+});
+test('assembled renderer includes each locale once and omits cold-start migration stubs',async()=>{
   const {file}=await readAssets();
-  for(const code of files){
-    assert.equal(file.split(code).length,2);
-    assert(code.replace(/\r?\n/g,'\r\n').length<=32000);
+  for(const code of files) assert.equal(file.split(code).length,2);
+  for(const name of migrationStubs){
+    const stub=await read(name);
+    assert.match(stub,/^\/\/[^\r\n]+\s*$/);
+    assert(!file.includes(stub.trim()));
   }
-  for(const [name,budget] of Object.entries({'widget.js':64000,'panel-ui.js':24000,'center.js':32000,
-    'insights-ui.js':24000,'privacy-ui.js':17000,'agent-overview.js':8000,'release-ui.js':16500,
-    'context-ui.js':18000,'model-cache-ui.js':28000,'stats-ui.js':28000,'compaction-ui.js':24000,
-    'quota-ui.js':24576,'quota-chart.js':24576,'export-ui.js':10000,'rail-entry.js':8000})){
-    assert((await read(name)).replace(/\r?\n/g,'\r\n').length<=budget,name);
+});
+test('CRLF assets can share JS and CSS budgets, but exceeding either by one unit fails',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'pt-assets-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  for(const name of ['bridge.mjs','composition.mjs','privacy.mjs','settings.mjs'])
+    await copyFile(new URL(name,source),join(dir,name));
+  const totals={js:0,css:0};
+  for(const name of await readdir(source)){
+    if(!/\.(?:js|css)$/.test(name) || migrationStubs.includes(name))continue;
+    const text=(await read(name)).replace(/\r?\n/g,'\r\n');
+    await writeFile(join(dir,name),text);
+    totals[name.split('.').at(-1)]+=text.length;
+  }
+  const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
+  await local.readAssets();
+  for(const [ext,cap,large,other] of [
+    ['js',384*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
+  ]){
+    const room=cap-totals[ext],target=join(dir,other);
+    assert(room>=0,ext);
+    await appendFile(join(dir,large),' '.repeat(room));
+    await local.readAssets();
+    const original=await readFile(target,'utf8');
+    await appendFile(target,' ');
+    await assert.rejects(local.readAssets(),{message:'WIDGET_SIZE'});
+    await writeFile(target,' \r\n');
+    await assert.rejects(local.readAssets(),{message:'WIDGET_ASSETS'});
+    await writeFile(target,original);
   }
 });

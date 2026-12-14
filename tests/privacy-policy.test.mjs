@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import nativeFs from 'node:fs';
 import fs,{cp,link,lstat,mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,unlink,writeFile} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -45,6 +46,106 @@ test('enhanced startup sets all features once, follows the system language and k
     await savePrivacy(rt,reviewed(local),undecided);
     assert.deepEqual(await initializePrivacy(rt,'zh-CN'),reviewed(local));
   }
+});
+
+// Pause the first exclusive write at the point where the old initializer
+// exposed a partially written policy. Never inspect the real user runtime.
+async function interceptFirstWrite(t,{rt},intercept) {
+  const original=fs.open;
+  let used=false;
+  const hook=t.mock.method(fs,'open',async(path,flags,...args)=>{
+    const h=await original(path,flags,...args);
+    if (!used && flags==='wx' && path.startsWith(join(rt,'privacy.json'))) {
+      used=true;
+      intercept(h);
+    }
+    return h;
+  });
+  syncBuiltinESMExports();
+  try {
+    const result=await initializePrivacy(rt,'en-US');
+    assert(used);
+    return result;
+  } finally {hook.mock.restore();syncBuiltinESMExports();}
+}
+test('failed initial writes and flushes leave no partial policy and can be retried',async t=>{
+  for (const operation of ['writeFile','sync']) {
+    const f=await fixture(t);
+    const result=await interceptFirstWrite(t,f,h=>{
+      h[operation]=async()=>{
+        if (operation==='writeFile') await h.write('{"version":');
+        throw Error('DISK_FULL');
+      };
+    });
+    assert.deepEqual(result,{...undecided,blocked:true});
+    assert.deepEqual(await readdir(f.rt),[]);
+    assert.deepEqual(await initializePrivacy(f.rt,'en-US'),reviewed({...dated,content:true,pricing:true}));
+    assert.equal((await lstat(f.file)).nlink,1);
+  }
+});
+test('first startup preserves a concurrent opt-out and cannot resurrect a missing initialized policy',async t=>{
+  for (const lost of [false,true]) {
+    const f=await fixture(t);
+    let saved;
+    const result=await interceptFirstWrite(t,f,h=>{
+      const sync=h.sync.bind(h);
+      h.sync=async()=>{
+        await sync();
+        await savePrivacy(f.rt,reviewed(local),undecided);
+        saved=await readFile(f.file);
+        if (lost) {
+          await writeFile(join(f.rt,'privacy.initialized'),'');
+          await unlink(f.file);
+        }
+      };
+    });
+    assert(saved);
+    assert.deepEqual(result,lost?undecided:reviewed(local));
+    assert.deepEqual((await readdir(f.rt)).sort(),lost?['privacy.initialized']:['privacy.initialized','privacy.json']);
+    if (!lost) assert.deepEqual(await readFile(f.file),saved);
+  }
+});
+test('concurrent initializers read the single published policy without replacing it',async t=>{
+  const {rt}=await fixture(t);
+  const results=await Promise.all(['zh-CN','en-US'].map(locale=>initializePrivacy(rt,locale)));
+  const final=await readPrivacy(rt);
+  assert(final.reviewed);
+  for (const result of results) assert.deepEqual(result,final);
+  assert.deepEqual((await readdir(rt)).sort(),['privacy.initialized','privacy.json']);
+});
+test('only the exact interrupted first-publish link pair can be recovered on startup',async t=>{
+  for (const variant of ['interrupted','initialized','opt-out','other','extra','different']) {
+    const {rt,file,dir}=await fixture(t);
+    const initial=reviewed({...dated,content:true,pricing:true});
+    await savePrivacy(rt,variant==='opt-out'?reviewed(local):initial,undecided);
+    const temp=file+'.'+current+'.tmp';
+    if (variant==='initialized') await writeFile(join(rt,'privacy.initialized'),'');
+    if (variant==='different') await writeFile(temp,await readFile(file));
+    else await link(file,variant==='other'?file+'.foreign':temp);
+    if (variant==='extra' || variant==='different') await link(file,join(dir,'external'));
+    const before=await readdir(rt);
+    assert.equal((await readPrivacy(rt)).blocked,true);
+    const result=await initializePrivacy(rt,'zh-CN');
+    if (variant==='interrupted') {
+      assert.deepEqual(result,initial);
+      assert.equal((await lstat(file)).nlink,1);
+      assert.deepEqual((await readdir(rt)).sort(),['privacy.initialized','privacy.json']);
+    } else {
+      assert.deepEqual(result,{...undecided,blocked:true});
+      assert.deepEqual(await readdir(rt),before);
+    }
+  }
+});
+test('unsupported links leave privacy undecided, never replace the destination and allow manual selection',async t=>{
+  const {rt}=await fixture(t);
+  const hook=t.mock.method(nativeFs,'linkSync',()=>{throw Object.assign(Error(),{code:'ENOTSUP'});});
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(await initializePrivacy(rt),undecided);
+    assert.deepEqual(await readdir(rt),[]);
+    await savePrivacy(rt,reviewed(local),undecided);
+    assert.deepEqual(await initializePrivacy(rt),reviewed(local));
+  } finally {hook.mock.restore();syncBuiltinESMExports();}
 });
 
 test('startup respects pre-existing policies and never overwrites a damaged or redirected file',async t=>{

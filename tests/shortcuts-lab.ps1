@@ -7,8 +7,13 @@ if ([IO.Path]::GetDirectoryName($Lab) -ne $PSScriptRoot -or [IO.Path]::GetFileNa
     ![IO.Directory]::Exists($Lab) -or [IO.Directory]::GetFileSystemEntries($Lab).Count -or
     ([IO.DirectoryInfo]::new($Lab).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'LAB_REQUIRED' }
 $scriptPath=Join-Path (Split-Path -Parent $PSScriptRoot) 'src\shortcuts.ps1'
-# WScript's shortcut setters use the local ANSI code page. Keep the
-# Unicode menu names everywhere and test both representable home layouts.
+# Exercise both menu languages on each ANSI-compatible home layout.
+$labLanguage=if ($Western) { 'en-US' } else { 'zh-CN' }
+$otherLanguage=if ($Western) { 'zh-TW' } else { 'de-DE' }
+$zhMenu=@('普通启动.lnk','维护与更新.lnk')
+$enMenu=@('Normal Launch.lnk','Maintenance & Updates.lnk')
+$firstNames=if ($Western) { $enMenu } else { $zhMenu }
+$secondNames=if ($Western) { $zhMenu } else { $enMenu }
 $encoding=if ($Western) { [Text.Encoding]::GetEncoding(1252) } else { [Text.Encoding]::Default }
 $sample='安装目录旧版'
 $cjk=$encoding.GetString($encoding.GetBytes($sample)) -ceq $sample
@@ -39,13 +44,19 @@ function Get-LabHash($p) {
     try { return [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($p))).Replace('-','') }
     finally { $sha.Dispose() }
 }
-function Invoke-Lab($op,$expect='',[switch]$opt,[switch]$boot) {
+function Invoke-Lab($op,$expect='',[switch]$opt,[switch]$boot,$root=$labHome,$subject=$scriptPath,[switch]$switchScan) {
     $params=@{Mode=$op; SandboxDir=$Lab}
-    if ($op -ne 'legacy') { $params.HomeDir=$labHome }
+    if ($op -ne 'legacy') { $params.HomeDir=$root }
     if ($opt) { $params.Reuse=$true }
     if ($boot) { $params.Login=$true }
-    $output=@(& $scriptPath @params)
-    $code=$LASTEXITCODE
+    if ($switchScan) { $params.SwitchReceiptRoot=$root }
+    $thread=[Threading.Thread]::CurrentThread
+    $savedLanguage=$thread.CurrentUICulture
+    try {
+        $thread.CurrentUICulture=[Globalization.CultureInfo]::GetCultureInfo($labLanguage)
+        $output=@(& $subject @params)
+        $code=$LASTEXITCODE
+    } finally { $thread.CurrentUICulture=$savedLanguage }
     Assert-Lab ($output.Count -eq 1) "$op single output"
     $v=ConvertFrom-Json -InputObject $output[0]
     if ($op -eq 'legacy') { Assert-Lab ($v.ok -and $code -eq 0) 'legacy success'; return $v }
@@ -56,6 +67,30 @@ function Invoke-Lab($op,$expect='',[switch]$opt,[switch]$boot) {
     return $v
 }
 foreach ($d in @($labHome,$desk,$pins,"$Lab\Programs")) { [void][IO.Directory]::CreateDirectory($d) }
+# A real junction stays inside the lab. Mock only the tag query in a separate
+# copy to exercise the full path check without a sync account or symlink rights.
+$redirect=Join-Path $Lab 'Redirect'
+[void](New-Item -ItemType Junction -Path $redirect -Target $pins)
+$child=Join-Path $redirect 'child'
+[void](Invoke-Lab unlock LINK_REDIRECTED -root $child)
+$fakeProbe=Join-Path $Lab 'probe.ps1'
+$probe='$rows=@(& "$env:SystemRoot\System32\fsutil.exe" reparsepoint query $p 2>$null)'
+$code=[IO.File]::ReadAllText($scriptPath)
+Assert-Lab ($code.Contains($probe)) 'tag query fixture'
+[IO.File]::WriteAllText($fakeProbe,$code.Replace($probe,'$rows=@($mockRow);$LASTEXITCODE=$mockExit'),[Text.UTF8Encoding]::new($true))
+$mockExit=0
+foreach ($n in 0..15) {
+    $mockRow='重解析标记值 : 0x9000{0:X}01A' -f $n
+    [void](Invoke-Lab unlock -root $child -subject $fakeProbe)
+}
+foreach ($mockRow in '0xa000000c','0xa0000003','0x9000001b','0x90001018','0x9000001af','') {
+    [void](Invoke-Lab unlock LINK_REDIRECTED -root $child -subject $fakeProbe)
+}
+$mockRow='0x9000001a'; $mockExit=1
+[void](Invoke-Lab unlock LINK_REDIRECTED -root $child -subject $fakeProbe)
+Assert-Lab (![IO.Directory]::Exists($child)) 'offline unlock creates no directories'
+[void](Invoke-Lab unlock)
+Assert-Lab (![IO.Directory]::Exists($backups)) 'no archive created by unlock'
 foreach ($program in @($target,$maint)) { [IO.File]::WriteAllText($program,'inert') }
 Add-LabShortcut $original $exe $aumid
 $expected=Get-LabHash $original
@@ -80,6 +115,25 @@ Assert-Lab (!(Invoke-Lab legacy).legacy) 'reject additional legacy options'
 $r=Invoke-Lab scan
 Assert-Lab ($r.found -eq 1 -and !$r.hasRecord -and $r.pinned -eq 'official' -and ![IO.Directory]::Exists($backups)) 'detect only'
 [void](Invoke-Lab repair NO_LINK_RECORD)
+$lockFile=Join-Path $backups 'commit.lock'
+[IO.File]::WriteAllText($lockFile,'unexpected contents')
+[void](Invoke-Lab unlock LINK_BUSY)
+[void](Invoke-Lab apply LINK_BUSY)
+Assert-Lab ([IO.File]::ReadAllText($lockFile) -ceq 'unexpected contents') 'unknown lock preserved'
+[IO.File]::Delete($lockFile)
+$held=[IO.FileStream]::new($lockFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,
+    [IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+try {
+    [void](Invoke-Lab repair LINK_BUSY)
+    [void](Invoke-Lab unlock LINK_BUSY)
+    Assert-Lab ([IO.File]::Exists($lockFile)) 'active lock preserved'
+} finally { $held.Dispose() }
+[IO.File]::WriteAllBytes($lockFile,[byte[]]@())
+[void](Invoke-Lab unlock)
+Assert-Lab (![IO.File]::Exists($lockFile)) 'offline reclaim'
+[IO.File]::WriteAllBytes($lockFile,[byte[]]@())
+[void](Invoke-Lab repair NO_LINK_RECORD)
+Assert-Lab (![IO.File]::Exists($lockFile)) 'repair before first receipt'
 Add-LabShortcut $enhanced $exe $aumid
 [void](Invoke-Lab apply LINK_CONFLICT)
 [IO.File]::Delete($enhanced)
@@ -92,10 +146,23 @@ $r=Invoke-Lab apply
 Assert-Lab ($r.managed -eq 4 -and !$r.reuse -and !$r.login -and !$r.adapted) 'defaults'
 Assert-Lab ((Get-LabHash $original) -eq $expected -and ![IO.File]::Exists($start)) 'default leaves user links untouched'
 $menu=(New-Object -ComObject Shell.Application).NameSpace($suiteMenu)
-$plain=$menu.ParseName('普通启动.lnk')
-$maintenance=$menu.ParseName('维护与更新.lnk')
+$plain=$menu.ParseName($firstNames[0])
+$maintenance=$menu.ParseName($firstNames[1])
 Assert-Lab ($plain.IsLink -and $plain.GetLink.Arguments -eq '--plain' -and $plain.GetLink.Path -eq $target) 'plain'
 Assert-Lab ($maintenance.IsLink -and $maintenance.GetLink.Path -eq $maint) 'maintenance'
+$labLanguage=$otherLanguage
+Assert-Lab ((Invoke-Lab scan).managed -eq 4) 'existing shortcuts survive a UI language change'
+$probe=Invoke-Lab scan -switchScan
+Assert-Lab ($probe.managed -eq 4 -and $probe.englishMenu -is [bool] -and $probe.englishMenu -eq [bool]$Western) 'native switch identifies the receipt language independent of current UI'
+$plainPath=Join-Path $suiteMenu $firstNames[0]
+$plainHash=Get-LabHash $plainPath
+[IO.File]::Delete($plainPath)
+Assert-Lab ((Invoke-Lab scan).missing -eq 1) 'missing menu entry'
+[void](Invoke-Lab repair)
+Assert-Lab ((Get-LabHash $plainPath) -eq $plainHash) 'repair uses the original menu name'
+foreach ($name in $secondNames) {
+    Assert-Lab (![IO.File]::Exists((Join-Path $suiteMenu $name))) 'no duplicate menu'
+}
 $r=Invoke-Lab apply -opt -boot
 Assert-Lab ($r.managed -eq 6 -and $r.reuse -and $r.login -and $r.adapted -eq 1) 'opt in'
 $adapted=Get-LabHash $original
@@ -108,7 +175,9 @@ Assert-Lab ((Invoke-Lab scan).pinned -eq 'both') 'read-only pinned detection'
 [IO.File]::Delete($start)
 $r=Invoke-Lab scan
 Assert-Lab ($r.missing -eq 2 -and $r.managed -eq 4) 'missing'
+[IO.File]::WriteAllBytes($lockFile,[byte[]]@())
 $r=Invoke-Lab repair
+Assert-Lab (![IO.File]::Exists($lockFile)) 'repair reclaims interrupted lock'
 Assert-Lab ($r.managed -eq 6 -and $r.reuse -and $r.login -and (Get-LabHash $original) -eq $adapted) 'repair missing'
 $editable=$ws.CreateShortcut($original)
 $editable.Description='user-edited'
@@ -129,6 +198,19 @@ $receipt=[IO.File]::ReadAllBytes($file)
 [void](Invoke-Lab restore LINK_RECORD_MISSING)
 [IO.File]::WriteAllBytes($file,$receipt)
 $state=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file))
+$plainEntry=$state.items | Where-Object kind -EQ 'plain'
+$plainName=$plainEntry.name
+Assert-Lab ($plainName -ceq $(if ($Western) { $enMenu[0] } else { '' })) 'legacy receipt encoding'
+foreach ($invalid in '..\Normal Launch.lnk',$enMenu[1],'foreign.lnk') {
+    $plainEntry.name=$invalid
+    [IO.File]::WriteAllText($file,(ConvertTo-Json -InputObject $state -Depth 6 -Compress))
+    [void](Invoke-Lab restore LINK_RECORD_INVALID)
+}
+$plainEntry.name=$plainName
+$state.items+=@{kind='plain';name=$(if ($Western) { '' } else { $enMenu[0] });hash=$plainHash;original=''}
+[IO.File]::WriteAllText($file,(ConvertTo-Json -InputObject $state -Depth 6 -Compress))
+[void](Invoke-Lab restore LINK_RECORD_INVALID)
+$state=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($receipt))
 ($state.items | Where-Object kind -EQ 'reuse').name='..\outside.lnk'
 [IO.File]::WriteAllText($file,(ConvertTo-Json -InputObject $state -Depth 6 -Compress))
 [void](Invoke-Lab restore LINK_RECORD_INVALID)
@@ -136,12 +218,15 @@ $state=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file))
 $before=Get-LabHash $start
 $interrupted=@{id=[guid]::NewGuid().ToString('N'); scope=$state.scope; steps=@(
     @{kind='login';name='';before=$before;after=''}
+    @{kind='plain';name=$plainName;before=$plainHash;after=''}
 )}
 [IO.File]::WriteAllText("$backups\pending.json",(ConvertTo-Json -InputObject $interrupted -Depth 6 -Compress))
 [IO.File]::Delete($start)
+[IO.File]::Delete($plainPath)
 [void](Invoke-Lab scan LINK_INTERRUPTED)
 [void](Invoke-Lab repair)
 Assert-Lab ((Get-LabHash $start) -eq $before -and ![IO.File]::Exists("$backups\pending.json")) 'recover incomplete transaction'
+Assert-Lab ((Get-LabHash $plainPath) -eq $plainHash) 'journal restores localized menu despite UI change'
 $r=Invoke-Lab apply
 Assert-Lab ((Get-LabHash $original) -eq $expected -and ![IO.File]::Exists($start) -and $r.managed -eq 4) 'opt out'
 [void](Invoke-Lab apply -opt -boot)
@@ -152,4 +237,24 @@ Assert-Lab ((Get-LabHash $original) -eq $expected -and ![IO.File]::Exists($start
 Assert-Lab ((Get-LabHash $original) -eq $expected -and (Get-LabHash $pin) -eq $expected) 'byte exact restore'
 Assert-Lab ((Get-LabHash $fake) -eq $fakeHash -and (Get-LabHash $extra) -eq $extraHash) 'unknown links unchanged'
 Assert-Lab (![IO.File]::Exists($start) -and ![IO.File]::Exists($enhanced) -and [IO.File]::Exists("$suiteMenu\private.txt")) 'preserve additions'
+foreach ($name in $firstNames) {
+    Assert-Lab (![IO.File]::Exists((Join-Path $suiteMenu $name))) 'restore removes the original language'
+}
+$probe=Invoke-Lab scan -switchScan
+Assert-Lab (!$probe.hasRecord -and $probe.englishMenu -is [bool] -and !$probe.englishMenu) 'restored links can downgrade'
+$foreignMenu=Join-Path $suiteMenu $firstNames[1]
+[IO.File]::WriteAllText($foreignMenu,'user file')
+[void](Invoke-Lab apply LINK_CONFLICT)
+[void](Invoke-Lab scan LINK_CONFLICT -switchScan)
+Assert-Lab ([IO.File]::ReadAllText($foreignMenu) -ceq 'user file') 'untracked localized name is protected'
+[IO.File]::Delete($foreignMenu)
+[void](Invoke-Lab apply)
+foreach ($name in $secondNames) {
+    Assert-Lab ([IO.File]::Exists((Join-Path $suiteMenu $name))) 'new install uses the current UI language'
+}
+$probe=Invoke-Lab scan -switchScan
+Assert-Lab ($probe.englishMenu -eq (!$Western)) 'fresh receipt follows the new language'
+[IO.File]::WriteAllText($foreignMenu,'keep')
+[void](Invoke-Lab restore)
+Assert-Lab ([IO.File]::ReadAllText($foreignMenu) -ceq 'keep') 'restore leaves foreign alternate name alone'
 "PASS SHORTCUTS ACP=$($encoding.CodePage) CJK=$cjk"
