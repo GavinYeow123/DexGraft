@@ -91,6 +91,10 @@ function createPanelUI() {
   top.append(heading);
 
   const popFoot=element(content,'div','pt-pop-foot');
+  const quotaDetail=element(popFoot,'button','pt-quota-detail',tr('查看额度详情'));
+  quotaDetail.onclick=e=>{
+    if(e.isTrusted && quotaDetail.checkVisibility() && active() && prefs.quota && view==='quota')center.open('quota');
+  };
   popFoot.append(nav);
 
   const ctxPop=element(content,'div','pt-ctx-pop');
@@ -108,7 +112,6 @@ function createPanelUI() {
   const quotaGlyph=quotaButton.querySelector('.quota-glyph');
   let lastQuotaSig='';
   const drawQuotaRing=groups=>{ if (typeof renderQuotaRingSvg==='function') lastQuotaSig=renderQuotaRingSvg(quotaGlyph,groups,lastQuotaSig); };
-  const enhanceQuotas=groups=>{ if (!panel.hidden && !editing && view==='quota' && typeof enhanceQuotaPopover==='function') enhanceQuotaPopover(limits,groups); };
 
   settingsHeader.querySelector('strong').remove();
   brand(settingsHeader,tr('DexGraft 设置'));
@@ -278,6 +281,7 @@ function createPanelUI() {
 
   function syncMenuButtons(compact) {
     const quotaMenu=compact && view==='quota';
+    quotaDetail.hidden=!quotaMenu;
     if (quotaMenu) {
       if (configure.parentElement!==popFoot) popFoot.append(configure);
     } else if (configure.parentElement!==heading) heading.insertBefore(configure,close);
@@ -286,7 +290,7 @@ function createPanelUI() {
     for (const b of nav.children) {
       if (!compact) { delete b.dataset.menuHide; continue; }
       const show=b===speedTab ? view!=='speed' && speedButton.hidden :
-        b.classList.contains('stats-tab') && (quotaMenu || (view!=='overview' && !prefs.localStats && prefs.modelCache));
+        b.classList.contains('stats-tab') && !quotaMenu && view!=='overview' && !prefs.localStats && prefs.modelCache;
       b.dataset.menuHide=String(!show);
       if (!show || b.hidden) continue;
       if (!b.querySelector('svg')) icon(b,b===speedTab?'speed':'stats');
@@ -358,16 +362,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  function quotaState() {
-    if (panel.hidden || editing || view!=='quota') return;
-    const opened=new Set([...limits.querySelectorAll('details[open]')].map(el=>el.dataset.period));
-    const focused=limits.contains(root.activeElement)?root.activeElement.closest('details')?.dataset.period:null;
-    return (fold,caption,reset)=>{
-      const key=JSON.stringify([caption,reset]);
-      fold.dataset.period=key;
-      fold.open=opened.has(key);
-      if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
-    };
-  }
-  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,drawQuotaRing,updates,privacy};
 }

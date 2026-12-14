@@ -616,37 +616,33 @@ function renderQuotaRingSvg(quotaGlyph,groups,prevSig) {
   return sig;
 }
 
-function enhanceQuotaPopover(limits,groups) {
-  if (desk && center?.opened()) return;
-  const flat=groups.flatMap(g=>g.windows.map(w=>({...w,at:w.liveAt||g.at})));
-  const headStrong=limits.querySelector(':scope > strong');
-  if (headStrong && !headStrong.dataset.styled) {
-    headStrong.dataset.styled='1'; headStrong.textContent=tr('账号额度'); headStrong.className='pt-pop-title';
-  }
-  for (const [i,box] of [...limits.querySelectorAll('.limit')].entries()) {
-    const w=flat[i], meterEl=box.querySelector('.meter');
-    if (!w || box.dataset.paced) continue;
-    box.dataset.paced='1';
-    const titleRow=box.querySelector('.heading');
-    if (titleRow && !titleRow.querySelector('.pt-q-dot')) {
-      const dot=document.createElement('span');
-      dot.className='pt-q-dot';
-      dot.style.background=desk?.tone(w.remainingPct)||color(w.usedPct);
-      titleRow.prepend(dot);
+function compactQuotaWindow(box,g,w,caption,conflict){
+  const summary=desk?.summary?.(g,w,conflict);
+  const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;
+  const title=element(box,'div','heading');
+  const tone=desk?.tone(left)||color(w.usedPct);
+  const dot=element(title,'span','pt-q-dot');
+  dot.style.background=expired?'var(--sub)':tone;
+  element(title,'span',null,caption);
+  element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+left+'%');
+  if(!expired){
+    const meter=element(box,'div','meter');
+    const bar=element(meter,'div');
+    bar.style.width=Math.max(0,Math.min(left,100))+'%';
+    bar.style.background=tone;
+    const expected=summary?.pace?.expected;
+    if(Number.isFinite(expected) && !summary.stale && !summary.blocked && !conflict){
+      const mark=element(meter,'span','pt-pace-mark');
+      mark.style.left=expected.toFixed(1)+'%';
+      mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
     }
-    if (!meterEl) continue;
-    const now=Date.parse(w.at),resetMs=Date.parse(w.resetsAt), totalMs=w.minutes*60000, leftMs=resetMs-now;
-    if (!Number.isFinite(now) || now>Date.now()+60000 || Date.now()-now>1800000) continue;
-    if (!Number.isFinite(resetMs) || !(w.minutes>=60) || leftMs<=0 || leftMs>=totalMs) continue;
-    const expected=Math.max(0,Math.min(100,leftMs/totalMs*100)), delta=Math.round(w.remainingPct-expected);
-    const mark=element(meterEl,'span','pt-pace-mark');
-    mark.style.left=expected.toFixed(1)+'%';
-    mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
-    const row=document.createElement('div'); row.className='pt-pace-row';
-    const pill=element(row,'span','pt-pace-pill',delta>=5?tr`领先匀速 +${delta}%`:delta<=-8?tr`落后匀速 ${delta}%`:tr('接近匀速'));
-    pill.title=tr('差值和日均可用量均以整个窗口额度为基准。');
-    pill.dataset.tone=delta>=5?'ok':delta<=-8?'warn':'neutral';
-    if (w.minutes>=1440 && leftMs>=86400000) element(row,'span','pt-pace-daily',tr`剩余日均可用 ${(w.remainingPct/(leftMs/86400000)).toFixed(1)}%`);
-    meterEl.after(row);
+  }
+  const when=[w.liveAt?tr('实时查询'):'',!expired&&w.resetsAt?stamp(w.resetsAt):'',countdown(w.resetsAt)].filter(Boolean);
+  element(box,'p','hint',when.join(' · ')).title=stamp(w.liveAt||g.at);
+  if(summary?.recent && !expired)element(box,'p','hint',summary.recent);
+  if(summary?.status && !expired){
+    const row=element(box,'div','pt-pace-row');
+    const label=element(row,'span','pt-pace-pill',summary.status);
+    label.dataset.tone=summary.tint==='bad' || summary.tint==='warn'?'warn':summary.tint==='ok'?'ok':'neutral';
   }
 }

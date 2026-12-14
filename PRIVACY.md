@@ -48,7 +48,8 @@
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
 | 核对会话耗时 | 仅在速度浮窗主动选择核对时，向核验过的本机官方 CLI 传入当前主会话标识，按页读取轮次计时元数据，要求不加载消息事项。版本、身份或返回内容无法核实时沿用本地记录。 |
-| 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
+| 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。刷新时可显示可用重置次数，主动选择「查询有效期」后才向官方请求明细。账号与权益编号不会传到界面。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
+| 官方消耗分析 | 主动点击后在默认浏览器打开固定的 ChatGPT [用量分析页](https://chatgpt.com/settings/usage?tab=analytics)。网站使用浏览器登录账号。DexGraft 不读取该页面或浏览器登录信息。 |
 | 软件更新 | 新装 v1.0.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
@@ -131,7 +132,7 @@ The overview can request prices from [OpenAI](https://developers.openai.com/api/
 
 Checking session times from the speed popover sends only the bound main thread ID and pagination options to the verified local CLI. It requests timing metadata without loading items. Unsupported versions or unverified results fall back to local observations.
 
-Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
+Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Quota refresh may show the number of resets available. Only an explicit expiry check requests reset details. Neither account IDs nor credit IDs are passed to the UI. The analytics button opens a fixed ChatGPT URL in the default browser, without adding account or chat identifiers or reading the page. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
 Both editions have supported software updates since beta.3. New v1.0.0 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 

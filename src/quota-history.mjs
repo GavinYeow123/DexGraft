@@ -62,18 +62,24 @@ function collect(row,groups,rows) {
   const slots=Object.entries(raw).filter(([name,w])=>slug(name) && w && typeof w==='object');
   for (const {index,name,minutes,reset} of targets) {
     const span=minutes*60000;
-    const cycle=w=>Math.round((reset-w.resets_at*1000)/span);
-    const same=slots.filter(([,w])=>w.window_minutes===minutes && Number.isSafeInteger(w.resets_at) &&
-      cycle(w)>=0 && cycle(w)<=(minutes===week?3:0) &&
-      Math.abs(reset-w.resets_at*1000-cycle(w)*span)<=(minutes>=60?1000:0));
+    const drift=minutes>=60?1000:0;
+    // Earlier weekly resets need not be multiples of seven days. Only
+    // accept historical boundaries outside the current nominal interval.
+    const same=slots.filter(([,w])=>{
+      if(w.window_minutes!==minutes || !Number.isSafeInteger(w.resets_at))return false;
+      const distance=reset-w.resets_at*1000;
+      return Math.abs(distance)<=drift ||
+        minutes===week && distance>=span-drift && distance<=3*span+drift;
+    });
     const exact=same.find(([slot])=>slot===name);
     const one=exact || (same.length===1 && targets.filter(t=>t.minutes===minutes && t.reset===reset).length===1?same[0]:null);
     if (!one) continue;
     const w=one[1], end=w.resets_at*1000;
-    const aligned=reset-cycle(w)*span;
+    const nominal=reset-Math.round((reset-end)/span)*span;
+    const aligned=Math.abs(nominal-end)<=drift?nominal:end;
     if (at<Math.max(end,aligned)-span || at>=Math.min(end,aligned) || !Number.isFinite(w.used_percent) || w.used_percent<0) continue;
     if (rows.length>=cap.perFile) throw Error('QUOTA_LOG_LIMIT');
-    rows.push([index,Math.max(0,cycle(w)),at,Number(Math.max(0,100-w.used_percent).toFixed(6))]);
+    rows.push([index,aligned,at,Number(Math.max(0,100-w.used_percent).toFixed(6))]);
   }
 }
 
@@ -191,7 +197,7 @@ async function readLog({path,id},stat,groups,check,budget,buf) {
 
 // Preserve actual observations, never synthesize 100% at the cycle boundary.
 // Daily first/last values must match the local-day detail, including zones
-// with non-integer UTC offsets. The recent tab needs the last 12 readings.
+// with non-integer UTC offsets. Keep recent readings and transition edges.
 function points(map,result) {
   const list=[...map].filter(([,pct])=>pct!==null).sort((a,b)=>a[0]-b[0]);
   const format=([at,remainingPct])=>({at:iso(at),remainingPct});
@@ -205,7 +211,7 @@ function points(map,result) {
     const next=i+1<list.length?localDay(list[i+1][0]):undefined;
     if (i>=list.length-12 || day!==previousDay || day!==next) edges.push(i);
     else if (Math.floor(list[i][0]/hour)!==Math.floor(list[i+1][0]/hour)) hours.push(i);
-    else if (list[i][1]!==list[i-1][1]) changes.push(i);
+    else if (list[i][1]!==list[i-1][1] || list[i][1]!==list[i+1][1]) changes.push(i);
     else other.push(i);
     previousDay=day;
     day=next;
@@ -231,7 +237,7 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
     if (performance.now()>=deadline) throw stop;
   }
   const signature=digest(JSON.stringify(result.series)), next=new Map(), started=epoch;
-  const sets=result.series.map(()=>Array.from({length:4},()=>new Map()));
+  const sets=result.series.map(()=>new Map());
   let attempted=0,total=0;
   try {
     const logs=await discover(resolve(directory),now,check,result);
@@ -256,7 +262,8 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
         result.files++;
         for (const [i,cycle,at,pct] of entry.rows) {
           if (at>now) continue;
-          const map=sets[i][cycle];
+          if(!sets[i].has(cycle))sets[i].set(cycle,new Map());
+          const map=sets[i].get(cycle);
           if (map.has(at) && map.get(at)!==pct) {map.set(at,null);result.limited=true;}
           else map.set(at,pct);
         }
@@ -274,10 +281,15 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
   signal?.throwIfAborted();
   if(started===epoch) cache=next;
   for (const [i,s] of result.series.entries()) {
-    s.points=points(sets[i][0],result);
-    for (let n=1;n<=3;n++) {
-      const data=points(sets[i][n],result);
-      if (data.length) s.previous.push({resetsAt:iso(Date.parse(s.resetsAt)-n*week*60000),points:data});
+    const current=Date.parse(s.resetsAt), periods=sets[i];
+    s.points=points(periods.get(current)||[],result);
+    const older=[...periods.keys()].filter(t=>t!==current).sort((a,b)=>b-a);
+    if(older.length>3)result.limited=true;
+    for (const [n,end] of older.slice(0,3).entries()) {
+      const map=periods.get(end);
+      for(const at of map.keys())if(at<older[n+1]){map.delete(at);result.limited=true;}
+      const data=points(map,result);
+      if (data.length) s.previous.push({resetsAt:iso(end),points:data});
     }
   }
   return result;

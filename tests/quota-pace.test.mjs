@@ -8,7 +8,8 @@ const source=await readFile(new URL('../src/quota-ui.js',import.meta.url),'utf8'
 const calc=runInNewContext(source+'\nquotaPace');
 const now=Date.parse('2026-12-13T06:30:00Z'),day=86400000;
 const iso=n=>new Date(n).toISOString();
-const row=(pct,days=3.5)=>({remainingPct:pct,minutes:10080,resetsAt:iso(now+day*days)});
+const row=(pct,days=3.5)=>({remainingPct:pct,minutes:10080,resetsAt:iso(now+day*days),
+  observed:[iso(now-day/4),iso(now-day/8),iso(now)],history:[(100-pct)*13/14,(100-pct)*27/28,100-pct]});
 test('weekly pace estimates a time budget using percentage points at the observation',()=>{
   const p=calc(row(62),iso(now),now);
   assert.equal(p.expected,50);assert.equal(p.delta,12);
@@ -49,6 +50,34 @@ test('public plan variants and adjacent reset seconds preserve ordered weekly sa
   send(3,2);assert.equal(win().history,undefined);
   send(4,2,'promax');assert.equal(win().history,undefined);
   send(5,2+7*86400);assert.equal(win().history,undefined);
+});
+test('forecast needs same-cycle, ordered, sustained balance loss without gaps or conflicting evidence',()=>{
+  const a=row(35);
+  for(const invalid of [{observed:undefined},{observed:[iso(now-day*4),iso(now-day/8),iso(now)]},
+    {history:[65,65,65]},{history:[58,70,65]},{history:[56,62,66]},
+    {observed:[iso(now-day),iso(now-day/8),iso(now)]},{observed:[iso(now-10),iso(now-5),iso(now)]},
+    {historyLimited:true},{history:[62,64]}]){
+    const p=calc({...a,...invalid},iso(now),now);
+    assert.equal(p.forecast,null,JSON.stringify(invalid));
+    assert(!p.fast);
+  }
+  assert(calc(row(45),iso(now),now).fast,'five percentage points behind');
+  assert(!calc(row(45.1),iso(now),now).fast,'unrounded gap');
+});
+
+test('an early drop survives twelve and then hundreds of unchanged current-session quota reports',()=>{
+  const id='aaaaaaaa-1111-4222-8333-000000000001',log=new Ledger(id);
+  log.apply({type:'session_meta',timestamp:iso(now-day),payload:{id}});
+  for(let i=0;i<=500;i++)log.apply({type:'event_msg',timestamp:iso(now-(500-i)*60000),
+    payload:{type:'token_count',rate_limits:{limit_id:'codex',plan_type:'plus',
+      primary:{window_minutes:10080,used_percent:i<3?2:35,resets_at:(now+day)/1000}}}});
+  const w=log.view().windows[0].windows[0];
+  assert.equal(w.history.length,w.observed.length);
+  assert(w.history.length<=320);
+  assert.equal(w.history[0],2);
+  assert.equal(w.observed[0],iso(now-500*60000));
+  assert.equal(w.observed.at(-1),iso(now));
+  assert.equal(w.observed[w.history.indexOf(35)],iso(now-497*60000));
 });
 
 test('the weekly usage link accepts a one-second spread but never chains unrelated cycles',()=>{

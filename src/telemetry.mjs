@@ -69,9 +69,31 @@ function limits(raw,previous,at) {
         Date.parse(previous.at)>=Math.max(Date.parse(prior.resetsAt),Date.parse(window.resetsAt))-window.minutes*60000)
       window.resetsAt=prior.resetsAt;
     if (prior && window.resetsAt && prior.resetsAt===window.resetsAt && prior.minutes===window.minutes) {
-      // Retain timestamps separately so a missing value never shifts later samples.
-      window.observed=[...(prior.observed ?? [previous.at]),at].slice(-historySize);
-      window.history=[...(prior.history ?? [prior.usedPct]),window.usedPct].slice(-historySize);
+      // Preserve the current cycle even without permission to scan other
+      // sessions. Coalesce flat runs within an hour, retaining both ends.
+      const times=prior.observed??[previous.at],values=prior.history??[prior.usedPct];
+      const end=Date.parse(window.resetsAt),seen=Date.parse(at);
+      if(window.minutes && seen>=end-window.minutes*60000 && seen<end){
+        const same=values.length>1 && values.at(-2)===prior.usedPct && prior.usedPct===window.usedPct;
+        const merge=same && Math.floor(Date.parse(times.at(-2))/3600000)===Math.floor(seen/3600000) &&
+          new Date(times.at(-2)).toDateString()===new Date(seen).toDateString();
+        window.observed=[...(merge?times.slice(0,-1):times),at];
+        window.history=[...(merge?values.slice(0,-1):values),window.usedPct];
+        if(prior.historyLimited)window.historyLimited=true;
+        if(window.history.length>320){
+          let index=1,shortest=Infinity;
+          for(let i=1;i<window.observed.length-1;i++){
+            const gap=Date.parse(window.observed[i+1])-Date.parse(window.observed[i-1]);
+            if(gap<shortest){shortest=gap;index=i;}
+          }
+          window.history.splice(index,1);
+          window.observed.splice(index,1);
+          window.historyLimited=true;
+        }
+      }else{
+        window.observed=[...times,at].slice(-historySize);
+        window.history=[...values,window.usedPct].slice(-historySize);
+      }
     }
     windows.push(window);
   }

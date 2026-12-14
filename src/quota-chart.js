@@ -1,17 +1,17 @@
-// All dates and percentages come from the selected window. Ordinal history
-// predates the timestamped samples, so it must never enter time-based views.
-function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status}) {
+// Only timestamped observations in the selected window enter time-based views.
+function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status}) {
   const day=86400000,now=Date.now(),end=Date.parse(resetsAt);
   const span=Number.isSafeInteger(minutes)&&minutes>0&&Number.isSafeInteger(minutes*60000)?minutes*60000:0;
   const start=end-span,weekly=minutes===10080;
   const shortWindow=span>0&&span<=day;
-  const modes={recent:tr('最近上报')};
-  if(!shortWindow) modes.day=tr('过去 24 小时');
-  modes.cycle=tr('本周期');
-  if(!shortWindow) modes.daily=tr('每日变化');
+  const modes={cycle:tr('本周期')};
+  if(span>day) {
+    modes.day=tr('近 24 小时');
+    modes.daily=tr('每日消耗');
+  }else if(span>3600000)modes.hour=tr('近 1 小时');
   // The bounded local scan currently collects earlier cycles only for weeks.
   if(!shortWindow&&(weekly||previous?.length)) modes.compare=tr('周期对比');
-  if(!Object.hasOwn(modes,mode)) mode='recent';
+  if(!Object.hasOwn(modes,mode)) mode='cycle';
   const box=element(parent,'section','pt-qc-wrap');
   box.setAttribute('aria-label',tr('额度剩余变化'));
   if(expired) box.style.setProperty('--pt-qc-ink','var(--sub)');
@@ -49,7 +49,8 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
   };
   const sameDate=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
   const summary=rows=>{
-    const delta=Number((rows[0].v-rows.at(-1).v).toFixed(2));
+    if(rows.every(p=>p.v===rows[0].v))return tr`观测 ${quotaCoverage(rows.at(-1).t-rows[0].t)} · 读数未变`;
+    const delta=Number((rows[0].v-rows.at(-1).v).toFixed(6));
     return delta?(delta>0?tr`减少 ${Math.abs(delta)} 个百分点`:tr`回升 ${Math.abs(delta)} 个百分点`):tr('首尾持平');
   };
   function samples(raw,reset) {
@@ -76,12 +77,11 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
     parent.append(el);
     return el;
   }
-  // x is actual elapsed time, except for the explicitly labelled legacy view.
-  function plot(target,rows,left,right,reset,ordinal=false) {
+  function plot(target,rows,left,right,reset) {
     const first=rows[0],last=rows.at(-1),n=rows.length;
-    const pace=weekly&&!ordinal&&Number.isFinite(reset)&&left>=reset-span&&right<=reset&&(n===1||rows.some(p=>p.v<100));
+    const pace=reset===end&&left>=start&&right<=end;
     const expected=t=>100*(reset-t)/span;
-    const reading=p=>(ordinal?tr`第 ${p.t+1} 次`:md(p.t)+' '+time(p.t,true))+tr(' · 剩余 ')+pct(p.v);
+    const reading=p=>md(p.t)+' '+time(p.t,true)+tr(' · 剩余 ')+pct(p.v);
     const info=element(target,'div','pt-qc-info');
     element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
     const read=element(info,'span','pt-qc-read');
@@ -101,17 +101,17 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
       stroke:'var(--sub)','stroke-width':1.2,'stroke-dasharray':'5 4',opacity:.8});
     const axis=element(target,'div','pt-qc-times');
     const seconds=right-left<120000;
-    const label=t=>ordinal?tr`第 ${t+1} 次`:(sameDate(left,right)?'':md(t)+' ')+time(t,seconds);
-    const middle=ordinal?Math.floor((n-1)/2):(left+right)/2;
+    const label=t=>(sameDate(left,right)?'':md(t)+' ')+time(t,seconds);
+    const middle=(left+right)/2;
     element(axis,'span',null,label(left));
     if(middle>left) element(axis,'span','pt-qc-mid',label(middle)).style.left=x(middle)+'%';
     const endLabel=element(axis,'span',null,label(right));
-    if(!ordinal&&right===reset) endLabel.title=tr('重置时间')+' · '+stamp(reset);
+    if(right===reset) endLabel.title=tr('重置时间')+' · '+stamp(reset);
     const legend=element(target,'div','pt-qc-meta');
-    element(legend,'span','pt-qc-actual',ordinal?tr('按上报顺序 · 无时间记录'):tr`${fmt(n)} 次观测`);
-    if(pace) element(legend,'span','pt-qc-pace',tr('周匀速参考'));
-    if(!ordinal&&mode==='day') element(legend,'span',null,tr('仅本周期'));
-    // One weekly sample has a position and a pace reference, but no observed slope.
+    element(legend,'span','pt-qc-actual',tr`${fmt(n)} 次观测`);
+    if(pace) element(legend,'span','pt-qc-pace',weekly?tr('周匀速参考'):tr('匀速参考'));
+    if(mode==='day'||mode==='hour') element(legend,'span',null,tr('仅本周期'));
+    // A single report has a position and a pace reference, but no observed slope.
     const marker={r:4.6,fill:ink,stroke:'var(--bg)','stroke-width':1.8};
     if(n===1) {
       chart.dataset.single='true';
@@ -124,11 +124,27 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
     svg(fade,'stop',{'stop-color':ink,'stop-opacity':.17});
     svg(fade,'stop',{offset:1,'stop-color':ink,'stop-opacity':.015});
     const layer=svg(art,'svg',{width:'100%',height:'100%',viewBox:'0 0 100 100',preserveAspectRatio:'none',overflow:'visible'});
-    const coords=rows.map(p=>x(p.t).toFixed(4)+','+y(p.v).toFixed(4)).join(' ');
-    svg(layer,'polygon',{points:x(first.t)+',100 '+coords+' '+x(last.t)+',100',fill:'url(#'+id+')'});
-    svg(layer,'polyline',{points:coords,fill:'none',stroke:ink,'stroke-width':2,
-      'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
-    for(const p of n<=32?rows:[first,last]) svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
+    // Break long gaps before reducing a flat run to its two real endpoints.
+    // Retain every available sample for keyboard and pointer inspection.
+    const gap=shortWindow?3600000:21600000;
+    const runs=[];
+    for(const p of rows){
+      let run=runs.at(-1);
+      if(!run||p.t-run.at(-1).t>gap){run=[];runs.push(run);}
+      if(p.v===run.at(-1)?.v&&p.v===run.at(-2)?.v)run.pop();
+      run.push(p);
+    }
+    if(runs.length>1)element(legend,'span',null,shortWindow?tr('间隔超过 1 小时处缺测'):tr('间隔超过 6 小时处缺测'));
+    for(const run of runs){
+      const a=run[0],b=run.at(-1);
+      if(run.length>1){
+        const coords=run.map(p=>x(p.t).toFixed(4)+','+y(p.v).toFixed(4)).join(' ');
+        svg(layer,'polygon',{points:x(a.t)+',100 '+coords+' '+x(b.t)+',100',fill:'url(#'+id+')'});
+        svg(layer,'polyline',{points:coords,fill:'none',stroke:ink,'stroke-width':2,
+          'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
+      }
+      for(const p of run.length<=32?run:[a,b])svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
+    }
     const guide=svg(art,'line',{y1:0,y2:'100%',stroke:ink,opacity:.48,'stroke-dasharray':'3 3'});
     const dot=svg(art,'circle',marker);
     const control=element(chart,'input','pt-qc-slider');
@@ -166,32 +182,12 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
     show(n-1);
   }
   function trend() {
-    let rows=current,left=start,right=end,ordinal=false;
-    if(mode==='recent') {
-      rows=current.slice(-12);
-      if(rows.length<2&&Array.isArray(history)&&history.length>=2) {
-        const values=history.slice(-12);
-        if(values.every(v=>Number.isFinite(v)&&v>=0)) {
-          ordinal=true;
-          rows=values.map((v,t)=>({t,v:Math.max(0,100-v)}));
-        }
-      }
-      left=rows[0]?.t;right=rows.at(-1)?.t;
-    } else if(mode==='day') {
-      left=now-day;right=now;
-      if(span&&Number.isFinite(end)) {left=Math.max(left,start);right=Math.min(right,end);}
-      rows=rows.filter(p=>p.t>=left&&p.t<=right);
-    } else if(!span||!Number.isFinite(end)) {
-      return empty(tr('无法确认周期范围'),tr('等待包含窗口时长和重置时间的上报。'));
-    }
-    if(rows.length===1&&weekly&&Number.isFinite(end)) {
-      // A single recent sample needs the full cycle for its time axis.
-      if(mode==='recent'||left>=right) {left=start;right=end;}
-    } else if(rows.length<2) {
-      const one=rows.length?stamp(new Date(rows[0].t))+tr(' · 剩余 ')+pct(rows[0].v):'';
-      return empty(one||tr('所选范围内暂无观测'),expired?tr('此窗口已过期，等待新周期上报。'):tr('同一周期内至少需要两次带时间的上报才能绘图。'));
-    }
-    plot(box,rows,left,right,end,ordinal);
+    if(!span||!Number.isFinite(end))return empty(tr('无法确认周期范围'),tr('等待包含窗口时长和重置时间的上报。'));
+    const duration=mode==='hour'?3600000:mode==='day'?day:0;
+    const left=duration?Math.max(start,now-duration):start,right=duration?Math.min(now,end):end;
+    const rows=current.filter(p=>p.t>=left&&p.t<=right);
+    if(!rows.length||left>=right)return empty(tr('所选范围内暂无观测'),expired?tr('此窗口已过期，等待新周期上报。'):tr('等待新的额度上报。'));
+    plot(box,rows,left,right,end);
   }
   // Expand a row to inspect only that interval. Never subtract across midnight
   // or between reset windows, and do not invent 100% or 0% endpoints.
@@ -228,15 +224,19 @@ function renderQuotaChart(parent,{points,previous,history,minutes,resetsAt,expir
       const cycles=new Map();
       for(const old of Array.isArray(previous)?previous:[]) {
         const reset=Date.parse(old?.resetsAt);
-        if(!Number.isFinite(reset)||reset>end-span||(end-reset)%span!==0||cycles.has(reset)) continue;
+        if(!Number.isFinite(reset)||reset>start||reset<end-3*span||cycles.has(reset)) continue;
         const rows=samples(old.points,reset);
         if(rows.length) cycles.set(reset,rows);
       }
       if(!cycles.size) return empty(tr('暂无可对比的历史周期'),tr('需要同一额度窗口更早周期的本机记录。'));
-      element(box,'p','pt-qc-note',tr('按重置时间排列，仅比较各周期首末观测。未观测时段的用量未知。'));
+      element(box,'p','pt-qc-note',tr('按重置时间排列。历史仅含部分观测，缺少上次重置时按窗口长度推算起点。'));
       interval((expired?tr('已过期'):tr('本周期'))+' · '+stamp(resetsAt),current,end,start,end);
-      for(const reset of [...cycles.keys()].sort((a,b)=>b-a)) {
-        interval(stamp(new Date(reset)),cycles.get(reset),reset,reset-span,reset);
+      const ends=[...cycles.keys()].sort((a,b)=>b-a);
+      for(const [i,reset] of ends.entries()) {
+        const known=ends[i+1]>=reset-span;
+        const left=known?ends[i+1]:reset-span;
+        const label=stamp(new Date(left))+' – '+stamp(new Date(reset))+(known?'':tr(' · 起点推算'));
+        interval(label,cycles.get(reset).filter(p=>p.t>=left),reset,left,reset);
       }
       return;
     }

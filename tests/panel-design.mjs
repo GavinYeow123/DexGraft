@@ -30,7 +30,7 @@ function panelState(root,button,section) {
   };
 }
 
-export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,ids,app,measure,checkRows,main}) {
+export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,root,q,ids,app,measure,checkRows,main}) {
   const saved=widget.config, id=ids[0];
   const controlHits=()=>page(`[...${app}.querySelectorAll('.controls button')].map(b=>{
     const r=b.getBoundingClientRect();
@@ -97,9 +97,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
   const well=app+'.querySelector(".well")', side=app+'.querySelector("aside")';
   const settings={...saved.settings,quota:true,quotaIcon:true,sidebar:true};
   const data=sampleLog(id,{modelCache:true,compaction:true}).view({grain:'day',from:'',to:'',model:'',effort:'',project:''});
-  const windows=[{id:'codex',plan:'test',at:main.asOf,windows:[{
+  const windows=[{id:'codex',plan:'test',at:new Date().toISOString(),windows:[{
     name:'primary',minutes:300,usedPct:30,remainingPct:70,
-    history:[5,14,23,30],resetsAt:new Date(Date.now()+3600000).toISOString()
+    history:[5,14,23,30],observed:[3,2,1,0].map(n=>new Date(Date.now()-n*60000).toISOString()),resetsAt:new Date(Date.now()+3600000).toISOString()
   }]}];
   let darkColors;
   try {
@@ -215,13 +215,53 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
           assert.match(await page(q('.pt-qc-read')+'.textContent'),/95%/);
         } else if (tab==='quota') {
           assert.equal(await page(q('.limit .meter div')+'.style.width'),'70%');
-          assert(!await visible('.pt-quota-change .spark'));
-          await click('.pt-quota-change > summary');
-          await check(null,'.pt-quota-change .spark');
-          await page(q('.pt-quota-change > summary')+'.focus()');
+          assert.equal(await page(q('.pt-quota-change')),null);
+          assert.doesNotMatch(await page(q('.limits')+'.innerText'),/主窗口|次窗口|已用趋势|test/);
+          assert(await visible('.pt-quota-detail'));
+          await page(q('.pt-quota-detail')+'.focus()');
           assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));
-          assert(await isFocused('.pt-quota-change > summary'));
-          assert(await visible('.pt-quota-change .spark'));
+          assert(await isFocused('.pt-quota-detail'));
+          await page(q('.pt-quota-detail')+'.click()');
+          assert.equal((await widget.pulse()).quotaRequest,null);
+          await click('.pt-quota-detail');
+          await check(null,'.pt-qd-analytics');
+          assert(await visible('.pt-qd-local'));
+          await page(q('.pt-qd-analytics')+'.click()');
+          assert.equal((await widget.pulse()).quotaRequest.analytics,0);
+          await click('.pt-qd-analytics');
+          const req=(await widget.pulse()).quotaRequest;
+          assert(req.analytics>0 && !JSON.stringify(req).includes('https'));
+          assert(await widget.claimAnalytics(start.generation,start.epoch,req.ticket,req.analytics));
+          assert(!await widget.claimAnalytics(start.generation,start.epoch,req.ticket,req.analytics));
+          if(width===1180){
+            await click('.pt-qd-refresh');
+            const request=(await widget.pulse()).quotaRequest;
+            const live={...windows[0],at:new Date().toISOString()};
+            assert(await widget.quotaReport(request.ticket,{kind:'online',manual:request.manual,groups:[live],resetCredits:{availableCount:2}},start.epoch));
+            assert.match(await page(q('.limits')+'.innerText'),/可用重置.*2/);
+            await click('.pt-qd-expiry');
+            const details=(await widget.pulse()).quotaRequest;
+            assert(details.resetDetails && details.manual===request.manual+1);
+            assert(await widget.quotaReport(details.ticket,{kind:'online',manual:details.manual,groups:[live],
+              resetCredits:{availableCount:2,expiresAt:new Date(Date.now()+3600000).toISOString()}},start.epoch));
+            assert.match(await page(q('.limits')+'.innerText'),/最近到期/);
+            await click('.pt-qd-analytics');
+            const late=(await widget.pulse()).quotaRequest;
+            await click('.hub-dismiss');
+            assert(!await widget.claimAnalytics(start.generation,start.epoch,late.ticket,late.analytics));
+            const week={name:'secondary',minutes:10080,usedPct:38,remainingPct:62,
+              resetsAt:new Date(Date.now()+3*86400000).toISOString(),
+              history:[18,20,26,30,36,38],observed:[24,20,16,12,6,0].map(h=>new Date(Date.now()-h*3600000).toISOString())};
+            const both=[{...windows[0],at:new Date().toISOString(),windows:[...windows[0].windows,week]}];
+            assert(await widget.update(id,{...data,context:main.context,paired:true,windows:both},settings,start.epoch));
+            await click('#pt-quota');
+            assert.match(await page(q('.limits')+'.innerText'),/周额度[\s\S]*62%/);
+            await snap('quota-popover');
+          } else {
+            await click('.pt-qd-local');
+            assert(await visible('.hub-overview'));
+            await click('.hub-dismiss');
+          }
         }
       }
       ok('design '+label+' independent compact popovers, wide stats panel, folds, quota isolation, bounds and native hit targets');

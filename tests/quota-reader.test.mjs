@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {QuotaReader} from '../src/quota-reader.mjs';
+import {AnalyticsLink} from '../src/runner.mjs';
+import {IsolatedWidget} from '../src/bridge.mjs';
 
 // All clocks, observations, requests and replies are synthetic. A deferred
 // responder can deliberately ignore its aborted signal and finish much later.
@@ -10,6 +12,72 @@ const groups=(used=12,end='2026-12-17T00:00:00.000Z')=>[{
   windows:[{name:'primary',minutes:10080,resetsAt:end,usedPct:used,remainingPct:100-used}]
 }];
 const local={files:1,series:[],limited:false};
+
+// No browser, shell or network calls. Capture exactly what Windows would receive.
+function analyticsFixture() {
+  const calls=[],claims=[],stop=new AbortController();
+  const widget={generation:3,cdp:{open:true},config:{},async claimAnalytics(...args){claims.push(args);return true;}};
+  const pulse={generation:3,epoch:4,mounted:true,active:true,kind:'composer',overviewHidden:false,
+    id:'PRIVATE',quotaRequest:{ticket:7,analytics:1,url:'https://example.invalid/PRIVATE'}};
+  const settings={enabled:true,quota:true};
+  const link=new AnalyticsLink({signal:stop.signal,permit:async()=>true,
+    exec:async(...args)=>{calls.push(args);throw Error('ambiguous dispatch result');}});
+  const step=()=>link.step(widget,pulse,settings);
+  return {calls,claims,widget,pulse,settings,link,stop,step};
+}
+
+test('analytics uses a fixed OS destination without renderer data, once per trusted gesture',async()=>{
+  const f=analyticsFixture();
+  await Promise.all([f.step(),f.step()]);
+  f.pulse.epoch++;f.pulse.quotaRequest.ticket++;
+  await f.step();
+  assert.deepEqual(f.claims,[[3,4,7,1]]);
+  assert.equal(f.calls.length,1);
+  const [program,args,options]=f.calls[0];
+  assert.match(program,/System32[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/);
+  assert.deepEqual(args,['-NoProfile','-NonInteractive','-NoLogo','-Command',
+    "[void][System.Diagnostics.Process]::Start('https://chatgpt.com/settings/usage?tab=analytics')"]);
+  assert(options.windowsHide && !options.shell && options.timeout>0);
+  assert(Object.keys(options.env).every(k=>['SystemRoot','WINDIR','TEMP','TMP'].includes(k)));
+  assert.doesNotMatch(JSON.stringify(f.calls),/PRIVATE|example\.invalid/);
+  f.pulse.quotaRequest.analytics=2;
+  await f.step();
+  f.pulse.quotaRequest.analytics=1;
+  await f.step();
+  assert.equal(f.calls.length,2);
+  f.widget.generation=f.pulse.generation=4;
+  await f.step();
+  assert.equal(f.calls.length,3);
+});
+
+test('analytics rejects stale, hidden, disabled, malformed and withdrawn requests without a launch',async()=>{
+  for (const change of [
+    f=>f.settings.enabled=false, f=>f.settings.quota=false, f=>f.widget.config.blocked=true,
+    f=>f.widget.cdp.open=false, f=>f.pulse.generation--, f=>f.pulse.epoch=null, f=>f.pulse.active=false,
+    f=>f.pulse.kind='settings',f=>f.pulse.mounted=false,f=>f.pulse.overviewHidden=true,
+    f=>f.pulse.action='reload',f=>f.pulse.privacy={ticket:1},f=>f.pulse.quotaRequest=null,
+    f=>f.pulse.quotaRequest.ticket=0,f=>f.stop.abort(),f=>delete f.widget.claimAnalytics,
+    f=>f.widget.claimAnalytics=async()=>false, f=>f.widget.claimAnalytics=async()=>({ok:true}),
+    f=>f.link.permit=async()=>false,f=>f.link.permit=async()=>{f.stop.abort();return true;},
+    f=>f.widget.claimAnalytics=async()=>{f.widget.generation++;return true;},
+    ...[undefined,0,-1,1.1,'1','https://example.invalid',Number.MAX_SAFE_INTEGER+1].map(n=>f=>f.pulse.quotaRequest.analytics=n)
+  ]) {
+    const f=analyticsFixture();
+    change(f);
+    await f.step();
+    assert.equal(f.calls.length,0,change.toString());
+  }
+});
+
+test('analytics bridge only passes four checked counters to an isolated claim',async()=>{
+  const w=new IsolatedWidget({open:true}),expressions=[];
+  w.generation=3;
+  w.evaluate=async expression=>{expressions.push(expression);return true;};
+  for (const args of [[2,4,7,1],[3,0,7,1],[3,4,-1,1],[3,4,7,'1);other()'],[3,4,7,null]])
+    assert.equal(await w.claimAnalytics(...args),false);
+  assert(await w.claimAnalytics(3,4,7,1));
+  assert.deepEqual(expressions,['globalThis.__codexPowertoolsStage1?.claimAnalytics?.(3,4,7,1)']);
+});
 function fixture({scan=async()=>local,read=async()=>groups(),deliver}={}) {
   const scans=[],reads=[],replies=[],controller=new AbortController();
   let clock=100000;
@@ -260,4 +328,63 @@ test('history check needs an identified local session, a gesture and a matching 
   assert.equal(poll({epoch:3,timingTicket:2}),'verified');
   assert.deepEqual(commits,[[2]]);
   assert.equal(calls.length,2);
+});
+
+test('credit details require a distinct gesture and have a separate cooldown without background requests',async()=>{
+  const resetCredits={availableCount:2,expiresAt:'2099-12-31T23:59:00.000Z'};
+  const f=fixture({read:async()=>({groups:groups(),resetCredits})});
+  const gesture=(manual,resetDetails)=>f.step({p:{quotaRequest:{ticket:1,manual,resetDetails}}});
+  await gesture(0,true);
+  assert.equal(f.reads.length,0);
+  await gesture(1,false);
+  assert.equal(f.reads.length,1);
+  assert.equal(f.reads[0].resetDetails,undefined);
+  assert.deepEqual(f.replies[0].report.resetCredits,{availableCount:2});
+  await gesture(1,true);
+  assert.equal(f.reads.length,1);
+  await gesture(2,true);
+  assert.equal(f.reads[1].resetDetails,true);
+  assert.deepEqual(f.replies[1].report,{kind:'online',manual:2,groups:groups(),resetCredits});
+  await gesture(3,true);
+  assert.equal(f.replies.at(-1).report.error,'QUOTA_BUSY');
+  f.advance(5000);
+  await gesture(3,true);
+  assert.equal(f.reads.length,2);
+  await gesture(4,'true');
+  assert.equal(f.reads.length,3);
+  assert.equal(f.reads.at(-1).resetDetails,undefined);
+  assert.equal(f.scans.length,0);
+});
+
+test('the isolated quota bridge admits only fresh positive account counts and valid future dates',async()=>{
+  const {IsolatedWidget}=await import('../src/bridge.mjs');
+  const w=new IsolatedWidget(null);
+  let result;
+  w.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE|accountId|description|grantedAt/);
+    result=JSON.parse('['+expr.split('?.quotaReport(')[1].slice(0,-1)+']')[1];
+    return true;
+  };
+  const time=ms=>new Date(Date.now()+ms).toISOString();
+  const expiresAt=time(60000);
+  const resetCredits={availableCount:2,expiresAt,id:'PRIVATE',accountId:'PRIVATE',credits:[{description:'PRIVATE'}]};
+  const valid={kind:'online',manual:1,groups:[{...groups()[0],at:time(-1000)}],resetCredits};
+  await w.quotaReport(2,valid,4);
+  assert.deepEqual(result.resetCredits,{availableCount:2,expiresAt});
+  for(const g of [{...groups()[0],at:time(-601000)},{...groups()[0],at:time(70000)}, {...groups()[0],at:null}]) {
+    await w.quotaReport(2,{...valid,groups:[g]},4);
+    assert.equal(result.resetCredits,undefined);
+  }
+  for(const bad of ['PRIVATE',-1,0,null,1.5]) {
+    await w.quotaReport(2,{...valid,resetCredits:{availableCount:bad,expiresAt}},4);
+    assert.equal(result.resetCredits,undefined);
+  }
+  for(const bad of ['PRIVATE',time(-5000),null]) {
+    await w.quotaReport(2,{...valid,resetCredits:{availableCount:2,expiresAt:bad}},4);
+    assert.deepEqual(result.resetCredits,{availableCount:2});
+  }
+  await w.quotaReport(2,{...valid,error:'QUOTA_TIMEOUT'},4);
+  assert.equal(result.resetCredits,undefined);
+  await w.quotaReport(2,{...valid,kind:'local',data:local},4);
+  assert.equal(result.resetCredits,undefined);
 });

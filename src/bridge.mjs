@@ -165,10 +165,11 @@ function projectWindows(groups,online=false) {
       const item={...quotaWindow(w),...amounts(w,'remainingPct usedPct')};
       if (!item.name || item.usedPct===null || item.remainingPct===null || item.remainingPct>100) continue;
       // Only local reports may carry a trend. Keep timestamps paired with percentages.
-      const history=list(w.history).slice(-12),observed=list(w.observed).slice(-12);
+      const history=list(w.history).slice(-320),observed=list(w.observed).slice(-320);
       if (!online && history.length && history.every(n=>Number.isFinite(n)&&n>=0)) {
         item.history=history;
-        if (observed.length===history.length && observed.every(stamp)) item.observed=observed;
+        if (w.historyLimited===true || w.history.length>320)item.historyLimited=true;
+        if (w.observed?.length===w.history.length && observed.length===history.length && observed.every(stamp)) item.observed=observed;
       }
       windows.push(item);
     }
@@ -182,7 +183,18 @@ function projectQuota(report) {
     if (!Number.isSafeInteger(manual) || manual<1) return null;
     const groups=error?[]:projectWindows(report.groups,true);
     const known=['QUOTA_CLI','QUOTA_TIMEOUT','QUOTA_CANCELLED','QUOTA_PROTOCOL','QUOTA_EMPTY','QUOTA_BUSY'];
-    return {kind:'online',manual,...(groups.length?{groups}:{error:known.includes(error)?error:'QUOTA_UNAVAILABLE'})};
+    if (!groups.length) return {kind:'online',manual,error:known.includes(error)?error:'QUOTA_UNAVAILABLE'};
+    const clean={kind:'online',manual,groups};
+    const {availableCount,expiresAt}=report.resetCredits??{};
+    const now=Date.now(),at=Date.parse(groups[0].at);
+    if (Number.isSafeInteger(availableCount) && availableCount>0 && at<=now+60000 && now-at<600000 &&
+        groups.every(g=>g.at===groups[0].at)) {
+      clean.resetCredits={availableCount};
+      const expiry=Date.parse(stamp(expiresAt));
+      if (expiry>Math.max(at,now) && new Date(expiry).toISOString()===expiresAt)
+        clean.resetCredits.expiresAt=expiresAt;
+    }
+    return clean;
   }
   if (report?.kind!=='local') return null;
   const {data}=report;
@@ -334,7 +346,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,defaults,choices,extensionFields,
+      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,defaults,choices,extensionFields,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const result=await this.evaluate(file+'('+next+','+JSON.stringify(options)+')');
@@ -497,6 +509,11 @@ export class IsolatedWidget {
       if (settings.quota) data.windows=projectWindows(snapshot.windows);
     }
     return await this.evaluate(api+'?.update('+JSON.stringify(id)+','+JSON.stringify(data)+','+JSON.stringify(epoch)+')');
+  }
+  async claimAnalytics(generation,epoch,ticket,analytics) {
+    const args=[generation,epoch,ticket,analytics];
+    if (generation!==this.generation || !args.every(n=>Number.isSafeInteger(n) && n>0)) return false;
+    return await this.evaluate(api+'?.claimAnalytics?.('+args.join(',')+')')===true;
   }
   async quotaReport(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;

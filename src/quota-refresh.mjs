@@ -110,6 +110,30 @@ function groups(result) {
   return [...byId.values()];
 }
 
+// The reset count belongs to this one account response, never a model or a
+// local rollout. A capped list cannot establish the earliest expiry.
+function accountLimits(result,details) {
+  const output={groups:groups(result)};
+  const {availableCount,credits}=result.rateLimitResetCredits??{};
+  if (!positive(availableCount)) return output;
+  output.resetCredits={availableCount};
+  if (!details || !Array.isArray(credits) || credits.length!==availableCount) return output;
+  const now=Math.floor(Date.now()/1000), seen=new Set();
+  let first=Infinity;
+  for (const item of credits) {
+    if (!object(item) || item.status!=='available' || item.resetType!=='codexRateLimits' ||
+        typeof item.id!=='string' || !item.id || seen.has(item.id) ||
+        !positive(item.grantedAt) || item.grantedAt>now) return output;
+    seen.add(item.id);
+    // The v2 protocol defines Unix seconds, with null for no expiry.
+    if (item.expiresAt===null) continue;
+    if (!positive(item.expiresAt) || item.expiresAt<=now || item.expiresAt>=253402300800) return output;
+    first=Math.min(first,item.expiresAt);
+  }
+  if (Number.isFinite(first)) output.resetCredits.expiresAt=new Date(first*1000).toISOString();
+  return output;
+}
+
 // Use the default local Codex profile and its configured transport. Do not
 // pass the active thread, a workspace, an arbitrary URL or API key overrides.
 function options(file,home) {
@@ -149,7 +173,7 @@ function turnPages(threadId){
     }
   };
 }
-function query(child,home,signal,pages) {
+function query(child,home,signal,pages,resetDetails) {
   return new Promise((resolve,reject)=>{
     let stage=1,bytes=0,lines=0,text='',complete=false;
     function finish(code,data) {
@@ -199,12 +223,12 @@ function query(child,home,signal,pages) {
             if (pages && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
             stage=2;
             write({method:'initialized'});
-            write(pages?{id:2,...pages.request()}:{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:true}});
+            write(pages?{id:2,...pages.request()}:{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:!resetDetails}});
           } else if(pages){
             const done=pages.accept(response.result);
             if(done)return finish(null,done);
             write({id:++stage,...pages.request()});
-          } else return finish(null,groups(response.result));
+          } else return finish(null,accountLimits(response.result,resetDetails));
         }
       } catch (err) {finish(err.message==='QUOTA_EMPTY'?'QUOTA_EMPTY':'QUOTA_PROTOCOL');}
     }
@@ -222,7 +246,7 @@ function query(child,home,signal,pages) {
 // Hooks for isolated tests stay in Node, never in the widget or a page DTO.
 function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFor=null) {
   let busy=false;
-  return async ({signal,threadId}={})=>{
+  return async ({signal,threadId,resetDetails}={})=>{
     const pages=pagesFor?.(threadId);
     check(signal);
     if (busy) throw Error('QUOTA_BUSY');
@@ -235,7 +259,7 @@ function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFo
       check(request);
       const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
         '-c','check_for_update_on_startup=false'],options(file,home));
-      return await query(child,home,request,pages);
+      return await query(child,home,request,pages,resetDetails===true);
     } catch (err) {
       check(signal);
       if (stop.signal.aborted) throw Error('QUOTA_TIMEOUT');

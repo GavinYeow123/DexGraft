@@ -10,6 +10,7 @@ import {scanOverview,currentOverview,descendants} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
+import {resolverEnv} from './network-env.mjs';
 import {priceOverview,priceSnapshot} from './cost.mjs';
 import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
@@ -241,6 +242,39 @@ export class ReleaseController {
   }
 }
 
+// The isolated page can ask for this single destination by gesture number.
+// Neither the command nor its environment is assembled from page content.
+export class AnalyticsLink {
+  constructor({signal,permit,exec=run}) {
+    Object.assign(this,{signal,permit,exec,generation:0,last:0});
+  }
+  async step(widget,p,settings) {
+    const {generation,epoch}=p;
+    const {ticket,analytics}=p.quotaRequest??{};
+    if (![generation,epoch,ticket,analytics].every(n=>Number.isSafeInteger(n) && n>0) ||
+        generation!==widget.generation || generation<this.generation ||
+        generation===this.generation && analytics<=this.last) return;
+    // Consume before any await, including rejected and ambiguous attempts.
+    this.generation=generation;
+    this.last=analytics;
+    const current=()=>widget.generation===generation && widget.cdp?.open===true &&
+      !this.signal.aborted && !widget.config?.blocked && settings.enabled===true && settings.quota===true;
+    if (!current() || p.active!==true || p.mounted!==true || p.kind!=='composer' ||
+        p.overviewHidden!==false || p.action || p.privacy || !widget.claimAnalytics) return;
+    // Recheck the live view instead of opening a stale request after I/O.
+    if (await widget.claimAnalytics(generation,epoch,ticket,analytics)===true &&
+        await this.permit()===true && current()) {
+      const open="[void][System.Diagnostics.Process]::Start('https://chatgpt.com/settings/usage?tab=analytics')";
+      try {
+        void this.exec(shell,['-NoProfile','-NonInteractive','-NoLogo','-Command',open],
+          {windowsHide:true,env:resolverEnv(process.env),timeout:5000,maxBuffer:4096,signal:this.signal})
+          .catch(()=>{}); // A new click, never an automatic retry, can try again.
+      } catch { /* A local dispatch failure must not stop the adapter. */ }
+    }
+    return true; // A renderer round trip took place. Read a fresh pulse.
+  }
+}
+
 export async function watch(widget,report,sessionDirectory) {
   const sidebar=new SidebarReader({root:sessionDirectory});
   try {
@@ -414,6 +448,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   }
   sidebar.permit=()=>privacy.history && permits(privacy);
   const historyCheck=new HistoryCheck({signal,permit:()=>permits(privacy)});
+  const analytics=new AnalyticsLink({signal,permit:()=>permits(privacy,true)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
   const feed=new PriceFeed(runtime);
   await feed.load();
@@ -512,6 +547,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       continue;
     }
     if (handled) continue;
+    if (p.quotaRequest?.analytics && await analytics.step(widget,p,settings)) continue;
     const sentRelease=privacy.reviewed && await releases.step(widget,p);
     if ((dirty || sentRelease) && !await validateGrants()) continue;
     const active=settings.enabled && p.active;

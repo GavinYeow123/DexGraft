@@ -8,7 +8,7 @@ const cycleKey=groups=>JSON.stringify(groups?.map(g=>[g.id,g.plan,g.windows.map(
 export class QuotaReader {
   constructor({directory,signal,scan=scanDefault,read=readDefault,now=Date.now,permit}) {
     Object.assign(this,{directory,signal,scan,read,now,permit});
-    this.nextRead=0;
+    this.nextRead=this.nextDetailsRead=0;
     this.lastManual=null;
     signal?.addEventListener('abort',()=>this.clear(),{once:true});
   }
@@ -60,15 +60,28 @@ export class QuotaReader {
     if(positive(req.manual)&&!job.online&&(this.lastManual?.key!==key || req.manual>this.lastManual.value)){
       this.lastManual={key,value:req.manual};
       const respond=fields=>send({kind:'online',manual:req.manual,...fields});
-      if(this.now()<this.nextRead || p.overviewHidden){
+      // An explicit details click may immediately follow a regular refresh.
+      // It shares the job and serial, with its own five-second cooldown.
+      const details=req.resetDetails===true;
+      const cooldown=details?'nextDetailsRead':'nextRead';
+      if(this.now()<this[cooldown] || p.overviewHidden){
         job.online=respond({error:'QUOTA_BUSY'}).finally(()=>{job.online=null;});
       }else{
-        this.nextRead=this.now()+5000;
+        this[cooldown]=this.now()+5000;
         job.online=Promise.resolve().then(()=>{
           signal.throwIfAborted();
-          return this.read({signal});
+          return this.read(details?{signal,resetDetails:true}:{signal});
         }).then(
-          groups=>respond({groups}),
+          result=>{
+            const {groups,resetCredits}=Array.isArray(result)?{groups:result}:result;
+            const fields={groups};
+            if (positive(resetCredits?.availableCount)) {
+              fields.resetCredits={availableCount:resetCredits.availableCount};
+              if (details && typeof resetCredits.expiresAt==='string')
+                fields.resetCredits.expiresAt=resetCredits.expiresAt;
+            }
+            return respond(fields);
+          },
           err=>respond({error:known.has(err?.message)?err.message:'QUOTA_UNAVAILABLE'})
         ).finally(()=>{job.online=null;});
       }

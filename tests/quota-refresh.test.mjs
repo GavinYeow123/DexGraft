@@ -168,7 +168,7 @@ test('manual refresh exchanges only the three stdio messages, redacting host and
     }
   });
   assert.equal(launches.length,0);
-  const data=await read({threadId:'PRIVATE',url:'PRIVATE',method:'never',command:'never'});
+  const {groups:data}=await read({threadId:'PRIVATE',url:'PRIVATE',method:'never',command:'never'});
   const {file,args,options,child}=launches[0];
   assert.equal(file,'/synthetic/codex.exe');
   assert.deepEqual(args.slice(0,2),['app-server','--stdio']);
@@ -191,7 +191,7 @@ test('manual refresh exchanges only the three stdio messages, redacting host and
 });
 
 test('single legacy group, arbitrary durations and missing values retain uncertainty',async()=>{
-  const [one]=await fixture({rateLimits:{primary:{usedPercent:110,windowDurationMins:null,resetsAt:null},
+  const {groups:[one]}=await fixture({rateLimits:{primary:{usedPercent:110,windowDurationMins:null,resetsAt:null},
     secondary:{usedPercent:0,windowDurationMins:60,resetsAt:1797508800000}},ordinaryUsageAllowed:false}).read();
   assert.equal(one.id,null);
   assert.equal(one.blocked,true);
@@ -199,7 +199,7 @@ test('single legacy group, arbitrary durations and missing values retain uncerta
     {name:'primary',usedPct:110,remainingPct:0,minutes:null,resetsAt:null},
     {name:'secondary',usedPct:0,remainingPct:100,minutes:60,resetsAt:null}
   ]);
-  const [two]=await fixture({rateLimits:{...regular,spendControlReached:true},rateLimitsByLimitId:{}}).read();
+  const {groups:[two]}=await fixture({rateLimits:{...regular,spendControlReached:true},rateLimitsByLimitId:{}}).read();
   assert.equal(two.blocked,true);
   assert.equal(two.windows.length,1);
   assert.equal(two.windows[0].remainingPct,63);
@@ -288,5 +288,44 @@ test('only current-thread timing metadata survives bounded, notLoaded pagination
       assert.deepEqual(x.sent.slice(2).map(r=>[r.method,r.params.threadId,r.params.itemsView,r.params.cursor]),
         [['thread/turns/list',threadId,'notLoaded',null],['thread/turns/list',threadId,'notLoaded','next']]);
     }
+  }
+});
+
+const nowSeconds=Math.floor(Date.now()/1000);
+const credit=(id,seconds)=>({id,resetType:'codexRateLimits',status:'available',grantedAt:nowSeconds-1,
+  expiresAt:seconds,title:'PRIVATE',description:'PRIVATE'});
+const withCredits=(availableCount,credits)=>fixture({...base,accountId:'PRIVATE',
+  rateLimitResetCredits:{availableCount,credits}});
+
+test('manual quota checks expose only a positive account reset count without requesting details',async()=>{
+  const credits=[credit('PRIVATE-A',nowSeconds+300),credit('PRIVATE-B',nowSeconds+120)];
+  for(const resetDetails of [undefined,false,1,'true']) {
+    const f=withCredits(2,credits),answer=await f.read({resetDetails});
+    assert.deepEqual(answer.resetCredits,{availableCount:2});
+    assert.equal(answer.groups.length,1);
+    assert.equal(f.sent.length,3);
+    assert.equal(f.sent[2].params.excludeResetCreditDetails,true);
+    assert.doesNotMatch(JSON.stringify(answer),/PRIVATE|expiresAt|grantedAt|description|accountId/);
+  }
+  for(const count of [-2,0,'1',null,undefined,1.5,Number.MAX_SAFE_INTEGER+1]) {
+    const answer=await withCredits(count,credits).read({resetDetails:true});
+    assert(!Object.hasOwn(answer,'resetCredits'));
+  }
+});
+
+test('explicit details reveal only the earliest verified expiration in seconds across all available credits',async()=>{
+  const credits=[credit('PRIVATE-A',nowSeconds+300),credit('PRIVATE-B',nowSeconds+120),credit('PRIVATE-C',null)];
+  const f=withCredits(3,credits),answer=await f.read({resetDetails:true});
+  assert.deepEqual(f.sent[2],{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:false}});
+  assert.equal(f.sent.length,3);
+  assert.deepEqual(answer.resetCredits,{availableCount:3,expiresAt:new Date((nowSeconds+120)*1000).toISOString()});
+  assert.doesNotMatch(JSON.stringify(answer),/PRIVATE|grantedAt|description|title|accountId|resetType/);
+  const [a,b]=credits;
+  for(const details of [undefined,null,[],[a],[a,a],[a,b,credits[2]], [a,null],
+    [a,{...b,expiresAt:nowSeconds*1000}],[a,{...b,expiresAt:undefined}],
+    [a,{...b,expiresAt:nowSeconds-1}],[a,{...b,grantedAt:nowSeconds+10000}],
+    [a,{...b,status:'redeeming'}],[a,{...b,status:'redeemed'}],[a,{...b,resetType:'unknown'}]]) {
+    const r=await withCredits(2,details).read({resetDetails:true});
+    assert.deepEqual(r.resetCredits,{availableCount:2});
   }
 });

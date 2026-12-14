@@ -110,7 +110,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
     assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
     await check('quota',/Daily budget 17\.7%/);
-    for(const mode of ['day','cycle','daily','compare','recent']){
+    for(const mode of ['day','cycle','daily','compare']){
       const tab='.pt-qc-tab[data-mode='+mode+']';
       await click(tab);
       assert.equal(await page(q(tab)+'.getAttribute("aria-pressed")'),'true');

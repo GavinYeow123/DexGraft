@@ -73,7 +73,21 @@ test('quota: UTC day buffer and reordered headers preserve only matched observat
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
 });
 
-test('quota: allow only three fully aligned prior weekly periods and a unique moved slot',async t=>{
+test('quota: bounded weekly history keeps real resets even for a partial day and never combines adjacent periods',async t=>{
+  const f=await fixture(t),boundary=end-week,short=boundary-8*hour;
+  const sample=(reset,at,p)=>rate(at,p,{primary:slot(p,10080,reset)});
+  await f.log(1,header(1)+sample(boundary,short+hour,15)+sample(boundary,boundary-hour,46)+
+    sample(short,short-hour,88)+sample(short,short,94)+sample(end,now,22)+
+    sample(end-2*hour,now-3*hour,99)+sample(end-3*week-hour,end-3*week-2*hour,10));
+  const {series:[current]}=await f.read();
+  assert.deepEqual(current.points,[point(now,78)]);
+  assert.deepEqual(current.previous,[
+    {resetsAt:iso(boundary),points:[point(short+hour,85),point(boundary-hour,54)]},
+    {resetsAt:iso(short),points:[point(short-hour,12)]}
+  ]);
+});
+
+test('quota: allow at most three prior weekly periods and a unique moved slot',async t=>{
   const f=await fixture(t);
   let text=header(1);
   for (let n=0;n<=4;n++) {

@@ -104,6 +104,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
   const snap=async name=>{
     const flag=name.endsWith('-080')?'--capture-080':name.endsWith('-070')?'--capture-070':name.endsWith('-060')?'--capture-060':name.endsWith('-050')?'--capture-050':name.endsWith('-040')?'--capture-040':name.endsWith('-031')?'--capture-031':'--capture-layout';
     if (!process.argv.includes(flag)) return;
+    await delay(300);
     const picture=await conn.send('Page.captureScreenshot',{format:'png'});
     await writeFile(new URL('../evidence/'+name+'.png',import.meta.url),Buffer.from(picture.data,'base64'));
   };
@@ -244,6 +245,17 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await delay(120);
     aligned(await read(false));
     await snap('quota-anchor');
+    if(process.argv.includes('--capture-layout')){
+      const windows=[{id:'codex',at:new Date().toISOString(),windows:[{name:'primary',minutes:300,
+        resetsAt:new Date(Date.now()+3600000).toISOString(),usedPct:27,remainingPct:73},
+        {name:'secondary',minutes:10080,resetsAt:new Date(Date.now()+86400000).toISOString(),usedPct:38,remainingPct:62}]}];
+      await clickControl('#pt-quota');
+      await clickControl('#pt-quota');
+      assert(await widget.update(ids[0],{...main,windows},settings));
+      await move({x:8,y:8});
+      await snap('composer-ready');
+      await report();
+    }
     await page(model+'.style.marginLeft="158px"');
     const tight=await read();
     assert(!tight.label && tight.width===28 && tight.native,JSON.stringify(tight));
