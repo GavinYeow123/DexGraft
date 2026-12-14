@@ -151,7 +151,29 @@ partial class Center {
  static bool Released(Font font){
    try{font.GetHeight(96);return false;}catch(ArgumentException){return true;}
  }
- static void TestDpi(){
+ // A live HWND can be smaller than our simulated monitor. Capture the
+ // size requested by the real FitWindow before WinForms applies host limits.
+ // The second pass reproduces that limit even on a large developer display.
+ static bool LimitDisplay;
+ protected override void SetClientSizeCore(int x,int y){
+   if(changingDpi&&Parent!=null){
+     Parent.ClientSize=new Size(x,y);
+     if(LimitDisplay){x=Math.Min(x,1024);y=Math.Min(y,768);}
+   }
+   base.SetClientSizeCore(x,y);
+ }
+ void CheckCanvas(float scale){
+   var expected=new Size((int)Math.Round(704*scale),(int)Math.Round(562*scale));
+   var canvas=Parent.ClientSize;
+   string detail=" at "+scale+"x, requested "+canvas+", expected "+expected+", HWND "+ClientSize;
+   Require(canvas==expected,"DPI canvas"+detail);
+   Require(language.Height==(int)Math.Round(30*scale),"language height "+language.Height+detail);
+   foreach(Control c in Controls)
+     Require(new Rectangle(Point.Empty,canvas).Contains(c.Bounds),"DPI control "+c.GetType().Name+" "+c.Bounds+detail);
+   if(LimitDisplay&&scale==2)Require(ClientSize.Width<=1024&&ClientSize.Height<=768,"small display fixture"+detail);
+ }
+ static void TestDpi(bool limited){
+   LimitDisplay=limited;
    TestScale=1;
    App.English=false;
    Font last;
@@ -181,11 +203,12 @@ partial class Center {
        SimulateMove=true;
        Marshal.Copy(new[]{-2040,10,-632,1134},0,rect,4);
        foreach(int dpi in new[]{192,120,168,96}){
+         host.ClientSize=Size.Empty;
          var oldFont=view.F(10,false);
          var m=Message.Create(view.Handle,0x02E0,(IntPtr)((dpi<<16)|dpi),rect);
          view.WndProc(ref m);
          Require(m.Result==IntPtr.Zero&&view.zoom==dpi/96f&&view.Location==new Point(-2040,10),"monitor origin and scale");
-         Require(view.ClientSize==new Size(view.D(704),view.D(562))&&view.language.Height==view.D(30),"scaled form and language control");
+         view.CheckCanvas(dpi/96f);
          Require(view.Controls.Cast<Control>().SequenceEqual(controls)&&view.ActiveControl==view.old&&
            view.reuse.Checked&&view.old.Text=="X:\\mock"&&view.busy&&view.progress.Text=="checking","DPI preserves focus, inputs and operation");
          Require(Released(oldFont)&&ReferenceEquals(view.headline.Font,view.F(19,true))&&
@@ -194,11 +217,15 @@ partial class Center {
        Require(initial.SequenceEqual(controls.Select(c=>c.Bounds)),"DPI round trip without layout drift");
      }finally{SimulateMove=false;Marshal.FreeHGlobal(rect);}
      var small=new Rectangle(800,50,850,700);
+     host.ClientSize=Size.Empty;
      view.FitWindow(192,small,new Point(1600,740));
+     view.CheckCanvas(Math.Min((small.Width-30)/704f,(small.Height-85)/562f));
      Require(view.zoom<1.2f&&small.Contains(view.Bounds),"fit working area");
      try{
        SimulateMove=true;TestDpiValue=192;
+       host.ClientSize=Size.Empty;
        view.OnResizeEnd(EventArgs.Empty);
+       view.CheckCanvas(2);
        Require(view.zoom==2&&TestArea.Contains(view.Bounds),"same DPI drag into larger working area");
      }finally{SimulateMove=false;}
      last=view.Font;
@@ -294,7 +321,7 @@ partial class Center {
    try{
      TestFormatters();
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-     TestDpi();
+     TestDpi(false);TestDpi(true);LimitDisplay=false;
      foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        TestScale=scale;
        foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","recover","auto"}){

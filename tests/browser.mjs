@@ -1091,8 +1091,12 @@ async function checkLoop(widget,snap) {
     await append(52,'compacted',{compaction_response_id:'installed',message:'MUST_NOT_RENDER'});
     await append(53,'event_msg',{type:'token_count',info:{model_context_window:50000,
       last_token_usage:{...tokens(0),total_tokens:12500},last_usage_includes_reasoning:true}});
-    await append(54,'event_msg',{type:'context_compacted'});
+    // The checkpoint alone can trigger a refresh. Exercise the two reads
+    // separately so a frame with only the first marker cannot satisfy both.
     await until(async()=>report.compactionEventSeen && (await details()).includes('等待压缩后'));
+    assert.match(await details(),/已确认 1 次[\s\S]*原始标志 1 条/);
+    await append(54,'event_msg',{type:'context_compacted'});
+    await until(async()=>(await details()).includes('原始标志 2 条'));
     await clickControl('.pt-compact-pill');
     assert(!await shown(75));
     assert.match(await details(),/已确认 1 次[\s\S]*原始标志 2 条/);
