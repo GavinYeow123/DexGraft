@@ -139,7 +139,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(model,{childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
       total:25000,tokens:12000,capacity:48000,input:20000,cached:10000,slot:1,responses:2,
       observedToolCalls:3,partial:false}]}});
-    assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session tokens');
+    assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Latest total');
+    await click('.ctx-switch [data-scope=thread]');
+    assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session total');
+    await click('.pt-ctx-tabs [data-tab=agents]');
     assert.match(await page(q('.pt-cr-total .pt-cr-pct')+'.title'),/^[\d,]+ tokens$/);
     assert.equal(await page(q('.ctx-child-usage > span:last-child')+'.title'),'12,000 / 48,000 tokens');
     await click('.ctx-summary');

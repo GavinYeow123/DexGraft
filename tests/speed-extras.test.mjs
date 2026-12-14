@@ -1,4 +1,5 @@
-import {optedIn,grantFixture} from './privacy-fixture.mjs';
+import {optedIn} from './privacy-fixture.mjs';
+import {savePrivacy,undecided} from '../src/privacy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,appendFile,copyFile,readdir,unlink,rmdir} from 'node:fs/promises';
@@ -48,14 +49,14 @@ async function setup(t) {
       join(dir,'sessions'),run,src,dir]) await rmdir(name);
   });
   async function write(id,content) {files.add(file(id));await writeFile(file(id),content);}
-  async function runner() {
+  async function runner(policy=optedIn) {
     const from=new URL('../src/',import.meta.url);
     for (const f of await readdir(from)) if (f.endsWith('.mjs')) {
       files.add(join(src,f));await copyFile(new URL(f,from),join(src,f));
     }
     files.add(join(run,'status.json'));
     files.add(join(run,'privacy.json'));
-    await grantFixture(run);
+    await savePrivacy(run,policy,undecided);
     return import(pathToFileURL(join(src,'runner.mjs')).href);
   }
   const reader=()=>new ChildReader({parentId:A,directory:join(dir,'sessions'),summary:true});
@@ -158,4 +159,39 @@ test('watch reads child files only for a visible ticket, stops on close, and cle
   widget.config={privacy:optedIn};
   await watch(widget,{switches:0,reloads:0},join(dir,'sessions'));
   assert.equal(ready,2);assert(reads>closed && closed>0);
+});
+
+for (const history of [true,false]) test('context, no content analysis or speed: child access follows history='+history,async t=>{
+  const {write,runner,dir}=await setup(t);
+  const privacy={...optedIn,content:false,history,retention:'memory'};
+  const settings={...options,context:true,speed:false,localStats:false,modelCache:false};
+  await write(A,header(A)+activity+record(A,1)+line('event_msg',{type:'token_count',info:{
+    last_token_usage:usage(1),total_token_usage:usage(1),model_context_window:500,last_usage_includes_reasoning:true}},200));
+  await write(B,header(B,A)+body);
+  const {watch}=await runner(privacy);
+  const {ChildReader:LocalReader}=await import(pathToFileURL(join(dir,'src','children.mjs')).href);
+  const refresh=t.mock.method(LocalReader.prototype,'refresh');
+  let polls=0,done=false;
+  const widget={cdp:{open:true},config:{privacy},waitForOverview:()=>new Promise(resolve=>setTimeout(resolve,10)),
+    pulse() {
+      assert(++polls<100);
+      return {settings,transitions:0,epoch:1,generation:1,id:A,active:true,mounted:true,hasData:true,
+        speedChildren:false,contextTicket:1,action:done?'remove':null};
+    },
+    update(id,snapshot) {
+      assert.equal(id,A);
+      assert.equal(snapshot.context.tokens,120);
+      assert(!snapshot.composition);
+      if (!history) {assert(!snapshot.children);done=true;}
+      else if (!snapshot.children?.pending) {
+        assert.equal(snapshot.children.rows[0].name,'worker');
+        assert.equal(snapshot.children.rows[0].total,240);
+        done=true;
+      }
+      return true;
+    }
+  };
+  await watch(widget,{switches:0,reloads:0},join(dir,'sessions'));
+  assert(done);
+  assert.equal(refresh.mock.callCount()>0,history);
 });

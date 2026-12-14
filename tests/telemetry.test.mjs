@@ -709,6 +709,40 @@ const newRecord=(s,n,response,model='test-model')=>{
   return r;
 };
 
+test('context alerts retain paired raw counts without recording compactions or clamping overflows',()=>{
+  for (const compaction of [false,true]) {
+    const log=new Ledger(id,{compaction,modelCache:false,speed:false});
+    log.apply(row(0,'session_meta',{id}));
+    log.apply(record(1,8500));
+    const below=report(2,8500);
+    below.payload.info.model_context_window=100001;
+    log.apply(below);
+    const {context,paired}=log.view();
+    assert(paired);
+    assert.equal(context.percent,85);
+    const ratio=context.tokens*100/context.capacity;
+    assert(ratio<85);
+    if (compaction) assert.equal(analysis(log).percent,ratio);
+    log.apply(record(3,13));
+    assert(!log.view().paired);
+    if (compaction) assert.equal(analysis(log).percent,null);
+    const overflow=report(4,13);
+    overflow.payload.info.model_context_window=125;
+    log.apply(overflow);
+    assert(log.view().paired);
+    assert.equal(log.view().context.percent,104);
+    if (compaction) assert.equal(analysis(log).percent,104);
+    log.apply(checkpoint(5,'installed'));
+    log.apply(report(6,13));
+    assert.equal(log.view().context,null);
+    assert(!log.view().paired);
+    if (!compaction) {
+      assert.equal(analysis(log),undefined);
+      assert.equal(log.compactions.events.length,0);
+    }
+  }
+});
+
 test('one installation is counted, an empty legacy completion and an independent item are not installation proof',()=>{
   const log=ledger(record(1,8),report(2,8),checkpoint(3,'c1'),legacy(4),completeItem(5),completeItem(6));
   assert.deepEqual([log.audit.checkpoints,log.audit.legacyCompactions,log.audit.completedItems],[1,1,2]);

@@ -65,6 +65,34 @@ test('commits are aligned with paired windows, not cumulative usage, response ar
   assert.equal(view().composition,undefined);
 });
 
+test('a smaller input can omit recent reasoning without losing classified history',()=>{
+  const {emit,rec,report,view}=fixture();
+  const commit=(rid,u)=>{
+    rec(rid,u);report(u);
+    const {composition,context}=view();
+    assert.equal(total(composition),context.tokens);
+    return composition;
+  };
+  const result=n=>emit('response_item',{type:'function_call_output',output:'x'.repeat(n*4)});
+  result(100);
+  assert.deepEqual(commit('a',usage(100,260,240)),{results:100,assistant:20,reasoning:240});
+  // 225 of the previous 240 reasoning tokens no longer fit.
+  assert.deepEqual(commit('b',usage(135,10,3)),{results:100,assistant:27,reasoning:18});
+  // A drop exceeding the latest response's 3 cannot borrow from older reasoning.
+  result(10);
+  assert.deepEqual(commit('c',usage(141,10,0)),{results:10,other:131,assistant:10});
+});
+
+test('omitting exactly the last reasoning count leaves no zero category or stale allowance',()=>{
+  const a=new Composition();
+  a.observe({system:40,user:10});
+  a.commit({input:50,output:105,reasoning:100,total:155});
+  a.commit({input:55,output:5,reasoning:null,total:60});
+  assert.deepEqual(a.view(60),{system:40,user:10,assistant:10});
+  a.commit({input:59,output:1,reasoning:1,total:60});
+  assert.deepEqual(a.view(60),{other:59,reasoning:1});
+});
+
 test('a confirmed checkpoint retires every old category, including pending items, and cannot replay',()=>{
   const {emit,rec,report,view}=fixture();
   const u=usage(500),v=usage(200);

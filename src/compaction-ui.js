@@ -1,17 +1,14 @@
 // Inlined into mount() by adapters with compaction support. Uses the existing
 // isolated shadow root and popover without adding any native toolbar controls.
 function createCompaction() {
-  const fold=element(content,'details','pt-fold pt-compression');
-  const summary=element(fold,'summary','pt-fold-title');
-  element(summary,'strong',null,tr('压缩记录'));
-  const caption=element(summary,'span');
-  const pane=element(fold,'div','compaction-details');
+  const section=element(content,'section','pt-compression');
+  const pane=element(section,'div','compaction-details');
   const alert=element(notice,'div','compaction-notice');
   // A threshold latch, never a sample history. Missing reports cannot re-arm it.
   const cycles=prior?.compactCycles?.() || new Map();
   function clear() { alert.textContent=''; }
   function remind(percent) {
-    if (!prefs.compactAlert || !id || !host.isConnected || !notice.showPopover || document.hidden) return;
+    if (!id || !host.isConnected || !notice.showPopover || document.hidden) return;
     const valid=Number.isFinite(percent) && percent>=0;
     if (!valid || percent<Number(prefs.compactAt)) {
       if (valid) cycles.delete(id);
@@ -57,24 +54,35 @@ function createCompaction() {
     for (const [label,report] of [[tr('压缩前'),event.before],[tr('压缩后'),event.after]]) {
       const col=element(samples,'div');
       element(col,'span',null,label);
-      element(col,'strong',null,fmt(report?.tokens));
-      const time=element(col,'small',null,clock(report?.at));
-      if (report) time.title=when(report.at)+tr` · 窗口 ${tokenCount(report.capacity)}`;
+      element(col,'strong',null,short(report?.tokens));
+      element(col,'small',null,clock(report?.at));
+      if (report) col.title=tokenCount(report.tokens)+tr` · 窗口 ${tokenCount(report.capacity)}`+' · '+when(report.at);
     }
-    const diff=element(samples,'div');
-    element(diff,'span',null,tr('变化量'));
-    element(diff,'strong',null,signed(event.delta));
-    element(diff,'small',null,tokenUnit(event.delta));
+    const {delta}=event, before=event.before?.tokens;
+    const diff=element(samples,'div',delta<0?'freed':delta>0?'gained':null);
+    element(diff,'span',null,delta<0?tr('释放'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
+    element(diff,'strong',null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
+    if (Number.isSafeInteger(delta)) {
+      diff.title=tokenCount(delta,signed);
+      if (delta<0 && before>0) {
+        const ratio=-delta*100/before;
+        element(diff,'small',null,(ratio<.05?'':'-')+contextPercent(ratio));
+      }
+      if (delta>0) element(diff,'small',null,tr('含本轮新增输入'));
+    }
     const cause=reasons[event.reason];
-    const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):tr('前后上报已配对');
-    element(box,'p','compaction-explanation',tr`距上次 ${interval(event.intervalMs)}`+' · '+(cause || quality));
+    const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
+    const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
+    const note=[since,cause || quality].filter(Boolean).join(' · ');
+    if (note) element(box,'p','compaction-explanation',note);
   }
 
+  // Follow the latest report until the user explicitly picks a historical point.
+  let pinnedKey;
   function chart(events,count) {
-    const title=element(pane,'div','heading');
-    element(title,'strong',null,tr`最近 ${events.length} 次变化量`);
-    element(title,'span','hint',tr('Token · 按时间排列'));
     const plot=element(pane,'div','compaction-graph');
+    plot.setAttribute('role','group');
+    plot.setAttribute('aria-label',tr('Token · 按时间排列'));
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 300 72');
     svg.setAttribute('preserveAspectRatio','none');
@@ -86,24 +94,51 @@ function createCompaction() {
     const zero=element(plot,'span','compaction-zero','0');
     zero.style.top=y(0)/72*100+'%';
     if (lo<0) {
-      const compactMin=Math.abs(lo)>=1000?'-'+Math.round(Math.abs(lo)/1000)+'k':String(lo);
-      const minTick=element(plot,'span','pt-compact-min',compactMin);
+      const minTick=element(plot,'span','pt-compact-min','-'+short(-lo));
       minTick.setAttribute('aria-hidden','true');
+      if (y(0)>56) zero.classList.add('near-min');
     }
+    const first=count-events.length+1;
+    const axis=element(pane,'div','compaction-axis');
+    axis.setAttribute('aria-hidden','true');
+    axis.style.gridTemplateColumns='repeat('+events.length+',minmax(0,1fr))';
+    element(axis,'span',null,'#'+fmt(first));
+    if (first<count) element(axis,'span',null,'#'+fmt(count)).style.gridColumn='-2';
     const info=element(pane,'div','compaction-info');
     info.setAttribute('aria-live','polite');
     const buttons=[];
-    let selected;
-    function select(i) {
-      if (selected===i) return;
-      selected=i;
-      for (const [j,b] of buttons.entries()) b.setAttribute('aria-pressed',String(j===i));
-      describe(info,events[i],count-events.length+i+1);
+    let pinned, shown;
+    function preview(i) {
+      if (shown===i) return;
+      shown=i;
+      describe(info,events[i],first+i);
     }
+    function select(i) {
+      pinned=i;
+      for (const [j,b] of buttons.entries()) {
+        b.tabIndex=j===i?0:-1;
+        b.setAttribute('aria-pressed',String(j===i));
+      }
+      preview(i);
+    }
+    function pin(i) {
+      pinnedKey=buttons[i].dataset.point;
+      select(i);
+    }
+    plot.onkeydown=e=>{
+      if (!e.isTrusted || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      const i=buttons.indexOf(e.target), end=buttons.length-1;
+      const next={ArrowLeft:Math.max(0,i-1),ArrowRight:Math.min(end,i+1),Home:0,End:end}[e.key];
+      if (i<0 || !Number.isInteger(next)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pin(next);
+      buttons[next].focus({preventScroll:true});
+    };
     // Each missing observation ends a segment. A measured zero stays on the axis.
     let segment;
     for (const [i,event] of events.entries()) {
-      const {at,delta}=event, index=count-events.length+i+1;
+      const {at,delta}=event, index=first+i;
       const b=element(plot,'button');
       buttons.push(b);
       b.dataset.point=index+'-'+at;
@@ -128,46 +163,65 @@ function createCompaction() {
       }
       // Opening a taller tab can place a different point under a stationary
       // pointer. Keep the newest selected until the pointer actually moves.
-      b.onpointermove=b.onfocus=b.onclick=()=>select(i);
-      b.onpointerleave=b.onblur=()=>{
-        const focus=buttons.indexOf(root.activeElement);
-        select(focus<0?events.length-1:focus);
-      };
+      b.onpointermove=b.onfocus=()=>preview(i);
+      b.onpointerleave=()=>preview(pinned);
+      b.onclick=e=>{if (e.isTrusted) pin(i);};
     }
-    select(events.length-1);
+    const kept=buttons.findIndex(b=>b.dataset.point===pinnedKey);
+    if (kept<0) pinnedKey=null;
+    select(kept<0?events.length-1:kept);
   }
-  let previous;
+  let previous, owner;
   function render(enabled) {
     const data=value?.compaction;
-    if (enabled) remind(data?.percent);
+    if (kind==='composer' && active() && prefs.compactAlert) {
+      // Without history, use the paired context sample directly. Never arm
+      // from a rounded display value or a stale unpaired snapshot.
+      const ctx=value?.context;
+      const paired=prefs.context && value?.paired && ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens);
+      remind(enabled?data?.percent:paired?occupancy(ctx):null);
+    }
     const events=data?.events || [];
     const only=!prefs.context && !prefs.usage;
-    fold.hidden=!enabled || view!=='overview' || (!only && !events.length && !data?.count && !data?.uncertain);
-    caption.textContent=data?.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:
-      data?.uncertain?tr('有待确认的记录'):data?tr('暂无记录'):tr('等待上报');
-    if (fold.hidden) fold.open=false;
-    else if (only && previous==='') fold.open=true;
-    const next=fold.hidden?'':JSON.stringify([data?.count,data?.markers,data?.uncertain,data?.ignored,events]);
+    const available=enabled && view==='overview' && (only || events.length || data?.count || data?.uncertain);
+    if (!design) section.hidden=!available;
+    if (owner!==id || !enabled) pinnedKey=null;
+    owner=id;
+    const next=available?JSON.stringify([id,only,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
     if (previous===next) return;
-    const focus=pane.contains(root.activeElement) && root.activeElement?.dataset.point;
+    const focus=pane.contains(root.activeElement) && root.activeElement;
     previous=next;
     pane.replaceChildren();
-    if (fold.hidden) return;
-    if (events.length) {
-      chart(events,data.count);
-      element(pane,'p','hint',tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'));
-    } else {
-      element(pane,'p','hint',!id?tr('尚未识别本地会话。'):!data?tr('等待本会话统计。'):data.uncertain?
-        tr('已有压缩标志，证据不足以确认次数。'):tr('当前会话暂无已确认的压缩记录。'));
-    }
+    if (!available) return;
+    const title=element(pane,'div','heading');
+    if (!design) element(title,'strong',null,tr('压缩记录'));
+    else if (events.length) element(title,'span',null,tr('Token · 按时间排列'));
+    else if (data?.uncertain) element(title,'span',null,tr('有待确认的记录'));
     if (data && (data.uncertain || data.ignored || data.markers)) {
-      const diagnostics=element(pane,'details','pt-compaction-audit');
-      element(diagnostics,'summary',null,tr('采样说明'));
-      element(diagnostics,'p','hint',tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`);
+      const help=element(title,'button','pt-compaction-audit','ⓘ');
+      help.setAttribute('aria-label',tr('采样说明'));
+      help.title=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
+        tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'),
+        tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`].filter(Boolean).join('\n');
+      const explanation=element(pane,'p','hint compaction-help');
+      explanation.id='pt-compaction-help';
+      explanation.hidden=true;
+      help.setAttribute('aria-controls',explanation.id);
+      help.setAttribute('aria-expanded','false');
+      help.onclick=e=>{
+        if (!e.isTrusted) return;
+        explanation.hidden=!explanation.hidden;
+        explanation.textContent=explanation.hidden?'':help.title;
+        help.setAttribute('aria-expanded',String(!explanation.hidden));
+        if (panel.matches(':popover-open')) placePopup(panel);
+      };
     }
+    if (events.length) chart(events,data.count);
+    else element(pane,'p','hint',!id?tr('尚未识别本地会话。'):!data?tr('等待本会话统计。'):data.uncertain?
+      tr('已有压缩标志，证据不足以确认次数。'):tr('当前会话暂无已确认的压缩记录。'));
     if (focus) {
-      const keep=[...pane.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focus);
-      (keep || summary).focus({preventScroll:true});
+      const keep=pane.querySelector(focus.dataset.point?'[data-point][aria-pressed=true]':'.pt-compaction-audit');
+      keep?.focus({preventScroll:true});
     }
   }
   return {render,clear,cycles};

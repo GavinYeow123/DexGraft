@@ -152,6 +152,12 @@ export async function checkBinding(params) {
   const sidebar=id=>page(side+'.dataset.appActionSidebarThreadId='+JSON.stringify(id));
   const pulse=()=>local.pulse();
   const text=selector=>page(shadow+'.querySelector('+JSON.stringify(selector)+').textContent');
+  const title=selector=>page(shadow+'.querySelector('+JSON.stringify(selector)+').title');
+  const visible=selector=>page('!!'+shadow+'.querySelector('+JSON.stringify(selector)+')?.checkVisibility()');
+  const emptyCache=async()=>{
+    assert.doesNotMatch(await text('.pt-step-cache'),/\d/);
+    assert.doesNotMatch(await page('[...'+shadow+'.querySelectorAll(".pt-cache-row [title]")].map(el=>el.title).join()'),/\d/);
+  };
   const speed=()=>text('.speed-label');
   const disk=async()=>JSON.parse(await readFile(status,'utf8'));
   const countHosts=()=>page('document.querySelectorAll("[data-pt-stage-one]").length');
@@ -178,20 +184,30 @@ export async function checkBinding(params) {
       assert(await page('!!document.querySelector("[data-pt-rail-entry]")'));
     } else if (p.mounted) {
       assert.equal(await speed(),'—');
-      for (const sel of ['.numbers','.compaction-details','.model-cache-details']) assert.equal(await text(sel),'');
+      await emptyCache();
+      for (const sel of ['.compaction-details','.model-cache-details']) assert.equal(await text(sel),'');
     }
     return p;
   }
   async function inspect(id) {
     const s=example(id);
     await click('.entry');
-    assert((await text('.numbers')).includes(s.total));
+    const model='.pt-ctx-pop .pt-pop-sub';
+    const total='.pt-cr-total .pt-cr-pct';
+    assert(await visible(model) && (await text(model)).includes(s.model));
+    assert.equal(await title(total),s.context+' Token');
+    assert.equal(parseFloat(await text('.pt-cache-row:not(.pt-cr-total) .pt-cr-pct')),s.cache);
+    await click('.ctx-switch [data-scope=thread]');
+    assert.equal(await title(total),s.total+' Token');
     if (s.compactions) {
       await click('.pt-compact-pill');
-      assert((await text('.pt-compression')).includes('已确认 '+s.compactions+' 次'));
-    } else assert(await page(shadow+'.querySelector(".pt-compression").hidden'));
-    await click.openHub();
-    await click('.hub-stats');
+      assert(await visible(model) && (await text(model)).includes(s.model));
+      assert(await visible('.compaction-details') && !await visible('.pt-step-cache'));
+      assert((await title('.pt-compaction-audit')).includes('已确认 '+s.compactions+' 次'));
+    } else {
+      assert(!await visible('.pt-compact-pill') && !await visible('.compaction-details'));
+    }
+    await click('.pt-ctx-history');
     await until(()=>page(shadow+'.querySelector("summary[data-mc=compare]")!==null'),'switch available');
     await click('summary[data-mc=compare]');
     await until(async()=>(await text('.model-cache-details')).includes(s.model),'compare filled');
@@ -326,12 +342,12 @@ export async function checkBinding(params) {
     assert(!(await pulse()).hasData);
     assert.equal(await speed(),'—');
     assert.equal(await text('.model-cache-details'),'');
-    assert.equal(await text('.numbers'),'');
+    await emptyCache();
     const created=example(D);
     await writeFile(log(D),created.head);
     await until(()=>report.rolloutMatched && !report.statsLoaded,'header only',13500);
     assert.equal(await speed(),'—');
-    assert.doesNotMatch(await text('.numbers'),/\d/); // column headings and dashes are valid
+    await emptyCache();
     ok('P0 13 · a new ID with no file and then only a metadata header never inherits prior usage or speed');
     await appendFile(log(D),created.stream);
     await paired(D);

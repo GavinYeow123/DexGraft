@@ -394,6 +394,15 @@ export class IsolatedWidget {
       if (settings.localStats && snapshot.localStats) data.localStats=projectStats(snapshot.localStats,settings);
       if (settings.localStats && snapshot.pricing) {
         data.pricing=pricing(settings.usage?snapshot.pricing:{...snapshot.pricing,cost:null});
+        if (settings.usage && snapshot.pricing.contextCosts) {
+          const costs={};
+          for (const key of ['last','turn','thread']) {
+            const row=snapshot.pricing.contextCosts[key];
+            if (row?.cost && key!==data.pricing.scope && (key!=='turn' || settings.scope==='turn'))
+              costs[key]={...amounts(row.cost,'count priced usd'),partial:row.partial===true};
+          }
+          data.pricing.contextCosts=costs;
+        }
         if (settings.speed && settings.usage && snapshot.pricing.threadCost) {
           data.pricing.threadCost=amounts(snapshot.pricing.threadCost,'count priced usd');
           data.pricing.threadPartial=snapshot.pricing.threadPartial!==false;

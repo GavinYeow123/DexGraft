@@ -292,6 +292,11 @@ test('bridge caps pairs and removes all internal keys, raw records and disabled 
     await w.update('test',data,{...only,...off});
     assert.doesNotMatch(js,/compaction|events|tokens|percent|PRIVATE/);
   }
+  const overflow={...before,tokens:104,percent:104};
+  await w.update('test',{...data,context:overflow,paired:true},{...only,context:true,compaction:false});
+  assert.match(js,/"paired":true/);
+  assert.match(js,/"tokens":104,"capacity":100,"percent":104/);
+  assert.doesNotMatch(js,/compaction|events|PRIVATE/);
   await w.updateSidebar([{id:'test',...data}],defaults);
   assert.doesNotMatch(js,/compaction|events|tokens|percent|PRIVATE/);
 });

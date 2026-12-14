@@ -177,17 +177,13 @@ section:not(.settings) > .row :is(.label,.chevron) { display: none }
 .quota-notice[popover], .pt-notices { border-inline-start: 3px solid #e0ad4b; max-height: 124px }
 .pt-notices > :empty { display: none }
 .pt-notices:has(.quota-notice:empty) { border-inline-start-color: #56cdbc }
-.panel[popover]:has(.compaction-details:not([hidden])):not(:has(.prefs:not([hidden]))) {
-  width: min(394px,100vw - 24px);
-}
 .compaction-info { border-radius: 9px; padding: 9px 11px; margin-block: 9px }
 .compaction-explanation { opacity: .8; font-size: 11px; margin-top: 3px }
 .compaction-graph {
   position: relative; display: flex; height: 72px; margin: 4px 0 0 14px;
-  color: #117966;
+  color: var(--plot,currentColor);
   background: repeating-linear-gradient(to top, transparent 0 17px,var(--soft) 17px 18px);
 }
-.dark .compaction-graph { color: #6ddbc7 }
 .compaction-graph svg {
   position: absolute; inset: 0; width: 100%; height: 100%;
   fill: none; stroke: currentColor; stroke-width: 1.8; pointer-events: none;
@@ -224,8 +220,8 @@ section:not(.settings) > .row :is(.label,.chevron) { display: none }
 }
 .compaction-samples :is(span,small) { font-size: 11px; opacity: .78 }
 .compaction-samples strong { display: block; font-size: 17px; font-weight: 600 }
-.compaction-samples div:last-child strong { color: #117966 }
-.dark .compaction-samples div:last-child strong { color: #6ddbc7 }
+.compaction-samples .freed strong { color: var(--ok,currentColor) }
+.compaction-samples .gained strong { color: var(--alert,currentColor) }
 @container (max-width: 330px) {
   .compaction-samples strong { font-size: 14px }
   .compaction-info { padding: 7px }
@@ -300,16 +296,6 @@ section:not(.settings) > .row :is(.label,.chevron) { display: none }
 .configure:hover { background: var(--line) }
 .hint, .save-state { font-size: 11px; opacity: .72; margin-block: 4px }
 .save-state { margin: 3px 0 10px }
-.table-scroll { overflow-x: auto; scrollbar-width: thin; margin: 10px 0 8px }
-.numbers [role=row] { display: grid; grid-template-columns: 42px repeat(6,minmax(max-content,1fr)); gap: 0 9px }
-.numbers span { padding: 5px 1px; white-space: nowrap; text-align: right }
-.numbers span:first-child { text-align: left }
-.numbers [role=columnheader] {
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  opacity: .7;
-}
-.numbers span:last-child { font-weight: 600 }
 .limits { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line) }
 .limit { margin-top: 9px }
 .limit + .limit { border-top: 1px solid var(--line); padding-top: 9px }
@@ -356,22 +342,6 @@ input[role=switch]:checked::before { transform: translateX(12px) }
 @container (max-width: 540px) {
   .content, .prefs { padding: 10px }
   .heading p { font-size: 11px }
-  .numbers [role=row] { grid-template-columns: repeat(3,minmax(0,1fr)); font-size: 12px; gap: 0 6px }
-  .numbers span { text-align: left; white-space: normal; padding: 3px 0 }
-  .numbers [role=row]:first-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  .numbers [role=rowheader] {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--line);
-    padding-top: 7px;
-    font-weight: 600;
-  }
-  .numbers span[data-caption]::before {
-    display: block;
-    content: attr(data-caption);
-    opacity: .68;
-    font-size: 10px;
-    font-weight: 400;
-  }
 }
 @container (max-width: 350px) {
   .entry { font-size: 11px }

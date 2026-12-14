@@ -19,8 +19,7 @@ function describeOption(control,id,description) {
   help.id='pt-help-'+id;
   control.setAttribute('aria-describedby',help.id);
 }
-function createPanelUI(usageFold) {
-  if (!usageFold) return null;
+function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
   const icons={
     sliders:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2M12 3v6M7 9v6m8 0v6',
@@ -95,165 +94,15 @@ function createPanelUI(usageFold) {
 
   const ctxPop=element(content,'div','pt-ctx-pop');
   top.after(ctxPop);
-  const ctxHead=element(ctxPop,'div','pt-pop-head');
-  element(ctxHead,'span','pt-pop-title',tr('上下文窗口'));
-  const ctxModelTag=element(ctxHead,'span','pt-pop-sub');
-  const ctxCompactPill=element(ctxHead,'button','pt-compact-pill');
-  ctxCompactPill.hidden=true;
-  ctxCompactPill.onclick=()=>{
-    const fold=content.querySelector('.pt-compression');
-    if (fold) {
-      fold.open=!fold.open;
-      if (fold.open) fold.scrollIntoView({block:'nearest'});
-      if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
-    }
-  };
-  const ctxHero=element(ctxPop,'div','pt-ctx-hero');
-  const ctxUsedWrap=element(ctxHero,'div','pt-ctx-used');
-  element(ctxUsedWrap,'span','pt-ctx-used-lbl',tr('已使用'));
-  ctxUsedWrap.append(summary);
-  const ctxRight=element(ctxHero,'div','pt-ctx-right');
-  const ctxRatio=element(ctxRight,'span','pt-ctx-ratio');
-  const ctxDelta=element(ctxRight,'span','pt-ctx-delta');
-  ctxDelta.hidden=true;
-  const ctxViz=element(ctxPop,'div','pt-ctx-viz');
-  const ctxBar=element(ctxViz,'div','pt-ctx-bar');
-  ctxBar.setAttribute('role','img');
-  const ctxRows=element(ctxViz,'div','pt-ctx-rows');
-  ctxViz.append(meter,remaining);
-  meter.classList.add('pt-sr-meter');
-  remaining.classList.add('pt-ctx-rem');
-  ctxViz.addEventListener('pointerover',e=>{
-    const hit=e.target.closest?.('[data-seg]');
-    if (hit) ctxViz.dataset.hover=hit.dataset.seg;
-  });
-  ctxViz.addEventListener('pointerleave',()=>{ delete ctxViz.dataset.hover; });
-
-  const cacheBox=element(ctxPop,'div','pt-step-cache');
-  const cacheHead=element(cacheBox,'div','pt-cache-head');
-  const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('缓存复用'));
-  const cacheBadge=element(cacheHead,'span','pt-cache-badge',tr('最近命中骤降'));
-  cacheBadge.hidden=true;
-  const cacheBar=element(cacheBox,'div','pt-step-cache-bar');
-  const cacheSegHit=element(cacheBar,'span','pt-sc-hit');
-  const cacheSegNew=element(cacheBar,'span','pt-sc-new');
-  const cacheRows=element(cacheBox,'div','pt-cache-rows');
-  const mkCacheRow=(dotCls,lbl,valNode)=>{
-    const r=element(cacheRows,'div','pt-cache-row');
-    element(r,'span','pt-dot '+dotCls);
-    const name=element(r,'span','pt-cr-lbl',lbl);
-    const tok=element(r,'span','pt-cr-tok');
-    const pct=valNode || element(r,'span','pt-cr-pct');
-    if (valNode) { valNode.className='pt-cr-pct'; r.append(valNode); }
-    return {r,name,tok,pct};
-  };
-  const crHit=mkCacheRow('hit',tr('缓存复用'),details);
-  const crNew=mkCacheRow('new',tr('未缓存输入'));
-  const crTot=element(cacheRows,'div','pt-cache-row pt-cr-total');
-  const crTotLbl=element(crTot,'span','pt-cr-lbl',tr('会话总计'));
-  const crTotOut=element(crTot,'span','pt-cr-tok');
-  const crTotVal=element(crTot,'strong','pt-cr-pct');
-
-  const blank=element(content,'div','pt-empty');
-  ctxPop.after(blank);
-  const noData=element(blank,'strong');
-  const why=element(blank,'span');
-  const scopes={all:tr('会话'),thread:tr('会话'),turn:tr('本轮'),last:tr('最近响应')};
-
-  function responseTrend() {
-    const data=value?.recentResponses;
-    const row=trend.firstElementChild;
-    if (trend.hidden || !row || !data || data.length<2 || data.length>64 ||
-        !data.every(r=>Number.isSafeInteger(r?.total) && r.total>=0)) return;
-    const svg=document.createElementNS(ns,'svg');
-    svg.setAttribute('viewBox','0 0 300 26');
-    svg.setAttribute('preserveAspectRatio','none');
-    svg.setAttribute('role','img');
-    svg.setAttribute('aria-label',tr('最近响应的 Token 用量，按时间顺序为 ')+data.map(r=>r.total).join(tr('、')));
-    const peak=Math.max(1,...data.map(r=>r.total));
-    const points=data.map((r,i)=>[300*i/(data.length-1),23-20*r.total/peak].join(',')).join(' ');
-    for (const fill of [true,false]) {
-      const shape=document.createElementNS(ns,fill?'polygon':'polyline');
-      shape.setAttribute('points',fill?'0,26 '+points+' 300,26':points);
-      shape.setAttribute('fill',fill?'currentColor':'none');
-      shape.setAttribute('stroke',fill?'none':'currentColor');
-      shape.setAttribute('opacity',fill?'.1':'1');
-      shape.setAttribute('stroke-width','1.75');
-      shape.setAttribute('stroke-linejoin','round');
-      shape.setAttribute('vector-effect','non-scaling-stroke');
-      svg.append(shape);
-    }
-    row.lastElementChild.before(svg);
-  }
-
-  const rich=typeof createContextUI==='function'?createContextUI(ctxPop):null;
-  let lastSegSig='';
-  function renderContextPopover(show,ctx,model,title) {
-    const usage=show && prefs.usage && !!value;
-    const frame=prefs.scope==='all'?'thread':prefs.scope;
-    const amounts=usage?value[frame]:null;
-    const u=usage?value[rich?.scope()||frame]:null;
-    const scope=scopes[prefs.scope];
-    ctxPop.hidden=!show || (!ctx && !usage);
-    ctxHero.hidden=ctxViz.hidden=!show || !ctx;
-    cacheBox.hidden=!usage;
-    blank.hidden=!show || !!ctx || !prefs.context && (usage || !prefs.usage && active());
-    if (usage) responseTrend();
-    const cCount=value?.compaction?.count || 0;
-    ctxCompactPill.hidden=!show || !prefs.compaction || !cCount;
-    if (!ctxCompactPill.hidden) ctxCompactPill.textContent=tr`已压缩 ${fmt(cCount)} 次`;
-    ctxModelTag.textContent=model || (ctx?.at?tr('上报 ')+clock(ctx.at):'');
-    ctxModelTag.hidden=!ctxModelTag.textContent || !ctxCompactPill.hidden;
-    if (!blank.hidden) {
-      noData.textContent=!prefs.enabled?tr('已关闭'):!id?(session.sessionState==='waiting'?tr('等待会话创建'):tr('会话未识别')):
-        !prefs.context?tr('等待用量数据'):!value?tr('暂无数据'):tr('上下文不可用');
-      why.textContent=!prefs.enabled?tr('在「设置」的「功能」中重新启用统计。'):
-        !id?tr('识别到当前本地会话后显示数据。'):tr('等待当前会话的下一次用量上报。');
-    }
-    if (show && ctx) {
-      summary.textContent=Number.isFinite(ctx.percent)?ctx.percent+'%':'—';
-      ctxRatio.textContent=fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+(value.paired?'':tr(' · 快照'));
-      ctxDelta.hidden=ctx.delta==null || ctx.delta===0;
-      if (!ctxDelta.hidden) ctxDelta.textContent=(ctx.delta>0?'+':'')+fmt(ctx.delta);
-      if (!rich && typeof renderContextSegments==='function') lastSegSig=renderContextSegments(ctxBar,ctxRows,ctx,value,lastSegSig);
-    } else lastSegSig='';
-    if (usage) {
-      cacheTitle.textContent=scope+tr('缓存与用量');
-      const hit=u?.hitPct ?? (u?.input>0 && u.cached!=null?100*u.cached/u.input:null);
-      const hitNum=Number.isFinite(hit)?Math.max(0,Math.min(100,hit)):null;
-      const hitRound=hitNum!=null?Number(hitNum.toFixed(2)):null;
-      const newPct=hitRound!=null?Number(Math.max(0,100-hitRound).toFixed(2)):null;
-      cacheBar.hidden=!(u?.input>0 && hitNum!=null);
-      if (!cacheBar.hidden) { cacheSegHit.style.width=hitNum.toFixed(2)+'%'; cacheSegNew.style.width=(100-hitNum).toFixed(2)+'%'; }
-      crHit.tok.textContent=fmt(u?.cached);
-      details.textContent=hitRound!=null?hitRound+'%':'—';
-      crNew.tok.textContent=fmt(u?.nonCached);
-      crNew.pct.textContent=newPct!=null?newPct+'%':'—';
-      crTotLbl.textContent=scope+' '+tokenUnit();
-      crTotOut.textContent=tr('输出 ')+fmt(amounts?.output);
-      crTotVal.textContent=fmt(amounts?.total);
-      const change=value.cacheDrop??value.cacheGrowth;
-      cacheBadge.hidden=!change;
-      if (change) {
-        const {prevCached:a,cached:b,prevHitPct,hitPct,nonCached}=change;
-        const known=Number.isSafeInteger(a) && Number.isSafeInteger(b);
-        cacheBadge.dataset.neutral=String(!known || b>=a);
-        cacheBadge.textContent=!known?tr('最近命中率下降'):b>=a?tr('输入增加，复用量')+(b===a?tr('持平'):tr('上升')):
-          b===0?tr('本次未命中缓存'):tr('缓存复用量骤降');
-        cacheBadge.title=tr('最近两次响应命中率 ')+prevHitPct+'% → '+hitPct+'%'+
-          (known?tr(' · 缓存读取 ')+fmt(a)+' → '+tokenCount(b):'')+tr(' · 未缓存 ')+tokenCount(nonCached);
-      }
-    }
-    rich?.render(show,ctx,usage,blank);
-    const onlyCompression=show && !!compactUI && prefs.compaction && active() && !prefs.usage && !prefs.context;
-    if (onlyCompression) blank.hidden=true;
-    const untouched=show && !onlyCompression && ctxPop.hidden && blank.hidden;
-    if (untouched) {
-      blank.hidden=false;
-      noData.textContent=tr('上下文与用量已关闭');
-      why.textContent=prefs.speed?tr('可在设置中重新启用，或点击输入栏速度查看。'):tr('可在设置中启用上下文、用量或其他面板。');
-    }
-  }
+  const context=createContextUI(ctxPop);
+  const foot=element(ctxPop,'div','pt-ctx-foot');
+  const history=element(foot,'button','pt-ctx-history',tr('当前会话明细与导出 ›'));
+  history.onclick=e=>{if (e.isTrusted) center.open('stats');};
+  const gear=element(foot,'button','pt-ctx-settings');
+  gear.title=tr('DexGraft 设置');
+  gear.setAttribute('aria-label',gear.title);
+  icon(gear,'gear');
+  gear.onclick=e=>{if (e.isTrusted) center.open('settings');};
 
   const quotaGlyph=quotaButton.querySelector('.quota-glyph');
   let lastQuotaSig='';
@@ -295,7 +144,7 @@ function createPanelUI(usageFold) {
     const input=controls.get(name);
     if (!input) continue;
     const rowEl=input.parentElement;
-    (name==='position'?advanced:list).append(rowEl);
+    (name==='position'||name==='scope'?advanced:list).append(rowEl);
     const extraTerms=name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
       name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
       name==='priceUpdates'?tr('联网更新 公开价格 汇率 API 费用 离线'):
@@ -372,7 +221,7 @@ function createPanelUI(usageFold) {
     body.hidden=!best; empty.hidden=!!best;
     if (best && query && category!==best) { category=best; discardImport(); syncControls(); }
     else if (best) syncControls();
-    if (best==='display' && query && tr('高级 备用入口位置').includes(query)) advanced.open=true;
+    if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
     panel.scrollTop=0;
     if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
   };
@@ -423,7 +272,7 @@ function createPanelUI(usageFold) {
     for (const b of nav.children) {
       if (!compact) { delete b.dataset.menuHide; continue; }
       const show=b===speedTab ? view!=='speed' && speedButton.hidden :
-        b.classList.contains('stats-tab') && (quotaMenu || (!prefs.localStats && prefs.modelCache));
+        b.classList.contains('stats-tab') && (quotaMenu || (view!=='overview' && !prefs.localStats && prefs.modelCache));
       b.dataset.menuHide=String(!show);
       if (!show || b.hidden) continue;
       if (!b.querySelector('svg')) icon(b,b===speedTab?'speed':'stats');
@@ -439,14 +288,14 @@ function createPanelUI(usageFold) {
     preferenceStatus.hidden=category==='privacy' || category==='updates';
     updates?.section();privacy?.section();
     moduleTitle.textContent=modules[category][0];
-    advanced.hidden=category!=='display' || !controls.has('position');
+    advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));
     if (sectionKey!==category) panel.scrollTop=0;
     sectionKey=category;
     queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
   }
   function resetDesign(keepDraft) {
     updates?.reset();privacy?.reset(keepDraft);
-    rich?.clear();
+    context.clear();
     previous=sectionKey='';
     panel.scrollTop=0; field.value=''; clearBtn.hidden=true; advanced.open=false;
     for (const [b,{badge}] of index) { b.hidden=false;badge.hidden=true;badge.textContent=''; }
@@ -467,9 +316,9 @@ function createPanelUI(usageFold) {
     if (res) speedLabel.dataset.reserve=measureText.dataset.reserve=res;
     else { delete speedLabel.dataset.reserve; delete measureText.dataset.reserve; }
     if (panel.hidden) {
-      rich?.clear();
-      ctxPop.hidden=blank.hidden=usageFold.hidden=popFoot.hidden=true;
-      ctxRatio.textContent=ctxModelTag.textContent=crHit.tok.textContent=crNew.tok.textContent=crTotOut.textContent=crTotVal.textContent=meta.textContent='';
+      context.clear();
+      ctxPop.hidden=popFoot.hidden=true;
+      meta.textContent='';
       meta.removeAttribute('title');
       return;
     }
@@ -488,7 +337,8 @@ function createPanelUI(usageFold) {
     meta.textContent=view==='stats'?(model || ''):'';
     meta.title=meta.textContent;
     syncMenuButtons(compact);
-    renderContextPopover(overview && !editing,ctx,model,title);
+    context.render(overview && !editing && !center?.opened(),ctx,model);
+    foot.hidden=!center || !(prefs.localStats || prefs.modelCache);
 
     enhanceQuotas();
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
@@ -505,5 +355,5 @@ function createPanelUI(usageFold) {
       if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
     };
   }
-  return {dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,enhanceQuotas,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,enhanceQuotas,updates,privacy};
 }

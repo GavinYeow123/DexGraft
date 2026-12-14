@@ -34,12 +34,15 @@ function createCenter() {
   const costLine=options.choices.currency && cacheRows?element(cacheRows,'div','pt-api-cost'):null;
   function renderEstimate() {
     if (!costLine) return;
-    const p=value?.pricing, c=p?.cost, scope=prefs.scope==='all'?'thread':prefs.scope;
-    costLine.hidden=!active()||!prefs.localStats||!prefs.usage||!c||p.scope!==scope;
-    if (costLine.hidden) {costLine.replaceChildren();return;}
-    const partial=p.partial || c.priced<c.count;
+    const p=value?.pricing, scope=design.contextScope();
+    const current=p?.scope===scope;
+    const c=current?p.cost:p?.contextCosts?.[scope];
+    costLine.hidden=panel.hidden || !active() || !prefs.localStats || !prefs.usage ||
+      cacheRows.parentElement.hidden || !value?.[scope] || !c;
+    if (costLine.hidden) {costLine.replaceChildren();costLine.title='';return;}
+    const partial=(current?p.partial:c.partial) || c.priced<c.count;
     const price=priceText(c.usd,p);
-    const label=({thread:tr('会话'),turn:tr('本轮'),last:tr('最近响应')})[scope]+tr(' API 估算')+(partial && c.priced?tr(' · 部分'):'');
+    const label=({thread:tr('会话'),turn:tr('本轮'),last:tr('本次')})[scope]+tr(' API 估算')+(partial && c.priced?tr(' · 部分'):'');
     const title=priceCoverage(c)+tr(' · OpenAI 标准价 · 非实际账单。展开用量概览查看价格与汇率。');
     if(costLine.title===title && costLine.textContent===label+price) return;
     costLine.replaceChildren();

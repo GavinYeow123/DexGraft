@@ -547,9 +547,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const details=privacy.content && settings.context && settings.usage;
-    const childRefs=privacy.history && !details && settings.speed && settings.usage;
+    const childRefs=privacy.history && !details && (settings.context || settings.speed) && settings.usage;
     const summary=p.speedChildren===true;
-    const eligible=summary?settings.speed && settings.usage:details;
+    const eligible=settings.usage && (summary?settings.speed:settings.context);
     const ticket=privacy.history && eligible && id && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
     if (!ticket || children?.ticket!==ticket || children.summary!==summary) clearChildren();
     // A → B → A or a replaced editor may be observed entirely between two polls.

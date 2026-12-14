@@ -112,7 +112,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert(await page(q('[data-mc=summary]')+'===null'));
   assert(await page(q('.pt-filter-menu')+'!==null'));
   assert.equal(await page(root+'.querySelectorAll(".hub-stats").length'),1);
-  for (const selector of ['.numbers','.limits','.speed-details','.context-summary','.compaction-details']) {
+  for (const selector of ['.pt-step-cache','.limits','.speed-details','.context-summary','.compaction-details']) {
     assert(!await visible(selector),selector);
   }
   const comparison=await text();

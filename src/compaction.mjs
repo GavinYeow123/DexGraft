@@ -10,6 +10,13 @@ function windowKey(x) {
 const project=s=>s?{at:s.at,tokens:s.tokens,capacity:s.capacity,quality:s.quality}:null;
 const kind=x=>x==='manual'?'manual':x==='auto'?'auto':'unknown';
 
+// Display values are rounded, but threshold checks need the original ratio.
+// Neither path clamps over-capacity reports to 100%.
+export function usagePercent(amount,total,{rounded=false}={}) {
+  if (amount==null || !(total>0)) return null;
+  return rounded?Math.round(10000*amount/total)/100:amount*100/total;
+}
+
 export class Compactions {
   requests=new Set();
   windows=new Map();
@@ -124,9 +131,9 @@ export class Compactions {
       e.reason=null;
     }
   }
-  view(markers,current) {
-    const pct=current && this.latest?.capacity && this.latest.model && !this.latest.changed
-      ? this.latest.tokens*100/this.latest.capacity : null;
+  view(markers,paired) {
+    const pct=paired && this.latest?.model && !this.latest.changed
+      ? usagePercent(this.latest.tokens,this.latest.capacity) : null;
     return {markers,count:this.count,uncertain:this.uncertain,ignored:this.ignored,percent:pct,
       events:this.events.map(({at,kind,intervalMs,before,after,delta,reason})=>
         ({at,kind,intervalMs,before:project(before),after:project(after),delta,reason}))};

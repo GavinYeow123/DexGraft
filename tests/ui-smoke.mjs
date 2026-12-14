@@ -51,7 +51,7 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
     assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'25%');
     ok('composer mounts and renders the fixture context reading');
     if (!quick) {
-      await checkPopover('.entry','overview','.context-summary','25%','.pt-usage');
+      await checkPopover('.entry','overview','.context-summary','25%','.pt-ctx-foot');
       await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-velocity');
       assert(await widget.remove());
       widget.config={...saved,settings:{...settings,quotaIcon:true}};

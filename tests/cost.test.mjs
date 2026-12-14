@@ -100,6 +100,12 @@ test('scope follows latest ID, turn and thread across model changes. Details use
   for (const [scope,n,total] of [['all',3,.509],['thread',3,.509],['turn',2,.488],['last',1,.404]]) {
     const p=priceSnapshot(d,ledger,{...defaults,scope},bundled).pricing;
     assert.equal(p.cost.count,n);close(p.cost.usd,total);
+    close(p.contextCosts.last.cost.usd,.404);
+    close(p.contextCosts.thread.cost.usd,.509);
+    assert.equal(p.contextCosts.last.partial,false);
+    assert.equal(p.contextCosts.thread.partial,true);
+    assert.equal(!!p.contextCosts.turn,scope==='turn');
+    assert.equal(p.contextCosts[p.scope].cost,p.cost);
     assert.equal(p.detail.count,2);close(p.detail.usd,.488);
     assert.equal(p.partial,n>1);
   }
@@ -115,6 +121,8 @@ test('malformed write data, duplicate conflicts and checkpoint retractions never
   add('compacted',{compaction_response_id:'c'});
   const snapshot=ledger.view({});
   const p=priceSnapshot(snapshot,ledger,defaults,bundled).pricing;
+  assert.equal(p.contextCosts.last.cost.usd,null);
+  assert.equal(p.contextCosts.last.cost.count,0);
   assert.equal(p.detail.count,1);
   assert.equal(p.detail.missingUsage,1);assert.equal(p.detail.usd,null);
   const item=priceOverview(project(ledger.analysis.responses),bundled).rows[0];
@@ -142,7 +150,14 @@ test('bridge exposes numbers and public rate data only, without private counters
   await widget.overview(1,report,2);
   assert.equal(result.rows[0].cost.cacheDeltaUSD,null);
   const data={pricing:{...report.pricing,cost:report.rows[0].cost,scope:'thread'}};
+  const row={cost:{...report.rows[0].cost,private:'PRIVATE'},partial:true};
+  data.pricing.contextCosts={last:row,thread:row,turn:row,private:row};
+  await widget.update(id,data,{...defaults,speed:false},1);
+  assert.deepEqual(Object.keys(result.pricing.contextCosts),['last']);
+  assert.deepEqual(Object.keys(result.pricing.contextCosts.last).sort(),['count','partial','priced','usd']);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   await widget.update(id,data,{...defaults,usage:false},1);
+  assert.equal(result.pricing.contextCosts,undefined);
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|inputUSD|rates/);
   await widget.update(id,data,{...defaults,localStats:false},1);
   assert(!result.pricing);

@@ -29,6 +29,7 @@ export class Composition {
   reset() {
     this.parts={};
     this.previous=0;
+    this.lastReasoning=0;
     this.pending={};
   }
   observe(weights) {
@@ -39,13 +40,22 @@ export class Composition {
   }
   commit(single) {
     const {input,output,reasoning,total}=single;
-    // The log doesn't say what was removed. If history shrinks, retire all
-    // prior labels instead of attributing the remainder to stale items.
-    if (input<this.previous) { this.parts={}; this.previous=0; }
+    // Only the last response's reasoning can explain a smaller next input.
+    // A larger drop implies lost history. Keep pending items for the new base.
+    const drop=this.previous-input;
+    if (drop>this.lastReasoning) {
+      this.parts={};
+      this.previous=0;
+    } else if (drop>0) {
+      this.parts.reasoning-=drop;
+      if (!this.parts.reasoning) delete this.parts.reasoning;
+      this.previous=input;
+    }
     fit(this.parts,this.pending,input-this.previous);
     this.pending={};
-    add(this.parts,'assistant',output-(reasoning??0));
-    add(this.parts,'reasoning',reasoning);
+    this.lastReasoning=reasoning??0;
+    add(this.parts,'assistant',output-this.lastReasoning);
+    add(this.parts,'reasoning',this.lastReasoning);
     this.previous=total;
   }
   view(tokens) {

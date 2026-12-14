@@ -82,6 +82,19 @@ async function checkNoStatusFooter() {
   assert.doesNotMatch(await page(panel+'.querySelector(".panel").textContent'),/暂停统计|恢复统计|监听中|已暂停/);
 }
 
+async function checkCacheCard(factor) {
+  const titles=await page(`[...${panel}.querySelectorAll(".pt-cache-row .pt-cr-tok,.pt-cr-total .pt-cr-pct")]
+    .filter(cell=>cell.checkVisibility()).map(cell=>cell.title)`);
+  assert.deepEqual(titles,[9000,3000,500,12500].map(n=>(n*factor).toLocaleString('zh-CN')+' Token'));
+  assert.equal(await page(panel+'.querySelector(".pt-cr-total .pt-cr-pct").textContent'),(1.25*factor).toFixed(2)+'万');
+}
+
+async function checkEmptyCache() {
+  assert(await page(panel+'.querySelector(".pt-step-cache").hidden'));
+  assert.doesNotMatch(await page(panel+'.querySelector(".pt-step-cache").textContent'),/\d/);
+  assert.doesNotMatch(await page('[...'+panel+'.querySelectorAll(".pt-cache-row [title]")].map(el=>el.title).join()'),/\d/);
+}
+
 async function openSettingsPanel() {
   assert.equal(await page(panel+'.querySelector(".label").textContent'),'DexGraft');
   assert.equal(await page(panel+'.querySelector(".panel").hidden'),true);
@@ -736,16 +749,32 @@ try {
   assert.match(await page(panel+'.querySelector(".label").textContent'),/25%/);
   ok('isolated JS + CSS + composer anchor + values');
   await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
-  await page(panel+'.querySelector(".entry").click()');
+  const readout=()=>page(panel+'.querySelector(".context-percent").textContent');
+  assert.equal(await readout(),'25%');
+  assert(await w.update(A,{...data,context:{...data.context,percent:104,tokens:52000}}));
+  assert.equal(await readout(),'104%');
+  assert.equal(await page(panel+'.querySelector(".ring").style.getPropertyValue("--fill")'),'100%');
+  const hint=panel+'.querySelector(".ring-hint")';
+  await page(panel+'.querySelector(".entry").focus()');
+  for (let i=0;i<40 && !await page(hint+'.matches(":popover-open")');i++) await delay(25);
+  assert(await page(hint+'.matches(":popover-open")'));
+  assert.match(await page(hint+'.textContent'),/104%.*超/);
+  await page(panel+'.querySelector(".entry").blur()');
+  assert(!await page(hint+'.matches(":popover-open")'));
+  assert(await w.update(A,data));
+  ok('context ring keeps the real overflow percentage, clamps its fill and previews on focus');
+  await clickControl('.entry');
   await checkNoStatusFooter();
-  assert.match(await page(panel+'.querySelector(".pt-step-cache p.pt-cr-pct").textContent'),/75%/);
+  assert.equal(await page(panel+'.querySelector(".pt-usage,.numbers")'),null);
+  assert.match(await page(panel+'.querySelector(".pt-cache-row:not(.pt-cr-total) .pt-cr-pct").textContent'),/^75(?:\.0)?%$/);
+  await checkCacheCard(1);
   await delay(100);
   await snap('fixture');
   await page('document.body.classList.add("dark")');
   await conn.send('Emulation.setDeviceMetricsOverride',{width:355,height:780,deviceScaleFactor:1,mobile:false});
   await delay(150);
   assert(await page('document.documentElement.scrollWidth<=innerWidth'));
-  assert(await page('(()=>{const t='+panel+'.querySelector(".table-scroll");return t.scrollWidth<=t.clientWidth})()'));
+  assert(await page('(()=>{const t='+panel+'.querySelector(".pt-ctx-pop");return t.checkVisibility() && t.scrollWidth<=t.clientWidth})()'));
   await snap('narrow');
   ok('details, dark theme, 355px viewport');
   await page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+B+'")');
@@ -766,7 +795,7 @@ try {
   assert.equal((await w.pulse()).id,null);
   assert.equal(await w.update(B,data),false);
   assert.equal(await w.update(A,data),false);
-  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+  await checkEmptyCache();
   assert.equal(await page(panel+'.querySelector(".label").textContent'),'DexGraft · 会话未识别');
   await page('location.hash=""');
   assert.equal((await w.pulse()).id,B);
@@ -923,13 +952,14 @@ async function checkLoop(widget,snap) {
     assert.equal(await page(panel+'.querySelector(".label").textContent'),expected.label);
     assert.equal(await page(panel+'.querySelector(".speed-label").textContent'),expected===usageA?'50.0 tok/s':'100.0 tok/s');
     await clickControl('.entry');
-    await clickControl('.pt-usage > summary');
-    const values=await page(`[...${panel}.querySelectorAll(".numbers [role=row] > span:last-child")]
-      .slice(1).filter(cell=>cell.checkVisibility()).map(cell=>cell.textContent)`);
-    assert.deepEqual(values,expected.totals);
+    await checkCacheCard(expected.factor);
+    await clickControl('.ctx-switch [data-scope=thread]');
+    await checkCacheCard(3*expected.factor);
+    await clickControl('.ctx-switch [data-scope=last]');
+    await checkCacheCard(expected.factor);
   };
-  const usageA={label:'上报 50% · 12,500 / 25,000',totals:['12,500','25,000','37,500']};
-  const usageB={label:'上报 25% · 25,000 / 100,000',totals:['25,000','50,000','75,000']};
+  const usageA={label:'上报 50% · 12,500 / 25,000',factor:1};
+  const usageB={label:'上报 25% · 25,000 / 100,000',factor:2};
   await point(A);
   await writeFile(lock,String(process.pid));
   await grantFixture(run);
@@ -960,12 +990,18 @@ async function checkLoop(widget,snap) {
     await appendFile(logFile(A),line(1,'event_msg',{type:'item_completed',thread_id:A,turn_id:'one',
       item:{type:'SubAgentActivity',kind:'started',agent_thread_id:child,agent_path:'/root/layout_check'}}));
     const agents=()=>page(panel+'.querySelector(".ctx-agents").innerText');
+    const agentsTab='.pt-ctx-tabs [data-tab=agents]';
+    await until(()=>page(panel+'.querySelector("'+agentsTab+'")?.checkVisibility()'));
+    await clickControl(agentsTab);
+    assert(!await page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
     await until(async()=> (await agents()).includes('layout_check'));
     assert.match(await agents(),/gpt-5.4-mini[\s\S]*12.5%/);
     await appendFile(logFile(child),childSample(2));
-    await until(async()=> (await agents()).includes('25.0%'));
+    await until(async()=> /25(?:\.0)?%/.test(await agents()));
     assert(await shown(50));
     assert.doesNotMatch(await agents(),/33333333|thread_id/);
+    await clickControl('.pt-ctx-tabs [data-tab=parts]');
+    await checkCacheCard(1);
     ok('verified child refreshes independently of parent offset and never changes the parent total');
     await point(B); await until(()=>shown(25));
     await checkUsage(usageB);
@@ -978,7 +1014,7 @@ async function checkLoop(widget,snap) {
     await point(A);
     await until(async()=>report.pairedSwitches===2 && await shown(50));
     await checkUsage(usageA);
-    ok('A to B to A shows distinct speed, response, turn and thread totals across reload');
+    ok('A to B to A preserves speed and switches all response and session amounts together across reload');
     const readStatus=async()=>JSON.parse(await readFile(join(run,'status.json'),'utf8'));
     await until(async()=>(await readStatus()).pairedSwitches===2);
     const saved=await readStatus();
@@ -994,7 +1030,7 @@ async function checkLoop(widget,snap) {
     await until(()=>report.data==='THREAD_MISMATCH');
     assert.equal((await widget.pulse()).hasData,false);
     assert.equal(await page(panel+'.querySelector(".speed-label").textContent'),'—');
-    assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+    await checkEmptyCache();
     await point(A);
     await until(()=>shown(50));
     await checkUsage(usageA);
@@ -1066,7 +1102,9 @@ async function checkLoop(widget,snap) {
 
     // No active desktop. These rows go only into the disposable fixture under tmpdir().
     await clickControl('.entry');
-    const details=()=>page(panel+'.querySelector(".pt-compression").hidden ? "" : '+panel+'.querySelector(".pt-compression").textContent');
+    const details=()=>page(panel+'.querySelector(".compaction-details").textContent');
+    const audit=()=>page(panel+'.querySelector(".pt-compaction-audit")?.title||""');
+    const released='释放2.50万-66.7%';
     const notify=()=>page(panel+'.querySelector(".compaction-notice").checkVisibility()');
     const input=name=>clickControl('[name="'+name+'"]');
     const disableReading=async()=>{
@@ -1093,17 +1131,23 @@ async function checkLoop(widget,snap) {
       last_token_usage:{...tokens(0),total_tokens:12500},last_usage_includes_reasoning:true}});
     // The checkpoint alone can trigger a refresh. Exercise the two reads
     // separately so a frame with only the first marker cannot satisfy both.
-    await until(async()=>report.compactionEventSeen && (await details()).includes('等待压缩后'));
-    assert.match(await details(),/已确认 1 次[\s\S]*原始标志 1 条/);
-    await append(54,'event_msg',{type:'context_compacted'});
-    await until(async()=>(await details()).includes('原始标志 2 条'));
+    await until(async()=>report.compactionEventSeen && await page(panel+'.querySelector(".pt-compact-pill").checkVisibility()'));
     await clickControl('.pt-compact-pill');
+    assert(await page(panel+'.querySelector(".compaction-details").checkVisibility()'));
+    assert.match(await details(),/等待压缩后/);
+    assert.match(await audit(),/已确认 1 次[\s\S]*原始标志 1 条/);
+    await append(54,'event_msg',{type:'context_compacted'});
+    await until(async()=>(await audit()).includes('原始标志 2 条'));
     assert(!await shown(75));
-    assert.match(await details(),/已确认 1 次[\s\S]*原始标志 2 条/);
+    assert.match(await audit(),/已确认 1 次[\s\S]*原始标志 2 条/);
     await pair(57,1,'after');
     await until(()=>shown(25));
-    assert.match(await details(),/37,500[\s\S]*12,500[\s\S]*-25,000/);
-    assert.doesNotMatch(await details(),/MUST_NOT_RENDER|installed/);
+    assert.match(await details(),/压缩前3\.75万[\s\S]*压缩后1\.25万/);
+    assert((await details()).includes(released));
+    assert.doesNotMatch(await page(panel+'.querySelector(".compaction-details").innerText'),/原始标志|未确认|忽略/);
+    assert.doesNotMatch(await details()+await audit(),/MUST_NOT_RENDER|installed/);
+    const samples=await page('[...'+panel+'.querySelectorAll(".compaction-samples > div")].map(el=>el.title)');
+    assert.deepEqual(samples.map(s=>s.split(' · ')[0]),['37,500 Token','12,500 Token','-25,000 Token']);
     assert.doesNotMatch(JSON.stringify(await readStatus()),/MUST_NOT_RENDER|installed|before|tokens|delta|events/);
     ok('live fixture loop counts a checkpoint once, skips a recomputed estimate and joins the first fresh report');
     await clickControl.settings();
@@ -1118,7 +1162,9 @@ async function checkLoop(widget,snap) {
     const savedCompaction=async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).compactionOptions;
     await until(async()=> (await savedCompaction()).compactAlert);
     await clickControl.reopen();
-    await until(async()=> (await details()).includes('-25,000'));
+    await until(async()=> (await details()).includes(released));
+    assert(await page(panel+'.querySelector(".compaction-details").checkVisibility()'));
+    assert(!await page(panel+'.querySelector(".pt-ctx-tabs").checkVisibility()'));
     await pair(60,4,'rise');
     await until(notify);
     assert.match(await page(panel+'.querySelector(".compaction-notice").innerText'),/100%.*85%/);
@@ -1130,7 +1176,7 @@ async function checkLoop(widget,snap) {
     await until(async()=>report.reloads===3 && !(await widget.pulse()).active);
     await clickControl('.entry');
     await enableReading();
-    await until(async()=> (await details()).includes('-25,000'));
+    await until(async()=> (await details()).includes(released));
     assert(!await notify());
     assert.equal((await widget.pulse()).settings.compactAlert,true);
     ok('compaction-only reading and persisted local alert survive reload while disabled without duplicating the reminder');
@@ -1138,11 +1184,11 @@ async function checkLoop(widget,snap) {
     await until(async()=>report.switches===7 && (await widget.pulse()).hasData);
     await clickControl('.entry');
     assert.match(await details(),/暂无记录|暂无已确认/);
-    assert.doesNotMatch(await details(),/25,000/);
+    assert(!(await details()).includes(released));
     await point(A);
     await until(async()=>report.switches===8 && (await widget.pulse()).hasData);
     await clickControl('.entry');
-    assert.match(await details(),/-25,000/);
+    assert((await details()).includes(released));
     assert(!await notify());
     ok('watch switches compaction-only A to B to A, no stale pairs or repeated high-water notice');
 
@@ -1157,7 +1203,7 @@ async function checkLoop(widget,snap) {
       assert(await page(panel+'.querySelector(".model-cache-details").checkVisibility()'));
       assert(!await page(panel+'.querySelector(".pt-compression").checkVisibility()'));
       assert(!await page(panel+'.querySelector(".speed-button").checkVisibility()'));
-      assert(!await page(panel+'.querySelector(".numbers").checkVisibility()'));
+      await checkEmptyCache();
     };
     await clickControl.settings();
     await input('compaction');
@@ -1369,18 +1415,27 @@ async function checkPreferences(run,until,shown,snap,widget) {
     }
   };
   await conn.send('Emulation.setDeviceMetricsOverride',{width:440,height:680,deviceScaleFactor:2,mobile:false});
-  await clickControl('[data-module=display]');
-  await page(panel+'.querySelector("select[name=scope]").focus()');
+  const focusScope=async()=>{
+    await clickControl('[data-module=display]');
+    if (!await page(panel+'.querySelector(".pt-advanced").open')) await clickControl('.pt-advanced > summary');
+    assert(await page(panel+'.querySelector(".pt-advanced select[name=scope]").checkVisibility()'));
+    await page(panel+'.querySelector("select[name=scope]").focus()');
+  };
+  await focusScope();
   await key('End',35);
   await until(async()=>(await read()).scope==='thread');
   await close();
   await until(()=>shown(50));
-  if (!await page('!!'+panel+'.querySelector(".pt-ctx-pop")?.checkVisibility()')) await clickControl('.entry');
-  if (!await page('!!'+panel+'.querySelector(".pt-ctx-pop")?.checkVisibility()')) await clickControl('.entry');
-  await clickControl('.pt-usage > summary');
-  assert.equal(await page(panel+'.querySelectorAll(".numbers > [role=row] > span").length'),14);
-  assert.match(await page(panel+'.querySelector(".numbers").textContent'),/37,500/);
+  await until(()=>page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
+  await checkCacheCard(3);
   assert(await page('document.documentElement.scrollWidth<=innerWidth'));
+  await preferences();
+  await focusScope();
+  await key('ArrowUp',38);
+  await until(async()=>(await read()).scope==='turn');
+  await close();
+  await until(()=>page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
+  await checkCacheCard(2);
   await key('Escape',27);
   assert(await page(panel+'.querySelector(".panel").hidden'));
   await conn.send('Emulation.setDeviceMetricsOverride',{width:920,height:980,deviceScaleFactor:1,mobile:false});
@@ -1402,7 +1457,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await toggle('usage');
   await close();
   await until(()=>shown(50));
-  assert.equal(await page(panel+'.querySelector(".numbers").childElementCount'),0);
+  await checkEmptyCache();
   await preferences();
   await toggle('enabled');
   await until(async()=>!(await read()).enabled);
@@ -1415,7 +1470,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert((await read()).sidebar);
   await close();
   await until(()=>shown(50));
-  assert.equal(await page(panel+'.querySelectorAll(".numbers > [role=row] > span").length'),28);
+  await until(()=>page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
+  await checkCacheCard(1);
   assert(await page(panel+'.querySelector(".limits").hidden'));
   ok('settings persist, context and usage can be disabled independently, reset restores defaults');
 }

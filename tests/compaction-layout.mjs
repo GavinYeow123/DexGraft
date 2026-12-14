@@ -11,12 +11,11 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',awaitPromise:true});
   const setId=id=>page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(id));
   const text=selector=>page(q(selector)+'.textContent');
-  const visible=selector=>page(q(selector)+'.checkVisibility()');
+  const visible=selector=>page('!!'+q(selector)+'?.checkVisibility()');
   const expand=async()=>{
-    const toggle=await visible('.pt-compact-pill')?'.pt-compact-pill':'.pt-compression > summary';
-    assert(await visible(toggle));
-    if (!await page(q('.pt-compression')+'.open')) await click(toggle);
+    if (!await visible('.compaction-details')) await click('.pt-compact-pill');
     await paint();
+    assert(await visible('.compaction-details'));
   };
   const toggle=name=>click('[name="'+name+'"]');
   const key=async (key,code)=>{
@@ -32,7 +31,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
       before:report(tokens,-8000),after:delta==null?null:report(tokens+delta,0),
       delta,reason:delta==null?'missing-after':null};
   });
-  const fixture=(percent=42,history=events)=>({...main,
+  const fixture=(percent=42,history=events)=>({...main,model:'gpt-fixture',
     context:percent==null?null:{...main.context,percent,tokens:percent*1000},
     compaction:{count:history.length,markers:2*history.length+1,uncertain:history.length+1,ignored:0,events:history,percent}});
   const push=async (...args)=>{
@@ -54,40 +53,68 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   assert.equal(await page(q('.compaction-tab')),null);
   assert(!await visible('.compaction-details'));
-  assert.match(await text('.pt-compression > summary'),/已确认 8 次/);
+  assert.match(await text('.pt-compact-pill'),/压缩\s*8/);
+  assert(await visible('.pt-ctx-pop .pt-pop-sub'));
+  assert.match(await text('.pt-ctx-pop .pt-pop-sub'),/gpt-fixture.*max/);
   await expand();
   assert(await visible('.compaction-details') && await fit());
-  for (const selector of ['.numbers','.limits','.speed-details']) assert(!await visible(selector));
-  assert(await visible('.context-summary'));
-  assert(!await visible('.pt-compaction-audit p'));
-  await click('.pt-compaction-audit summary');
-  assert(await visible('.pt-compaction-audit p'));
-  assert.match(await text('.pt-compaction-audit'),/原始标志 17 条.*未确认 9 条/);
-  await click('.pt-compaction-audit summary');
-  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*96,000.*42,000.*-54,000.*12 分 30 秒/);
+  for (const selector of ['.limits','.speed-details','.pt-ctx-hero','.pt-step-cache','.compaction-help']) {
+    assert(!await visible(selector),selector);
+  }
+  assert.equal(await page(q('.pt-compact-pill')+'.getAttribute("aria-selected")'),'true');
+  assert.doesNotMatch(await page(q('.compaction-details')+'.innerText'),/原始标志|未确认|忽略|前后上报已配对/);
+  assert.match(await page(q('.pt-compaction-audit')+'.title'),/已确认 8 次[\s\S]*原始标志 17 条.*未确认 9 条/);
+  await click('.pt-compaction-audit');
+  assert(await visible('.compaction-help'));
+  assert.match(await text('.compaction-help'),/原始标志 17 条.*未确认 9 条/);
+  await click('.pt-compaction-audit');
+  assert(!await visible('.compaction-help'));
+  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%.*12 分 30 秒/);
+  assert.match(await page(q('.compaction-samples div')+'.title'),/96,000 Token.*100,000 Token/);
+  assert.equal(await page(q('.compaction-samples .freed')+'.title'),'-54,000 Token');
+  assert.match(await text('.compaction-axis'),/#1#8/);
   assert.equal(await page(root+'.querySelectorAll(".compaction-graph button").length'),8);
   assert.deepEqual(await page('[...'+root+'.querySelectorAll(".compaction-graph polyline")].map(p=>p.points.numberOfItems)'),[2,5]);
   assert.equal(await page(root+'.querySelectorAll(".compaction-graph .gap i").length'),0);
-  ok('overview compaction fold at 110% and 2x separates raw markers, confirmed events, intervals and gap-separated segments');
+  ok('compaction tab at 110% and 2x keeps the model visible and distinguishes net change, sampling details and missing data');
 
   const dot=i=>'.compaction-graph button:nth-of-type('+i+')';
   await page(q(dot(2))+".scrollIntoView({block:'center'})");
   await paint();
-  const pos=await page('(()=>{const r='+q(dot(2))+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()');
-  await move(pos);
-  assert.match(await text('.compaction-info'),/自动.*\+8,400.*仅最近响应相符/);
+  const hoverSecond=async()=>move(await page('(()=>{const r='+q(dot(2))+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()'));
+  await hoverSecond();
+  assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*含本轮新增输入.*仅最近响应相符/);
+  assert.equal(await page(q(dot(8))+'.getAttribute("aria-pressed")'),'true');
+  await click(dot(2));
+  await move({x:8,y:8});
+  assert.match(await text('.compaction-info'),/第 2 次/);
+  assert.equal(await page(q(dot(2))+'.getAttribute("aria-pressed")'),'true');
   await click(dot(3));
   assert.match(await text('.compaction-info'),/变化量—.*缺少可靠的压缩后/);
-  await key('Tab',9);
-  assert.match(await text('.compaction-info'),/第 4 次.*变化量0Token/);
+  await hoverSecond();
+  assert.match(await text('.compaction-info'),/第 2 次/);
+  await move({x:8,y:8});
+  assert.match(await text('.compaction-info'),/第 3 次/);
+  await key('ArrowRight',39);
+  assert.match(await text('.compaction-info'),/第 4 次.*无变化0/);
   await push(44);
   assert.match(await page(root+'.activeElement.getAttribute("aria-label")'),/第 4 次/);
+  // A new report must neither dislodge a pinned historical event nor lose keyboard focus.
+  await push(44,[...events,{...events.at(-1),at:main.asOf}]);
+  assert.match(await text('.compaction-info'),/第 4 次/);
+  for (const [name,code,i] of [['ArrowLeft',37,3],['Home',36,1],['ArrowLeft',37,1],['End',35,9],['ArrowRight',39,9]]) {
+    await key(name,code);
+    assert(await page(root+'.activeElement==='+q(dot(i))),name);
+    assert.equal(await page(q(dot(i))+'.getAttribute("aria-pressed")'),'true');
+    assert.match(await text('.compaction-info'),new RegExp('第 '+i+' 次'));
+  }
   await click(dot(1));
-  assert.match(await text('.compaction-info'),/手动.*距上次 —/);
+  assert.match(await text('.compaction-info'),/手动.*释放3\.50万/);
+  assert.doesNotMatch(await text('.compaction-info'),/距上次 —|前后上报已配对/);
   await key('Escape',27);
   assert(!await visible('.panel'));
   assert.equal(await page(root+'.activeElement?.id'),'pt-context-ring');
-  ok('pointer hover and click, keyboard zero vs missing, classification, focus retention and Escape');
+  ok('hover previews restore the pinned report, arrows/Home/End move focus, zero differs from a gap and Escape returns to the ring');
 
   await page(app+'.querySelector(".well").style.removeProperty("zoom")');
   await resize(1080,750);
@@ -159,8 +186,30 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
 
   await click('.entry');
   await click.settings();
-  for (const name of ['context','speed','usage','modelCache','localStats']) await toggle(name);
   await toggle('compaction');
+  await alerts();
+  assert(await visible('[name="compactAlert"]'));
+  assert(await page(q('[name="compactAlert"]')+'.checked'));
+  await click.reopen();
+  const contextOnly=async(tokens,paired=true)=>{
+    const p=await state();
+    const data={...main,paired,context:{...main.context,tokens,percent:Math.round(tokens/10)/100}};
+    assert(!p.settings.compaction && p.settings.context && p.settings.compactAlert);
+    assert(await widget.update(p.id,data,p.settings,p.epoch));
+    await paint();
+  };
+  await contextOnly(51000);
+  await contextOnly(59999);
+  assert(!await visible('.compaction-notice'),'rounded percentages must not alert prematurely');
+  await contextOnly(63000,false);
+  assert(!await visible('.compaction-notice'),'unpaired snapshots cannot raise context alerts');
+  await contextOnly(60000);
+  assert(await visible('.compaction-notice'));
+  assert.match(await text('.compaction-notice'),/自定义提醒值 60%/);
+  assert(!await visible('.pt-compact-pill'));
+  ok('the paired context ring alerts at the exact threshold with compression history disabled');
+  await click.settings();
+  for (const name of ['context','speed','usage','modelCache','localStats']) await toggle(name);
   const off=await state();
   assert(!off.active && !off.id);
   await alerts();
@@ -181,8 +230,9 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await push(93);
   await expand();
   assert(!await visible('.detail-nav'));
+  assert(!await visible('.pt-ctx-tabs'));
   assert(await visible('.compaction-details') && !await visible('.compaction-notice'));
-  assert(!await visible('#pt-speed') && !await visible('.numbers'));
+  assert(!await visible('#pt-speed') && !await visible('.pt-step-cache'));
   await click.settings();
   await toggle('enabled');
   assert(!(await state()).active);

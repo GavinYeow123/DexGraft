@@ -138,20 +138,21 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     for (const type of ['mousePressed','mouseReleased'])
       await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
   }
-  async function checkQuiet(selector,point,words) {
+  async function checkPreview(selector,point,words) {
     const b=q(selector);
-    const quiet=async()=>assert(await page(`(()=>{
+    const preview=async()=>assert(await page(`(()=>{
       const b=${b}, r=b.getRootNode();
       return !b.title && !b.querySelector('[title],svg title') &&
-        !r.querySelector('.ring-hint:popover-open') && r.querySelector('.panel').hidden;
-    })()`),selector+' must not show a tooltip or open details');
+        (b.matches('.entry') ? /42%.*4.20万.*10.00万.*剩余 5.80万[\\s\\S]*87.4%/.test(r.querySelector('.ring-hint:popover-open')?.textContent):
+          !r.querySelector('.ring-hint:popover-open')) && r.querySelector('.panel').hidden;
+    })()`),selector+' hover/focus preview without opening the panel');
     await move(point);
     assert(await page(b+'.matches(":hover")'));
-    await quiet();
+    await preview();
     await page(b+'.focus()');
     await delay(280);
     assert(await page(root+'.activeElement==='+b));
-    await quiet();
+    await preview();
     const description=await page(`[${b}.getAttribute('aria-label'),${b}.getAttribute('aria-description')].join(' ')`);
     for (const word of words) assert(description.includes(word),description);
   }
@@ -166,7 +167,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
 
     for (const [percent,tokens,expected] of [
       [42.56,42560,'42.6%'],[42.5,42500,'42.5%'],[100,100000,'100%'],[0,1,'<0.1%'],[0,0,'0%'],
-      [101,101000,null],[null,10,null],[null,null,null],[42,42000,'42%']
+      [101,101000,'101%'],[null,10,null],[null,null,null],[42,42000,'42%']
     ]) {
       const context=tokens===null?null:{...main.context,percent,tokens,capacity:percent===null?null:main.context.capacity};
       assert(await widget.update(ids[0],{...main,context},settings));
@@ -183,7 +184,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert.deepEqual(scaled.hits,[true,true,true]);
     assert(Math.abs(scaled.diameter-30.8)<0.1 && Math.abs(scaled.centered)<1);
     assert(scaled.beside && scaled.percent==='42%' && scaled.clear,JSON.stringify(scaled));
-    await checkQuiet('.entry',scaled.labelPoint,['上下文','42%','42,000','100,000']);
+    await checkPreview('.entry',scaled.labelPoint,['上下文','42%','42,000','100,000']);
     await clickPoint(scaled.labelPoint);
     await delay(120);
     const opened=await measure();
@@ -194,12 +195,12 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await clickControl.reopen();
     await clickControl('.entry');
     assert(await page(root+'.querySelector(".panel").hidden'));
-    ok('110% zoom and 2x rendering: quiet percentage hover and focus, click the number, settings, return, close');
+    ok('110% zoom and 2x rendering: percentage hover and focus preview, click the number, settings, return, close');
     const speedRect=await inspectSpeed();
     assert.deepEqual(speedRect.hits,[true,true,true]);
     assert(speedRect.gap>0 && speedRect.gap<5 && speedRect.clear && !speedRect.compact);
     assert.equal(speedRect.label,'30.0 tok/s');
-    await checkQuiet('#pt-speed',speedRect,['上轮均速','900','30 秒','325 毫秒','model-b','推理','工具','等待']);
+    await checkPreview('#pt-speed',speedRect,['上轮均速','900','30 秒','325 毫秒','model-b','推理','工具','等待']);
     await clickControl('#pt-speed');
     assert.equal(await page(q('.speed-details')+'.checkVisibility()'),true);
     assert.equal(await page(root+'.querySelectorAll(".speed-graph button").length'),0);
@@ -225,7 +226,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert.deepEqual(liveRect.hits,[true,true,true]);
     assert.equal(liveRect.label,'≈55.0 tok/s');
     await move({x:20,y:20});
-    await checkQuiet('#pt-speed',liveRect,['本轮动态均速（估）','12 次响应','等待','工具']);
+    await checkPreview('#pt-speed',liveRect,['本轮动态均速（估）','12 次响应','等待','工具']);
     await clickControl('#pt-speed');
     assert.equal(await page(root+'.querySelectorAll(".turn-chart button").length'),12);
     assert.equal(await page(root+'.querySelectorAll(".speed-graph button").length'),0);
@@ -302,7 +303,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await resize(1320,440);
     console.log('NORMAL '+JSON.stringify(await measure()));
     const {ringPoint}=await measure();
-    await checkQuiet('.entry',ringPoint,['上下文','42%','42,000','100,000']);
+    await checkPreview('.entry',ringPoint,['上下文','42%','42,000','100,000']);
     await clickPoint(ringPoint);
     await delay(120);
     const open=await measure();
@@ -320,7 +321,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await delay(150);
     await widget.updateSidebar(rows,settings);
     checkRows(await measure());
-    ok('quiet ring hover, click to open, drawer, window resizing and fixed-height scrolling');
+    ok('ring preview, click to open, breakdown, window resizing and fixed-height scrolling');
 
     const mode=app+'.querySelector(".approve")';
     await page(mode+'.querySelector("span").textContent="Vollzugriff"');

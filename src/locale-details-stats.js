@@ -1,6 +1,11 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    // Context usage card
+    "缓存与消耗": "Cache & usage",
+    "本次总计": "Latest total",
+    "本轮总计": "Turn total",
+    "本次缓存命中 ": "Latest cache hit rate ",
     // insights-ui.js
     "第 {0} 次响应": "Response {0}",
     "本轮第 {0} 次响应": "This turn, response {0}",

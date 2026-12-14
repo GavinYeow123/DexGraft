@@ -94,17 +94,26 @@ export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledge
   const {responses}=ledger.analysis, pricing=metadata(book);
   if (settings.usage) {
     const scope=['last','turn'].includes(settings.scope)?settings.scope:'thread';
-    const u=snapshot[scope], rec=ledger.record;
-    if (u) {
-      const selected=scope==='thread'?responses:ledger.facts.timeline.requests
-        .map(x=>x.record).filter(r=>rec && r.turn===rec.id && (scope==='turn'||r.response===rec.response)
-          && !r.conflict && r.usage);
-      const cost=quote(selected,book);
+    // Keep the persisted default for older adapters. The popover can also
+    // switch scopes locally, without a new scan or a preferences write.
+    const rec=ledger.record, costs={};
+    // A last-response quote can use the verified ID directly. Never bill a
+    // retracted checkpoint, a conflicted duplicate or an unplaced record.
+    const latest=rec && ledger.facts?.byResponse.get(rec.id+'/'+rec.response);
+    function price(key,selected) {
+      if (!snapshot[key]) return;
       const covered=selected.reduce((n,r)=>n+r.usage.total,0);
-      pricing.scope=scope;
-      pricing.partial=covered!==u.total;
-      pricing.cost=cost;
+      costs[key]={cost:quote(selected,book),partial:covered!==snapshot[key].total};
     }
+    price('thread',responses);
+    price('last',latest?.at && latest.usage && !latest.conflict && !ledger.facts.checkpoints.has(latest.response)?[latest]:[]);
+    if (scope==='turn' && snapshot.turn) {
+      const current=ledger.facts.timeline.requests.map(x=>x.record)
+        .filter(r=>rec && r.turn===rec.id && !r.conflict && r.usage);
+      price('turn',current);
+    }
+    if (costs[scope]) Object.assign(pricing,{scope,...costs[scope]});
+    pricing.contextCosts=costs;
     // The trend is scoped to verified completed turns only. Point identity
     // separates even simultaneous turns. Never mutate the unpriced ledger.
     if (settings.speed && snapshot.insights?.trend?.length && ledger.analysis.trendRows) {
@@ -119,10 +128,7 @@ export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledge
     // The speed popover always shows the primary thread. A response/turn
     // selection affects only the context popover. Reuse the default quote.
     if (settings.speed && snapshot.thread) {
-      const useScope=pricing.scope==='thread';
-      const amount=useScope?pricing.cost:quote(responses,book);
-      const missing=useScope?pricing.partial:
-        responses.reduce((n,r)=>n+r.usage.total,0)!==snapshot.thread.total;
+      const {cost:amount,partial:missing}=costs.thread;
       const h=ledger.analysis.insights;
       pricing.threadCost=amount;
       pricing.threadPartial=!!(missing || !amount.count || amount.count!==amount.priced ||

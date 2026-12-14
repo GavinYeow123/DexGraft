@@ -2,7 +2,7 @@ import { open, readdir, lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { Compactions } from './compaction.mjs';
+import { Compactions, usagePercent } from './compaction.mjs';
 import { summarize } from './local-stats.mjs';
 import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
 import { ModelCache } from './model-cache.mjs';
@@ -13,7 +13,6 @@ export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const safeKey = x => typeof x === 'string' && /^[\w.:-]{1,100}$/.test(x) ? x : null;
 const count = x => Number.isSafeInteger(x) && x >= 0 ? x : null;
 const time = x => typeof x === 'string' && Number.isFinite(Date.parse(x)) ? new Date(x).toISOString() : null;
-const pct = (n,d) => n != null && d > 0 ? Math.round(10000*n/d)/100 : null;
 const totals = ['input','cached','output','reasoning','total','write'];
 const same = (a,b) => !!a && !!b && totals.every(k=>a[k]===b[k]);
 
@@ -25,7 +24,7 @@ export function usage(raw) {
   if ([input,output,total].includes(null) || cached>input || reasoning>output ||
       total!==input+output) return null; // includes synthetic fill/estimate records
   return {input,cached,write,nonCached:cached==null?null:input-cached,output,reasoning,total,
-          hitPct:pct(cached,input)};
+          hitPct:usagePercent(cached,input,{rounded:true})};
 }
 
 const historySize=12;
@@ -646,7 +645,7 @@ export class Ledger {
     // Spending-only events lack the reasoning marker in this build.
     this.context=single && single.total>0 && (!this.record || paired) &&
       !(this.record && typeof p.info.last_usage_includes_reasoning!=='boolean')
-      ? {at,tokens:single.total,capacity:capacity||null,percent:pct(single.total,capacity),
+      ? {at,tokens:single.total,capacity:capacity||null,percent:usagePercent(single.total,capacity,{rounded:true}),
          quality:exact?'paired':paired?'last-only':'reported-only'} : null;
     this.pairedWith=paired?this.record:null;
     if (this.composition) this.reportParts=paired && this.context?this.composition.view(this.context.tokens):null;
@@ -745,8 +744,7 @@ export class Ledger {
       ...(this.models?{modelCache:cache}:{}),
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
       ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
-      ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,
-        context && rec && this.pairedWith===rec && current && !this.needsResponse)}:{}),
+      ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),
       recentResponses:this.recentResponses.slice(),
       windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
     };

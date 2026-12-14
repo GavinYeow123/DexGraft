@@ -40,6 +40,10 @@ const pick=s=>ID.exec(s||'')?.[1]?.toLowerCase()||null;
 const pinKey='data-above-composer-conversation-id', sideKey='data-app-action-sidebar-thread-id';
 const pin='['+pinKey+']', composer='[data-codex-composer-root]', footer='[data-thread-scroll-footer]';
 const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
+const short=n=>uiLocale==='en'?compactEnglish(n):!Number.isSafeInteger(n)?'—':
+	n>=1e8?(n/1e8).toFixed(2)+'亿':n>=10000?(n/10000).toFixed(2)+'万':fmt(n);
+const contextPercent=n=>!Number.isFinite(n)?'—':n>0 && n<.05?'<0.1%':Number(n.toFixed(1))+'%';
+const occupancy=ctx=>ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens)?100*ctx.tokens/ctx.capacity:ctx?.percent;
 // Choose grammatical number from the raw count before localization or abbreviation.
 const tokenUnit=n=>uiLocale==='en'?(Math.abs(n)===1?'token':'tokens'):'Token';
 const tokenCount=(n,format=fmt)=>format(n)+' '+tokenUnit(n);
@@ -211,17 +215,7 @@ const speedDetails=element(content,'div','speed-details');
 const meter=element(content,'div','meter');
 const contextFill=element(meter,'div');
 const remaining=element(content,'div','context-remaining');
-const tableWrap=element(content,'div','table-scroll');
-const grid=element(tableWrap,'div','numbers');
-grid.setAttribute('role','table');
-grid.setAttribute('aria-label',tr('Token 用量'));
-const trend=element(content,'div','trend');
 const hint=element(content,'p','hint');
-const usageFold=element(content,'details','pt-fold pt-usage');
-const usageTitle=element(usageFold,'summary','pt-fold-title');
-element(usageTitle,'strong',null,tr('用量明细'));
-const usageScope=element(usageTitle,'span');
-usageFold.append(tableWrap,trend);
 panel.addEventListener('toggle',e=>{
 	if (e.target.tagName==='DETAILS' && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 },true);
@@ -530,7 +524,7 @@ function placePopup(popup) {
 	const zoom=popup.currentCSSZoom || 1, above=rect.top-16, below=height-rect.bottom-16;
 	const up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below;
 	const compact=popup===panel && panel.dataset.compact==='true';
-	const maxW=popup===hover?310:compact?(view==='quota'?296:view==='speed'?320:332):design?656:604;
+	const maxW=popup===hover?310:compact?(view==='quota'?296:view==='speed'?320:340):design?656:604;
 	popup.style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
 	const maxH=popup===panel && design?784:popup===panel && !editing && view==='stats'?720:
 		popup===panel && !editing && view==='speed'?680:540;
@@ -543,6 +537,7 @@ function placePopup(popup) {
 }
 function hideHover() {
 	hovered=null;
+	hover.textContent='';
 	clearTimeout(hoverDelay);
 	if (hover.matches(':popover-open')) hover.hidePopover();
 }
@@ -620,7 +615,7 @@ if ('includeAgents' in options.defaults) option('includeAgents',tr('包含子智
 option('usage',tr('Token 与缓存'));
 option('quota',tr('额度窗口'));
 if ('quotaHistory' in options.defaults) option('quotaHistory',tr('额度页汇总本机同周期记录'));
-option('scope',tr('用量范围'),{all:tr('全部'),last:tr('最近响应'),turn:tr('本轮'),thread:tr('会话')});
+option('scope',tr('默认用量视角'),{all:tr('自动（优先本次）'),last:tr('本次'),turn:tr('本轮'),thread:tr('会话')});
 option('sidebar',tr('侧栏悬停显示模型与档位'));
 if (modern) {
 	const values=(k,suffix)=>Object.fromEntries(options.choices[k].map(x=>[x,x+suffix]));
@@ -646,8 +641,8 @@ reset.disabled=!!options.blocked;
 function syncControls() {
 	const [,fields,help]=modules[category];
 	for (const b of categories.children) b.setAttribute('aria-pressed',String(category===b.dataset.module));
-	const compact=canCompact && prefs.compaction;
-	const missing=[canCompact && !compact && tr('上下文压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
+	const compact=canCompact && (prefs.context || prefs.compaction);
+	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
 	categoryHelp.textContent=help+(category==='alerts' && missing.length?
 		tr('如需更多提醒，请先在「功能」开启')+missing.join(tr('或'))+tr('。'):'');
 	design?.section();
@@ -758,8 +753,10 @@ for (const [i,button] of triggers.entries()) {
 		}
 	};
 }
-quotaButton.onpointerenter=quotaButton.onfocus=showHover;
-quotaButton.onpointerleave=quotaButton.onblur=hideHover;
+for (const button of [entry,quotaButton]) {
+	button.onpointerenter=button.onfocus=showHover;
+	button.onpointerleave=button.onblur=hideHover;
+}
 for (const [tab,name] of [[overviewTab,'overview'],[speedTab,'speed'],[quotaTab,'quota']]) {
 	tab.onclick=()=>{view=name; draw();};
 }
@@ -884,22 +881,29 @@ const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
-const design=typeof createPanelUI==='function' && createPanelUI.length===1?createPanelUI(usageFold):null;
+const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null;
 const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null;
 const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
-let noticeTimer, nextReset=Infinity;
+const noticeTimers=new Map();
+let nextReset=Infinity;
 function clearNotice() {
-	clearTimeout(noticeTimer);
+	for (const timer of noticeTimers.values()) clearTimeout(timer);
+	noticeTimers.clear();
 	if (notice.matches(':popover-open')) notice.hidePopover();
 	quotaNotice.textContent='';
 	compactUI?.clear();
 }
 function showNotice(node,text) {
-	clearTimeout(noticeTimer);
+	clearTimeout(noticeTimers.get(node));
 	node.textContent=text;
 	if (!notice.matches(':popover-open')) notice.showPopover();
 	placePopup(notice);
-	noticeTimer=setTimeout(clearNotice,6500);
+	noticeTimers.set(node,setTimeout(()=>{
+		noticeTimers.delete(node);
+		node.textContent='';
+		if (!notice.textContent) clearNotice();
+		else placePopup(notice);
+	},6500));
 }
 function quotaReminders(group,window,label,messages) {
 	const reset=Date.parse(window.resetsAt);
@@ -989,41 +993,6 @@ function spark(parent,values,title,percent=false) {
 	}
 	element(row,'span',null,(percent?values[0]+'%':fmt(values[0]))+' → '+(percent?values.at(-1)+'%':fmt(values.at(-1))));
 }
-function drawUsage() {
-	grid.replaceChildren();
-	trend.replaceChildren();
-	usageFold.hidden=panel.hidden || editing || view!=='overview' || !prefs.usage || !value;
-	tableWrap.hidden=usageFold.hidden;
-	usageScope.textContent=({all:tr('响应 · 本轮 · 会话'),last:tr('最近响应'),turn:tr('本轮'),thread:tr('会话')})[prefs.scope];
-	trend.hidden=true;
-	if (tableWrap.hidden) return;
-	const headers=[tr('范围'),tr('输入'),tr('缓存'),tr('未缓存'),tr('输出'),tr('其中推理'),tr('合计')];
-	function row(values,heading=false) {
-		const line=element(grid,'div');
-		line.setAttribute('role','row');
-		for (const [index,v] of values.entries()) {
-			const cell=element(line,'span',null,v);
-			cell.setAttribute('role',heading?'columnheader':index?'cell':'rowheader');
-			cell.title=v;
-			if (!heading && index) {
-				cell.dataset.caption=headers[index];
-				// The compact visual caption repeats the accessible column header.
-				cell.setAttribute('aria-label',v);
-			}
-		}
-	}
-	row(headers,true);
-	for (const [key,name] of [['last',tr('响应')],['turn',tr('本轮')],['thread',tr('会话')]]) {
-		if (prefs.scope!=='all' && prefs.scope!==key) continue;
-		const u=value[key];
-		row([name,...[u?.input,u?.cached,u?.nonCached,u?.output,u?.reasoning,u?.total].map(fmt)]);
-	}
-	const recent=value.recentResponses || [];
-	if (recent.length>1) {
-		trend.hidden=false;
-		spark(trend,recent.map(r=>r.total),tr('近 ')+recent.length+tr(' 次响应'));
-	}
-}
 const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
 const elapsed=ms=>ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(3))+tr(' 秒');
 const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
@@ -1104,9 +1073,8 @@ function draw() {
 	ring.hidden=setting;
 	meter.hidden=setting || !known || !active() || !overview;
 	const width=known?Math.max(0,Math.min(100,ctx.percent)):0;
-	const rounded=Math.round(width*10)/10;
-	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):ready && known && ctx.percent===width?
-		(!rounded && (width>0 || ctx.tokens>0)?'<0.1%':rounded+'%'):'';
+	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):
+		ready && known?contextPercent(occupancy(ctx)):'';
 	if (!percentLabel.textContent) percentLabel.hidden=true;
 	ring.style.setProperty('--fill',width+'%');
 	ring.style.setProperty('--tone',ringTone(width));
@@ -1150,13 +1118,13 @@ function draw() {
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
 	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
 	entry.setAttribute('aria-description',lines.join(tr('，')));
-	drawUsage();
+	entry.dataset.hint=ready && ctx && design?design.contextHint(ctx):title;
+	if (hovered===entry) hover.textContent=entry.dataset.hint;
 	drawQuotas();
 	if (hover.matches(':popover-open')) placePopup(hover);
 	compactUI?.render(showCompaction);
 	localUI?.render(showStats || showModels);
 	modelUI?.render(showModels);
-	if (!overview) tableWrap.hidden=trend.hidden=true;
 	hint.title=hint.textContent='';
 	if (ctx) {
 		if (!value.paired) hint.textContent=tr('上次上报的上下文与最新用量尚未配对。');

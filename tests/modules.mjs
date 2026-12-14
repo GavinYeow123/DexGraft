@@ -84,7 +84,9 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await resize(1170,810);
   ok('narrow 443px composer with six native actions, 110% zoom, 2x density and no panel overflow');
   await click('.entry');
-  assert.match(await text('.context-remaining'),/58,000.*\+800/);
+  assert.equal(await text('.context-remaining'),'剩余 5.80万 (58%)');
+  assert.equal(await page(q('.context-remaining')+'.title'),'58,000 Token');
+  assert.match(await page(q('.pt-ctx-ratio')+'.title'),/42,000.*100,000.*\+800/);
   await click.settings();
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
     ['功能','显示','提醒','维护','隐私与数据','关于与更新']);
@@ -132,9 +134,9 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).settings.priceUpdates,true);
   await module('display');
   ok('search, switch currency, turn off price updates and reset pricing preferences without losing the session');
-  assert(!await visible('[name=position]'));
+  assert(!await visible('[name=position]') && !await visible('[name=scope]'));
   await click('.pt-advanced summary');
-  assert(await visible('[name=position]'));
+  assert(await visible('[name=position]') && await visible('[name=scope]'));
   await choose('ringSize');
   await choose('palette');
   await choose('warn',false);
@@ -246,7 +248,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await move(quotaPos);
   assert.match(await text('.ring-hint'),/5 小时[\s\S]*7 天/);
   await click('#pt-quota');
-  assert(await visible('.limits') && !await visible('.numbers'));
+  assert(await visible('.limits') && !await visible('.pt-step-cache'));
   await snap('quota-030');
   await click('#pt-quota');
   await push(data);
