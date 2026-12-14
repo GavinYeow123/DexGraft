@@ -229,3 +229,58 @@ test('the detail bridge keeps bounded aligned subtotals, including gaps and zero
   await widget.update(id,data,{...defaults,localStats:false},1);
   assert(!result.pricing);
 });
+
+test('overview cache hit, input coverage and priced token share use independent weighted denominators',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {runInNewContext}=await import('node:vm');
+  const source=await readFile(new URL('../src/stats-ui.js',import.meta.url),'utf8');
+  const sum=runInNewContext(source+'\noverviewSum',{});
+  const items=[response(60,54,4,12),response(40,null,null,8)];
+  const data=priceOverview(project(items),bundled);
+  const t=sum(data.rows);
+  assert.deepEqual([t.count,t.priced,t.input,t.base,t.cached,t.rate,t.cacheCoverage],[2,1,100,60,54,90,60]);
+  assert.deepEqual([t.total,t.pricedTokens,t.tokenCoverage],[120,72,60]);
+  assert.equal(quote(items,bundled).pricedTokens,72);
+  const unknown=response(40,20,0,8,'unknown-price');
+  const mixed=sum(priceOverview(project([...items,unknown]),bundled).rows);
+  assert.deepEqual([mixed.count,mixed.priced,mixed.total,mixed.pricedTokens],[3,1,168,72]);
+  close(mixed.tokenCoverage,100*72/168);
+  close(mixed.cacheCoverage,100*100/140);
+  const unavailable=sum(priceOverview(project([unknown]),bundled).rows);
+  assert.deepEqual([unavailable.usd,unavailable.pricedTokens,unavailable.tokenCoverage],[null,0,0]);
+  const zero=sum(priceOverview(project([response(0,null,null,0)]),bundled).rows);
+  assert.deepEqual([zero.usd,zero.rate,zero.cacheCoverage,zero.tokenCoverage],[0,null,null,null]);
+  const noCache=sum(priceOverview(project([response(40,null,null,8)]),bundled).rows);
+  assert.deepEqual([noCache.rate,noCache.cacheCoverage,noCache.tokenCoverage],[null,0,0]);
+  const row=data.rows[0];
+  const old={...row,cost:{...row.cost,pricedTokens:null}};
+  assert.equal(sum([old,row]).tokenCoverage,null);
+  assert.equal(sum([row,{...row,total:null}]).tokenCoverage,null);
+  assert.equal(sum([{...row,cost:{...row.cost,pricedTokens:121}}]).tokenCoverage,null);
+  assert.equal(sum([row,{...row,input:null}]).cacheCoverage,null);
+  assert.equal(sum([row,{...row,cost:null}]).tokenCoverage,null);
+  for (const extra of [{cached:null},{cached:99},{base:101},{cached:0,base:null}]) {
+    const partial=sum([row,{...row,...extra}]);
+    assert.deepEqual([partial.cacheCoverage,partial.rate],[30,90]);
+  }
+  assert.equal(sum([{...row,cost:{...row.cost,priced:0}}]).tokenCoverage,null);
+});
+
+test('only counts cross the overview bridge and an unavailable priced numerator stays unknown',async()=>{
+  const widget=new IsolatedWidget(null);
+  let data;
+  widget.evaluate=s=>{data=JSON.parse('['+s.split('(').at(-1).slice(0,-1)+']')[1];return true;};
+  const report=priceOverview(project([response(60,54,4,12),response(40,null,null,8)]),bundled);
+  Object.assign(report.rows[0],{root:'PRIVATE',owner:'PRIVATE',agent:'PRIVATE'});
+  await widget.overview(1,report,2);
+  const row=data.rows[0];
+  assert.deepEqual([data.activeCount,row.activeModel,row.activeEffort,row.activePair,row.cost.pricedTokens],[1,1,1,1,72]);
+  assert.doesNotMatch(JSON.stringify(data),/PRIVATE|root|owner|bands/);
+  report.activeCount=-1;
+  Object.assign(report.rows[0],{activeModel:'PRIVATE',activeEffort:1.5,activePair:0.1});
+  report.rows[0].cost.pricedTokens='PRIVATE';
+  await widget.overview(1,report,2);
+  const invalid=data.rows[0];
+  assert.deepEqual([data.activeCount,invalid.activeModel,invalid.activeEffort,invalid.activePair,invalid.cost.pricedTokens],
+    [null,null,null,null,null]);
+});

@@ -220,12 +220,24 @@ async function checkAgentScope(widget,request,epoch,now) {
   if(request.scope==='device') assert.match(await text('.hub-note'),/4 份系统辅助/);
   else {
     assert.match(await text('.hub-agent-main'),/当前会话/);
+    const detail=currentOverview({responses},now,book.threshold,request);
+    const state=agentIndex=>widget.overview(request.ticket,{...priceOverview(detail,book),agentIndex},epoch);
+    await state({state:'available',known:3});
+    await page(panel+'.querySelector("[data-opt=verify-tree]").click()');
+    assert.equal((await widget.pulse()).agentIndexTicket,0);
+    await clickControl('[data-opt=verify-tree]');
+    const check=await widget.pulse();
+    assert(check.agentIndexTicket>0);
+    assert(await widget.agentIndexActive(check.generation,epoch,request.ticket,check.agentIndexTicket));
+    await state({state:'verified',known:3,matched:2,nested:1,archived:1});
+    assert.match(await text('.hub-index'),/2\/3.*嵌套 1.*归档 1/);
     assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'agent split fits narrow view');
     await page(panel+'.querySelector(".hub-agent-details").click()');
     assert.equal((await widget.pulse()).overview.ticket,request.ticket);
     await clickControl('.hub-agent-details');
     const p=await widget.pulse();
     assert(p.statsQuery && !p.overview && !p.contextTicket);
+    assert(!await widget.agentIndexActive(check.generation,epoch,request.ticket,check.agentIndexTicket));
     const ledger=sampleLog(p.id);
     const snapshot=ledger.view(p.statsQuery);
     const analysis={...ledger.analysis,agentStatus:'ready',responses:[...ledger.analysis.responses,
@@ -331,7 +343,9 @@ async function checkHeatMap(widget,{overview,epoch}) {
   const focus=opt=>page(panel+'.querySelector("[data-opt='+opt+']").focus()');
   const active=()=>page(panel+'.activeElement?.dataset.opt');
   await refresh();
+  assert(await page(panel+'.querySelector(".hub-cell[data-sample=missing]")!==null'));
   await clickControl('[data-opt=metric-output]');
+  assert(await page(panel+'.querySelector(".hub-cell[data-sample=zero]")!==null'));
   assert.equal(await page(panel+'.querySelectorAll(".hub-cell:not([data-level=\\\"0\\\"])").length'),0,
     'real responses with zero output stay at level zero');
   await clickControl('[data-opt=metric-total]');
@@ -340,7 +354,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
   assert(await page('window.ptOriginalGrid==='+panel+'.querySelector(".hub-grid")'),'clock-only refresh keeps the grid');
   await page('delete window.ptOriginalGrid');
   const rates=structuredClone(reports[0]);
-  rates.rows.forEach((r,i)=>Object.assign(r,{base:100,cached:78+2*i}));
+  rates.rows.forEach((r,i)=>Object.assign(r,{input:100,total:100,base:100,cached:78+2*i}));
   assert(await widget.overview(overview.ticket,rates,epoch));
   assert(await page(`(()=>{
     const spark=${panel}.querySelector('.hub-card:nth-child(3) .hub-spark');

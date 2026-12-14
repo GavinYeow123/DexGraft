@@ -175,6 +175,73 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(await cards(),['2','420','90%']);
           await click('.hub-link');
           assert.deepEqual(await cards(),['3','530','80%']);
+          const overview={...sample,activeCount:2,files:38,rows:[
+            {day:'2026-12-12',hour:19,model:'alpha',effort:'high',count:2,input:60,cached:54,base:60,output:20,total:80,
+              activeModel:1,activeEffort:1,activePair:1,cost:{count:2,priced:2,pricedTokens:80,usd:.6,cacheDeltaUSD:.03}},
+            {day:'2026-12-13',hour:10,model:'beta',effort:'low',count:1,input:40,cached:null,base:null,output:5,total:45,
+              agent:true,activeModel:1,activeEffort:1,activePair:1,cost:{count:1,priced:0,pricedTokens:0,usd:null}}],
+            pricing:{fx:7,rates:[]}};
+          if(width===1180){
+            const rows=[];
+            const models=['gpt-alpha','gpt-beta','gpt-mini'];
+            for(let d=0;d<7;d++)for(let h=8;h<=21;h++){
+              if((d+h)%7===0)continue;
+              const k=(h+3*d)%5, count=1+(d*h)%12, input=(11000+1270*k)*count;
+              const output=(300+100*d)*count, total=input+output;
+              const cached=Math.floor(input*(.5+.1*k)),agent=(d+h)%4===0;
+              const day='2026-12-'+String(7+d).padStart(2,'0');
+              rows.push({day,hour:h,model:models[(d+h)%3],effort:k>=2?'high':'medium',agent,
+                count,input,cached,base:input,output,total,cost:{count,priced:count,pricedTokens:total,
+                  usd:(input-cached*.9+output*4)/1e6,cacheDeltaUSD:cached*.9/1e6}});
+            }
+            const demo={...sample,files:46,activeCount:12,agentCount:7,rows,pricing:overview.pricing};
+            assert(await widget.overview(first.overview.ticket,demo,first.epoch));
+            await click('[data-opt=metric-total]');
+            await page(q('.panel')+'.scrollTop=0');
+            await snap('overview-heatmap');
+            await click('[data-opt=breakdown]');
+            await click('[data-opt=mix-model]');
+            await page(q('.panel')+'.scrollTop=0');
+            await snap('overview-daily');
+            await click('[data-opt=mix-agent]');
+            await click('[data-opt=heatmap]');
+          }
+          const apply=()=>widget.overview(first.overview.ticket,overview,first.epoch);
+          assert(await apply());
+          const read=selector=>page(q(selector)+'.innerText');
+          assert.match(await read('.hub-time'),/活跃主对话 2/);
+          assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
+          assert.match(await read('.hub-cards'),/输入覆盖 60%/);
+          assert.match(await read('.hub-cards'),/Token 覆盖 64%/);
+          assert.match(await read('.hub-cards'),/缓存估算价差/);
+          await click('[data-opt=model-alpha]');
+          assert.match(await read('.hub-time'),/活跃主对话 1/);
+          assert.doesNotMatch(await read('.hub-cards'),/输入覆盖|Token 覆盖/);
+          await click('[data-opt=model-alpha]');
+          await click('[data-opt=metric-total]');
+          await click('[data-opt=breakdown]');
+          assert(!await visible('.hub-grid'));
+          assert.match(await read('.hub-mix'),/64%[\s\S]*36%/);
+          assert.deepEqual(await page('[...'+root+'.querySelectorAll(".hub-parts [data-value]")].map(n=>+n.dataset.value)'),[54,6,40,25]);
+          await click('[data-opt=mix-model]');
+          assert.match(await read('.hub-mix'),/alpha[\s\S]*beta/);
+          await click('[data-opt=mix-effort]');
+          assert.match(await read('.hub-mix'),/high[\s\S]*low/);
+          await click('[data-opt=metric-usd]');
+          assert.match(await read('.hub-mix'),/未计价/);
+          await click('[data-opt=metric-total]');
+          await click('[data-opt=mix-agent]');
+          await page(q('[data-opt=mix-day]')+'.focus()');
+          await key('End',35);
+          await key('Enter',13);
+          assert.match(await read('.hub-mix'),/100%/);
+          assert.equal(await page(q('[data-opt=mix-day]')+'.value'),'2026-12-13');
+          assert(await apply());
+          assert.equal(await page(q('[data-opt=mix-day]')+'.value'),'2026-12-13');
+          await check(null,'.hub-mix');
+          await click('[data-opt=heatmap]');
+          assert(await visible('.hub-grid'));
+          assert.equal((await widget.pulse()).overview.ticket,first.overview.ticket);
           await click('.hub-stats');
           assert.equal((await widget.pulse()).overview,null);
           assert(!await send(),'no late overview after switching views');
@@ -321,6 +388,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.deepEqual(await amounts(),['42%',amount,hit]);
       assert(await selected(scope==='all'?'last':scope));
       assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),config.compactAlert?'85%':settings.warn+'%');
+      assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
+      assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
       assert.equal(await visible('.ctx-switch [data-scope=turn]'),scope==='turn');
       if (scope==='turn') assert(!await visible('.pt-api-cost'),'missing turn estimate must not use a different scope');
@@ -350,7 +419,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await widget.remove());
     }
     ok('selected usage scope, consistent estimates and totals, missing and zero cache rates, trend gaps and Escape focus');
-    const enriched={...sample,composition:{user:7000,assistant:9000,results:15000,tools:2000,
+    const enriched={...sample,context:{...sample.context,delta:8420,quality:'paired'},composition:{user:7000,assistant:9000,results:15000,tools:2000,
       system:3200,skills:500,rules:300,plugins:300,mcp:200,other:1000,agents:1500,reasoning:2000},children:{omitted:0,rows:[
       {name:'layout',model:'demo-one',tokens:48000,capacity:96000,total:98000,state:'completed'},
       {name:'checks',model:'demo-two',effort:'xhigh',tokens:16000,capacity:128000,total:63000,state:'started'}]}};
@@ -363,6 +432,21 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const active=await widget.pulse();
     assert(active.contextTicket>0);
     assert(await visible('.ctx-estimate'));
+    const delta='.pt-ctx-hero .context-remaining + .pt-ctx-delta';
+    assert(await visible(delta));
+    assert.equal(await page(q(delta)+'.textContent'),'较上次 +8,420');
+    assert.match(await page(q(delta)+'.title'),/占用/);
+    assert(!await visible('.ctx-explain'));
+    await snap('context-delta');
+    for(const [n,paired,quality,expected] of [[0,true,'paired','较上次 0'],[-84,true,'paired','较上次 -84'],
+      [8420,false,'paired',''],[8420,true,'last-only',''],[null,true,'paired','']]){
+      const context={...enriched.context,delta:n,quality};
+      assert(await widget.update(id,{...enriched,paired,context},settings,before.epoch));
+      assert.equal(await visible(delta),!!expected);
+      assert.equal(await page(q(delta)+'.textContent'),expected);
+    }
+    assert(await widget.update(id,enriched,settings,before.epoch));
+    ok('paired context changes display their sign, retain exact zero and hide when the pairing breaks');
     assert.equal(await page(q('.ctx-name')+'.textContent'),'checks');
     assert.equal(await page(q('.ctx-percent')+'.textContent'),'12.5%');
     assert.equal(await page(q('.ctx-model')+'.textContent'),'demo-two');
@@ -442,7 +526,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await visible('.ctx-pending') && !await visible('.pt-step-cache'));
     assert(await update({context:null,compaction:checkpoint,paired:false,asOf:new Date(Date.parse(main.asOf)+1000).toISOString()}));
     assert(await visible('.ctx-pending') && await visible('.pt-step-cache'));
-    for (const field of ['.context-summary','.context-remaining','.pt-ctx-ratio'])
+    for (const field of ['.context-summary','.context-remaining','.pt-ctx-ratio','.pt-ctx-delta'])
       assert.equal(await page(q(field)+'.title'),'');
     assert.equal(await page(q('.pt-ctx-bar')+'.getAttribute("aria-label")'),null);
     assert(await widget.update(id,enriched,settings,before.epoch));

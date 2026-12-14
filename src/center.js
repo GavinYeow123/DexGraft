@@ -21,7 +21,28 @@ function createCenter() {
   let page='', origin='', previous='overview', source=startSource(), serial=0, requested=0, scan=0, report, binding=-1;
   const preferred=()=>extended && options.choices.overviewPeriod?.includes(prefs.overviewPeriod)?prefs.overviewPeriod:'7';
   let model='',effort='',metric='total',period=preferred(),from='',to='',draft=[];
-  let priceTimer;
+  let priceTimer,breakdown=false,mixBy='agent',mixDay='',indexTicket=0,indexSerial=0;
+  function indexRequest(){
+    const req=request();
+    return req?.scope==='thread' && req.includeAgents && id && !document.hidden?indexTicket:0;
+  }
+  function verifyIndex(parent){
+    const s=report?.agentIndex;
+    if(!s || !policy.history || !prefs.includeAgents || source!=='thread' || !id)return;
+    const line=element(parent,'div','hub-copy hub-index');
+    if(s.state==='available'){
+      const check=btn(line,'hub-link',tr('核对已知子智能体'),()=>{
+        if(!check.isConnected || !check.checkVisibility() || !request() || document.hidden)return;
+        indexTicket=++indexSerial;
+        check.disabled=true;
+        notifyRunner();
+      });
+      check.dataset.opt='verify-tree';
+    }else line.textContent=s.state==='verified'?
+      [tr`官方索引匹配 ${fmt(s.matched)}/${fmt(s.known)}`,s.nested?tr`嵌套 ${fmt(s.nested)}`:'',
+        s.archived?tr`归档 ${fmt(s.archived)}`:''].filter(Boolean).join(' · '):
+      s.state==='pending'?tr('正在核对索引…'):tr('索引不可用，沿用本机统计');
+  }
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
   let compareOrigin;
   let modelMetric='total',opener,homeScroll=0,tariffScroll=0,drill,heatKey;
@@ -124,7 +145,7 @@ function createCenter() {
   const search=settings.querySelector('.pt-search input');
   function reset() {
     if (!page) return;
-    modelMetric='total';
+    modelMetric='total';breakdown=false;mixBy='agent';mixDay='';indexTicket=0;
     clearTimeout(priceTimer);
     exports.close();
     homeScroll=tariffScroll=scan=0;
@@ -184,6 +205,7 @@ function createCenter() {
     if(!policy.reviewed) next='settings';
     if (page===next) {panel.scrollTop=0;return;}
     if (page==='home') {
+      indexTicket=0;
       homeScroll=panel.scrollTop;
       tariffScroll=home.querySelector('.hub-tariffs')?.scrollTop||0;
       clearTimeout(priceTimer);
@@ -198,6 +220,8 @@ function createCenter() {
     (focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus({preventScroll:true});
   }
   function load(clear=true,rescan=true,refresh=false) {
+    indexTicket=0;
+    if(!refresh)mixDay='';
     if(clear) { model=effort='';drill=undefined; }
     requested=++serial;binding=epoch;
     if(rescan) {scan=requested;reprice=0;force=refresh;}
@@ -232,8 +256,9 @@ function createCenter() {
     };
     if(edge(a.start)!==edge(b.start) || edge(a.end-1)!==edge(b.end-1)) return false;
     for(const key of Object.keys({...a,...b})) {
-      if(!['rows','at','start','end','pricing'].includes(key) && a[key]!==b[key]) return false;
+      if(!['rows','at','start','end','pricing','agentIndex'].includes(key) && a[key]!==b[key]) return false;
     }
+    if(JSON.stringify(a.agentIndex)!==JSON.stringify(b.agentIndex))return false;
     if(JSON.stringify(a.pricing)!==JSON.stringify(b.pricing)) return false;
     const equal=(l,r)=>l===r || !!(l && r && Object.keys(l).length===Object.keys(r).length &&
       Object.keys(l).every(k=>k==='cost'?equal(l[k],r[k]):l[k]===r[k]));
@@ -396,7 +421,10 @@ function createCenter() {
       const big=element(card,'strong','hub-number',main);
       big.title=key==='rate'?percentage(t.rate):fmt(t[key]);
       element(card,'div','hub-copy',sub);
-      element(card,'div','hub-copy',more);
+      if(key==='rate' && t.cacheCoverage!=null && t.cacheCoverage<100){
+        const label=element(card,'div','hub-copy hub-coverage',tr`输入覆盖 ${percentage(t.cacheCoverage)}`);
+        label.title=more;
+      }else element(card,'div','hub-copy',more);
       chart(card,buckets,key);
     }
     if (report.pricing) {
@@ -407,9 +435,11 @@ function createCenter() {
       const amount=element(card,'strong','hub-number',priceText(t.usd,report.pricing));
       amount.title=priceText(t.usd,report.pricing,true)+tr(' · OpenAI 标准价，不代表实际扣费');
       element(card,'div','hub-copy',t.priced?priceCoverage(t)+(t.priced<t.count?tr(' · 部分'):''):tr('暂无可计价响应'));
+      if(t.tokenCoverage!=null && t.tokenCoverage<100)
+        element(card,'div','hub-copy hub-coverage',tr`Token 覆盖 ${percentage(t.tokenCoverage)}`);
       const saving=priceText(t.cacheDeltaUSD,report.pricing);
       if(t.cacheDeltaUSD>0 && saving!=='—') {
-        const line=element(card,'div','hub-copy hub-saving',tr`缓存省下 ${saving}`);
+        const line=element(card,'div','hub-copy hub-saving',tr`缓存估算价差 ${saving}`);
         line.title=tr('仅对比已计价响应的同档普通输入价，写入费用不变。');
       }
       togglePrices(card,report.pricing);
@@ -569,17 +599,83 @@ function createCenter() {
     panel.scrollTop=0;
     home.querySelector('[data-opt=restore]')?.focus({preventScroll:true});
   }
-  function matrix(parent,{labels,slots,ticks,unit},cursor) {
+  function dailyMix(box,rows,opts){
+    const monthly=report.grain==='month';
+    const date=r=>monthly?r.day.slice(0,7):r.day;
+    const days=[...new Set(rows.map(date))].sort();
+    if(!days.includes(mixDay))mixDay='';
+    const filters=element(box,'div','hub-label hub-mix-tools');
+    pickOne(filters,tr('所选日期'),mixDay,[['',tr('整个筛选期')],...days.map(d=>[d,d])],v=>{mixDay=v;paint();},'mix-day');
+    const by=element(filters,'div','hub-tabs');
+    navigateButtons(by,tr('构成维度'));
+    for(const [k,name] of [['agent',tr('会话来源')],['model',tr('模型')],['effort',tr('推理档位')]]){
+      const b=btn(by,'',name,()=>{mixBy=k;paint();});
+      b.dataset.opt='mix-'+k;
+      b.setAttribute('aria-pressed',String(mixBy===k));
+    }
+    const selected=mixDay?rows.filter(r=>date(r)===mixDay):rows;
+    const total=sum(selected);
+    const view=element(box,'div','hub-mix');
+    const format=(t,k)=>k==='usd'?t.usd==null?tr('未计价'):priceText(t.usd,report.pricing)+(t.priced<t.count?tr(' · 部分'):''):
+      k==='count'?fmt(t.count):short(t[k]);
+    const items=new Map();
+    for(const r of selected){
+      const key=mixBy==='agent'?(r.agent?tr('子智能体'):tr('主会话')):r[mixBy]||tr('未知');
+      if(!items.has(key))items.set(key,[]);
+      items.get(key).push(r);
+    }
+    const groups=[...items].map(([label,records])=>[label,sum(records)]);
+    groups.sort((a,b)=>(b[1][metric]??-1)-(a[1][metric]??-1));
+    for(const [label,t] of groups){
+      const item=element(view,'div','hub-mix-row');
+      const portion=total[metric]>0 && t[metric]!=null?t[metric]/total[metric]*100:null;
+      const name=element(item,'span',null,label);
+      name.title=label;
+      const track=element(item,'span','hub-mix-track');
+      if(portion==null)track.dataset.missing='true';
+      else element(track,'i').style.width=portion+'%';
+      element(item,'strong',null,format(t,metric));
+      element(item,'span',null,percentage(portion));
+      item.title=Object.keys(opts).map(k=>opts[k]+' '+format(t,k)).join(' · ');
+      item.setAttribute('aria-label',label+' · '+item.title+' · '+percentage(portion));
+    }
+    if(metric==='usd' && total.priced && total.priced<total.count)
+      element(box,'div','hub-copy',tr('按已计价部分计算占比'));
+    const parts=element(box,'div','hub-parts');
+    const bar=element(parts,'div','hub-parts-bar');
+    const series=[[tr('缓存读取'),total.cached,'var(--ok)'],[tr('未缓存输入'),total.base-total.cached,'var(--blue)'],
+      [tr('缓存状态未知'),total.input-total.base,'var(--sub)'],[tr('输出'),total.output,'var(--alert)']];
+    if(total.base>total.input || total.cached>total.base || !total.total){parts.remove();return;}
+    for(const [label,n,color] of series){
+      const item=element(parts,'span',null,label+' '+short(n));
+      item.title=tokenCount(n);
+      item.style.setProperty('--part',color);
+      item.dataset.value=n;
+      const band=element(bar,'i');
+      band.style.width=n/total.total*100+'%';
+      band.style.background=color;
+    }
+  }
+  function matrix(parent,{labels,slots,ticks,unit},cursor,rows) {
     const box=element(parent,'section','hub-block');
     const title=element(box,'div','hub-label');
-    const heading=element(title,'strong',null,tr('用量热力图 · 每')+unit);
+    const heading=element(title,'div','hub-tabs');
+    navigateButtons(heading,tr('用量概览'));
+    for(const [active,key,name] of [[false,'heatmap',tr('热力图')],[true,'breakdown',report.grain==='month'?tr('每月构成'):tr('每日构成')]]){
+      const b=btn(heading,'',name,()=>{breakdown=active;paint();});
+      b.dataset.opt=key;
+      b.setAttribute('aria-pressed',String(active===breakdown));
+      if(!active)b.title=tr('用量热力图 · 每')+unit;
+    }
     const switches=element(title,'div','hub-tabs');
-    navigateButtons(switches,heading.textContent);
+    navigateButtons(switches,tr('用量热力图 · 每')+unit);
     const opts={total:tr('Token'),count:tr('响应'),output:tr('输出'),...(report.pricing?{usd:tr('费用')}:{})};
+    if(!(metric in opts))metric='total';
     for(const [k,v] of Object.entries(opts)) {
       const b=btn(switches,'',v,()=>{metric=k;paint();});
       b.setAttribute('aria-pressed',String(metric===k));b.dataset.opt='metric-'+k;
     }
+    if(breakdown)return dailyMix(box,rows,opts);
     const layout=element(box,'div','hub-heat-layout');
     if(ticks.length===7) layout.classList.add('hub-calendar');
     const grid=element(layout,'div','hub-grid');
@@ -605,7 +701,7 @@ function createCenter() {
     apply.hidden=!extended;
     apply.dataset.opt='drill';
     const hover=element(box,'div','hub-legend');
-    const hint=tr('本地时间 · 灰色表示零用量或无样本');
+    const hint=tr('本地时间 · 斜纹为未采集，空心为零');
     const tip=element(hover,'span',null,hint);
     const ramp=element(hover,'span','hub-ramp',tr('少'));
     for(const n of [0,1,2,3,4]) element(ramp,'i').dataset.level=n;
@@ -643,9 +739,11 @@ function createCenter() {
         if(cell.dataset.opt===cursor) selected=cell;
         if(!firstSample && s.count) firstSample=cell;
         cell.dataset.level=s.count?intensity(n):0;
-        const text=metric==='usd'?priceText(n,report.pricing)+' · '+priceCoverage(s):
+        cell.dataset.sample=!s.count?'missing':n==null?'unpriced':n===0?'zero':
+          metric==='usd' && s.priced<s.count?'partial':'observed';
+        const text=metric==='usd'?(n==null?tr('未计价'):priceText(n,report.pricing))+' · '+priceCoverage(s):
           metric==='total'?tokenCount(n):fmt(n)+' '+opts[metric];
-        cell.title=k+' · '+(s.count?text:tr('无样本'));
+        cell.title=k+' · '+(s.count?text:tr('未采集'));
         cell.setAttribute('aria-label',cell.title);
         if(extended && slot.inRange) {
           cell.setAttribute('aria-description',monthly?tr('按该月筛选'):tr('按该日筛选'));
@@ -705,9 +803,18 @@ function createCenter() {
     const [first,last]=bounds();
     const exact=period==='cycle'||period==='24h';
     const label=exact?first+' '+clock(report.start)+' — '+last+' '+clock(report.end-1):first===last?first:first+' — '+last;
-    const scope=extended && source==='device'?tr('  ·  本机 ')+fmt(report.files)+tr(' 个对话，跨账号汇总'):'';
-    const text=label+'  ·  '+clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新'))+scope;
+    const rows=selectedRows(report.rows);
+    const n=rows.length?(model&&effort?rows[0].activePair:model?rows[0].activeModel:
+      effort?rows[0].activeEffort:report.activeCount):report.activeCount==null?null:0;
+    const local=extended && source==='device';
+    const text=[label,clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新')),
+      local?tr('本机 · 跨账号'):'',Number.isSafeInteger(n)?tr`活跃主对话 ${fmt(n)}`:''].filter(Boolean).join('  ·  ');
     if(stamp.textContent!==text) stamp.textContent=text;
+    stamp.title=[local?tr`扫描 ${fmt(report.files)} 个主对话`:'',
+      tr('本地时间，周一开始自然周。近 7 天包含今天。周额度时段仅作对照，官方按 UTC 日统计。')].filter(Boolean).join(' · ');
+  }
+  function selectedRows(all){
+    return all.filter(r=>(!model||(r.model||'?')===model)&&(!effort||(r.effort||'?')===effort));
   }
   function paint(delivery=false){
     clearTimeout(priceTimer);
@@ -764,7 +871,8 @@ function createCenter() {
       updateTime();
     }
     if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
-    const rows=all.filter(r=>(!model||(r.model||'?')===model)&&(!effort||(r.effort||'?')===effort));
+    const rows=selectedRows(all);
+    verifyIndex(home);
     let snapshot=null;
     if(report===undefined) status(tr('正在汇总本地用量…'),extended?tr('仅在本机缓存用量记录，不保存对话正文。'):tr('正在读取本机会话。'));
     else if(report===null) status(tr('无法读取本地用量'),tr('请检查本地会话目录或稍后刷新。'));
@@ -775,7 +883,7 @@ function createCenter() {
       const t=sum(rows),ms=new Set(rows.map(r=>r.model||'?')),chart=timeline(rows,first,last);
       cards(home,t,chart.series,ms);
       agents?.split(home,source,report,rows,t,percentage,!model&&!effort);
-      matrix(home,chart,cursor);
+      matrix(home,chart,cursor,rows);
       const groups=models(home,rows,ms,t);
       snapshot={get report(){return report;},slots:chart.slots.filter(s=>s?.inRange),total:t,
         groups,source,period,model,effort,first,last};
@@ -823,7 +931,7 @@ function createCenter() {
       switchTo('home',true);
     },
     notify:()=>wake?.(true),
-    forget,paused,currency,icon,openModelCache,
+    forget,paused,currency,icon,openModelCache,indexRequest,
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     dispose(){exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }

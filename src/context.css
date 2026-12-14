@@ -25,6 +25,8 @@
 .pt-ctx-hero[data-level=warn] .context-summary {color:var(--alert)}
 .pt-ctx-hero[data-level=critical] .context-summary {color:var(--error)}
 .pt-ctx-hero .context-remaining {margin:0;color:var(--sub);opacity:1;font-size:var(--ctx-font)}
+.pt-ctx-spare {display:flex;flex:1 0 100%;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1px 8px;min-width:0}
+.pt-ctx-delta {font-size:var(--ctx-font);color:var(--text);overflow-wrap:anywhere}
 .pt-ctx-ratio {font-size:var(--ctx-font);color:var(--sub)}
 .pt-ctx-viz,.pt-step-cache,.pt-cache-rows,.pt-ctx-rows {display:flex;flex-direction:column}
 .pt-ctx-viz {padding:0 13px var(--ctx-pad);gap:var(--ctx-pad)}

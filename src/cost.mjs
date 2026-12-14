@@ -32,7 +32,7 @@ export function meter(bands,u,threshold) {
 }
 
 function empty() {
-  return {count:0,priced:0,usd:null,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,
+  return {count:0,priced:0,pricedTokens:0,usd:null,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,
     cacheDeltaUSD:null,long:0,assumed:0,missingUsage:0,missingRate:0};
 }
 function add(cost,tariff,bands,count) {
@@ -48,6 +48,10 @@ function add(cost,tariff,bands,count) {
       continue;
     }
     cost.priced+=b.count;
+    // meter splits input into three disjoint bands. Reasoning is already
+    // included in output. Add only after this full request tier is priced.
+    const tokens=b.input+b.cached+b.write+b.output;
+    cost.pricedTokens=cost.pricedTokens!=null && valid(cost.pricedTokens+tokens)?cost.pricedTokens+tokens:null;
     if (b.long && tariff.long) cost.long+=b.count;
     if (p.write!=null) cost.assumed+=b.assumed;
     cost.inputUSD+=b.input*p.input/1e6;

@@ -456,7 +456,10 @@ export class Ledger {
   apply(row) {
     const p=row?.payload, at=time(row?.timestamp);
     if (!p || typeof p!=='object') {
-      if (row?.type==='token_usage_record' && !this.inherited) this.usageGap();
+      if (row?.type==='token_usage_record' && !this.inherited) {
+        this.usageGap();
+        this.deltaBase=null;
+      }
       return;
     }
     if (row.type==='session_meta') {
@@ -491,6 +494,7 @@ export class Ledger {
     // An unidentified request interrupts adjacency. A valid foreign UUID is
     // explicitly out of scope and must not alter this thread's timeline.
     if (row.type==='token_usage_record' && !this.inherited && !uuid.test(p.thread_id)) {
+      this.deltaBase=null;
       this.facts?.unattributed(observed);
       if (![p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s)))
         this.usageGap(p.turn_id);
@@ -529,6 +533,10 @@ export class Ledger {
     if (row.type==='token_usage_record') {
       if ([p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s))) {
         if (p.thread_id===this.id) {
+          if([p.kind,p.role].some(s=>s==='compaction'||s==='checkpoint')){
+            this.deltaBase=null;
+            this.deltaConflict=true;
+          }
           this.facts?.unattributed(observed);
           this.cacheSample();
         }
@@ -547,23 +555,29 @@ export class Ledger {
         }
       }
       if (p.thread_id!==this.id || !safeKey(p.turn_id) || !safeKey(p.response_id)) {
+        this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
       }
       const key=p.turn_id+'/'+p.response_id;
       if (this.responses.has(key)) {
         this.audit.duplicates++;
-        for (const r of [this.cacheAnchor,this.cacheBefore]) {
-          if (r && r.id===p.turn_id && r.response===p.response_id &&
-              (conflict || r.model!==label(p.model) || !same(r.single,usage(p.usage)) ||
-               !same(r.turn,usage(p.turn_token_usage)) || !same(r.thread,usage(p.thread_token_usage)))) this.cacheSample();
-        }
+        // A replay with different counts invalidates either side of the
+        // last comparison, even when the model/cache module is disabled.
+        if (this.metadataOnly) return;
+        const changed=r=>r?.id===p.turn_id && r.response===p.response_id &&
+          (conflict || r.model!==label(p.model) || !same(r.single,usage(p.usage)) ||
+           !same(r.turn,usage(p.turn_token_usage)) || !same(r.thread,usage(p.thread_token_usage)));
+        if (changed(this.record)) this.deltaConflict=true;
+        if (this.deltaConflict || changed(this.deltaBase?.record) || changed(this.deltaBase?.prior)) this.deltaBase=null;
+        if (changed(this.cacheAnchor) || changed(this.cacheBefore)) this.cacheSample();
         return;
       }
       const single=this.metadataOnly?null:usage(p.usage);
       const turn=this.metadataOnly?null:usage(p.turn_token_usage);
       const thread=this.metadataOnly?null:usage(p.thread_token_usage);
       if (!this.metadataOnly && (!single || !turn || !thread)) {
+        this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
       }
@@ -584,6 +598,8 @@ export class Ledger {
       if (this.recentResponses.length>historySize) this.recentResponses.shift();
       this.audit.records++;
       const prev=this.record;
+      if (this.deltaBase?.record!==prev) this.deltaBase=null;
+      this.deltaConflict=!!conflict;
       for (const [scope,curr] of [['turn',turn],['thread',thread]]) {
         const prior=prev?.[scope];
         if (!prior || scope==='turn' && prev.id!==p.turn_id) continue;
@@ -696,12 +712,14 @@ export class Ledger {
     this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null);
     const ctx=this.context, base=this.deltaBase;
     if (ctx) ctx.delta=null;
-    if (ctx?.capacity && at && paired && this.record.model) {
+    if (ctx?.capacity && exact && this.record.precise && precise(row.timestamp,at)!=null &&
+        !this.deltaConflict && this.record.model && this.record.model===this.model) {
       if (base && base.model===this.record.model && base.capacity===ctx.capacity) {
         // Repeated reports for one response must not reset its delta to zero.
         ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
       }
-      this.deltaBase={...ctx,model:this.record.model,record:this.record};
+      this.deltaBase={...ctx,model:this.record.model,record:this.record,
+        prior:base?.record===this.record?base.prior:base?.record};
     } else this.deltaBase=null;
   }
   clearContext(at) {
@@ -728,6 +746,7 @@ export class Ledger {
         /"payload"\s*:\s*\{\s*"type"\s*:\s*"(?:thread_settings_applied|context_compacted|item_completed)"/.test(head)) {
       this.facts?.gap();
       this.cacheSample();
+      this.deltaBase=null;
     }
     // A truncated checkpoint is not evidence of a count, but it is unsafe
     // to compare readings across its position or revive the prior ring.
@@ -781,8 +800,9 @@ export class Ledger {
     }
     const rec=this.record;
     const current=rec && rec.id===this.turnId;
-    const context=this.context || null;
-    const paired=!!(context && rec && this.pairedWith===rec && current);
+    const paired=!!(this.context && rec && this.pairedWith===rec && current);
+    const context=this.context?.delta!=null && (!paired || !this.deltaBase)?
+      {...this.context,delta:null}:this.context || null;
     return {
       ...metadata,
       asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,

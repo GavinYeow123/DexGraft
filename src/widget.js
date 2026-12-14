@@ -744,6 +744,7 @@ function changed() {
 }
 let timingTicket=0,timingRequest=0,clockTick;
 function stopClock(){
+	document.removeEventListener('visibilitychange',clockVisible);
 	clearTimeout(clockTick);
 	clockTick=undefined;
 }
@@ -941,7 +942,6 @@ function dispose() {
 	clearTimeout(timer);
 	clearInterval(lease);
 	stopClock();
-	document.removeEventListener('visibilitychange',clockVisible);
 	clearSide();
 	center?.dispose();
 	host.remove();
@@ -964,6 +964,8 @@ function countdown(at) {
 	if (diff<=0) return tr('已过期，等待更新');
 	const minutes=Math.ceil(diff/60000);
 	if (minutes<60) return minutes+tr(' 分钟后重置');
+	if (minutes<1440 && minutes%60===0) return minutes/60+tr(' 小时后重置');
+	if (minutes%1440===0) return minutes/1440+tr(' 天后重置');
 	if (minutes<1440) return Math.floor(minutes/60)+tr(' 小时 ')+minutes%60+tr(' 分钟后重置');
 	return Math.floor(minutes/1440)+tr(' 天 ')+Math.floor(minutes%1440/60)+tr(' 小时后重置');
 }
@@ -1411,6 +1413,7 @@ const api={
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
+			agentIndexTicket:center?.indexRequest()||0,
 			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
@@ -1420,6 +1423,8 @@ const api={
 	},
 	privacyReport:(...args)=>design?.privacy?.deliver(...args),
 	releaseReport:(...args)=>design?.updates?.deliver(...args),
+	agentIndexActive:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden &&
+		center?.request()?.ticket===t && n>0 && center?.indexRequest()===n,
 	claimAnalytics:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden && !!desk?.claimAnalytics(t,n),
 	quotaReport:(n,r,t)=>desk?.deliver(n,r,t),
 	overview:(n,r,t)=>center?.deliver(n,r,t),
@@ -1443,7 +1448,7 @@ const api={
 	}
 };
 function clockVisible(){
-	stopClock();
+	clearTimeout(clockTick);
 	if(!document.hidden && alive && !speedDetails.hidden && !panel.hidden){
 		speedKey='';drawSpeed();
 	}
@@ -1487,7 +1492,6 @@ try {
 		attributeFilter:[pinKey,sideKey,...pickerAttrs,'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
 			'aria-current','aria-selected','aria-hidden','hidden','data-settings-navigation',
 			'data-settings-panel-slug','contenteditable']});
-	document.addEventListener('visibilitychange',clockVisible);
 	window.addEventListener('popstate',reconcile);
 	window.addEventListener('hashchange',reconcile);
 	window.addEventListener('resize',scheduleLayout);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {QuotaReader} from '../src/quota-reader.mjs';
+import {QuotaReader,AgentIndexCheck} from '../src/quota-reader.mjs';
 import {AnalyticsLink} from '../src/runner.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 
@@ -12,6 +12,59 @@ const groups=(used=12,end='2026-12-17T00:00:00.000Z')=>[{
   windows:[{name:'primary',minutes:10080,resetsAt:end,usedPct:used,remainingPct:100-used}]
 }];
 const local={files:1,series:[],limited:false};
+
+test('known-agent check is opt-in, session-bound and retires late results after switches or revocation',async()=>{
+  const id='11111111-1111-4111-8111-111111111111',a='22222222-2222-4222-8222-222222222222';
+  const ledger={id,bound:true,cliVersion:'0.177.4',child:false};
+  const p={id,mounted:true,kind:'composer',active:true,generation:1,epoch:2,sessionSource:'composer',
+    sessionState:'identified',overviewHidden:false,overview:{ticket:3,scope:'thread',includeAgents:true}};
+  const ctl=new AbortController(),calls=[],permits=[];
+  const gate=new AgentIndexCheck({signal:ctl.signal,permit:async(...args)=>{permits.push(args);return true;},
+    read:args=>new Promise(resolve=>calls.push({args,resolve}))});
+  const parents=new Map([[a,id]]);
+  const step=(n,over={},l=ledger)=>gate.step({...p,agentIndexTicket:n,...over},l,parents);
+  assert.deepEqual(step(0),{state:'available',known:1});
+  for(const over of [{sessionSource:'sidebar'},{sessionState:'conflict'},{overviewHidden:true},{action:'reload'},
+    {privacy:{}},{overview:null},{overview:{...p.overview,scope:'device'}},{overview:{...p.overview,includeAgents:false}}])
+    assert.equal(step(1,over),undefined);
+  for (const over of [{cliVersion:'0.175.0'},{child:true},{parent:id},{inherited:true},{bound:false}])
+    assert.equal(step(1,{},{...ledger,...over}),undefined);
+  assert.equal(calls.length,0);
+  assert.equal(step(2).state,'pending');await flush();
+  assert.deepEqual(permits,[[1,2,3,2]]);
+  assert.equal(step(2).state,'pending');
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].args.parents,parents);
+  step(0,{epoch:3});
+  assert(calls[0].args.signal.aborted);
+  const stats={known:1,matched:1,nested:0,archived:0};
+  calls[0].resolve(stats);await flush();
+  assert.equal(step(2).state,'unavailable');
+  assert.equal(step(3).state,'pending');await flush();
+  calls[1].resolve(stats);await flush();
+  assert.deepEqual(step(3),{state:'verified',...stats});
+  assert.equal(step(4).state,'pending');await flush();
+  ctl.abort();calls[2].resolve(stats);await flush();
+  assert.equal(step(4),undefined);
+});
+test('index visibility and overview bridge carry only checked counters and sanitized aggregate fields',async()=>{
+  const w=new IsolatedWidget({open:true}),calls=[];
+  w.generation=1;
+  w.evaluate=async expression=>{calls.push(expression);return true;};
+  assert.equal(await w.agentIndexActive(1,2,3,'4'),false);
+  assert.equal(await w.agentIndexActive(2,2,3,4),false);
+  assert(await w.agentIndexActive(1,2,3,4));
+  assert.deepEqual(calls,['globalThis.__codexPowertoolsStage1?.agentIndexActive?.(1,2,3,4)']);
+  const result={state:'verified',known:2,matched:1,nested:0,archived:1};
+  const send=async agentIndex=>{
+    await w.overview(3,{rows:[],agentIndex:{...agentIndex,preview:'PRIVATE',id:'PRIVATE'}},2);
+    assert.doesNotMatch(calls.at(-1),/PRIVATE/);
+    return JSON.parse('['+calls.at(-1).split('?.overview?.(')[1].slice(0,-1)+']')[1].agentIndex;
+  };
+  assert.deepEqual(await send(result),result);
+  for (const over of [{state:'PRIVATE'},{known:101},{matched:3},{nested:2},{archived:-1}])
+    assert.equal(await send({...result,...over}),undefined);
+});
 
 // No browser, shell or network calls. Capture exactly what Windows would receive.
 function analyticsFixture() {

@@ -9,15 +9,15 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {VERSION} from '../src/settings.mjs';
-import {createQuotaReader,createHistoryReader,findQuotaCli} from '../src/quota-refresh.mjs';
+import {createQuotaReader,createHistoryReader,createAgentIndexReader,findQuotaCli} from '../src/quota-refresh.mjs';
 
 // The production executable and default account are never contacted.
 const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
 const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
 const base={rateLimits:regular};
-function fixture(reply=base,{timeout=2000,init,hang=false,history=false}={}) {
+function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false}={}) {
   const launches=[],sent=[];
-  const read=(history?createHistoryReader:createQuotaReader)({
+  const read=(index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
     timeout,locate:async()=>'/synthetic/codex.exe',
     start(file,args,options) {
       const child=new EventEmitter();
@@ -38,7 +38,7 @@ function fixture(reply=base,{timeout=2000,init,hang=false,history=false}={}) {
               child.stdout.write(JSON.stringify({id:1,result})+'\r\n');
               return;
             }
-            if (typeof reply==='function') return reply(child);
+            if (typeof reply==='function') return reply(child,message);
             const bytes=Buffer.from(JSON.stringify({method:'ignored'})+'\n'+JSON.stringify({id:2,result:reply})+'\r\n');
             for (let i=0;i<bytes.length;i+=17) child.stdout.write(bytes.subarray(i,i+17));
           });
@@ -264,6 +264,70 @@ test('unresponsive private server receives EOF and termination even after a succ
 });
 
 const threadId='aaaaaaaa-bbbb-cccc-dddd-123456789abc';
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222',
+  c='33333333-3333-4333-8333-333333333333',d='44444444-4444-4444-8444-444444444444';
+const listed=(id,parent=null,depth=1)=>({id,sessionId:'PRIVATE',name:'same',agentNickname:'same',path:'PRIVATE',
+  cwd:'PRIVATE',preview:'PRIVATE',turns:[],cliVersion:'0.177.4',ephemeral:false,parentThreadId:parent,
+  source:parent?{subAgent:{thread_spawn:{parent_thread_id:parent,depth}}}:'appServer'});
+const indexParams=()=>({threadId,parents:new Map([[a,threadId],[b,a],[c,threadId],[d,threadId]]),permit:async()=>true});
+function indexFixture(pages,init) {
+  return fixture((child,{id})=>{
+    const result=pages[id-2];
+    child.stdout.write(JSON.stringify({id,result})+'\n');
+  },{index:true,init});
+}
+test('thread index first establishes account visibility, pins every page and checks rooted nested archive edges by ID',async()=>{
+  const f=indexFixture([{data:[listed(threadId)]},{data:[listed(b,a,2)],nextCursor:'p2'},
+    {data:[listed(a,threadId)]},{data:[listed(c,threadId)]}]);
+  const result=await f.read(indexParams());
+  assert.deepEqual(result,{known:4,matched:3,archived:1,nested:1});
+  assert.doesNotMatch(JSON.stringify([result,f.sent]),/PRIVATE|same/);
+  const calls=f.sent.slice(2);
+  assert.equal(calls.length,4);
+  for(const [i,{method,params}] of calls.entries()) {
+    assert.equal(method,'thread/list');
+    assert.deepEqual(params,{currentAccountOnly:true,useStateDbOnly:true,includedThreadIds:i?[a,b,c,d]:[threadId],
+      sourceKinds:i?['subAgentThreadSpawn']:['cli','vscode','exec','appServer'],
+      limit:100,archived:i===3,cursor:i===2?'p2':null});
+  }
+});
+test('index refuses foreign IDs, materialized turns, duplicate cursors, unsupported versions and missing roots',async()=>{
+  const root=listed(threadId),child=listed(a,threadId);
+  for(const data of [[],[child],[{...root,parentThreadId:a}],[{...root,forkedFromId:a}],[{...root,turns:[{}]}]]) {
+    const f=indexFixture([{data}]);
+    await assert.rejects(f.read(indexParams()));
+    assert.equal(f.sent.length,3,'children are not requested without a visible independent parent');
+  }
+  const wrong=indexFixture([],{userAgent:'codex_cli_rs/0.176.0'});
+  await assert.rejects(wrong.read(indexParams()),matches('QUOTA_CLI'));
+  assert.equal(wrong.sent.length,1);
+  for(const bad of [[{data:[listed(threadId)]}],[{data:[child,child]}],[{data:[child]},{data:[child]}],
+    [{data:[{...child,turns:[{text:'PRIVATE'}]}]}],[{data:[child],nextCursor:'p'},{data:[],nextCursor:'p'}],
+    [{data:[{...child,sessionId:'different'}]}]]) {
+    const f=indexFixture([{data:[root]},...bad,{data:[]}]);
+    await assert.rejects(f.read(indexParams()),matches('QUOTA_PROTOCOL'));
+    assert(f.sent.slice(2).every(m=>m.params.includedThreadIds.length>0));
+  }
+  for (const parents of [new Map(),new Map([[threadId,null]]),new Map([['PRIVATE',null]]),
+    new Map(Array.from({length:101},(_,i)=>[a.slice(0,-3)+String(i).padStart(3,'0'),null]))]) {
+    const f=indexFixture([]);
+    await assert.rejects(f.read({...indexParams(),parents}));
+    assert.equal(f.launches.length,0);
+  }
+});
+test('index never promotes conflicting parents, ordinary forks or cycles and rechecks permissions before each page',async()=>{
+  const root={data:[listed(threadId)]};
+  const f=indexFixture([root,{data:[listed(a,b),listed(b,a,2),{...listed(c,threadId),forkedFromId:a},
+    {...listed(d,threadId),parentThreadId:a}]},{data:[]}]);
+  assert.deepEqual(await f.read(indexParams()),{known:4,matched:0,archived:0,nested:0});
+  const depth=indexFixture([root,{data:[listed(a,threadId,3),listed(b,a,2)]},{data:[]}]);
+  assert.deepEqual(await depth.read(indexParams()),{known:4,matched:0,archived:0,nested:0});
+  let checks=0;
+  const denied=indexFixture([root,{data:[listed(a,threadId)]}]);
+  await assert.rejects(denied.read({...indexParams(),permit:async()=>++checks<2}));
+  assert.equal(denied.sent.length,3);
+  assert(denied.launches[0].child.killed);
+});
 test('only current-thread timing metadata survives bounded, notLoaded pagination',async()=>{
   for(const mode of ['ok','items','cursor','version','foreign','duplicate','cancel']){
     const stop=new AbortController();

@@ -173,6 +173,75 @@ function turnPages(threadId){
     }
   };
 }
+// Probe just the active root before sending any related IDs. The ordinary
+// index API can return titles and previews even with no turns. Project
+// edges immediately and never retain or forward any of those fields.
+function indexPages(threadId,parents,permit) {
+  const valid=id=>typeof id==='string' && uuid.test(id);
+  if (!valid(threadId) || !(parents instanceof Map) || !parents.size || parents.size>100 ||
+      parents.has(threadId) || typeof permit!=='function') throw Error('INVALID_THREAD');
+  for (const [id,parent] of parents) if (!valid(id) || parent===id ||
+    parent!==threadId && !parents.has(parent)) throw Error('INVALID_THREAD');
+  const ids=[...parents.keys()],edges=new Map(),seen=new Set(),cursors=new Set();
+  let phase=0,cursor=null,session;
+  function summary() {
+    const out={known:ids.length,matched:0,nested:0,archived:0};
+    // No traversal beyond the original whitelist. A missing or contradictory
+    // intermediate parent leaves its whole descendant chain unmatched.
+    for (const [id,edge] of edges) {
+      const path=new Set();
+      let key=id;
+      while (edges.has(key) && !path.has(key)) {
+        path.add(key);
+        key=edges.get(key).parent;
+      }
+      if (key!==threadId) continue;
+      let expected=path.size;
+      if ([...path].some(ancestor=>edges.get(ancestor).depth!==expected--)) continue;
+      out.matched++;
+      if (path.size>1) out.nested++;
+      if (edge.archived) out.archived++;
+    }
+    return out;
+  }
+  return {
+    permit,
+    request:()=>({method:'thread/list',params:{currentAccountOnly:true,useStateDbOnly:true,
+      includedThreadIds:phase?ids:[threadId],archived:phase===2,limit:100,cursor,
+      sourceKinds:phase?['subAgentThreadSpawn']:['cli','vscode','exec','appServer']}}),
+    accept(result) {
+      if (!Array.isArray(result.data) || result.data.length>100) throw Error();
+      for (const row of result.data) {
+        if (!object(row) || seen.has(row.id) || row.ephemeral!==false ||
+            !Array.isArray(row.turns) || row.turns.length) throw Error();
+        seen.add(row.id);
+        if (!phase) {
+          if (row.id!==threadId || row.parentThreadId!=null || row.forkedFromId!=null ||
+              !['cli','vscode','exec','appServer'].includes(row.source) || row.cliVersion!=='0.177.4' ||
+              typeof row.sessionId!=='string' || !row.sessionId || row.sessionId.length>128) throw Error();
+          session=row.sessionId;
+          continue;
+        }
+        if (!parents.has(row.id) || row.sessionId!==session) throw Error();
+        const parent=row.parentThreadId,spawn=row.source?.subAgent?.thread_spawn;
+        if (!valid(parent) || spawn?.parent_thread_id!==parent || !positive(spawn.depth) ||
+            row.forkedFromId!=null && row.forkedFromId!==parent ||
+            parents.get(row.id)!==parent) continue;
+        edges.set(row.id,{parent,depth:spawn.depth,archived:phase===2});
+      }
+      cursor=result.nextCursor??null;
+      if (cursor!==null) {
+        if (typeof cursor!=='string' || !cursor || cursor.length>4096 ||
+            cursors.size>=100 || cursors.has(cursor)) throw Error();
+        cursors.add(cursor);
+        return null;
+      }
+      if (!session) throw Error();
+      cursors.clear();
+      return ++phase===3?summary():null;
+    }
+  };
+}
 function query(child,home,signal,pages,resetDetails) {
   return new Promise((resolve,reject)=>{
     let stage=1,bytes=0,lines=0,text='',complete=false;
@@ -200,6 +269,17 @@ function query(child,home,signal,pages,resetDetails) {
     const cancel=()=>finish('QUOTA_CANCELLED');
     const fail=()=>finish('QUOTA_UNAVAILABLE');
     const write=data=>child.stdin.write(JSON.stringify(data)+'\n');
+    let authorizing=false;
+    function sendPage() {
+      if (!pages.permit) return write({id:stage,...pages.request()});
+      authorizing=true;
+      Promise.resolve().then(pages.permit).then(ok=>{
+        if (complete) return;
+        if (ok!==true || signal.aborted) return cancel();
+        authorizing=false;
+        write({id:stage,...pages.request()});
+      }).catch(cancel);
+    }
     function receive(chunk) {
       if (complete) return;
       bytes+=Buffer.byteLength(chunk);
@@ -215,7 +295,7 @@ function query(child,home,signal,pages,resetDetails) {
           const response=JSON.parse(line);
           if (!object(response)) return finish('QUOTA_PROTOCOL');
           if (!Object.hasOwn(response,'id')) continue; // ignore notifications
-          if (response.method!=null || response.id!==stage) return finish('QUOTA_PROTOCOL');
+          if (authorizing || response.method!=null || response.id!==stage) return finish('QUOTA_PROTOCOL');
           if (response.error!=null) return fail();
           if (!object(response.result)) return finish('QUOTA_PROTOCOL');
           if (stage===1) {
@@ -223,11 +303,13 @@ function query(child,home,signal,pages,resetDetails) {
             if (pages && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
             stage=2;
             write({method:'initialized'});
-            write(pages?{id:2,...pages.request()}:{id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:!resetDetails}});
+            if (pages) sendPage();
+            else write({id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:!resetDetails}});
           } else if(pages){
             const done=pages.accept(response.result);
             if(done)return finish(null,done);
-            write({id:++stage,...pages.request()});
+            stage++;
+            sendPage();
           } else return finish(null,accountLimits(response.result,resetDetails));
         }
       } catch (err) {finish(err.message==='QUOTA_EMPTY'?'QUOTA_EMPTY':'QUOTA_PROTOCOL');}
@@ -246,8 +328,8 @@ function query(child,home,signal,pages,resetDetails) {
 // Hooks for isolated tests stay in Node, never in the widget or a page DTO.
 function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFor=null) {
   let busy=false;
-  return async ({signal,threadId,resetDetails}={})=>{
-    const pages=pagesFor?.(threadId);
+  return async ({signal,threadId,resetDetails,parents,permit}={})=>{
+    const pages=pagesFor?.(threadId,parents,permit);
     check(signal);
     if (busy) throw Error('QUOTA_BUSY');
     busy=true;
@@ -269,6 +351,8 @@ function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFo
   };
 }
 export const createQuotaReader=hooks=>createReader(hooks);
+export const createAgentIndexReader=hooks=>createReader(hooks,indexPages);
+export const readAgentIndex=createAgentIndexReader();
 export const createHistoryReader=hooks=>createReader(hooks,id=>{
   if(typeof id!=='string'||!uuid.test(id))throw Error('INVALID_THREAD');
   return turnPages(id);

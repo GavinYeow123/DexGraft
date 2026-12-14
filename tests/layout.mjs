@@ -105,7 +105,11 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     const flag=name.endsWith('-080')?'--capture-080':name.endsWith('-070')?'--capture-070':name.endsWith('-060')?'--capture-060':name.endsWith('-050')?'--capture-050':name.endsWith('-040')?'--capture-040':name.endsWith('-031')?'--capture-031':'--capture-layout';
     if (!process.argv.includes(flag)) return;
     await delay(300);
-    const picture=await conn.send('Page.captureScreenshot',{format:'png'});
+    const clip=name==='session-runtime'||name==='quota-popover'||name==='context-delta'?await page(`(()=>{
+      const r=${q('.panel')}.getBoundingClientRect();
+      return {x:Math.max(0,r.x-18),y:Math.max(0,r.y-18),width:r.width+36,height:r.height+36,scale:2};
+    })()`):undefined;
+    const picture=await conn.send('Page.captureScreenshot',{format:'png',clip});
     await writeFile(new URL('../evidence/'+name+'.png',import.meta.url),Buffer.from(picture.data,'base64'));
   };
   function checkRows(rect) {

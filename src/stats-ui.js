@@ -131,7 +131,7 @@ function createStats() {
       element(box,'div','hub-copy',c.priced?priceCoverage(c)+(c.priced<c.count?tr(' · 部分'):''):tr('暂无可计价响应'));
       const saved=priceText(c.cacheDeltaUSD,p);
       if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
-        element(box,'div','hub-copy hub-saving',tr`缓存省下 ${saved}`).title=tr('仅对比已计价响应的同档普通输入价，写入费用不变。');
+        element(box,'div','hub-copy hub-saving',tr`缓存估算价差 ${saved}`).title=tr('仅对比已计价响应的同档普通输入价，写入费用不变。');
       box.title=tr('仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。');
     }
     if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
@@ -335,10 +335,21 @@ function createStats() {
 function overviewSum(items) {
   const t={count:0,input:0,total:0,output:0,base:0,cached:0};
   const c={priced:0,usd:0,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,long:0,assumed:0,missingUsage:0,missingRate:0};
-  let delta=0;
+  const valid=n=>Number.isSafeInteger(n) && n>=0;
+  let delta=0,pricedTokens=0,inputsKnown=true;
   for(const row of items) {
-    for(const k of Object.keys(t)) t[k]+=row[k]??0;
+    for(const k of ['count','input','total','output']) t[k]+=row[k]??0;
     const cost=row.cost;
+    if (!valid(row.input)) inputsKnown=false;
+    else if (valid(row.base) && valid(row.cached) && row.cached<=row.base && row.base<=row.input) {
+      t.base+=row.base;
+      t.cached+=row.cached;
+    }
+    // An older adapter may supply a cost but no priced token numerator.
+    // A response fraction cannot substitute for token-weighted coverage.
+    if (!valid(row.total) || !valid(cost?.pricedTokens) || cost.pricedTokens>row.total ||
+        cost.pricedTokens>0 && !cost.priced) pricedTokens=null;
+    else if (pricedTokens!=null) pricedTokens+=cost.pricedTokens;
     if(!cost)continue;
     for(const k of Object.keys(c)) c[k]+=cost[k]??0;
     if(!cost.priced)continue;
@@ -348,14 +359,17 @@ function overviewSum(items) {
     else if(delta!=null)delta+=cost.cacheDeltaUSD;
   }
   if(!c.priced)c.usd=null;
-  return {...t,...c,cacheDeltaUSD:c.priced?delta:null,rate:t.base?100*t.cached/t.base:null};
+  const cacheCoverage=inputsKnown && valid(t.input) && t.input>0?100*t.base/t.input:null;
+  const tokenCoverage=pricedTokens!=null && valid(t.total) && t.total>0?100*pricedTokens/t.total:null;
+  return {...t,...c,pricedTokens,tokenCoverage,cacheCoverage,cacheDeltaUSD:c.priced?delta:null,
+    rate:t.base?100*t.cached/t.base:null};
 }
 
 function showCacheDelta(box,t,pricing) {
   const amount=priceText(t.cacheDeltaUSD,pricing);
   if(amount==='—')return;
   const line=element(box,'div','hub-copy hub-cache-delta');
-  element(line,'span',null,tr('缓存读取价差'));
+  element(line,'span',null,tr('缓存估算价差'));
   element(line,'strong',null,amount);
   element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }

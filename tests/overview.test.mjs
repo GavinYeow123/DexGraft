@@ -229,7 +229,7 @@ test('reading beyond the former 96-file sample supports cancellation before and 
 });
 
 test('current overview allows the selected child, never reads a directory, sanitizes labels and bounds output',()=>{
-  assert.deepEqual(currentOverview(null,now),{at:new Date(now).toISOString(),files:0,skipped:0,agentCount:0,limited:false,rows:[],start:earlier,end:now+1,grain:'hour'});
+  assert.deepEqual(currentOverview(null,now),{at:new Date(now).toISOString(),files:0,skipped:0,agentCount:0,activeCount:null,limited:false,rows:[],start:earlier,end:now+1,grain:'hour'});
   const r={at:new Date(now).toISOString(),model:'alpha',effort:'high',project:'PRIVATE',
     usage:{input:100,cached:null,output:10,total:110}};
   const data=currentOverview({child:true,responses:[r,{...r,model:'user-secret'}, {...r,model:'a@b.test'}]},now);
@@ -252,7 +252,7 @@ test('invalid counters, unknown dates and overflows cannot corrupt totals or lea
   ]},now);
   assert.equal(data.limited,true);
   assert.deepEqual(data.rows,[{day:'2026-01-03',hour:17,model:'alpha',effort:'high',
-    count:1,input:1,cached:0,base:1,output:1,total:2}]);
+    count:1,input:1,cached:0,base:1,output:1,total:2,activeModel:1,activeEffort:1,activePair:1}]);
 });
 
 test('overview periods use local Monday and calendar boundaries, keeping rolling 24h separate',()=>{
@@ -438,4 +438,62 @@ test('a new cache instance can reopen the scanner projection without reading unc
   const reader=t.mock.method(Tail.prototype,'refresh');
   assert.deepEqual(await scan(reopened),original);
   assert.equal(reader.mock.callCount(),0);
+});
+
+test('active conversations deduplicate verified roots across dates, models, efforts and nested archived agents',async t=>{
+  const f=await fixture(t),cache=memoryCache();
+  await f.log(1,header(1)+response(1,'a')+response(1,'a')+
+    response(1,'prior',{at:now-3600000})+response(1,'b',{model:'beta',effort:'low'}));
+  await f.log(2,spawn(2,1)+response(2,'child'));
+  await f.archived(3,spawn(3,2)+response(3,'nested',{model:'beta'}));
+  await f.log(4,header(4)+response(4,'early',{at:earlier}));
+  await f.log(5,spawn(5,4)+response(5,'active',{effort:'low'}));
+  await f.log(6,header(6)+response(6,'other',{model:'beta',effort:'low'}));
+  await f.log(7,header(7)+response(7,'unknown',{model:'user-secret'}));
+  await f.log(8,header(8)+response(8,'inactive',{at:earlier}));
+  for(let i=0;i<2;i++) {
+    const scan=await scanOverview({directory:f.directory,now,cache});
+    const view=(opts={})=>currentOverview(scan,now,123,{period:'today',scope:'device',...opts});
+    const all=view(),main=view({includeAgents:false});
+    assert.deepEqual([all.files,all.agentCount,all.activeCount,main.activeCount],[5,3,4,3]);
+    assert.deepEqual([view({period:'7'}).activeCount,view({period:'yesterday'}).activeCount],[5,0]);
+    const counts=(report,model,effort,expected)=>{
+      const rows=report.rows.filter(r=>r.model===model && r.effort===effort);
+      assert(rows.length);
+      for(const r of rows)assert.deepEqual([r.activeModel,r.activeEffort,r.activePair],expected);
+    };
+    counts(all,'alpha','high',[2,1,1]);
+    counts(all,'alpha','low',[2,3,1]);
+    counts(all,'beta','high',[2,1,1]);
+    counts(all,'beta','low',[2,3,2]);
+    counts(all,null,null,[1,1,1]);
+    counts(main,'alpha','high',[1,1,1]);
+    counts(main,'beta','low',[2,2,2]);
+    const tree=descendants(scan,id(1));
+    const direct=scan.responses.filter(r=>r.owner===keyOf(1)).map(({owner,root,...r})=>r);
+    const current=currentOverview({responses:[...direct,...tree.responses]},now,123,{scope:'thread',period:'today'});
+    assert.equal(current.activeCount,1);
+    counts(current,'beta','high',[1,1,1]);
+    assert.doesNotMatch(JSON.stringify([all,current]),/root|owner|PRIVATE|secret|[a-f0-9]{64}|00000000-0000/);
+  }
+  assert.doesNotMatch(JSON.stringify([...cache.entries]),/activeCount|activePair|activeModel|activeEffort/);
+});
+
+test('only accepted responses count after exact rolling cutoffs, exclusions and bucket coarsening',()=>{
+  const r={at:new Date(now).toISOString(),model:'m',effort:'high',root:keyOf(1),
+    usage:{input:0,cached:null,output:0,total:0}};
+  const accepted=currentOverview({responses:[r,{...r,root:keyOf(2),at:new Date(now-86400000).toISOString()},
+    {...r,root:keyOf(3),at:new Date(now-86400001).toISOString()},{...r,root:keyOf(4),conflict:true},
+    {...r,root:keyOf(5),usage:{...r.usage,total:20}}]},now,123,{scope:'device',period:'24h'});
+  assert.equal(accepted.activeCount,2);
+  assert(accepted.rows.every(row=>row.activePair===2));
+  const unknown=currentOverview({responses:[{...r,root:null}]},now,123,{scope:'device'});
+  assert.equal(unknown.activeCount,null);
+  assert.equal(unknown.rows[0].activePair,null);
+  const many=Array.from({length:1800},(_,i)=>({...r,at:new Date(now-Math.floor(i/15)*3600000).toISOString(),
+    model:'m'+i%15,root:keyOf(i%4)}));
+  const coarse=currentOverview({responses:many},now,123,{scope:'device'});
+  assert.equal(coarse.grain,'day');
+  assert.equal(coarse.activeCount,4);
+  assert(coarse.rows.every(r=>r.activePair===4));
 });

@@ -54,8 +54,23 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const timing={status:'running',startMs:Date.now()-59000,liveUntilMs:Date.now()+60000,
     totalMs:2698000,closedMs:2698000,valid:4,turns:5,firstTokenCount:3,averageFirstTokenMs:6600,
     timedTools:2,toolCalls:2,toolMs:15000};
+  const visibilityHooks=()=>widget.evaluate('globalThis.ptTimerHooks.size');
+  assert(await widget.evaluate(`(()=>{
+    const hooks=globalThis.ptTimerHooks=new Set();
+    for(const k of ['addEventListener','removeEventListener']){
+      const original=document[k];
+      document[k]=function(type,fn,...rest){
+        if(type==='visibilitychange')hooks[k==='addEventListener'?'add':'delete'](fn);
+        return original.call(this,type,fn,...rest);
+      };
+    }
+    return true;
+  })()`));
   await push({speed:{},timing});
-  assert.match(await content(),/本轮已运行[\s\S]*会话累计运行[\s\S]*含本轮/);
+  assert.equal(await visibilityHooks(),1);
+  assert.match(await content(),/本轮已运行[\s\S]*会话累计运行/);
+  assert.doesNotMatch(await content(),/含本轮/);
+  assert.match(await page(q('.pt-clock .pt-kv-row:nth-child(2)')+'.title'),/含本轮/);
   assert.match(await content(),/平均首 Token 延迟[\s\S]*6.6 秒/);
   assert.match(await content(),/工具用时[\s\S]*15 秒/);
   const held=await page(`globalThis.heldClock=${q('.pt-clock strong')},heldClock.textContent`);
@@ -63,6 +78,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.notEqual(await page('heldClock.textContent'),held);
   assert.match(await page('heldClock.textContent'),/1 分/);
   await click('#pt-speed');
+  assert.equal(await visibilityHooks(),0);
+  assert(await widget.evaluate('(delete document.addEventListener,delete document.removeEventListener,delete globalThis.ptTimerHooks)'));
   const stopped=await page('heldClock.textContent');
   await delay(1200);
   assert.equal(await page('heldClock.textContent'),stopped);
@@ -78,6 +95,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     timedTools:6,toolCalls:6,toolMs:132000,previousFirstTokenMs:2400},timingCheck:'available'});
   assert.match(await content(),/本轮已运行[\s\S]+3 分/);
   assert.equal((await widget.pulse()).timingTicket,0);
+  assert.doesNotMatch(await content(),/含本轮|轮级均速|流式起止|推理占比|工具 0 次|上次用量上报于/);
   await snap('session-runtime');
   await click('.pt-speed-history > summary');
   await page(q('.pt-speed-history button.pt-speed-switch')+'.click()');
@@ -97,11 +115,11 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await page(q('#pt-speed')+'.getAttribute("aria-label")'),/本轮动态均速/);
   ok('speed shows compact number with estimate mark, no unavailable request mode, screen reader retains definition');
   const button=key=>'.pt-speed-modes [value="'+key+'"]';
-  assert.match(await content(),/轮级均速 · 未上报同一请求的流式起止时间/);
+  assert.doesNotMatch(await content(),/轮级均速|流式起止时间/);
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮估算 ≈[\d.]+ tok\/s · gpt-beta[\s\S]+上轮均速 [\d.]+ tok\/s · 上轮首 Token 1\.02 秒/);
   assert(await page(q('.pt-speed-switch')+'===null'));
   await click('.pt-speed-help');
-  assert.match(await content(),/耗时含思考、工具和等待/);
+  assert.match(await content(),/轮级均速[\s\S]*耗时含思考、工具和等待/);
   await click('.pt-speed-help');
   assert.doesNotMatch(await content(),/耗时含思考、工具和等待/);
   await page(q(button('history'))+'.click()');
@@ -123,7 +141,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await aged(93000);
   assert(await page(q('#pt-speed')+'.classList.contains("stale")'));
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/等待新的用量上报/);
-  assert.match(await content(),/上次用量上报于 1 分/);
+  assert.doesNotMatch(await content(),/上次用量上报于/);
+  assert.match(await page(q('.pt-speed-age')+'.textContent'),/上次用量上报于 1 分/);
   assert.doesNotMatch(await content(),/卡死|断流|重试/);
   await aged(1000);
   assert(!await page(q('#pt-speed')+'.classList.contains("stale")'));

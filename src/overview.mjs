@@ -62,8 +62,17 @@ export function overviewRange(query={},now=Date.now(),windows) {
 // can start halfway through an hour. Long histories trade resolution for
 // coverage before the renderer's row budget can drop any model groups.
 const coarser={quarter:'hour',hour:'day',day:'month'};
-function group(analysis,threshold,result,start,end,grain) {
+function group(analysis,threshold,result,start,end,grain,scope) {
   const buckets=new Map(), agents=new Set();
+  // Filters change locally in the renderer. Count distinct roots for each
+  // possible filter, across *all* time buckets and both primary/agent rows.
+  // Only the counts leave this projection, never the temporary sets or keys.
+  const roots=new Set(), models=new Map(), efforts=new Map(), pairs=new Map(), filters=new Map();
+  function members(map,key) {
+    if (!map.has(key)) map.set(key,new Set());
+    return map.get(key);
+  }
+  const distinct=set=>set.has(null)?null:set.size;
   let total=0;
   let previous, dateKey, day;
   // Ledger.analysis already contains only explicitly owned, deduplicated
@@ -97,7 +106,7 @@ function group(analysis,threshold,result,start,end,grain) {
       row=buckets.get(key);
     }
     if (!row && buckets.size>=limits.buckets && grain!=='month')
-      return group(analysis,threshold,result,start,end,coarser[grain]);
+      return group(analysis,threshold,result,start,end,coarser[grain],scope);
     if (!Number.isSafeInteger(total+u.total) || !row && buckets.size>=limits.buckets) {
       result.limited=true;
       continue;
@@ -105,7 +114,13 @@ function group(analysis,threshold,result,start,end,grain) {
     if (!row) {
       row={...(agent?{agent:true}:{}),day,hour,...(minute?{minute}:{}),model,effort,count:0,input:0,cached:null,base:null,output:0,total:0};
       buckets.set(key,row);
+      filters.set(row,[members(models,model),members(efforts,effort),members(pairs,(model??'?')+'/'+(effort??'?'))]);
     }
+    // A selected thread and its verified descendants form exactly one tree.
+    // An unverified root cannot contribute a guessed count in a device scan.
+    const root=scope==='thread'?true:r.root??(scope==='device'?null:true);
+    roots.add(root);
+    for (const set of filters.get(row)) set.add(root);
     if (agent) agents.add(r.agent);
     previous=row;
     total+=u.total;
@@ -118,6 +133,12 @@ function group(analysis,threshold,result,start,end,grain) {
       row.base=(row.base??0)+u.input;
       row.cached=(row.cached??0)+u.cached;
     }
+  }
+  result.activeCount=Array.isArray(analysis.responses)?distinct(roots):null;
+  for (const [row,[model,effort,pair]] of filters) {
+    row.activeModel=distinct(model);
+    row.activeEffort=distinct(effort);
+    row.activePair=distinct(pair);
   }
   result.agentCount=agents.size;
   result.grain=grain;
@@ -150,7 +171,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   result.end=end;
   const days=1+(Date.parse(dayOf(end-1))-Date.parse(dayOf(start)))/86400000;
   const grain=days<=2 || query.period==='24h'?'quarter':days<=8?'hour':days<=370?'day':'month';
-  return group(analysis??{responses:[]},threshold,result,start,end,grain);
+  return group(analysis??{},threshold,result,start,end,grain,query.scope);
 }
 
 async function plainDirectory(path) {
@@ -257,6 +278,28 @@ export function descendants(scan,id) {
   out.skipped=out.childrenSkipped=missing.size;
   out.limited ||= missing.size>0 || !!scan.incomplete;
   return out;
+}
+
+// A current overview can cross-check only agents both observed by its own
+// ledger and connected by trusted local spawn headers. Never reverse or
+// persist hashes, enumerate a new directory, or infer an ID from a name.
+export function knownAgentParents(scan,id,refs) {
+  if (!refs?.size || refs.size>100 || !uuid.test(id)) return;
+  const nodes=trees.get(scan),root=digest(id),origin=nodes?.get(root);
+  if (!origin?.rows || origin.child) return;
+  const known=new Map([[root,id]]);
+  for (const [key,ref] of refs) {
+    if (ref.id===key && ref.state && uuid.test(key)) known.set(digest(key),key);
+  }
+  const parents=new Map(),queue=[root];
+  for (const parent of queue) {
+    for (const child of nodes.get(parent).children||[]) {
+      if (!known.has(child)) continue;
+      parents.set(known.get(child),known.get(parent));
+      queue.push(child);
+    }
+  }
+  if (parents.size) return parents;
 }
 
 // The runner supplies the only allowed sessions root. Neither a date picker

@@ -9,6 +9,68 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {VERSION,defaults} from '../src/settings.mjs';
 import {initialize} from '../src/version-store.mjs';
 
+test('current overview checks only known subagents on demand, including a nested archive, without changing usage',
+  {timeout:12000},async t=>{
+    const home=await mkdtemp(join(await realpath(tmpdir()),'pt-index-'));
+    t.after(()=>rm(home,{recursive:true,force:true,maxRetries:4}));
+    const rt=join(home,'.runtime'),src=join(home,'src'),sessions=join(home,'sessions');
+    const day=join(sessions,'2025','01','02'),archive=join(home,'archived_sessions');
+    await mkdir(rt);await mkdir(day,{recursive:true});await mkdir(archive);await grantFixture(rt);
+    await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+    // This isolated runner has no CLI implementation. Record its arguments only.
+    const stub=join(src,'quota-refresh.mjs');
+    await writeFile(stub,`export const calls=[];
+      export async function readAgentIndex({threadId,parents,permit}){
+        if(!await permit())throw Error('denied');
+        calls.push([threadId,...parents]);
+        return {known:2,matched:2,nested:1,archived:1};
+      }`);
+    const {calls}=await import(pathToFileURL(stub));
+    const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+    const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    const timestamp=new Date(Date.now()-60000).toISOString();
+    const line=(type,payload)=>JSON.stringify({timestamp,type,payload})+'\n';
+    for(const [n,parent] of [[1,0],[2,1],[3,2],[4,0],[5,4]]) {
+      const scope={thread_id:id(n),turn_id:'t'+n,model:'demo'};
+      const source=parent?{subagent:{thread_spawn:{parent_thread_id:id(parent)}}}:'cli';
+      const usage={input_tokens:10,cached_input_tokens:4,output_tokens:2,total_tokens:12};
+      const refs=n===1?[2,3,4,5,6].map(k=>line('event_msg',{...scope,type:'item_completed',
+        item:{type:'SubAgentActivity',agent_thread_id:id(k),kind:'started',agent_path:'/root/same'}})).join(''):'';
+      await writeFile(join(n===3?archive:day,'rollout-2025-01-02T00-00-00-'+id(n)+'.jsonl'),
+        line('session_meta',{id:id(n),source,cli_version:'0.177.4'})+line('turn_context',scope)+
+        line('token_usage_record',{...scope,response_id:'r'+n,usage,thread_token_usage:usage,turn_token_usage:usage})+refs);
+    }
+    const settings={...defaults,priceUpdates:false,quota:false,includeAgents:true};
+    const states=[],totals=[];
+    let pulses=0,gesture=0;
+    const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
+      async pulse(){
+        assert(++pulses<250,'index request did not settle');
+        return {generation:1,epoch:2,id:id(1),settings,transitions:0,kind:'composer',mounted:true,active:true,
+          sessionSource:'composer',sessionState:'identified',composerMounted:true,overviewHidden:false,
+          overview:{scope:'thread',ticket:3,scan:3,period:'7',includeAgents:true},agentIndexTicket:gesture,
+          action:states.at(-1)==='verified'?'remove':null};
+      },
+      async waitForOverview(){await pause(5);},
+      async update(){return true;},
+      async agentIndexActive(...args){assert.deepEqual(args,[1,2,3,1]);return true;},
+      async overview(ticket,data){
+        assert.equal(ticket,3);
+        states.push(data.agentIndex?.state);
+        totals.push(data.rows.reduce((n,row)=>n+row.total,0));
+        if (!gesture) {
+          assert.equal(calls.length,0);
+          assert.deepEqual(data.agentIndex,{state:'available',known:2});
+          gesture++;
+        }
+        return true;
+      }};
+    await watch(widget,{switches:0,reloads:0},sessions);
+    assert.deepEqual(states,['available','pending','verified']);
+    assert.deepEqual(totals,[36,36,36]);
+    assert.deepEqual(calls,[[id(1),[id(2),id(1)],[id(3),id(2)]]]);
+  });
+
 // Run the actual polling and aggregation loop from a disposable managed tree.
 // The synthetic renderer is the only source of user interactions. No desktop
 // activation, CDP, personal sessions, network refresh or real settings.

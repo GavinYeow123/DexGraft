@@ -235,10 +235,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   }
   await click('.hub-dismiss');
   const future=new Date(Date.now()+3600000).toISOString();
-  const data={...main,windows:[{id:'codex',at:main.asOf,windows:[
+  const data={...main,windows:[{id:'codex',at:new Date().toISOString(),windows:[
     {name:'primary',minutes:300,usedPct:93,remainingPct:7,resetsAt:future},
     {name:'secondary',minutes:10080,usedPct:30,remainingPct:70,resetsAt:new Date(Date.now()+86400000).toISOString()}
   ]}]};
+  await push({...data,windows:[{...data.windows[0],at:new Date(Date.now()-31*60000).toISOString()}]});
+  assert(!await visible('.quota-notice'),'old observations cannot raise fresh low alerts');
   await push(data);
   await delay(100);
   assert(await visible('.quota-notice'));
@@ -246,7 +248,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await nativeHits(),Array(6).fill(true));
   const quotaPos=await page(`(()=>{const b=${q('#pt-quota')}.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}})()`);
   await move(quotaPos);
-  assert.match(await text('.ring-hint'),/5 小时[\s\S]*7 天/);
+  assert.match(await text('.ring-hint'),/5 小时[\s\S]*周额度/);
   await click('#pt-quota');
   assert(await visible('.limits') && !await visible('.pt-step-cache'));
   await snap('quota-030');

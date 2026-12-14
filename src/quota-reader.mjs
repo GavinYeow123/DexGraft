@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+
 // A quota page owns at most one local scan and one explicit refresh. No I/O
 // starts in the constructor. The UI can send counters, never a file, a URL or a profile.
 const scanDefault=async args=>(await import('./quota-history.mjs')).scanQuota(args);
@@ -88,6 +90,52 @@ export class QuotaReader {
     }
     if(job.online&&job.local)return Promise.race([job.online,job.local]);
     return job.online||job.local;
+  }
+}
+
+// Index checks belong to a visible thread overview, never a device scan.
+// Only the runner supplies the ledger and transient map of observed IDs.
+export class AgentIndexCheck {
+  constructor({signal,permit,read=async options=>(await import('./quota-refresh.mjs')).readAgentIndex(options)}) {
+    Object.assign(this,{signal,permit,read});
+    signal.addEventListener('abort',()=>this.clear(),{once:true});
+  }
+  clear() {
+    this.job?.stop.abort();
+    this.job=null;
+  }
+  step(p,ledger,parents) {
+    const {generation:g,epoch:e,agentIndexTicket:n,overview}=p,t=overview?.ticket;
+    const allow=ledger?.bound && ledger.id===p.id && !ledger.child && !ledger.parent && !ledger.inherited &&
+      ledger.cliVersion==='0.177.4' && p.sessionSource==='composer' && p.sessionState==='identified' &&
+      p.active===true && p.mounted===true && p.kind==='composer' && p.overviewHidden===false &&
+      !p.action && !p.privacy && !this.signal.aborted && overview?.scope==='thread' && overview.includeAgents===true &&
+      positive(g) && positive(e) && positive(t) && parents?.size>0 && parents.size<=100;
+    const key=allow && positive(n)?createHash('sha256').update(JSON.stringify([g,e,t,n,...parents])).digest('hex'):null;
+    if (this.job && (key!==this.job.key || ledger!==this.job.ledger)) this.clear();
+    if (!allow) return;
+    const known=parents.size;
+    if (!key) return {state:'available',known};
+    if (!this.job) {
+      if (this.generation===g && n<=this.last) return {state:'unavailable',known};
+      this.generation=g;
+      this.last=n;
+      const job=this.job={key,ledger,stop:new AbortController(),result:{state:'pending',known}};
+      const signal=job.stop.signal;
+      const permit=()=>!signal.aborted && this.permit(g,e,t,n);
+      job.pending=(async()=>{
+        try {
+          if (await permit()!==true || signal.aborted) return;
+          const counts=await this.read({signal,threadId:ledger.id,parents,permit});
+          if (await permit()===true && !signal.aborted) job.result={state:'verified',...counts};
+        } catch { /* Keep local counts and never relax the request scope. */ }
+        finally {
+          if (job.result.state==='pending') job.result={state:'unavailable',known};
+          job.pending=null;
+        }
+      })();
+    }
+    return this.job.result;
   }
 }
 

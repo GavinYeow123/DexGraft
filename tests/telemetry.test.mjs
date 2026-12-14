@@ -372,6 +372,62 @@ test('tied completion times use first sight of the turn, pending turns do not re
   assert.equal(log.view().speed.samples.length,2);
 });
 
+test('context deltas need consecutive exact responses, precise time and an unbroken pairing',()=>{
+  const baseline=()=>ledger(record(1,1),report(2,1),record(3,2),report(4,2));
+  const log=baseline();
+  assert.equal(log.view().context.delta,10);
+  log.apply(record(5,3));
+  assert(!log.view().paired);
+  assert.equal(log.view().context.delta,null,'an unpaired snapshot must not carry the last change');
+  log.apply(record(6,4));
+  log.apply(report(7,4));
+  assert.equal(log.view().context.delta,null,'missing context between responses');
+  const divergent=report(9,5);
+  divergent.payload.info.total_token_usage=tokens(100);
+  log.apply(record(8,5));
+  log.apply(divergent);
+  assert.equal(log.view().context.quality,'last-only');
+  assert.equal(log.view().context.delta,null);
+  log.apply(record(10,6));
+  log.apply(report(11,6));
+  assert.equal(log.view().context.delta,null);
+  for(const item of [{...record(5,3),timestamp:null},{...report(6,3),timestamp:undefined}]){
+    const q=baseline();
+    q.apply(item.type==='token_usage_record'?item:record(5,3));
+    q.apply(item.type==='event_msg'?item:report(6,3));
+    assert.equal(q.view().context.delta,null);
+  }
+  const replay=baseline(),conflict=record(5,2);
+  conflict.payload.usage=tokens(8);
+  replay.apply(conflict);
+  assert.equal(replay.view().context.delta,null);
+  replay.apply(report(6,2));
+  replay.apply(record(7,3));
+  replay.apply(report(8,3));
+  assert.equal(replay.view().context.delta,null,'an inconsistent duplicate must not reset the baseline');
+  const late=baseline();
+  late.apply(record(5,3));
+  late.apply(conflict);
+  late.apply(report(7,3));
+  assert.equal(late.view().context.delta,null,'a replay can disqualify the previous reading while the new report is pending');
+  const pending=baseline(),special=record(5,8);
+  special.payload.kind='compaction';
+  pending.apply(special);
+  pending.apply(record(6,3));
+  pending.apply(report(7,3));
+  assert.equal(pending.view().context.delta,null,'compaction spending can arrive before its marker');
+});
+
+test('context-only reads preserve paired changes without inventing a compaction reference from capacity',()=>{
+  const q=new Ledger(id,{speed:false,compaction:false,modelCache:false,localStats:false});
+  const last=report(4,2);
+  last.payload.info.auto_compact_token_limit=90;
+  for(const r of [row(0,'session_meta',{id}),record(1,1),report(2,1),record(3,2),last])q.ingest(JSON.stringify(r));
+  assert.equal(q.view().context.delta,10);
+  assert.equal(q.view().autoCompactThreshold,null);
+  assert.doesNotMatch(JSON.stringify(q.view().context),/limit|prefix|threshold/i);
+});
+
 test('context delta deduplicates reports, preserves zero and resets on discontinuities',()=>{
   const log=ledger(record(1,1),report(2,1));
   const delta=()=>log.view().context?.delta;

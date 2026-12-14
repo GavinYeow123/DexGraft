@@ -47,6 +47,7 @@
 | 功能 | 触发条件与传输内容 |
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
+| 核对子智能体 | 仅在允许跨会话读取、包含子智能体且明确选中当前会话时，主动点击核对才向本机官方 CLI 提交当前会话与已知关联标识。按当前账号可见性读取限定范围的本地索引，丢弃可能随结果返回的标题、预览和路径，只显示匹配数量。 |
 | 核对会话耗时 | 仅在速度浮窗主动选择核对时，向核验过的本机官方 CLI 传入当前主会话标识，按页读取轮次计时元数据，要求不加载消息事项。版本、身份或返回内容无法核实时沿用本地记录。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。刷新时可显示可用重置次数，主动选择「查询有效期」后才向官方请求明细。账号与权益编号不会传到界面。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
 | 官方消耗分析 | 主动点击后在默认浏览器打开固定的 ChatGPT [用量分析页](https://chatgpt.com/settings/usage?tab=analytics)。网站使用浏览器登录账号。DexGraft 不读取该页面或浏览器登录信息。 |
@@ -129,6 +130,8 @@ Cross-session access allows scans of `sessions` and `archived_sessions` for devi
 ### Connections and files
 
 The overview can request prices from [OpenAI](https://developers.openai.com/api/docs/pricing.md) and, for CNY, rates from the [European Central Bank](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml). These requests omit session content, identifiers and usage. Successful data is normally reused for 24 hours. Disable online pricing under either **Privacy & data** or **Display** to stop these requests.
+
+With cross-session access and subagents enabled, you can explicitly verify a bound session’s known associations via the local CLI. Index requests are scoped to known IDs visible to the current account. Titles, previews and paths are discarded. The UI receives counts only.
 
 Checking session times from the speed popover sends only the bound main thread ID and pagination options to the verified local CLI. It requests timing metadata without loading items. Unsupported versions or unverified results fall back to local observations.
 

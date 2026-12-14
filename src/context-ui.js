@@ -12,7 +12,7 @@ function createContextUI(pop) {
   const log=content.querySelector('.pt-compression');
   if (log) pop.append(log);
   const agents=element(pop,'section','ctx-agents');
-  const help=element(main,'p','ctx-explain',tr('总量来自 Codex。分类按消息、指令和工具内容的长度估算，按上报增量校准。无法分辨的部分归入其他上下文。分类占比按已使用量计算。'));
+  const help=element(main,'p','ctx-explain',tr('窗口占用来自最近一次上报。分类按消息、指令和工具内容的长度估算，占比按已使用量计算。会话总计包含历次响应。缓存命中不会释放上下文。'));
   help.hidden=true;
   help.id='pt-ctx-help';
   badge.setAttribute('aria-controls',help.id);
@@ -30,7 +30,9 @@ function createContextUI(pop) {
   usedLine.append(summary);
   element(usedLine,'span','pt-ctx-used-lbl',tr('已使用'));
   const ratio=element(hero,'span','pt-ctx-ratio');
-  hero.append(remaining);
+  const spare=element(hero,'div','pt-ctx-spare');
+  spare.append(remaining);
+  const delta=element(spare,'span','pt-ctx-delta');
   const viz=element(main,'div','pt-ctx-viz');
   const bar=element(viz,'div','pt-ctx-bar');
   bar.setAttribute('role','img');
@@ -43,7 +45,7 @@ function createContextUI(pop) {
   const cache=element(main,'section','pt-step-cache');
   const cacheHead=element(cache,'div','pt-cache-head');
   const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('缓存与消耗'));
-  cacheTitle.title=tr('缓存百分比的分母是所选范围内的输入 Token，输出不参与计算。');
+  cacheTitle.title=tr('缓存命中率按所选范围的输入 Token 计算。缓存复用不会释放上下文。');
   const modes=element(cacheHead,'div','ctx-switch');
   navigateButtons(modes,tr('用量范围'));
   const modeButtons=new Map();
@@ -181,11 +183,11 @@ function createContextUI(pop) {
     bar.removeAttribute('aria-label');
     delete hero.dataset.level;
     delete viz.dataset.hover;
-    for (const el of [ratio,summary,remaining,action]) {
+    for (const el of [ratio,summary,remaining,delta,action]) {
       el.removeAttribute('title');
       el.textContent='';
     }
-    badge.hidden=action.hidden=true;
+    badge.hidden=action.hidden=spare.hidden=delta.hidden=true;
   }
   function renderParts(ctx) {
     const used=ctx.tokens, cap=ctx.capacity, percent=occupancy(ctx), rest=Math.max(0,cap-used);
@@ -196,9 +198,12 @@ function createContextUI(pop) {
     const high=cap>0 && (percent>=Number(prefs.warn) || percent>=threshold);
     summary.textContent=contextPercent(percent);
     summary.title=ratio.title=(Number.isFinite(percent)?percent.toFixed(2)+'% · ':'')+fmt(used)+' / '+tokenCount(cap);
-    if (ctx.delta!=null) ratio.title+=' · '+tr('较上次 ')+(ctx.delta>0?'+':'')+fmt(ctx.delta);
+    delta.hidden=!(cap>0 && value.paired && (!ctx.quality || ctx.quality==='paired') && Number.isSafeInteger(ctx.delta));
+    delta.textContent=delta.hidden?'':tr`较上次 ${(ctx.delta>0?'+':'')+fmt(ctx.delta)}`;
+    delta.title=delta.hidden?'':tr('与上一次配对响应相比，当前窗口占用的 Token 变化。');
+    if(!delta.hidden)ratio.title+=' · '+delta.textContent;
     ratio.textContent=short(used)+' / '+short(cap)+(value.paired?'':tr(' · 快照'));
-    remaining.hidden=!(cap>0);
+    spare.hidden=remaining.hidden=!(cap>0);
     remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest)+' ('+pct(rest,cap)+')';
     remaining.title=cap>0?tokenCount(rest):'';
     hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
@@ -269,7 +274,8 @@ function createContextUI(pop) {
     if (cap>0 && threshold>0 && threshold<100) {
       const mark=element(bar,'span','pt-ctx-mark');
       mark.style.left=threshold+'%';
-      mark.title=(prefs.compactAlert?tr('提醒阈值 '):tr('预警阈值 '))+threshold+'%';
+      mark.title=(prefs.compactAlert?tr('自定义提醒 '):tr('自定义预警 '))+threshold+'%';
+      bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' · '+mark.title);
     }
     if (focus) {
       const targetRow=rows.querySelector('summary[data-seg="'+focus+'"]');

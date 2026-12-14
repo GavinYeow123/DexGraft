@@ -125,7 +125,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(await get('.pt-summary','getBoundingClientRect().height'),await get('.pt-summary .hub-card','getBoundingClientRect().height'));
   assert.match(await get('.pt-summary'),/4720\.45万.*5782\.80万/);
   assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'57,828,000 Token');
-  assert.match(await get('.pt-summary .hub-saving'),/缓存省下/);
+  assert.match(await get('.pt-summary .hub-saving'),/缓存估算价差/);
   const originalCurrency=(await widget.pulse()).settings.currency;
   assert(['USD','CNY'].includes(originalCurrency));
   const cur=code=>'.pt-summary [data-opt="currency-'+code+'"]';

@@ -206,7 +206,11 @@ function projectQuota(report) {
     previous:list(s?.previous).slice(0,3).map(c=>({resetsAt:stamp(c?.resetsAt),points:points(c)}))}));
   return {kind:'local',data:{...amounts(data,'files'),limited:data.limited===true||data.series.length>8,series}};
 }
-const cost=(c,includeDelta=false)=>c?amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'+(includeDelta?' cacheDeltaUSD':'')):null;
+const counter=n=>Number.isSafeInteger(n) && n>=0?n:null;
+const cost=(c,includeDelta=false)=>c?{
+  ...amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'),
+  ...(includeDelta?{...amounts(c,'cacheDeltaUSD'),pricedTokens:counter(c.pricedTokens)}:{})
+}:null;
 function pricing(p,table=false) {
   const source=v=>['live','cache','builtin'].includes(v)?v:null;
   const date=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
@@ -510,6 +514,11 @@ export class IsolatedWidget {
     }
     return await this.evaluate(api+'?.update('+JSON.stringify(id)+','+JSON.stringify(data)+','+JSON.stringify(epoch)+')');
   }
+  async agentIndexActive(generation,epoch,ticket,gesture) {
+    const args=[generation,epoch,ticket,gesture];
+    if (generation!==this.generation || !args.every(n=>Number.isSafeInteger(n) && n>0)) return false;
+    return await this.evaluate(api+'?.agentIndexActive?.('+args.join(',')+')')===true;
+  }
   async claimAnalytics(generation,epoch,ticket,analytics) {
     const args=[generation,epoch,ticket,analytics];
     if (generation!==this.generation || !args.every(n=>Number.isSafeInteger(n) && n>0)) return false;
@@ -524,13 +533,23 @@ export class IsolatedWidget {
   async overview(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
     const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
-      ...amounts(report,'agentCount otherAgents'),
+      ...amounts(report,'agentCount otherAgents'),activeCount:counter(report.activeCount),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
       unavailable:report.unavailable===true,...(report.stale===true?{stale:true}:{}),
       grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,
       ...(report.pricing?{pricing:pricing(report.pricing,true)}:{}),
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
+        activeModel:counter(r.activeModel),activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
         ...(r.cost?{cost:cost(r.cost,true)}:{})}))}:null;
+    if (report?.agentIndex) {
+      const {state,known,matched,nested,archived}=report.agentIndex;
+      const within=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+      if (within(known,100) && known>0) {
+        if (['available','pending','unavailable'].includes(state)) clean.agentIndex={state,known};
+        else if (state==='verified' && within(matched,known) && within(nested,matched) && within(archived,matched))
+          clean.agentIndex={state,known,matched,nested,archived};
+      }
+    }
     return this.evaluate(api+'?.overview?.('+ticket+','+JSON.stringify(clean)+','+epoch+')');
   }
   async releaseReport(data,generation,ack,basis=0) {

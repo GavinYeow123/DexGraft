@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
-import {scanOverview,currentOverview,descendants} from './overview.mjs';
+import {scanOverview,currentOverview,descendants,knownAgentParents} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
@@ -16,7 +16,7 @@ import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
-import { QuotaReader, HistoryCheck } from './quota-reader.mjs';
+import { QuotaReader, HistoryCheck, AgentIndexCheck } from './quota-reader.mjs';
 import {clearQuotaHistoryCache} from './quota-history.mjs';
 import { ChildReader } from './children.mjs';
 
@@ -312,7 +312,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
-    quotas.clear(); historyCheck.clear();
+    quotas.clear(); historyCheck.clear(); agentCheck.clear();
     sidebar.clear();
   }
   // A background task can be the first to see a revocation. Retire its
@@ -344,7 +344,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job=null;
     clearChildren();
     network?.abort(); network=null; refreshKey='';
-    quotas.clear(); historyCheck.clear();
+    quotas.clear(); historyCheck.clear(); agentCheck.clear();
     clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
@@ -448,6 +448,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   }
   sidebar.permit=()=>privacy.history && permits(privacy);
   const historyCheck=new HistoryCheck({signal,permit:()=>permits(privacy)});
+  const agentCheck=new AgentIndexCheck({signal,permit:async(g,e,t,n)=>
+    privacy.history && await permits(privacy) && widget.generation===g && widget.cdp.open &&
+    await widget.agentIndexActive(g,e,t,n)===true});
   const analytics=new AnalyticsLink({signal,permit:()=>permits(privacy,true)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
   const feed=new PriceFeed(runtime);
@@ -475,6 +478,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const allowChildren=privacy.history && settings.enabled && settings.includeAgents && settings.usage && p.active;
     if(!settings.enabled || !settings.speed || p.privacy || p.action || p.overviewHidden ||
         p.id!==selected || current!==binding || !p.timingTicket) historyCheck.clear();
+    const indexScope=allowChildren && settings.localStats && !widget.config?.blocked &&
+      p.composerMounted && p.overview?.scope==='thread' && p.overview.includeAgents===true &&
+      p.generation===widget.generation && typeof widget.agentIndexActive==='function';
+    if (!indexScope || p.privacy || p.action || p.overviewHidden || p.id!==selected ||
+        current!==binding || !p.agentIndexTicket) agentCheck.clear();
     const summary=p.speedChildren===true;
     const ticket=allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
       (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
@@ -605,7 +613,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const details=privacy.content && settings.context && settings.usage;
-    const childRefs=allowChildren && (settings.context || settings.speed);
+    const childRefs=allowChildren && (settings.context || settings.speed || indexScope);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
@@ -758,6 +766,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (!req) {lastOverview='';lastAnalysis=undefined;}
     const windows=settings.quota?snapshot?.windows:undefined;
     const quotaJob=quotas.step(p,settings,current,windows,widget);
+    const parents=indexScope && req && job?.data && !job.stale && tail?.caughtUp &&
+      knownAgentParents(job.data,id,tail.ledger.childRefs);
+    const agentIndex=agentCheck.step(p,parents?tail.ledger:null,parents);
     const cycle=req?.period==='cycle'?JSON.stringify(windows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
     const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
     const query=req && {...req,includeAgents};
@@ -774,13 +785,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     } else if (req?.scope==='thread' && (!needTree || job.revision)) {
       const now=Date.now();
       const tick=['24h','cycle'].includes(req.period)?Math.floor(now/15000):new Date(now).toDateString();
-      const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0);
+      const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0)+'/'+JSON.stringify(agentIndex);
       if ((lastOverview!==key || lastAnalysis!==tail?.ledger.analysis) && (!tail || tail.caughtUp)) {
         const main=tail?.ledger?.analysis;
         const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
         const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
         const data=currentOverview(selected,now,book.threshold,query,windows);
         if (tree && job.stale) data.stale=true;
+        if (agentIndex) data.agentIndex=agentIndex;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
         sentOverview=true;
         lastOverview=key;lastAnalysis=tail?.ledger.analysis;
@@ -807,11 +819,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // Yield between large chunks without waiting a full idle poll each time.
     const timeout=tail && !tail.caughtUp ? 100 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
-    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending].filter(Boolean));
+    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
-    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear(); historyCheck.clear();
+    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear(); historyCheck.clear(); agentCheck.clear();
     clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
   }
