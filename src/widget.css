@@ -121,15 +121,8 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
 .detail-nav { display: flex; gap: 3px; flex-wrap: wrap; margin: 8px 0 }
 .detail-nav button, .categories button { font-size: 12px; padding: 5px 10px }
 button[aria-pressed=true] { background: color-mix(in srgb,#22ad96 16%,transparent); font-weight: 600 }
-.turn-chart { color: #3174c4 }
-.dark .turn-chart { color: #87bcff }
-.speed-button.estimating .gauge { color: color-mix(in srgb,currentColor 28%,#509bf2) }
-.turn-chart {
-  position: relative; height: 54px; display: flex; margin: 6px 0 3px;
-  background: repeating-linear-gradient(to top, transparent 0 17px,var(--soft) 17px 18px);
-}
-.turn-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
-.turn-chart button { position: relative; min-width: 0; flex: 1; padding: 0; border-radius: 4px }
+.speed-button.estimating:not(.stale) .gauge { color: color-mix(in srgb,currentColor 28%,#509bf2) }
+.speed-button.stale .gauge { opacity:.6 }
 .panel[popover]:has(.speed-details:not([hidden])):not(:has(.prefs:not([hidden]))) { width: min(384px,100vw - 24px) }
 section:not(.settings) > .row .entry {
   width: var(--pt-entry-width,28px);
@@ -360,8 +353,6 @@ input[role=switch]:checked::before { transform: translateX(12px) }
   width: min(502px,100vw - 24px)
 }
 .model-cache-details {
-  --mc-green: color-mix(in srgb, #0aab8c 72%, currentColor);
-  --mc-blue: color-mix(in srgb, #4889eb 76%, currentColor);
   min-width: 0; font-size: 12px; line-height: 1.45;
   border-top: 1px solid var(--line); padding-top: 9px
 }
@@ -380,12 +371,10 @@ input[role=switch]:checked::before { transform: translateX(12px) }
 .mc-card {
   background: var(--soft); border-radius: 10px; padding: 9px 12px; flex: 1; min-width: 0
 }
-.mc-card { --tone: var(--mc-blue) }
-.mc-card:last-child { --tone: var(--mc-green) }
 .mc-model { display: block; font-size: 13px; margin-top: 4px }
 .mc-rate { font-size: 23px; color: var(--tone); font-weight: 650; letter-spacing: -.3px }
 .mc-track { height: 5px; background: var(--line); border-radius: 4px; overflow: hidden }
-.mc-track i { display: block; height: 100%; background: var(--tone,var(--mc-green)); border-radius: 4px }
+.mc-track i { display: block; height: 100%; background: var(--tone,var(--sub)); border-radius: 4px }
 .mc-missing { background: none; border-bottom: dashed 1px var(--line) }
 .mc-diff { margin: 9px 0 6px }
 .mc-diff strong { font-size: 13px }

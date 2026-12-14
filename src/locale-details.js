@@ -1,6 +1,22 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    // Speed and model navigation
+    "查看模型切换对比 ›": "Compare model changes ›",
+    "均 ": "Avg ",
+    "超出图表上限": "Above chart range",
+    "上轮首 Token ": "Last turn TTFT ",
+    "动态": "Dynamic",
+    "仅上轮": "Last turn",
+    "模型与档位切换 · {0} 次": "Model and effort changes · {0}",
+    "最近一次切换前后的缓存命中率变化": "Cache hit rate change across the latest switch",
+    "等待新的用量上报，可能仍在思考或执行工具。": "Waiting for usage. Reasoning or a tool may still be running.",
+    "首 Token（{0} 轮）": "TTFT ({0} turns)",
+    "查看速度计算方法": "How speed is calculated",
+    "同响应流式计时": "Measured using the response’s stream clock",
+    "请求全程均速 · 缺少可靠的流式计时": "Full request average · No reliable stream timing",
+    "轮级均速 · 未上报同一请求的流式起止时间": "Turn average · No per-request stream timestamps",
+    "推理占比 ": "Reasoning ",
     // agent-overview.js
     "子智能体 · {0} 个": "Subagents · {0}",
     " · Token 占比 {0}": " · Token share {0}",

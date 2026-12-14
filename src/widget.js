@@ -754,7 +754,7 @@ for (const [i,button] of triggers.entries()) {
 		}
 	};
 }
-for (const button of [entry,quotaButton]) {
+for (const button of triggers) {
 	button.onpointerenter=button.onfocus=showHover;
 	button.onpointerleave=button.onblur=hideHover;
 }
@@ -1001,22 +1001,23 @@ function spark(parent,values,title,percent=false) {
 	element(row,'span',null,(percent?values[0]+'%':fmt(values[0]))+' → '+(percent?values.at(-1)+'%':fmt(values.at(-1))));
 }
 const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
-const elapsed=ms=>ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(3))+tr(' 秒');
+const elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒');
+const speedModelName=name=>name && name===options.multiModel?tr('多模型'):name;
 const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
 function speedLines(sample) {
 	if (!sample) return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
 	return [tr('上轮均速  ')+rate(sample.rate)+' tok/s',
 		tr('输出 ')+tokenCount(sample.output)+(sample.reasoning==null?'':tr('（其中推理 ')+fmt(sample.reasoning)+tr('）')),
 		tr('整轮 ')+elapsed(sample.durationMs)+(sample.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(sample.firstTokenMs)),
-		(sample.model==='多模型'?tr('多模型'):sample.model || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
+		(speedModelName(sample.model) || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
 }
 function currentLines(p) {
 	return [tr('本轮动态均速（估）  ')+rate(p.rate)+' tok/s',
 		tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
 		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
-		(p.model==='多模型'?tr('多模型'):p.model || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
+		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
-let speedKey;
+let speedKey,speedPreview='';
 function drawSpeed() {
 	const speed=active() && prefs.speed ? value?.speed : null;
 	const last=speed?.latest;
@@ -1031,6 +1032,9 @@ function drawSpeed() {
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
 	speedButton.classList.toggle('estimating',!!live);
+	speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
+	if(typeof showSpeedAge==='function')showSpeedAge();
+	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
 	speedButton.setAttribute('aria-label',lines[0]);
 	speedButton.setAttribute('aria-description',lines.slice(1).join(tr('，')));
@@ -1374,7 +1378,7 @@ try {
 	let lastMinute=Math.floor(Date.now()/60000);
 	lease=setInterval(()=>{
 		if (Date.now()-lastBeat>ttl) { dispose(); return; }
-		if (!panel.hidden && !speedDetails.hidden && !document.hidden && typeof showSpeedAge==='function') showSpeedAge();
+		if (!document.hidden && typeof showSpeedAge==='function' && speedButton.classList.contains('estimating')) showSpeedAge();
 		const minute=Math.floor(Date.now()/60000);
 		if (active() && prefs.quota && (value||desk?.request()) && (minute!==lastMinute || nextReset<=Date.now())) {
 			drawQuotas();

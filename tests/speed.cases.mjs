@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {measure,history} from '../src/speed.mjs';
+import {measure,history,MULTI_MODEL} from '../src/speed.mjs';
 import {Ledger} from '../src/telemetry.mjs';
 
 const model='fixture-a';
@@ -20,6 +20,7 @@ test('G1 | request generation, whole request and whole turn use independent cloc
     ['whole',11000,stream.wholeRate,'109.1']);
   assert.equal(history([turn(1200,30000)],model).rate,40);
   const none=measure({output:1200,turnDurationMs:30000,turnFirstTokenMs:2200,reportGapMs:8000});
+  assert.equal(none.reasonCode,'NO_CLOCK');
   assert.deepEqual([none.basis,none.rate,none.durationMs,none.reason],[null,null,null,'缺少同响应计时']);
 });
 
@@ -37,6 +38,7 @@ test('G2 | minimum stream and sustained samples use inclusive duration and outpu
 test('G3 | buffered-tail fallback requires all three strict conditions and a known request total',()=>{
   const buffered=request(1200,1000,30000);
   assert.deepEqual([buffered.basis,buffered.rate],['whole',40]);
+  assert.equal(buffered.reasonCode,'BUFFERED_TAIL');
   assert.match(buffered.reason,/集中释放/);
   assert.equal(request(500,1499,30000).basis,'whole');
   for (const r of [request(499,1000,30000),request(500,900,15000),request(500,1500,30000),
@@ -79,6 +81,7 @@ test('request clocks reject invalid numbers, contradictory provenance, failures 
     {failed:true},{aborted:true},{conflict:true},{clockConflict:true},{matched:false}]) {
     const r=measure({...valid,...invalid});
     assert.deepEqual([r.basis,r.rate,r.wholeRate],[null,null,null]);
+    assert.match(r.reasonCode,/^[A-Z_]+$/);
     assert.ok(r.reason);
   }
   for (const ms of [NaN,Infinity,-10,0,'1000',Number.MIN_VALUE]) {
@@ -99,7 +102,7 @@ test('history isolates model and clock families, leaves gaps and never fills unk
   const aggregate=history([request(120),turn(51,1000),request(331),turn(40,null),turn(99,1000)],model);
   assert.deepEqual([aggregate.basis,aggregate.count,aggregate.rate,aggregate.excluded],['turn',2,75,1]);
   assert.deepEqual(aggregate.points.map(x=>x.rate),[51,null,99]);
-  for (const unknown of [null,undefined,'','多模型']) {
+  for (const unknown of [null,undefined,'','多模型',MULTI_MODEL]) {
     const empty=history([{...turn(100,1000),model:unknown}],unknown);
     assert.deepEqual([empty.basis,empty.count,empty.rate,empty.peak,empty.from,empty.to],[null,0,null,null,null,null]);
   }

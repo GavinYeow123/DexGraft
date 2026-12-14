@@ -89,7 +89,6 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     await click('.hub-stats');
     await paint();
     assert(await visible(pane) && await fit());
-    if (await page(q(mc('compare'))+'!==null')) {await click(mc('compare')); await paint();}
   };
   const {first,second,replay,noRequest,third,fourth}=modelExample(a);
   const two=snapshot(a,first+second+replay);
@@ -115,29 +114,91 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   for (const selector of ['.pt-step-cache','.limits','.speed-details','.context-summary','.compaction-details']) {
     assert(!await visible(selector),selector);
   }
+  assert(await get(mc('compare'),'parentElement.open'));
+  assert(!await get(mc('metrics'),'parentElement.open'));
+  const core='.mc-result > table > tbody';
+  const turnRow=()=>page('[...'+q(core)+'.lastChild.cells].map(el=>el.textContent)');
+  assert.deepEqual(await page('[...'+q(core)+'.rows].map(r=>r.cells[0].textContent)'),
+    ['缓存命中率','缓存读取','未缓存输入','输出 Token','轮级均速 (tok/s)']);
+  assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','40.0','60.0','+20.0']);
+  assert.doesNotMatch(await text(),/缓存写入|上报上下文|单独证明/);
+  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),
+    /\d\d:\d\d:\d\d · gpt-alpha \(high\) → gpt-beta \(max\) · −80\.0 个百分点/);
+  assert.match(await get('.mc-diff'),/切至 gpt-beta · max 后，单次响应命中率 90\.0% → 10\.0%，未缓存输入 \+8,000/);
+  const colors=()=>page('[...'+q(pane)+'.querySelectorAll(".mc-diff strong,.mc-card")].map(n=>[n.dataset.tone,getComputedStyle(n).getPropertyValue("--tone").trim()])');
+  const palette=await page('["error","sub","ok","alert"].map(t=>getComputedStyle('+q(pane)+').getPropertyValue("--"+t).trim())');
+  assert(palette.every(Boolean));
+  const [error,sub,good,warn]=palette;
+  assert.deepEqual(await colors(),[['error',error],['neutral',sub],['error',error]]);
+  assert.equal(await get(core+' tr:nth-child(3) td:last-child','dataset.tone'),'alert');
+  await click(mc('metrics'));
+  await paint();
   const comparison=await text();
   for (const value of ['gpt-alpha','gpt-beta','1,000','9,000','900','8,100','1,200','9,300']) {
     assert(comparison.includes(value),value+' in '+comparison);
   }
-  const rates=()=>page('[...'+q(pane)+'.querySelectorAll(".mc-rate")].map(n=>n.textContent)');
-  assert.deepEqual(await rates(),['90.00%','10.00%']);
-  assert.match(comparison,/[-−]80\.00 个百分点/);
+  const rates=(prop='textContent')=>page('[...'+q(pane)+'.querySelectorAll(".mc-rate")].map(n=>n.'+prop+')');
+  assert.deepEqual(await rates(),['90.0%','10.0%']);
+  assert.deepEqual(await rates('title'),['90.00%','10.00%']);
+  assert.match(comparison,/[-−]80\.0 个百分点/);
+  assert.match(await get('.mc-diff strong','title'),/−80\.00 个百分点/);
+  assert.match(comparison,/上报上下文/);
+  assert.match(comparison,/单独证明/);
   assert.doesNotMatch(comparison,/private-|MUST_NOT_RENDER|aaaaaaaa-/);
   ok('model comparison via real parser and pointer hits at 110% zoom and 2x shows 90%, 10%, -80 points, context and usage');
   const fractional=snapshot(a,first.replaceAll('"cached_input_tokens":900','"cached_input_tokens":773')+
     second.replaceAll('"cached_input_tokens":900','"cached_input_tokens":7088')
       .replaceAll('"cached_input_tokens":1800','"cached_input_tokens":7861'));
   await push(fractional);
-  assert.deepEqual(await rates(),['77.30%','78.76%']);
-  assert.match(await text(),/\+1\.46 个百分点/);
+  assert.deepEqual(await rates(),['77.3%','78.8%']);
+  assert.deepEqual(await rates('title'),['77.30%','78.76%']);
+  assert.match(await text(),/\+1\.5 个百分点/);
+  assert.match(await get('.mc-diff strong','title'),/\+1\.46 个百分点/);
+  assert.deepEqual(await colors(),[['ok',good],['neutral',sub],['ok',good]]);
+  const mild=snapshot(a,first.replaceAll('"cached_input_tokens":900','"cached_input_tokens":790')+
+    second.replaceAll('"cached_input_tokens":900','"cached_input_tokens":6975')
+      .replaceAll('"cached_input_tokens":1800','"cached_input_tokens":7765'));
+  await push(mild);
+  assert.deepEqual(await colors(),[['alert',warn],['neutral',sub],['alert',warn]]);
+  assert.match(await get('.mc-diff'),/命中率下降 −1\.5 个百分点/);
+  await push(snapshot(a,first+second.replaceAll('private-turn-2','private-turn-1')));
+  assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','—','—','—']);
+  assert.match(await text(),/同轮内切换，无法拆分/);
   await push(two);
-  ok('cache percentages and point differences keep two decimals after rounding and repaint');
+  assert(await get(mc('metrics'),'parentElement.open'));
+  ok('five core rows, one-decimal rates with precise titles, semantic decline and improvement colors and unsplittable same-turn speeds');
+  // Native menus must retain the original control and options while focused,
+  // even if a later switch arrives or the unfiltered response count changes.
+  await page('(()=>{const el='+q(mc('change'))+';el.focus();el.dataset.test="kept";el.options[0].dataset.test="kept"})()');
+  const unchanged=snapshot(a,first+second+second.replaceAll('private-turn-2','private-turn-5')
+    .replaceAll('private-response-2','private-response-5').replaceAll('09:24:','09:25:'));
+  assert.equal(unchanged.modelCache.responses,3);
+  assert.equal(unchanged.modelCache.changeCount,1);
+  await page(q(core)+'.dataset.test="stable"');
+  await push(unchanged);
+  assert.equal(await get(core,'dataset.test'),'stable');
+  await push(waiting);
+  await push(four);
+  assert(await page(root+'.activeElement==='+q(mc('change'))));
+  assert.equal(await get(mc('change'),'dataset.test'),'kept');
+  assert.equal(await get(mc('change'),'options[0].dataset.test'),'kept');
+  assert.equal(await get(mc('change'),'options.length'),1);
+  await page(q(mc('scope'))+'.focus()');
+  await paint();
+  assert.equal(await get(mc('change'),'options.length'),3);
+  await push(two);
+  assert(await page(root+'.activeElement==='+q(mc('scope'))));
+  ok('native switch picker and focused scope control survive heartbeats and deferred option updates settle after blur');
   await select('scope','turn');
   assert.match(await text(),/9,300/);
   await select('scope','thread');
   assert.match(await text(),/10,500/);
+  assert.deepEqual(await rates(),['90.0%','18.0%']);
+  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),/−72\.0 个百分点/);
+  assert.match(await get('.mc-diff'),/会话累计命中率 90\.0% → 18\.0%，未缓存输入 \+8,100/);
   await select('scope','usage');
   assert.doesNotMatch(await text(),/10,500/);
+  await click(mc('metrics'));
   await key('Escape',27);
   assert(!await visible('.panel'));
   assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));
@@ -192,6 +253,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert.match(await summary(),/8,200/);
   ok('one full-query weighted summary excludes replay, shows write and total, omits a single-day chart and recalculates model or effort filters');
   await push(four);
+  assert(!await get(mc('compare'),'parentElement.open'));
   await selectStats('project','other',four);
   assert.equal(await page(root+'.activeElement?.dataset.stat'),'project');
   await detail();
@@ -218,7 +280,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await date(days[1]);
   await selectStats('model','gpt-beta',four);
   const hit=()=>get('.pt-summary > :last-child strong');
-  assert.equal(await hit(),'0%');
+  assert.equal(await hit(),'0.0%');
   await selectStats('model','gpt-alpha',four);
   assert.equal(await hit(),'—');
   assert(await page(q('.pt-trend')+'===null'));
@@ -226,14 +288,24 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   const changes=await page('[...'+q(mc('change'))+'.options].map(o=>o.value)');
   assert.equal(changes.length,3);
-  assert.deepEqual(await rates(),['0.00%','—']);
+  assert.deepEqual(await rates(),['0.0%','—']);
+  assert.deepEqual(await rates('title'),['0.00%','—']);
+  assert.match(await get('.mc-diff'),/命中率不可比/);
+  assert.match(await text(),/缓存或用量缺报/);
+  assert.match(await text(),/缺少可核实的整轮输出或完成耗时/);
+  assert.deepEqual(await colors(),[['neutral',sub],['neutral',sub],['neutral',sub]]);
   await select('change',changes[1]);
   assert.match(await text(),/low/);
   assert.match(await text(),/跨压缩/);
   assert.match(await text(),/窗口容量变化/);
   assert.match(await text(),/30 分钟/);
-  assert.deepEqual(await rates(),['10.00%','0.00%']);
+  assert.deepEqual(await rates(),['10.0%','0.0%']);
+  assert.deepEqual(await rates('title'),['10.00%','0.00%']);
+  assert.deepEqual(await colors(),[['error',error],['neutral',sub],['error',error]]);
+  assert.match(await get('.mc-diff'),/命中率降至零/);
   await select('change',changes.at(-1));
+  assert.deepEqual(await rates(),['90.0%','10.0%']);
+  assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','40.0','60.0','+20.0']);
   await select('change',changes[0]);
   assert.notEqual(await get(mc('change'),'value'),changes.at(-1));
   ok('calendar-day and model filters distinguish a measured zero from a missing cache count, keyboard history remains selectable');
@@ -287,7 +359,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await key('Enter',13);
   await paint();
   assert(await visible(pane) && await fit());
-  for (const name of ['settings','compare']) {
+  for (const name of ['settings','compare','compare','metrics']) {
     await click(mc(name));
     await paint();
     assert(await fit(),name);
@@ -323,6 +395,8 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert(!await visible('.overview-tab') && !await visible('.pt-stats'));
   assert.equal((await widget.pulse()).statsQuery,null);
   assert.match(await text(),/gpt-beta/);
+  assert.match(await text(),/速度已关闭/);
+  assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','—','—','—']);
   checkRows(await measure());
   ok('isolated module reset activates the analysis-only reader from full disable without altering the sidebar or enabling other modules');
   await click.settings();

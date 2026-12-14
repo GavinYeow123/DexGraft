@@ -144,7 +144,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       const b=${b}, r=b.getRootNode();
       return !b.title && !b.querySelector('[title],svg title') &&
         (b.matches('.entry') ? /42%.*4.20万.*10.00万.*剩余 5.80万[\\s\\S]*87.4%/.test(r.querySelector('.ring-hint:popover-open')?.textContent):
-          !r.querySelector('.ring-hint:popover-open')) && r.querySelector('.panel').hidden;
+          b.matches('#pt-speed') && /(?:上轮均速 30\\.0 tok\\/s.*model-b[\\s\\S]*325 毫秒|本轮估算 ≈55\\.0 tok\\/s.*model-b[\\s\\S]*12 次响应[\\s\\S]*上轮均速 30\\.0 tok\\/s)/.test(r.querySelector('.ring-hint:popover-open')?.textContent)) && r.querySelector('.panel').hidden;
     })()`),selector+' hover/focus preview without opening the panel');
     await move(point);
     assert(await page(b+'.matches(":hover")'));
@@ -211,7 +211,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert(await page(q('.speed-details')+'.checkVisibility()'));
     await clickControl('#pt-speed');
     assert(await page(q('.panel')+'.hidden'));
-    ok('speed at 110% and 2x: three hits, quiet hover and focus, accessible reading, click, settings and back');
+    ok('speed at 110% and 2x: three hits, speed hover and focus preview, accessible reading, click, settings and back');
     const points=[28,39,33,42,46,41,48,52,47,53,56,55,62.8].map((rate,i)=>({
       at:new Date(Date.parse(at)+(i+1)*10000).toISOString(),responses:i+1,model:'model-b',rate,
       output:Math.round(10*(i+1)*rate),reasoning:100*(i+1),durationMs:10000*(i+1)

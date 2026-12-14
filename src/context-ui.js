@@ -56,6 +56,8 @@ function createContextUI(pop) {
     modeButtons.set(key,b);
   }
   const cacheBadge=element(cache,'div','pt-cache-badge');
+  const compare=element(cache,'button','pt-cache-compare',tr('查看模型切换对比 ›'));
+  compare.onclick=e=>{if (e.isTrusted) center.openModelCache();};
   const cacheBar=element(cache,'div','pt-step-cache-bar');
   const hitFill=element(cacheBar,'span','pt-sc-hit'), newFill=element(cacheBar,'span','pt-sc-new');
   const cacheRows=element(cache,'div','pt-cache-rows');
@@ -295,6 +297,7 @@ function createContextUI(pop) {
   }
   function renderCache(show,high) {
     cache.hidden=!show;
+    compare.hidden=true;
     if (!show) {
       hitFill.style.width=newFill.style.width='';
       for (const el of [reused.amount,reused.pct,fresh.amount,fresh.pct,output,total,cacheBadge]) el.title=el.textContent='';
@@ -333,6 +336,7 @@ function createContextUI(pop) {
         b===0?tr('本次未命中缓存'):tr('缓存复用量骤降');
       cacheBadge.textContent=label+' · '+contextPercent(prevHitPct)+' → '+contextPercent(hitPct);
       if (value.cacheDrop) {
+        compare.hidden=!(center && prefs.modelCache && value.modelCache?.changes?.length);
         const ctx=prefs.context && value.paired && value.context, top=ctx && breakdown(ctx)[0];
         element(cacheBadge,'span',null,tr('可检查模型切换、上下文改写或较长间隔'));
         if (top) element(cacheBadge,'span',null,top.name+' '+pct(top.n,ctx.tokens)+tr(' · 换任务时可新开会话'));

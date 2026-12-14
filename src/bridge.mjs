@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
+import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
 import {partKeys} from './composition.mjs';
 
 export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -150,7 +151,7 @@ const stamp=v=>typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,
   Number.isFinite(Date.parse(v))?v:null;
 const slug=v=>typeof v==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(v) &&
   !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(v)?v:null;
-const speedModel=v=>v==='多模型'?v:slug(v);
+const speedModel=v=>isMultiModel(v)?MULTI_MODEL:slug(v);
 const quotaKey=g=>({id:slug(g?.id),plan:slug(g?.plan)});
 const quotaWindow=w=>({name:slug(w?.name),minutes:Number.isSafeInteger(w?.minutes)&&w.minutes>0?w.minutes:null,
   resetsAt:stamp(w?.resetsAt)});
@@ -248,10 +249,11 @@ function projectStats(s,settings) {
     periods:s.periods.slice(-512).map(p=>({...sample(p),...take(p,'period partial covered')})),
     groups:s.groups.slice(0,256).map(g=>({...sample(g),...take(g,'effort')}))};
 }
-function projectModels(data) {
+function projectModels(data,speed) {
   const usage=u=>u?take(u,'input cached nonCached output reasoning total write hitPct'):null;
   const sample=s=>s?{
     ...take(s,'at model effort settingAt settingModel settingEffort source quality mixed'),
+    ...(speed && Number.isFinite(s.turnRate) && s.turnRate>0?{turnRate:s.turnRate}:{}),
     usage:usage(s.usage),turn:usage(s.turn),thread:usage(s.thread),
     context:s.context?take(s.context,'at tokens capacity quality'):null
   }:null;
@@ -330,7 +332,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      overviewRanges:true,releases:true,defaults,choices,extensionFields,
+      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,defaults,choices,extensionFields,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const result=await this.evaluate(file+'('+next+','+JSON.stringify(options)+')');
@@ -414,7 +416,7 @@ export class IsolatedWidget {
           data.pricing.threadPartial=snapshot.pricing.threadPartial!==false;
         }
       }
-      if (settings.modelCache && snapshot.modelCache) data.modelCache=projectModels(snapshot.modelCache);
+      if (settings.modelCache && snapshot.modelCache) data.modelCache=projectModels(snapshot.modelCache,settings.speed);
       if (settings.compaction && snapshot.compaction) {
         const sample=s=>s?take(s,'at tokens capacity quality'):null;
         data.compaction={...amounts(snapshot.compaction,'markers count uncertain ignored'),
@@ -437,7 +439,7 @@ export class IsolatedWidget {
           const {counts,trend}=snapshot.insights;
           data.speed.insights=projectInsights(snapshot.insights);
           if (counts) data.speed.counts={turns:calls(counts.turns),responses:calls(counts.responses)};
-          if (Array.isArray(trend)) data.speed.trend=trend.slice(-12).map(p=>{
+          if (Array.isArray(trend)) data.speed.trend=trend.slice(-24).map(p=>{
             const at=typeof p?.at==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.at) &&
               Number.isFinite(Date.parse(p.at))?p.at:null;
             const durationMs=calls(p?.durationMs),output=calls(p?.output);

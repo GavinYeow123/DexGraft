@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MULTI_MODEL } from '../src/speed.mjs';
 import { Ledger, findRollout } from '../src/telemetry.mjs';
 
 const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -349,7 +350,7 @@ test('speed never pairs inherited or foreign records and does not expose private
 test('mixed models are marked and history is bounded, immutable across refreshes and replay-safe',()=>{
   const log=ledger(cumulative(1,'a','one',100),cumulative(2,'a','two',300,'model-b'),done(30));
   const first=log.view().speed;
-  assert.equal(first.latest.model,'多模型');
+  assert.equal(first.latest.model,MULTI_MODEL);
   for (let i=1;i<=60;i++) {
     log.apply(cumulative(31+2*i,'turn-'+i,'r',i*2));
     log.apply(done(32+2*i,'turn-'+i,1000));
@@ -491,7 +492,7 @@ test('current uses each cumulative snapshot once, freezes on waits and settles s
   const point={at:stamp(3),model:'model-a',output:120,reasoning:24,durationMs:2000,rate:60,responses:1};
   assert.deepEqual(live(log),{...unavailable,current:{...point,toolCalls:0},points:[point]});
   log.apply(cumulative(11,'a','y',320,'model-b'));
-  const next={at:stamp(11),model:'多模型',output:320,reasoning:null,durationMs:10000,rate:32,responses:2};
+  const next={at:stamp(11),model:MULTI_MODEL,output:320,reasoning:null,durationMs:10000,rate:32,responses:2};
   assert.deepEqual(live(log),{...unavailable,current:{...next,toolCalls:0},points:[point,next]});
   log.apply(done(12,'a',16000));
   assert.equal(live(log).latest.rate,20);

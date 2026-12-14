@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { Compactions, usagePercent } from './compaction.mjs';
 import { summarize } from './local-stats.mjs';
 import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
+import { MULTI_MODEL } from './speed.mjs';
 import { ModelCache } from './model-cache.mjs';
 import { projectLine, envelopeType, prefixType } from './rollout.mjs';
 import { Composition, observeActivity } from './composition.mjs';
@@ -239,11 +240,11 @@ class TurnSpeeds {
       addCoverage(coverage,r.fact);
       if (!r.model) missing=true;
       else if (!model) model=r.model;
-      else if (model!==r.model) model='多模型';
+      else if (model!==r.model) model=MULTI_MODEL;
       const durationMs=r.ms-t.start;
       if (!durationMs || !r.output) continue;
       if (points.at(-1)?.durationMs===durationMs) points.pop();
-      points.push({at:new Date(r.ms).toISOString(),model:missing && model!=='多模型'?null:model,
+      points.push({at:new Date(r.ms).toISOString(),model:missing && model!==MULTI_MODEL?null:model,
         output:r.output,reasoning:r.reasoning,durationMs,rate:r.output*1000/durationMs,responses,
         ...verifiedInputs(coverage,r.fact?.turnUsage)});
       if (points.length>historySize) points.shift();
@@ -298,7 +299,7 @@ class TurnSpeeds {
       t.seen.set(response,{output,reasoning,model,ms:precise(raw,at),fact});
       if (!model) t.missingModel=true;
       else if (!t.model) t.model=model;
-      else if (t.model!==model) t.model='多模型';
+      else if (t.model!==model) t.model=MULTI_MODEL;
       // Late earlier snapshots cannot lower the final count. A genuine
       // decrease in chronological order makes this turn ambiguous.
       const earlier=older(at,t.usageAt);
@@ -368,7 +369,7 @@ class TurnSpeeds {
       const ordered=[...t.seen.values()].sort((a,b)=>a.ms-b.ms || a.output-b.output);
       if (ordered.some((r,i)=>i && r.ms!=null && ordered[i-1].ms!=null && r.output<ordered[i-1].output)) t.failed=true;
     }
-    const model=t.missingModel && t.model!=='多模型'?null:t.model;
+    const model=t.missingModel && t.model!==MULTI_MODEL?null:t.model;
     t.sample=!t.failed && output>0 && durationMs>0
       ? {at,model,output,reasoning,durationMs,firstTokenMs,rate:output*1000/durationMs}
       : null;
@@ -380,7 +381,7 @@ class TurnSpeeds {
     for (const sample of samples) {
       total+=sample.output;
       ms+=sample.durationMs;
-      peak=Math.max(peak,sample.rate);
+      peak=peak==null?sample.rate:Math.max(peak,sample.rate);
     }
     const points=this.points();
     const latest=done.at(-1);
@@ -399,7 +400,7 @@ export class Ledger {
     if (details && !metadataOnly) this.composition=new Composition();
     if ((details || childRefs) && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
-    if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same});
+    if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache});
     if (!metadataOnly) this.speeds=new TurnSpeeds(speed?this.facts:null);
     this.modules={modelCache,speed,localStats,compaction};
     if (modelCache) this.models=this.facts;
@@ -427,7 +428,7 @@ export class Ledger {
     const key=safeKey(turn)??this.speeds.active?.id;
     if (!key) return;
     (this.facts.incompleteTurns??=new Set()).add(key);
-    this.facts.cached=null;
+    this.facts.invalidate();
   }
   apply(row) {
     const p=row?.payload, at=time(row?.timestamp);
@@ -626,7 +627,7 @@ export class Ledger {
       }
     }
     if (!p.info) return; // a quota-only notification
-    this.facts?.report(p,observed);
+    this.models?.report(p,observed);
     if (this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
         this.record && this.record.id!==this.turnId ||
         p.turn_id && this.turnId && p.turn_id!==this.turnId || older(at,this.turnAt) ||
@@ -722,11 +723,12 @@ export class Ledger {
       state:this.state??null, stateAt:this.stateAt??null
     };
     if (this.metadataOnly) return metadata;
-    const cache=this.facts?.view(this.parent,this.child);
-    if (cache && (this.modules.speed || this.modules.localStats) && this.previous!==cache) {
+
+    if (this.facts && (this.modules.speed || this.modules.localStats) && this.lastSpeedVersion!==this.facts.speedVersion) {
+      this.facts.prepare();
       this.analysis=analyze(this.facts,this.modules.speed);
       Object.assign(this.analysis,{child:!!this.child,branch:!!this.parent});
-      this.previous=cache;
+      this.lastSpeedVersion=this.facts.speedVersion;
     }
     const rec=this.record;
     const current=rec && rec.id===this.turnId;
@@ -741,7 +743,7 @@ export class Ledger {
       ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
       source:rec?'token_usage_record':this.snapshot?'token_count':'none',
       ...(this.modules.speed?{speed:this.speeds.view()}:{}),
-      ...(this.models?{modelCache:cache}:{}),
+      ...(this.models?{modelCache:this.models.view(this.parent,this.child,this.analysis?.turnRates)}:{}),
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
       ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
       ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),

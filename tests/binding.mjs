@@ -75,7 +75,7 @@ async function environment({dir,widget,page}) {
   const logs=join(sessions,'2026','12','12');
   for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
   for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','rollout.mjs','compaction.mjs',
-    'sidebar.mjs','settings.mjs','widget.js','widget.css','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','center.js','agent-overview.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
+    'sidebar.mjs','settings.mjs','widget.js','widget.css','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','center.js','agent-overview.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
     await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
   }
   const log=id=>join(logs,'rollout-test-'+id+'.jsonl');
@@ -209,10 +209,12 @@ export async function checkBinding(params) {
     }
     await click('.pt-ctx-history');
     await until(()=>page(shadow+'.querySelector("summary[data-mc=compare]")!==null'),'switch available');
-    await click('summary[data-mc=compare]');
+    assert(await page(shadow+'.querySelector("summary[data-mc=compare]").parentElement.open'));
+    if(!await page(shadow+'.querySelector("[data-panel=metrics]").open'))await click('[data-panel=metrics] summary');
     await until(async()=>(await text('.model-cache-details')).includes(s.model),'compare filled');
     const details=await text('.model-cache-details');
-    assert(details.includes(s.model) && details.includes(Number(s.cache).toFixed(2)+'%') && details.includes(s.context),details);
+    assert(details.includes(s.model) && details.includes(Number(s.cache).toFixed(1)+'%') && details.includes(s.context),details);
+    assert((await page('[...'+shadow+'.querySelectorAll(".mc-rate")].map(r=>r.title)')).includes(Number(s.cache).toFixed(2)+'%'));
     for (const other of keys.filter(k=>k!==id)) assert(!details.includes(example(other).model));
   }
   try {

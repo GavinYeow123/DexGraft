@@ -35,17 +35,26 @@ export function analyze(facts,includeSpeed=true) {
   const {requests,directory}=facts.timeline;
   const groups=new Map(), responses=[], timed=[], turns=[];
   let request=null, unassigned=0, completed=0, ordinary=0;
-  const metrics=new Map();
+  const metrics=new Map(), turnRates=includeSpeed && facts.modelCache?facts.comparisonRates():null;
+  const latest=includeSpeed && requests.at(-1)?.record;
+  const selected=latest && !latest.conflict?latest.model:null;
+  let ordered=true, hasTurns=false, hasClock=false;
   for (const {record:r,effort,directory:folder} of requests) {
     const project=directory && folder?(directory===folder?'current':'other'):'unknown';
     const {at,model,output,reasoning,usage,cumulative,turn,conflict}=r;
     if (usage && !conflict) responses.push({at,model,effort,project,usage,...(r.invalidWrite?{invalidWrite:true}:{})});
     if (!includeSpeed) continue;
     const terminal=facts.terminals.get(turn);
-    const speed=measure({...r.clock,output,conflict,failed:terminal?.failed});
-    request={at,model:conflict?null:model,effort:conflict?null:effort,output:conflict?null:output,
-      reasoning:conflict?null:reasoning,...speed};
-    timed.push(request);
+    // No clock on ordinary rollout records. Measure the latest request for
+    // diagnostics, plus actual matched clocks, never every historical gap.
+    if (r===latest || r.clock && model===selected) {
+      const speed=measure({...r.clock,output,conflict,failed:terminal?.failed});
+      const sample={at,model:conflict?null:model,effort:conflict?null:effort,output:conflict?null:output,
+        reasoning:conflict?null:reasoning,...speed};
+      if (r===latest) request=sample;
+      if (r.clock && !conflict && model===selected) hasClock=true;
+      if (!conflict && model===selected) timed.push(sample);
+    } else if (!conflict && model===selected) timed.push(r);
     if (!groups.has(turn)) groups.set(turn,{model,effort,project,sum:0,last:0,rows:[],coverage:{},write:0});
     const t=groups.get(turn);
     if (t.at && t.at!==at) {
@@ -83,18 +92,24 @@ export function analyze(facts,includeSpeed=true) {
     const valid=!incomplete && !end.failed && durationMs>0 && t.last>0;
     const sample={at,model,project,effort,basis:'turn',output:t.last,durationMs:valid?durationMs:null,
       rate:valid?t.last*1000/durationMs:null};
+    if (turns.at(-1)?.at>at) ordered=false;
     turns.push(sample);
-    if (valid) metrics.set(sample,{t,end,gap:facts.incompleteTurns?.has(key)});
+    if (model===selected) hasTurns=true;
+    if (valid) {
+      const gap=facts.incompleteTurns?.has(key);
+      if (!gap && turnRates?.has(key)) turnRates.set(key,sample.rate);
+      if (model===selected) metrics.set(sample,{t,end,gap});
+    }
   }
-  turns.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
+  if (!ordered) turns.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
   const model=request?.model??null;
-  const h=history(timed.length?[...timed,...turns]:turns,model);
+  const h=history(!hasTurns?timed:hasClock?[...timed,...turns]:turns,model);
   // Keep only references to the selected turns' anonymous rows, in Node.
   // A later price change can reprice each response without re-reading logs.
   const trendRows=new Map();
   // Select by the same model and completion order as history. Match by the
   // actual sample, never by an array index, timestamp or re-used response ID.
-  const trend=h.model && h.basis==='turn'?turns.filter(r=>r.model===h.model).slice(-12).map(sample=>{
+  const trend=h.model && h.basis==='turn'?turns.filter(r=>r.model===h.model).slice(-24).map(sample=>{
     const {at,rate,output,durationMs}=sample;
     const row=metrics.get(sample);
     if (!row) return {at,rate:null};
@@ -106,7 +121,7 @@ export function analyze(facts,includeSpeed=true) {
     return point;
   }):[];
   const counts={turns:ordinary?completed:null,responses:ordinary||null};
-  return {responses,turns,trendRows,installs:facts.installs,insights:{request,history:h,unassigned,trend,counts,
-    conflicts:facts.conflicts,unplaced:facts.unplaced,excluded:facts.cached.excluded}};
+  return {responses,turns,turnRates,trendRows,installs:facts.installs,insights:{request,history:h,unassigned,trend,counts,
+    conflicts:facts.conflicts,unplaced:facts.unplaced,excluded:facts.excluded}};
 }
 

@@ -69,7 +69,7 @@ test('assembled renderer includes each locale once and omits cold-start migratio
 test('CRLF assets can share JS and CSS budgets, but exceeding either by one unit fails',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-assets-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  for(const name of ['bridge.mjs','composition.mjs','privacy.mjs','settings.mjs'])
+  for(const name of ['bridge.mjs','speed-labels.mjs','composition.mjs','privacy.mjs','settings.mjs'])
     await copyFile(new URL(name,source),join(dir,name));
   const totals={js:0,css:0};
   for(const name of await readdir(source)){

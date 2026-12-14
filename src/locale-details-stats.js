@@ -97,6 +97,26 @@ function detailMessages2() {
     "{0}工具调用": "{0} tool calls",
     "{0}推理 Token": "{0} reasoning tokens",
 
+    // model-cache-ui.js
+    "轮级均速 (tok/s)": "Turn average (tok/s)",
+    "同轮内切换，无法拆分前后轮级均速。": "Both responses belong to one turn. Its speed cannot be split across the switch.",
+    "多模型轮次的均速无法归属到单个模型。": "A turn using multiple models has no individual model speed.",
+    "缺少可核实的整轮输出或完成耗时，均速留空。": "A missing turn average means the full output or duration could not be verified.",
+    "输入与上下文 · 口径说明": "Input, context and calculation details",
+    "均速按所在整轮的输出和总耗时计算，含思考、工具和等待。无法据此推断单次请求的流式速度。": "Turn averages use all output and elapsed time, including reasoning, tools and waits. They cannot establish a request’s streaming speed.",
+    "命中率不可比": "No comparable hit rate",
+    "命中率大幅下降": "Sharp drop in hit rate",
+    "命中率降至零": "Hit rate fell to zero",
+    "命中率上升": "Hit rate up",
+    "命中率下降": "Hit rate down",
+    "命中率持平": "Hit rate unchanged",
+    "缺少可比的缓存数据": "no comparable cache data",
+    "命中率 {0} → {1}": "hit rate {0} → {1}",
+    "未缓存输入缺测": "uncached input unavailable",
+    "未缓存输入 {0}": "uncached input {0}",
+    "切至 {0} 后，{1}{2}，{3}。": "After switching to {0} · {1} · {2}, {3}.",
+    "设置依据 · {0}": "Settings evidence · {0}",
+
     // stats-ui.js
     "移除「{0}」筛选": "Remove “{0}” filter",
     "{0} 条响应": "Responses {0}",

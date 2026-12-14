@@ -243,10 +243,14 @@ test('sparse same-model samples keep TTFT and tools after bounded cursor evictio
     log.ingest(finish(4*i+3,t,3000,10*i));
   }
   const s=await render(log.view());
-  assert.equal(s.trend.length,12);
-  assert.deepEqual(s.trend.map(p=>p.cached),Array.from({length:12},(_,i)=>21+3*i));
-  assert.equal(s.trend[0].firstTokenMs,210);
-  assert.equal(s.trend[0].toolCalls,1);
+  assert.equal(s.trend.length,19);
+  assert.deepEqual(s.trend.map(p=>p.cached),Array.from({length:19},(_,i)=>3*i));
+  const recent=s.trend.slice(-12);
+  assert.deepEqual(recent.map(p=>p.cached),Array.from({length:12},(_,i)=>21+3*i));
+  assert.equal(recent[0].firstTokenMs,210);
+  assert.equal(recent[0].toolCalls,1);
+  assert.equal(s.trend[0].firstTokenMs,0);
+  assert(s.trend.every(p=>p.toolCalls===1));
   assert.equal(s.insights.history.count,19);
   assert.equal(s.counts.turns,55);
 });
@@ -265,4 +269,23 @@ test('speed child discovery does not request context, tool arguments or message 
   const r=row(2,'response_item',{type:'message',role:'user',content:[{type:'text',text:'PRIVATE'}]});
   assert.deepEqual({...projectLine(r,'response_item',false,false,true).payload},{type:'message'});
   assert.doesNotMatch(JSON.stringify(log.view()),/PRIVATE|22222222/);
+});
+
+test('long trends retain 24 verified positions, full-turn history and missing clocks independently',async()=>{
+  const log=make();
+  for (let i=0;i<40;i++) {
+    const key='PRIVATE-'+i;
+    log.ingest(start(i*4,key));
+    log.ingest(record(i*4+1,key,'PRIVATE-r',u(100,i,20)));
+    log.ingest(finish(i*4+2,key,i===35?null:1000));
+  }
+  const snapshot=log.view();
+  const speed=await render(snapshot);
+  assert.equal(speed.trend.length,24);
+  assert.deepEqual(speed.trend.map(p=>p.cached),Array.from({length:24},(_,i)=>i===19?null:i+16));
+  assert.equal(speed.insights.history.count,39);
+  assert.equal(speed.insights.history.peak,20);
+  const expanded=await render({...snapshot,insights:{...snapshot.insights,trend:[...snapshot.insights.trend,...snapshot.insights.trend]}});
+  assert.deepEqual(expanded.trend,speed.trend);
+  assert.doesNotMatch(JSON.stringify(speed),/PRIVATE|turn_id|response_id|reasonCode/);
 });

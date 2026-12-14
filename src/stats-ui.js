@@ -6,7 +6,7 @@ function createStats() {
   const initial=()=>({grain:'day',from:'',to:'',model:'',effort:'',project:''});
   const units={day:tr('日'),week:tr('周'),month:tr('月')};
   const dirs={current:tr('当前目录'),other:tr('其他目录'),unknown:tr('未知目录')};
-  const pct=n=>n==null?'—':Number(n.toFixed(2))+'%';
+  const pct=n=>n==null?'—':n.toFixed(1)+'%';
   let query=initial(),serial=0,binding,last=null,shown=null,menu=null;
   const exporter=createExporter();
   function dispose() {
@@ -103,7 +103,7 @@ function createStats() {
     card('total',tr('输出 Token'),short(t.output),tr('其中推理 ')+short(t.reasoning),
       tokenCount(t.output),tr('其中推理 ')+tokenCount(t.reasoning));
     card('rate',tr('缓存命中率'),pct(t.hitPct),tr('可比 ')+fmt(t.comparable)+' / '+fmt(t.count),
-      pct(t.hitPct),tr('可比输入 ')+tokenCount(t.base));
+      t.hitPct==null?'—':t.hitPct.toFixed(2)+'%',tr('可比输入 ')+tokenCount(t.base));
     const p=value?.pricing, c=p?.detail;
     if(c && c.count===t.count && typeof priceText==='function') {
       cards.classList.add('hub-with-cost');

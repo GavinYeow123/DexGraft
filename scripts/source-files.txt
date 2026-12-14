@@ -96,6 +96,7 @@ src/settings.mjs
 src/shortcuts.ps1
 src/sidebar.mjs
 src/silent.ps1
+src/speed-labels.mjs
 src/speed.mjs
 src/stats-ui.js
 src/tasks-ui.js

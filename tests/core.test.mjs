@@ -177,7 +177,7 @@ test('a stale task-only pulse cannot activate a reader, reload and rejected prim
   const dir=await mkdtemp(join(tmpdir(),'pt-single-'));
   const src=join(dir,'src'),run=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const logs=join(sessions,'2026','02','01');
-  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','settings','telemetry','rollout','sidebar','compaction','speed','insights',
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','settings','telemetry','rollout','sidebar','compaction','speed-labels','speed','insights',
     'local-stats','model-cache'].map(name=>name+'.mjs');
   const file=join(logs,'rollout-test-'+A+'.jsonl');
   t.after(async()=>{
@@ -384,7 +384,7 @@ test('bridge projects live quota, usage and context down to bounded display fiel
     speed:{latest:{at,output:extra,model:'多模型'},current:{model:extra},points:[{rate:extra,model:'多模型'}]},
     compaction:{count:extra,events:[{...extra,before:{tokens:extra},after:{at:extra},delta:extra}]},
     windows:[group]});
-  assert.deepEqual([data.speed.latest.model,data.speed.points[0].model],['多模型','多模型']);
+  assert.deepEqual([data.speed.latest.model,data.speed.points[0].model],['multi-model','multi-model']);
   assert.equal(data.context.delta,-5);
   for (const key of ['last','turn','thread']) assert.deepEqual(data[key],expected);
   assert.equal(data.recentResponses.length,12);
@@ -438,7 +438,7 @@ test('device overview without a composer reuses the scan across periods, rejects
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const at=new Date(), pad=n=>String(n).padStart(2,'0');
   const y=join(sessions,String(at.getFullYear())),m=join(y,pad(1+at.getMonth())),day=join(m,pad(at.getDate()));
-  const modules=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
+  const modules=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
   const file=join(day,'rollout-test-'+B+'.jsonl');
   t.after(async()=>{
     for(const path of [...modules.map(s=>join(src,s+'.mjs')),file,join(rt,'overview-cache.json'),join(rt,'status.json'),join(rt,'privacy.json')])
@@ -478,7 +478,7 @@ test('device overview without a composer reuses the scan across periods, rejects
 test('watch joins only selected descendants, projects independent prices and rebinds safely',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-agent-watch-'));
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions'),logs=join(sessions,'2025','02','01');
-  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed','insights','local-stats','model-cache'];
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','rollout','bridge','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
   const paths=[];
   t.after(async()=>{
     for (const file of paths.concat([join(rt,'status.json'),join(rt,'overview-cache.json'),join(rt,'privacy.json')]))

@@ -19,6 +19,7 @@ function createCenter() {
   let model='',effort='',metric='total',period=preferred(),from='',to='',draft=[];
   let priceTimer;
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
+  let compareOrigin;
   let modelMetric='total',opener,homeScroll=0,tariffScroll=0,drill,heatKey;
   // A single, bounded preview. The renderer never stores raw scans or identifiers.
   const cacheKey=()=>[epoch,source,period,period==='custom'?from:'',period==='custom'?to:'',
@@ -125,7 +126,7 @@ function createCenter() {
     homeScroll=tariffScroll=scan=0;
     heatKey=drill=undefined;
     if(source!=='device') lastDevice=undefined;
-    page=origin='';opener=null;dock.hidden=home.hidden=true;
+    page=origin='';opener=null;compareOrigin=null;dock.hidden=home.hidden=true;
     report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
     wake?.(true);
     home.replaceChildren();panel.removeAttribute('data-hub');panel.removeAttribute('aria-modal');
@@ -140,8 +141,10 @@ function createCenter() {
   function goBack() {
     if (origin==='rail'||kind!=='composer') return close();
     view=previous;
+    const restore=compareOrigin===epoch;
     showPanel(true,false);
-    (configure.checkVisibility()?configure:panel).focus({preventScroll:true});
+    const link=restore && panel.querySelector(view==='speed'?'.pt-speed-switch':'.pt-cache-compare');
+    (link?.checkVisibility?.()?link:configure.checkVisibility()?configure:panel).focus({preventScroll:!restore});
   }
   function escape(e) {
     if(dismissExport(e)) {e.stopPropagation();e.preventDefault();return;}
@@ -155,6 +158,16 @@ function createCenter() {
     const round=n=>Math.round(n*100)/100+'px';
     const styles={width:round(width),height:round(height),maxHeight:'none',maxWidth:'none',left:round((w-width)/2),top:round((h-height)/2)};
     for (const [key,v] of Object.entries(styles)) if (panel.style[key]!==v) panel.style[key]=v;
+  }
+  function openModelCache() {
+    if (!active() || !id || !prefs.modelCache || !modelUI || !value?.modelCache?.changes?.length) return;
+    compareOrigin=epoch;
+    open('stats');
+    const box=modelUI.openCompare();
+    if (!box) return;
+    const top=box.getBoundingClientRect().top-dock.getBoundingClientRect().bottom;
+    panel.scrollBy({top:top/(panel.currentCSSZoom||1)-8,
+      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
   function open(next,viaRail=false) {
     if(!page) {opener=target;previous=view;origin=viaRail?'rail':'popover';period=preferred();}
@@ -805,7 +818,7 @@ function createCenter() {
       model=effort='';drill=undefined;homeScroll=tariffScroll=0;
       switchTo('home',true);
     },
-    forget,paused,currency,icon,
+    forget,paused,currency,icon,openModelCache,
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     dispose(){exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
