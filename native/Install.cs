@@ -346,7 +346,10 @@ static partial class App {
  // Remove only the verified helper image after it exits. No generated
  // script, interpolated command text, recursive deletion or reboot task.
  static Process StartCleanup(string digest){
-   const string script="$ErrorActionPreference='Stop';[Console]::WriteLine('ready');if([Console]::ReadLine() -ne 'done'){exit 1};"+
+   // .NET Framework's redirected StandardInput can start with a UTF-8
+   // preamble even when the hidden shell uses a different console code page.
+   const string script="$ErrorActionPreference='Stop';[Console]::WriteLine('ready');"+
+     "$reader=[IO.StreamReader]::new([Console]::OpenStandardInput());if($reader.ReadLine() -cne 'done'){exit 1};"+
      "$p=$env:DG_CLEAN_FILE;for($i=0;$i -lt 80;$i++){try{"+
      "if([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint){exit 2};"+
      "$f=[IO.File]::Open($p,'Open','Read','Read,Delete');try{"+

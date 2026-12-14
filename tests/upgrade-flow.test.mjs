@@ -186,14 +186,14 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   const manifest=assets.get(manifestName),signature=assets.get(signatureName);
   const accepted=verifyManifest(manifest,signature,key.publicKey,one,NATIVE_BASE);
   assert.equal(accepted.product,nativeProduct);
-  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.10');
+  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.11');
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.7'),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.6'),/UPDATE_NATIVE_REQUIRED/);
   // The original R1 validator requires an exact product match.
   assert.notEqual(accepted.product,product);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one),/UPDATE_NATIVE_REQUIRED/);
   const before=await f.read();
-  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','99.0.0.0',null]){
+  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','0.15.0.10','99.0.0.0',null]){
     await writeFile(file,JSON.stringify({...mark,native}));
     assert.equal((await f.act('download')).error,'UPDATE_NATIVE_REQUIRED');
     assert.deepEqual(await f.read(),before);

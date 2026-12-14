@@ -175,12 +175,21 @@ static partial class App {
   Check(Same(Here,Root)&&Match(Path.GetFileName(Me),@"App-uninstall-[a-f0-9]{32}\.exe")&&
     Same(Path.GetDirectoryName(Me),Root),"CLEANUP_SCOPE");
   Guard(Root);Plain(Me);
-  return Process.Start(command);
+  var child=Process.Start(command);
+  // Force a UTF-8 preamble on hosts where the Framework StreamWriter did
+  // not already send one. The helper still needs the exact completion line.
+  var input=child.StandardInput;
+  if(input.Encoding.GetPreamble().Length==0){
+    byte[] bom=new UTF8Encoding(true).GetPreamble();
+    input.BaseStream.Write(bom,0,bom.Length);input.BaseStream.Flush();
+  }
+  return child;
  }
  static string cleanupFile,cleanupArgs;
  static void AwaitRelease(){
   for(int i=0;i<180&&File.Exists(cleanupFile);i++)System.Threading.Thread.Sleep(100);
-  Check(!File.Exists(cleanupFile)&&Directory.GetFileSystemEntries(LabTemp).Length==0,"NO_HELPER_LEAK");
+  Check(!File.Exists(cleanupFile),"NO_HELPER_LEAK");
+  Check(Directory.GetFileSystemEntries(LabTemp).Length==0,"TEMP_NOT_EMPTY");
   Check(Directory.GetFileSystemEntries(Root,"App-uninstall-*").Length==0&&
     Directory.GetFileSystemEntries(Root,"App-removing-*").Length==0,"NO_RETIRED_LEAK");
  }

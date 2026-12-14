@@ -1,4 +1,4 @@
-# Only the child I/O and embedded probe helpers are compiled. No launcher,
+# Only child I/O, embedded probe and cleanup helpers are compiled. No launcher,
 # installation logic, shortcuts, app activator or actual probe is included.
 $ErrorActionPreference='Stop'
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
@@ -13,6 +13,12 @@ $methods=foreach ($name in 'Quote','ProcessInfo','Plain','ReadChild','EmbeddedPr
     $method=[regex]::Match($program,"(?ms)^ (?:public |internal )?static \w+ $name\([^\n]+\{.*?^ \}")
     if (!$method.Success) {throw "Missing native method $name"}
     $method.Value
+}
+$install=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\native\Install.cs'))
+$methods+=foreach ($name in 'StartCleanup','SignalCleanup') {
+    $method=[regex]::Match($install,"(?ms)^ static \w+ $name\([^\n]+\{.*?^ \}")
+    if (!$method.Success) {throw "Missing native method $name"}
+    $method.Value.Replace('Process.Start(command)','StartCleanupFixture(command)')
 }
 # Instrument only the disposable copy. Simulate same-size damage before
 # opening the pin, a writer immediately before launch and a cleanup failure.
@@ -45,7 +51,8 @@ using Data=System.Collections.Generic.Dictionary<string,object>;
 static class App {
  __METHODS__
  static string Get(this Data d,string k){object v;return d!=null&&d.TryGetValue(k,out v)?v.ToString():"";}
- static string temp;
+ static string temp,Me;
+ const string Nonce="__NONCE__";
  static bool corrupt,failDelete,simulated;
  static Process child;
  static int starts;
@@ -82,7 +89,48 @@ static class App {
    throw new Exception("MISSING_"+code);
  }
  static void Empty(){Check(Directory.GetFileSystemEntries(temp).Length==0,"TEMP_LEAK");}
- public static int Main(){
+ static Process StartCleanupFixture(ProcessStartInfo info){
+   Guard(Path.GetDirectoryName(Me));Plain(temp);Plain(Me);
+   Check(Me==Path.Combine(temp,"placeholder.txt")&&
+     info.FileName==Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")&&
+     info.WorkingDirectory==Environment.SystemDirectory&&info.CreateNoWindow&&!info.UseShellExecute&&
+     info.RedirectStandardInput&&info.RedirectStandardOutput&&info.EnvironmentVariables.Count==3&&
+     info.EnvironmentVariables["DG_CLEAN_FILE"]==Me,"CLEANUP_SCOPE");
+   return Process.Start(info);
+ }
+ static void CleanupCase(bool bom,string mode,int expected){
+   // Only the dedicated no-window child changes its own console encoding.
+   Console.InputEncoding=new UTF8Encoding(bom);
+   Me=Path.Combine(temp,"placeholder.txt");
+   var bytes=Encoding.ASCII.GetBytes("disposable cleanup fixture");
+   using(var file=File.Open(Me,FileMode.CreateNew,FileAccess.Write))file.Write(bytes,0,bytes.Length);
+   string hash;
+   using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+   using(var cleanup=StartCleanup(hash))
+   using(var witness=Process.GetProcessById(cleanup.Id)){
+     Check(witness.Handle!=IntPtr.Zero&&cleanup.StandardInput.Encoding.GetPreamble().Length==(bom?3:0),"CLEANUP_ENCODING");
+     if(mode=="changed")File.AppendAllText(Me,"changed");
+     if(mode=="eof")cleanup.StandardInput.Close(); // Keep the registered retry helper.
+     else if(mode=="wrong"){cleanup.StandardInput.WriteLine("DONE");cleanup.StandardInput.Close();}
+     else SignalCleanup(cleanup);
+     Check(witness.WaitForExit(15000)&&witness.ExitCode==expected,"CLEANUP_EXIT_"+mode);
+   }
+   Check(File.Exists(Me)==(expected!=0),"CLEANUP_FILE_"+mode);
+   if(expected!=0)File.Delete(Me);
+   Empty();
+ }
+ static void CleanupLab(){
+   var exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
+   var start=new ProcessStartInfo(exe,Nonce){WorkingDirectory=temp,CreateNoWindow=true,
+     UseShellExecute=false,RedirectStandardError=true};
+   using(var p=Process.Start(start)){
+     Check(p.WaitForExit(60000),"CLEANUP_LAB_TIMEOUT");
+     if(p.ExitCode!=0)throw new Exception(p.StandardError.ReadToEnd());
+   }
+   Empty();
+   Console.WriteLine("PASS cleanup handshake with and without UTF-8 BOM, retry EOF, wrong signal and changed file.");
+ }
+ public static int Main(string[] args){
    try{
      temp=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Temp");
      Directory.CreateDirectory(temp);
@@ -90,6 +138,16 @@ static class App {
      Environment.SetEnvironmentVariable("TMP",temp);
      Environment.SetEnvironmentVariable("NODE_OPTIONS","LAB_OPTION");
      Environment.SetEnvironmentVariable("PSModulePath",Path.Combine(temp,"LAB_USER_MODULES"));
+     if(args.Length!=0){
+       Check(args.Length==1&&args[0]==Nonce&&Environment.CurrentDirectory==temp,"CLEANUP_LAB");
+       CleanupCase(false,"plain",0);
+       CleanupCase(true,"bom",0);
+       CleanupCase(true,"eof",1);
+       CleanupCase(false,"wrong",1);
+       CleanupCase(true,"changed",3);
+       return 0;
+     }
+     CleanupLab();
      Expect("unlisted","scan",5000,"BAD_ACTION");
      corrupt=true;
      Expect("links","legacy",5000,"INTEGRITY");
@@ -116,7 +174,7 @@ static class App {
 }
 '@
 $cs=Join-Path $lab 'Test.cs'
-[IO.File]::WriteAllText($cs,$test.Replace('__METHODS__',$body))
+[IO.File]::WriteAllText($cs,$test.Replace('__METHODS__',$body).Replace('__NONCE__',[guid]::NewGuid().ToString('N')))
 $exe=Join-Path $lab 'ProbeLab.exe'
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /r:System.Web.Extensions.dll "/resource:$lab\links.ps1,links" "/resource:$lab\host.ps1,host" "/out:$exe" $cs
 if ($LASTEXITCODE) {throw 'Native probe compilation failed'}

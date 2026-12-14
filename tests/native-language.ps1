@@ -93,7 +93,7 @@ partial class Center {
    }
    foreach(bool en in new[]{true,false}){
      App.English=en;
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.10"),"supported native versions");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.11"),"supported native versions");
      Require(App.Explain("INTEGRITY").Contains("beta.3"),"supported downgrade archive");
      foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
        Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
@@ -273,8 +273,8 @@ partial class Center {
      if(transition=="beta3")Require(headline.Text.Contains("v1.0.0-beta.3"),"upgrade source");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("beta.3")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup){
-       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.0-beta.5"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.0-beta.5"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.0-beta.6"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.0-beta.6"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        ValidateView();

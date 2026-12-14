@@ -5,10 +5,10 @@ import {createHash, randomUUID} from 'node:crypto';
 export const VERSION = '0.15.0';
 // The public bundle version is independent of the adapter's directory,
 // update manifest and CLI handshake. Do not use it for those protocols.
-export const PRODUCT_VERSION = '1.0.0-beta.4';
+export const PRODUCT_VERSION = '1.0.0-beta.5';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
-export const NATIVE_BASE = '0.15.0.10';
+export const NATIVE_BASE = '0.15.0.11';
 const compactionDefaults={compaction:true,compactAlert:true,compactAt:'85'};
 const legacy = {
   enabled:true, context:true, usage:true, quota:true, sidebar:true,

@@ -442,7 +442,7 @@ class Center:Form {
      b.FlatAppearance.BorderColor=b==del?Color.FromArgb(229,181,184):Color.FromArgb(227,206,163);
    }
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
-   if(preview)ShowState(new Data{{"current","1.0.0-beta.4"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   if(preview)ShowState(new Data{{"current","1.0.0-beta.5"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{

@@ -44,7 +44,7 @@ node scripts/publish.mjs verify-source ../ci-source.zip
 
 ## 发布一个版本
 
-- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据和发布说明。构建与审查会自动读取包版本，若与运行时代码不符即停止。产品标签形如 `v1.0.0-beta.4` 或 `v1.0.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
+- 同步 `package.json` 的 `version`、`src/settings.mjs` 的 `PRODUCT_VERSION`、安装器元数据和发布说明。构建与审查会自动读取包版本，若与运行时代码不符即停止。产品标签形如 `v1.0.0-beta.5` 或 `v1.0.0`。稳定版标记为 Latest，预发布标记为 Prerelease。
 - 仅更新适配器时保持 `NATIVE_BASE` 一致并递增 `VERSION`，同步所有适配器目录和握手版本。需要更新启动器、控制器、运行时、安装器或根目录文件时，务必递增原生版本，更新原生兼容规则和验证。适配器版本没有增加时，客户端也会选择完整包。
 - 新增发行源码文件时，把相对路径按序加入 `scripts/source-files.txt`。发布源包由该清单构建，不会打包开发仓库的 Git 历史、未列出的本地文件或宣传素材。
 - 将已审核的提交合入 `main` 后，推送与产品版本完全相同的受保护标签。也可以通过 `gh workflow run release.yml --ref <现有标签>` 对未发布的标签手动触发。推送标签会启动发布流程，单纯提交代码不会创建发行版。
@@ -74,7 +74,7 @@ node scripts/publish.mjs verify-source ../ci-source.zip
 ```powershell
 node --test tests/publish.test.mjs
 node scripts/publish.mjs source work/review
-node scripts/publish.mjs verify path-to-release v1.0.0-beta.4
+node scripts/publish.mjs verify path-to-release v1.0.0-beta.5
 ```
 
 常见失败包括 `PUBLISH_NO_KEY`（环境密钥未配置）、`PUBLISH_KEY_MISMATCH`（与内置公钥不配对）、`PUBLISH_TAG_MOVED`（标签已移动）、`PUBLISH_EXISTS`（版本已存在）、`PUBLISH_OLDER`（版本不高于相应渠道的已有版本）、`PUBLISH_REMOTE_ASSET`（远端文件校验失败）。不要通过关闭签名检查或覆盖现有发布来绕过这些错误。
