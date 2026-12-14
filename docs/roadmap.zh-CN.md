@@ -1,26 +1,40 @@
-# DexGraft 开发路线图
+# DexGraft 路线图
 
-[返回首页](../README.md) · [English](roadmap.en.md) · [版本发行](https://github.com/GavinYeow123/DexGraft/releases)
+[项目首页](../README.md) · [English](roadmap.en.md) · [功能图册](showcase.zh-CN.md) · [公开发行记录](https://github.com/GavinYeow123/DexGraft/releases)
 
-本页描述公开 Beta 阶段的工作重点，不承诺发布日期、功能范围或跨平台支持。根据验证和反馈调整优先级。
+## 现在可以下载什么
 
-## 当前版本
+**[v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) 是 Windows x64 预发布版**，提供安装版和便携版。这一版改善启动与更新恢复、统计归属、键盘导航和导出字段语言。beta.3 用户可从 Beta 渠道获取完整包。beta.4 仅有标签，没有公开安装包。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
-- **v1.0.0-beta**：首个公开测试版；包含输入框与侧栏增强、上下文、用量、模型与缓存、轮级计时、额度等功能。演示来自隔离环境，数据为模拟样本。
-- **v1.0.0-beta.1**：维护更新，增加 Codex 更新后恢复增强的流程。
-- **[v1.0.0-beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2)** 简化了安装和首次启动。新安装默认开启统计、提醒和数据访问，可到设置中关闭。原位升级保留普通偏好和已保存的 Beta 隐私设置。
-- **[v1.0.0-beta.3](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3)** 为安装版和便携版增加在线更新。支持 Stable 与 Beta 渠道、更新清单验签、下次启动安装和版本回退。[查看首次迁移步骤](../README.md#dexgraft-在线更新)
+<details>
+<summary>早期版本沿革</summary>
 
-## 下一步重点
+| 版本 | 变化 |
+| --- | --- |
+| [beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta) | 首次公开上下文、用量、轮级计时、模型缓存与额度视图。 |
+| [beta.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.1) | 增加 Codex 更新后恢复增强的流程。 |
+| [beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) | 简化首次安装。新装默认开启统计与数据访问，已有选择保留。 |
+| [beta.3](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) | 接入双渠道在线更新、签名清单、下次启动安装和回退。 |
 
-| 优先级 | 工作方向 | 当前状态 |
-| --- | --- | --- |
-| P0 | Windows x64 客户端兼容性、冷启动、挂载、会话切换与更新恢复 | 持续验证 |
-| P0 | 数据访问开关、退出增强、端口关闭、安装与恢复路径 | 持续验证 |
-| P1 | 验证统计口径、缺测处理、模型/档位变化与子智能体归属 | 持续验证，收集脱敏反馈 |
-| P1 | 布局、深浅色与中英文显示的兼容性 | 持续验证 |
-| P2 | 根据实际反馈改进安装引导、文档、图册与问题反馈流程 | 持续整理 |
+</details>
 
-尚未承诺支持 macOS、Linux、网页版、远程会话或所有客户端版本。
+## 开发版已实现
 
-欢迎提交 [普通问题与建议](https://github.com/GavinYeow123/DexGraft/issues/new/choose)。疑似漏洞或隐私暴露请按 [安全报告指南](../SECURITY.md) 非公开反馈。
+以下变化在公开 beta.5 之后完成，尚未随新版本发布。[双语图册](showcase.zh-CN.md)使用隔离界面与合成数据。
+
+| 领域 | 可以核对的变化 |
+| --- | --- |
+| 上下文 | 340 像素浮窗按占用排序五类构成。阈值刻度、`/compact` 建议、前后配对和子智能体窗口各有对应视图。 |
+| 账号额度 | 双环和卡片选择器连接周期曲线。显示层融合较新的同周期余额，本机历史和周用量保留原匹配精度。 |
+| 用量与导出 | 固定顶栏、跨页快照、热力图下钻、统一统计卡片、按计价覆盖范围估算费用。导出冻结数据，字段可切换中英文。 |
+| 速度与缓存 | 模型事件增量处理，热事件最多 20,000 条。三种速度模式、12 / 24 轮双轴图和整会话切换对比。轮级计时不能代表请求流式速度。 |
+| 侧栏、权限与维护 | 悬停显示模型与档位。直接子智能体窗口、速度数值汇总、各级匿名用量按授权分别展示。隐私改动可还原，安装和回退有确认时限，原生窗口支持深色与中断恢复。 |
+| 项目文档 | 中英文首页、主题自适应图册、问题表单、贡献指南、行为准则与拉取请求模板。 |
+
+## 发布前仍需关注
+
+- 在获授权的 Windows 桌面环境核对冷启动、托盘退出、客户端更新后的挂载和不同 DPI 下的窗口表现。
+- 用脱敏反馈核对缺测、跨账号目录、额度周期、子智能体归属及中英文字段兼容性。
+- 发布前核对安装版与便携版的升级和恢复路径、签名清单、下载链接及版本说明。发行时间与支持范围以公开发行页为准。
+
+[提交问题或建议](https://github.com/GavinYeow123/DexGraft/issues/new/choose) · [参与贡献](../CONTRIBUTING.md) · [私下报告安全问题](../SECURITY.md)

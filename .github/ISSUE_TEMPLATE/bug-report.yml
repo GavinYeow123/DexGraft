@@ -10,15 +10,15 @@ body:
   id: dexgraft
   attributes:
     label: DexGraft version / DexGraft 版本
-    description: Enter the product version, not only the native file version. 请填写产品版本。
-    placeholder: v1.0.0-beta.1
+    description: Enter the product version shown in About & updates or in the download filename. 填写「关于与更新」或发行包文件名中的产品版本号。
+    placeholder: v1.0.0-beta.5
   validations:
     required: true
 - type: input
   id: codex
   attributes:
     label: Codex desktop version / 客户端版本
-    description: Microsoft Store package version; version only, no paths or account details. 仅填写客户端版本。
+    description: Enter only the Microsoft Store package version. 仅填写 Microsoft Store 中的客户端版本。
     placeholder: 26.1209.5187.0
   validations:
     required: true
@@ -26,7 +26,7 @@ body:
   id: windows
   attributes:
     label: Windows version / 系统版本
-    description: Version/build and x64 architecture only; no device names. 仅版本及架构。
+    description: Enter only the Windows version, build and architecture. 仅填写 Windows 版本、内部版本号和系统架构。
     placeholder: Windows 11 x64
   validations:
     required: true
@@ -46,12 +46,15 @@ body:
     label: Area / 涉及模块
     options:
     - Composer / 输入框
-    - Overview / 概览
+    - Sidebar / 侧栏
+    - Usage overview & heatmap / 用量概览与热力图
     - Context & compaction / 上下文与压缩
     - Speed & model cache / 速度与缓存
     - Quota / 额度
-    - Subagents & export / 子智能体与导出
-    - Settings / 设置
+    - Subagents / 子智能体
+    - Session details & export / 会话明细与导出
+    - Settings & privacy / 设置与隐私
+    - Online updates / 在线更新
     - Setup & Maintenance / 安装与维护
     - Other / 其他
   validations:
@@ -60,21 +63,21 @@ body:
   id: steps
   attributes:
     label: Steps to reproduce / 复现步骤
-    description: Use a synthetic or redacted session; describe enabled features or permissions without private values. 使用模拟或脱敏会话；可说明模块及权限状态。
+    description: Describe the steps with sample data. For update issues, include the channel and step that failed. 用模拟数据说明操作步骤。更新异常请注明更新通道和失败环节。
   validations:
     required: true
 - type: textarea
   id: expected
   attributes:
     label: Expected result / 预期表现
-    description: What did you expect?
+    description: What did you expect to see? 你预期看到什么？
   validations:
     required: true
 - type: textarea
   id: actual
   attributes:
     label: Actual result / 实际表现
-    description: Describe the issue; include redacted error code if available. 不要贴原始日志。
+    description: Describe the behavior and include a redacted error code if available. 描述实际表现，可附脱敏错误码。请勿粘贴日志。
   validations:
     required: true
 - type: textarea

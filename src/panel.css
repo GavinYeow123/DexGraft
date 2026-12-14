@@ -332,7 +332,7 @@
 .pt-preview > strong { display:block;font-size:15.5px;margin-bottom:6px }
 .pt-preview textarea,.transfer textarea { background:var(--surface);border-radius:10px;font:12.5px/1.55 Consolas,monospace;margin:10px 0;border:1px solid var(--edge);padding:11px;min-height:180px }
 .pt-preview > .pt-small { overflow-wrap:anywhere }
-.panel .pt-confirm { background:var(--accent);color:#fff;font-weight:600 }
+.panel .pt-preview .pt-toolbar .pt-confirm { background:var(--action);color:var(--on-action);font-weight:600 }
 .panel .pt-confirm:hover:enabled { filter:brightness(1.08) }
 
 /* Shared across compact, docked and centered settings. */

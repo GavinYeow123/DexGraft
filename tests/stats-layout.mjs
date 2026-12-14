@@ -35,12 +35,48 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   const readout=()=>get('.pt-stats','innerText');
   const preview=()=>get('.pt-preview textarea','value');
   const focused=selector=>page(q(selector)+'.matches(":focus")');
+  async function checkExportContrast() {
+    const well=app+'.querySelector(".well")',saved=await page(well+'.style.color');
+    const move=(x,y)=>conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+    const luminance=rgb=>{
+      const [r,g,b]=rgb.match(/\d+/g).map(n=>n/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      return .2126*r+.7152*g+.0722*b;
+    };
+    try {
+      for (const dark of [false,true]) {
+        await page(well+'.style.color="'+(dark?'#ededed':'#23252b')+'"');
+        await widget.pulse();
+        assert.equal(await get('.panel','classList.contains("dark")'),dark);
+        const {x,y}=await page(`(()=>{
+          const b=${q('.pt-confirm')};
+          b.scrollIntoView({block:'nearest',behavior:'instant'});
+          const r=b.getBoundingClientRect();
+          return {x:r.left+r.width/2,y:r.top+r.height/2};
+        })()`);
+        for (const hover of [false,true]) {
+          if (hover) await move(x,y); else await move(1,1);
+          const [hit,fg,bg]=await page(`(()=>{
+            const b=${q('.pt-confirm')},s=getComputedStyle(b);
+            return [b.matches(':hover'),s.color,s.backgroundColor];
+          })()`);
+          assert.equal(hit,hover);
+          const [lo,hi]=[fg,bg].map(luminance).sort((a,b)=>a-b);
+          assert((hi+.05)/(lo+.05)>=4.5,`Export contrast: ${fg} on ${bg}, hover=${hover}`);
+        }
+      }
+    } finally {
+      await move(1,1);
+      await page(well+'.style.color='+JSON.stringify(saved));
+      await widget.pulse();
+    }
+  }
   async function checkPreviewKeys() {
     assert(await focused('.pt-cancel'));
     await key('Tab',9);
     assert(await focused('.pt-copy-export'));
     await key('Tab',9);
     assert(await focused('.pt-confirm'));
+    await checkExportContrast();
     await key('Tab',9);
     assert(await focused('.hub-home'),'Tab must wrap to the first visible Hub control');
   }

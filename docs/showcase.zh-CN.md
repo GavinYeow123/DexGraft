@@ -1,149 +1,218 @@
-# DexGraft 功能图册 · v1.0.0-beta
+# DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [下载 Beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3)
+[返回首页](../README.md) · [English](showcase.en.md) · [开发进展](roadmap.zh-CN.md) · [公开预发布版 v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5)
 
-> 以下桌面界面为隔离测试环境中的原版 Beta 组件，使用模拟样本或测试偏好。安装与维护画面来自发行程序内置预览，未执行安装或恢复。使用前请阅读[隐私说明](../PRIVACY.md)和[使用指南](../native/START-HERE.txt)。
+这里展示 **beta.5 之后的开发版**。19 个画面均有中英文和深浅色版本。下图把两个独立画面并排放置，左边是概览节选，右边是上下文浮窗。
 
-**图册来自 v1.0.0-beta。** 当前下载为 **v1.0.0-beta.3**。新安装点「立即安装」，首次增强启动无需逐项选择。统计、提醒和数据访问默认开启，概览快照默认保留 7 天，可到设置中调整。旧画面未展示当前默认值、简化安装和更新后恢复流程。
-
-## 深色界面
-
-### 01 · 用量总览
-
-[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/hero.png)
-
-*隔离演示，模拟数据。 30 天概览、热力图与模型分布；费用为标准文本 API 单价折算的估算，不是实际账单。*
-
-### 02 · 工作区集成
-
-![工作区集成](showcase/v1.0.0-beta/screenshots/zh-CN/dark/workspace.png)
-
-*隔离演示，模拟数据。 侧栏入口与输入框同屏；宿主结构为测试布景。*
-
-### 03 · 输入框指标
-
-[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer.png)
-
-*隔离演示，模拟数据。 最近上报的窗口占用、轮级速度及额度入口；并非逐字实时计数。*
-
-### 04 · 圆环展开
-
-![圆环展开](showcase/v1.0.0-beta/screenshots/zh-CN/dark/composer-context.png)
-
-*隔离演示，模拟数据。 点击圆环查看 Token、缓存及窗口信息。*
-
-### 上下文构成与压缩记录
-
-| 05 · 上下文构成 | 06 · 压缩记录 |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/context.png" alt="05 · 上下文构成" width="270">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/context.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png" alt="06 · 压缩记录" width="270">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/compaction.png) |
-| 隔离演示，模拟数据。分类占比按整个窗口估算。 | 隔离演示，模拟数据。 可配对的前后快照；差值可能包含期间新增输入，不保证节省量。 |
-
-### 轮级计时与模型历史
-
-| 07 · 轮级速度与首 Token | 08 · 同模型近期历史 |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed.png" alt="07 · 轮级速度与首 Token" width="265">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed-history.png" alt="08 · 同模型近期历史" width="265">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/speed-history.png) |
-| 隔离演示，模拟数据。 整轮平均包含思考、工具和等待；本轮动态速度为估算，缺少独立请求流式计时。 | 隔离演示，模拟数据。 有效样本及分位数随覆盖情况显示；示例不能用于性能基准。 |
-
-### 09 · 模型及档位切换对比
-
-![模型及档位切换对比](showcase/v1.0.0-beta/screenshots/zh-CN/dark/model-cache.png)
-
-*隔离演示，模拟数据。 观察缓存读取与输入变化；不能证明因果关系。*
-
-### 10 · 额度窗口与趋势
-
-![额度窗口与趋势](showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota.png)
-
-*隔离演示，模拟数据。 展示最近上报的模拟套餐、额度及重置时间，历史可能跨账号。周额度节奏为估算。*
-
-### 11 · 额度提醒
-
-[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/quota-alerts.png)
-
-*隔离演示，模拟数据。低额度、重置及预计提前耗尽提醒限当前窗口。v1.0.0-beta.3 新安装默认开启，可在「设置 → 提醒」中关闭。*
-
-### 12 · 会话统计
-
-![会话统计](showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics.png)
-
-*隔离演示，模拟数据。 按日期、模型、档位及目录关系筛选，缺测不等于零。*
-
-### 13 · 统计导出
-
-[查看图片](showcase/v1.0.0-beta/screenshots/zh-CN/dark/statistics-export.png)
-
-*隔离演示，模拟数据。 预览 JSON / CSV 汇总，分享前检查时间、模型与用量等信息。*
-
-### 子智能体与模块设置
-
-| 14 · 子智能体 | 15 · 模块化设置 |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png" alt="14 · 子智能体" width="235">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/subagents.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png" alt="15 · 模块化设置" width="430">](showcase/v1.0.0-beta/screenshots/zh-CN/dark/settings.png) |
-| 隔离演示，模拟数据。跨会话读取开启时可查看子智能体用量，独立上下文不计入主窗口。 | 隔离演示，展示原始 Beta 的测试偏好。 |
-
-### 16 · 隐私与数据
-
-![隐私与数据](showcase/v1.0.0-beta/screenshots/zh-CN/dark/privacy.png)
-
-*隔离演示，展示原始 Beta 的测试偏好。当前版本可在「隐私与数据」关闭跨会话读取、构成分析和联网更新单价与汇率，或将概览缓存改为仅内存。*
-
-## 浅色主题精选
-
-![浅色主题用量总览](showcase/v1.0.0-beta/screenshots/zh-CN/light/hero.png)
-
-*隔离演示，模拟数据。 30 天概览、热力图与模型分布；费用为标准文本 API 单价折算的估算，不是实际账单。*
-
-[输入框指标](showcase/v1.0.0-beta/screenshots/zh-CN/light/composer.png) · 隔离演示，模拟数据。 最近上报的窗口占用、轮级速度及额度入口；并非逐字实时计数。
-
-[模型及档位切换对比](showcase/v1.0.0-beta/screenshots/zh-CN/light/model-cache.png) · 隔离演示，模拟数据。 观察缓存读取与输入变化；不能证明因果关系。
-
-## 安装与维护预览
-
-### 安装器与维护中心
-
-| 安装器 | 维护中心 |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/light/installer.png" alt="安装器" width="345">](showcase/v1.0.0-beta/screenshots/zh-CN/light/installer.png) | [<img src="showcase/v1.0.0-beta/screenshots/zh-CN/light/maintenance.png" alt="维护中心" width="345">](showcase/v1.0.0-beta/screenshots/zh-CN/light/maintenance.png) |
-| 发行程序内置预览。 当前用户安装与启动选项，未执行安装。 | 发行程序内置预览。 状态、修复及还原入口，状态与检查结果均为内置示例。 |
-
-### 中断恢复
-
-[查看原生预览](showcase/v1.0.0-beta/screenshots/zh-CN/light/recovery.png)
-
-*发行程序内置预览。 完整安装器的核验流程，仅支持规定版本；未执行恢复。*
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/hero.png">
+    <img src="showcase/preview/zh-CN/dark/hero.png" alt="合成数据下的用量概览与上下文构成" width="100%">
+  </picture>
+</p>
 
 ## 动态演示
 
-以下录制均来自隔离环境和模拟样本。视频及动图经过剪辑或调整停留时间，不代表真实响应时间；语言切换未写入真实偏好。
+动图按构成、压缩、子智能体和同模型历史的顺序轮播。下方每节都能单独展开，静态截图随主题切换。
 
-### 侧栏与用量概览 · 13.42 秒
+<details>
+<summary>播放 12 秒浮窗演示</summary>
 
-![侧栏与用量概览](showcase/v1.0.0-beta/demo/demo-overview.gif)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/tour.gif">
+    <img src="showcase/preview/zh-CN/dark/tour.gif" alt="四个隔离界面截图组成的循环演示" width="388">
+  </picture>
+</p>
 
-*隔离环境录制，模拟数据。*
+</details>
 
-### 输入框与圆环 · 11.67 秒
+<details open>
+<summary><strong>01 · 从输入框读数开始</strong></summary>
 
-![输入框与圆环](showcase/v1.0.0-beta/demo/demo-composer.gif)
+圆环的 77.3% 是已用比例。点开后，按已用量降序排列的五类构成中，工具与返回占 41.4%。色条上的细线标出提醒阈值，空间偏紧时可按提示发送 `/compact`。压缩页第 7 次记录有前后样本，本次释放约 8.77 万 Token。
 
-*隔离环境录制，模拟数据。*
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/composer.png">
+    <img src="showcase/preview/zh-CN/dark/composer.png" alt="输入框旁的上下文、轮级均速与双环" width="760">
+  </picture>
+</p>
 
-### 模型、缓存与压缩分析 · 15 秒
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/context.png">
+    <img src="showcase/preview/zh-CN/dark/context.png" alt="按占用排列的构成与缓存用量" width="340">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/compaction.png">
+    <img src="showcase/preview/zh-CN/dark/compaction.png" alt="压缩前后读数及间隔" width="340">
+  </picture>
+</p>
 
-[打开 GIF](showcase/v1.0.0-beta/demo/demo-insights.gif)
+</details>
 
-*隔离环境录制，模拟数据。*
+<details>
+<summary><strong>02 · 按卡片切换额度周期</strong></summary>
 
-### 模块与语言切换 · 14.08 秒
+点周额度卡片，图表切到当前周期。示例中的模拟查询更新了余额，本机趋势仍在。把剩余曲线与周匀速参考线对照，再决定是否要调整用量。手动刷新使用官方 CLI 默认账号。重置时间 ±60 秒只用于实时读数的显示匹配，本机历史和周用量仍按 ±1000 毫秒匹配。
 
-[打开 GIF](showcase/v1.0.0-beta/demo/demo-settings.gif)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/quota.png">
+    <img src="showcase/preview/zh-CN/dark/quota.png" alt="模拟实时余额、选中的周额度卡片与本周期曲线" width="920">
+  </picture>
+</p>
 
-*隔离环境录制，模拟数据。*
+</details>
 
-[观看 27.53 秒综合演示视频（MP4，720p，无音轨）](showcase/v1.0.0-beta/demo/demo-dexgraft.mp4)
+<details>
+<summary><strong>03 · 从一周查到一刻钟</strong></summary>
 
-*隔离演示，模拟数据；剪辑视频，不代表真实响应时间。*
+从侧栏打开概览。顶栏固定，切到其他页面后再返回可先看到匹配的近期快照。图中最近七天有 508 次响应。选中一天，切到费用查看每 15 分钟的 API 估算，再返回原时段。主会话和已核实的各级子智能体分开列出。
 
-DexGraft 为独立第三方项目，与 OpenAI 无官方隶属或背书关系。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/overview.png">
+    <img src="showcase/preview/zh-CN/dark/overview.png" alt="七天概览、小时热力图和模型分布" width="890">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/heatmap.png">
+    <img src="showcase/preview/zh-CN/dark/heatmap.png" alt="一天内的 15 分钟费用估算与模型费用" width="890">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>04 · 把同一份数据交给两种语言的读者</strong></summary>
+
+在概览或当前会话筛选后打开导出预览。数据和筛选在这里冻结。切换字段语言可改变 JSON 键和 CSV 表头。先确认字段与下游脚本一致，再复制或确认导出。空值可能表示缺测、未开启或无法归属。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/export.png">
+    <img src="showcase/preview/zh-CN/dark/export.png" alt="当前会话的冻结 JSON 预览与字段语言切换" width="920">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>05 · 从速度追到模型切换</strong></summary>
+
+在动态、同模型历史、仅上轮之间切换。双轴图可看最近 12 或 24 轮。轮级均速包含思考、工具和等待，首 Token 延迟反映等待时间。两者及相邻上报间隔均不能用于推算请求流式速度。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed.png">
+    <img src="showcase/preview/zh-CN/dark/speed.png" alt="本轮动态估算和模型切换入口" width="320">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-history.png">
+    <img src="showcase/preview/zh-CN/dark/speed-history.png" alt="同模型历史的 24 轮双轴趋势" width="320">
+  </picture>
+</p>
+
+点底部的切换入口，可查看整个会话的记录。样本命中率从 78.8% 降至 77.3%，相差 1.5 个百分点。结合缓存读取、未缓存输入、输出和轮级均速判断影响。仅凭前后差异无法认定原因。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/model-cache.png">
+    <img src="showcase/preview/zh-CN/dark/model-cache.png" alt="整个会话的切换对比与五行诊断" width="908">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>06 · 侧栏与子智能体</strong></summary>
+
+悬停或聚焦会话 150 毫秒可调出最近的模型和档位。摘要仅在内存保存 60 秒。独立子智能体读取同时受「跨会话读取」和「包含子智能体」控制，浮窗还需启用用量及对应功能。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/sidebar.png">
+    <img src="showcase/preview/zh-CN/dark/sidebar.png" alt="双环入口与会话模型摘要，宿主侧栏为测试布景" width="448">
+  </picture>
+</p>
+
+主窗口构成只计收到的子智能体消息。独立窗口最多列 12 个直接子智能体，运行中优先。速度浮窗只接收获准的数值汇总。概览、当前会话明细和导出则可包含各级子智能体的匿名统计。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/subagents.png">
+    <img src="showcase/preview/zh-CN/dark/subagents.png" alt="运行中的直接子智能体及其独立上下文" width="340">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-agents.png">
+    <img src="showcase/preview/zh-CN/dark/speed-agents.png" alt="速度页展开后的直接子智能体合计" width="320">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>07 · 设置、隐私与更新</strong></summary>
+
+用搜索定位功能。在隐私页修改选项后可以还原或保存。示例暂时取消了价格联网权限，仍未保存。关于与更新展示隔离便携副本的「尚未检查」状态。自动安装依赖自动下载，安装或回退的确认有 60 秒时限，失败重试需再次确认。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/settings.png">
+    <img src="showcase/preview/zh-CN/dark/settings.png" alt="功能开关和设置分类" width="920">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/privacy.png">
+    <img src="showcase/preview/zh-CN/dark/privacy.png" alt="隐私选项的未保存更改与还原入口" width="920">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/updates.png">
+    <img src="showcase/preview/zh-CN/dark/updates.png" alt="尚未检查更新的便携副本及适配器详情" width="920">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>08 · 安装与维护预览</strong></summary>
+
+安装器保留 Windows 签名和数据访问提示。维护页的连接状态来自内置预览，恢复页模拟在线更新中断。真实操作请按[安装与恢复指南](../native/START-HERE.txt)进行。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/installer.png">
+    <img src="showcase/preview/zh-CN/dark/installer.png" alt="原生安装器的立即安装与自定义选项" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/maintenance.png">
+    <img src="showcase/preview/zh-CN/dark/maintenance.png" alt="维护中心内置预览状态" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/recovery.png">
+    <img src="showcase/preview/zh-CN/dark/recovery.png" alt="模拟在线更新中断后的恢复页" width="704">
+  </picture>
+</p>
+
+</details>
+
+## 画面来源
+
+在 Windows 10 22H2 上，用独立的无头 Chrome、临时配置和合成会话运行开发版组件。输入框和侧栏宿主为测试布景，额度、费用、模型与会话均为示例。安装、维护、恢复画面来自隔离的 WinForms 客户区，不含系统标题栏。动图按固定间隔切换截图。
+
+这些画面用于说明操作与统计范围，未测试真实账号、生产更新或 Windows 11 客户端。不同画面的设置和样本可能不同。公开下载的变化以[发行说明](release-v1.0.0-beta.5.md)为准。使用前请阅读[隐私与数据](../PRIVACY.md)。

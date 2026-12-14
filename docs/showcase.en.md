@@ -1,149 +1,218 @@
-# DexGraft feature gallery · v1.0.0-beta
+# DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Download beta](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Public prerelease v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5)
 
-> Desktop views below use the original beta components in an isolated test environment with synthetic data or test preferences. Setup and maintenance views are built-in previews. Read [Privacy](../PRIVACY.md#privacy-and-local-data) and the [startup guide](../native/START-HERE.txt) first.
+This is a **development preview after beta.5**. All 19 views are available in both languages and themes. The image pairs a crop of Overview with a separately captured context popover.
 
-**This gallery shows v1.0.0-beta.** The current download is **v1.0.0-beta.3**. Choose **Install now** for a new installation. Statistics, alerts and data access start enabled, with a 7-day overview cache. Adjust these options in Settings. The older previews predate these defaults, simplified setup and recovery after Codex updates.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/hero.png">
+    <img src="showcase/preview/en-US/dark/hero.png" alt="Usage and context breakdown with synthetic data" width="100%">
+  </picture>
+</p>
 
-## Dark interface
+## Quick tour
 
-### 01 · Usage overview
+The loop shows context, compactions, subagents and same-model history. Expand any section below for still images that follow your theme.
 
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/hero.png)
+<details>
+<summary>Play the 12-second popover tour</summary>
 
-*Isolated demo, synthetic data. 30-day overview, heatmap and model distribution; API cost estimates use standard text rates and are not actual bills.*
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/tour.gif">
+    <img src="showcase/preview/en-US/dark/tour.gif" alt="Loop of four isolated interface captures" width="388">
+  </picture>
+</p>
+
+</details>
 
-### 02 · Workspace integration
+<details open>
+<summary><strong>01 · Start with the composer</strong></summary>
 
-![Workspace integration](showcase/v1.0.0-beta/screenshots/en-US/dark/workspace.png)
+The ring shows 77.3% used. The five categories are ranked by their share of used space. Tools and results lead at 41.4%. The bar marks the configured threshold. If space is tight, consider `/compact`. Event 7 has paired reports showing roughly 87.7K tokens freed.
 
-*Isolated demo, synthetic data. Sidebar entry and composer in the same window; the host structure is a test fixture.*
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/composer.png">
+    <img src="showcase/preview/en-US/dark/composer.png" alt="Context, turn speed and quota rings beside the composer" width="760">
+  </picture>
+</p>
 
-### 03 · Composer indicators
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/composer.png)
-
-*Isolated demo, synthetic data. Latest reported context occupancy, turn-level speed and quota entry; not live per-character token counting.*
-
-### 04 · Expanded context ring
-
-![Expanded context ring](showcase/v1.0.0-beta/screenshots/en-US/dark/composer-context.png)
-
-*Isolated demo, synthetic data. Open the ring for token, cache and context-window details.*
-
-### Context composition & compaction
-
-| 05 · Context composition | 06 · Compaction history |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/context.png" alt="05 · Context composition" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/context.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png" alt="06 · Compaction history" width="270">](showcase/v1.0.0-beta/screenshots/en-US/dark/compaction.png) |
-| Isolated demo, synthetic data. Each category is an estimated share of the full window. | Isolated demo, synthetic data. Comparable before/after reports; the difference may include intervening input and is not guaranteed savings. |
-
-### Turn timing & model history
-
-| 07 · Turn speed and time to first token | 08 · Recent same-model history |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png" alt="07 · Turn speed and time to first token" width="265">](showcase/v1.0.0-beta/screenshots/en-US/dark/speed.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png" alt="08 · Recent same-model history" width="265">](showcase/v1.0.0-beta/screenshots/en-US/dark/speed-history.png) |
-| Isolated demo, synthetic data. Full-turn averages include thinking, tools and waiting; dynamic turn speed is estimated. Independent request-level streaming timings are unavailable. | Isolated demo, synthetic data. Valid samples and percentiles depend on coverage; sample values are not performance benchmarks. |
-
-### 09 · Model and effort changes
-
-![Model and effort changes](showcase/v1.0.0-beta/screenshots/en-US/dark/model-cache.png)
-
-*Isolated demo, synthetic data. Observe cache reuse and input changes; comparisons do not establish causation.*
-
-### 10 · Quota windows and trends
-
-![Quota windows and trends](showcase/v1.0.0-beta/screenshots/en-US/dark/quota.png)
-
-*Isolated demo, synthetic data. Latest-reported synthetic plan, quota and reset times; local history may span accounts. Weekly pace is an estimate.*
-
-### 11 · Quota alerts
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/quota-alerts.png)
-
-*Isolated demo, synthetic data. Low-quota, reset and projected early-depletion alerts appear only in the current window. New v1.0.0-beta.3 installations enable them by default. Turn them off in **Settings → Alerts**.*
-
-### 12 · Session statistics
-
-![Session statistics](showcase/v1.0.0-beta/screenshots/en-US/dark/statistics.png)
-
-*Isolated demo, synthetic data. Filter by date, model, effort and directory relationship; missing data is not zero.*
-
-### 13 · Statistics export
-
-[View image](showcase/v1.0.0-beta/screenshots/en-US/dark/statistics-export.png)
-
-*Isolated demo, synthetic data. Preview JSON / CSV summaries. Review dates, model names and usage before sharing.*
-
-### Subagents & modular settings
-
-| 14 · Subagents | 15 · Modular settings |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png" alt="14 · Subagents" width="235">](showcase/v1.0.0-beta/screenshots/en-US/dark/subagents.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png" alt="15 · Modular settings" width="430">](showcase/v1.0.0-beta/screenshots/en-US/dark/settings.png) |
-| Isolated demo, synthetic data. Cross-session access shows subagent usage while keeping each context window separate. | Isolated demo with test preferences from the original beta. |
-
-### 16 · Privacy & data
-
-![Privacy & data](showcase/v1.0.0-beta/screenshots/en-US/dark/privacy.png)
-
-*Isolated demo with test preferences from the original beta. In the current release, use **Privacy & data** to turn off cross-session access, context analysis or online pricing and exchange rates, or switch the overview cache to memory only.*
-
-## Selected light-theme views
-
-![Light theme usage overview](showcase/v1.0.0-beta/screenshots/en-US/light/hero.png)
-
-*Isolated demo, synthetic data. 30-day overview, heatmap and model distribution; API cost estimates use standard text rates and are not actual bills.*
-
-[Composer indicators](showcase/v1.0.0-beta/screenshots/en-US/light/composer.png) · Isolated demo, synthetic data. Latest reported context occupancy, turn-level speed and quota entry; not live per-character token counting.
-
-[Model and effort changes](showcase/v1.0.0-beta/screenshots/en-US/light/model-cache.png) · Isolated demo, synthetic data. Observe cache reuse and input changes; comparisons do not establish causation.
-
-## Setup and maintenance previews
-
-### Setup & Maintenance
-
-| Setup | Maintenance |
-| :---: | :---: |
-| [<img src="showcase/v1.0.0-beta/screenshots/en-US/light/installer.png" alt="Setup" width="345">](showcase/v1.0.0-beta/screenshots/en-US/light/installer.png) | [<img src="showcase/v1.0.0-beta/screenshots/en-US/light/maintenance.png" alt="Maintenance" width="345">](showcase/v1.0.0-beta/screenshots/en-US/light/maintenance.png) |
-| Built-in distribution preview. Per-user setup and startup options; no installation was performed. | Built-in distribution preview. Status, repair and restoration entries; status and checks are built-in examples. |
-
-### Interrupted switch
-
-[View native preview](showcase/v1.0.0-beta/screenshots/en-US/light/recovery.png)
-
-*Built-in distribution preview. Verification in the full installer for supported builds only; no recovery was performed.*
-
-## Demos
-
-All recordings use an isolated environment and synthetic data. Edits and holds do not represent actual response times; the language switch does not change real preferences.
-
-### Sidebar and overview · 13.42 s
-
-![Sidebar and overview](showcase/v1.0.0-beta/demo/demo-overview.en-US.gif)
-
-*Isolated recording, synthetic data.*
-
-### Composer and context ring · 11.67 s
-
-![Composer and context ring](showcase/v1.0.0-beta/demo/demo-composer.en-US.gif)
-
-*Isolated recording, synthetic data.*
-
-### Model, cache and compaction insights · 15 s
-
-[Open GIF](showcase/v1.0.0-beta/demo/demo-insights.en-US.gif)
-
-*Isolated recording, synthetic data.*
-
-### Module and language settings · 14.08 s
-
-[Open GIF](showcase/v1.0.0-beta/demo/demo-settings.en-US.gif)
-
-*Isolated recording, synthetic data.*
-
-[Watch the 27.53-second product demo (MP4, 720p, silent)](showcase/v1.0.0-beta/demo/demo-dexgraft.en-US.mp4)
-
-*Isolated demo, synthetic data; edited footage, not actual response times.*
-
-DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/context.png">
+    <img src="showcase/preview/en-US/dark/context.png" alt="Ranked context composition and cache usage" width="340">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/compaction.png">
+    <img src="showcase/preview/en-US/dark/compaction.png" alt="Paired readings and interval between compactions" width="340">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>02 · Select a quota window</strong></summary>
+
+Select the weekly card to see the current cycle. The simulated check updates the balance and keeps the local trend. Compare the remaining quota with the even-pace guide. Manual checks use the official CLI’s default account. Only live display matching permits ±60 seconds of reset drift. Local history and weekly usage keep the ±1,000 ms rule.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/quota.png">
+    <img src="showcase/preview/en-US/dark/quota.png" alt="Simulated live balance, selected weekly card and cycle chart" width="920">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>03 · From a week to 15 minutes</strong></summary>
+
+Open Overview from the sidebar. Its header stays in place. On return, a recent matching snapshot can appear first. The seven-day sample has 508 responses. Choose a day, switch to cost for 15-minute API estimates, then return to the previous range. Parent sessions and verified descendants have separate totals.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/overview.png">
+    <img src="showcase/preview/en-US/dark/overview.png" alt="Seven days of usage, hourly heatmap and model shares" width="890">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/heatmap.png">
+    <img src="showcase/preview/en-US/dark/heatmap.png" alt="Estimated costs by quarter hour and by model" width="890">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>04 · Share the same snapshot in two languages</strong></summary>
+
+Filter Overview or Current session, then open the export preview. This freezes the data and filters. The language switch changes JSON keys and CSV headers. Check the schema before copying or confirming a download. Blank values can indicate missing, disabled or unattributable metrics.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/export.png">
+    <img src="showcase/preview/en-US/dark/export.png" alt="Frozen session JSON preview with a field language switch" width="920">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>05 · From turn speed to a model switch</strong></summary>
+
+Choose Dynamic, Same-model history or Last turn. The chart compares speed and cache hit rate over 12 or 24 turns. Turn duration includes reasoning, tools and waits. First-token latency measures waiting. Neither these figures nor the interval between reports gives request streaming speed.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/speed.png">
+    <img src="showcase/preview/en-US/dark/speed.png" alt="Current turn estimate and model switch shortcut" width="320">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/speed-history.png">
+    <img src="showcase/preview/en-US/dark/speed-history.png" alt="Same-model history with the 24-turn chart selected" width="320">
+  </picture>
+</p>
+
+Follow the switch link for the whole session. The example falls from 78.8% to 77.3%, a drop of 1.5 percentage points. Check cache reads, uncached input, output and turn speed alongside it. This comparison alone cannot establish a cause.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/model-cache.png">
+    <img src="showcase/preview/en-US/dark/model-cache.png" alt="Full-session switch comparison with five metrics" width="908">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>06 · Sidebar and subagents</strong></summary>
+
+Hover over a thread or focus it for 150 ms to see the latest model and effort. Summaries stay in memory for 60 seconds. Independent subagent reads require both cross-session access and Include subagents. Popovers also need usage and the related feature enabled.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/sidebar.png">
+    <img src="showcase/preview/en-US/dark/sidebar.png" alt="Linked rings and a thread summary in the simulated host sidebar" width="448">
+  </picture>
+</p>
+
+The parent breakdown counts messages received from agents. Direct windows show up to 12 agents, active ones first. Speed receives authorized numeric summaries only. Overview, session details and exports can include anonymous statistics from every depth.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/subagents.png">
+    <img src="showcase/preview/en-US/dark/subagents.png" alt="Running direct subagent and its own context window" width="340">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/speed-agents.png">
+    <img src="showcase/preview/en-US/dark/speed-agents.png" alt="Direct subagent totals in the speed panel" width="320">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>07 · Settings, privacy and updates</strong></summary>
+
+Search for a feature. Save or discard pending privacy edits. Here online pricing has been turned off in a draft. About & updates shows a portable test copy before its first check. Automatic installation depends on automatic download. Install and restore confirmations expire after 60 seconds and must be renewed on retry.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/settings.png">
+    <img src="showcase/preview/en-US/dark/settings.png" alt="Feature switches and settings categories" width="920">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/privacy.png">
+    <img src="showcase/preview/en-US/dark/privacy.png" alt="Unsaved privacy choices and discard control" width="920">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/updates.png">
+    <img src="showcase/preview/en-US/dark/updates.png" alt="Portable edition before checking for updates, with adapter details" width="920">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>08 · Setup and maintenance previews</strong></summary>
+
+Setup includes the Windows signature and data access notices. Maintenance shows a built-in connection example. Recovery simulates an interrupted online update. Follow the [setup and recovery guide](../native/START-HERE.txt) for actual use.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/installer.png">
+    <img src="showcase/preview/en-US/dark/installer.png" alt="Native Setup with Install now and Customize" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/maintenance.png">
+    <img src="showcase/preview/en-US/dark/maintenance.png" alt="Maintenance with built-in sample status" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/recovery.png">
+    <img src="showcase/preview/en-US/dark/recovery.png" alt="Simulated recovery after an interrupted online update" width="704">
+  </picture>
+</p>
+
+</details>
+
+## How these images were made
+
+The development components ran in an isolated headless Chrome profile on Windows 10 22H2 with temporary settings and synthetic sessions. The host composer and sidebar are fixtures. Quotas, costs, models and sessions are examples. Setup, Maintenance and Recovery show isolated WinForms client areas without system title bars. The animation cycles through captures at fixed intervals.
+
+The images illustrate controls and measurement scope. They do not verify live accounts, production updates or Windows 11. Settings and samples can vary between views. See the [release notes](release-v1.0.0-beta.5.md) for the downloadable build and read the [privacy notice](../PRIVACY.md#privacy-and-local-data) before use.

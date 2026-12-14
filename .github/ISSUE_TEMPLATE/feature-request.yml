@@ -24,15 +24,15 @@ body:
   id: alternatives
   attributes:
     label: Alternatives / 替代方案
-    description: Optional alternatives or trade-offs. 可选。
+    description: What have you tried, and what limitations remain? 试过哪些办法？还有什么限制？
   validations:
     required: false
 - type: input
   id: version
   attributes:
     label: Version tried / 使用版本
-    description: Optional / 可选
-    placeholder: v1.0.0-beta.1
+    description: If you have tried DexGraft, enter the product version. 如已试用，请填写产品版本号。
+    placeholder: v1.0.0-beta.5
   validations:
     required: false
 - type: checkboxes

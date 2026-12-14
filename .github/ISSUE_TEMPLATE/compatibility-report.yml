@@ -10,15 +10,15 @@ body:
   id: dexgraft
   attributes:
     label: DexGraft version / DexGraft 版本
-    description: Enter the product version, not only the native file version. 请填写产品版本。
-    placeholder: v1.0.0-beta.1
+    description: Enter the product version shown in About & updates or in the download filename. 填写「关于与更新」或发行包文件名中的产品版本号。
+    placeholder: v1.0.0-beta.5
   validations:
     required: true
 - type: input
   id: codex
   attributes:
     label: Codex desktop version / 客户端版本
-    description: Microsoft Store package version; version only, no paths or account details. 仅填写客户端版本。
+    description: Enter only the Microsoft Store package version. 仅填写 Microsoft Store 中的客户端版本。
     placeholder: 26.1209.5187.0
   validations:
     required: true
@@ -26,7 +26,7 @@ body:
   id: windows
   attributes:
     label: Windows version / 系统版本
-    description: Version/build and x64 architecture only; no device names. 仅版本及架构。
+    description: Enter only the Windows version, build and architecture. 仅填写 Windows 版本、内部版本号和系统架构。
     placeholder: Windows 11 x64
   validations:
     required: true
@@ -48,6 +48,7 @@ body:
     - Normal startup / 普通启动
     - Enhanced startup / 增强启动
     - After Codex update / Codex 更新后
+    - After DexGraft update or rollback / DexGraft 更新或回退后
     - Safe mode / 安全模式
     - Unknown / 不确定
   validations:
@@ -68,7 +69,7 @@ body:
   id: observations
   attributes:
     label: Observed behavior / 观察表现
-    description: Describe sidebar, composer, maintenance status or recovery steps. Do not bypass security restrictions. 描述入口及恢复情况；不要关闭系统防护。
+    description: Describe what appeared in the sidebar, composer or Maintenance. For regressions, include the last working version if known. Keep system protections on. 描述侧栏、输入框或维护中心的表现。如升级后出现异常，可补充上次正常的版本号。请保持系统防护开启。
   validations:
     required: true
 - type: textarea
