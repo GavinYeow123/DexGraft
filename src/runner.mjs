@@ -912,8 +912,10 @@ async function control(mode) {
   await initRuntime();
   if (mode==='status') {
     const config=await readSettings(runtime);
+    // Diagnostics may be shared. Custom thinking text stays out of the report.
+    const {thinkingCustom,...diagnostics}=config.settings;
     out({version:VERSION,safeMode:existsSync(safe),lockPresent:existsSync(lock),
-      settings:config.blocked?'blocked':config.settings,last:await status()});
+      settings:config.blocked?'blocked':diagnostics,last:await status()});
     return;
   }
   if (mode==='reload') {

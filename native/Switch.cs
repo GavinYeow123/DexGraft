@@ -185,19 +185,19 @@ static partial class App {
    internal void ExtractPackage(Stream stream,string hash){
      ExtractContent(Root,stream,hash,Ensure,Record);
    }
-   internal void Preferences(bool migrated){
+   internal void Preferences(bool migrated,bool thinking){
      string rt=Path.Combine(Root,".runtime");
      if(migrated){
        // The pinned controller atomically renames the rebuilt preference set.
        // It alone creates this folder. Never adopt extra files alongside it.
        dirs.Add(rt,DirId(rt));files.Add(".runtime/");
      }
-     // Older inputs may contain tasks.json. The pinned writer rebuilds a
-     // clean directory with exactly the eight active preferences. Do not
-     // adopt a retired file injected into either side of the staged copy.
+     // The pinned writer rebuilds eight standard files plus an optional
+     // thinking slot. Trust only the writer's receipt, never a staged file
+     // that appears on its own. Retired task files are still forbidden.
      foreach(string name in Prefs){
        string file=Path.Combine(rt,name);
-       if(name=="tasks.json")RequireSwitch(!Present(file));
+       if(name=="tasks.json"||name=="thinking-options.json"&&!thinking)RequireSwitch(!Present(file));
        else Record(file);
      }
    }
@@ -299,12 +299,12 @@ static partial class App {
          if(Prefs.Any(name=>File.Exists(Path.Combine(runtime,name)))){
            RequireSwitch(!Present(Path.Combine(work,".runtime")));
            RequireSwitch(ProgramHash(fresh.Verify())==CurrentPackage.Value);
-           Call(work,"migrate",Target);
-           fresh.Preferences(true);
+           bool thinking=Call(work,"migrate",Target).Yes("thinking");
+           fresh.Preferences(true,thinking);
            if(tx.Down){
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
-             next.Preferences(false);
+             next.Preferences(false,thinking);
            }
          }
          next.Ensure(dest);

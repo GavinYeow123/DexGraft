@@ -17,6 +17,30 @@ const scope=runInNewContext(files.join('\n')+
   {fmt:n=>String(n)},{timeout:1000});
 const catalog=Object.assign(Object.create(null),...scope.groups);
 const slot=/\{\d+\}/g;
+test('playful thinking has two original 64-phrase decks with no repeats in a cycle or across recent draws',async()=>{
+  const {thinkingPool,thinkingDeck}=runInNewContext([await read('thinking-words.js'),await read('thinking.js'),
+    '({thinkingPool,thinkingDeck})'].join('\n'),{},{timeout:1000});
+  for(const lang of ['zh','en']){
+    const pool=thinkingPool({thinkingMode:'replace',thinkingCustom:''},lang);
+    assert.equal(pool.length,64);
+    assert(pool.every(word=>lang==='zh'?/^正在.{2,10}$/u.test(word):/^[A-Z][a-z]+ing .+/.test(word)));
+    const next=thinkingDeck(pool), recent=[];
+    for(let n=0;n<5;n++) {
+      const cycle=new Set();
+      for (let i=0;i<64;i++) {
+        const value=next();
+        assert(!recent.includes(value));
+        recent.push(value);
+        if(recent.length>12)recent.shift();
+        cycle.add(value);
+      }
+      assert.equal(cycle.size,64);
+    }
+    const custom={thinkingCustom:'One\nTwo\nOne',thinkingMode:'replace'};
+    assert.deepEqual([...thinkingPool(custom,lang)],['One','Two']);
+    assert.equal(thinkingPool({...custom,thinkingMode:'append'},lang).length,66);
+  }
+});
 test('catalogues are unambiguous, complete for static labels and preserve ordered argument identities',async()=>{
   const names=scope.groups.flatMap(obj=>Object.keys(obj));
   assert.equal(new Set(names).size,names.length);
@@ -81,7 +105,7 @@ test('CRLF assets can share JS and CSS budgets, but exceeding either by one unit
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
   await local.readAssets();
   for(const [ext,cap,large,other] of [
-    ['js',384*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
+    ['js',400*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
   ]){
     const room=cap-totals[ext],target=join(dir,other);
     assert(room>=0,ext);

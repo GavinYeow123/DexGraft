@@ -32,6 +32,14 @@ The [bilingual gallery](showcase.en.md) uses isolated browser and WinForms views
 | Sidebar, permissions and recovery | Hover for model and effort. Access controls distinguish direct agent windows, numeric speed summaries and anonymous usage at every depth. Discard privacy drafts, confirm installs and restores within a time limit, and use dark native dialogs for interrupted updates. |
 | Project resources | Bilingual home pages, theme-aware captures, issue forms, contribution guide, code of conduct and pull request template. |
 
+## In development · Playful thinking
+
+Turn this on under **Settings → Playful thinking** in a development build. It starts off. Only the native “Thinking” or “正在思考” label changes. Tool activity, specific progress, timers and prompts keep their original text. If the current conversation or label structure is ambiguous, DexGraft leaves the display alone.
+
+English and Simplified Chinese each have 64 phrases. The default follows the native label and changes every 4 seconds. Choose an interval from 2 to 15 seconds. Each conversation draws from its own shuffled list without repeats in a cycle. Preview a phrase, shuffle, add your own lines or use them alone. A blank list falls back to the built-ins. No model requests are made.
+
+Older maintenance tools may reject the extra preferences file. Before rolling back, export your preferences, reset the Playful thinking group and wait for the save to finish.
+
 ## Ongoing priorities
 
 - Check cold launches, tray exit, attachment after client updates and window scaling on authorized Windows desktops.

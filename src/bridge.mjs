@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
-import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION} from './settings.mjs';
+import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
 import {agentLabel,partKeys} from './composition.mjs';
@@ -107,11 +107,11 @@ async function readGroup(names,limit) {
 }
 export async function readWidget() {
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,...locales]=await readGroup([
+    quotaUI,quotaChart,thinking,words,...locales]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
-    'context-ui.js','quota-ui.js','quota-chart.js',...localeAssets
-  ],384*1024);
+    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js',...localeAssets
+  ],400*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
@@ -126,7 +126,9 @@ export async function readWidget() {
   for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,hub,rail,contextUI,releases,privacyUI,...quota]) {
     new Script(source);
   }
-  const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>[...locales,contextUI,design,agentUI,hub,rail,releases,privacyUI,...quota].join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
+  const panel=[...locales,contextUI,design,agentUI,hub,rail,releases,privacyUI,...quota,
+    validThinkingCustom.toString(),words,thinking];
+  const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>panel.join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
   new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
   return combined;
 }

@@ -6,7 +6,7 @@ const pages={
   overview:'.pt-ctx-pop',speed:'.pt-velocity',stats:'.pt-summary',quota:'.limit,.pt-qd-card'
 };
 const settingsPages={
-  common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',config:'.transfer textarea',updates:'.pt-release-versions'
+  common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',thinking:'[name=playfulThinking]',config:'.transfer textarea',updates:'.pt-release-versions'
 };
 
 function panelState(root,button,section) {
@@ -256,7 +256,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
       await click('.hub-dismiss');
       assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));
       assert.deepEqual((await widget.pulse()).settings,start.settings);
-      ok('design '+label+' six settings groups, return focus and unchanged preferences');
+      ok('design '+label+' seven settings groups, return focus and unchanged preferences');
       assert(await widget.remove());
     }
     // Every visible quantity and the quote must follow the same scope.

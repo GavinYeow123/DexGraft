@@ -274,7 +274,8 @@ test('diagnostics expose only verified live mount flags, version numbers and bou
 });
 test('migration rebuilds preferences without caches or consent and never modifies the source or merges destinations',async t=>{
   const f=await setup(t);
-  const preferences={...defaults,density:'comfortable',currency:'USD',includeAgents:false,overviewPeriod:'month',quota:true};
+  const preferences={...defaults,density:'comfortable',currency:'USD',includeAgents:false,overviewPeriod:'month',quota:true,
+    playfulThinking:true,thinkingLanguage:'zh',thinkingInterval:'12',thinkingMode:'replace',thinkingCustom:'正在给银河拧瓶盖'};
   await saveSettings(f.oldRuntime,preferences);
   const accepted=(await readdir(f.oldRuntime)).sort();
   const agent=join(f.oldRuntime,'agent-options.json');
@@ -292,6 +293,9 @@ test('migration rebuilds preferences without caches or consent and never modifie
   const before=await snapshot(f.oldRuntime);
   const result=await f.execute('migrate',f.legacy);
   assert.equal(result.imported,accepted.length);
+  assert.equal(result.thinking,true);
+  assert(accepted.includes('thinking-options.json'));
+  assert(!JSON.stringify(result).includes(preferences.thinkingCustom));
   assert.deepEqual((await readdir(f.runtime)).sort(),accepted);
   const migrated=await snapshot(f.runtime);
   assert.doesNotMatch(JSON.stringify(migrated),/PRIVATE|previous|DO_NOT_COPY/);
@@ -313,6 +317,8 @@ test('migration refuses a linked preference, treats a cache-only source as empty
   await unlink(alias);
   const result=await f.execute('migrate',f.legacy);
   assert.equal(result.imported,1);
+  assert.equal(result.thinking,false);
+  assert(!existsSync(join(f.runtime,'thinking-options.json')));
   const {settings,blocked}=await readSettings(f.runtime);
   assert(!blocked&&!settings.enabled);
   assert(!existsSync(join(f.runtime,'price-book.json')));

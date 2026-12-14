@@ -340,7 +340,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-grain button")].map(el=>el.textContent)'),['Day','Week','Month']);
     await english('English session details');
     await click('.hub-settings');
-    for(const key of ['common','display','alerts','config','updates','privacy']){
+    const clientLocale=await page('document.documentElement.lang');
+    await page('document.documentElement.lang="en"');
+    for(const key of ['common','display','alerts','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
         'When off, pauses data access. Preferences and the sidebar entry are kept.']);
@@ -364,6 +366,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       }
       await english('English '+key);
     }
+    await page('document.documentElement.lang='+JSON.stringify(clientLocale));
     ok('English settings, maintenance, import preview, native incompatibility and accessible controls');
     await click('[data-module=common]');
     await click('.pt-search input');
@@ -389,13 +392,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           return buttons.map(b=>[b.offsetLeft,b.offsetTop,b.scrollWidth<=b.clientWidth+1]);
         } finally {box.dataset.hub=hub;}
       })()`);
-      assert.equal(rows.length,6);
-      assert.deepEqual(rows.map(r=>r[0]).slice(0,3),rows.map(r=>r[0]).slice(3),JSON.stringify(rows));
+      assert.equal(rows.length,7);
+      assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
-      assert.equal(new Set(rows.map(r=>r[1])).size,2,JSON.stringify(rows));
+      assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('six narrow English tabs fit three columns and two rows in the hub and pane');
+    ok('seven narrow English tabs fit three columns in the hub and pane');
     await shot('en-narrow');
     await change('.dg-language','Home',36);
     const preview=await w.pulse();

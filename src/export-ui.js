@@ -334,7 +334,8 @@ function parseImport(text) {
 			next.speedMode='dynamic';
 			continue;
 		}
-		if (!Object.hasOwn(next,k) || !(options.choices[k]?options.choices[k].includes(v):typeof v==='boolean')) throw Error();
+		if (!Object.hasOwn(next,k) || !(k==='thinkingCustom'?validThinkingCustom(v):
+			options.choices[k]?options.choices[k].includes(v):typeof v==='boolean')) throw Error();
 		next[k]=v;
 	}
 	if (canAnalyze && ['context','usage','quota'].every(k=>fields[k]===false)) {

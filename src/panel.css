@@ -391,6 +391,11 @@ input[role=switch]:checked::before { background:var(--on-action);transform:trans
 .transfer textarea { height:92px;min-height:76px;resize:vertical;margin:0 0 4px }
 .panel .transfer button { margin-top:4px }
 .pt-advanced { margin-top:9px }
+.dg-thinking-preview { display:flex;align-items:center;gap:12px;padding:12px 13px;margin-top:12px;background:var(--soft);border-radius:11px;color:var(--sub);font-size:13px }
+.dg-thinking-preview strong { min-width:0;flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--text);font-size:14px;font-weight:500 }
+.dg-thinking-preview button { color:var(--blue);font-size:13px }
+.panel .option.dg-word-list { display:block }
+.dg-word-list textarea { display:block;width:100%;min-height:84px;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--text);resize:vertical;font:inherit;padding:8px;user-select:text;box-sizing:border-box }
 .pt-advanced summary { cursor:pointer;padding:6px 2px;color:var(--sub);font-size:12.5px;font-weight:500 }
 .pt-advanced summary:hover { color:var(--blue) }
 .pt-advanced .option { border:1px solid var(--line);border-radius:10px;margin-top:4px }

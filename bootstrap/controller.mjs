@@ -12,7 +12,7 @@ const base=dirname(dirname(fileURLToPath(import.meta.url)));
 const safeCode=v=>typeof v==='string'&&/^[A-Z][A-Z_0-9]{1,63}$/.test(v)?v:'';
 const safeVersion=v=>validVersion(v)?v:'';
 const runModule=(src,name)=>import(pathToFileURL(join(src,name)).href);
-export const preferences=['settings','model-cache','insights','tasks','appearance','pricing-options','quota-options','overview-options','agent-options'].map(name=>name+'.json');
+export const preferences=['settings','model-cache','insights','tasks','appearance','pricing-options','quota-options','overview-options','agent-options','thinking-options'].map(name=>name+'.json');
 // Only the installed, verified version supplies the reader and writer. Never
 // import code from the selected folder, even when it looks like an installation.
 async function preferenceSnapshot(source) {
@@ -40,7 +40,7 @@ export async function migrate(home,src,legacy){
    const count=before.filter(Boolean).length;
    if(!count)fail('NO_SETTINGS');
    if(!before[0])fail('IMPORT_INVALID');
-   const {readSettings,saveSettings}=await runModule(src,'settings.mjs');
+   const {readSettings,saveSettings,hasThinkingOptions}=await runModule(src,'settings.mjs');
    const input=await readSettings(source);
    const after=await preferenceSnapshot(source);
    if(input.blocked||before.some((v,i)=>v!==after[i]))fail('IMPORT_INVALID');
@@ -48,13 +48,15 @@ export async function migrate(home,src,legacy){
    // or arbitrary original JSON into the new installation.
    await saveSettings(tmp,input.settings);
    const rebuilt=await readSettings(tmp);
+   const thinking=hasThinkingOptions?.(input.settings)??false;
+   const names=await readdir(tmp);
    if(rebuilt.blocked||Object.keys(input.settings).some(k=>input.settings[k]!==rebuilt.settings[k])||
-      (await readdir(tmp)).some(name=>!preferences.includes(name)))fail('IMPORT_INVALID');
+      names.includes('thinking-options.json')!==thinking||names.some(name=>!preferences.includes(name)))fail('IMPORT_INVALID');
    if(await lstat(dest).catch(skipMissing)){
      const {rmdir}=await import('node:fs/promises');await rmdir(dest);
    }
    await rename(tmp,dest);
-   return count;
+   return {imported:count,thinking};
  }finally{await rm(tmp,{recursive:true,force:true})}
 }
 async function ps(src,name,args){
@@ -269,7 +271,7 @@ export async function execute(home,cmd,args=[],injected={}){
  if(existsSync(join(home,'online','switch.json'))&&cmd!=='diagnose')fail('UPDATE_RECOVERY');
  if(cmd==='migrate')return locked(home,async()=>{
    await checkInactive(home);if(!args[0])fail('NO_SETTINGS');
-   return {imported:await migrate(home,src,args[0])};
+   return migrate(home,src,args[0]);
  });
  await folder(rt,true);
  if(cmd==='diagnose'){

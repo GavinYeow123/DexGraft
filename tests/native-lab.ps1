@@ -71,7 +71,7 @@ import {fileURLToPath} from 'node:url';
 const src=dirname(fileURLToPath(import.meta.url)),root=dirname(src);
 const [home,legacy]=process.argv.slice(2).map(p=>resolve(p));
 if(dirname(home)!==root||legacy!==resolve(root,'App'))throw Error('LAB_SCOPE');
-try{console.log(JSON.stringify({imported:await migrate(home,src,legacy)}))}
+try{console.log(JSON.stringify(await migrate(home,src,legacy)))}
 catch(e){console.log(JSON.stringify({error:e.message}));process.exitCode=1}
 '@
     [IO.File]::WriteAllText((Join-Path $helper 'migrate.mjs'),$code)
@@ -533,8 +533,8 @@ static partial class App {
   Console.WriteLine("PASS English menu downgrade blocked before preparation; restore and legacy receipts accepted.");
  }
  static void CheckMigratedSet(string runtime,string label){
-   Check(Prefs.Length==9&&Array.IndexOf(Prefs,"tasks.json")>=0,label+"_SCHEMA");
-   foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name))==(name!="tasks.json"),label+"_"+name);
+   Check(Prefs.Length==10&&Array.IndexOf(Prefs,"tasks.json")>=0&&Array.IndexOf(Prefs,"thinking-options.json")>=0,label+"_SCHEMA");
+   foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name))==(name!="tasks.json"&&name!="thinking-options.json"),label+"_"+name);
  }
  static void NativeSwitch(string orig,string prefs,string privacy){
   string zip=Path.Combine(Root,"R1.zip");
@@ -696,6 +696,8 @@ static partial class App {
   }
   Inventory(Target,"",true);
   File.WriteAllText(prefs,"{}");
+  string thinking=Path.Combine(Target,@".runtime\thinking-options.json");
+  File.WriteAllText(thinking,"retained local preference");
   File.WriteAllText(privacy,"{}");
   File.WriteAllText(Path.Combine(Target,@".runtime\privacy.initialized"),"");
   var foreign=privacy+".backup";
@@ -715,6 +717,7 @@ static partial class App {
   LabRemove(false);
   English=false;
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial&&MockStore.Entry==null,"KEEP");
+  Check(File.ReadAllText(thinking)=="retained local preference","KEEP_THINKING");
   Check(!File.Exists(privacy)&&!File.Exists(Path.Combine(Target,@".runtime\privacy.initialized")),"NO_RETAINED_CONSENT");
   Check(Directory.GetFiles(Path.Combine(Root,"Startup")).Length==0,"UNLINK");
   MockStore.Fail=true;
@@ -723,6 +726,7 @@ static partial class App {
   MockStore.Fail=false;
   Install(false,false,"");
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial,"REINSTALL");
+  Check(File.ReadAllText(thinking)=="retained local preference","REINSTALL_THINKING");
   Check(!File.Exists(privacy),"NO_IMPLICIT_CONSENT");
   File.WriteAllText(privacy,"{}");
   LabRemove(true);

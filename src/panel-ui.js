@@ -27,6 +27,7 @@ function createPanelUI() {
     config:'m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
     display:'M3 4h18v13H3zM12 17v3M8 20h8',
     alerts:'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0',
+    thinking:'M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6',
     back:'M20 12H4m7-7-7 7 7 7', close:'M6 6l12 12M6 18 18 6',
     refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
     remove:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -140,6 +141,7 @@ function createPanelUI() {
   const advanced=element(body,'details','pt-advanced');
   element(advanced,'summary',null,tr('高级'));
   const itemText=new Map();
+  const playful=modules.thinking?thinkingPreview(body):null;
   for (const name of Object.values(modules).flatMap(group=>group[1])) {
     const input=controls.get(name);
     if (!input) continue;
@@ -153,10 +155,12 @@ function createPanelUI() {
         openAgentSettings();
       };
     }
-    (name==='position'||name==='scope'?advanced:list).append(rowEl);
+    const custom=name==='thinkingMode'||name==='thinkingCustom';
+    (custom?playful.details:name==='position'||name==='scope'?advanced:list).append(rowEl);
     const extraTerms=name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
       name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
       name==='priceUpdates'?tr('联网更新 公开价格 汇率 API 费用 离线'):
+      name==='playfulThinking'?tr('正在思考 趣味状态 词库 Thinking'):
       name==='position'?tr('高级 备用入口位置'):name==='palette'?tr('圆环 颜色 配色'):
       name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
     itemText.set(name,((rowEl.firstElementChild?.textContent||'')+' '+extraTerms).toLowerCase());
@@ -231,6 +235,7 @@ function createPanelUI() {
     if (best && query && category!==best) { category=best; discardImport(); syncControls(); }
     else if (best) syncControls();
     if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
+    if (best==='thinking' && query && ['thinkingMode','thinkingCustom'].some(k=>itemText.get(k)?.includes(query))) playful.details.open=true;
     panel.scrollTop=0;
     if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
   };
@@ -294,6 +299,7 @@ function createPanelUI() {
 
   let previous='', sectionKey='';
   function section() {
+    playful?.section();
     preferenceStatus.hidden=category==='privacy' || category==='updates';
     updates?.section();privacy?.section();
     moduleTitle.textContent=modules[category][0];
@@ -303,6 +309,7 @@ function createPanelUI() {
     queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
   }
   function resetDesign(keepDraft) {
+    playful?.stop();
     updates?.reset();privacy?.reset(keepDraft);
     context.clear();
     previous=sectionKey='';
@@ -362,5 +369,5 @@ function createPanelUI() {
       if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
     };
   }
-  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
 }

@@ -21,6 +21,8 @@
 - 程序在运行中复核文件路径、身份和内容。隐私设置丢失、损坏或被外部改成其他值时，会暂停相关读取。初始化标记仍在时，重启也不会自动补回丢失的设置。文件缺失时可在「隐私与数据」重新保存选择。文件无效或无法安全读写时，请检查文件和权限并重启。不要手动编辑设置文件或在设备间同步覆盖。
 - 以上控制的是 DexGraft 对日志、概览缓存和价格更新的访问。它们不会撤销已经启动的客户端调试连接。手动额度刷新、软件更新及官方客户端自身的联网行为另行管理。
 
+可选的「趣味思考」默认关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
+
 ## 会话、上下文与用量
 
 会话根目录取自 `CODEX_HOME`，未设置时使用当前用户的 `%USERPROFILE%\.codex`。以下功能读取本地 Codex 已有的 JSONL 日志。统计代码以只读方式打开这些日志。
@@ -109,6 +111,8 @@ DexGraft checks the local app package, processes, port and page identity. Its is
 When a connected desktop exits, installed and portable copies can perform one local read-only check. If a new build has reopened in ordinary mode after an update, a brief notice explains recovery. Maintenance reports a yes/no flag for this condition and excludes the update argument value. Recovery requires a user action. DexGraft leaves existing tasks and the new process alone.
 
 ### Control access
+
+Playful thinking starts off. When enabled, it recognizes the native thinking label in the active conversation locally and makes no model requests. The optional `.runtime/thinking-options.json` file and exported preferences can contain custom phrases. The current phrase appears on the client page. Keep sensitive information out of the list.
 
 After startup checks, DexGraft creates privacy settings for this copy without a first-run questionnaire. New installations enable statistics, context analysis, cross-session access, online pricing, indicators and alerts by default. Existing preferences still apply.
 

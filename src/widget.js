@@ -238,10 +238,13 @@ const refresh=element(safety,'button','pt-reload',tr('热重载'));
 const remove=element(safety,'button','pt-remove',tr('移除组件'));
 const safeButton=element(safety,'button','safe',tr('进入安全模式'));
 element(safety,'p','hint',tr('移除仅结束本次增强。安全模式还会阻止下次启动，可用维护工具解除。完全退出调试实例后可普通启动。'));
+const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
+const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const modules={
 	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
 	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','quotaIcon','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
+	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
 };
 if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('隐私与数据'),[],''];
@@ -250,7 +253,8 @@ const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode',
 	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota quotaIcon lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState'
+	sidebar:'sidebar sidebarModel sidebarState',
+	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
 const restore=element(settings,'div','pt-restore');
@@ -313,7 +317,7 @@ importButton.onclick=e=>{
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
 		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段')})[k] || k;
 		preview.textContent=(migrated?tr('最近请求模式将改为本轮动态均速。'):'')+(changes.length?tr('将更改 ')+changes.length+tr(' 项（缺项恢复默认）· ')+changes.map(k=>
-			label(k)+' → '+(next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
+			label(k)+' → '+(k==='thinkingCustom'?tr('自定义词库'):next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
 		importButton.textContent=tr('确认导入');
 	} catch {
 		discardImport();
@@ -595,6 +599,7 @@ function option(name,title,choices) {
 	};
 }
 option('enabled',tr('启用统计'));
+if (canThink) thinkingOptions();
 if (options.choices.indicatorTone) {
 	option('indicatorTone',tr('指示器配色'),{semantic:tr('状态色'),muted:tr('静谧灰')});
 	option('density',tr('信息密度'),{standard:tr('标准'),compact:tr('紧凑'),comfortable:tr('宽松')});
@@ -655,11 +660,11 @@ function syncControls() {
 	safety.hidden=modern && category!=='config';
 	for (const [name,control] of controls) {
 		if (control.type==='checkbox') control.checked=prefs[name];
-		else control.value=prefs[name];
+		else if (control.value!==prefs[name]) control.value=prefs[name];
 		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
-		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled') || (name==='scope' && !prefs.usage) ||
+		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
 			(name==='speedMode' && !prefs.speed) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaIcon' && !prefs.quota) || (name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
@@ -691,6 +696,7 @@ function changed() {
 	}
 	dirty=++revision;
 	preferenceStatus.textContent=tr('正在保存…');
+	syncThinking();
 	syncControls();
 	draw();
 	scheduleLayout();
@@ -866,6 +872,7 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
+	thinking?.dispose();
 	desk?.close();
 	localUI?.dispose?.();
 	design?.dispose?.();
@@ -915,6 +922,16 @@ const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
+let thinking=null;
+function syncThinking() {
+	if (canThink && policy.reviewed && !options.blocked && prefs.playfulThinking) {
+		thinking??=createThinking();
+		thinking.sync();
+	} else if (thinking) {
+		thinking.dispose();
+		thinking=null;
+	}
+}
 const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null;
 const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null;
 const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
@@ -1286,6 +1303,7 @@ function reconcile() {
 			showPanel(false);
 			draw();
 		}
+		syncThinking();
 		if (!next.anchor) {
 			resetDock(); clearSide();
 			if (center?.opened()) { design?.theme(); center.place(); }
@@ -1373,6 +1391,7 @@ const api={
 globalThis[KEY]=api;
 try {
 	observer=new MutationObserver(records=>{
+		thinking?.dialogs(records);
 		const touched=new Set();
 		for (const {target,attributeName:attr} of records) {
 			// The thread ID can be stable on each sidebar row while the active

@@ -13,7 +13,7 @@ using System.Windows.Forms;
 namespace Powertools {
 static partial class App {
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexPowertools";
- static readonly string[] Prefs={"settings.json","model-cache.json","insights.json","tasks.json","appearance.json","pricing-options.json","quota-options.json","overview-options.json","agent-options.json"};
+ static readonly string[] Prefs={"settings.json","model-cache.json","insights.json","tasks.json","appearance.json","pricing-options.json","quota-options.json","overview-options.json","agent-options.json","thinking-options.json"};
  // FindFirstFileW returns the tag of the link itself in WIN32_FIND_DATAW.dwReserved0.
  [StructLayout(LayoutKind.Explicit,Size=592)]
  struct FindData {
