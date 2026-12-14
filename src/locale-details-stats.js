@@ -1,6 +1,12 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    // Sidebar
+    "DexGraft · 打开用量概览、额度与设置": "DexGraft · Open usage, quota and settings",
+    "DexGraft · 有新版本可用": "DexGraft · Update available",
+    "正在读取模型信息…": "Loading model details…",
+    "暂无本地模型记录": "No local model information",
+    "最近使用 · ": "Last used · ",
     // Context usage card
     "缓存与消耗": "Cache & usage",
     "本次总计": "Latest total",
@@ -14,7 +20,7 @@ function detailMessages2() {
     "工具 {0} 次": "Tool calls {0}",
     "{0}加权": "Weighted · {0}",
     "排除 {0} 个样本": "Excluded {0}",
-    "已核实 {0} / {1} 个，仅列可核实小计。最多读取最近 12 个。": "Verified {0} / {1}. Only verified subtotals are shown. Up to 12 recent subagents are checked.",
+    "已核实 {0} / {1} 个，仅列可核实小计。最多读取 12 个，运行中优先。": "Verified {0} / {1}. Only verified subtotals are shown. Up to 12 subagents are checked, running first.",
     "≥ {0} 次": "≥ {0}",
     "同模型首 Token · {0} 轮": "First token · Same model · Turns {0}",
     "同模型历史样本不足，暂显{0}。": "Limited history for this model. Showing {0}.",

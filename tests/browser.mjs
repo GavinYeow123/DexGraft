@@ -20,6 +20,8 @@ import { readSettings } from '../src/settings.mjs';
 import { browserGroup } from './profiles.mjs';
 import { checkSmoke } from './ui-smoke.mjs';
 import { checkReleasePanel } from './release-layout.mjs';
+import {sampleLog} from './insights-layout.mjs';
+import {summarize} from '../src/local-stats.mjs';
 import { bundled } from '../src/price-feed.mjs';
 import { currentOverview } from '../src/overview.mjs';
 import { priceOverview } from '../src/cost.mjs';
@@ -125,7 +127,15 @@ clickControl.openHub=async()=>{
   assert(await page('(()=>{const b='+button+';if(!b?.checkVisibility())return false;b.focus();return document.activeElement===b})()'));
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
-  assert(await page(panel+'.querySelector(".hub-overview").checkVisibility()'));
+  // Keyboard activation can finish before the first compositor tick. Wait
+  // for this panel's entrance, then verify opacity as well as layout.
+  const entered=await conn.send('Runtime.evaluate',{expression:`(async()=>{
+    const root=${panel};
+    await Promise.all(root.querySelector('.panel').getAnimations()
+      .filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished));
+    return root.querySelector('.hub-overview').checkVisibility({opacityProperty:true,visibilityProperty:true});
+  })()`,awaitPromise:true,returnByValue:true,timeout:1800});
+  assert.equal(entered.result?.value,true,'Hub entrance finished with a visible overview');
 };
 clickControl.settings=async()=>{
   if (!await page(panel+'.querySelector(".hub-head").checkVisibility()')) await clickControl.openHub();
@@ -210,6 +220,26 @@ async function checkAgentScope(widget,request,epoch,now) {
   else {
     assert.match(await text('.hub-agent-main'),/当前会话/);
     assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'agent split fits narrow view');
+    await page(panel+'.querySelector(".hub-agent-details").click()');
+    assert.equal((await widget.pulse()).overview.ticket,request.ticket);
+    await clickControl('.hub-agent-details');
+    const p=await widget.pulse();
+    assert(p.statsQuery && !p.overview && !p.contextTicket);
+    const ledger=sampleLog(p.id);
+    const snapshot=ledger.view(p.statsQuery);
+    const analysis={...ledger.analysis,agentStatus:'ready',responses:[...ledger.analysis.responses,
+      {...ledger.analysis.responses[0],agent:'private-child'}]};
+    snapshot.localStats=summarize(analysis,ledger.modules,p.statsQuery);
+    assert(await widget.update(p.id,snapshot,p.settings,p.epoch));
+    assert(await page(panel+'.querySelector(".pt-agent-usage[open] > summary").matches(":focus")'));
+    assert.doesNotMatch(await text('.pt-agent-usage'),/private-child/);
+    await clickControl('.pt-agent-windows');
+    const direct=await widget.pulse();
+    assert(direct.contextTicket>0 && direct.agentWindows && !direct.statsQuery);
+    assert(await widget.update(p.id,{...snapshot,childTicket:direct.contextTicket,children:{rows:[],omitted:0}},p.settings,p.epoch));
+    await clickControl('.pt-agent-details');
+    assert((await widget.pulse()).statsQuery);
+    ok('thread split opens anonymous details after async delivery, then direct child windows and back');
     return;
   }
   await clickControl('[data-opt=model-beta]');
@@ -437,6 +467,66 @@ async function checkRetirement(w) {
   }
 }
 
+async function checkSideTip(widget,session) {
+  const tip=panel+'.querySelector(".side-tip")';
+  const row='document.getElementById("pt-side-target")';
+  const move=(x,y)=>conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+  await move(500,400);
+  await page(`(()=>{
+    const area=document.createElement('aside'),row=document.createElement('button');
+    area.id='pt-side-lab';
+    area.style.cssText='position:fixed;left:10px;top:200px;z-index:100;width:150px';
+    row.id='pt-side-target';row.dataset.appActionSidebarThreadId='${B}';
+    row.style.cssText='width:150px;height:32px';
+    const more=document.createElement('button');
+    more.textContent='…';more.style.cssText='position:absolute;right:0;width:80px;height:32px';
+    area.append(row,more);document.body.append(area);
+    ${tip}.style.zoom='1.5';
+  })()`);
+  try {
+    const wake=widget.waitForOverview(null,900,session.wakeRevision);
+    await move(27,216);
+    assert.equal(await wake,true,'hover wakes the waiting heartbeat');
+    const active=await widget.pulse();
+    assert.deepEqual(active.sideIds,[B],'native actions overlaying the midpoint leave the title visible');
+    assert.equal(await widget.waitForOverview(null,900,session.wakeRevision),true,'wake before registration');
+    assert.match(await page(tip+'.textContent'),/正在读取模型/);
+    const send=(pulse,id,model)=>widget.updateSidebar([{id,model,effort:'high',modelAt:data.asOf}],
+      active.settings,pulse.epoch,pulse.wakeRevision);
+    assert(!await send({...active,epoch:active.epoch-1},B,'wrong-epoch'));
+    assert(!await send(active,A,'wrong-row'));
+    assert(await send(active,B,'model-beta'));
+    assert.equal(await page(tip+'.querySelector(".side-tip-model").textContent'),'model-beta');
+    assert.equal(await page(tip+'.querySelector(".side-tip-effort").textContent'),'high');
+    assert.match(await page(tip+'.textContent'),/最近使用/);
+    assert(await page(`(()=>{const a=${row}.getBoundingClientRect(),t=${tip},b=t.getBoundingClientRect();
+      return t.currentCSSZoom>1 && Math.abs(b.left-a.right-8)<=1 && Math.abs(b.top-a.top)<=1 &&
+        getComputedStyle(t).pointerEvents==='none';})()`),'scaled tooltip anchored beside row');
+    const leave=widget.waitForOverview(null,900,active.wakeRevision);
+    await move(110,216);
+    assert.equal(await leave,true,'leaving for native menu cancels the read');
+    assert.deepEqual((await widget.pulse()).sideIds,[]);
+    assert(!await page(tip+'.matches(":popover-open")'));
+    await page(row+'.parentElement.style.left="calc(100vw - 160px)"');
+    const before=await widget.pulse();
+    const focus=widget.waitForOverview(null,900,before.wakeRevision);
+    await page(row+'.focus()');
+    assert.equal(await focus,true,'focus also requests the row');
+    const next=await widget.pulse();
+    assert.deepEqual(next.sideIds,[B]);
+    assert(!await send(active,B,'stale'),'delayed result from previous hover is rejected');
+    assert(await send(next,B,null));
+    assert.match(await page(tip+'.textContent'),/暂无本地模型记录/);
+    assert(await page(`(()=>{const a=${row}.getBoundingClientRect(),b=${tip}.getBoundingClientRect();
+      return b.bottom<=a.top && b.right<=innerWidth;})()`),'flip above the row at the right edge');
+    await page(row+'.blur()');
+    assert.deepEqual((await widget.pulse()).sideIds,[]);
+    ok('hover and focus wake immediately, preserve native menus, handle loading, misses, zoom and late results');
+  } finally {
+    await page(tip+'.style.removeProperty("zoom");document.getElementById("pt-side-lab").remove()');
+  }
+}
+
 async function checkRailCenter(widget) {
   const saved=widget.config;
   const settings={...saved.settings,currency:'CNY'}; // Exercise the CNY -> USD transition on either system locale.
@@ -539,6 +629,7 @@ async function checkRailCenter(widget) {
     const session=await widget.pulse();
     assert.equal(session.kind,'composer');
     assert.equal(session.composerMounted,true);
+    if(group!=='light') await checkSideTip(widget,session);
     const draft='尚未发送的草稿';
     const editor='document.querySelector("main [contenteditable=true]")';
     await page(editor+'.textContent='+JSON.stringify(draft));
@@ -1350,6 +1441,7 @@ async function checkLoop(widget,snap) {
     assert.deepEqual((await widget.pulse()).sideIds,[]);
     await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:12});
     await until(()=>page(panel+'.querySelector(".side-tip").matches(":popover-open")'));
+    await until(()=>page('!!'+panel+'.querySelector(".side-tip-model")'));
     const tip=await page(panel+'.querySelector(".side-tip").textContent');
     assert.match(tip,/gpt-beta/);
     assert.doesNotMatch(tip,/%|缓存|上下文|压缩|速度|tok\/s|8,200|gpt-alpha/);
@@ -1439,6 +1531,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   const hoverRow=async y=>{
     await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:40,y});
     await until(()=>page(tooltip+'.matches(":popover-open")'));
+    await until(()=>page('!!'+tooltip+'.querySelector(".side-tip-model")'));
   };
   assert.deepEqual((await widget.pulse()).sideIds,[]);
   await hoverRow(58);

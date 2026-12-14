@@ -1,13 +1,14 @@
 // Paths and color pairs from docs/brand/logo-{dark,light}.svg.
-function graftMark(parent) {
+function graftMark(parent,mono=false) {
   const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
   svg.setAttribute('viewBox','0 0 96 96');
   svg.setAttribute('aria-hidden','true');
-  svg.setAttribute('width','26');svg.setAttribute('height','26');
+  const size=mono?'18':'26';
+  svg.setAttribute('width',size);svg.setAttribute('height',size);
   for(const i of [0,1]) {
     const path=document.createElementNS(ns,'path');
     path.setAttribute('d','M18 12H50L64 26V44H50V32L44 26H24L18 32V64L24 70H26V84H18L4 70V26Z');
-    path.setAttribute('fill',i?'var(--dg-ice,#6E7DFF)':'var(--dg-main,#5146B8)');
+    path.setAttribute('fill',mono?'currentColor':i?'var(--dg-ice,#6E7DFF)':'var(--dg-main,#5146B8)');
     if(i)path.setAttribute('transform','rotate(180 48 48)');
     svg.append(path);
   }
@@ -18,7 +19,9 @@ function graftMark(parent) {
 // grants by themselves. Only trusted edits affect the draft; save needs a click.
 function createPrivacyUI(body) {
   const box=element(body,'section','dg-privacy');
-  const reminder=element(panel,'div','dg-draft',tr('隐私选择尚未保存，关闭面板将放弃更改。'));
+  const tab=categories.querySelector('[data-module=privacy]');
+  const reminder=element(panel,'div','dg-draft');
+  reminder.id='dg-unsaved';
   panel.prepend(reminder);
   reminder.setAttribute('role','status');
   box.hidden=reminder.hidden=true;
@@ -41,6 +44,9 @@ function createPrivacyUI(body) {
     priceOff:['还需在「显示」中开启联网更新。','Also turn on price updates under Display.'],
     separate:['保存选择后，界面语言才会生效。手动刷新额度与软件更新单独管理。','Save your choices to apply the language across DexGraft. Manual quota refresh and software updates have separate controls.'],
     apply:['保存选择','Save choices'],
+    dirty:['隐私选择尚未保存。点击「保存选择」后生效，关闭面板将放弃更改。','Unsaved changes. Select Save choices to apply. Closing the panel discards your changes.'],
+    applied:['当前选择已生效。','Current choices are in effect.'],
+    discard:['还原更改','Discard changes'],
     clear:['清除概览缓存','Clear overview cache'],
     saving:['正在处理…','Working…'],
     saved:['选择已保存。','Choices saved.'],
@@ -97,6 +103,7 @@ function createPrivacyUI(body) {
   label(box,'p','dg-addon','separate');
   const footer=element(box,'div','dg-p-actions');
   const save=element(footer,'button','dg-p-apply');
+  const discard=element(footer,'button','dg-p-discard');
   const clear=element(footer,'button','dg-p-clear');
   const note=element(box,'div','dg-p-result');
   note.setAttribute('role','status');
@@ -110,9 +117,15 @@ function createPrivacyUI(body) {
     const terms=name==='retention'?[t('memory'),t('time')]:[t(key+'Info')];
     topics.set(input.parentElement,[t(key),...terms]);
   }
+  function markDraft(changed) {
+    reminder.hidden=!changed;
+    tab.classList.toggle('dg-unsaved',changed);
+    if(changed) tab.setAttribute('aria-describedby',reminder.id);
+    else tab.removeAttribute('aria-describedby');
+  }
   function paint() {
     box.lang=lang;
-    language.value=lang;language.disabled=!!pending;
+    language.value=lang;language.disabled=!!pending || !!policy.blocked;
     language.setAttribute('aria-label',t('language'));
     heading.textContent=t(policy.reviewed?'scope':'paused');
     intro.textContent=t(policy.reviewed?'info':policy.blocked?'blocked':'missing');
@@ -131,12 +144,17 @@ function createPrivacyUI(body) {
       }
     }
     const changed=lang!==policy.language || [...entries.keys()].some(name=>draft[name]!==policy[name]);
-    reminder.hidden=!changed || pending?.action==='save';
-    save.disabled=!!pending||!!policy.blocked;
+    reminder.lang=lang;
+    reminder.textContent=t('dirty');
+    markDraft(changed && pending?.action!=='save');
+    save.disabled=!!pending || !!policy.blocked || (!changed && policy.reviewed);
+    discard.textContent=t('discard');
+    discard.hidden=!changed;
+    discard.disabled=!!pending;
     clear.disabled=!!pending;
     save.textContent=t('apply');
     clear.textContent=t('clear');
-    note.textContent=pending?t('saving'):feedback?t(feedback):'';
+    note.textContent=pending?t('saving'):feedback?t(feedback):!changed && policy.reviewed?t('applied'):'';
     note.classList.toggle('dg-error',feedback.includes('failed'));
   }
   language.onchange=e=>{
@@ -149,6 +167,13 @@ function createPrivacyUI(body) {
     if(action==='save') pending.value={language:lang,...draft};
     paint();
   }
+  discard.onclick=e=>{
+    if(!trusted(e,discard)) return;
+    copyPolicy();
+    feedback='';
+    paint();
+    language.focus({preventScroll:true});
+  };
   save.onclick=e=>send(e,'save');
   clear.onclick=e=>send(e,'clear');
   function deliver(next,gen,ticket,result) {
@@ -185,7 +210,7 @@ function createPrivacyUI(body) {
     if(!box.hidden) paint();
   }
   function reset(keepDraft) {
-    if(!keepDraft){reminder.hidden=true;if(!pending){copyPolicy();feedback='';}}
+    if(!keepDraft){markDraft(false);if(pending?.action!=='save'){copyPolicy();feedback='';}}
     box.hidden=true;
   }
   copyPolicy();

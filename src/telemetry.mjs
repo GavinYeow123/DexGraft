@@ -393,12 +393,12 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=false}={}) {
+  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.metadataOnly=metadataOnly;
     if (details && !metadataOnly) this.composition=new Composition();
-    if ((details || childRefs) && !metadataOnly) this.childRefs=new Map();
+    if (childRefs && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
     if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache});
     if (!metadataOnly) this.speeds=new TurnSpeeds(speed?this.facts:null);
@@ -473,7 +473,7 @@ export class Ledger {
     if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
       if (p.thread_id===this.id && safeKey(p.turn_id) && typeof p.item.agent_thread_id==='string' &&
           p.item.agent_thread_id.toLowerCase()!==this.id)
-        observeActivity(this.childRefs,p.item,uuid,label);
+        observeActivity(this.childRefs,p.item,uuid,label,at);
       return;
     }
     if (row.type==='response_item') {

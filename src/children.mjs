@@ -1,12 +1,11 @@
-import {lstat} from 'node:fs/promises';
+import {lstat,realpath} from 'node:fs/promises';
+import {agentLabel as label} from './composition.mjs';
 import {Tail,findRollout,uuid} from './telemetry.mjs';
 import {quote} from './cost.mjs';
 import {addCoverage,verifiedInputs} from './insights.mjs';
 
 const MiB=1024*1024, limit=12;
 const idOf=x=>typeof x==='string' && uuid.test(x)?x.toLowerCase():null;
-const label=x=>typeof x==='string' && /^[a-z][\w.-]{0,47}$/i.test(x) &&
-  !uuid.test(x) && !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}/i.test(x)?x:null;
 const stateOf=s=>['started','completed','failed','aborted'].includes(s)?s:
   s==='task_complete'?'completed':s==='turn_aborted'?'aborted':s==='error'?'failed':null;
 const count=x=>Number.isSafeInteger(x) && x>=0;
@@ -83,7 +82,11 @@ function project(ref,tail,snapshot,book,summary) {
   const latest=responses?.at(-1);
   const model=label(latest?.model)??label(ref.model);
   const effort=label(latest?.effort)??(model && model===ref.model?label(ref.effort):null);
-  const state=stateOf(snapshot?.state)??stateOf(ref.state);
+  // Parent notifications can arrive after the child stopped writing, or
+  // announce a new run before its first local report. Never reuse an old rate.
+  const local=stateOf(snapshot?.state), notified=stateOf(ref.state);
+  const newer=notified && ref.stateAt && snapshot?.stateAt && ref.stateAt>snapshot.stateAt;
+  const state=newer?notified:local??notified;
   const paired=ledger.pairedWith;
   const valid=r=>r && !ledger.facts.byResponse.get(r.id+'/'+r.response)?.conflict &&
     !ledger.facts.checkpoints.has(r.response);
@@ -91,7 +94,7 @@ function project(ref,tail,snapshot,book,summary) {
     valid(paired) && paired.id===ledger.turnId && (snapshot.paired || paired.model && paired.model===model)
     ?snapshot.context:null;
   const speed=snapshot?.speed;
-  const rate=state==='completed' && speed?.latest?.at===snapshot?.stateAt?
+  const rate=newer && state!==local?null:state==='completed' && speed?.latest?.at===snapshot?.stateAt?
     speed?.latest?.rate:state==='started'?speed?.current?.rate:null;
   const usage=responses && cumulative(responses);
   const cost=usage && book?quote(responses,book):null;
@@ -130,40 +133,55 @@ export class ChildReader {
       const prev=unique.get(id);
       unique.delete(id);
       unique.set(id,{name:ref.name??prev?.name,model:ref.model??prev?.model,
-        effort:ref.effort??prev?.effort,state:ref.state??prev?.state});
+        effort:ref.effort??prev?.effort,state:ref.state??prev?.state,stateAt:ref.stateAt??prev?.stateAt});
     }
-    const selected=new Map([...unique].slice(-limit));
+    const active=[],rest=[];
+    for (const pair of unique) (pair[1].state==='started'?active:rest).push(pair);
+    const running=active.slice(-limit);
+    const selected=new Map([...running,...rest.slice(Math.max(0,rest.length-(limit-running.length)))]);
     for (const id of this.#entries.keys()) if (!selected.has(id)) this.#entries.delete(id);
     if (!selected.size) return {rows:[],omitted:0};
-    const rows=[], budget=Math.min(2*MiB,Math.floor(4*MiB/selected.size));
-    for (const [id,ref] of selected) {
+    const queue=[...selected], results=[], budget=Math.min(2*MiB,Math.floor(4*MiB/selected.size));
+    const check=this.permit, stop=new AbortController();
+    const guard=()=>{
       signal?.throwIfAborted();
+      stop.signal.throwIfAborted();
+    };
+    const verify=async()=>{
+      guard();
+      if (check && await check()!==true) throw Error('PRIVACY_REQUIRED');
+      guard();
+    };
+    const read=async([id,ref])=>{
+      guard();
       const entry=this.#entries.get(id)??{};
-      if (entry.retryAt>performance.now()) continue;
+      if (entry.retryAt>performance.now()) return;
       this.#entries.set(id,entry);
       try {
-        const tail=entry.tail??=new Tail(await findRollout(id,directory,signal),id,this.options);
+        const tail=entry.tail??=new Tail(await findRollout(id,directory,{throwIfAborted:guard}),id,this.options);
         // A walk for one child can outlive the parent pulse. Do not open
         // another log after permission changes or the popover is closed.
-        signal?.throwIfAborted();
-        if (this.permit && await this.permit()!==true) throw Error('PRIVACY_REQUIRED');
-        signal?.throwIfAborted();
+        await verify();
         const stat=await lstat(tail.file,{bigint:true});
         if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
         if (stat.size>64*MiB) throw oversized;
         // Tail calls this between 64 KiB reads. Stop on a wrong parent and
         // cap retained replay keys without silently evicting any of them.
         const gate={throwIfAborted() {
-          signal?.throwIfAborted();
+          guard();
           const l=tail.ledger;
           if (l.bound && (!l.child || l.spawnParent!==parentId)) throw Error('WRONG_PARENT');
           if (l.facts.rows.length>16384 || l.responses.size+l.pastTurns.size>8192) throw oversized;
         }};
-        const snapshot=await tail.refresh(budget,null,gate);
+        const stamp=stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs;
+        const unchanged=tail.caughtUp && stamp===tail.stamp && tail.mtime===stat.mtimeNs &&
+          BigInt(tail.offset)===stat.size && await realpath(tail.file)===tail.file;
         gate.throwIfAborted();
-        if (this.permit && await this.permit()!==true) throw Error('PRIVACY_REQUIRED');
+        const snapshot=unchanged?entry.snapshot:await tail.refresh(budget,null,gate);
+        await verify();
         gate.throwIfAborted();
-        if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs) throw Error('INVALID_LOG');
+        if (tail.stamp!==stamp) throw Error('INVALID_LOG');
+        entry.snapshot=snapshot;
         tail.ledger.rates.clear();
         tail.ledger.project=null;
         tail.ledger.facts.directories.clear();
@@ -180,17 +198,30 @@ export class ChildReader {
             }
             entry.key=key;entry.ledger=tail.ledger;entry.book=book;
           }
-          rows.push(entry.row);
+          return entry.row;
         }
       } catch (error) {
-        signal?.throwIfAborted();
+        guard();
         if(error?.message==='PRIVACY_REQUIRED') throw error;
-        entry.tail=entry.ledger=entry.row=null;
+        entry.tail=entry.ledger=entry.row=entry.snapshot=null;
         entry.failures=Math.min(6,(entry.failures||0)+1);
         entry.retryAt=error===oversized?Infinity:performance.now()+Math.min(60000,2000*2**(entry.failures-1));
       }
+    };
+    // Reserve a slice of the shared 4 MiB before dispatch. Join siblings
+    // on cancellation so a late completion cannot race the next refresh.
+    let index=0;
+    async function worker() {
+      try {
+        while (index<queue.length) {
+          const i=index++;
+          results[i]=await read(queue[i]);
+        }
+      } catch (error) { stop.abort(error); }
     }
-    signal?.throwIfAborted();
+    await Promise.all(Array.from({length:Math.min(3,queue.length)},worker));
+    guard();
+    const rows=results.filter(Boolean);
     return {rows,omitted:unique.size-rows.length};
   }
 }

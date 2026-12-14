@@ -199,7 +199,10 @@ async function load(dir) {
   settings.modelCache=pairedModel?.modelCache ?? (primary && (models?.modelCache ?? !own));
   settings.localStats=pairedStats?.localStats ?? ((primary || settings.modelCache) && (stats?.localStats ?? !own));
   if (pairedStats?.speedMode) settings.speedMode=pairedStats.speedMode==='request'?'dynamic':pairedStats.speedMode;
-  return {settings,raw,baseSha256,fallback};
+  // Without a matching insights slot, changing the only active reader
+  // on a legacy install can also change the implicit localStats value.
+  const coupled=!pairedStats && !primary && (stats?.localStats ?? !own);
+  return {settings,raw,baseSha256,fallback,coupled};
 }
 
 export async function readSettings(dir) {
@@ -219,15 +222,15 @@ export async function saveSettings(dir,values) {
   }
   if (extended(settings.speedMode)) data.speedOptions.speedMode=old.fallback;
   data.version=1;
-  // Rotate indentation for changes confined to a side file. The fourth LF
+  // Rotate indentation for changes that span multiple side files. The fourth LF
   // distinguishes this digest from the 0.9.0 writer that rotates the same way.
   const body=JSON.stringify(data,null,old.raw[0]?.startsWith('{\n    "settings":')?3:4)+'\n\n\n\n';
   const baseSha256=digest(body);
   const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
     retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
     {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents}];
-  const prior=parts(old.settings);
-  const slots=parts(settings).map((part,i)=>({version:1,baseSha256,...part,
+  const prior=parts(old.settings), next=parts(settings);
+  const slots=next.map((part,i)=>({version:1,baseSha256,...part,
     previous:{baseSha256:old.baseSha256,...prior[i]}}));
   const paths=files.map(name=>join(dir,name)), temps=paths.map(file=>file+'.'+randomUUID()+'.tmp');
   const expected=old.raw.slice(), created=new Set();
@@ -239,26 +242,33 @@ export async function saveSettings(dir,values) {
   };
   // Optimistic conflict detection, not a transaction lock across processes.
   const replace=async(i,text)=>{
-    const current=await Promise.all(paths.map(readOptional));
-    if (current.some((s,n)=>s!==expected[n])) throw Error('SETTINGS_CHANGED');
+    // Protect the target and its generation on each side rename. Recheck
+    // the entire staged set once, right before publishing the base digest.
+    const indices=i===0 ? paths.map((_,n)=>n) : [0,i];
+    const current=await Promise.all(indices.map(n=>readOptional(paths[n])));
+    if (current.some((s,n)=>s!==expected[indices[n]])) throw Error('SETTINGS_CHANGED');
     await rename(temps[i],paths[i]);
     created.delete(temps[i]);
     expected[i]=text;
   };
   try {
-    // A preset change on an existing installation needs only one atomic
-    // side-file replacement. Keep the committed base and all other slots intact.
-    const changed=Object.keys(settings).filter(k=>settings[k]!==old.settings[k]);
-    const field=changed[0];
-    if (old.baseSha256 && changed.length===1 && ['overviewPeriod','includeAgents'].includes(field)) {
-      const i=files.indexOf(field==='includeAgents'?'agent-options.json':'overview-options.json');
-      const text=serialize({version:1,baseSha256:old.baseSha256,[field]:settings[field]});
+    // A single independent group is atomic on its own. Changes spanning
+    // groups still need the base commit: a crash must not mix generations.
+    // History overrides the old speed mode without changing that fallback.
+    const sameBase=old.baseSha256 && Object.keys(shared).every(k=>k==='speedMode'
+      ? data.speedOptions.speedMode===old.fallback : settings[k]===old.settings[k]);
+    const changed=next.flatMap((part,n)=>Object.keys(part).some(k=>part[k]!==prior[n][k])?[n+1]:[]);
+    if (sameBase && changed.length===0 && old.raw[0].endsWith('\n\n\n\n')) return;
+    if (sameBase && changed.length===1 && !(changed[0]===1 && old.coupled)) {
+      const i=changed[0];
+      const text=serialize({version:1,baseSha256:old.baseSha256,...next[i-1]});
       await stage(i,text);
       await replace(i,text);
       return;
     }
     const staged=[body,...slots.map(serialize)];
-    const sides=slots.map((_,i)=>i+1);
+    // Preserve an existing retired slot for rollback, never create it.
+    const sides=slots.map((_,n)=>n+1).filter(i=>files[i]!=='tasks.json'||old.raw[i]!==null);
     for (const i of [0,...sides]) await stage(i,staged[i]);
     // Readers use the old slots until the final base rename commits the set.
     for (const i of [...sides,0]) await replace(i,staged[i]);

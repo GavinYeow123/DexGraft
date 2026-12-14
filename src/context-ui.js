@@ -345,36 +345,68 @@ function createContextUI(pop) {
         (known?tr(' · 缓存读取 ')+fmt(a)+' → '+tokenCount(b):'')+tr(' · 未缓存 ')+tokenCount(nonCached);
     }
   }
+  const rowKeys=new WeakMap();
   function renderAgents(data) {
-    const sig=JSON.stringify([data,prefs.speed,prefs.localStats,prefs.warn,prefs.critical,prefs.currency,value?.pricing?.fx]);
+    const style=[prefs.speed,prefs.localStats,prefs.warn,prefs.critical,prefs.currency,value?.pricing?.fx];
+    const sig=JSON.stringify([data,style]);
     if (sig===childSig) return;
     childSig=sig;
-    const opened=new Set([...agents.querySelectorAll('details[open][data-slot]')].map(d=>d.dataset.slot));
+    if (!data) { agents.replaceChildren();return; }
     const focused=agents.contains(root.activeElement)?root.activeElement?.closest('[data-slot]')?.dataset.slot:null;
-    agents.replaceChildren();
-    if (!data) return;
-    const header=element(agents,'div','ctx-agents-head');
+    const prior=new Map([...agents.querySelectorAll('[data-slot]')].map(el=>[el.dataset.slot,el]));
+    const existing=!data.pending && !data.locked && agents.querySelector('.ctx-list');
+    if (!existing) agents.replaceChildren();
+    const header=agents.querySelector('.ctx-agents-head')||element(agents,'div','ctx-agents-head');
+    header.replaceChildren();
     const icon=element(header,'span','ctx-bot');
     icon.setAttribute('aria-hidden','true');
     element(header,'span',null,tr('子智能体上下文'));
     if (data.rows.length) element(header,'b',null,String(data.rows.length));
     header.title=tr('各子智能体独立统计，累计用量不并入主窗口。状态为最近一次记录。');
-    const list=element(agents,'div','ctx-list');
-    const states={started:tr('已启动'),completed:tr('已完成'),aborted:tr('已中止'),failed:tr('失败')};
+    const running=data.rows.filter(r=>r.state==='started').length;
+    if (running) element(header,'span','ctx-state ctx-running',tr`${fmt(running)} 个运行中`).dataset.state='started';
+    const note=agents.querySelector('.ctx-agent-note')||element(agents,'p','hint ctx-agent-note');
+    note.setAttribute('role','status');
+    if (data.locked) {
+      note.textContent=policy.history?tr('已关闭「包含子智能体」。'):tr('跨会话读取已关闭，无法查看子智能体窗口。');
+      const link=element(agents,'button','pt-agent-permission',policy.history?tr('打开功能设置'):tr('前往隐私设置 ›'));
+      link.onclick=e=>{if(e.isTrusted) openAgentSettings();};
+      return;
+    }
+    if (data.pending) {
+      note.textContent=tr('正在读取子智能体用量…');
+      element(agents,'div','ctx-agent-loading').setAttribute('aria-hidden','true');
+      return;
+    }
+    const message=!data.rows.length && !data.omitted?tr('尚无直接子智能体记录。各级用量可在会话明细中查看。'):tr('仅直接子智能体');
+    if (note.textContent!==message) note.textContent=message;
+    const list=existing||element(agents,'div','ctx-list');
+    const states={started:tr('运行中'),completed:tr('已完成'),aborted:tr('已中止'),failed:tr('失败')};
     const sorted=[...data.rows].sort((a,b)=>Number(b.state==='started')-Number(a.state==='started'));
     sorted.forEach((r,i)=>{
+      const key=JSON.stringify([r,style,r.name?null:i]);
+      const at=list.children[i];
+      const old=r.slot?prior.get(String(r.slot)):at?.dataset.slot?null:at;
+      if (old && rowKeys.get(old)===key) {
+        if (old!==at) list.insertBefore(old,at||null);
+        return;
+      }
       const expand=Number.isSafeInteger(r.responses) && r.responses>0;
       const item=element(list,expand?'details':'article','ctx-child');
+      if (old?.parentNode===list) old.remove();
+      if (list.children[i]!==item) list.insertBefore(item,list.children[i]||null);
+      rowKeys.set(item,key);
       const top=expand?element(item,'summary','ctx-summary'):item;
       const line=element(top,'span','ctx-line');
       const state=element(line,'span','ctx-state');
       state.dataset.state=r.state||'unknown';
       state.title=states[r.state]||tr('状态未知');
-      state.setAttribute('role','img');
+      state.textContent=state.title;
       state.setAttribute('aria-label',state.title);
       const name=element(line,'strong','ctx-name',r.name||tr`子智能体 ${i+1}`);
       name.title=name.textContent+' · '+state.title;
       const model=element(line,'span','ctx-model',(r.assigned?tr('指派 '):'')+(r.model||tr('模型未知')));
+      if (r.effort) element(line,'span','ctx-effort',r.effort).title=r.effort;
       model.title=[r.assigned?tr('指派模型，等待响应'):tr('最近响应模型'),r.model,r.effort].filter(Boolean).join(' · ');
       const known=r.tokens!=null && r.capacity>0;
       const percent=element(line,'strong','ctx-percent',known?pct(r.tokens,r.capacity):'—');
@@ -401,7 +433,7 @@ function createContextUI(pop) {
       if (!expand) return;
       if (Number.isSafeInteger(r.slot) && r.slot>0) {
         item.dataset.slot=String(r.slot);
-        item.open=opened.has(item.dataset.slot);
+        item.open=!!old?.open;
       }
       top.title=prefs.speed?tr('查看响应和工具调用次数'):tr('查看响应次数');
       const counts=element(item,'div','ctx-calls');
@@ -413,10 +445,31 @@ function createContextUI(pop) {
           min?tr`工具调用 至少 ${fmt(r.observedToolCalls)} 次`:tr('工具调用 —'));
         if (!exact) tools.title=min?tr('缺少独立起点，仅统计本线程首次上报后可核实的调用。'):tr('缺少可核实的完整调用记录。');
       }
+      if (r.input!=null) element(counts,'span',null,tr('输入 ')+tokenCount(r.input,short));
+      if (r.cached!=null) element(counts,'span',null,tr('缓存读取')+' '+tokenCount(r.cached,short));
       item.ontoggle=()=>{if (item.isConnected && !panel.hidden) placePopup(panel);};
-      if (focused && focused===item.dataset.slot) top.focus({preventScroll:true});
     });
-    if (data.pending || data.omitted) element(agents,'p','hint',data.pending?tr('正在读取子智能体用量…'):tr`另有 ${fmt(data.omitted)} 个未显示。仅检查最近 12 个，缺少记录或无法核验时跳过。`);
+    while (list.childElementCount>sorted.length) list.lastChild.remove();
+    if (focused && !agents.contains(root.activeElement))
+      list.querySelector('[data-slot="'+focused+'"] summary')?.focus({preventScroll:true});
+    const omitted=agents.querySelector('.ctx-omitted')||element(agents,'p','hint ctx-omitted');
+    omitted.hidden=!data.omitted;
+    omitted.textContent=data.omitted?tr`另有 ${fmt(data.omitted)} 个未显示。最多检查 12 个，运行中优先，跳过无法核实的记录。`:'';
+    if (prefs.localStats && center && !agents.querySelector('.pt-agent-details')) {
+      const link=element(agents,'button','pt-agent-details',tr('查看各级子智能体明细 ›'));
+      link.onclick=e=>{
+        if (!e.isTrusted || !agentAccess()) return;
+        center.open('stats');
+        localUI.openAgents();
+      };
+    }
+  }
+  function openAgents() {
+    current='agents';
+    draw();
+    views.get('agents').b.focus({preventScroll:true});
+    panel.scrollTop=0;
+    placePopup(panel);
   }
   function clear() {
     childSig=selected='';
@@ -441,8 +494,8 @@ function createContextUI(pop) {
     const waiting=prefs.context && !ctx && checkpoint && !checkpoint.after;
     // A response's billing record can arrive before its paired window report.
     const freshUsage=!waiting || Date.parse(value.asOf)>Date.parse(checkpoint.at);
-    const data=usage && prefs.context?value.children:null;
-    const children=data && (data.pending || data.rows.length || data.omitted)?data:null;
+    const children=!usage || !prefs.context?null:!agentAccess()?{rows:[],locked:true}:
+      value.children || (current==='agents'||value.childCount?{rows:[],pending:true}:null);
     renderTabs(only,children);
     renderAgents(children);
     title.textContent=only?tr('压缩记录'):tr('上下文窗口');
@@ -467,5 +520,5 @@ function createContextUI(pop) {
     if (badge.hidden) {help.hidden=true;badge.setAttribute('aria-expanded','false');}
     renderCache(usage && freshUsage,!action.hidden);
   }
-  return {render,clear,scope,preview};
+  return {render,clear,scope,preview,openAgents};
 }

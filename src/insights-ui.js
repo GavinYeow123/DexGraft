@@ -238,7 +238,7 @@ function speedHistory(fold,h) {
   element(fold,'p','hint',stamp(h.from)+' — '+stamp(h.to));
 }
 function speedAgents(parent,open) {
-  const count=prefs.usage && value?.childCount;
+  const count=agentAccess() && value?.childCount;
   if(!(count>0))return;
   const fold=speedFold(parent,'agents',tr('子智能体'),tr('仅直接子智能体'));
   const label=fold.querySelector('strong');
@@ -247,6 +247,10 @@ function speedAgents(parent,open) {
   fold.open=open;
   const group=element(fold,'div','pt-children-sum');
   group.setAttribute('aria-live','polite');
+  if (prefs.context) {
+    const link=element(fold,'button','pt-speed-agents-link',tr('查看直接子智能体窗口 ›'));
+    link.onclick=e=>{if(e.isTrusted && fold.open && fold.isConnected) openAgentWindows();};
+  }
   function update(){
     group.replaceChildren();
     if(!fold.open)return;
@@ -256,7 +260,7 @@ function speedAgents(parent,open) {
     }
     const rows=data.rows.filter(r=>!r.partial && Number.isSafeInteger(r.total));
     const all=rows.length===count && !data.omitted && data.rows.length===count;
-    if(!all)element(group,'p','hint',tr`已核实 ${fmt(rows.length)} / ${fmt(count)} 个，仅列可核实小计。最多读取最近 12 个。`);
+    if(!all)element(group,'p','hint',tr`已核实 ${fmt(rows.length)} / ${fmt(count)} 个，仅列可核实小计。最多读取 12 个，运行中优先。`);
     if(!rows.length)return;
     const sum=k=>rows.every(r=>Number.isSafeInteger(r[k]))?rows.reduce((s,r)=>s+r[k],0):null;
     const input=sum('input'),cached=sum('cached'),total=sum('total'),responses=sum('responses'),tools=sum('toolCalls');
@@ -281,6 +285,7 @@ function speedAgents(parent,open) {
     if(!fold.isConnected || !parent.isConnected || fold.open===speedChildrenOpen)return;
     contextTicket++;
     speedChildrenOpen=fold.open;
+    notifyRunner();
     if(value?.childTicket)delete value.children;
     update();scheduleLayout();
   };

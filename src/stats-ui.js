@@ -23,6 +23,23 @@ function createStats() {
     return b;
   };
   const key=()=>generation+'/'+epoch+'/'+id;
+  let jump;
+  function openAgents() {
+    if (!visible()) return;
+    jump=key();
+    focusAgents();
+  }
+  function focusAgents() {
+    if (!jump || jump!==key() || !shown || shown.agentStatus==='pending') return;
+    jump=null;
+    const fold=pane.querySelector('.pt-agent-usage');
+    if (fold) fold.open=true;
+    const target=fold?.firstChild||pane.querySelector('.pt-agent-empty');
+    if (target) {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'center'});
+    }
+  }
   function close() {
     if (exporter.opened()) last=null;
     exporter.close();
@@ -132,6 +149,7 @@ function createStats() {
     part(split,tr('本会话'),d.primary,p?.detailPrimary);
     part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
     info(split,tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'));
+    if (agentAccess() && prefs.context) button(split,'pt-agent-windows',tr('查看直接子智能体窗口 ›'),openAgentWindows);
     const list=element(split,'div','pt-periods');
     for (const [i,x] of d.agents.entries()) part(list,tr`子智能体 ${i+1}`,x,p?.detailAgents?.[i]);
     if (d.agentCount>d.agents.length)
@@ -267,7 +285,7 @@ function createStats() {
     tab.setAttribute('aria-pressed',String(view==='stats'));
     if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
     pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats';
-    if (pane.hidden) {close();last=shown=null;pane.replaceChildren();return;}
+    if (pane.hidden) {jump=null;close();last=shown=null;pane.replaceChildren();return;}
     if (exporter.opened()) return;
     const d=value?.localStats;
     const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
@@ -295,15 +313,22 @@ function createStats() {
         info(bar,tr('显示范围已截短，合计仍覆盖全部匹配样本。')+gaps(d));
       }
       totals(d);
+      if (!d.agentCount && ['partial','ready'].includes(d.agentStatus)) {
+        const empty=info(pane,tr('当前筛选下暂无可核实的子智能体响应。'));
+        empty.classList.add('pt-agent-empty');
+        empty.tabIndex=-1;
+      }
+      if (d.agentStatus==='off') button(bar,'pt-agent-permission',policy.history?tr('打开功能设置'):tr('前往隐私设置 ›'),openAgentSettings);
       trend(d);
       diagnostics(d);
     }
     for (const box of pane.querySelectorAll('details')) if (opened.has(box.className)) box.open=true;
     if (focused) ([...pane.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===focused)||
       pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
+    focusAgents();
   }
   tab.onclick=()=>{view='stats';draw();};
-  return {render,reset,close,dispose,query:()=>visible()?{...query,serial}:null};
+  return {render,reset,close,dispose,openAgents,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.

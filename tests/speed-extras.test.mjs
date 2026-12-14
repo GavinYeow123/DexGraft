@@ -30,7 +30,7 @@ const activity=line('event_msg',{type:'item_completed',thread_id:A,turn_id:'one'
   item:{type:'SubAgentActivity',kind:'started',agent_thread_id:B,agent_path:'/root/worker'}},60);
 const options={...defaults,priceUpdates:false,context:false,scope:'turn'};
 async function project(data,settings=options) {
-  const widget=new IsolatedWidget(null);
+  const widget=new IsolatedWidget(null,{privacy:optedIn});
   let answer;
   widget.evaluate=expr=>{answer=JSON.parse('['+expr.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
   await widget.update(A,data,settings,1);
@@ -121,7 +121,7 @@ test('speed-only projection accepts counters without context, never forwards chi
   assert.deepEqual(d.children.rows[0],{input:10,total:13,cached:8,usd:.5,partial:false,responses:2,toolCalls:0});
   assert(!d.context && !d.composition);
   assert.equal((await project(snapshot,{...options,localStats:false})).children.rows[0].usd,null);
-  for (const k of ['usage','speed']) {
+  for (const k of ['usage','speed','includeAgents']) {
     const off=await project(snapshot,{...options,context:true,[k]:false});
     assert(!off.childCount && !off.children);
   }
@@ -159,6 +159,57 @@ test('watch reads child files only for a visible ticket, stops on close, and cle
   widget.config={privacy:optedIn};
   await watch(widget,{switches:0,reloads:0},join(dir,'sessions'));
   assert.equal(ready,2);assert(reads>closed && closed>0);
+});
+
+test('watch reuses the reader on an activity change and retires both ticket modes on opt-out',async t=>{
+  const {write,runner,file,dir}=await setup(t);
+  await write(A,header(A)+activity.replace('worker','code-reviewer.1')+record(A,1));
+  await write(B,header(B,A)+started+record(B,1));
+  const {watch}=await runner();
+  const {ChildReader:Reader}=await import(pathToFileURL(join(dir,'src','children.mjs')).href);
+  const original=Reader.prototype.refresh, readers=new Set();
+  let polls=0,phase=0,pending=0,slot;
+  t.mock.method(Reader.prototype,'refresh',function(...args){
+    assert(phase<2);
+    readers.add(this);
+    return original.apply(this,args);
+  });
+  const w={cdp:{open:true},config:{privacy:optedIn},waitForOverview:()=>new Promise(done=>setTimeout(done,12)),
+    pulse() {
+      assert(++polls<120);
+      const settings={...options,context:true,includeAgents:phase<2};
+      return {settings,epoch:1,generation:1,transitions:0,id:A,active:true,mounted:true,hasData:phase<2,
+        speedChildren:phase===3,contextTicket:1,action:phase===4?'remove':null};
+    },
+    async update(id,s) {
+      if (phase>=2) {
+        assert(!s.children && !s.childCount);
+        phase++;
+      } else if(s.children.pending) {
+        assert.equal(phase,0);
+        pending++;
+      } else {
+        const row=s.children.rows[0];
+        assert.equal(row.name,'code-reviewer.1');
+        if (!phase) {
+          assert.equal(row.state,'started');
+          slot=row.slot;
+          const done=JSON.parse(activity);
+          done.payload.item.kind='completed';
+          done.payload.item.agent_path='/root/code-reviewer.1';
+          await appendFile(file(A),line('event_msg',done.payload,260)+activity);
+          phase++;
+        } else if (row.state==='completed') {
+          assert.equal(row.slot,slot);
+          phase++;
+        }
+      }
+      return true;
+    }};
+  await watch(w,{switches:0,reloads:0},join(dir,'sessions'));
+  assert.equal(readers.size,1);
+  assert.equal(pending,1);
+  assert.equal(phase,4);
 });
 
 for (const history of [true,false]) test('context, no content analysis or speed: child access follows history='+history,async t=>{

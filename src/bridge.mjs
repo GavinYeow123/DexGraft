@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
-import {partKeys} from './composition.mjs';
+import {agentLabel,partKeys} from './composition.mjs';
 
 export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export function appURL(value) {
@@ -338,6 +338,7 @@ export class IsolatedWidget {
     const result=await this.evaluate(file+'('+next+','+JSON.stringify(options)+')');
     if (result==='closing') return false;
     if (result!==true) throw Error('MOUNT');
+    this.mountedPrivacy=options.privacy;
     this.generation=next;
     return true;
   }
@@ -348,12 +349,13 @@ export class IsolatedWidget {
   }
   // A one-bit wake-up in the same isolated world, without a binding into
   // Node. The normal heartbeat still wins if renderer timers are throttled.
-  async waitForOverview(request,ms) {
+  async waitForOverview(request,ms,revision=null) {
     const idle=delay(ms);
     if (!this.context || !this.guard || request===undefined) return idle;
     const key=[request?.ticket,request?.reprice].map(n=>Number.isSafeInteger(n)?n:0);
+    key.push(ms,Number.isSafeInteger(revision)?revision:'null');
     const wake=this.cdp.send('Runtime.evaluate',{
-      expression:'('+this.guard+') && '+api+'?.waitOverview?.('+key.join(',')+','+ms+')',
+      expression:'('+this.guard+') && '+api+'?.waitOverview?.('+key.join(',')+')',
       contextId:this.context,awaitPromise:true,returnByValue:true,silent:true,allowUnsafeEvalBlockedByCSP:false
     }).then(reply=>reply?.result?.value===true?true:idle,()=>idle);
     return Promise.race([idle,wake]);
@@ -373,12 +375,12 @@ export class IsolatedWidget {
           const parts=Object.fromEntries(partKeys.map(k=>[k,number(snapshot.composition[k])??0]));
           if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) data.composition=parts;
         }
-        if (settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
+        const policy=this.mountedPrivacy??this.config.privacy;
+        const allowed=settings.includeAgents===true && policy?.reviewed===true && policy.history===true;
+        if (allowed && settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
         const summary=snapshot.speedChildren===true;
-        if ((summary?settings.speed:settings.context) && Array.isArray(snapshot.children?.rows)) {
+        if (allowed && (summary?settings.speed:settings.context) && Array.isArray(snapshot.children?.rows)) {
           const {rows,omitted,pending}=snapshot.children;
-          const label=s=>typeof s==='string' && /^[\p{L}\p{N}._ -]{1,48}$/u.test(s) &&
-            !/(?:[a-f0-9]{8}-[a-f0-9]{4}-|[a-f0-9]{16}|[0-9]{8}|(?:^|[._-])(?:sk|key|token|user|account)(?:[._-]|$))/i.test(s)?s:null;
           data.childTicket=number(snapshot.childTicket);
           data.children={pending:pending===true,omitted:(number(omitted)??0)+Math.max(0,rows.length-12),
             rows:rows.slice(0,12).map(r=>{
@@ -392,7 +394,7 @@ export class IsolatedWidget {
               if (summary) return {...totals,partial:r.partial!==false,...counters};
               const details=r.partial===false && counters.responses>0 && totals.total!=null
                 ?{...counters,slot:number(r.slot)}:{};
-              return {...totals,...details,name:label(r.name),model:label(r.model),effort:label(r.effort),
+              return {...totals,...details,name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
                 state:['started','completed','failed','aborted'].includes(r.state)?r.state:null,
                 tokens:number(r.tokens),capacity:number(r.capacity),prior:r.prior===true,assigned:r.assigned===true,
                 rate:settings.speed && Number.isFinite(r.rate) && r.rate>0?r.rate:null};
@@ -544,10 +546,13 @@ export class IsolatedWidget {
   async settingsSaved(revision,saved) {
     return this.evaluate(api+'?.saved('+Number(revision)+','+Boolean(saved)+')');
   }
-  async updateSidebar(rows,settings,epoch=null) {
-    const visible=settings.sidebarModel && rows.length===1?
-      rows.map(({id,model,effort,modelAt})=>({id,model,effort,modelAt})):[];
-    return this.evaluate(api+'?.sidebar('+JSON.stringify(visible)+','+JSON.stringify(epoch)+')');
+  async updateSidebar(rows,settings,epoch=null,revision=null) {
+    const row=rows.length===1 && rows[0];
+    const visible=settings.enabled!==false && settings.sidebar!==false && settings.sidebarModel &&
+      typeof row?.id==='string' && /^[a-z0-9-]{1,64}$/i.test(row.id)?
+      [{id:row.id,model:slug(row.model),effort:slug(row.effort),modelAt:stamp(row.modelAt)}]:[];
+    const ticket=Number.isSafeInteger(revision)?','+revision:'';
+    return this.evaluate(api+'?.sidebar('+JSON.stringify(visible)+','+JSON.stringify(epoch)+ticket+')');
   }
   async remove() {
     return await this.evaluate('('+api+'?.dispose(), !'+api+' && !document.querySelector("[data-pt-stage-one]"))')===true;

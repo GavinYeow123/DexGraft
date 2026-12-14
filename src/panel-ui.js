@@ -144,6 +144,15 @@ function createPanelUI() {
     const input=controls.get(name);
     if (!input) continue;
     const rowEl=input.parentElement;
+    if (!policy.history && modules.privacy && ['sidebar','quotaHistory','includeAgents'].includes(name)) {
+      const link=element(rowEl.firstElementChild,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+      link.onclick=e=>{
+        e.preventDefault();
+        if (!e.isTrusted) return;
+        field.value='';filter();
+        openAgentSettings();
+      };
+    }
     (name==='position'||name==='scope'?advanced:list).append(rowEl);
     const extraTerms=name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
       name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
@@ -353,5 +362,5 @@ function createPanelUI() {
       if (key===focused) fold.querySelector('summary').focus({preventScroll:true});
     };
   }
-  return {contextHint:context.preview,contextScope:context.scope,dispose:()=>clearTimeout(copyTimer),render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,quotaState,drawQuotaRing,enhanceQuotas,updates,privacy};
 }

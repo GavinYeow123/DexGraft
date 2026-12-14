@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,parse} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {copyFile,link,mkdir,mkdtemp,readFile,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
+import {copyFile,link,mkdir,mkdtemp,readFile,readdir,rename,rm,symlink,unlink,writeFile} from 'node:fs/promises';
 import {VERSION,defaults,readSettings,saveSettings} from '../src/settings.mjs';
 
 const next='9.1.7-beta.3';
@@ -389,6 +389,75 @@ test('repair can recover an interrupted shortcut transaction but cannot suppress
 });
 
 const gone='2147483647',uuid='12345678-0000-0000-0000-0123456789ab';
+test('online recovery is diagnosed even mid-exchange without resolving code, links or host',async t=>{
+  const f=await setup(t);
+  assert.equal((await f.execute('diagnose')).onlineRecovery,false);
+  f.probes.length=f.operations.length=0;
+  const dir=join(f.home,'online'),marker=join(dir,'switch.json');
+  await mkdir(dir);await writeFile(marker,'PRIVATE');
+  await rename(f.versions,f.versions+'-fixture');
+  await unlink(join(f.home,'current.json'));
+  const d=await f.execute('diagnose');
+  assert.equal(d.onlineRecovery,true);
+  assert.equal(d.last,'UPDATE_RECOVERY');
+  assert.doesNotMatch(d.diagnostics,/PRIVATE/);
+  for(const cmd of ['start','retry','normal','repair','switch-product','uninstall','check','apply','safe','status']){
+    await assert.rejects(f.execute(cmd),/UPDATE_RECOVERY/);
+  }
+  await assert.rejects(f.execute('recover-online'),/BAD_ACTION/);
+  assert.equal(await collect(marker),'PRIVATE');
+  assert.deepEqual([...f.probes,...f.operations,...f.attempts],[]);
+});
+
+test('detached recovery worker rejects unrelated commands, live hosts and replaced leases before changes',async t=>{
+  const f=await withUpdater(t);
+  const worker=join(f.legacy,'worker');
+  await mkdir(worker);
+  const entry=join(worker,'recover-online.mjs');
+  await copyFile(new URL('../bootstrap/controller.mjs',import.meta.url),entry);
+  for(const name of ['version-store','updates','release-source','product-release','full-update','update-package','update-network','network-env','settings']){
+    await copyFile(new URL('../src/'+name+'.mjs',import.meta.url),join(worker,name+'.mjs'));
+  }
+  const {execute}=await import(pathToFileURL(entry).href);
+  const run=(cmd='recover-online',...args)=>execute(f.home,cmd,args,f.stubs);
+  await assert.rejects(run('start'),/BAD_ACTION/);
+  await assert.rejects(run('recover-online','extra'),/BAD_ACTION/);
+  const store=join(f.home,'online'),journal=join(store,'switch.json');
+  await mkdir(store);
+  await assert.rejects(run(),/NO_JOURNAL/);
+  const {recoverOnline}=await import(pathToFileURL(join(worker,'full-update.mjs')).href);
+  if(process.platform==='win32')await assert.rejects(recoverOnline(f.home.toLowerCase()),/NO_JOURNAL/);
+  await assert.rejects(recoverOnline(parse(f.home).root),/UNSAFE_DIRECTORY/);
+  await assert.rejects(recoverOnline('.'),/UNSAFE_DIRECTORY/);
+  const redirect=join(f.legacy,'redirect');
+  await symlink(f.home,redirect,'junction');
+  await assert.rejects(recoverOnline(redirect),/UNSAFE_DIRECTORY/);
+  await assert.rejects(recoverOnline(join(redirect,'online')),/UNSAFE_DIRECTORY/);
+  await writeFile(journal,'{"id":"../unsafe"}');
+  await writeFile(f.active,String(process.pid));
+  await assert.rejects(run(),/ADAPTER_RUNNING/);
+  await unlink(f.active);
+  await writeFile(f.boot,gone);
+  await assert.rejects(run(),/MANAGER_BUSY/);
+  await unlink(f.boot);
+  f.os.running=true;
+  await assert.rejects(run(),/DESKTOP_RUNNING/);
+  f.os.running=false;f.os.trusted=false;
+  await assert.rejects(run(),/DESKTOP_RUNNING/);
+  f.os.trusted=true;
+  await writeFile(f.update,gone+' '+uuid);
+  f.onHost=()=>writeFile(f.update,process.pid+' '+uuid);
+  await assert.rejects(run(),/LOCK_CHANGED/);
+  assert.equal(await collect(f.update),process.pid+' '+uuid);
+  f.onHost=null;
+  await writeFile(f.update,gone+' '+uuid);
+  await assert.rejects(run(),/UPDATE_RECOVERY/);
+  assert.equal(await collect(journal),'{"id":"../unsafe"}');
+  assert.equal(existsSync(f.update),false);
+  assert.equal(existsSync(join(f.home,'lifecycle.lock')),false);
+  assert.ok(f.probes.every(mode=>mode==='host'));
+  assert.deepEqual([...f.operations,...f.attempts],[]);
+});
 async function withLocks(t){
   const f=await setup(t);
   await mkdir(f.runtime);

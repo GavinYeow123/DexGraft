@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdtemp, writeFile, readFile, readdir, unlink, rmdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -10,7 +12,7 @@ import {PriceFeed} from '../src/price-feed.mjs';
 
 const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
   compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
-const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json','tasks.json'];
+const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json'];
 test('agent scope defaults on for older installations and changes only the new setting',async t=>{
   const {dir}=await fixture(t), slot=join(dir,'agent-options.json');
   const options={...defaults,priceUpdates:false,overviewPeriod:'month'};
@@ -72,11 +74,96 @@ async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'pt-settings-'));
   const file=join(dir,'settings.json'), side=join(dir,'model-cache.json'), insights=join(dir,'insights.json');
   t.after(async()=>{
-    for (const name of diskNames) await unlink(join(dir,name)).catch(error=>{if(error.code!=='ENOENT') throw error;});
+    for (const name of [...diskNames,'tasks.json']) await unlink(join(dir,name)).catch(error=>{if(error.code!=='ENOENT') throw error;});
     await rmdir(dir);
   });
   return {dir,file,side,insights,appearance:join(dir,'appearance.json'),pricing:join(dir,'pricing-options.json')};
 }
+
+test('one changed group writes one file, no-op writes nothing and base commits batch conflict checks',async t=>{
+  const {dir}=await fixture(t);
+  let state={...defaults,speedMode:'last'};
+  await saveSettings(dir,state);
+  const writes=[],reads=[];
+  const {writeFile:write,readFile:read}=fs;
+  t.mock.method(fs,'writeFile',(file,...args)=>{writes.push(file);return write(file,...args);});
+  t.mock.method(fs,'readFile',(file,...args)=>{reads.push(file);return read(file,...args);});
+  syncBuiltinESMExports();
+  try {
+    for (const [name,patch] of [
+      ['model-cache',{modelCache:false}],['insights',{localStats:false,speedMode:'history'}],
+      ['insights',{speedMode:'last'}],['appearance',{density:'compact',indicatorTone:'muted'}],
+      ['pricing-options',{currency:defaults.currency==='USD'?'CNY':'USD',priceUpdates:false}],
+      ['quota-options',{paceAlert:false,quotaHistory:false}],['overview-options',{overviewPeriod:'24h'}],
+      ['agent-options',{includeAgents:false}],['',{}]
+    ]) {
+      const others=diskNames.filter(f=>f!==name+'.json').map(f=>join(dir,f));
+      const before=await Promise.all(others.map(file=>read(file)));
+      writes.length=reads.length=0;
+      state={...state,...patch};
+      await saveSettings(dir,state);
+      assert.equal(writes.length,name?1:0);
+      if(name) assert(writes[0].startsWith(join(dir,name+'.json.')));
+      assert.equal(reads.length,name?10:8);
+      assert.deepEqual(await Promise.all(others.map(file=>read(file))),before);
+      assert.deepEqual(await readSettings(dir),{settings:state});
+    }
+    writes.length=reads.length=0;
+    state={...state,speedMode:'dynamic'};
+    await saveSettings(dir,state);
+    assert(reads.length<=48);
+    assert.equal(writes.length,15);
+    assert.deepEqual((await readdir(dir)).sort(),diskNames);
+    assert.deepEqual(await readSettings(dir),{settings:state});
+  } finally {t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('concurrent side or base edits are never overwritten when replacing a single group',async t=>{
+  const {dir,file,appearance}=await fixture(t);
+  await saveSettings(dir,defaults);
+  const write=fs.writeFile;
+  for(const path of [file,appearance]) {
+    const old=await readText(path);
+    const edited=old+' ';
+    t.mock.method(fs,'writeFile',async(...args)=>{await write(...args);await write(path,edited);});
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(saveSettings(dir,{...defaults,density:'compact'}),/SETTINGS_CHANGED/);
+      assert.equal(await readText(path),edited);
+      assert.deepEqual((await readdir(dir)).sort(),diskNames);
+    } finally {t.mock.restoreAll();syncBuiltinESMExports();await write(path,old);}
+  }
+});
+
+test('a legacy implicit opt-out is preserved when enabling only model cache',async t=>{
+  const {dir,file}=await fixture(t);
+  await writeFile(file,JSON.stringify({version:1,settings:{context:false,usage:false,quota:false}}));
+  const {settings}=await readSettings(dir);
+  assert.equal(settings.localStats,false);
+  assert.equal(settings.modelCache,false);
+  const changed={...settings,modelCache:true};
+  await saveSettings(dir,changed);
+  assert.deepEqual(await readSettings(dir),{settings:changed});
+});
+
+test('a later concurrent edit to an already staged group aborts before the base commit',async t=>{
+  const {dir,file,side,insights}=await fixture(t);
+  await saveSettings(dir,defaults);
+  const base=await readText(file), original=await readText(side);
+  const rename=fs.rename;
+  t.mock.method(fs,'rename',async(from,to)=>{
+    await rename(from,to);
+    if(to===insights) await writeFile(side,original+' ');
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(saveSettings(dir,{...defaults,enabled:false}),/SETTINGS_CHANGED/);
+    assert.equal(await readText(file),base);
+    assert.equal(await readText(side),original+' ');
+    assert.deepEqual(await readSettings(dir),{settings:defaults});
+    assert.deepEqual((await readdir(dir)).sort(),diskNames);
+  } finally {t.mock.restoreAll();syncBuiltinESMExports();}
+});
 
 test('no implicit disk writes, defaults and versioned partial settings',async t=>{
   const {dir,file}=await fixture(t);
@@ -482,11 +569,12 @@ test('0.9.0 migration, interrupted pricing save, legacy resave and missing side 
   await writeFile(file,oldBase);
   assert.equal((await readSettings(dir)).settings.priceUpdates,false);
   await writeFile(pricing,oldPrice);
-  await saveSettings(dir,previousDefaults);
+  const next={...previousDefaults,style:'compact'};
+  await saveSettings(dir,next); // Force a generation change to test legacy recovery.
   const newBase=await readText(file), {version,...previous}=JSON.parse(oldPrice);
   const staged=JSON.stringify({...JSON.parse(await readText(pricing)),previous});
   await writeFile(pricing,staged);
-  for (const [base,settings] of [[oldBase,first],[newBase,previousDefaults]]) {
+  for (const [base,settings] of [[oldBase,first],[newBase,next]]) {
     await writeFile(file,base);
     assert.deepEqual(await readSettings(dir),{settings});
     assert.equal(await readText(pricing),staged);
@@ -514,7 +602,7 @@ test('0.9.0 appearance values round trip independently without changing the old 
     assert.deepEqual(JSON.parse(text),{version:1,baseSha256:digest(base),indicatorTone,density});
     assert(Buffer.byteLength(text)<=8192);
     assert.doesNotMatch((await Promise.all(other.map(readText))).join(''),/indicatorTone|density/);
-    assert.notEqual(previous,digest(base));
+    if(previous) assert.equal(previous,digest(base),'appearance must not rotate the base digest');
     previous=digest(base);
   }
   assert.deepEqual((await readdir(dir)).sort(),diskNames);
@@ -545,6 +633,7 @@ test('damaged or misplaced appearance preferences cannot trigger partial writes'
       await blocked(JSON.stringify({...data,[group]:{...data[group],[key]:defaults[key]}}),good);
     }
   }
+  await seedRetiredSlot(dir);
   for (const name of ['model-cache.json','insights.json','tasks.json']) {
     const path=join(dir,name), raw=await readText(path);
     await writeFile(path,JSON.stringify({...JSON.parse(raw),density:'standard'}));
@@ -556,7 +645,7 @@ test('damaged or misplaced appearance preferences cannot trigger partial writes'
 test('appearance selects the committed generation through interruption, rollback, and a missing slot',async t=>{
   const {dir,file,appearance,pricing}=await fixture(t);
   const first={...previousDefaults,indicatorTone:'muted',density:'compact'};
-  const next={...previousDefaults,density:'comfortable'};
+  const next={...previousDefaults,density:'comfortable',style:'compact'};
   await saveSettings(dir,first);
   const oldBase=await readText(file), oldPrice=await readText(pricing), oldStyle=await readText(appearance);
   await saveSettings(dir,next);
@@ -711,6 +800,7 @@ test('each interrupted staging boundary selects one committed generation, includ
 test('interrupted first save falls back to exact unsaved defaults without rewriting the pending files',async t=>{
   const {dir,file,side,insights}=await fixture(t);
   await saveSettings(dir,{...noMain,modelCache:false,speedMode:'history'});
+  await seedRetiredSlot(dir);
   await unlink(file);
   for(const [path,previous] of [[side,{modelCache:true}],[insights,{localStats:true,speedMode:null}],
     [join(dir,'tasks.json'),{tasks:false,taskDone:false,taskFailed:false,taskApproval:false}],
@@ -724,10 +814,16 @@ test('interrupted first save falls back to exact unsaved defaults without rewrit
     if(path===side) assert((await readSettings(dir)).blocked);
   }
   assert.deepEqual(await readSettings(dir),{settings:defaults});
-  assert.deepEqual((await readdir(dir)).sort(),diskNames.filter(name=>name!=='settings.json'));
+  assert.deepEqual((await readdir(dir)).sort(),[...diskNames.filter(name=>name!=='settings.json'),'tasks.json']);
   await saveSettings(dir,{...defaults,speedMode:'request'});
   assert.deepEqual(await readSettings(dir),{settings:defaults});
 });
+
+async function seedRetiredSlot(dir) {
+  const baseSha256=digest(await readText(join(dir,'settings.json')));
+  await writeFile(join(dir,'tasks.json'),JSON.stringify({version:1,baseSha256,
+    tasks:false,taskDone:false,taskFailed:false,taskApproval:false}));
+}
 
 const oldTasks={tasks:true,taskDone:true,taskFailed:true,taskApproval:true};
 test('0.8.2 strips retired switches and rejects invalid values or organiser keys',()=>{
@@ -772,6 +868,7 @@ test('legacy side files remain validated, including interrupted generations and 
   const {dir,file,side,insights}=await fixture(t);
   const taskFile=join(dir,'tasks.json');
   await saveSettings(dir,{...defaults,speedMode:'last',sidebar:true});
+  await seedRetiredSlot(dir);
   const raw=await readText(file), task=JSON.parse(await readText(taskFile));
   const stats=JSON.parse(await readText(insights));
   const stale={...stats,baseSha256:'a'.repeat(64),speedMode:'request'};
@@ -796,7 +893,7 @@ test('only one sidebar model hint may cross the bridge, even for stale event or 
   const w=new IsolatedWidget(null);
   let result;
   w.evaluate=async expression=>{result=JSON.parse('['+expression.split('?.sidebar(')[1].slice(0,-1)+']');return true;};
-  const row={id:'fixture',model:'unit',effort:'high',modelAt:'now'};
+  const row={id:'fixture',model:'unit',effort:'high',modelAt:'2026-12-12T03:00:00Z'};
   const legacy={...row,state:'PRIVATE',stateAt:'PRIVATE'};
   const opts={...defaults,sidebar:true,sidebarState:true};
   await w.updateSidebar([legacy],opts,3);
@@ -805,6 +902,10 @@ test('only one sidebar model hint may cross the bridge, even for stale event or 
   assert.deepEqual(result,[[],4]);
   await w.updateSidebar([legacy],{...opts,sidebarModel:false},5);
   assert.deepEqual(result,[[],5]);
+  await w.updateSidebar([{id:row.id,model:'private message',effort:'user-secret',modelAt:'/private/path'}],opts,6,9);
+  assert.deepEqual(result,[[{id:row.id,model:null,effort:null,modelAt:null}],6,9]);
+  await w.updateSidebar([{...legacy,id:'/private/path'}],opts,7);
+  assert.deepEqual(result,[[],7]);
 });
 
 test('stats projection carries aggregate coverage once, model comparisons omit retired secondary totals',async()=>{

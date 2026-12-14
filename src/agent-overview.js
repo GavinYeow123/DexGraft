@@ -1,8 +1,8 @@
-function createAgentOverview(load) {
+function createAgentOverview(load,showDetails) {
   if (!Object.hasOwn(prefs,'includeAgents')) return null;
   function toggle(filters) {
     const label=element(filters,'label','hub-agents',tr('包含子智能体'));
-    label.title=tr('汇总可核实的各级子智能体响应，同时应用到当前会话明细与导出。');
+    label.title=tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。');
     const box=element(label,'input');
     box.type='checkbox';
     box.setAttribute('role','switch');
@@ -18,7 +18,7 @@ function createAgentOverview(load) {
     };
   }
   function split(home,source,report,rows,total,percentage,unfiltered) {
-    if(!prefs.includeAgents || !rows.some(r=>r.agent)) return;
+    if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
     const wrap=element(home,'section','hub-agent-split');
     wrap.setAttribute('aria-label',tr('按会话来源拆分用量'));
     const parent=source==='device'?tr('主会话'):tr('当前会话');
@@ -28,6 +28,11 @@ function createAgentOverview(load) {
       const group=element(wrap,'div',child?'hub-agent-child':'hub-agent-main');
       const line=element(group,'div','hub-label');
       element(line,'span',null,label);
+      if (child && source==='thread' && kind==='composer' && id) {
+        const link=element(line,'button','hub-link hub-agent-details',tr('查看明细 ›'));
+        link.title=tr('查看各级子智能体，沿用明细页的独立筛选。');
+        link.onclick=e=>{if (e.isTrusted && link.isConnected) showDetails();};
+      }
       if(!t.count) {
         element(group,'div','hub-copy',tr('筛选范围内无可核实的响应'));
         continue;

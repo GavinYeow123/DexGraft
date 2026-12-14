@@ -36,6 +36,11 @@ static partial class App {
    Guard(Target);
    if(SwitchPending())return "recover";
    if(Present(Recovery))throw new Exception("SWITCH_RECOVERY");
+   if(OnlinePending(Target)){
+     CheckIdentity(Target,null);
+     Registration(CurrentName);
+     return "online";
+   }
    if(!File.Exists(Path.Combine(Target,"powertools.json")))return "";
    CheckIdentity(Target,null);
    if(File.Exists(Path.Combine(Target,"uninstall.pending")))throw new Exception("REPAIR_REQUIRED");
@@ -183,7 +188,14 @@ static partial class App {
        // It alone creates this folder. Never adopt extra files alongside it.
        dirs.Add(rt,DirId(rt));files.Add(".runtime/");
      }
-     foreach(string name in Prefs)Record(Path.Combine(rt,name));
+     // Older inputs may contain tasks.json. The pinned writer rebuilds a
+     // clean directory with exactly the eight active preferences. Do not
+     // adopt a retired file injected into either side of the staged copy.
+     foreach(string name in Prefs){
+       string file=Path.Combine(rt,name);
+       if(name=="tasks.json")RequireSwitch(!Present(file));
+       else Record(file);
+     }
    }
    internal string[] Verify(){
      foreach(var d in dirs)RequireSwitch(DirId(d.Key)==d.Value);

@@ -27,6 +27,15 @@ function New-DexGraftNative {
         $resources.Add([Microsoft.CodeAnalysis.ResourceDescription]::new('host',[Func[IO.Stream]]{[IO.File]::OpenRead($hostScript)},$true))
         $resources.Add([Microsoft.CodeAnalysis.ResourceDescription]::new('links',[Func[IO.Stream]]{[IO.File]::OpenRead($Links)},$true))
     }
+    # A switch may have moved even bootstrap, current.json or versions.
+    # Both executables carry a complete, independent recovery module set.
+    $src=Split-Path $Links -Parent
+    foreach($name in 'recover-online.mjs','version-store.mjs','full-update.mjs','updates.mjs','update-package.mjs',
+        'product-release.mjs','release-source.mjs','update-network.mjs','network-env.mjs','settings.mjs','windows.ps1','shortcuts.ps1'){
+        $path=if($name -eq 'recover-online.mjs'){Join-Path (Split-Path $src -Parent) 'bootstrap/controller.mjs'}else{Join-Path $src $name}
+        $reader={ [IO.File]::OpenRead($path) }.GetNewClosure()
+        $resources.Add([Microsoft.CodeAnalysis.ResourceDescription]::new("recovery.$name",[Func[IO.Stream]]$reader,$true))
+    }
     $appManifest=$iconFile=$win32=$output=$null
     try {
         $appManifest=[IO.File]::OpenRead($Manifest)

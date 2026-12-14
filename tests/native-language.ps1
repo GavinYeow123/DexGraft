@@ -72,6 +72,11 @@ static partial class App {
  }
  public static Data Call(string path,string mode,params string[] args){throw Deny();}
  public static Data Install(bool a,bool b,string c){throw Deny();}
+ public static bool TestDark;
+ public static bool DarkTheme(){return TestDark;}
+ public static void ThemeTitle(IntPtr hwnd,bool dark){if(hwnd==IntPtr.Zero||dark!=TestDark)throw Deny();}
+ public static bool OnlinePending(string path){throw Deny();}
+ public static Data RecoverOnline(){throw Deny();}
  public static string ExistingSetup(){if(!PermitLaunch)throw Deny();return Current?"current":"recover";}
  public static string RecoverSwitch(){throw Deny();}
  public static void SwitchInstall(string s){throw Deny();}
@@ -111,10 +116,18 @@ partial class Center {
    Require(language.Left>D(540)&&language.Top<D(20)&&language.Visible,"top right language control");
    var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
    Require(warnings.Length>0&&warnings.All(c=>c.ForeColor==caution&&c.BackColor==amber),"warning contrast");
+   Require(App.TestDark==dark&&surface==BackColor&&dark==(BackColor.GetBrightness()<.5f),"system theme");
+   Require(Controls.OfType<Button>().All(c=>c.BackColor==accent?c.ForeColor==Color.White:
+     c.BackColor==surface||c.BackColor==dangerFill),"buttons follow theme");
+   if(transition=="online"){
+     Require(warnings.Length==2&&warnings.Any(c=>c.Text.Contains(App.T("托盘","tray"))),"online warning");
+     Require(Controls.OfType<Button>().Count()==3&&Controls.OfType<Button>().Any(c=>c.BackColor==accent&&
+       c.Text==App.T("恢复中断的更新","Recover interrupted update")),"only recovery, cancel and language available");
+   }
    Require(Controls.OfType<Label>().Where(c=>c.Text.StartsWith("Windows x64")).All(c=>c.Right<language.Left),"header collision");
    if(transition=="recover")
      Require(Controls.OfType<Label>().Count(c=>c.Text.Contains("\n")&&c.TextAlign==ContentAlignment.TopLeft)==2,"recovery alignment");
-   if(!setup){
+   if(!setup&&transition==""){
      Require(guard.Top==undo.Top&&del.Top==guard.Top&&guard.Top>fix.Bottom,"separate recovery group");
      Require(guard.ForeColor==caution&&undo.ForeColor==caution&&del.ForeColor==danger,"recovery emphasis");
    }
@@ -197,6 +210,15 @@ partial class Center {
      var controls=view.Controls.Cast<Control>().ToArray();
      var initial=controls.Select(c=>c.Bounds).ToArray();
      view.busy=true;view.progress.Text="checking";
+     foreach(bool dark in new[]{true,false}){
+       App.TestDark=dark;
+       var change=Message.Create(view.Handle,0x001a,IntPtr.Zero,IntPtr.Zero);
+       view.WndProc(ref change);
+       Require(view.dark==dark&&view.old.BackColor==view.paper&&view.old.ForeColor==view.ink&&
+         view.ActiveControl==view.old&&view.reuse.Checked&&view.progress.Text=="checking"&&
+         view.Controls.Cast<Control>().SequenceEqual(controls),"theme preserves ongoing operation and inputs");
+       view.ValidateView();
+     }
      TestArea=new Rectangle(-2200,-100,2200,1600);
      var rect=Marshal.AllocHGlobal(16);
      try{
@@ -272,7 +294,7 @@ partial class Center {
      if(transition=="beta2")Require(headline.Text.Contains("v1.0.0-beta.2"),"upgrade source");
      if(transition=="beta3")Require(headline.Text.Contains("v1.0.0-beta.3"),"upgrade source");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("beta.3")&&c.Text.Contains("ZIP")),"downgrade target");
-     if(!setup){
+     if(!setup&&transition==""){
        ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.0-beta.6"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
        Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.0-beta.6"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
        ValidateView();
@@ -322,12 +344,13 @@ partial class Center {
      TestFormatters();
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
      TestDpi(false);TestDpi(true);LimitDisplay=false;
-     foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
+     foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
+       App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","recover","auto"}){
-         bool setup=mode!="maintenance";
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","recover","online","maintenance-online","auto"}){
+         bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
-         using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode)){
+         using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){
            // Parent hermetically so Visible reflects child state without a top-level window.
            view.TopLevel=false;
            view.FormBorderStyle=FormBorderStyle.None;
@@ -344,7 +367,7 @@ partial class Center {
          }
        }
      }
-     Console.WriteLine("PASS native bilingual layout, one-click setup, Ctrl+L, accessibility names, draft preservation: 9 views plus manual and automatic completion at 5 scales, "+checks+" assertions.");
+     Console.WriteLine("PASS native bilingual layout, online recovery in both tools, light/dark, live theme, one-click setup, Ctrl+L, accessibility and drafts at 5 scales, "+checks+" assertions.");
      return 0;
    }catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }

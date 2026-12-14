@@ -313,7 +313,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
     const enriched={...sample,composition:{user:7000,assistant:9000,results:15000,tools:2000,
       system:3200,skills:500,rules:300,plugins:300,mcp:200,other:1000,agents:1500,reasoning:2000},children:{omitted:0,rows:[
       {name:'layout',model:'demo-one',tokens:48000,capacity:96000,total:98000,state:'completed'},
-      {name:'checks',model:'demo-two',tokens:16000,capacity:128000,total:63000,state:'started'}]}};
+      {name:'checks',model:'demo-two',effort:'xhigh',tokens:16000,capacity:128000,total:63000,state:'started'}]}};
     widget.config={...saved,settings};
     await widget.mount();
     const before=await widget.pulse();
@@ -339,6 +339,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
     await key('ArrowRight',39);
     assert(await isFocused(agentTab) && await visible(agentTab+'[aria-selected=true]'));
     assert(await visible('.ctx-agents') && !await visible('.pt-step-cache'));
+    assert.equal(await page(q('.ctx-child .ctx-state')+'.innerText'),'运行中');
+    assert.equal(await page(q('.ctx-running')+'.innerText'),'1 个运行中');
+    assert.equal(await page(q('.ctx-effort')+'.innerText'),'xhigh');
+    assert(await page(q('.ctx-list')+'.scrollWidth<='+q('.ctx-list')+'.clientWidth+1'));
     assert.equal(await page('getComputedStyle('+q('.ctx-list')+').maxHeight'),'none');
     await key('ArrowLeft',37);
     assert(await isFocused(partsTab) && await visible('.pt-ctx-viz'));
@@ -358,6 +362,12 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
     await click('.ctx-summary');
     assert(await visible('.ctx-calls'));
     assert.match(await page(q('.ctx-calls')+'.innerText'),/响应 8 次[\s\S]*工具调用 至少 12 次/);
+    const untouched='.ctx-child[data-slot="2"]';
+    await page(q(untouched)+'.dataset.sentinel="stable"');
+    await page(q(untouched+' summary')+'.focus()');
+    await update({children:{omitted:0,rows:[{...detailed.children.rows[0],total:110000},detailed.children.rows[1]]}});
+    assert(await visible(untouched+'[data-sentinel="stable"][open]'));
+    assert(await isFocused(untouched+' summary'));
     const moved={omitted:0,rows:detailed.children.rows.map(row=>({...row,state:'completed'}))};
     assert(await update({children:moved,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000,nonCached:9000}}));
     assert(!await visible(agentTab+'[data-running]'));
@@ -413,9 +423,44 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,root,q,
     await click('.entry');
     assert(await widget.update(id,{...enriched,childTicket:active.contextTicket},settings,before.epoch));
     assert(!await visible('.ctx-agents') && !await visible(agentTab));
+    const childTicket=(await widget.pulse()).contextTicket;
+    await update({childTicket,children:{rows:[],pending:true}});
+    await click(agentTab);
+    assert(await visible('.ctx-agent-loading'));
+    await update({childTicket,children:{rows:[],omitted:0}});
+    assert.match(await page(q('.ctx-agent-note')+'.innerText'),/尚无直接子智能体/);
+    await update({childTicket,children:{rows:Array.from({length:12},(_,i)=>({...detailed.children.rows[i%2],
+      name:'code-reviewer.'+i,slot:i+1,state:['failed','started','aborted','completed'][i%4]})),omitted:1}});
+    assert.equal(await page(q('.ctx-list')+'.clientHeight==='+q('.ctx-list')+'.scrollHeight'),true);
+    assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中止[\s\S]*已完成/);
+    await click('.pt-agent-details');
+    const details=await widget.pulse();
+    assert(details.statsQuery && !details.contextTicket);
     await key('Escape',27);
     assert(await widget.remove());
     ok('window categories, child denominators, focus and expanded groups survive data changes, stale child tickets are rejected');
+    for (const history of [false,true]) {
+      const locked={...settings,includeAgents:!history};
+      widget.config={...saved,privacy:{...saved.privacy,history,retention:'memory'},settings:locked};
+      await widget.mount();
+      const {epoch}=await widget.pulse();
+      assert(await widget.update(id,{...enriched,childCount:2},settings,epoch));
+      await click('.entry');
+      await click(agentTab);
+      assert.equal((await widget.pulse()).contextTicket,0);
+      assert(!await visible('.ctx-child'));
+      await click('.ctx-agents .pt-agent-permission');
+      assert(await visible('[data-module='+(history?'common':'privacy')+'][aria-pressed=true]'));
+      if (!history) {
+        await click('[data-module=common]');
+        assert.equal(await page(root+'.querySelectorAll(".option .pt-agent-permission").length'),3);
+        await click('.option .pt-agent-permission');
+        assert(await visible('.dg-privacy'));
+      }
+      assert.equal((await widget.pulse()).privacy,null);
+      assert(await widget.remove());
+    }
+    ok('disabled inclusion and revoked history suppress counts, rows and tickets and link to the corresponding setting');
     const restricted={...settings,usage:false,quota:false};
     widget.config={...saved,settings:restricted};
     await widget.mount();

@@ -22,6 +22,11 @@
 .pt-release-progress:not([hidden])+.pt-release-stamp {margin-top:-7px}
 .pt-release-notes,.pt-release-technical,.pt-release-confirmation {border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}
 .pt-release-confirmation {background:var(--wash)}
+.pt-release-countdown {display:inline-block;color:var(--sub);font-variant-numeric:tabular-nums;margin:0 12px 6px 0}
+.pt-release-retry {justify-self:start}
+.pt-release-notes :is(h3,h4,p,ul) {margin:4px 0;font-size:13px}
+.pt-release-notes :is(h3,h4) {margin-top:10px;color:var(--text)}
+.pt-release-notes ul {padding-inline-start:20px;list-style:disc}
 .panel .pt-release-confirmation p {margin:0 0 10px;color:var(--text);font-size:13px}
 .pt-release-confirmation button+button {margin-left:6px}
 .pt-releases summary {font-weight:550;cursor:pointer;color:var(--text)}

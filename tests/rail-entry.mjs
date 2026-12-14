@@ -22,6 +22,17 @@ function checkFixture() {
   expect(original.querySelector('svg') && original.textContent==='DexGraft','label and icon');
   expect(original.className===more().className && original.clientHeight===more().clientHeight,'native size');
   expect(!original.matches('[data-state],[data-sidebar-destination],[data-sidebar-cycle-item],[aria-controls]'),'no action reuse');
+  expect(original.querySelectorAll('svg path[fill=currentColor]').length===2 &&
+    original.querySelector('svg').getAttribute('width')==='18' && original.title.includes('用量概览'),'brand and title');
+  rail.badge(true);
+  expect(original.title.includes('有新版本') && original.querySelector('[data-pt-release-dot]'),'update title');
+  rail.badge(false);
+  more().classList.add('active','selected','open','bg-token-selected','foo','items-center','p-2','hover:bg-blue');
+  more().firstElementChild.classList.add('bg-token-active','text-token-active');
+  more().dataset.state='open';
+  rail.sync();
+  expect(original.className==='sidebar-item items-center p-2' && original.firstElementChild.className==='flex',
+    'only layout tokens are inherited');
   original.click();
   expect(!clicks,'untrusted click rejected');
   for(let i=0;i<20;i++) rail.sync();
@@ -48,6 +59,10 @@ function checkFixture() {
   rail.sync();
   expect(one()===1,'hidden duplicate does not count');
   const label=more().querySelector('.text-fade-truncate');
+  label.textContent='その他';
+  rail.sync();
+  expect(rail.button()===original && more().nextElementSibling===original,'localized aria-controls menu');
+  more().removeAttribute('aria-controls');
   label.textContent='其他';
   rail.sync();
   expect(!one(),'unknown button and thread titled more ignored');
@@ -80,6 +95,18 @@ function checkFixture() {
   more().removeAttribute('data-sidebar-destination');
   rail.sync();
   expect(one()===1,'restored');
+  const dest=nav.querySelector('[data-sidebar-destination]');
+  const second=dest.cloneNode(true);
+  dest.after(second);
+  target.remove();
+  rail.sync();
+  expect(rail.button()===original && second.nextElementSibling===original,'fallback after last destination');
+  second.hidden=true;
+  rail.sync();
+  expect(original.previousElementSibling===dest,'hidden destinations ignored');
+  dest.after(target);
+  rail.sync();
+  expect(original.previousElementSibling===target,'native menu regains priority');
   rail.dispose();
   rail.sync();
   expect(!one() && !rail.button() && more().isConnected,'clean disposal');
@@ -91,7 +118,9 @@ test('native sidebar mount, safe identity checks, replacement, collapse and clea
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
   assert(bin,'Chrome or Edge is required');
-  const source=await readFile(new URL('../src/rail-entry.js',import.meta.url),'utf8');
+  const source='const uiLocale="zh-CN",tr=s=>s;\n'+
+    await readFile(new URL('../src/privacy-ui.js',import.meta.url),'utf8')+'\n'+
+    await readFile(new URL('../src/rail-entry.js',import.meta.url),'utf8');
   const base=await realpath(tmpdir());
   const dir=await mkdtemp(join(base,'pt-rail-test-'));
   const page=join(dir,'rail.html');

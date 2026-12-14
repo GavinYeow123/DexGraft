@@ -56,7 +56,7 @@ function Invoke-PtCompiler([string]$outPath,[string]$archive) {
   }
   $code='namespace Powertools { static class Build { public const string NodeHash="'+$nh+'",ControllerHash="'+$ch+'",StoreHash="'+$sh+'",BundleHash="'+$bh+'",MaintenanceHash="'+$mh+'"; } }'
   [IO.File]::WriteAllText("$target\Build.cs",$code)
-  $sources=@("$target\Build.cs","$root\native\Program.cs","$root\native\Install.cs","$root\native\Center.cs","$root\native\Switch.cs","$root\native\Recovery.cs","$root\native\Language.cs")
+  $sources=@("$target\Build.cs","$root\native\Program.cs","$root\native\Install.cs","$root\native\Center.cs","$root\native\Switch.cs","$root\native\Recovery.cs","$root\native\Language.cs","$root\native\Online.cs")
   New-DexGraftNative -OutputPath $outPath -Sources $sources -Icon "$target\icon.ico" -Manifest "$root\native\desktop.manifest" -Bundle $archive -Links "$root\src\shortcuts.ps1"
 }
 Invoke-PtCompiler "$pkg\Launcher.exe" ''

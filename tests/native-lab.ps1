@@ -288,7 +288,12 @@ static partial class App {
  static void Expect(Action a,string code){
   try{a();throw new Exception("EXPECTED_"+code);}catch(Exception e){if(e.Message!=code)throw;checks++;}
  }
- public static int Main(string[] args){try{InitLabRoot();if(args.Length>0)RunChild(args);else RunLab();return 0;}catch(Exception e){Console.Error.WriteLine(e.ToString());return 9;}}
+ public static int Main(string[] args){
+  // Match the launcher's path mode, including nested disposable checkouts.
+  AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
+  AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
+  try{InitLabRoot();if(args.Length>0)RunChild(args);else RunLab();return 0;}catch(Exception e){Console.Error.WriteLine(e.ToString());return 9;}
+ }
  static string Grant="{\"version\":1,\"language\":\"en\",\"history\":false,\"content\":false,\"pricing\":false,\"retention\":\"memory\"}\n";
  static void NativeLanguage(string privacy){
   Check(ReadEnglish(Target)==(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh")&&!File.Exists(privacy),"LANG_NO_WRITE");
@@ -317,6 +322,15 @@ static partial class App {
    string lease=Path.Combine(Recovery,"lifecycle.lock",tx.Holder),swap=Path.Combine(Root,"held");
    string config=Path.Combine(tx.Stage,"current.json"),receipt=Path.Combine(tx.Stage,@"backups\links\state.json");
    var before=Snapshot(Recovery,tx.Holder);var after=Snapshot(tx.Stage,tx.Holder);
+   string retired=Path.Combine(tx.Stage,@".runtime\tasks.json");
+   string required=Path.Combine(tx.Stage,@".runtime\agent-options.json");
+   Check(!File.Exists(retired)&&File.Exists(required),"MIGRATED_SET");
+   File.WriteAllText(retired,"extra");
+   Expect(()=>RecoverSwitch(),"SWITCH_RECOVERY");
+   Check(File.ReadAllText(retired)=="extra","KEEP_EXTRA_PREF");File.Delete(retired);
+   File.Move(required,swap);
+   Expect(()=>RecoverSwitch(),"SWITCH_RECOVERY");
+   Check(File.Exists(swap)&&!File.Exists(required),"KEEP_MISSING_PREF");File.Move(swap,required);
    SimulatedLive=true;Expect(()=>RecoverSwitch(),"MANAGER_BUSY");SimulatedLive=false;
    File.WriteAllText(foreign,"leave");Expect(()=>RecoverSwitch(),"UNEXPECTED_FILES");
    Check(File.ReadAllText(foreign)=="leave","FOREIGN");File.Delete(foreign);
@@ -385,7 +399,7 @@ static partial class App {
    Check(RecoverSwitch()==(down?"down":"up")&&RecoverSwitch()=="none"&&RecoverSwitch()=="none","REPEAT");
    Check(ExistingSetup()==(down?"upgrade":"current")&&PackageFingerprint(Target)==(down?R1Files:CurrentPackage.Value),"DESTINATION");
    Check(Hash(links)==receipt&&Hash(orig)==icons&&!File.Exists(privacy)&&!File.Exists(cache)&&Registration(null)==after,"RESUMED");
-   foreach(string name in Prefs)Check(File.Exists(Path.Combine(Target,".runtime",name)),"RESUMED_PREFS");
+   CheckMigratedSet(Path.Combine(Target,".runtime"),"RESUMED_PREFS");
    Check(Directory.GetFileSystemEntries(Root,"App-*").Length==0,"NO_LEFTOVER");
    Console.WriteLine("PASS "+(down?"downgrade":"upgrade")+" interrupted at both reservations, both moves, registration, commit, partial cleanup, retirement and release. Conflicts preserved; repeated resume safe.");
  }
@@ -513,6 +527,10 @@ static partial class App {
     File.Exists(Path.Combine(menu,"维护与更新.lnk")),"LEGACY_MENU_READY");
   Console.WriteLine("PASS English menu downgrade blocked before preparation; restore and legacy receipts accepted.");
  }
+ static void CheckMigratedSet(string runtime,string label){
+   Check(Prefs.Length==9&&Array.IndexOf(Prefs,"tasks.json")>=0,label+"_SCHEMA");
+   foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name))==(name!="tasks.json"),label+"_"+name);
+ }
  static void NativeSwitch(string orig,string prefs,string privacy){
   string zip=Path.Combine(Root,"R1.zip");
   Check(ExistingSetup()=="current","PIN_CURRENT");
@@ -546,7 +564,7 @@ static partial class App {
   Check((string)MockStore.Entry.GetValue("DisplayName","")==PriorName,"DOWN_KEY");
   Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache),"DOWN_SAFE");
   Check(Hash(links)==receipt&&Hash(orig)==icons,"DOWN_IDENTITY");
-  foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name)),"DOWN_PREF");
+  CheckMigratedSet(runtime,"DOWN_PREF");
   Check(File.ReadAllText(prefs)!=seed&&File.ReadAllText(prefs).Contains("\"enabled\": false"),"DOWN_REBUILT");
   Expect(()=>SwitchInstall(zip),"PREVIEW_CONFLICT");
   string valid=File.ReadAllText(state);File.AppendAllText(state," ");
@@ -572,7 +590,7 @@ static partial class App {
   Check((string)MockStore.Entry.GetValue("DisplayName","")==CurrentName,"UP_KEY");
   Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache),"UP_NO_CONSENT");
   Check(Hash(links)==receipt&&Hash(orig)==icons,"UP_LINKS");
-  foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name)),"UP_PREF");
+  CheckMigratedSet(runtime,"UP_PREF");
   Check(File.ReadAllText(prefs).Contains("\"position\": \"left\""),"UP_REBUILT");
   Check(!Directory.Exists(Recovery)&&Directory.GetDirectories(Root,"App-*").Length==0,"NO_RETIRED");
   Expect(()=>SwitchInstall(null),"PREVIEW_CONFLICT");
@@ -644,6 +662,18 @@ static partial class App {
   // Signed online payloads and retained program backups may be present on
   // uninstall. Never classify unrelated files or user state as a backup.
   string online=Path.Combine(Target,"online");
+  Directory.CreateDirectory(online);
+  string j=Path.Combine(online,"switch.json"),m=Path.Combine(Target,"powertools.json"),p=Path.Combine(Target,"Maintenance.exe");
+  File.WriteAllText(j,"fixture");
+  File.Move(m,m+".test");File.Move(p,p+".test");
+  Check(OnlinePending(Target)&&ExistingSetup()=="online","ONLINE_BEFORE_MISSING_PROGRAM");
+  MockStore.Entry.SetValue("InstallLocation",Root);
+  Expect(()=>ExistingSetup(),"INSTALL_CONFLICT");
+  MockStore.Entry.SetValue("InstallLocation",Target);
+  File.Move(p+".test",p);File.Move(m+".test",m);
+  Check(File.ReadAllText(j)=="fixture","ONLINE_NO_MUTATION");
+  File.Delete(j);
+  Check(!OnlinePending(Target)&&ExistingSetup()=="current","ONLINE_CLEAR");
   string backup=Path.Combine(online,"backup-"+Guid.NewGuid().ToString());
   Directory.CreateDirectory(Path.Combine(backup,@"versions\0.15.0\src"));
   File.WriteAllText(Path.Combine(backup,@"versions\0.15.0\src\runner.mjs"),"fixture");
@@ -717,7 +747,7 @@ exit $LASTEXITCODE
 '@
 [IO.File]::WriteAllText((Join-Path $lab 'lab-links.ps1'),$runner,[Text.UTF8Encoding]::new($true))
 $exe=Join-Path $lab 'Lab.exe'
-& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "/resource:$bundle,bundle" "/out:$exe" /define:SETUP /define:DEXGRAFT_REVIEW /define:SWITCH_LAB @subjects (Join-Path $lab 'Test.cs') (Join-Path $PSScriptRoot 'native-process.cs')
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "/win32manifest:$(Join-Path $PSScriptRoot '..\native\desktop.manifest')" "/resource:$bundle,bundle" "/out:$exe" /define:SETUP /define:DEXGRAFT_REVIEW /define:SWITCH_LAB @subjects (Join-Path $lab 'Test.cs') (Join-Path $PSScriptRoot 'native-process.cs')
 if ($LASTEXITCODE) {throw 'Compilation failed'}
 & $exe
 if ($LASTEXITCODE) {throw "Native lab failed in $lab"}

@@ -366,6 +366,42 @@ test('revocation during a rename retracts only the exact file just published',as
   }
 });
 
+test('hover reads wake the runner, reuse idle summaries and stop at epoch and setting boundaries',
+  {timeout:10000},async t=>{
+  const {run,log,load}=await adapter(t);
+  await fs.appendFile(log,JSON.stringify({type:'turn_context',timestamp:'2025-06-01T00:00:01Z',
+    payload:{model:'fixture-model',effort:'medium'}})+'\n');
+  const {Tail:Reader}=await load('telemetry');
+  const original=Reader.prototype.refresh;
+  let reads=0;
+  t.mock.method(Reader.prototype,'refresh',async function(...args){
+    assert(this.options.metadataOnly);
+    reads++;
+    return original.apply(this,args);
+  });
+  const hover={needSide:true,sideIds:[id],wakeRevision:1};
+  const missing='22222222-2222-4222-8222-222222222222';
+  const states=[hover,hover,{active:false},hover,
+    {...hover,epoch:2},{...hover,epoch:2},{epoch:2,settings:{...defaults,sidebar:false}},
+    {...hover,epoch:2},{...hover,epoch:2},
+    {...hover,epoch:2,sideIds:[missing]},{...hover,epoch:2,sideIds:[missing]}];
+  const reports=[];
+  let pulse;
+  await run(i=>{pulse=i;return states[i];},{
+    // These pulses must finish on the sidebar read, even if the renderer
+    // heartbeat does not fire again. No clock-dependent latency threshold.
+    waitForOverview(){if([0,4,7,9].includes(pulse)) return new Promise(()=>{});return wait(5);},
+    async updateSidebar(rows,settings,epoch,revision){
+      assert.equal(rows.length,1);
+      assert.equal(revision,1);
+      reports.push([pulse,epoch,reads,rows[0].model]);
+      return true;
+    }
+  });
+  assert.deepEqual(reports,[[1,1,1,'fixture-model'],[3,1,1,'fixture-model'],[5,2,2,'fixture-model'],
+    [8,2,3,'fixture-model'],[10,2,3,null]]);
+});
+
 test('a sidebar lookup revoked before opening the log never starts Tail.refresh',async t=>{
   const {sessions}=await setup(t);
   let checks=0,reads=0;

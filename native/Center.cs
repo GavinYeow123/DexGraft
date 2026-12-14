@@ -9,7 +9,41 @@ using System.Windows.Forms;
 using Data=System.Collections.Generic.Dictionary<string,object>;
 namespace Powertools {
 class Center:Form {
- static Color ink=Color.FromArgb(18,23,34),soft=Color.FromArgb(77,88,110),accent=Color.FromArgb(81,70,184),line=Color.FromArgb(213,218,233),paper=Color.FromArgb(245,247,251);
+ Color ink,soft,accent,line,paper,surface,brand,caution,amber,danger,dangerFill,dangerLine,warningLine;
+ bool dark;
+ // Recolor in place on a Windows theme change. Keep edits, focus, disabled
+ // controls and the progress timer intact throughout a running operation.
+ void Palette(bool night){
+   var colors=new Dictionary<Color,Color>();
+   Func<Color,int,int,Color> tone=(old,light,deep)=>{
+     int rgb=night?deep:light;
+     Color next=Color.FromArgb(255,rgb>>16,(rgb>>8)&255,rgb&255);
+     colors[old]=next;return next;
+   };
+   ink=tone(ink,0x121722,0xf1f4fa);
+   soft=tone(soft,0x4d586e,0xbfc9da);
+   accent=tone(accent,0x245bc1,0x3167c9);
+   brand=tone(brand,0x245cc1,0x93bcff);
+   surface=tone(surface,0xffffff,0x171b23);
+   paper=tone(paper,0xf5f7fb,0x202737);
+   line=tone(line,0xd5dae9,0x4b5669);
+   caution=tone(caution,0x713f12,0xfbbf24);
+   amber=tone(amber,0xfff4d5,0x362810);
+   danger=tone(danger,0x962630,0xffa9ad);
+   dangerFill=tone(dangerFill,0xfff3f4,0x391d27);
+   dangerLine=tone(dangerLine,0xe5b5b8,0xa85868);
+   warningLine=tone(warningLine,0xe3cea3,0x8e6e36);
+   dark=night;
+   BackColor=surface;
+   Color value;
+   foreach(Control c in Controls){
+     if(colors.TryGetValue(c.ForeColor,out value))c.ForeColor=value;
+     if(colors.TryGetValue(c.BackColor,out value))c.BackColor=value;
+     var button=c as Button;
+     if(button!=null&&colors.TryGetValue(button.FlatAppearance.BorderColor,out value))button.FlatAppearance.BorderColor=value;
+   }
+   if(IsHandleCreated)App.ThemeTitle(Handle,dark);
+ }
  bool busy,setup,preview,remove;
  string transition;
  Button language;
@@ -68,7 +102,7 @@ class Center:Form {
    return At(new Label{Text=text,Font=F(size,bold),ForeColor=color??ink,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,BackColor=Color.Transparent},x,y,w,h);
  }
  Button B(string name,int x,int y,int w,Action run,bool primary=false,int height=36){
-   var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,Font=F(9.6f,primary),BackColor=primary?accent:Color.White,
+   var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,Font=F(9.6f,primary),BackColor=primary?accent:surface,
      ForeColor=primary?Color.White:ink,UseVisualStyleBackColor=false},x,y,w,height);
    b.TabIndex=inputs.Count;
    b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?accent:line;b.Click+=delegate{if(!busy&&!preview)try{run();}catch(Exception e){App.Error(e);}};
@@ -84,7 +118,7 @@ class Center:Form {
    transition=mode;
    AutoScaleMode=AutoScaleMode.None;
    Font=F(10,false);
-   BackColor=Color.White;ClientSize=new Size(D(704),D(562));FormBorderStyle=FormBorderStyle.FixedSingle;
+   Palette(App.DarkTheme());ClientSize=new Size(D(704),D(562));FormBorderStyle=FormBorderStyle.FixedSingle;
    StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;Icon=appIcon=Icon.ExtractAssociatedIcon(App.Me);
    DrawView();
    timer.Interval=420;timer.Tick+=delegate{progress.Text=status+new string('·',++dots%4);};
@@ -113,6 +147,7 @@ class Center:Form {
    using(var g=CreateGraphics())return g.DpiX;
  }
  protected override void OnLoad(EventArgs e){
+   App.ThemeTitle(Handle,dark);
    if(TopLevel)FitWindow(WindowDpi(),Screen.FromHandle(Handle).WorkingArea,null);
    base.OnLoad(e);
  }
@@ -122,6 +157,10 @@ class Center:Form {
    base.OnResizeEnd(e);
  }
  protected override void WndProc(ref Message m){
+   if((m.Msg==0x001a||m.Msg==0x031a)&&IsHandleCreated){
+     bool night=App.DarkTheme();
+     if(night!=dark)Palette(night);
+   }
    const int WM_DPICHANGED=0x02E0;
    if(m.Msg==WM_DPICHANGED&&TopLevel&&!changingDpi&&m.LParam!=IntPtr.Zero){
      var r=m.LParam;
@@ -171,14 +210,12 @@ class Center:Form {
      App.English=!App.English;
      ClearView();
      DrawView();
-     if(!setup&&report.Count>0)ShowState(report);
+     if(!setup&&transition==""&&report.Count>0)ShowState(report);
      if(reuse!=null&&!reuse.IsDisposed){reuse.Checked=used;login.Checked=auto;}
      if(import!=null&&!import.IsDisposed){import.Checked=migrate;start.Checked=launch;old.Text=path;ShowOptions(expanded);}
      language.Focus();
    }finally{ResumeLayout(true);}
  }
- static readonly Color caution=Color.FromArgb(113,63,18),amber=Color.FromArgb(255,244,213);
- static readonly Color danger=Color.FromArgb(150,38,48);
  Data completed;
  bool installed { get {return completed!=null;} }
  bool launchRequested;
@@ -195,7 +232,7 @@ class Center:Form {
    var brandImage=Icon.ToBitmap();
    var mark=At(new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,TabStop=false},30,13,28,28);
    mark.Disposed+=delegate{brandImage.Dispose();};
-   L("DexGraft",63,11,98,31,12,true,accent);
+   L("DexGraft",63,11,98,31,12,true,brand);
    language=B(App.T("English","简体中文"),569,11,105,SwitchLanguage,false,30);
    language.AccessibleName=App.T("切换至 English (Ctrl+L)","Switch to 简体中文 (Ctrl+L)");
    L("Windows x64   ·   "+App.Revision,165,13,389,27,9,false,soft).TextAlign=ContentAlignment.MiddleRight;
@@ -204,6 +241,7 @@ class Center:Form {
    Warning(App.T("安装程序无 Windows 签名。默认向 GitHub 检查更新，下载后验证发布签名。",
            "No Windows signature. Checks GitHub by default and verifies signed updates."),105,24);
    progress=L("",30,500,644,43,9.5f,false,soft);progress.AccessibleRole=AccessibleRole.StatusBar;progress.AutoEllipsis=true;
+   if(transition=="online"){OnlineView();return;}
 #if SETUP && DEXGRAFT_REVIEW
    if(transition!=""){SwitchView();return;}
 #endif
@@ -224,6 +262,28 @@ class Center:Form {
    try{finish(result);}catch(Exception e){App.Error(e);}
  }
  bool Ask(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+ void OnlineView(){
+   headline.Text=App.T("在线更新中断","Online update interrupted");
+   info.Text=App.T("已暂停启动与其他维护操作，以保护你的文件。","Startup and other maintenance actions are paused to protect your files.");
+   Warning(App.T("请等任务完成，从托盘完全退出 Codex，并关闭其他维护窗口。",
+     "Finish your work, quit Codex from the tray and close other maintenance windows."),149,46);
+   L(App.T("核验并恢复原程序","Verify and restore the previous program"),30,214,644,30,11,true);
+   L(App.T("DexGraft 会核对两套程序文件和更新记录，恢复本次切换前的版本。\n保留现有设置、历史、快捷方式及更新安排，不会启动或关闭客户端。",
+     "DexGraft verifies both file sets and restores the program from before the switch.\nSettings, history, shortcuts and queued updates stay intact. The app stays closed."),30,252,644,66,9.5f).TextAlign=ContentAlignment.TopLeft;
+   Rule(328);
+   L(App.T("如果无法完成核验","If verification fails"),30,345,644,30,11,true,caution);
+   L(App.T("请保留程序目录、备份、锁和更新记录。不要合并、删除或覆盖安装。\n已排期的更新可能在下次完全启动时重试。",
+     "Keep all folders, backups, locks and update records. Do not merge or reinstall.\nA queued update may be retried at the next full start."),30,380,644,70,9.5f).TextAlign=ContentAlignment.TopLeft;
+   B(App.T("取消","Cancel"),30,458,110,Close);
+   B(App.T("恢复中断的更新","Recover interrupted update"),401,458,273,delegate{
+     if(!Ask(App.T("确认核验文件并恢复本次切换前的程序？","Verify files and restore the program from before this switch?")))return;
+     Run(App.T("正在核验并恢复程序，请勿关闭窗口","Checking and restoring files. Keep this window open."),App.RecoverOnline,d=>{
+       MessageBox.Show(this,App.T("已恢复切换前的程序。客户端未启动。","Previous program restored. The app remains closed."),Text);
+       Close();
+     });
+   },true);
+   progress.Text=App.T("只处理本次中断的在线更新。","Only the interrupted online update will be recovered.");
+ }
 #if SETUP && DEXGRAFT_REVIEW
  void RecoveryView(){
    headline.Text=App.T("继续中断的版本切换","Resume an interrupted switch");
@@ -232,13 +292,13 @@ class Center:Form {
    L(App.T("安装器会核对本批记录、两个目录、登记、运行锁和快捷方式。\n一致时继续上次选择的切换，或完成已回退操作的清理。不会启动客户端。",
      "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
-   L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,accent);
+   L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,caution);
    L(App.T("切换保留普通偏好和入口。从 Beta 升级保留已有隐私设置、更新选项和有效概览缓存。\n回退会重置隐私设置、缓存及更新选项，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
      "Preferences and shortcuts stay. Beta upgrades also keep privacy and update\nsettings and eligible overview caches. Downgrades reset those and enable safe\nmode. If verification fails, keep all folders, records and locks intact.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
-     if(!Ask(App.T("按原记录继续切换或清理？R1 没有新版隐私控制，解除安全模式前请核对读取和联网范围。",
-                   "Resume the recorded switch or cleanup? R1 lacks the new privacy controls. Review access and network use before leaving safe mode.")))return;
+     if(!Ask(App.T("按原记录继续切换或清理？若涉及回退，请在解除安全模式前核对数据访问范围。",
+                   "Resume the recorded switch or cleanup? After a downgrade, review data access before leaving safe mode.")))return;
      Run(App.T("正在核验安装和切换记录","Checking installation and switch record"),
        ()=>new Data{{"result",App.RecoverSwitch()}},d=>{
          string outcome=d.Get("result");
@@ -266,7 +326,7 @@ class Center:Form {
    L(App.T("校验并重建普通偏好，保留原有快捷方式和备份。不会自动启动客户端。\n安装目录、快捷方式所有权和卸载入口保持不变。",
            "General preferences are validated and rebuilt. Shortcuts and backups stay in place.\nThe app stays closed. The installation and uninstall paths stay the same."),30,178,644,54,9.5f,false,ink);
    Rule(250);
-   L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,accent);
+   L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,brand);
    L(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
                 "Downgrades reset privacy, caches and update options, and start in safe mode."):
      transition=="upgrade"?App.T("R1 没有独立的隐私设置。升级会重置缓存和软件更新选项。",
@@ -320,7 +380,7 @@ class Center:Form {
      if(import.Checked&&!scanned&&old.Text==""){scanned=true;Detect();}
      else progress.Text="";
    };
-   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.FixedSingle,BackColor=paper},30,245,527,30);
+   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.FixedSingle,BackColor=paper,ForeColor=ink},30,245,527,30);
    inputs.Add(old);
    var browse=B(App.T("选择旧目录","Browse"),566,239,108,delegate{
      using(var box=new FolderBrowserDialog{Description=App.T("请选择包含 .runtime 的旧版 Codex Powertools 文件夹","Choose the old Codex Powertools folder containing .runtime"),ShowNewFolderButton=false}){
@@ -330,7 +390,7 @@ class Center:Form {
    setupOptions=new Control[]{reuse,login,start,import,old,browse};
    ShowOptions(expanded);
    Rule(301);
-   L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,accent);
+   L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,brand);
    L(App.T("默认读取本机日志，可能包含正文及多个账号的记录。概览缓存保留 7 天，按需联网\n更新单价和汇率。可在「隐私与数据」中关闭，详见 PRIVACY.md。",
            "Local logs may include chats across accounts. Defaults include a 7-day overview cache\nand online price and rate updates on demand. See Privacy & data and PRIVACY.md."),30,338,644,49,9.5f);
    Warning(App.T("增强启动会开放本机调试端口（CDP），同机程序可能读取或控制页面。请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。",
@@ -438,14 +498,15 @@ class Center:Form {
    del=B(App.T("卸载与恢复","Uninstall"),507,416,167,Uninstall);
    foreach(var b in new[]{guard,undo,del}){
      b.ForeColor=b==del?danger:caution;
-     b.BackColor=b==del?Color.FromArgb(255,243,244):Color.White;
-     b.FlatAppearance.BorderColor=b==del?Color.FromArgb(229,181,184):Color.FromArgb(227,206,163);
+     b.BackColor=b==del?dangerFill:surface;
+     b.FlatAppearance.BorderColor=b==del?dangerLine:warningLine;
    }
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
    if(preview)ShowState(new Data{{"current","1.0.0-beta.5"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
+     if(App.OnlinePending(App.Here))return new Data{{"onlineRecovery",true}};
      var d=App.Call(App.Here,"diagnose");
      // Diagnostic fields represent adapter directories. Use only the product
      // status for version prompts, including when recovery is unavailable.
@@ -458,9 +519,15 @@ class Center:Form {
        }catch{d["productUnavailable"]=true;}
      }
      return d;
-   },d=>{ShowState(d);if(deleting)Uninstall();});
+   },d=>{ShowState(d);if(deleting&&!d.Yes("onlineRecovery"))Uninstall();});
  }
  void ShowState(Data d){
+   if(d.Yes("onlineRecovery")){
+#if !SETUP
+     App.OpenOnlineCenter();Close();
+#endif
+     return;
+   }
    report=d;reuse.Checked=d.Yes("reuse");login.Checked=d.Yes("login");
    stats[0].Text=d.Yes("capable")?d.Get("hostVersion"):App.T("未确认兼容","Unverified");
    stats[1].Text=d.Get("lockError")!=""?App.T("运行锁异常","Check locks"):d.Yes("connected")?App.T("已验证连接","Verified"):d.Yes("safe")?App.T("安全模式","Safe mode"):d.Yes("stale")?App.T("有残留运行锁","Stale lock"):d.Yes("running")?App.T("未确认挂载","Unconfirmed"):App.T("未运行","Stopped");

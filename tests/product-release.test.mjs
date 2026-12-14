@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
+import {readdirSync,statSync} from 'node:fs';
 import fs,{mkdtemp,mkdir,cp,writeFile,readFile,readdir,rm,link,unlink,appendFile} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -235,16 +236,20 @@ test('a slow full download streams past the idle deadline, restarts at the heade
  };
  const result=await perform({runtime,source,action:'download',onProgress:({received})=>{
    progress.push(received);
-   if(received>0&&received<bytes)seen.push(readdir(dir).then(async names=>
-     [names.length,names[0].endsWith('.pkg.tmp'),(await fs.stat(join(dir,names[0]))).size]));
+   if(received>0&&received<bytes){
+     // Observe this exact write before the next chunk or final rename. The
+     // downloader tolerates listener exceptions, so count every sample below.
+     const names=readdirSync(dir);
+     seen.push([names.length,names[0].endsWith('.pkg.tmp'),statSync(join(dir,names[0])).size]);
+   }
  }});
  assert.equal(result.status,'downloaded',result.error);
  assert.equal(attempts,2);
  assert.equal(progress[0],0);assert.equal(progress.at(-1),bytes);
  assert(progress.every((v,i)=>!i||progress[i-1]<v));
  assert(seen.length>=2);
- const sizes=await Promise.all(seen);
- for(const [n,temp,size] of sizes)assert(n===1&&temp&&size>raw.length+68&&size<raw.length+68+bytes);
+ assert.equal(seen.length,progress.length-2);
+ for(const [n,temp,size] of seen)assert(n===1&&temp&&size>raw.length+68&&size<raw.length+68+bytes);
  const {bundle}=await readState(home);
  assert.deepEqual(await readdir(dir),[bundle.id+'.pkg']);
  await readPayload(home,bundle,publicKey,async({zip})=>assert.deepEqual(await zip.read(chunk.length),chunk));

@@ -32,6 +32,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     for (const [tab,control,action] of [['common','[name=enabled]'],['config',null,'.transfer .import'],
       ['updates','.pt-release-autoCheck','.pt-release-check'],['privacy','.dg-p-content','.dg-p-apply']]) {
       await click('[data-module='+tab+']');
+      if(tab==='privacy') {
+        assert(await page(q(action)+'.disabled'));
+        await click('.dg-p-pricing'); // Enable the save action without changing the sampled content switch.
+        assert(await visible('.dg-p-discard'));
+      }
       if(tab==='updates'){
         const {release}=await w.pulse();
         assert(await page(q(action)+'.disabled'));
@@ -56,6 +61,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         hover.push(await page('getComputedStyle('+q(action)+').backgroundColor'));
       }
     }
+    await click('.dg-p-discard');
+    assert(await page(q('.dg-p-pricing')+'.checked'));
+    assert(!await visible('.dg-draft'));
     const primary=styles['.transfer .import'].slice(0,2);
     for (const [selector,[bg,fg,width,height,checked,disabled]] of Object.entries(styles)){
       assert(!disabled,selector);
@@ -123,6 +131,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     }
     await click('[data-module=privacy]');
     assert(await visible('.dg-p-apply'));
+    assert(await page(q('.dg-p-apply')+'.disabled'));
+    assert.match(await page(q('.dg-p-result')+'.innerText'),/已生效/);
+    assert(!await visible('.dg-p-discard'));
+    assert(await page(q('.dg-privacy')+'.offsetWidth==='+q('.dg-privacy')+'.parentElement.clientWidth - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineStart) - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineEnd)'));
+    for(const name of ['paceAlert','quotaHistory'])
+      assert(await page(q('#pt-help-'+name)+'.textContent.length>10'));
     assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
     assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
     for(const name of ['content','history','pricing'])
@@ -163,6 +177,20 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.dg-p-content')+'.checked'),false);
     await click('.dg-p-content');
     assert(!await visible('.dg-draft'));
+    await click('.dg-p-history');
+    await change('.dg-language','End',35);
+    assert(await visible('[data-module=privacy].dg-unsaved'));
+    assert.match(await page(q('.dg-draft')+'.innerText'),/Unsaved/);
+    await page(q('.dg-p-discard')+'.click()');
+    assert(await visible('.dg-draft'));
+    await click('.dg-p-discard');
+    assert(!await visible('[data-module=privacy].dg-unsaved'));
+    assert.equal(await page(q('.dg-language')+'.value'),'zh-CN');
+    assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
+    assert(await page(q('.dg-p-history')+'.checked'));
+    assert(await page(q('.dg-p-apply')+'.disabled'));
+    assert.equal((await w.pulse()).privacy,null);
+    ok('privacy draft marker, trusted discard, full-width panel and setting hints');
     const search=async text=>{
       await click('.pt-search input');
       await page(q('.pt-search input')+'.select()');

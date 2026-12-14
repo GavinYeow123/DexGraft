@@ -104,6 +104,59 @@ test('background rows isolate mismatches and reload after append, replacement or
   assert.deepEqual(reader.poll([]), []);
 });
 
+test('hover retains only twelve summaries, with an absolute 60s expiry and explicit revocation', async t => {
+  const {reader, write, advance} = await fixture(t);
+  const ids = Array.from({length:13}, (_, i) => thread(i + 1));
+  for (const [i,id] of ids.entries()) {
+    await write(id, history(id, i));
+    assert.deepEqual(reader.poll([id]), []);
+    await reader.pending(id);
+    assert.equal(reader.poll([id])[0]?.model, 'fixture-' + i);
+    reader.idle();
+  }
+  // Reselecting a recent row does not start another file read or renew its TTL.
+  advance(59_999);
+  assert.equal(reader.poll([B])[0]?.model, 'fixture-1');
+  assert.equal(reader.pending(B), null);
+  reader.idle();
+  assert.deepEqual(reader.poll([A]), [], 'oldest entry was evicted');
+  const old = reader.pending(A);
+  reader.idle();
+  await old;
+  advance(1);
+  assert.deepEqual(reader.poll([B]), [], 'absolute deadline reached');
+  await reader.pending(B);
+  reader.idle();
+  assert.equal(reader.poll([B])[0]?.model, 'fixture-1');
+  reader.idle();
+  reader.clear();
+  assert.deepEqual(reader.poll([B]), [], 'clear also retires idle summaries');
+  await reader.pending(B);
+});
+
+test('leaving mid-read aborts the tail and never populates the hover cache', async t => {
+  const {reader, write} = await fixture(t);
+  await write(A, history(A, 19));
+  const original = Tail.prototype.refresh;
+  const {promise,resolve} = Promise.withResolvers();
+  let signal;
+  t.mock.method(Tail.prototype, 'refresh', async function (...args) {
+    signal = args[2];
+    await promise;
+    return original.call(this, args[0]);
+  });
+  reader.poll([A]);
+  const pending = reader.pending(A);
+  await until(() => !!signal);
+  reader.idle();
+  assert(signal.aborted);
+  resolve();
+  await pending;
+  assert.deepEqual(reader.poll([A]), []);
+  await reader.pending(A);
+  assert.equal(reader.poll([A])[0]?.model, 'fixture-19');
+});
+
 test('a large history catches up incrementally and skips repeated scans', async t => {
   const {reader, write, advance} = await fixture(t);
   const padding = line('response_item', {type:'message', text:'x'.repeat(600 * 1024)});

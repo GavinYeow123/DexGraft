@@ -435,6 +435,20 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       continue;
     }
     const settings=effectiveSettings(checkedSettings(p.settings),privacy);
+    const current=p.generation+'/'+p.epoch;
+    const allowChildren=privacy.history && settings.enabled && settings.includeAgents && settings.usage && p.active;
+    const summary=p.speedChildren===true;
+    const ticket=allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
+      (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
+    if (children && (!ticket || children.ticket!==ticket || children.summary!==summary ||
+        binding!==current || p.id!==selected)) clearChildren();
+    const sideEnabled=settings.enabled && privacy.history && settings.sidebar && settings.sidebarModel &&
+      p.mounted && p.kind==='composer' &&
+      !p.overviewHidden && !p.action && !p.privacy;
+    const readSide=sideEnabled && p.active && Array.isArray(p.sideIds) && p.sideIds.length===1 &&
+      typeof p.sideIds[0]==='string' && uuid.test(p.sideIds[0]);
+    if (!sideEnabled || binding!==current) sidebar.clear();
+    else if (!readSide) sidebar.idle();
     // Stop the old scan before waiting on permission I/O or a settings
     // receipt. A malformed or replayed ticket must not strand a live job.
     let nextChoice;
@@ -498,7 +512,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const sentRelease=privacy.reviewed && await releases.step(widget,p);
     if ((dirty || sentRelease) && !await validateGrants()) continue;
     const active=settings.enabled && p.active;
-    const current=p.generation+'/'+p.epoch;
     const scan=Number.isSafeInteger(p.overview?.scan) && p.overview.scan>0?p.overview.scan:p.overview?.ticket;
     const req=active && !p.overviewHidden && settings.localStats &&
       (p.overview?.scope==='thread' || privacy.history && p.overview?.scope==='device') &&
@@ -553,11 +566,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const details=privacy.content && settings.context && settings.usage;
-    const childRefs=privacy.history && !details && (settings.context || settings.speed) && settings.usage;
-    const summary=p.speedChildren===true;
-    const eligible=settings.usage && (summary?settings.speed:settings.context);
-    const ticket=privacy.history && eligible && id && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
-    if (!ticket || children?.ticket!==ticket || children.summary!==summary) clearChildren();
+    const childRefs=allowChildren && (settings.context || settings.speed);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
@@ -615,28 +624,37 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // The page can signal visibility, never which files to read. A background
       // pass is scoped to this opening and this ledger, including log rotation.
       if (children && children.ledger!==tail?.ledger) clearChildren();
-      if (privacy.history && snapshot && settings.speed && settings.usage && tail.ledger.childRefs?.size)
+      if (childRefs && snapshot && settings.speed && tail.ledger.childRefs?.size)
         snapshot.childCount=tail.ledger.childRefs.size;
+      if (ticket && snapshot && !summary && !tail.ledger.childRefs?.size && (snapshot.composition?.agents || p.agentWindows)) {
+        snapshot.children={rows:[],omitted:0};
+        snapshot.childTicket=ticket;
+      }
       if (ticket && snapshot && tail.ledger.childRefs?.size) {
-        // A changed set of references or price book invalidates every sum.
-        // Compare only the bounded selection and count; no IDs cross the bridge.
+        // The reader owns the per-child offsets and projections. A status
+        // change or repricing must not invalidate unrelated child ledgers.
         const refs=[...tail.ledger.childRefs.values()];
-        const version=JSON.stringify([refs.length,refs.slice(-12),priceRevision]);
-        if (children && children.version!==version) clearChildren();
         if (!children) {
           const stop=new AbortController();
           const reader=new ChildReader({parentId:id,directory:sessionDirectory,speed:settings.speed,summary,
             signal:AbortSignal.any([stop.signal,signal]),permit:()=>privacy.history && permits(privacy)});
-          children={reader,stop,ticket,summary,version,ledger:tail.ledger,busy:null,result:null};
+          children={reader,stop,ticket,summary,ledger:tail.ledger,busy:null,result:null};
         }
         const state=children;
         if (!state.busy) {
-          state.busy=state.reader.refresh(refs,settings.localStats?book:null).then(result=>{state.result=result;},
-            ()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
+          const revision=priceRevision;
+          state.busy=state.reader.refresh(refs,settings.localStats?book:null).then(result=>{
+            if (children===state && !state.stop.signal.aborted) {
+              state.result=result;
+              state.revision=revision;
+            }
+          },()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
         }
         if (!state.result) firstChildren=state.busy;
         if (summary) snapshot.speedChildren=true;
         snapshot.children=state.result || {rows:[],omitted:0,pending:true};
+        if (state.result && state.revision!==priceRevision)
+          snapshot.children={...state.result,rows:state.result.rows.map(r=>({...r,usd:null}))};
         snapshot.childTicket=ticket;
       }
       // The live ledger owns the selected thread, even if it is itself a
@@ -692,7 +710,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         snapshot.modelCache?.settings.length || snapshot.windows?.length));
     }
     if (stopRequested()) return;
-    const readSide=active && settings.sidebar && settings.sidebarModel && Array.isArray(p.sideIds) && p.sideIds.length===1;
     // A renderer round trip can outlive the primary read's grant.
     if ((!id || sentPrimary) && (req || readSide || p.quotaRequest) && !await validateGrants()) continue;
     if (!req) {lastOverview='';lastAnalysis=undefined;}
@@ -727,23 +744,27 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       }
     }
     const pendingScan=job?.pending;
-    // Outside the overview, only the requested sidebar row is eligible.
+    // Only the requested row can cross the bridge. A missing model on a
+    // completed read is distinct from an outstanding read or partial chunk.
+    let pendingSide;
     if (readSide) {
       if (sentOverview && !await validateGrants()) continue;
-      const rows=sidebar.poll(p.sideIds,id,snapshot);
+      const key=p.sideIds[0].toLowerCase();
+      const rows=sidebar.poll([key],id,snapshot);
+      pendingSide=sidebar.pending(key);
+      if (!rows.length && !pendingSide && !(key===id && tail && !tail.caughtUp))
+        rows.push({id:key,model:null,effort:null,modelAt:null});
       const nextRows=JSON.stringify(rows);
-      if ((lastRows!==nextRows || p.needSide) && await widget.updateSidebar(rows,settings,p.epoch)) lastRows=nextRows;
-    } else {
-      sidebar.clear();
-      lastRows='';
-    }
+      if (rows.length && (lastRows!==nextRows || p.needSide) &&
+          await widget.updateSidebar(rows,settings,p.epoch,p.wakeRevision)) lastRows=nextRows;
+    } else lastRows='';
     await grants.close();
     const next=JSON.stringify(report);
     if (lastReport!==next) { await save(report); lastReport=next; }
     // Yield between large chunks without waiting a full idle poll each time.
     const timeout=tail && !tail.caughtUp ? 100 : 900;
-    const idle=widget.waitForOverview?.(p.overview,timeout)??delay(timeout);
-    await (pendingScan || firstChildren || quotaJob?Promise.race([idle,pendingScan,firstChildren,quotaJob].filter(Boolean)):idle);
+    const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
+    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {

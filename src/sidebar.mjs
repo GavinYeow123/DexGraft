@@ -6,6 +6,8 @@ const maxHistoryKeys = 8192;
 const readBudget = 512 * 1024;
 const refreshMs = 5_000;
 const retryMs = 30_000;
+const cacheMs = 60_000;
+const maxCached = 12;
 
 function localId(value) {
   return typeof value === 'string' && uuid.test(value) ? value.toLowerCase() : null;
@@ -16,20 +18,21 @@ function sidebarRow(id, snapshot) {
   if (!snapshot) return null;
   const { model, effort, state, stateAt } = snapshot;
   if (!model && !state) return null;
-  return {
+  return Object.freeze({
     id,
     model: model ?? null,
     modelAt: snapshot.modelAt ?? null,
     effort: effort ?? null,
     state: state ?? null,
     stateAt: stateAt ?? null
-  };
+  });
 }
 
 export class SidebarReader {
   #entries = new Map();
+  #recent = new Map();
   #queue = [];
-  #running = 0;
+  #running = new Set();
 
   constructor({root, now = () => performance.now(),permit} = {}) {
     this.root = root;
@@ -41,6 +44,37 @@ export class SidebarReader {
     this.#queue.length = 0;
     for (const entry of this.#entries.values()) entry.controller.abort();
     this.#entries.clear();
+    this.#recent.clear();
+  }
+
+  // Idle pulses drop all readers (including paths and deduplication keys).
+  // Only completed metadata may survive a hover change. Moving the mouse
+  // never extends its original deadline, even on a cache hit.
+  #retire(visible, selected, now) {
+    this.#queue.length = 0;
+    for (const [id, item] of this.#recent) {
+      if (id === selected || item.until <= now) this.#recent.delete(id);
+    }
+    for (const [id, entry] of this.#entries) {
+      if (id !== selected && visible?.has(id)) continue;
+      entry.controller.abort();
+      this.#entries.delete(id);
+      if (id === selected || !entry.row || entry.until <= now) continue;
+      this.#recent.set(id, {row:entry.row, until:entry.until});
+      if (this.#recent.size > maxCached) this.#recent.delete(this.#recent.keys().next().value);
+    }
+  }
+
+  idle() {
+    this.#retire(null, null, this.now());
+  }
+
+  // The runner reads at most one row. Let its first chunk wake the heartbeat,
+  // including a terminal miss, without spinning when the row is already fresh.
+  pending(id) {
+    const entry = this.#entries.get(localId(id));
+    if (!entry) return null;
+    return entry.busy || (this.#queue.includes(entry) ? Promise.race(this.#running) : null);
   }
 
   // Each pulse permits one bounded read per due row. Nothing runs on a timer.
@@ -53,15 +87,8 @@ export class SidebarReader {
       }
     }
     const selected = localId(selectedId);
-    this.#queue.length = 0;
-    for (const [id, entry] of this.#entries) {
-      if (!visible.has(id) || id === selected) {
-        entry.controller.abort();
-        this.#entries.delete(id);
-      }
-    }
-
     const now = this.now();
+    this.#retire(visible, selected, now);
     const rows = [];
     for (const id of visible) {
       if (id === selected) {
@@ -71,9 +98,13 @@ export class SidebarReader {
       }
       let entry = this.#entries.get(id);
       if (!entry) {
-        entry = {id, controller:new AbortController(), due:0, busy:false, tail:null, row:null};
+        const cached = this.#recent.get(id);
+        this.#recent.delete(id);
+        entry = {id, controller:new AbortController(), due:cached ? Math.min(now + refreshMs, cached.until) : 0,
+          busy:null, tail:null, row:cached?.row ?? null, until:cached?.until ?? 0};
         this.#entries.set(id, entry);
       }
+      if (entry.until <= now) entry.row = null;
       if (!entry.busy && entry.due <= now) this.#queue.push(entry);
       if (entry.row) rows.push(entry.row);
     }
@@ -82,15 +113,14 @@ export class SidebarReader {
   }
 
   #pump() {
-    while (this.#running < maxConcurrent && this.#queue.length) {
+    while (this.#running.size < maxConcurrent && this.#queue.length) {
       const entry = this.#queue.shift();
-      entry.busy = true;
-      this.#running++;
-      this.#refresh(entry).finally(() => {
-        entry.busy = false;
-        this.#running--;
+      entry.busy = this.#refresh(entry).finally(() => {
+        this.#running.delete(entry.busy);
+        entry.busy = null;
         this.#pump();
       });
+      this.#running.add(entry.busy);
     }
   }
 
@@ -121,6 +151,7 @@ export class SidebarReader {
         return;
       }
       entry.row = sidebarRow(id, snapshot);
+      entry.until = this.now() + cacheMs;
       entry.due = entry.tail.caughtUp ? this.now() + refreshMs : 0;
     } catch {
       // Identity mismatches and IO errors invalidate this one view immediately.

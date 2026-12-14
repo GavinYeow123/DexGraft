@@ -13,7 +13,11 @@ function priceCoverage(c) {
 function createCenter() {
   const extended=options.overviewRanges===true;
   const startSource=()=>policy.history?'device':'thread';
-  const agents=typeof createAgentOverview==='function'?createAgentOverview(load):null;
+  const agents=typeof createAgentOverview==='function'?createAgentOverview(load,()=>{
+    if (!policy.history || !prefs.includeAgents || !prefs.localStats || !id || kind!=='composer') return;
+    switchTo('stats',true);
+    localUI.openAgents();
+  }):null;
   let page='', origin='', previous='overview', source=startSource(), serial=0, requested=0, scan=0, report, binding=-1;
   const preferred=()=>extended && options.choices.overviewPeriod?.includes(prefs.overviewPeriod)?prefs.overviewPeriod:'7';
   let model='',effort='',metric='total',period=preferred(),from='',to='',draft=[];
@@ -818,6 +822,7 @@ function createCenter() {
       model=effort='';drill=undefined;homeScroll=tariffScroll=0;
       switchTo('home',true);
     },
+    notify:()=>wake?.(true),
     forget,paused,currency,icon,openModelCache,
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     dispose(){exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};

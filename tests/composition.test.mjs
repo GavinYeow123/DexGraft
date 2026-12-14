@@ -119,7 +119,7 @@ test('child activity and content histograms stay out of secondary and disabled l
 });
 
 test('bridge caps child rows, checks totals, strips non-display fields and gates child pricing and speed',async()=>{
-  const w=new IsolatedWidget(null);
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
   let projected;
   w.evaluate=async expression=>{
     const args=expression.match(/update\((.*)\)$/s)[1];

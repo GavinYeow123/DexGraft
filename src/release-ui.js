@@ -8,6 +8,7 @@ function createReleaseUI(body) {
   element(identity,'strong',null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
   const status=element(identity,'span','pt-release-status');
   status.setAttribute('role','status');
+  let timer,expired=false,rendered,failed,attemptedVersion;
   const actions=new Map();
   const controls=new Map();
   const policy=[
@@ -41,6 +42,18 @@ function createReleaseUI(body) {
   const kind=field(versions,'kind',tr('更新方式'));
   const message=element(box,'div','pt-release-message');
   message.setAttribute('role','status');
+  const retry=button(box,'retry',tr('重试'),()=>{
+    // Only repeat a read, an explicit setting, or an action on the original version.
+    // A failed installation or rollback must be confirmed again.
+    const key=failed?.action;
+    if (controls.has(key) && !controls.get(key).disabled) return send(key,failed.value);
+    if (['download','ignore','later'].includes(key) && failed.version===info.latest &&
+        !actions.get(key).hidden) return send(key);
+    if (key==='check' || !failed) return send('check');
+    if (['install','rollback'].includes(key) && !info.pending && target(key)===failed.version && failed.version)
+      return requestConfirm(key);
+    send('status');
+  });
   const progress=element(box,'progress','pt-release-progress');
   progress.setAttribute('aria-label',tr('更新包下载进度'));
   const stamps=element(box,'div','pt-release-stamp');
@@ -52,13 +65,15 @@ function createReleaseUI(body) {
   const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
   const confirmation=element(box,'div','pt-release-confirmation');
   const prompt=element(confirmation,'p');
+  const countdown=element(confirmation,'span','pt-release-countdown');
   const confirm=button(confirmation,'yes',tr('确认'),()=>{
-    if (!ask || ask.to!==target(ask.action) || !ask.to || ask.expires<Date.now()) {cancel();paint();return;}
+    if (!ask || ask.to!==target(ask.action) || !ask.to) {cancel();paint();return;}
+    if (ask.expires<=Date.now()) return tick();
     const {action}=ask;
     cancel();
     send(action);
   });
-  button(confirmation,'no',tr('取消'),()=>{cancel();paint();});
+  button(confirmation,'no',tr('取消'),dismiss);
   const notes=element(box,'details','pt-release-notes');
   const summary=element(notes,'summary',null,tr('更新日志'));
   const description=element(notes,'div');
@@ -80,6 +95,8 @@ function createReleaseUI(body) {
       control.setAttribute('role','switch');
     }
     describeOption(control,'release-'+key,caption);
+    // Cancel synthetic label activation before the browser emits a trusted change.
+    label.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
     control.onchange=e=>{
       if (!e.isTrusted || !visible() || !control.checkVisibility() || control.disabled) return paint();
       if (select && !['stable','beta'].includes(control.value)) return paint();
@@ -99,11 +116,37 @@ function createReleaseUI(body) {
   receipt.setAttribute('role','status');
   element(box,'div','pt-release-foot',tr('DexGraft 会从 GitHub 获取更新，校验签名和文件完整性。更新选项单独保存在本机，不包含在偏好导出中。'));
   const target=action=>action==='rollback'?info.previous:info.downloaded;
-  function cancel() {ask=null;confirmation.hidden=true;}
+  function cancel() {
+    clearTimeout(timer);
+    ask=null;
+    confirmation.hidden=true;
+  }
+  function dismiss(e) {
+    if(!ask || (e && (!e.isTrusted || !visible()))) return false;
+    const source=actions.get(ask.action);
+    cancel();
+    paint();
+    source.focus({preventScroll:true});
+    return true;
+  }
+  function tick() {
+    if (!ask) return;
+    const ms=ask.expires-Date.now();
+    if (ms<=0) {
+      expired=true;
+      if (confirmation.contains(root.activeElement)) dismiss();
+      else {cancel();paint();}
+      return;
+    }
+    countdown.textContent=tr`剩余 ${Math.ceil(ms/1000)} 秒`;
+    timer=setTimeout(tick,Math.min(1000,ms));
+  }
   function requestConfirm(action) {
     const to=target(action);
-    if (!to || info.busy || pending) return;
+    if (!to || info.busy || pending || info.pending || ask) return;
+    expired=false;
     ask={action,to,expires:Date.now()+60_000};
+    tick();
     const restore=action==='rollback';
     prompt.textContent=tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
@@ -115,6 +158,8 @@ function createReleaseUI(body) {
     if (info.busy || pending || !visible()) return;
     cancel();
     receipt.hidden=true;
+    expired=false;
+    attemptedVersion=['install','rollback'].includes(action)?target(action):info.latest;
     pending={action,value,ticket:++serial,basis};
     paint();
   }
@@ -128,10 +173,28 @@ function createReleaseUI(body) {
     if (/NOT_MANAGED|UNMANAGED/.test(code)) return tr('当前从源码启动，请使用安装版或便携版更新。');
     return tr('无法完成操作。请重试，或在维护工具中检查。');
   }
+  function renderNotes(raw) {
+    if (raw===rendered) return;
+    rendered=raw;
+    description.replaceChildren();
+    let list;
+    for (const row of raw.split(/\r?\n/)) {
+      const line=row.trim();
+      if (!line) {list=null;continue;}
+      const heading=/^(#{1,3})\s+/.exec(line);
+      const bullet=/^[-*•]\s+/.exec(line);
+      const text=line.slice((heading||bullet)?.[0].length||0).replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1');
+      if (bullet) element(list??=element(description,'ul'),'li',null,text);
+      else {
+        list=null;
+        element(description,heading?(heading[1].length===3?'h4':'h3'):'p',null,text);
+      }
+    }
+  }
   function paint() {
     const busy=info.busy || pending?.action;
     const error=info.status==='error' || !!info.error;
-    const configured=info.status!=='unconfigured';
+    const configured=info.status!=='unconfigured' && info.error!=='UNMANAGED';
     const canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly;
     const waiting=info.pending || (info.current!==info.installed && info.installed);
     const stillDownloading=busy==='download' || (busy==='auto' && info.total>0);
@@ -156,7 +219,7 @@ function createReleaseUI(body) {
       explanation=tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
     } else if (info.manualOnly && info.latest && info.status!=='current') {
       label=tr('需手动更新');
-      explanation=tr('这个版本没有可验证的签名清单。请前往 GitHub Releases 手动获取安装包，或等待下一次签名发布。');
+      explanation=tr`v${info.latest} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。`;
     } else if (canDownload) {
       label=tr('有新版本');
       if (info.ignored===info.latest) explanation=tr`已忽略 ${info.latest} 的自动提醒，仍可手动下载。`;
@@ -169,6 +232,7 @@ function createReleaseUI(body) {
       explanation=tr('上次更新启动未确认，已恢复上一版。');
     if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
       explanation=tr('上次更新验证或切换失败，已保留原版本。');
+    if(expired && !busy && !waiting) explanation=tr('确认已超时，请重新选择操作。')+(error?' '+explanation:'');
     message.hidden=!explanation;
     message.textContent=explanation;
     message.classList.toggle('error',error);
@@ -192,7 +256,7 @@ function createReleaseUI(body) {
     } else progress.removeAttribute('value');
     notes.hidden=!info.notes;
     summary.textContent=(info.latest?'v'+info.latest+' ':'')+tr('更新日志');
-    if (description.textContent!==(info.notes||'')) description.textContent=info.notes||'';
+    renderNotes(info.notes||'');
     download.hidden=!canDownload || info.downloaded===info.latest;
     install.hidden=!info.downloaded || !!info.pending;
     install.textContent=info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
@@ -204,8 +268,16 @@ function createReleaseUI(body) {
     confirmation.hidden=!ask;
     const disabled=!!busy || !loaded;
     for (const [key,b] of actions) b.disabled=disabled || (!!ask && key!=='yes' && key!=='no');
+    check.disabled ||= !configured;
+    retry.hidden=!configured || !error || !!busy || !!ask;
     for (const [key,control] of controls) {
       control.disabled=disabled || !!ask || info.error==='UNMANAGED' || (key==='channel' && !!info.pending);
+      if(key==='autoDownload' || key==='autoInstall') {
+        const needs=key==='autoInstall' && (!info.autoCheck || !info.autoDownload)
+          ? tr('需先开启自动检查和自动下载。') : !info.autoCheck ? tr('需先开启自动检查。') : '';
+        control.disabled ||= !!needs;
+        control.previousElementSibling.querySelector('.pt-control-help').textContent=needs || topics.get(control.parentElement)[1];
+      }
       const v=pending?.action===key?pending.value:info[key];
       if (key==='channel') control.value=v==='beta'?'beta':'stable';
       else control.checked=!!v;
@@ -214,24 +286,27 @@ function createReleaseUI(body) {
   function section() {
     const wasHidden=box.hidden;
     box.hidden=category!=='updates';
-    if (box.hidden) return cancel();
+    if (box.hidden) {expired=false;return cancel();}
     if (wasHidden && !pending && !info.busy) {
       receipt.hidden=true;
       pending={action:'status',ticket:++serial};
     }
     paint();
   }
-  function reset() {cancel();box.hidden=true;}
+  function reset() {cancel();expired=false;box.hidden=true;}
   function deliver(next,which,ack,revision) {
     if (!alive || which!==generation || revision<basis) return false;
     basis=revision;
-    if (next.status==='error' || next.error || next.busy) receipt.hidden=true;
+    const error=next.status==='error' || !!next.error;
+    if (error || next.busy) receipt.hidden=true;
+    if(!error) failed=null;
     if (pending && pending.ticket===ack) {
-      receipt.hidden=!controls.has(pending.action) || next.status==='error' || !!next.error || !!next.busy ||
+      if(error) failed={...pending,version:attemptedVersion};
+      receipt.hidden=!controls.has(pending.action) || error || !!next.busy ||
         next[pending.action]!==pending.value;
       pending=null;
     }
-    if (ask && (next.busy || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
+    if (ask && (next.busy || next.pending || error || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
     info=next;
     loaded=true;
     const dot=info.notify && !info.pending && !info.manualOnly;
@@ -240,5 +315,5 @@ function createReleaseUI(body) {
     if (!box.hidden) paint();
     return true;
   }
-  return {request:()=>pending,deliver,section,reset,topics};
+  return {request:()=>pending,deliver,section,reset,dismiss,topics};
 }

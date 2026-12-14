@@ -168,7 +168,7 @@ test('verified child counters follow each row, never inherit a sibling or promot
 });
 
 test('context counters and cache comparisons are projected without IDs, invalid counts or disabled data',async()=>{
-  const widget=new IsolatedWidget(null);
+  const widget=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
   let projected;
   widget.evaluate=s=>{projected=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
   const known={partial:false,responses:3,total:100,toolCalls:null,observedToolCalls:2,slot:7,id:id(3),secret:'PRIVATE'};
@@ -193,6 +193,66 @@ test('context counters and cache comparisons are projected without IDs, invalid 
   assert.doesNotMatch(JSON.stringify(projected),/toolCalls|observedToolCalls/);
   await widget.update(id(1),snapshot,{...defaults,usage:false});
   assert(!projected.children && !projected.cacheDrop && !projected.cacheGrowth);
+});
+
+test('old running activities survive the cap, three workers preserve order and reuse every idle tail',async t=>{
+  const {reader,write,path}=await setup(t);
+  const refs=Array.from({length:16},(_,i)=>({...ref(i+2),state:i<2?'started':'completed'}));
+  for (let n=2;n<18;n++) await write(n,header(n)+rec(n));
+  const refresh=Tail.prototype.refresh,opened=[];
+  let inFlight=0,max=0;
+  t.mock.method(Tail.prototype,'refresh',async function(...args) {
+    opened.push(this.id);
+    max=Math.max(max,++inFlight);
+    try {
+      await new Promise(resolve=>setTimeout(resolve,10));
+      return await refresh.apply(this,args);
+    } finally { inFlight--; }
+  });
+  const {rows,omitted}=await reader.refresh(refs);
+  assert.equal(omitted,4);
+  assert.equal(max,3);
+  assert.deepEqual(rows.map(r=>r.name),[2,3,8,9,10,11,12,13,14,15,16,17].map(n=>ref(n).name));
+  assert.equal(opened.length,12);
+  refs.at(-1).state='failed';
+  const next=await reader.refresh(refs);
+  assert.equal(next.rows.at(-1).state,'failed');
+  assert.equal(opened.length,12);
+  for(let i=0;i<11;i++) assert.equal(next.rows[i],rows[i]);
+  await appendFile(path(2),rec(2,2));
+  const last=await reader.refresh(refs);
+  assert.equal(last.rows[0].total,30);
+  assert.deepEqual(opened.slice(12),[id(2)]);
+  await reader.refresh(refs,{threshold:10000,rates:{}});
+  assert.equal(opened.length,13);
+});
+
+test('activity paths share a strict display whitelist, and a missing grant fails closed at the bridge',async t=>{
+  const {reader,write}=await setup(t);
+  const parent=new Ledger(id(1),{childRefs:true,details:false});
+  parent.ingest(line('session_meta',{id:id(1)}));
+  const names=['code-reviewer','qa-1.2','7-qa.test','../secret','./name','sk-abc','user.1','org-a',
+    'acct-3','12345678','00000000abcdef12',id(2)];
+  for(const [i,name] of names.entries()) {
+    parent.ingest(event('item_completed',{thread_id:id(1),item:{type:'SubAgentActivity',kind:'started',
+      agent_thread_id:id(i+2),agent_path:'/root/'+name}}));
+    await write(i+2,header(i+2)+rec(i+2));
+  }
+  const refs=[...parent.childRefs.values()], expected=names.map((n,i)=>i<3?n:null);
+  assert.deepEqual(refs.map(r=>r.name),expected);
+  const children=await reader.refresh(refs);
+  assert.deepEqual(children.rows.map(r=>r.name),expected);
+  for (const privacy of [undefined,{reviewed:false,history:true},{reviewed:true,history:false},{reviewed:true,history:true}]) {
+    const w=new IsolatedWidget(null,{privacy});
+    let data;
+    w.evaluate=s=>{data=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
+    const snapshot={childTicket:1,childCount:names.length,children:{rows:names.map(name=>({name}))}};
+    await w.update(id(1),snapshot);
+    if (privacy?.reviewed && privacy.history) assert.deepEqual(data.children.rows.map(r=>r.name),expected);
+    else assert(!data.children && !data.childCount);
+    await w.update(id(1),snapshot,{...defaults,includeAgents:false});
+    assert(!data.children && !data.childCount);
+  }
 });
 
 test('while a request is pending only a verified same-turn snapshot survives, and repricing never adds inherited tokens',async t=>{

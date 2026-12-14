@@ -29,6 +29,7 @@ let policy=options.privacy??{reviewed:false,blocked:true,history:false,pricing:f
 const uiLocale=policy.language==='en'?'en':'zh-CN';
 const tr=typeof translator==='function'?translator(uiLocale):(s,...a)=>typeof s==='string'?s:String.raw({raw:s},...a);
 const active=()=>policy.reviewed && prefs.enabled;
+const agentAccess=()=>active() && policy.history && prefs.includeAgents && prefs.usage;
 const showSide=()=>active() && policy.history && prefs.sidebar && prefs.sidebarModel;
 const seen=prior?.observations?.() || {last:null,switches:0,settings:false,composer:false};
 const cycles=prior?.cycles?.() || new Map();
@@ -670,8 +671,16 @@ function syncControls() {
 const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents');
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
+let previousAgents=prefs.includeAgents;
 function changed() {
 	discardImport();
+	if (previousAgents!==prefs.includeAgents) {
+		previousAgents=prefs.includeAgents;
+		contextTicket++;
+		speedChildrenOpen=false;
+		if (value) { delete value.children; delete value.childCount; delete value.childTicket; }
+		notifyRunner();
+	}
 	const key=readKey();
 	if (key!==previousReadKey) {
 		previousReadKey=key;
@@ -686,11 +695,33 @@ function changed() {
 	draw();
 	scheduleLayout();
 }
-let contextTicket=0,speedChildrenOpen=false;
+let contextTicket=0,speedChildrenOpen=false,wakeRevision=0;
+// A revision also covers gestures between the last pulse and wait registration.
+function notifyRunner() {
+	wakeRevision++;
+	center?.notify();
+}
+function openAgentSettings() {
+	if (!center) return;
+	center.open('settings');
+	category=policy.history?'common':'privacy';
+	syncControls();
+	const focus=policy.history?controls.get('includeAgents'):categories.querySelector('[data-module=privacy]');
+	focus?.focus();
+}
+function openAgentWindows() {
+	if (!agentAccess() || !prefs.context || !id || kind!=='composer' || !design) return;
+	target=entry;
+	view='overview';
+	showPanel(true,false);
+	design.openAgents();
+}
 function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if(open && !policy.reviewed) showSettings=true;
 	desk?.close();
 	contextTicket++;
+	// Passive composer rebinds also close the panel. They are not user read requests.
+	if (open && !showSettings && !hub && view==='overview' || speedChildrenOpen || value?.childTicket) notifyRunner();
 	speedChildrenOpen=false;
 	speedKey='';
 	speedDetails.replaceChildren();
@@ -784,6 +815,7 @@ function escape(e) {
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
 	if (e.key!=='Escape' || e.isComposing || panel.hidden) return;
+	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (desk?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (center?.opened()) return center.escape(e);
 	if (!e.composedPath().includes(host) && !editorFocused()) return;
@@ -1041,7 +1073,7 @@ function drawSpeed() {
 	speedDetails.hidden=panel.hidden || editing || view!=='speed';
 	if(speedDetails.hidden){
 		if(speedChildrenOpen){
-			speedChildrenOpen=false;contextTicket++;
+			speedChildrenOpen=false;contextTicket++;notifyRunner();
 			if(value?.childTicket)delete value.children;
 		}
 		if(speedKey){speedKey='';speedDetails.replaceChildren();}
@@ -1148,24 +1180,17 @@ function draw() {
 	center?.render();
 	if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 }
-const sideTip=element(root,'span','side-tip');
+const sideTip=element(root,'div','side-tip');
 sideTip.setAttribute('popover','manual');
 sideTip.setAttribute('role','tooltip');
-let sideTarget=null, sideKeyAtEntry=null, sideTimer=0, needSide=true;
-const sideRows=new Map();
-function hideSideTip() {
-	clearTimeout(sideTimer);
-	sideTarget=sideKeyAtEntry=null;
-	sideTimer=0;
-	sideRows.clear();
-	needSide=true;
-	if (sideTip.matches(':popover-open')) sideTip.hidePopover();
-	sideTip.textContent='';
-}
+let sideTarget=null, sideKeyAtEntry=null, sideTimer=0, sideRow=null;
 function clearSide() {
-	hideSideTip();
-	sideRows.clear();
-	needSide=true;
+	clearTimeout(sideTimer);
+	if (sideTarget && !sideTimer) notifyRunner();
+	sideTarget=sideKeyAtEntry=sideRow=null;
+	sideTimer=0;
+	if (sideTip.matches(':popover-open')) sideTip.hidePopover();
+	sideTip.replaceChildren();
 }
 function visibleSideRows() {
 	const rows=new Map();
@@ -1176,7 +1201,8 @@ function visibleSideRows() {
 		if (!key || key!==sideKeyAtEntry || !visible(el) || el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="dialog"]')) continue;
 		const rect=el.getBoundingClientRect();
 		if (rect.width<110 || rect.bottom<=0 || rect.right<=0 || rect.left>=innerWidth || rect.top>=innerHeight) continue;
-		const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+		// Native trailing actions may overlay the row's midpoint in a narrow rail.
+		const hit=document.elementFromPoint(rect.left+Math.min(40,rect.width*.25),rect.top+rect.height/2);
 		if (!hit || !el.contains(hit)) continue;
 		if (rows.has(key)) duplicates.add(key);
 		else rows.set(key,el);
@@ -1188,35 +1214,50 @@ function visibleSideRows() {
 function renderSideTip() {
 	if (!sideTarget) return;
 	const key=pick(sideTarget.getAttribute('data-app-action-sidebar-thread-id'));
-	if (!key || visibleSideRows().get(key)!==sideTarget) { hideSideTip(); return; }
-	const text=sideRows.get(key);
-	if (!text || !sideTip.showPopover) {
-		if (sideTip.matches(':popover-open')) sideTip.hidePopover();
-		sideTip.textContent='';
-		return;
+	if (!key || visibleSideRows().get(key)!==sideTarget) { clearSide(); return; }
+	if (!sideTip.showPopover) return;
+	if (!sideTip.firstChild) {
+		design?.theme();
+		if (!sideRow?.model) {
+			element(sideTip,'span','side-tip-sub',sideRow?tr('暂无本地模型记录'):tr('正在读取模型信息…'));
+		} else {
+			const line=element(sideTip,'div','side-tip-head');
+			element(line,'strong','side-tip-model',sideRow.model);
+			if (sideRow.effort) element(line,'span','side-tip-effort',sideRow.effort);
+			element(sideTip,'span','side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
+		}
 	}
-	sideTip.textContent=text;
 	if (!sideTip.matches(':popover-open')) sideTip.showPopover();
-	const bounds=sideTarget.getBoundingClientRect();
-	sideTip.style.left=Math.max(8,Math.min(innerWidth-sideTip.offsetWidth-8,bounds.right+8))+'px';
-	sideTip.style.top=Math.max(8,Math.min(innerHeight-sideTip.offsetHeight-8,bounds.top))+'px';
+	const bounds=sideTarget.getBoundingClientRect(),zoom=sideTip.currentCSSZoom||1;
+	const width=document.documentElement.clientWidth,height=document.documentElement.clientHeight;
+	sideTip.style.maxWidth=Math.min(310,Math.max(0,width-16)/zoom)+'px';
+	const size=sideTip.getBoundingClientRect(), fits=bounds.right+size.width+16<=width;
+	const x=fits?bounds.right+8:bounds.left;
+	const y=fits?bounds.top:bounds.top>=size.height+16?bounds.top-size.height-8:bounds.bottom+8;
+	sideTip.style.left=Math.max(8,Math.min(width-size.width-8,x))/zoom+'px';
+	sideTip.style.top=Math.max(8,Math.min(height-size.height-8,y))/zoom+'px';
 }
 function sideEvent(e) {
-	if (!showSide() || kind!=='composer') return;
+	if (!e.isTrusted || !showSide() || kind!=='composer') return;
 	const row=e.target.closest?.('[data-app-action-sidebar-thread-id]');
 	if (!row || (e.relatedTarget instanceof Node && row.contains(e.relatedTarget))) return;
-	hideSideTip();
+	clearSide();
 	if (e.type==='pointerout' || e.type==='focusout') return;
 	sideTarget=row;
 	sideKeyAtEntry=pick(row.getAttribute(sideKey));
-	sideTimer=setTimeout(()=>{ sideTimer=0; renderSideTip(); },360);
+	sideTimer=setTimeout(()=>{
+		sideTimer=0;
+		renderSideTip();
+		if (sideTarget) notifyRunner();
+	},150);
 }
 function scheduleLayout(e) {
 	if (!alive || api.closing()) return;
 	if (e?.type==='scroll') {
-		if (e.composedPath().includes(host) || e.target.closest?.('[data-message-id],[data-turn-key]')) return;
-		hideSideTip();
-		return schedule();
+		if (e.composedPath().includes(host)) return;
+		const moves=node=>node && (e.target===document || e.target.contains?.(node));
+		if (moves(sideTarget)) clearSide();
+		if (!moves(editorNode) && !(kind==='composer' && !panel.hidden && moves(host))) return;
 	}
 	if (!layoutFrame) layoutFrame=requestAnimationFrame(()=>{
 		layoutFrame=0;
@@ -1261,7 +1302,7 @@ function reconcile() {
 			placeComposer(next);
 		}
 		if (host.isConnected && visible(host)) seen[kind]=true;
-		if (!panel.hidden) design?.theme();
+		if (!panel.hidden || sideTarget && !sideTimer) design?.theme();
 		if (sideTarget && !sideTimer) renderSideTip();
 	} catch { dispose(); }
 }
@@ -1293,14 +1334,15 @@ const api={
 		const sideIds=[...visibleSideRows().keys()];
 		const reading=active() && (prefs.context || prefs.usage || prefs.quota || prefs.speed ||
 			canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats);
-		if (!sideIds.length && sideRows.size) clearSide();
+		if (!sideIds.length && sideRow) clearSide();
 		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden;
-		const speedChildren=visiblePanel && view==='speed' && speedChildrenOpen &&
+		const speedChildren=visiblePanel && agentAccess() && view==='speed' && speedChildrenOpen &&
 			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
-			speedChildren,contextTicket:visiblePanel && (view==='overview' || speedChildren)?contextTicket:0,
-			settings:exportPrefs(),dirty,sideIds,needSide,
+			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
+			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
+			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
 			mounted:host.isConnected || !!center?.button(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
@@ -1309,29 +1351,22 @@ const api={
 	releaseReport:(...args)=>design?.updates?.deliver(...args),
 	quotaReport:(n,r,t)=>desk?.deliver(n,r,t),
 	overview:(n,r,t)=>center?.deliver(n,r,t),
-	waitOverview:(ticket,price,ms)=>center?.wait(ticket,price,ms),
+	waitOverview:(ticket,price,ms,rev)=>rev!=null && rev!==wakeRevision || center?.wait(ticket,price,ms),
 	update(expected,snapshot,expectedEpoch) {
 		reconcile();
 		if (expectedEpoch!=null && expectedEpoch!==epoch) return false;
 		if (!alive || api.closing() || !active() || !expected || expected!==id || kind!=='composer') return false;
+		if (snapshot && !agentAccess()) { delete snapshot.childCount; delete snapshot.children; }
 		if (snapshot?.childTicket && snapshot.childTicket!==contextTicket) delete snapshot.children;
 		value=snapshot; draw(); scheduleLayout(); return true;
 	},
-	sidebar(rows,expected) {
-		if (expected!=null && expected!==epoch) return false;
+	sidebar(rows,expected,rev) {
+		if (expected!=null && expected!==epoch || rev!=null && rev!==wakeRevision) return false;
 		if (!alive || api.closing() || !showSide() || kind!=='composer') return false;
-		const anchors=visibleSideRows();
-		sideRows.clear();
-		for (const row of rows) {
-			if (!anchors.has(row.id)) continue;
-			const lines=[];
-			if (prefs.sidebarModel && row.model) {
-				lines.push([row.model,row.effort].filter(Boolean).join(' / ')+' · '+stamp(row.modelAt));
-			}
-			if (lines.length) sideRows.set(row.id,lines.join('\n'));
-		}
-		needSide=rows.some(row=>!anchors.has(row.id));
-		if (sideTarget && !sideTimer) renderSideTip();
+		if (rows.length!==1 || !visibleSideRows().has(rows[0].id)) return false;
+		sideRow=rows[0];
+		sideTip.replaceChildren();
+		renderSideTip();
 		return true;
 	}
 };

@@ -70,10 +70,10 @@ export function envelopeType(line) {
   if (!/"(?:session_meta|turn_context|token_usage_record|event_msg|response_item|compacted)"/.test(line)) return null;
   try {return projectLine(line,typeOnly);} catch {return null;}
 }
-export function projectLine(line,type,metadataOnly=false,details=false,childRefs=false) {
+export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details) {
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
-  const expanded=details || childRefs && type==='event_msg';
+  const expanded=type==='event_msg'?childRefs:details;
   const payload=(metadataOnly?metadata:expanded?detailed:schemas)[type];
   if (!payload && type!==typeOnly) return null;
   let pos=0;

@@ -47,6 +47,12 @@ try{
     // Check the absence of the patch implementation in the PE metadata.
     // Never invoke a legacy patch command against a real installation.
     equal(pe.includes(Buffer.from('RepairR1\0')),false,'Beta includes R1 patch code');
+    for(const module of ['recover-online.mjs','version-store.mjs','full-update.mjs','updates.mjs','update-package.mjs',
+      'product-release.mjs','release-source.mjs','update-network.mjs','network-env.mjs','settings.mjs','windows.ps1','shortcuts.ps1']){
+      const path=module==='recover-online.mjs'?'../bootstrap/controller.mjs':'../src/'+module;
+      ok(pe.includes(Buffer.from('recovery.'+module+'\0'))&&pe.includes(await readFile(new URL(path,import.meta.url))),
+        'Missing recovery resource '+module);
+    }
     for(const [i,n] of sizes.entries()) {
       const at=6+16*i, offset=ico.readUInt32LE(at+12), length=ico.readUInt32LE(at+8);
       equal(ico[at]||256,n);

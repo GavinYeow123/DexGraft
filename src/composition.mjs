@@ -64,17 +64,26 @@ export class Composition {
   }
 }
 
+// One display whitelist for activity paths, child ledgers and bridge DTOs.
+export function agentLabel(s) {
+  return typeof s==='string' && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,47}$/u.test(s) &&
+    !/(?:[a-f0-9]{8}-[a-f0-9]{4}-|[a-f0-9]{16}|[0-9]{8}|(?:^|[._-])(?:acct|account|org|user|session|sk|key|token)(?:[._-]|$))/i.test(s)?s:null;
+}
+
 // The only cross-thread references accepted by the reader come from a
 // completion event scoped to the active parent. No tool arguments or chat.
-export function observeActivity(refs,item,uuid,label) {
+export function observeActivity(refs,item,uuid,label,at) {
   const child=item.agent_thread_id;
   if (typeof child!=='string' || !uuid.test(child)) return;
   const id=child.toLowerCase();
   const last=refs.get(id);
   const path=typeof item.agent_path==='string'?item.agent_path:'';
-  const name=/^\/root(?:\/[a-z0-9_]{1,48}){1,8}$/i.test(path)?label(path.split('/').at(-1)):null;
-  const state=['started','completed','failed','aborted'].includes(item.kind)?item.kind:last?.state;
+  const parts=path.length<=800 && path.startsWith('/root/')?path.slice(6).split('/'):[];
+  const name=parts.length && parts.length<=8 && parts.every(agentLabel)?parts.at(-1):null;
+  const update=['started','completed','failed','aborted'].includes(item.kind);
+  if (at && last?.stateAt && at<last.stateAt) return;
   refs.delete(id);
   refs.set(id,{id,name:name||last?.name||null,model:label(item.model)||last?.model||null,
-    effort:label(item.reasoning_effort)||last?.effort||null,state:state||null});
+    effort:label(item.reasoning_effort)||last?.effort||null,state:update?item.kind:last?.state||null,
+    stateAt:update?at:last?.stateAt});
 }

@@ -27,6 +27,7 @@ licenses/agy-powertools-LICENSE.txt
 native/Center.cs
 native/Install.cs
 native/Language.cs
+native/Online.cs
 native/Program.cs
 native/Recovery.cs
 native/START-HERE.txt

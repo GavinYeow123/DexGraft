@@ -3,10 +3,11 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {createInflateRaw} from 'node:zlib';
 import {pipeline} from 'node:stream/promises';
-import {join,dirname} from 'node:path';
-import {mkdir,readdir,lstat,open,rename,unlink,rmdir,copyFile} from 'node:fs/promises';
+import {join,dirname,resolve} from 'node:path';
+import {mkdir,readdir,lstat,open,rename,unlink,rmdir,copyFile,realpath} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {bytes,fileDigest,folder,readState,writeState,json,verified,validVersion,skipMissing,fail,atomic} from './version-store.mjs';
+import {bytes,fileDigest,folder,readState,writeState,json,verified,validVersion,skipMissing,fail,atomic,
+ locked,createLease,releaseLease,checkLease,switchReserved} from './version-store.mjs';
 import {digest,requireUpdate,compareVersions,validName,UpdateError} from './update-package.mjs';
 import {declaredProduct,readPayload,discardBundle} from './product-release.mjs';
 import {RELEASE} from './release-source.mjs';
@@ -261,6 +262,49 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
  return target;
 }
 
+// Shared by the offline checkout tool and the native, pinned recovery worker.
+// Neither path needs a readable active version or runs anything from home.
+export async function recoverOnline(home,host,links,checkInactive){
+ if(dirname(home)===home||resolve(home)!==home)fail('UNSAFE_DIRECTORY');
+ const canonical=await realpath(home);
+ if(canonical!==home&&(process.platform!=='win32'||canonical.toLowerCase()!==home.toLowerCase()))fail('UNSAFE_DIRECTORY');
+ // Case-insensitive spelling is valid on Windows. Still reject any junction
+ // or link, including a redirect that differs from the target only in case.
+ for(let dir=home;dirname(dir)!==dir;dir=dirname(dir))await folder(dir);
+ await folder(join(home,'online'));
+ await folder(join(home,'.runtime'));
+ if(await switchReserved(home))fail('SWITCH_RECOVERY');
+ const journal=join(home,'online','switch.json'),commit='backups/links/commit.lock';
+ if(!await lstat(journal).catch(skipMissing))fail('NO_JOURNAL');
+ const initial=await fileDigest(journal,1024*1024);
+ async function check(before=false){
+   const os=await host('host');
+   if(os?.trusted!==true||os.running!==false)fail('DESKTOP_RUNNING');
+   for(const file of ['.runtime/active.lock','boot.pid','uninstall.pending',...(before?[]:[commit,'updates.lock.reclaim'])])
+     if(await lstat(join(home,file)).catch(skipMissing))fail('MANAGER_BUSY');
+   if(await fileDigest(journal,1024*1024)!==initial)fail('UPDATE_RECOVERY');
+ }
+ const seen=await checkInactive?.();
+ await check(true);
+ const {recoverUpdateLease}=await import('./updates.mjs');
+ await locked(home,async lifecycle=>{
+   seen?.verify();
+   await recoverUpdateLease(home,seen?.update,seen?.guard);
+   const lease=await createLease(join(home,'updates.lock'),'update');
+   try{
+     if(await lstat(join(home,commit)).catch(skipMissing)){
+       const link=await links('unlock').catch(()=>null);
+       if(link?.ok!==true)fail('LINK_BUSY');
+     }
+     await recoverInterrupted(home,async()=>{
+       await check();
+       checkLease(lifecycle.file,lifecycle);
+       checkLease(lease.file,lease,'update');
+     });
+   }finally{await releaseLease(lease)}
+ });
+}
+
 // Recovery from power loss is intentionally separate from ordinary start.
 // Reconstruct both file sets without executing either incomplete installation.
 // Each step, including a reverse step, has exactly two extant copies per root.
@@ -268,6 +312,8 @@ export async function recoverInterrupted(home,check){
  const store=await folder(join(home,'online')),journal=join(store,'switch.json');
  const transaction=await json(journal);
  const {id,before,after}=transaction;
+ requireUpdate(typeof id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)&&
+   validVersion(transaction.from)&&validVersion(transaction.to)&&JSON.stringify(transaction.roots)===JSON.stringify(roots),'RECOVERY');
  const backup=await folder(previousPath(home,id)),stage=await folder(join(store,'next-'+id));
  const old=new Map(),next=new Map();
  for(const dir of [backup,stage])requireUpdate((await readdir(dir)).every(n=>roots.includes(n)),'RECOVERY');

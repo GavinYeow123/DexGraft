@@ -108,9 +108,11 @@ async function observe(home,runtime,s,os,links,error){
  }catch(e){lockError=reason(e)==='LOCK_CHANGED'?'LOCK_CHANGED':'INVALID_LOCK';}
  const report=scrub(st,pid>0&&st.adapterPid===pid&&os.running===true);
  const failure=await json(join(runtime,'switch-error.json'),{}).catch(()=>({}));
- const last=existsSync(join(home,'online','switch.json'))?'UPDATE_RECOVERY':
-   failure?.state===digest(JSON.stringify(s))&&safeCode(failure.code)||safeCode(s.last);
+ const onlineRecovery=existsSync(join(home,'online','switch.json'));
+ const last=onlineRecovery?'UPDATE_RECOVERY':
+   failure?.code!=='UPDATE_RECOVERY'&&failure?.state===digest(JSON.stringify(s))&&safeCode(failure.code)||safeCode(s.last);
  const basic={active:s.active,previous:s.previous,pending:s.pending,downloaded:s.downloaded,trial:s.trial,last,node:process.versions.node,
+   onlineRecovery,
    safe:existsSync(join(runtime,'SAFE')),stale,lockError,running:!!os.running,capable:!!os.capable,hostVersion:/^[0-9.]{1,30}$/.test(os.version)?os.version:'',
    hostError:safeCode(os.error),integrity:error||'OK',...report};
  const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=10000?x:0;
@@ -231,9 +233,27 @@ async function switchUnderLease(home,src,controller,launcher,stateHash,host){
  });
 }
 
-// The only production entry point fixes home to the parent of this script.
-// Injected probes are for tests and cannot be selected by CLI arguments.
+// The installed controller is never a recovery worker. Maintenance and Setup
+// pin a separate copy of the controller, Node and its dependencies together.
+const entry=fileURLToPath(import.meta.url),workerDir=dirname(entry);
+const recoveryWorker=basename(entry)==='recover-online.mjs';
 export async function execute(home,cmd,args=[],injected={}){
+ if(recoveryWorker||cmd==='recover-online'){
+   if(!recoveryWorker||cmd!=='recover-online'||args.length||
+      windowsPath(workerDir).startsWith(windowsPath(home)+'\\'))fail('BAD_ACTION');
+   const {recoverOnline}=await runModule(workerDir,'full-update.mjs');
+   const host=injected.host||((mode)=>ps(workerDir,'windows.ps1',['-Mode',mode]));
+   const links=injected.links||((mode)=>ps(workerDir,'shortcuts.ps1',['-Mode',mode,'-HomeDir',home]));
+   await recoverOnline(home,host,links,()=>checkInactive(home,true));
+   return {recovered:true};
+ }
+ // A power loss can leave current.json, versions or both unavailable.
+ // Do not resolve or run code from either side just to report this state.
+ if(await lstat(join(home,'online','switch.json')).catch(skipMissing)){
+   if(cmd!=='diagnose')fail('UPDATE_RECOVERY');
+   const fields={onlineRecovery:true,last:'UPDATE_RECOVERY',integrity:'UPDATE_RECOVERY'};
+   return {...fields,diagnostics:JSON.stringify(fields,null,2)};
+ }
  let s=await readState(home);
  if(existsSync(join(home,'uninstall.pending'))&&!['diagnose','repair','uninstall','status','scan','normal'].includes(cmd))fail('UNINSTALL_PENDING');
  const {src,error,fallback}=await resolveCode(home,s);
@@ -392,7 +412,9 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
    // Maintenance extends its idle deadline on progress only. Keep stdout
    // exclusively for the final JSON response, never forward URLs or bytes.
    let next=0;
-   const result=await execute(base,process.argv[2],process.argv.slice(3),{onProgress(){
+   if(recoveryWorker&&(process.platform!=='win32'||windowsPath(dirname(process.execPath))!==windowsPath(workerDir)))fail('BAD_ACTION');
+   if(recoveryWorker&&!process.env.DG_RECOVERY_DIRECTORY)fail('BAD_ACTION');
+   const result=await execute(recoveryWorker?process.env.DG_RECOVERY_DIRECTORY:base,process.argv[2],process.argv.slice(3),{onProgress(){
      if(Date.now()>=next){process.stderr.write('DG_PROGRESS\n');next=Date.now()+1000;}
    }});
    console.log(JSON.stringify({ok:true,...result}));

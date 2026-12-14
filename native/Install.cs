@@ -45,6 +45,16 @@ static partial class App {
      finally{FindClose(search);}
    }
  }
+ internal static bool OnlinePending(string home){
+   Guard(home);
+   string online=Path.Combine(home,"online");
+   try{
+     Plain(online);
+     Plain(Path.Combine(online,"switch.json"));
+     return true;
+   }catch(FileNotFoundException){return false;}
+   catch(DirectoryNotFoundException){return false;}
+ }
  static bool HasSwitchEvidence(){
    foreach(var suffix in new[]{"-switch-recovery-v1","-switch-v2.preparing","-switch-v2.pending","-switch-v2.committed","-switch-v2.reverting","-switch-v2.reverted"}){
      try{File.GetAttributes(Target+suffix);return true;}

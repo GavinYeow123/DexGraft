@@ -35,6 +35,20 @@ static partial class App {
  internal static string Me=Assembly.GetExecutingAssembly().Location;
  internal static string Here=Path.GetDirectoryName(Me);
  internal static string Target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPowertools");
+ internal static bool DarkTheme(){
+   try{
+     if(SystemInformation.HighContrast)return false;
+     using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+       return key!=null&&Object.Equals(key.GetValue("AppsUseLightTheme"),0);
+   }catch{return false;}
+ }
+ [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+ static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int bytes);
+ internal static void ThemeTitle(IntPtr hwnd,bool dark){
+   int on=dark?1:0;
+   try{if(DwmSetWindowAttribute(hwnd,20,ref on,4)!=0)DwmSetWindowAttribute(hwnd,19,ref on,4);}
+   catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
+ }
  internal static bool Same(string a,string b){return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);}
  public static string Get(this Data d,string key){object v;return d!=null&&d.TryGetValue(key,out v)&&v!=null?v.ToString():"";}
  public static bool Yes(this Data d,string key){return d.Get(key)=="True";}
@@ -160,7 +174,9 @@ static partial class App {
     case "LINK_REDIRECTED":return T("快捷方式目录含不支持的重定向，或无法确认云同步标记。请检查桌面和开始菜单的实际位置。","The shortcut folder has an unsupported redirect or an unverified cloud tag. Check your Desktop and Start menu locations.");
     case "LINK_BUSY":return T("快捷方式正在使用或锁文件异常。请等待其他操作完成，再用维护中心「修复启动」。请保留锁文件。","The shortcuts are busy or the lock is invalid. Wait for other operations to finish, then use Repair startup in Maintenance. Keep the lock file.");
     case "LINK_LOCATION_CHANGED":return T("快捷方式的保存位置已改变。请核对原桌面、开始菜单和启动文件夹的位置，并保留备份。","Shortcut locations have changed. Check the original Desktop, Start menu and Startup folders. Keep the backups.");
-    case "UPDATE_RECOVERY":return T("在线更新切换中断。请保留程序目录和备份，完全退出客户端、托盘和维护中心后，按在线更新恢复说明操作。","The online update was interrupted. Keep the program folder and backups. Fully quit the app, tray and Maintenance, then follow the online update recovery guide.");
+    case "UPDATE_RECOVERY":return T("在线更新中断，已暂停启动。完全退出客户端和托盘后，从维护中心或完整安装器选择「恢复中断的更新」。请保留所有文件和备份。","Startup paused after an interrupted update. Quit the app and tray, then choose Recover interrupted update in Maintenance or the full installer. Keep all files and backups.");
+    case "UPDATE_PATH":case "UPDATE_DIGEST":case "UNSAFE_FILE":case "UPDATE_INTEGRITY":case "NO_JOURNAL":
+      return T("无法核实更新记录或程序文件。请保留现有目录和备份，勿合并、重装或删除。","Could not verify the update record or files. Keep the folders and backups intact. Do not merge, reinstall or delete files.");
     case "IMPORT_INVALID":case "NO_SETTINGS":return T("旧版设置不完整或无法通过校验。请选择含有 .runtime 的旧版程序目录。","Previous settings are incomplete or invalid. Choose the old program folder containing .runtime.");
     case "EXISTING_DATA":return T("检测到已有配置，未覆盖。","Existing settings were found and left intact.");
     case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复，或选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携 ZIP。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP.");
@@ -298,7 +314,7 @@ static partial class App {
 #if SETUP
      English=ReadEnglish(Target);
 #else
-     English=ReadEnglish(arg=="--finish"?Target:Here);
+     if(arg!="--online-maintenance")English=ReadEnglish(arg=="--finish"?Target:Here);
 #endif
      if(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("USE_STANDARD_USER");
      if(!Environment.Is64BitOperatingSystem)throw new Exception("UNSUPPORTED_HOST");
@@ -336,6 +352,11 @@ static partial class App {
 #if DEXGRAFT_REVIEW
      if(Same(Here,Target)&&HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
 #endif
+     if(arg=="--online-maintenance")return RunOnlineCenter(argv);
+     if(OnlinePending(Here)){
+       OpenOnlineCenter();
+       return 0;
+     }
      if(Path.GetFileName(Me).Equals("Maintenance.exe",StringComparison.OrdinalIgnoreCase)||arg=="--maintenance"||arg=="--uninstall"){
        Application.Run(new Center(false,false,arg=="--uninstall"));return 0;
      }
