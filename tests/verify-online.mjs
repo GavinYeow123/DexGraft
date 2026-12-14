@@ -9,10 +9,12 @@ import assert from 'node:assert/strict';
 import {createSourceArchive} from './source-archive.mjs';
 import {assemble} from '../scripts/publish.mjs';
 import {spawnSync} from 'node:child_process';
-import {applyFull,recoverInterrupted} from '../src/full-update.mjs';
+import {applyFull,extractProgram,recoverInterrupted} from '../src/full-update.mjs';
+import {perform as currentAction} from '../src/lifecycle.mjs';
 import {readState,writeState,treeHash,selectBoot,finishBoot,locked,fileDigest} from '../src/version-store.mjs';
 
-import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
+import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
+import {digest} from '../src/update-package.mjs';
 import {payloadPath} from '../src/product-release.mjs';
 
 const build=resolve(process.argv[2]);
@@ -22,6 +24,92 @@ const {publicKey,privateKey}=generateKeyPairSync('ed25519');
 const tag='v'+PRODUCT_VERSION;
 const prefix='DexGraft-'+PRODUCT_VERSION;
 const old='0.0.1';
+
+// The full local review passes the original beta.5 ZIP. CI has no historical
+// binaries, so use a disposable copy with the old product and native markers.
+const beta5={version:'1.0.0-beta.5',native:'0.15.0.11',adapter:'0.15.0',
+ baseHash:'1c8131cf35307449f479c394326247d13ecf0468b5b102eb6cc50322a017ef23'};
+async function beta5Upgrade(form,release,assets,zip){
+ const home=join(dir,'beta5-'+form),runtime=join(home,'.runtime');
+ const version=join(home,'versions',beta5.adapter),src=join(version,'src');
+ const marker=join(home,'powertools.json');
+ if(zip){
+   await mkdir(home);
+   await extractProgram(home,{zip,m:beta5});
+ }else{
+   await cp(join(build,'portable'),home,{recursive:true});
+   for(const file of ['settings.mjs','update-package.mjs']){
+     const path=join(src,file);
+     const text=(await readFile(path,'utf8')).replace(NATIVE_BASE,beta5.native);
+     await writeFile(path,file==='settings.mjs'?text.replace(PRODUCT_VERSION,beta5.version):text);
+   }
+   await writeFile(marker,(await readFile(marker,'utf8')).replace(NATIVE_BASE,beta5.native));
+   const before=await readState(home);
+   before.hashes[beta5.adapter]=await treeHash(version,beta5.adapter);
+   await writeState(home,before);
+ }
+ await mkdir(runtime);
+ if(form==='setup')await writeFile(join(home,'installed.flag'),beta5.adapter);
+ assert.equal(JSON.parse(await readFile(marker,'utf8')).native,beta5.native);
+ // Exercise the old reader and installer with a local transport. No archived
+ // executable, launcher, host probe, or shortcut handler runs in this test.
+ const {perform}=await import(pathToFileURL(join(src,'lifecycle.mjs')));
+ const {applyFull:upgrade}=await import(pathToFileURL(join(src,'full-update.mjs')));
+ const requests=[],invalid=Buffer.from(assets.get('dexgraft-release.sig'));
+ invalid[0]^=1;
+ let corrupt=true;
+ const source={repo:'fixture/only',publicKey,product:true,fetcher:async url=>{
+   requests.push(url);
+   if(url.endsWith('/latest'))return release.prerelease?new Response(null,{status:404}):Response.json(release);
+   if(url.endsWith('/releases?per_page=100'))return Response.json([
+     {tag_name:'v'+beta5.version,draft:false,prerelease:true},release]);
+   const name=url.split('/').pop();
+   assert.ok(assets.has(name));
+   return new Response(corrupt&&name==='dexgraft-release.sig'?invalid:assets.get(name));
+ }};
+ const act=(action,value)=>perform({runtime,source,action,value});
+ assert.equal((await act('status')).channel,'beta');
+ assert.equal((await act('check')).error,'UPDATE_SIGNATURE');
+ assert.equal((await readState(home)).bundle,undefined);
+ assert.equal(requests.length,3);
+ corrupt=false;
+ const packageName=prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
+ for(const channel of ['stable','beta']){
+   assert.equal((await act('channel',channel)).channel,channel);
+   requests.length=0;
+   const checked=await act('check');
+   assert.equal(requests[0],'https://api.github.com/repos/fixture/only/releases'+
+     (channel==='stable'?'/latest':'?per_page=100'));
+   assert.equal(checked.current,beta5.version);
+   assert.equal(checked.distribution,form);
+   if(channel==='stable'&&release.prerelease){
+     assert.equal(checked.status,'no-release');
+     continue;
+   }
+   assert.equal(checked.available,true);
+   assert.equal(checked.latest,PRODUCT_VERSION);
+   assert.equal(checked.kind,'full');
+   assert.equal(checked.adapterLatest,VERSION);
+   assert.equal((await act('download',PRODUCT_VERSION)).downloaded,PRODUCT_VERSION);
+   assert.equal(requests.at(-1),'https://github.com/fixture/only/releases/download/'+tag+'/'+packageName);
+   assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
+ }
+ const queue=await perform({runtime,source,action:'install',expected:PRODUCT_VERSION});
+ assert.equal(queue.pending,PRODUCT_VERSION);
+ assert.equal(await locked(home,async()=>upgrade(home,await readState(home),async()=>{},publicKey)),PRODUCT_VERSION);
+ assert.equal(JSON.parse(await readFile(marker,'utf8')).native,NATIVE_BASE);
+ const trial=await selectBoot(home,await readState(home));
+ assert.equal(trial.testing,'started');
+ assert.equal(trial.restore.version,beta5.version);
+ await finishBoot(home,VERSION);
+ const confirmed=await currentAction({runtime,source,action:'status'});
+ assert.equal(confirmed.current,PRODUCT_VERSION);
+ assert.equal(confirmed.channel,'beta');
+ assert.equal(confirmed.distribution,form);
+ assert.equal(confirmed.last,'BOOT_OK');
+ console.log('PASS',form,zip?'pinned beta.5':'synthetic beta.5','to',PRODUCT_VERSION,
+   'channel selection, invalid signature rejection, full package, cold switch and saved channel');
+}
 
 // Compile only the production pinning and process helpers. Never include
 // a real desktop probe, installation handler, entry point or activation API.
@@ -94,7 +182,10 @@ try{
  const assets=await assemble({build,sourceZip,privateKey,tag},publicKey);
  const release={tag_name:tag,draft:false,prerelease:tag.includes('-'),body:'fixture',
    assets:[...assets].map(([name,b])=>({name,size:b.length,state:'uploaded'}))};
+ const previous=process.argv[3]?await readFile(resolve(process.argv[3])):null;
+ if(previous)assert.equal(digest(previous),'9ea5a0dac0cab97add21121ed76103228acefc1832f5936757e4f347c98a429b');
  for(const form of ['setup','portable']){
+   await beta5Upgrade(form,release,assets,previous);
    const home=join(dir,'隔离 '+form),runtime=join(home,'.runtime');
    await cp(join(build,'portable'),home,{recursive:true});
    await mkdir(runtime);

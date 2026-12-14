@@ -4,7 +4,7 @@
 
 ## Available now
 
-**[v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) is a Windows x64 prerelease** with Setup and portable editions. It improves startup, update recovery, usage attribution, keyboard navigation and localized export fields. Beta.3 users can get a full package through the Beta channel. The beta.4 tag shipped no public installers. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) is the stable Windows x64 release** with Setup and portable editions. Public beta.3 and beta.5 builds can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -15,12 +15,13 @@
 | [beta.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.1) | Restore enhancements after a Codex update. |
 | [beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) | Simpler first launch with stats and access enabled on new installs. Existing choices carry over. |
 | [beta.3](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) | Two update channels, signed manifests, installation on the next launch and rollback. |
+| [beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) | Improved startup, update recovery, usage attribution, keyboard navigation and localized export fields. The beta.4 tag shipped no public installers. |
 
 </details>
 
-## Implemented in development
+## What changed in v1.0.0
 
-These changes came after the public beta.5 build and await a new release. The [bilingual gallery](showcase.en.md) uses isolated components and synthetic data.
+The [bilingual gallery](showcase.en.md) uses isolated browser and WinForms views with synthetic data.
 
 | Area | What to look for |
 | --- | --- |
@@ -31,10 +32,10 @@ These changes came after the public beta.5 build and await a new release. The [b
 | Sidebar, permissions and recovery | Hover for model and effort. Access controls distinguish direct agent windows, numeric speed summaries and anonymous usage at every depth. Discard privacy drafts, confirm installs and restores within a time limit, and use dark native dialogs for interrupted updates. |
 | Project resources | Bilingual home pages, theme-aware captures, issue forms, contribution guide, code of conduct and pull request template. |
 
-## Before release
+## Ongoing priorities
 
 - Check cold launches, tray exit, attachment after client updates and window scaling on authorized Windows desktops.
 - Review redacted feedback on missing data, shared account directories, quota cycles, agent attribution and compatibility with localized export fields.
-- Recheck upgrades and recovery for both editions, signed manifests, download links and release notes. Public releases define availability and supported platforms.
+- Before each release, recheck upgrades and recovery for both editions, signed manifests, download links and release notes. Public releases define availability and supported platforms.
 
 [Issues and ideas](https://github.com/GavinYeow123/DexGraft/issues/new/choose) · [Contribute](../CONTRIBUTING.md#english) · [Report security issues privately](../SECURITY.md#english)

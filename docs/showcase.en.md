@@ -1,8 +1,8 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Public prerelease v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0)
 
-This is a **development preview after beta.5**. All 19 views are available in both languages and themes. The image pairs a crop of Overview with a separately captured context popover.
+Explore **v1.0.0** in 19 views, each available in both languages and themes. Native windows and the update page were captured with v1.0.0 in isolation. The image pairs a crop of Overview with a separately captured context popover.
 
 <p align="center">
   <picture>
@@ -158,7 +158,7 @@ The parent breakdown counts messages received from agents. Direct windows show u
 <details>
 <summary><strong>07 · Settings, privacy and updates</strong></summary>
 
-Search for a feature. Save or discard pending privacy edits. Here online pricing has been turned off in a draft. About & updates shows a portable test copy before its first check. Automatic installation depends on automatic download. Install and restore confirmations expire after 60 seconds and must be renewed on retry.
+Search for a feature. Save or discard pending privacy edits. Here online pricing has been turned off in a draft. About & updates shows a portable test copy before its first check. Fresh v1.0.0 installations default to Stable, and upgrades retain saved choices. Automatic installation depends on automatic download. Install and restore confirmations expire after 60 seconds and must be renewed on retry.
 
 <p align="center">
   <picture>
@@ -186,7 +186,7 @@ Search for a feature. Save or discard pending privacy edits. Here online pricing
 <details>
 <summary><strong>08 · Setup and maintenance previews</strong></summary>
 
-Setup includes the Windows signature and data access notices. Maintenance shows a built-in connection example. Recovery simulates an interrupted online update. Follow the [setup and recovery guide](../native/START-HERE.txt) for actual use.
+Setup explains that the executable lacks a Windows signature and describes data access. Maintenance shows a built-in connection example. Recovery simulates an interrupted online update. Follow the [setup and recovery guide](../native/START-HERE.txt) for actual use.
 
 <p align="center">
   <picture>
@@ -213,6 +213,6 @@ Setup includes the Windows signature and data access notices. Maintenance shows 
 
 ## How these images were made
 
-The development components ran in an isolated headless Chrome profile on Windows 10 22H2 with temporary settings and synthetic sessions. The host composer and sidebar are fixtures. Quotas, costs, models and sessions are examples. Setup, Maintenance and Recovery show isolated WinForms client areas without system title bars. The animation cycles through captures at fixed intervals.
+The interface components ran in an isolated headless Chrome profile on Windows 10 22H2 with temporary settings and synthetic sessions. The host composer and sidebar are fixtures. Quotas, costs, models and sessions are examples. Setup, Maintenance and Recovery show isolated WinForms client areas without system title bars. The animation cycles through captures at fixed intervals.
 
-The images illustrate controls and measurement scope. They do not verify live accounts, production updates or Windows 11. Settings and samples can vary between views. See the [release notes](release-v1.0.0-beta.5.md) for the downloadable build and read the [privacy notice](../PRIVACY.md#privacy-and-local-data) before use.
+The images illustrate controls and measurement scope. They do not verify live accounts, production updates or Windows 11. Settings and samples can vary between views. See the [release notes](release-v1.0.0.md) for the downloadable build and read the [privacy notice](../PRIVACY.md#privacy-and-local-data) before use.

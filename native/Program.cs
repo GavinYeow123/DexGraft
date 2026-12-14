@@ -15,8 +15,8 @@ using Data = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyVersion("0.15.0.0")]
 #if DEXGRAFT_REVIEW
-[assembly: AssemblyFileVersion("0.15.0.11")]
-[assembly: AssemblyInformationalVersion("1.0.0-beta.5+base.0.15.0")]
+[assembly: AssemblyFileVersion("0.15.0.12")]
+[assembly: AssemblyInformationalVersion("1.0.0+base.0.15.0")]
 #else
 [assembly: AssemblyFileVersion("0.15.0.1")]
 #endif
@@ -28,7 +28,7 @@ namespace Powertools {
 static partial class App {
  internal const string Version="0.15.0";
 #if DEXGRAFT_REVIEW
- internal static string Revision { get {return T("v1.0.0-beta.5   ·   公开测试","v1.0.0-beta.5   ·   Public beta");} }
+ internal static string Revision { get {return T("v1.0.0   ·   正式版","v1.0.0   ·   Stable");} }
 #else
  internal const string Revision="R1";
 #endif
@@ -179,9 +179,9 @@ static partial class App {
       return T("无法核实更新记录或程序文件。请保留现有目录和备份，勿合并、重装或删除。","Could not verify the update record or files. Keep the folders and backups intact. Do not merge, reinstall or delete files.");
     case "IMPORT_INVALID":case "NO_SETTINGS":return T("旧版设置不完整或无法通过校验。请选择含有 .runtime 的旧版程序目录。","Previous settings are incomplete or invalid. Choose the old program folder containing .runtime.");
     case "EXISTING_DATA":return T("检测到已有配置，未覆盖。","Existing settings were found and left intact.");
-    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复，或选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携 ZIP。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP.");
+    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复，或选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3 或 beta.5 便携 ZIP。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1, v1.0.0-beta, beta.1, beta.2, beta.3 or beta.5 portable ZIP.");
     case "INSTALL_CONFLICT":return T("安装位置有其他文件。请先检查 %LOCALAPPDATA%\\CodexPowertools。","Check the existing files and registration for %LOCALAPPDATA%\\CodexPowertools.");
-    case "PREVIEW_CONFLICT":return T("仅支持原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3 和本次构建（原生 0.15.0.11）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1, v1.0.0-beta, beta.1, beta.2, beta.3 and this exact build (0.15.0.11) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
+    case "PREVIEW_CONFLICT":return T("仅支持原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 和本次构建（原生 0.15.0.12）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 and this exact build (0.15.0.12) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
     case "SWITCH_PREPARATION":return T("切换准备中断，无法核实原安装或暂存文件。保留所有目录、锁和准备记录。关闭客户端及维护中心，再用同一安装器核验。","Setup could not verify the original or staged files. Keep all folders, locks and preparation records. Quit the app and Maintenance, then verify with the same installer.");
     case "SWITCH_RECOVERY":return T("版本切换未完成。完全退出客户端、托盘和维护中心，再打开同一批完整安装器，选择「核验并继续」。若仍无法核实，请保留原目录、同级临时目录、切换记录和锁，勿合并或删除。","Switch interrupted. Fully quit the app, tray and Maintenance. Reopen the same full installer and choose Verify and resume. If blocked, keep the original and adjacent folders, records and locks intact.");
     case "INVALID_LOCK":case "INVALID_PID":case "LOCK_CHANGED":return T("运行锁格式异常或已被替换。保留锁和目录，不要强制结束进程。未中断切换时，完全退出客户端和托盘后用原维护中心检查。切换中断请重开同批完整安装器。","A lock is invalid or was replaced. Keep the files and locks. Do not force quit. For an interrupted switch reopen the same full installer. Otherwise quit the app and tray, then check Maintenance.");
@@ -269,7 +269,7 @@ static partial class App {
    if(arg=="--activate-host")return Activation.Dispatch(argv);
 #endif
 #if DEXGRAFT_REVIEW
-   // The public beta retains the 0.15.0 protocol. Its new EXEs
+   // The stable release retains the 0.15.0 protocol. Its new EXEs
    // and controller must never be treated as the historical R1 repair.
    if(arg=="--repair-r1")return 95;
 #endif

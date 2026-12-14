@@ -4,7 +4,7 @@
 
 ## 现在可以下载什么
 
-**[v1.0.0-beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) 是 Windows x64 预发布版**，提供安装版和便携版。这一版改善启动与更新恢复、统计归属、键盘导航和导出字段语言。beta.3 用户可从 Beta 渠道获取完整包。beta.4 仅有标签，没有公开安装包。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) 是 Windows x64 正式版**，提供安装版和便携版。公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -15,12 +15,13 @@
 | [beta.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.1) | 增加 Codex 更新后恢复增强的流程。 |
 | [beta.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.2) | 简化首次安装。新装默认开启统计与数据访问，已有选择保留。 |
 | [beta.3](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.3) | 接入双渠道在线更新、签名清单、下次启动安装和回退。 |
+| [beta.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) | 改善启动与更新恢复、统计归属、键盘导航和导出字段语言。beta.4 仅有标签，没有公开安装包。 |
 
 </details>
 
-## 开发版已实现
+## v1.0.0 的主要变化
 
-以下变化在公开 beta.5 之后完成，尚未随新版本发布。[双语图册](showcase.zh-CN.md)使用隔离界面与合成数据。
+[双语图册](showcase.zh-CN.md)使用隔离测试浏览器、WinForms 窗体和合成数据。
 
 | 领域 | 可以核对的变化 |
 | --- | --- |
@@ -31,10 +32,10 @@
 | 侧栏、权限与维护 | 悬停显示模型与档位。直接子智能体窗口、速度数值汇总、各级匿名用量按授权分别展示。隐私改动可还原，安装和回退有确认时限，原生窗口支持深色与中断恢复。 |
 | 项目文档 | 中英文首页、主题自适应图册、问题表单、贡献指南、行为准则与拉取请求模板。 |
 
-## 发布前仍需关注
+## 后续关注
 
 - 在获授权的 Windows 桌面环境核对冷启动、托盘退出、客户端更新后的挂载和不同 DPI 下的窗口表现。
 - 用脱敏反馈核对缺测、跨账号目录、额度周期、子智能体归属及中英文字段兼容性。
-- 发布前核对安装版与便携版的升级和恢复路径、签名清单、下载链接及版本说明。发行时间与支持范围以公开发行页为准。
+- 后续每次发布前核对安装版与便携版的升级和恢复路径、签名清单、下载链接及版本说明。发行时间与支持范围以公开发行页为准。
 
 [提交问题或建议](https://github.com/GavinYeow123/DexGraft/issues/new/choose) · [参与贡献](../CONTRIBUTING.md) · [私下报告安全问题](../SECURITY.md)

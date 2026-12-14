@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 14 日。适用于 Windows x64 v1.0.0-beta.5。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 14 日。适用于 Windows x64 v1.0.0。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -29,7 +29,8 @@
 | --- | --- |
 | 增强统计开启并识别到本地会话 | 从 `sessions` 中匹配会话标识，分块读取日志，处理会话、轮次、响应、调用与父子关系标识，模型、推理档位、时间与耗时，Token、缓存、上下文容量、压缩及额度事件等。工作目录可在内存中用于当前目录与其他目录的分类。 |
 | 允许「分析上下文构成」并开启上下文圆环及 Token 用量 | 程序会在内存中检查消息、指令、工具定义及工具结果的部分前缀、类型、字符和长度，估算各类上下文占用。原始行和未读完的行片段可能包含正文。该计算向统计界面提供分类和估算值，正常生成的概览缓存不保存对话正文。 |
-| 允许跨会话读取，并查看子智能体用量或悬停在侧栏会话上 | 可按关联标识读取子会话，显示经过筛选的子智能体名称、状态和用量。侧栏悬停可读取所指会话的模型与档位等元数据。 |
+| 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
+| 允许跨会话读取，并悬停或聚焦侧栏会话 | 可读取所指会话的模型与档位等元数据。 |
 | 查看本机概览、含子智能体的当前会话概览或明细 | 跨会话读取开启时，程序可能遍历 `sessions` 和 `archived_sessions`，核查父子关系，汇总并缓存响应记录。时间区间和显示筛选不限制目录遍历范围。计入子智能体时，即使选择当前会话，也可能读取其他会话。关闭跨会话读取后只汇总当前会话，独立子会话不计入。 |
 | 开启「额度窗口」 | 可查看日志中的额度类型、套餐、使用比例、窗口时长和重置时间。若允许跨会话读取并同时启用用量统计和本机同周期记录，打开额度页时程序可扫描上述两个目录。额度历史扫描结果缓存在内存中。手动联网刷新另见下表。 |
 
@@ -45,7 +46,7 @@
 | --- | --- |
 | 单价与汇率 | 「隐私与数据」和「显示」中的联网更新默认均开启。查看用量概览时，程序按缓存状态或手动刷新请求，通过 HTTPS 获取 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md)。人民币模式还会获取 [欧洲央行汇率](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)。成功缓存后通常 24 小时内不自动重复获取。请求不附加本机会话、模型选择或用量。关闭任一联网更新开关即可停用。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
-| 软件更新 | 从 beta.3起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
+| 软件更新 | 新装 v1.0.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
 
@@ -69,9 +70,9 @@
 
 在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。旧版首次迁移需手动升级。旧便携版应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
 
-beta.5 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 和 beta.3 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。Beta 原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+v1.0.0 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3 和 beta.5 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。Beta 原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
 
-原生版本 0.15.0.11 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
+原生版本 0.15.0.12 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与隐私设置，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -80,7 +81,7 @@ beta.5 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 和
 ## 复制、导出与反馈
 
 - 复制会话摘要或维护中心的「复制诊断」会写入系统剪贴板。维护诊断按固定字段生成，包含版本、功能状态、入口数量和错误代码等。开发命令输出可能包含更多系统或统计信息。
-- 导出的统计 JSON / CSV 可包含时区、日期、筛选条件、模型与档位、Token 数、速度、费用估算和子智能体分项等。统计 JSON 和 CSV 的字段名与固定说明跟随界面语言。中文保留原格式。偏好 JSON 的字段不受语言影响。导出偏好会在页面上显示可复制的 JSON。下载位置、剪贴板历史和云同步受所在系统及客户端设置影响。
+- 导出的统计 JSON / CSV 可包含时区、日期、筛选条件、模型与档位、Token 数、速度、费用估算和子智能体分项等。统计预览打开时固定数据与筛选条件。字段名与固定说明默认跟随界面语言，预览中可切换中英文。偏好 JSON 的字段不受语言影响。导出偏好会在页面上显示可复制的 JSON。下载位置、剪贴板历史和云同步受所在系统及客户端设置影响。
 - 反馈前请先检查和遮盖个人信息。不要直接上传会话日志、整个安装目录、快捷方式备份、登录配置、令牌或含私人内容的截图。公开 Issue 中的内容可能被其他人看到。
 
 ## 停止读取与清理
@@ -93,7 +94,7 @@ beta.5 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2 和
 
 ## Privacy and local data
 
-Windows x64 · v1.0.0-beta.5 · 14 December 2026
+Windows x64 · v1.0.0 · 14 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -117,7 +118,7 @@ The adapter checks the privacy file while running and pauses affected reads if i
 
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 
-Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
+Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Reading subagent usage also requires **Include subagents**. The context popover shows up to 12 direct agents with filtered names, status and usage. The speed popover receives only authorized numeric totals. Overview, details and exports can include anonymous figures at every depth. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
 
 ### Connections and files
 
@@ -125,7 +126,7 @@ The overview can request prices from [OpenAI](https://developers.openai.com/api/
 
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
-Beta.3 adds software updates for both installed and portable copies. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
+Both editions have supported software updates since beta.3. New v1.0.0 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 
@@ -139,16 +140,16 @@ The `online/` folder and staging directories can hold downloaded packages, signe
 
 Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 hours from the first snapshot write. Incremental updates do not extend the deadline. Cleanup runs while active or on the next load. The app runs no cleanup service while closed. New dated snapshots include the first write time and a checksum. With access enabled, startup checks a short header. The earlier of that time and the file modification time sets the deadline. Old snapshots without this field use their modification time and retain that starting point when rewritten. Later scans can rebuild a snapshot.
 
-A legacy import rebuilds only general preferences and leaves the source folder intact. Older builds need one manual upgrade. For an old portable copy, extract the new build into a fresh folder and review its privacy and update settings separately.
+A legacy import rebuilds only general preferences and leaves the source folder intact. Beta.2 and earlier builds need one manual upgrade. For an old portable copy, extract the new build into a fresh folder and review its privacy and update settings separately.
 
-The beta.5 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2 or beta.3. It keeps validated general preferences, managed shortcuts and their backups. In-place beta upgrades also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+The v1.0.0 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3 or beta.5. It keeps validated general preferences, managed shortcuts and their backups. In-place beta upgrades also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
 
-The 0.15.0.11 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The 0.15.0.12 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 
 Within a foreground poll, checks can reuse a read-only handle. Each check still reads the bytes and verifies the path and file identity. Authorization is never extended across polls. Cancellation cannot recall system calls or UI requests already dispatched.
 
-Copied summaries and diagnostics enter the system clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. Statistics exports use the interface language for field names and fixed labels. Chinese retains the original format. Preference JSON keys stay the same in both languages. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
+Copied summaries and diagnostics enter the system clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. Opening an export preview freezes the data and filters. Field names and fixed labels default to the interface language. You can switch between Chinese and English in the preview. Preference JSON keys stay the same in both languages. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
 
 Uninstall can keep general preferences or remove all add-on settings. Either way, it removes caches, privacy settings and the initialization marker. Reinstalling restores default privacy settings on the first enhanced launch. Restore shortcuts before removing a portable folder. Check for warnings about locked files, changed links or incomplete cleanup. Uninstall does not remove original sessions, other copies, manual exports, clipboard history or separate backups.

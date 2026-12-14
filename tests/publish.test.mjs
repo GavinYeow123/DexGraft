@@ -14,6 +14,7 @@ import {digest,packageName} from '../src/update-package.mjs';
 
 const tag='v'+PRODUCT_VERSION,prefix='DexGraft-'+PRODUCT_VERSION,sha='a'.repeat(40);
 test('only supported product tags can select Stable or Beta',()=>{
+  equal(channelFor('v1.0.0'),'stable');
   equal(channelFor('v1.3.7'),'stable');
   for(const valid of ['v1.0.0-beta.1','v2.0.0-rc.2','v1.0.0-beta'])equal(channelFor(valid),'beta');
   for(const bad of ['v1.0.0-beta.01','1.0.0','v1.0.0+test','v1.0.0/other','main'])throws(()=>channelFor(bad));
@@ -106,7 +107,8 @@ test('both full packages and the adapter are bound to one product manifest and p
 
 function assertNotes(text){
   for(const name of ['Setup-x64.exe','Portable-x64.zip','Source.zip','SHA256SUMS.txt'])
-    equal(text.includes(name),true);
+    equal(text.includes('https://github.com/GavinYeow123/DexGraft/releases/download/'+tag+'/'+
+      (name==='SHA256SUMS.txt'?'':prefix+'-')+name),true,'Missing versioned link to '+name);
   equal(text.includes('[!WARNING]'),false);
   equal(text.length<=4096,true);
 }

@@ -9,7 +9,7 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases"><img alt="公开版本（含预发布）" src="https://img.shields.io/github/v/release/GavinYeow123/DexGraft?include_prereleases&amp;sort=date&amp;style=flat-square&amp;color=6256C6"></a>
+  <a href="https://github.com/GavinYeow123/DexGraft/releases"><img alt="最新正式版" src="https://img.shields.io/github/v/release/GavinYeow123/DexGraft?sort=date&amp;style=flat-square&amp;color=6256C6"></a>
   <a href="https://github.com/GavinYeow123/DexGraft/releases"><img alt="全部发行附件累计下载次数" src="https://img.shields.io/github/downloads/GavinYeow123/DexGraft/total?style=flat-square&amp;color=2868B8"></a>
   <a href="native/START-HERE.txt"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-345783?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-197567?style=flat-square"></a>
@@ -22,19 +22,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.5/DexGraft-1.0.0-beta.5-Setup-x64.exe"><strong>下载安装版 · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.5/DexGraft-1.0.0-beta.5-Portable-x64.zip"><strong>下载便携版 · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.5/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Setup-x64.exe"><strong>下载安装版 · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Portable-x64.zip"><strong>下载便携版 · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a>
 </p>
 
-<p align="center">下载的是 <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5">v1.0.0-beta.5</a> 预发布版。下图与功能导览展示后续开发版，使用隔离环境和合成数据。</p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0">v1.0.0</a> 正式版 · 下图与图册使用隔离环境和合成数据。</p>
 
 <p align="center">
   <a href="docs/showcase.zh-CN.md">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/showcase/preview/zh-CN/light/hero.png">
-      <img src="docs/showcase/preview/zh-CN/dark/hero.png" alt="开发版概览热力图与上下文构成浮窗并排展示，均为合成样本" width="100%">
+      <img src="docs/showcase/preview/zh-CN/dark/hero.png" alt="概览热力图与上下文构成浮窗并排展示，均为合成样本" width="100%">
     </picture>
   </a>
 </p>
@@ -55,7 +55,7 @@
 
 ## 下载与快速开始
 
-[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0-beta.5) · [对应源码 ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0-beta.5/DexGraft-1.0.0-beta.5-Source.zip) · [安装、退出与恢复指南](native/START-HERE.txt) · [隐私说明](PRIVACY.md)
+[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) · [对应源码 ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.0.0/DexGraft-1.0.0-Source.zip) · [安装、退出与恢复指南](native/START-HERE.txt) · [隐私说明](PRIVACY.md)
 
 1. 使用普通用户权限，确认环境为 Windows x64、通过包身份检查的 Microsoft Store 版 OpenAI.Codex、Windows PowerShell 和 .NET Framework 4.x。两种发行包都内置 Node.js。
 2. 在下载目录运行下方命令，便携版换成 ZIP 文件名。与上方 SHA-256 中的同名条目核对。完成手头任务后，完全退出 Codex 和托盘。首次增强启动会开放本机调试端口，请先阅读下方使用须知。
@@ -63,23 +63,23 @@
 4. 初始语言跟随系统。按需到「设置 → 功能、显示、提醒」关闭项目，到「隐私与数据」调整语言、读取权限和缓存期限并保存。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.0.0-beta.5-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.0.0-Setup-x64.exe
 ```
 
 ## DexGraft 在线更新
 
-**beta.3 起**，安装版和便携版均可在「设置 → 关于与更新」检查。新装预发布版默认选择 Beta，Stable 只接收正式版。切换渠道不会自动降级。默认每 12 小时左右检查一次，自动下载和安装默认关闭。
+**beta.3 起**，安装版和便携版均可在「设置 → 关于与更新」检查。全新安装 v1.0.0 默认使用 Stable，只接收正式版。升级会保留已保存的渠道和更新选项。切换渠道不会自动降级。默认每 12 小时左右检查一次，自动下载和安装默认关闭。
 
-更新器核验 Ed25519 清单签名、文件大小和 SHA-256，按兼容性选择适配器增量包或对应的完整包。**从 beta.3 升至 beta.5 用完整包**。选「下次启动安装」后可继续工作，等任务结束并完全退出 Codex 和托盘，再从增强入口启动。自动安装限同主版本的自动下载。有可用旧版时可在同页安排回退。
+更新器核验 Ed25519 清单签名、文件大小和 SHA-256，按兼容性选择适配器增量包或对应的完整包。**公开版 beta.3 和 beta.5 都可在线获取 v1.0.0 的完整包**。选「下次启动安装」后可继续工作，等任务结束并完全退出 Codex 和托盘，再从增强入口启动。自动安装限同主版本的自动下载。有可用旧版时可在同页安排回退。
 
 <details>
 <summary>手动迁移、版本兼容与回退</summary>
 
-beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护中心。beta.5 安装器可从原版 0.15.0 R1、beta、beta.1、beta.2、beta.3 原位升级，保留普通偏好、快捷方式和安全模式。旧 Beta 还会保留已保存的隐私与更新选项及符合条件的有效概览缓存。R1 升级重置缓存和更新选项，采用新版默认隐私设置。
+beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护中心。v1.0.0 安装器可从原版 0.15.0 R1、beta、beta.1、beta.2、beta.3 或 beta.5 原位升级，保留普通偏好、快捷方式和安全模式。旧 Beta 还会保留已保存的隐私与更新选项及符合条件的有效概览缓存。R1 升级重置缓存和更新选项，采用新版默认隐私设置。
 
 手动迁移便携版前，先在「设置 → 维护」导出普通偏好并还原受管理的快捷方式。在新目录解压、启动、导入，单独核对隐私与更新选项。保留原目录，避免混用文件。
 
-通过 beta.5 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。卸载后重装仅可保留普通偏好。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
+通过 v1.0.0 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。卸载后重装仅可保留普通偏好。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
 
 </details>
 
@@ -94,7 +94,7 @@ beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护�
 
 | 项目 | 如何理解 |
 | --- | --- |
-| 身份与版本 | DexGraft 是独立第三方项目，与 OpenAI 无隶属或背书关系。仅面向上述 Windows 桌面版。beta.5 原生文件版本为 0.15.0.11，适配器与卸载登记为 0.15.0。Windows 程序没有 Authenticode 签名。校验值用于核对文件完整性，请保持系统防护开启。 |
+| 身份与版本 | DexGraft 是独立第三方项目，与 OpenAI 无隶属或背书关系。仅面向上述 Windows 桌面版。v1.0.0 原生文件版本为 0.15.0.12，适配器与卸载登记为 0.15.0。Windows 程序没有 Authenticode 签名。校验值用于核对文件完整性，请保持系统防护开启。 |
 | 调试与退出 | 仅在可信设备上使用。本机程序可能通过调试端口读取或控制页面。暂停统计或切换安全模式后仍须完全退出客户端和托盘才能关闭端口。维护中心可还原入口或卸载。移除便携版前先还原受管理的快捷方式。 |
 | 默认读取 | 新装默认开启统计、跨会话读取、构成分析和按需联网更新价格与汇率。本机日志可能含正文，多账号共用目录可能混算。概览快照不存正文，默认保留 7 天，可选仅内存、1 天或 30 天。手动额度刷新和软件更新单独联网。 |
 | 上下文与子智能体 | 总量取最近上报，分类按已用量估算。主窗口只计收到的子智能体消息。独立读取须同时允许跨会话读取并开启「包含子智能体」。上下文最多展示 12 个直接子智能体的独立窗口，速度只接收获准的数值汇总。概览、当前会话明细及导出可含已核实的各级匿名统计。 |

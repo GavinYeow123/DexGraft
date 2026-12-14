@@ -98,8 +98,8 @@ partial class Center {
    }
    foreach(bool en in new[]{true,false}){
      App.English=en;
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.11"),"supported native versions");
-     Require(App.Explain("INTEGRITY").Contains("beta.3"),"supported downgrade archive");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.12")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
+     Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
      foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
        Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
        string[] parts=App.ErrorMessage(code).Split(new[]{"\n\n"},StringSplitOptions.None);
@@ -111,7 +111,7 @@ partial class Center {
  }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
-   Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("公开测试","Public beta"))),"public beta revision");
+   Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("正式版","Stable"))),"stable revision");
    Require(labels.Any(s=>s.Contains(App.T("无 Windows 签名","No Windows signature"))&&s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates"))),"update scope");
    Require(language.Left>D(540)&&language.Top<D(20)&&language.Visible,"top right language control");
    var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
@@ -293,10 +293,11 @@ partial class Center {
      if(transition=="beta1")Require(headline.Text.Contains("v1.0.0-beta.1"),"upgrade source");
      if(transition=="beta2")Require(headline.Text.Contains("v1.0.0-beta.2"),"upgrade source");
      if(transition=="beta3")Require(headline.Text.Contains("v1.0.0-beta.3"),"upgrade source");
-     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("beta.3")&&c.Text.Contains("ZIP")),"downgrade target");
+     if(transition=="beta5")Require(headline.Text.Contains("v1.0.0-beta.5"),"upgrade source");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.0-beta.6"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.0-beta.6"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.15.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.0.1"},{"adapter","0.15.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.0.1"&&info.Text.Contains("0.15.0"),"product versions distinct from adapter");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        ValidateView();
@@ -347,7 +348,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){

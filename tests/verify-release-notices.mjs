@@ -12,6 +12,7 @@ import {digest,manifestName,signatureName,packageName,verifyManifest,unpackEntri
 
 const project=fileURLToPath(new URL('../',import.meta.url));
 const args=process.argv.slice(2);
+const beta5=args.at(-2)==='--beta5-verifier'?args.splice(-2)[1]:null;
 const beta3=args.at(-2)==='--beta3-verifier'?args.splice(-2)[1]:null;
 const beta2=args.at(-2)==='--beta2-verifier'?args.splice(-2)[1]:null;
 const beta1=args.at(-2)==='--beta1-verifier'?args.splice(-2)[1]:null;
@@ -98,6 +99,14 @@ else {
     equal(previous.nativeBase,'0.15.0.9');
     throws(()=>previous.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
     console.log('PASS pinned v1.0.0-beta.3 verifier rejects the signed native-dependent package');
+  }
+  if(beta5){
+    const code=await readFile(beta5);
+    equal(digest(code),'2db5b3c24593b515e8d1c91d49ab206268d1ea85fed638eea3a01d54fde32153');
+    const previous=await import('data:text/javascript;base64,'+code.toString('base64'));
+    equal(previous.nativeBase,'0.15.0.11');
+    throws(()=>previous.verifyManifest(assets.get(manifestName),assets.get(signatureName),key,VERSION,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
+    console.log('PASS pinned v1.0.0-beta.5 verifier rejects the signed native-dependent package');
   }
   console.log('Offline test assets only. No production signing key was used.');
 }

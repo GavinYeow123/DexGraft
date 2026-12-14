@@ -29,6 +29,9 @@ static partial class App {
  const string Beta3Archive="f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff";
  const string Beta3Files="659506057f4cbecdedc1780f6be7ae24919267983a859424d41400dccfaa4f49";
  const string Beta3Exe="af7df63b982bfb28ed81e9795674ca6e92854e8c268f134680417d1e8893294e";
+ const string Beta5Archive="9ea5a0dac0cab97add21121ed76103228acefc1832f5936757e4f347c98a429b";
+ const string Beta5Files="c58fbc5bbe55dac9266848079b091f115dcd62d50ecc2ab718737ee89ecc7ece";
+ const string Beta5Exe="108e29e5e7de9c07dea49335f7c9037110d47092b87b2cc00f388136bcd8a8b0";
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
@@ -54,6 +57,7 @@ static partial class App {
    if(hash==Beta1Exe)return "beta1";
    if(hash==Beta2Exe)return "beta2";
    if(hash==Beta3Exe)return "beta3";
+   if(hash==Beta5Exe)return "beta5";
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -133,7 +137,7 @@ static partial class App {
  static void CheckEnvironment(string receipts,bool downgrade=false){
    var links=SwitchProbe("links",receipts);
    if(!links.Yes("ok")||links.Get("changed")!="0"||links.Get("missing")!="0"||links.Get("error")!="")throw new Exception("LINK_CHANGED");
-   // R1 and the public betas cannot restore or uninstall a non-empty
+   // Some earlier builds cannot restore or uninstall a non-empty
    // fixed-slot name. Never start a downgrade with an unreadable receipt.
    if(downgrade){
      if(!links.ContainsKey("englishMenu")||!(links["englishMenu"] is bool))throw new Exception("LINK_RECORD_INVALID");
@@ -254,15 +258,15 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive)throw new Exception("INTEGRITY");
-         mode=archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive)throw new Exception("INTEGRITY");
+         mode=archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();

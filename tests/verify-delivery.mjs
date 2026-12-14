@@ -43,10 +43,10 @@ try{
   for (const path of [exe,join(build,'portable','Launcher.exe'),join(build,'portable','Maintenance.exe')]) {
     const pe=await readFile(path);
     equal(pe.includes(Buffer.from(NATIVE_BASE,'utf16le')),true,'Wrong native file version');
-    equal(pe.includes(Buffer.from(PRODUCT_VERSION+'+base.'+VERSION)),true,'Expected the beta product version');
+    equal(pe.includes(Buffer.from(PRODUCT_VERSION+'+base.'+VERSION)),true,'Expected the product version');
     // Check the absence of the patch implementation in the PE metadata.
     // Never invoke a legacy patch command against a real installation.
-    equal(pe.includes(Buffer.from('RepairR1\0')),false,'Beta includes R1 patch code');
+    equal(pe.includes(Buffer.from('RepairR1\0')),false,'Distribution includes R1 patch code');
     for(const module of ['recover-online.mjs','version-store.mjs','full-update.mjs','updates.mjs','update-package.mjs',
       'product-release.mjs','release-source.mjs','update-network.mjs','network-env.mjs','settings.mjs','windows.ps1','shortcuts.ps1']){
       const path=module==='recover-online.mjs'?'../bootstrap/controller.mjs':'../src/'+module;
@@ -60,7 +60,7 @@ try{
       equal(pe.includes(ico.subarray(offset,offset+length)),true,'Missing '+n+'px icon');
     }
   }
-  console.log('PASS beta metadata, R1 patch exclusion and nine icon frames in each executable');
+  console.log('PASS product metadata, R1 patch exclusion and nine icon frames in each executable');
   try{await run(exe,['--test-clean',testDir],opts)}catch(e){
     const log=await readFile(join(tmp,'native-test-error.log'),'utf8').catch(()=>'');
     if(log)console.error(log);

@@ -315,7 +315,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta3"?
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="beta5"?
+     App.T("从 v1.0.0-beta.5 升级","Upgrade from v1.0.0-beta.5"):transition=="beta3"?
      App.T("从 v1.0.0-beta.3 升级","Upgrade from v1.0.0-beta.3"):transition=="beta2"?
      App.T("从 v1.0.0-beta.2 升级","Upgrade from v1.0.0-beta.2"):transition=="beta1"?
      App.T("从 v1.0.0-beta.1 升级","Upgrade from v1.0.0-beta.1"):transition=="beta"?
@@ -333,8 +334,8 @@ class Center:Form {
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("请选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Choose the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
+   L(down?App.T("请选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3 或 beta.5 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Choose the original R1, v1.0.0-beta, beta.1, beta.2, beta.3 or beta.5 portable ZIP.\nR1 has no privacy controls. Leaving safe mode in R1 may read logs across\naccounts and fetch prices online."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
                 "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
      30,344,644,103,9.5f,false,ink);
@@ -343,16 +344,16 @@ class Center:Form {
      if(App.ExistingSetup()!="current")throw new Exception("PREVIEW_CONFLICT");
      App.Open(Path.Combine(App.Target,"Maintenance.exe"),"");Close();
    },true);
-   B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至公开测试版","Upgrade to public beta"),down?271:459,458,215,delegate{
+   B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至正式版","Upgrade to stable"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2 或 beta.3 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2 or beta.3 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3 或 beta.5 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2, beta.3 or beta.5 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
      }
      if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
-                  App.T("确认升级到公开测试版？未关闭的更新选项将生效。","Upgrade to the public beta? Enabled update preferences will take effect.")))return;
+                  App.T("确认升级到正式版？未关闭的更新选项将生效。","Upgrade to the stable release? Enabled update preferences will take effect.")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
        MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
          App.T("升级完成。可在 DexGraft 设置中调整功能和隐私选项。若已开启安全模式，请在客户端完全退出后从维护中心解除。","Upgrade complete. Manage features and privacy in DexGraft settings. If safe mode was on, fully quit the app and leave safe mode in Maintenance."),Text);
@@ -502,7 +503,7 @@ class Center:Form {
      b.FlatAppearance.BorderColor=b==del?dangerLine:warningLine;
    }
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
-   if(preview)ShowState(new Data{{"current","1.0.0-beta.5"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   if(preview)ShowState(new Data{{"current","1.0.0"},{"active","0.15.0"},{"adapter","0.15.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
