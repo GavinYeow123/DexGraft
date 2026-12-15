@@ -303,7 +303,7 @@ test('live-only reader verifies direct children and times parent notices even wi
   assert.equal(omitted,2);
   const {slot}=liveRows[0];
   assert(Number.isSafeInteger(slot) && slot>0);
-  const first={name:'same',slot,state:'started',startedAt:epoch+100,endedAt:null,approximate:true,activity:null};
+  const first={name:'same',slot,avatar:13,state:'started',startedAt:epoch+100,endedAt:null,approximate:true,activity:null};
   assert.deepEqual(liveRows,[first]);
   assert(loaded.length && loaded.every(l=>l.metadataOnly && !l.facts && !l.composition && !l.timing && !l.project));
   const calls=loaded.length;
@@ -332,7 +332,7 @@ test('per-turn child clock and concurrent scoped activities survive forks, repla
     item('started',125,'AgentMessage','PRIVATE')+line('response_item',{type:'message',text:'PRIVATE'}));
   const first=await read('started',100);
   const {slot}=first;
-  const live={slot,name:'same',state:'started',startedAt:epoch+105,endedAt:null,activity:'search',approximate:false};
+  const live={slot,name:'same',avatar:13,state:'started',startedAt:epoch+105,endedAt:null,activity:'search',approximate:false};
   assert.deepEqual(first,live);
   await appendFile(path(2),item('completed',130,'webSearch','secret-b')+item('started',132,'webSearch','secret-b'));
   assert.deepEqual(await read(),{...live,activity:'command'});
@@ -366,6 +366,41 @@ test('live rows keep separate anonymous slots for duplicate names and never inve
   ]);
   assert.doesNotMatch(JSON.stringify(liveRows),/PRIVATE|secret|abababab|responses|model|active|cached|tokens/);
   assert.deepEqual((await reader.refresh(refs.toReversed())).liveRows,liveRows.toReversed());
+});
+
+test('native avatar indices stay separate from slot identity and usage rows across collisions',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+200});
+  const ids=[3,10,37,38];
+  for (const n of ids) await write(n,header(n)+rec(n));
+  const refs=ids.map(n=>({id:id(n),name:'same',avatar:1}));
+  refs[0].id=refs[0].id.toUpperCase();
+  const {liveRows,rows}=await reader.refresh(refs);
+  assert.deepEqual(liveRows.map(r=>r.avatar),[14,14,27,0]);
+  assert.equal(new Set(liveRows.map(r=>r.slot)).size,ids.length);
+  assert(rows.every(r=>!('avatar' in r)));
+  assert.doesNotMatch(JSON.stringify(liveRows),/abababab|20516230|20516258|20516327|20516328/);
+  assert.deepEqual((await reader.refresh(refs.toReversed())).liveRows,liveRows.toReversed());
+});
+
+test('the bridge only passes bounded native avatar indices for an authorized live view',async()=>{
+  const widget=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+  let data;
+  widget.evaluate=s=>{data=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
+  const inputs=[0,27,-1,28,'2',1.5,20516230,id(3),null,undefined,{},NaN];
+  const liveRows=inputs.map(avatar=>({name:'same',avatar,id:id(3),seed:id(3),hash:20516230}));
+  const snapshot={liveTicket:2,liveRows};
+  await widget.update(id(1),snapshot);
+  assert.deepEqual(data.liveRows.slice(0,2).map(r=>r.avatar),[0,27]);
+  assert.equal(data.liveRows.length,inputs.length);
+  assert(data.liveRows.slice(2).every(r=>!('avatar' in r)));
+  assert.doesNotMatch(JSON.stringify(data),/abababab|20516230|seed|hash/);
+  for (const key of ['agentLive','includeAgents','usage']) {
+    await widget.update(id(1),snapshot,{...defaults,[key]:false});
+    assert(!data.liveRows && !data.liveTicket);
+  }
+  widget.config.privacy.history=false;
+  await widget.update(id(1),snapshot);
+  assert(!data.liveRows && !data.liveTicket);
 });
 
 test('a stale start expires on unchanged tails, but activity extends a long run and a real terminal stays frozen',async t=>{

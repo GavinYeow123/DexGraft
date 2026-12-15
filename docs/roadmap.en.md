@@ -35,9 +35,11 @@ The [bilingual gallery](showcase.en.md) shows v1.0.0 with synthetic data in isol
 
 ## Live subagent status in the right panel
 
-Expand Subagents in the Codex summary to see up to 12 verified direct subagents, with active work first. The native button still opens details. This requires cross-session access, Include subagents and Tokens and cache. You can turn the display off in Settings → Features.
+Expand Subagents in the Codex summary to see up to 12 verified direct subagents, with separate controls to collapse Running and Completed. If any task failed or was interrupted, the second group reads Finished and the affected rows retain their status. This requires cross-session access, Include subagents and Tokens and cache. You can turn the display off in Settings → Features.
 
-Elapsed time freezes when the turn ends and restarts on a new turn. An estimate based on parent notifications has an ≈ prefix. A dash means the timing is unknown. Rows show tool categories only when verified. After 15 minutes with no reliable updates, a running task shows an unknown status until a fresh update arrives. If the visible section is ambiguous, DexGraft leaves it alone.
+Elapsed time freezes when the turn ends and restarts on a new turn. Hover over a time to check whether it comes from parent notifications. A dash means the timing is unknown. Rows show tool categories only when verified. After 15 minutes with no reliable updates, a running task shows an unknown status until a fresh update arrives. If the visible section is ambiguous, DexGraft leaves it alone.
+
+Names follow Codex formatting. Avatars use the client's built-in images with initials as a fallback. Selecting a row opens the native list for the current conversation and opens details for a unique name and avatar match. Use the native list if names and avatars collide, the list is incomplete or the host layout changes.
 
 Before rolling back to an older build, turn Live subagent status back on if disabled and let the save finish. Older builds may reject the new preference field.
 

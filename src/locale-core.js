@@ -57,6 +57,8 @@ function coreMessages() {
     "侧栏模型": "Sidebar model",
     "概览时段": "Overview period",
     "旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。": "Before rolling back, turn Live subagent status back on and wait for it to save. The older version cannot read this setting.",
+    "根据主会话通知估算用时": "Time estimated from parent notifications",
+    "已结束": "Finished",
     "子智能体实时状态": "Live subagent status",
     "在右侧摘要中显示状态和本轮用时。需要开启「包含子智能体」和「Token 与缓存」。": "Show status and elapsed time in the right summary panel. Requires Include subagents and Tokens and cache.",
     "等待中": "Waiting",

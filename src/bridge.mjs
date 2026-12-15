@@ -396,7 +396,9 @@ export class IsolatedWidget {
         data.liveRows=snapshot.liveRows.slice(0,12).map(row=>{
           const state=['started','waiting','completed','failed','aborted'].includes(row.state)?row.state:null;
           const activity=state==='started' && ['command','tool','search','edit'].includes(row.activity)?row.activity:null;
+          const avatar=row.avatar;
           return {name:agentLabel(row.name),slot:stampMs(row.slot),state,activity,
+            ...(Number.isInteger(avatar) && avatar>=0 && avatar<28?{avatar}:{}),
             startedAt:stampMs(row.startedAt),endedAt:stampMs(row.endedAt),approximate:row.approximate===true};
         });
       }

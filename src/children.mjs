@@ -115,7 +115,15 @@ function instant(value) {
   return Number.isSafeInteger(ms) && ms>0 && ms<=8640000000000000?ms:null;
 }
 
-function liveRow(ref,run,slot) {
+// Match the native Codex palette for verified child UUIDs. Only the
+// 28-way image index leaves this reader. It can collide and is not a key.
+function avatarIndex(id) {
+  let hash=0;
+  for (let i=0;i<id.length;i++) hash=(31*hash+id.charCodeAt(i))%0x7fffffff;
+  return hash%28;
+}
+
+function liveRow(ref,run,slot,avatar) {
   const notice=ref.state==='waiting'?'waiting':ref.state==='interrupted'?'aborted':stateOf(ref.state);
   const at=instant(ref.stateAt);
   let start=instant(ref.startedAt)??(notice==='started'?at:null);
@@ -141,7 +149,7 @@ function liveRow(ref,run,slot) {
   const first=run?.startedAt??start;
   const startedAt=state && first && (!endedAt || first<=endedAt)?first:null;
   const approximate=!!(startedAt && !run?.startedAt || endedAt && !localEnd);
-  const row={slot,name:label(ref.name),state,startedAt,endedAt,approximate,
+  const row={slot,name:label(ref.name),avatar,state,startedAt,endedAt,approximate,
     activity:state==='started'?run?.activity??null:null};
   return {row,last:Math.max(run?.at??0,notice==='started'?at??0:0,report??0)};
 }
@@ -244,7 +252,7 @@ export class ChildReader {
             const expanded=!this.summary && entry.row?.responses!=null;
             if ((this.live || expanded) && (entry.ledger!==tail.ledger || !entry.slot)) entry.slot=++nextSlot;
             if (expanded) entry.row.slot=entry.slot;
-            if (this.live) entry.live=liveRow(ref,snapshot && !tail.skip?tail.ledger.live:null,entry.slot);
+            if (this.live) entry.live=liveRow(ref,snapshot && !tail.skip?tail.ledger.live:null,entry.slot,avatarIndex(id));
             entry.key=key;entry.ledger=tail.ledger;entry.book=book;
           }
           return entry;

@@ -62,19 +62,21 @@ function ok(label) { console.log('PASS '+label); passed++; }
 const query='document.querySelector("[data-pt-stage-one]")';
 const panel=query+'.shadowRoot';
 const liveHost='document.querySelector("[data-dg-agent-status]")';
+const liveRoot=liveHost+'?.shadowRoot';
 const liveText=()=>page(liveHost+'?.shadowRoot.textContent');
+const liveNode=selector=>liveRoot+'.querySelector('+JSON.stringify(selector)+')';
 const pin='document.querySelector("[data-above-composer-conversation-id]")';
 const page=async expr=>(await conn.send('Runtime.evaluate',{expression:expr,returnByValue:true})).result.value;
 
 // A DOM click() can trigger a hidden button. Hit-test the visible control, then
 // dispatch a pointer click to this verified fixture tab only.
-async function clickControl(selector) {
+async function clickControl(selector,shadow=panel) {
   // Allow popover relayout after a previous action and scroll before the hit test.
-  await conn.send('Runtime.evaluate',{expression:'new Promise(resolve=>{'+panel+
+  await conn.send('Runtime.evaluate',{expression:'new Promise(resolve=>{'+shadow+
     '.querySelector('+JSON.stringify(selector)+')?.scrollIntoView({block:"center",behavior:"instant"});'+
     'requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))})',awaitPromise:true});
   const point=await page(`(()=>{
-    const root=${panel};
+    const root=${shadow};
     const button=root.querySelector(${JSON.stringify(selector)});
     if (!button || button.disabled || !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return null;
     button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
@@ -1124,8 +1126,6 @@ try {
   }
 }
 
-// Exercise the shipping controller in a copy under the disposable profile, with
-// two artificial rollouts. This never calls the activation code or the live adapter.
 // Match the accordion and avatar slots of the local thread summary. The
 // original button stays mounted and must keep its own event handlers.
 function addAgentSummary(english=false) {
@@ -1135,16 +1135,70 @@ function addAgentSummary(english=false) {
   host.style.cssText='position:fixed;right:0;top:0;width:310px;background:Canvas;color:CanvasText';
   host.innerHTML='<div data-summary-panel-variant="summary"><section role="presentation">'+
     '<header><button type="button" aria-expanded="true"><span>'+(english?'Subagents':'子智能体')+'</span></button></header>'+
-    '<div><button type="button" data-slot="thread-summary-panel-item-button" aria-label="'+(english?'Open subagents':'打开子代理')+'">'+
-    '<span data-slot="thread-summary-panel-item-avatar-group">● ●</span> '+
+    '<div class="native"><button type="button" data-slot="thread-summary-panel-item-button" aria-label="'+(english?'Open subagents':'打开子代理')+'">'+
+    '<span data-slot="thread-summary-panel-item-avatar-group"><img aria-hidden="true" width="16" height="16" src="/assets/be806a0053d6.svg"></span> '+
     (english?'1 working':'1 个运行中')+'</button></div></section></div>';
-  host.querySelector('button[aria-label]').onclick=()=>host.dataset.visited='yes';
+  host.querySelector('button[aria-label]').onclick=()=>{
+    host.dataset.visited='yes';
+    // Native tab opening temporarily pushes the summary out of view.
+    host.style.transform='translateX(120%)';
+    // The native list normally materializes asynchronously. Put the other
+    // Duplicate first so picking the first label cannot pass the test.
+    setTimeout(()=>{
+      if (!host.isConnected) return;
+      const list=document.createElement('div');
+      list.id='sample-agent-list';
+      list.setAttribute('role','tabpanel');
+      list.setAttribute('data-app-shell-tab-panel-controller','right');
+      list.dataset.tabId='subagents:'+document.querySelector('[data-above-composer-conversation-id]')
+        .getAttribute('data-above-composer-conversation-id').replace(/^local:/,'');
+      list.style.cssText='position:fixed;left:0;bottom:0;width:240px';
+      const collision=host.dataset.collision==='yes';
+      const avatar=collision?'be806a0053d6':'fbade9c51600';
+      list.innerHTML='<section><h2>'+(english?'Active':'活跃')+' · 2</h2>'+
+        '<div data-slot="thread-summary-panel-item-group"></div></section>';
+      for (const [key,icon] of [['other',avatar],['target','be806a0053d6']]) {
+        const row=document.createElement('button');
+        row.type='button';
+        row.innerHTML='<img aria-hidden="true" width="16" height="16" src="/assets/'+icon+'.svg">'+
+          '<span><span><span>Duplicate</span></span></span>';
+        row.onclick=()=>host.dataset.opened=(host.dataset.opened||'')+key;
+        list.querySelector('[data-slot]').append(row);
+      }
+      document.body.append(list);
+      if (host.dataset.paged==='yes') {
+        const last=list.querySelector('button:last-child');
+        last.remove();
+        const more=document.createElement('button');
+        more.type='button';
+        more.textContent=english?'Show 1 more':'显示另外 1 个';
+        more.onclick=()=>{
+          more.remove();
+          list.querySelector('[data-slot]').append(last);
+          host.dataset.paged='done';
+        };
+        list.querySelector('section').append(more);
+      }
+    },45);
+  };
   document.body.append(host);
 }
 async function checkAgentSummary(widget) {
   const original=widget.config;
   const toggle='document.querySelector("#sample-agents [aria-expanded]")';
-  const reset=()=>page('document.querySelector("#sample-agents")?.remove()');
+  const fixtureHost='document.getElementById("sample-agents")';
+  const nativeList='document.getElementById("sample-agent-list")';
+  const reset=()=>page(fixtureHost+'?.remove();'+nativeList+'?.remove()');
+  const running='[data-group=running]',finished='[data-group=finished]';
+  const groupButton=group=>group+' button[aria-expanded]';
+  const agent=group=>group+' [role=listitem] button.agent';
+  const click=selector=>clickControl(selector,liveRoot);
+  async function checkGroup(group,expanded,count) {
+    const header=liveNode(groupButton(group));
+    assert.equal(await page(header+'.ariaExpanded'),String(expanded));
+    assert.match(await page(header+'.textContent'),new RegExp(String(count)));
+    assert.equal(await page('!!'+liveNode(agent(group))+'?.checkVisibility()'),expanded);
+  }
   try {
     for (const [key,patch] of Object.entries({agentLive:false,usage:false,includeAgents:false,history:false})) {
       widget.config={privacy:{...optedIn,retention:'memory',history:key!=='history'},settings:key==='history'?{}:{[key]:patch}};
@@ -1163,27 +1217,77 @@ async function checkAgentSummary(widget) {
       assert(p.liveTicket>0 && p.id===A);
       const time=Date.now()-180000;
       const rows=[
-        {name:'duplicate',slot:2,state:'completed',startedAt:time,endedAt:time+72000},
-        {name:'duplicate',slot:1,state:'started',startedAt:time,activity:'command'},
-        {name:'another',slot:3,state:'aborted',startedAt:time,endedAt:time+17000,approximate:true},
+        {name:'duplicate',avatar:1,slot:2,state:'completed',startedAt:time,endedAt:time+72000},
+        {name:'duplicate',avatar:0,slot:1,state:'started',startedAt:time,activity:'command'},
+        {name:'anoTher-tAsk__name',avatar:2,slot:3,state:'aborted',startedAt:time,endedAt:time+17000,approximate:true},
         {name:'sk_sensitive',slot:4,state:'failed',startedAt:null,endedAt:time,activity:'PRIVATE'}
       ];
-      const send=ticket=>widget.update(p.id,{liveTicket:ticket,liveRows:rows},undefined,p.epoch);
+      const send=(ticket,list=rows)=>widget.update(p.id,{liveTicket:ticket,liveRows:list},undefined,p.epoch);
       assert(await send(p.liveTicket));
       const names=await liveText();
       assert.match(names,en?/Running command/:/执行命令/);
-      assert.match(names,/duplicate#1.*duplicate#2.*01:12.*≈00:17.*—/);
-      assert.doesNotMatch(names,/PRIVATE|sk_sensitive/);
+      assert.match(names,/Another task name/);
+      assert.match(names,/00:17/);
+      assert.match(names,/—/);
+      assert.doesNotMatch(names,/PRIVATE|sk_sensitive|≈/);
       assert.match(names,en?/Interrupted/:/已中断/);
-      const clock=()=>page(liveHost+'?.shadowRoot.querySelector("time")?.textContent');
+      await checkGroup(running,true,1);
+      await checkGroup(finished,true,3);
+      const rowFields=selector=>page('[...'+liveRoot+'.querySelectorAll('+JSON.stringify(selector)+')].map(x=>x.textContent)');
+      assert.deepEqual(await rowFields(running+' .name'),['Duplicate']);
+      assert.deepEqual(await rowFields(running+' .index'),['#1']);
+      assert.deepEqual(await rowFields(finished+' .index'),['#2']);
+      assert.match(await page(liveNode(running+' img.avatar')+'.getAttribute("src")'),/be806a0053d6\.svg$/);
+      assert.match(await page(liveNode(finished+' img.avatar')+'.getAttribute("src")'),/fbade9c51600\.svg$/);
+      const estimate=await page('[...'+liveRoot+'.querySelectorAll("time")].find(t=>t.textContent==="00:17").title');
+      assert.match(estimate,en?/estimat/i:/估算/);
+      const clock=()=>page(liveNode(running+' time')+'.textContent');
       const initial=await clock();
-      await page('document.getElementById("sample-agents").style.width="175px"');
+      await page(fixtureHost+'.style.width="175px"');
       assert(await page(liveHost+'.scrollWidth<='+liveHost+'.clientWidth'));
       await delay(1150);
       assert.notEqual(await clock(),initial);
       assert.match(await liveText(),/01:12/);
-      await page('document.querySelector("#sample-agents button[aria-label]").click()');
-      assert.equal(await page('document.getElementById("sample-agents").dataset.visited'),'yes');
+      await page(fixtureHost+'.style.width="310px"');
+      await click(groupButton(finished));
+      await checkGroup(finished,false,3);
+      await checkGroup(running,true,1);
+      await click(groupButton(running));
+      await checkGroup(running,false,1);
+      await checkGroup(finished,false,3);
+      // A follow-up moves from the folded finished list back into active work.
+      const followup={...rows[0],state:'started',endedAt:null,activity:'search'};
+      assert(await send(p.liveTicket,[followup,...rows.slice(1)]));
+      await checkGroup(running,false,2);
+      await checkGroup(finished,false,2);
+      await click(groupButton(running));
+      await checkGroup(running,true,2);
+      await checkGroup(finished,false,2);
+      assert.deepEqual(await rowFields(running+' .name'),['Duplicate','Duplicate']);
+      assert.match(await liveText(),en?/Searching/:/搜索中/);
+      assert(await send(p.liveTicket));
+      await checkGroup(finished,false,3);
+      await click(groupButton(finished));
+      await checkGroup(finished,true,3);
+      assert.match(await liveText(),/01:12/);
+      assert.doesNotMatch(await page(liveNode(finished+' [role=listitem]')+'.textContent'),/已完成|Completed|Done/);
+      const open=agent(running);
+      await page(liveNode(open)+'.click()');
+      assert.equal(await page(fixtureHost+'.hasAttribute("data-visited")'),false);
+      await page(fixtureHost+'.dataset.paged="yes"');
+      await click(open);
+      for (let i=0;i<50 && !await page(fixtureHost+'.dataset.opened');i++) await delay(50);
+      assert.equal(await page(fixtureHost+'.dataset.visited'),'yes');
+      assert.equal(await page(fixtureHost+'.dataset.paged'),'done');
+      await page(fixtureHost+'.style.transform=""');
+      assert.equal(await page(fixtureHost+'.dataset.opened'),'target');
+      await page(nativeList+'.remove();'+fixtureHost+'.dataset.collision="yes";delete '+fixtureHost+'.dataset.opened');
+      await click(open);
+      for (let i=0;i<50 && !await page('!!'+nativeList);i++) await delay(50);
+      assert.equal(await page(nativeList+'.querySelectorAll("button").length'),2);
+      await delay(150);
+      assert.equal(await page(fixtureHost+'.hasAttribute("data-opened")'),false,'No guess for identical names and avatars');
+      await page(nativeList+'.remove();'+fixtureHost+'.style.transform=""');
       await page(toggle+'.setAttribute("aria-expanded","false")');
       assert.equal((await widget.pulse()).liveTicket,0);
       assert.equal(await page('!!'+liveHost),false);
@@ -1193,7 +1297,7 @@ async function checkAgentSummary(widget) {
       await send(p.liveTicket);
       assert.equal(await page('!!'+liveHost),false);
       await send(next.liveTicket);
-      assert.match(await liveText(),/duplicate/);
+      assert.match(await liveText(),/Duplicate/);
       await page('document.body.append(document.getElementById("sample-agents").cloneNode(true))');
       assert.equal((await widget.pulse()).liveTicket,0);
       await reset();
@@ -1201,13 +1305,16 @@ async function checkAgentSummary(widget) {
       await widget.remove();
       assert.equal(await page('!!'+liveHost),false);
     }
-    ok('native summary keeps controls, filters private data, isolates duplicates and drops stale subscriptions');
+    ok('live groups keep counts, folds, native names, icons and calibrated times while tasks move');
+    ok('native summary keeps controls, filters private data, routes only trusted unique matches and drops stale subscriptions');
   } finally {
     await widget.remove();
     await reset();
     widget.config=original;
   }
 }
+// Exercise the shipping controller in a copy under the disposable profile, with
+// artificial rollouts. This never calls the activation code or the live adapter.
 async function checkLoop(widget,snap) {
   const lab=join(dir,'pt-loop');
   const src=join(lab,'src'), run=join(lab,'.runtime'), logs=join(lab,'sessions','2026','12','12');
@@ -1310,7 +1417,10 @@ async function checkLoop(widget,snap) {
     ok('verified child refreshes independently of parent offset and never changes the parent total');
     await clickControl('.entry');
     await page('('+addAgentSummary+')()');
-    await until(async()=>/layout_check.*运行中/.test(await liveText()));
+    const liveRow=group=>liveNode('[data-group='+group+'] [role=listitem]');
+    await until(()=>page(liveRow('running')+'?.querySelector(".name").textContent==="Layout check"'));
+    assert.match(await liveText(),/运行中/);
+    assert.doesNotMatch(await page(liveRow('running')+'.textContent'),/运行中|≈/);
     const livePulse=await widget.pulse();
     assert(livePulse.liveTicket>0 && livePulse.contextTicket===0,'Live status without any popover');
     const childEvent=(when,type,item)=>line(when,'event_msg',{type,turn_id:'live',thread_id:child,item});
@@ -1322,9 +1432,14 @@ async function checkLoop(widget,snap) {
     // The approximate duration must not prevent a later exact correction.
     await appendFile(logFile(A),line(77,'event_msg',{type:'item_completed',thread_id:A,turn_id:'one',
       item:{type:'SubAgentActivity',kind:'completed',agent_thread_id:child,agent_path:'/root/layout_check'}}));
-    await until(async()=>/已完成≈01:14/.test(await liveText()));
+    const doneClock=liveRow('finished')+'?.querySelector("time")';
+    await until(()=>page(doneClock+'?.textContent==="01:14"'));
+    assert.match(await page(doneClock+'.title'),/估算/);
+    assert.match(await liveText(),/已完成/);
     await appendFile(logFile(child),childEvent(75,'task_complete'));
-    await until(async()=>/已完成01:12/.test(await liveText()));
+    await until(()=>page(doneClock+'?.textContent==="01:12"'));
+    assert.doesNotMatch(await page(doneClock+'.title'),/估算/);
+    assert.doesNotMatch(await page(liveRow('finished')+'.textContent'),/已完成|≈/);
     ok('right summary loads a verified direct child, updates tools and freezes the child clock without a popover');
     await point(B); await until(()=>shown(25));
     assert.equal(await page('!!'+liveHost),false);

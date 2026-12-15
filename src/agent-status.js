@@ -1,17 +1,65 @@
-// Only decorate a native, expanded summary. A merged avatar strip can stand
-// for many threads; neither its icons nor the order of its buttons identifies
-// a child. Render our own list and leave the native controls untouched.
+// Decorate only the expanded local summary. Keep native rows, tabs and
+// navigation in the host. Never choose a child by list order.
 function createAgentStatus(onLost) {
   const skip='[hidden],[inert],[aria-hidden=true],[contenteditable],[data-message-id],[data-turn-key],'+
     '[data-settings-navigation],[data-codex-composer-root],[data-thread-scroll-footer],nav,dialog,[role=dialog],pre,code';
   const heading='section[role=presentation] > header button[aria-expanded=true]';
-  const shown=node=>node.isConnected && !node.closest(skip) &&
+  const shown=node=>!!node?.isConnected && !node.closest(skip) &&
     node.checkVisibility({visibilityProperty:true,opacityProperty:true});
-  const states={started:tr('运行中'),waiting:tr('等待中'),completed:tr('已完成'),
-    aborted:tr('已中断'),failed:tr('失败')};
+  const states={waiting:tr('等待中'),aborted:tr('已中断'),failed:tr('失败')};
   const work={command:tr('执行命令'),tool:tr('调用工具'),search:tr('搜索中'),edit:tr('编辑文件')};
-  let section,binding,watch,mount,list,key,timeout,clocks=[];
-
+  const live=row=>row.state==='started' || row.state==='waiting';
+  const valid=n=>Number.isSafeInteger(n) && n>0;
+  const pad=n=>String(n).padStart(2,'0');
+  let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme;
+  const groups=new Map();
+  // Dark/light assets in Codex 26.1212. Resolve only already bundled files;
+  // require an actual native avatar to confirm the table and color mode.
+  const pairs=[
+    ['be806a0053d6','fd96d7a57ebf'],
+    ['fbade9c51600','fbcdeca6d0ad'],
+    ['be97c010a322','6cc4ce064b83'],
+    ['9575438397a4','eebbd47bda7b'],
+    ['cfb2ed7d2387','311c53375160'],
+    ['1000c8981120','a4c3ce2cb480'],
+    ['789d8a305e3d','a07835152d28'],
+    ['9bd23e610bec','3670796a1c69'],
+    ['ca2878fb16f6','5ffb7eba5ce3'],
+    ['4ae14032b3d6','165501485a75'],
+    ['93aecf69dfcd','72aea1af296b'],
+    ['81c89f374c47','7035bcea2cd6'],
+    ['aa6b4febb20c','2beff07ab6ca'],
+    ['ccf81e82dd70','7ec19c96824f'],
+    ['2cca1967738a','188eecd4c77c'],
+    ['1b6b32da822e','539013c70ba8'],
+    ['a394c0c3b021','09938f40f64c'],
+    ['9e347e9ecef0','5ccbb2046745'],
+    ['f014accb99fb','bd8bcbfccc38'],
+    ['3305cca5a1bc','75bb565ee44d'],
+    ['55a27f7d86e2','4f4cecd5d8cf'],
+    ['25344decb8e4','cfd4fccb2ac2'],
+    ['1913394012e2','e00741b67305'],
+    ['282e0efbd592','99aa4c8c65ae'],
+    ['8ef4212bd2ac','6d7f59c3da9b'],
+    ['bc7d9a1136fe','0f4f0db9f414'],
+    ['bba986bb0d28','f5f6e7a429f1'],
+    ['6905b9349ca4','e1b3ff323f5f']
+  ];
+  function displayName(row) {
+    if (!row.name) return '';
+    const name=row.name.replace(/[_-]+/g,' ').trim().toLowerCase();
+    return name.charAt(0).toUpperCase()+name.slice(1);
+  }
+  function icon(img) {
+    const src=img?.getAttribute('src');
+    return /^\/assets\/[a-f0-9]{12}\.svg$/.test(src)?src.slice(8,-4):null;
+  }
+  function palette() {
+    const img=section.querySelector('[data-slot=thread-summary-panel-item-avatar-group] img,'+
+      '[data-slot=thread-summary-panel-item-leading] img[aria-hidden=true]');
+    const src=icon(img);
+    return pairs.find(pair=>pair.includes(src))?.indexOf(src);
+  }
   function target() {
     if (document.hidden || !id || kind!=='composer' || !editorNode?.isConnected) return;
     let found;
@@ -26,63 +74,188 @@ function createAgentStatus(onLost) {
         const area=toggle.closest('header').parentElement;
         const title=toggle.querySelector('span')?.textContent??toggle.textContent;
         const named=/^(子智能体|Subagents)$/i.test(title.trim());
-        // A grouped row has a dedicated slot. Some versions instead use a
-        // localized Open button or one clickable avatar per named thread.
-        const group=area.querySelector('[data-slot="thread-summary-panel-item-avatar-group"]');
-        if (!(group && shown(group))) {
+        const group=area.querySelector('[data-slot=thread-summary-panel-item-avatar-group]');
+        if (!shown(group)) {
           if (!named) continue;
-          const buttons=area.querySelectorAll('button[aria-label],button[data-slot="thread-summary-panel-item-button"]');
+          const buttons=area.querySelectorAll('button[aria-label],button[data-slot=thread-summary-panel-item-button]');
           if (![...buttons].some(b=>shown(b) && (/^(打开子代理|打开子智能体|Open subagents)$/i.test(b.getAttribute('aria-label')) ||
-            b.querySelector('[data-slot="thread-summary-panel-item-leading"] img[aria-hidden=true]')))) continue;
+            b.querySelector('[data-slot=thread-summary-panel-item-leading] img[aria-hidden=true]')))) continue;
         }
-        if (found) return; // Animating between two summaries.
+        if (found) return;
         found=area;
       }
     }
     return found;
   }
 
+  function cancel() {
+    flight?.abort();
+    flight=null;
+  }
+  function nativePanel() {
+    const panels=[...document.querySelectorAll('[role=tabpanel][data-app-shell-tab-panel-controller=right][data-tab-id]')]
+      .filter(p=>p.dataset.tabId==='subagents:'+id && shown(p));
+    return panels.length===1?panels[0]:null;
+  }
+  function clickable(b) {
+    return b?.matches('button[type=button]:enabled:not([aria-disabled=true])') && shown(b);
+  }
+  function matches(button,row) {
+    const label=button.querySelector(':scope > span > span:first-child > span:first-child');
+    const img=button.querySelector(':scope > img[aria-hidden=true]');
+    return label?.textContent.trim()===displayName(row) && pairs[row.avatar]?.includes(icon(img));
+  }
+  // Never use the task preview. Count every loaded native row before
+  // resolving a name/avatar pair, including hidden pages of completed work.
+  function scan(panel,row) {
+    const hits=[];
+    let count=0;
+    for (const h of panel.querySelectorAll('section > h2')) {
+      if (!shown(h)) continue;
+      const total=/^(?:活跃|已结束|Active|Done)\s*·\s*(\d+)$/i.exec(h.textContent.trim());
+      if (!total) continue;
+      const group=h.nextElementSibling;
+      if (!group?.matches('div[data-slot=thread-summary-panel-item-group]')) return;
+      const candidates=[...group.querySelectorAll('button[type=button]')].filter(clickable);
+      if (candidates.length!==Number(total[1])) {
+        const more=group.nextElementSibling;
+        if (candidates.length<Number(total[1]) && clickable(more) &&
+          /^(?:Show \d+ more|显示另外\s*\d+\s*个|再显示\s*\d+\s*个)$/i.test(more.textContent.trim())) return {more};
+        return;
+      }
+      count+=candidates.length;
+      hits.push(...candidates.filter(b=>matches(b,row)));
+    }
+    if (hits.length>1) return {ambiguous:true};
+    if (count && hits.length===1) return {hit:hits[0]};
+  }
+  function open(row,button) {
+    cancel();
+    if (binding!==epoch || target()!==section || !button.isConnected || !rows.includes(row)) return;
+    const candidates=[...section.querySelectorAll('button[data-slot=thread-summary-panel-item-button]')].filter(clickable);
+    const native=candidates.filter(b=>/^(打开子代理|打开子智能体|Open subagents)$/i.test(b.ariaLabel) &&
+      b.querySelector('[data-slot=thread-summary-panel-item-avatar-group]'));
+    const name=displayName(row);
+    const unique=()=>name && pairs[row.avatar] && rows.filter(r=>
+      displayName(r)===name && r.avatar===row.avatar).length===1;
+    const current=nativePanel();
+    // Some native summaries already have a separate button per child.
+    if (!current && !native.length && unique()) {
+      const direct=candidates.filter(b=>b.querySelector('[data-slot=thread-summary-panel-item-label]')?.textContent.trim()===name &&
+        pairs[row.avatar].includes(icon(b.querySelector('[data-slot=thread-summary-panel-item-leading] img'))));
+      if (direct.length===1) direct[0].click();
+      return;
+    }
+    if (!current && native.length!==1) return;
+    const stop=new AbortController();
+    flight=stop;
+    let timer,back=false;
+    const viewed=new Set(),started=performance.now();
+    const signal=stop.signal;
+    const finish=()=>{if (flight===stop) cancel();};
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    for (const event of ['pointerdown','keydown','wheel','visibilitychange'])
+      document.addEventListener(event,finish,{capture:true,signal});
+    if (!current) native[0].click();
+    function step() {
+      if (signal.aborted || performance.now()-started>2200 || binding!==epoch || document.hidden || !editorNode?.isConnected ||
+          locate().id!==id || !rows.some(r=>r.slot===row.slot && r.avatar===row.avatar && displayName(r)===name)) return finish();
+      const panel=nativePanel();
+      if (panel) {
+        const previous=[...panel.querySelectorAll('button[aria-label]')].filter(b=>clickable(b) &&
+          /^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
+        if (previous.length===1 && !back) {
+          back=true;
+          previous[0].click();
+        } else if (!previous.length) {
+          if (!unique()) return finish();
+          const found=scan(panel,row);
+          if (found?.ambiguous) return finish();
+          if (found?.hit) {
+            finish();
+            if (nativePanel()===panel && clickable(found.hit) && matches(found.hit,row)) found.hit.click();
+            return;
+          }
+          if (found?.more && !viewed.has(found.more) && viewed.size<3) {
+            viewed.add(found.more);
+            found.more.click();
+          }
+        }
+      }
+      timer=setTimeout(step,80);
+    }
+    if (!signal.aborted) step();
+  }
+  function group(name) {
+    const area=element(shadow,'section');
+    area.dataset.group=name;
+    const toggle=element(area,'button','toggle');
+    toggle.setAttribute('aria-expanded','true');
+    const title=element(toggle,'span');
+    const count=element(toggle,'span','count');
+    const list=element(area,'div');
+    list.id='dg-'+name;
+    list.setAttribute('role','list');
+    toggle.setAttribute('aria-controls',list.id);
+    toggle.onclick=e=>{
+      if (!e.isTrusted || binding!==epoch || target()!==section) return;
+      list.hidden=!list.hidden;
+      toggle.setAttribute('aria-expanded',String(!list.hidden));
+      cancel();
+      tick();
+    };
+    groups.set(name,{area,toggle,title,count,list});
+  }
   function build() {
     mount=document.createElement('div');
     mount.lang=uiLocale;
     mount.setAttribute('data-dg-agent-status','');
-    const shadow=mount.attachShadow({mode:'open'});
+    shadow=mount.attachShadow({mode:'open'});
     const style=new CSSStyleSheet();
     style.replaceSync(`
       :host{display:block;min-width:0;container-type:inline-size;cursor:default}
-      [role=list]{margin:2px 18px 3px;color:var(--color-text,inherit);font:inherit;font-size:var(--text-xs,12px)}
-      [role=listitem]{display:grid;grid-template-columns:6px minmax(0,1fr) auto max-content;
-        align-items:center;column-gap:8px;line-height:1.45;min-height:26px}
-      [role=listitem]::before{content:"";border-radius:50%;width:6px;height:6px;
-        background:var(--color-text-tertiary,#909398)}
-      [data-state=started]::before{background:var(--color-text-info,#3985dc)}
-      [data-state=waiting]::before{background:var(--color-text-warning,#ce8927)}
-      [data-state=completed]::before{background:var(--color-text-success,#179664)}
-      [data-state=failed]::before{background:var(--color-text-danger,#dd5353)}
-      .identity{display:flex;align-items:center;min-width:0;font-size:var(--text-sm,13px);gap:4px}
+      [hidden]{display:none!important}
+      section{margin:4px 12px 6px;font-size:var(--text-xs,12px);line-height:1.45}
+      button{display:flex;align-items:center;width:100%;gap:8px;min-height:30px;padding:3px 7px;
+        box-sizing:border-box;text-align:start;background:none;color:inherit;border:0;
+        border-radius:7px;font:inherit;user-select:none;cursor:pointer}
+      button:hover{background:var(--color-surface-secondary,color-mix(in srgb,currentColor 7%,transparent))}
+      button:focus-visible{outline:2px solid var(--color-ring,#438bea);outline-offset:-1px}
+      .toggle{min-height:25px;gap:6px;color:var(--color-text-secondary,inherit);font-weight:500}
+      .toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
+        border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
+      .toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
+      .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
+      .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
+      .face,.avatar{width:18px;height:18px;flex:none;border-radius:50%}
+      .face{display:grid;place-items:center;background:color-mix(in srgb,currentColor 8%,transparent)}
+      .face:empty::after,.face.missing::after{content:attr(data-initial)}
+      .identity{display:flex;align-items:center;min-width:0;flex:1;gap:4px}
+      .name{font-size:var(--text-sm,13px)}
       .name,.state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .state,.index,time{color:var(--color-text-secondary,inherit)}
-      .index,time{font-size:var(--text-xs,12px);font-variant-numeric:tabular-nums;white-space:nowrap}
+      .state{max-width:40%}
+      [data-state=failed] .state{color:var(--color-text-danger,#c64c4c)}
       time{min-width:5ch;text-align:end;direction:ltr}
       @container(max-width:260px){
-        [role=list]{margin-inline:12px}
-        [role=listitem]{grid-template-columns:6px minmax(0,1fr) max-content;column-gap:6px;padding-block:3px}
-        .state{grid-row:2;grid-column:2 / -1}
+        section{margin-inline:6px}
+        .agent{display:grid;grid-template-columns:18px minmax(0,1fr) max-content;gap:0 6px}
+        .state{grid-row:2;grid-column:2/-1;max-width:100%}
         time{grid-row:1;grid-column:3}
       }
-      @media(forced-colors:active){[role=listitem]::before{background:CanvasText}}
     `);
     shadow.adoptedStyleSheets=[style];
-    list=element(shadow,'div');
-    list.setAttribute('role','list');
-    list.setAttribute('aria-label',tr('子智能体'));
+    group('running');
+    group('finished');
+    group('unknown');
   }
-
   function clear() {
+    cancel();
     clearTimeout(timeout);
     clocks=[];
+    rows=[];
     key=null;
-    list?.replaceChildren();
+    for(const {list} of groups.values()) list.replaceChildren();
     mount?.remove();
   }
   function reset() {
@@ -95,12 +268,13 @@ function createAgentStatus(onLost) {
     onLost?.();
   }
   function recheck() {
-    if (!section) return;
-    // Leave host repair to the next pulse. Reinsertion here can trigger
-    // a mutation loop when the native list is being rebuilt.
-    if (binding!==epoch || !section.isConnected || target()!==section) lost();
+    // Opening a right tab can temporarily move the summary offscreen.
+    // The short navigation transaction verifies the composer separately.
+    if (section && (binding!==epoch || !flight && target()!==section ||
+        section.querySelector(':scope > header button[aria-expanded=false]'))) lost();
   }
   function sync() {
+    if (flight && binding===epoch && !document.hidden && editorNode?.isConnected) return true;
     const next=target();
     if (section && (next!==section || epoch!==binding)) { reset(); return false; }
     if (!next) return false;
@@ -112,62 +286,97 @@ function createAgentStatus(onLost) {
         attributeFilter:['aria-expanded','aria-hidden','aria-label','hidden','inert','data-slot']});
     }
     if (key && mount.parentElement!==section) section.append(mount);
+    if (key && palette()!==theme) render(rows);
     return true;
   }
-  const live=row=>row.state==='started' || row.state==='waiting';
-  const valid=n=>Number.isSafeInteger(n) && n>0;
-  const pad=n=>String(n).padStart(2,'0');
   function format(ms) {
     const seconds=Math.floor(ms/1000);
     return (seconds>=3600?pad(Math.floor(seconds/3600))+':':'')+
       pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60);
   }
-  // One wall clock for all rows. Never extrapolate a finished duration,
-  // or count from the first time a row happened to be visible.
+  // One clock for expanded active rows only. Finished durations stay fixed.
   function tick() {
-    if (!section?.isConnected || epoch!==binding || document.hidden) return lost();
+    clearTimeout(timeout);
+    if (!flight && !section?.isConnected || epoch!==binding || document.hidden) return lost();
     const now=Date.now();
-    clocks=clocks.filter(({node,row})=>{
+    let running=false;
+    for (const {node,row,list} of clocks) {
+      if (list.hidden) continue;
       const active=live(row), end=active?now:row.endedAt;
       if (!valid(row.startedAt) || !valid(end) || end<row.startedAt || end>now) {
-        node.textContent='—';
+        if (node.textContent!=='—') node.textContent='—';
         node.removeAttribute('datetime');
-        return false;
+        continue;
       }
       const duration=end-row.startedAt;
-      node.textContent=(row.approximate?'≈':'')+format(duration);
+      if (!active && node.dateTime) continue;
+      node.textContent=format(duration);
       node.dateTime='PT'+Math.floor(duration/1000)+'S';
-      return active;
-    });
-    if (clocks.length) timeout=setTimeout(tick,1000);
-  }
-  function render(rows) {
-    if (!Array.isArray(rows) || !rows.length) return clear();
-    if (!section || epoch!==binding) return;
-    const next=JSON.stringify(rows);
-    if (key===next) return;
-    if (!mount) build();
-    clearTimeout(timeout);
-    clocks=[];
-    key=next;
-    const fragment=document.createDocumentFragment();
-    const sorted=rows.slice().sort((a,b)=>Number(live(b))-Number(live(a)));
-    for (const [i,row] of sorted.entries()) {
-      const line=element(fragment,'div');
-      line.setAttribute('role','listitem');
-      line.dataset.state=row.state||'unknown';
-      const identity=element(line,'div','identity');
-      const number=valid(row.slot)?row.slot:i+1;
-      const name=row.name||tr`子智能体 ${number}`;
-      element(identity,'bdi','name',name).title=name;
-      if (row.name && rows.some(other=>other!==row && other.name===row.name))
-        element(identity,'span','index','#'+number);
-      const label=(row.state==='started' && work[row.activity]) || states[row.state] || tr('状态未知');
-      element(line,'span','state',label).title=label;
-      clocks.push({node:element(line,'time'),row});
+      if (active) running=true;
     }
-    list.replaceChildren(fragment);
+    if (running) timeout=setTimeout(tick,1000);
+  }
+  function add(list,row) {
+    const line=element(list,'div');
+    line.setAttribute('role','listitem');
+    line.dataset.state=row.state||'unknown';
+    const button=element(line,'button','agent');
+    const number=valid(row.slot)?row.slot:rows.indexOf(row)+1;
+    const name=displayName(row)||tr`子智能体 ${number}`;
+    const face=element(button,'span','face');
+    face.setAttribute('aria-hidden','true');
+    face.dataset.initial=Array.from(name)[0];
+    const asset=pairs[row.avatar]?.[theme];
+    if (asset) {
+      const img=element(face,'img','avatar');
+      img.alt='';
+      img.draggable=false;
+      img.onerror=()=>{img.hidden=true;face.classList.add('missing');};
+      img.src='/assets/'+asset+'.svg';
+    }
+    const identity=element(button,'span','identity');
+    element(identity,'bdi','name',name);
+    if (row.name && rows.some(other=>other!==row && displayName(other)===name))
+      element(identity,'span','index','#'+number);
+    const extra=row.state==='started'?work[row.activity]:states[row.state];
+    if (extra) element(button,'span','state',extra).title=extra;
+    const node=element(button,'time');
+    if (row.approximate) node.title=tr('根据主会话通知估算用时');
+    button.title=name;
+    if (valid(row.slot)) button.dataset.slot=String(row.slot);
+    button.onclick=e=>{if (e.isTrusted) open(row,button);};
+    clocks.push({node,row,list});
+  }
+  function render(data) {
+    if (!Array.isArray(data) || !data.length) return clear();
+    if (!section || epoch!==binding) return;
+    const next=JSON.stringify(data), mode=palette();
+    if (key===next && theme===mode) return;
+    if (!mount) build();
+    const focus=shadow.activeElement?.dataset.slot;
+    key=next;
+    theme=mode;
+    rows=data;
+    clocks=[];
+    const parts={running:[],finished:[],unknown:[]};
+    for(const row of rows) parts[!row.state?'unknown':live(row)?'running':'finished'].push(row);
+    const labels={running:tr('运行中'),finished:parts.finished.some(r=>r.state!=='completed')?
+      tr('已结束'):tr('已完成'),unknown:tr('状态未知')};
+    for(const [name,{area,title,count,list}] of groups) {
+      const items=parts[name];
+      area.hidden=!items.length;
+      title.textContent=items.length?labels[name]:'';
+      count.textContent=items.length?String(items.length):'';
+      list.setAttribute('aria-label',labels[name]);
+      list.replaceChildren();
+      for(const row of items) add(list,row);
+    }
     if (mount.parentElement!==section) section.append(mount);
+    if (focus) {
+      const replacement=[...shadow.querySelectorAll('.agent')].find(b=>b.dataset.slot===focus);
+      if (replacement) (replacement.closest('[role=list]').hidden?
+        replacement.closest('section').querySelector('.toggle'):replacement).focus({preventScroll:true});
+    }
     tick();
   }
   return {sync,render,dispose:reset};
