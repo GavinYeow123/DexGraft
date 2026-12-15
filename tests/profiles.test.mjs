@@ -1,9 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readdirSync} from 'node:fs';
+import {readdirSync,mkdirSync,mkdtempSync,copyFileSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {plan,browserGroup,browserGroups} from './profiles.mjs';
+import {plan,browserGroup,browserGroups,batches,failureFile} from './profiles.mjs';
 
 const files=readdirSync(new URL('./',import.meta.url));
 const schedule=(...args)=>plan(args,files);
@@ -61,4 +63,61 @@ test('CLI preview is inert, rejects unknown profiles and works outside the proje
   assert.match(printed.stdout,/--fixture-only --group=stats/);
   assert.doesNotMatch(printed.stdout,/PASS|Total|core\.test|runner\.mjs/);
   assert.equal(run('invalid').status,2);
+});
+
+test('combined standard modules run each file and each browser group once in first-use order',()=>{
+  const keys=['quota','context','panel','stats','export','local-stats','quota','speed','composer'];
+  const singles=keys.map(name=>schedule('standard',name).steps);
+  const [unit,...uiSteps]=schedule('standard',...keys).steps;
+  assert.deepEqual(unit,[...new Set(singles.flatMap(([files])=>files))]);
+  assert.deepEqual(uiSteps,['panel','stats','speed','composer'].map(ui));
+  assert.throws(()=>schedule('standard','quota','unknown'));
+  assert.throws(()=>schedule('focus','watch','data'));
+});
+test('diagnostics accept only local test basenames and preserve core imports exactly once',()=>{
+  assert.deepEqual(schedule('unit','core.test.mjs','speed.cases.mjs','core.test.mjs').steps,
+    [['--test','--test-reporter=spec','tests/core.test.mjs']]);
+  assert.deepEqual(schedule('unit','speed.cases.mjs','rail-entry.mjs').steps,
+    [['--test','--test-reporter=spec','tests/speed.cases.mjs','tests/rail-entry.mjs']]);
+  assert.throws(()=>schedule('unit'));
+  for (const name of ['missing.test.mjs','browser.mjs','../core.test.mjs','--test-only','tests/core.test.mjs'])
+    assert.throws(()=>schedule('unit',name));
+  assert.equal(failureFile('test at tests\\store-guard.test.mjs:253:1',files),'store-guard.test.mjs');
+  assert.equal(failureFile('test at tests/speed.cases.mjs:33:2',files),'speed.cases.mjs');
+  assert.equal(failureFile('test at tests/unknown.test.mjs:1:2',files),null);
+});
+test('full preserves all unit files and the original stateful browser chain across both modes',()=>{
+  const {steps}=schedule('full');
+  const serial=batches(steps,{serial:true,hosted:false,cores:16});
+  assert.deepEqual(serial,steps.map(step=>[step]));
+  for (const [cores,hosted,limit] of [[16,false,4],[1,false,1],[8,true,2]]) {
+    const parallel=batches(steps,{serial:false,hosted,cores});
+    assert.equal(parallel.length,1);
+    const [[unit,browser]]=parallel;
+    assert.equal(unit[1],'--test-concurrency='+limit);
+    assert.deepEqual(unit.filter((_,i)=>i!==1),steps[0]);
+    assert.deepEqual(browser,ui('full'));
+  }
+  const multi=schedule('standard','rail','quota','speed','settings').steps;
+  assert.deepEqual(batches(multi,{serial:false,hosted:true,cores:4}).map(batch=>batch.length),[2,2,1]);
+});
+
+test('failed parallel lanes return nonzero, report a targeted rerun and drain the other fixture once',t=>{
+  const root=mkdtempSync(join(tmpdir(),'pt-profile-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5}));
+  const dir=join(root,'tests');
+  mkdirSync(dir);
+  for (const file of ['run.mjs','profiles.mjs']) copyFileSync(new URL(file,import.meta.url),join(dir,file));
+  writeFileSync(join(dir,'core.test.mjs'),"import test from 'node:test';test('example',()=>{if(process.env.FAIL_LANE==='unit')throw Error('expected');});");
+  writeFileSync(join(dir,'rail-entry.mjs'),"console.log('rail-finished');");
+  writeFileSync(join(dir,'browser.mjs'),"console.log('browser-finished');if(process.env.FAIL_LANE==='browser')process.exitCode=7;");
+  for (const lane of ['unit','browser']) {
+    const env={...process.env,DEXGRAFT_SERIAL:'0',FAIL_LANE:lane};
+    delete env.NODE_TEST_CONTEXT;
+    const result=spawnSync(process.execPath,['tests/run.mjs','full'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:15000});
+    assert.equal(result.status,lane==='unit'?1:7,result.stderr+result.stdout);
+    for (const label of ['browser-finished','rail-finished']) assert.equal(result.stdout.split(label).length,2,result.stdout);
+    if (lane==='unit') assert.match(result.stderr,/node tests\/run.mjs unit core\.test\.mjs\s*$/m);
+    assert.match(result.stderr,/FAIL full \/ full/);
+  }
 });

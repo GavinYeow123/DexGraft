@@ -28,6 +28,15 @@ import { currentOverview } from '../src/overview.mjs';
 import { priceOverview } from '../src/cost.mjs';
 
 const group=browserGroup(process.argv.slice(2));
+// Preserve one CDP session for full, including cross-group state transitions.
+let section='fixture',targetGroup=group,started=performance.now(),baseCount=0;
+function timing(state) {
+  console.log('[timing] browser '+section+' '+Math.round(performance.now()-started)+'ms checks='+(passed-baseCount)+' '+state);
+}
+function begin(name,diagnostic=group) {
+  timing('ok');
+  section=name;targetGroup=diagnostic;started=performance.now();baseCount=passed;
+}
 const bin=['C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
@@ -896,28 +905,50 @@ try {
     const {data}=await conn.send('Page.captureScreenshot',{format:'png'});
     await writeFile(fileURLToPath(new URL('../evidence/p0-'+name+'.png',import.meta.url)),Buffer.from(data,'base64'));
   };
-  if (group==='full'||group==='quick') await checkPrivacy({w,conn,page,click:clickControl,panel,ok,dir});
-  if(group==='full') await checkEnglishDetails({w,conn,page,click:clickControl,panel,ok,A,data});
+  if (group==='full'||group==='quick') {
+    begin('privacy','quick');
+    await checkPrivacy({w,conn,page,click:clickControl,panel,ok,dir});
+  }
+  if (group==='full') {
+    begin('english');
+    await checkEnglishDetails({w,conn,page,click:clickControl,panel,ok,A,data});
+  }
   w.config={...w.config,privacy:optedIn};
-  if(group==='quick'||group==='full') await checkRetirement(w);
-  if(['light','settings','full'].includes(group))
+  if (group==='quick'||group==='full') {
+    begin('retirement','quick');
+    await checkRetirement(w);
+  }
+  if (['light','settings','full'].includes(group)) {
+    begin('thinking');
     await checkThinking({widget:w,conn,page,click:clickControl,ok,panel,A,full:group==='full'});
+  }
   const smoke=quick=>checkSmoke({widget:w,conn,page,click:clickControl,ok,panel,query,A,data,checkNoStatusFooter,quick});
   if (group==='quick' || group==='light') {
+    begin('smoke');
     await smoke(group==='quick');
-    if (group==='light') await checkRailCenter(w);
+    if (group==='light') {
+      begin('rail');
+      await checkRailCenter(w);
+    }
   } else if (group==='rail') {
+    begin('rail');
     await checkRailCenter(w);
   } else if (group==='binding') {
+    begin('binding');
     await checkBinding({dir,widget:w,page,click:clickControl,ok});
   } else if (group==='watch') {
+    begin('watch');
     await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
     await checkLoop(w,snap);
   } else if (group!=='full') {
-    await checkLayout({widget:w,conn,page,clickControl,ok,dir,group});
+    begin('layout');
+    await checkLayout({widget:w,conn,page,clickControl,ok,dir,group,begin});
   } else {
+  begin('smoke','light');
   await smoke(false);
+  begin('binding','binding');
   await checkBinding({dir,widget:w,page,click:clickControl,ok});
+  begin('lifecycle');
   await w.mount();
   const p=await w.pulse();
   assert(p.mounted && p.id===A && p.kind==='composer');
@@ -1044,11 +1075,15 @@ try {
   await delay(170);
   assert.equal(await page(query),null);
   ok('idempotent dispose, no observer resurrection');
+  begin('rail','rail');
   await checkRailCenter(w);
-  await checkLayout({widget:w,conn,page,clickControl,ok,dir});
+  begin('layout');
+  await checkLayout({widget:w,conn,page,clickControl,ok,dir,begin});
+  begin('watch','watch');
   await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
   await checkLoop(w,snap);
   ok('log reader + real watch loop + rapid return + reload and recovery scripts');
+  begin('expiry');
   await w.mount();
   await w.evaluate('(()=>{const real=Date.now; Date.now=()=>real()+30000;return true})()');
   await delay(2300);
@@ -1061,7 +1096,12 @@ try {
   ok('heartbeat expiry removes the widget and prevents resurrection after a redraw');
   }
   assert(passed>2,'No browser checks ran for '+group);
+  timing('ok');
   console.log(passed+' browser checks passed ('+group+')');
+} catch (error) {
+  timing('failed');
+  console.error('Diagnostic only: node tests/run.mjs ui '+targetGroup);
+  throw error;
 } finally {
   // Only this test's fresh headless process, never the desktop application.
   if (verified && conn?.open && browser.exitCode===null) {

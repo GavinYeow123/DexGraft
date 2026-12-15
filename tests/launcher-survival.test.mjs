@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
-import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {initialize,owner} from '../src/version-store.mjs';
 import {VERSION} from '../src/settings.mjs';
 
@@ -20,7 +20,7 @@ const host=[
   "'{\"trusted\":true,\"running\":false,\"capable\":true}'"
 ].join('\n');
 const stub=`
-  import {writeFile,unlink,appendFile,readFile} from 'node:fs/promises';
+  import {writeFile,unlink,appendFile,readFile,rename} from 'node:fs/promises';
   import {existsSync} from 'node:fs';
   import {setTimeout as wait} from 'node:timers/promises';
   import {VERSION} from './settings.mjs';
@@ -37,9 +37,12 @@ const stub=`
   };
   await writeFile(marker,String(process.pid),{flag:'wx'});
   try {
-    await writeFile(dir+'status.json',JSON.stringify({
+    // A reader polling for a file can observe its name before writeFile closes.
+    // Publish complete payloads only, so neither process can read partial data.
+    await writeFile(dir+'status.tmp',JSON.stringify({
       phase:'mounted',adapter:VERSION,adapterPid:process.pid,connected:true,ownerVerified:true
     }));
+    await rename(dir+'status.tmp',dir+'status.json');
     // These files are created by the test only AFTER controller.mjs exits.
     await until('parent-exited');
     await wait(175);await log('heartbeat-1');
@@ -102,7 +105,8 @@ test('adapter survives real controller exit, pulses twice and handles a later re
     await writeFile(join(rt,'parent-exited'),'');
     await waitFor('heartbeat-2');
     assert.equal(await owner(lock),report.adapterPid);
-    await writeFile(join(rt,'request'),'check-updates');
+    await writeFile(join(rt,'request.tmp'),'check-updates');
+    await rename(join(rt,'request.tmp'),join(rt,'request'));
     await waitFor('stopped');
     assert.equal(await events(),'heartbeat-1\nheartbeat-2\nupdates-checked\nstopped\n');
     assert.equal(existsSync(lock),false);

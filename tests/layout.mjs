@@ -89,7 +89,7 @@ function layoutGeometry() {
 const suites={settings:checkModules,compaction:checkCompaction,speed:checkInsights,
   panel:checkPanelDesign,stats:checkStats,model:checkModelCache};
 
-export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='all'}) {
+export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='all',begin=()=>{}}) {
   assert(group==='all' || group==='composer' || Object.hasOwn(suites,group),'Unknown layout group: '+group);
   const withComposer=group==='all' || group==='composer';
   const withSettings=group==='all' || group==='settings';
@@ -525,13 +525,23 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       await widget.update(ids[0],main,settings);
       await widget.updateSidebar(rows,settings);
       await delay(120);
-      if (withComposer) await checkComposer({main,settings,rows,speed});
-      if (withSettings) await checkModules(context);
+      if (withComposer) {
+        begin('layout/composer','composer');
+        await checkComposer({main,settings,rows,speed});
+      }
+      if (withSettings) {
+        begin('layout/settings','settings');
+        await checkModules(context);
+      }
       assert(await widget.remove());
     }
-    if (group==='all'||group==='panel') await checkQuotaLayout(context);
+    if (group==='all'||group==='panel') {
+      begin('layout/quota','panel');
+      await checkQuotaLayout(context);
+    }
     for (const [name,check] of Object.entries(suites)) {
       if (name==='settings' || (group!=='all' && group!==name)) continue;
+      begin('layout/'+name,name);
       // These suites exercise a single remaining reader and isolated module reset.
       widget.config=['model','compaction'].includes(name)?{...config,settings:{
         ...config.settings,quota:false,sidebar:false,compactAlert:false
