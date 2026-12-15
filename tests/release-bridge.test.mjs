@@ -73,7 +73,7 @@ test('untrusted action names, paths, URLs, booleans and forged automatic checks 
   let ticket=0;
   for(const [action,value] of [['__proto__'],['auto'],['exec'],['install'],['rollback'],
       ['channel','stable/../'],['autoDownload','true'],['download','file:///data'],['ignore',{v:'2.0.0'}],
-      ['autoInstall',1],['check',{url:'https://evil.invalid'}]]) await finish({ticket:++ticket,action,value});
+      ['autoInstall',1],['autoUpdate','true'],['check',{url:'https://evil.invalid'}]]) await finish({ticket:++ticket,action,value});
   assert.equal(calls.length,1);
   await finish({ticket:++ticket,action:'channel',value:'beta'});
   await finish({ticket:++ticket,action:'autoInstall',value:true});
@@ -142,6 +142,31 @@ test('network waits never block the pulse, progress is bounded and errors expose
   assert.equal(calls.length,3);
   assert.equal(reports.at(-1).error,'LOCAL_ERROR');
   assert.equal(reports.at(-1).ack,2);
+});
+test('one opt-in runs immediately and only a new queue receipt arms a live handoff',async()=>{
+  const pending='1.2.0',adapterInstalled='0.17.0';
+  const {finish,step,updates,calls,reports}=make(({action,value})=>({
+    autoUpdate:value!==false,autoDownload:value!==false,autoCheck:true,pending,adapterInstalled,hotCandidate:action==='auto'||action==='status'
+  }));
+  const closed={...pulse,panelOpen:false};
+  await finish();
+  assert(!updates.ready(closed),'even a status response cannot start an install');
+  await finish({ticket:1,action:'autoUpdate',value:true},0,{settings:{enabled:false}});
+  await updates.job;
+  await step();
+  assert.deepEqual(calls.map(a=>a.action),['status','autoUpdate','auto']);
+  assert(reports.at(-1).livePending);
+  assert(updates.ready(closed));
+  assert(updates.ready({...closed,settings:{enabled:false}}));
+  for (const blocking of [{privacy:{}},{action:'remove'},{dirty:1},{panelOpen:true},{release:{}},
+      {generation:2},{mounted:false}])
+    assert(!updates.ready({...closed,...blocking}));
+  await finish({ticket:2,action:'status'});
+  assert(updates.ready(closed));
+  await finish({ticket:3,action:'autoUpdate',value:false});
+  assert.equal(calls.at(-1).action,'autoUpdate');
+  assert(!updates.ready(closed));
+  assert.equal(calls.filter(a=>a.action==='auto').length,1);
 });
 test('only the bounded public projection enters the isolated renderer',async()=>{
   const widget=new IsolatedWidget(null);

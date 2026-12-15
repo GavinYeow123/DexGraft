@@ -85,6 +85,7 @@ src/full-update.mjs
 src/insights-ui.js
 src/insights.mjs
 src/lifecycle.mjs
+src/live-update.mjs
 src/local-stats.mjs
 src/locale-core.js
 src/locale-details-stats.js
@@ -158,6 +159,7 @@ tests/insights.cases.mjs
 tests/launcher-survival.test.mjs
 tests/layout-fixture.html
 tests/layout.mjs
+tests/live-update.test.mjs
 tests/local-stats.cases.mjs
 tests/locale.test.mjs
 tests/model-cache-layout.mjs
@@ -204,6 +206,7 @@ tests/settings.test.mjs
 tests/shortcuts-lab.ps1
 tests/shortcuts.test.mjs
 tests/sidebar.test.mjs
+tests/signed-product.mjs
 tests/silent-disconnect.test.mjs
 tests/source-archive.mjs
 tests/source-check.test.mjs

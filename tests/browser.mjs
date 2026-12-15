@@ -641,7 +641,7 @@ async function checkRailCenter(widget) {
     assert.equal(await page(panel+'.querySelector(".panel").classList.contains("dark")'),await page('document.body.classList.contains("dark")'));
     await page('document.body.classList.toggle("dark")');
     await widget.pulse();
-    await checkReleasePanel({widget,conn,page,panel,selector,click:clickControl,ok});
+    await checkReleasePanel({widget,conn,page,panel,selector,clickRail,click:clickControl,ok});
     await clickControl('.hub-dismiss');
     assert.equal(await page(query),null);
     assert(await page('document.activeElement==='+selector));

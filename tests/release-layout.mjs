@@ -4,7 +4,7 @@ import {PRODUCT_VERSION,VERSION} from '../src/settings.mjs';
 
 // Inject normalized update reports directly into the synthetic fixture. This
 // never connects to a repository or runs the install/rollback implementation.
-export async function checkReleasePanel({widget,conn,page,panel,selector,click,ok}) {
+export async function checkReleasePanel({widget,conn,page,panel,selector,clickRail,click,ok}) {
   const root=sel=>panel+'.querySelector('+JSON.stringify(sel)+')';
   const label=()=>page(root('.pt-releases')+'.innerText');
   const request=async()=> (await widget.pulse()).release;
@@ -12,13 +12,39 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
     current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,
     distribution:'setup',autoCheck:true,channel:'stable',...data
   },widget.generation,ack,revision);
-  await click('[data-module=updates]');
-  const peek=await request();
+  // A background report must not take over the current page or initiate a scan.
+  const advertised={status:'available',available:true,latest:'1.2.0',notify:true,kind:'adapter'};
+  assert(await send(advertised));
+  assert(await page(root('.prefs [name=enabled]')+'.checkVisibility()'));
+  assert.equal(await request(),null);
+  assert.equal(await page(selector+'.querySelector("[data-pt-release-dot]").textContent'),'有更新');
+  await click('.hub-dismiss');
+  await page(selector+'.click()');
+  assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false','synthetic rail click rejected');
+  await clickRail();
+  const direct=async()=>{
+    assert(await page(root('.pt-releases')+'.checkVisibility()'));
+    assert(await page(panel+'.activeElement==='+root('[data-module=updates]')));
+    assert.equal(await page(root('.panel')+'.dataset.hub'),'settings');
+    assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'true');
+    const p=await widget.pulse();
+    assert.equal(p.overview,null);
+    assert.equal(p.release.action,'status','opening updates only reads status');
+    return p.release;
+  };
+  const opened=await direct();
+  assert(await send(advertised,opened.ticket));
+  await click('[data-module=common]');
+  await page(selector+'.focus()');
+  for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+    {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+  const peek=await direct();
+  ok('update badge links directly to updates by mouse or keyboard without opening overview');
   assert.equal(peek.action,'status');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
   assert(await page(root('.pt-release-check')+'.disabled'));
-  assert(await page(root('.pt-release-autoInstall')+'.disabled'));
+  assert(await page(root('.pt-release-autoUpdate')+'.disabled'));
   assert.equal(await page(root('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
   assert.equal(await page(root('.pt-release-distribution')+'.textContent'),'安装版');
   assert.equal(await page(root('.pt-release-technical')+'.open'),false);
@@ -74,7 +100,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   const retry=await request();
   assert.equal(retry.action,'download');
   assert(await send(ready,retry.ticket));
+  assert.match(await label(),/关闭 DexGraft 面板/);
+  assert.equal(await page(selector+'.querySelector("[data-pt-release-dot]").textContent'),'有更新');
   await click('.pt-release-install');
+  assert.match(await label(),/无需重启 Codex/);
   assert.match(await page(root('.pt-release-countdown')+'.textContent'),/剩余 \d+ 秒/);
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -124,7 +153,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-yes');
   const install=await request();
   assert.equal(install.action,'install');
-  assert(await send({...ready,pending:report.latest,installed:report.latest},install.ticket));
+  assert(await send({...ready,pending:report.latest,installed:report.latest,livePending:true},install.ticket));
+  assert.match(await label(),/等待应用/);
+  assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
+  assert(await send({...ready,kind:'full',pending:report.latest,installed:report.latest}));
   assert.match(await label(),/等待重启/);
   assert(await send(report));
   await click('.pt-release-later');
@@ -138,18 +170,24 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.equal(ignore.action,'ignore');
   assert(await send({...report,ignored:report.latest,notify:false},ignore.ticket));
   assert.match(await label(),/已忽略/);
-  assert(await page(root('.pt-release-autoInstall')+'.disabled'));
+  assert(!await page(root('.pt-release-autoUpdate')+'.checked'));
+  await page(root('.pt-release-autoUpdate')+'.closest("label").click()');
   await page(root('.pt-release-autoCheck')+'.click()');
   await page(root('.pt-release-autoDownload')+'.closest("label").click()');
   assert.equal(await request(),null);
-  assert(await send({...report,autoDownload:true,autoInstall:true}));
-  assert(!await page(root('.pt-release-autoInstall')+'.disabled'));
+  await click('.pt-release-autoUpdate');
+  const enable=await request();
+  assert.equal(enable.action,'autoUpdate');
+  assert.equal(enable.value,true);
+  assert(await send({...report,autoDownload:true,autoInstall:true},enable.ticket));
+  assert(await page(root('.pt-release-autoUpdate')+'.checked'));
+  assert(await page(root('.pt-release-autoDownload')+'.checked'));
   await click('.pt-release-autoDownload');
   const auto=await request();
   assert.equal(auto.action,'autoDownload');
   assert.equal(auto.value,false);
   assert(await send({...report,autoDownload:false,autoInstall:true},auto.ticket));
-  assert(await page(root('.pt-release-autoInstall')+'.disabled'));
+  assert(!await page(root('.pt-release-autoUpdate')+'.checked'));
   await click('.pt-release-autoCheck');
   const toggle=await request();
   assert.equal(toggle.action,'autoCheck');
@@ -159,11 +197,11 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert(await send({status:'idle',autoCheck:false},toggle.ticket));
   assert(!await page(root('.pt-release-autoCheck')+'.checked'));
   assert(await page(root('.pt-release-autoDownload')+'.disabled'));
-  assert(await page(root('.pt-release-autoInstall')+'.disabled'));
+  assert(!await page(root('.pt-release-autoUpdate')+'.disabled'));
   assert.match(await label(),/需先开启自动检查/);
   assert.match(await label(),/更新设置已保存/);
   assert(await page('(()=>{const p='+root('.panel')+';return p.scrollWidth<=p.clientWidth+1})()'));
-  ok('release controls, red dot, offline, safe notes, progress, restart, confirmations and deferrals');
+  ok('release controls, rail badge, offline, safe notes, progress, restart, confirmations and deferrals');
   // Real renderer <-> controller with a synthetic local service. No file, host
   // or network access. Version choices must originate at the service boundary.
   const calls=[];

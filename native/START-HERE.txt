@@ -46,8 +46,11 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 自动检查默认开启，通常每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 安装版与便携版按兼容性获取适配器增量包或各自的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-选「下次启动安装」后可继续工作。等任务结束，完全退出客户端及托盘，再从增强入口启动。
-自动安装限同一主版本的自动下载。在线升级保留本机数据和一份上一版程序。
+侧栏出现「有更新」时，点击 DexGraft 直接进入更新页。「自动更新」会自动检查、
+下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
+兼容的同主版本增量包会在关闭 DexGraft 面板后尝试直接生效，无需重启 Codex。
+完整包、跨主版本更新或无法直接应用时，等任务结束，完全退出客户端及托盘，
+再从增强入口启动。在线升级保留本机数据和一份上一版程序。
 有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
 如配置过「趣味思考」，回退前请先导出普通偏好，再恢复该组默认值并等候保存完成。
 旧版维护工具可能无法识别该偏好文件。自定义短句会随偏好导出，请妥善保存。
@@ -151,9 +154,13 @@ updates when compatible, or a full package for the corresponding edition.
 DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
-Choose Install on next launch and continue working. When tasks finish, quit
-the app and tray completely, then use the enhanced launcher. Automatic installs
-apply only to automatic downloads in the same major version. Online upgrades
+Click DexGraft in the sidebar when the Update badge appears to open updates.
+Update automatically checks, downloads and verifies releases and installs
+updates within the same major version. You can also choose downloads only.
+Close the DexGraft panel to apply compatible same-major adapter updates
+without restarting Codex. For full packages, major upgrades or deferred
+updates, finish your tasks, quit the app and tray completely and use the
+enhanced launcher on your next start. Online upgrades
 keep local data and one previous program version. When available, choose
 Restore under About & updates to revert on the next enhanced launch.
 If you customized Playful thinking, export preferences, reset that group to

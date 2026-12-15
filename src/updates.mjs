@@ -141,9 +141,17 @@ function reset(s) {
   Object.assign(s,extra(),{ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:''});
 }
 function adjust(s,action,value,now) {
-  if(switches.includes(action)) {
+  if(action==='autoUpdate'||switches.includes(action)) {
     requireUpdate(typeof value==='boolean','ACTION');
-    s[action]=value;
+    // One atomic preference change, still readable by older adapters.
+    if(action==='autoUpdate') {
+      if(value)s.autoCheck=true;
+      s.autoDownload=s.autoInstall=value;
+    } else {
+      // Re-enabling a prerequisite must not silently opt back into installs.
+      if(action!=='autoInstall'&&(!value||!s[action]))s.autoInstall=false;
+      s[action]=value;
+    }
   } else if(action==='channel') {
     requireUpdate(channelOK(value),'ACTION');
     if(s.channel!==value){s.channel=value;reset(s);}
@@ -167,7 +175,8 @@ export async function updateAction({home,installed,running,action='status',value
     const checkedAt=enabled&&checked?new Date(checked).toISOString():'';
     const display=!enabled?'unconfigured':!checked?'idle':!latest?'no-release':available?'available':'current';
     return {kind:state.kind,adapterLatest:state.adapterLatest,publishedAt:state.publishedAt,manualOnly:state.manualOnly,status:status||display,current:running||'',installed:installed||'',latest,notes,
-      channel,autoCheck,autoDownload,autoInstall,checkedAt,ignored,available,notify,...details};
+      channel,autoCheck,autoDownload,autoInstall,autoUpdate:autoCheck&&autoDownload&&autoInstall,
+      checkedAt,ignored,available,notify,...details};
   };
   try {
     requireUpdate(typeof home==='string'&&isAbsolute(home),'PATH');
@@ -190,7 +199,14 @@ export async function updateAction({home,installed,running,action='status',value
     }
     if(action==='status') return view();
     if(!['auto','check','download'].includes(action)) {
+      // A new opt-in should act on the update already shown. Invalidate this
+      // check once, retaining the target, ignore/snooze and failure backoff.
+      const prior=view();
       adjust(state,action,value,now);
+      if(prior.notify&&!avoidDownload&&state.autoCheck&&state.autoDownload) {
+        const startDownload=(!prior.autoCheck||!prior.autoDownload)&&prior.latest!==skipDownloaded;
+        if(startDownload||state.autoInstall&&!prior.autoUpdate)state.checked=0;
+      }
       await save(file,state,lease);
       return view();
     }
@@ -209,11 +225,13 @@ export async function updateAction({home,installed,running,action='status',value
     await save(file,state,lease);
     if(action==='download'&&expected&&state.latest!==expected) throw new UpdateError('CHANGED');
     const info=view();
-    if(info.available&&(action==='download'||action==='auto'&&info.autoDownload&&info.notify&&
-       skipDownloaded!==info.latest&&avoidDownload!==true&&avoidDownload!==info.latest)) {
+    const automatic=info.notify&&avoidDownload!==true&&avoidDownload!==info.latest&&
+      (action==='auto'&&info.autoDownload||action==='check'&&info.autoUpdate);
+    if(automatic&&skipDownloaded===info.latest)return {...info,reuse:true};
+    if(info.available&&(action==='download'||automatic)) {
       const result=source.product?await downloadProduct(home,release,source,desc,onProgress):
         {stage:await downloadRelease(home,release,source,onProgress)};
-      return view('downloaded',{...result,notify:false});
+      return view('downloaded',result);
     }
     return info;
   } catch(e) {

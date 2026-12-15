@@ -51,9 +51,31 @@ function checkFixture() {
   expect(original.querySelectorAll('svg path[fill=currentColor]').length===2 &&
     original.title.includes('用量概览'),'brand and title');
   rail.badge(true);
-  expect(original.title.includes('有新版本') && original.querySelector('[data-pt-release-dot]'),'update title');
+  const tag=original.querySelector('[data-pt-release-dot]');
+  expect(original.title.includes('有新版本') && original.getAttribute('aria-label').includes('有新版本'),'update title');
+  expect(tag?.textContent==='有更新' && tag.getAttribute('aria-hidden')==='true','update label');
+  const badgeFits=()=>{
+    const box=tag.getBoundingClientRect(),row=original.getBoundingClientRect();
+    const name=original.querySelector('.text-fade-truncate');
+    return box.left>=name.getBoundingClientRect().right && box.right<=row.right &&
+      box.top>=row.top && box.bottom<=row.bottom && name.scrollWidth<=name.clientWidth;
+  };
+  expect(badgeFits() && tag.getBoundingClientRect().width>30,'label fits next to product name');
   checkLayout('update badge');
+  nav.classList.add('compact');
+  checkLayout('update badge, compact theme');
+  expect(badgeFits() && getComputedStyle(tag).color===compact.color,'badge follows native text color');
+  nav.classList.remove('compact');
+  nav.style.width='128px';
+  rail.sync();
+  expect(badgeFits() && tag.getBoundingClientRect().width===7,'compact indicator on a narrow rail');
+  nav.style.width='';
+  rail.sync();
+  rail.badge(true);
+  expect(tag.getBoundingClientRect().width>30 && original.querySelectorAll('[data-pt-release-dot]').length===1,
+    'resize restores a single update label');
   rail.badge(false);
+  expect(!tag.isConnected && original.getAttribute('aria-label')==='DexGraft','restore normal rail');
   const normalClasses=more().className, rowClasses=more().firstElementChild.className;
   more().classList.add('active','selected','open','bg-token-selected','foo','p-2','hover:bg-blue',
     'text-emphasis','data-[state=open]:bg-secondary-ghost-hover','h-[99px]','px-[50px]');

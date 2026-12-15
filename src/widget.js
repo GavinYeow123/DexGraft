@@ -1434,6 +1434,8 @@ const api={
 		return triggers.indexOf(panel.contains(root.activeElement)?center?.returnTarget()||target:root.activeElement);
 	},
 	closing:()=>command==='safe' || command==='remove',
+	canApply:expected=>alive && generation===expected && panel.hidden && !center?.opened() &&
+		!command && !dirty && !design?.privacy?.request() && !design?.updates?.request(),
 	observations:()=>({...seen}),cycles:()=>cycles,compactCycles:()=>compactUI?.cycles,
 	saved(number,ok) {
 		if (dirty!==number) return;
@@ -1460,7 +1462,7 @@ const api={
 			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
-			mounted:host.isConnected || !!center?.button(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
+			mounted:host.isConnected || !!center?.button(),panelOpen:!panel.hidden || !!center?.opened(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
 	},

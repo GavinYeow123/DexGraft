@@ -11,7 +11,7 @@ export async function confirmBoot(runtime,version){
  const home=dirname(runtime);
  if(managed(home))return finishBoot(home,version);
 }
-const actions=new Set(['auto','check','status','download','install','rollback','ignore','later','autoCheck','autoDownload','autoInstall','channel']);
+const actions=new Set(['auto','check','status','download','install','rollback','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel']);
 async function labels(home,s,product){
  if(!product)return {current:s.active,installed:s.pending||s.active,downloaded:s.downloaded,pending:s.pending,previous:s.previous};
  const label=async v=>{
@@ -29,11 +29,11 @@ async function labels(home,s,product){
    adapterCurrent:s.active,adapterInstalled:s.pending||s.active};
 }
 // source is a test seam only. No URL, package path or command is accepted from the page.
-export async function perform({runtime,action,value,onProgress,source=RELEASE,expected}){
+export async function perform({runtime,action,value,onProgress,source=RELEASE,expected,autoOnCheck=false}){
  const home=dirname(runtime);
  if(!actions.has(action))fail('BAD_ACTION');
  if(!managed(home))return {status:'unconfigured',current:PRODUCT_VERSION,installed:PRODUCT_VERSION,latest:'',channel:'stable',
-    checkedAt:'',notes:'',ignored:'',pending:'',previous:'',downloaded:'',autoCheck:true,autoDownload:false,autoInstall:false,available:false,notify:false,error:'UNMANAGED'};
+    checkedAt:'',notes:'',ignored:'',pending:'',previous:'',downloaded:'',autoCheck:true,autoDownload:false,autoInstall:false,autoUpdate:false,available:false,notify:false,error:'UNMANAGED'};
  const before=await readState(home);
  if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
  await folder(runtime,true);
@@ -46,31 +46,40 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
  const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
  const result=await updateAction({home,installed,running,action:intent?'status':action,value,onProgress,source,
-   skipDownloaded:initial.downloaded,avoidDownload:deferred});
- const {stage,bundle,adapter,...info}=result;
+   skipDownloaded:initial.downloaded,avoidDownload:deferred||action==='check'&&!autoOnCheck});
+ const {stage,bundle,adapter,reuse,...info}=result;
+ const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
+ const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
+ const queueExisting=queue&&reuse&&initial.downloaded===info.latest;
  const reset=channelBefore&&channelBefore!==info.channel&&!info.error&&initial.downloaded;
- if(!info.error&&(stage||bundle||intent||reset)){
+ let queuedAdapter='';
+ if(!info.error&&(stage||bundle||queueExisting||intent||reset)){
    let committed=false;
    try{await locked(home,async()=>{
      const s=await readState(home);
      if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
      if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
      const old=s.bundle;
-     const queue=action==='auto'&&info.autoInstall===true&&info.latest.split('.')[0]===initial.current.split('.')[0];
+     // A rechecked release can reuse only the matching local package.
+     if(queueExisting&&source.product&&(old?info.kind!=='full':
+        info.kind!=='adapter'||info.adapterLatest!==s.downloaded))fail('STATE_CHANGED');
      if(reset){s.downloaded='';delete s.bundle;await writeState(home,s)}
      else if(stage){
        delete s.bundle;
        await importStage(home,s,stage,adapter||info.latest,queue);
      }else if(bundle){
        s.downloaded='';s.bundle={...bundle,queued:queue};s.last='';await writeState(home,s);
-     }else if(action==='install'&&s.bundle){
+     }else if((action==='install'||queueExisting)&&s.bundle){
        s.bundle.queued=true;await writeState(home,s);
      }else if(action==='rollback'&&!s.previous&&s.restore){
        s.revert=true;delete s.bundle;s.downloaded='';await writeState(home,s);
      }else{
        if(action==='rollback'){delete s.bundle;s.downloaded=''}
-       await queueVersion(home,s,action);
+       await queueVersion(home,s,queueExisting?'install':action);
      }
+     // Only a transition made here may initiate a live handover. A poll
+     // observing someone else's pending version or a rollback never can.
+     if(action!=='rollback'&&!before.pending&&s.pending===s.downloaded)queuedAdapter=s.pending;
      committed=true;
      if(old&&old.id!==s.bundle?.id)await discardBundle(home,old).catch(()=>{});
    })}finally{
@@ -79,9 +88,12 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
    }
  }
  const s=await readState(home),view=await labels(home,s,source.product);
- return {...info,...view,last:s.last,notify:!!info.notify&&!view.pending&&info.latest!==view.downloaded};
+ const hotCandidate=!!queuedAdapter&&s.pending===queuedAdapter&&s.downloaded===queuedAdapter&&
+   !s.bundle&&!s.revert&&sameMajor(view.pending)&&(!source.product||
+   info.kind==='adapter'&&info.adapterLatest===queuedAdapter&&info.latest===view.pending);
+ return {...info,...view,last:s.last,notify:!!info.notify&&!view.pending,hotCandidate};
 }
-export async function desktopAction({runtime,action,value,onProgress,expected}){
- try{return await perform({runtime,action,value,onProgress,expected})}
+export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck}){
+ try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck})}
  catch(e){return {status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
 }

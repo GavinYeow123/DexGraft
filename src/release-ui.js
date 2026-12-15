@@ -13,8 +13,8 @@ function createReleaseUI(body) {
   const controls=new Map();
   const policy=[
     ['autoCheck',tr('自动检查更新'),tr('启动后检查，通常每 12 小时联网一次。')],
-    ['autoDownload',tr('自动下载更新'),tr('自动检查发现新版后，下载并验证更新包。')],
-    ['autoInstall',tr('自动安装更新'),tr('同一主版本自动下载后，下次启动时安装，不会中断当前任务。')]
+    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的增量包会在关闭面板后生效，完整包在下次增强启动时安装。')],
+    ['autoDownload',tr('自动下载更新'),tr('只想下载并验证更新包时，单独开启此项。')]
   ];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
     !box.hidden && box.checkVisibility() && !document.hidden;
@@ -141,6 +141,8 @@ function createReleaseUI(body) {
     countdown.textContent=tr`剩余 ${Math.ceil(ms/1000)} 秒`;
     timer=setTimeout(tick,Math.min(1000,ms));
   }
+  const canReload=()=>info.kind==='adapter' && info.downloaded===info.latest &&
+    info.downloaded?.split('.')[0]===info.current?.split('.')[0];
   function requestConfirm(action) {
     const to=target(action);
     if (!to || info.busy || pending || info.pending || ask) return;
@@ -148,7 +150,7 @@ function createReleaseUI(body) {
     ask={action,to,expires:Date.now()+60_000};
     tick();
     const restore=action==='rollback';
-    prompt.textContent=tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
+    prompt.textContent=!restore && canReload()?tr`安装 ${to}？关闭 DexGraft 面板后将尝试直接应用，无需重启 Codex。`:tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
     if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
       prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
     if (restore && /^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
@@ -201,7 +203,7 @@ function createReleaseUI(body) {
     const configured=info.status!=='unconfigured' && info.error!=='UNMANAGED';
     const canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly;
     const waiting=info.pending || (info.current!==info.installed && info.installed);
-    const stillDownloading=busy==='download' || (busy==='auto' && info.total>0);
+    const stillDownloading=busy==='download' || (['auto','check'].includes(busy) && info.total>0);
     let label=tr('尚未检查'), explanation='';
     if (!loaded || busy==='status') label=tr('读取中…');
     else if (busy) {
@@ -212,6 +214,9 @@ function createReleaseUI(body) {
     } else if (error) {
       label=tr('操作未完成');
       explanation=failure(info.error||'')+(info.error?' ('+info.error+')':'');
+    } else if (waiting && info.livePending) {
+      label=tr('等待应用');
+      explanation=tr`关闭 DexGraft 面板后将尝试直接应用 ${waiting}。若无法应用，下次增强启动时安装。`;
     } else if (waiting) {
       label=tr('等待重启');
       explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
@@ -220,7 +225,7 @@ function createReleaseUI(body) {
       explanation=tr('此构建尚未连接发布仓库。当前版本可继续使用，配置发布源后再检查。');
     } else if (info.downloaded) {
       label=tr('已下载并验证');
-      explanation=tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
+      explanation=canReload()?tr('确认安装后，关闭 DexGraft 面板即可尝试直接应用。'):tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
     } else if (info.manualOnly && info.latest && info.status!=='current') {
       label=tr('需手动更新');
       explanation=tr`v${info.latest} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。`;
@@ -236,6 +241,7 @@ function createReleaseUI(body) {
       explanation=tr('上次更新启动未确认，已恢复上一版。');
     if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
       explanation=tr('上次更新验证或切换失败，已保留原版本。');
+    if (waiting && !busy && !error) explanation+=' '+tr('更改更新选项不会取消已安排的安装或回退。');
     if(expired && !busy && !waiting) explanation=tr('确认已超时，请重新选择操作。')+(error?' '+explanation:'');
     message.hidden=!explanation;
     message.textContent=explanation;
@@ -263,7 +269,7 @@ function createReleaseUI(body) {
     renderNotes(info.notes||'');
     download.hidden=!canDownload || info.downloaded===info.latest;
     install.hidden=!info.downloaded || !!info.pending;
-    install.textContent=info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
+    install.textContent=canReload()?tr`安装 ${info.downloaded}`:info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
     rollback.hidden=!info.previous || !!info.pending;
     rollback.textContent=info.previous?tr`恢复 ${info.previous}`:tr('恢复上一版');
     ignore.hidden=!canDownload || info.ignored===info.latest;
@@ -275,10 +281,10 @@ function createReleaseUI(body) {
     check.disabled ||= !configured;
     retry.hidden=!configured || !error || !!busy || !!ask;
     for (const [key,control] of controls) {
-      control.disabled=disabled || !!ask || info.error==='UNMANAGED' || (key==='channel' && !!info.pending);
-      if(key==='autoDownload' || key==='autoInstall') {
-        const needs=key==='autoInstall' && (!info.autoCheck || !info.autoDownload)
-          ? tr('需先开启自动检查和自动下载。') : !info.autoCheck ? tr('需先开启自动检查。') : '';
+      control.disabled=disabled || !!ask || info.error==='UNMANAGED' || (key==='channel' && !!info.pending) ||
+        (key==='autoUpdate' && !configured);
+      if(key==='autoDownload') {
+        const needs=!info.autoCheck ? tr('需先开启自动检查。') : '';
         control.disabled ||= !!needs;
         control.previousElementSibling.querySelector('.pt-control-help').textContent=needs || topics.get(control.parentElement)[1];
       }
@@ -304,16 +310,17 @@ function createReleaseUI(body) {
     const error=next.status==='error' || !!next.error;
     if (error || next.busy) receipt.hidden=true;
     if(!error) failed=null;
+    const autoUpdate=!!(next.autoCheck && next.autoDownload && next.autoInstall);
     if (pending && pending.ticket===ack) {
       if(error) failed={...pending,version:attemptedVersion};
       receipt.hidden=!controls.has(pending.action) || error || !!next.busy ||
-        next[pending.action]!==pending.value;
+        (pending.action==='autoUpdate'?autoUpdate:next[pending.action])!==pending.value;
       pending=null;
     }
     if (ask && (next.busy || next.pending || error || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
-    info=next;
+    info={...next,autoUpdate};
     loaded=true;
-    const dot=info.notify && !info.pending && !info.manualOnly;
+    const dot=!!(info.notify && info.available && info.latest && !info.pending && !info.manualOnly && info.latest!==info.ignored);
     categories.querySelector('[data-module="updates"]').classList.toggle('pt-has-release',dot);
     center?.badge?.(dot);
     if (!box.hidden) paint();

@@ -72,7 +72,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.1.0-Setup-x64.exe
 
 **Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.1.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
 
-DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.1.0 from v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** Choose **Install on next launch** to continue working. Once your tasks finish, fully quit Codex and the tray process, then use the enhanced launcher. Automatic installation applies only to automatic downloads within the same major version. If a previous version is available, schedule a restore from the same page.
+DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.1.0 from v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** When upgrading to a version that supports live updates for the first time, choose **Install on next launch** in your current version.
+
+**In versions that support live updates**
+
+- **Check for a new release.** When the **Update** badge appears to the right of DexGraft in the sidebar, click DexGraft to open **About & updates** directly.
+- **Choose how to update.** Turn on automatic updates to check, download and verify releases automatically and install updates within the same major version. You can also enable downloads only and decide when to install.
+- **Apply a compatible update.** For signed, compatible adapter updates within the same major version, DexGraft waits until its panel is closed, then tries to reload the add-on in the current enhanced window. This works for both manual and automatic installs. If successful, Codex stays open. Windows launched normally are unaffected.
+- **When a restart is needed.** Full packages, major version changes, rollbacks and updates that cannot load in the current window take effect on the next enhanced launch. Once your tasks finish, fully quit Codex and the tray process, then use the enhanced launcher. If a previous version is available, schedule a restore from the same page.
 
 <details>
 <summary>Manual migration, compatibility and rollback</summary>

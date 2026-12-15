@@ -159,6 +159,8 @@ test('major beta stays staged until user confirmation and repeated automatic che
   const first=await f.act('auto');
   assert.equal(first.downloaded,next);
   assert.equal(first.pending,'');
+  assert.equal(first.notify,true);
+  assert.equal(first.hotCandidate,false);
   assert.equal(first.current,VERSION);
   f.time+=day;
   const count=f.requests.length;
@@ -166,13 +168,15 @@ test('major beta stays staged until user confirmation and repeated automatic che
   assert.equal(f.requests.length,count+1);
   assert.equal(second.downloaded,next);
   assert.equal(second.pending,'');
+  assert.equal(second.notify,true);
+  assert.equal(second.hotCandidate,false);
   await assert.rejects(perform({runtime:f.runtime,action:'install',expected:one}),/STATE_CHANGED/);
   assert.equal((await f.read()).pending,'');
   assert.equal((await f.act('channel','stable')).downloaded,'');
   await f.act('channel','beta');
   assert.equal((await f.act('download',next)).downloaded,next);
   assert.deepEqual(await readdir(join(f.home,'staging')),[]);
-  await f.act('install');
+  assert.equal((await f.act('install')).hotCandidate,false);
   assert.equal((await f.cold()).active,next);
   await f.confirm(next);
 });

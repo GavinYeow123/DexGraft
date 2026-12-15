@@ -346,14 +346,16 @@ export class IsolatedWidget {
     });
     return out?.result?.value;
   }
-  async mount(assets,resume=null,policy=this.config.privacy) {
+  async mount(assets,resume=null,policy=this.config.privacy,live=false) {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
       multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,defaults,choices,extensionFields,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
-    const result=await this.evaluate(file+'('+next+','+JSON.stringify(options)+')');
+    const expression=file+'('+next+','+JSON.stringify(options)+')';
+    // Recheck synchronously in the same isolated world as the replacement.
+    const result=await this.evaluate(live?api+'?.canApply?.('+this.generation+') ? '+expression+' : "closing"':expression);
     if (result==='closing') return false;
     if (result!==true) throw Error('MOUNT');
     this.mountedPrivacy=options.privacy;
@@ -586,7 +588,7 @@ export class IsolatedWidget {
     for (const k of ['current','installed','latest','downloaded','pending','previous','ignored',
                      'adapterCurrent','adapterInstalled','adapterLatest'])
       clean[k]=safe(data?.[k],/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly'])
+    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly','livePending'])
       clean[k]=data?.[k]===true;
     return this.evaluate(api+'?.releaseReport?.('+JSON.stringify(clean)+','+generation+','+ack+','+basis+')');
   }

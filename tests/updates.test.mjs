@@ -106,6 +106,53 @@ test('status does not contact GitHub, auto checks every 12 hours, manual bypasse
   assert.equal(f.urls.length,4);
 });
 
+test('automatic updates are one opt-in with legacy settings and no implicit reactivation',async t=>{
+  const f=await fixture(t);
+  const policy=({autoCheck,autoDownload,autoInstall,autoUpdate})=>[autoCheck,autoDownload,autoInstall,autoUpdate];
+  assert.deepEqual(policy(await f.act()),[true,false,false,false]);
+  await f.act('autoCheck',false);
+  assert.equal((await f.act('autoUpdate','true')).error,'UPDATE_ACTION');
+  assert.deepEqual(policy(await f.act('autoUpdate',false)),[false,false,false,false]);
+  for(const prerequisite of ['autoCheck','autoDownload']){
+    assert.deepEqual(policy(await f.act('autoUpdate',true)),[true,true,true,true]);
+    const saved=JSON.parse(await readFile(join(f.home,'updates.json')));
+    assert.equal(saved.v,2);
+    assert(!Object.hasOwn(saved,'autoUpdate'));
+    assert.deepEqual(policy(await f.act()),[true,true,true,true]);
+    assert.equal((await f.act(prerequisite,false)).autoInstall,false);
+    assert.deepEqual(policy(await f.act(prerequisite,true)),[true,true,false,false]);
+  }
+  assert.deepEqual(policy(await f.act('autoInstall',true)),[true,true,true,true]);
+  assert.deepEqual(policy(await f.act('autoUpdate',false)),[true,false,false,false]);
+  assert.deepEqual(f.urls,[]);
+});
+
+test('a new opt-in can act on a recent check once, preserving snooze and network backoff',async t=>{
+  const f=await fixture(t);
+  await f.act('check');
+  await f.act('later');
+  await f.act('autoUpdate',true);
+  assert.equal((await f.act('auto')).notify,false);
+  assert.equal(f.urls.length,1);
+  f.time+=25*hours;
+  await f.act('autoUpdate',false);
+  await f.act('check');
+  await f.act('autoUpdate',true);
+  f.handler=()=>new Response(null,{status:429});
+  assert.equal((await f.act('auto')).error,'UPDATE_HTTP_429');
+  await f.act('autoUpdate',false);
+  await f.act('autoUpdate',true);
+  assert.equal((await f.act('auto')).stage,undefined);
+  assert.equal(f.urls.length,3);
+  f.time+=31*60*1000;
+  f.handler=null;
+  assert.equal((await f.act('auto')).status,'downloaded');
+  const count=f.urls.length;
+  await f.act('autoUpdate',true);
+  assert.equal((await f.act('auto')).stage,undefined);
+  assert.equal(f.urls.length,count);
+});
+
 test('beta sorts published releases, channel resets cached releases, stable never downgrades',async t=>{
   const f=await fixture(t);
   const tagged=(v,draft=false)=>({...f.release,tag_name:'v'+v,prerelease:true,draft});
@@ -378,7 +425,7 @@ test('standalone updater status remains available but installer reservations blo
   await mkdir(dir);
   await writeFile(join(dir,'switch-12345678-0000-0000-0000-0123456789ab'),'2147483647');
   assert.equal((await f.act('status')).status,'idle');
-  for(const action of ['check','auto','download','autoCheck']){
+  for(const action of ['check','auto','download','autoCheck','autoUpdate']){
     assert.equal((await f.act(action,false)).error,'UPDATE_BUSY');
   }
   assert.deepEqual(f.urls,[]);

@@ -14,7 +14,7 @@ import {resolverEnv} from './network-env.mjs';
 import {priceOverview,priceSnapshot} from './cost.mjs';
 import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
-import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION } from './settings.mjs';
+import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader, HistoryCheck, AgentIndexCheck } from './quota-reader.mjs';
 import {clearQuotaHistoryCache} from './quota-history.mjs';
@@ -80,7 +80,8 @@ async function status() {
   try { return JSON.parse(await readFile(state,'utf8')); } catch { return {}; }
 }
 let stopping=false;
-const stopRequested=()=>stopping||existsSync(safe);
+let hostStopped=()=>false;
+const stopRequested=()=>stopping||hostStopped()||existsSync(safe);
 
 async function inspect() {
   const info=await windows('inspect');
@@ -186,8 +187,17 @@ export class ReleaseController {
     this.state={...this.state,busy:action,received:0,total:0};
     this.revision++;
     const generation=this.generation;
-    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress})).then(data=>{
-      this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION};
+    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,autoOnCheck:true})).then(data=>{
+      // Only an install committed by this controller can arm a live handoff.
+      // A status read, saved pending version or renderer message cannot arm it.
+      if (data.hotCandidate && ['install','auto','check'].includes(action) && !data.error)
+        this.candidate={product:data.pending,version:data.adapterInstalled,automatic:action!=='install'};
+      if (this.candidate && (this.candidate.product!==data.pending ||
+          this.candidate.version!==data.adapterInstalled || data.error ||
+          this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
+      this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      if (!data.error && value===true && ['autoUpdate','autoCheck','autoDownload'].includes(action))
+        this.next=0;
     }).catch(e=>{
       this.state={...this.state,status:'error',error:reason(e)};
     }).finally(()=>{
@@ -197,6 +207,10 @@ export class ReleaseController {
       this.revision++;
       this.job=null;
     });
+  }
+  ready(p) {
+    return this.candidate && !this.job && this.sent===this.revision && p.generation===this.generation &&
+      p.mounted && p.panelOpen===false && !p.privacy && !p.release && !p.dirty && !p.action;
   }
   async step(widget,p,now=Date.now()) {
     if (!widget.releaseReport || !p.mounted || !Number.isSafeInteger(p.generation) || p.generation<1) return;
@@ -213,7 +227,7 @@ export class ReleaseController {
       const valid=['status','check','download','install','ignore','later','rollback'].includes(action)
         ? value===undefined || value===null
         : action==='channel'?['stable','beta'].includes(value)
-        : ['autoCheck','autoDownload','autoInstall'].includes(action) && typeof value==='boolean';
+        : ['autoCheck','autoDownload','autoInstall','autoUpdate'].includes(action) && typeof value==='boolean';
       this.ticket=ticket;
       // Use only versions returned by the local lifecycle service. Never allow
       // a renderer string to choose a target, even after a maintenance race.
@@ -231,7 +245,9 @@ export class ReleaseController {
         this.revision++;
       }
     }
-    if (!this.job && now>=this.next && p.settings?.enabled && this.state.autoCheck!==false) {
+    // An explicit download policy works even when usage statistics are paused.
+    if (!this.job && now>=this.next && !widget.config?.blocked &&
+        (p.settings?.enabled || this.state.autoDownload) && this.state.autoCheck!==false) {
       this.next=now+6*60*60*1000;
       this.run('auto');
     }
@@ -279,7 +295,7 @@ export async function watch(widget,report,sessionDirectory) {
   const sidebar=new SidebarReader({root:sessionDirectory});
   try {
     const stop=new AbortController();
-    try {await watchPage(widget,report,sidebar,sessionDirectory,stop.signal);} finally {stop.abort();}
+    try {return await watchPage(widget,report,sidebar,sessionDirectory,stop.signal);} finally {stop.abort();}
   } finally {
     sidebar.clear();
   }
@@ -562,6 +578,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (p.quotaRequest?.analytics && await analytics.step(widget,p,settings)) continue;
     const sentRelease=privacy.reviewed && await releases.step(widget,p);
     if ((dirty || sentRelease) && !await validateGrants()) continue;
+    // Leave the old reader loop before starting the next one. Never interrupt
+    // an open panel, a settings write, a privacy request or an unconfirmed boot.
+    if (confirmed && releases.ready(p) && !widget.config.blocked && await validateGrants()) {
+      await clearReads();
+      return releases.candidate;
+    }
     const active=settings.enabled && p.active;
     const scan=Number.isSafeInteger(p.overview?.scan) && p.overview.scan>0?p.overview.scan:p.overview?.ticket;
     const req=active && !p.overviewHidden && settings.localStats &&
@@ -907,6 +929,22 @@ export async function notifyUpdateRestart(report,probe,notify,cancelled) {
       await notify();
   } catch { /* Exit stays quiet when a package or notification is unavailable. */ }
 }
+// The outer process retains its original socket, signal handlers and active
+// lease. Each version owns its own reader, renderer and document reload code.
+export const liveAdapter={
+  protocol:1,native:NATIVE_BASE,version:VERSION,product:PRODUCT_VERSION,runtime,watch,verifyReload,
+  async prepare(prior,stopped) {
+    hostStopped=stopped;
+    const config=await this.config(prior.config);
+    if (config.blocked || !config.privacy.reviewed) throw Error('ACCESS_CHANGED');
+    const widget=new IsolatedWidget(prior.cdp,config);
+    for (const key of ['document','context','guard','generation']) widget[key]=prior[key];
+    return {widget,assets:await readAssets()};
+  },
+  async config(prior) {
+    return {...await readSettings(runtime),privacy:reloadedPrivacy(prior.privacy,await readPrivacy(runtime)),build:prior.build};
+  }
+};
 async function start(method,silent,retry) {
   await initRuntime();
   if (stopRequested()) throw Error('SAFE_MODE');
@@ -945,15 +983,23 @@ async function start(method,silent,retry) {
       if (stopRequested()) return;
       await widget.mount(initialAssets);
       initialAssets=null;
-      await widget.watchDocuments(
-        ()=>watch(widget,report),
-        ()=>verifyReload(session,connection),
-        async prior=>{
-          const next=await readSettings(runtime);
-          const privacy=reloadedPrivacy(prior.privacy,await readPrivacy(runtime));
+      let adapter=liveAdapter;
+      while (!stopRequested() && connection.open) {
+        const candidate=await widget.watchDocuments(
+          ()=>adapter.watch(widget,report),
+          ()=>adapter.verifyReload(session,connection),
+          async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
+        if (!candidate || stopRequested()) break;
+        const {applyLive}=await import('./live-update.mjs');
+        const next=await applyLive({adapter,widget,candidate,mine,stopped:stopRequested,
+          verify:()=>adapter.verifyReload(session,connection)});
+        if (next) {
+          ({adapter,widget}=next);
+          report.adapter=adapter.version;
           report.reloads++;
-          return {...next,privacy,build:session.version};
-        },stopRequested);
+          delete report.deferred;
+        } else report.deferred=true;
+      }
     }
   } catch (e) {
     if (await desktopExited(e,report,session?.owner)) {

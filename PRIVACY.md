@@ -52,6 +52,7 @@
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。刷新时可显示可用重置次数，主动选择「查询有效期」后才向官方请求明细。账号与权益编号不会传到界面。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
 | 官方消耗分析 | 主动点击后在默认浏览器打开固定的 ChatGPT [用量分析页](https://chatgpt.com/settings/usage?tab=analytics)。网站使用浏览器登录账号。DexGraft 不读取该页面或浏览器登录信息。 |
 | 软件更新 | 新装 v1.1.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
+| 自动更新 | 支持热更新的版本提供「自动更新」开关，默认关闭。开启后会自动检查、下载、验证并安装同一主版本的更新。可单独开启自动下载，保留手动安装。兼容的同主版本签名增量包可在面板关闭后通过当前增强连接重新加载。此操作不接管普通启动的窗口。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
 
@@ -138,6 +139,8 @@ Checking session times from the speed popover sends only the bound main thread I
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Quota refresh may show the number of resets available. Only an explicit expiry check requests reset details. Neither account IDs nor credit IDs are passed to the UI. The analytics button opens a fixed ChatGPT URL in the default browser, without adding account or chat identifiers or reading the page. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
 Both editions have supported software updates since beta.3. New v1.1.0 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
+
+In versions that support live updates, automatic updates are off by default. Enabling them turns on automatic checks, downloads and verification, and allows automatic installation within the same major version. You can opt into downloads alone and install manually. After the panel closes, DexGraft can reload a compatible signed adapter update within the same major version over the current enhanced connection. Windows launched normally are unaffected.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 

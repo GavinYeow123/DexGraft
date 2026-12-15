@@ -19,12 +19,23 @@ function createRailEntry(openCenter) {
   title.textContent='DexGraft';
   graftMark(lead,true);
   line.append(lead,title);
-  const dot=document.createElement('span');
-  dot.dataset.ptReleaseDot='';
-  dot.style.cssText='flex:none;width:7px;height:7px;border-radius:50%;margin-inline-start:6px;background:#e44949;pointer-events:none';
-  dot.setAttribute('aria-hidden','true');
+  const tag=document.createElement('span');
+  tag.dataset.ptReleaseDot='';
+  tag.textContent=tr('有更新');
+  tag.setAttribute('aria-hidden','true');
+  let compact;
+  function fitBadge(narrow) {
+    if (narrow===compact) return;
+    compact=narrow;
+    // Preserve the native label in cramped navigation. The accessible name always includes the update.
+    tag.style.cssText='flex:none;margin-inline-start:auto;pointer-events:none;border-radius:999px;'+
+      (narrow?'width:7px;height:7px;overflow:hidden;font-size:0;background:#e44949':
+        'padding:0 6px;white-space:nowrap;font-size:11px;font-weight:600;line-height:17px;'+
+        'background:color-mix(in srgb,currentColor 12%,transparent)');
+  }
   function badge(show) {
-    if (show) line.append(dot); else dot.remove();
+    if (!show) tag.remove();
+    else if (tag.parentElement!==line) line.append(tag);
     button.setAttribute('aria-label',show?tr('DexGraft，有新版本'):'DexGraft');
     button.title=show?tr('DexGraft · 有新版本可用'):tr('DexGraft · 打开用量概览、额度与设置');
   }
@@ -91,6 +102,7 @@ function createRailEntry(openCenter) {
     mountedGroup=match?.group;
     if (!match) { button.remove(); return; }
     const {anchor,row,slot,label}=match;
+    fitBadge(anchor.offsetWidth<160);
     for (const [to,from,fallback] of [[button,anchor,'sidebar-item'],[line,row,'flex items-center gap-2'],
       [lead,slot,'icon-leading-slot'],[title,label,'text-fade-truncate']]) {
       const tokens=[...(from?.classList||[])].filter(name=>base.test(name) || navigation.has(name));

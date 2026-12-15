@@ -88,7 +88,19 @@ function createCenter() {
     costLine.title=title;
   }
   const opened=()=>!!page;
-  const rail=createRailEntry(()=>opened()?close():open('home',true));
+  let hasRelease=false;
+  const rail=createRailEntry(()=>{
+    if (!hasRelease || !policy.reviewed || !modules.updates) return opened()?close():open('home',true);
+    if (page==='settings' && category==='updates' && !search?.value) return close();
+    // Only a trusted rail activation navigates here. An incoming update never disrupts an open page.
+    if (opened()) origin='rail';
+    if (page==='settings') showPanel(true,true,true); // Clear any previous search, retaining privacy drafts.
+    else open('settings',true);
+    discardImport();
+    category='updates';
+    syncControls();
+    categories.querySelector('[data-module=updates]').focus({preventScroll:true});
+  });
   const dock=element(panel,'header','hub-head');
   panel.prepend(dock);
   dock.hidden=true;
@@ -128,6 +140,7 @@ function createCenter() {
     pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
   const detail=pages.get('stats');
   function badge(show) {
+    hasRelease=!!show;
     rail.badge?.(show);
     pages.get('settings').classList.toggle('pt-has-release',show);
   }

@@ -512,7 +512,6 @@ function coreMessages() {
     "周期按当前会话上报的周限额计算。": "The weekly quota cycle comes from the current session.",
     "刷新失败，显示上次结果": "Refresh failed. Showing the previous results.",
     "仅部分数据": "Partial data",
-    "需先开启自动检查和自动下载。": "Turn on automatic checks and downloads first.",
     "需先开启自动检查。": "Turn on automatic checks first.",
     "重试": "Retry",
     "剩余 {0} 秒": "{0}s remaining",

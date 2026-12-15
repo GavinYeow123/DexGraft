@@ -1,55 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {sign} from 'node:crypto';
 import {readdirSync,statSync} from 'node:fs';
-import fs,{mkdtemp,mkdir,cp,writeFile,readFile,readdir,rm,link,unlink,appendFile} from 'node:fs/promises';
+import fs,{mkdtemp,mkdir,writeFile,readFile,readdir,rm,link,unlink,appendFile} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
-import {initialize,readState,writeState,selectBoot,verified} from '../src/version-store.mjs';
+import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
+import {readState,writeState,selectBoot,verified} from '../src/version-store.mjs';
 import {perform,confirmBoot} from '../src/lifecycle.mjs';
-import {digest,packageName,UpdateError} from '../src/update-package.mjs';
+import {digest,UpdateError} from '../src/update-package.mjs';
 import {readPayload,payloadPath} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
 import {deflateRawSync} from 'node:zlib';
-import {copyDocuments} from '../scripts/distribution-docs.mjs';
-import {buildRelease} from '../scripts/sign-release.mjs';
+import {fixture,privateKey,publicKey,target,adapter} from './signed-product.mjs';
 
-// The mock release must be newer and remain in the same product major.
-const [major,minor]=PRODUCT_VERSION.split('.').map(Number);
-const target=major+'.'+(minor+1)+'.0',adapter='0.99.0';
-const {privateKey,publicKey}=generateKeyPairSync('ed25519');
-async function fixture(t,{full=false,onAsset}={}){
- const root=await mkdtemp(join(tmpdir(),'dg-signed-')),home=join(root,'user'),runtime=join(home,'.runtime');
- t.after(()=>rm(root,{recursive:true,maxRetries:3}));
- await mkdir(runtime,{recursive:true});
- const src=join(home,'versions',VERSION,'src');
- await cp(new URL('../src/',import.meta.url),src,{recursive:true});
- await initialize(home,VERSION,NATIVE_BASE);
- await cp(src,join(root,'src'),{recursive:true});
- await copyDocuments(root);
- const settings=join(root,'src','settings.mjs');
- await writeFile(settings,(await readFile(settings,'utf8')).replace("'"+VERSION+"'","'"+adapter+"'").replace(PRODUCT_VERSION,target));
- const {assets}=await buildRelease({root,version:adapter,privateKey});
- const row=(name,b=Buffer.from('fixture'))=>({name,bytes:b.length,sha256:digest(b)});
- const manifest=Buffer.from(JSON.stringify({schema:1,product:'DexGraft/windows-x64',version:target,adapter,native:full?'9.0.0.0':NATIVE_BASE,
-  setup:row('DexGraft-'+target+'-Setup-x64.exe'),portable:row('DexGraft-'+target+'-Portable-x64.zip'),
-  incremental:row(packageName(adapter),assets.get(packageName(adapter))),baseHash:'0'.repeat(64)}));
- assets.set('dexgraft-release.json',manifest);assets.set('dexgraft-release.sig',sign(null,manifest,privateKey));
- if(full)assets.set('DexGraft-'+target+'-Portable-x64.zip',Buffer.from('fixture'));
- const r={tag_name:'v'+target,draft:false,prerelease:false,body:'New product',published_at:'2026-12-11T10:00:00Z',
-   assets:[...assets].map(([name,data])=>({name,size:data.length,state:'uploaded'}))};
- const calls=[],source={publicKey,product:true,repo:'test/repo',fetcher:async url=>{
-   calls.push(url);
-   if(url.endsWith('/latest'))return Response.json(r);
-   if(url.includes('/releases?'))return Response.json([r]);
-   if(onAsset&&/\.(zip|ptgz)$/.test(url))await onAsset(home);
-   return new Response(assets.get(url.split('/').pop()));
- }};
- return {home,runtime,calls,r,assets,source,act:(action,value,expected)=>perform({runtime,source,action,value,expected})};
-}
 test('full download publishes only a complete payload, short lengths and ZIP tails are typed update errors',async t=>{
  const {act,home}=await fixture(t,{full:true});
  assert.equal((await act('download')).status,'downloaded');
@@ -176,8 +142,13 @@ test('signed product selects delta, schedules compatible auto-update and rolls b
  assert.equal(info.adapterLatest,adapter);
  assert.equal(info.current,PRODUCT_VERSION);
  assert.equal(info.pending,target);
+ assert.equal(info.hotCandidate,true);
+ assert.equal(info.notify,false);
+ assert.equal((await act('status')).hotCandidate,false);
  assert.equal(info.publishedAt,'2026-12-11T10:00:00.000Z');
  assert.ok(calls.at(-1).endsWith('.ptgz'));
+ assert.equal((await act('check')).hotCandidate,false);
+ assert.equal(calls.filter(url=>url.endsWith('.ptgz')).length,1);
  const state=await selectBoot(home,await readState(home));
  assert.equal(state.active,adapter);
  await verified(home,state,adapter);
@@ -185,8 +156,70 @@ test('signed product selects delta, schedules compatible auto-update and rolls b
  await assert.rejects(act('rollback',undefined,VERSION),/STATE_CHANGED/);
  const undo=await act('rollback',undefined,PRODUCT_VERSION);
  assert.equal(undo.current,target);assert.equal(undo.pending,PRODUCT_VERSION);
+ assert.equal(undo.hotCandidate,false);
  assert.equal((await selectBoot(home,await readState(home))).active,VERSION);
 });
+test('opting in after a check queues the displayed release without waiting for the normal interval',async t=>{
+ const {act,calls}=await fixture(t);
+ assert.equal((await act('check')).notify,true);
+ const policy=await act('autoUpdate',true);
+ assert.equal(policy.autoUpdate,true);
+ assert.equal(policy.pending,'');
+ const updated=await act('auto');
+ assert.equal(updated.pending,target);
+ assert.equal(updated.hotCandidate,true);
+ assert.equal(updated.notify,false);
+ const count=calls.length;
+ assert.equal((await act('auto')).hotCandidate,false);
+ assert.equal(calls.length,count);
+});
+
+for(const full of [false,true])test('download-only keeps the reminder and opt-in reuses a verified '+(full?'full package':'adapter'),async t=>{
+ const {act,calls}=await fixture(t,{full});
+ assert.equal((await act('check')).notify,true);
+ await act('autoDownload',true);
+ const saved=await act('auto');
+ assert.equal(saved.downloaded,target);
+ assert.equal(saved.notify,true);
+ assert.equal(saved.pending,'');
+ assert.equal(saved.hotCandidate,false);
+ assert.equal((await act('status')).notify,true);
+ await act('autoUpdate',true);
+ const updated=await act('auto');
+ assert.equal(updated.pending,target);
+ assert.equal(updated.notify,false);
+ assert.equal(updated.hotCandidate,!full);
+ assert.equal(calls.filter(url=>/\.(ptgz|zip)$/.test(url)).length,1);
+});
+
+test('a manual check can run an enabled policy but cannot bypass ignore, opt-out or invalid signatures',async t=>{
+ const {act,assets,calls,home}=await fixture(t);
+ const sig=assets.get('dexgraft-release.sig');
+ await act('autoUpdate',true);
+ sig[0]^=1;
+ assert.equal((await act('check')).error,'UPDATE_SIGNATURE');
+ assert.equal((await readState(home)).pending,'');
+ sig[0]^=1;
+ await act('autoUpdate',false);
+ assert.equal((await act('check')).notify,true);
+ await act('ignore',target);
+ await act('autoUpdate',true);
+ assert.equal((await act('check')).pending,'');
+ assert(!calls.some(url=>url.endsWith('.ptgz')));
+ await act('channel','beta');
+ const updated=await act('check');
+ assert.equal(updated.pending,target);
+ assert.equal(updated.hotCandidate,true);
+ assert.equal(calls.filter(url=>url.endsWith('.ptgz')).length,1);
+});
+
+test('manual adapter install signals a live candidate only on the confirming request',async t=>{
+ const {act}=await fixture(t);
+ assert.equal((await act('download')).notify,true);
+ assert.equal((await act('install',undefined,target)).hotCandidate,true);
+ assert.equal((await act('status')).hotCandidate,false);
+});
+
 test('no automatic install of a previous unsigned GitHub release or a forged manifest',async t=>{
  const {act,r,assets,calls}=await fixture(t);
  const list=r.assets;r.assets=[];
