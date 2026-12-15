@@ -59,6 +59,22 @@ static partial class App {
    }catch(FileNotFoundException){return false;}
    catch(DirectoryNotFoundException){return false;}
  }
+ // Older preference readers reject the new field, even in the previous
+ // generation. Setup checks the normalized output of the pinned writer.
+ internal static bool HasLiveAgentOption(string home){
+   Guard(home);Plain(home);
+   string runtime=Path.Combine(home,".runtime");
+   try{
+     Plain(runtime);
+     string slot=Path.Combine(runtime,"agent-options.json");
+     Plain(slot);
+     using(var file=File.OpenRead(slot)){
+       if(file.Length>8192)throw new Exception("IMPORT_INVALID");
+       using(var reader=new StreamReader(file))return reader.ReadToEnd().Contains("\"agentLive\"");
+     }
+   }catch(FileNotFoundException){return false;}
+   catch(DirectoryNotFoundException){return false;}
+ }
  internal static bool OnlinePending(string home){
    Guard(home);
    string online=Path.Combine(home,"online");

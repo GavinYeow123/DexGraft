@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.1.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.1.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.2.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.2.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,14 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## What changed in v1.2.0
+
+- The right summary groups subagents by status, shows elapsed time and links to native details. Playful thinking now defaults to on and respects saved opt-outs.
+- When the **Update** badge appears, select DexGraft in the sidebar to open **About & updates**. Checks run about every 12 hours by default. Enable automatic updates or choose downloads only.
+- **Upgrading to v1.2.0 requires the full package.** Finish tasks, fully quit Codex and the tray process, then use the enhanced launcher. Once installed, DexGraft can try to apply future compatible signed adapter updates within the same major version when the panel closes.
+- Setup adds in-place upgrades from and rollback to v1.1.0. Product 1.2.0 uses adapter 0.17.0 and native file version 0.15.0.14.
+- The release workflow runs isolated checks in parallel, skips duplicate tests and verifies main branch results and public assets against the intended commit.
 
 ## What changed in v1.1.0
 

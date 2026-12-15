@@ -293,8 +293,8 @@ class Center:Form {
      "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
    L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,caution);
-   L(App.T("保留普通偏好和入口。从 Beta 或 v1.0.0 升级还保留隐私设置、更新选项和有效概览缓存。\n回退会重置隐私设置、缓存及更新选项，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
-     "Preferences and shortcuts stay. Upgrades from a beta or v1.0.0 also keep\nprivacy and update settings and eligible caches. Downgrades reset these\nand enable safe mode. If verification fails, keep all folders, records and locks.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("保留普通偏好和入口。从 DexGraft 升级还保留隐私设置、更新选项和有效概览缓存。\n回退会重置隐私设置、缓存及更新选项，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
+     "Preferences and shortcuts stay. Upgrades from DexGraft also keep\nprivacy and update settings and eligible caches. Downgrades reset these\nand enable safe mode. If verification fails, keep all folders, records and locks.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
      if(!Ask(App.T("按原记录继续切换或清理？若涉及回退，请在解除安全模式前核对数据访问范围。",
@@ -315,7 +315,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable100"?
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable110"?
+     App.T("从 v1.1.0 升级","Upgrade from v1.1.0"):transition=="stable100"?
      App.T("从 v1.0.0 升级","Upgrade from v1.0.0"):transition=="beta5"?
      App.T("从 v1.0.0-beta.5 升级","Upgrade from v1.0.0-beta.5"):transition=="beta3"?
      App.T("从 v1.0.0-beta.3 升级","Upgrade from v1.0.0-beta.3"):transition=="beta2"?
@@ -335,8 +336,8 @@ class Center:Form {
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("请选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 或 v1.0.0 便携 ZIP。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Use the original portable ZIP for v1.0.0, v1.0.0-beta, beta.1, beta.2, beta.3,\nbeta.5 or R1. R1 has no privacy controls. Leaving safe mode in R1 may read\nlogs across accounts and fetch prices online."):
+   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 或 v1.1.0。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Use the original portable ZIP for v1.1.0, v1.0.0, v1.0.0-beta, beta.1, beta.2,\nbeta.3, beta.5 or R1. R1 has no privacy controls. Leaving safe mode in R1\nmay read logs across accounts and fetch prices online."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
                 "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
      30,344,644,103,9.5f,false,ink);
@@ -348,7 +349,7 @@ class Center:Form {
    B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至正式版","Upgrade to stable"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 或 v1.0.0 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or v1.0.0 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 或 v1.1.0 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0 or v1.1.0 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
@@ -504,7 +505,7 @@ class Center:Form {
      b.FlatAppearance.BorderColor=b==del?dangerLine:warningLine;
    }
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
-   if(preview)ShowState(new Data{{"current","1.1.0"},{"active","0.16.0"},{"adapter","0.16.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   if(preview)ShowState(new Data{{"current","1.2.0"},{"active","0.17.0"},{"adapter","0.17.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
@@ -564,6 +565,9 @@ class Center:Form {
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.0\.0(?:-beta(?:\.[1235])?)?\z")&&App.HasThinkingOptions(App.Here))
      warning=App.T("旧版无法管理趣味思考设置。建议先导出普通偏好并将「趣味思考」组恢复默认，再回退。\n\n",
        "The older build cannot manage Playful thinking. Export preferences and reset the Playful thinking group before rolling back.\n\n");
+   if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.(?:0\.\d+|1\.0)(?:-|\z)")&&App.HasLiveAgentOption(App.Here))
+     warning+=App.T("旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。\n\n",
+       "The older build cannot read the live subagent status preference. Turn live subagent status back on and wait for it to save before rolling back.\n\n");
    return warning+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
  void Rollback(){

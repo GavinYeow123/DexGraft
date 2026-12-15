@@ -16,7 +16,9 @@ test('all original archive and verifier pins match the trusted release matrix',a
   // Check the existing trust anchors independently of adding later versions.
   assert.equal(createHash('sha256').update(JSON.stringify(pins.slice(0,10))).digest('hex'),
     '5d762a8a440e3def06fd1499d84b292fb0234e981f525ae1a9304e40e06c6dae');
-  assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),['beta5','stable100']);
+  assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
+    'e344a6b1abe40d5562d40827f58f23ccaa9562af78cef994fb4524faddc877aa');
+  assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),['beta5','stable100','stable110']);
   for(const name of ['id','parameter','archiveSha256','verifierSha256']){
     assert.equal(new Set(history.map(r=>r[name])).size,history.length);
   }
@@ -34,7 +36,7 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
   const result=execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',String.raw`
     $ErrorActionPreference='Stop'
     . ./review-history.ps1
-    function Test-Preflight([string]$Previous12Zip,[switch]$All){
+    function Test-Preflight([string]$Previous12Zip,[string]$Previous13Zip,[switch]$All){
       Resolve-DexGraftHistory -Supplied $PSBoundParameters -Directory . -OutputDirectory . -RequireFull:$All
     }
     function Assert-Blocked($Action,$Reason){
@@ -43,21 +45,23 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     }
     $list=Get-Content ./review-history.json -Raw | ConvertFrom-Json
     $last=$list[-1]
-    $last.adapter='0.16.0'
+    if($last.adapter -ne '0.16.0'){throw 'Expected v1.1.0 adapter.'}
     $zip=[IO.Compression.ZipFile]::Open('fixture.zip',[IO.Compression.ZipArchiveMode]::Create)
     try {
       $file=$zip.CreateEntry('versions/0.16.0/src/update-package.mjs').Open()
       try {$file.Write([byte[]](1,2,3),0,3)} finally {$file.Dispose()}
     } finally {$zip.Dispose()}
     Assert-Blocked {Test-Preflight -All} 'Incomplete history'
-    Assert-Blocked {Test-Preflight -Previous12Zip fixture.zip} 'Expected the original'
+    Assert-Blocked {Test-Preflight -Previous12Zip fixture.zip} 'Expected the original v1\.0\.0 '
+    Assert-Blocked {Test-Preflight -Previous13Zip fixture.zip} 'Expected the original v1\.1\.0 '
     $last.archiveSha256=(Get-FileHash fixture.zip).Hash.ToLowerInvariant()
     $last.verifierSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]](1,2,3))).ToLowerInvariant()
     $list | ConvertTo-Json | Set-Content ./review-history.json
     $plan=Test-Preflight
-    if($plan.missing.Count -ne 9 -or $plan.present.Count -ne 1 -or $plan.present[0] -ne 'stable100' -or
-       $plan.native[0] -ne '-Previous12Zip' -or $plan.online[0] -ne '-' -or $plan.online[1] -ne $plan.native[1] -or
-       $plan.notices[0] -ne '--stable100-verifier'){throw 'Incorrect partial history plan.'}
+    if($plan.missing.Count -ne 10 -or $plan.present.Count -ne 1 -or $plan.present[0] -ne 'stable110' -or
+       $plan.native[0] -ne '-Previous13Zip' -or $plan.online.Count -ne 3 -or $plan.online[0] -ne '-' -or
+       $plan.online[1] -ne '-' -or $plan.online[2] -ne $plan.native[1] -or
+       $plan.notices[0] -ne '--stable110-verifier'){throw 'Incorrect partial history plan.'}
     $other=(New-Item -ItemType Directory -Path mismatch).FullName
     $last.adapter='0.15.0'
     $list | ConvertTo-Json | Set-Content ./review-history.json
@@ -66,7 +70,9 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     $last.verifierSha256='0'*64
     $list | ConvertTo-Json | Set-Content ./review-history.json
     Assert-Blocked {Resolve-DexGraftHistory @{} . $other} 'verifier digest'
-    $list[1..9] | ConvertTo-Json | Set-Content ./review-history.json
+    $list[0..9] | ConvertTo-Json | Set-Content ./review-history.json
+    Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
+    $list[1..10] | ConvertTo-Json | Set-Content ./review-history.json
     Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
     'HISTORY_OK'
   `],{cwd:root,windowsHide:true,timeout:30000,encoding:'utf8'});

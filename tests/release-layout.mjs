@@ -13,7 +13,12 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     distribution:'setup',autoCheck:true,channel:'stable',...data
   },widget.generation,ack,revision);
   // A background report must not take over the current page or initiate a scan.
-  const advertised={status:'available',available:true,latest:'1.2.0',notify:true,kind:'adapter'};
+  const nextMinor=version=>{
+    const [major,minor]=version.split('.').map(Number);
+    return major+'.'+(minor+1)+'.0';
+  };
+  const latest=nextMinor(PRODUCT_VERSION);
+  const advertised={status:'available',available:true,latest,notify:true,kind:'adapter'};
   assert(await send(advertised));
   assert(await page(root('.prefs [name=enabled]')+'.checkVisibility()'));
   assert.equal(await request(),null);
@@ -68,11 +73,11 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.pt-release-retry');
   const current=await request();
   assert.equal(current.action,'check');
-  const report={status:'available',available:true,latest:'1.2.0',notify:true,kind:'adapter',
-    publishedAt:'2026-12-13T06:10:00Z',adapterLatest:'0.16.0',notes:'## Test\n- **One**\n• Two\n### Subtitle\n<em>only text</em>\nHello',previous:'1.0.0-beta.1'};
+  const report={...advertised,
+    publishedAt:'2026-12-13T06:10:00Z',adapterLatest:nextMinor(VERSION),notes:'## Test\n- **One**\n• Two\n### Subtitle\n<em>only text</em>\nHello',previous:'1.0.0-beta.1'};
   assert(await send({...report,manualOnly:true,kind:'',previous:''},current.ticket));
   assert.match(await label(),/需手动更新/);
-  assert.match(await page(root('.pt-release-message')+'.textContent'),/v1\.2\.0/);
+  assert((await page(root('.pt-release-message')+'.textContent')).includes('v'+latest));
   assert(await page(root('.pt-release-download')+'.hidden'));
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
   assert(await send({...report,distribution:'portable',kind:'full'}));

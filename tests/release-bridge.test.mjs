@@ -144,7 +144,7 @@ test('network waits never block the pulse, progress is bounded and errors expose
   assert.equal(reports.at(-1).ack,2);
 });
 test('one opt-in runs immediately and only a new queue receipt arms a live handoff',async()=>{
-  const pending='1.2.0',adapterInstalled='0.17.0';
+  const pending='1.3.0',adapterInstalled='0.18.0';
   const {finish,step,updates,calls,reports}=make(({action,value})=>({
     autoUpdate:value!==false,autoDownload:value!==false,autoCheck:true,pending,adapterInstalled,hotCandidate:action==='auto'||action==='status'
   }));
