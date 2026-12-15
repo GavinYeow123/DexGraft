@@ -1,0 +1,79 @@
+# Resolve the optional legacy switches and a flat ZIP cache to the same pinned
+# inputs. Only the exact verifier module is extracted, never an executable.
+function Get-DexGraftHistoryItem([string]$Path) {
+    $item=Get-Item -Force -LiteralPath $Path -ErrorAction Stop
+    if($item.PSProvider.Name -ne 'FileSystem'){throw 'Expected a local history path.'}
+    for($p=$item;$null -ne $p;){
+        if($p.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected history input.'}
+        $p=if($p.PSIsContainer){$p.Parent}else{$p.Directory}
+    }
+    return $item
+}
+
+function Resolve-DexGraftHistory {
+    param([Collections.IDictionary]$Supplied,[string]$Directory,[string]$OutputDirectory,[switch]$RequireFull)
+    $rows=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'review-history.json') -Raw | ConvertFrom-Json
+    # Match the independent native lab and the online predecessor order. Losing
+    # a row must not make an incomplete matrix appear complete.
+    $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip'
+    if(($rows.parameter -join ' ') -cne $expected -or
+       ($rows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100' -or
+       (($rows | Where-Object online).id -join ' ') -cne 'beta5 stable100'){
+        throw 'Unexpected historical review matrix.'
+    }
+    $cache=@{}
+    if($Directory){
+        $folder=Get-DexGraftHistoryItem $Directory
+        if(!$folder.PSIsContainer){throw 'HistoryDirectory must be a directory.'}
+        foreach($zip in Get-ChildItem -LiteralPath $folder.FullName -File -Filter '*.zip' -Force){
+            $file=Get-DexGraftHistoryItem $zip.FullName
+            $cache[(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash]=$file.FullName
+        }
+    }
+    $result=@{native=@();online=@();notices=@();present=@();missing=@()}
+    foreach($row in $rows){
+        if($row.adapter -cnotmatch '^\d+\.\d+\.\d+$' -or $row.archiveSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+           $row.verifierSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid history pin.'}
+        $path=$cache[$row.archiveSha256]
+        if($Supplied.ContainsKey($row.parameter)){
+            $path=(Get-DexGraftHistoryItem $Supplied[$row.parameter]).FullName
+        }
+        if(!$path){
+            $result.missing+=$row.id
+            if($row.online){$result.online+='-'}
+            continue
+        }
+        # Hash and inspect through one read-only handle. Both downstream labs
+        # independently validate their ZIPs, and notices rehashes before import.
+        $stream=[IO.File]::OpenRead($path)
+        try {
+            if((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $row.archiveSha256){
+                throw "Expected the original $($row.version) portable ZIP."
+            }
+            $stream.Position=0
+            $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+            try {
+                $slot="versions/$($row.adapter)/src/update-package.mjs"
+                $entries=@($archive.Entries | Where-Object FullName -EQ $slot)
+                if($entries.Count -ne 1 -or $entries[0].FullName -cne $slot -or $entries[0].Length -lt 1 -or $entries[0].Length -gt 32768){
+                    throw "Unexpected $($row.version) verifier."
+                }
+                $verifier=Join-Path $OutputDirectory "$($row.id)-verifier.mjs"
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$verifier,$false)
+                if((Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash -ne $row.verifierSha256){
+                    throw "Unexpected $($row.version) verifier digest."
+                }
+            } finally {$archive.Dispose()}
+        } finally {$stream.Dispose()}
+        $result.present+=$row.id
+        $result.native+=@("-$($row.parameter)",$path)
+        $result.notices+=@("--$($row.id)-verifier",$verifier)
+        if($row.online){$result.online+=$path}
+    }
+    if($result.missing.Count){
+        $warning="Incomplete history. Missing: $($result.missing -join ', ')"
+        if($RequireFull){throw $warning}
+        Write-Warning $warning
+    }
+    return $result
+}

@@ -1,0 +1,121 @@
+// Public, read-only postflight. Run from a trusted checkout of the released tag.
+// Only pinned historical JS runs in disposable directories. No program is launched.
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp,readFile,readdir,lstat,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {verifyDelivery,verifyAssets} from './publish.mjs';
+import {digest,packageName,manifestName,signatureName} from '../src/update-package.mjs';
+import {VERSION,PRODUCT_VERSION as product} from '../src/settings.mjs';
+import {RELEASE} from '../src/release-source.mjs';
+import {downloadBytes} from '../src/update-network.mjs';
+import {applyFull,extractProgram} from '../src/full-update.mjs';
+import {locked,readState,selectBoot,finishBoot,treeHash} from '../src/version-store.mjs';
+import {perform} from '../src/lifecycle.mjs';
+
+const tag='v'+product, prefix='DexGraft-'+product;
+const base='https://github.com/'+RELEASE.repo+'/releases/download/'+tag+'/';
+const expected=[prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
+  'dexgraft-release.json','dexgraft-release.sig',packageName(VERSION),manifestName,signatureName,
+  'DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt'];
+
+export function validateRemote(meta,notes){
+  assert.equal(meta.tag_name,tag);
+  assert.equal(meta.draft,false);
+  assert.equal(meta.prerelease,tag.includes('-'));
+  if(notes)assert.equal(meta.body.replaceAll('\r\n','\n').trim(),notes.replaceAll('\r\n','\n').trim());
+  assert.deepEqual(meta.assets.map(a=>a.name).sort(),expected.toSorted());
+  for(const a of meta.assets){
+    assert.equal(a.browser_download_url,base+a.name);
+    assert.equal(a.state,'uploaded');
+    assert.match(a.digest,/^sha256:[a-f0-9]{64}$/);
+    assert.ok(Number.isSafeInteger(a.size)&&a.size>0&&a.size<=180*1024*1024);
+  }
+}
+async function exercise(dir,form,prior,zip,source){
+  const home=await mkdtemp(join(dir,'upgrade-')), runtime=join(home,'.runtime');
+  const old=prior.version.slice(1);
+  assert.equal(digest(zip),prior.archiveSha256);
+  await extractProgram(home,{zip,m:{...prior,version:old}});
+  await mkdir(runtime);
+  if(form==='setup')await writeFile(join(home,'installed.flag'),'0.15.0');
+  const policy=join(runtime,'privacy.json');
+  await writeFile(policy,'fixture only');
+  const tree=join(home,'versions',prior.adapter);
+  const before=await treeHash(tree,prior.adapter);
+  const load=name=>import(pathToFileURL(join(tree,'src',name+'.mjs')));
+  const {perform:previous}=await load('lifecycle');
+  const {applyFull:upgrade}=await load('full-update');
+  const channel=form==='portable'||tag.includes('-')?'beta':'stable';
+  const act=(action,value)=>previous({action,runtime,source,value});
+  assert.equal((await act('channel',channel)).channel,channel);
+  const check=await act('check');
+  assert.equal(check.latest,product,check.error);
+  assert.equal(check.current,old);
+  assert.equal(check.distribution,form);
+  assert.equal(check.kind,'full');
+  assert.equal((await act('download',product)).downloaded,product);
+  assert.equal((await previous({action:'install',source,runtime,expected:product})).pending,product);
+  async function swap(install,version,adapter){
+    assert.equal(await locked(home,async()=>install(home,await readState(home),async()=>{},RELEASE.publicKey)),version);
+    const first=await selectBoot(home,await readState(home));
+    assert.equal(first.active,adapter);
+    assert.equal(first.testing,'started');
+    await finishBoot(home,adapter);
+    assert.equal(await readFile(policy,'utf8'),'fixture only');
+  }
+  await swap(upgrade,product,VERSION);
+  assert.equal((await perform({action:'status',source,runtime})).last,'BOOT_OK');
+  assert.equal((await perform({action:'rollback',source,runtime,expected:old})).pending,old);
+  await swap(applyFull,old,prior.adapter);
+  assert.equal((await act('status')).current,old);
+  assert.equal(await treeHash(tree,prior.adapter),before);
+  console.log('PASS',old,form,channel,source===RELEASE?'live':'verified assets','upgrade + rollback');
+  await rm(home,{recursive:true,maxRetries:5});
+}
+export async function audit(dir,historyDirectory){
+  const metadata=async suffix=>JSON.parse(await downloadBytes('https://api.github.com/repos/'+RELEASE.repo+
+    '/releases/'+suffix,{source:RELEASE,limit:1024*1024}));
+  const meta=await metadata('tags/'+tag);
+  const notes=await readFile(new URL('../docs/release-'+tag+'.md',import.meta.url),'utf8').catch(e=>{
+    if(e.code!=='ENOENT')throw e;
+  });
+  validateRemote(meta,notes);
+  if(!meta.prerelease)assert.equal((await metadata('latest')).id,meta.id);
+  const dest=join(dir,'public');
+  await mkdir(dest);
+  const assets=new Map();
+  for(const a of meta.assets){
+    const data=await downloadBytes(base+a.name,{source:RELEASE,asset:true,total:a.size,limit:a.size});
+    assert.equal(data.length,a.size);
+    assert.equal('sha256:'+digest(data),a.digest);
+    await writeFile(join(dest,a.name),data,{flag:'wx'});
+    assets.set(a.name,data);
+  }
+  await verifyAssets(assets,tag);
+  await verifyDelivery(assets);
+  console.log('PASS public release metadata, ten assets, source, payloads and both signatures');
+  const history=JSON.parse(await readFile(new URL('review-history.json',import.meta.url)));
+  const prior=history.filter(x=>x.baseHash);
+  const stable=prior.filter(x=>!x.version.includes('-')).at(-1);
+  assert.ok(stable&&prior.some(x=>x.version.includes('-')));
+  const files=new Map();
+  for(const name of await readdir(historyDirectory)){
+    if(!/\.zip$/i.test(name))continue;
+    const path=join(historyDirectory,name);
+    const info=await lstat(path);
+    if(info.isFile()&&info.size<=180*1024*1024)files.set(digest(await readFile(path)),path);
+  }
+  const local={...RELEASE,fetcher:async url=>{
+    if(url.endsWith('/latest'))return meta.prerelease?new Response(null,{status:404}):Response.json(meta);
+    if(url.endsWith('/releases?per_page=100'))return Response.json([meta]);
+    assert.ok(url.startsWith(base)&&assets.has(url.slice(base.length)));
+    return new Response(assets.get(url.slice(base.length)));
+  }};
+  for(const p of [stable,...prior.filter(x=>x!==stable)]){
+    const path=files.get(p.archiveSha256);
+    assert.ok(path,'Missing history '+p.version);
+    const zip=await readFile(path);
+    for(const form of ['setup','portable'])await exercise(dir,form,p,zip,p===stable?RELEASE:local);
+  }
+}

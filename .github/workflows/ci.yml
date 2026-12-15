@@ -9,33 +9,79 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
-  windows:
+  # Early feedback runs independently. It never substitutes for either full lane.
+  impact:
     runs-on: windows-2025
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.19.0'
           architecture: x64
           package-manager-cache: false
-      - name: Export the release inventory
+      - name: Check affected modules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          $env:CODEX_HOME = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')).FullName
+          node scripts/impact.mjs --ci "$env:BASE" "$env:GITHUB_SHA"
+
+  regression:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.inventory.outputs.digest }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *node
+      - &inventory
+        name: Export the release inventory
+        id: inventory
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Wrong checkout' }
           $homeDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')
           "CODEX_HOME=$($homeDir.FullName)" >> $env:GITHUB_ENV
           node scripts/publish.mjs source work/ci
           Set-Location work/ci
           node scripts/source-check.mjs > ../inventory.json
+          $digest = (Get-Content ../inventory.json -Raw | ConvertFrom-Json -AsHashtable).sha256
+          if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid inventory' }
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - name: Run unit and isolated browser tests
         working-directory: work/ci
         run: node tests/run.mjs full
+      - name: Recheck the regression sources
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/source-check.mjs > ../after.json
+          if ((Get-FileHash ../inventory.json).Hash -cne (Get-FileHash ../after.json).Hash) {
+            throw 'Sources changed during regression'
+          }
+
+  delivery:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.inventory.outputs.digest }}
+    steps:
+      - *checkout
+      - *node
+      - *inventory
       - name: Test native dialogs and child processes
         working-directory: work/ci
         run: |
@@ -59,3 +105,21 @@ jobs:
           . ./scripts/native-build.ps1
           New-DexGraftArchive -Directory (Get-Location).Path -Destination ../ci-source.zip
           node scripts/publish.mjs verify-source ../ci-source.zip
+
+  # Keep the original required check name. No source, credentials or artifacts in this job.
+  windows:
+    needs: [impact, regression, delivery]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verified inventory ${{ needs.regression.outputs.digest }}
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+          REGRESSION: ${{ needs.regression.outputs.digest }}
+          DELIVERY: ${{ needs.delivery.outputs.digest }}
+        run: |
+          [[ "$RESULTS" == success,success,success ]]
+          [[ "$REGRESSION" =~ ^[0-9a-f]{64}$ && "$REGRESSION" == "$DELIVERY" ]]

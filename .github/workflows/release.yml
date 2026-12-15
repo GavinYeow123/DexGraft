@@ -21,6 +21,11 @@ jobs:
     if: github.repository == 'GavinYeow123/DexGraft' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: windows-2025
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      digest: ${{ steps.inventory.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,14 +43,38 @@ jobs:
           node-version: '24.19.0'
           architecture: x64
           package-manager-cache: false
-      - name: Test the distributed sources without credentials
+      - name: Independently export the tagged source
+        id: inventory
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Wrong checkout' }
           node scripts/publish.mjs source work/review
           Set-Location work/review
+          node scripts/source-check.mjs > ../inventory.json
+          $digest = (Get-Content ../inventory.json -Raw | ConvertFrom-Json -AsHashtable).sha256
+          if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid inventory' }
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+      - name: Look up matching full main CI
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-evidence.mjs
+      - name: Test the distributed sources without credentials
+        if: steps.evidence.outputs.reuse != 'true'
+        working-directory: work/review
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node tests/run.mjs full
           ./tests/native-language.ps1
+      - name: Test offline signing and recheck the tagged source
+        working-directory: work/review
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node tests/verify-release-notices.mjs ../temporary-test-signature
+          node scripts/source-check.mjs > ../after.json
+          if ((Get-FileHash ../inventory.json).Hash -cne (Get-FileHash ../after.json).Hash) {
+            throw 'Tagged sources changed during review'
+          }
 
   publish:
     needs: review
@@ -65,11 +94,21 @@ jobs:
           architecture: x64
           package-manager-cache: false
       - name: Build both forms and test the extracted delivery
+        env:
+          REVIEWED_DIGEST: ${{ needs.review.outputs.digest }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Wrong checkout' }
           git merge-base --is-ancestor HEAD origin/main
           node scripts/publish.mjs source work/source
           Set-Location work/source
+          function Assert-DexGraftInventory {
+            $inventory = node scripts/source-check.mjs | ConvertFrom-Json -AsHashtable
+            if ($env:REVIEWED_DIGEST -cnotmatch '^[0-9a-f]{64}$' -or $inventory.sha256 -cne $env:REVIEWED_DIGEST) {
+              throw 'Published source differs from reviewed source'
+            }
+          }
+          Assert-DexGraftInventory
           $src = (Get-Location).Path
           $prefix = 'DexGraft-' + $env:GITHUB_REF_NAME.Substring(1)
           $build = [IO.Path]::GetFullPath((Join-Path $src '../build'))
@@ -78,7 +117,7 @@ jobs:
           node tests/verify-online.mjs $build
           node tests/worker-lab.mjs
           ./tests/native-lab.ps1 -Zip (Join-Path $build "$prefix-Portable-x64.zip")
-          $null = node scripts/source-check.mjs
+          Assert-DexGraftInventory
           . ./scripts/native-build.ps1
           New-DexGraftArchive -Directory $src -Destination (Join-Path $build "$prefix-Source.zip")
       - name: Sign and verify with the pinned release key

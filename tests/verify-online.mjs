@@ -27,14 +27,15 @@ const old='0.0.1';
 
 // Optional pinned beta.5 and stable 1.0.0 ZIPs, in that order. A dash
 // requests a synthetic predecessor when only the other ZIP is supplied.
-const predecessors=[
- {version:'1.0.0-beta.5',native:'0.15.0.11',adapter:'0.15.0',
-  archive:'9ea5a0dac0cab97add21121ed76103228acefc1832f5936757e4f347c98a429b',
-  baseHash:'1c8131cf35307449f479c394326247d13ecf0468b5b102eb6cc50322a017ef23'},
- {version:'1.0.0',native:'0.15.0.12',adapter:'0.15.0',
-  archive:'ec518c3a0ba5d7b3e5c0a096ec40bdf1cacb3826bb7566f845a8a44be083d9a6',
-  baseHash:'ad2d2ad1eaa01bead47b08d2cecdd79459422c01073ce1a86bb5c053cb0f7f02'}
-];
+const history=JSON.parse(await readFile(new URL('../scripts/review-history.json',import.meta.url),'utf8'));
+const predecessors=history.filter(row=>row.online).map(row=>({
+ version:row.version.slice(1),native:row.native,adapter:row.adapter,
+ archive:row.archiveSha256,baseHash:row.baseHash
+}));
+assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
+ ['1.0.0-beta.5','0.15.0.11','0.15.0'],
+ ['1.0.0','0.15.0.12','0.15.0']
+]);
 async function checkUpgrade(form,release,assets,prior,zip){
  const home=join(dir,prior.version+'-'+form),runtime=join(home,'.runtime');
  const version=join(home,'versions',prior.adapter),src=join(version,'src');

@@ -22,6 +22,10 @@ Reproduction steps, documentation fixes and code are welcome in English or Chine
 
 ## 本地检查 · Local checks
 
+在 Windows 上使用 `Dev.cmd test` 根据相对主线的改动选择检查。可用 `node tests/run.mjs standard quota context --plan` 查看合并后的测试清单。快速结果不能替代要求的全套检查。详见[验证流程](docs/pipeline.md)。
+
+On Windows, use `Dev.cmd test` for local impact checks. Preview combined suites with `node tests/run.mjs standard quota context --plan`. Focused results never replace required full checks. See the [workflow guide](docs/pipeline.md).
+
 Windows x64 · Node.js ≥ 22.15 (CI 24.19.0 x64) · Chrome / Edge · PowerShell 7.4+ · .NET Framework 4.x
 
 | 改动范围 · Scope | 检查方式 · Check |

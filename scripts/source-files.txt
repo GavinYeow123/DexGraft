@@ -10,11 +10,13 @@
 AGENTS.md
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
+Dev.cmd
 LICENSE
 PRIVACY.md
 README.en.md
 README.md
 README.zh-CN.md
+Release.cmd
 SECURITY.md
 Silent.vbs
 THIRD_PARTY_NOTICES.md
@@ -25,6 +27,7 @@ docs/brand/app-icon.svg
 docs/brand/logo-dark.svg
 docs/brand/logo-light.svg
 docs/online-release.md
+docs/pipeline.md
 docs/release-v1.0.0-beta.3.md
 docs/release-v1.0.0-beta.5.md
 docs/release-v1.0.0.md
@@ -46,13 +49,20 @@ native/START-HERE.txt
 native/Switch.cs
 native/desktop.manifest
 package.json
+scripts/audit-release.mjs
 scripts/build-icons.mjs
 scripts/build.ps1
+scripts/ci-evidence.mjs
 scripts/distribution-docs.mjs
+scripts/engineering.mjs
+scripts/impact.mjs
 scripts/initialize.mjs
 scripts/native-build.ps1
 scripts/publish.mjs
 scripts/recover-online.mjs
+scripts/review-history.json
+scripts/review-history.ps1
+scripts/review-run.mjs
 scripts/review.ps1
 scripts/sign-release.mjs
 scripts/source-check.mjs
@@ -130,6 +140,7 @@ tests/build-icons.test.mjs
 tests/build.test.mjs
 tests/cache-policy.test.mjs
 tests/children.test.mjs
+tests/ci-evidence.test.mjs
 tests/compaction-layout.mjs
 tests/compat-launch.test.mjs
 tests/composition.test.mjs
@@ -140,6 +151,7 @@ tests/desktop-exit.test.mjs
 tests/detail-en.mjs
 tests/export.cases.mjs
 tests/fixture.html
+tests/impact.test.mjs
 tests/insights-layout.mjs
 tests/insights.cases.mjs
 tests/launcher-survival.test.mjs
@@ -184,6 +196,8 @@ tests/quota-refresh.test.mjs
 tests/rail-entry.mjs
 tests/release-bridge.test.mjs
 tests/release-layout.mjs
+tests/review-history.test.mjs
+tests/review-run.test.mjs
 tests/run.mjs
 tests/settings.test.mjs
 tests/shortcuts-lab.ps1

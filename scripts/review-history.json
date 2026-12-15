@@ -1,0 +1,105 @@
+[
+  {
+    "id": "r1",
+    "parameter": "R1Zip",
+    "version": "R1",
+    "adapter": "0.15.0",
+    "native": null,
+    "archiveSha256": "99c4c319ec9497848eb4b8b218878f838219da9503f8e48a876b20da608c7dd7",
+    "verifierSha256": "eb744c2c4f2d878884d8501c4d84d3c7d8125b518709b1b0db9785cebee3586d",
+    "online": false
+  },
+  {
+    "id": "preview",
+    "parameter": "PreviousZip",
+    "version": "0.15.0.3",
+    "adapter": "0.15.0",
+    "native": "0.15.0.3",
+    "archiveSha256": "0a93462f85ab16be1a2e9f6e1b1faefc1ebb239bc88d63007faa49f97ef01aa0",
+    "verifierSha256": "fa0406df1c1122f92d3acfe0fdc7e88b5ae7262029b6487cd7fcd1c467d089c7",
+    "online": false
+  },
+  {
+    "id": "preview4",
+    "parameter": "Previous4Zip",
+    "version": "0.15.0.4",
+    "adapter": "0.15.0",
+    "native": "0.15.0.4",
+    "archiveSha256": "1b4a371be5ca7bff6494abfaef8a3bd50b8066a464e1c8572a5ba0466fa6b197",
+    "verifierSha256": "ecf2fbf07450a3bb768758d0889664bf5d43a1011dc389d959cd564262fb382a",
+    "online": false
+  },
+  {
+    "id": "preview5",
+    "parameter": "Previous5Zip",
+    "version": "0.15.0.5",
+    "adapter": "0.15.0",
+    "native": "0.15.0.5",
+    "archiveSha256": "41d54ae250e934780a2867ab30042f41801447b95b5bc1950e8c0eefc1c37345",
+    "verifierSha256": "2db7d81a80b9aab219f154026c3cfe289c459036f780aa8a95f4510911bf2564",
+    "online": false
+  },
+  {
+    "id": "beta",
+    "parameter": "Previous6Zip",
+    "version": "v1.0.0-beta",
+    "adapter": "0.15.0",
+    "native": "0.15.0.6",
+    "archiveSha256": "232ffbf37c679034d57bbb710401ee719d82e6123f2d141a76c0437e5a9dec8a",
+    "verifierSha256": "ac4247ad93a24e14fcfcf1536a7a1861d88de23a4bcb3ca0666fd686af970dde",
+    "online": false
+  },
+  {
+    "id": "beta1",
+    "parameter": "Previous7Zip",
+    "version": "v1.0.0-beta.1",
+    "adapter": "0.15.0",
+    "native": "0.15.0.7",
+    "archiveSha256": "22b502b155aa05bd466950596a76cdc8fd5b93d4dc4627df6c77ca3c3bf25a2d",
+    "verifierSha256": "27e19db93e870f4044d5b231d75111e90b9d665ffbac018bb1400bede20636f8",
+    "online": false
+  },
+  {
+    "id": "beta2",
+    "parameter": "Previous8Zip",
+    "version": "v1.0.0-beta.2",
+    "adapter": "0.15.0",
+    "native": "0.15.0.8",
+    "archiveSha256": "6e31fd7ab942050ea6fed7acbe84b7d47c66005d3215829a0268b27dc73ad8aa",
+    "verifierSha256": "8005df013267a64fcd87d015a157703b92f8dd4d83bb01071b8ae505b4275dcf",
+    "online": false
+  },
+  {
+    "id": "beta3",
+    "parameter": "Previous9Zip",
+    "version": "v1.0.0-beta.3",
+    "adapter": "0.15.0",
+    "native": "0.15.0.9",
+    "archiveSha256": "f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff",
+    "verifierSha256": "b92eddba248333aeb44e696f2ef42c1b1fadcb5a83b3354b9fbfaf6eed854604",
+    "online": false,
+    "baseHash": "793a294fd7e0ae26b5e06c361f7c9bf128e4d06bdc214ecfff48bcd31cfc9adb"
+  },
+  {
+    "id": "beta5",
+    "parameter": "Previous11Zip",
+    "version": "v1.0.0-beta.5",
+    "adapter": "0.15.0",
+    "native": "0.15.0.11",
+    "archiveSha256": "9ea5a0dac0cab97add21121ed76103228acefc1832f5936757e4f347c98a429b",
+    "verifierSha256": "2db5b3c24593b515e8d1c91d49ab206268d1ea85fed638eea3a01d54fde32153",
+    "online": true,
+    "baseHash": "1c8131cf35307449f479c394326247d13ecf0468b5b102eb6cc50322a017ef23"
+  },
+  {
+    "id": "stable100",
+    "parameter": "Previous12Zip",
+    "version": "v1.0.0",
+    "adapter": "0.15.0",
+    "native": "0.15.0.12",
+    "archiveSha256": "ec518c3a0ba5d7b3e5c0a096ec40bdf1cacb3826bb7566f845a8a44be083d9a6",
+    "verifierSha256": "c43a150ab3c22070e72d5386ac754add283012ca21d67f68908e41cc9098d3f5",
+    "online": true,
+    "baseHash": "ad2d2ad1eaa01bead47b08d2cecdd79459422c01073ce1a86bb5c053cb0f7f02"
+  }
+]
