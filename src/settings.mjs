@@ -23,12 +23,12 @@ const retired={tasks:false,taskDone:false,taskFailed:false,taskApproval:false};
 const taskKeys=Object.keys(retired);
 const appearanceDefaults={indicatorTone:'semantic',density:'standard'};
 const quotaDefaults={paceAlert:true,quotaHistory:true};
-const thinkingDefaults={playfulThinking:false,thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
+const thinkingDefaults={playfulThinking:true,thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
 const thinkingKeys=Object.keys(thinkingDefaults);
 export const hasThinkingOptions=s=>thinkingKeys.some(k=>s[k]!==thinkingDefaults[k]);
 const systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
 const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',priceUpdates:true};
-export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,...thinkingDefaults});
+export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
 const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
@@ -128,7 +128,7 @@ function parseBase(raw) {
   if (raw===null) return {...defaults};
   const saved=uniqueJSON(raw);
   if (saved?.version!==1 || Object.keys(saved).some(k=>k!=='version' && k!=='settings' && !Object.hasOwn(groups,k)) ||
-      ['modelCache','localStats','overviewPeriod','includeAgents',...thinkingKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
+      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
         .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
   if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
   let settings=validateSettings(saved.settings,previousDefaults);
@@ -173,12 +173,20 @@ const slotSchemas={
 function parseSlot(raw,kind) {
   if (raw===null) return null;
   const slot=uniqueJSON(raw), schema=slotSchemas[kind];
+  // Keep the original agents slot byte-compatible unless the user opts out.
+  // Validate both generations before selecting a digest.
+  if (kind==='agents') {
+    for (const value of [slot,slot?.previous]) {
+      if (!value || !Object.hasOwn(value,'agentLive')) continue;
+      if (!boolean(value.agentLive)) fail();
+    }
+  }
   function valid(value,previous) {
     return value && typeof value==='object' && !Array.isArray(value) &&
       Object.entries(schema).every(([key,test])=>Object.hasOwn(value,key) && test(value[key])) &&
       (typeof value.baseSha256==='string' && /^[a-f0-9]{64}$/.test(value.baseSha256) ||
         previous && value.baseSha256===null) &&
-      Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) ||
+      Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) || kind==='agents' && k==='agentLive' ||
         !previous && (k==='version' || k==='previous'));
   }
   if (slot?.version!==1 || !valid(slot,false) ||
@@ -219,7 +227,9 @@ async function load(dir) {
   if (qt) for (const key of Object.keys(quotaDefaults)) settings[key]=qt[key];
   else if (quotaSlot?.quotaHistory===false || quotaSlot?.previous?.quotaHistory===false) settings.quotaHistory=false;
   settings.overviewPeriod=match(parseSlot(overview,'overview'))?.overviewPeriod??defaults.overviewPeriod;
-  settings.includeAgents=match(parseSlot(agents,'agents'))?.includeAgents??defaults.includeAgents;
+  const agentPrefs=match(parseSlot(agents,'agents'));
+  settings.includeAgents=agentPrefs?.includeAgents??defaults.includeAgents;
+  settings.agentLive=agentPrefs?.agentLive??defaults.agentLive;
   const playful=match(parseSlot(thinking,'thinking'));
   if (playful) for (const key of thinkingKeys) settings[key]=playful[key];
   const primary=settings.modelCache;
@@ -242,7 +252,7 @@ export async function saveSettings(dir,values) {
   const settings=checkedSettings(values);
   const old=await load(dir).catch(()=>{throw Error('SETTINGS_BLOCKED');});
   // Older renderers can omit newer options on an unrelated save.
-  for (const key of [...Object.keys(priceDefaults),...thinkingKeys]) {
+  for (const key of [...Object.keys(priceDefaults),...thinkingKeys,'agentLive']) {
     if (!Object.hasOwn(values,key)) settings[key]=old.settings[key];
   }
   const data={};
@@ -257,7 +267,7 @@ export async function saveSettings(dir,values) {
   const baseSha256=digest(body);
   const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
     retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
-    {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents},
+    {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents,...(!s.agentLive?{agentLive:false}:{})},
     Object.fromEntries(thinkingKeys.map(k=>[k,s[k]]))];
   const prior=parts(old.settings), next=parts(settings);
   const slots=next.map((part,i)=>({version:1,baseSha256,...part,
@@ -265,7 +275,7 @@ export async function saveSettings(dir,values) {
   const paths=files.map(name=>join(dir,name)), temps=paths.map(file=>file+'.'+randomUUID()+'.tmp');
   const expected=old.raw.slice(), created=new Set();
   const thinkingIndex=files.indexOf('thinking-options.json');
-  const resetThinking=hasThinkingOptions(old.settings) && !hasThinkingOptions(settings);
+  const resetThinking=old.raw[thinkingIndex]!==null && !hasThinkingOptions(settings);
   const serialize=slot=>JSON.stringify(slot,null,2)+'\n';
   const stage=async(i,text)=>{
     if (Buffer.byteLength(text)>8192) throw Error('SETTINGS_FILE');
@@ -292,7 +302,12 @@ export async function saveSettings(dir,values) {
     // History overrides the old speed mode without changing that fallback.
     const sameBase=old.baseSha256 && Object.keys(shared).every(k=>k==='speedMode'
       ? data.speedOptions.speedMode===old.fallback : settings[k]===old.settings[k]);
-    const changed=next.flatMap((part,n)=>Object.keys(part).some(k=>part[k]!==prior[n][k])?[n+1]:[]);
+    const changed=next.flatMap((part,n)=>Object.keys({...prior[n],...part}).some(k=>part[k]!==prior[n][k])?[n+1]:[]);
+    if (sameBase && resetThinking && !changed.length) {
+      await check(thinkingIndex);
+      await unlink(paths[thinkingIndex]);
+      return;
+    }
     if (sameBase && changed.length===0 && old.raw[0].endsWith('\n\n\n\n')) return;
     if (sameBase && changed.length===1 && !(changed[0]===1 && old.coupled)) {
       const i=changed[0];

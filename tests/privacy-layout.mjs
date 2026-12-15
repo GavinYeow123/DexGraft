@@ -125,7 +125,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-module=common]');
     ok('hub traps forward and backward tabs and associates real setting help with its controls');
     for(const name of ['context','usage','quota','sidebar','modelCache','localStats','speed','compaction',
-      'includeAgents','quotaHistory','priceUpdates','quotaIcon','compactAlert','lowAlert','resetAlert','paceAlert']){
+      'includeAgents','agentLive','playfulThinking','quotaHistory','priceUpdates','quotaIcon','compactAlert','lowAlert','resetAlert','paceAlert']){
       assert.equal(start.settings[name],true,name);
       assert.equal(await page(q('[name='+name+']')+'.checked'),true,name);
     }
@@ -135,7 +135,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('.dg-p-result')+'.innerText'),/已生效/);
     assert(!await visible('.dg-p-discard'));
     assert(await page(q('.dg-privacy')+'.offsetWidth==='+q('.dg-privacy')+'.parentElement.clientWidth - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineStart) - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineEnd)'));
-    for(const name of ['paceAlert','quotaHistory'])
+    for(const name of ['paceAlert','quotaHistory','agentLive'])
       assert(await page(q('#pt-help-'+name)+'.textContent.length>10'));
     assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
     assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
@@ -257,7 +257,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await visible('.dg-draft') && !await visible('.save-state'));
     assert(await visible('.hub-tabs'));
     assert(await visible('.pt-rail'));
-    for (const name of ['sidebar','quotaHistory','includeAgents','priceUpdates']) {
+    for (const name of ['sidebar','quotaHistory','includeAgents','agentLive','priceUpdates']) {
       assert(await page(q('[name='+name+']')+'.disabled'));
       assert(!await page(q('[name='+name+']')+'.checked'));
     }

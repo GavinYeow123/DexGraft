@@ -109,19 +109,66 @@ function project(ref,tail,snapshot,book,summary) {
     rate:Number.isFinite(rate) && rate>0?rate:null};
 }
 
-// One reader lives for one open popover on one parent. Refs are collected
-// from that parent's own SubAgentActivity events, never supplied by the page.
+const running=s=>s==='started' || s==='waiting';
+function instant(value) {
+  const ms=typeof value==='string' && /^\d{4}-\d\d-\d\dT/.test(value)?Date.parse(value):value;
+  return Number.isSafeInteger(ms) && ms>0 && ms<=8640000000000000?ms:null;
+}
+
+function liveRow(ref,run,slot) {
+  const notice=ref.state==='waiting'?'waiting':ref.state==='interrupted'?'aborted':stateOf(ref.state);
+  const at=instant(ref.stateAt);
+  let start=instant(ref.startedAt)??(notice==='started'?at:null);
+  const report=run?.lastReport;
+  // Notification timestamps are observations, not the child's own clock.
+  // Never reuse a prior completion, action or start after a follow-up.
+  if (run?.state) {
+    if (start && start<=run.previousAt) start=null;
+    if (running(notice) && run.endedAt && at>run.endedAt) {
+      if (!start || start<=run.endedAt) start=notice==='started'?at:null;
+      run=null;
+    } else if (start && start>(run.endedAt??run.at+1000)) run=null;
+  }
+  // An item completing late is not evidence that a finished turn restarted.
+  const boundary=run?.endedAt??run?.startedAt??run?.at;
+  // A parent can acknowledge completion of the delegation even when the
+  // child's own turn failed or was interrupted. A later start reset run above.
+  const genericEnd=notice==='completed' && (run?.state==='failed' || run?.state==='aborted');
+  const newer=notice && at && at>boundary && notice!=='started' && !genericEnd;
+  const state=!run?.state || newer?notice:run.state;
+  const localEnd=state && state===run?.state?run.endedAt:null;
+  const endedAt=state && !running(state)?localEnd??at:null;
+  const first=run?.startedAt??start;
+  const startedAt=state && first && (!endedAt || first<=endedAt)?first:null;
+  const approximate=!!(startedAt && !run?.startedAt || endedAt && !localEnd);
+  const row={slot,name:label(ref.name),state,startedAt,endedAt,approximate,
+    activity:state==='started'?run?.activity??null:null};
+  return {row,last:Math.max(run?.at??0,notice==='started'?at??0:0,report??0)};
+}
+
+// A crash can leave only a start event. Recheck even when the underlying
+// file has not changed. Never turn silence into a successful completion.
+function visibleLive({row,last},now) {
+  if (row.state!=='started' || last && last<=now+1000 && now-last<=15*60*1000) return row;
+  return {...row,state:null,startedAt:null,endedAt:null,activity:null,approximate:false};
+}
+
+// One reader lives for one visible subscription on one parent. Refs come
+// from that parent's own SubAgentActivity events, never from the page.
 export class ChildReader {
   #entries=new Map();
-  constructor({parentId,directory,signal,speed=true,summary=false,permit}) {
+  constructor({parentId,directory,signal,speed=true,summary=false,permit,live=false,liveOnly=false,now=Date.now}) {
     this.parentId=idOf(parentId);
     if (!this.parentId) throw Error('INVALID_THREAD');
     this.directory=directory;
     this.signal=signal;
     this.permit=permit;
     this.summary=summary;
-    // Either flag enables the response timeline. No stats query is requested.
-    this.options={speed,localStats:!speed,modelCache:false,compaction:false,details:false};
+    this.live=live || liveOnly;
+    this.liveOnly=liveOnly;
+    this.now=now;
+    this.options={speed:speed && !liveOnly,localStats:!speed && !liveOnly,
+      modelCache:false,compaction:false,details:false,live:this.live,liveOnly};
   }
   async refresh(refs,book=null) {
     const {parentId,directory,signal}=this;
@@ -133,14 +180,15 @@ export class ChildReader {
       const prev=unique.get(id);
       unique.delete(id);
       unique.set(id,{name:ref.name??prev?.name,model:ref.model??prev?.model,
-        effort:ref.effort??prev?.effort,state:ref.state??prev?.state,stateAt:ref.stateAt??prev?.stateAt});
+        effort:ref.effort??prev?.effort,state:ref.state??prev?.state,stateAt:ref.stateAt??prev?.stateAt,
+        ...(this.live?{startedAt:ref.startedAt}:null)});
     }
     const active=[],rest=[];
-    for (const pair of unique) (pair[1].state==='started'?active:rest).push(pair);
-    const running=active.slice(-limit);
-    const selected=new Map([...running,...rest.slice(Math.max(0,rest.length-(limit-running.length)))]);
+    for (const pair of unique) (running(pair[1].state)?active:rest).push(pair);
+    const priority=active.slice(-limit);
+    const selected=new Map([...priority,...rest.slice(Math.max(0,rest.length-(limit-priority.length)))]);
     for (const id of this.#entries.keys()) if (!selected.has(id)) this.#entries.delete(id);
-    if (!selected.size) return {rows:[],omitted:0};
+    if (!selected.size) return {rows:[],omitted:0,...(this.live?{liveRows:[]}:null)};
     const queue=[...selected], results=[], budget=Math.min(2*MiB,Math.floor(4*MiB/selected.size));
     const check=this.permit, stop=new AbortController();
     const guard=()=>{
@@ -171,7 +219,8 @@ export class ChildReader {
           guard();
           const l=tail.ledger;
           if (l.bound && (!l.child || l.spawnParent!==parentId)) throw Error('WRONG_PARENT');
-          if (l.facts.rows.length>16384 || l.responses.size+l.pastTurns.size>8192) throw oversized;
+          if (l.facts?.rows.length>16384 || l.responses.size+l.pastTurns.size>8192 ||
+              l.live?.retired.size>8192) throw oversized;
         }};
         const stamp=stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs;
         const unchanged=tail.caughtUp && stamp===tail.stamp && tail.mtime===stat.mtimeNs &&
@@ -184,26 +233,26 @@ export class ChildReader {
         entry.snapshot=snapshot;
         tail.ledger.rates.clear();
         tail.ledger.project=null;
-        tail.ledger.facts.directories.clear();
+        tail.ledger.facts?.directories.clear();
         if (tail.ledger.bound) {
           entry.failures=0;
           // The file can be unchanged for many heartbeats. Do not sum or
           // reprice thousands of responses on every idle poll.
           const key=JSON.stringify([tail.offset,ref,!!snapshot]);
           if (entry.ledger!==tail.ledger || entry.key!==key || entry.book!==book) {
-            entry.row=project(ref,tail,snapshot,book,this.summary);
-            if (!this.summary && entry.row.responses!=null) {
-              if (entry.ledger!==tail.ledger || !entry.slot) entry.slot=++nextSlot;
-              entry.row.slot=entry.slot;
-            }
+            if (!this.liveOnly) entry.row=project(ref,tail,snapshot,book,this.summary);
+            const expanded=!this.summary && entry.row?.responses!=null;
+            if ((this.live || expanded) && (entry.ledger!==tail.ledger || !entry.slot)) entry.slot=++nextSlot;
+            if (expanded) entry.row.slot=entry.slot;
+            if (this.live) entry.live=liveRow(ref,snapshot && !tail.skip?tail.ledger.live:null,entry.slot);
             entry.key=key;entry.ledger=tail.ledger;entry.book=book;
           }
-          return entry.row;
+          return entry;
         }
       } catch (error) {
         guard();
         if(error?.message==='PRIVACY_REQUIRED') throw error;
-        entry.tail=entry.ledger=entry.row=entry.snapshot=null;
+        entry.tail=entry.ledger=entry.row=entry.live=entry.snapshot=null;
         entry.failures=Math.min(6,(entry.failures||0)+1);
         entry.retryAt=error===oversized?Infinity:performance.now()+Math.min(60000,2000*2**(entry.failures-1));
       }
@@ -221,7 +270,8 @@ export class ChildReader {
     }
     await Promise.all(Array.from({length:Math.min(3,queue.length)},worker));
     guard();
-    const rows=results.filter(Boolean);
-    return {rows,omitted:unique.size-rows.length};
+    const entries=results.filter(Boolean), now=this.live && this.now();
+    return {rows:this.liveOnly?[]:entries.map(e=>e.row),omitted:unique.size-entries.length,
+      ...(this.live?{liveRows:entries.map(e=>visibleLive(e.live,now))}:null)};
   }
 }

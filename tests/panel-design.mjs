@@ -577,8 +577,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible('[data-module='+(history?'common':'privacy')+'][aria-pressed=true]'));
       if (!history) {
         await click('[data-module=common]');
-        assert.equal(await page(root+'.querySelectorAll(".option .pt-agent-permission").length'),3);
-        await click('.option .pt-agent-permission');
+        assert.deepEqual(await page('[...'+root+'.querySelectorAll(".option .pt-agent-permission")].map(b=>b.closest(".option").querySelector("[name]").name).sort()'),
+          ['agentLive','includeAgents','quotaHistory','sidebar']);
+        await click('.option:has([name=agentLive]) .pt-agent-permission');
         assert(await visible('.dg-privacy'));
       }
       assert.equal((await widget.pulse()).privacy,null);

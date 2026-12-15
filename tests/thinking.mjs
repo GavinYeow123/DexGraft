@@ -108,11 +108,21 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     assert(await widget.mount());
     const start=await widget.pulse();
     assert(start.mounted && start.id===A && start.kind==='composer');
-    await expect('off by default');
+    assert.equal(start.settings.playfulThinking,true);
+    await expect('Chinese by default','zh');
+    await change('Thinking');
+    await expect('automatic English','en');
+    await change('正在思考');
+    await expect('automatic Chinese','zh');
     await open();
-    assert.equal(await page(control(toggle)+'.checked'),false);
+    assert.equal(await page(control(toggle)+'.checked'),true);
     assert.equal(await page(control(language)+'.value'),'auto');
     assert.equal(await page(control(interval)+'.value'),'4');
+    await click(toggle);
+    assert.equal((await widget.pulse()).settings.playfulThinking,false);
+    await click('.hub-dismiss');
+    await expect('opt-out restores native text');
+    await open();
     await click(toggle);
     assert.deepEqual(await page('[...'+control(interval)+'.options].map(o=>o.value)'),Array.from({length:14},(_,i)=>String(i+2)));
     await choose(language,'en');
@@ -126,7 +136,7 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
       await delay(2040);
       await expect('2-second rotation without a repeat','en',first);
     }
-    ok('Thinking settings default off, trusted toggle, language and interval controls');
+    ok('Thinking settings default on, trusted toggle, language and interval controls');
     for(const title of ['检查布局','Working','处理中，已用时 3 秒','正在等待你的回答','Thinking about layout']) {
       await change(title);
       await expect('native '+title);
@@ -179,10 +189,12 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await change('正在思考');
     assert.equal(await expect('custom returns','zh'),'正在收养一个黑洞');
     await open();
+    await click(toggle);
+    assert.equal((await widget.pulse()).settings.playfulThinking,false);
     await click('.pt-sec-reset');
     const reset=await widget.pulse();
-    assert(!reset.settings.playfulThinking && reset.settings.thinkingCustom==='' && reset.settings.thinkingLanguage==='auto');
-    await click(toggle);
+    assert(reset.settings.playfulThinking && reset.settings.thinkingCustom==='' && reset.settings.thinkingLanguage==='auto');
+    assert.equal(await page(control(toggle)+'.checked'),true);
     await choose(language,'zh');
     await click('.hub-dismiss');
     await expect('Chinese override on English Thinking','zh');

@@ -33,9 +33,17 @@ The [bilingual gallery](showcase.en.md) shows v1.0.0 with synthetic data in isol
 | Sidebar and agents | The entry aligns with native navigation. With cross-session access and subagents enabled, you can verify known relationships in the current session. |
 | Setup and maintenance | Full Setup supports in-place upgrades from and rollback to v1.0.0. Existing R1 and beta paths remain available. Product 1.1.0 uses adapter 0.16.0 and native file version 0.15.0.13. |
 
+## Live subagent status in the right panel
+
+Expand Subagents in the Codex summary to see up to 12 verified direct subagents, with active work first. The native button still opens details. This requires cross-session access, Include subagents and Tokens and cache. You can turn the display off in Settings → Features.
+
+Elapsed time freezes when the turn ends and restarts on a new turn. An estimate based on parent notifications has an ≈ prefix. A dash means the timing is unknown. Rows show tool categories only when verified. After 15 minutes with no reliable updates, a running task shows an unknown status until a fresh update arrives. If the visible section is ambiguous, DexGraft leaves it alone.
+
+Before rolling back to an older build, turn Live subagent status back on if disabled and let the save finish. Older builds may reject the new preference field.
+
 ## Playful thinking · Optional
 
-Turn this on under **Settings → Playful thinking**. It starts off. Only the native “Thinking” or “正在思考” label changes. Tool activity, specific progress, timers and prompts keep their original text. If the current conversation or label structure is ambiguous, DexGraft leaves the display alone.
+This is on by default. Turn it off under **Settings → Playful thinking**. Saved opt-outs are preserved. If an older version left no record, the new default applies. Only the native “Thinking” or “正在思考” label changes. Tool activity, specific progress, timers and prompts keep their original text. If the current conversation or label structure is ambiguous, DexGraft leaves the display alone.
 
 English and Simplified Chinese each have 64 phrases. The default follows the native label and changes every 4 seconds. Choose an interval from 2 to 15 seconds. Each conversation draws from its own shuffled list without repeats in a cycle. Preview a phrase, shuffle, add your own lines or use them alone. A blank list falls back to the built-ins. No model requests are made.
 

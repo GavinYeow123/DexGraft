@@ -16,9 +16,9 @@ const diskNames=['agent-options.json','appearance.json','insights.json','model-c
 const thinkingFile='thinking-options.json';
 const thinkingOptions={playfulThinking:true,thinkingLanguage:'en',thinkingInterval:'15',thinkingMode:'replace',thinkingCustom:'正在光合作用\nTeaching a potato to fly 🥔\n'};
 
-test('thinking is opt-in, uses a single optional file and leaves all older preferences intact',async t=>{
+test('thinking starts on, uses a single optional file and leaves all older preferences intact',async t=>{
   const {dir,file}=await fixture(t),slot=join(dir,thinkingFile);
-  assert.deepEqual(Object.keys(thinkingOptions).map(k=>defaults[k]),[false,'auto','4','append','']);
+  assert.deepEqual(Object.keys(thinkingOptions).map(k=>defaults[k]),[true,'auto','4','append','']);
   assert.deepEqual(choices.thinkingInterval,Array.from({length:14},(_,i)=>String(i+2)));
   const original={...defaults,speedMode:'history',quotaHistory:false,includeAgents:false};
   await saveSettings(dir,original);
@@ -40,6 +40,38 @@ test('thinking is opt-in, uses a single optional file and leaves all older prefe
   await saveSettings(dir,defaults);
   assert.deepEqual((await readdir(dir)).sort(),diskNames);
   assert.deepEqual(await readSettings(dir),{settings:defaults});
+});
+
+test('explicitly disabling thinking survives an older renderer save until reset',async t=>{
+  const {dir}=await fixture(t),slot=join(dir,thinkingFile);
+  await saveSettings(dir,defaults);
+  assert.equal((await readSettings(dir)).settings.playfulThinking,true);
+  const disabled={...defaults,playfulThinking:false};
+  await saveSettings(dir,disabled);
+  assert.equal(JSON.parse(await readText(slot)).playfulThinking,false);
+  assert.deepEqual(await readSettings(dir),{settings:disabled});
+  const earlier={...defaults,position:'left'};
+  for (const key of Object.keys(thinkingOptions)) delete earlier[key];
+  await saveSettings(dir,earlier);
+  assert.deepEqual(await readSettings(dir),{settings:{...disabled,position:'left'}});
+  const reset={...defaults,position:'left'};
+  await saveSettings(dir,reset);
+  assert.deepEqual((await readdir(dir)).sort(),diskNames);
+  assert.deepEqual(await readSettings(dir),{settings:reset});
+});
+
+test('reset removes a legacy enabled-only thinking slot without rewriting the base',async t=>{
+  const {dir,file}=await fixture(t),slot=join(dir,thinkingFile);
+  await saveSettings(dir,defaults);
+  const base=await readText(file);
+  const legacy={version:1,baseSha256:digest(base),playfulThinking:true,
+    thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
+  await writeFile(slot,JSON.stringify(legacy));
+  assert.deepEqual(await readSettings(dir),{settings:defaults});
+  assert.deepEqual(JSON.parse(await readText(slot)),legacy);
+  await saveSettings(dir,defaults);
+  assert.equal(await readText(file),base);
+  assert.deepEqual((await readdir(dir)).sort(),diskNames);
 });
 
 test('thinking input is bounded plain text in the adapter and renderer, including line breaks and emoji',()=>{
@@ -109,6 +141,40 @@ test('agent scope defaults on for older installations and changes only the new s
   await writeFile(slot,'{}');
   assert((await readSettings(dir)).blocked);
 });
+test('agent live view preserves legacy scope and explicit opt-outs across older renderer saves',async t=>{
+  const {dir,file}=await fixture(t),slot=join(dir,'agent-options.json');
+  const scoped={...defaults,includeAgents:false};
+  await saveSettings(dir,scoped);
+  const legacy={version:1,baseSha256:digest(await readText(file)),includeAgents:false};
+  assert.deepEqual(JSON.parse(await readText(slot)),legacy);
+  assert.equal(defaults.agentLive,true);
+  assert.deepEqual(await readSettings(dir),{settings:scoped});
+  const disabled={...scoped,agentLive:false};
+  await saveSettings(dir,disabled);
+  assert.deepEqual(await readSettings(dir),{settings:disabled});
+  assert.deepEqual(JSON.parse(await readText(slot)),{...legacy,agentLive:false});
+  await saveSettings(dir,scoped);
+  assert.deepEqual(JSON.parse(await readText(slot)),legacy);
+  await saveSettings(dir,disabled);
+  const earlier={...defaults,position:'left'};
+  delete earlier.agentLive;
+  await saveSettings(dir,earlier);
+  assert.deepEqual(await readSettings(dir),{settings:{...earlier,agentLive:false}});
+  assert.doesNotMatch(await readText(file),/agentLive/);
+  await saveSettings(dir,defaults);
+  assert.deepEqual(await readSettings(dir),{settings:defaults});
+  await assert.rejects(saveSettings(dir,{...defaults,agentLive:'no'}),/SETTINGS_VALUE/);
+  const current=JSON.parse(await readText(slot));
+  const previous={baseSha256:null,includeAgents:true,agentLive:'false'};
+  await writeFile(slot,JSON.stringify({...current,previous}));
+  assert((await readSettings(dir)).blocked);
+  for (const agentLive of [null,1,'false']) {
+    await writeFile(slot,JSON.stringify({...current,agentLive}));
+    assert((await readSettings(dir)).blocked);
+    await assert.rejects(saveSettings(dir,defaults),/SETTINGS_BLOCKED/);
+  }
+});
+
 test('relative overview presets persist independently; old settings and all other preference files stay intact',async t=>{
   const {dir,file}=await fixture(t);
   const slot=join(dir,'overview-options.json');
@@ -174,7 +240,7 @@ test('one changed group writes one file, no-op writes nothing and base commits b
       ['insights',{speedMode:'last'}],['appearance',{density:'compact',indicatorTone:'muted'}],
       ['pricing-options',{currency:defaults.currency==='USD'?'CNY':'USD',priceUpdates:false}],
       ['quota-options',{paceAlert:false,quotaHistory:false}],['overview-options',{overviewPeriod:'24h'}],
-      ['agent-options',{includeAgents:false}],['',{}]
+      ['agent-options',{includeAgents:false}],['agent-options',{agentLive:false}],['',{}]
     ]) {
       const others=diskNames.filter(f=>f!==name+'.json').map(f=>join(dir,f));
       const before=await Promise.all(others.map(file=>read(file)));
@@ -249,7 +315,7 @@ test('no implicit disk writes, defaults and versioned partial settings',async t=
   const initial=await readSettings(dir);
   assert.deepEqual(initial.settings,defaults);
   for (const [name,value] of Object.entries(defaults)) {
-    if (typeof value==='boolean') assert.equal(value,!['sidebarState','playfulThinking'].includes(name),name);
+    if (typeof value==='boolean') assert.equal(value,name!=='sidebarState',name);
   }
   assert.deepEqual(await readdir(dir),[]);
   await writeFile(file,'{"version":1,"settings":{"usage":false,"position":"left"}}');
@@ -310,7 +376,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
 
 test('old sidebar percentage preference is accepted and dropped, main context stays on',async t=>{
   const {dir,file}=await fixture(t);
-  const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,...older}=defaults;
+  const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,agentLive,...older}=defaults;
   for(const key of Object.keys(thinkingOptions))delete older[key];
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);

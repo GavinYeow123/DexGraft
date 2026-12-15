@@ -61,6 +61,8 @@ let passed=0;
 function ok(label) { console.log('PASS '+label); passed++; }
 const query='document.querySelector("[data-pt-stage-one]")';
 const panel=query+'.shadowRoot';
+const liveHost='document.querySelector("[data-dg-agent-status]")';
+const liveText=()=>page(liveHost+'?.shadowRoot.textContent');
 const pin='document.querySelector("[data-above-composer-conversation-id]")';
 const page=async expr=>(await conn.send('Runtime.evaluate',{expression:expr,returnByValue:true})).result.value;
 
@@ -919,6 +921,8 @@ try {
     await checkRetirement(w);
   }
   if (['light','settings','full'].includes(group)) {
+    begin('agent-summary');
+    await checkAgentSummary(w);
     begin('thinking');
     await checkThinking({widget:w,conn,page,click:clickControl,ok,panel,A,full:group==='full'});
   }
@@ -1122,12 +1126,94 @@ try {
 
 // Exercise the shipping controller in a copy under the disposable profile, with
 // two artificial rollouts. This never calls the activation code or the live adapter.
+// Match the accordion and avatar slots of the local thread summary. The
+// original button stays mounted and must keep its own event handlers.
+function addAgentSummary(english=false) {
+  const host=document.createElement('aside');
+  host.id='sample-agents';
+  host.setAttribute('data-thread-summary-card-host','true');
+  host.style.cssText='position:fixed;right:0;top:0;width:310px;background:Canvas;color:CanvasText';
+  host.innerHTML='<div data-summary-panel-variant="summary"><section role="presentation">'+
+    '<header><button type="button" aria-expanded="true"><span>'+(english?'Subagents':'子智能体')+'</span></button></header>'+
+    '<div><button type="button" data-slot="thread-summary-panel-item-button" aria-label="'+(english?'Open subagents':'打开子代理')+'">'+
+    '<span data-slot="thread-summary-panel-item-avatar-group">● ●</span> '+
+    (english?'1 working':'1 个运行中')+'</button></div></section></div>';
+  host.querySelector('button[aria-label]').onclick=()=>host.dataset.visited='yes';
+  document.body.append(host);
+}
+async function checkAgentSummary(widget) {
+  const original=widget.config;
+  const toggle='document.querySelector("#sample-agents [aria-expanded]")';
+  const reset=()=>page('document.querySelector("#sample-agents")?.remove()');
+  try {
+    for (const [key,patch] of Object.entries({agentLive:false,usage:false,includeAgents:false,history:false})) {
+      widget.config={privacy:{...optedIn,retention:'memory',history:key!=='history'},settings:key==='history'?{}:{[key]:patch}};
+      await widget.mount();
+      await page('('+addAgentSummary+')()');
+      assert.equal((await widget.pulse()).liveTicket,0,key);
+      assert.equal(await page('!!'+liveHost),false);
+      await reset();
+      await widget.remove();
+    }
+    for (const en of [false,true]) {
+      widget.config={privacy:{...optedIn,language:en?'en':'zh-CN'}};
+      await widget.mount();
+      await page('('+addAgentSummary+')('+en+')');
+      const p=await widget.pulse();
+      assert(p.liveTicket>0 && p.id===A);
+      const time=Date.now()-180000;
+      const rows=[
+        {name:'duplicate',slot:2,state:'completed',startedAt:time,endedAt:time+72000},
+        {name:'duplicate',slot:1,state:'started',startedAt:time,activity:'command'},
+        {name:'another',slot:3,state:'aborted',startedAt:time,endedAt:time+17000,approximate:true},
+        {name:'sk_sensitive',slot:4,state:'failed',startedAt:null,endedAt:time,activity:'PRIVATE'}
+      ];
+      const send=ticket=>widget.update(p.id,{liveTicket:ticket,liveRows:rows},undefined,p.epoch);
+      assert(await send(p.liveTicket));
+      const names=await liveText();
+      assert.match(names,en?/Running command/:/执行命令/);
+      assert.match(names,/duplicate#1.*duplicate#2.*01:12.*≈00:17.*—/);
+      assert.doesNotMatch(names,/PRIVATE|sk_sensitive/);
+      assert.match(names,en?/Interrupted/:/已中断/);
+      const clock=()=>page(liveHost+'?.shadowRoot.querySelector("time")?.textContent');
+      const initial=await clock();
+      await page('document.getElementById("sample-agents").style.width="175px"');
+      assert(await page(liveHost+'.scrollWidth<='+liveHost+'.clientWidth'));
+      await delay(1150);
+      assert.notEqual(await clock(),initial);
+      assert.match(await liveText(),/01:12/);
+      await page('document.querySelector("#sample-agents button[aria-label]").click()');
+      assert.equal(await page('document.getElementById("sample-agents").dataset.visited'),'yes');
+      await page(toggle+'.setAttribute("aria-expanded","false")');
+      assert.equal((await widget.pulse()).liveTicket,0);
+      assert.equal(await page('!!'+liveHost),false);
+      await page(toggle+'.setAttribute("aria-expanded","true")');
+      const next=await widget.pulse();
+      assert(next.liveTicket>p.liveTicket);
+      await send(p.liveTicket);
+      assert.equal(await page('!!'+liveHost),false);
+      await send(next.liveTicket);
+      assert.match(await liveText(),/duplicate/);
+      await page('document.body.append(document.getElementById("sample-agents").cloneNode(true))');
+      assert.equal((await widget.pulse()).liveTicket,0);
+      await reset();
+      await reset();
+      await widget.remove();
+      assert.equal(await page('!!'+liveHost),false);
+    }
+    ok('native summary keeps controls, filters private data, isolates duplicates and drops stale subscriptions');
+  } finally {
+    await widget.remove();
+    await reset();
+    widget.config=original;
+  }
+}
 async function checkLoop(widget,snap) {
   const lab=join(dir,'pt-loop');
   const src=join(lab,'src'), run=join(lab,'.runtime'), logs=join(lab,'sessions','2026','12','12');
   for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
   for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','timing.mjs','rollout.mjs','compaction.mjs',
-    'sidebar.mjs','settings.mjs','widget.js','widget.css','thinking.js','thinking-words.js','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','agent-overview.js','center.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
+    'sidebar.mjs','settings.mjs','widget.js','widget.css','thinking.js','thinking-words.js','agent-status.js','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','agent-overview.js','center.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
     await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
   }
   const logFile=id=>join(logs,'rollout-test-'+id+'.jsonl');
@@ -1198,7 +1284,8 @@ async function checkLoop(widget,snap) {
     assert.equal(report.pairedSwitches,0);
     await checkUsage(usageA);
     const child='33333333-3333-4333-8333-333333333333';
-    const line=(when,type,payload)=>JSON.stringify({timestamp:new Date(Date.UTC(2026,11,12,3,1,when)),type,payload})+'\n';
+    const childBase=Date.now()-180000;
+    const line=(when,type,payload)=>JSON.stringify({timestamp:new Date(childBase+when*1000),type,payload})+'\n';
     const childSample=n=>line(n,'token_usage_record',{thread_id:child,turn_id:'child',model:'gpt-5.4-mini',
       response_id:'child-'+n,usage:tokens(n),turn_token_usage:tokens(n),thread_token_usage:tokens(n)})+
       line(n,'event_msg',{type:'token_count',info:{last_token_usage:tokens(n),total_token_usage:tokens(n),
@@ -1221,7 +1308,27 @@ async function checkLoop(widget,snap) {
     await clickControl('.pt-ctx-tabs [data-tab=parts]');
     await checkCacheCard(1);
     ok('verified child refreshes independently of parent offset and never changes the parent total');
+    await clickControl('.entry');
+    await page('('+addAgentSummary+')()');
+    await until(async()=>/layout_check.*运行中/.test(await liveText()));
+    const livePulse=await widget.pulse();
+    assert(livePulse.liveTicket>0 && livePulse.contextTicket===0,'Live status without any popover');
+    const childEvent=(when,type,item)=>line(when,'event_msg',{type,turn_id:'live',thread_id:child,item});
+    await appendFile(logFile(child),childEvent(3,'task_started')+
+      childEvent(4,'item_started',{type:'CommandExecution',id:'private-id',command:'PRIVATE'}));
+    await until(async()=>/执行命令/.test(await liveText()));
+    assert.doesNotMatch(await liveText(),/PRIVATE|private-id|33333333/);
+    // Parent delivery can reach the watcher before the child's final flush.
+    // The approximate duration must not prevent a later exact correction.
+    await appendFile(logFile(A),line(77,'event_msg',{type:'item_completed',thread_id:A,turn_id:'one',
+      item:{type:'SubAgentActivity',kind:'completed',agent_thread_id:child,agent_path:'/root/layout_check'}}));
+    await until(async()=>/已完成≈01:14/.test(await liveText()));
+    await appendFile(logFile(child),childEvent(75,'task_complete'));
+    await until(async()=>/已完成01:12/.test(await liveText()));
+    ok('right summary loads a verified direct child, updates tools and freezes the child clock without a popover');
     await point(B); await until(()=>shown(25));
+    assert.equal(await page('!!'+liveHost),false);
+    await page('document.getElementById("sample-agents").remove()');
     await checkUsage(usageB);
     assert.equal(await agents(),'');
     await act('reload');

@@ -31,6 +31,14 @@ const schemas={
     rate_limits:{limit_id:true,plan_type:true}}
 };
 const metadata={...common,token_usage_record:ids};
+// A visible agent list needs a verified parent, turn boundaries and paired
+// item types. Do not project usage, paths, names of tools or their arguments.
+const liveChild={
+  session_meta:{...fields('id','forked_from_id','parent_thread_id'),source:{subagent}},
+  token_usage_record:fields('thread_id','turn_id','response_id','kind','role'),
+  event_msg:{...fields('type','thread_id','turn_id','started_at','status','success','duration_ms'),
+    error:'present',item:fields('type','id')}
+};
 
 // These projections are opt-in. Untrusted strings become only lengths or a
 // fixed enum. Never return a block, a tool definition, or a plaintext prefix.
@@ -71,11 +79,11 @@ export function envelopeType(line) {
   if (!/"(?:session_meta|turn_context|token_usage_record|event_msg|response_item|compacted)"/.test(line)) return null;
   try {return projectLine(line,typeOnly);} catch {return null;}
 }
-export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details) {
+export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details,liveOnly=false) {
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
   const expanded=type==='event_msg'?childRefs:details;
-  const payload=(metadataOnly?metadata:expanded?detailed:schemas)[type];
+  const payload=(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type];
   if (!payload && type!==typeOnly) return null;
   let pos=0;
   const invalid=()=>{throw Error('INVALID_ROW');};

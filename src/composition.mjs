@@ -80,10 +80,16 @@ export function observeActivity(refs,item,uuid,label,at) {
   const path=typeof item.agent_path==='string'?item.agent_path:'';
   const parts=path.length<=800 && path.startsWith('/root/')?path.slice(6).split('/'):[];
   const name=parts.length && parts.length<=8 && parts.every(agentLabel)?parts.at(-1):null;
-  const update=['started','completed','failed','aborted'].includes(item.kind);
-  if (at && last?.stateAt && at<last.stateAt) return;
+  const state=item.kind==='interrupted'?'aborted':item.kind;
+  const update=['started','waiting','completed','failed','aborted'].includes(state);
+  if (last?.stateAt && (!at || at<last.stateAt)) return;
+  // A terminal notification replaces stateAt. Keep the start of this run
+  // only, so a later follow-up cannot inherit the previous run's clock.
+  const active=last?.state==='started' || last?.state==='waiting';
+  const startedAt=state==='started' && !active?at:
+    active || !update || state===last?.state?last?.startedAt:null;
   refs.delete(id);
   refs.set(id,{id,name:name||last?.name||null,model:label(item.model)||last?.model||null,
-    effort:label(item.reasoning_effort)||last?.effort||null,state:update?item.kind:last?.state||null,
-    stateAt:update?at:last?.stateAt});
+    effort:label(item.reasoning_effort)||last?.effort||null,state:update?state:last?.state||null,
+    stateAt:update?at:last?.stateAt,startedAt:startedAt??null});
 }

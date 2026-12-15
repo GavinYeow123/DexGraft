@@ -68,6 +68,7 @@ scripts/sign-release.mjs
 scripts/source-check.mjs
 scripts/source-files.txt
 src/agent-overview.js
+src/agent-status.js
 src/bridge.mjs
 src/center.css
 src/center.js

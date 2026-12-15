@@ -149,7 +149,7 @@ function createPanelUI() {
     const input=controls.get(name);
     if (!input) continue;
     const rowEl=input.parentElement;
-    if (!policy.history && modules.privacy && ['sidebar','quotaHistory','includeAgents'].includes(name)) {
+    if (!policy.history && modules.privacy && ['sidebar','quotaHistory','includeAgents','agentLive'].includes(name)) {
       const link=element(rowEl.firstElementChild,'button','pt-agent-permission',tr('前往隐私设置 ›'));
       link.onclick=e=>{
         e.preventDefault();

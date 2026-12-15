@@ -151,6 +151,8 @@ function createReleaseUI(body) {
     prompt.textContent=tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
     if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
       prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
+    if (restore && /^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
+      prompt.textContent+=' '+tr('旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。');
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
     confirm.focus({preventScroll:true});

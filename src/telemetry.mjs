@@ -130,6 +130,81 @@ function startMs(p,raw,at) {
   return seconds?event:n;
 }
 
+function turnTerminal(p) {
+  if (p.type==='task_complete' || p.type==='turn_complete') {
+    const failed=p.error!=null || p.success===false ||
+      p.status!=null && !['completed','success','succeeded'].includes(p.status);
+    return failed?'error':'task_complete';
+  }
+  return p.type==='turn_aborted' || p.type==='error'?p.type:null;
+}
+
+const activities=new Map([
+  ['CommandExecution','command'],['McpToolCall','tool'],['DynamicToolCall','tool'],
+  ['WebSearch','search'],['FileChange','edit']
+]);
+
+// Independent of token reporting. A fork can report its own scoped start
+// before its first token record, while replaying unscoped parent history.
+class ChildRun {
+  retired=new Set();
+  observe(p,raw,at) {
+    const id=safeKey(p.turn_id), ms=precise(raw,at);
+    if (!id || !(ms>0) || ms<this.at || this.retired.has(id)) return;
+    const starts=p.type==='task_started' || p.type==='turn_started';
+    const end=p.type==='task_error'?'error':turnTerminal(p);
+    const type=p.item?.type;
+    const activity=(p.type==='item_started' || p.type==='item_completed') && typeof type==='string' &&
+      type && activities.get(type[0].toUpperCase()+type.slice(1));
+    if (!starts && !end && !activity) return;
+    if (id!==this.id) {
+      // A delayed terminal for an unrelated turn must not stop a new run.
+      if (p.type==='item_completed' || this.id && !starts && !this.endedAt) return;
+      if (this.id) this.retired.add(this.id);
+      this.previousAt=this.at;
+      this.id=id;
+      this.startedAt=this.endedAt=null;
+      this.state='started';
+      this.items=new Map();
+      this.activity=null;
+    } else if (this.endedAt) return;
+    if (starts) {
+      if (this.startedAt) return;
+      this.startedAt=startMs(p,raw,at);
+    } else if (end) {
+      this.state=end==='turn_aborted' || p.status==='interrupted' || p.status==='aborted'?'aborted':
+        end==='error'?'failed':'completed';
+      this.endedAt=ms;
+      this.items=null;
+      this.activity=null;
+      const duration=count(p.duration_ms);
+      if (duration && duration<ms) {
+        const start=ms-duration;
+        this.startedAt=start<this.previousAt || this.startedAt && Math.abs(this.startedAt-start)>1000?null:start;
+      }
+    } else if (this.items) {
+      // Remember closed IDs as tombstones against replays. On ambiguous,
+      // excessively large streams hide the activity until the next turn.
+      const key=p.item.id;
+      if (typeof key!=='string' || !key || key.length>512 || this.items.size>=256) {
+        this.items=null;
+        this.activity=null;
+        return;
+      }
+      const hash=createHash('sha256').update(key).digest('base64url');
+      if (p.type==='item_completed') {
+        if (this.items.get(hash)===null) return;
+        this.items.set(hash,null);
+      } else {
+        if (this.items.has(hash)) return;
+        this.items.set(hash,activity);
+      }
+      this.activity=[...this.items.values()].findLast(Boolean)??null;
+    }
+    this.at=ms;
+  }
+}
+
 // Compare adjacent ordinary responses, never the rounded session average. Only
 // two local references are needed even when all historical modules are off.
 function cacheChange(prev,curr) {
@@ -416,9 +491,12 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details}={}) {
+  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
+    this.liveOnly=liveOnly;
+    if (live || liveOnly) this.live=new ChildRun();
+    if (liveOnly) metadataOnly=true;
     this.metadataOnly=metadataOnly;
     if (details && !metadataOnly) this.composition=new Composition();
     if (childRefs && !metadataOnly) this.childRefs=new Map();
@@ -501,13 +579,20 @@ export class Ledger {
       this.cacheSample();
     }
     if (p.thread_id!=null && p.thread_id!==this.id) { this.audit.foreign++; return; }
+    if (this.live && row.type==='event_msg' && this.child) {
+      // A tool ID must be scoped to this thread. Turn events without an
+      // explicit thread are usable only outside inherited history.
+      if (p.thread_id===this.id || !p.item && (!this.inherited || p.turn_id===this.live.id))
+        this.live.observe(p,row.timestamp,at);
+      if (this.liveOnly) return;
+    }
     if (this.inherited && row.type!=='token_usage_record') return;
     if (this.timing && row.type==='event_msg' && p.thread_id===this.id &&
         (p.type==='item_started' || p.type==='item_completed')) this.timing.tool(p);
     if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
       if (p.thread_id===this.id && safeKey(p.turn_id) && typeof p.item.agent_thread_id==='string' &&
           p.item.agent_thread_id.toLowerCase()!==this.id)
-        observeActivity(this.childRefs,p.item,uuid,label,at);
+        observeActivity(this.childRefs,p.item,uuid,label,precise(row.timestamp,at)!=null?at:null);
       return;
     }
     if (row.type==='response_item') {
@@ -588,6 +673,8 @@ export class Ledger {
         this.audit.ignoredLines++; return;
       }
       this.responses.add(key);
+      if (this.live && !this.live.retired.has(p.turn_id) && (!this.live.id || this.live.id===p.turn_id))
+        this.live.lastReport=precise(row.timestamp,at)??this.live.lastReport;
       this.inherited=false;
       if (this.metadataOnly) {
         this.record={at,id:p.turn_id,model:label(p.model)};
@@ -651,13 +738,8 @@ export class Ledger {
         !this.pastTurns.has(p.turn_id)) {
       this.settings(p.thread_settings,at);
     }
-    let terminal=p.type;
-    if (p.type==='task_complete' || p.type==='turn_complete') {
-      const failed=p.error!=null || p.success===false ||
-        p.status!=null && !['completed','success','succeeded'].includes(p.status);
-      terminal=failed?'error':'task_complete';
-    }
-    if (['task_complete','turn_aborted','error'].includes(terminal)) {
+    const terminal=turnTerminal(p);
+    if (terminal) {
       const key=this.speeds?.finish(p,at,this.turnId,this.turnAt,terminal==='task_complete');
       if (this.timing) {
         const calls=this.speeds.toolCalls(this.speeds.turns.get(key));
@@ -835,19 +917,22 @@ export class Ledger {
       if (!incoming && kind && (!this.modules.speed || !toolKinds.has(kind))) return;
       if (!incoming && line.length>65536) return this.unreadable(head,type);
     } else if (!['session_meta','event_msg','token_usage_record','compacted','turn_context'].includes(type)) return;
-    if (this.metadataOnly && type==='compacted') return;
+    if ((this.liveOnly && type==='turn_context') || (this.metadataOnly && type==='compacted')) return;
     if (type==='event_msg') {
       const event=payloadKind(head);
-      if (event && !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
-      if (this.metadataOnly && ['token_count','context_compacted','item_completed'].includes(event)) return;
-      const timedItem=this.timing && (event==='item_started' || event==='item_completed') &&
-        /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line);
+      if (event && !(this.live && event==='task_error') &&
+          !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
+      if (this.metadataOnly && (event==='token_count' || event==='context_compacted' ||
+          !this.live && event==='item_completed' || this.liveOnly && event==='thread_settings_applied')) return;
+      const timedItem=(event==='item_started' || event==='item_completed') &&
+        (this.live || this.timing && /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line));
       if (event==='item_started' && !timedItem) return;
       if (event==='item_completed' && !timedItem && !line.includes('"ContextCompaction"') &&
           !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
     }
     let row;
-    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs); } catch { this.unreadable(head,type); return; }
+    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly); }
+    catch { this.unreadable(head,type); return; }
     this.apply(row);
   }
 }

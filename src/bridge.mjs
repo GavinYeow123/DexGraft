@@ -107,10 +107,10 @@ async function readGroup(names,limit) {
 }
 export async function readWidget() {
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,thinking,words,...locales]=await readGroup([
+    quotaUI,quotaChart,thinking,words,agentStatus,...locales]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
-    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js',...localeAssets
+    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js',...localeAssets
   ],448*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
@@ -123,10 +123,10 @@ export async function readWidget() {
   // Legacy hosts search for this exact marker. Only the panel uses it now.
   const slot7='/* TASKS_UI */';
   if(file.split(slot7).length!==2) throw Error('WIDGET_ASSETS');
-  for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,hub,rail,contextUI,releases,privacyUI,...quota]) {
+  for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,agentStatus,hub,rail,contextUI,releases,privacyUI,...quota]) {
     new Script(source);
   }
-  const panel=[...locales,contextUI,design,agentUI,hub,rail,releases,privacyUI,...quota,
+  const panel=[...locales,contextUI,design,agentUI,agentStatus,hub,rail,releases,privacyUI,...quota,
     validThinkingCustom.toString(),words,thinking];
   const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>panel.join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
   new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
@@ -387,14 +387,25 @@ export class IsolatedWidget {
       data={asOf:stamp(asOf),model:slug(model),effort:slug(effort),paired:paired===true};
       if (settings.context) data.context=context?{at:stamp(context.at),...amounts(context,'tokens capacity percent'),
         delta:Number.isSafeInteger(context.delta)?context.delta:null,quality:slug(context.quality)}:null;
+      const policy=this.mountedPrivacy??this.config.privacy;
+      const allowed=settings.includeAgents===true && policy?.reviewed===true && policy.history===true;
+      if (allowed && settings.usage && settings.agentLive===true && !this.config.blocked &&
+          Number.isSafeInteger(snapshot.liveTicket) && snapshot.liveTicket>0 && Array.isArray(snapshot.liveRows)) {
+        const stampMs=n=>Number.isSafeInteger(n) && n>0 && n<=8640000000000000?n:null;
+        data.liveTicket=snapshot.liveTicket;
+        data.liveRows=snapshot.liveRows.slice(0,12).map(row=>{
+          const state=['started','waiting','completed','failed','aborted'].includes(row.state)?row.state:null;
+          const activity=state==='started' && ['command','tool','search','edit'].includes(row.activity)?row.activity:null;
+          return {name:agentLabel(row.name),slot:stampMs(row.slot),state,activity,
+            startedAt:stampMs(row.startedAt),endedAt:stampMs(row.endedAt),approximate:row.approximate===true};
+        });
+      }
       if (settings.usage && (settings.context || settings.speed)) {
         const number=n=>Number.isSafeInteger(n) && n>=0?n:null;
         if (settings.context && context && snapshot.composition) {
           const parts=Object.fromEntries(partKeys.map(k=>[k,number(snapshot.composition[k])??0]));
           if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) data.composition=parts;
         }
-        const policy=this.mountedPrivacy??this.config.privacy;
-        const allowed=settings.includeAgents===true && policy?.reviewed===true && policy.history===true;
         if (allowed && settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
         const summary=snapshot.speedChildren===true;
         if (allowed && (summary?settings.speed:settings.context) && Array.isArray(snapshot.children?.rows)) {

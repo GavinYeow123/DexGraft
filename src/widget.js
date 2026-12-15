@@ -245,7 +245,7 @@ element(safety,'p','hint',tr('移除仅结束本次增强。安全模式还会�
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const modules={
-	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
+	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','agentLive','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
 	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','quotaIcon','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
@@ -257,7 +257,7 @@ const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode',
 	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota quotaIcon lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState',
+	sidebar:'sidebar sidebarModel sidebarState',agentLive:'agentLive',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
@@ -660,6 +660,7 @@ if (canCompact) {
 if (canAnalyze) option('modelCache',tr('模型切换与缓存分析'));
 if (extra) option('localStats',tr('用量概览与明细'));
 if ('includeAgents' in options.defaults) option('includeAgents',tr('包含子智能体'));
+if ('agentLive' in options.defaults) option('agentLive',tr('子智能体实时状态'));
 option('usage',tr('Token 与缓存'));
 option('quota',tr('额度窗口'));
 if ('quotaHistory' in options.defaults) option('quotaHistory',tr('额度页汇总本机同周期记录'));
@@ -702,10 +703,11 @@ function syncControls() {
 	for (const [name,control] of controls) {
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else if (control.value!==prefs[name]) control.value=prefs[name];
-		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents'].includes(name)&&!policy.history);
+		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
+			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='speedMode' && !prefs.speed) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaIcon' && !prefs.quota) || (name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
@@ -714,10 +716,10 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents');
+const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive');
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
-let previousAgents=prefs.includeAgents;
+let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
 function changed() {
 	discardImport();
 	if (previousAgents!==prefs.includeAgents) {
@@ -727,9 +729,15 @@ function changed() {
 		if (value) { delete value.children; delete value.childCount; delete value.childTicket; }
 		notifyRunner();
 	}
+	if (previousLive!==prefs.agentLive || !agentAccess()) {
+		previousLive=prefs.agentLive;
+		clearAgentStatus();
+		notifyRunner();
+	}
 	const key=readKey();
 	if (key!==previousReadKey) {
 		previousReadKey=key;
+		clearAgentStatus();
 		epoch++;
 		value=null;
 		clearNotice();
@@ -924,6 +932,7 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
+	clearAgentStatus();
 	thinking?.dispose();
 	desk?.close();
 	localUI?.dispose?.();
@@ -977,6 +986,38 @@ const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
+// The right summary has its own lifetime. Never bind a row by avatar, label or order.
+let agentStatus=null,liveSequence=0,liveTicket=0;
+function clearAgentStatus() {
+	if (liveTicket) document.removeEventListener('visibilitychange',agentVisibility);
+	liveTicket=0;
+	agentStatus?.dispose();
+	agentStatus=null;
+}
+function agentVisibility() {
+	if (document.hidden) clearAgentStatus();
+	notifyRunner();
+}
+function syncAgentStatus() {
+	if (!alive || api.closing() || !id || kind!=='composer' || !host.isConnected ||
+		!agentAccess() || !prefs.agentLive || document.hidden || options.blocked ||
+		typeof createAgentStatus!=='function') {
+		clearAgentStatus();
+		return 0;
+	}
+	try {
+		agentStatus??=createAgentStatus(()=>{clearAgentStatus();notifyRunner();});
+		if (agentStatus.sync()) {
+			if (!liveTicket) {
+				document.addEventListener('visibilitychange',agentVisibility);
+				liveTicket=++liveSequence;
+			}
+			return liveTicket;
+		}
+	} catch { /* Unsupported summary variants must not disable the composer. */ }
+	clearAgentStatus();
+	return 0;
+}
 let thinking=null;
 function syncThinking() {
 	if (canThink && policy.reviewed && !options.blocked && prefs.playfulThinking) {
@@ -1344,6 +1385,7 @@ function reconcile() {
 		const last=session.sessionState;
 		session=next.session || {sessionState:'inactive'};
 		if (id!==next.id || kind!==next.kind || editorNode!==next.editor || last!==session.sessionState) {
+			clearAgentStatus();
 			editorNode=next.editor;
 			epoch++;
 			clearSide();
@@ -1412,6 +1454,7 @@ const api={
 			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
+			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
 			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
@@ -1435,6 +1478,10 @@ const api={
 		if (!alive || api.closing() || !active() || !expected || expected!==id || kind!=='composer') return false;
 		if (snapshot && !agentAccess()) { delete snapshot.childCount; delete snapshot.children; }
 		if (snapshot?.childTicket && snapshot.childTicket!==contextTicket) delete snapshot.children;
+		if (liveTicket && syncAgentStatus() && (!snapshot || snapshot.liveTicket===liveTicket)) {
+			try { agentStatus.render(snapshot?.liveRows??[]); } catch { clearAgentStatus(); }
+		}
+		if (snapshot) { delete snapshot.liveRows; delete snapshot.liveTicket; }
 		value=snapshot; draw(); scheduleLayout(); return true;
 	},
 	sidebar(rows,expected,rev) {
@@ -1483,7 +1530,7 @@ try {
 				if (node.contains(editorNode) || node.matches(footer+','+composer+',body,html') ||
 					node.closest('[data-sidebar-nav-list],nav[role=navigation]')) later=true;
 			} else if (!attr) {
-				if ([...e.addedNodes,...e.removedNodes].some(n=>n!==host && n!==center?.button())) later=true;
+				if ([...e.addedNodes,...e.removedNodes].some(n=>n!==host && n!==center?.button() && !n.matches?.('[data-dg-agent-status]'))) later=true;
 			} else return reconcile();
 		}
 		if (later) schedule();

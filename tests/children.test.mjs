@@ -271,3 +271,168 @@ test('while a request is pending only a verified same-turn snapshot survives, an
   await appendFile(path(2),event('task_started',{turn_id:'next'},3));
   assert.equal((await read()).tokens,null);
 });
+
+const epoch=1797000000000;
+function notices() {
+  const parent=new Ledger(id(1),{childRefs:true,details:false,speed:false});
+  parent.ingest(line('session_meta',{id:id(1)}));
+  return (kind,ms,n=2)=>{
+    if (kind) parent.ingest(event('item_completed',{thread_id:id(1),item:{
+      type:'SubAgentActivity',kind,agent_thread_id:id(n),agent_path:'/root/same',message:'PRIVATE'}},ms));
+    return [...parent.childRefs.values()];
+  };
+}
+
+test('live-only reader verifies direct children and times parent notices even with no usage or child events',async t=>{
+  let granted=true;
+  const {reader,write}=await setup(t,{liveOnly:true,permit:()=>granted,now:()=>epoch+400});
+  await write(2,header(2)+event('task_started',{},0)+event('task_complete',{},10)); // inherited
+  await write(3,header(3,{parent_thread_id:id(2)}));
+  const notify=notices();
+  notify('started',100,3);
+  notify('started',100,4); // missing
+  const read=async(kind,ms)=>(await reader.refresh(notify(kind,ms))).liveRows[0];
+  const refresh=Tail.prototype.refresh,loaded=[];
+  t.mock.method(Tail.prototype,'refresh',async function(...args){
+    const result=await refresh.apply(this,args);
+    loaded.push(this.ledger);
+    return result;
+  });
+  const {rows,liveRows,omitted}=await reader.refresh(notify('started',100));
+  assert.deepEqual(rows,[]);
+  assert.equal(omitted,2);
+  const {slot}=liveRows[0];
+  assert(Number.isSafeInteger(slot) && slot>0);
+  const first={name:'same',slot,state:'started',startedAt:epoch+100,endedAt:null,approximate:true,activity:null};
+  assert.deepEqual(liveRows,[first]);
+  assert(loaded.length && loaded.every(l=>l.metadataOnly && !l.facts && !l.composition && !l.timing && !l.project));
+  const calls=loaded.length;
+  assert.deepEqual(await read('waiting',150),{...first,state:'waiting'});
+  assert.deepEqual(await read('started',170),first);
+  const done={...first,state:'completed',endedAt:epoch+230};
+  assert.deepEqual(await read('completed',230),done);
+  assert.deepEqual(await read('started',140),done);
+  assert.deepEqual(await read('started',250),{...first,startedAt:epoch+250});
+  assert.deepEqual(await read('interrupted',380),{...first,state:'aborted',startedAt:epoch+250,endedAt:epoch+380});
+  assert.equal(loaded.length,calls);
+  granted=false;
+  await assert.rejects(read('started',390),/PRIVACY_REQUIRED/);
+  assert.deepEqual(await reader.refresh([]),{rows:[],liveRows:[],omitted:0});
+});
+
+test('per-turn child clock and concurrent scoped activities survive forks, replays and later parent delivery',async t=>{
+  const {reader,write,path}=await setup(t,{liveOnly:true,now:()=>epoch+400});
+  const notify=notices(), thread_id=id(2);
+  const task=(type,ms,extra={})=>event(type,{thread_id,...extra},ms);
+  const item=(phase,ms,type,key,owner=thread_id)=>task('item_'+phase,ms,{thread_id:owner,
+    item:{type,id:key,text:'PRIVATE',arguments:'PRIVATE',path:'PRIVATE',command:'PRIVATE'}});
+  const read=async(kind,ms)=>(await reader.refresh(notify(kind,ms))).liveRows[0];
+  await write(2,header(2)+task('task_started',105)+item('started',110,'CommandExecution','secret-a')+
+    item('started',114,'webSearch','secret-b')+item('started',120,'McpToolCall','foreign',id(3))+
+    item('started',125,'AgentMessage','PRIVATE')+line('response_item',{type:'message',text:'PRIVATE'}));
+  const first=await read('started',100);
+  const {slot}=first;
+  const live={slot,name:'same',state:'started',startedAt:epoch+105,endedAt:null,activity:'search',approximate:false};
+  assert.deepEqual(first,live);
+  await appendFile(path(2),item('completed',130,'webSearch','secret-b')+item('started',132,'webSearch','secret-b'));
+  assert.deepEqual(await read(),{...live,activity:'command'});
+  await appendFile(path(2),item('started',140,'FileChange','secret-c'));
+  assert.equal((await read()).activity,'edit');
+  await appendFile(path(2),item('started',145,'mcpToolCall','secret-d'));
+  assert.equal((await read()).activity,'tool');
+  await appendFile(path(2),task('task_complete',200,{duration_ms:95}));
+  const completed={...live,state:'completed',endedAt:epoch+200,activity:null};
+  assert.deepEqual(await read('completed',215),completed);
+  assert.deepEqual(await read('started',250),{...live,startedAt:epoch+250,approximate:true,activity:null});
+  await appendFile(path(2),task('turn_started',260,{turn_id:'next'})+
+    task('turn_complete',270)+task('turn_started',285)+task('turn_complete',240,{turn_id:'next'})+
+    task('turn_complete',300,{turn_id:'next',status:'interrupted'})+task('turn_started',350,{turn_id:'next'}));
+  assert.deepEqual(await read('interrupted',325),{...live,state:'aborted',activity:null,startedAt:epoch+260,endedAt:epoch+300});
+});
+
+test('live rows keep separate anonymous slots for duplicate names and never invent a start or expose internals',async t=>{
+  const {reader,write}=await setup(t,{live:true,speed:false,now:()=>epoch+400});
+  await write(2,header(2)+rec(2)+event('task_complete',{success:false},126));
+  await write(3,header(3)+event('turn_complete',{thread_id:id(3),duration_ms:24},300));
+  await write(4,header(4)+event('task_started',{thread_id:id(4),started_at:-1},200));
+  const refs=[2,3,4].map(n=>({id:id(n),name:n===4?'../PRIVATE':'same'}));
+  const {rows,liveRows}=await reader.refresh(refs);
+  assert.equal(rows[0].responses,1);
+  assert.equal(rows[0].slot,liveRows[0].slot);
+  assert.equal(new Set(liveRows.map(r=>r.slot)).size,3);
+  assert.deepEqual(liveRows.map(r=>[r.name,r.state,r.startedAt,r.endedAt,r.activity]),[
+    ['same','failed',null,epoch+126,null],['same','completed',epoch+276,epoch+300,null],
+    [null,'started',null,null,null]
+  ]);
+  assert.doesNotMatch(JSON.stringify(liveRows),/PRIVATE|secret|abababab|responses|model|active|cached|tokens/);
+  assert.deepEqual((await reader.refresh(refs.toReversed())).liveRows,liveRows.toReversed());
+});
+
+test('a stale start expires on unchanged tails, but activity extends a long run and a real terminal stays frozen',async t=>{
+  let now=epoch;
+  const {reader,write,path}=await setup(t,{liveOnly:true,now:()=>now});
+  const notify=notices();
+  const read=async(kind,ms)=>(await reader.refresh(notify(kind,ms))).liveRows[0];
+  const minute=60000, thread_id=id(2);
+  await write(2,header(2)+event('task_started',{thread_id},0));
+  const first=await read('started',0);
+  assert.equal(first.state,'started');
+  now+=14*minute;
+  await appendFile(path(2),rec(2,14*minute));
+  now+=14*minute;
+  assert.deepEqual(await read(),first);
+  await appendFile(path(2),event('item_started',{thread_id,item:{type:'CommandExecution',id:'call'}},28*minute));
+  now+=14*minute;
+  const active={...first,activity:'command'};
+  assert.deepEqual(await read(),active);
+  now+=2*minute;
+  assert.deepEqual(await read(),{...first,state:null,activity:null,startedAt:null});
+  await appendFile(path(2),event('item_completed',{thread_id,item:{type:'CommandExecution',id:'call'}},44*minute));
+  assert.deepEqual(await read(),first);
+  const done=await read('completed',45*minute);
+  assert.equal(done.state,'completed');
+  now+=30*minute;
+  assert.deepEqual(await read(),done);
+  await appendFile(path(2),event('item_completed',{thread_id,item:{type:'CommandExecution',id:'call'}},75*minute));
+  assert.deepEqual(await read(),done);
+});
+
+test('live status never decodes unselected message, tool, project or usage fields',()=>{
+  const log=new Ledger(id(2),{liveOnly:true});
+  const original=JSON.parse;
+  try {
+    JSON.parse=(s,...args)=>{
+      if (s.includes('PRIVATE')) throw Error('unexpected sensitive field');
+      return original(s,...args);
+    };
+    log.ingest(header(2));
+    log.ingest(line('response_item',{type:'message',text:'PRIVATE'}));
+    log.ingest(rec(2,1,{model:'PRIVATE',usage:'PRIVATE'}));
+    log.ingest(event('item_started',{thread_id:id(2),item:{type:'DynamicToolCall',id:'call',
+      name:'PRIVATE',command:'PRIVATE',arguments:'PRIVATE',output:'PRIVATE'}},2));
+    assert.equal(log.audit.ignoredLines,0);
+    assert.equal(log.live.activity,'tool');
+    assert.equal(log.live.lastReport,epoch+1);
+    assert.doesNotMatch(JSON.stringify(log),/PRIVATE/);
+  } finally { JSON.parse=original; }
+});
+
+test('parent delivery cannot promote failure or interruption to success, but a new run supersedes it',async t=>{
+  const {reader,write}=await setup(t,{liveOnly:true,now:()=>epoch+600});
+  const notify=notices();
+  const cases=['task_error','error','turn_aborted','turn_complete'];
+  for (const [i,type] of cases.entries()) {
+    const n=2+i, thread_id=id(n);
+    await write(n,header(n)+event('task_started',{thread_id},20)+
+      event(type,{thread_id,...(type==='turn_complete'?{status:'interrupted'}:{})},200));
+    notify('started',10,n);
+    notify('completed',250,n);
+  }
+  const {liveRows}=await reader.refresh(notify());
+  assert.deepEqual(liveRows.map(r=>r.state),['failed','failed','aborted','aborted']);
+  assert(liveRows.every(r=>r.startedAt===epoch+20 && r.endedAt===epoch+200 && !r.approximate));
+  notify('started',350);
+  const next=await reader.refresh(notify('completed',450));
+  assert.deepEqual(next.liveRows.at(-1),{...liveRows[0],state:'completed',startedAt:epoch+350,
+    endedAt:epoch+450,approximate:true});
+});

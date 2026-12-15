@@ -486,7 +486,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const summary=p.speedChildren===true;
     const ticket=allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
       (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
-    if (children && (!ticket || children.ticket!==ticket || children.summary!==summary ||
+    const liveTicket=allowChildren && settings.agentLive && !widget.config?.blocked && p.mounted &&
+      p.composerMounted && p.kind==='composer' && !p.overviewHidden && !p.action && !p.privacy &&
+      p.generation===widget.generation && Number.isSafeInteger(p.liveTicket) && p.liveTicket>0?p.liveTicket:0;
+    if (children && ((!ticket && !liveTicket) || children.ticket!==ticket ||
+        children.liveTicket!==liveTicket || children.summary!==summary ||
         binding!==current || p.id!==selected)) clearChildren();
     const sideEnabled=settings.enabled && privacy.history && settings.sidebar && settings.sidebarModel &&
       p.mounted && p.kind==='composer' &&
@@ -613,7 +617,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const details=privacy.content && settings.context && settings.usage;
-    const childRefs=allowChildren && (settings.context || settings.speed || indexScope);
+    const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
@@ -681,32 +685,49 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         snapshot.children={rows:[],omitted:0};
         snapshot.childTicket=ticket;
       }
-      if (ticket && snapshot && tail.ledger.childRefs?.size) {
+      if (liveTicket && snapshot) {
+        snapshot.liveTicket=liveTicket;
+        snapshot.liveRows=[];
+      }
+      if ((ticket || liveTicket) && snapshot && tail.ledger.childRefs?.size) {
         // The reader owns the per-child offsets and projections. A status
         // change or repricing must not invalidate unrelated child ledgers.
         const refs=[...tail.ledger.childRefs.values()];
         if (!children) {
           const stop=new AbortController();
           const reader=new ChildReader({parentId:id,directory:sessionDirectory,speed:settings.speed,summary,
+            live:!!liveTicket,liveOnly:!ticket,
             signal:AbortSignal.any([stop.signal,signal]),permit:()=>privacy.history && permits(privacy)});
-          children={reader,stop,ticket,summary,ledger:tail.ledger,busy:null,result:null};
+          children={reader,stop,ticket,liveTicket,summary,ledger:tail.ledger,busy:null,result:null};
         }
         const state=children;
-        if (!state.busy) {
+        // Once both sides agree that all visible work has ended, a new
+        // parent notification (including a follow-up) reopens the reader.
+        const settled=!ticket && state.finished?.length===refs.length &&
+          refs.every((ref,i)=>ref===state.finished[i]);
+        if (!state.busy && !settled) {
           const revision=priceRevision;
-          state.busy=state.reader.refresh(refs,settings.localStats?book:null).then(result=>{
+          state.busy=state.reader.refresh(refs,ticket && settings.localStats?book:null).then(result=>{
             if (children===state && !state.stop.signal.aborted) {
               state.result=result;
               state.revision=revision;
+              const terminal=row=>['completed','failed','aborted'].includes(row.state);
+              state.finished=!ticket && !result.omitted && result.liveRows?.length===refs.length &&
+                refs.every(terminal) && result.liveRows.every(row=>terminal(row) &&
+                  row.endedAt && !row.approximate)?refs:null;
             }
           },()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
         }
         if (!state.result) firstChildren=state.busy;
-        if (summary) snapshot.speedChildren=true;
-        snapshot.children=state.result || {rows:[],omitted:0,pending:true};
-        if (state.result && state.revision!==priceRevision)
-          snapshot.children={...state.result,rows:state.result.rows.map(r=>({...r,usd:null}))};
-        snapshot.childTicket=ticket;
+        if (liveTicket) snapshot.liveRows=state.result?.liveRows??[];
+        if (ticket) {
+          if (summary) snapshot.speedChildren=true;
+          const {rows,omitted,pending}=state.result || {rows:[],omitted:0,pending:true};
+          snapshot.children={rows,omitted,pending};
+          if (state.result && state.revision!==priceRevision)
+            snapshot.children.rows=rows.map(r=>({...r,usd:null}));
+          snapshot.childTicket=ticket;
+        }
       }
       // The live ledger owns the selected thread, even if it is itself a
       // child. Attach only strict descendants and never alter its own facts.
@@ -719,7 +740,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
-        settings.scope,priceRevision,ticket,snapshot.speedChildren,snapshot.children]):'empty';
+        settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.speedChildren,snapshot.children]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData)) {
         let detailAnalysis;

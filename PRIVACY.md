@@ -21,7 +21,7 @@
 - 程序在运行中复核文件路径、身份和内容。隐私设置丢失、损坏或被外部改成其他值时，会暂停相关读取。初始化标记仍在时，重启也不会自动补回丢失的设置。文件缺失时可在「隐私与数据」重新保存选择。文件无效或无法安全读写时，请检查文件和权限并重启。不要手动编辑设置文件或在设备间同步覆盖。
 - 以上控制的是 DexGraft 对日志、概览缓存和价格更新的访问。它们不会撤销已经启动的客户端调试连接。手动额度刷新、软件更新及官方客户端自身的联网行为另行管理。
 
-可选的「趣味思考」默认关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
+「趣味思考」默认开启，可以在设置中关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
 
 ## 会话、上下文与用量
 
@@ -31,7 +31,7 @@
 | --- | --- |
 | 增强统计开启并识别到本地会话 | 从 `sessions` 中匹配会话标识，分块读取日志，处理会话、轮次、响应、调用与父子关系标识，模型、推理档位、时间与耗时，Token、缓存、上下文容量、压缩及额度事件等。工作目录可在内存中用于当前目录与其他目录的分类。 |
 | 允许「分析上下文构成」并开启上下文圆环及 Token 用量 | 程序会在内存中检查消息、指令、工具定义及工具结果的部分前缀、类型、字符和长度，估算各类上下文占用。原始行和未读完的行片段可能包含正文。该计算向统计界面提供分类和估算值，正常生成的概览缓存不保存对话正文。 |
-| 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
+| 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。「子智能体实时状态」默认开启。启用「Token 与缓存」且右侧原生分区展开时，按需读取最多 12 个经核实的直接子会话。状态行仅使用筛选后的名称、临时编号、状态、起止时间和工具类型，不展示命令参数、工具输出或对话正文。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
 | 允许跨会话读取，并悬停或聚焦侧栏会话 | 可读取所指会话的模型与档位等元数据。 |
 | 查看本机概览、含子智能体的当前会话概览或明细 | 跨会话读取开启时，程序可能遍历 `sessions` 和 `archived_sessions`，核查父子关系，汇总并缓存响应记录。时间区间和显示筛选不限制目录遍历范围。计入子智能体时，即使选择当前会话，也可能读取其他会话。关闭跨会话读取后只汇总当前会话，独立子会话不计入。 |
 | 开启「额度窗口」 | 可查看日志中的额度类型、套餐、使用比例、窗口时长和重置时间。若允许跨会话读取并同时启用用量统计和本机同周期记录，打开额度页时程序可扫描上述两个目录。额度历史扫描结果缓存在内存中。手动联网刷新另见下表。 |
@@ -115,7 +115,7 @@ When a connected desktop exits, installed and portable copies can perform one lo
 
 ### Control access
 
-Playful thinking starts off. When enabled, it recognizes the native thinking label in the active conversation locally and makes no model requests. The optional `.runtime/thinking-options.json` file and exported preferences can contain custom phrases. The current phrase appears on the client page. Keep sensitive information out of the list.
+Playful thinking is on by default. You can disable it in Settings. When enabled, it recognizes the native thinking label in the active conversation locally and makes no model requests. The optional `.runtime/thinking-options.json` file and exported preferences can contain custom phrases. The current phrase appears on the client page. Keep sensitive information out of the list.
 
 After startup checks, DexGraft creates privacy settings for this copy without a first-run questionnaire. New installations enable statistics, context analysis, cross-session access, online pricing, indicators and alerts by default. Existing preferences still apply.
 
@@ -125,7 +125,7 @@ The adapter checks the privacy file while running and pauses affected reads if i
 
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 
-Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Reading subagent usage also requires **Include subagents**. The context popover shows up to 12 direct agents with filtered names, status and usage. The speed popover receives only authorized numeric totals. Overview, details and exports can include anonymous figures at every depth. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
+Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Reading subagent usage also requires **Include subagents**. Live subagent status is on by default. With Tokens and cache enabled, the expanded native summary can read up to 12 verified direct child sessions. Rows use filtered names, temporary numbers, states, timestamps and activity categories. Command arguments, tool results and conversation text are excluded from these rows. The context popover shows up to 12 direct agents with filtered names, status and usage. The speed popover receives only authorized numeric totals. Overview, details and exports can include anonymous figures at every depth. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
 
 ### Connections and files
 

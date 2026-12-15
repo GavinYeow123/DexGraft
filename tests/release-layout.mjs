@@ -199,6 +199,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   assert.deepEqual(calls.map(c=>c.action),['status','channel','download','install']);
   ok('renderer and controller carry trusted channel changes, pin the displayed release and wait for cold start');
   await click('[data-module=thinking]');
+  assert.equal((await widget.pulse()).settings.playfulThinking,true);
   await click('[name=playfulThinking]');
   await click('[data-module=updates]');
   const read=await request();
@@ -208,6 +209,21 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,click,o
   await click('.pt-release-no');
   assert.equal(await request(),null);
   await click('[data-module=thinking]');
+  assert.equal((await widget.pulse()).settings.playfulThinking,false);
   await click('[name=playfulThinking]');
-  ok('rollback to 1.0.0 warns only for custom thinking preferences without changing them');
+  assert.equal((await widget.pulse()).settings.playfulThinking,true);
+  ok('rollback to 1.0.0 warns about the saved thinking opt-out without changing it');
+  await click('[data-module=common]');
+  await click('[name=agentLive]');
+  const disabled=(await widget.pulse()).settings;
+  assert(!disabled.agentLive && disabled.includeAgents && disabled.usage);
+  await click('[data-module=updates]');
+  assert(await send({status:'idle',previous:'1.1.0'},(await request()).ticket,1001));
+  await click('.pt-release-rollback');
+  assert.match(await label(),/子智能体实时状态/);
+  await click('.pt-release-no');
+  await click('[data-module=common]');
+  await click('[name=agentLive]');
+  assert((await widget.pulse()).settings.agentLive);
+  ok('independent status toggle preserves subagent access and warns about older preference readers');
 }
