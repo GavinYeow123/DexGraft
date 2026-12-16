@@ -450,6 +450,25 @@ function modelSlot({button,controls,left,top,scale,frame,owner}) {
 	}
 	return {start:(start-left)/scale,end:(x-left)/scale,dy:(y-top)/scale};
 }
+// A new composer can render its left controls before the model picker.
+// Bound the wait even when unrelated mutations keep triggering layout.
+let quotaFallbackTimer, quotaFallbackReady=false;
+function resetQuotaFallback() {
+	clearTimeout(quotaFallbackTimer);
+	quotaFallbackTimer=undefined;
+	quotaFallbackReady=false;
+}
+function waitForModel() {
+	// Keep an existing keyboard or panel anchor usable during a redraw.
+	if (!dock && !editorNode.closest(composer)) return false;
+	if (quotaFallbackReady || root.activeElement===quotaButton || (!panel.hidden && target===quotaButton)) return false;
+	quotaFallbackTimer??=setTimeout(()=>{
+		quotaFallbackTimer=undefined;
+		quotaFallbackReady=true;
+		scheduleLayout();
+	},1200);
+	return true;
+}
 function fitButtons(space,model) {
 	const hasSpeed=active() && modern && prefs.speed;
 	const hasQuota=active() && prefs.quota && prefs.quotaIcon;
@@ -460,7 +479,8 @@ function fitButtons(space,model) {
 	if (!percentLabel.hidden) used+=readoutWidth;
 	entry.style.setProperty('--pt-entry-width',used+'px');
 	speedButton.hidden=!hasSpeed || space<used+(used?30:28);
-	quotaButton.hidden=!hasQuota;
+	if (model || !hasQuota) resetQuotaFallback();
+	quotaButton.hidden=!hasQuota || (!model && waitForModel());
 	if (!speedButton.hidden) used+=used?30:28;
 	const room=()=>model.end-Math.max(model.start,used?used+3:0);
 	const beside=!!(hasQuota && model && room()>=28);
@@ -932,6 +952,7 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
+	resetQuotaFallback();
 	clearAgentStatus();
 	thinking?.dispose();
 	desk?.close();
@@ -1386,6 +1407,7 @@ function reconcile() {
 		session=next.session || {sessionState:'inactive'};
 		if (id!==next.id || kind!==next.kind || editorNode!==next.editor || last!==session.sessionState) {
 			clearAgentStatus();
+			resetQuotaFallback();
 			editorNode=next.editor;
 			epoch++;
 			clearSide();

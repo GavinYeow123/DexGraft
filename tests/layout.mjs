@@ -183,8 +183,29 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       assert(r.hits&&r.native&&r.quota&&r.count===1&&Math.abs(r.gap-4*scale)<1&&
         Math.abs(r.center)<1&&Math.abs(r.height-28*scale)<1,JSON.stringify(r));
     };
+    const switchLoading=async key=>{
+      await page(model+'.hidden=true');
+      await page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(key));
+      const pending=await read();
+      assert(!pending.quota && pending.width===0,'loading must not put quota in the left group');
+    };
+    await switchLoading('client-new-thread:'+ids[1]);
+    await delay(1500);
+    const fallback=await read(false);
+    assert(fallback.quota && fallback.hits,'missing model must recover without a pulse');
+    await switchLoading(ids[0]);
+    await delay(120);
+    assert(!(await read(false)).quota);
+    await page(model+'.hidden=false');
+    await delay(150);
+    aligned(await read(false));
+    await page(model+'.hidden=true');
+    assert(!(await read()).quota,'brief model redraw must not flash on the left');
+    await page(model+'.hidden=false');
+    assert(await widget.update(ids[0],main,settings));
     const before=await read();
     aligned(before);
+    ok('quota waits for the model across session switches and redraws, with bounded fallback');
     assert(before.empty&&before.width===28&&before.name==='账号额度'&&!before.label,JSON.stringify(before));
     await page(button+'.focus()');
     const key=async(keyName,code)=>{
