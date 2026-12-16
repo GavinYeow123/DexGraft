@@ -350,7 +350,7 @@ let epoch=prior?.epoch?.() || 0, session={}, editorNode;
 const ttl=20000;
 let observedSurface=null, observedControls=[], layoutFrame=0;
 const resize=new ResizeObserver(scheduleLayout);
-const pickerAttrs=['aria-label','title','data-testid','aria-haspopup','data-model-selector','data-model-picker'];
+const pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup','data-model-selector','data-model-picker'];
 function composerSurface(editor,anchor) {
 	const input=editor.getBoundingClientRect();
 	let fallback=editor;
@@ -369,12 +369,12 @@ let dock=null;
 function approvalSlot(editor,anchor,surface) {
 	const scope=anchor;
 	const input=editor.getBoundingClientRect();
-	const control='button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input,[data-testid*="approval" i],[data-testid*="permission" i]';
+	const control='[data-approval-mode],[data-permission-mode],button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input,[data-testid*="approval" i],[data-testid*="permission" i]';
 	const controls=[...scope.querySelectorAll(control)].filter(el=>
 		!editor.contains(el) && !el.contains(editor) &&
 		!el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="menu"],[role="dialog"]') &&
 		visible(el) && el.getBoundingClientRect().top>=input.bottom-10);
-	const approval=/帮我批准|交给我批准|帮我审批|自动审查|审批模式|默认权限|完全访问权限|approve for me|auto[- ]review|approval mode|default permissions|full access/i;
+	const approval=/请求批准|帮我批准|交给我批准|帮我审批|自动审查|审批模式|默认权限|完全\s*访问(?:权限)?|(?:ask for|request) approval|approve for me|auto[- ]review|approval mode|default permissions|full access/i;
 	// A stable action id takes precedence over localized labels. For an unknown
 	// language require a single menu at the end of the leading toolbar group.
 	const stable=controls.filter(el=>el.matches('[data-testid*="approval" i],[data-testid*="permission" i],[data-approval-mode],[data-permission-mode]'));
@@ -385,10 +385,12 @@ function approvalSlot(editor,anchor,surface) {
 			!el.matches('[type=submit],[disabled],[aria-disabled=true]') && !el.closest('aside,nav'));
 		for (const el of menus) {
 			const rect=el.getBoundingClientRect();
-			const row=controls.filter(other=>other.parentElement===el.parentElement &&
+			// The picker can have its own wrapper. Only compare peers in the same visual row.
+			const row=controls.filter(other=>!other.contains(el) && !el.contains(other) &&
 				Math.abs(other.getBoundingClientRect().bottom-rect.bottom)<8);
-			if (row.length<3 || !row.some(b=>b.getBoundingClientRect().left>=rect.right+32)) continue;
-			if (row.some(b=>b!==el && b.getBoundingClientRect().left>=rect.right && b.getBoundingClientRect().left<rect.right+32)) continue;
+			if (row.length<2 ||
+				!row.some(b=>b.getBoundingClientRect().left>=rect.right+32)) continue;
+			if (row.some(b=>b.getBoundingClientRect().left>=rect.right && b.getBoundingClientRect().left<rect.right+32)) continue;
 			matches.push(el);
 		}
 	}

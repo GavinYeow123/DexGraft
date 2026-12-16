@@ -485,6 +485,18 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     ok('ring preview, click to open, breakdown, window resizing and fixed-height scrolling');
 
     const mode=app+'.querySelector(".approve")';
+    for (const label of ['请求批准','完全访问权限','完全 访问权限','帮我批准','Ask for approval','Request approval']) {
+      await page(mode+'.querySelector("span").textContent='+JSON.stringify(label));
+      await delay(140);
+      checkRing(await measure());
+    }
+    await page(mode+'.setAttribute("aria-haspopup","menu")');
+    await page(mode+'.querySelector("span").textContent="Vollzugriff"');
+    await page('(()=>{const b='+mode+', g=document.createElement("div"); b.before(g);g.append(b)})()');
+    await widget.pulse();
+    checkRing(await measure());
+    await page('(()=>{const b='+mode+'; b.parentNode.replaceWith(b)})()');
+    ok('approval mode changes and nested permission menus keep the inline controls aligned');
     await page(mode+'.querySelector("span").textContent="Vollzugriff"');
     await page(mode+'.setAttribute("aria-haspopup","menu")');
     await widget.pulse();
