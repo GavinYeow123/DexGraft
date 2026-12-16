@@ -1,6 +1,6 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.3.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.3.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1)
 
 这里展示 **v1.0.0 的功能**。19 个画面均有中英文和深浅色版本。更新页和原生窗口取自 v1.0.0 的隔离测试环境。下图把两个独立画面并排放置，左边是概览节选，右边是上下文浮窗。
 

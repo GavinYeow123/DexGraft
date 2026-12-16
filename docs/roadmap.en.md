@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.3.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.3.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1) is the stable Windows x64 release** with Setup and portable editions. Users of v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,11 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.3.1 · Composer compatibility
+
+- Keep context, speed and quota indicators in the composer when the approval mode changes or the permission menu has its own wrapper.
+- Wait briefly for the model picker when switching chats so the quota indicator can appear beside it without jumping across the toolbar.
 
 ## What changed in v1.3.0
 

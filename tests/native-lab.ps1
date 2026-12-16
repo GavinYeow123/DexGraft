@@ -1,7 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-# Exercise both directions with the original public betas, v1.0.0, v1.1.0 and v1.2.0.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip)
+# Exercise both directions with the original public betas, v1.0.0, v1.1.0, v1.2.0 and v1.3.0.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -71,7 +71,12 @@ if ($Previous14Zip) {
     if ((Get-FileHash -LiteralPath $Previous14Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable120Hash -or $hash -eq $stable120Hash) {throw 'Expected distinct v1.2.0 and current archives.'}
     Copy-Item -LiteralPath $Previous14Zip -Destination (Join-Path $lab 'Stable120.zip')
 }
-if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip) {
+if ($Previous15Zip) {
+    $stable130Hash='421aa05a2ebc7fc7ce7bcd153bcb74979e17927e9f4393bee477931fe4005de0'
+    if ((Get-FileHash -LiteralPath $Previous15Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable130Hash -or $hash -eq $stable130Hash) {throw 'Expected distinct v1.3.0 and current archives.'}
+    Copy-Item -LiteralPath $Previous15Zip -Destination (Join-Path $lab 'Stable130.zip')
+}
+if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip -or $Previous15Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -445,22 +450,22 @@ static partial class App {
     (!liveSupported||saved.Contains("\"agentLive\": false")),label);
  }
  static void PublicSwitch(string orig,string prefs,string privacy,int n){
-  bool stable=n==100||n==110||n==120;
+  bool stable=n==100||n==110||n==120||n==130;
   string tail=n==0?"":n.ToString(),zip=Path.Combine(Root,(stable?"Stable":"Beta")+tail+".zip");
-  string prior=(stable?"stable":"beta")+tail,files=n==120?Stable120Files:n==110?Stable110Files:n==100?Stable100Files:n==5?Beta5Files:n==3?Beta3Files:n==2?Beta2Files:n==1?Beta1Files:BetaFiles;
+  string prior=(stable?"stable":"beta")+tail,files=n==130?Stable130Files:n==120?Stable120Files:n==110?Stable110Files:n==100?Stable100Files:n==5?Beta5Files:n==3?Beta3Files:n==2?Beta2Files:n==1?Beta1Files:BetaFiles;
   if(!File.Exists(zip))return;
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),cache=Path.Combine(runtime,"overview-cache.json");
   string links=Path.Combine(Target,@"backups\links\state.json"),state=Path.Combine(Target,"current.json");
   string fresh=PackageFingerprint(Target),icons=Hash(orig),receipt=Hash(links);
-  Check(Hash(zip)==(n==120?Stable120Archive:n==110?Stable110Archive:n==100?Stable100Archive:n==5?Beta5Archive:n==3?Beta3Archive:n==2?Beta2Archive:n==1?Beta1Archive:BetaArchive),"ARCHIVE_PIN");
+  Check(Hash(zip)==(n==130?Stable130Archive:n==120?Stable120Archive:n==110?Stable110Archive:n==100?Stable100Archive:n==5?Beta5Archive:n==3?Beta3Archive:n==2?Beta2Archive:n==1?Beta1Archive:BetaArchive),"ARCHIVE_PIN");
   string initialized=Path.Combine(runtime,"privacy.initialized");
   File.WriteAllText(initialized,"");
   File.WriteAllText(prefs,"{\"version\":1,\"settings\":{\"enabled\":false,\"position\":\"left\"}}");
   string updates=Path.Combine(Target,"updates.json");
   File.WriteAllText(privacy,Grant);File.WriteAllText(cache,"not portable");File.WriteAllText(updates,"legacy");
   string thinking=Path.Combine(runtime,"thinking-options.json"),agents=Path.Combine(runtime,"agent-options.json");
-  string script=Path.Combine(Target,"versions",n==120?"0.17.0":n==110?"0.16.0":"0.15.0","src","runner.mjs");
-  if(n==110||n==120){
+  string script=Path.Combine(Target,"versions",n==130?"0.18.0":n==120?"0.17.0":n==110?"0.16.0":"0.15.0","src","runner.mjs");
+  if(n==110||n==120||n==130){
     string prefix="{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\",";
     File.WriteAllText(thinking,prefix+"\"playfulThinking\":false,\"thinkingLanguage\":\"en\",\"thinkingInterval\":\"4\",\"thinkingMode\":\"append\",\"thinkingCustom\":\"fixture\"}");
     File.WriteAllText(agents,prefix+"\"includeAgents\":false,\"agentLive\":false}");
@@ -493,11 +498,11 @@ static partial class App {
         PackageFingerprint(Target)==files&&Registration(null)==CurrentName&&!File.Exists(initialized),"BETA_DOWN");
   Check(File.Exists(safe)&&!File.Exists(privacy)&&!File.Exists(cache)&&!File.Exists(updates)&&File.ReadAllText(prefs).Contains("\"enabled\": false"),"BETA_DATA");
   Check(Hash(orig)==icons&&Hash(links)==receipt,"BETA_LINKS");
-  if(n==110||n==120)CheckStablePrefs(thinking,agents,n==120,prior+"_COMPATIBLE_PREFERENCES");
+  if(n==110||n==120||n==130)CheckStablePrefs(thinking,agents,n==120||n==130,prior+"_COMPATIBLE_PREFERENCES");
   if(stable){
     string flag=Path.Combine(Target,"installed.flag");
-    Check(File.ReadAllText(flag)=="0.15.0"&&File.Exists(script)&&!File.Exists(Path.Combine(Target,@"versions\0.18.0\src\runner.mjs")),prior+"_IDENTITY");
-    MockStore.Entry.SetValue("DisplayVersion",n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
+    Check(File.ReadAllText(flag)=="0.15.0"&&File.Exists(script)&&!File.Exists(Path.Combine(Target,@"versions\0.18.1\src\runner.mjs")),prior+"_IDENTITY");
+    MockStore.Entry.SetValue("DisplayVersion",n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
     Expect(()=>SwitchInstall(null),"INSTALL_CONFLICT");
     MockStore.Entry.SetValue("DisplayVersion",Version);
     foreach(string blocked in new[]{"boot.pid","updates.lock",@".runtime\active.lock"}){
@@ -567,14 +572,14 @@ static partial class App {
   Check(File.ReadAllText(updates)=="{\"autoCheck\":false}","UPDATE_PREFERENCES");
   Check(n>=2?File.ReadAllText(cache)==snapshot&&File.GetLastWriteTimeUtc(cache)==stamp:!File.Exists(cache),"RETAIN_ELIGIBLE_CACHE_ONLY");
   Check(Hash(orig)==icons&&Hash(links)==receipt&&!HasSwitchEvidence()&&!Directory.Exists(Recovery),"BETA_UP_LINKS");
-  if(stable)Check(File.Exists(Path.Combine(Target,@"versions\0.18.0\src\runner.mjs"))&&!File.Exists(script)&&
+  if(stable)Check(File.Exists(Path.Combine(Target,@"versions\0.18.1\src\runner.mjs"))&&!File.Exists(script)&&
     File.ReadAllText(Path.Combine(Target,"installed.flag"))=="0.15.0"&&
     (string)MockStore.Entry.GetValue("DisplayVersion","")=="0.15.0",prior+"_NEW_ADAPTER_SAME_INSTALL");
-  if(n==110||n==120){
-    CheckStablePrefs(thinking,agents,n==120,prior+"_UP_PREFERENCES");
+  if(n==110||n==120||n==130){
+    CheckStablePrefs(thinking,agents,n==120||n==130,prior+"_UP_PREFERENCES");
     // Do not carry a v1.2 opt-out into the separate R1 rollback scenario.
     File.Delete(thinking);
-    if(n==120)File.Delete(agents);
+    if(n==120||n==130)File.Delete(agents);
   }
   Console.WriteLine("PASS "+prior+" full upgrade and downgrade, pinned files, interrupted resume, preferences, preserved opt-outs and unchanged registration.");
  }
@@ -587,7 +592,7 @@ static partial class App {
   MenuLanguage="zh-CN";
   CheckEnvironment(Target);
   Expect(()=>CheckEnvironment(Target,true),"LINK_DOWNGRADE_LANGUAGE");
-  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip"}){
+  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip","Stable130.zip"}){
    string zip=Path.Combine(Root,name);
    if(File.Exists(zip))Expect(()=>SwitchInstall(zip),"LINK_DOWNGRADE_LANGUAGE");
   }
@@ -616,7 +621,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
-  foreach(int n in new[]{0,1,2,3,5,100,110,120})PublicSwitch(orig,prefs,privacy,n);
+  foreach(int n in new[]{0,1,2,3,5,100,110,120,130})PublicSwitch(orig,prefs,privacy,n);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");

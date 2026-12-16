@@ -22,13 +22,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Setup-x64.exe"><strong>下载安装版 · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Portable-x64.zip"><strong>下载便携版 · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.1/DexGraft-1.3.1-Setup-x64.exe"><strong>下载安装版 · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.1/DexGraft-1.3.1-Portable-x64.zip"><strong>下载便携版 · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.1/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0">v1.3.0</a> 正式版 · 下图与图册为 v1.0.0 的隔离合成示例。</p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1">v1.3.1</a> 正式版 · 下图与图册为 v1.0.0 的隔离合成示例。</p>
 
 <p align="center">
   <a href="docs/showcase.zh-CN.md">
@@ -57,7 +57,7 @@
 
 ## 下载与快速开始
 
-[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0) · [对应源码 ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Source.zip) · [安装、退出与恢复指南](native/START-HERE.txt) · [隐私说明](PRIVACY.md)
+[发行说明](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1) · [对应源码 ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.1/DexGraft-1.3.1-Source.zip) · [安装、退出与恢复指南](native/START-HERE.txt) · [隐私说明](PRIVACY.md)
 
 1. 使用普通用户权限，确认环境为 Windows x64、通过包身份检查的 Microsoft Store 版 OpenAI.Codex、Windows PowerShell 和 .NET Framework 4.x。两种发行包都内置 Node.js。
 2. 在下载目录运行下方命令，便携版换成 ZIP 文件名。与上方 SHA-256 中的同名条目核对。完成手头任务后，完全退出 Codex 和托盘。首次增强启动会开放本机调试端口，请先阅读下方使用须知。
@@ -65,16 +65,16 @@
 4. 初始语言跟随系统。按需到「设置 → 功能、显示、提醒」关闭项目，到「隐私与数据」调整语言、读取权限和缓存期限并保存。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.3.0-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.3.1-Setup-x64.exe
 ```
 
 ## DexGraft 在线更新
 
-**beta.3 起**，安装版和便携版均可在「设置 → 关于与更新」检查。全新安装 v1.3.0 默认使用 Stable，只接收正式版。升级会保留已保存的渠道和更新选项。切换渠道不会自动降级。默认每 12 小时左右检查一次，自动下载和安装默认关闭。
+**beta.3 起**，安装版和便携版均可在「设置 → 关于与更新」检查。全新安装 v1.3.1 默认使用 Stable，只接收正式版。升级会保留已保存的渠道和更新选项。切换渠道不会自动降级。默认每 12 小时左右检查一次，自动下载和安装默认关闭。
 
-更新器核验 Ed25519 清单签名、文件大小和 SHA-256，按兼容性选择适配器增量包或对应的完整包。**从 v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 或 beta.5 在线升级到 v1.3.0，安装版与便携版均使用各自的完整包**。手动更新时，在旧版中选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
+更新器核验 Ed25519 清单签名、文件大小和 SHA-256，按兼容性选择适配器增量包或对应的完整包。**从 v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 或 beta.5 在线升级到 v1.3.1，安装版与便携版均使用各自的完整包**。手动更新时，在旧版中选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 
-**装好 v1.3.0 后，如何接收后续更新**
+**装好 v1.3.1 后，如何接收后续更新**
 
 - **查看新版本**　侧栏 DexGraft 右侧出现「有更新」时，点击 DexGraft 直接打开「关于与更新」。
 - **选择更新方式**　开启「自动更新」即可自动检查、下载和验证更新，并自动安装同一主版本的更新。也可以只开启自动下载，自己决定何时安装。更改选项不会取消已安排的安装或回退。
@@ -84,13 +84,13 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.3.0-Setup-x64.exe
 <details>
 <summary>手动迁移、版本兼容与回退</summary>
 
-beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护中心。v1.3.0 安装器可从原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0 或 v1.2.0 原位升级，保留普通偏好、快捷方式和安全模式。v1.2.0、v1.1.0、v1.0.0 和这些 Beta 版本升级时还会保留已保存的隐私与更新选项及符合条件的有效概览缓存。R1 升级重置缓存和更新选项，采用新版默认隐私设置。
+beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护中心。v1.3.1 安装器可从原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0 或 v1.3.0 原位升级，保留普通偏好、快捷方式和安全模式。v1.3.0、v1.2.0、v1.1.0、v1.0.0 和这些 Beta 版本升级时还会保留已保存的隐私与更新选项及符合条件的有效概览缓存。R1 升级重置缓存和更新选项，采用新版默认隐私设置。
 
 手动迁移便携版前，先在「设置 → 维护」导出普通偏好并还原受管理的快捷方式。在新目录解压、启动、导入，单独核对隐私与更新选项。保留原目录，避免混用文件。
 
 回退前先导出普通偏好。回到 v1.2.0 可以保留「子智能体实时状态」的关闭设置。回到 v1.1.0 或更早版本前，若关掉了该功能，请在「设置 → 功能」重新开启并等候保存。回到 v1.0.0 或更早版本前，如调整过「趣味思考」，还须恢复该组默认值并等候保存。
 
-通过 v1.3.0 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。卸载后重装仅可保留普通偏好。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
+通过 v1.3.1 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。卸载后重装仅可保留普通偏好。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
 
 </details>
 
@@ -105,7 +105,7 @@ beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护�
 
 | 项目 | 如何理解 |
 | --- | --- |
-| 身份与版本 | DexGraft 是独立第三方项目，与 OpenAI 无隶属或背书关系。仅面向上述 Windows 桌面版。v1.3.0 使用原生文件版本 0.15.0.15 和适配器 0.18.0。为兼容旧版，Windows 卸载登记和 `installed.flag` 保留 0.15.0。Windows 程序没有 Authenticode 签名。校验值用于核对文件完整性，请保持系统防护开启。 |
+| 身份与版本 | DexGraft 是独立第三方项目，与 OpenAI 无隶属或背书关系。仅面向上述 Windows 桌面版。v1.3.1 使用原生文件版本 0.15.0.16 和适配器 0.18.1。为兼容旧版，Windows 卸载登记和 `installed.flag` 保留 0.15.0。Windows 程序没有 Authenticode 签名。校验值用于核对文件完整性，请保持系统防护开启。 |
 | 调试与退出 | 仅在可信设备上使用。本机程序可能通过调试端口读取或控制页面。暂停统计或切换安全模式后仍须完全退出客户端和托盘才能关闭端口。维护中心可还原入口或卸载。移除便携版前先还原受管理的快捷方式。 |
 | 默认读取 | 新装默认开启统计、跨会话读取、构成分析和按需联网更新价格与汇率。本机日志可能含正文，多账号共用目录可能混算。概览快照不存正文，默认保留 7 天，可选仅内存、1 天或 30 天。手动额度刷新和软件更新单独联网。 |
 | 上下文与子智能体 | 总量取最近上报，分类按已用量估算。主窗口只计收到的子智能体消息。独立读取须同时允许跨会话读取并开启「包含子智能体」。上下文最多展示 12 个直接子智能体的独立窗口，速度只接收获准的数值汇总。概览、当前会话明细及导出可含已核实的各级匿名统计。 |

@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.3.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.3.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1) 是 Windows x64 正式版**，提供安装版和便携版。v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,11 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.3.1 · 输入框兼容性修复
+
+- 修复切换「请求批准」「帮我批准」「完全访问权限」后，输入框里的上下文、速度和额度图标可能一起移到右上方的问题。
+- 切换对话时，额度图标会短暂等待模型选择器加载，减少先出现在左侧再跳回模型旁的情况。
 
 ## v1.3.0 的主要变化
 
