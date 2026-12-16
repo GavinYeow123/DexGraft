@@ -1490,13 +1490,13 @@ async function checkLoop(widget,snap) {
     await clickControl('.entry');
     await append(0,'event_msg',{type:'task_started',turn_id:'two',started_at:seconds});
     await checkpoint(5,1,1);
-    await until(async()=>await speedText()==='≈100.0 tok/s');
+    await until(async()=>await speedText()==='100.0 tok/s');
     assert(report.dynamicSpeedSeen);
     await checkpoint(5,1,1);
     await delay(1150);
-    assert.equal(await speedText(),'≈100.0 tok/s');
+    assert.equal(await speedText(),'100.0 tok/s');
     await checkpoint(12,2,3);
-    await until(async()=>await speedText()==='≈125.0 tok/s');
+    await until(async()=>await speedText()==='125.0 tok/s');
     await clickControl('#pt-speed');
     await checkNoStatusFooter();
     const dots=()=>page(panel+'.querySelectorAll(".turn-chart button").length');
@@ -1520,7 +1520,7 @@ async function checkLoop(widget,snap) {
     assert.equal((await widget.pulse()).settings.speedMode,'last');
     await clickControl('#pt-speed');
     await changeMode('Home',36,'dynamic');
-    await until(async()=>await speedText()==='≈125.0 tok/s');
+    await until(async()=>await speedText()==='125.0 tok/s');
     assert.equal(await dots(),2);
     ok('trusted keyboard mode change, last-only preferences on disk and reload, then dynamic mode resumes');
     await append(25,'event_msg',{type:'task_complete',turn_id:'two',duration_ms:24000,time_to_first_token_ms:600});
@@ -1530,7 +1530,7 @@ async function checkLoop(widget,snap) {
     assert.equal(await page(panel+'.querySelector(".pt-speed-value").textContent'),'62.5 tok/s');
     await append(30,'event_msg',{type:'task_started',turn_id:'three',started_at:seconds+30});
     await checkpoint(40,1,1,'three');
-    await until(async()=>await speedText()==='≈50.0 tok/s');
+    await until(async()=>await speedText()==='50.0 tok/s');
     assert.equal(await dots(),0); // one point cannot form a trend
     await append(45,'event_msg',{type:'turn_aborted',turn_id:'three'});
     await until(async()=>await speedText()==='—');

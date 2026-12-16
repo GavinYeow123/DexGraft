@@ -107,16 +107,21 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await click('#pt-speed');
   await push();
   const live=await label();
-  assert.match(live,/^≈\d+\.\d tok\/s$/);
+  assert.match(live,/^\d+\.\d tok\/s$/);
+  for(const selector of ['.speed-label','.measure-text']){
+    assert.equal(await page(q(selector)+'.dataset.reserve'),'88.8 tok/s');
+  }
+  assert.equal(await page(q('.measure-text')+'.textContent'),live);
+  assert.equal(await page(q('#pt-speed')+'.classList.contains("estimating")'),true);
   assert.match(await content(),/本轮估算/);
   assert.doesNotMatch(await content(),/缺少同响应计时|最近请求|不区分模型/);
   assert.equal(await page(q('[name=speedMode]')+'.options.length'),3);
   assert.equal(await page(q('[name=speedMode] [value=request]')+'===null'),true);
   assert.match(await page(q('#pt-speed')+'.getAttribute("aria-label")'),/本轮动态均速/);
-  ok('speed shows compact number with estimate mark, no unavailable request mode, screen reader retains definition');
+  ok('speed shows a plain number with the estimate in the preview, no unavailable request mode, screen reader retains definition');
   const button=key=>'.pt-speed-modes [value="'+key+'"]';
   assert.doesNotMatch(await content(),/轮级均速|流式起止时间/);
-  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮估算 ≈[\d.]+ tok\/s · gpt-beta[\s\S]+上轮均速 [\d.]+ tok\/s · 上轮首 Token 1\.02 秒/);
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮估算 [\d.]+ tok\/s · gpt-beta[\s\S]+上轮均速 [\d.]+ tok\/s · 上轮首 Token 1\.02 秒/);
   assert(await page(q('.pt-speed-switch')+'===null'));
   await click('.pt-speed-help');
   assert.match(await content(),/轮级均速[\s\S]*耗时含思考、工具和等待/);

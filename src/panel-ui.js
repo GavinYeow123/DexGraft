@@ -331,7 +331,7 @@ function createPanelUI() {
   icon(refresh,'refresh'); icon(remove,'remove');
   function render(overview,ctx,model,title) {
     detectTheme();
-    const res=speedLabel.textContent && speedLabel.textContent!=='—'?(speedButton.classList.contains('estimating')?'≈88.8 tok/s':'88.8 tok/s'):'';
+    const res=speedLabel.textContent && speedLabel.textContent!=='—'?'88.8 tok/s':'';
     if (res) speedLabel.dataset.reserve=measureText.dataset.reserve=res;
     else { delete speedLabel.dataset.reserve; delete measureText.dataset.reserve; }
     if (panel.hidden) {

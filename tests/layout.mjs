@@ -149,7 +149,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       const b=${b}, r=b.getRootNode();
       return !b.title && !b.querySelector('[title],svg title') &&
         (b.matches('.entry') ? /42%.*4.20万.*10.00万.*剩余 5.80万[\\s\\S]*87.4%/.test(r.querySelector('.ring-hint:popover-open')?.textContent):
-          b.matches('#pt-speed') && /(?:上轮均速 30\\.0 tok\\/s.*model-b[\\s\\S]*325 毫秒|本轮估算 ≈55\\.0 tok\\/s.*model-b[\\s\\S]*12 次响应[\\s\\S]*上轮均速 30\\.0 tok\\/s)/.test(r.querySelector('.ring-hint:popover-open')?.textContent)) && r.querySelector('.panel').hidden;
+          b.matches('#pt-speed') && /(?:上轮均速 30\\.0 tok\\/s.*model-b[\\s\\S]*325 毫秒|本轮估算 55\\.0 tok\\/s.*model-b[\\s\\S]*12 次响应[\\s\\S]*上轮均速 30\\.0 tok\\/s)/.test(r.querySelector('.ring-hint:popover-open')?.textContent)) && r.querySelector('.panel').hidden;
     })()`),selector+' hover/focus preview without opening the panel');
     await move(point);
     assert(await page(b+'.matches(":hover")'));
@@ -364,7 +364,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await updateLive(12);
     const liveRect=await inspectSpeed();
     assert.deepEqual(liveRect.hits,[true,true,true]);
-    assert.equal(liveRect.label,'≈55.0 tok/s');
+    assert.equal(liveRect.label,'55.0 tok/s');
     await move({x:20,y:20});
     await checkPreview('#pt-speed',liveRect,['本轮动态均速（估）','12 次响应','等待','工具']);
     await clickControl('#pt-speed');
@@ -373,7 +373,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await page(q('.turn-chart button:nth-of-type(3)')+'.focus()');
     assert.match(await page(q('.pt-speed-note')+'.textContent'),/3 次响应/);
     await updateLive(13);
-    assert.equal((await inspectSpeed()).label,'≈62.8 tok/s');
+    assert.equal((await inspectSpeed()).label,'62.8 tok/s');
     assert.equal(await page(root+'.querySelectorAll(".turn-chart button").length'),12);
     assert.match(await page(root+'.activeElement.getAttribute("aria-label")'),/第 3 次响应/);
     assert.equal(await page(q('.turn-chart button')+'.getAttribute("aria-label").includes("第 2 次响应")'),true);

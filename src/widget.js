@@ -1169,7 +1169,7 @@ function drawSpeed() {
 	const live=!historical && canEstimate && prefs.speedMode!=='last' && speed?.current;
 	const main=historical?h:live||last;
 	const fallback=prefs.speedMode==='history' && !historical;
-	const caption=main?(live?'≈':'')+rate(main.rate)+' tok/s':'—';
+	const caption=main?rate(main.rate)+' tok/s':'—';
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
 	const lines=historical?[title+' '+caption,h.model+' · '+fmt(h.count)+tr(' 个样本'),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);

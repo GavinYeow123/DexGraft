@@ -163,7 +163,7 @@ export async function checkBinding(params) {
   const countHosts=()=>page('document.querySelectorAll("[data-pt-stage-one]").length');
   const paired=async (id,source='composer',complete=false)=>{
     const stats=example(id);
-    const expected=(complete?''+stats.finalSpeed:'≈'+stats.speed)+'.0 tok/s';
+    const expected=(complete?stats.finalSpeed:stats.speed)+'.0 tok/s';
     await until(async()=>report.data==='paired' && report.sessionSource===source && report.rolloutMatched && report.statsLoaded &&
       (await page(label))?.includes(stats.context+' / 50,000') && (await speed())===expected,'load '+stats.model,13000);
     const p=await pulse();
