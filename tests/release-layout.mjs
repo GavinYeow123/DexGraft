@@ -265,6 +265,14 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.pt-release-rollback');
   assert.match(await label(),/子智能体实时状态/);
   await click('.pt-release-no');
+  assert(await send({status:'idle',previous:'1.2.0'},0,1002));
+  await click('.pt-release-rollback');
+  const prompt=await page(root('.pt-release-confirmation p')+'.textContent');
+  assert.match(prompt,/恢复至 1\.2\.0/);
+  assert.doesNotMatch(prompt,/子智能体实时状态|趣味思考偏好/);
+  await click('.pt-release-no');
+  assert.equal(await request(),null);
+  assert.equal((await widget.pulse()).settings.agentLive,false);
   await click('[data-module=common]');
   await click('[name=agentLive]');
   assert((await widget.pulse()).settings.agentLive);

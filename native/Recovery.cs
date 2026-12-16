@@ -203,18 +203,19 @@ static partial class App {
    // All DexGraft releases share registration details with the public betas.
    // Keep the predecessor explicit in both records even after either move.
    string Direction {get{return (Down?"down":"up")+(IsDexGraft?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="stable110"?Stable110Files:Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
+   string PriorPackage {get{return Prior=="stable120"?Stable120Files:Prior=="stable110"?Stable110Files:Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
    internal string Before {get{return Down||IsDexGraft?CurrentName:PriorName;}}
    internal string After {get{return Down&&!IsDexGraft?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
    internal string NewPackage {get{return Down?PriorPackage:CurrentPackage.Value;}}
    internal string Holder {get{return "switch-"+Id;}}
-   internal string Stage {get{return Target+(!Down?"-new-":(Prior=="stable100"||Prior=="stable110")?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
+   internal string Stage {get{return Target+(!Down?"-new-":(Prior=="stable100"||Prior=="stable110"||Prior=="stable120")?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100"||prior=="stable110");
+     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100"||prior=="stable110"||prior=="stable120");
      Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
    }
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
+     direction.EndsWith("-stable120",StringComparison.Ordinal)?"stable120":
      direction.EndsWith("-stable110",StringComparison.Ordinal)?"stable110":
      direction.EndsWith("-stable100",StringComparison.Ordinal)?"stable100":
      direction.EndsWith("-beta5",StringComparison.Ordinal)?"beta5":

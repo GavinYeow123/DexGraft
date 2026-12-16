@@ -22,13 +22,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.2.0/DexGraft-1.2.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.2.0/DexGraft-1.2.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.2.0/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.2.0">v1.2.0</a> · The gallery and preview show v1.0.0 with synthetic data in isolation.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0">v1.3.0</a> · The gallery and preview show v1.0.0 with synthetic data in isolation.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
@@ -57,7 +57,7 @@
 
 ## Download and get started
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.2.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.2.0/DexGraft-1.2.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.3.0/DexGraft-1.3.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
 
 1. Use a standard Windows x64 account with the Microsoft Store OpenAI.Codex package, Windows PowerShell and .NET Framework 4.x. DexGraft checks the app’s identity. Both editions include Node.js.
 2. In the download folder, run the command below. For portable use, substitute the ZIP filename. Compare the result with the matching SHA-256 entry above. Finish your work and fully quit Codex, including the tray process. Review the local debugging port and data access notes below before your first enhanced launch.
@@ -65,16 +65,16 @@
 4. The initial language follows your system. Adjust **Features**, **Display** and **Alerts** in Settings. Use **Privacy & data** to change language, access or cache retention and save your choices.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.2.0-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.3.0-Setup-x64.exe
 ```
 
 ## Updating DexGraft
 
-**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.2.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
+**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.3.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
 
-DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.2.0 from v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** Choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
+DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.3.0 from v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
 
-**Getting future updates after installing v1.2.0**
+**Getting future updates after installing v1.3.0**
 
 - **Check for a new release.** When the **Update** badge appears to the right of DexGraft in the sidebar, click DexGraft to open **About & updates** directly.
 - **Choose how to update.** Enable **Update automatically** to check, download and verify releases and install updates within the same major version. To decide when to install, enable **Download automatically** alone. Changing preferences keeps any scheduled install or rollback.
@@ -84,13 +84,13 @@ DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. 
 <details>
 <summary>Manual migration, compatibility and rollback</summary>
 
-Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.2.0 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0 and v1.1.0. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
+Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.3.0 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0 and v1.2.0. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.2.0, v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
 
 For a manual portable upgrade, export general preferences from **Settings → Maintenance** and restore managed shortcuts first. Extract the new copy into a fresh folder, launch it and import the preferences. Review privacy and update options separately. Keep the original folder intact.
 
-Export your preferences before rollback. If you disabled **Live subagent status**, turn it back on under **Settings → Features** and wait for it to save so v1.1.0 and earlier builds can read your preferences. Before returning to v1.0.0 or earlier, also reset **Playful thinking** if customized and wait for the save to finish.
+Export your preferences before rollback. You can leave **Live subagent status** off when returning to v1.2.0. Before returning to v1.1.0 or earlier, turn it back on under **Settings → Features** if disabled and wait for the setting to save. Before returning to v1.0.0 or earlier, also reset **Playful thinking** if customized and wait for the save to finish.
 
-To return to one of those versions through v1.2.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
+To return to one of those versions through v1.3.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 
 </details>
 
@@ -105,7 +105,7 @@ An automatic client restart can lose the enhanced launch arguments. Open **Codex
 
 | Topic | What to know |
 | --- | --- |
-| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.2.0 uses native file version 0.15.0.14 and adapter 0.17.0. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
+| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.3.0 uses native file version 0.15.0.15 and adapter 0.18.0. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
 | Debugging and exit | Use a trusted device. Other local software may read or control the page through the debugging port. Even after pausing stats or enabling safe mode, fully quit the client and tray process to close the port. Use Maintenance to restore shortcuts or uninstall. Restore managed shortcuts before removing a portable copy. |
 | Default access | New installs enable stats, cross-session access, context analysis and on-demand price and exchange-rate updates. Local logs can include text and mix accounts sharing a directory. Overview snapshots omit conversation text and default to 7 days. Memory only, 1 day and 30 days are available. Manual quota checks and software updates have separate network access. |
 | Context and agents | The latest report supplies the total. Category shares estimate used space. The parent window counts messages it receives from agents. Independent usage requires both cross-session access and **Include subagents**. Context shows up to 12 direct windows. Speed receives authorized numeric totals only. Overview, session details and exports can include verified anonymous figures at every depth. |

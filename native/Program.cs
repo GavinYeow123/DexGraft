@@ -15,8 +15,8 @@ using Data = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyVersion("0.15.0.0")]
 #if DEXGRAFT_REVIEW
-[assembly: AssemblyFileVersion("0.15.0.14")]
-[assembly: AssemblyInformationalVersion("1.2.0+base.0.17.0")]
+[assembly: AssemblyFileVersion("0.15.0.15")]
+[assembly: AssemblyInformationalVersion("1.3.0+base.0.18.0")]
 #else
 [assembly: AssemblyFileVersion("0.15.0.1")]
 #endif
@@ -30,7 +30,7 @@ static partial class App {
  // full updates replace the program tree without changing either marker.
  internal const string Version="0.15.0";
 #if DEXGRAFT_REVIEW
- internal static string Revision { get {return T("v1.2.0   ·   正式版","v1.2.0   ·   Stable");} }
+ internal static string Revision { get {return T("v1.3.0   ·   正式版","v1.3.0   ·   Stable");} }
 #else
  internal const string Revision="R1";
 #endif
@@ -183,9 +183,9 @@ static partial class App {
     case "EXISTING_DATA":return T("检测到已有配置，未覆盖。","Existing settings were found and left intact.");
     case "AGENT_LIVE_DOWNGRADE":return T("旧版不支持子智能体实时状态设置。安装和偏好已保留。请在设置中重新开启「子智能体实时状态」，等候保存完成，完全退出客户端后重试。","The older build cannot read the live subagent status preference. Your installation and preferences are unchanged. Turn live subagent status back on, wait for it to save, then fully quit the app and retry.");
     case "THINKING_DOWNGRADE":return T("旧版无法管理趣味思考设置，当前安装和偏好已保留。请先在设置中导出普通偏好，再将「趣味思考」组恢复默认，完全退出客户端后重试。","The older build cannot manage Playful thinking settings. Your installation and preferences are unchanged. Export your preferences, reset the Playful thinking group, then fully quit the app and retry.");
-    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复，或选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 或 v1.1.0 便携 ZIP。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0 or v1.1.0 portable ZIP.");
+    case "INTEGRITY":case "INCOMPLETE_VERSION":case "DAMAGED_RUNTIME":return T("程序文件缺失或校验不一致。请从可信安装包修复，或选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0 或 v1.2.0 便携 ZIP。","Files are missing or failed verification. Repair with a trusted, matching installer or select the original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0 or v1.2.0 portable ZIP.");
     case "INSTALL_CONFLICT":return T("安装位置有其他文件。请先检查 %LOCALAPPDATA%\\CodexPowertools。","Check the existing files and registration for %LOCALAPPDATA%\\CodexPowertools.");
-    case "PREVIEW_CONFLICT":return T("仅支持原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0 和本次构建（原生 0.15.0.14）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0 and this exact build (0.15.0.14) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
+    case "PREVIEW_CONFLICT":return T("仅支持原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0 和本次构建（原生 0.15.0.15）。请保留原安装，先处理待更新。对于 0.15.0.3、0.15.0.4 或 0.15.0.5，请用原维护中心还原入口，完全退出并按原版流程卸载后再安装。","Only original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0 and this exact build (0.15.0.15) are supported. Keep the installation intact and resolve pending updates first. For 0.15.0.3, 0.15.0.4 or 0.15.0.5, restore shortcuts in the matching Maintenance tool, quit fully and use its own uninstaller before installing.");
     case "SWITCH_PREPARATION":return T("切换准备中断，无法核实原安装或暂存文件。保留所有目录、锁和准备记录。关闭客户端及维护中心，再用同一安装器核验。","Setup could not verify the original or staged files. Keep all folders, locks and preparation records. Quit the app and Maintenance, then verify with the same installer.");
     case "SWITCH_RECOVERY":return T("版本切换未完成。完全退出客户端、托盘和维护中心，再打开同一批完整安装器，选择「核验并继续」。若仍无法核实，请保留原目录、同级临时目录、切换记录和锁，勿合并或删除。","Switch interrupted. Fully quit the app, tray and Maintenance. Reopen the same full installer and choose Verify and resume. If blocked, keep the original and adjacent folders, records and locks intact.");
     case "INVALID_LOCK":case "INVALID_PID":case "LOCK_CHANGED":return T("运行锁格式异常或已被替换。保留锁和目录，不要强制结束进程。未中断切换时，完全退出客户端和托盘后用原维护中心检查。切换中断请重开同批完整安装器。","A lock is invalid or was replaced. Keep the files and locks. Do not force quit. For an interrupted switch reopen the same full installer. Otherwise quit the app and tray, then check Maintenance.");

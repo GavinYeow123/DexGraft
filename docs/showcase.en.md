@@ -1,10 +1,10 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.2.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.2.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.3.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0)
 
 Explore **v1.0.0** in 19 views, each available in both languages and themes. Native windows and the update page were captured with v1.0.0 in isolation. The image pairs a crop of Overview with a separately captured context popover.
 
-See the [roadmap](roadmap.en.md) for v1.2.0 subagent groups and update controls, and for the quota, timing and Overview changes introduced in v1.1.0.
+See the [roadmap](roadmap.en.md) for the linked usage charts and breakdown in v1.3.0, subagent groups and update controls in v1.2.0, and quota, timing and Overview changes in v1.1.0.
 
 <p align="center">
   <picture>

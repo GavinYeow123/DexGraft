@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.2.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.2.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.3.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,13 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## What changed in v1.3.0
+
+- In **Overview**, hover to preview a day or click to keep it selected. Compare tokens, responses, output or cost by session type, model or effort for that day or the full period. **View day** opens the details. Returning restores the previous filters and scroll position.
+- **Charts** adapt to the range. The last seven days use daily bars, the last 30 days use a calendar and longer ranges use a compact heatmap or monthly bars. A single day can show 15-minute intervals when available.
+- The **composer speed** reading drops `≈`. Hover to see when the current turn is an estimate. The calculation is unchanged.
+- **Upgrading from v1.2.0 requires a full package.** Finish tasks, fully quit Codex and its tray process, then use the enhanced launcher. Setup supports in-place upgrades from and rollback to v1.2.0. Product 1.3.0 uses adapter 0.18.0 and native file version 0.15.0.15.
 
 ## What changed in v1.2.0
 

@@ -102,9 +102,10 @@ partial class Center {
    }
    foreach(bool en in new[]{true,false}){
      App.English=en;
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.14")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.15")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.2.0")&&App.Explain("INTEGRITY").Contains("v1.2.0"),"supported v1.2.0 predecessor");
      Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
      string warning=App.T("趣味思考","Playful thinking");
      App.TestThinking=false;
@@ -119,6 +120,7 @@ partial class Center {
      foreach(string previous in new[]{"1.0.0","1.0.0-beta.5","1.1.0"})
        Require(RollbackPrompt(previous).Contains(agentWarning),"older build rejects the live status option");
      Require(RollbackPrompt("1.0.0").Contains(warning)&&!RollbackPrompt("1.2.0").Contains(agentWarning),"combined and compatible rollback prompts");
+     Require(!RollbackPrompt("1.2.0").Contains(warning),"v1.2.0 supports thinking and live subagent options");
      App.TestAgents=App.TestThinking=false;
      foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
        Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
@@ -316,10 +318,11 @@ partial class Center {
      if(transition=="beta5")Require(headline.Text.Contains("v1.0.0-beta.5"),"upgrade source");
      if(transition=="stable100")Require(Regex.IsMatch(headline.Text,@"v1\.0\.0(?!-)"),"upgrade from stable");
      if(transition=="stable110")Require(headline.Text.Contains("v1.1.0"),"upgrade from v1.1.0");
-     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
+     if(transition=="stable120")Require(headline.Text.Contains("v1.2.0"),"upgrade from v1.2.0");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.17.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.2.1"},{"adapter","0.17.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.2.1"&&info.Text.Contains("0.17.0"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.18.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.3.1"},{"adapter","0.18.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.3.1"&&info.Text.Contains("0.18.0"),"product versions distinct from adapter");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        ValidateView();
@@ -370,7 +373,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){
