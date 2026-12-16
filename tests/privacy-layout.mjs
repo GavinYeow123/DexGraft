@@ -314,9 +314,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       const populated='.hub-cell[title$=" · '+expected+'"]';
       assert.equal(await page(q(populated)+'.title.split(" · ").at(-1)'),expected);
       assert.equal(await page(q(populated)+'.dataset.level'),total===0?'0':'4');
-      assert.equal(await page(q('.hub-amount')+'.textContent'),total>1e6?'47.2M tokens':expected);
+      const compact=total>1e6?'47.2M tokens':expected;
+      assert.equal(await page(q('.hub-amount')+'.textContent'),compact);
+      assert.equal(await page(q('.hub-heat-detail .hub-value')+'.textContent'),compact);
+      assert.equal(await page(q('[data-opt=mix-day]')+'.value'),single.rows[0].day);
     }
-    ok('English overview and heatmap preserve token counts for zero, one, plural and compact millions');
+    ok('English overview, daily bars and selected values preserve zero, one, plural and compact millions');
     const overview=currentOverview({responses:[{at,model:'gpt-6.3-astra',usage},{at,model:'unknown-model',usage}]},time,bundled.threshold);
     assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
     assert.match(await page(q('.hub-price-card')+'.innerText'),/1 \/ 2 responses.*Partial/i);
@@ -327,9 +330,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-opt=prices]');
     await english('English price details');
     assert.match(await page(q('.hub-prices')+'.innerText'),/Online updates off/);
-    assert.match(await page(q('.hub-grid')+'.getAttribute("aria-label")'),/^Local time.*intens/i);
+    assert.match(await page(q('.hub-usage[data-view=daily] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*height/i);
     await shot('en-overview');
-    ok('English overview, price coverage, offline action, currency and heat map labels');
+    const month=currentOverview({responses:[{at,model:'test',usage}]},time,bundled.threshold,{period:'30'});
+    assert(await w.overview(request.ticket,month,(await w.pulse()).epoch));
+    assert.match(await page(q('.hub-usage[data-view=calendar] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*intens/i);
+    await english('English usage calendar and selected day');
+    ok('English overview, price coverage, offline action, currency, daily bars and calendar labels');
     await click('.hub-stats');
     const detail=await w.pulse();
     const snapshot=sampleLog(detail.id).view(detail.statsQuery);

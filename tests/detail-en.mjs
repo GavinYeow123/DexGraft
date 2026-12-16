@@ -111,12 +111,18 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       {day:iso(-24).slice(0,10),hour:7,model:'alpha',effort:'high',count:2,input:100,base:60,cached:54,output:20,total:120},
       {day:iso(-24).slice(0,10),hour:9,model:'beta',effort:'low',agent:true,count:1,input:50,base:50,cached:25,output:20,total:70}]};
     assert(await w.overview(session.overview.ticket,overview,session.epoch));
-    await check('heatmap and coverage',/Input coverage/);
-    await click('[data-opt=breakdown]');
-    await click('[data-opt=mix-effort]');
+    await check('daily usage and coverage',/Input coverage/);
+    const dimension=q('select[data-opt=mix-by]');
+    await page(dimension+'.focus()');
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
+      type,key:'End',code:'End',windowsVirtualKeyCode:35
+    });
+    assert.equal(await page(dimension+'.value'),'effort');
     await resize(390,1.25);
     await check('narrow daily breakdown',/Unknown cache status/);
-    await click('[data-opt=heatmap]');
+    assert(await page(q('.hub-grid')+'.checkVisibility() && '+q('.hub-mix')+'.checkVisibility()'));
+    assert.match(await page(q('.hub-mix')+'.innerText'),/high[\s\S]*low/);
+    assert.equal((await w.pulse()).overview.ticket,session.overview.ticket);
     await resize(1100);
     await click('.hub-quota');
     const p=await w.pulse();

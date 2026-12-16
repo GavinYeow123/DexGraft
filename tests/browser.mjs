@@ -300,7 +300,9 @@ async function checkHeatMap(widget,{overview,epoch}) {
     ['2026-09-01',i=>new Date(2026,8,20+i)],
     ['2025-01-01',i=>new Date(2026,5+i,1)],
     ['2026-09-26',i=>new Date(2026,8,26,7+i)],
-    ['2026-07-01',i=>new Date(2026,8,20+i)]
+    ['2026-07-01',i=>new Date(2026,8,20+i)],
+    ['2026-09-20',i=>new Date(2026,8,20+i)],
+    ['2025-09-27',i=>new Date(2026,5+i,1)]
   ].map(([from,date])=>{
     const responses=[20,40,60,100].map((input,i)=>({
       at:date(i).toISOString(),
@@ -323,21 +325,30 @@ async function checkHeatMap(widget,{overview,epoch}) {
           const ramp=[...root.querySelectorAll('.hub-ramp i')].map(el=>getComputedStyle(el).backgroundColor);
           const ctx=document.createElement('canvas').getContext('2d');
           ramp.forEach((color,i)=>{ctx.fillStyle=color;ctx.fillRect(i,0,1,1);});
-          return {columns:grid.querySelectorAll('.hub-hour').length,ratio:width/height,
+          const view=root.querySelector('.hub-usage').dataset.view;
+          const columns=grid.querySelector('.hub-axis').querySelectorAll('.hub-hour').length;
+          const bars=[...grid.querySelectorAll('.hub-cell i')].map(el=>[parseFloat(el.style.height),el.getBoundingClientRect().height]);
+          return {view,columns,bars,ratio:width/height,
             fits:grid.scrollWidth<=grid.clientWidth+1,dark:root.querySelector('.panel').classList.contains('dark'),
             matches:cells.every(el=>getComputedStyle(el).backgroundColor===ramp[el.dataset.level]),
             levels:cells.map(el=>+el.dataset.level).filter(Boolean),
-            green:[...ctx.getImageData(0,0,ramp.length,1).data].filter((_,i)=>i%4===1)};
+            green:ramp.length?[...ctx.getImageData(0,0,ramp.length,1).data].filter((_,i)=>i%4===1):[]};
         })()`));
       }
       const detail=width+'px '+JSON.stringify(samples);
-      assert.deepEqual(samples.map(s=>s.columns),[7,12,24,28],detail);
+      assert.deepEqual(samples.map(s=>s.view),['calendar','month','quarter','dense','daily','month'],detail);
+      assert.deepEqual(samples.map(s=>s.columns),[7,12,24,13,7,12],detail);
       for(const s of samples){
-        assert(s.fits&&s.ratio>0&&s.ratio<=2.6,detail);
-        if(s.columns===7) assert(s.ratio>=1 && s.ratio<=1.6,detail);
-        assert.deepEqual(s.levels,[1,2,3,4],detail);
-        assert(s.dark===dark&&s.matches&&s.green.length===5,detail);
-        assert(s.green.slice(1).every((g,i)=>(g-s.green[i])*(dark?1:-1)>=20),detail);
+        assert(s.fits&&s.ratio>0&&s.ratio<=2.6&&s.dark===dark,detail);
+        if(s.view==='calendar')assert(s.ratio>=1&&s.ratio<=1.6,detail);
+        assert.deepEqual(s.levels.sort(),[1,2,3,4],detail);
+        if(s.view==='calendar'||s.view==='dense'){
+          assert(s.matches&&s.green.length===5,detail);
+          assert(s.green.slice(1).every((g,i)=>(g-s.green[i])*(dark?1:-1)>=20),detail);
+        }else{
+          assert.deepEqual(s.bars.map(b=>b[0]),[20,40,60,100],detail);
+          assert(s.bars.every(([pct,h])=>h>0&&Math.abs(h/s.bars.at(-1)[1]*100-pct)<1),detail);
+        }
       }
     }
   } finally {
@@ -345,7 +356,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
     await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
     await widget.pulse();
   }
-  ok('four visible usage levels and matching legends on 7, 12, 24 and 28 columns in light and dark mode');
+  ok('adaptive day, month and quarter bars, weekday calendars and compact week columns retain their scales in both themes');
   const priced=priceOverview(reports[0],{...bundled,fx:7});
   const refresh=async()=>assert(await widget.overview(overview.ticket,priced,epoch));
   const key=async(key,windowsVirtualKeyCode)=>{
@@ -357,6 +368,29 @@ async function checkHeatMap(widget,{overview,epoch}) {
   const active=()=>page(panel+'.activeElement?.dataset.opt');
   await refresh();
   assert(await page(panel+'.querySelector(".hub-cell[data-sample=missing]")!==null'));
+  const selected=()=>page(panel+'.querySelector("[data-opt=mix-day]").value');
+  const hover=async d=>{
+    const point=await page(`(()=>{
+      const cell=${panel}.querySelector('[data-opt="heat-2026-09-${d}"]');
+      cell.scrollIntoView({block:'center',behavior:'instant'});
+      const r=cell.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    })()`);
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  };
+  assert.equal(await selected(),'2026-09-23');
+  await hover(20);
+  assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/^20 Token/);
+  assert.equal(await selected(),'2026-09-23');
+  await hover('02');
+  assert.match(await page(panel+'.querySelector(".hub-coverage:not(.hub-card *)").textContent'),/当前筛选下无记录/);
+  assert(await page(panel+'.querySelector("[data-opt=drill]").hidden'));
+  await clickControl('[data-opt=heat-2026-09-02]');
+  await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
+  assert.equal(await selected(),'2026-09-23');
+  assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/^100 Token/);
+  assert.equal((await widget.pulse()).overview.ticket,overview.ticket);
+  ok('hover previews without committing, empty dates cannot drill and leaving restores the pinned day');
   await clickControl('[data-opt=metric-output]');
   assert(await page(panel+'.querySelector(".hub-cell[data-sample=zero]")!==null'));
   assert.equal(await page(panel+'.querySelectorAll(".hub-cell:not([data-level=\\\"0\\\"])").length'),0,
@@ -399,10 +433,14 @@ async function checkHeatMap(widget,{overview,epoch}) {
     const root=${panel},grid=root.querySelector('.hub-grid'),cell=root.activeElement;
     return grid.matches('[role=grid]') && cell.matches('[role=row] > [role=gridcell][tabindex="0"]') &&
       grid.querySelectorAll('[tabindex="0"]').length===1 && getComputedStyle(cell).outlineStyle!=='none' &&
-      cell.getAttribute('aria-label')===cell.title && root.querySelector('.hub-legend>span').textContent===cell.title &&
+      cell.getAttribute('aria-label')===cell.title &&
+      (cell.getAttribute('aria-selected')==='true'||root.querySelector('.hub-preview').textContent.includes(cell.title.slice(5,10).replace('-','/'))) &&
       cell.title||JSON.stringify({active:cell.className,opt:cell.dataset.opt,title:cell.title,
-        tip:root.querySelector('.hub-legend>span').textContent,outline:getComputedStyle(cell).outlineStyle});
+        tip:root.querySelector('.hub-preview').textContent,outline:getComputedStyle(cell).outlineStyle});
   })()`);
+  assert.match(await focused(),/^2026-09-23 .*100/);
+  await key('ArrowUp',38);
+  await key('End',35);
   assert.match(await focused(),/^2026-09-20 .*20/);
   const {nodes}=await conn.send('Accessibility.getFullAXTree');
   assert(nodes.some(n=>n.role?.value==='gridcell'&&/^2026-09-20 .*20/.test(n.name?.value)&&
@@ -412,6 +450,10 @@ async function checkHeatMap(widget,{overview,epoch}) {
   await key('ArrowDown',40);
   await key('ArrowRight',39);
   assert.match(await focused(),/^2026-09-22 .*60/);
+  assert.equal(await selected(),'2026-09-23');
+  await key('Enter',13);
+  assert.equal(await selected(),'2026-09-22');
+  assert.equal((await widget.pulse()).overview.ticket,overview.ticket);
   await refresh();
   assert.match(await focused(),/^2026-09-22 .*60/);
   await key('ArrowUp',38);
@@ -420,9 +462,25 @@ async function checkHeatMap(widget,{overview,epoch}) {
   await key('ArrowLeft',37);
   assert.match(await focused(),/^2026-09-01 /,'a partial first week never focuses a blank slot');
   assert(await widget.overview(overview.ticket,reports[1],epoch));
-  assert.match(await focused(),/^2026-06 .*20/,'a range change moves the focus to the first populated month');
+  assert.match(await focused(),/^2026-09 .*100/,'a range change moves the focus to the latest populated month');
   await key('Tab',9);
   assert(!await page(panel+'.activeElement?.closest(".hub-grid")!=null'));
+  const years=structuredClone(reports[1]);
+  years.start=+new Date(2023,0,1);
+  years.rows.forEach((r,i)=>{r.day=(2023+i)+'-06-01';});
+  assert(await widget.overview(overview.ticket,years,epoch));
+  const monthInView=()=>page(`(()=>{
+    const grid=${panel}.querySelector('.hub-grid'),cell=grid.querySelector('[aria-selected=true]');
+    const r=grid.getBoundingClientRect(),c=cell.getBoundingClientRect();
+    return grid.scrollHeight>grid.clientHeight&&c.top>=r.top-1&&c.bottom<=r.bottom+1;
+  })()`);
+  assert(await monthInView(),'the latest month must be visible in long histories');
+  await clickControl('[data-opt=metric-count]');
+  assert(await monthInView(),'switching metrics keeps the selected year in view');
+  const coarse={...years,start:+new Date(2026,5,1),end:+new Date(2026,6,1),rows:years.rows.slice(-1)};
+  assert(await widget.overview(overview.ticket,coarse,epoch));
+  assert(await page(panel+'.querySelector("[data-opt=drill]").hidden'),'a coarsened month cannot recursively reload itself');
+  await clickControl('[data-opt=metric-total]');
   ok('currency, metrics and a single heatmap tab stop support keyboard movement, names and focus across repaint');
 }
 
@@ -757,7 +815,11 @@ async function checkRailCenter(widget) {
       assert(!await send(reused),'previous filter rejected');
       assert(await send(today));assert.equal(await count(),'1');
       const cells=()=>page(panel+'.querySelectorAll(".hub-grid button.hub-cell").length');
-      assert.equal(await cells(),96);
+      const quarters=async()=>{
+        assert.equal(await page(panel+'.querySelectorAll(".hub-usage[data-view=quarter] .hub-row > *").length'),96);
+        assert.equal(await page(panel+'.querySelectorAll(".hub-cell[aria-disabled=true][aria-selected=true]").length'),0);
+      };
+      await quarters();
       const yesterday=await periodKey('ArrowDown',40);
       assert.equal(yesterday.period,'yesterday');assert(await send(yesterday));
       assert.equal(await count(),'1');
@@ -815,9 +877,23 @@ async function checkRailCenter(widget) {
       await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
       await delay(150);
       assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'custom dates fit at 375px');
-      const all=await periodKey('ArrowUp',38);
+      let all=await periodKey('ArrowUp',38);
       assert.equal(all.period,'all');assert(await send(all));
       assert.equal(await count(),'4');
+      const firstMonth=date(430).slice(0,7);
+      await clickControl(opt('heat-'+firstMonth));
+      assert.equal((await widget.pulse()).overview.ticket,all.ticket);
+      await clickControl(opt('drill'));
+      const pickedMonth=(await widget.pulse()).overview;
+      assert.equal(pickedMonth.from,firstMonth+'-01');
+      assert.equal(pickedMonth.scan,all.scan);
+      assert(await send(pickedMonth));
+      assert.equal(await count(),'1');
+      assert.equal(await page(panel+'.querySelector(".hub-usage").dataset.view'),'calendar');
+      await clickControl(opt('restore'));
+      all=(await widget.pulse()).overview;
+      assert.equal(all.period,'all');assert(await send(all));
+      assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),firstMonth);
       const cycle=await periodKey('ArrowUp',38);
       assert.equal(cycle.period,'cycle');assert(await send(cycle));
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','all-time and quota windows are temporary');
@@ -832,14 +908,37 @@ async function checkRailCenter(widget) {
       await page(panel+'.querySelector("'+selector+'").click()');
       assert.equal((await widget.pulse()).overview.ticket,month.ticket,'synthetic click must not change dates');
       await clickControl(selector);
+      assert.equal((await widget.pulse()).overview.ticket,month.ticket,'pinning must not alter the global period');
+      assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate);
+      await page(panel+'.querySelector("[data-opt=drill]").click()');
+      assert.equal((await widget.pulse()).overview.ticket,month.ticket,'synthetic drill is ignored');
+      await page(panel+'.querySelector("[data-opt=drill]").scrollIntoView({block:"center",behavior:"instant"})');
+      const beforeDay=await page(panel+'.querySelector(".panel").scrollTop');
+      assert(beforeDay>0);
+      await clickControl(opt('drill'));
       const drilled=(await widget.pulse()).overview;
       assert.deepEqual([drilled.period,drilled.from,drilled.to,drilled.scan],['custom',chosenDate,chosenDate,month.scan]);
       assert(await send(drilled));
-      assert.equal(await count(),'1');assert.equal(await cells(),96);
+      assert.equal(await count(),'1');await quarters();
+      assert.equal(await cells(),96,'all four quarters for every hour of the selected past day');
+      assert.deepEqual(await page('[...'+panel+'.querySelector("[data-opt=mix-day]").options].map(o=>o.value)'),
+        ['',chosenDate,chosenDate+' 11:30'],'narrow screens can select the reported interval without hitting a tiny column');
+      await clickControl('[data-opt="heat-'+chosenDate+' 11:30"]');
+      assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate+' 11:30');
+      assert.equal((await widget.pulse()).overview.ticket,drilled.ticket);
+      await clickControl('[data-opt=metric-output]');
+      assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/3,000 输出 Token/);
+      await clickControl('.hub-model');
+      assert.equal(await page(panel+'.querySelector("[data-opt=model]").value'),'');
       await clickControl(opt('restore'));
       month=(await widget.pulse()).overview;
       assert.equal(month.period,'30');assert.equal(month.scan,drilled.scan);
       assert(await send(month));assert.equal(await count(),'3');
+      assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'heat-'+chosenDate);
+      assert.equal(await page(panel+'.querySelector("[data-opt=model]").value'),'gpt-6.3-astra');
+      assert.equal(await page(panel+'.querySelector("[data-opt=metric-total]").getAttribute("aria-pressed")'),'true');
+      assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),beforeDay);
       ok('30-day snapshot, model and scan survive quota navigation, day drill-down and restore');
       await focus(opt('scope'));await key('End',35);
       const single=(await widget.pulse()).overview;

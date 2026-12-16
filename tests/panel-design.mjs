@@ -158,7 +158,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await visible('.hub-overview'));
           const first=await widget.pulse();
           assert.equal(first.overview.scope,'device');
-          const at='2026-12-13T12:00:00+08:00';
+          const at=new Date(2026,11,13,22).toISOString();
+          const read=selector=>page(q(selector)+'.innerText');
+          const selected=()=>page(q('[data-opt=mix-day]')+'.value');
+          const pick=async (name,stroke,code,expected)=>{
+            const selector='select[data-opt='+name+']';
+            await page(q(selector)+'.focus()');
+            await key(stroke,code);
+            assert.equal(await page(q(selector)+'.value'),expected);
+          };
           const sample={at,files:1,skipped:0,limited:false,rows:[
             {day:'2026-12-12',hour:19,model:'alpha',effort:'high',count:2,input:400,cached:360,base:400,output:20,total:420},
             {day:'2026-12-13',hour:10,model:'beta',effort:'low',count:1,input:100,cached:40,base:100,output:10,total:110}
@@ -168,12 +176,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await check('.hub-home','.hub-grid');
           const cards=()=>page('[...'+root+'.querySelectorAll(".hub-number")].map(n=>n.textContent)');
           assert.deepEqual(await cards(),['3','530','80%']);
-          assert.equal(await page(root+'.querySelectorAll(".hub-grid button.hub-cell").length'),168);
+          assert.equal(await page(root+'.querySelectorAll(".hub-usage[data-view=daily] .hub-grid button.hub-cell").length'),7);
+          assert(await visible('.hub-mix'));
+          assert.equal(await selected(),'2026-12-13');
+          assert.match(await read('.hub-heat-detail .hub-value'),/110\s*Token/);
           await click('[data-opt="metric-count"]');
           assert(await page(q('[data-opt="metric-count"]')+'.getAttribute("aria-pressed")==="true"'));
           await click('.hub-model');
           assert.deepEqual(await cards(),['2','420','90%']);
-          await click('.hub-link');
+          await click('.hub-filters .hub-link');
           assert.deepEqual(await cards(),['3','530','80%']);
           const overview={...sample,activeCount:2,files:38,rows:[
             {day:'2026-12-12',hour:19,model:'alpha',effort:'high',count:2,input:60,cached:54,base:60,output:20,total:80,
@@ -198,17 +209,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             assert(await widget.overview(first.overview.ticket,demo,first.epoch));
             await click('[data-opt=metric-total]');
             await page(q('.panel')+'.scrollTop=0');
-            await snap('overview-heatmap');
-            await click('[data-opt=breakdown]');
-            await click('[data-opt=mix-model]');
+            await snap('overview-week');
+            await pick('mix-by','ArrowDown',40,'model');
             await page(q('.panel')+'.scrollTop=0');
             await snap('overview-daily');
-            await click('[data-opt=mix-agent]');
-            await click('[data-opt=heatmap]');
+            await pick('mix-by','Home',36,'agent');
           }
           const apply=()=>widget.overview(first.overview.ticket,overview,first.epoch);
           assert(await apply());
-          const read=selector=>page(q(selector)+'.innerText');
           assert.match(await read('.hub-time'),/活跃主对话 2/);
           assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
           assert.match(await read('.hub-cards'),/输入覆盖 60%/);
@@ -219,32 +227,73 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.doesNotMatch(await read('.hub-cards'),/输入覆盖|Token 覆盖/);
           await click('[data-opt=model-alpha]');
           await click('[data-opt=metric-total]');
-          await click('[data-opt=breakdown]');
-          assert(!await visible('.hub-grid'));
+          await pick('mix-day','Home',36,'');
+          assert(await visible('.hub-grid') && await visible('.hub-mix'));
+          assert.match(await read('.hub-heat-detail .hub-value'),/125\s*Token/);
           assert.match(await read('.hub-mix'),/64%[\s\S]*36%/);
           assert.deepEqual(await page('[...'+root+'.querySelectorAll(".hub-parts [data-value]")].map(n=>+n.dataset.value)'),[54,6,40,25]);
-          await click('[data-opt=mix-model]');
+          await pick('mix-by','ArrowDown',40,'model');
           assert.match(await read('.hub-mix'),/alpha[\s\S]*beta/);
-          await click('[data-opt=mix-effort]');
+          await pick('mix-by','End',35,'effort');
           assert.match(await read('.hub-mix'),/high[\s\S]*low/);
           await click('[data-opt=metric-usd]');
           assert.match(await read('.hub-mix'),/未计价/);
+          assert(!await visible('.hub-parts'));
+          assert.equal(await selected(),'');
+          await pick('mix-day','End',35,'2026-12-13');
+          assert.match(await read('.hub-heat-detail .hub-value'),/未计价/);
+          await click('[data-opt=metric-output]');
+          assert.equal(await selected(),'2026-12-13');
+          assert.match(await read('.hub-heat-detail .hub-value'),/\b5\b/);
+          assert(!await visible('.hub-parts'));
+          await click('[data-opt=heat-2026-12-12]');
+          assert.equal(await selected(),'2026-12-12');
+          assert.match(await read('.hub-heat-detail .hub-value'),/\b20\b/);
+          assert.match(await read('.hub-mix'),/high/);
+          assert.doesNotMatch(await read('.hub-mix'),/low/);
           await click('[data-opt=metric-total]');
-          await click('[data-opt=mix-agent]');
-          await page(q('[data-opt=mix-day]')+'.focus()');
-          await key('End',35);
-          await key('Enter',13);
+          await pick('mix-by','Home',36,'agent');
+          assert.equal(await selected(),'2026-12-12');
+          await pick('mix-day','End',35,'2026-12-13');
           assert.match(await read('.hub-mix'),/100%/);
-          assert.equal(await page(q('[data-opt=mix-day]')+'.value'),'2026-12-13');
+          assert.match(await read('.hub-heat-detail .hub-value'),/45\s*Token/);
           assert(await apply());
-          assert.equal(await page(q('[data-opt=mix-day]')+'.value'),'2026-12-13');
+          assert.equal(await selected(),'2026-12-13');
           await check(null,'.hub-mix');
-          await click('[data-opt=heatmap]');
           assert(await visible('.hub-grid'));
           assert.equal((await widget.pulse()).overview.ticket,first.overview.ticket);
+          // A sparse month with the highest amount on the 14th and the latest
+          // observation on the 16th. Use local boundaries in every CI time zone.
+          await pick('days','ArrowDown',40,'week');
+          await pick('days','ArrowDown',40,'month');
+          const month=(await widget.pulse()).overview;
+          const end=+new Date(2026,11,16,12);
+          const rows=[882000,936000,962000,431000,248000].flatMap((n,i)=>[false,true].map(agent=>{
+            const day='2026-12-'+(12+i),total=n*(agent?1:3)/4,output=total/10,input=total-output;
+            const cached=input*.8,count=(i+5)*(agent?1:3);
+            return {day,agent,hour:0,model:agent?'gpt-beta':'gpt-alpha',effort:agent?'medium':'high',
+              total,input,base:input,cached,output,count,cost:{count,priced:count,pricedTokens:total,
+                usd:(input-cached*.9+output*4)/1e6,cacheDeltaUSD:cached*.9/1e6}};
+          }));
+          const calendar={...overview,at:new Date(end).toISOString(),agentCount:1,rows,
+            start:+new Date(2026,11,1),end:end+1,grain:'day'};
+          assert(await widget.overview(month.ticket,calendar,first.epoch));
+          await check('.hub-home','.hub-usage[data-view=calendar] .hub-grid');
+          assert.equal(await page(root+'.querySelectorAll(".hub-cell[data-sample=missing]").length'),11);
+          assert.equal(await selected(),'2026-12-16');
+          assert.match(await read('.hub-heat-detail .hub-value'),/24\.80万\s*Token/);
+          assert.match(await read('.hub-mix'),/75%[\s\S]*25%/);
+          await page(q('.hub-usage')+'.scrollIntoView({block:"center",behavior:"instant"})');
+          await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+          await snap(width===1180?'overview-calendar':'overview-calendar-'+width);
+          await pick('days','ArrowUp',38,'week');
+          await pick('days','ArrowUp',38,'7');
+          const recovered=(await widget.pulse()).overview;
+          assert.equal(recovered.scan,first.overview.scan);
+          assert(await widget.overview(recovered.ticket,overview,first.epoch));
           await click('.hub-stats');
           assert.equal((await widget.pulse()).overview,null);
-          assert(!await send(),'no late overview after switching views');
+          assert(!await widget.overview(recovered.ticket,overview,first.epoch),'no late overview after switching views');
         }
       };
       for (const [tab,section] of Object.entries(pages)) {

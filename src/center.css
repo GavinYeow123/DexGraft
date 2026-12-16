@@ -71,39 +71,75 @@
 .hub-card .hub-copy {overflow-wrap:anywhere}
 .hub-block {margin-top:16px;padding:14px 16px}
 .panel .hub-block .hub-tabs button {font-size:12px;padding:3px 10px;min-height:24px}
-.hub-heat-layout {display:grid;margin-block:14px 6px;gap:10px;align-items:center}
-.hub-calendar {grid-template-columns:minmax(0,318px) minmax(200px,1fr);gap:24px}
-.hub-heat-detail {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;min-width:0;font-size:13px}
-.hub-heat-detail .hub-copy {flex:1 1 240px;font-variant-numeric:tabular-nums}
-.hub-calendar .hub-heat-detail {align-items:flex-start;flex-direction:column;border-radius:10px;background:var(--muted);padding:16px}
-.hub-calendar .hub-copy {flex:auto}
-.panel .hub-heat-detail button {font-size:12px;padding:4px 10px}
-.hub-grid {display:grid;grid-template-columns:var(--axis,38px) repeat(var(--columns,24),minmax(0,1fr));gap:4px;min-width:0;align-items:center}
-.hub-grid>div {display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center}
-.panel .hub-grid .hub-cell,.hub-ramp i {display:block;border-radius:4px;background:var(--swatch,var(--heat))}
-.panel .hub-grid .hub-cell {padding:0;border:0;width:100%;min-height:11px;max-height:30px;aspect-ratio:1.7}
-.panel .hub-calendar .hub-cell {aspect-ratio:1.35}
-.hub-grid .hub-cell[aria-disabled=true] {cursor:default}
-.hub-cell-pad {justify-self:center;background:var(--sub);opacity:.24;border-radius:50%;height:4px;width:4px}
-.panel .hub-grid .hub-cell:hover {outline:1px solid var(--blue);outline-offset:1px}
-.panel .hub-grid .hub-cell:focus-visible {outline:2px solid var(--text);outline-offset:1px;z-index:1}
+/* The plot stays anchored while the adjacent selection changes. */
+.hub-usage {container-type:inline-size;font-variant-numeric:tabular-nums}
+.hub-range {display:flex;align-items:baseline;gap:0 12px;flex-wrap:wrap}
+.hub-heat-layout {--split:clamp(14px,2.6cqi,22px);margin-top:14px;display:grid;gap:var(--split);
+ grid-template-columns:minmax(0,1.22fr) minmax(260px,1fr)}
+.hub-plot {min-width:0;container-type:inline-size}
+.hub-grid {--cell-gap:6px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--cell-gap)}
+.hub-row,.hub-axis {display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:var(--cell-gap);align-items:center}
+.hub-day,.hub-hour,.hub-series-label {color:var(--sub);font-size:12px;text-align:center;white-space:nowrap;min-width:0}
+.panel .hub-grid button.hub-cell,.hub-ramp i,.hub-empty-key::before {background:var(--swatch,var(--heat))}
+.panel .hub-grid .hub-cell {position:relative;display:block;border:0;border-radius:6px;padding:0;width:100%;font-size:13px}
+.panel .hub-usage[data-view=calendar] .hub-cell {aspect-ratio:1.45;min-height:26px;max-height:45px}
 .hub-overview [data-level="1"] {--swatch:var(--heat1)}
 .hub-overview [data-level="2"] {--swatch:var(--heat2)}
 .hub-overview [data-level="3"] {--swatch:var(--heat3)}
 .hub-overview [data-level="4"] {--swatch:var(--heat4)}
-@container(max-width:640px) {
- .hub-calendar {grid-template-columns:minmax(0,1fr);gap:8px}
- .hub-calendar .hub-grid {width:100%;max-width:318px;justify-self:center}
- .hub-calendar .hub-heat-detail {padding:10px;flex-direction:row;align-items:center}
- .hub-calendar .hub-copy {flex:1 1 180px}
+.panel .hub-grid .hub-cell[data-level="4"],.panel.dark .hub-grid .hub-cell[data-level="3"] {color:var(--on-action)}
+.hub-grid .hub-cell[aria-disabled=true] {cursor:default}
+.panel .hub-grid:not(.hub-bars) .hub-cell[data-sample=missing],.hub-empty-key::before,.hub-mix-track[data-missing] {
+ background-image:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--sub) 13%,transparent) 5px 6px)
 }
-.hub-day,.hub-hour {font-size:11px;color:var(--sub);white-space:nowrap}
-.hub-hour {text-align:center}
-.hub-grid.hub-quarters {--axis:68px}
-.hub-quarters .hub-day {text-align:right}
-.hub-ramp {gap:4px;font-size:11px}
-.hub-ramp i {width:11px;height:11px;border-radius:3px}
-.hub-legend {font-size:11px;gap:3px;min-height:20px}
+.panel .hub-grid .hub-cell[data-sample=missing] {font-weight:400;color:color-mix(in srgb,var(--sub) 75%,var(--text))}
+.panel .hub-grid:not(.hub-bars) .hub-cell[data-sample=zero] {background:transparent;border:1px solid var(--sub)}
+.panel .hub-grid:not(.hub-bars) .hub-cell[data-sample=unpriced] {background:var(--soft);border:1px dashed var(--sub)}
+.panel .hub-grid:not(.hub-bars) .hub-cell[data-sample=partial] {border-bottom:2px dotted currentColor}
+.panel .hub-grid .hub-cell[aria-selected=true] {box-shadow:0 0 0 1px var(--bg),0 0 0 2.5px var(--blue);font-weight:650;z-index:1}
+.panel .hub-grid:not(.hub-bars) .hub-cell:hover:not(:focus-visible) {outline:1px solid currentColor;outline-offset:-2px}
+.panel .hub-grid .hub-cell:focus-visible {outline:2px solid var(--text);outline-offset:1px;z-index:2}
+.hub-legend {font-size:11.5px;gap:4px 8px;margin-top:11px;min-height:18px}
+.hub-ramp {gap:4px;margin-left:auto;overflow-wrap:anywhere}
+.hub-ramp i,.hub-empty-key::before {width:12px;height:12px;border-radius:3px;flex:none}
+.hub-empty-key {display:flex;align-items:center;gap:6px}
+.hub-empty-key::before {content:""}
+
+/* Each dense row spans a weekday. Month labels can use the blank ticks between them. */
+.hub-usage[data-view=dense] .hub-grid {--cell-gap:3px}
+.hub-usage[data-view=dense] :is(.hub-row,.hub-axis) {grid-template-columns:24px repeat(var(--columns),minmax(0,1fr))}
+.hub-usage[data-view=dense] .hub-hour {text-align:left;font-size:11px}
+.hub-usage[data-view=dense] .hub-hour:nth-last-child(-n+3) {text-align:right}
+.hub-usage[data-view=dense] .hub-row+.hub-axis {margin-top:10px}
+.panel .hub-usage[data-view=dense] .hub-cell {aspect-ratio:1.15;min-height:11px;max-height:19px;border-radius:3px}
+
+/* The whole column is a hit target even when a reading is small. */
+.hub-bars {--cell-gap:0px;--bar-height:145px;max-height:300px;overflow:auto;scrollbar-width:thin;padding:3px}
+.hub-bars:has(.hub-series-label~.hub-series-label) {--bar-height:83px}
+.hub-series-label {text-align:left;font-weight:500;margin-bottom:3px}
+.hub-axis+.hub-series-label {margin-top:10px}
+.hub-bars .hub-row {height:var(--bar-height);border-bottom:1px solid var(--edge);
+ background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 33.333%}
+.hub-bars .hub-axis {margin-top:6px}
+.panel .hub-grid.hub-bars button.hub-cell {display:flex;justify-content:center;align-items:end;height:100%;background:none;border-radius:3px}
+.hub-bars .hub-cell i {display:block;pointer-events:none;min-height:2px;width:65%;max-width:34px;background:var(--blue);border-radius:3px 3px 0 0}
+.hub-bars .hub-cell[data-sample=missing] i {display:none}
+.hub-bars .hub-cell[data-sample=zero] i {min-height:5px;border:1px solid var(--sub);background:none}
+.hub-bars .hub-cell[data-sample=unpriced] i {min-height:9px;border:1px dashed var(--sub);background:var(--soft)}
+.hub-bars .hub-cell[data-sample=partial] i {min-height:5px;border-bottom:2px dotted var(--on-action)}
+.panel .hub-grid.hub-bars .hub-cell:is(:hover,[aria-selected=true]) {background:var(--wash);box-shadow:none}
+.panel .hub-grid.hub-bars .hub-cell[aria-selected=true] {box-shadow:inset 0 -2px var(--text)}
+.panel .hub-bars .hub-cell:focus-visible {outline:2px solid var(--text);outline-offset:0}
+.hub-usage[data-view=quarter] .hub-cell i {width:calc(100% - .5px);border-radius:1px 1px 0 0}
+.hub-usage:is([data-view=quarter],[data-view=hour]) .hub-hour {text-align:left}
+@container(max-width:355px) {
+ .hub-grid:not(.hub-bars) {--cell-gap:4px}
+ .hub-usage[data-view=dense] .hub-grid {--cell-gap:2px}
+ .hub-hour,.hub-day,.hub-series-label {font-size:11px}
+ .panel .hub-grid .hub-cell {font-size:12px}
+ .hub-ramp {gap:3px}
+ .hub-ramp i {width:9px;height:9px}
+}
 .hub-stripe {height:8px;border-radius:10px;margin:14px 0 10px}
 .panel .hub-model {width:100%;text-align:left;font-size:13px;padding:9px 6px;gap:9px}
 .hub-model i {width:9px;height:9px;border-radius:3px;flex:none}
@@ -160,7 +196,6 @@
  .hub-inner>.hub-tabs {order:4;flex:1 0 100%;justify-content:space-around}
  .hub-inner>.hub-tabs button {flex:auto}
  .panel[data-hub] :is(.hub-tabs,.categories) button {padding:4px 7px;font-size:12px}
- .hub-grid {gap:3px}
  .hub-time {width:100%}
  .panel[data-hub] .pt-search {width:100%;order:-1}
  .panel[data-hub] .categories {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;border-radius:14px;align-items:stretch}
@@ -176,9 +211,6 @@
  .hub-overview .hub-card .hub-copy {max-width:63%}
  .hub-block {padding:11px}
  .hub-model .hub-sub {display:none}
- .hub-grid {--axis:30px;gap:2px}
- .panel .hub-grid .hub-cell {border-radius:2px}
- .hub-hour,.hub-day {font-size:10px}
  .panel[data-hub] .hub-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:4px 0 13px}
  .panel[data-hub] select.hub-filter {width:100%;max-width:none}
  .panel[data-hub] .hub-custom {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
@@ -198,7 +230,6 @@
 }
 @media(max-height:440px){.panel[data-hub] .hub-head{position:static}}
 
-.panel[data-hub] .hub-legend {font-variant-numeric:tabular-nums}
 .pt-api-cost {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
  color:var(--sub);font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;padding-block:3px}
 .panel .pt-api-cost strong {font-size:14px;color:var(--text);font-weight:600}
@@ -289,21 +320,47 @@
 
 .hub-card .hub-coverage {color:var(--alert)}
 .hub-index {margin:0 0 8px}
-.hub-mix-tools {margin:12px 0 8px;gap:6px;min-width:0}
-.hub-mix-tools select {min-width:0;max-width:100%}
-.hub-mix {max-height:212px;overflow:auto;scrollbar-width:thin;font-variant-numeric:tabular-nums}
-.hub-mix-row {display:grid;align-items:center;grid-template-columns:minmax(60px,1.1fr) minmax(18px,2fr) minmax(42px,auto) 46px;gap:9px;min-height:30px;font-size:12px}
+/* Local readout and composition selectors never affect the top-level filters. */
+.hub-heat-detail {min-width:0;min-height:186px;border-left:1px solid var(--line);padding-left:var(--split);font-size:13px;overflow-wrap:anywhere}
+.hub-heat-detail>.hub-label {flex-wrap:nowrap;min-height:27px;gap:6px;font-size:13px}
+.panel[data-hub] .hub-heat-detail select.hub-filter {width:auto;field-sizing:content;max-width:100%;min-width:0;height:27px;
+ padding:2px 0;font-size:13px;font-weight:550;border:0;border-radius:4px}
+.panel[data-hub] .hub-heat-detail select.hub-filter:hover {background:var(--soft)}
+.panel .hub-heat-detail .hub-link {flex:none;padding:3px 0;white-space:nowrap;font-size:13px;background:transparent}
+.panel .hub-heat-detail .hub-link:hover {text-decoration:underline;background:none}
+.hub-preview,.hub-share,.hub-coverage {color:var(--sub);font-size:12px}
+.hub-reading {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-height:44px;padding-block:5px}
+.panel .hub-value {font-size:26px;line-height:1.3;font-weight:620;letter-spacing:-.5px}
+.hub-value small {font-size:13px;font-weight:400;color:var(--sub);letter-spacing:normal;margin-left:5px;white-space:nowrap}
+.hub-share {margin-left:auto}
+.hub-heat-detail .hub-mix-tools {border-top:1px solid var(--line);padding-top:7px;margin:5px 0 3px;color:var(--sub);font-size:12px}
+.panel[data-hub] .hub-mix-tools select.hub-filter {font-size:12px;font-weight:500}
+.hub-mix {display:grid;grid-template-columns:minmax(58px,1fr) minmax(20px,1.15fr) fit-content(34%) 42px;
+ column-gap:8px;max-height:156px;overflow:auto;scrollbar-width:thin;font-size:12px}
+.hub-mix-row {display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-height:26px;line-height:1.4}
 .hub-mix-row>span:first-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hub-mix-row strong,.hub-mix-row>span:last-child {text-align:right;font-size:12px}
 .hub-mix-row>span:last-child {color:var(--sub)}
-.hub-mix-track,.hub-parts-bar {height:7px;border-radius:4px;overflow:hidden;background:var(--soft)}
+.hub-mix-track,.hub-parts-bar {height:7px;border-radius:4px;overflow:hidden;background:var(--line)}
 .hub-mix-track i {display:block;height:100%;background:var(--blue);border-radius:inherit}
-.hub-parts {display:flex;flex-wrap:wrap;margin-top:10px;gap:7px 14px;color:var(--sub);font-size:12px}
-.hub-parts-bar {flex-basis:100%;display:flex}
+.hub-parts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px;gap:5px 10px;color:var(--sub);font-size:12px}
+.hub-parts-bar {grid-column:1/-1;display:flex}
 .hub-parts>span:before {content:"";display:inline-block;width:7px;height:7px;background:var(--part);margin-right:5px;border-radius:2px}
-.panel .hub-grid .hub-cell[data-sample=missing],.hub-mix-track[data-missing] {
-  background-image:repeating-linear-gradient(135deg,transparent 0 3px,var(--line) 3px 4px)
+@container(max-width:600px) {
+ .hub-heat-layout {grid-template-columns:minmax(0,1fr);gap:13px}
+ .hub-usage[data-view=calendar] .hub-plot {width:100%;max-width:534px;justify-self:center}
+ .hub-heat-detail {border-left:0;border-top:1px solid var(--line);padding:10px 0 0}
+ .panel[data-hub] .hub-usage .hub-tabs {flex:1 1 235px;max-width:320px}
+ .panel[data-hub] .hub-usage .hub-tabs button {flex:auto;padding-inline:min(1.8cqi,9px)}
 }
-.panel .hub-grid .hub-cell[data-sample=zero] {background:transparent;box-shadow:inset 0 0 0 1px var(--sub)}
-.panel .hub-grid .hub-cell[data-sample=unpriced] {background:var(--soft);border:1px dashed var(--sub)}
-.panel .hub-grid .hub-cell[data-sample=partial] {border-bottom:2px dotted var(--text)}
+@container(max-width:330px) {
+ .hub-range {column-gap:8px}
+ .hub-mix {column-gap:5px}
+ .hub-usage[data-view=daily] .hub-hour {font-size:clamp(10px,3.9cqi,11px);letter-spacing:-.2px}
+ .panel .hub-value {font-size:23px}
+ .panel[data-hub] .hub-usage .hub-tabs button {padding-inline:3px}
+}
+@media(forced-colors:active) {
+ .panel .hub-grid .hub-cell[aria-selected=true] {outline:2px solid Highlight;outline-offset:-2px}
+ .hub-bars .hub-cell i,.hub-mix-track i {background:CanvasText}
+}

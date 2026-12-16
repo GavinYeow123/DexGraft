@@ -33,7 +33,7 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 点输入框左侧的速度读数，查看本轮和会话累计运行时间。轮间空闲与子智能体独立耗时不计入。
 点模型选择器旁的账号额度环，再点「查看额度详情」。空间不足时也可以从侧栏进入。
 周额度和 5 小时额度都默认显示本周期。官方消耗分析在默认浏览器中打开，使用浏览器登录账号。
-概览可在热力图与每日构成之间切换。多账号共用目录时，本机数据与官方分析可能不同。
+在概览中选中日期可同时查看用量和构成。多账号共用目录时，本机数据与官方分析可能不同。
 展开右侧摘要的「子智能体」，可按组查看状态和用时。点击一行，名称与头像唯一匹配时打开原生详情。
 需要允许跨会话读取，并开启「包含子智能体」和「Token 与缓存」。可在「设置 → 功能」关闭实时状态。
 
@@ -137,7 +137,7 @@ between turns and separate subagent runtimes are excluded.
 Open the account quota ring beside the model picker and select View quota details.
 The sidebar also offers access. Weekly and five-hour charts open on this cycle.
 Official usage analytics opens in the default browser with its signed-in account.
-In Overview, switch between the heatmap and Daily breakdown. Device totals may
+In Overview, select a date to see usage and its breakdown. Device totals may
 differ from official analytics when several accounts share the same folder.
 Expand Subagents in the right summary to see status and elapsed time by group.
 Click a row to open native details for a unique name and avatar match.
