@@ -35,7 +35,7 @@ function createPrivacyUI(body) {
     missing:['找不到隐私设置文件。请检查 .runtime/privacy.json，或保存以下设置以恢复统计。','The privacy settings file is missing. Check .runtime/privacy.json or save these settings to resume statistics.'],
     port:['增强模式会开放本机调试端口。请仅在可信设备使用，完全退出客户端和托盘才能关闭端口。','Enhanced mode opens a local debugging port. Use a trusted device and quit the app and tray process completely to close the port.'],
     content:['分析上下文构成','Analyze context composition'],
-    contentInfo:['在内存中检查文本前缀与长度，估算各类上下文占比。','Inspect text prefixes and lengths in memory to estimate how context is used.'],
+    contentInfo:['在内存中分析文本构成，动态估速时统计可见回复的文字增量。','Inspect text in memory for context estimates and count visible reply growth for dynamic speed.'],
     history:['允许跨会话读取','Allow cross-session access'],
     historyInfo:['本机概览、子智能体、侧栏和额度历史可能遍历当前及归档日志，结果可能混合多个账号。','Device totals, subagents, sidebar hints and quota history may scan active and archived sessions across accounts.'],
     retention:['概览缓存','Overview cache'],

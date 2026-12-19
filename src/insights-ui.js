@@ -12,6 +12,95 @@ function parsePreferences(raw) {
   }
   return data;
 }
+// Only sample a growing assistant reply in the bound, running main turn.
+// Counts stay in the renderer. Neither text nor estimates enter usage history.
+function createVisibleSpeed() {
+  let timer,start,node,points=[],reading;
+  const eligible=()=>{
+    const t=value?.speed?.timing,now=Date.now();
+    return alive && active() && policy.content && prefs.speed && prefs.speedMode==='dynamic' &&
+      id && kind==='composer' && composerHasContent && editorNode?.isConnected &&
+      t?.status==='running' && t.startMs>0 && t.startMs<=now && now<t.liveUntilMs && now-lastBeat<=ttl && t.startMs;
+  };
+  function reply(){
+    const scope=conversationScope(editorNode);
+    const turns=scope.querySelectorAll('[data-turn-key],[data-turn-transcript]');
+    let turn;
+    for(let i=turns.length-1;i>=0;i--){
+      if(!turns[i].closest(excludedConversation) && visible(turns[i])){
+        turn=turns[i].closest('[data-turn-key]')||turns[i];break;
+      }
+    }
+    if(!turn)return;
+    const candidates=turn.querySelectorAll('[data-markdown-text-style="assistant-message"]');
+    for(let i=candidates.length-1;i>=0;i--){
+      const el=candidates[i];
+      if(!el.closest(excludedConversation+',button,[contenteditable],[data-completed-response-item],[data-user-message-bubble],[data-chatgpt-assistant-response]') &&
+        el.closest('[data-turn-transcript="live"],[data-local-conversation-final-assistant],[data-turn-response]') && visible(el))return el;
+    }
+  }
+  // Match the coarse character weights used in rollout.mjs. Bound work on
+  // large code blocks and never count client controls as generated text.
+  function weight(el){
+    const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    let units=0,n=0,chars=0;
+    for(let text;text=walk.nextNode();){
+      if(++n>2048)return;
+      if(text.parentElement.closest('button,svg,script,style,[hidden],[aria-hidden=true]'))continue;
+      if((chars+=text.length)>65536)return;
+      const chunk=text.data;
+      for(let i=0;i<chunk.length;i++){
+        const c=chunk.charCodeAt(i);
+        units+=c<128?1:c<0x2e80?2:4;
+      }
+    }
+    return units/4;
+  }
+  function reset(){
+    points=[];node=reading=null;
+  }
+  function sample(el,now){
+    const count=el && weight(el);
+    if(!count)return reset();
+    const last=points.at(-1);
+    if(node!==el || !last || now-last.at>1400 || count<last.count)reset();
+    else if(last.count===count)return;
+    node=el;
+    points.push({at:now,count});
+    while(points[0].at<now-3000)points.shift();
+    const ms=now-points[0].at,diff=count-points[0].count;
+    reading=points.length>=3 && ms>=700 && diff>=4 ? diff*1000/ms : null;
+  }
+  function tick(){
+    const previous=reading;
+    if(!eligible())stop();
+    else if(document.hidden || start!==value.speed.timing.startMs)reset();
+    else sample(reply(),performance.now());
+    if(previous!==reading){
+      drawSpeed();
+      scheduleLayout();
+    }
+  }
+  function stop(){
+    clearInterval(timer);
+    window.removeEventListener('visibilitychange',tick,true);
+    timer=start=null;
+    reset();
+  }
+  function sync(){
+    const next=eligible();
+    if(start!==next){
+      if(timer)stop();
+      if(next){
+        start=next;
+        timer=setInterval(tick,400);
+        window.addEventListener('visibilitychange',tick,true);
+      }
+    }
+    return reading;
+  }
+  return {sync,stop};
+}
 // One curve uses cumulative reports from the active turn. The other uses
 // completed, comparable turns. No positional joins against recentResponses.
 let speedGradient=0;
@@ -344,7 +433,7 @@ function speedSwitch(hero,changes,delta) {
 function showSpeedAge(){
   const live=speedButton.classList.contains('estimating');
   const s=10*Math.floor((Date.now()-Date.parse(value?.speed?.current?.at))/10000);
-  const stale=live && s>=90;
+  const stale=live && !speedButton.hasAttribute('data-sampling') && s>=90;
   speedButton.classList.toggle('stale',stale);
   const hint=speedPreview+(stale?'\n'+tr('等待新的用量上报，可能仍在思考或执行工具。'):'');
   if(speedButton.dataset.hint!==hint){
@@ -452,6 +541,9 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   speedDetails.replaceChildren();
   const hero=element(speedDetails,'div','pt-velocity');
   speedModes(hero);
+  const visibleRate=speedRow(hero,tr('可见输出估速'),'',visibleRateNote);
+  visibleRate.classList.add('pt-visible-rate');
+  visibleRate.hidden=true;
   if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost});
   else {
     speedClock(hero,speed?.timing);

@@ -630,7 +630,7 @@ if (options.choices.currency && Object.hasOwn(options.defaults,'currency') && Ob
 }
 option('context',tr('输入框上下文圆环'));
 if (modern) option('speed',canEstimate?tr('输出速度 · tok/s'):tr('上轮均速 · tok/s'));
-if (canEstimate) option('speedMode',tr('速度显示模式'),{dynamic:tr('本轮动态均速'),...(extra?{history:tr('同模型历史')}:{}),last:tr('仅上轮均速')});
+if (canEstimate) option('speedMode',tr('速度显示模式'),{dynamic:tr('动态估速'),...(extra?{history:tr('同模型历史')}:{}),last:tr('仅上轮均速')});
 if (canCompact) {
 	option('compaction',tr('上下文压缩分析'));
 	option('compactAlert',tr('上下文占用提醒'));
@@ -928,6 +928,7 @@ function dispose() {
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.removeEventListener(type,sideEvent,true);
 	clearTimeout(timer);
 	clearInterval(lease);
+	visibleSpeed?.stop();
 	stopClock();
 	clearSide();
 	center?.dispose();
@@ -1107,6 +1108,8 @@ function currentLines(p) {
 		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
 		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
+const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
+const visibleRateNote=tr('按近 3 秒可见回复的文字增量估算，不含隐藏推理和工具。');
 let speedKey,speedPreview='';
 function drawSpeed() {
 	const speed=active() && prefs.speed ? value?.speed : null;
@@ -1116,13 +1119,21 @@ function drawSpeed() {
 	const live=!historical && canEstimate && prefs.speedMode!=='last' && speed?.current;
 	const main=historical?h:live||last;
 	const fallback=prefs.speedMode==='history' && !historical;
-	const caption=main?rate(main.rate)+' tok/s':'—';
+	const estimate=visibleSpeed?.sync();
+	const shown=estimate||main?.rate;
+	const caption=shown?rate(shown)+' tok/s':'—';
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
 	const lines=historical?[title+' '+caption,h.model+' · '+fmt(h.count)+tr(' 个样本'),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
-	speedButton.classList.toggle('estimating',!!live);
-	speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
+	speedButton.classList.toggle('estimating',!!(estimate||live));
+	speedButton.toggleAttribute('data-sampling',!!estimate);
+	if(shown>0)gauge.style.setProperty('--pt-needle',(Math.max(-200,Math.min(20,-90+55*Math.log2(shown/50))))+'deg');
+	else gauge.style.removeProperty('--pt-needle');
+	if(estimate){
+		lines.unshift(tr('可见输出估速')+' '+caption,visibleRateNote);
+		speedPreview=lines.slice(0,3).join('\n');
+	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
@@ -1139,6 +1150,13 @@ function drawSpeed() {
 		return;
 	}
 	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed});
+	const sample=speedDetails.querySelector('.pt-visible-rate');
+	if(sample){
+		sample.hidden=!estimate;
+		if(estimate)sample.lastChild.textContent=caption;
+		const empty=speedDetails.querySelector('.pt-empty');
+		if(empty)empty.hidden=!!estimate;
+	}
 
 }
 function draw() {

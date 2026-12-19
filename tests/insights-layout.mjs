@@ -73,6 +73,44 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await page(q('.pt-clock .pt-kv-row:nth-child(2)')+'.title'),/含本轮/);
   assert.match(await content(),/平均首 Token 延迟[\s\S]*6.6 秒/);
   assert.match(await content(),/工具用时[\s\S]*15 秒/);
+  // Grow only rendered text. No token_usage_record or completed turn is sent.
+  const sampling=()=>page(q('#pt-speed')+'.hasAttribute("data-sampling")');
+  await page(`(()=>{
+    const note=document.querySelector('#pt-layout .note');
+    const add=(parent,key,value='')=>{
+      const el=document.createElement('div');el.setAttribute('data-'+key,value);parent.append(el);return el;
+    };
+    const turn=add(note,'turn-transcript','live');
+    turn.style.cssText='height:14px;overflow:hidden';
+    const fake=add(add(turn,'work-side-chat'),'markdown-text-style','assistant-message');
+    const user=add(turn,'user-message-bubble');
+    const reply=add(turn,'markdown-text-style','assistant-message');
+    const control=document.createElement('button');
+    reply.append(control);
+    globalThis.streamTest={turn,reply,control,user,fake};
+    streamTest.timer=setInterval(()=>{
+      for(const node of [fake,control,user])node.append('IGNORE_THIS_TEXT');
+    },100);
+  })()`);
+  await delay(1650);
+  assert.equal(await sampling(),false);
+  await page(`streamTest.timer2=setInterval(()=>streamTest.reply.append("生成文字"),100)`);
+  for(let n=0;n<35 && !await sampling();n++)await delay(100);
+  assert(await sampling(),'composer samples a continuous visible reply before the first usage report');
+  const slower=parseFloat(await label());
+  assert(slower>=10 && slower<90,slower);
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/可见输出估速[\s\S]*近 3 秒/);
+  assert.match(await content(),/可见输出估速[\s\S]*tok\/s/);
+  assert.doesNotMatch(await content(),/等待速度数据|生成文字|IGNORE_THIS_TEXT/);
+  await page('clearInterval(streamTest.timer2);streamTest.timer2=setInterval(()=>streamTest.reply.append("生成文字".repeat(6)),100)');
+  for(let n=0;n<25 && !(parseFloat(await label())>slower*1.5);n++)await delay(100);
+  assert(parseFloat(await label())>slower*1.5);
+  await page('clearInterval(streamTest.timer2)');
+  await delay(2000);
+  assert.equal(await sampling(),false);
+  assert.equal(await label(),'—');
+  await page('clearInterval(streamTest.timer);streamTest.turn.remove();delete globalThis.streamTest');
+  ok('dynamic speed follows only visible assistant deltas, ignores controls and side chats, and expires during a pause');
   const held=await page(`globalThis.heldClock=${q('.pt-clock strong')},heldClock.textContent`);
   await delay(1200);
   assert.notEqual(await page('heldClock.textContent'),held);
