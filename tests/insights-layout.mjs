@@ -156,6 +156,42 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await content(),/已记录[\s\S]*44 分 58 秒/);
   await push({speed:{},timing:{...timing,status:'failed',turnMs:15200,failed:1,partial:true}});
   assert.match(await content(),/失败[\s\S]*15 秒/);
+  const closed={...timing,status:'completed',firstTokenMs:2400,turnMs:48200,turnToolMs:31000,toolMs:150000};
+  const breakdown=(patch={},r={})=>push({speed:{latest:{...latest,reasoning:392,...r}},timing:{...closed,...patch}});
+  await breakdown();
+  assert.match(await content(),/上轮推理 78\.4%[\s\S]*392 \/ 500/);
+  assert.deepEqual(await page(`[...${q('.pt-time-breakdown')}.children].map(b=>b.title.split('\\n')[0])`),
+    ['首 Token · 2,400 毫秒 · 5%','工具 · 31,000 毫秒 · 64.3%','其余 · 14,800 毫秒 · 30.7%']);
+  assert.equal(await page(q('.pt-reasoning-bar')+'.offsetHeight'),6);
+  for (const width of [320,302,276]) {
+    const shape=await page(`(()=>{
+      const box=${q('.panel')};
+      box.style.maxWidth='${width}px';
+      const nodes=[...box.querySelectorAll('.pt-time-parts *, .pt-reasoning-share *')];
+      return [box.offsetWidth,box.scrollWidth-box.clientWidth,nodes.every(el=>!el.textContent ||
+        parseFloat(getComputedStyle(el).fontSize)>=12 && el.scrollWidth-el.clientWidth<=1)];
+    })()`);
+    assert(shape[0]<=width && shape[1]<=1 && shape[2],JSON.stringify(shape));
+  }
+  await breakdown({turnToolMs:47000});
+  assert.equal(await page(q('.pt-time-breakdown')),null);
+  assert.match(await content(),/上轮首 Token 延迟[\s\S]*上轮工具执行[\s\S]*含并行重叠/);
+  await breakdown({turnOverlap:true},{reasoning:null});
+  assert.equal(await page(q('.pt-time-breakdown,.pt-reasoning-bar')),null);
+  await breakdown({turnToolMs:null,firstTokenMs:null},{output:0,reasoning:0});
+  assert.equal(await page(q('.pt-time-breakdown,.pt-reasoning-bar')),null);
+  await breakdown({turnToolMs:null},{reasoning:0});
+  assert.equal(await page(q('.pt-time-breakdown')+'.childElementCount'),2);
+  assert.equal(await page(q('.pt-reasoning-bar span')+'.style.width'),'0%');
+  assert.doesNotMatch(await page(q('.pt-time-legend')+'.textContent'),/工具/);
+  await breakdown({firstTokenMs:null});
+  assert.equal(await page(q('.pt-time-breakdown')+'.childElementCount'),2);
+  assert.doesNotMatch(await page(q('.pt-time-legend')+'.textContent'),/首 Token/);
+  for (const status of ['running','interrupted','failed','unknown']) {
+    await breakdown({status});
+    assert.equal(await page(q('.pt-time-breakdown')),null);
+  }
+  ok('turn breakdown excludes cumulative time and overlaps, with reliable reasoning shares and no overflow through 276px');
   await push();
   const demo={...s.speed.current,at:new Date().toISOString(),output:6106,durationMs:192000,rate:6106/192,toolCalls:2};
   await push({...s,speed:{...s.speed,current:demo,points:[demo]},timing:{...timing,startMs:Date.now()-192000,averageFirstTokenMs:6600,

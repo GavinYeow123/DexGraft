@@ -91,7 +91,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
     ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),35);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),36);
   assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
   assert(await visible('[name=quotaHistory]'));
   assert(await visible('[name=includeAgents]'));
@@ -99,6 +99,17 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(await visible('[name=agentLive]'));
   assert.equal((await status()).settings.agentLive,true);
   const initialEpoch=(await status()).epoch;
+  assert.equal((await status()).settings.hotkeys,false);
+  assert(await visible('[name=hotkeys]'));
+  assert.match(await text('#pt-help-hotkeys'),/Alt\+Shift\+G.*Alt\+Shift\+Q.*Alt\+Shift\+C.*Alt\+Shift\+S/);
+  await toggle('hotkeys');
+  assert.equal((await status()).settings.hotkeys,true);
+  assert.equal((await status()).epoch,initialEpoch);
+  await module('config');
+  await restoreModule('hotkeys');
+  assert.equal((await status()).settings.hotkeys,false);
+  assert.equal((await status()).epoch,initialEpoch);
+  await module('common');
   await toggle('agentLive');
   assert.equal((await status()).settings.agentLive,false);
   assert.equal((await status()).epoch,initialEpoch);
@@ -159,7 +170,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('eight settings groups, 35 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');

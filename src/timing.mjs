@@ -94,13 +94,14 @@ export class TurnTiming {
     this.cached=null;
     const t=this.touch(p.turn_id);
     if (!t || typeof id!=='string' || !id || id.length>512) {
-      this.toolGap=true;
+      if (t) t.toolGap=true;
+      else this.toolGap=true;
       return;
     }
     const key=createHash('sha256').update(id).digest('base64url');
     const tools=t.tools??=new Map();
     if (!tools.has(key)) {
-      if (this.toolSize>=65536) { this.toolGap=true; return; }
+      if (this.toolSize>=65536) { t.toolGap=true; return; }
       tools.set(key,{type});
       this.toolSize++;
     }
@@ -148,6 +149,7 @@ export class TurnTiming {
     for (const id of ids) {
       const t=this.rows.get(id)??{};
       const official=this.history?.get(id);
+      if (t.toolGap) partialTools=true;
       if (!t.stateConflict && t.status==='interrupted') interrupted++;
       if (!t.stateConflict && t.status==='failed') failed++;
       if (t===live && !t.status) {
@@ -159,7 +161,8 @@ export class TurnTiming {
       const first=t.first;
       const firstTokenMs=range && !t.firstConflict && first!=null && first<=range[1]-range[0]?first:null;
       const at=t.end??t.last??official?.end;
-      if (at!=null && (!latest || at>=latest.at)) {
+      const newest=at!=null && (!latest || at>=latest.at);
+      if (newest) {
         const status=t.stateConflict?'unknown':t.status??(range?'completed':'unknown');
         latest={at,status,turnMs:range?range[1]-range[0]:null,firstTokenMs};
       }
@@ -169,10 +172,23 @@ export class TurnTiming {
       const entries=t.tools?.size??0;
       toolCalls+=Math.max(entries,t.calls??0);
       if (t.calls==null || entries!==t.calls) partialTools=true;
+      const offset=tools.length;
       if (entries) for (const item of t.tools.values()) {
         const a=Math.max(range[0],item.start), b=Math.min(range[1],item.end);
         if (!item.conflict && a<b) tools.push([a,b]);
       }
+      // Keep this turn independent of gaps or concurrent calls in other turns.
+      // A matched count alone is insufficient if an endpoint is missing.
+      if (newest && latest.status==='completed' && !t.uncertain && !t.toolGap && !this.toolGap &&
+          entries && entries===t.calls && tools.length-offset===entries) {
+        latest.tools={offset,entries,start:range[0]};
+      }
+    }
+    if (!live && latest?.tools) {
+      const {offset,entries,start}=latest.tools;
+      const local=tools.slice(offset,offset+entries);
+      latest.turnToolMs=union(local);
+      latest.turnOverlap=latest.firstTokenMs!=null && local.some(([a])=>a<start+latest.firstTokenMs);
     }
     const closedMs=ranges.length?union(ranges):null;
     const partial=!!this.partial || conflict || ranges.length+(running?1:0)<ids.size;
@@ -181,6 +197,7 @@ export class TurnTiming {
       status:running?'running':live?'unknown':latest?.status??'unknown',
       startMs,liveUntilMs:running?live.last+freshness:null,
       turnMs:live?null:latest?.turnMs??null,
+      turnToolMs:live?null:latest?.turnToolMs??null,turnOverlap:!live && !!latest?.turnOverlap,
       totalMs:running && closedMs!=null?union(ranges,startMs):closedMs,closedMs,
       valid:ranges.length,turns:ids.size,partial,interrupted,failed,
       firstTokenMs:live?null:latest?.firstTokenMs??null,

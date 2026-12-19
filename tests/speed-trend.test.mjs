@@ -432,6 +432,34 @@ test('tool clocks require explicitly matched item timestamps, trim to turn and m
   assert.equal(onlyCounts.view().speed.latest,null);
 });
 
+test('completed turn tool time is local, merged and withheld on gaps, failure or a new turn',async()=>{
+  const item=(n,t,key,begins)=>event(n,t,begins?'item_started':'item_completed',{
+    thread_id:id,item:{id:key,type:'CommandExecution'},[begins?'started_at_ms':'completed_at_ms']:ms(n)});
+  const calls=(n,t,key)=>[tool(n,t,key),item(n,t,key,true),item(n+4,t,key,false)];
+  const log=make(start(0,'a'),...calls(1,'a','one'),finish(6,'a',6000),
+    start(7,'b'),...calls(8,'b','two'),...calls(9,'b','three'),finish(14,'b',7000));
+  const read=()=>log.view().timing;
+  assert.deepEqual([read().toolMs,read().turnToolMs,read().turnOverlap],[9000,5000,false]);
+  assert.equal((await render(log.view())).timing.turnToolMs,5000);
+  assert.equal(await render(log.view(),{speed:false}),undefined);
+  log.ingest(item(3,'a','',true));
+  assert.equal(read().turnToolMs,5000,'malformed item in an older turn');
+  log.ingest(item(12,'b','three',false));
+  assert.equal(read().turnToolMs,null,'conflicting endpoint');
+  log.ingest(start(15,'c'));
+  assert.equal(read().turnToolMs,null);
+  for (const row of [...calls(16,'c','four'),finish(22,'c',7000,2000)]) log.ingest(row);
+  assert.deepEqual([read().turnToolMs,read().turnOverlap,read().partialTools],[4000,true,true]);
+  for (const rows of [
+    [...calls(1,'t','ok'),item(6,'t','',true),finish(8,'t',8000)],
+    [tool(1,'t','only'),item(1,'t','only',true),finish(8,'t',8000)],
+    [...calls(1,'t','ok'),tool(6,'t','missing'),finish(8,'t',8000)],
+    [...calls(1,'t','ok'),event(8,'t','turn_aborted')],
+    [...calls(1,'t','ok'),event(8,'t','error')],
+    [finish(8,'t',8000)]
+  ]) assert.equal(make(start(0,'t'),...rows).view().timing.turnToolMs,null);
+});
+
 test('history and trend use the same effort and weighted turn clock, identifying fallback when sparse',()=>{
   const log=make();
   for(const [n,effort,output,span] of [[0,'low',2000,1],[5,'high',100,2],[10,'high',200,3]]) {

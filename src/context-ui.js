@@ -1,6 +1,6 @@
 // Segment widths use the window capacity. Ranked shares use occupied tokens.
 // Cache reuse has its own denominator (input in the selected scope).
-function createContextUI(pop) {
+function createContextUI(pop,icon) {
   const head=element(pop,'div','pt-pop-head');
   const title=element(head,'span','pt-pop-title',tr('上下文窗口'));
   const badge=element(head,'button','ctx-estimate','ⓘ');
@@ -38,24 +38,40 @@ function createContextUI(pop) {
   bar.setAttribute('role','img');
   const action=element(viz,'div','pt-ctx-action');
   const warning=element(action,'strong');
-  const copy=element(action,'button','pt-copy-compact',tr('复制 /compact'));
-  copy.title=tr('只复制命令，不会发送或替换草稿。');
-  const result=element(action,'span');
-  result.setAttribute('role','status');
-  let attempt=0;
+  const copy=element(action,'button','pt-copy-compact');
+  const quiet=element(pop,'button','pt-copy-compact-quiet');
+  const commandLabel=tr('复制 /compact');
+  let attempt=0, resetTimer=0, copying=false, feedback;
   function resetCopy(){
     attempt++;
-    result.textContent=warning.textContent='';
+    clearTimeout(resetTimer);
+    if (!feedback) return;
+    delete feedback.dataset.copied;
+    feedback.lastChild.textContent=commandLabel;
+    feedback=null;
   }
-  copy.onclick=async e=>{
-    if(!e.isTrusted || !alive || !id || !active() || kind!=='composer' || document.hidden ||
-       !panel.matches(':popover-open') || !copy.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
-    const ticket=++attempt, binding=epoch;
-    let message;
-    try{await navigator.clipboard.writeText('/compact');message=tr('已复制');}
-    catch{message=tr('无法访问剪贴板');}
-    if(alive && ticket===attempt && binding===epoch && !action.hidden)result.textContent=message;
-  };
+  for (const button of [copy,quiet]) {
+    button.title=tr('只复制命令，不会发送或替换草稿。');
+    icon(button,'copy').classList.add('pt-command-copy');
+    icon(button,'check',true).classList.add('pt-command-check');
+    element(button,'span',null,commandLabel).setAttribute('role','status');
+    button.onclick=async e=>{
+      if(!e.isTrusted || copying || !alive || !id || !active() || kind!=='composer' || document.hidden ||
+         !value?.paired || !prefs.context || !value.context || !panel.matches(':popover-open') ||
+         !button.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
+      resetCopy();
+      const ticket=attempt, binding=epoch;
+      copying=true;
+      let copied=false;
+      try { await navigator.clipboard.writeText('/compact'); copied=true; }
+      catch {} finally { copying=false; }
+      if (!alive || ticket!==attempt || binding!==epoch || !button.checkVisibility()) return;
+      feedback=button;
+      if (copied) button.dataset.copied='true';
+      button.lastChild.textContent=copied?tr('已复制'):tr('无法访问剪贴板');
+      resetTimer=setTimeout(resetCopy,1800);
+    };
+  }
   const rows=element(viz,'div','pt-ctx-rows');
   rows.setAttribute('role','group');
   rows.setAttribute('aria-label',tr('占用构成'));
@@ -207,7 +223,8 @@ function createContextUI(pop) {
       el.removeAttribute('title');
       el.textContent='';
     }
-    badge.hidden=action.hidden=spare.hidden=delta.hidden=true;
+    warning.textContent='';
+    badge.hidden=action.hidden=quiet.hidden=spare.hidden=delta.hidden=true;
   }
   function renderParts(ctx) {
     const used=ctx.tokens, cap=ctx.capacity, percent=occupancy(ctx), rest=Math.max(0,cap-used);
@@ -227,9 +244,11 @@ function createContextUI(pop) {
     remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest)+' ('+pct(rest,cap)+')';
     remaining.title=cap>0?tokenCount(rest):'';
     hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
-    action.hidden=!high || !value.paired;
-    if (action.hidden) resetCopy();
-    else {
+    const alert=high && value.paired, secondary=!high && value.paired;
+    if (action.hidden===!!alert || quiet.hidden===!!secondary) resetCopy();
+    action.hidden=!alert;
+    quiet.hidden=!secondary;
+    if (!action.hidden) {
       const top=parts[0];
       const condition=percent>100?tr('已超窗口上限'):percent>=Number(prefs.critical)?tr('上下文即将满载'):tr('空间偏紧');
       warning.textContent=condition+(top?' · '+top.name+' '+pct(top.n,used):'');
@@ -332,7 +351,6 @@ function createContextUI(pop) {
     }
     const frame=scope(), u=value[frame], hit=hitRate(u);
     for (const [key,b] of modeButtons) {
-      b.hidden=key==='turn' && prefs.scope!=='turn';
       b.disabled=!value[key] && frame!==key;
       b.setAttribute('aria-pressed',String(frame===key));
     }
@@ -546,5 +564,5 @@ function createContextUI(pop) {
     if (badge.hidden) {help.hidden=true;badge.setAttribute('aria-expanded','false');}
     renderCache(usage && freshUsage,!action.hidden);
   }
-  return {render,clear,scope,preview,openAgents};
+  return {render,clear,scope,preview,openAgents,quiet,resetCopy};
 }

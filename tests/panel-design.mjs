@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {delay} from '../src/bridge.mjs';
 import {sampleLog} from './insights-layout.mjs';
 
 // Only the synthetic layout fixture in the browser suite's verified test process.
@@ -15,7 +16,7 @@ function panelState(root,button,section) {
   const visible=sel=>!!root.querySelector(sel)?.checkVisibility({visibilityProperty:true});
   const nav=button?root.querySelector(button)?.parentElement:null;
   const captions=box.querySelectorAll('.hint,.pt-small,.mc-note,.compaction-explanation,'+
-    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state,.pt-option-group-title,.dg-word-counter,.dg-limits label,.dg-limit-presets button,.dg-limit-values,.dg-limit-conversion');
+    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state,.pt-option-group-title,.dg-word-counter,.dg-limits label,.dg-limit-presets button,.dg-limit-values,.dg-limit-conversion,.pt-control-help,.pt-ctx-foot button,.pt-time-parts *,.pt-reasoning-share *');
   const tiny=[...captions].filter(el=>el.checkVisibility() && el.textContent && parseFloat(getComputedStyle(el).fontSize)<12);
   return {
     show:(button?visible(button):true) && visible(section),
@@ -441,7 +442,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         assert(await visible('.pt-module-title'));
         if(module==='common') {
           assert.deepEqual(await groups(),[
-            ['总开关','enabled'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],
             ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
           ]);
           assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));
@@ -491,6 +492,84 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await page(app+'.style.removeProperty("--rail")');
     await page(side+'.style.removeProperty("visibility")');
     await resize(1180,900);
+    const shortcut=async(letter,modifiers=9,repeat=false)=>{
+      for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{
+        type,key:letter,code:'Key'+letter,modifiers,windowsVirtualKeyCode:letter.charCodeAt(0),autoRepeat:repeat
+      });
+    };
+    const rail='document.querySelector("[data-pt-rail-entry]")';
+    const focusModel=()=>page(well+'.querySelector(".model").focus()');
+    const closed=async()=>assert(!(await widget.pulse()).panelOpen);
+    const hot={...settings,hotkeys:true};
+    for (const [prefs,reviewed] of [[settings,true],[hot,false],[{...hot,localStats:false,context:false,speed:false,quota:false},true]]) {
+      widget.config={...saved,privacy:{...saved.privacy,reviewed},settings:prefs};
+      await widget.mount();
+      await focusModel();
+      for (const letter of 'GCQS') {await shortcut(letter);await closed();}
+      assert.equal(await page(q('.entry')+'.title'),'');
+      assert.doesNotMatch(await page(rail+'.title'),/Alt\+Shift/);
+      assert(await widget.remove());
+    }
+    widget.config={...saved,settings:hot};
+    await widget.mount();
+    const hotStatus=await widget.pulse();
+    assert(await widget.update(id,main,hot,hotStatus.epoch));
+    assert.match(await page(rail+'.title'),/Alt\+Shift\+G[\s\S]*Alt\+Shift\+Q/);
+    for (const [selector,letter] of [['.entry','C'],['#pt-speed','S']]) {
+      assert((await page(q(selector)+'.title')).endsWith('Alt+Shift+'+letter));
+      await focusModel();
+      await shortcut(letter);
+      assert(await visible(letter==='C'?'.pt-ctx-main':'.pt-velocity'));
+      assert(await isFocused('.panel'));
+      await shortcut(letter);
+      await closed();
+      assert(await isFocused(selector));
+    }
+    await shortcut('G');
+    assert(await visible('.hub-overview'));
+    await shortcut('Q');
+    assert(await visible('.hub-quota[aria-pressed=true]'));
+    await shortcut('G');
+    assert(await visible('.hub-overview'));
+    await shortcut('G');
+    await closed();
+    assert(await page('document.activeElement==='+rail));
+    await shortcut('C');
+    await shortcut('S');
+    assert(await visible('.pt-velocity'));
+    await key('Escape',27);
+    assert(await isFocused('#pt-speed'));
+    assert(await page(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'G',altKey:true,shiftKey:true,cancelable:true}))`));
+    for (const mods of [1,8,11,13]) {await shortcut('G',mods);await closed();}
+    await shortcut('G',9,true);
+    await closed();
+    await page(well+'.querySelector("[contenteditable]").focus()');
+    await shortcut('G');
+    await closed();
+    assert(await page('document.activeElement.isContentEditable'));
+    for (const tag of ['input','textarea','select','div']) {
+      await page(`(()=>{
+        const n=document.createElement('${tag}');
+        n.id='pt-test-control';
+        if (n.tagName==='DIV') {n.setAttribute('role','dialog');n.setAttribute('aria-modal','true');n.tabIndex=0;}
+        document.body.append(n);n.focus();
+      })()`);
+      await shortcut('G');
+      await closed();
+      assert(await page('document.activeElement.id==="pt-test-control"'));
+      await page('document.getElementById("pt-test-control").remove()');
+    }
+    const note=app+'.querySelector(".note")';
+    await page(note+'.removeAttribute("data-turn-key")');
+    await focusModel();
+    for (const letter of 'CS') {await shortcut(letter);await closed();}
+    await page(note+'.setAttribute("data-turn-key","example")');
+    await page(well+'.setAttribute("data-chatgpt-composer","")');
+    await widget.pulse();
+    for (const letter of 'GCQS') {await shortcut(letter);await closed();}
+    await page(well+'.removeAttribute("data-chatgpt-composer")');
+    assert(await widget.remove());
+    ok('trusted page shortcuts toggle and restore focus, respecting opt-in, consent, features, editors, dialogs and page boundaries');
     const sample={...main,model:'demo-only',thread:{...main.thread,hitPct:72,cached:148320,nonCached:57680},
       last:{...main.last,hitPct:0,cached:0,nonCached:41200},turn:{...main.turn,hitPct:null,cached:null,nonCached:null},
       recentResponses:[{total:18},{total:172},{total:0}]};
@@ -512,12 +591,19 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
       assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
-      assert.equal(await visible('.ctx-switch [data-scope=turn]'),scope==='turn');
+      assert(await visible('.ctx-switch [data-scope=turn]'));
       if (scope==='turn') assert(!await visible('.pt-api-cost'),'missing turn estimate must not use a different scope');
       if (scope==='all') {
         assert.match(await page(q('.pt-api-cost')+'.textContent'),/本次.*\$0\.12/);
         assert.equal(await page(q('.pt-sc-hit')+'.style.width'),'0%');
       }
+      await click('.ctx-switch [data-scope=turn]');
+      assert(await selected('turn'));
+      assert.deepEqual(await amounts(),['42%','8.40万','—']);
+      assert(!await visible('.pt-api-cost'));
+      quoted.pricing.contextCosts.turn={cost:{count:2,priced:2,usd:.75}};
+      assert(await widget.update(id,quoted,config,p.epoch));
+      assert.match(await page(q('.pt-api-cost')+'.textContent'),/本轮.*\$0\.75/);
       const {nodes}=await conn.send('Accessibility.getFullAXTree');
       assert(!nodes.some(n=>n.role.value==='table' && n.name?.value==='Token 用量'));
       assert(nodes.some(n=>n.role.value==='group' && n.name?.value==='用量范围'));
@@ -653,11 +739,36 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     })()`));
     try {
       await page(editor+'.textContent="保留我的草稿"');
+      const secondary='.pt-ctx-foot .pt-copy-compact-quiet';
+      assert(!await visible(secondary));
+      assert(await update({context:main.context}));
+      assert(await visible(secondary+' svg'));
+      assert(await visible(secondary+' .pt-command-copy') && !await visible(secondary+' .pt-command-check'));
+      assert.match(await page(q(secondary)+'.title'),/不会发送或替换草稿/);
+      await page(q(secondary)+'.click()');
+      assert.equal(await widget.evaluate('ptCopy.length'),0);
+      await widget.evaluate(`(()=>{globalThis.restoreWrite=navigator.clipboard.writeText;
+        navigator.clipboard.writeText=text=>new Promise(resolve=>{ptCopy.push(text);globalThis.finishCopy=resolve})})()`);
+      await click(secondary);
+      await click(secondary);
+      assert.deepEqual(await widget.evaluate('ptCopy'),['/compact']);
+      await widget.evaluate('finishCopy(),navigator.clipboard.writeText=restoreWrite,ptCopy=[],delete globalThis.finishCopy,delete globalThis.restoreWrite');
+      assert(await visible(secondary+'[data-copied=true]'));
+      assert(await visible(secondary+' .pt-command-check') && !await visible(secondary+' .pt-command-copy'));
+      assert.equal(await page(q(secondary)+'.innerText'),'已复制');
+      await delay(1900);
+      assert.equal(await page(q(secondary)+'.innerText'),'复制 /compact');
+      assert(!await visible(secondary+'[data-copied]'));
+      assert(await update({context:high}));
       await page(q('.pt-copy-compact')+'.click()');
       assert.equal(await widget.evaluate('ptCopy.length'),0);
       await click('.pt-copy-compact');
       assert.deepEqual(await widget.evaluate('ptCopy'),['/compact']);
       assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'已复制');
+      assert(await visible('.pt-copy-compact[data-copied=true]'));
+      await delay(1900);
+      assert.equal(await page(q('.pt-copy-compact')+'.innerText'),'复制 /compact');
+      assert(!await visible('.pt-copy-compact[data-copied]'));
       await click('.pt-copy-compact');
       assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'无法访问剪贴板');
       assert.equal(await page(editor+'.textContent'),'保留我的草稿');
@@ -669,6 +780,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(!await visible('.pt-cache-badge'));
     assert(await update({paired:false,context:high,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000}}));
     assert(!await visible('.pt-ctx-action') && await visible('.pt-cache-badge'));
+    assert(!await visible('.pt-copy-compact-quiet'));
     assert.doesNotMatch(await badgeText(),/对话消息/);
     assert(await update({context:{...high,capacity:40000,percent:105}}));
     assert(await visible('.pt-ctx-hero[data-level=critical]'));

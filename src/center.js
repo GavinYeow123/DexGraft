@@ -160,9 +160,17 @@ function createCenter() {
   for (const [key,name] of Object.entries(names))
     pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
   const detail=pages.get('stats');
+  function railHints() {
+    return !prefs.hotkeys || !active()?'':[
+      prefs.localStats?'\n'+names.home+' · Alt+Shift+G':'',
+      prefs.quota?'\n'+names.quota+' · Alt+Shift+Q':''
+    ].join('');
+  }
+  let lastHints='';
   function badge(show) {
     hasRelease=!!show;
-    rail.badge?.(show);
+    lastHints=railHints();
+    rail.badge?.(show,lastHints);
     pages.get('settings').classList.toggle('pt-has-release',show);
   }
   const refresh=btn(inner,'hub-circle hub-refresh',tr('重新读取概览'),()=>load(false,true,true),'refresh');
@@ -308,6 +316,7 @@ function createCenter() {
   function render() {
     if(!active() || !prefs.localStats || lastDevice && !preview()) lastDevice=undefined;
     renderEstimate();
+    if (lastHints!==railHints()) badge(hasRelease);
     host.dataset.tone=prefs.indicatorTone;
     host.dataset.density=prefs.density;
     host.dataset.accent=prefs.accentTheme;
@@ -1147,6 +1156,11 @@ function createCenter() {
     },
     notify:()=>wake?.(true),
     forget,paused,currency,icon,openModelCache,indexRequest,
+    shortcut(next){
+      if (page==='home' && next==='home') return close();
+      if (opened()) origin='rail';
+      open(next,true);
+    },
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,
     dispose(){exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};

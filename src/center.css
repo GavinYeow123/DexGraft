@@ -328,6 +328,16 @@
 
 .pt-clock {margin:7px 0 9px;padding:6px 10px;border-radius:10px;background:var(--soft);font-variant-numeric:tabular-nums}
 .pt-clock:empty {display:none}
+.pt-time-parts {margin-top:5px;padding-top:7px;border-top:1px solid var(--line)}
+.pt-time-parts,.pt-reasoning-share {font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pt-time-parts strong,.pt-reasoning-label strong {font-weight:550;color:var(--text)}
+.pt-time-breakdown,.pt-reasoning-bar {display:flex;height:6px;overflow:hidden;border-radius:8px;margin:5px 0}
+.pt-time-legend,.pt-reasoning-label {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 7px;color:var(--sub)}
+.pt-time-legend span::before {content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dot);margin-right:4px}
+.pt-time-overlap {color:var(--alert)}
+.pt-reasoning-share {margin:8px 0 12px}
+.pt-reasoning-bar {background:var(--data-output)}
+.pt-reasoning-bar span {background:var(--data-reasoning)}
 .pt-clock .pt-kv-row {font-size:12px;gap:4px;flex-wrap:wrap}
 .pt-clock .pt-kv-row strong {margin-left:auto}
 .pt-clock.running .pt-kv-row:first-child strong {color:var(--ok)}

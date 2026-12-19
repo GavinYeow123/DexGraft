@@ -153,6 +153,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('speed details',/First token|full turn/i);
     await resize(390,1.25);
     await check('narrow speed',/estimate/i);
+    await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400}},
+      timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
+    await check('narrow timing and reasoning',/Last turn breakdown[\s\S]*Reasoning 25\.0%/);
 
     await resize(1100);
     await click('.entry');

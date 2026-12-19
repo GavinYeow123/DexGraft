@@ -273,7 +273,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
-		[tr('总开关'),['enabled']],
+		[tr('总开关'),['enabled','hotkeys']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
 		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar']]
@@ -300,7 +300,7 @@ const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode',
 	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState',agentLive:'agentLive',
+	sidebar:'sidebar sidebarModel sidebarState',agentLive:'agentLive',hotkeys:'hotkeys',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
@@ -654,6 +654,7 @@ function option(name,title,choices) {
 	};
 }
 option('enabled',tr('启用统计'));
+if ('hotkeys' in options.defaults) option('hotkeys',tr('页面内快捷键'));
 const syncWords=canThink?thinkingOptions():null;
 if (options.choices.accentTheme)
 	option('accentTheme',tr('强调色'),{blue:tr('经典蓝'),violet:tr('DexGraft 靛紫')});
@@ -732,7 +733,7 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive');
+const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys');
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
@@ -892,8 +893,34 @@ function cycleDialogFocus(e) {
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();
 	if (!stops.length) panel.focus({preventScroll:true});
 }
+function pageShortcut(e) {
+	if (!e.isTrusted || !prefs.hotkeys || !active() || !alive || !center || options.blocked ||
+		document.hidden || chatGPT || api.closing() || e.defaultPrevented || e.isComposing || e.repeat ||
+		!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.getModifierState('AltGraph')) return;
+	const key=e.key.toUpperCase();
+	const feature={G:'localStats',Q:'quota',C:'context',S:'speed'}[key];
+	if (!feature || !prefs[feature] || editorFocused() ||
+		e.composedPath().some(n=>n.isContentEditable || n.matches?.('input,textarea,select,[role="textbox"],[role="combobox"]')) ||
+		document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]:not([hidden])')) return;
+	// Navigation and modal changes can land before the next observer pass.
+	const here=locate();
+	if (here.kind!=='composer' || here.editor!==editorNode || here.id!==id || !host.isConnected) return;
+	const popup=key==='S' || key==='C';
+	if (popup && (!id || !here.hasContent || !composerHasContent || !triggers.some(visible))) return;
+	e.preventDefault();
+	e.stopPropagation();
+	if (!popup) return center.shortcut(key==='G'?'home':'quota');
+	const next=key==='S'?'speed':'overview';
+	const close=!panel.hidden && !center.opened() && !editing && view===next;
+	const button=next==='speed'?speedButton:entry;
+	target=visible(button)?button:triggers.find(visible);
+	view=next;
+	showPanel(!close,false);
+	(close?target:panel).focus({preventScroll:true});
+}
 function escape(e) {
 	if (center?.menuOpen?.()) return;
+	if (e.altKey && e.shiftKey) return pageShortcut(e);
 	if (e.key==='Tab' && center?.opened() && !panel.hidden && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
@@ -1285,6 +1312,10 @@ function draw() {
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
 	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
 	entry.setAttribute('aria-description',lines.join(tr('，')));
+	for (const [button,on,key,name] of [[entry,prefs.context,'C',tr('上下文窗口')],[speedButton,prefs.speed,'S',tr('输出速度')]]) {
+		if (prefs.hotkeys && ready && on) button.title=name+' · Alt+Shift+'+key;
+		else button.removeAttribute('title');
+	}
 	entry.dataset.hint=ready && ctx && design?design.contextHint(ctx):title;
 	if (hovered===entry) hover.textContent=entry.dataset.hint;
 	drawQuotas();

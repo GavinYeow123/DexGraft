@@ -105,7 +105,9 @@ test('scope follows latest ID, turn and thread across model changes. Details use
     close(p.contextCosts.thread.cost.usd,.509);
     assert.equal(p.contextCosts.last.partial,false);
     assert.equal(p.contextCosts.thread.partial,true);
-    assert.equal(!!p.contextCosts.turn,scope==='turn');
+    assert.equal(p.contextCosts.turn.cost.count,2);
+    close(p.contextCosts.turn.cost.usd,.488);
+    assert.equal(p.contextCosts.turn.partial,true);
     assert.equal(p.contextCosts[p.scope].cost,p.cost);
     assert.equal(p.detail.count,2);close(p.detail.usd,.488);
     assert.equal(p.partial,n>1);
@@ -198,7 +200,8 @@ test('bridge exposes numbers and public rate data only, without private counters
   const row={cost:{...report.rows[0].cost,private:'PRIVATE'},partial:true};
   data.pricing.contextCosts={last:row,thread:row,turn:row,private:row};
   await widget.update(id,data,{...defaults,speed:false},1);
-  assert.deepEqual(Object.keys(result.pricing.contextCosts),['last']);
+  assert.deepEqual(Object.keys(result.pricing.contextCosts),['last','turn']);
+  assert.deepEqual(result.pricing.contextCosts.turn,result.pricing.contextCosts.last);
   assert.deepEqual(Object.keys(result.pricing.contextCosts.last).sort(),['count','partial','priced','usd']);
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   await widget.update(id,data,{...defaults,usage:false},1);

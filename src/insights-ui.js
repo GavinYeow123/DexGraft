@@ -480,8 +480,51 @@ function runtimeText(ms){
   return (seconds>=3600?fmt(Math.floor(seconds/3600))+tr(' 小时 '):'')+
     (seconds>=60?Math.floor(seconds/60%60)+tr(' 分 '):'')+seconds%60+tr(' 秒');
 }
+function timeBreakdown(box,t) {
+  const {turnMs:total,firstTokenMs:first,turnToolMs:tools}=t;
+  if (t.status!=='completed' || !(total>0) || first==null && tools==null) return;
+  const known=(first??0)+(tools??0);
+  if (known>total || t.turnOverlap) {
+    if (tools!=null) speedRow(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
+    element(box,'div','pt-clock-note pt-time-overlap',tr('含并行重叠'));
+    return;
+  }
+  const section=element(box,'div','pt-time-parts');
+  element(section,'strong',null,tr('上轮耗时构成'));
+  const bar=element(section,'div','pt-time-breakdown');
+  bar.setAttribute('aria-hidden','true');
+  const legend=element(section,'div','pt-time-legend');
+  const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
+  for (const [name,ms,tone,note] of [
+    [tr('首 Token'),first,'uncached'],[tr('工具'),tools,'cached'],
+    [tr('其余'),Math.max(0,total-known),'output',rest]
+  ]) {
+    if (ms==null) continue;
+    const percent=100*ms/total;
+    const title=name+' · '+fmt(ms)+tr(' 毫秒')+' · '+contextPercent(percent)+(note?'\n'+note:'');
+    const segment=element(bar,'span');
+    segment.style.width=percent+'%';
+    segment.style.background='var(--data-'+tone+')';
+    const item=element(legend,'span',null,name+' '+elapsed(ms));
+    item.style.setProperty('--dot',segment.style.background);
+    item.title=segment.title=title;
+  }
+}
+function reasoningShare(hero,r,live) {
+  if (r?.reasoning==null || !(r.output>0) || r.reasoning>r.output) return;
+  const percent=100*r.reasoning/r.output;
+  const section=element(hero,'div','pt-reasoning-share');
+  const label=live?tr('本轮推理'):tr('上轮推理');
+  const line=element(section,'div','pt-reasoning-label');
+  element(line,'strong',null,label+' '+percent.toFixed(1)+'%');
+  element(line,'span',null,short(r.reasoning)+' / '+short(r.output));
+  section.title=label+' · '+fmt(r.reasoning)+' / '+tokenCount(r.output);
+  const bar=element(section,'div','pt-reasoning-bar');
+  bar.setAttribute('aria-hidden','true');
+  element(bar,'span').style.width=percent+'%';
+}
 // Only text nodes tick. Do not resample throughput or rebuild a focused chart.
-function speedClock(hero,t){
+function speedClock(hero,t,current=false){
   if(!t?.turns)return;
   const box=element(hero,'div','pt-clock');
   const running=()=>t.status==='running' && t.startMs>0 && Date.now()>=t.startMs &&
@@ -519,6 +562,7 @@ function speedClock(hero,t){
     speedRow(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
   if(t.firstTokenCount>0 && t.averageFirstTokenMs!=null)
     speedRow(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
+  if (!current && !live) timeBreakdown(box,t);
   tick();
 }
 function historyCheck(parent,state){
@@ -604,11 +648,12 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
   if(same && h.basis==='turn')cmp.title=tr('同模型整轮加权，峰值为最快一轮的均速。');
   if(same && h.basis==='turn' && !historical)speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
   else if(last && main!==last && (!historical || h.basis==='turn'))speedRow(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
-  speedClock(hero,speed.timing);
+  speedClock(hero,speed.timing,!!live);
   const basis=historical && h.basis==='stream'?tr('同响应流式计时'):historical && h.basis==='whole'?
     tr('请求全程均速 · 缺少可靠的流式计时'):tr('轮级均速 · 未上报同一请求的流式起止时间');
   help.textContent=basis+(uiLocale==='en'?'. ':'。')+speedNote;
   const r=live||last;
+  reasoningShare(hero,r,live);
   if(historical && h.crossEffort)element(top,'small',null,tr('跨档位'));
   if(!speed.timing && r?.firstTokenMs!=null)
     speedRow(hero,tr('首 Token 延迟'),elapsed(r.firstTokenMs));

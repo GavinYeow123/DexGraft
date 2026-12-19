@@ -153,9 +153,10 @@ export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledge
     }
     price('thread',responses);
     price('last',latest?.at && latest.usage && !latest.conflict && !ledger.facts.checkpoints.has(latest.response)?[latest]:[]);
-    if (scope==='turn' && snapshot.turn) {
-      const current=ledger.facts.timeline.requests.map(x=>x.record)
-        .filter(r=>rec && r.turn===rec.id && !r.conflict && r.usage);
+    if (snapshot.turn) {
+      const current=[];
+      for (const {record:r} of ledger.facts.timeline.requests)
+        if (rec && r.turn===rec.id && !r.conflict && r.usage) current.push(r);
       price('turn',current);
     }
     if (costs[scope]) Object.assign(pricing,{scope,...costs[scope]});

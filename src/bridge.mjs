@@ -462,7 +462,7 @@ export class IsolatedWidget {
           const costs={};
           for (const key of ['last','turn','thread']) {
             const row=snapshot.pricing.contextCosts[key];
-            if (row?.cost && key!==data.pricing.scope && (key!=='turn' || settings.scope==='turn'))
+            if (row?.cost && (key!==data.pricing.scope || key==='turn'))
               costs[key]={...amounts(row.cost,'count priced usd'),partial:row.partial===true};
           }
           data.pricing.contextCosts=costs;
@@ -494,7 +494,8 @@ export class IsolatedWidget {
         const t=snapshot.timing;
         if (t) {
           data.speed.timing={...amounts(t,'startMs liveUntilMs turnMs totalMs closedMs valid turns interrupted failed firstTokenMs previousFirstTokenMs averageFirstTokenMs firstTokenCount toolMs timedTools toolCalls'),
-            partial:t.partial===true,partialTools:t.partialTools===true,
+            turnToolMs:t.status==='completed' && t.turnToolMs>0 && t.turnToolMs<=t.turnMs?calls(t.turnToolMs):null,
+            turnOverlap:t.turnOverlap===true,partial:t.partial===true,partialTools:t.partialTools===true,
             status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
         }
         if (['available','pending','verified','unavailable'].includes(snapshot.timingCheck))

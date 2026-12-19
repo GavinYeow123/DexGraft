@@ -221,6 +221,7 @@ function createPanelUI() {
     refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
     remove:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
     find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+    check:'M4 12l5 5L20 6',
     copy:'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
     stats:'M5 20v-7m7 7V5m7 15v-11',
     speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6'
@@ -288,8 +289,9 @@ function createPanelUI() {
 
   const ctxPop=element(content,'div','pt-ctx-pop');
   top.after(ctxPop);
-  const context=createContextUI(ctxPop);
+  const context=createContextUI(ctxPop,icon);
   const foot=element(ctxPop,'div','pt-ctx-foot');
+  foot.append(context.quiet);
   const history=element(foot,'button','pt-ctx-history',tr('当前会话明细与导出 ›'));
   history.onclick=e=>{if (e.isTrusted) center.open('stats');};
   const gear=element(foot,'button','pt-ctx-settings');
@@ -354,7 +356,8 @@ function createPanelUI() {
     const custom=name==='thinkingMode'||name==='thinkingCustom';
     const card=cards.get(name);
     (custom?playful.details:card?.rows||list).append(rowEl);
-    const extraTerms=name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
+    const extraTerms=name==='hotkeys'?'Alt+Shift+G Alt+Shift+Q Alt+Shift+C Alt+Shift+S':
+      name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
       name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
       name==='priceUpdates'?tr('联网更新 公开价格 汇率 API 费用 离线'):
       name==='playfulThinking'?tr('正在思考 趣味状态 词库 Thinking'):
@@ -572,10 +575,11 @@ function createPanelUI() {
     meta.title=meta.textContent;
     syncMenuButtons(compact);
     context.render(overview && !editing && !center?.opened(),ctx,model);
-    foot.hidden=!center || !(prefs.localStats || prefs.modelCache);
+    history.hidden=gear.hidden=!center || !(prefs.localStats || prefs.modelCache);
+    foot.hidden=history.hidden && context.quiet.hidden;
 
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();context.resetCopy();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

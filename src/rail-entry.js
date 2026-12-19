@@ -34,12 +34,12 @@ function createRailEntry(openCenter,shortcuts) {
         'padding:0 6px;white-space:nowrap;font-size:12px;font-weight:600;line-height:17px;'+
         'background:color-mix(in srgb,currentColor 12%,transparent)');
   }
-  function badge(show) {
+  function badge(show,hints='') {
     if (!show) tag.remove();
     else if (tag.parentElement!==line) line.append(tag);
     button.setAttribute('aria-label',show?tr('DexGraft，有新版本'):'DexGraft');
     button.title=(show?tr('DexGraft · 有新版本可用'):tr('DexGraft · 打开用量概览、额度与设置'))+
-      (shortcuts?'\n'+tr('右键或 Shift+F10 打开快捷菜单'):'');
+      (shortcuts?'\n'+tr('右键或 Shift+F10 打开快捷菜单'):'')+hints;
   }
   badge(false);
   button.append(line);

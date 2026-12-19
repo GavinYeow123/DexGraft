@@ -51,7 +51,10 @@
 .pt-ctx-action,.pt-cache-badge {background:var(--alert-bg);color:var(--alert);font-size:12px;padding:5px 8px;border-radius:7px;overflow-wrap:anywhere}
 .pt-ctx-action {display:flex;align-items:center;gap:3px 8px;flex-wrap:wrap}
 .pt-ctx-action strong {font-weight:550}
-.pt-ctx-action span {color:var(--sub)}
+.panel :is(.pt-copy-compact,.pt-copy-compact-quiet) {display:inline-flex;align-items:center;gap:4px}
+.pt-ctx-pop button:not([data-copied]) > .pt-command-check,
+.pt-ctx-pop button[data-copied] > .pt-command-copy {display:none}
+.panel .pt-ctx-pop button[data-copied=true]:is(:hover,:enabled) {color:var(--ok);background:var(--ok-bg)}
 .panel .pt-copy-compact {font-size:12px;padding:3px 6px;background:var(--bg);color:var(--blue);white-space:nowrap}
 .pt-cache-badge span {display:block}
 .pt-ctx-hero[data-level=critical] + .pt-ctx-viz .pt-ctx-action {background:var(--error-bg);color:var(--error)}
@@ -73,8 +76,10 @@
 .ctx-recent div span {display:flex;flex:1;align-items:flex-end}
 .ctx-recent i {background:var(--plot);width:100%;border-radius:3px 3px 0 0;opacity:.72}
 .ctx-recent div span:hover i {opacity:1}
-.pt-ctx-foot {border-top:1px solid var(--line);padding:4px 7px 0}
+.pt-ctx-foot {border-top:1px solid var(--line);padding:4px 7px 0;flex-wrap:wrap;gap:2px}
 .panel .pt-ctx-foot button {color:var(--blue);background:none;border:none;font-size:13px;padding:5px 6px;line-height:1.45}
+.panel .pt-ctx-foot .pt-copy-compact-quiet {color:var(--sub);font-size:12px}
+.panel .pt-ctx-foot .pt-ctx-history {flex:1;min-width:7em;overflow-wrap:anywhere;white-space:normal}
 .panel .pt-ctx-foot .pt-ctx-settings {color:var(--sub);display:flex;align-items:center}
 .pt-ctx-main > .hint {padding:0 13px}
 .ctx-agents {padding:var(--ctx-pad) 13px 0;font-size:var(--ctx-font)}

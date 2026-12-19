@@ -3,6 +3,7 @@
 function coreMessages() {
   return {
     "设置": "Settings",
+    "仅在非输入区域生效。Alt+Shift+G 切换概览，Alt+Shift+Q 打开账号额度，Alt+Shift+C 切换上下文窗口，Alt+Shift+S 切换输出速度。": "Outside text fields and controls, Alt+Shift+G toggles Overview, Alt+Shift+Q opens Account quota, Alt+Shift+C toggles Context and Alt+Shift+S toggles Output speed.",
     "总开关": "Master switch",
     "核心监控": "Core metrics",
     "强调色": "Accent color",
@@ -563,6 +564,7 @@ function coreMessages() {
 }
 function settingHints() {
   const descriptions={
+    hotkeys:tr('仅在非输入区域生效。Alt+Shift+G 切换概览，Alt+Shift+Q 打开账号额度，Alt+Shift+C 切换上下文窗口，Alt+Shift+S 切换输出速度。'),
     currency:tr('按 API 单价估算用量费用，不代表实际扣款。'),
     priceUpdates:tr('需在「隐私与数据」允许联网更新。关闭后使用本地单价和汇率。'),
     enabled:tr('关闭后停止读取数据，保留当前设置和侧栏入口。'),context:tr('Codex 主对话有消息后显示上下文占用，点击圆环查看构成。'),
