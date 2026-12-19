@@ -9,7 +9,7 @@ import {buildRelease} from '../scripts/sign-release.mjs';
 import {copyDocuments} from '../scripts/distribution-docs.mjs';
 import {initialize,locked,selectBoot,readState,verified} from '../src/version-store.mjs';
 import {perform,confirmBoot} from '../src/lifecycle.mjs';
-import {VERSION,NATIVE_BASE} from '../src/settings.mjs';
+import {VERSION,NATIVE_BASE,defaults,readSettings,saveSettings} from '../src/settings.mjs';
 import {packageName} from '../src/update-package.mjs';
 
 const src=fileURLToPath(new URL('../src/',import.meta.url));
@@ -108,6 +108,37 @@ test('full tree, real Ed25519: reject corrupt package, stage while running, swit
   assert.equal(undo.pending,VERSION);
   assert.equal((await f.cold()).trial,VERSION);
   assert.equal((await f.confirm(VERSION)).previous,one);
+});
+
+test('signed adapter switch preserves UX separately and reset restores the legacy file set before rollback',async t=>{
+  const f=await setup(t);
+  await unlink(join(f.runtime,'settings.json'));
+  await saveSettings(f.runtime,defaults);
+  const names=(await readdir(f.runtime)).sort();
+  assert.equal(names.length,8);
+  const originals=()=>Promise.all(names.map(name=>readFile(join(f.runtime,name))));
+  const legacy=await originals();
+  const custom={...defaults,accentTheme:'violet',budgetAmount:'15',sidebarContext:false};
+  await saveSettings(f.runtime,custom);
+  const slot=join(f.runtime,'ux-options.json'),bytes=await readFile(slot);
+  assert(bytes.length<=8192);
+  await f.publish(one);
+  assert.equal((await f.act('download')).downloaded,one);
+  assert.equal((await f.act('install')).pending,one);
+  assert.equal((await f.cold()).trial,one);
+  await confirmBoot(f.runtime,one);
+  assert.deepEqual(await readFile(slot),bytes);
+  assert.deepEqual((await readSettings(f.runtime)).settings,custom);
+  assert.deepEqual(await originals(),legacy);
+  await saveSettings(f.runtime,defaults);
+  await assert.rejects(readFile(slot),{code:'ENOENT'});
+  assert.equal((await f.act('rollback')).pending,VERSION);
+  assert.equal((await f.cold()).trial,VERSION);
+  await confirmBoot(f.runtime,VERSION);
+  await verified(f.home,await f.read(),VERSION);
+  await assert.rejects(readFile(slot),{code:'ENOENT'});
+  assert.deepEqual(await originals(),legacy);
+  assert.deepEqual((await readSettings(f.runtime)).settings,defaults);
 });
 
 test('two successive signed upgrades: auto-install waits for cold boot, unconfirmed trial returns to last good version',async t=>{

@@ -45,18 +45,20 @@ static partial class App {
      finally{FindClose(search);}
    }
  }
- // Legacy uninstallers reject this optional slot as an unknown file.
- // Check its presence only, without opening the user's phrase list.
+ // Legacy uninstallers reject these optional slots as unknown files.
+ // Check metadata only, without opening the user's preferences.
  internal static bool HasThinkingOptions(string home){return HasOptionalSlot(home,"thinking-options.json");}
- internal static bool HasUxOptions(string home){return HasOptionalSlot(home,"ux-options.json");}
- static bool HasOptionalSlot(string home,string name){
+ internal static bool HasUxOptions(string home){return HasOptionalSlot(home,"ux-options.json",8192);}
+ static bool HasOptionalSlot(string home,string name,long limit=Int64.MaxValue){
    Guard(home);Plain(home);
    string runtime=Path.Combine(home,".runtime");
    try{
      Plain(runtime);
+     if(!Directory.Exists(runtime))throw new Exception("UNEXPECTED_FILES");
      string slot=Path.Combine(runtime,name);
      Plain(slot);
      if(Directory.Exists(slot))throw new Exception("UNEXPECTED_FILES");
+     if(new FileInfo(slot).Length>limit)throw new Exception("IMPORT_INVALID");
      return true;
    }catch(FileNotFoundException){return false;}
    catch(DirectoryNotFoundException){return false;}
@@ -185,6 +187,7 @@ static partial class App {
  }
  static void CheckRetained(string root){
    Guard(root);
+   HasUxOptions(root);
    foreach(var p in Directory.GetFileSystemEntries(root)){
      if(Path.GetFileName(p)!=".runtime"||!Directory.Exists(p))throw new Exception("INSTALL_CONFLICT");
      Plain(p);
@@ -195,6 +198,7 @@ static partial class App {
    }
  }
  static void CopyPrefs(string root,string to){
+   HasUxOptions(root);
    string src=Path.Combine(root,".runtime"),dest=Path.Combine(to,".runtime");
    if(!Directory.Exists(src))return;
    foreach(var name in Prefs){
@@ -298,6 +302,7 @@ static partial class App {
    if(!Same(Here,Target))throw new Exception("UNKNOWN_INSTALL");
    if(HasSwitchEvidence())throw new Exception("SWITCH_RECOVERY");
    CheckIdentity(Target,null);
+   if(!purge)HasUxOptions(Target);
    if(!File.Exists(Path.Combine(Target,"backups","links","pending.json"))&&!File.Exists(Path.Combine(Target,"boot.pid"))&&!Directory.Exists(Path.Combine(Target,"lifecycle.lock")))Inventory(Target,"",false,beforeRestore:true);
    var token=Guid.NewGuid().ToString("N");
    // A retry can outlive TEMP. Never put an uninstall command in a shared
@@ -498,6 +503,11 @@ static partial class App {
      File.WriteAllText(Path.Combine(child,"installed.flag"),Version);
      File.WriteAllText(Path.Combine(child,"uninstall.pending"),token);
      File.WriteAllText(Path.Combine(data,"settings.json"),"{\"test\":true}");
+     string ux=Path.Combine(data,"ux-options.json");
+     if(HasUxOptions(child))throw new Exception("GUARD_FAILED");
+     const string sample="{\"version\":1,\"accentTheme\":\"violet\"}";
+     File.WriteAllText(ux,sample);
+     if(!HasUxOptions(child))throw new Exception("GUARD_FAILED");
      File.WriteAllText(Path.Combine(data,"status.json"),"{}");
      File.WriteAllText(Path.Combine(data,"privacy.json"),"{}");
      string unknown=Path.Combine(data,"owned-by-user.txt");
@@ -513,6 +523,7 @@ static partial class App {
        catch(Exception e){if(e.Message!="MANAGER_BUSY")throw;}
      }
      Clean(child,purge,token);
+     if(purge?File.Exists(ux):!HasUxOptions(child)||File.ReadAllText(ux)!=sample)throw new Exception("GUARD_FAILED");
      if(purge?Directory.Exists(child):!File.Exists(Path.Combine(data,"settings.json"))||File.Exists(Path.Combine(data,"status.json"))||File.Exists(Path.Combine(data,"privacy.json")))throw new Exception("GUARD_FAILED");
      if(!purge){CheckRetained(child);DeleteOwnedTree(child,path);}
    }

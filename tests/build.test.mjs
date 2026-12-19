@@ -14,6 +14,23 @@ async function fixture(t,files){
   return dir;
 }
 
+test('Setup and the migration controller share the same bounded optional UX slot and v1.4.1 pins',async()=>{
+  const source=name=>readFile(new URL('../'+name,import.meta.url),'utf8');
+  const [install,controller,change,lab]=await Promise.all([
+    'native/Install.cs','bootstrap/controller.mjs','native/Switch.cs','tests/native-lab.ps1'
+  ].map(source));
+  const native=JSON.parse('['+install.match(/string\[\] Prefs=\{([^}]+)\}/)[1]+']');
+  const migrated=controller.match(/export const preferences=\[([^\]]+)\]/)[1].split(',').map(s=>s.slice(1,-1)+'.json');
+  assert.deepEqual(native,migrated);
+  assert.equal(native.filter(name=>name==='ux-options.json').length,1);
+  assert.match(install,/HasUxOptions\(string home\)\{return HasOptionalSlot\(home,"ux-options.json",8192\);/);
+  assert.match(controller,/stat\.size>8192n/);
+  const archive='2b50daa9a038b554a329a818f234975b7ff6233f57b64aab8ec72ffe521955b1';
+  assert(change.includes('Stable141Archive="'+archive+'"')&&lab.includes(archive));
+  assert(change.includes('Stable141Files="078a6408d662fa12cce0dd85c10307862e739229fe828e52cd116e1c6dee73d2"'));
+  assert(change.includes('Stable141Exe="840fe2cd37d1f568db936967ac9a3228c3b8d74924133d6b927c1e12598b6c24"'));
+});
+
 test('build names use matching package and runtime versions, with no implicit browser module conversion',async t=>{
   const cwd=await fixture(t,['package.json','scripts/initialize.mjs','src/version-store.mjs',
     'src/update-package.mjs','src/settings.mjs']);

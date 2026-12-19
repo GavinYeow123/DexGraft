@@ -2222,6 +2222,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await conn.send('Emulation.setDeviceMetricsOverride',{width:920,height:980,deviceScaleFactor:1,mobile:false});
   assert(await page(panel+'.querySelector(".limits").hidden'));
   assert(!existsSync(join(run,'settings.json')));
+  const uxPath=join(run,'ux-options.json');
+  assert(!existsSync(uxPath));
   await preferences();
   const initial=(await widget.pulse()).settings;
   assert(initial.quota && initial.sidebar);
@@ -2270,8 +2272,17 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.match(await page(tooltip+'.textContent'),/上下文 25\.0% · 25K\/100K/);
   assert.doesNotMatch(await page(tooltip+'.textContent'),/上报|缓存|速度|75,000/);
   await preferences();
+  const legacyBytes=await readFile(join(run,'settings.json'));
+  assert(!existsSync(uxPath));
   await clickControl('[data-ux=sidebarContext]');
   await until(async()=>!(await readSettings(run)).settings.sidebarContext);
+  const ux=await readFile(uxPath);
+  assert(ux.length<=8192);
+  assert.equal(JSON.parse(ux).sidebarContext,false);
+  assert.equal(JSON.parse(ux).turnDoneAlert,false);
+  assert.deepEqual(await readFile(join(run,'settings.json')),legacyBytes);
+  assert(await page('(()=>{const p='+panel+'.querySelector(".prefs");return p.scrollWidth-p.clientWidth<=1&&'+
+    'p.querySelectorAll("[name]").length===36&&p.querySelectorAll("[data-ux]").length===8})()'));
   await close();
   await clickControl('.entry');
   await hoverRow(58);
@@ -2310,6 +2321,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await toggle('sidebar');
   await clickControl('[data-ux=sidebarContext]');
   await until(async()=>!existsSync(join(run,'ux-options.json')));
+  assert.equal((await readSettings(run)).settings.sidebarContext,true);
+  ok('isolated settings keep optional UX separate from legacy files and remove it on reset');
   ok('metadata-only hover, legacy meter retired, native rows intact and recycled id cleared');
 
   const key=async (name,code)=>{

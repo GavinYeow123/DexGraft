@@ -110,6 +110,7 @@ partial class Center {
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.3.0")&&App.Explain("INTEGRITY").Contains("v1.3.0"),"supported v1.3.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.3.1")&&App.Explain("INTEGRITY").Contains("v1.3.1"),"supported v1.3.1 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.0")&&App.Explain("INTEGRITY").Contains("v1.4.0"),"supported v1.4.0 predecessor");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.1")&&App.Explain("INTEGRITY").Contains("v1.4.1"),"supported v1.4.1 predecessor");
      Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
      var notes=ReleasePreview("## 版本\n[安装](https://example.org/"+new string('a',500)+")\n- **已修复**\n## English\n- **Fixed** [details](https://example.org/)");
      Require(notes.Contains(App.T("已修复","Fixed"))&&!notes.Contains("https")&&!notes.Contains("**")&&!notes.Contains(App.T("Fixed","已修复")),"localized short release preview");
@@ -131,6 +132,9 @@ partial class Center {
      Require(!RollbackPrompt("1.2.0").Contains(warning),"v1.2.0 supports thinking and live subagent options");
      Require(!RollbackPrompt("1.4.1").Contains("v1.5"),"default preferences need no extra warning");
      App.TestUx=true;
+     foreach(string phrase in new[]{App.T("导出普通偏好","Export preferences"),App.T("订阅费","subscription fee"),App.T("侧栏上下文","sidebar context")}){
+       Require(RollbackPrompt("1.4.1").Contains(phrase)&&App.Explain("UX_DOWNGRADE").Contains(phrase),"UX downgrade instructions");
+     }
      foreach(string previous in new[]{"1.0.0-beta.5","1.0.0","1.2.0","1.3.1","1.4.0","1.4.1"})
        Require(RollbackPrompt(previous).Contains("v1.5"),"older build cannot manage new preferences");
      Require(!RollbackPrompt("1.4.2").Contains("v1.5")&&!RollbackPrompt("1.5.0").Contains("v1.5"),"compatible build");
@@ -145,6 +149,28 @@ partial class Center {
      }
    }
  }
+ void ValidateCards(){
+   var cards=stats.Select(s=>s.Parent).ToArray();
+   Require(cards.Distinct().Count()==6&&layoutSteps.Count==ViewControls().Count(),"six separately scaled cards");
+   for(int i=0;i<cards.Length;i++){
+     var card=cards[i];
+     var title=card.Controls.OfType<Label>().Single(c=>c!=stats[i]);
+     Require(card is Panel&&card.Parent==this&&card.AccessibleName==title.Text&&title.Text!=""&&
+       card.BackColor==paper&&stats[i].ForeColor==ink&&title.ForeColor==soft,"status semantics and theme");
+     Require(card.Bounds==new Rectangle(D(30+i%3*217),D(135+i/3*64),D(210),D(58))&&
+       title.Bottom<=stats[i].Top&&title.Left>=D(i<2?24:9),"logical card layout");
+     Require(Controls.Cast<Control>().All(c=>c==card||!c.Bounds.IntersectsWith(card.Bounds)),"overlapping card");
+     using(var bmp=new Bitmap(card.Width,card.Height)){
+       card.DrawToBitmap(bmp,card.ClientRectangle);
+       Require(bmp.GetPixel(0,1).ToArgb()==line.ToArgb()&&bmp.GetPixel(1,1).ToArgb()==paper.ToArgb()&&
+         bmp.GetPixel(card.Width-1,1).ToArgb()==line.ToArgb(),"painted 1px outline");
+       if(i<2)Require(bmp.GetPixel(D(14),D(15)).ToArgb()==StatusColor(i).ToArgb()&&
+         bmp.GetPixel(D(8),D(15)).ToArgb()==paper.ToArgb()&&bmp.GetPixel(D(20),D(15)).ToArgb()==paper.ToArgb(),"painted status dot");
+     }
+   }
+   Require(Controls.OfType<Button>().Single(b=>b.BackColor==accent).Text==App.T("检查更新","Check for updates"),"one primary update action");
+   Require(Controls.OfType<Button>().Count(b=>b.BackColor==paper)==4&&fix.BackColor==paper,"four soft actions");
+ }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
    Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("正式版","Stable"))),"stable revision");
@@ -153,8 +179,17 @@ partial class Center {
    var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
    Require(warnings.Length>0&&warnings.All(c=>c.ForeColor==caution&&c.BackColor==amber),"warning contrast");
    Require(App.TestDark==dark&&surface==BackColor&&dark==(BackColor.GetBrightness()<.5f),"system theme");
-   Require(Controls.OfType<Button>().All(c=>c.BackColor==accent?c.ForeColor==Color.White:
-     c.BackColor==surface||c.BackColor==dangerFill),"buttons follow theme");
+   Require(Controls.OfType<Label>().Single(c=>c.Text=="DexGraft").ForeColor==brand&&
+     (brand.ToArgb()&0xffffff)==(dark?0xa89eff:0x5146b8),"indigo brand");
+   foreach(var b in Controls.OfType<Button>()){
+     var flat=b.FlatAppearance;
+     bool warning=b==undo||b==guard;
+     if(b.BackColor==paper)Require(!setup&&transition==""&&b.ForeColor==ink&&
+       (b==fix||b.Text==App.T("重新检测","Refresh")||b.Text==App.T("复制诊断","Copy diagnostics")||b.Text==App.T("普通启动","Start normally")),"soft maintenance action");
+     else Require(b.BackColor==accent?b.ForeColor==Color.White:b.BackColor==surface||b.BackColor==dangerFill,"buttons follow theme");
+     Require(flat.MouseOverBackColor==(b==del?dangerHover:warning?amber:b.BackColor==accent?primaryHover:hover)&&
+       flat.BorderColor==(b==del?dangerLine:warning?warningLine:b.BackColor==accent?accent:line),"hover and border follow theme");
+   }
    if(transition=="online"){
      Require(warnings.Length==2&&warnings.Any(c=>c.Text.Contains(App.T("托盘","tray"))),"online warning");
      Require(Controls.OfType<Button>().Count()==3&&Controls.OfType<Button>().Any(c=>c.BackColor==accent&&
@@ -164,6 +199,7 @@ partial class Center {
    if(transition=="recover")
      Require(Controls.OfType<Label>().Count(c=>c.Text.Contains("\n")&&c.TextAlign==ContentAlignment.TopLeft)==2,"recovery alignment");
    if(!setup&&transition==""){
+     ValidateCards();
      Require(guard.Top==undo.Top&&del.Top==guard.Top&&guard.Top>fix.Bottom,"separate recovery group");
      Require(guard.ForeColor==caution&&undo.ForeColor==caution&&del.ForeColor==danger,"recovery emphasis");
    }
@@ -176,8 +212,9 @@ partial class Center {
    // display. Compare every actual control against its full design surface.
    var canvas=Parent.ClientSize;
    if(canvas!=new Size(D(704),D(562)))throw new Exception("Invalid virtual display: "+canvas);
-   foreach(Control c in Controls){
+   foreach(Control c in ViewControls()){
      Require(c.Left>=0&&c.Top>=0&&c.Right<=canvas.Width&&c.Bottom<=canvas.Height,"bounds: "+c.Text+" "+c.Bounds+" in "+canvas);
+     if(c.Parent!=this)Require(c.Parent.ClientRectangle.Contains(c.Bounds),"clipped card child "+c.Text);
      if(c is Button||c is CheckBox||c is TextBox){
        Require(!String.IsNullOrWhiteSpace(c.AccessibilityObject.Name),"accessibility: "+c.Text);
        Require(c.TabStop,"keyboard: "+c.Text);
@@ -191,6 +228,26 @@ partial class Center {
    }
  }
  static bool SimulateMove;
+ void TestCardChanges(){
+   var first=ViewControls().ToArray();
+   var bounds=first.Select(c=>c.Bounds).ToArray();
+   bool original=dark;
+   foreach(bool night in new[]{!original,original}){
+     App.TestDark=night;
+     var msg=Message.Create(Handle,0x031a,IntPtr.Zero,IntPtr.Zero);
+     WndProc(ref msg);
+     Require(StatusColor(0)==ok&&StatusColor(1)==ok,"confirmed app and connection");
+     ValidateView();
+   }
+   foreach(float scale in new[]{2f,.8f,1.25f,1.75f,1f,TestScale}){
+     FitWindow(96*scale,new Rectangle(0,0,2000,1500),Point.Empty);
+     ValidateView();
+   }
+   Require(first.SequenceEqual(ViewControls())&&bounds.SequenceEqual(first.Select(c=>c.Bounds)),"live card DPI round trip");
+   SwitchLanguage();
+   Require(first.All(c=>c.IsDisposed&&!c.IsHandleCreated),"release previous cards and child handles");
+   SwitchLanguage();
+ }
  static Rectangle TestArea;
  static int TestDpiValue;
  static uint GetDpiForWindow(IntPtr window){
@@ -336,21 +393,31 @@ partial class Center {
      if(transition=="stable130")Require(headline.Text.Contains("v1.3.0"),"upgrade from v1.3.0");
      if(transition=="stable131")Require(headline.Text.Contains("v1.3.1"),"upgrade from v1.3.1");
      if(transition=="stable140")Require(headline.Text.Contains("v1.4.0"),"upgrade from v1.4.0");
+     if(transition=="stable141")Require(headline.Text.Contains("v1.4.1"),"upgrade from v1.4.1");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.1")&&c.Text.Contains("ZIP")),"v1.4.1 downgrade target");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
        ShowState(new Data{{"active","0.19.1"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.4.2"},{"adapter","0.19.1"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
        Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.4.2"&&info.Text.Contains("0.19.1"),"product versions distinct from adapter");
+       Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
+       ValidateView();
+       ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
+       Require(StatusColor(0)==danger&&StatusColor(1)==danger,"app and attach errors");
        ValidateView();
        ShowState(new Data{{"pending","1.4.2"},{"cancellable",true}});
+       Require(StatusColor(0)==soft&&StatusColor(1)==soft,"stopped");
        Require(undo.Text==App.T("取消本次安装","Cancel install"),"cancel scheduled update");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
+       Require(StatusColor(1)==danger,"lock error");
        ValidateView();
        Require(undo.Text==App.T("回退上一版","Roll back"),"cancel limited to a queued install");
        ShowState(new Data{{"stale",true},{"reuse",true},{"login",true}});
+       Require(StatusColor(1)==danger,"stale lock");
        ValidateView();
        ShowState(new Data{{"running",true},{"updateRestart",true},{"capable",true},{"hostVersion","26.1209.5187.0"},{"reuse",true},{"login",true}});
        Require(fix.Text==App.T("恢复增强","Reconnect")&&progress.Text.Contains(fix.Text),"update recovery");
+       Require(StatusColor(0)==ok&&StatusColor(1)==caution,"compatible and disconnected");
        ValidateView();
        ShowState(new Data{{"connected",true},{"reuse",true},{"login",true}});
        Require(fix.Text==App.T("修复启动","Repair startup"),"restore repair");
@@ -394,7 +461,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){
@@ -409,7 +476,9 @@ partial class Center {
            view.ClientSize=canvas;
            if(view.ClientSize!=canvas)throw new Exception("Unexpected fixture size: "+view.ClientSize);
            view.Visible=true;
-           view.PerformLayout();view.TestSwitch();
+           view.PerformLayout();
+           if(mode=="maintenance")view.TestCardChanges();
+           view.TestSwitch();
            if(mode=="setup"||mode=="auto")view.TestFinish(mode=="auto");
          }
        }
