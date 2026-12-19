@@ -263,6 +263,10 @@ async function checkAgentScope(widget,request,epoch,now) {
     const direct=await widget.pulse();
     assert(direct.contextTicket>0 && direct.agentWindows && !direct.statsQuery);
     assert(await widget.update(p.id,{...snapshot,childTicket:direct.contextTicket,children:{rows:[],omitted:0}},p.settings,p.epoch));
+    // The Hub has switched to a newly opened popover. Wait for its first
+    // visible frame before the unchanged pointer hit test below.
+    await conn.send('Runtime.evaluate',{expression:`Promise.all(${panel}.querySelector('.panel').getAnimations()
+      .filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished)).then(()=>true)`,awaitPromise:true,timeout:1800});
     await clickControl('.pt-agent-details');
     assert((await widget.pulse()).statsQuery);
     ok('thread split opens anonymous details after async delivery, then direct child windows and back');
@@ -292,6 +296,89 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert(await send(on));
   ok('subagent toggle updates the whole overview, shares, prices and gaps, rejects stale scans and filters');
   return on;
+}
+
+async function checkPeriodComparison(widget,initial,epoch,now) {
+  const toggle='[data-opt=compare]',box='.hub-comparison',query=sel=>panel+'.querySelector('+JSON.stringify(sel)+')';
+  const text=sel=>page(query(sel)+'.innerText');
+  const sample=(when,input,cached,output,model='alpha',effort='high')=>{
+    const at=new Date(now);at.setDate(at.getDate()-when);
+    return {at:at.toISOString(),model,effort,usage:{input,cached,output,total:input+output,write:0}};
+  };
+  const current=sample(1,160000,120000,40000),past=sample(9,80000,40000,20000);
+  const rates={alpha:{short:{input:10,output:20,cached:1}}};
+  const send=(req,responses=[current,past],state={})=>{
+    const data=currentOverview({responses},now,bundled.threshold,req);
+    return widget.overview(req.ticket,priceOverview({...data,...state},{...bundled,rates,fx:7}),epoch);
+  };
+  assert(await send(initial));
+  assert.match(await text(toggle),/前 7 天/);
+  await page(query(toggle)+'.click()');
+  assert.equal((await widget.pulse()).overview.compare,undefined);
+  await clickControl(toggle);
+  const active=await widget.pulse(),req=active.overview;
+  assert(req.compare && req.ticket!==initial.ticket && req.scan===initial.scan);
+  assert.equal(active.settings.overviewPeriod,'7');
+  assert(!await send(initial));
+  assert(await send(req));
+  assert(await page(query(toggle)+'.matches(":focus")'));
+  const values=k=>page('[...'+query(box+' [data-metric='+k+']')+'.querySelectorAll("td")].map(x=>x.innerText)');
+  assert.deepEqual(await values('total'),['200,000','100,000','+100%']);
+  assert.deepEqual(await values('output'),['40,000','20,000','+100%']);
+  assert.deepEqual(await values('rate'),['75%','50%','+25 个百分点']);
+  assert.match(await text(box),/alpha.*\+100,000/);
+  assert.equal(await text('.hub-number'),'1');
+  await clickControl('[data-opt=currency-USD]');
+  assert.deepEqual(await values('usd'),['$1.32','$0.84','+57.1%']);
+  await clickControl('[data-opt=currency-CNY]');
+  assert.deepEqual(await values('usd'),['¥9.24','¥5.88','+57.1%']);
+  assert(await send(req,[current,past,sample(8,500,null,200,'old-only','low')]));
+  assert.match((await values('rate'))[1],/输入覆盖/);
+  assert.match((await values('usd'))[1],/1 \/ 2/);
+  for(const k of ['rate','usd'])assert.equal((await values(k))[2],'—');
+  await clickControl('[data-opt=model-alpha]');
+  assert.equal((await values('rate'))[2],'+25 个百分点');
+  await clickControl('[data-opt=model-alpha]');
+  const effort=async(key,code)=>{
+    await page(query('[data-opt=effort]')+'.focus()');
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+      {type,key,code:key,windowsVirtualKeyCode:code});
+  };
+  await effort('ArrowDown',40);
+  assert.equal((await values('rate'))[2],'+25 个百分点');
+  await effort('End',35);
+  assert.match(await text(box),/无匹配记录/);
+  assert.deepEqual(await values('total'),['—','700','—']);
+  await effort('Home',36);
+  assert.equal((await widget.pulse()).overview.ticket,req.ticket);
+  await clickControl('.pt-export-menu > summary');
+  await clickControl('.pt-json');
+  const frozen=await page(query('.pt-preview textarea')+'.value');
+  assert.equal(JSON.parse(frozen).统计[0].响应数,1);
+  assert.doesNotMatch(frozen,/old-only|previous|上期/);
+  await clickControl('.pt-cancel');
+  assert(await send(req,[current,sample(8,0,0,0)]));
+  assert.equal((await values('total'))[2],'—');
+  assert.match(await text(box),/上期为零/);
+  assert(await send(req,[current]));
+  assert.match(await text(box),/无匹配记录/);
+  for(const state of [{stale:true},{limited:true}]){
+    assert(await send(req,[current,past],state));
+    assert.match(await text(box),/不完整或已过期/);
+    assert.equal((await values('total'))[2],'—');
+  }
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:790,deviceScaleFactor:1,mobile:false});
+  assert(await send(req));
+  assert(await page(query(box)+'.scrollWidth<='+query(box)+'.clientWidth+1'));
+  await clickControl(toggle);
+  const closed=(await widget.pulse()).overview;
+  assert.equal(closed.compare,undefined);
+  assert.equal(closed.scan,initial.scan);
+  assert(!await send(req));
+  assert.equal(await page(query(box)),null);
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
+  ok('opt-in comparison reuses a scan, filters both periods, handles missing coverage and zeros, and exports only this period');
+  return closed;
 }
 
 async function checkHeatMap(widget,{overview,epoch}) {
@@ -789,6 +876,7 @@ async function checkRailCenter(widget) {
       assert.equal(current.scope,'device');assert.equal(current.period,'7');
       const now=Date.now(),day=new Date(now);
       current=await checkAgentScope(widget,current,session.epoch,now);
+      current=await checkPeriodComparison(widget,current,session.epoch,now);
       const at=d=>new Date(d).toISOString();
       const earlier=n=>+new Date(day.getFullYear(),day.getMonth(),day.getDate()-n,11,32);
       const responses=[now,earlier(1),earlier(10),earlier(430)].map((time,i)=>({

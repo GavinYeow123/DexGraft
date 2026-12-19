@@ -5,6 +5,8 @@ import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:f
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {overviewRange,currentOverview,readOverview,scanOverview,descendants} from '../src/overview.mjs';
+import {priceOverview} from '../src/cost.mjs';
+import {IsolatedWidget} from '../src/bridge.mjs';
 
 const now=+new Date(2026,0,3,17,26);
 const earlier=+new Date(2025,11,28);
@@ -330,6 +332,68 @@ test('large overviews coarsen time buckets before discarding valid model totals'
   assert.equal(data.grain,'day');
   assert.equal(data.limited,false);
   assert.equal(data.rows.reduce((n,r)=>n+r.count,0),1800);
+});
+
+test('previous periods compare exact progress before grouping and do not double-count boundaries',()=>{
+  const at=(day,hour=0)=>+new Date(2026,0,day,hour,0,0,0);
+  const sample=ms=>({at:new Date(ms).toISOString(),model:'alpha',effort:'high',usage:{input:2,output:1,total:3,cached:1}});
+  const time=at(3,13)+412,empty={responses:[]},run=(period,compare=true)=>
+    currentOverview(empty,time,123,{period,compare});
+  const day=86400000;
+  for (const [period,start,end] of [
+    ['today',at(2),at(2,13)+413],['yesterday',at(1),at(2)],['24h',time-day*2-1,time-day],
+    ['week',at(-9),at(-4,13)+413],['3',at(-2),at(0,13)+413],['7',at(-10),at(-4,13)+413],
+    ['30',at(-56),at(-27,13)+413]
+  ]) {
+    const current=run(period);
+    assert.deepEqual([current.previous.start,current.previous.end],[start,end],period);
+    assert(current.previous.end<=current.start);
+    assert(!run(period,false).previous);
+    const times=[...new Set([start-1,start,end-1,end,current.start,current.end-1,current.end])];
+    const result=currentOverview({responses:times.map(sample)},time,123,{period,compare:true});
+    const count=data=>data.rows.reduce((n,r)=>n+r.count,0);
+    assert.equal(count(result.previous),2,period);
+    assert.equal(count(result),2,period);
+  }
+  for(const period of ['all','month','custom','cycle'])assert(!run(period).previous);
+  assert(!run('7','true').previous);
+});
+
+test('same scoped scan and price book feed both periods without changing current usage, tariff list or projection',async()=>{
+  const old=new Date(now);old.setDate(old.getDate()-8);
+  const sample=(date,model,agent)=>({at:date.toISOString(),model,effort:'high',agent,
+    root:'PRIVATE',project:'PRIVATE',usage:{input:20,cached:10,output:2,total:22,write:0}});
+  const analysis={responses:[sample(old,'alpha'),sample(old,'beta','PRIVATE'),sample(new Date(now),'alpha'),
+    sample(new Date(now),'alpha','PRIVATE'),{...sample(old,'gamma'),conflict:true}]};
+  const rates={short:{input:10,output:20,cached:1},long:{input:20,output:30,cached:2}};
+  const book={rates:{alpha:rates,beta:rates},threshold:10};
+  for(const scope of ['thread','device'])for(const includeAgents of [false,true]){
+    const make=compare=>currentOverview(analysis,now,book.threshold,{scope,includeAgents,period:'7',compare});
+    const query=make(true);
+    const {previous,...rest}=priceOverview(query,book);
+    assert.deepEqual(rest,priceOverview(make(false),book));
+    assert.deepEqual(rest.pricing.rates.map(r=>r.model),['alpha']);
+    assert.equal(previous.rows.reduce((s,r)=>s+r.count,0),includeAgents?2:1);
+    assert.equal(rest.rows.reduce((s,r)=>s+r.count,0),includeAgents?2:1);
+    assert.equal(previous.rows[0].cost.usd,rest.rows[0].cost.usd);
+    assert.equal(previous.rows[0].cost.long,1);
+    assert(!JSON.stringify(previous).includes('PRIVATE'));
+    const newer=priceOverview(query,{...book,rates:{}}); // No old quotes mixed in after a refresh.
+    assert([...newer.rows,...newer.previous.rows].every(r=>r.cost.priced===0&&r.cost.usd===null));
+    let clean;
+    const widget=new IsolatedWidget(null);
+    widget.evaluate=expr=>{assert.doesNotMatch(expr,/PRIVATE/);
+      clean=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];return true;};
+    const row={...previous.rows[0],file:'PRIVATE',model:'user-PRIVATE',cost:{...previous.rows[0].cost,value:'PRIVATE'}};
+    await widget.overview(1,{...rest,previous:{...previous,id:'PRIVATE',rows:Array(1501).fill(row)}},9);
+    assert.equal(clean.previous.limited,true);
+    assert.equal(clean.previous.rows.length,1500);
+    assert.equal(clean.previous.rows[0].model,null);
+    assert.equal(clean.previous.rows[0].cost.usd,row.cost.usd);
+    assert.equal(clean.limited,false);
+    await widget.overview(1,{...rest,previous:{...previous,end:rest.start+1}},9);
+    assert(!clean.previous);
+  }
 });
 
 function memoryCache() {

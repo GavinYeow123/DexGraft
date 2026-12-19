@@ -47,6 +47,29 @@
 .panel[data-hub] select.hub-filter {max-width:min(210px,100%);cursor:pointer}
 .hub-time,.hub-copy,.hub-legend,.hub-note {color:var(--sub);font-size:12px;line-height:1.6}
 .hub-time,.hub-upgrade {flex-basis:100%;grid-column:1/-1;font-size:12px}
+.hub-time,.hub-compare-range {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.panel .hub-compare {background:none;color:var(--blue);font-size:12px;padding:3px 6px;border-radius:5px;min-height:24px}
+.panel .hub-compare:hover,.panel .hub-compare[aria-expanded=true] {background:var(--wash)}
+.hub-overview .hub-comparison {margin:-8px 0 14px;background:var(--nav);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hub-compare-range {font-size:12px;color:var(--sub)}
+.hub-comparison table {table-layout:fixed;width:100%;border-collapse:collapse;font-size:13px;margin:7px 0}
+.hub-comparison :is(th,td) {border:0;padding:6px 3px;text-align:right;vertical-align:top}
+.hub-comparison tr {border-bottom:1px solid var(--line)}
+.hub-comparison th {font-weight:500;color:var(--sub)}
+.hub-comparison th:first-child {text-align:left;width:23%}
+.hub-comparison small {display:block;color:var(--alert);font-size:11px}
+.hub-comparison tbody td:first-of-type,.hub-shift {font-weight:600}
+.hub-shift {font-size:13px;margin:5px 0}
+@container (max-width:460px) {
+ .hub-comparison table,.hub-shift {font-size:12px}
+ .hub-comparison :is(th,td) {padding:5px 2px}
+ .hub-overview .hub-comparison {padding:9px 7px;margin-top:0}
+}
+@container (max-width:350px) {
+ .hub-comparison table {font-size:11px}
+ .hub-comparison th:first-child {width:25%}
+ .hub-comparison td:last-child {word-break:keep-all}
+}
 .hub-upgrade {color:var(--alert)}
 .hub-custom {display:flex;flex-wrap:wrap;align-items:center;gap:7px;flex-basis:100%;grid-column:1/-1;color:var(--sub);font-size:12px}
 .panel[data-hub] .hub-custom input {

@@ -89,8 +89,13 @@ export function priceOverview(report,book,pending=false,retryAt=0) {
     if (tariff) rates.set(row.model,tariff);
     return {...row,cost:add(empty(),tariff,bands||[],row.count)};
   });
+  // Revalue both periods from this one book. Earlier models must not change
+  // the tariff table, groups or export for the current period.
+  const previous=report.previous && {...report.previous,rows:report.previous.rows.map(({bands,...row})=>({
+    ...row,cost:add(empty(),ratesFor(book,row.model),bands||[],row.count)
+  }))};
   const {priceAt,fxAt,priceIssue,fxIssue}=book;
-  return {...report,rows,pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
+  return {...report,rows,...(previous?{previous}:{}),pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
     rates:[...rates].map(([model,t])=>({model,...t}))}};
 }
 
