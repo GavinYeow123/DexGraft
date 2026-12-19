@@ -350,7 +350,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,defaults,choices,extensionFields,
+      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
@@ -566,6 +566,17 @@ export class IsolatedWidget {
       }
     }
     return this.evaluate(api+'?.overview?.('+ticket+','+JSON.stringify(clean)+','+epoch+')');
+  }
+  async chatLimitsActive(g,t) {
+    if (g!==this.generation || !Number.isSafeInteger(g) || !Number.isSafeInteger(t) || t<1) return false;
+    return this.evaluate(api+'?.chatLimitsActive?.('+g+','+t+')');
+  }
+  async chatLimitsReport(g,t,data) {
+    if (g!==this.generation || !Number.isSafeInteger(g) || !Number.isSafeInteger(t) || t<1) return false;
+    const clean=data?.stale===true?{stale:true}:
+      [data?.context,data?.agents].every(v=>v===null || Number.isSafeInteger(v) && v>0)?
+        {context:data.context,agents:data.agents,overridden:data.overridden===true}:null;
+    return this.evaluate(api+'?.chatLimitsReport?.('+g+','+t+','+JSON.stringify(clean)+')');
   }
   async releaseReport(data,generation,ack,basis=0) {
     if (!Number.isSafeInteger(generation) || generation!==this.generation ||

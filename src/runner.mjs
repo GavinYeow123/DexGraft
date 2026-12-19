@@ -16,7 +16,7 @@ import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
-import { QuotaReader, HistoryCheck, AgentIndexCheck } from './quota-reader.mjs';
+import { QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
 import {clearQuotaHistoryCache} from './quota-history.mjs';
 import { ChildReader } from './children.mjs';
 
@@ -328,7 +328,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
-    quotas.clear(); historyCheck.clear(); agentCheck.clear();
+    quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     sidebar.clear();
   }
   // A background task can be the first to see a revocation. Retire its
@@ -360,7 +360,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job=null;
     clearChildren();
     network?.abort(); network=null; refreshKey='';
-    quotas.clear(); historyCheck.clear(); agentCheck.clear();
+    quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
@@ -468,6 +468,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     privacy.history && await permits(privacy) && widget.generation===g && widget.cdp.open &&
     await widget.agentIndexActive(g,e,t,n)===true});
   const analytics=new AnalyticsLink({signal,permit:()=>permits(privacy,true)});
+  const limits=new ChatLimitSettings({signal,permit:()=>permits(privacy)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
   const feed=new PriceFeed(runtime);
   await feed.load();
@@ -575,6 +576,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       continue;
     }
     if (handled) continue;
+    limits.step(widget,p);
     if (p.quotaRequest?.analytics && await analytics.step(widget,p,settings)) continue;
     const sentRelease=privacy.reviewed && await releases.step(widget,p);
     if ((dirty || sentRelease) && !await validateGrants()) continue;

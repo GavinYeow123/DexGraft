@@ -242,6 +242,61 @@ function indexPages(threadId,parents,permit) {
     }
   };
 }
+// Keep both config versions and key paths inside the adapter. The app server
+// interprets TOML, checks the version at commit time and removes null values.
+function limitPages({permit,change},home) {
+  const file=join(home,'config.toml');
+  const version=v=>typeof v==='string' && /^sha256:[a-f0-9]{64}$/.test(v);
+  const valid=n=>n===null || positive(n);
+  const key='max_concurrent_threads_per_session';
+  if (typeof permit!=='function' || change!==undefined && (!object(change) ||
+    !version(change.version) || !valid(change.context) || !valid(change.agents))) throw Error('INVALID_LIMITS');
+  let edits, written;
+  return {
+    config:true,
+    async permit() {
+      if (/^[\\/]{2}/.test(home) || !samePath(await realpath(home),home)) return false;
+      const st=await lstat(file).catch(e=>{if(e.code!=='ENOENT') throw e;});
+      if (st && (!st.isFile() || st.isSymbolicLink() || st.nlink!==1 || !samePath(await realpath(file),file))) return false;
+      return permit();
+    },
+    request:()=>edits && !written?
+      {method:'config/batchWrite',params:{edits,expectedVersion:change.version}}:
+      {method:'config/read',params:{includeLayers:true}},
+    accept(result) {
+      if (edits && !written) {
+        if (!['ok','okOverridden'].includes(result.status) || !version(result.version) ||
+            !samePath(result.filePath,file)) throw Error();
+        written=result.version;
+        return null;
+      }
+      const users=result.layers.filter(l=>l?.name?.type==='user' && l.name.profile==null);
+      const layer=users[0], config=layer?.config;
+      if (users.length!==1 || !samePath(layer.name.file,file) || !version(layer.version) ||
+          !object(config) || !object(result.config) || !Object.hasOwn(result.config,'model_context_window') ||
+          !Object.hasOwn(result.config,'agents')) throw Error();
+      const group=config.agents??{};
+      if (!object(group) || Object.hasOwn(group,key) && Object.hasOwn(group,'max_threads')) throw Error();
+      // Preserve the existing spelling. Never write both an alias and its canonical key.
+      const effective=result.config.agents;
+      const legacy=effective && Object.hasOwn(effective,'max_threads') && !Object.hasOwn(effective,key);
+      const field=Object.hasOwn(group,'max_threads') || legacy && !Object.hasOwn(group,key)?'max_threads':key;
+      const context=config.model_context_window??null,agents=group[field]??null;
+      if (!valid(context) || !valid(agents)) throw Error();
+      if (change && !written) {
+        if (layer.version!==change.version) return {stale:true};
+        edits=[];
+        if (change.context!==context) edits.push({keyPath:'model_context_window',value:change.context,mergeStrategy:'replace'});
+        if (change.agents!==agents) edits.push({keyPath:'agents.'+field,value:change.agents,mergeStrategy:'replace'});
+        if (edits.length) return null;
+      }
+      if (written && (written!==layer.version || context!==change.context || agents!==change.agents)) throw Error();
+      const overridden=context!==null && result.config.model_context_window!==context ||
+        agents!==null && (effective?.[key]??effective?.max_threads)!==agents || effective?.enabled===false;
+      return {version:layer.version,context,agents,overridden};
+    }
+  };
+}
 function query(child,home,signal,pages,resetDetails) {
   return new Promise((resolve,reject)=>{
     let stage=1,bytes=0,lines=0,text='',complete=false;
@@ -300,7 +355,7 @@ function query(child,home,signal,pages,resetDetails) {
           if (!object(response.result)) return finish('QUOTA_PROTOCOL');
           if (stage===1) {
             if (!samePath(response.result.codexHome,home)) return finish('QUOTA_CLI');
-            if (pages && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
+            if (pages && !pages.config && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
             stage=2;
             write({method:'initialized'});
             if (pages) sendPage();
@@ -328,16 +383,21 @@ function query(child,home,signal,pages,resetDetails) {
 // Hooks for isolated tests stay in Node, never in the widget or a page DTO.
 function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFor=null) {
   let busy=false;
-  return async ({signal,threadId,resetDetails,parents,permit}={})=>{
-    const pages=pagesFor?.(threadId,parents,permit);
+  return async (optionsIn={})=>{
+    const {signal,resetDetails}=optionsIn;
+    const home=resolve(process.env.CODEX_HOME||join(homedir(),'.codex'));
+    const pages=pagesFor?.(optionsIn,home);
     check(signal);
     if (busy) throw Error('QUOTA_BUSY');
     busy=true;
     const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),timeout);
     const request=signal?AbortSignal.any([signal,stop.signal]):stop.signal;
     try {
-      const home=resolve(process.env.CODEX_HOME||join(homedir(),'.codex'));
+      if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
+      check(request);
       const file=await locate({signal:request});
+      check(request);
+      if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
       check(request);
       const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
         '-c','check_for_update_on_startup=false'],options(file,home));
@@ -351,9 +411,11 @@ function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFo
   };
 }
 export const createQuotaReader=hooks=>createReader(hooks);
-export const createAgentIndexReader=hooks=>createReader(hooks,indexPages);
+export const createChatLimitReader=hooks=>createReader(hooks,limitPages);
+export const chatLimits=createChatLimitReader();
+export const createAgentIndexReader=hooks=>createReader(hooks,({threadId,parents,permit})=>indexPages(threadId,parents,permit));
 export const readAgentIndex=createAgentIndexReader();
-export const createHistoryReader=hooks=>createReader(hooks,id=>{
+export const createHistoryReader=hooks=>createReader(hooks,({threadId:id})=>{
   if(typeof id!=='string'||!uuid.test(id))throw Error('INVALID_THREAD');
   return turnPages(id);
 });

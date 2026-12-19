@@ -53,6 +53,7 @@
 | Which agent is still running? | Expand Running and Completed independently in the right summary. Select a subagent row to open its native details. Ambiguous matches stay in the native list. Requires cross-session access, Include subagents and Tokens and cache. Turn off Live subagent status in Settings → Features. |
 | How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. |
 | Can I change the “Thinking” label? | Playful thinking is on by default. Turn it off in **Settings → Playful thinking**. Choose English, Chinese or custom phrases. Specific progress, timers and prompts stay visible. |
+| How do I set the context window and subagent limit? | Under **Settings → Chats**, enter a context size in tokens supported by your model and the maximum number of open subagents per chat, excluding the primary agent. Select **Save to Codex**. Clear a field and save to restore its default. These are Codex user settings. Restart Codex and start a new chat. Project and model limits still apply. |
 | Where do I manage access and updates? | Search Settings, discard pending privacy changes or choose an update channel. After an interrupted update, Maintenance, Launcher or Setup can guide you through verification and recovery. |
 
 ## Download and get started

@@ -180,3 +180,49 @@ export class HistoryCheck {
     return this.job.state;
   }
 }
+
+// A read receipt establishes the only revision the next explicit save may
+// target. It stays in this process, never in preferences or renderer data.
+export class ChatLimitSettings {
+  constructor({signal,permit,run=async args=>(await import('./quota-refresh.mjs')).chatLimits(args)}) {
+    Object.assign(this,{signal,permit,run});
+    signal.addEventListener('abort',()=>this.clear(),{once:true});
+  }
+  clear() {
+    this.job?.stop.abort();
+    this.job=this.base=null;
+  }
+  step(widget,p) {
+    const {generation:g,limits:req}=p;
+    if (!positive(g) || g!==widget.generation || !positive(req?.ticket) || widget.config?.blocked ||
+        !p.mounted || !p.panelOpen || p.action || p.privacy || this.signal.aborted) {
+      this.job?.stop.abort();
+      return;
+    }
+    const {ticket:t,action,context,agents}=req;
+    if (this.generation===g && this.last>=t) return;
+    const base=this.generation===g?this.base:null;
+    this.clear();
+    this.generation=g;
+    this.last=t;
+    const job=this.job={stop:new AbortController()};
+    const signal=job.stop.signal;
+    const current=()=>!signal.aborted && !widget.config?.blocked && widget.generation===g && widget.cdp.open;
+    const permit=async()=>current() && await this.permit()===true && current() &&
+      await widget.chatLimitsActive(g,t)===true && current();
+    job.pending=(async()=>{
+      let data;
+      try {
+        const save=action==='save' && base && [context,agents].every(v=>v===null || positive(v));
+        if ((save || action==='read') && Object.keys(req).length===(save?4:2) && !p.overviewHidden && await permit()) {
+          const change=save?{version:base.version,context,agents}:undefined;
+          data=await this.run({signal,permit,change});
+        }
+      } catch { /* A write may have completed. Do not retry it. */ }
+      if (!current() || await this.permit()!==true || !current()) return;
+      if (data?.version) this.base=data;
+      await widget.chatLimitsReport(g,t,data);
+    })().catch(()=>{}).finally(()=>{if (this.job===job) this.job=null;});
+    return job.pending;
+  }
+}

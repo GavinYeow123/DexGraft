@@ -349,7 +349,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.hub-settings');
     const clientLocale=await page('document.documentElement.lang');
     await page('document.documentElement.lang="en"');
-    for(const key of ['common','display','alerts','thinking','config','updates','privacy']){
+    for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
         'When off, pauses data access. Preferences and the sidebar entry are kept.']);
@@ -362,11 +362,55 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
       }
+      if(key==='chats'){
+        const g=w.generation, request=(await w.pulse()).limits;
+        assert.deepEqual(request,{action:'read',ticket:1});
+        assert(await w.chatLimitsActive(g,1));
+        const response={context:150000,agents:null,secret:'PRIVATE'};
+        assert.equal(await w.chatLimitsReport(g+1,1,response),false);
+        assert.equal(await w.chatLimitsReport(g,2,response),false);
+        assert(await w.chatLimitsReport(g,1,response));
+        const context='.dg-limit-context',agents='.dg-limit-agents',save='.dg-limit-save';
+        const type=async(selector,text)=>{
+          await page(q(selector)+'.select()');
+          if (text) await conn.send('Input.insertText',{text});
+          else await change(selector,'Backspace',8);
+        };
+        assert.equal(await page(q(context)+'.value'),'150000');
+        assert.equal(await page(q(agents)+'.value'),'');
+        assert(await page(q(save)+'.disabled'));
+        for(const invalid of ['0','-1','1.2','1e4','9007199254740992']){
+          await type(agents,invalid);
+          assert(await page(q(save)+'.disabled'));
+          assert.equal(await page(q(agents)+'.getAttribute("aria-invalid")'),'true');
+        }
+        await type(agents,'7');
+        await type(context,'');
+        assert(!await page(q(save)+'.disabled'));
+        await page(q(save)+'.click()');
+        assert.equal((await w.pulse()).limits,null);
+        await click(save);
+        assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:2,context:null,agents:7});
+        assert(await page(q(agents)+'.disabled'));
+        assert(await w.chatLimitsReport(g,2,{context:null,agents:7}));
+        assert.match(await page(q('.dg-limits')+'.innerText'),/saved and verified/);
+        assert.equal(await w.chatLimitsReport(g,2,response),false);
+        await type(context,'500000');
+        await click(save);
+        assert(await w.chatLimitsReport(g,3,{stale:true}));
+        assert.match(await page(q('.dg-limits')+'.innerText'),/Reload before editing/);
+        assert(await page(q(save)+'.disabled'));
+        await click('.dg-limit-read');
+        assert.deepEqual((await w.pulse()).limits,{action:'read',ticket:4});
+        ok('trusted Codex chat settings, default removal, validation, receipts and stale write protection');
+      }
       if(key==='config'){
         await click('.export');
         const obj=JSON.parse(await page(q('.transfer textarea')+'.value'));
         assert.equal(obj.version,1);
-        assert(!('language' in obj.settings||'privacy' in obj.settings));
+        assert(!('language' in obj.settings||'privacy' in obj.settings||'agents' in obj.settings||'model_context_window' in obj.settings));
+        assert.equal(await w.chatLimitsActive(w.generation,4),false);
+        assert.equal(await w.chatLimitsReport(w.generation,4,{context:null,agents:5}),false);
         assert.equal(obj.settings.scope,detail.settings.scope);
         await click('.import');
         assert.match(await page(q('.transfer')+'.innerText'),/Confirm import/);
@@ -387,6 +431,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await w.pulse();
     await new Promise(resolve=>setTimeout(resolve,160));
     await english('narrow display controls at 125% zoom');
+    await click('[data-module=chats]');
+    await english('narrow chat limits at 125% zoom');
     await click('[data-module=privacy]');
     await english('narrow dark privacy controls');
     // The native pane uses the same categories without the centering attribute.
@@ -399,13 +445,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           return buttons.map(b=>[b.offsetLeft,b.offsetTop,b.scrollWidth<=b.clientWidth+1]);
         } finally {box.dataset.hub=hub;}
       })()`);
-      assert.equal(rows.length,7);
+      assert.equal(rows.length,8);
       assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('seven narrow English tabs fit three columns in the hub and pane');
+    ok('eight narrow English tabs fit three columns in the hub and pane');
     await shot('en-narrow');
     await change('.dg-language','Home',36);
     const preview=await w.pulse();
