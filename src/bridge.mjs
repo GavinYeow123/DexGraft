@@ -98,7 +98,7 @@ const api='globalThis.__codexPowertoolsStage1';
 const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js'];
 // Budget raw UTF-16 code units before parsing. Each group shares its allowance
-// across modules, including translations, regardless of the split into files.
+// across modules in the same group, regardless of the split into files.
 async function readGroup(names,limit) {
   const parts=await Promise.all(names.map(asset));
   if (parts.reduce((total,s)=>total+s.length,0)>limit) throw Error('WIDGET_SIZE');
@@ -106,11 +106,13 @@ async function readGroup(names,limit) {
   return parts;
 }
 export async function readWidget() {
+  // Keep an independent ceiling for translation catalogues as the UI grows.
+  const locales=await readGroup(localeAssets,96*1024);
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,thinking,words,agentStatus,...locales]=await readGroup([
+    quotaUI,quotaChart,thinking,words,agentStatus]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
-    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js',...localeAssets
+    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js'
   ],448*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});

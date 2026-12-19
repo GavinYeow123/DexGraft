@@ -90,22 +90,22 @@ test('assembled renderer includes each locale once and omits cold-start migratio
     assert(!file.includes(stub.trim()));
   }
 });
-test('CRLF assets can share JS and CSS budgets, but exceeding either by one unit fails',async t=>{
+test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-assets-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   for(const name of ['bridge.mjs','speed-labels.mjs','composition.mjs','privacy.mjs','settings.mjs'])
     await copyFile(new URL(name,source),join(dir,name));
-  const totals={js:0,css:0};
+  const totals={js:0,locale:0,css:0};
   for(const name of await readdir(source)){
     if(!/\.(?:js|css)$/.test(name) || migrationStubs.includes(name))continue;
     const text=(await read(name)).replace(/\r?\n/g,'\r\n');
     await writeFile(join(dir,name),text);
-    totals[name.split('.').at(-1)]+=text.length;
+    totals[definitions.includes(name)?'locale':name.split('.').at(-1)]+=text.length;
   }
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
   await local.readAssets();
   for(const [ext,cap,large,other] of [
-    ['js',448*1024,'widget.js','locale.js'],['css',128*1024,'panel.css','widget.css']
+    ['js',448*1024,'widget.js','center.js'],['locale',96*1024,'locale-core.js','locale.js'],['css',128*1024,'panel.css','widget.css']
   ]){
     const room=cap-totals[ext],target=join(dir,other);
     assert(room>=0,ext);
