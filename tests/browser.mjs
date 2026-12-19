@@ -161,7 +161,7 @@ clickControl.reopen=async(button='.entry')=>{
     return;
   }
   await clickControl('.hub-dismiss');
-  const selector=await page('(()=>{const r='+panel+';return '+JSON.stringify([button,'.entry','#pt-speed','#pt-quota'])+
+  const selector=await page('(()=>{const r='+panel+';return '+JSON.stringify([button,'.entry','#pt-speed'])+
     '.find(s=>r.querySelector(s)?.checkVisibility())})()');
   assert(selector,'composer button missing after closing settings');
   await clickControl(selector);

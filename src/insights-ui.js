@@ -583,37 +583,6 @@ function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
   return sig;
 }
 
-// SVG Concentric Dual-Ring Quota Icon + Quota pace marker enhancement.
-function renderQuotaRingSvg(quotaGlyph,groups,prevSig) {
-  if (!quotaGlyph) return prevSig;
-  const ns='http://www.w3.org/2000/svg';
-  const wins=[];
-  for (const g of groups) for (const w of g.windows || []) {
-    wins.push({rem:Number.isFinite(w.remainingPct)?Math.max(0,Math.min(100,w.remainingPct)):0,exp:Date.parse(w.resetsAt)<=Date.now()});
-  }
-  const sig=prefs.lowAt+JSON.stringify(wins.slice(0,2));
-  if (sig===prevSig && quotaGlyph.firstElementChild) return sig;
-  const svg=document.createElementNS(ns,'svg');
-  svg.setAttribute('viewBox','0 0 18 18'); svg.setAttribute('aria-hidden','true');
-  const tone=p=>desk?.tone(p)||color(100-p);
-  const mk=(r,attrs)=>{
-    const el=document.createElementNS(ns,'circle');
-    el.setAttribute('cx','9'); el.setAttribute('cy','9'); el.setAttribute('r',String(r)); el.setAttribute('fill','none');
-    for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,String(v));
-    svg.append(el);
-  };
-  const arc=(r,pct,color,exp)=>{
-    const c=2*Math.PI*r;
-    mk(r,{stroke:exp?'currentColor':color,'stroke-opacity':exp?'.38':'.22','stroke-width':2,...(exp?{'stroke-dasharray':'2.5 2'}:{})});
-    if (!exp && pct>0) mk(r,{stroke:color,'stroke-width':2,'stroke-linecap':'round','stroke-dasharray':c.toFixed(2),'stroke-dashoffset':(c*(1-pct/100)).toFixed(2),transform:'rotate(-90 9 9)'});
-  };
-  if (wins.length>=2) { arc(7.3,wins[0].rem,tone(wins[0].rem),wins[0].exp); arc(4.1,wins[1].rem,tone(wins[1].rem),wins[1].exp); }
-  else if (wins.length===1) arc(6.8,wins[0].rem,tone(wins[0].rem),wins[0].exp);
-  else arc(6.8,0,'currentColor',true);
-  quotaGlyph.replaceChildren(svg);
-  return sig;
-}
-
 function compactQuotaWindow(box,g,w,caption,conflict){
   const summary=desk?.summary?.(g,w,conflict);
   const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;

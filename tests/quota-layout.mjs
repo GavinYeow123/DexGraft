@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Synthetic fixture only. No runner, real session directory, account or CLI.
 export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,snap,root,q,ids,app,main}) {
   const saved=widget.config,id=ids[0];
-  const settings={...saved.settings,enabled:true,quota:true,quotaIcon:true,quotaHistory:true,
+  const settings={...saved.settings,enabled:true,quota:true,quotaHistory:true,
     localStats:true,sidebar:true,paceAlert:false,lowAlert:false,resetAlert:false};
   const original=await page('[innerWidth,innerHeight,devicePixelRatio]');
   const hadRail=await page('!!document.getElementById("pt-test-rail")');
@@ -14,8 +14,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
   };
   const visible=sel=>page('!!'+q(sel)+'?.checkVisibility()');
   const count=sel=>page(root+'.querySelectorAll('+JSON.stringify(sel)+').length');
-  const ring=()=>page(`[...${root}.querySelectorAll('.quota-glyph circle[stroke-dashoffset]')].map(c=>
-    Math.round(100*(1-c.getAttribute('stroke-dashoffset')/c.getAttribute('stroke-dasharray'))))`);
+  const balances=()=>page(`[...${root}.querySelectorAll('.pt-qd-card .pt-qd-number strong')].map(c=>parseFloat(c.textContent))`);
   const point=(sel,left=false)=>page(`(()=>{
     const el=${q(sel)};
     el.scrollIntoView({block:'center',behavior:'instant'});
@@ -166,7 +165,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(!await send(online(first.manual)));
     assert(await send(online(second.manual)));
     assert.equal(await text('.pt-qd-number strong'),'96%');
-    assert.deepEqual(await ring(),[62],'a different plan must not change the composer icon');
+    assert.equal(await count('#pt-quota,.quota-glyph'),0,'account data stays in the quota panel');
     assert.equal(await count('.pt-qd-source-tab'),2);
     assert(!await visible('.pt-qc-wrap'));
     assert(!await visible('.pt-qd-link'));
@@ -235,8 +234,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await update([g]));
     await query({...live,windows:[{...live.windows[0],resetsAt:new Date(Date.parse(w.resetsAt)+60001).toISOString()}]});
     assert.equal(await count('.pt-qd-source-tab'),2,'a reset outside the tolerance must stay separate');
-    assert.deepEqual(await ring(),[62]);
     await click('.pt-qd-source-tab:first-child');
+    assert.deepEqual(await balances(),[62]);
     assert(await send(local,next.ticket));
     await query(live);
     assert.equal(await count('.pt-qd-source-tab'),0);
@@ -245,23 +244,16 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await visible('.pt-qd-link')&&(await current()).local);
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'6','keep all five local points and append only the live balance');
     assert.match(await text('.pt-qc-read'),/剩余 54%/);
-    assert.deepEqual(await ring(),[54]);
-    assert.notEqual(await page('getComputedStyle('+q('.quota-glyph circle[stroke-dashoffset]')+').stroke'),'none');
-    assert.match(await page(q('#pt-quota')+'.getAttribute("aria-description")'),/54%/);
+    assert.equal(await page(q('.pt-qd-meter div')+'.style.width'),'54%');
+    assert.equal(await count('#pt-quota,.quota-glyph'),0);
     await click('.hub-dismiss');
-    await move(await point('#pt-quota'));
-    assert.match(await text('.ring-hint:popover-open'),/54%/);
-    await click('#pt-quota');
-    assert.equal(await page(q('.limit .meter div')+'.style.width'),'54%');
-    assert.match(await text('.limit .hint'),/实时查询/);
-    await click('#pt-quota');
     await click.openHub();
     await click('.hub-quota');
     assert.equal(await text('.pt-qd-number strong'),'54%');
     assert(await visible('.pt-qd-link'));
     assert(await update([{...g,at:iso(.03)}]));
     assert.equal(await text('.pt-qd-number strong'),'62%');
-    assert.deepEqual(await ring(),[62]);
+    assert.deepEqual(await balances(),[62]);
     assert(await update([g]));
     assert.equal(await text('.pt-qd-number strong'),'62%','an older local snapshot cannot resurrect a superseded check');
     await query(live);
@@ -269,9 +261,9 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await advance(600001,async()=>{
       assert(await update([g]));
       assert.equal(await text('.pt-qd-number strong'),'62%');
-      assert.deepEqual(await ring(),[62]);
+      assert.deepEqual(await balances(),[62]);
     });
-    ok('quota refresh at 60s drift preserves history, link, icon and hover across reopen until newer local data or TTL');
+    ok('quota refresh at 60s drift preserves history, link and balance across reopen until newer local data or TTL');
 
     const short={name:'primary',minutes:300,resetsAt:iso(2),usedPct:78,remainingPct:22,
       history:[60,78],observed:[iso(-1),iso(0)]};
@@ -323,7 +315,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await update([pair]));
     const lowWeek={...live.windows[0],remainingPct:5,usedPct:95};
     await query({...live,windows:[{...short,resetsAt:iso(3),remainingPct:2,usedPct:98},lowWeek]});
-    assert.deepEqual(await ring(),[22,5]);
+    assert.deepEqual(await balances(),[22,5]);
     assert.match(await text('.pt-qd-card:first-child .pt-qd-label'),/当前会话/);
     assert.match(await text('.pt-qd-card:last-child .pt-qd-label'),/实时查询/);
     assert.match(await text('.quota-notice'),/剩余 5%/);
@@ -337,7 +329,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       assert(await visible('.pt-qd-wait')&&await visible('.pt-qc-wrap'));
       assert(!await visible('.pt-qd-source-tab'),'a reset cannot silently change the source');
     });
-    ok('only aligned windows update the icon and alerts, and expiry retains the session view');
+    ok('only aligned windows update the cards and alerts, and expiry retains the session view');
 
     assert(await update([]));
     await query(live);
@@ -349,7 +341,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
 
     assert(await update([g]));
     await query(live);
-    assert.deepEqual(await ring(),[54]);
+    assert.deepEqual(await balances(),[54]);
     await click('.hub-dismiss');
     const switchTo=key=>page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(key));
     try {
@@ -358,7 +350,9 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       assert.equal(other.id,ids[1]);
       assert.notEqual(other.epoch,epoch);
       assert(await widget.update(other.id,{...main,windows:[g]},settings,other.epoch));
-      assert.deepEqual(await ring(),[62],'a matching cycle in another session cannot inherit a cached live result');
+      await click.openHub();
+      await click('.hub-quota');
+      assert.deepEqual(await balances(),[62],'a matching cycle in another session cannot inherit a cached live result');
     } finally {
       await switchTo(id);
     }

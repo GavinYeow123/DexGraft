@@ -10,7 +10,7 @@ import {readSettings, saveSettings, defaults, choices, checkedSettings, extensio
 import {IsolatedWidget} from '../src/bridge.mjs';
 import {PriceFeed} from '../src/price-feed.mjs';
 
-const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
+const previousDefaults={...defaults,quota:false,sidebar:false,
   compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
 const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json'];
 const thinkingFile='thinking-options.json';
@@ -385,14 +385,29 @@ test('old sidebar percentage preference is accepted and dropped, main context st
   assert.doesNotMatch(await readFile(file,'utf8'),/sidebarMeter/);
 });
 
+test('retired quota icon reads legacy booleans and disappears on subsequent base writes',async t=>{
+  const {dir,file}=await fixture(t);
+  for (const slot of ['settings','extras']) for (const quotaIcon of [false,true,1,'false']) {
+    const legacy={version:1,settings:{quota:true},extras:{}};
+    legacy[slot].quotaIcon=quotaIcon;
+    await writeFile(file,JSON.stringify(legacy));
+    const result=await readSettings(dir);
+    if(typeof quotaIcon!=='boolean'){assert(result.blocked);continue;}
+    assert(!result.blocked && result.settings.quota && !Object.hasOwn(result.settings,'quotaIcon'));
+    await saveSettings(dir,{...result.settings,quotaIcon,ringSize:'18'});
+    assert.doesNotMatch(await readFile(file,'utf8'),/quotaIcon/);
+    assert.deepEqual((await readSettings(dir)).settings,{...result.settings,ringSize:'18'});
+  }
+});
+
 test('v1 preference migration keeps base readable, extensions validate on round trip and fail closed',async t=>{
   const {dir,file}=await fixture(t);
   const raw='{"version":1,"settings":{"sidebarMeter":true,"usage":false}}';
   await writeFile(file,raw);
   const {settings}=await readSettings(dir);
-  assert(settings.speed && !settings.usage && !settings.quotaIcon && !settings.lowAlert && !settings.resetAlert);
+  assert(settings.speed && !settings.usage && !Object.hasOwn(settings,'quotaIcon') && !settings.lowAlert && !settings.resetAlert);
   assert.equal(await readFile(file,'utf8'),raw);
-  const custom={...settings,ringSize:'20',palette:'blue',speed:false,warn:'60',quotaIcon:true};
+  const custom={...settings,ringSize:'20',palette:'blue',speed:false,warn:'60'};
   await saveSettings(dir,custom);
   assert.deepEqual((await readSettings(dir)).settings,custom);
   const saved=JSON.parse(await readFile(file,'utf8'));

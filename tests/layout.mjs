@@ -161,160 +161,124 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     const description=await page(`[${b}.getAttribute('aria-label'),${b}.getAttribute('aria-description')].join(' ')`);
     for (const word of words) assert(description.includes(word),description);
   }
-  async function checkQuotaAnchor(main,settings) {
-    const model=app+'.querySelector(".model")', button=q('#pt-quota');
-    const read=async(pulse=true)=>{
-      if (pulse) await widget.pulse();
-      return page(`(()=>{
-        const r=${root}, b=${button}, box=b.getBoundingClientRect(), m=${model}.getBoundingClientRect();
-        const y=box.top+box.height/2, x=box.left+box.width/2, left=r.host.getBoundingClientRect().right;
-        const visible=sel=>r.querySelector(sel).checkVisibility();
-        const hits=[box.left+3,x,box.right-3].every(p=>document.elementFromPoint(p,y)===r.host&&b.contains(r.elementFromPoint(p,y)));
-        const native=[...${app}.querySelectorAll('.controls button')].filter(n=>n.checkVisibility()).every(n=>{
-          const z=n.getBoundingClientRect();return n.contains(document.elementFromPoint(z.left+z.width/2,z.top+z.height/2));
+  async function checkConversationBoundaries(main,settings) {
+    const work=app+'.querySelector(".work")', well=app+'.querySelector(".well")', note=work+'.querySelector(".note")';
+    const edit=well+'.querySelector("[contenteditable]")', model=well+'.querySelector(".model")';
+    const shown=async (context,speed)=>{
+      const result=await page(`(()=>{
+        const host=document.querySelector('[data-pt-stage-one]'), r=host?.shadowRoot;
+        const controls=[...${well}.querySelectorAll('.controls button')].filter(b=>b.checkVisibility());
+        const native=controls.every(b=>{
+          const d=b.getBoundingClientRect();return b.contains(document.elementFromPoint(d.left+d.width/2,d.top+d.height/2));
         });
-        return {hits,native,gap:m.left-box.right,center:y-m.top-m.height/2,width:box.width,height:box.height,
-          empty:box.left-left>10&&document.elementFromPoint((box.left+left)/2,y)!==r.host,
-          label:b.innerText,name:b.getAttribute('aria-label'),count:r.querySelectorAll('#pt-quota').length,
-          context:visible('.entry'),speed:visible('#pt-speed'),quota:visible('#pt-quota')};
+        return ['.entry','#pt-speed','#pt-quota,.quota-glyph,[name=quotaIcon]'].map((sel,i)=>
+          i===2?!!r?.querySelector(sel):!!r?.querySelector(sel)?.checkVisibility()).concat(native);
       })()`);
+      assert.deepEqual(result,[context,speed,false,true]);
     };
-    const aligned=(r,scale=1)=>{
-      assert(r.hits&&r.native&&r.quota&&r.count===1&&Math.abs(r.gap-4*scale)<1&&
-        Math.abs(r.center)<1&&Math.abs(r.height-28*scale)<1,JSON.stringify(r));
-    };
-    const switchLoading=async key=>{
-      await page(model+'.hidden=true');
-      await page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(key));
-      const pending=await read();
-      assert(!pending.quota && pending.width===0,'loading must not put quota in the left group');
-    };
-    await switchLoading('client-new-thread:'+ids[1]);
-    await delay(1500);
-    const fallback=await read(false);
-    assert(fallback.quota && fallback.hits,'missing model must recover without a pulse');
-    await switchLoading(ids[0]);
-    await delay(120);
-    assert(!(await read(false)).quota);
-    await page(model+'.hidden=false');
+    // The route can already have a UUID and a previous snapshot as a blank composer appears.
+    await page(note+'.removeAttribute("data-turn-key");'+edit+'.textContent="仅有草稿";'+edit+'.focus()');
     await delay(150);
-    aligned(await read(false));
-    await page(model+'.hidden=true');
-    assert(!(await read()).quota,'brief model redraw must not flash on the left');
-    await page(model+'.hidden=false');
+    await shown(false,false);
+    assert.equal(await page(root+'.host.getBoundingClientRect().height'),0);
     assert(await widget.update(ids[0],main,settings));
-    const before=await read();
-    aligned(before);
-    ok('quota waits for the model across session switches and redraws, with bounded fallback');
-    assert(before.empty&&before.width===28&&before.name==='账号额度'&&!before.label,JSON.stringify(before));
-    await page(button+'.focus()');
-    const key=async(keyName,code)=>{
-      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
-        {type,key:keyName,code:keyName,windowsVirtualKeyCode:code,...(type==='keyDown'&&code===13?{text:'\r'}:{})});
-    };
-    await key('Enter',13);
-    assert(await page(button+'.getAttribute("aria-expanded")==="true"'));
+    await shown(false,false);
+    await page(`(()=>{
+      const main=${work},side=main.cloneNode(true);
+      side.className='side-test';side.dataset.tabId='sidechat:example';
+      side.querySelector('[data-pt-stage-one]')?.remove();
+      side.querySelector('.note').dataset.turnKey='other';
+      side.querySelector('.well').dataset.aboveComposerConversationId=${JSON.stringify(ids[1])};
+      side.style.cssText='position:fixed;top:10px;right:0;width:420px';
+      main.after(side);
+      main.insertAdjacentHTML('afterbegin','<article hidden data-turn-key="cached">history</article>');
+    })()`);
+    await delay(150);
+    await shown(false,false);
+    await page(note+'.setAttribute("data-turn-key","first")');
+    await delay(150);
+    await shown(true,true);
+    assert.equal((await widget.pulse()).id,ids[0]);
+    assert(await page(well+'.contains('+root+'.host) && document.activeElement==='+edit));
+    assert.equal(await page(edit+'.textContent'),'仅有草稿');
+    await page(work+'.style.visibility="hidden"');
+    assert.equal((await widget.pulse()).kind,null);
+    await page(work+'.style.removeProperty("visibility");document.querySelector(".side-test").remove();'+
+      work+'.querySelector("article").remove();'+edit+'.textContent=""');
+    for(const [attribute,value] of [['data-work-side-chat','true'],['data-floating-chat-surface','true'],
+        ['data-tab-id','sidechat-loading:example'],['data-tab-id','sidechat:example'],
+        ['data-chatgpt-composer',''],['data-app-shell-tab-panel-controller','right']]) {
+      await page(well+'.setAttribute('+JSON.stringify(attribute)+','+JSON.stringify(value)+')');
+      assert.equal((await widget.pulse()).kind,null,attribute);
+      await page(well+'.removeAttribute('+JSON.stringify(attribute)+')');
+      assert.equal((await widget.pulse()).id,ids[0]);
+    }
+    await page(well+'.dataset.composerPlacement="home"');
+    assert.equal((await widget.pulse()).id,null);
+    await shown(false,false);
+    const hadRail=await page('!!document.getElementById("pt-test-rail")');
+    await clickControl.openHub();
+    await clickControl('.hub-quota');
+    assert(await page(q('.panel[data-hub=quota]')+'.checkVisibility()'));
+    await clickControl('.hub-dismiss');
+    if (!hadRail) await page('document.getElementById("pt-test-rail")?.remove()');
+    await page(well+'.dataset.composerPlacement="thread"');
+    for (const route of ['/c/','/g/example/c/','/chatgpt/']) {
+      await page('location.hash='+JSON.stringify(route+ids[0]));
+      assert.equal((await widget.pulse()).kind,null,route);
+    }
+    await page('location.hash=""');
+    await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify('client-new-thread:'+ids[1]));
+    assert.equal((await widget.pulse()).id,null);
+    await shown(false,false);
+    await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(ids[0]));
+    await widget.pulse();
+    await shown(true,true);
+    await clickControl('.entry');
+    await page(note+'.removeAttribute("data-turn-key")');
+    await delay(150);
+    assert(await page(q('.panel')+'.hidden'));
+    await shown(false,false);
+    await page(note+'.setAttribute("data-turn-key","first");'+note+'.replaceChildren()');
+    await delay(150);
+    await shown(false,false);
+    await page(note+'.textContent="第一条消息"');
+    await delay(150);
+    await shown(true,true);
+    await page(note+'.hidden=true');
+    await delay(150);
+    await shown(false,false);
+    // The client can render the composer separately from the scrolling transcript.
+    await page('(()=>{const main='+work+', turn='+note+', transcript=document.createElement("div");'+
+      'main.removeAttribute("data-request-input-activity-root");main.dataset.appShellActivePage="true";'+
+      'transcript.dataset.requestInputActivityRoot="true";turn.before(transcript);transcript.append(turn);turn.hidden=false})()');
+    await delay(150);
+    await shown(true,true);
+    await page('(()=>{const main='+work+', turn='+note+';turn.parentElement.replaceWith(turn);'+
+      'main.dataset.requestInputActivityRoot="true";delete main.dataset.appShellActivePage})()');
+    ok('blank threads, drafts, cached turns, ChatGPT and side chats never supply an indicator or shadow the main Codex thread');
+
     await page(model+'.textContent="GPT-6.3 Astra · Ultra ▾"');
     await page(app+'.querySelector(".send").setAttribute("aria-label","停止")');
-    await page(app+'.querySelector(".well").style.zoom="1.1"');
-    await resize(1170,760,2);
-    aligned(await read(),1.1);
-    assert((await measure()).panelFits);
-    await key('Escape',27);
-    assert(await page(root+'.activeElement==='+button));
-    await page(app+'.querySelector(".well").style.removeProperty("zoom")');
-    await page(model+'.textContent="自定义模型 · 扩展推理"');
-    assert((await read()).gap>30,'unknown label returns the button to the left');
-    await page(model+'.setAttribute("data-testid","composer-model-selector")');
-    aligned(await read());
-    await page(model+'.after('+model+'.cloneNode(true))');
-    await page(model+'.nextElementSibling.style.marginLeft="0"');
-    assert((await read()).gap>30,'ambiguous visible anchors must not select a model');
-    await page(model+'.nextElementSibling.hidden=true');
-    aligned(await read());
-    await page(model+'.nextElementSibling.remove()');
-    await page(model+'.replaceWith('+model+'.cloneNode(true))');
-    await delay(120);
-    aligned(await read(false));
-    assert(await page(root+'.activeElement==='+button));
-    await page(model+'.style.marginLeft="215px"');
-    await delay(100);
-    aligned(await read(false));
-    await page(model+'.style.removeProperty("margin-left")');
-    await page(`(()=>{
-      const b=document.createElement('button');b.type='button';b.textContent='辅助';b.style.marginLeft='auto';
-      ${model}.style.marginLeft='0';${model}.before(b);
-    })()`);
-    await delay(120);
-    const busy=await read(false);
-    assert(busy.gap>40&&busy.native&&busy.hits,JSON.stringify(busy));
-    await page(model+'.previousElementSibling.remove()');
-    await page(model+'.style.removeProperty("margin-left")');
-    await delay(120);
-    aligned(await read(false));
-    await page(model+'.removeAttribute("data-testid")');
+    for (const [context,speed] of [[true,false],[false,true],[true,true]]) {
+      assert(await widget.remove());
+      const options={...settings,context,speed,quota:true};
+      widget.config={...config,settings:options,privacy:{...config.privacy,language:'en'}};
+      assert(await widget.mount());
+      assert(await widget.update(ids[0],main,options));
+      await widget.pulse();
+      await shown(context,speed);
+      assert(!Object.hasOwn((await widget.pulse()).settings,'quotaIcon'));
+    }
     await page(model+'.textContent="模型选择"');
     await page(app+'.querySelector(".send").setAttribute("aria-label","发送")');
-    const report=async(age=0,blocked=false)=>{
-      const now=Date.now(),at=new Date(now-age).toISOString();
-      const windows=[{id:'codex',at,blocked,windows:[{name:'secondary',minutes:10080,
-        resetsAt:new Date(now+86400000).toISOString(),usedPct:96,remainingPct:4}]}];
-      assert(await widget.update(ids[0],{...main,windows},settings));
-      return read();
-    };
-    const low=await report();
-    aligned(low);
-    assert(low.width>28 && low.label==='周余 4%',JSON.stringify(low));
-    assert.equal(await page(root+'.querySelectorAll(".quota-glyph circle[stroke-dashoffset]").length'),1);
-    await page(model+'.textContent="GPT‑6.3 Astra · Ultra ▾"');
-    await delay(120);
-    aligned(await read(false));
-    await snap('quota-anchor');
-    if(process.argv.includes('--capture-layout')){
-      const windows=[{id:'codex',at:new Date().toISOString(),windows:[{name:'primary',minutes:300,
-        resetsAt:new Date(Date.now()+3600000).toISOString(),usedPct:27,remainingPct:73},
-        {name:'secondary',minutes:10080,resetsAt:new Date(Date.now()+86400000).toISOString(),usedPct:38,remainingPct:62}]}];
-      await clickControl('#pt-quota');
-      await clickControl('#pt-quota');
-      assert(await widget.update(ids[0],{...main,windows},settings));
-      await move({x:8,y:8});
-      await snap('composer-ready');
-      await report();
-    }
-    await page(model+'.style.marginLeft="158px"');
-    const tight=await read();
-    assert(!tight.label && tight.width===28 && tight.native,JSON.stringify(tight));
-    await page(model+'.style.marginLeft="auto"');
-    assert(!(await report(3600000)).label);
-    assert(!(await report(0,true)).label);
-    await page(model+'.setAttribute("aria-label","Choose model")');
-    await page(model+'.textContent="Extended reasoning · Ultra"');
-    for (const [context,speed,quotaIcon] of [[false,false,true],[true,false,true],[false,true,true],[true,true,false]]) {
-      assert(await widget.remove());
-      const options={...settings,context,speed,quotaIcon};
-      widget.config={...config,settings:options,privacy:{...config.privacy,language:'en'}};
-      await widget.mount();
-      assert(await widget.update(ids[0],main,options));
-      const reading=await read();
-      assert.deepEqual([reading.context,reading.speed,reading.quota],[context,speed,quotaIcon]);
-      if (quotaIcon) {
-        aligned(reading);
-        assert.equal(reading.name,'Account quota');
-        await clickControl('#pt-quota');
-        assert(await page(q('.limits')+'.checkVisibility()'));
-        await clickControl('#pt-quota');
-      }
-    }
-    await page(model+'.removeAttribute("aria-label")');
-    await page(model+'.textContent="模型选择"');
     assert(await widget.remove());
-    await resize(1893,1029,2);
     widget.config={...config,settings};
-    await widget.mount();
-    await widget.update(ids[0],main,settings);
+    assert(await widget.mount());
+    assert(await widget.update(ids[0],main,settings));
     await widget.pulse();
-    aligned(await read());
-    ok('one account button tracks the model through zoom, stop, rebuild and ambiguity with native hits, keyboard and fresh low quota only');
+    await snap('composer-ready');
+    ok('no quota button, low balance badge or control with either context or speed enabled');
   }
   async function checkComposer({main,settings,rows,speed}) {
     const wide=await measure();
@@ -324,7 +288,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert.equal(await page(root+'.querySelector(".ring").style.getPropertyValue("--fill")'),'42%');
     assert.equal(await page(root+'.querySelector(".label").getClientRects().length'),0);
     ok('no sidebar nodes, centered 16px ring and visible percentage next to approval at 2x scaling');
-    await checkQuotaAnchor(main,settings);
+    await checkConversationBoundaries(main,settings);
 
     for (const [percent,tokens,expected] of [
       [42.56,42560,'42.6%'],[42.5,42500,'42.5%'],[100,100000,'100%'],[0,1,'<0.1%'],[0,0,'0%'],

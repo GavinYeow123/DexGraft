@@ -319,7 +319,7 @@ function parseImport(text) {
 			Object.keys(data.speedOptions).some(k=>k!=='speedMode'||Object.hasOwn(data.settings,k)))) throw Error();
 	if (Object.hasOwn(data,'compactionOptions') && (!canCompact || !object(data.compactionOptions) ||
 			Object.keys(data.compactionOptions).some(k=>!groups.compaction.split(' ').includes(k)||Object.hasOwn(data.settings,k)))) throw Error();
-	if (Object.keys(data.extras||{}).some(k=>!options.extensionFields.includes(k) || Object.hasOwn(data.settings,k))) throw Error();
+	if (Object.keys(data.extras||{}).some(k=>k!=='quotaIcon' && !options.extensionFields.includes(k) || Object.hasOwn(data.settings,k))) throw Error();
 	const next=defaultsForReset();
 	if (Object.hasOwn(data,'modelCacheOptions') && (!canAnalyze || !object(data.modelCacheOptions) ||
 			Object.keys(data.modelCacheOptions).some(k=>k!=='modelCache'||Object.hasOwn(data.settings,k)))) throw Error();

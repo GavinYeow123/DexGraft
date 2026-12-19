@@ -26,6 +26,10 @@ function hiddenPinFixture([a,b,c],temporary) {
   side.dataset.appActionSidebarThreadId=temporary;
   side.textContent='示例';
   stage.append(side);
+  const turn=document.createElement('article');
+  turn.dataset.turnKey='example';
+  turn.textContent='示例';
+  stage.append(turn);
   for (const [key,id] of [['cached-before',b],['current',a],['cached-after',c]]) {
     const footer=document.createElement('section');
     footer.id=key;

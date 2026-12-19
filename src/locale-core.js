@@ -128,7 +128,6 @@ function coreMessages() {
     "备用入口位置": "Fallback position",
     "靠左": "Left",
     "靠右": "Right",
-    "独立额度图标": "Separate quota icon",
     "低额度提醒": "Low quota alert",
     "剩余量不高于": "Remaining at or below",
     "到达重置时间时提醒": "Alert at reset time",
@@ -163,7 +162,6 @@ function coreMessages() {
     " 分钟": " min",
     " 剩余 ": " remaining · ",
     " 已到重置时间，等待新上报": " reached reset time, awaiting a new report",
-    "暂无额度窗口数据": "No quota data yet",
     "主窗口": "Primary",
     "次窗口": "Secondary",
     "窗口": "Window",
@@ -325,7 +323,7 @@ function coreMessages() {
     "按 API 单价估算用量费用，不代表实际扣款。": "Estimates based on API rates. Actual charges may differ.",
     "需在「隐私与数据」允许联网更新。关闭后使用本地单价和汇率。": "Requires online updates under Privacy & data. When off, saved prices and rates are used.",
     "关闭后停止读取数据，保留当前设置和侧栏入口。": "When off, pauses data access. Preferences and the sidebar entry are kept.",
-    "在输入框旁显示上下文占用，点击圆环查看构成。": "See context usage by the composer. Select the ring for a breakdown.",
+    "Codex 主对话有消息后显示上下文占用，点击圆环查看构成。": "Show context usage after the first message in a main Codex conversation. Select the ring for a breakdown.",
     "在上下文浮窗查看输入、输出和缓存复用。": "See input, output and cache reuse in the context panel.",
     "记录压缩前后的上下文变化，缺少样本时保留空值。": "Compare context before and after compaction. Missing samples stay blank.",
     "显示本轮估算或上一轮均速，点击查看速度曲线。": "Show the current estimate or last turn average. Select it for a chart.",
@@ -337,9 +335,6 @@ function coreMessages() {
     "调整浮窗和设置列表的字号与间距。": "Adjust font size and spacing in popovers and settings.",
     "整轮耗时包含思考、工具执行与等待时间。": "Turn time includes reasoning, tools and waits.",
     "选择上下文浮窗的统计范围。": "Select the range for context panel statistics.",
-    "在模型选择器旁显示账号额度，空间不足时自动调整。": "Show account quota by the model selector when space permits.",
-    "周余 {0}%": "Week · {0}% left",
-    "{0}余 {1}%": "{0} · {1}% left",
     "根据实际占用提示，不会主动压缩会话。": "Alert at the actual usage level without starting compaction.",
     "在窗口剩余额度达到阈值时提示。": "Alert when remaining quota reaches the threshold.",
     "在已知的额度重置时间到达时提示。": "Alert when the reported reset time arrives.",
@@ -537,7 +532,7 @@ function settingHints() {
   const descriptions={
     currency:tr('按 API 单价估算用量费用，不代表实际扣款。'),
     priceUpdates:tr('需在「隐私与数据」允许联网更新。关闭后使用本地单价和汇率。'),
-    enabled:tr('关闭后停止读取数据，保留当前设置和侧栏入口。'),context:tr('在输入框旁显示上下文占用，点击圆环查看构成。'),
+    enabled:tr('关闭后停止读取数据，保留当前设置和侧栏入口。'),context:tr('Codex 主对话有消息后显示上下文占用，点击圆环查看构成。'),
     usage:tr('在上下文浮窗查看输入、输出和缓存复用。'),compaction:tr('记录压缩前后的上下文变化，缺少样本时保留空值。'),
     speed:tr('显示本轮估算或上一轮均速，点击查看速度曲线。'),localStats:tr('按隐私选择汇总当前会话或本机对话。'),
     agentLive:tr('在右侧摘要中显示状态和本轮用时。需要开启「包含子智能体」和「Token 与缓存」。'),
@@ -546,7 +541,7 @@ function settingHints() {
     paceAlert:tr('根据本周用量节奏，提示额度可能在重置前耗尽。'),
     modelCache:tr('在当前会话明细中对照模型切换前后的用量。'),quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('鼠标停留或键盘聚焦时读取对应会话的模型信息。'),
     indicatorTone:tr('静谧灰仅在达到预警阈值时突出显示颜色。'),density:tr('调整浮窗和设置列表的字号与间距。'),
-    speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('选择上下文浮窗的统计范围。'),quotaIcon:tr('在模型选择器旁显示账号额度，空间不足时自动调整。'),
+    speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('选择上下文浮窗的统计范围。'),
     compactAlert:tr('根据实际占用提示，不会主动压缩会话。'),lowAlert:tr('在窗口剩余额度达到阈值时提示。'),resetAlert:tr('在已知的额度重置时间到达时提示。')
   };
   for (const [k,s] of Object.entries(descriptions)) {

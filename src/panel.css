@@ -1,7 +1,6 @@
 /* Isolated Shadow DOM visual layer (v0.9.0 Agy-style independent popovers). */
-/* The quota rings sit beside the panel and share its theme tokens. */
-.panel,.quota-button { --blue:#1d5bd6;--alert:#b45309;--error:#be123c }
-.panel.dark,.quota-button.dark { --blue:#60a5fa;--alert:#fbbf24;--error:#fb7185 }
+.panel { --blue:#1d5bd6;--alert:#b45309;--error:#be123c }
+.panel.dark { --blue:#60a5fa;--alert:#fbbf24;--error:#fb7185 }
 .panel,.side-tip {
   --bg:#fff;--surface:#f8f9fb;--text:#14171f;--sub:#646c7a;--line:#e6e9ef;--edge:#d8dde6;
   --soft:#f1f3f7;--muted:#f7f8fa;--hover:#eaeef4;--accent:#2563eb;--wash:#eef4ff;

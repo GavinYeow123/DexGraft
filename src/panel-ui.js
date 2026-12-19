@@ -109,10 +109,6 @@ function createPanelUI() {
   icon(gear,'gear');
   gear.onclick=e=>{if (e.isTrusted) center.open('settings');};
 
-  const quotaGlyph=quotaButton.querySelector('.quota-glyph');
-  let lastQuotaSig='';
-  const drawQuotaRing=groups=>{ if (typeof renderQuotaRingSvg==='function') lastQuotaSig=renderQuotaRingSvg(quotaGlyph,groups,lastQuotaSig); };
-
   settingsHeader.querySelector('strong').remove();
   brand(settingsHeader,tr('DexGraft 设置'));
   settingsHeader.insertBefore(preferenceStatus,back);
@@ -326,7 +322,7 @@ function createPanelUI() {
   const detectTheme=()=>{
     const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
     const dark=rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
-    for (const el of [panel,hover,sideTip,notice,quotaButton]) el?.classList.toggle('dark',!!dark);
+    for (const el of [panel,hover,sideTip,notice]) el?.classList.toggle('dark',!!dark);
   };
   icon(refresh,'refresh'); icon(remove,'remove');
   function render(overview,ctx,model,title) {
@@ -362,5 +358,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,drawQuotaRing,updates,privacy};
+  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

@@ -12,7 +12,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
   const initial=await page('({dark:document.body.classList.contains("dark"),zoom:document.documentElement.style.zoom,rail:!!document.querySelector("#pt-test-rail")})');
   const q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
   const config={...saved,privacy:{...optedIn,language:'en'},settings:{
-    ...saved.settings,enabled:true,modelCache:true,quota:true,quotaIcon:true,quotaHistory:true,localStats:true,
+    ...saved.settings,enabled:true,modelCache:true,quota:true,quotaHistory:true,localStats:true,
     sidebar:true,paceAlert:false,lowAlert:false,resetAlert:false
   }};
   const seen=Date.now()-120000,iso=h=>new Date(seen+h*3600000).toISOString();

@@ -30,8 +30,9 @@ Codex 更新后可能以普通模式重启。若增强入口消失，打开 Code
 新安装根据系统语言显示中文或英文。原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。
 
 查看统计
-点输入框左侧的速度读数，查看本轮和会话累计运行时间。轮间空闲与子智能体独立耗时不计入。
-点模型选择器旁的账号额度环，再点「查看额度详情」。空间不足时也可以从侧栏进入。
+Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 和侧边对话中不显示这两项。
+点速度读数，查看本轮和会话累计运行时间。轮间空闲与子智能体独立耗时不计入。
+从侧栏打开 DexGraft，选择「账号额度」。
 周额度和 5 小时额度都默认显示本周期。官方消耗分析在默认浏览器中打开，使用浏览器登录账号。
 在概览中悬停预览，单击选中日期。选择「查看当天」打开分时明细，选择「返回原时段」恢复筛选。
 在日期菜单选择「整个时段」可查看汇总构成。多账号共用目录时，本机数据与官方分析可能不同。
@@ -134,10 +135,12 @@ New installs use Chinese or English based on your system language. In a native
 window, Ctrl+L changes the language for that window only. Esc closes it.
 
 Reading your statistics
-Select the speed reading on the left for turn and session runtime. Idle time
+Context and speed appear after the first message in a main Codex conversation.
+They stay hidden in ChatGPT and side chats.
+Select the speed reading for turn and session runtime. Idle time
 between turns and separate subagent runtimes are excluded.
-Open the account quota ring beside the model picker and select View quota details.
-The sidebar also offers access. Weekly and five-hour charts open on this cycle.
+Open DexGraft in the sidebar and select Account quota.
+Weekly and five-hour charts open on this cycle.
 Official usage analytics opens in the default browser with its signed-in account.
 In Overview, hover to preview a day or click to keep it selected. Choose View day
 for details, then Restore previous range to return. Select Full period in the

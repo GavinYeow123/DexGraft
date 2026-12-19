@@ -95,7 +95,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await page(q('[data-module="display"]')+'.getAttribute("aria-pressed")==="true"'));
   };
   const well=app+'.querySelector(".well")', side=app+'.querySelector("aside")';
-  const settings={...saved.settings,quota:true,quotaIcon:true,sidebar:true};
+  const settings={...saved.settings,quota:true,sidebar:true};
   const data=sampleLog(id,{modelCache:true,compaction:true}).view({grain:'day',from:'',to:'',model:'',effort:'',project:''});
   const windows=[{id:'codex',plan:'test',at:new Date().toISOString(),windows:[{
     name:'primary',minutes:300,usedPct:30,remainingPct:70,
@@ -147,10 +147,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await click('.speed-tab'); return;
         }
         if (tab==='quota') {
-          if (await visible('#pt-quota')) {
-            await click('.hub-dismiss');
-            await click('#pt-quota');
-          } else await click('.hub-quota');
+          assert.equal(await page(q('#pt-quota')),null);
+          await click('.hub-quota');
           return;
         }
         if (tab==='stats') {
@@ -329,17 +327,6 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));
           assert(await isFocused('.pt-qc-slider'));
           assert.match(await page(q('.pt-qc-read')+'.textContent'),/95%/);
-        } else if (tab==='quota') {
-          assert.equal(await page(q('.limit .meter div')+'.style.width'),'70%');
-          assert.equal(await page(q('.pt-quota-change')),null);
-          assert.doesNotMatch(await page(q('.limits')+'.innerText'),/主窗口|次窗口|已用趋势|test/);
-          assert(await visible('.pt-quota-detail'));
-          await page(q('.pt-quota-detail')+'.focus()');
-          assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));
-          assert(await isFocused('.pt-quota-detail'));
-          await page(q('.pt-quota-detail')+'.click()');
-          assert.equal((await widget.pulse()).quotaRequest,null);
-          await click('.pt-quota-detail');
           await check(null,'.pt-qd-analytics');
           assert(await visible('.pt-qd-local'));
           await page(q('.pt-qd-analytics')+'.click()');
@@ -370,9 +357,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
               history:[18,20,26,30,36,38],observed:[24,20,16,12,6,0].map(h=>new Date(Date.now()-h*3600000).toISOString())};
             const both=[{...windows[0],at:new Date().toISOString(),windows:[...windows[0].windows,week]}];
             assert(await widget.update(id,{...data,context:main.context,paired:true,windows:both},settings,start.epoch));
-            await click('#pt-quota');
+            await click.openHub();
+            await click('.hub-quota');
             assert.match(await page(q('.limits')+'.innerText'),/周额度[\s\S]*62%/);
-            await snap('quota-popover');
+            await snap('quota-cards');
           } else {
             await click('.pt-qd-local');
             assert(await visible('.hub-overview'));
@@ -656,7 +644,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await widget.pulse();
     ok('design disabled usage, waiting state and no stale card values or metadata after changing sessions');
     assert(await widget.remove());
-    const off={...restricted,context:false,speed:false,compaction:false,modelCache:false,localStats:false,sidebar:false,quotaIcon:false};
+    const off={...restricted,context:false,speed:false,compaction:false,modelCache:false,localStats:false,sidebar:false};
     for (const [key,target] of [['quota','.limit'],['speed','.pt-velocity'],['compaction','.pt-compression'],
       ['modelCache','.model-cache-details'],['localStats','.pt-summary']]) {
       const only={...off,[key]:true};
@@ -667,10 +655,23 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await click(key==='speed'?'#pt-speed':'.entry');
       assert(await visible(target),key+' only');
       assert(!await visible('.detail-nav'));
-      assert(!await visible('#pt-quota'));
+      assert.equal(await page(q('#pt-quota')),null);
       assert.equal(await visible('.model-cache-details'),key==='modelCache');
       assert.equal(await visible('.pt-summary'),key==='localStats');
       assert.equal(await visible('.limit'),key==='quota');
+      if(key==='quota') {
+        assert.equal(await page(q('.limit .meter div')+'.style.width'),'70%');
+        assert.doesNotMatch(await page(q('.limits')+'.innerText'),/主窗口|次窗口|已用趋势|test/);
+        assert(await visible('.pt-quota-detail'));
+        await page(q('.pt-quota-detail')+'.focus()');
+        assert(await widget.update(id,{...data,windows},only,p.epoch));
+        assert(await isFocused('.pt-quota-detail'));
+        await page(q('.pt-quota-detail')+'.click()');
+        assert.equal((await widget.pulse()).quotaRequest,null);
+        await snap('quota-popover');
+        await click('.pt-quota-detail');
+        assert(await visible('.pt-qd-analytics'));
+      }
       await click.settings();
       assert(await visible('[name=enabled]'));
       assert(await widget.remove());

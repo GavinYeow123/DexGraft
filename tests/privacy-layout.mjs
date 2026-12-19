@@ -125,7 +125,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-module=common]');
     ok('hub traps forward and backward tabs and associates real setting help with its controls');
     for(const name of ['context','usage','quota','sidebar','modelCache','localStats','speed','compaction',
-      'includeAgents','agentLive','playfulThinking','quotaHistory','priceUpdates','quotaIcon','compactAlert','lowAlert','resetAlert','paceAlert']){
+      'includeAgents','agentLive','playfulThinking','quotaHistory','priceUpdates','compactAlert','lowAlert','resetAlert','paceAlert']){
       assert.equal(start.settings[name],true,name);
       assert.equal(await page(q('[name='+name+']')+'.checked'),true,name);
     }

@@ -16,7 +16,7 @@ const legacy = {
 };
 const shared = {
   ...legacy, speed:true, ringSize:'16', palette:'jade', warn:'70', critical:'90',
-  quotaIcon:true, lowAlert:true, resetAlert:true, lowAt:'10', speedMode:'dynamic', ...compactionDefaults
+  lowAlert:true, resetAlert:true, lowAt:'10', speedMode:'dynamic', ...compactionDefaults
 };
 // Keep the fourth on-disk slot for rollback. No retired opt-in reaches the renderer.
 const retired={tasks:false,taskDone:false,taskFailed:false,taskApproval:false};
@@ -31,7 +31,7 @@ const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',price
 export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
-const previousDefaults={...defaults,quota:false,sidebar:false,quotaIcon:false,
+const previousDefaults={...defaults,quota:false,sidebar:false,
   compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
 // Freeze the 0.4.0 key set. New independent modules must not enter the old extras group.
 export const extensionFields=Object.keys(shared).filter(k=>!Object.hasOwn(legacy,k) && k!=='speedMode' && !Object.hasOwn(compactionDefaults,k));
@@ -75,7 +75,7 @@ function validateSettings(input,baseline) {
   const settings={...baseline};
   for (const [key,value] of Object.entries(input)) {
     // Old hosts may still return these keys after a component-only reload.
-    if (key==='sidebarMeter' || key==='sidebarState' || Object.hasOwn(retired,key)) {
+    if (key==='quotaIcon' || key==='sidebarMeter' || key==='sidebarState' || Object.hasOwn(retired,key)) {
       if (typeof value!=='boolean') throw Error('SETTINGS_VALUE');
       continue;
     }
@@ -136,7 +136,8 @@ function parseBase(raw) {
     if (!Object.hasOwn(saved,name)) continue;
     const data=saved[name];
     if (!data || typeof data!=='object' || Array.isArray(data) ||
-        Object.keys(data).some(k=>!keys.includes(k)||Object.hasOwn(saved.settings,k))) fail();
+        Object.keys(data).some(k=>!(keys.includes(k) || name==='extras' && k==='quotaIcon') ||
+          Object.hasOwn(saved.settings,k))) fail();
     settings=checkedSettings({...settings,...data});
   }
   if (['context','usage','quota'].every(k=>saved.settings[k]===false) &&

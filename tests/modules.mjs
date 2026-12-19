@@ -91,7 +91,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
     ['功能','显示','提醒','趣味思考','维护','隐私与数据','关于与更新']);
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),35);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),34);
   assert(await visible('[name=quotaHistory]'));
   assert(await visible('[name=includeAgents]'));
   assert.equal((await status()).settings.includeAgents,true);
@@ -158,7 +158,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('seven settings groups, 35 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('seven settings groups, 34 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');
@@ -191,12 +191,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const source=await page(box+'.value');
   const {modelCache,...shared}=(await status()).settings;
   assert.deepEqual(JSON.parse(source),{version:1,settings:shared,modelCacheOptions:{modelCache}});
-  assert.doesNotMatch(source,/response|duration|windows|model-b|aaaaaaa-/);
+  assert.doesNotMatch(source,/quotaIcon|response|duration|windows|model-b|aaaaaaa-/);
   const paste=async json=>{await page(box+'.select()');await conn.send('Input.insertText',{text:json});};
   const before=await status();
   for (const bad of ['{"version":1,"settings":{"localStats":true,"localStats":false}}','{"version":1,"settings":{},"speedOptions":{"speedMode":"request"}}','{','{"version":2,"settings":{}}','{"version":1,"settings":{"speed":"yes"}}',
     '{"version":1,"settings":{},"extras":{"enabled":true}}','{"version":1,"settings":{"__proto__":true}}','{"version":1,"settings":{"ringSize":"21"}}',
-    '{"version":1,"settings":{"tasks":"yes"}}','{"version":1,"settings":{"sidebarState":"no"}}',
+    '{"version":1,"settings":{"quotaIcon":1}}','{"version":1,"settings":{"tasks":"yes"}}','{"version":1,"settings":{"sidebarState":"no"}}',
     '{"version":1,"settings":{"currency":"EUR"}}','{"version":1,"settings":{"priceUpdates":"false"}}']) {
     await paste(bad);
     await click('.import');
@@ -205,14 +205,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   }
   await paste(JSON.stringify({version:1,settings:{quota:true,sidebarMeter:true,speed:false,
     tasks:true,taskDone:true,taskFailed:true,taskApproval:true,speedMode:'request',style:'compact',
-    sidebar:true,sidebarModel:false,sidebarState:true}}));
+    sidebar:true,sidebarModel:false,sidebarState:true},extras:{quotaIcon:true}}));
   await click('.import');
   assert.deepEqual((await status()).settings,before.settings);
   assert.match(await text('.transfer .hint'),/将更改/);
   assert.match(await text('.transfer .hint'),/最近请求模式将改为本轮动态均速/);
   await click('.import');
   const migrated=(await status()).settings;
-  assert(migrated.quota && !migrated.speed && !('sidebarMeter' in migrated));
+  assert(!Object.hasOwn(migrated,'quotaIcon') && migrated.quota && !migrated.speed && !('sidebarMeter' in migrated));
   assert.equal(migrated.speedMode,'dynamic');
   assert.equal(migrated.style,'compact');
   for (const k of ['tasks','taskDone','taskFailed','taskApproval']) assert(!Object.hasOwn(migrated,k));
@@ -233,9 +233,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual((await status()).settings,before.settings);
   ok('settings-only JSON round trip, invalid and future formats, v1 migration and confirmation before changes');
   await module('display');
-  await toggle('quotaIcon');
-  assert.equal((await status()).settings.quotaIcon,false);
-  await toggle('quotaIcon');
+  assert.equal(await page(q('[name=quotaIcon]')),null);
   await module('alerts');
   for (const k of ['lowAlert','resetAlert','paceAlert']) {
     await toggle(k);
@@ -255,13 +253,13 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(await visible('.quota-notice'));
   assert.match(await text('.quota-notice'),/剩余 7%/);
   assert.deepEqual(await nativeHits(),Array(6).fill(true));
-  const quotaPos=await page(`(()=>{const b=${q('#pt-quota')}.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}})()`);
-  await move(quotaPos);
-  assert.match(await text('.ring-hint'),/5 小时[\s\S]*周额度/);
-  await click('#pt-quota');
+  assert.equal(await page(q('#pt-quota')),null);
+  await click.openHub();
+  await click('.hub-quota');
   assert(await visible('.limits') && !await visible('.pt-step-cache'));
+  assert.match(await text('.limits'),/5 小时[\s\S]*周额度/);
   await snap('quota-030');
-  await click('#pt-quota');
+  await click('.hub-dismiss');
   await push(data);
   assert(!await visible('.quota-notice'));
   const oldClock='globalThis.__testNativeClock';
@@ -269,9 +267,10 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await widget.evaluate('('+oldClock+'=Date.now,Date.now=()=>'+oldClock+'()+3601000,true)');
     await push(data);
     assert.match(await text('.quota-notice'),/已到重置时间，等待新上报/);
-    await click('#pt-quota');
-    assert.match(await text('.limits'),/快照已过期/);
-    await click('#pt-quota');
+    await click.openHub();
+    await click('.hub-quota');
+    assert.match(await text('.limits'),/已过期/);
+    await click('.hub-dismiss');
     await push(data);
     assert(!await visible('.quota-notice'));
   } finally {await widget.evaluate('(Date.now='+oldClock+',delete '+oldClock+',true)');}
@@ -279,7 +278,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await widget.mount();
   await push(data);
   assert(!await visible('.quota-notice'));
-  assert(await visible('#pt-quota'));
+  assert.equal(await page(q('#pt-quota')),null);
   await page(q('#pt-speed')+'.focus()');
   assert.equal(await page(root+'.activeElement?.id'),'pt-speed');
   await key('Enter',13);

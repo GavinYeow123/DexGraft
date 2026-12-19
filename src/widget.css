@@ -9,6 +9,7 @@
   --line: color-mix(in srgb,currentColor 13%,transparent);
   --accent: #168673;
 }
+:host([data-pt-empty]) { position: fixed !important; width: 0 !important; height: 0 !important; inset: 0 auto auto 0 !important }
 :host > section { min-width: 0; max-width: 100%; container-type: inline-size }
 :host([data-pt-inline]) {
   position: absolute !important;
@@ -70,7 +71,7 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
 }
 .row { justify-content: flex-end; min-height: 28px; margin-block: 3px; gap: 2px }
 .row button { -webkit-app-region: no-drag; pointer-events: auto }
-.speed-button, .quota-button {
+.speed-button {
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
@@ -82,11 +83,8 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
   padding: 0 6px;
   font: inherit;
 }
-/* fitButtons reserves a 28px hit target around the 17px quota glyph. */
-.quota-button { width: 28px; padding-inline: 5px }
-.quota-button.by-model { position: absolute; width: var(--pt-quota-width) }
-.speed-button > *, .quota-button > * { pointer-events: none }
-.speed-label, .context-percent, .quota-label, .measure-text {
+.speed-button > * { pointer-events: none }
+.speed-label, .context-percent, .measure-text {
   font: 500 11.5px/1.3 system-ui, "Microsoft YaHei", sans-serif;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -158,16 +156,6 @@ section:not(.settings) > .row :is(.label,.chevron) { display: none }
 }
 .context-summary { display: block; font-size: 14px; margin-bottom: 3px }
 .context-remaining { margin-block: 6px; opacity: .8 }
-.quota-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 17px;
-  height: 17px;
-  position: relative;
-}
-.quota-glyph svg { width: 17px; height: 17px; display: block; overflow: visible }
-.quota-button.low { color: #d97706 }
 .quota-notice[popover], .pt-notices { border-inline-start: 3px solid #e0ad4b; max-height: 124px }
 .pt-notices > :empty { display: none }
 .pt-notices:has(.quota-notice:empty) { border-inline-start-color: #56cdbc }

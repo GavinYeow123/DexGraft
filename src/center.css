@@ -1,7 +1,7 @@
 /* Full-window workspace. These selectors only apply in our own shadow root. */
 :host([data-pt-detached]) {position:fixed!important;inset:0 auto auto 0!important;width:0!important;height:0!important}
 :host([data-pt-detached]) .row {display:none}
-:host([data-tone=muted]:not([data-pt-warn])) .ring,:host([data-tone=muted]) .speed-button,:host([data-tone=muted]) .quota-button:not(.low) .quota-glyph {filter:grayscale(1)}
+:host([data-tone=muted]:not([data-pt-warn])) .ring,:host([data-tone=muted]) .speed-button {filter:grayscale(1)}
 :host([data-density=comfortable]) .panel {--pt-sp:12px;--pt-type:15px}
 :host([data-density=compact]) .panel {--pt-sp:5px;--pt-type:13px}
 :host([data-density=comfortable]) .panel[data-compact=true] :is(.pt-pop-head,.pt-pop-foot){padding-block:10px;font-size:14px}

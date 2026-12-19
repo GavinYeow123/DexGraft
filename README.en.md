@@ -17,7 +17,7 @@
 
 <p align="center">
   <strong>See remaining context and session runtime in the Codex composer.</strong><br>
-  Check weekly quota beside the model picker.<br>
+  Check weekly quota from the sidebar.<br>
   Open Overview from the sidebar to see usage by date and category.
 </p>
 
@@ -45,9 +45,9 @@
 
 | Question | Where to look |
 | --- | --- |
-| How long has this session run? | Select the speed reading on the left for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. |
+| How long has this session run? | The context and speed indicators appear after the first message in a main Codex conversation. Select the speed reading for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. |
 | How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. |
-| Will my quota last until reset? | Select the account quota ring beside the model picker, then **View quota details**. It can move to the left in tight spaces. The sidebar also offers access. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. |
+| Will my quota last until reset? | Open DexGraft in the sidebar and select **Account quota**. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. |
 | When did usage spike? | Open DexGraft from the sidebar. Filter by time, model and effort. Hover to preview a day or select it to see usage by session type, model or effort. Choose **View day** to inspect 15-minute intervals, then return to the previous range. Active main sessions are counted once per filtered selection. |
 | What changed when I switched models? | Choose Dynamic, Same-model history or Last turn. Compare speed and cache hit rate across 12 or 24 turns. Open **Model and effort changes** for a one-line finding and five before-and-after metrics. The comparison spans the full session. |
 | Which agent is still running? | Expand Running and Completed independently in the right summary. Select a subagent row to open its native details. Ambiguous matches stay in the native list. Requires cross-session access, Include subagents and Tokens and cache. Turn off Live subagent status in Settings → Features. |

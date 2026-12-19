@@ -103,8 +103,8 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   checkRows(geometry);
   assert.deepEqual(geometry.hits,[true,true,true]);
   assert(Math.abs(geometry.diameter-30.8)<.1 && geometry.clear);
-  assert.equal(await page(root+'.querySelectorAll(".row button").length'),3);
-  assert(!await visible('#pt-quota'));
+  assert.equal(await page(root+'.querySelectorAll(".row button").length'),2);
+  assert.equal(await page(q('#pt-quota')),null);
   await open();
   assert(await page(q('.pt-trend')+'===null'));
   assert(await page(q('.model-cache-tab')+'===null'));

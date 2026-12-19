@@ -100,13 +100,36 @@ function nativePane(anchor) {
 			(r.left<a.right && r.right>a.left && r.top<a.bottom && r.bottom>a.top)) return null;
 	return r;
 }
+// Codex and ChatGPT share the footer. Side chats also reuse the native
+// Codex composer, including its thread placement and conversation pin.
+const excludedConversation='aside,nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
+	'[data-chatgpt-composer],[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
+	'[data-dot-composer],[data-tab-id^="sidechat"],[data-tab-id^="side-chat:"],[data-app-shell-tab-panel-controller="right"]';
+const conversationScope=editor=>editor.closest('[data-request-input-activity-root]') ||
+	editor.closest('[data-app-shell-active-page],[data-app-shell-main-pane],main,[role="main"]') || document.body;
+const turnMarkers=['data-turn-key','data-turn-transcript','data-local-conversation-user-anchor','data-local-conversation-final-assistant'];
+const turnSelector=turnMarkers.map(name=>'['+name+']').join(',');
+function hasConversationContent(editor) {
+	// Look only for rendered rows in this timeline. A UUID, a draft or a
+	// snapshot from the last reading alone cannot establish a nonempty chat.
+	if (!editor.closest(composer) && !editor.matches('[data-codex-composer="true"]')) return false;
+	const scope=conversationScope(editor);
+	for (const turn of scope.querySelectorAll(turnSelector)) {
+		if (turn.matches(':empty') || turn.closest(excludedConversation+','+composer+','+footer+',[contenteditable],[data-composer]') ||
+			turn.querySelector('[data-chatgpt-conversation-turn]')) continue;
+		if (visible(turn) && turn.getBoundingClientRect().height>0) return true;
+	}
+	return false;
+}
 function locate() {
 	const settings=settingsRoots();
 	if (settings.length===1) return {kind:'settings',anchor:settings[0],id:null};
 	if (settings.length>1) return {};
 	if (document.querySelector('[role="dialog"][aria-modal="true"]:not([hidden])')) return {};
+	const routes=[location.pathname,location.hash.slice(1).split('?')[0]];
+	if (routes.some(route=>/^\/(?:chatgpt|(?:g\/[^/]+\/)?c)(?:\/|$)/i.test(route))) return {};
 	const editors=unique(document,'[contenteditable="true"],textarea,[role="textbox"][contenteditable="plaintext-only"]')
-		.filter(e=>!e.closest('[role="dialog"],[role="search"],[aria-hidden="true"],aside,nav,[data-message-id]') &&
+		.filter(e=>!e.closest(excludedConversation+',[data-message-id],[data-turn-key]') &&
 			(e.isContentEditable || e.tagName==='TEXTAREA') && !e.disabled && !e.readOnly);
 	const boxes=footer+','+composer+',[data-composer],[data-testid="composer"]';
 	const candidates=editors.filter(e=>e.getBoundingClientRect().width && e.getBoundingClientRect().height &&
@@ -127,7 +150,9 @@ function locate() {
 	const active=unique(document,'['+sideKey+']:is([aria-current=page],[aria-current=true],[aria-selected=true])')
 		.filter(e=>!e.closest('[contenteditable],[data-message-id],[data-turn-key]'));
 	const ids=new Set();
-	let source='none', bad=false, pending=false, provisionalSidebar=false;
+	let source='none', bad=false, provisionalSidebar=false;
+	// Keep the sidebar usable on Home, even if the old thread is still selected.
+	let pending=!!editor.closest('[data-composer-placement="home"]');
 	function hint(raw,from) {
 		const key=pick(raw);
 		if (key) {
@@ -140,17 +165,18 @@ function locate() {
 	}
 	for (const p of pins) hint(p.getAttribute(pinKey),'composer');
 	for (const a of active) hint(a.getAttribute(sideKey),'sidebar');
-	for (const r of [location.pathname,location.hash.slice(1).split('?')[0]]) {
-		const hit=/^\/(?:local|thread|c|conversation)\/(.*)$/i.exec(r);
+	for (const r of routes) {
+		const hit=/^\/(?:local|thread|conversation)\/(.*)$/i.exec(r);
 		if (hit) hint(hit[1].replace(/\/$/,''),'url');
 		if (/^\/(?:remote|cloud|ssh)(?:\/|$)/i.test(r)) bad=true;
 	}
 	const sessionState=ids.size>1?'conflict':bad?'unsupported':
 		pending || !ids.size || provisionalSidebar && source!=='composer'?'waiting':'identified';
 	const id=sessionState==='identified'?[...ids][0]:null;
-	return {kind:'composer',anchor,editor,id,session:{activeComposerFound:true,scopedPinCount:pins.size,
-		provisionalSidebar,sessionSource:id?source:'none',sessionState,
-		sessionReason:id?'local':sessionState==='waiting' && (pending || provisionalSidebar)?'provisional':sessionState}};
+	return {kind:'composer',anchor,editor,id,hasContent:!!id && hasConversationContent(editor),
+		session:{activeComposerFound:true,scopedPinCount:pins.size,
+			provisionalSidebar,sessionSource:id?source:'none',sessionState,
+			sessionReason:id?'local':sessionState==='waiting' && (pending || provisionalSidebar)?'provisional':sessionState}};
 }
 const host=document.createElement('div');
 host.lang=uiLocale;
@@ -177,14 +203,7 @@ gauge.setAttribute('aria-hidden','true');
 const speedLabel=element(speedButton,'span','speed-label');
 const measureText=element(root,'span','measure-text');
 measureText.setAttribute('aria-hidden','true');
-const quotaButton=element(row,'button','quota-button');
-quotaButton.id='pt-quota';
-element(quotaButton,'span','quota-glyph').setAttribute('aria-hidden','true');
-const quotaLabel=element(quotaButton,'span','quota-label');
-const measureQuota=element(root,'span','measure-text');
-for (const el of [quotaLabel,measureQuota]) el.setAttribute('aria-hidden','true');
-quotaLabel.hidden=true;
-const triggers=[entry,speedButton,quotaButton];
+const triggers=[entry,speedButton];
 let target=entry, hovered=null, view='overview';
 entry.id='pt-context-ring';
 const ring=element(entry,'span','ring');
@@ -246,7 +265,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const modules={
 	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','agentLive','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
-	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','quotaIcon','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
+	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
@@ -256,7 +275,7 @@ if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('�
 const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode',
-	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota quotaIcon lowAlert lowAt resetAlert paceAlert quotaHistory',
+	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
 	sidebar:'sidebar sidebarModel sidebarState',agentLive:'agentLive',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
@@ -281,7 +300,7 @@ const importButton=element(transfer,'button','import',tr('检查导入'));
 const preview=element(transfer,'p','hint');
 preview.setAttribute('role','status');
 let pendingImport=null;
-const retired=['tasks','taskDone','taskFailed','taskApproval'];
+const retired=['quotaIcon','tasks','taskDone','taskFailed','taskApproval'];
 function defaultsForReset() {
 	const next={...options.defaults};
 	for (const k of [...retired,'sidebarMeter','sidebarState']) if (Object.hasOwn(next,k)) next[k]=false;
@@ -346,11 +365,11 @@ resetModule.onclick=e=>{
 };
 let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease;
 let lastBeat=Date.now(), mounts=0, pending=false, editing=false;
-let epoch=prior?.epoch?.() || 0, session={}, editorNode;
+let epoch=prior?.epoch?.() || 0, session={}, editorNode, composerHasContent=false;
 const ttl=20000;
 let observedSurface=null, observedControls=[], layoutFrame=0;
 const resize=new ResizeObserver(scheduleLayout);
-const pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup','data-model-selector','data-model-picker'];
+const pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup'];
 function composerSurface(editor,anchor) {
 	const input=editor.getBoundingClientRect();
 	let fallback=editor;
@@ -426,84 +445,22 @@ function approvalSlot(editor,anchor,surface) {
 			break;
 		}
 	}
-	return {button,scope:parent,space:(right-left)/scale,controls,left,top,scale,frame,owner:editor.closest(composer)};
+	return {button,scope:parent,space:(right-left)/scale,controls};
 }
-// Measure in the approval row's CSS pixels. Keep the middle of the native
-// toolbar outside the host's hit box, even when only quota is enabled.
-function modelSlot({button,controls,left,top,scale,frame,owner}) {
-	const label=/^(?:模型选择|选择模型|切换模型|模型(?:$|[： :])|(?:change|select|choose|switch) (?:a )?model\b|model(?:$|\s+(?:picker|selector)\b|:)|gpt[- ‐‑–]?\d|o\d\b)/i;
-	const candidates=controls.filter(el=>el!==button && el.closest(composer)===owner && !el.closest('aside,nav') &&
-		el.matches('button,[role=button],[role=combobox],[aria-haspopup],select') &&
-		!el.matches('[type=submit]') && el.checkVisibility?.({opacityProperty:true})!==false &&
-		(el.matches('[data-model-selector],[data-model-picker]') ||
-		/(?:^|-)model-(?:selector|select|switcher|picker|dropdown|button)(?:-|$)/i.test(el.dataset.testid || '') ||
-		[el.getAttribute('aria-label'),el.title,el.textContent].some(s=>label.test(s?.trim() || ''))));
-	const unique=candidates.filter(el=>!candidates.some(other=>other!==el && other.contains(el)));
-	if (unique.length!==1) return null;
-	const model=unique[0], rect=model.getBoundingClientRect();
-	const y=rect.top+rect.height/2-14*scale, x=rect.left-4*scale;
-	if (!rect.width || !rect.height || Math.abs(y-top)>4*scale || rect.right>Math.min(innerWidth,frame.right) ||
-		y<Math.max(frame.top,0) || y+28*scale>Math.min(innerHeight,frame.bottom)) return null;
-	let start=left;
-	for (const el of controls) {
-		if (el.contains(model) || model.contains(el)) continue;
-		const b=el.getBoundingClientRect();
-		if (b.left<rect.left && b.top<y+28*scale && b.bottom>y) start=Math.max(start,b.right+4*scale);
-	}
-	return {start:(start-left)/scale,end:(x-left)/scale,dy:(y-top)/scale};
-}
-// A new composer can render its left controls before the model picker.
-// Bound the wait even when unrelated mutations keep triggering layout.
-let quotaFallbackTimer, quotaFallbackReady=false;
-function resetQuotaFallback() {
-	clearTimeout(quotaFallbackTimer);
-	quotaFallbackTimer=undefined;
-	quotaFallbackReady=false;
-}
-function waitForModel() {
-	// Keep an existing keyboard or panel anchor usable during a redraw.
-	if (!dock && !editorNode.closest(composer)) return false;
-	if (quotaFallbackReady || root.activeElement===quotaButton || (!panel.hidden && target===quotaButton)) return false;
-	quotaFallbackTimer??=setTimeout(()=>{
-		quotaFallbackTimer=undefined;
-		quotaFallbackReady=true;
-		scheduleLayout();
-	},1200);
-	return true;
-}
-function fitButtons(space,model) {
+function fitButtons(space) {
 	const hasSpeed=active() && modern && prefs.speed;
-	const hasQuota=active() && prefs.quota && prefs.quotaIcon;
-	entry.hidden=kind==='composer' && active() && !prefs.context && (hasSpeed || hasQuota);
+	entry.hidden=hasSpeed && !prefs.context;
 	let used=entry.hidden?0:28;
 	const readoutWidth=used && percentLabel.textContent?measurePercent.offsetWidth+5:0;
 	percentLabel.hidden=!readoutWidth || used+readoutWidth>space;
 	if (!percentLabel.hidden) used+=readoutWidth;
 	entry.style.setProperty('--pt-entry-width',used+'px');
 	speedButton.hidden=!hasSpeed || space<used+(used?30:28);
-	if (model || !hasQuota) resetQuotaFallback();
-	quotaButton.hidden=!hasQuota || (!model && waitForModel());
-	if (!speedButton.hidden) used+=used?30:28;
-	const room=()=>model.end-Math.max(model.start,used?used+3:0);
-	const beside=!!(hasQuota && model && room()>=28);
-	if (beside) space=Math.min(space,model.end-31);
-	else if (!quotaButton.hidden) {
-		if (space<used+(used?30:28)) quotaButton.hidden=true;
-		else used+=used?30:28;
-	}
 	if (!speedButton.hidden) {
+		used+=used?30:28;
 		const extra=measureText.offsetWidth+4;
 		speedButton.classList.toggle('compact',used+extra>space);
 		if (used+extra<=space) used+=extra;
-	}
-	quotaButton.classList.toggle('by-model',beside);
-	const extra=beside && quotaLabel.textContent?measureQuota.offsetWidth+5:0;
-	quotaLabel.hidden=!extra || room()<28+extra;
-	if (beside) {
-		const width=quotaLabel.hidden?28:28+extra;
-		quotaButton.style.setProperty('--pt-quota-width',width+'px');
-		quotaButton.style.left=model.end-width+'px';
-		quotaButton.style.top=model.dy+'px';
 	}
 	host.style.setProperty('--pt-width',used+'px');
 	if (target.hidden) {
@@ -537,7 +494,7 @@ function placeComposer(next) {
 		mounts++;
 	}
 	const wasHidden=speedButton.hidden;
-	fitButtons(slot?.space ?? surface.clientWidth,slot && active() && prefs.quota && prefs.quotaIcon && modelSlot(slot));
+	fitButtons(slot?.space ?? surface.clientWidth);
 	if (wasHidden!==speedButton.hidden && !panel.hidden && panel.dataset.compact==='true') design?.syncMenuButtons?.(true);
 	if (changed) {
 		resize.disconnect();
@@ -611,7 +568,7 @@ function hideHover() {
 }
 function showHover(e) {
 	hideHover();
-	if (kind!=='composer' || !panel.hidden) return;
+	if (kind!=='composer' || !composerHasContent || !panel.hidden) return;
 	hovered=e.currentTarget;
 	hover.textContent=hovered.dataset.hint;
 	hoverDelay=setTimeout(()=>{
@@ -695,7 +652,6 @@ if (modern) {
 	option('warn',tr('预警颜色起点'),values('warn','%'));
 	option('critical',tr('高占用颜色起点'),values('critical','%'));
 	option('position',tr('备用入口位置'),{left:tr('靠左'),right:tr('靠右')});
-	option('quotaIcon',tr('独立额度图标'));
 	option('lowAlert',tr('低额度提醒'));
 	option('lowAt',tr('剩余量不高于'),values('lowAt','%'));
 	option('resetAlert',tr('到达重置时间时提醒'));
@@ -732,7 +688,7 @@ function syncControls() {
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='speedMode' && !prefs.speed) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
-			(name==='quotaIcon' && !prefs.quota) || (name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
+			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
 		control.parentElement.hidden=modern && (!fields.includes(name) ||
 			category==='alerts' && !(name.startsWith('compact')?compact:prefs.quota));
 	}
@@ -865,7 +821,7 @@ for (const [i,button] of triggers.entries()) {
 			return center.open('settings');
 		}
 		const open=panel.hidden || target!==button;
-		target=button; view=['overview','speed','quota'][i];
+		target=button; view=['overview','speed'][i];
 		showPanel(open,kind==='settings' || !prefs.enabled);
 		if (open && !editorFocused()) {
 			const first=editing?(back.hidden?controls.get('enabled'):back):configure;
@@ -954,7 +910,6 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
-	resetQuotaFallback();
 	clearAgentStatus();
 	thinking?.dispose();
 	desk?.close();
@@ -1096,23 +1051,6 @@ function quotaReminders(group,window,label,messages,conflict) {
 	cycles.set(key,state);
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
-function lowQuotaLabel(groups) {
-	const now=Date.now();
-	let low,count=0;
-	for (const g of groups) for (const w of g.windows) {
-		// The glyph represents the first two windows. Never label a different one.
-		if (++count>2) break;
-		const at=Date.parse(w.liveAt || g.at), reset=Date.parse(w.resetsAt);
-		if ((w.liveBlocked ?? g.blocked) || !(reset>now && at<reset && at<=now+60000 && now-at<=1800000 &&
-			reset-at<=w.minutes*60000 && Number.isFinite(w.remainingPct) && w.remainingPct>=0 &&
-			w.remainingPct<=Number(prefs.lowAt))) continue;
-		nextReset=Math.min(nextReset,at+1800001);
-		if (!low || w.remainingPct<low.remainingPct) low=w;
-	}
-	if (!low) return '';
-	const pct=low.remainingPct>0 && low.remainingPct<.1?'<0.1':Number(low.remainingPct.toFixed(1));
-	return low.minutes===10080?tr`周余 ${pct}%`:tr`${period(low.minutes)}余 ${pct}%`;
-}
 function drawQuotas() {
 	const state=desk?.snapshot();
 	const groups=state?.groups || value?.windows || [];
@@ -1121,18 +1059,8 @@ function drawQuotas() {
 	if (!wide) limits.replaceChildren();
 	const enabled=prefs.quota && active() && kind==='composer';
 	limits.hidden=!enabled || panel.hidden || editing || view!=='quota';
-	quotaButton.dataset.hint=tr('暂无额度窗口数据');
-	quotaButton.setAttribute('aria-label',tr('账号额度'));
-	quotaButton.removeAttribute('aria-description');
-	const badge=enabled && !state?.conflict && !state?.separate?lowQuotaLabel(groups):'';
-	if (quotaLabel.textContent!==badge) {
-		quotaLabel.textContent=measureQuota.textContent=badge;
-		scheduleLayout();
-	}
-	quotaButton.classList.toggle('low',!!badge);
-	design?.drawQuotaRing(enabled?groups:[]);
 	if (!enabled) return;
-	const messages=[], descriptions=[];
+	const messages=[];
 	if (wide) desk.render(state);
 	else if (!limits.hidden) {
 		element(limits,'strong','pt-pop-title',tr('账号额度'));
@@ -1143,25 +1071,21 @@ function drawQuotas() {
 		for (const window of group.windows) {
 			count++;
 			const name=window.name==='primary'?tr('主窗口'):window.name==='secondary'?tr('次窗口'):window.name || tr('窗口');
-			const expired=Date.parse(window.resetsAt)<=Date.now();
 			const periodName=window.minutes===10080?tr('周额度'):period(window.minutes);
 			const caption=[groups.length>1?group.id:'',periodName,
 				group.windows.some(w=>w!==window && w.minutes===window.minutes)?name:''].filter(Boolean).join(' · ');
-			descriptions.push(caption+(window.liveAt?' · '+tr('实时查询'):'')+'\n'+(expired?tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages,state?.conflict);
 			if (limits.hidden || wide) continue;
 			const box=element(limits,'div','limit');
 			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
-			else element(box,'strong',null,source+' · '+descriptions.at(-1));
+			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
+				tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
 		}
 	}
 	if (!wide && !limits.hidden && state?.credits)
 		element(limits,'div','pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
 	if (!wide && !limits.hidden && !count) element(limits,'p','hint',tr('暂未收到额度窗口数据'));
-	if (descriptions.length) quotaButton.dataset.hint=descriptions.join('\n');
-	quotaButton.setAttribute('aria-description',quotaButton.dataset.hint);
-	if (hovered===quotaButton) hover.textContent=quotaButton.dataset.hint;
 	if (messages.length && host.isConnected && notice.showPopover) {
 		showNotice(quotaNotice,messages.join('\n'));
 	}
@@ -1232,11 +1156,10 @@ function draw() {
 	overviewTab.hidden=!pages.includes('overview');
 	if (setting) {
 		entry.hidden=false;
-		speedButton.hidden=quotaButton.hidden=true;
+		speedButton.hidden=true;
 		target=entry;
 	}
 	if (!prefs.speed || !active()) speedButton.hidden=true;
-	if (!prefs.quota || !prefs.quotaIcon || !active()) quotaButton.hidden=true;
 	const overview=view==='overview';
 	speedTab.hidden=!pages.includes('speed');
 	quotaTab.hidden=!pages.includes('quota');
@@ -1405,11 +1328,13 @@ function reconcile() {
 	try {
 		center?.sync();
 		const next=locate();
+		composerHasContent=!!next.hasContent;
+		row.hidden=next.kind!=='settings' && !composerHasContent;
+		host.toggleAttribute('data-pt-empty',row.hidden);
 		const last=session.sessionState;
 		session=next.session || {sessionState:'inactive'};
 		if (id!==next.id || kind!==next.kind || editorNode!==next.editor || last!==session.sessionState) {
 			clearAgentStatus();
-			resetQuotaFallback();
 			editorNode=next.editor;
 			epoch++;
 			clearSide();
@@ -1436,6 +1361,13 @@ function reconcile() {
 			if (panel.matches(':popover-open')) placeNative(nativePane(next.anchor));
 			if (host.parentNode!==next.anchor) { next.anchor.append(host); mounts++; }
 			clearSide();
+		} else if (!composerHasContent) {
+			// Keep the sidebar panel and session binding alive with zero layout footprint.
+			resetDock();
+			hideHover();
+			if (!panel.hidden && !center?.opened()) showPanel(false);
+			if (host.parentNode!==next.anchor) { next.anchor.append(host); mounts++; }
+			if (center?.opened()) center.place();
 		} else {
 			placeComposer(next);
 		}
@@ -1545,6 +1477,8 @@ try {
 			const node=e.target, attr=e.attributeName;
 			// Never defer identity changes, even A -> B -> A in one batch.
 			if (attr===pinKey || attr===sideKey || editorNode && !editorNode.isConnected) return reconcile();
+			if (turnMarkers.includes(attr) || node.matches(turnSelector) &&
+				(!composerHasContent || !node.hasChildNodes() || ['hidden','style','class','inert','aria-hidden'].includes(attr))) later=true;
 			if (node===host || node.closest('[data-message-id],[data-turn-key]') && !node.contains(editorNode)) continue;
 			// A picker can move without changing dimensions. Re-measure the new
 			// toolbar before paint instead of waiting for the next data pulse.
@@ -1562,7 +1496,10 @@ try {
 		if (later) schedule();
 	});
 	observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,
-		attributeFilter:[pinKey,sideKey,...pickerAttrs,'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
+		attributeFilter:[pinKey,sideKey,...pickerAttrs,...turnMarkers,'data-app-shell-active-page','data-tab-id','data-app-shell-tab-panel-controller',
+			'data-work-side-chat','data-floating-chat-surface','data-chatgpt-composer','data-chatgpt-conversation-turn','data-dot-composer',
+			'data-composer-placement','data-codex-composer','data-request-input-activity-root',
+			'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
 			'aria-current','aria-selected','aria-hidden','hidden','data-settings-navigation',
 			'data-settings-panel-slug','contenteditable']});
 	window.addEventListener('popstate',reconcile);

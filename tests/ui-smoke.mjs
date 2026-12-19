@@ -6,8 +6,7 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
   const editor='document.querySelector("form [contenteditable=true]")';
   const original=await page(editor+'.textContent');
   const draft='未发送的测试草稿';
-  // Without a dedicated quota icon the old menu always offered a quota link.
-  const settings={...saved.settings,quota:true,quotaIcon:false};
+  const settings={...saved.settings,quota:true};
   const snapshot={...data,
     speed:{latest:{at:data.asOf,model:data.model,output:500,durationMs:20000,rate:25}},
     windows:[{id:'codex',plan:'test',at:data.asOf,windows:[{name:'primary',minutes:300,
@@ -54,11 +53,13 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
       await checkPopover('.entry','overview','.context-summary','25%','.pt-ctx-foot');
       await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-velocity');
       assert(await widget.remove());
-      widget.config={...saved,settings:{...settings,quotaIcon:true}};
+      widget.config={...saved,settings:{...settings,context:false,usage:false,speed:false,compaction:false,
+        localStats:false,modelCache:false}};
       assert(await widget.mount());
       const quota=await widget.pulse();
       assert(await widget.update(A,snapshot,quota.settings,quota.epoch));
-      await checkPopover('#pt-quota','quota','.limit .heading strong','70%','.pt-pop-foot .configure');
+      assert.equal(await page(q('#pt-quota')),null);
+      await checkPopover('.entry','quota','.limit .heading strong','70%','.pt-pop-foot .configure');
       await click('.pt-pop-foot .configure');
       await checkNoStatusFooter();
       await click('.prefs [name=enabled]');
@@ -82,7 +83,7 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
     if(quick) {
       assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));
       await page('document.getElementById("pt-test-rail")?.remove()');
-    } else assert.equal(await page(panel+'.activeElement?.id'),'pt-quota');
+    } else assert(await page(panel+'.activeElement==='+q('.entry')));
     assert(!await page(q('.panel')+'.hasAttribute("aria-modal")'));
     ok('hot reload keeps one widget, the same conversation and the unsent draft');
   } finally {
