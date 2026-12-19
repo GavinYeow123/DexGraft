@@ -6,7 +6,7 @@ import {mkdtemp, writeFile, readFile, readdir, unlink, rmdir} from 'node:fs/prom
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
-import {readSettings, saveSettings, defaults, choices, checkedSettings, extensionFields, validThinkingCustom, VERSION} from '../src/settings.mjs';
+import {readSettings, saveSettings, defaults, choices, checkedSettings, extensionFields, validThinkingCustom, hasUxOptions, uxKeys, VERSION} from '../src/settings.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 import {ChatLimitSettings} from '../src/quota-reader.mjs';
 import {PriceFeed} from '../src/price-feed.mjs';
@@ -40,7 +40,7 @@ test('chat limits require a fresh user gesture and stay outside preference and r
   assert.equal(calls.length,0);
   await step(4);
   assert.deepEqual(replies.at(-1),[1,4,{context:300000,agents:8,overridden:false,disabled:false,
-    resolvedContext:null,resolvedAgents:null}]);
+    resolvedContext:null,resolvedAgents:null,supportsCompactLimit:false}]);
   await step(5,edit);
   await step(5,edit);
   await step(6,edit);
@@ -89,9 +89,133 @@ test('a lost settings receipt retries only its verified projection and never rep
   assert.equal(attempts,3);
   controller.abort();
 });
+test('compact limit saves require the exact schema and a fresh receipt with no extra fields',async()=>{
+  const actor=new AbortController(),calls=[],replies=[];
+  const widget=new IsolatedWidget({open:true});
+  widget.generation=1;
+  widget.evaluate=async js=>{
+    if (js.includes('chatLimitsActive')) return true;
+    assert.doesNotMatch(js,/PRIVATE|version/);
+    replies.push(JSON.parse('['+js.split('chatLimitsReport?.(')[1].slice(0,-1)+']')[2]);
+    return true;
+  };
+  let supported=true;
+  const service=new ChatLimitSettings({signal:actor.signal,permit:async()=>true,run:async({change})=>{
+    calls.push(change);
+    return {version:'PRIVATE',context:272000,agents:6,supportsCompactLimit:supported,
+      compactLimit:230000,resolvedCompactLimit:'PRIVATE',path:'PRIVATE'};
+  }});
+  let ticket=0;
+  const step=req=>service.step(widget,{generation:1,mounted:true,panelOpen:true,limits:{ticket:++ticket,...req}});
+  const read={action:'read'},base={action:'save',context:272000,agents:6};
+  for (const bad of [base,{...base,compactLimit:0},{...base,compactLimit:'230000'},
+    {...base,compactLimit:null,version:'PRIVATE'},{...base,path:1}]) {
+    await step(read);
+    assert.deepEqual(replies.at(-1),{context:272000,agents:6,supportsCompactLimit:true,
+      overridden:false,disabled:false,resolvedContext:null,resolvedAgents:null,compactLimit:230000,resolvedCompactLimit:null});
+    await step(bad);
+    assert.equal(replies.at(-1),null);
+  }
+  await step(read);
+  await step({...base,compactLimit:null});
+  assert.deepEqual(calls.filter(Boolean),[{version:'PRIVATE',context:272000,agents:6,compactLimit:null}]);
+  supported=false;
+  await step(read);
+  assert(!Object.hasOwn(replies.at(-1),'compactLimit'));
+  assert.equal(replies.at(-1).supportsCompactLimit,false);
+  await step({...base,compactLimit:100});
+  assert.equal(replies.at(-1),null);
+  assert.equal(calls.filter(Boolean).length,1);
+  await widget.chatLimitsReport(1,++ticket,{...base,supportsCompactLimit:true,compactLimit:'PRIVATE'});
+  assert.equal(replies.at(-1),null);
+  actor.abort();
+});
+
 const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json'];
 const thinkingFile='thinking-options.json';
 const thinkingOptions={playfulThinking:true,thinkingLanguage:'en',thinkingInterval:'15',thinkingMode:'replace',thinkingCustom:'正在光合作用\nTeaching a potato to fly 🥔\n'};
+
+const uxFile='ux-options.json';
+const customUx={accentTheme:'violet',hotkeys:true,budgetEnabled:true,budgetPeriod:'week',budgetAmount:'100000.00',
+  subFee:'10000',turnDoneAlert:true,turnDoneMinSec:'120',turnDoneSound:false,sidebarContext:false};
+test('UX stays optional, preserves the eight standard files and survives earlier renderer saves',async t=>{
+  const {dir,file}=await fixture(t),slot=join(dir,uxFile);
+  assert.deepEqual(uxKeys,Object.keys(customUx));
+  assert.deepEqual(uxKeys.map(k=>defaults[k]),['blue',false,false,'day','','',false,'60',true,true]);
+  assert(!hasUxOptions(defaults));
+  await saveSettings(dir,defaults);
+  const standard=()=>Promise.all(diskNames.map(name=>readText(join(dir,name))));
+  const before=await standard();
+  for (const [key,value] of Object.entries(customUx)) {
+    const settings={...defaults,[key]:value};
+    assert(hasUxOptions(settings));
+    await saveSettings(dir,settings);
+    assert.deepEqual((await readdir(dir)).sort(),[...diskNames,uxFile]);
+    assert.deepEqual(await readSettings(dir),{settings});
+    assert.deepEqual(await standard(),before);
+    await saveSettings(dir,defaults);
+    assert.deepEqual((await readdir(dir)).sort(),diskNames);
+    assert.deepEqual(await standard(),before);
+  }
+  const state={...defaults,...customUx};
+  await saveSettings(dir,state);
+  assert.deepEqual(JSON.parse(await readText(slot)),{version:1,baseSha256:digest(await readText(file)),...customUx});
+  const earlier={...defaults,position:'left'};
+  for (const key of uxKeys) delete earlier[key];
+  await saveSettings(dir,earlier);
+  assert.deepEqual(await readSettings(dir),{settings:{...state,position:'left'}});
+  await saveSettings(dir,{...state,...thinkingOptions});
+  assert.deepEqual((await readdir(dir)).sort(),[...diskNames,thinkingFile,uxFile]);
+  await saveSettings(dir,defaults);
+  assert.deepEqual((await readdir(dir)).sort(),diskNames);
+});
+
+test('UX validates both digest generations and blocks malformed, oversized or misplaced values',async t=>{
+  const {dir,file}=await fixture(t),slot=join(dir,uxFile);
+  const prior={...defaults,...customUx},next={...prior,budgetAmount:'0.01',position:'left'};
+  await saveSettings(dir,prior);
+  const a=await readText(file),previous=await readText(slot);
+  await saveSettings(dir,next);
+  const b=await readText(file),current=await readText(slot);
+  const staged=stage(current,previous);
+  assert(Buffer.byteLength(staged)<8192);
+  await writeFile(slot,staged);
+  for (const [body,expected] of [[a,prior],[b,next]]) {
+    await writeFile(file,body);
+    const restored=await readSettings(dir);
+    assert(!restored.blocked);
+    for (const key of uxKeys) assert.equal(restored.settings[key],expected[key]);
+  }
+  await writeFile(slot,previous);
+  assert.equal((await readSettings(dir)).settings.accentTheme,'blue');
+  for (const key of ['subFee','budgetAmount']) {
+    for (const value of ['', '0.01','9.9','10000.00']) assert.equal(checkedSettings({[key]:value})[key],value);
+    for (const value of [null,true,1,'-2','0','0.00','1.000','1e2',' 1','1.','1\n',key==='subFee'?'10000.01':'100000.01'])
+      assert.throws(()=>checkedSettings({[key]:value}),/SETTINGS_VALUE/);
+  }
+  for (const patch of [{unknown:1},{hotkeys:1},{accentTheme:'jade'},{budgetPeriod:'year'},
+      {turnDoneMinSec:60},{budgetAmount:'100001'},{subFee:'0'}]) {
+    assert.throws(()=>checkedSettings(patch),/SETTINGS_/);
+    for (const key of ['previous','current']) {
+      const data=JSON.parse(staged);
+      Object.assign(key==='previous'?data.previous:data,patch);
+      await writeFile(slot,JSON.stringify(data));
+      assert((await readSettings(dir)).blocked);
+      await assert.rejects(saveSettings(dir,defaults),/SETTINGS_BLOCKED/);
+    }
+  }
+  for (const raw of [current.padEnd(8193),'{"accentTheme":"blue",'+current.slice(1)]) {
+    await writeFile(slot,raw);
+    assert((await readSettings(dir)).blocked);
+  }
+  await writeFile(slot,current);
+  for (const key of uxKeys) {
+    const data=JSON.parse(b);
+    data.settings[key]=customUx[key];
+    await writeFile(file,JSON.stringify(data));
+    assert((await readSettings(dir)).blocked);
+  }
+});
 
 test('thinking starts on, uses a single optional file and leaves all older preferences intact',async t=>{
   const {dir,file}=await fixture(t),slot=join(dir,thinkingFile);
@@ -296,7 +420,7 @@ async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'pt-settings-'));
   const file=join(dir,'settings.json'), side=join(dir,'model-cache.json'), insights=join(dir,'insights.json');
   t.after(async()=>{
-    for (const name of [...diskNames,'tasks.json',thinkingFile]) await unlink(join(dir,name)).catch(error=>{if(error.code!=='ENOENT') throw error;});
+    for (const name of [...diskNames,'tasks.json',thinkingFile,uxFile]) await unlink(join(dir,name)).catch(error=>{if(error.code!=='ENOENT') throw error;});
     await rmdir(dir);
   });
   return {dir,file,side,insights,appearance:join(dir,'appearance.json'),pricing:join(dir,'pricing-options.json')};
@@ -392,7 +516,7 @@ test('no implicit disk writes, defaults and versioned partial settings',async t=
   const initial=await readSettings(dir);
   assert.deepEqual(initial.settings,defaults);
   for (const [name,value] of Object.entries(defaults)) {
-    if (typeof value==='boolean') assert.equal(value,name!=='sidebarState',name);
+    if (typeof value==='boolean') assert.equal(value,!['sidebarState','hotkeys','budgetEnabled','turnDoneAlert'].includes(name),name);
   }
   assert.deepEqual(await readdir(dir),[]);
   await writeFile(file,'{"version":1,"settings":{"usage":false,"position":"left"}}');
@@ -454,7 +578,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
 test('old sidebar percentage preference is accepted and dropped, main context stays on',async t=>{
   const {dir,file}=await fixture(t);
   const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,agentLive,...older}=defaults;
-  for(const key of Object.keys(thinkingOptions))delete older[key];
+  for(const key of [...Object.keys(thinkingOptions),...uxKeys])delete older[key];
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);
   assert.deepEqual(result.settings,{...defaults,paceAlert:false,sidebar:true});

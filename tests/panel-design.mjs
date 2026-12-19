@@ -15,7 +15,7 @@ function panelState(root,button,section) {
   const visible=sel=>!!root.querySelector(sel)?.checkVisibility({visibilityProperty:true});
   const nav=button?root.querySelector(button)?.parentElement:null;
   const captions=box.querySelectorAll('.hint,.pt-small,.mc-note,.compaction-explanation,'+
-    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state,.pt-option-group-title,.dg-word-counter');
+    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state,.pt-option-group-title,.dg-word-counter,.dg-limits label,.dg-limit-presets button,.dg-limit-values,.dg-limit-conversion');
   const tiny=[...captions].filter(el=>el.checkVisibility() && el.textContent && parseFloat(getComputedStyle(el).fontSize)<12);
   return {
     show:(button?visible(button):true) && visible(section),
@@ -446,11 +446,37 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           ]);
           assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));
         }
+        if(module==='chats') {
+          const {generation,limits}=await widget.pulse();
+          assert.equal(limits.action,'read');
+          assert(await page(q('.dg-limit-scenes button')+'.disabled'));
+          assert(!await visible('.dg-limit-compactLimit'));
+          assert(await widget.chatLimitsReport(generation,limits.ticket,{context:128000,agents:6,
+            supportsCompactLimit:true,compactLimit:180000,resolvedCompactLimit:170000}));
+          await check(selector,'.dg-limit-compactLimit');
+          assert.match(await page(q('#dg-read-compactLimit')+'.innerText'),/180,000.*170,000.*覆盖/);
+          await click('.dg-limit-presets button[data-value="230000"]');
+          assert(await isFocused('.dg-limit-compactLimit'));
+          await check(selector,'.dg-limit-compactLimit');
+          assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'230000');
+          assert.equal((await widget.pulse()).limits,null);
+          await click('.dg-limit-discard');
+          assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'180000');
+        }
         if(module==='display') {
           assert.deepEqual(await groups(),[
-            ['外观与密度','indicatorTone','density'],['上下文圆环','ringSize','palette','warn','critical'],
+            ['外观与密度','indicatorTone','density','accentTheme'],['上下文圆环','ringSize','palette','warn','critical'],
             ['速度与费用','speedMode','currency','priceUpdates'],['高级','scope','position']
           ]);
+          const accent='[name=accentTheme]';
+          assert.equal(await page(q(accent)+'.value'),'blue');
+          await page(q(accent)+'.focus()');
+          for(const [stroke,code,tone] of [['End',35,'violet'],['Home',36,'blue']]) {
+            await key(stroke,code);
+            assert.equal((await widget.pulse()).settings.accentTheme,tone);
+            assert.equal(await page(root+'.host.dataset.accent'),tone);
+            await check(selector,accent);
+          }
           assert.deepEqual(await page(`['.hub-tabs','.categories','.categories button','[name=ringSize]'].map(s=>
             getComputedStyle(${root}.querySelector(s)).borderRadius)`),['10px','10px','8px','8px']);
         }

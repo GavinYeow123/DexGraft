@@ -91,7 +91,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
     ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),34);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),35);
+  assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
   assert(await visible('[name=quotaHistory]'));
   assert(await visible('[name=includeAgents]'));
   assert.equal((await status()).settings.includeAgents,true);
@@ -158,7 +159,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('eight settings groups, 34 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 35 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');
@@ -195,7 +196,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.doesNotMatch(source,/quotaIcon|response|duration|windows|model-b|aaaaaaa-/);
   const paste=async json=>{await page(box+'.select()');await conn.send('Input.insertText',{text:json});};
   const before=await status();
-  for (const bad of ['{"version":1,"settings":{"localStats":true,"localStats":false}}','{"version":1,"settings":{},"speedOptions":{"speedMode":"request"}}','{','{"version":2,"settings":{}}','{"version":1,"settings":{"speed":"yes"}}',
+  for (const bad of [
+    ...[{unknownKey:true},{accentTheme:'green'},{turnDoneMinSec:60},{hotkeys:1},{budgetPeriod:'year'},
+      {budgetAmount:1},{budgetAmount:'1e2'},{budgetAmount:'0.001'},{budgetAmount:'100000.01'},
+      {subFee:'10000.01'},{subFee:'0'},{subFee:'-1'}].map(settings=>JSON.stringify({version:1,settings})),
+    '{"version":1,"settings":{"localStats":true,"localStats":false}}','{"version":1,"settings":{},"speedOptions":{"speedMode":"request"}}','{','{"version":2,"settings":{}}','{"version":1,"settings":{"speed":"yes"}}',
     '{"version":1,"settings":{},"extras":{"enabled":true}}','{"version":1,"settings":{"__proto__":true}}','{"version":1,"settings":{"ringSize":"21"}}',
     '{"version":1,"settings":{"quotaIcon":false}}','{"version":1,"settings":{},"extras":{"quotaIcon":true}}',
     '{"version":1,"settings":{"tasks":false,"sidebarState":true}}','{"version":1,"settings":{"quotaIcon":1}}','{"version":1,"settings":{"tasks":"yes"}}','{"version":1,"settings":{"sidebarState":"no"}}',
@@ -233,6 +238,19 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await text('.import'),'确认导入');
   await click('.import');
   assert.match(await text('.transfer .hint'),/已应用/);
+  assert.deepEqual((await status()).settings,before.settings);
+  const custom={accentTheme:'violet',hotkeys:true,budgetEnabled:true,budgetPeriod:'month',budgetAmount:'100000.00',
+    subFee:'0.01',turnDoneAlert:true,turnDoneMinSec:'300',turnDoneSound:false,sidebarContext:false};
+  await paste(JSON.stringify({...JSON.parse(source),settings:{...shared,...custom}}));
+  await click('.import');
+  assert.deepEqual((await status()).settings,before.settings);
+  await click('.import');
+  assert.deepEqual((await status()).settings,{...before.settings,...custom});
+  await click('.export');
+  assert.deepEqual(JSON.parse(await page(box+'.value')).settings,{...shared,...custom});
+  await paste(source);
+  await click('.import');
+  await click('.import');
   assert.deepEqual((await status()).settings,before.settings);
   ok('settings-only JSON round trip, invalid and future formats, v1 migration and confirmation before changes');
   await module('display');

@@ -26,9 +26,20 @@ const quotaDefaults={paceAlert:true,quotaHistory:true};
 const thinkingDefaults={playfulThinking:true,thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
 const thinkingKeys=Object.keys(thinkingDefaults);
 export const hasThinkingOptions=s=>thinkingKeys.some(k=>s[k]!==thinkingDefaults[k]);
+const uxDefaults={
+  accentTheme:'blue',hotkeys:false,budgetEnabled:false,budgetPeriod:'day',budgetAmount:'',subFee:'',
+  turnDoneAlert:false,turnDoneMinSec:'60',turnDoneSound:true,sidebarContext:true
+};
+export const uxKeys=Object.freeze(Object.keys(uxDefaults));
+export const hasUxOptions=s=>uxKeys.some(k=>s[k]!==uxDefaults[k]);
+// Shared with the isolated import preview. Keep currency amounts as decimal text.
+export function validAmount(key,value) {
+  return value==='' || typeof value==='string' && /^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/.test(value) &&
+    Number(value)>0 && Number(value)<=(key==='subFee'?10000:100000);
+}
 const systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
 const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',priceUpdates:true};
-export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults});
+export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults,...uxDefaults});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
 const previousDefaults={...defaults,quota:false,sidebar:false,
@@ -39,6 +50,7 @@ const groups={extras:extensionFields,speedOptions:['speedMode'],compactionOption
 export const choices = {
   // Only rolling and calendar presets survive closing the overview.
   overviewPeriod:['today','yesterday','24h','3','7','week','month','30'],
+  accentTheme:['blue','violet'],budgetPeriod:['day','week','month'],turnDoneMinSec:['30','60','120','300'],
   thinkingLanguage:['auto','zh','en'],
   thinkingInterval:Array.from({length:14},(_,i)=>String(i+2)),
   thinkingMode:['append','replace'],
@@ -85,7 +97,8 @@ function validateSettings(input,baseline) {
     }
     if (key==='speedMode' && value==='request') continue;
     if (!Object.hasOwn(defaults,key)) throw Error('SETTINGS_FIELD');
-    const valid=key==='thinkingCustom' ? validThinkingCustom(value) :
+    const valid=key==='budgetAmount' || key==='subFee' ? validAmount(key,value) :
+      key==='thinkingCustom' ? validThinkingCustom(value) :
       choices[key] ? choices[key].includes(value) : typeof value==='boolean';
     if (!valid) throw Error('SETTINGS_VALUE');
     settings[key]=value;
@@ -95,7 +108,7 @@ function validateSettings(input,baseline) {
   return settings;
 }
 
-const files=['settings.json','model-cache.json','insights.json','tasks.json','appearance.json','pricing-options.json','quota-options.json','overview-options.json','agent-options.json','thinking-options.json'];
+const files=['settings.json','model-cache.json','insights.json','tasks.json','appearance.json','pricing-options.json','quota-options.json','overview-options.json','agent-options.json','thinking-options.json','ux-options.json'];
 const digest=raw=>raw===null?null:createHash('sha256').update(raw).digest('hex');
 const extended=mode=>mode==='request' || mode==='history';
 const fail=()=>{throw Error('SETTINGS_SCHEMA');};
@@ -132,7 +145,7 @@ function parseBase(raw) {
   if (raw===null) return {...defaults};
   const saved=uniqueJSON(raw);
   if (saved?.version!==1 || Object.keys(saved).some(k=>k!=='version' && k!=='settings' && !Object.hasOwn(groups,k)) ||
-      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
+      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...uxKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
         .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
   if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
   let settings=validateSettings(saved.settings,previousDefaults);
@@ -165,6 +178,9 @@ const slotSchemas={
   },
   quota:{paceAlert:boolean,quotaHistory:boolean},
   agents:{includeAgents:boolean},
+  ux:Object.fromEntries(uxKeys.map(key=>[key,value=>
+    key==='budgetAmount' || key==='subFee'?validAmount(key,value):
+    choices[key]?choices[key].includes(value):boolean(value)])),
   thinking:{
     playfulThinking:boolean,thinkingCustom:validThinkingCustom,
     thinkingLanguage:value=>choices.thinkingLanguage.includes(value),
@@ -201,7 +217,7 @@ function parseSlot(raw,kind) {
 
 async function load(dir) {
   const raw=await Promise.all(files.map(name=>readOptional(join(dir,name))));
-  const [base,extra,insights,tasks,appearance,pricing,quota,overview,agents,thinking]=raw;
+  const [base,extra,insights,tasks,appearance,pricing,quota,overview,agents,thinking,ux]=raw;
   const settings=parseBase(base), baseSha256=digest(base), fallback=settings.speedMode;
   function match(slot) {
     if (!slot) return null;
@@ -237,6 +253,8 @@ async function load(dir) {
   settings.agentLive=agentPrefs?.agentLive??defaults.agentLive;
   const playful=match(parseSlot(thinking,'thinking'));
   if (playful) for (const key of thinkingKeys) settings[key]=playful[key];
+  const custom=match(parseSlot(ux,'ux'));
+  if (custom) for (const key of uxKeys) settings[key]=custom[key];
   const primary=settings.modelCache;
   settings.modelCache=pairedModel?.modelCache ?? (primary && (models?.modelCache ?? !own));
   settings.localStats=pairedStats?.localStats ?? ((primary || settings.modelCache) && (stats?.localStats ?? !own));
@@ -257,7 +275,7 @@ export async function saveSettings(dir,values) {
   const settings=checkedSettings(values);
   const old=await load(dir).catch(()=>{throw Error('SETTINGS_BLOCKED');});
   // Older renderers can omit newer options on an unrelated save.
-  for (const key of [...Object.keys(priceDefaults),...thinkingKeys,'agentLive']) {
+  for (const key of [...Object.keys(priceDefaults),...thinkingKeys,...uxKeys,'agentLive']) {
     if (!Object.hasOwn(values,key)) settings[key]=old.settings[key];
   }
   const data={};
@@ -273,14 +291,15 @@ export async function saveSettings(dir,values) {
   const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
     retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
     {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents,...(!s.agentLive?{agentLive:false}:{})},
-    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]]))];
+    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]])),Object.fromEntries(uxKeys.map(k=>[k,s[k]]))];
   const prior=parts(old.settings), next=parts(settings);
   const slots=next.map((part,i)=>({version:1,baseSha256,...part,
     previous:{baseSha256:old.baseSha256,...prior[i]}}));
   const paths=files.map(name=>join(dir,name)), temps=paths.map(file=>file+'.'+randomUUID()+'.tmp');
   const expected=old.raw.slice(), created=new Set();
-  const thinkingIndex=files.indexOf('thinking-options.json');
-  const resetThinking=old.raw[thinkingIndex]!==null && !hasThinkingOptions(settings);
+  const unused=new Set();
+  if (!hasThinkingOptions(settings)) unused.add(files.indexOf('thinking-options.json'));
+  if (!hasUxOptions(settings)) unused.add(files.indexOf('ux-options.json'));
   const serialize=slot=>JSON.stringify(slot,null,2)+'\n';
   const stage=async(i,text)=>{
     if (Buffer.byteLength(text)>8192) throw Error('SETTINGS_FILE');
@@ -308,17 +327,16 @@ export async function saveSettings(dir,values) {
     const sameBase=old.baseSha256 && Object.keys(shared).every(k=>k==='speedMode'
       ? data.speedOptions.speedMode===old.fallback : settings[k]===old.settings[k]);
     const changed=next.flatMap((part,n)=>Object.keys({...prior[n],...part}).some(k=>part[k]!==prior[n][k])?[n+1]:[]);
-    if (sameBase && resetThinking && !changed.length) {
-      await check(thinkingIndex);
-      await unlink(paths[thinkingIndex]);
-      return;
+    // Also retire stale/default optional files left by an interrupted or legacy save.
+    if (sameBase) for (const i of unused) {
+      if (old.raw[i]!==null && !changed.includes(i)) changed.push(i);
     }
     if (sameBase && changed.length===0 && old.raw[0].endsWith('\n\n\n\n')) return;
     if (sameBase && changed.length===1 && !(changed[0]===1 && old.coupled)) {
       const i=changed[0];
       // The slot is optional. A deliberate reset restores the file set
       // recognized by earlier maintenance tools.
-      if (resetThinking && i===thinkingIndex) {
+      if (unused.has(i)) {
         await check(i);
         await unlink(paths[i]);
         return;
@@ -330,15 +348,15 @@ export async function saveSettings(dir,values) {
     }
     const staged=[body,...slots.map(serialize)];
     // Preserve existing slots. Never create the retired slot, or an unused
-    // optional slot on installations that have not configured thinking text.
+    // optional slot. Removed slots participate until the new base is committed.
     const sides=slots.map((_,n)=>n+1).filter(i=>old.raw[i]!==null ||
-      (files[i]!=='tasks.json' && (i!==thinkingIndex||hasThinkingOptions(settings))));
+      (files[i]!=='tasks.json' && !unused.has(i)));
     for (const i of [0,...sides]) await stage(i,staged[i]);
     // Readers use the old slots until the final base rename commits the set.
     for (const i of [...sides,0]) await replace(i,staged[i]);
     // Retire prior digests so a legacy resave cannot select stale options.
     for (const i of sides) {
-      if (resetThinking && i===thinkingIndex) {
+      if (unused.has(i)) {
         await check(i);
         await unlink(paths[i]);
         continue;

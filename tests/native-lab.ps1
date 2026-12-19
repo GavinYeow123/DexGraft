@@ -498,6 +498,15 @@ static partial class App {
     Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(before,Snapshot(Target,null)),"DOWN_KEEP_THINKING");
     File.Delete(thinking);
   }
+  string ux=Path.Combine(runtime,"ux-options.json");
+  Check(!HasUxOptions(Target),"NO_UX_SLOT");
+  File.WriteAllText(ux,"preserve before downgrade");
+  using(File.Open(ux,FileMode.Open,FileAccess.Read,FileShare.None))
+    Check(HasUxOptions(Target),"UX_PATH_ONLY");
+  var uxBefore=Snapshot(Target,null);
+  Expect(()=>SwitchInstall(zip),"UX_DOWNGRADE");
+  Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(uxBefore,Snapshot(Target,null)),"DOWN_KEEP_UX");
+  File.Delete(ux);
   // Both builds register as DexGraft. A switch must not rewrite a valid key.
   MockStore.FailSwitch=true;
   Interrupted("published",()=>SwitchInstall(zip));
@@ -619,8 +628,8 @@ static partial class App {
   Console.WriteLine("PASS English menu downgrade blocked before preparation; restore and legacy receipts accepted.");
  }
  static void CheckMigratedSet(string runtime,string label){
-   Check(Prefs.Length==10&&Array.IndexOf(Prefs,"tasks.json")>=0&&Array.IndexOf(Prefs,"thinking-options.json")>=0,label+"_SCHEMA");
-   foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name))==(name!="tasks.json"&&name!="thinking-options.json"),label+"_"+name);
+   Check(Prefs.Length==11&&Array.IndexOf(Prefs,"ux-options.json")>=0&&Array.IndexOf(Prefs,"tasks.json")>=0&&Array.IndexOf(Prefs,"thinking-options.json")>=0,label+"_SCHEMA");
+   foreach(string name in Prefs)Check(File.Exists(Path.Combine(runtime,name))==(name!="tasks.json"&&name!="thinking-options.json"&&name!="ux-options.json"),label+"_"+name);
  }
  static void NativeSwitch(string orig,string prefs,string privacy){
   string zip=Path.Combine(Root,"R1.zip");
@@ -784,6 +793,8 @@ static partial class App {
   File.WriteAllText(prefs,"{}");
   string thinking=Path.Combine(Target,@".runtime\thinking-options.json");
   File.WriteAllText(thinking,"retained local preference");
+  string ux=Path.Combine(Target,@".runtime\ux-options.json");
+  File.WriteAllText(ux,"retained UX preference");
   File.WriteAllText(privacy,"{}");
   File.WriteAllText(Path.Combine(Target,@".runtime\privacy.initialized"),"");
   var foreign=privacy+".backup";
@@ -804,6 +815,7 @@ static partial class App {
   English=false;
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial&&MockStore.Entry==null,"KEEP");
   Check(File.ReadAllText(thinking)=="retained local preference","KEEP_THINKING");
+  Check(File.ReadAllText(ux)=="retained UX preference","KEEP_UX");
   Check(!File.Exists(privacy)&&!File.Exists(Path.Combine(Target,@".runtime\privacy.initialized")),"NO_RETAINED_CONSENT");
   Check(Directory.GetFiles(Path.Combine(Root,"Startup")).Length==0,"UNLINK");
   MockStore.Fail=true;
@@ -813,6 +825,7 @@ static partial class App {
   Install(false,false,"");
   Check(File.ReadAllText(prefs)=="{}"&&Hash(orig)==initial,"REINSTALL");
   Check(File.ReadAllText(thinking)=="retained local preference","REINSTALL_THINKING");
+  Check(File.ReadAllText(ux)=="retained UX preference","REINSTALL_UX");
   Check(!File.Exists(privacy),"NO_IMPLICIT_CONSENT");
   File.WriteAllText(privacy,"{}");
   LabRemove(true);

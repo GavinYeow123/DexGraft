@@ -248,9 +248,12 @@ function limitPages({permit,change},home) {
   const file=join(home,'config.toml');
   const version=v=>typeof v==='string' && /^sha256:[a-f0-9]{64}$/.test(v);
   const valid=n=>n===null || positive(n);
-  const key='max_concurrent_threads_per_session';
+  const key='max_concurrent_threads_per_session',compactKey='model_auto_compact_token_limit';
+  const editsCompact=change!==undefined && object(change) && Object.hasOwn(change,'compactLimit');
   if (typeof permit!=='function' || change!==undefined && (!object(change) ||
-    !version(change.version) || !valid(change.context) || !valid(change.agents))) throw Error('INVALID_LIMITS');
+    !version(change.version) || !valid(change.context) || !valid(change.agents) ||
+    editsCompact && !valid(change.compactLimit) ||
+    Object.keys(change).some(k=>!['version','context','agents','compactLimit'].includes(k)))) throw Error('INVALID_LIMITS');
   let edits, written, writeOverridden=false;
   return {
     config:true,
@@ -283,22 +286,31 @@ function limitPages({permit,change},home) {
       const legacy=effective && Object.hasOwn(effective,'max_threads') && !Object.hasOwn(effective,key);
       const field=Object.hasOwn(group,'max_threads') || legacy && !Object.hasOwn(group,key)?'max_threads':key;
       const context=config.model_context_window??null,agents=group[field]??null;
-      if (!valid(context) || !valid(agents)) throw Error();
+      const supportsCompactLimit=Object.hasOwn(result.config,compactKey);
+      const compactLimit=supportsCompactLimit?config[compactKey]??null:null;
+      if (!valid(context) || !valid(agents) || !valid(compactLimit)) throw Error();
       if (change && !written) {
-        if (layer.version!==change.version) return {stale:true};
+        // Re-read if a different CLI schema is now active. Never infer a reset
+        // from a missing input, or silently drop a requested compact limit.
+        if (layer.version!==change.version || supportsCompactLimit!==editsCompact) return {stale:true};
         edits=[];
         if (change.context!==context) edits.push({keyPath:'model_context_window',value:change.context,mergeStrategy:'replace'});
         if (change.agents!==agents) edits.push({keyPath:'agents.'+field,value:change.agents,mergeStrategy:'replace'});
+        if (supportsCompactLimit && change.compactLimit!==compactLimit)
+          edits.push({keyPath:compactKey,value:change.compactLimit,mergeStrategy:'replace'});
         if (edits.length) return null;
       }
-      if (written && (written!==layer.version || context!==change.context || agents!==change.agents)) throw Error();
+      if (written && (written!==layer.version || context!==change.context || agents!==change.agents ||
+          supportsCompactLimit!==editsCompact || editsCompact && compactLimit!==change.compactLimit)) throw Error();
       // These are the resolved settings of the helper, not necessarily the active chat.
       const currentContext=result.config.model_context_window;
       const currentAgents=effective?.[key]??effective?.max_threads;
+      const currentCompact=result.config[compactKey];
       const disabled=effective?.enabled===false;
       const overridden=writeOverridden || disabled || context!==null && currentContext!==context ||
-        agents!==null && currentAgents!==agents;
-      return {version:layer.version,context,agents,overridden,disabled,
+        agents!==null && currentAgents!==agents || compactLimit!==null && currentCompact!==compactLimit;
+      return {version:layer.version,context,agents,overridden,disabled,supportsCompactLimit,
+        ...(supportsCompactLimit?{compactLimit,resolvedCompactLimit:positive(currentCompact)?currentCompact:null}:{}),
         resolvedContext:positive(currentContext)?currentContext:null,
         resolvedAgents:positive(currentAgents)?currentAgents:null};
     }

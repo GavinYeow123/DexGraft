@@ -77,7 +77,8 @@ static partial class App {
  public static bool DarkTheme(){return TestDark;}
  public static void ThemeTitle(IntPtr hwnd,bool dark){if(hwnd==IntPtr.Zero||dark!=TestDark)throw Deny();}
  public static bool OnlinePending(string path){throw Deny();}
- public static bool TestThinking,TestAgents;
+ public static bool TestThinking,TestAgents,TestUx;
+ public static bool HasUxOptions(string home){if(home!=Here)throw Deny();return TestUx;}
  public static bool HasLiveAgentOption(string home){if(home!=Here)throw Deny();return TestAgents;}
  public static bool HasThinkingOptions(string home){if(home!=Here)throw Deny();return TestThinking;}
  public static Data RecoverOnline(){throw Deny();}
@@ -128,8 +129,14 @@ partial class Center {
        Require(RollbackPrompt(previous).Contains(agentWarning),"older build rejects the live status option");
      Require(RollbackPrompt("1.0.0").Contains(warning)&&!RollbackPrompt("1.2.0").Contains(agentWarning),"combined and compatible rollback prompts");
      Require(!RollbackPrompt("1.2.0").Contains(warning),"v1.2.0 supports thinking and live subagent options");
+     Require(!RollbackPrompt("1.4.1").Contains("v1.5"),"default preferences need no extra warning");
+     App.TestUx=true;
+     foreach(string previous in new[]{"1.0.0-beta.5","1.0.0","1.2.0","1.3.1","1.4.0","1.4.1"})
+       Require(RollbackPrompt(previous).Contains("v1.5"),"older build cannot manage new preferences");
+     Require(!RollbackPrompt("1.4.2").Contains("v1.5")&&!RollbackPrompt("1.5.0").Contains("v1.5"),"compatible build");
+     App.TestUx=false;
      App.TestAgents=App.TestThinking=false;
-     foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
+     foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","UX_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
        Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
        string[] parts=App.ErrorMessage(code).Split(new[]{"\n\n"},StringSplitOptions.None);
        Require(parts.Last()==code&&parts.Length==(code=="SWITCH_RECOVERY"?3:2),"error parts "+code);

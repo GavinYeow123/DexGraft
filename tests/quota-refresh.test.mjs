@@ -87,9 +87,9 @@ test('local chat limits use only verified user values, conditional batch writes 
     const {read,sent}=cli({field});
     const initial=await read({permit});
     assert.deepEqual(initial,{version,agents:field?2:null,context:100000,overridden:false,disabled:false,
-      resolvedContext:100000,resolvedAgents:field?2:null});
+      resolvedContext:100000,resolvedAgents:field?2:null,supportsCompactLimit:false});
     assert.deepEqual(await read({permit,change}),{...change,version:next,overridden:false,disabled:false,
-      resolvedContext:450000,resolvedAgents:8});
+      resolvedContext:450000,resolvedAgents:8,supportsCompactLimit:false});
     assert.deepEqual(sent.filter(m=>m.method.startsWith('config/')),[
       {method:'config/read',id:2,params:{includeLayers:true}},
       {method:'config/read',id:2,params:{includeLayers:true}},
@@ -100,11 +100,47 @@ test('local chat limits use only verified user values, conditional batch writes 
     ]);
     assert.doesNotMatch(JSON.stringify(sent),/PRIVATE/);
   }
+  const compactKey='model_auto_compact_token_limit';
+  const desired={version,context:100000,agents:null,compactLimit:230000};
+  const compact=(mode='ok')=>fixture((child,{id})=>{
+    const after=id===4;
+    const user=after?(mode==='reset'?null:mode==='mismatch'?340000:230000):180000;
+    const resolved=mode==='override'?190000:user;
+    const result=id===3?{version:next,status:'ok',filePath:file}:{
+      config:{model_context_window:100000,agents:{},...(mode==='lost' && after?{}:{[compactKey]:resolved})},
+      layers:[{name:{type:'user',file},version:after?next:version,config:{model_context_window:100000,
+        ...(user===null?{}:{[compactKey]:mode==='invalid'?0:user})}}]};
+    child.stdout.write(JSON.stringify({id,result})+'\n');
+  },{limits:true});
+  const modernCli=compact();
+  const initial={...desired,compactLimit:180000,resolvedCompactLimit:180000,resolvedContext:100000,
+    resolvedAgents:null,disabled:false,overridden:false,supportsCompactLimit:true};
+  assert.deepEqual(await modernCli.read({permit}),initial);
+  assert.deepEqual(await modernCli.read({permit,change:{...desired,compactLimit:180000}}),initial);
+  assert(!modernCli.sent.some(m=>m.method==='config/batchWrite'));
+  assert.deepEqual(await modernCli.read({permit,change:desired}),{...initial,version:next,compactLimit:230000,resolvedCompactLimit:230000});
+  assert.deepEqual(modernCli.sent.filter(m=>m.method==='config/batchWrite').map(m=>m.params),[
+    {expectedVersion:version,edits:[{keyPath:compactKey,value:230000,mergeStrategy:'replace'}]}]);
+  assert.deepEqual(await compact('override').read({permit,change:desired}),
+    {...initial,version:next,overridden:true,compactLimit:230000,resolvedCompactLimit:190000});
+  const remove=compact('reset');
+  assert.deepEqual(await remove.read({permit,change:{...desired,compactLimit:null}}),
+    {...initial,version:next,compactLimit:null,resolvedCompactLimit:null});
+  assert.deepEqual(remove.sent[3].params.edits,[{keyPath:compactKey,value:null,mergeStrategy:'replace'}]);
+  for(const [helper,request] of [[cli(),desired],[compact(),change],[compact(),{...desired,version:next}]]){
+    assert.deepEqual(await helper.read({permit,change:request}),{stale:true});
+    assert(!helper.sent.some(m=>m.method==='config/batchWrite'));
+  }
+  for(const mode of ['lost','mismatch','invalid']){
+    const helper=compact(mode);
+    await assert.rejects(helper.read({permit,change:desired}),matches('QUOTA_PROTOCOL'));
+    assert.equal(helper.sent.filter(m=>m.method==='config/batchWrite').length,mode==='invalid'?0:1);
+  }
   const stale=cli();
   assert.deepEqual(await stale.read({permit,change:{...change,version:next}}),{stale:true});
   assert.equal(stale.sent.length,3);
   assert.deepEqual(await cli({mode:'disabled'}).read({permit}),{version,agents:null,context:100000,overridden:true,
-    disabled:true,resolvedContext:100000,resolvedAgents:null});
+    disabled:true,resolvedContext:100000,resolvedAgents:null,supportsCompactLimit:false});
   // Two independent config reads can each fit the per-reply limit but exceed
   // it in aggregate. Neither the user config nor the resolved layer is forwarded.
   const large=bytes=>fixture((child,{id})=>{
@@ -117,7 +153,7 @@ test('local chat limits use only verified user values, conditional batch writes 
   const clearing={version,context:null,agents:null};
   const big=large(280000);
   assert.deepEqual(await big.read({permit,change:clearing}),{...clearing,version:next,overridden:true,
-    disabled:false,resolvedContext:180000,resolvedAgents:2});
+    disabled:false,resolvedContext:180000,resolvedAgents:2,supportsCompactLimit:false});
   assert.equal(big.sent.filter(m=>m.method==='config/batchWrite').length,1);
   const excess=large(550000);
   await assert.rejects(excess.read({permit,change:clearing}),matches('QUOTA_PROTOCOL'));
@@ -129,7 +165,7 @@ test('local chat limits use only verified user values, conditional batch writes 
   }
   const f=cli();
   for(const value of [0,-1,1.5,'1',Number.MAX_SAFE_INTEGER+1,undefined]){
-    for(const key of ['context','agents']) await assert.rejects(f.read({permit,change:{...change,[key]:value}}),/INVALID_LIMITS/);
+    for(const key of ['context','agents','compactLimit']) await assert.rejects(f.read({permit,change:{...change,[key]:value}}),/INVALID_LIMITS/);
   }
   assert.equal(f.launches.length,0);
   let allows=0;

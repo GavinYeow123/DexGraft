@@ -12,7 +12,7 @@ const base=dirname(dirname(fileURLToPath(import.meta.url)));
 const safeCode=v=>typeof v==='string'&&/^[A-Z][A-Z_0-9]{1,63}$/.test(v)?v:'';
 const safeVersion=v=>validVersion(v)?v:'';
 const runModule=(src,name)=>import(pathToFileURL(join(src,name)).href);
-export const preferences=['settings','model-cache','insights','tasks','appearance','pricing-options','quota-options','overview-options','agent-options','thinking-options'].map(name=>name+'.json');
+export const preferences=['settings','model-cache','insights','tasks','appearance','pricing-options','quota-options','overview-options','agent-options','thinking-options','ux-options'].map(name=>name+'.json');
 // Only the installed, verified version supplies the reader and writer. Never
 // import code from the selected folder, even when it looks like an installation.
 async function preferenceSnapshot(source) {
@@ -40,7 +40,7 @@ export async function migrate(home,src,legacy){
    const count=before.filter(Boolean).length;
    if(!count)fail('NO_SETTINGS');
    if(!before[0])fail('IMPORT_INVALID');
-   const {readSettings,saveSettings,hasThinkingOptions}=await runModule(src,'settings.mjs');
+   const {readSettings,saveSettings,hasThinkingOptions,hasUxOptions}=await runModule(src,'settings.mjs');
    const input=await readSettings(source);
    const after=await preferenceSnapshot(source);
    if(input.blocked||before.some((v,i)=>v!==after[i]))fail('IMPORT_INVALID');
@@ -49,14 +49,16 @@ export async function migrate(home,src,legacy){
    await saveSettings(tmp,input.settings);
    const rebuilt=await readSettings(tmp);
    const thinking=hasThinkingOptions?.(input.settings)??false;
+   const ux=hasUxOptions?.(input.settings)??false;
    const names=await readdir(tmp);
    if(rebuilt.blocked||Object.keys(input.settings).some(k=>input.settings[k]!==rebuilt.settings[k])||
-      names.includes('thinking-options.json')!==thinking||names.some(name=>!preferences.includes(name)))fail('IMPORT_INVALID');
+      names.includes('thinking-options.json')!==thinking||names.includes('ux-options.json')!==ux||
+      names.some(name=>!preferences.includes(name)))fail('IMPORT_INVALID');
    if(await lstat(dest).catch(skipMissing)){
      const {rmdir}=await import('node:fs/promises');await rmdir(dest);
    }
    await rename(tmp,dest);
-   return {imported:count,thinking};
+   return {imported:count,thinking,ux};
  }finally{await rm(tmp,{recursive:true,force:true})}
 }
 async function ps(src,name,args){

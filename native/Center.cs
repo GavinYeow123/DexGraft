@@ -577,6 +577,9 @@ class Center:Form {
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.(?:0\.\d+|1\.0)(?:-|\z)")&&App.HasLiveAgentOption(App.Here))
      warning+=App.T("旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。\n\n",
        "The older build cannot read the live subagent status preference. Turn live subagent status back on and wait for it to save before rolling back.\n\n");
+   if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|\z)")&&App.HasUxOptions(App.Here))
+     warning+=App.T("旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。\n\n",
+       "The older maintenance tool cannot manage the new preferences file. Reset v1.5 settings such as appearance, shortcuts, budgets and alerts to their defaults and wait for them to save before rolling back.\n\n");
    return warning+App.T("已写入 Codex 的对话设置将保留。\n\n","Chat settings saved to Codex will be kept.\n\n")+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
  void Rollback(){

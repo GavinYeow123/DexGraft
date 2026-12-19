@@ -1,6 +1,16 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。": "The older maintenance tool cannot manage the new preferences file. Reset v1.5 settings such as appearance, shortcuts, budgets and alerts to their defaults and wait for them to save before rolling back.",
+    "页面内快捷键": "In-page shortcuts",
+    "预算提醒": "Budget alerts",
+    "预算周期": "Budget period",
+    "预算金额": "Budget amount",
+    "月订阅费": "Monthly subscription fee",
+    "长轮次提醒": "Long turn alerts",
+    "提醒时长下限（秒）": "Minimum duration for alerts (seconds)",
+    "提醒音": "Alert sound",
+    "侧栏上下文摘要": "Sidebar context summary",
     "概览与额度": "Overview and quota",
     "子智能体与侧栏": "Subagents and sidebar",
     // Sidebar

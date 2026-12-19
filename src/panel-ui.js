@@ -24,32 +24,64 @@ function createChatLimits(body) {
   const box=element(body,'div','dg-limits');
   box.hidden=true;
   element(box,'p','hint',tr('编辑 Codex 用户级 config.toml。清空并保存可移除用户值。项目或模型限制仍可能生效。'));
-  const list=element(box,'div','pt-option-list');
   const fields=[],topics=new Map();
-  function field(key,title,help) {
-    const label=element(list,'label','option');
-    const name=element(label,'span',null,title);
-    const input=element(label,'input','dg-limit-'+key);
+  const scenes=element(box,'div','dg-limit-scenes');
+  const sceneTitle=tr('场景快填只更新草稿，核对后再保存。');
+  element(scenes,'span','hint',sceneTitle);
+  const sceneBar=element(scenes,'div','dg-limit-presets');
+  navigateButtons(sceneBar,sceneTitle);
+  for (const [title,context,agents] of [
+    [tr('省流低并发（默认 / 4）'),'',4],
+    [tr('均衡常用（272K / 6）'),272000,6],
+    [tr('重度并行（400K / 12）'),400000,12]
+  ]) {
+    const button=element(sceneBar,'button',null,title);
+    button.onclick=e=>fill(e,{context,agents});
+  }
+  const list=element(box,'div','pt-option-list');
+  function setDraft(key,text) {
+    if (text===userValue(key)) delete edits[key];
+    else edits[key]=text;
+  }
+  function fill(e,values) {
+    if (!e.isTrusted || !visible() || !data || pending || e.currentTarget.disabled || !e.currentTarget.checkVisibility()) return;
+    for (const [key,value] of Object.entries(values)) setDraft(key,String(value));
+    paint('');
+    fields.find(f=>f.key===Object.keys(values)[0]).input.focus();
+  }
+  function field(key,title,help,presets) {
+    const row=element(list,'div','option');
+    const name=element(row,'label',null,title);
+    const input=element(row,'input','dg-limit-'+key);
+    name.htmlFor=input.id='dg-limit-'+key;
     input.inputMode='numeric';
     input.maxLength=32;
     input.autocomplete='off';
     describeOption(input,'limit-'+key,help);
-    const note=element(name,'span','dg-limit-values');
+    const conversion=key==='agents'?null:element(row,'span','dg-limit-conversion');
+    const bar=element(row,'div','dg-limit-presets');
+    navigateButtons(bar,title);
+    for (const value of [...presets,'']) {
+      const button=element(bar,'button',null,value?compactEnglish(value):tr('恢复默认'));
+      button.dataset.value=String(value);
+      button.onclick=e=>fill(e,{[key]:value});
+    }
+    const note=element(row,'span','dg-limit-values');
     note.id='dg-read-'+key;
     input.setAttribute('aria-describedby',input.getAttribute('aria-describedby')+' '+note.id);
     for (const type of ['beforeinput','input','keydown','keyup','keypress','paste','copy','cut'])
       input.addEventListener(type,e=>e.stopPropagation());
     input.oninput=e=>{
       if (!e.isTrusted || !visible() || !data || pending || input.disabled) return;
-      if (input.value===userValue(key)) delete edits[key];
-      else edits[key]=input.value;
+      setDraft(key,input.value);
       paint();
     };
-    topics.set(label,[title,help,key]);
-    fields.push([key,input,note]);
+    topics.set(row,[title,help,key]);
+    fields.push({key,input,note,bar,conversion,row});
   }
-  field('context',tr('上下文窗口上限（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'));
-  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'));
+  field('context',tr('上下文窗口上限（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
+  field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('对话达到此阈值时，Codex 会尝试压缩上下文。'),[180000,230000,340000]);
+  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'),[4,6,8,12]);
   const actions=element(box,'div','dg-limit-actions dg-draft-bar');
   const status=element(actions,'p','hint');
   status.setAttribute('role','status');
@@ -78,17 +110,29 @@ function createChatLimits(body) {
     discard.hidden=!dirty;
     discard.disabled=!!pending;
     let valid=true;
-    for (const [key,input,note] of fields) {
+    for (const button of sceneBar.children) button.disabled=read.disabled || !data;
+    for (const {key,input,note,bar,conversion,row} of fields) {
+      row.hidden=key==='compactLimit' && !data?.supportsCompactLimit;
+      if (row.hidden) {input.disabled=true;input.value='';note.textContent='';continue;}
       input.disabled=read.disabled || !data;
       input.placeholder=!data?tr('尚未读取'):edits[key]===''?tr('移除用户值'):tr('未设置用户值');
       const text=raw(key);
       const ok=!text || /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text));
       input.setAttribute('aria-invalid',String(!ok));
       if (text!==input.value) input.value=text;
+      if (conversion) {
+        conversion.hidden=!ok || !text;
+        conversion.textContent=conversion.hidden?'':'≈ '+compactEnglish(Number(text));
+      }
+      for (const button of bar.children) {
+        button.disabled=input.disabled;
+        button.setAttribute('aria-pressed',String(!!data && button.dataset.value===text));
+      }
       valid&&=ok;
       const labels=[];
       if (data) {
-        const user=data[key],effective=key==='context'?data.resolvedContext:data.resolvedAgents;
+        const user=data[key],effective=key==='context'?data.resolvedContext:
+          key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents;
         labels.push(tr`用户值 ${user==null?tr('未设置'):fmt(user)}`,tr`本机配置解析值 ${effective==null?'—':fmt(effective)}`);
         if (effective!=null && user!==null && effective!==user) labels.push(tr('已被其他设置覆盖'));
         if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
@@ -96,7 +140,7 @@ function createChatLimits(body) {
       if (key==='context') {
         lastReport=reported();
         if(lastReport) labels.push(lastReport);
-      } else if (Number(text)>12 || data?.resolvedAgents>12) labels.push(tr('实时摘要最多展示 12 个直接子任务'));
+      } else if (key==='agents' && (Number(text)>12 || data?.resolvedAgents>12)) labels.push(tr('实时摘要最多展示 12 个直接子任务'));
       const line=labels.join(' · ');
       if (line!==note.textContent) note.textContent=line;
     }
@@ -110,10 +154,12 @@ function createChatLimits(body) {
     if (!e.isTrusted || !visible() || pending || read.disabled || !e.currentTarget.checkVisibility()) return;
     const write=action==='save';
     if (write && (!data || !Object.keys(edits).length || save.disabled ||
-        fields.some(([key,input])=>input.value!==raw(key)))) return;
+        fields.some(({key,input,row})=>!row.hidden && input.value!==raw(key)))) return;
     const ticket=++serial;
     pending={action,ticket};
-    if (write) for(const [key] of fields) pending[key]=raw(key)?Number(raw(key)):null;
+    if (write) for (const {key} of fields) {
+      if (key!=='compactLimit' || data.supportsCompactLimit) pending[key]=raw(key)?Number(raw(key)):null;
+    }
     paint(write?tr('正在保存并核验…'):tr('正在读取 Codex 配置…'));
     timer=setTimeout(()=>deliver(ticket,null),24000);
     notifyRunner();
@@ -126,7 +172,9 @@ function createChatLimits(body) {
     data=result?.stale?null:result;
     // Keep only fields the user actually edited. After a conflicting write a
     // fresh read may update the untouched field without changing the draft.
-    if (data) for(const key of Object.keys(edits)) if(write || edits[key]===userValue(key)) delete edits[key];
+    if (data) for (const key of Object.keys(edits)) {
+      if (write || edits[key]===userValue(key) || key==='compactLimit' && !data.supportsCompactLimit) delete edits[key];
+    }
     const note=result?.stale?tr('配置已变更，请重新读取后再编辑。'):
       !data?write?tr('未能确认保存结果，请重新读取。'):tr('无法读取配置，请检查 Codex 和配置文件后重试。'):
       write?(removed?tr('已移除清空项的用户值。'):'')+tr('已保存并核验用户配置。建议重启 Codex 后新建对话。'):'';

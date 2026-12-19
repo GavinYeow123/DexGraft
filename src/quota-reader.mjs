@@ -202,7 +202,7 @@ export class ChatLimitSettings {
       this.job?.stop.abort();
       return;
     }
-    const {ticket:t,action,context,agents}=req;
+    const {ticket:t,action,context,agents,compactLimit}=req;
     if (this.generation===g && this.last>=t) return;
     const base=this.generation===g?this.base:null;
     this.clear();
@@ -216,9 +216,12 @@ export class ChatLimitSettings {
     job.pending=(async()=>{
       let data;
       try {
-        const save=action==='save' && base && [context,agents].every(v=>v===null || positive(v));
-        if ((save || action==='read') && Object.keys(req).length===(save?4:2) && !p.overviewHidden && await permit()) {
-          const change=save?{version:base.version,context,agents}:undefined;
+        const compact=base?.supportsCompactLimit===true;
+        const keys=compact?['context','agents','compactLimit']:['context','agents'];
+        const save=action==='save' && base && keys.every(k=>Object.hasOwn(req,k) && (req[k]===null || positive(req[k])));
+        if ((save || action==='read') && Object.keys(req).length===(save?2+keys.length:2) &&
+            Object.hasOwn(req,'action') && Object.hasOwn(req,'ticket') && !p.overviewHidden && await permit()) {
+          const change=save?{version:base.version,context,agents,...(compact?{compactLimit}:{})}:undefined;
           data=await this.run({signal,permit,change});
         }
       } catch { /* A write may have completed. Do not retry it. */ }

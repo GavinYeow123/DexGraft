@@ -279,7 +279,7 @@ const optionGroups={
 		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar']]
 	],
 	display:[
-		[tr('外观与密度'),['indicatorTone','density']],
+		[tr('外观与密度'),['indicatorTone','density','accentTheme']],
 		[tr('上下文圆环'),['ringSize','palette','warn','critical']],
 		[tr('速度与费用'),['speedMode','currency','priceUpdates']],
 		[tr('高级'),['scope','position'],true]
@@ -351,7 +351,7 @@ exportButton.onclick=e=>{
 	preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
 };
 importButton.onclick=e=>{
-	if (!e.isTrusted || !modern || options.blocked || typeof parseImport!=='function') return;
+	if (!e.isTrusted || document.hidden || !importButton.checkVisibility() || !modern || options.blocked || typeof parseImport!=='function') return;
 	try {
 		const {next,migrated,resetCount}=parseImport(jsonBox.value);
 		if (pendingImport===JSON.stringify(next)) {
@@ -364,7 +364,10 @@ importButton.onclick=e=>{
 		}
 		pendingImport=JSON.stringify(next);
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
-		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段')})[k] || k;
+		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),
+			hotkeys:tr('页面内快捷键'),budgetEnabled:tr('预算提醒'),budgetPeriod:tr('预算周期'),budgetAmount:tr('预算金额'),
+			subFee:tr('月订阅费'),turnDoneAlert:tr('长轮次提醒'),turnDoneMinSec:tr('提醒时长下限（秒）'),
+			turnDoneSound:tr('提醒音'),sidebarContext:tr('侧栏上下文摘要')})[k] || k;
 		preview.textContent=(migrated?tr('最近请求模式将改为动态估速。'):'')+(resetCount?tr`缺少的 ${resetCount} 项将按默认规则重置。`:'')+
 			(changes.length?tr('将更改 ')+changes.length+tr(' 项 · ')+changes.map(k=>
 			label(k)+' → '+(k==='thinkingCustom'?tr('自定义词库'):next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
@@ -644,7 +647,7 @@ function option(name,title,choices) {
 	control.name=name;
 	controls.set(name,control);
 	control.onchange=e=>{
-		if (!e.isTrusted || options.blocked) { syncControls(); return; }
+		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
 		if (name==='sidebar') prefs.sidebarModel=prefs.sidebar;
 		changed();
@@ -652,6 +655,8 @@ function option(name,title,choices) {
 }
 option('enabled',tr('启用统计'));
 const syncWords=canThink?thinkingOptions():null;
+if (options.choices.accentTheme)
+	option('accentTheme',tr('强调色'),{blue:tr('经典蓝'),violet:tr('DexGraft 靛紫')});
 if (options.choices.indicatorTone) {
 	option('indicatorTone',tr('指示器配色'),{semantic:tr('状态色'),muted:tr('静谧灰')});
 	option('density',tr('信息密度'),{standard:tr('标准'),compact:tr('紧凑'),comfortable:tr('宽松')});

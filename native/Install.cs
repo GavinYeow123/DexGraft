@@ -13,7 +13,7 @@ using System.Windows.Forms;
 namespace Powertools {
 static partial class App {
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexPowertools";
- static readonly string[] Prefs={"settings.json","model-cache.json","insights.json","tasks.json","appearance.json","pricing-options.json","quota-options.json","overview-options.json","agent-options.json","thinking-options.json"};
+ static readonly string[] Prefs={"settings.json","model-cache.json","insights.json","tasks.json","appearance.json","pricing-options.json","quota-options.json","overview-options.json","agent-options.json","thinking-options.json","ux-options.json"};
  // FindFirstFileW returns the tag of the link itself in WIN32_FIND_DATAW.dwReserved0.
  [StructLayout(LayoutKind.Explicit,Size=592)]
  struct FindData {
@@ -47,12 +47,14 @@ static partial class App {
  }
  // Legacy uninstallers reject this optional slot as an unknown file.
  // Check its presence only, without opening the user's phrase list.
- internal static bool HasThinkingOptions(string home){
+ internal static bool HasThinkingOptions(string home){return HasOptionalSlot(home,"thinking-options.json");}
+ internal static bool HasUxOptions(string home){return HasOptionalSlot(home,"ux-options.json");}
+ static bool HasOptionalSlot(string home,string name){
    Guard(home);Plain(home);
    string runtime=Path.Combine(home,".runtime");
    try{
      Plain(runtime);
-     string slot=Path.Combine(runtime,"thinking-options.json");
+     string slot=Path.Combine(runtime,name);
      Plain(slot);
      if(Directory.Exists(slot))throw new Exception("UNEXPECTED_FILES");
      return true;

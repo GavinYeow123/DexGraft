@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
-import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom} from './settings.mjs';
+import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
 import {agentLabel,partKeys} from './composition.mjs';
@@ -129,7 +129,7 @@ export async function readWidget() {
     new Script(source);
   }
   const panel=[...locales,contextUI,design,agentUI,agentStatus,hub,rail,releases,privacyUI,...quota,
-    validThinkingCustom.toString(),words,thinking];
+    validThinkingCustom.toString(),validAmount.toString(),words,thinking];
   const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>panel.join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
   new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
   return combined;
@@ -368,7 +368,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,
+      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,uxKeys,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
@@ -603,10 +603,12 @@ export class IsolatedWidget {
   async chatLimitsReport(g,t,data) {
     if (g!==this.generation || !Number.isSafeInteger(g) || !Number.isSafeInteger(t) || t<1) return false;
     const count=v=>Number.isSafeInteger(v) && v>0?v:null;
+    const supportsCompactLimit=data?.supportsCompactLimit===true;
     const clean=data?.stale===true?{stale:true}:
-      [data?.context,data?.agents].every(v=>v===null || count(v)!==null)?
+      [data?.context,data?.agents,...(supportsCompactLimit?[data.compactLimit]:[])].every(v=>v===null || count(v)!==null)?
         {context:data.context,agents:data.agents,overridden:data.overridden===true,disabled:data.disabled===true,
-          resolvedContext:count(data.resolvedContext),resolvedAgents:count(data.resolvedAgents)}:null;
+          resolvedContext:count(data.resolvedContext),resolvedAgents:count(data.resolvedAgents),supportsCompactLimit,
+          ...(supportsCompactLimit?{compactLimit:data.compactLimit,resolvedCompactLimit:count(data.resolvedCompactLimit)}:{})}:null;
     return this.evaluate(api+'?.chatLimitsReport?.('+g+','+t+','+JSON.stringify(clean)+')');
   }
   async releaseReport(data,generation,ack,basis=0) {

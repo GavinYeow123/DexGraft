@@ -1,6 +1,12 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    "场景快填只更新草稿，核对后再保存。": "Presets only fill in the draft. Review it before saving.",
+    "省流低并发（默认 / 4）": "Light (default / 4)",
+    "均衡常用（272K / 6）": "Balanced (272K / 6)",
+    "重度并行（400K / 12）": "Parallel (400K / 12)",
+    "自动压缩触发阈值（Token）": "Auto-compaction threshold (tokens)",
+    "对话达到此阈值时，Codex 会尝试压缩上下文。": "Codex tries to compact the context when the chat reaches this threshold.",
     "超过 600 字符": "More than 600 characters",
     "超过 32 行": "More than 32 lines",
     "第 {0} 行包含不允许的控制字符": "Line {0} contains a prohibited control character",

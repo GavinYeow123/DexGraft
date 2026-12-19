@@ -157,6 +157,9 @@ function createReleaseUI(body) {
       prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
     if (restore && /^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
       prompt.textContent+=' '+tr('旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。');
+    if (restore && /^(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|$)/.test(to) &&
+        options.uxKeys?.some(k=>prefs[k]!==options.defaults[k]))
+      prompt.textContent+=' '+tr('旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。');
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
     confirm.focus({preventScroll:true});

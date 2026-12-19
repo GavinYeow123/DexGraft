@@ -209,19 +209,19 @@ static partial class App {
    internal void ExtractPackage(Stream stream,string hash){
      ExtractContent(Root,stream,hash,Ensure,Record);
    }
-   internal void Preferences(bool migrated,bool thinking){
+   internal void Preferences(bool migrated,bool thinking,bool ux){
      string rt=Path.Combine(Root,".runtime");
      if(migrated){
        // The pinned controller atomically renames the rebuilt preference set.
        // It alone creates this folder. Never adopt extra files alongside it.
        dirs.Add(rt,DirId(rt));files.Add(".runtime/");
      }
-     // The pinned writer rebuilds eight standard files plus an optional
-     // thinking slot. Trust only the writer's receipt, never a staged file
+     // The pinned writer rebuilds eight standard files plus optional
+     // thinking and UX slots. Trust only the writer's receipt, never a staged file
      // that appears on its own. Retired task files are still forbidden.
      foreach(string name in Prefs){
        string file=Path.Combine(rt,name);
-       if(name=="tasks.json"||name=="thinking-options.json"&&!thinking)RequireSwitch(!Present(file));
+       if(name=="tasks.json"||name=="thinking-options.json"&&!thinking||name=="ux-options.json"&&!ux)RequireSwitch(!Present(file));
        else Record(file);
      }
    }
@@ -299,6 +299,7 @@ static partial class App {
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
        bool supportsThinking=mode=="stable110"||mode=="stable120"||mode=="stable130"||mode=="stable131"||mode=="stable140";
+       if(down&&HasUxOptions(Target))throw new Exception("UX_DOWNGRADE");
        if(down&&!supportsThinking&&HasThinkingOptions(Target))throw new Exception("THINKING_DOWNGRADE");
        CheckEnvironment(Target,tx.Down);
        tx.Begin();
@@ -325,14 +326,16 @@ static partial class App {
          if(Prefs.Any(name=>File.Exists(Path.Combine(runtime,name)))){
            RequireSwitch(!Present(Path.Combine(work,".runtime")));
            RequireSwitch(ProgramHash(fresh.Verify())==CurrentPackage.Value);
-           bool thinking=Call(work,"migrate",Target).Yes("thinking");
-           fresh.Preferences(true,thinking);
+           var receipt=Call(work,"migrate",Target);
+           bool thinking=receipt.Yes("thinking"),ux=receipt.Yes("ux");
+           fresh.Preferences(true,thinking,ux);
            if(tx.Down){
+             if(ux)throw new Exception("UX_DOWNGRADE");
              if(thinking&&!supportsThinking)throw new Exception("THINKING_DOWNGRADE");
              if(mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
-             next.Preferences(false,thinking);
+             next.Preferences(false,thinking,false);
            }
          }
          next.Ensure(dest);

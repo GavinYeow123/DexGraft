@@ -468,6 +468,33 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert(await w.update(detail.id,{...snapshot,context:{tokens:3000,capacity:90000,percent:3.33,at}},detail.settings,detail.epoch));
         assert.match(await page(q('#dg-read-context')+'.innerText'),/150,000.*128,000.*Overridden.*90,000/);
         assert.doesNotMatch(await page(q('.dg-limits')+'.innerText'),/PRIVATE/);
+        const scene=n=>'.dg-limit-scenes button:nth-child('+n+')';
+        assert(!await visible('.dg-limit-compactLimit'));
+        await page(q(scene(1))+'.click()');
+        assert.equal(await page(q(context)+'.value'),'150000');
+        for (const [n,window,count] of [[1,'','4'],[2,'272000','6'],[3,'400000','12']]) {
+          await click(scene(n));
+          assert.equal(await page(q(context)+'.value'),window);
+          assert.equal(await page(q(agents)+'.value'),count);
+          assert.equal((await w.pulse()).limits,null);
+        }
+        await click('.dg-limit-presets button[data-value="1000000"]');
+        assert.equal(await page(q(context)+'.value'),'1000000');
+        const conversion='.dg-limit-context ~ .dg-limit-conversion';
+        assert.equal(await page(q(conversion)+'.textContent'),'≈ 1M');
+        await type(context,'272000');
+        assert.equal(await page(q(conversion)+'.textContent'),'≈ 272K');
+        await type(context,'01');
+        assert(!await visible(conversion));
+        assert(await page(q(save)+'.disabled'));
+        await click('.dg-limit-context ~ .dg-limit-presets button:last-child');
+        assert.equal(await page(q(context)+'.value'),'');
+        assert(!await visible(conversion));
+        await click('.dg-limit-presets button[data-value="8"]');
+        assert.equal(await page(q(agents)+'.value'),'8');
+        assert.equal((await w.pulse()).limits,null);
+        await click('.dg-limit-discard');
+        assert.equal(await page(q(context)+'.value'),'150000');
         await type(agents,'16');
         await checkBar('.dg-limit-actions');
         assert.match(await page(q('#dg-read-agents')+'.innerText'),/up to 12/);
@@ -565,9 +592,30 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('.dg-limits')+'.innerText'),/Could not verify/);
     assert.equal(await w.chatLimitsReport(w.generation,6,{context:1,agents:2}),false);
     await click('.dg-limit-read');
-    assert(await w.chatLimitsReport(w.generation,7,{context:500000,agents:10}));
+    assert(await w.chatLimitsReport(w.generation,7,{context:500000,agents:10,supportsCompactLimit:true,
+      compactLimit:null,resolvedCompactLimit:180000}));
     assert(!await visible('.dg-limit-discard'));
     assert(await page(q('.dg-limit-save')+'.disabled'));
+    await english('optional compact limit and presets');
+    assert.match(await page(q('#dg-read-compactLimit')+'.innerText'),/Unset.*180,000/);
+    await click('.dg-limit-presets button[data-value="340000"]');
+    assert.equal(await page(q('.dg-limit-compactLimit ~ .dg-limit-conversion')+'.textContent'),'≈ 340K');
+    await click('.dg-limit-scenes button:nth-child(2)');
+    assert.equal((await w.pulse()).limits,null);
+    await click('.dg-limit-save');
+    assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:8,context:272000,agents:6,compactLimit:340000});
+    assert(await w.chatLimitsReport(w.generation,8,{context:272000,agents:6,supportsCompactLimit:true,
+      compactLimit:340000,resolvedCompactLimit:340000}));
+    await click('.dg-limit-compactLimit ~ .dg-limit-presets button:last-child');
+    await click('.dg-limit-save');
+    assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:9,context:272000,agents:6,compactLimit:null});
+    assert(await w.chatLimitsReport(w.generation,9,{stale:true}));
+    await click('.dg-limit-read');
+    assert(await w.chatLimitsReport(w.generation,10,{context:272000,agents:6,supportsCompactLimit:false}));
+    assert(!await visible('.dg-limit-compactLimit'));
+    assert(!await visible('.dg-limit-discard'));
+    assert(await page(q('.dg-limit-save')+'.disabled'));
+    ok('presets change drafts only and compact limits follow supported CLI schemas');
     ok('resolved settings and chat reports stay distinct, drafts survive conflicts and timeouts require a read');
     await click('[data-module=privacy]');
     await english('narrow dark privacy controls');

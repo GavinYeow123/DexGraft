@@ -310,4 +310,18 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('[name=agentLive]');
   assert((await widget.pulse()).settings.agentLive);
   ok('independent status toggle preserves subagent access and warns about older preference readers');
+  await click('[data-module=display]');
+  await page(root('[name=accentTheme]')+'.focus()');
+  for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+    {type,key:'End',code:'End',windowsVirtualKeyCode:35});
+  assert.equal((await widget.pulse()).settings.accentTheme,'violet');
+  await click('[data-module=updates]');
+  for(const [previous,basis,warn] of [['1.4.1',1003,true],['1.4.0',1004,true],['1.4.2',1005,false]]){
+    assert(await send({status:'idle',previous},(await request())?.ticket||0,basis));
+    await click('.pt-release-rollback');
+    assert.equal((await page(root('.pt-release-confirmation p')+'.textContent')).includes('新版偏好文件'),warn);
+    await click('.pt-release-no');
+    assert.equal(await request(),null);
+  }
+  ok('custom UX warns on rollback to older maintenance tools');
 }
