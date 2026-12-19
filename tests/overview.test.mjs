@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {overviewRange,currentOverview,readOverview,scanOverview,descendants} from '../src/overview.mjs';
+import {overviewRange,currentOverview,readOverview,scanOverview,descendants,projectKey,safeProjectLabel} from '../src/overview.mjs';
 import {priceOverview} from '../src/cost.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 
@@ -343,7 +343,7 @@ test('previous periods compare exact progress before grouping and do not double-
   for (const [period,start,end] of [
     ['today',at(2),at(2,13)+413],['yesterday',at(1),at(2)],['24h',time-day*2-1,time-day],
     ['week',at(-9),at(-4,13)+413],['3',at(-2),at(0,13)+413],['7',at(-10),at(-4,13)+413],
-    ['30',at(-56),at(-27,13)+413]
+    ['30',at(-56),at(-27,13)+413],['month',+new Date(2025,11,1),+new Date(2025,11,3,13)+413]
   ]) {
     const current=run(period);
     assert.deepEqual([current.previous.start,current.previous.end],[start,end],period);
@@ -355,7 +355,7 @@ test('previous periods compare exact progress before grouping and do not double-
     assert.equal(count(result.previous),2,period);
     assert.equal(count(result),2,period);
   }
-  for(const period of ['all','month','custom','cycle'])assert(!run(period).previous);
+  for(const period of ['all','custom','cycle'])assert(!run(period).previous);
   assert(!run('7','true').previous);
 });
 
@@ -560,4 +560,107 @@ test('only accepted responses count after exact rolling cutoffs, exclusions and 
   assert.equal(coarse.grain,'day');
   assert.equal(coarse.activeCount,4);
   assert(coarse.rows.every(r=>r.activePair===4));
+});
+
+test('month progress clips to leap and common February, custom periods are adjacent civil days',()=>{
+  const prior=(at,query)=>currentOverview({responses:[]},+at,0,{compare:true,...query}).previous;
+  for (const [year,month,day,cut] of [[2024,2,29,false],[2024,2,30,true],[2025,2,29,true],[2026,4,31,true]]) {
+    const result=prior(new Date(year,month,day,17,22),{period:'month'});
+    assert.deepEqual([result.start,result.end],[+new Date(year,month-1,1),
+      cut?+new Date(year,month,1):+new Date(year,month-1,day,17,22)+1]);
+  }
+  const result=prior(new Date(2026,3,1),{period:'custom',from:'2026-03-10',to:'2026-03-08'});
+  assert.deepEqual([result.start,result.end],[+new Date(2026,2,5),+new Date(2026,2,8)]);
+  const clipped=prior(new Date(2026,3,3,9),{period:'custom',from:'2026-04-02',to:'2026-04-03'});
+  assert.deepEqual([clipped.start,clipped.end],[+new Date(2026,2,31,15)-1,+new Date(2026,3,2)]);
+});
+
+test('only safe project basenames reach memory and hashes use a domain-separated normalized path',()=>{
+  assert.equal(projectKey('C:/Work/Alpha/'),createHash('sha256').update('project:c:\\work\\alpha').digest('hex'));
+  assert.equal(projectKey('c:\\Work\\ALPHA'),projectKey('C:/Work/Alpha/'));
+  assert.equal(projectKey(null),null);
+  assert.equal(projectKey('relative'),null);
+  assert.equal(safeProjectLabel('C:/Work/示例 Alpha.2_-3/'),'示例 Alpha.2_-3');
+  for (const name of ['','C:\\',homedir(),'C:\\Windows\\Temp',join('C:/','Users','Example'),'C:\\Program Files\\Apps',
+    ...['a'.repeat(41),id(2),'feDabC0123456789','log12345678','acCTs','sk-local','myKey','TokenA','orgA',
+      'User-1','session','account-2','a+b','d:e','name@domain','a\u202eb'].map(n=>'C:/Work/'+n)])
+    assert.equal(safeProjectLabel(name),null);
+});
+
+test('device projects follow verified roots across models, cache restarts and revocation without multiplying time buckets',async t=>{
+  const {OverviewCache}=await import('../src/overview-cache.mjs');
+  const {readFile}=await import('node:fs/promises');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const f=await fixture(t),first=new OverviewCache(f.root);
+  const path='C:/HiddenParent/示例 Alpha';
+  await f.log(1,header(1,{cwd:path})+response(1,'one')+response(1,'b',{model:'beta'}));
+  await f.log(2,spawn(2,1,{cwd:'C:/HiddenParent/ChildName'})+response(2,'child'));
+  await f.archived(3,header(3,{cwd:path+'/'})+response(3,'three',{effort:'low'}));
+  await f.log(4,header(4,{cwd:'C:/HiddenParent/acct4'})+response(4,'four'));
+  await f.log(5,header(5,{cwd:'C:/HiddenParent/LargeHeader',instructions:'x'.repeat(5000)})+response(5,'five'));
+  const scan=cache=>scanOverview({directory:f.directory,now,cache});
+  const view=(s,opts)=>currentOverview(s,now,100,{scope:'device',...opts});
+  const original=await scan(first);
+  const disk=await readFile(first.file,'utf8');
+  f.cleanup.push(()=>unlink(first.file).catch(e=>{if(e.code!=='ENOENT')throw e;}));
+  assert.match(disk,/^[\x00-\x7f]+$/);
+  assert.doesNotMatch(disk,/Alpha|PRIVATE|LargeHeader|HiddenParent|ChildName|acct4/);
+  assert(disk.includes(projectKey(path)));
+  assert(!disk.includes(projectKey('C:/HiddenParent/ChildName')));
+  assert.doesNotMatch(JSON.stringify(original),/示例|HiddenParent|Alpha|ChildName/);
+  assert.equal(view(original).projects.length,3);
+  assert(!view(original,{scope:'thread'}).projects);
+  const reopened=new OverviewCache(f.root);
+  assert(await reopened.load());
+  const reader=t.mock.method(Tail.prototype,'refresh');
+  const hot=await scan(reopened);
+  assert.equal(reader.mock.callCount(),0);
+  const data=view(hot);
+  assert.equal(data.projects.filter(p=>p.label===null).length,2);
+  const id=data.projects.find(p=>p.label==='示例 Alpha').id;
+  const slices=data.byProject.filter(p=>p.projectId===id);
+  assert.equal(data.rows.length,4);
+  assert.equal(data.rows.find(r=>!r.agent && r.model==='alpha' && r.effort==='high').projectId,null);
+  assert.equal(slices.length,3);
+  assert.equal(slices.reduce((n,p)=>n+p.count,0),4);
+  const match=slices.find(r=>r.model==='alpha' && r.effort==='high');
+  assert.deepEqual([match.activeCount,match.activeModel,match.activeEffort,match.activePair],[2,2,1,1]);
+  assert.equal(view(hot,{includeAgents:false}).byProject.reduce((n,p)=>n+p.count,0),5);
+  const quoted=priceOverview(data,{threshold:100,rates:{alpha:{short:{input:2,cached:1,output:3}}}});
+  assert.equal(quoted.byProject.reduce((n,p)=>n+p.cost.priced,0),5);
+  let clean;
+  const widget=new IsolatedWidget(null);
+  widget.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE|HiddenParent|ChildName|acct4|LargeHeader|[a-f0-9]{64}/);
+    clean=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];return true;
+  };
+  quoted.projects.push({id:'p65',label:'PRIVATE'},{id:'p64',label:'c:/PRIVATE'},{id:'p63',label:'user-PRIVATE'});
+  quoted.byProject.push({projectId:'p65',model:'../PRIVATE',file:'PRIVATE',cost:{usd:'PRIVATE'}});
+  await widget.overview(3,quoted,5);
+  assert.equal(clean.projects.length,5);
+  assert.deepEqual(clean.projects.slice(-2).map(p=>p.label),[null,null]);
+  assert.equal(clean.byProject.at(-1).projectId,null);
+  const clearing=reopened.clear();
+  assert(view(hot).projects.every(p=>p.label===null));
+  assert(await clearing);
+  await first.close();
+  assert(view(original).projects.every(p=>p.label===null));
+});
+
+test('the project table caps labels at 64 without multiplying quarter-hour rows or losing totals',async t=>{
+  const f=await fixture(t);
+  for(let i=1;i<=65;i++){
+    const timeline=Array.from({length:24},(_,n)=>response(i,'slot'+n,{at:now-n*900000})).join('');
+    await f.log(i,header(i,{cwd:'D:/Examples/App-'+i})+timeline);
+  }
+  const scan=await scanOverview({directory:f.directory,now});
+  const report=currentOverview(scan,now,0,{scope:'device',period:'today'});
+  assert.equal(report.limited,false);
+  assert.equal(report.grain,'quarter');
+  assert.equal(report.rows.length,24);
+  assert.equal(report.projects.length,64);
+  assert.equal(report.byProject.length,65);
+  assert.equal(report.byProject.filter(r=>r.projectId===null).length,1);
+  assert.equal(report.byProject.reduce((n,r)=>n+r.count,0),65*24);
+  assert.equal(report.rows.reduce((n,r)=>n+r.count,0),65*24);
 });

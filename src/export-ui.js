@@ -86,9 +86,12 @@ function makeOverviewExport(d,format,tr=text=>text) {
     数据不完整:report.limited===true,显示上次结果:report.stale===true,已排除数:number(report.skipped),
     ...(format==='json'?{计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。')}:{})
   });
-  function row(kind,x,k=null,name=null) {
+  // Only anonymous ordinals and numeric totals cross the export boundary.
+  const projects=source==='device' && Array.isArray(d.projectGroups)?d.projectGroups.slice(0,65):[];
+  function row(kind,x,k=null,name=null,ordinal=null) {
     return localize({
       类别:tr(kind),统计时段起点:k,模型:name==='?'?tr('未知'):label(name),
+      ...(projects.length?{项目:ordinal?tr('项目')+' '+ordinal:null,活跃主对话:number(ordinal?x.activeCount:null)}:{}),
       响应数:number(x.count),'Token 合计':number(x.total),输入:number(x.input),输出:number(x.output),
       可比输入:number(x.base),缓存输入:number(x.cached),'命中率（%）':number(x.rate),
       ...estimate(x,report.pricing?x:null)
@@ -100,7 +103,50 @@ function makeOverviewExport(d,format,tr=text=>text) {
   periods.sort((a,b)=>a.k.localeCompare(b.k));
   for (const s of periods) records.push(row('周期',s.t,s.k));
   for (const g of groups) records.push(row('模型用量',g,null,g.name));
+  projects.forEach((g,i)=>records.push(row('项目分布',g,null,null,i+1)));
   return encodeExport(format,meta,records,tr);
+}
+
+// Do not interpolate arbitrary text (including UI labels, project names,
+// Markdown links or a time zone) into a brief intended for sharing.
+function makeOverviewBrief(d,tr,currency) {
+  const {date,number}=exportSchema(tr);
+  const t=d.total, {report}=d;
+  const slug=s=>typeof s==='string' && /^[a-z][a-z\d._-]{0,47}$/i.test(s) &&
+    !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f\d]{16}|\d{8}|[a-f\d]{8}-[a-f\d]{4}-/i.test(s)?s:tr('未知');
+  const count=n=>Number.isSafeInteger(n)&&n>=0?String(n):'—';
+  const pct=n=>number(n)!=null&&n<=100?Number(n.toFixed(1))+'%':'—';
+  const cny=currency==='CNY';
+  const factor=cny?number(report.pricing?.fx):1;
+  const price=n=>{
+    if(!report.pricing || !factor || !t.priced || number(n)==null)return '—';
+    const value=n*factor;
+    return (cny?'CNY ':'USD ')+(value>0&&value<.0001?'<0.0001':value.toFixed(4));
+  };
+  const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
+    d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
+    d.agents===true?tr('包含子智能体'):tr('不含子智能体')];
+  if(report.limited)scope.push(tr('仅部分数据'));
+  if(report.stale)scope.push(tr('刷新失败，显示上次结果'));
+  const coverage=t.priced>0 && t.priced<t.count?tr(' · 部分'):'';
+  const lines=['### '+tr('DexGraft 用量简报')+' · '+(date(d.first)||'—')+' — '+(date(d.last)||'—'),'',
+    scope.join(' · '),'',
+    '- '+tr('响应次数')+' '+count(t.count)+' · '+tr('活跃主对话')+' '+count(d.activeCount),
+    '- '+tr('累计 Token')+' '+count(t.total)+' · '+tr('输入')+' '+count(t.input)+' / '+tr('输出')+' '+count(t.output),
+    '- '+tr('缓存命中率')+' '+pct(t.rate)+(t.cacheCoverage<100 && t.cacheCoverage!=null?tr(' · 部分'):''),
+    '- '+tr('API 估算')+' '+price(t.usd)+' · '+tr('缓存估算价差')+' '+price(t.cacheDeltaUSD)+coverage];
+  if(d.deltas && report.previous && !report.limited && !report.stale && !report.previous.limited){
+    const summary=[];
+    for(const [k,name] of [['count',tr('响应次数')],['total','Token'],['rate',tr('缓存命中率')],['usd',tr('API 估算')]]){
+      const n=d.deltas[k];
+      if(Number.isFinite(n))summary.push(name+' '+(n>0?'+':'')+n+(k==='rate'?'pp':'%'));
+    }
+    if(summary.length)lines.push('',tr('与上期对比')+' · '+summary.join(' · '));
+  }
+  lines.push('','| '+tr('模型')+' | Token | '+tr('占比')+' |','| --- | ---: | ---: |');
+  const top=d.groups.filter(g=>number(g.total)!=null).sort((a,b)=>b.total-a.total).slice(0,3);
+  for(const g of top)lines.push('| '+slug(g.name)+' | '+count(g.total)+' | '+pct(t.total?100*g.total/t.total:null)+' |');
+  return lines.join('\n')+'\n';
 }
 
 function encodeExport(format,meta,records,tr) {
@@ -136,7 +182,7 @@ function previewButton(parent,cls,title,action) {
   return b;
 }
 
-function exportMenu(parent,open) {
+function exportMenu(parent,open,brief) {
   const menu=element(parent,'details','pt-export-menu');
   const button=element(menu,'summary',null,tr('导出统计'));
   button.dataset.focus=button.dataset.opt='pt-export-menu';
@@ -147,6 +193,11 @@ function exportMenu(parent,open) {
       open(format);
     });
   }
+  if(brief)previewButton(options,'pt-markdown',tr('复制 Markdown 简报'),button=>{
+    if(!button.checkVisibility() || document.hidden || !menu.open)return;
+    menu.open=false;
+    brief(menu);
+  });
   return menu;
 }
 
@@ -199,6 +250,17 @@ function createExporter() {
     };
     const title=element(box,'strong');
     for(const note of notes) element(box,'div','pt-small',note);
+    if(format==='markdown'){
+      title.textContent=tr('请按 Ctrl+C 复制');
+      const field=element(box,'textarea');
+      field.readOnly=true;
+      field.setAttribute('aria-label',tr('DexGraft 用量简报'));
+      field.value=encode();
+      previewButton(box,'pt-cancel',label,back);
+      panel.scrollTop=0;
+      field.focus();field.select();
+      return;
+    }
     const schema=element(box,'div','pt-toolbar');
     const count=element(schema,'span','pt-small');
     const toggle=previewButton(schema,'pt-export-language','',()=>{
@@ -256,15 +318,21 @@ function createExporter() {
 
 function createOverviewExport(home) {
   const exporter=createExporter();
-  let current;
+  let current,notice,noticeTimer;
+  function clearNotice(){
+    clearTimeout(noticeTimer);
+    notice?.remove();
+    notice=null;
+  }
   function outside(e) {
     const menu=panel.querySelector('.pt-export-menu[open]');
     if (menu && !menu.contains(e.target)) menu.open=false;
   }
   panel.addEventListener('pointerdown',outside,true);
   panel.addEventListener('focusin',outside,true);
-  function open(format) {
-    if (!current || exporter.opened()) return;
+  async function open(format,menu) {
+    reconcile();
+    if (!current || exporter.opened() || document.hidden || panel.hidden || !home.checkVisibility()) return;
     // Capture the latest reporting boundaries once. Subsequent deliveries
     // must not alter the preview, even if the field language is switched.
     const d={...current.data,agents:current.agents,zone:Intl.DateTimeFormat().resolvedOptions().timeZone};
@@ -272,6 +340,26 @@ function createOverviewExport(home) {
     const canRead=()=>active() && prefs.localStats && !home.hidden && panel.dataset.hub==='home' &&
       (policy.history || d.source==='thread' && !d.agents) && d.agents===!!(policy.history && prefs.includeAgents);
     if (!canRead()) return;
+    const restore=()=>(home.querySelector('.pt-export-menu > summary')||panel).focus();
+    if(format==='markdown'){
+      const request=current;
+      const allowed=()=>request===current && current.epoch===epoch && menu.isConnected &&
+        !document.hidden && home.checkVisibility() && !exporter.opened() && canRead();
+      if(!allowed())return;
+      const text=makeOverviewBrief(d,tr,prefs.currency);
+      clearNotice();
+      try {
+        await navigator.clipboard.writeText(text);
+        if(!allowed())return;
+        notice=element(menu.parentNode,'span','hub-copy hub-brief',tr('已复制 Markdown 简报'));
+        menu.after(notice);
+        notice.setAttribute('role','status');
+        noticeTimer=setTimeout(clearNotice,1800);
+      }catch{
+        if(allowed())exporter.open(panel,{format,canRead,encode:()=>text,notes:[],label:tr('返回总览'),restore});
+      }
+      return;
+    }
     const scope=d.source==='device'?tr('所有对话'):tr('当前本地会话');
     const notes=[scope+' · '+d.first+' — '+d.last+' · '+d.zone+tr(' · 快照已固定'),
       [d.model||tr('全部模型'),d.effort||tr('全部档位'),d.agents?tr('包含子智能体'):tr('不含子智能体')]
@@ -280,7 +368,7 @@ function createOverviewExport(home) {
     if (d.report.stale) notes.push(tr('刷新失败，显示上次结果'));
     exporter.open(panel,{format,name:'overview-'+d.first+'-'+d.last,canRead,
       encode:t=>makeOverviewExport(d,format,t),notes,label:tr('返回总览'),
-      restore:()=>(home.querySelector('.pt-export-menu > summary')||panel).focus()});
+      restore});
   }
   function menu(filters,d) {
     const prior=filters.querySelector('.pt-export-menu');
@@ -291,18 +379,20 @@ function createOverviewExport(home) {
     }
     current={data:d,epoch,agents:!!(policy.history && prefs.includeAgents)};
     if (!prior) {
-      const menu=exportMenu(filters,open);
+      const menu=exportMenu(filters,open,menu=>open('markdown',menu));
       filters.insertBefore(menu,filters.querySelector('.hub-custom,.hub-time,.hub-upgrade'));
     }
   }
   function close() {
     current=null;
+    clearNotice();
     exporter.close();
   }
   return {menu,close,dispose(){
     panel.removeEventListener('pointerdown',outside,true);
     panel.removeEventListener('focusin',outside,true);
     current=null;
+    clearNotice();
     exporter.dispose();
   }};
 }

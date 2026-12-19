@@ -420,6 +420,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       {at:older.toISOString(),model:'excluded',usage,agent:'PRIVATE'}]},time,bundled.threshold,compare);
     assert(await w.overview(compare.ticket,priceOverview(selected,bundled),(await w.pulse()).epoch));
     await english('English period comparison with history off');
+    assert.equal(await page(q('[data-opt=distribution-projects]')),null);
+    assert.equal(await page(q('.hub-card:nth-child(3) .hub-delta-badge')+'.textContent'),'+80pp');
+    assert.equal(await page(q('.hub-comparison tbody')+'.rows.length'),6);
+    assert(await page('[...'+q('.hub-comparison tbody')+'.rows].every(r=>r.cells.length===4)'));
     assert.match(await page(q('.hub-comparison')+'.innerText'),/Current[\s\S]*Previous[\s\S]*\+80 pp/);
     assert.equal(await page(q('.hub-comparison [data-metric=total] td:nth-child(3)')+'.innerText'),'101');
     await click('[data-opt=compare]');

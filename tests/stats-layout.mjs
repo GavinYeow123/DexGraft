@@ -328,6 +328,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   };
   await send(now,1);
   await click('[data-opt=model-alpha]');
+  // The model action preserves the list viewport. Center the export trigger
+  // before measuring, matching click()'s own scrolling without opening it.
+  await page(q('.pt-export-menu > summary')+'.scrollIntoView({block:"center",behavior:"instant"})');
   const cardsY=await get('.hub-cards','getBoundingClientRect().top');
   await expand('.pt-export-menu');
   assert.equal(await get('.hub-cards','getBoundingClientRect().top'),cardsY);
@@ -368,6 +371,37 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await click('.pt-cancel');
   }
   ok('filtered overview exports freeze exact bounds, chronological heat cells and model charges, both formats download only after confirmation');
+  assert(await widget.evaluate(`(()=>{
+    const calls=globalThis.briefCalls=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      writeText(text){calls.push(text);return calls.length===1?Promise.resolve():Promise.reject(Error('denied'));}
+    }});
+    return Object.hasOwn(navigator,'clipboard');
+  })()`));
+  try{
+    await expand('.pt-export-menu');
+    await page(q('.pt-markdown')+'.click()');
+    assert.equal(await widget.evaluate('briefCalls.length'),0);
+    await click('.pt-markdown');
+    const text=await widget.evaluate('briefCalls[0]');
+    assert.match(text,/^### DexGraft 用量简报 · 2026-09-26/);
+    assert.match(text,/模型 alpha[\s\S]*响应次数 2[\s\S]*\| alpha \| 2200 \| 100%/);
+    assert.doesNotMatch(text,/beta|private-|thread_id|message/);
+    assert.match(await get('.hub-brief'),/已复制 Markdown 简报/);
+    await delay(1850);
+    assert(await page(q('.hub-brief')+'===null'));
+    await expand('.pt-export-menu');
+    await click('.pt-markdown');
+    assert.equal(await preview(),text);
+    assert.match(await get('.pt-preview'),/Ctrl\+C/);
+    assert.equal(await get('.pt-preview textarea','selectionEnd'),text.length);
+    assert(await page(q('.pt-preview .pt-confirm')+'===null'));
+    await click('.pt-cancel');
+    assert.equal(await widget.evaluate('briefCalls.length'),2);
+    ok('trusted overview Markdown copy uses the filtered scope, expires its notice and falls back to a selected preview');
+  }finally{
+    assert(await widget.evaluate('delete navigator.clipboard && delete globalThis.briefCalls'));
+  }
   await click('.hub-dismiss');
   assert.deepEqual((await measure()).hits,[true,true,true]);
 

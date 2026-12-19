@@ -1,6 +1,8 @@
-import {lstat,opendir,realpath} from 'node:fs/promises';
+import {lstat,open,opendir,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {basename,isAbsolute,join,resolve} from 'node:path';
+import {basename,isAbsolute,join,resolve,win32,posix} from 'node:path';
+import {homedir} from 'node:os';
+import {projectLine} from './rollout.mjs';
 import {calendar} from './local-stats.mjs';
 import {meter} from './cost.mjs';
 import {Tail,uuid,partitionLimit,partition,rolloutId} from './telemetry.mjs';
@@ -62,6 +64,19 @@ export function overviewRange(query={},now=Date.now(),windows) {
 // alone uses adjacent elapsed intervals. Never count the boundary twice.
 function previousRange(period,start,end) {
   if (period==='24h') return {start:start-(end-start),end:start};
+  if (period==='month') {
+    const d=new Date(end-1), y=d.getFullYear(), m=d.getMonth()-1;
+    return {start:+new Date(y,m,1),end:Math.min(start,
+      +new Date(y,m,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds(),d.getMilliseconds())+1)};
+  }
+  if (period==='custom') {
+    // Subtract civil days across DST and only the elapsed part of a final
+    // day clipped to the snapshot, never a full future day of usage.
+    const days=(Date.parse(dayOf(end))-Date.parse(dayOf(start)))/86400000;
+    const d=new Date(start),last=new Date(end);
+    const partial=end-last.setHours(0,0,0,0);
+    return {start:d.setDate(d.getDate()-days)-partial,end:start};
+  }
   if (!['today','yesterday','3','7','30','week'].includes(period)) return;
   const days=period==='week'?7:Number(period)||1;
   const earlier=ms=>{
@@ -75,7 +90,74 @@ function previousRange(period,start,end) {
 // can start halfway through an hour. Long histories trade resolution for
 // coverage before the renderer's row budget can drop any model groups.
 const coarser={quarter:'hour',hour:'day',day:'month'};
-function group(analysis,threshold,result,start,end,grain,scope) {
+function accumulate(row,r,threshold) {
+  const u=r.usage;
+  row.count++;
+  row.input+=u.input;
+  row.output+=u.output;
+  row.total+=u.total;
+  if (threshold && !r.invalidWrite) meter(row.bands??=[],u,threshold);
+  if (u.input>0 && u.cached!=null) {
+    row.base=(row.base??0)+u.input;
+    row.cached=(row.cached??0)+u.cached;
+  }
+}
+
+// A parallel, time-independent projection keeps the timeline resolution and
+// totals invariant. Fold excess or unknown roots together, never into a named
+// project. If even this smaller table overflows, omit only the distribution.
+function distribution(scan,threshold) {
+  const nodes=trees.get(scan), labels=projectLabels.get(scan);
+  if (!nodes || !labels) return;
+  const ids=new Map(), projects=[], slices=new Map(), groups=new Map();
+  let full=false;
+  function members(map,key) {
+    if (!map.has(key)) map.set(key,new Set());
+    return map.get(key);
+  }
+  function add(root,r,row) {
+    if (full) return;
+    const key=nodes.get(root)?.project;
+    if (key && !ids.has(key) && ids.size<64) {
+      const id='p'+(ids.size+1);
+      ids.set(key,id);
+      projects.push({id,label:labels.get(key)??null});
+    }
+    const projectId=ids.get(key)??null;
+    if (!row.count) row.projectId=projectId;
+    else if (row.projectId!==projectId) row.projectId=null;
+    if (!groups.has(projectId)) groups.set(projectId,{all:new Set(),models:new Map(),efforts:new Map()});
+    const group=groups.get(projectId);
+    const {model,effort}=row;
+    const pair=(projectId??'?')+'/'+(model??'?')+'/'+(effort??'?');
+    let slice=slices.get(pair);
+    if (!slice) {
+      if (slices.size>=limits.buckets) {full=true;return;}
+      const data={projectId,model,effort,count:0,input:0,cached:null,base:null,output:0,total:0};
+      slice={data,all:group.all,models:members(group.models,model),efforts:members(group.efforts,effort),roots:new Set()};
+      slices.set(pair,slice);
+    }
+    slice.all.add(root);
+    slice.models.add(root);
+    slice.efforts.add(root);
+    slice.roots.add(root);
+    accumulate(slice.data,r,threshold);
+  }
+  function finish(result,buckets) {
+    if (!projects.length || full) {
+      for (const row of buckets.values()) delete row.projectId;
+      return;
+    }
+    result.projects=projects;
+    result.byProject=Array.from(slices.values(),({data,all,models,efforts,roots})=>({
+      ...data,activeCount:all.size,activeModel:models.size,activeEffort:efforts.size,activePair:roots.size
+    }));
+  }
+  return {add,finish};
+}
+
+function group(analysis,threshold,result,start,end,grain,scope,scan) {
+  const projects=scan && distribution(scan,threshold);
   const buckets=new Map(), agents=new Set();
   // Filters change locally in the renderer. Count distinct roots for each
   // possible filter, across *all* time buckets and both primary/agent rows.
@@ -119,7 +201,7 @@ function group(analysis,threshold,result,start,end,grain,scope) {
       row=buckets.get(key);
     }
     if (!row && buckets.size>=limits.buckets && grain!=='month')
-      return group(analysis,threshold,result,start,end,coarser[grain],scope);
+      return group(analysis,threshold,result,start,end,coarser[grain],scope,scan);
     if (!Number.isSafeInteger(total+u.total) || !row && buckets.size>=limits.buckets) {
       result.limited=true;
       continue;
@@ -137,16 +219,10 @@ function group(analysis,threshold,result,start,end,grain,scope) {
     if (agent) agents.add(r.agent);
     previous=row;
     total+=u.total;
-    row.count++;
-    row.input+=u.input;
-    row.output+=u.output;
-    row.total+=u.total;
-    if (threshold && !r.invalidWrite) meter(row.bands??=[],u,threshold);
-    if (u.input>0 && u.cached!=null) {
-      row.base=(row.base??0)+u.input;
-      row.cached=(row.cached??0)+u.cached;
-    }
+    projects?.add(root,r,row);
+    accumulate(row,r,threshold);
   }
+  projects?.finish(result,buckets);
   result.activeCount=Array.isArray(analysis.responses)?distinct(roots):null;
   for (const [row,[model,effort,pair]] of filters) {
     row.activeModel=distinct(model);
@@ -167,6 +243,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
     skipped:analysis?.skipped??0,limited:!!analysis?.limited,rows:[]};
   if(analysis?.childrenSkipped)result.childrenSkipped=analysis.childrenSkipped;
   if (analysis?.otherAgents) result.otherAgents=analysis.otherAgents;
+  const scan=query?.scope==='device'?analysis:null;
   if (query?.includeAgents===false && analysis?.responses)
     analysis={responses:analysis.responses.filter(r=>!r.agent)};
   const range=overviewRange(query,now,windows);
@@ -191,7 +268,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
     result.previous=group(analysis??{},threshold,{...previous,limited:false},
       previous.start,previous.end,'month',query.scope);
   }
-  return group(analysis??{},threshold,result,start,end,grain,query.scope);
+  return group(analysis??{},threshold,result,start,end,grain,query.scope,scan);
 }
 
 async function plainDirectory(path) {
@@ -201,13 +278,67 @@ async function plainDirectory(path) {
 }
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
-// Discard old cache hits that may have silently skipped reordered records.
-const logStamp=s=>digest(['projection-3',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
+// A cwd is an untrusted label, never a filesystem target. Use Windows
+// normalization for drive paths even in portable tests on another OS.
+function normalized(cwd) {
+  if (typeof cwd!=='string' || !cwd || cwd.length>32767 || /[\x00-\x1f]/.test(cwd)) return;
+  const windows=/^[a-z]:[\\/]|^[\\/]{2}/i.test(cwd);
+  const paths=windows?win32:posix;
+  if (!paths.isAbsolute(cwd)) return;
+  const path=paths.normalize(cwd), root=paths.parse(path).root;
+  const value=path===root?path:path.replace(/[\\/]+$/,'');
+  return {key:windows || process.platform==='win32'?value.toLowerCase():value,
+    name:value===root?null:paths.basename(value)};
+}
+export function projectKey(cwd) {
+  const path=normalized(cwd);
+  return path?digest('project:'+path.key):null;
+}
+function projectLabel(name) {
+  if (typeof name!=='string' || name.length>40 || !/^[a-zA-Z0-9\u3400-\u9fff ._-]+$/.test(name) ||
+      !/[a-zA-Z0-9\u3400-\u9fff]/.test(name) || name!==name.trim() ||
+      /acct|account|org|user|session|sk|key|token|[a-f\d]{16}|\d{8}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/i.test(name) ||
+      /^(?:windows|system32|syswow64|programdata|program files|appdata|root|home|tmp|var|etc|bin|usr|sys|boot|dev|proc)$/i.test(name)) return null;
+  return name;
+}
+const homeKey=normalized(homedir())?.key;
+export function safeProjectLabel(cwd) {
+  const path=normalized(cwd);
+  if (!path || path.key===homeKey || /^(?:[a-z]:\\(?:windows|program files(?: \(x86\))?|programdata|system volume information)|\/(?:etc|usr|var|sys|boot|dev|proc|bin|sbin|root))(?:[\\/]|$)|[\\/]appdata[\\/]|^[a-z]:\\users\\[^\\]+$|^\/home\/[^/]+$|^\\\\[?.]\\/i.test(path.key)) return null;
+  return projectLabel(path.name);
+}
+const projectLabels=new WeakMap();
+// Invalidate pre-project log stamps without changing the v2 TTL header.
+const logStamp=s=>digest(['projection-4',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
 async function plainLog(path) {
   const stat=await lstat(path,{bigint:true});
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || await realpath(path)!==path)
     throw Error('INVALID_LOG');
   return stat;
+}
+
+// A restart can recover a label from one bounded, verified header per key.
+// Missing, oversized or changed headers leave the numeric fallback intact.
+async function headerLabel(path,id,stamp,project,check) {
+  const file=await open(path,'r');
+  try {
+    const matches=async()=>{
+      const s=await file.stat({bigint:true});
+      return s.isFile() && s.nlink===1n && logStamp(s)===stamp;
+    };
+    if (!await matches()) return null;
+    check();
+    const buf=Buffer.alloc(4096);
+    const {bytesRead}=await file.read(buf,0,buf.length,0);
+    const end=buf.subarray(0,bytesRead).indexOf(10);
+    if (end<0 || !await matches() || logStamp(await plainLog(path))!==stamp) return null;
+    check();
+    const row=projectLine(buf.toString('utf8',0,end),'session_meta');
+    const p=row?.payload;
+    if (row?.type!=='session_meta' || typeof p?.id!=='string' || p.id.toLowerCase()!==id ||
+        p.source?.subagent || projectKey(p.cwd)!==project) return null;
+    return safeProjectLabel(p.cwd);
+  } finally {await file.close();}
 }
 
 // Keep only response-level counters. The topology uses hashed thread IDs,
@@ -336,6 +467,13 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   // Clearing or expiring a cache while a scan is reading must also invalidate
   // scans which have not reached the publication queue yet.
   const cacheEpoch=cache?.epoch;
+  const labels=cache?.projectLabels?.(cacheEpoch)??new Map(), checked=new Set();
+  projectLabels.set(result,labels);
+  function remember(key,name) {
+    if (cache?.epoch!==cacheEpoch) return;
+    if (!labels.has(key) && labels.size>=64) labels.delete(labels.keys().next().value);
+    labels.set(key,name);
+  }
   const next=cache?new Map():null;
   const deadline=performance.now()+limits.milliseconds;
   let bytes=limits.bytes, entries=0, attempted=0;
@@ -397,9 +535,21 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         let stable=true;
         if (entry && typeof entry.child==='boolean' && Array.isArray(entry.responses) &&
             entry.responses.length<=(entry.child&&!entry.parent?0:limits.events)) {
+          // A cache hit already charges the entire root file to the scan.
           bytes-=entry.child&&!entry.parent?Math.min(65536,Number(stat.size)):Number(stat.size);
+          if (!entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
+            checked.add(entry.project);
+            let name=null;
+            try {name=await headerLabel(path,id,stamp,entry.project,check);} catch {check();}
+            check();
+            remember(entry.project,name);
+          }
         } else {
-          tail=new Tail(path,id,projection);
+          let project,name;
+          tail=new Tail(path,id,{...projection,captureProject(cwd) {
+            project=projectKey(cwd);
+            name=safeProjectLabel(cwd);
+          }});
           // Auxiliary agents (e.g. guardian) do not have a spawn edge.
           const gate={throwIfAborted(){
             check();
@@ -426,7 +576,8 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           const refs=auxiliary?[]:[...ledger.childRefs.values()].filter(r=>r.state).map(r=>digest(r.id));
           const partial=!stable || !auxiliary && (ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
             ledger.facts.timeline.requests.length!==ledger.analysis.responses.length);
-          entry={child:subagent,...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
+          if (project && !subagent) remember(project,name);
+          entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
             responses:auxiliary?[]:ledger.analysis.responses.map(projectResponse)};
         }

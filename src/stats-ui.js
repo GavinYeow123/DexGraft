@@ -374,11 +374,23 @@ function showCacheDelta(box,t,pricing) {
   element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }
 
-function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel}) {
+function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel,
+  projectRows,projects,distribution,onDistribution,activeCount}) {
   const colors=['var(--plot)','var(--ok)','var(--seg-other)','var(--seg-new)','var(--error)','var(--sub)'];
   const byModel=new Map([...ms].map(name=>[name,[]]));
   for(const row of rows)byModel.get(row.model||'?').push(row);
-  const groups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
+  const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
+  const byProject=new Map();
+  for(const row of projectRows){
+    if(!byProject.has(row.projectId))byProject.set(row.projectId,[]);
+    byProject.get(row.projectId).push(row);
+  }
+  const available=projectRows.some(r=>r.projectId);
+  const projectGroups=available?[...byProject].map(([id,items])=>({
+    id,activeCount:activeCount(items),...overviewSum(items)
+  })):[];
+  const project=available && distribution==='projects';
+  const groups=project?[...projectGroups]:modelGroups;
   groups.sort((a,b)=>b.total-a.total);
   groups.forEach((g,i)=>{g.color=colors[i%colors.length];});
   const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
@@ -388,36 +400,80 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
   const block=element(parent,'section','hub-block hub-distribution');
   block.dataset.share=key;
   const hdr=element(block,'div','hub-label');
-  element(hdr,'strong',null,tr('模型用量'));
+  if(available){
+    const tabs=element(hdr,'div','hub-tabs');
+    navigateButtons(tabs,tr('用量分布'));
+    for(const [k,name] of [['models',tr('模型用量')],['projects',tr('项目分布')]]){
+      const b=btn(tabs,'',name,()=>onDistribution(k));
+      b.dataset.opt='distribution-'+k;
+      b.setAttribute('aria-pressed',String(distribution===k));
+    }
+  }else element(hdr,'strong',null,tr('模型用量'));
   if(pricing) {
     const tabs=element(hdr,'div','hub-tabs');
-    navigateButtons(tabs,tr('模型排序与占比'));
+    navigateButtons(tabs,project?tr('项目排序与占比'):tr('模型排序与占比'));
     for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')]]) {
       const b=btn(tabs,'',name,()=>onMetric(k));
       b.dataset.opt='share-'+k;
       b.setAttribute('aria-pressed',String(key===k));
     }
   }
-  const hint=!cost?tr('选择模型查看趋势'):!t.priced?tr('暂无可计价响应'):
+  const hint=!cost?project?tr('项目名仅在本机显示，导出使用编号。'):tr('选择模型查看趋势'):!t.priced?tr('暂无可计价响应'):
     !base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
   const partial=groups.some(g=>g.priced>0 && g.priced<g.count);
   element(block,'div','hub-copy',hint+(pricing && partial?tr(' · * 仅部分计价'):''));
-  if(base>0) {
-    let pct=0;
-    const stops=groups.filter(g=>g[key]>0).map(g=>{
-      const start=pct;pct+=100*g[key]/base;
-      return g.color+' '+start+'% '+pct+'%';
-    });
-    const stripe=element(block,'div','hub-stripe');
-    stripe.style.background=stops.length===1?groups[0].color:'linear-gradient(to right,'+stops.join(',')+')';
+  const stripe=base>0?element(block,'div','hub-stripe'):null;
+  const tooltip=element(block,'div','hub-tooltip');
+  tooltip.hidden=true;
+  tooltip.setAttribute('role','tooltip');
+  const nodes=new Map();
+  let highlighted;
+  function highlight(target){
+    const id=target?.dataset.model;
+    tooltip.hidden=!id;
+    tooltip.textContent=target?.title||'';
+    if(id)tooltip.style.top=target.offsetTop+'px';
+    if(id===highlighted)return;
+    for(const node of nodes.get(highlighted)||[])node.classList.remove('hub-highlight');
+    for(const node of nodes.get(id)||[])node.classList.add('hub-highlight');
+    block.classList.toggle('hub-highlighting',!!id);
+    highlighted=id;
+  }
+  function connect(node,id,tip){
+    if(!nodes.has(id))nodes.set(id,[]);
+    nodes.get(id).push(node);
+    node.dataset.model=id;
+    node.title=tip;
+    node.onpointerenter=node.onfocus=()=>highlight(node);
+    node.onpointerleave=()=>highlight(root.activeElement);
+    node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
   }
   for(const g of groups) {
-    const b=btn(block,'hub-model','',()=>onModel(g.name));
-    b.replaceChildren();b.dataset.opt='model-'+g.name;
-    b.setAttribute('aria-pressed',String(activeModel===g.name));
+    const id=project?g.id||'?':g.name;
+    const name=project?g.id?projects.find(p=>p.id===g.id)?.label||tr`未命名项目 #${g.id.slice(1)}`:tr('其他或未知项目'):
+      g.name==='?'?tr('未知模型'):g.name;
+    const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
+    const count=tr`${fmt(g.count)} 次响应`;
+    const active=project?tr`${fmt(g.activeCount)} 个主对话`+' · ':'';
+    const tip=[name,active+count,tokenCount(g.total),tr('命中 ')+percentage(g.rate),
+      pricing?priceText(g.usd,pricing,true):'',share].filter(Boolean).join(' · ');
+    const b=project?element(block,'div','hub-model hub-project'):btn(block,'hub-model','',()=>onModel(g.name));
+    if(project)b.tabIndex=0;
+    else b.setAttribute('aria-pressed',String(activeModel===g.name));
+    b.dataset.opt=(project?'project-':'model-')+id;
+    connect(b,id,tip);
+    if(stripe && g[key]>0){
+      const segment=btn(stripe,'hub-segment','',()=>project?b.focus():onModel(g.name));
+      segment.dataset.opt='segment-'+id;
+      segment.dataset.share=share;
+      segment.style.flexGrow=String(g[key]/base);
+      segment.style.background=g.color;
+      segment.setAttribute('aria-label',tip);
+      connect(segment,id,tip);
+    }
     element(b,'i').style.background=g.color;
-    element(b,'span','hub-name',g.name==='?'?tr('未知模型'):g.name);
-    element(b,'span','hub-sub',tr`${fmt(g.count)} 次响应`);
+    element(b,'span','hub-name',name);
+    element(b,'span','hub-sub',active+count);
     element(b,'span','hub-sub',tr('命中 ')+percentage(g.rate));
     element(b,'span','hub-amount',tokenCount(g.total,compact)).title=tokenCount(g.total);
     if(pricing) {
@@ -426,8 +482,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
       const money=element(b,'span','hub-model-cost',price+(partial?' *':''));
       money.title=tr('API 估算 · ')+priceCoverage(g);
     }
-    const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
     element(b,'strong',null,share).title=tr`${cost?tr('已计价费用'):'Token'}占比 ${share}`;
   }
-  return groups;
+  return {groups:modelGroups,projectGroups};
 }

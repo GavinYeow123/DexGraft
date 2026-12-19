@@ -187,6 +187,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await visible('.hub-overview'));
           const first=await widget.pulse();
           assert.equal(first.overview.scope,'device');
+          assert.equal(await page(root+'.querySelectorAll(".hub-skeleton[role=status] .hub-card").length'),4);
           const at=new Date(2026,11,13,22).toISOString();
           const read=selector=>page(q(selector)+'.innerText');
           const selected=()=>page(q('[data-opt=mix-day]')+'.value');
@@ -246,9 +247,22 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             await snap('overview-daily');
             await pick('mix-by','Home',36,'agent');
           }
+          overview.projects=[{id:'p1',label:'示例工程示例工程示例工程示例工程示例工程示例工程示例工程示例工程示例工程示例工程'},{id:'p2',label:null}];
+          overview.byProject=overview.rows.map((row,i)=>({...row,activeCount:1,projectId:'p'+(i+1)}));
           const apply=()=>widget.overview(first.overview.ticket,overview,first.epoch);
           assert(await apply());
           assert.match(await read('.hub-time'),/活跃主对话 2/);
+          assert.match(await read('.hub-cards'),/2 个主对话 · 2 个模型/);
+          assert.equal(await visible('.hub-y-axis'),width===1180);
+          await click('[data-opt=distribution-projects]');
+          await check(null,'.hub-distribution');
+          assert.match(await read('.hub-distribution'),/示例工程[\s\S]*未命名项目 #2/);
+          assert.match(await read('.hub-project'),/1 个主对话/);
+          await click('[data-opt=share-usd]');
+          await check(null,'.hub-project');
+          assert.equal(await page(q('.hub-distribution')+'.dataset.share'),'usd');
+          await click('[data-opt=share-total]');
+          await click('[data-opt=distribution-models]');
           assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
           assert.match(await read('.hub-cards'),/输入覆盖 60%/);
           assert.match(await read('.hub-cards'),/Token 覆盖 64%/);
@@ -311,6 +325,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           const calendar={...overview,at:new Date(end).toISOString(),agentCount:1,rows,
             start:+new Date(2026,11,1),end:end+1,grain:'day'};
           assert(await widget.overview(month.ticket,calendar,first.epoch));
+          assert(await visible('.hub-compare'));
           await check('.hub-home','.hub-usage[data-view=calendar] .hub-grid');
           assert.equal(await page(root+'.querySelectorAll(".hub-cell[data-sample=missing]").length'),11);
           assert.equal(await selected(),'2026-12-16');

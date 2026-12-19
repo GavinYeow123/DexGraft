@@ -494,13 +494,14 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{metadataOnly=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.liveOnly=liveOnly;
     if (live || liveOnly) this.live=new ChildRun();
     if (liveOnly) metadataOnly=true;
     this.metadataOnly=metadataOnly;
+    if (!metadataOnly && captureProject) this.captureProject=captureProject;
     if (details && !metadataOnly) this.composition=new Composition();
     if (childRefs && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
@@ -558,6 +559,7 @@ export class Ledger {
       this.inherited=!!this.parent;
       this.project=!this.metadataOnly && typeof p.cwd==='string'?p.cwd:null;
       this.child=!!p.source?.subagent;
+      if (!this.child) this.captureProject?.(this.project);
       const spawn=p.source?.subagent?.thread_spawn?.parent_thread_id;
       this.spawnDeclared=spawn!=null;
       this.spawnParent=typeof spawn==='string' && uuid.test(spawn) &&

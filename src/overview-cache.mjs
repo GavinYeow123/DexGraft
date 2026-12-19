@@ -13,7 +13,7 @@ function check(ok) { if (!ok) throw Error('OVERVIEW_CACHE'); }
 
 // Rebuild every record from primitives in both directions. Never serialize
 // a caller's object, including any future ledger fields or toJSON hooks.
-function project({at,model,effort,invalidWrite,usage},intern) {
+function projectResponse({at,model,effort,invalidWrite,usage},intern) {
   const {input,cached,write,output,reasoning,total}=usage;
   check(typeof at==='string' && at.length===24 && new Date(at).toISOString()===at);
   check(label(model) && label(effort) && (model!==null || effort===null));
@@ -37,8 +37,9 @@ function projection(prior) {
     if (labels.size<1024) labels.set(x,x);
     return x;
   }
-  function append([key,{stamp,child,parent,refs,partial,responses}]) {
+  function append([key,{stamp,child,parent,refs,partial,responses,project}]) {
     check(entries.size<maxFiles && hash(key) && hash(stamp) && !entries.has(key) && typeof child==='boolean' &&
+      (project===undefined || !child && hash(project)) &&
       (parent===undefined || child && hash(parent)) && (partial===undefined || partial===true) &&
       Array.isArray(responses) && responses.length<=(child&&!parent?0:16384));
     // Only reuse arrays previously projected and deep-frozen by this instance.
@@ -57,9 +58,9 @@ function projection(prior) {
     }
     rows+=responses.length;
     check(rows<=maxRows);
-    const entry={stamp,child,...(parent?{parent}:{}),...(links?{refs:Object.freeze(links)}:{}),
+    const entry={stamp,child,...(project?{project}:{}),...(parent?{parent}:{}),...(links?{refs:Object.freeze(links)}:{}),
       ...(partial?{partial:true}:{}),responses:responses===hit?.responses ? responses :
-        Object.freeze(Array.from(responses,r=>project(r,intern)))};
+        Object.freeze(Array.from(responses,r=>projectResponse(r,intern)))};
     check(entry.responses.length===responses.length);
     entries.set(key,entry);
     return [key,entry];
@@ -276,6 +277,11 @@ async function existingSnapshot(dir,file) {
 
 export class OverviewCache {
   #entries=new Map();
+  // Display labels have the same lifetime as the grant, never the disk projection.
+  #projectLabels=new Map();
+  projectLabels(epoch) {
+    if (this.#current(epoch) && Date.now()<this.#deadline) return this.#projectLabels;
+  }
   #queue=Promise.resolve();
   #savedId;
   #metadata;
@@ -312,6 +318,8 @@ export class OverviewCache {
   }
   #forget() {
     this.#entries.clear();
+    this.#projectLabels.clear();
+    this.#projectLabels=new Map();
     this.#savedId=undefined;
     this.#metadata=undefined;
     this.#deadline=Infinity;

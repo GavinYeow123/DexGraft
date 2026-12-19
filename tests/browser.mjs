@@ -176,7 +176,7 @@ async function checkModelShares(widget,p,now) {
   const send=r=>widget.overview(p.overview.ticket,r,p.epoch);
   const shareRows=()=>page('[...'+panel+'.querySelectorAll(".hub-model")].map(b=>[b.querySelector(".hub-name").textContent,b.querySelector("strong").textContent])');
   const text=sel=>page(panel+'.querySelector('+JSON.stringify(sel)+')?.textContent||""');
-  const stripe=()=>page(panel+'.querySelector(".hub-stripe")?.style.background||""');
+  const stripe=()=>page('[...'+panel+'.querySelectorAll(".hub-stripe .hub-segment")].map(b=>b.dataset.share).join(",")');
   const mixed=make([item('alpha',100000,50000),item('alpha',1000,null),item('beta',250000,0),item('gpt-zero',0,0),item('unknown',400000,0)]);
   // Include a genuinely zero-price model. A model with no usable tariff stays last.
   const zero=make([item('beta',0,0)]);
@@ -184,6 +184,21 @@ async function checkModelShares(widget,p,now) {
   assert.equal((await shareRows())[0][0],'unknown');
   assert.match(await text('.hub-cache-delta'),/\$0\.25/);
   const tokenStripe=await stripe();
+  assert.equal(tokenStripe,'53.3%,33.3%,13.4%');
+  const linked=async (selector,id)=>{
+    await page(panel+'.querySelector('+JSON.stringify(selector)+').focus()');
+    assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".hub-highlight")].map(el=>el.dataset.model)'),[id,id]);
+    assert(await page(panel+'.querySelector(".hub-highlighting .hub-segment:not(.hub-highlight)").getBoundingClientRect().width>=3'));
+    await page('(() => {for(const animation of '+panel+'.querySelector(".hub-distribution").getAnimations({subtree:true}))animation.finish()})()');
+    assert(await page('getComputedStyle('+panel+'.querySelector(".hub-highlighting .hub-model:not(.hub-highlight)")).opacity<1'));
+  };
+  await linked('[data-opt=segment-alpha]','alpha');
+  await linked('[data-opt=model-beta]','beta');
+  await clickControl('[data-opt=segment-alpha]');
+  assert.match(await text('.pt-chips'),/alpha/);
+  assert.equal(await text('.hub-number'),'2');
+  await clickControl('[data-opt=clear-model]');
+  assert.equal(await stripe(),tokenStripe);
   await clickControl('[data-opt=share-usd]');
   assert.deepEqual(await shareRows(),[['alpha','75%'],['beta','25%'],['gpt-zero','0%'],['unknown','—']]);
   assert.match(await text('.hub-distribution>.hub-copy'),/3 \/ 5 次.*部分/);
@@ -326,6 +341,16 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.deepEqual(await values('total'),['200,000','100,000','+100%']);
   assert.deepEqual(await values('output'),['40,000','20,000','+100%']);
   assert.deepEqual(await values('rate'),['75%','50%','+25 个百分点']);
+  assert.deepEqual(await values('count'),['1','1','0%']);
+  assert.equal((await values('cacheDeltaUSD'))[2],'+200%');
+  assert.equal(await page(panel+'.querySelectorAll(".hub-value-row > .hub-number + .hub-delta-badge").length'),4);
+  assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'ok');
+  assert.equal(await page(query(box+' [data-metric=rate] td:last-child')+'.dataset.direction'),'up');
+  assert(await send(req,[current,past,sample(2,500,0,0,'beta'),sample(1,1000,0,0,'gamma'),sample(2,1,0,0,'delta')]));
+  assert.deepEqual(await page('[...'+query('.hub-shift')+'.querySelectorAll("span")].map(n=>n.innerText.split(" ")[0])'),['alpha','gamma','beta']);
+  assert(await send(req,[sample(1,100,25,0),past]));
+  assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'warn');
+  assert(await send(req));
   assert.match(await text(box),/alpha.*\+100,000/);
   assert.equal(await text('.hub-number'),'1');
   await clickControl('[data-opt=currency-USD]');
@@ -335,7 +360,8 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert(await send(req,[current,past,sample(8,500,null,200,'old-only','low')]));
   assert.match((await values('rate'))[1],/输入覆盖/);
   assert.match((await values('usd'))[1],/1 \/ 2/);
-  for(const k of ['rate','usd'])assert.equal((await values(k))[2],'—');
+  for(const k of ['rate','usd','cacheDeltaUSD'])assert.equal((await values(k))[2],'—');
+  assert.equal(await page(panel+'.querySelectorAll(".hub-delta-badge").length'),2);
   await clickControl('[data-opt=model-alpha]');
   assert.equal((await values('rate'))[2],'+25 个百分点');
   await clickControl('[data-opt=model-alpha]');
@@ -495,8 +521,17 @@ async function checkHeatMap(widget,{overview,epoch}) {
   assert(await widget.overview(overview.ticket,rates,epoch));
   assert(await page(`(()=>{
     const spark=${panel}.querySelector('.hub-card:nth-child(3) .hub-spark');
-    return spark.querySelector('line') && spark.querySelector('path[stroke]').getBBox().height>15;
+    const path=spark.querySelector('path[stroke]');
+    return spark.querySelector('line') && path.getAttribute('d').includes(' C') && path.getBBox().height>15;
   })()`),'a six point cache rate swing uses the available height');
+  assert(await page(`(()=>{
+    const spark=${panel}.querySelector('.hub-card .hub-spark'),rect=spark.getBoundingClientRect();
+    const read=spark.parentElement.querySelector('.hub-spark-value');
+    spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width*.5}));
+    const shown=read.checkVisibility() && /^\\d{4}-\\d{2}/.test(read.textContent);
+    spark.dispatchEvent(new PointerEvent('pointerleave'));
+    return shown && !read.checkVisibility();
+  })()`));
   assert(await widget.overview(overview.ticket,{...rates,rows:rates.rows.slice(0,1)},epoch));
   assert(await page(`(()=>{
     const spark=${panel}.querySelector('.hub-card:nth-child(3) .hub-spark'),dot=spark.querySelector('i').getBoundingClientRect();
@@ -1073,6 +1108,7 @@ async function checkRailCenter(widget) {
       assert.equal(custom.period,'custom');
       assert(await send(custom));
       assert(await page(panel+'.querySelector(".hub-custom").checkVisibility()'));
+      assert(await page(panel+'.querySelector(".hub-compare").checkVisibility()'));
       await focus(opt('from'));
       await page('window.ptDateField='+panel+'.activeElement');
       assert(await send(custom));

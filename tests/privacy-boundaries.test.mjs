@@ -335,8 +335,11 @@ test('a revoked policy blocks loading a disk cache and reusing unchanged rows',a
     assert(await cache.replace(entries()));
     const hit=cache.get(key,stamp);
     const before=await readFile(cache.file,'utf8');
+    const labels=cache.projectLabels(cache.epoch);
+    labels.set(key,'Example');
     permit=false;
     assert.equal(await cache.replace(entries(hit)),false);
+    assert.equal(labels.size,0);
     assert.equal(cache.get(key,stamp),undefined);
     assert.equal(await cache.load(),false);
     assert.equal(cache.get(key,stamp),undefined);

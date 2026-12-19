@@ -155,6 +155,14 @@ const stamp=v=>typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,
   Number.isFinite(Date.parse(v))?v:null;
 const slug=v=>typeof v==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(v) &&
   !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(v)?v:null;
+// This boundary also accepts older reports. Never forward the project hash,
+// caller-provided names outside the display alphabet or unbounded identifiers.
+function displayProject(name) {
+  return typeof name==='string' && /^[a-zA-Z0-9\u3400-\u9fff ._-]{1,40}$/.test(name) &&
+    /[a-zA-Z0-9\u3400-\u9fff]/.test(name) && name.trim()===name &&
+    !/^(?:windows|system32|syswow64|programdata|program files|appdata|root|home|tmp|var|etc|bin|usr|sys|boot|dev|proc)$/i.test(name) &&
+    !/acct|account|org|user|session|sk|key|token|[a-f\d]{16}|\d{8}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/i.test(name)?name:null;
+}
 const speedModel=v=>isMultiModel(v)?MULTI_MODEL:slug(v);
 const quotaKey=g=>({id:slug(g?.id),plan:slug(g?.plan)});
 const quotaWindow=w=>({name:slug(w?.name),minutes:Number.isSafeInteger(w?.minutes)&&w.minutes>0?w.minutes:null,
@@ -578,13 +586,30 @@ export class IsolatedWidget {
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
         activeModel:counter(r.activeModel),activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
         ...(r.cost?{cost:cost(r.cost,true)}:{})}))}:null;
+    if (clean && list(report.projects).length && list(report.byProject).length && report.byProject.length<=1500) {
+      const projects=new Map();
+      for (const p of report.projects.slice(0,64)) {
+        if (typeof p?.id==='string' && /^p(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(p.id))
+          projects.set(p.id,displayProject(p.label));
+      }
+      const projectId=r=>projects.has(r.projectId)?r.projectId:null;
+      if (projects.size) {
+        clean.projects=Array.from(projects,([id,label])=>({id,label}));
+        clean.rows.forEach((r,i)=>{r.projectId=projectId(report.rows[i]);});
+        clean.byProject=report.byProject.map(r=>({projectId:projectId(r),model:slug(r.model),effort:slug(r.effort),
+          ...amounts(r,'count input cached base output total'),
+          activeCount:counter(r.activeCount),activeModel:counter(r.activeModel),
+          activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
+          ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}));
+      }
+    }
     const prior=report?.previous;
     if (Array.isArray(prior?.rows) && Number.isSafeInteger(prior.start) && Number.isSafeInteger(prior.end) &&
         prior.start<prior.end && prior.end<=clean.start) {
       clean.previous={start:prior.start,end:prior.end,limited:prior.limited===true || prior.rows.length>1500,
         rows:prior.rows.slice(0,1500).map(r=>({model:slug(r.model),effort:slug(r.effort),
           ...amounts(r,'count input cached base output total'),
-          ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd')}:{})}))};
+          ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}))};
     }
     if (report?.agentIndex) {
       const {state,known,matched,nested,archived}=report.agentIndex;

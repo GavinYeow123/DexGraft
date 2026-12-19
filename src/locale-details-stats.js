@@ -233,6 +233,15 @@ function detailMessages2() {
     "显示范围已截短，合计仍覆盖全部匹配样本。": "Display shortened. Totals still include all matching samples. ",
     "仅对比已计价响应的同档普通输入价，写入费用不变。": "Compared with regular input at the same tier for priced responses. Write charges stay the same.",
     "模型用量": "Usage by model",
+    "项目分布": "Usage by project",
+    "项目排序与占比": "Project order and shares",
+    "用量分布": "Usage breakdown",
+    "未命名项目 #{0}": "Unnamed project #{0}",
+    "其他或未知项目": "Other or unknown projects",
+    "项目名仅在本机显示，导出使用编号。": "Names are local. Exports use project numbers.",
+    "复制 Markdown 简报": "Copy Markdown brief",
+    "已复制 Markdown 简报": "Markdown brief copied",
+    "DexGraft 用量简报": "DexGraft usage brief",
     "模型排序与占比": "Model ranking and share",
     "选择模型查看趋势": "Select a model to view trends",
     "已计价小计为零，暂无占比": "Priced subtotal is zero. No share available.",
@@ -314,8 +323,8 @@ function detailMessages2() {
     "上期": "Previous",
     "有一期无匹配记录，暂不比较。": "No matching records for one or both periods. Comparison unavailable.",
     "记录不完整或已过期，暂不计算变化。": "Changes are unavailable for incomplete or stale data.",
-    "已识别模型中 Token 变化最大 · {0}  {1}{2}": "Largest token change among identified models · {0}  {1}{2}",
+    "模型 Token 变化": "Top token changes by model",
     "上期为零时不计算变化百分比。": "No percentage change is shown when the previous value was zero.",
-    "两期沿用当前筛选和同一套价格。覆盖不足的指标不计算变化。导出仅含本期。": "Both periods use the same filters and prices. Changes require full coverage. Exports include only the current period."
+    "两期沿用当前筛选和同一套价格。覆盖不足的指标不计算变化。JSON 和 CSV 仅含本期。": "Both periods use the same filters and prices. Changes require full coverage. JSON and CSV include only the current period."
   };
 }

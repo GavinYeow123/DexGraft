@@ -254,3 +254,35 @@ test('overview uses filtered totals, chronological buckets, model charges and on
   assert.equal(JSON.parse(dangerous.rows[0].Metadata)['Model filter'],"'\u200b+SUM(1,2)");
   assert.throws(()=>zh(d,'html'),/EXPORT_FORMAT/);
 });
+
+test('device project exports are ordinal only and bilingual Markdown is a separate whitelist',async()=>{
+  const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
+  const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
+  const {brief,encode}=new Script(sources.join('\n')+
+    '\n;({brief:(d,l,c)=>makeOverviewBrief(d,translator(l),c),encode:(d,f,l)=>makeOverviewExport(d,f,translator(l))})')
+    .runInNewContext({});
+  const privateFields={label:'LocalProject',hash:'a'.repeat(64),cwd:'C:/private/path',message:'private-message'};
+  const total={...privateFields,count:4,priced:4,input:90,cached:45,base:90,output:10,total:100,rate:50,usd:1,cacheDeltaUSD:.4};
+  const snapshot={first:'2026-12-13',last:'2026-12-19',source:'device',agents:true,activeCount:2,
+    model:'',effort:'high',total,slots:[],deltas:{count:0,total:25,rate:-5,usd:10},
+    report:{pricing:{fx:7},previous:{},projects:[privateFields],byProject:[privateFields]},
+    projectGroups:[{...total,activeCount:2,name:'LocalProject',id:'p1'}],
+    groups:['alpha','beta','gamma','delta'].map((name,i)=>({...total,name,total:(i+1)*10}))};
+  for(const lang of ['zh-CN','en']){
+    const en=lang==='en',text=brief(snapshot,lang,en?'USD':'CNY');
+    assert.match(text,en?/usage brief[\s\S]*Active main chats 2[\s\S]*USD 1\.0000/:/用量简报[\s\S]*活跃主对话 2[\s\S]*CNY 7\.0000/);
+    assert.match(text,/Token \+25%.*-5pp.*\+10%/);
+    assert.match(text,/delta \| 40 \| 40%[\s\S]*gamma[\s\S]*beta/);
+    assert.doesNotMatch(text,/alpha/);
+    const json=encode(snapshot,'json',lang).text,csv=encode(snapshot,'csv',lang).text;
+    assert.doesNotMatch(text+json+csv,/private|LocalProject|[a-f0-9]{64}|p1/);
+    if(en)assert.doesNotMatch(text+json+csv,/[\u3400-\u9fff]/);
+    const name=en?'Project 1':'项目 1',key=en?'Project':'项目';
+    assert.equal(JSON.parse(json)[en?'Statistics':'统计'].at(-1)[key],name);
+    assert.equal(parseCSV(csv).rows.at(-1)[key],name);
+  }
+  snapshot.report.limited=true;
+  snapshot.model='[private](https://example.com)';
+  snapshot.groups[3].name='folder/private';
+  assert.doesNotMatch(brief(snapshot,'en','USD'),/private|https|\+25%/);
+});

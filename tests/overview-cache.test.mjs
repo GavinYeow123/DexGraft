@@ -219,3 +219,26 @@ test('linked destinations, redirected directories and unavailable storage never 
   } finally {await unlink(redirect);}
   assert.deepEqual(await readdir(dir),['overview-cache.json']);
 });
+
+test('project digest is optional, canonical and restricted to ASCII SHA-256 on roots',async t=>{
+  const {cache,dir,file}=await fixture(t);
+  const rows=entries();
+  for (const project of ['c:/private','私'.repeat(64),'f'.repeat(63),other.toUpperCase(),null]) {
+    rows.get(key).project=project;
+    assert.equal(await cache.replace(rows),false);
+  }
+  rows.get(key).project=other;
+  rows.get(key).label='私有项目';
+  assert(await cache.replace(rows));
+  const raw=await readFile(file,'utf8');
+  assert.match(raw,/^[\x00-\x7f]+$/);
+  const fresh=new OverviewCache(dir);
+  assert(await fresh.load());
+  assert.deepEqual(fresh.get(key,stamp),{child:false,project:other,responses:[sample]});
+  rows.set(stamp,{child:true,project:other,stamp,responses:[]});
+  assert.equal(await cache.replace(rows),false);
+  const body=raw.slice(0,raw.lastIndexOf(',"sha256"')).replace('"project":','"project":"'+other+'","project":')+'}';
+  const digest=createHash('sha256').update(body).digest('hex');
+  await writeFile(file,body.slice(0,-1)+',"sha256":"'+digest+'"}');
+  assert.equal(await fresh.load(),false);
+});
