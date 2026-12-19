@@ -35,7 +35,7 @@ const prepare=async(root,version,nativeVersion)=>{
   await copyFile(process.execPath,join(root,'runtime','node.exe'));
   await copyFile(join(repo,'bootstrap','controller.mjs'),join(root,'bootstrap','controller.mjs'));
   await copyFile(join(repo,'src','version-store.mjs'),join(root,'bootstrap','version-store.mjs'));
-  for(const f of ['version-store','product-release','full-update','update-package','update-network','network-env'])
+  for(const f of ['version-store','product-release','full-update','updates','update-package','update-network','network-env'])
     await copyFile(join(repo,'src',f+'.mjs'),join(src,f+'.mjs'));
   for(const f of ['runner.mjs','bridge.mjs','lifecycle.mjs'])await writeFile(join(src,f),"throw Error('NO_REAL_SERVICE');\n");
   await writeFile(join(src,'shortcuts.ps1'),"throw 'NO_SHORTCUTS'\n");
@@ -131,6 +131,7 @@ for(const form of ['portable','setup']){
  assert.equal(unconfirmed.testing,'started');
  const reverted=await runCold(newHash,oldHash,prod,2);
  assert.equal(reverted.last,'BOOT_REVERTED');
+ assert.equal(reverted.held,target,'the reverted version is held after the detached cold switch');
  assert(!reverted.restore&&!reverted.testing&&!reverted.revert&&!reverted.bundle);
 }
 console.log('PASS independent cold-start worker, signed portable + embedded setup, simulated relaunch, failed-boot rollback, privacy + flags + leases');
