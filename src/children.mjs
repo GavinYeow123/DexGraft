@@ -161,6 +161,15 @@ function visibleLive({row,last},now) {
   return {...row,state:null,startedAt:null,endedAt:null,activity:null,approximate:false};
 }
 
+// Only idle a finished summary when every selected child was verified. Even
+// then, recheck capped sets occasionally. A new parent event bypasses the wait.
+export function liveIdleMs(refs,{liveRows,omitted,capped=0}) {
+  const terminal=row=>['completed','failed','aborted'].includes(row.state);
+  if(!liveRows?.length || omitted!==capped || liveRows.length+capped!==refs.length ||
+     !refs.every(terminal) || !liveRows.every(row=>terminal(row) && row.endedAt && !row.approximate))return 0;
+  return capped?15000:Infinity;
+}
+
 // One reader lives for one visible subscription on one parent. Refs come
 // from that parent's own SubAgentActivity events, never from the page.
 export class ChildReader {
@@ -280,6 +289,7 @@ export class ChildReader {
     guard();
     const entries=results.filter(Boolean), now=this.live && this.now();
     return {rows:this.liveOnly?[]:entries.map(e=>e.row),omitted:unique.size-entries.length,
+      ...(this.live && unique.size>selected.size?{capped:unique.size-selected.size}:null),
       ...(this.live?{liveRows:entries.map(e=>visibleLive(e.live,now))}:null)};
   }
 }

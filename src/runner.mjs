@@ -18,7 +18,7 @@ import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, 
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
 import {clearQuotaHistoryCache} from './quota-history.mjs';
-import { ChildReader } from './children.mjs';
+import { ChildReader, liveIdleMs } from './children.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 export function runtimeFor(directory) {
@@ -729,7 +729,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         const state=children;
         // Once both sides agree that all visible work has ended, a new
         // parent notification (including a follow-up) reopens the reader.
-        const settled=!ticket && state.finished?.length===refs.length &&
+        const settled=!ticket && performance.now()<state.recheck && state.finished?.length===refs.length &&
           refs.every((ref,i)=>ref===state.finished[i]);
         if (!state.busy && !settled) {
           const revision=priceRevision;
@@ -737,15 +737,18 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
             if (children===state && !state.stop.signal.aborted) {
               state.result=result;
               state.revision=revision;
-              const terminal=row=>['completed','failed','aborted'].includes(row.state);
-              state.finished=!ticket && !result.omitted && result.liveRows?.length===refs.length &&
-                refs.every(terminal) && result.liveRows.every(row=>terminal(row) &&
-                  row.endedAt && !row.approximate)?refs:null;
+              const wait=ticket?0:liveIdleMs(refs,result);
+              state.finished=wait?refs:null;
+              state.recheck=performance.now()+wait;
             }
           },()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
         }
         if (!state.result) firstChildren=state.busy;
-        if (liveTicket) snapshot.liveRows=state.result?.liveRows??[];
+        if (liveTicket) {
+          snapshot.liveRows=state.result?.liveRows??[];
+          snapshot.liveCapped=state.result?.capped??0;
+          snapshot.liveMissing=(state.result?.omitted??0)-snapshot.liveCapped;
+        }
         if (ticket) {
           if (summary) snapshot.speedChildren=true;
           const {rows,omitted,pending}=state.result || {rows:[],omitted:0,pending:true};
@@ -766,7 +769,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
-        settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.speedChildren,snapshot.children]):'empty';
+        settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
+        snapshot.speedChildren,snapshot.children]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData)) {
         let detailAnalysis;

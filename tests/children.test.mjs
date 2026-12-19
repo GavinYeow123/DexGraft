@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {appendFile,mkdir,mkdtemp,rmdir,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ChildReader} from '../src/children.mjs';
+import {ChildReader,liveIdleMs} from '../src/children.mjs';
 import {Ledger,Tail} from '../src/telemetry.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 import {defaults} from '../src/settings.mjs';
@@ -283,6 +283,31 @@ function notices() {
   };
 }
 
+test('live groups distinguish capped tasks from unverified children and only idle exact completed groups',async t=>{
+  const {reader,write}=await setup(t,{liveOnly:true,now:()=>epoch+400});
+  const refs=Array.from({length:14},(_,i)=>({...ref(i+2),stateAt:epoch+100,startedAt:epoch+100}));
+  for(let n=2;n<=15;n++){
+    const own={thread_id:id(n)};
+    await write(n,header(n)+event('task_started',own,100)+event('task_complete',own,200));
+  }
+  const active=await reader.refresh(refs);
+  assert.deepEqual([active.liveRows.length,active.capped,active.omitted],[12,2,2]);
+  assert.equal(liveIdleMs(refs,active),0,'parent notifications are still active');
+  const finished=refs.map(r=>({...r,state:'completed',stateAt:epoch+250}));
+  const done=await reader.refresh(finished);
+  assert.equal(liveIdleMs(finished,done),15000);
+  assert.equal(liveIdleMs(finished.slice(-12),await reader.refresh(finished.slice(-12))),Infinity);
+  const followup={...refs[0],stateAt:epoch+300,startedAt:epoch+300};
+  const restarted=[followup,...finished.slice(1)];
+  const next=await reader.refresh(restarted);
+  assert.equal(next.liveRows[0].state,'started');
+  assert.equal(liveIdleMs(restarted,next),0);
+  const incomplete=[...finished,{...ref(16),state:'completed',stateAt:epoch+200}];
+  const gap=await reader.refresh(incomplete);
+  assert.deepEqual([gap.liveRows.length,gap.capped,gap.omitted],[11,3,4]);
+  assert.equal(liveIdleMs(incomplete,gap),0);
+});
+
 test('live-only reader verifies direct children and times parent notices even with no usage or child events',async t=>{
   let granted=true;
   const {reader,write}=await setup(t,{liveOnly:true,permit:()=>granted,now:()=>epoch+400});
@@ -388,19 +413,22 @@ test('the bridge only passes bounded native avatar indices for an authorized liv
   widget.evaluate=s=>{data=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
   const inputs=[0,27,-1,28,'2',1.5,20516230,id(3),null,undefined,{},NaN];
   const liveRows=inputs.map(avatar=>({name:'same',avatar,id:id(3),seed:id(3),hash:20516230}));
-  const snapshot={liveTicket:2,liveRows};
+  const snapshot={liveTicket:2,liveRows,liveCapped:2,liveMissing:1};
+  await widget.update(id(1),{...snapshot,liveCapped:id(2),liveMissing:-1});
+  assert(!('liveCapped' in data) && !('liveMissing' in data));
   await widget.update(id(1),snapshot);
   assert.deepEqual(data.liveRows.slice(0,2).map(r=>r.avatar),[0,27]);
   assert.equal(data.liveRows.length,inputs.length);
+  assert.deepEqual([data.liveCapped,data.liveMissing],[2,1]);
   assert(data.liveRows.slice(2).every(r=>!('avatar' in r)));
   assert.doesNotMatch(JSON.stringify(data),/abababab|20516230|seed|hash/);
   for (const key of ['agentLive','includeAgents','usage']) {
     await widget.update(id(1),snapshot,{...defaults,[key]:false});
-    assert(!data.liveRows && !data.liveTicket);
+    assert(!data.liveRows && !data.liveTicket && !data.liveCapped && !data.liveMissing);
   }
   widget.config.privacy.history=false;
   await widget.update(id(1),snapshot);
-  assert(!data.liveRows && !data.liveTicket);
+  assert(!data.liveRows && !data.liveTicket && !data.liveCapped && !data.liveMissing);
 });
 
 test('a stale start expires on unchanged tails, but activity extends a long run and a real terminal stays frozen',async t=>{
