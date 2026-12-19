@@ -104,6 +104,25 @@ function dollars(s) {
 }
 const labels=['input','output','cached input','30m write','12h write'];
 const contexts=['short','long'].flatMap(context=>labels.map(x=>context+' context '+x));
+function checkThreshold(lines,main) {
+  // The threshold moved from a footnote to the flagship introduction. Check
+  // both bounds, including equality, independently of Markdown emphasis.
+  const notes=lines.map(line=>line.replace(/\*\*/g,'').replace(/\s+/g,' '));
+  const legacy=/^short context: ≤(\d+)k input tokens\. long context: >(\d+)k input tokens\.$/;
+  const intro=/^for models and service tiers with long rates, use short for requests with up to (\d{1,3},\d{3}) input tokens, including cached input\. above (\d{1,3},\d{3}) input tokens, long rates apply to all input and output tokens in that request\.$/;
+  let found=false;
+  for (const [i,note] of notes.entries()) {
+    if (note.startsWith('short context:')) {
+      const bounds=legacy.exec(note);
+      check(bounds && +bounds[1]*1000===threshold && +bounds[2]*1000===threshold);
+    } else if (note.startsWith('for models and service tiers with long rates,')) {
+      const bounds=intro.exec(note);
+      check(i<main && bounds && +bounds[1].replace(',','')===threshold && +bounds[2].replace(',','')===threshold);
+    } else continue;
+    found=true;
+  }
+  check(found);
+}
 function priceRows(text) {
   // Delimit each table by its heading and verify every column. Fast, Batch,
   // image, audio and 12-hour rates may contain the same model names.
@@ -112,8 +131,8 @@ function priceRows(text) {
   const special=lines.indexOf('specialized models');
   const group=lines.indexOf('### grouped pricing table data',special);
   check(main>0 && lines[main-1]==='standard' && lines[main-2]==='prices per 1m tokens.' &&
-    special>main && group>special && lines[group-1]==='standard' &&
-    lines.includes('short context: ≤272k input tokens. long context: >272k input tokens.'));
+    special>main && group>special && lines[group-1]==='standard');
+  checkThreshold(lines,main);
   const rows=[];
   const cells=line=>{
     check(line?.startsWith('|') && line.endsWith('|'));

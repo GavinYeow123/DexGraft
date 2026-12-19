@@ -68,6 +68,26 @@ test('strict Standard parser handles long rates, missing cells, Codex and ignore
   assert.equal(await reader.refresh(),saved);
 });
 
+test('flagship pricing intro replaces the footnote without changing threshold or service tier',async()=>{
+  const intro='For models and service tiers with **Long** rates, use **Short** for requests with up to 272,000 input tokens, including cached input. '+
+    'Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.';
+  const body=price.replace(/^Short context: .*$/m,'');
+  const current=[intro,'Speed',body].join('\r\n\r\n');
+  const refresh=text=>new PriceFeed(null,{clock,get:()=>text}).refresh({currency:'USD'});
+  for(const text of [current,current.replaceAll('**',''),intro+'\n'+price]) {
+    const v=await refresh(text);
+    assert.equal(v.source,'live');
+    assert.equal(v.rates['gpt-test-0'].short.input,9);
+    assert.equal(v.rates['gpt-test-0'].long.input,15);
+    assert.equal(v.rates['gpt-test-codex'].short.input,2);
+  }
+  for(const text of [body,body+'\n'+intro,current.replace('272,000','256,000'),
+    current.replace('Above 272,000','Above 273,000'),current.replace('including cached','excluding cached'),
+    current.replace('up to','less than'),intro+'\n'+price.replace('≤272K','≤512K')]) {
+    assert.equal((await refresh(text)).priceIssue,'FORMAT');
+  }
+});
+
 test('prices and exchange rates have separate TTLs, USD skips exchange, manual refresh has a short cooldown',async()=>{
   let now=clock();
   const calls=[];
