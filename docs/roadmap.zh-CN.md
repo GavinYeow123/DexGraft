@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.4.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.4.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1) 是 Windows x64 正式版**，提供安装版和便携版。v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,13 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.4.1 · 上期对比与快速操作
+
+- 从侧栏右键菜单直达额度和设置。在概览展开上期对比，在上下文紧张时复制 `/compact`。
+- 对照用户配置、本机配置解析值和当前会话上报的容量。保留未提交的对话设置草稿，修正隐私缓存期限意外改变。
+- 关闭面板切换更新前可取消待安装安排。改进回退保护、切页恢复、CLI 核对和动态估速。
+- 从 v1.4.0 升级需要完整包。产品 1.4.1，适配器 0.19.1，原生文件 0.15.0.18。
 
 ## v1.4.0 · 对话设置与动态估速
 

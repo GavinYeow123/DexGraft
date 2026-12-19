@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.4.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.4.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1) is the stable Windows x64 release** with Setup and portable editions. Users of v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,13 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.4.1 · Period comparisons and shortcuts
+
+- Right-click DexGraft for quick access to quota and settings. Compare periods in Overview and copy `/compact` when context runs low.
+- Check user values against resolved settings and the reported context capacity. Keep drafts across settings categories and review privacy changes before saving.
+- Cancel queued installs before switching. Improved rollback protection, navigation recovery, CLI checks and dynamic estimates.
+- Upgrading from v1.4.0 requires a full package. Product 1.4.1 uses adapter 0.19.1 and native build 0.15.0.18.
 
 ## v1.4.0 · Chat settings and dynamic speed
 
