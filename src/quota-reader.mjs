@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {supportsThreadMetadata} from './telemetry.mjs';
 
 // A quota page owns at most one local scan and one explicit refresh. No I/O
 // starts in the constructor. The UI can send counters, never a file, a URL or a profile.
@@ -106,14 +107,15 @@ export class AgentIndexCheck {
   }
   step(p,ledger,parents) {
     const {generation:g,epoch:e,agentIndexTicket:n,overview}=p,t=overview?.ticket;
-    const allow=ledger?.bound && ledger.id===p.id && !ledger.child && !ledger.parent && !ledger.inherited &&
-      ledger.cliVersion==='0.177.4' && p.sessionSource==='composer' && p.sessionState==='identified' &&
+    const scoped=ledger?.bound && ledger.id===p.id && !ledger.child && !ledger.parent && !ledger.inherited &&
+      p.sessionSource==='composer' && p.sessionState==='identified' &&
       p.active===true && p.mounted===true && p.kind==='composer' && p.overviewHidden===false &&
       !p.action && !p.privacy && !this.signal.aborted && overview?.scope==='thread' && overview.includeAgents===true &&
       positive(g) && positive(e) && positive(t) && parents?.size>0 && parents.size<=100;
+    const allow=scoped && supportsThreadMetadata(ledger.cliVersion);
     const key=allow && positive(n)?createHash('sha256').update(JSON.stringify([g,e,t,n,...parents])).digest('hex'):null;
     if (this.job && (key!==this.job.key || ledger!==this.job.ledger)) this.clear();
-    if (!allow) return;
+    if (!allow) return scoped && ledger.cliVersion && !positive(n)?{state:'unavailable',known:parents.size}:undefined;
     const known=parents.size;
     if (!key) return {state:'available',known};
     if (!this.job) {
@@ -151,12 +153,13 @@ export class HistoryCheck {
     this.job=null;
   }
   step(p,ledger){
-    const allow=ledger && ledger.id===p.id && !ledger.child && !ledger.parent &&
-      ledger.cliVersion==='0.177.4' && p.sessionSource==='composer' && p.sessionState==='identified' &&
+    const scoped=ledger && ledger.id===p.id && !ledger.child && !ledger.parent &&
+      p.sessionSource==='composer' && p.sessionState==='identified' &&
       p.active && p.mounted && p.kind==='composer' && !p.overviewHidden && !p.action && !p.privacy && !this.signal.aborted;
+    const allow=scoped && supportsThreadMetadata(ledger.cliVersion);
     const key=allow && positive(p.timingTicket)?[p.generation,p.epoch,p.timingTicket].join('/'):null;
     if(this.job && (!key || key!==this.job.key || this.job.ledger!==ledger))this.clear();
-    if(!allow)return;
+    if(!allow)return scoped && ledger.cliVersion && !positive(p.timingTicket)?'unavailable':undefined;
     if(!key)return 'available';
     if(!this.job){
       if(this.generation===p.generation && this.last>=p.timingTicket)return 'unavailable';

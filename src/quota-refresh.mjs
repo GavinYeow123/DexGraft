@@ -1,5 +1,5 @@
 import childProcess,{spawn} from 'node:child_process';
-import {quotaPlan,uuid} from './telemetry.mjs';
+import {quotaPlan,uuid,supportsThreadMetadata} from './telemetry.mjs';
 import {VERSION} from './settings.mjs';
 import {createHash} from 'node:crypto';
 import {lstat,open,realpath} from 'node:fs/promises';
@@ -217,7 +217,7 @@ function indexPages(threadId,parents,permit) {
         seen.add(row.id);
         if (!phase) {
           if (row.id!==threadId || row.parentThreadId!=null || row.forkedFromId!=null ||
-              !['cli','vscode','exec','appServer'].includes(row.source) || row.cliVersion!=='0.177.4' ||
+              !['cli','vscode','exec','appServer'].includes(row.source) || !supportsThreadMetadata(row.cliVersion) ||
               typeof row.sessionId!=='string' || !row.sessionId || row.sessionId.length>128) throw Error();
           session=row.sessionId;
           continue;
@@ -355,7 +355,11 @@ function query(child,home,signal,pages,resetDetails) {
           if (!object(response.result)) return finish('QUOTA_PROTOCOL');
           if (stage===1) {
             if (!samePath(response.result.codexHome,home)) return finish('QUOTA_CLI');
-            if (pages && !pages.config && !/^[\w.-]+\/0\.177\.4(?:\s|$)/.test(response.result.userAgent))return finish('QUOTA_CLI');
+            if (pages && !pages.config) {
+              const agent=response.result.userAgent;
+              const cli=typeof agent==='string' && /^[\w.-]+\/([^\s]+)(?:\s|$)/.exec(agent)?.[1];
+              if (!supportsThreadMetadata(cli)) return finish('QUOTA_CLI');
+            }
             stage=2;
             write({method:'initialized'});
             if (pages) sendPage();

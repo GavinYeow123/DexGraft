@@ -362,6 +362,33 @@ test('thread index first establishes account visibility, pins every page and che
       limit:100,archived:i===3,cursor:i===2?'p2':null});
   }
 });
+
+test('verified CLI metadata dialects retain scope, never imply wildcard support for a prerelease',async()=>{
+  const {Ledger}=await import('../src/telemetry.mjs');
+  const version='0.179.0-alpha.5.1',init={userAgent:'codex_powertools/'+version+' (Windows)'};
+  const ledger=new Ledger(threadId);
+  ledger.ingest(JSON.stringify({timestamp:'2026-12-19T01:00:00Z',type:'session_meta',
+    payload:{id:threadId,source:'cli',cli_version:version}}));
+  assert.equal(ledger.cliVersion,version);
+  const root={...listed(threadId),cliVersion:version};
+  const first={data:[root]},leaf={data:[listed(a,threadId)]},end={data:[]};
+  const index=indexFixture([first,leaf,end],init);
+  assert.deepEqual(await index.read(indexParams()),{known:4,matched:1,nested:0,archived:0});
+  assert(index.sent.slice(2).every(({params:p})=>p.currentAccountOnly&&p.useStateDbOnly&&p.includedThreadIds.length));
+  const clock=fixture({data:[{id:'one',status:'completed',items:[],itemsView:'notLoaded',durationMs:3000,
+    startedAt:1,completedAt:4}],nextCursor:null,itemsRevision:'private'},{init,history:true});
+  assert.deepEqual(await clock.read({threadId}),[{id:'one',status:'completed',durationMs:3000,startedAt:1,completedAt:4}]);
+  assert.equal(clock.sent.at(-1).params.itemsView,'notLoaded');
+  for (const cliVersion of [version+'0','0.179.0-alpha.5','0.177.40','0.179.0-beta','0.180.0']) {
+    const gate=indexFixture([],{userAgent:'cli/'+cliVersion+' (Windows)'});
+    await assert.rejects(gate.read(indexParams()),matches('QUOTA_CLI'));
+    assert.equal(gate.sent.length,1);
+    const mismatch=indexFixture([{data:[{...root,cliVersion}]}],init);
+    await assert.rejects(mismatch.read(indexParams()),matches('QUOTA_PROTOCOL'));
+    assert.equal(mismatch.sent.length,3);
+  }
+});
+
 test('index refuses foreign IDs, materialized turns, duplicate cursors, unsupported versions and missing roots',async()=>{
   const root=listed(threadId),child=listed(a,threadId);
   for(const data of [[],[child],[{...root,parentThreadId:a}],[{...root,forkedFromId:a}],[{...root,turns:[{}]}]]) {
