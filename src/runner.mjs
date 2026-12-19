@@ -479,7 +479,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   let tail=null, selected=null, lastDTO='', retryAt=0, lastReport='', lastPaired=null;
   let lastRows='', binding, lastError, misses=0, lastLedger;
   report.pairedSwitches=0;
-  let noAnchorAt=Date.now();
+  // A verified same-frame document reload reuses this session report.
+  let noAnchorAt=Date.now(),hadAnchor=report.composerSeen===true || report.sidebarMounted===true || report.settingsSeen===true;
   try {
   // A dated header check can discover a revocation during startup.
   // Initialize every cancellable reader before the first permission check.
@@ -554,9 +555,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       lastRows='';
     }
     if (p.action==='remove' || p.action==='safe' || stopRequested()) return;
-    if (p.mounted) {
-      noAnchorAt=Date.now();
-    } else if (Date.now()-noAnchorAt>90000) { throw Error('NO_KNOWN_ANCHOR'); }
+    if (p.mounted) hadAnchor=true;
+    // Keep the verified connection idle only after a successful mount.
+    // A cold start or an unrecognized surface still has the normal deadline.
+    const standby=hadAnchor && !p.mounted && p.standby===true && p.active===false && !p.kind && !p.id;
+    if (p.mounted || standby) noAnchorAt=Date.now();
+    else if (Date.now()-noAnchorAt>90000) throw Error('NO_KNOWN_ANCHOR');
     if (overviewGeneration!==p.generation) {
       overviewGeneration=p.generation;
       seenOverview=retiredOverview=0;
@@ -653,7 +657,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     }
     Object.assign(report,sessionStatus(p));
     report.anchor=p.kind;
-    report.phase=p.mounted?'mounted':'looking';
+    report.phase=p.mounted?'mounted':standby?'standby':'looking';
     report.sidebarMounted=p.sidebarMounted===true;
     report.composerMounted=p.composerMounted===true;
     if (p.mounted && !confirmed && report.connected && report.ownerVerified &&
@@ -948,7 +952,9 @@ export async function followUpdateRestart({report,session,disconnectedAt},probe,
     }
     const version=desktopVersion(next?.version);
     if (expired() || next?.trusted!==true || next.capable!==true || version===undefined || version<prior) return;
-    if (next.running===false && next.mainCount===0 && (version>prior || ms<1800)) continue;
+    // Windows can leave helper processes alive between the two main
+    // processes. No helper is ever a resume candidate.
+    if (typeof next.running==='boolean' && next.mainCount===0 && (version>prior || ms<1800)) continue;
     if (version===prior || next.running!==true || next.mainCount!==1) return;
     try {
       if (next.updateRestart===true) {await notify();return;}

@@ -336,7 +336,11 @@ export class IsolatedWidget {
         if(current.id!==next.id || current.loader!==next.loader)throw Error('FRAME_CHANGED');
         if(stopped())return;
         this.config=await readConfig(this.config);
-        if(stopped() || !this.cdp.open || !await this.mount(assets))return;
+        if(stopped())return;
+        // A lost socket during config I/O must reach desktopExited, not
+        // masquerade as an explicit removal or safe-mode request.
+        if(!this.cdp.open)throw Error('DISCONNECTED');
+        if(!await this.mount(assets))return;
       }
     }
   }

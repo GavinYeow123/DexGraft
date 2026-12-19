@@ -1,6 +1,6 @@
 // Only the native navigation group is a valid anchor. Never inspect thread titles,
 // duplicate React actions, or depend on the composer / the optional row tooltip.
-function createRailEntry(openCenter) {
+function createRailEntry(openCenter,shortcuts) {
   const rail='nav[role="navigation"] [data-app-action-sidebar-scroll] [data-sidebar-nav-list]';
   const own='button[data-pt-rail-entry="powertools"]';
   const excluded='[hidden],[inert],[aria-hidden="true"],[data-app-action-sidebar-thread-id],'+
@@ -12,6 +12,7 @@ function createRailEntry(openCenter) {
   button.dataset.ptRailEntry='powertools';
   button.setAttribute('aria-haspopup','dialog');
   button.setAttribute('aria-expanded','false');
+  if (shortcuts) button.setAttribute('aria-keyshortcuts','Shift+F10');
   button.style.setProperty('-webkit-app-region','no-drag');
   const line=document.createElement('div');
   const lead=document.createElement('span');
@@ -37,7 +38,8 @@ function createRailEntry(openCenter) {
     if (!show) tag.remove();
     else if (tag.parentElement!==line) line.append(tag);
     button.setAttribute('aria-label',show?tr('DexGraft，有新版本'):'DexGraft');
-    button.title=show?tr('DexGraft · 有新版本可用'):tr('DexGraft · 打开用量概览、额度与设置');
+    button.title=(show?tr('DexGraft · 有新版本可用'):tr('DexGraft · 打开用量概览、额度与设置'))+
+      (shortcuts?'\n'+tr('右键或 Shift+F10 打开快捷菜单'):'');
   }
   badge(false);
   button.append(line);
@@ -76,13 +78,122 @@ function createRailEntry(openCenter) {
     }
     return found;
   }
+  const valid=event=>!disposed && event.isTrusted && button.isConnected && button.parentElement===mountedGroup &&
+    mountedGroup?.matches(rail) && !button.closest(excluded) && button.checkVisibility({visibilityProperty:true,opacityProperty:true});
   function activate(event) {
     event.stopPropagation();
-    if (disposed || !event.isTrusted || !button.isConnected || button.parentElement!==mountedGroup ||
-        !mountedGroup?.matches(rail) || button.closest(excluded)) return;
+    if (!valid(event)) return;
+    closeMenu();
     openCenter(event);
   }
   button.addEventListener('click',activate);
+  // Keep the menu in its own shadow tree. The composer can be detached, and
+  // adding a second row inside the native list would change its identity.
+  let menu;
+  function closeMenu(restore=false) {
+    if (!menu) return;
+    const old=menu;
+    menu=null;
+    old.stop.abort();
+    button.setAttribute('aria-haspopup','dialog');
+    button.setAttribute('aria-expanded','false');
+    old.host.remove();
+    if (restore && button.isConnected) button.focus({preventScroll:true});
+  }
+  function quick(event) {
+    const keyboard=event.type==='keydown';
+    if (keyboard && (event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        !(event.key==='ContextMenu'||event.shiftKey && event.key==='F10'))) return;
+    if (!shortcuts || !valid(event) || !button.showPopover || locateMore()?.group!==mountedGroup) return;
+    const items=shortcuts();
+    if (!items) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    const host=document.createElement('div');
+    host.dataset.dgRailMenu='';
+    host.lang=uiLocale;
+    host.popover='manual';
+    host.style.cssText='position:fixed;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;'+
+      'width:auto;height:auto;max-width:none;max-height:none;-webkit-app-region:no-drag';
+    const rgb=getComputedStyle(button).color.match(/\d+/g)?.slice(0,3).map(Number);
+    host.style.colorScheme=rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400?'dark':'light';
+    const shadow=host.attachShadow({mode:'open'});
+    const skin=new CSSStyleSheet();
+    skin.replaceSync(`
+      [role=menu]{box-sizing:border-box;padding:5px;border-radius:12px;color:CanvasText;background:Canvas;
+        border:1px solid color-mix(in srgb,CanvasText 15%,transparent);box-shadow:0 6px 25px #0003;
+        font:13px/1.45 system-ui,"Microsoft YaHei",sans-serif;overflow:auto;overscroll-behavior:contain}
+      button{display:block;text-align:start;padding:7px 11px;color:inherit;background:none;border:0;
+        width:100%;border-radius:7px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+      button[aria-disabled=true]{color:color-mix(in srgb,CanvasText 64%,Canvas);cursor:default}
+      button[aria-disabled=false]:hover,button:focus-visible{background:color-mix(in srgb,CanvasText 8%,Canvas)}
+      button:focus-visible{outline:2px solid Highlight;outline-offset:-2px}
+      small{display:block;font-size:12px}
+      button[data-page=settings]{border-top:1px solid color-mix(in srgb,CanvasText 12%,transparent)}
+    `);
+    shadow.adoptedStyleSheets=[skin];
+    const list=document.createElement('div');
+    list.setAttribute('role','menu');
+    list.setAttribute('aria-label','DexGraft');
+    shadow.append(list);
+    const entries=items.map(([page,label,reason])=>{
+      const el=document.createElement('button');
+      el.type='button';
+      el.tabIndex=-1;
+      el.dataset.page=page;
+      el.textContent=label;
+      el.setAttribute('role','menuitem');
+      el.setAttribute('aria-disabled',String(!!reason));
+      if (reason) el.append(Object.assign(document.createElement('small'),{textContent:reason}));
+      el.onclick=e=>{
+        if (!valid(e) || reason || menu?.host!==host || !el.checkVisibility() ||
+            locateMore()?.group!==mountedGroup) return;
+        const item=shortcuts()?.find(([key])=>key===page);
+        if (menu?.host!==host) return;
+        closeMenu(true);
+        if (item && !item[2]) openCenter(e,page);
+      };
+      list.append(el);
+      return el;
+    });
+    list.onkeydown=e=>{
+      if (!e.isTrusted || e.isComposing) return;
+      if (e.key==='Tab') return closeMenu(true);
+      const n=entries.length,i=entries.indexOf(e.target);
+      const next={ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n,Home:0,End:n-1}[e.key];
+      if (e.key!=='Escape' && !Number.isInteger(next)) return;
+      e.preventDefault();
+      if (e.key==='Escape') closeMenu(true);
+      else entries[next].focus();
+    };
+    for(const key of ['keydown','keyup','pointerdown','mousedown','click','contextmenu'])
+      list.addEventListener(key,e=>e.stopPropagation());
+    document.body.append(host);
+    try { host.showPopover(); } catch { host.remove();return; }
+    const stop=new AbortController();
+    menu={host,stop};
+    const zoom=host.currentCSSZoom||1;
+    const w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
+    list.style.width=Math.max(1,Math.min(226,(w-12)/zoom))+'px';
+    list.style.maxHeight=Math.max(1,(h-12)/zoom)+'px';
+    const anchor=button.getBoundingClientRect(),box=host.getBoundingClientRect();
+    const pointer=!keyboard && (event.clientX || event.clientY);
+    const x=pointer?event.clientX:anchor.left, y=pointer?event.clientY:anchor.bottom;
+    host.style.left=Math.max(6,Math.min(w-box.width-6,x))/zoom+'px';
+    host.style.top=Math.max(6,Math.min(h-box.height-6,y+box.height>h-6?anchor.top-box.height:y))/zoom+'px';
+    button.setAttribute('aria-haspopup','menu');
+    button.setAttribute('aria-expanded','true');
+    for(const type of ['focusin','pointerdown','scroll','resize','visibilitychange','blur']){
+      window.addEventListener(type,e=>{
+        if (e.type==='blur' && e.target!==window || e.composedPath().includes(host)) return;
+        closeMenu();
+      },{capture:true,signal:stop.signal});
+    }
+    entries.find(b=>b.getAttribute('aria-disabled')==='false')?.focus({preventScroll:true});
+  }
+  button.addEventListener('keydown',quick);
+  button.addEventListener('contextmenu',quick);
   // sidebar-item only provides the corner radius. Keep the host's theme and
   // density tokens, but never mirror menu state, actions or arbitrary values.
   const navigation=new Set([
@@ -99,6 +210,8 @@ function createRailEntry(openCenter) {
     // A host rerender may clone the whole list, including our inert old markup.
     for (const stale of document.querySelectorAll(rail+' > '+own)) if (stale!==button) stale.remove();
     const match=locateMore();
+    if (menu && (!match || match.group!==mountedGroup || button.parentElement!==mountedGroup ||
+        !menu.host.matches(':popover-open'))) closeMenu();
     mountedGroup=match?.group;
     if (!match) { button.remove(); return; }
     const {anchor,row,slot,label}=match;
@@ -120,8 +233,11 @@ function createRailEntry(openCenter) {
   function dispose() {
     disposed=true;
     mountedGroup=null;
+    closeMenu();
+    button.removeEventListener('keydown',quick);
+    button.removeEventListener('contextmenu',quick);
     button.removeEventListener('click',activate);
     button.remove();
   }
-  return {sync,dispose,badge,button:()=>button.isConnected?button:null};
+  return {sync,dispose,badge,closeMenu,menuOpen:()=>!!menu,button:()=>button.isConnected?button:null};
 }
