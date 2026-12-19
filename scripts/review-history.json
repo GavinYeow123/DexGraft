@@ -145,5 +145,16 @@
     "verifierSha256": "82c4d90ad1fa16242688e6b7e20e0420429477aaa7760a8442ea5fcbb6731997",
     "online": true,
     "baseHash": "b79ec6fcea2b01dd3248645bf4e46def1fd410bb8320d6b5b3f528d005132849"
+  },
+  {
+    "id": "stable140",
+    "parameter": "Previous17Zip",
+    "version": "v1.4.0",
+    "adapter": "0.19.0",
+    "native": "0.15.0.17",
+    "archiveSha256": "9f6eef7f11ffabebf7741d2a46f7f12cca4fefb732e96a9ba37cfa525377fd1c",
+    "verifierSha256": "279e5e7ab329edcaec9cdab65d97d9f98ffcd54d32c46a514a15b43a797d79a1",
+    "online": true,
+    "baseHash": "5d08e8200eb5e16b45bc914e0129f304b0c1c110c773d76b430874b69f70614e"
   }
 ]
