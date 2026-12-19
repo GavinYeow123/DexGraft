@@ -10,7 +10,7 @@
 
 启动器检查本机应用包、相关进程的路径和启动参数、监听端口及启动入口。增强启动在本机 `127.0.0.1` 上选择随机端口，通过 Chrome DevTools Protocol（CDP）取得页面列表，核对进程和目标页面，再在 Codex 主页面的隔离脚本环境中运行本地组件。组件读取页面结构、可见输入框及侧栏的会话标识、路由等，并向页面添加统计和设置界面。
 
-已连接的客户端退出后，安装版和便携版可在本机做一次只读检测。确认新版客户端按更新流程以普通模式重新打开时，会短暂提示恢复方式。维护诊断仅报告是否检测到此类重启，不记录更新参数值。恢复须由用户主动发起，程序不会关闭已有任务或自动接管新进程。
+已连接的客户端退出后，v1.3.1 安装版和便携版在本机做一次只读检测。开发版会在断开后的 30 秒内短暂复查。只有新版客户端携带更新标记、沿用同一个本机调试端口，且通过应用包、进程归属、Windows 用户与会话、启动时间、监听地址和页面校验时，才尝试自动重连。重连时重新核对隐私设置。恢复过程中，程序不会主动启动或关闭客户端。若检测到更新后以普通模式重启，会短暂提示手动恢复方式。维护诊断不记录更新参数值。
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
@@ -112,7 +112,7 @@ Enhanced startup opens a random local debugging port on `127.0.0.1`. Other local
 
 DexGraft checks the local app package, processes, port and page identity. Its isolated script shares the page with the host and can see page structure, the visible composer, session identifiers and routes. It also reads the add-on's own preferences, local price files and operating state.
 
-When a connected desktop exits, installed and portable copies can perform one local read-only check. If a new build has reopened in ordinary mode after an update, a brief notice explains recovery. Maintenance reports a yes/no flag for this condition and excludes the update argument value. Recovery requires a user action. DexGraft leaves existing tasks and the new process alone.
+Installed and portable copies of v1.3.1 make one local read-only check when a connected desktop exits. Development builds can repeat that check within 30 seconds of disconnection. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
 
 ### Control access
 

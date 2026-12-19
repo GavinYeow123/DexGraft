@@ -5,6 +5,7 @@ import {copyFile,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/prom
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {VERSION} from '../src/settings.mjs';
+import {initialize} from '../src/version-store.mjs';
 import {readPrivacy,savePrivacy,undecided} from '../src/privacy.mjs';
 
 test('the native activation helper uses fixed modes and a verified local pair, including marked files',
@@ -71,12 +72,13 @@ test('the native activation helper uses fixed modes and a verified local pair, i
       .replace(/function Get-PackageInfo \{[\s\S]*?\n\}/,`function Get-PackageInfo {
         return @{trusted=$true;capabilities=@{activate=($Mode -ne 'plain')}}
       }`)
+      .replace(/function Get-RestartIdentity\(\$row\) \{[\s\S]*?\n\}/,"function Get-RestartIdentity {throw 'NO_RESUME'}")
       .replace(/function Get-DesktopProcess \{[\s\S]*?\n\}/,`function Get-DesktopProcess {
         if ($script:checked -and $env:PT_SIM -eq 'busy') {return @{role='main'}}
         $script:checked=$true
       }`)
       .replace('$child.WaitForExit(12000)','$child.WaitForExit(2000)');
-    assert.doesNotMatch(simulated,/Get-AppxPackage|function Get-DesktopProcess \{[^}]*Get-CimInstance|WindowsIdentity/);
+    assert.doesNotMatch(simulated,/Get-AppxPackage|function Get-DesktopProcess \{[^}]*Get-CimInstance|WindowsIdentity|Invoke-CimMethod/);
     await writeFile(entry,simulated);
     await writeFile(entry+':Zone.Identifier',zone);
     await writeFile(launcher+':Zone.Identifier',zone);
@@ -129,7 +131,7 @@ test('silent cold start from a zone-marked archive only notifies for updates and
     t.after(()=>rm(root,{recursive:true,force:true}));
     const src=join(root,'versions',VERSION,'src'),state=join(root,'.runtime');
     await mkdir(src,{recursive:true});
-    await writeFile(join(root,'powertools.json'),'{}');
+    await writeFile(join(src,'shortcuts.ps1'),"throw 'NO_LINKS'");
     await mkdir(state);
     const original=new URL('../src/',import.meta.url);
     for (const name of await readdir(original)) {
@@ -140,18 +142,25 @@ test('silent cold start from a zone-marked archive only notifies for updates and
     await writeFile(notice,[
       'param($Reason)',
       "if ((Get-ExecutionPolicy -Scope Process) -ne 'Bypass') { exit 3 }",
-      "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'dialog') -Value $Reason"
+      "Set-Content -LiteralPath (Join-Path $PWD '.runtime/dialog') -Value $Reason"
     ].join('\n'));
     const zone='[ZoneTransfer]\r\nZoneId=3\r\n';
     await writeFile(notice+':Zone.Identifier',zone);
     assert.equal(await readFile(notice+':Zone.Identifier','utf8'),zone);
     await writeFile(join(src,'windows.ps1'),[
-      'param($Mode,$OwnerId,$Port)',
-      "Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls') -Value $Mode",
+      'param($Mode,$OwnerId,$Port,$StartedAt)',
+      "Add-Content -LiteralPath (Join-Path $PWD '.runtime/calls') -Value $Mode",
       "if ($Mode -eq 'preflight' -and $env:PT_SIM -in 'plain','retry') { '{\"error\":\"UNSUPPORTED_HOST\"}'; exit 2 }",
       "if ($Mode -eq 'alive') { '{\"running\":false}'; exit 0 }",
       "if ($Mode -eq 'host' -and $env:PT_SIM -eq 'update') { '{\"version\":\"30.1.2.4\",\"mainCount\":1,\"running\":true,\"updateRestart\":true,\"capable\":true,\"trusted\":true}'; exit 0 }",
+      "if ($Mode -eq 'host' -and $env:PT_SIM -in 'resume','busy') { '{\"version\":\"30.1.2.4\",\"mainCount\":1,\"running\":true,\"updateRestart\":false,\"capable\":true,\"trusted\":true}'; exit 0 }",
       "if ($Mode -eq 'host') { '{\"running\":false}'; exit 0 }",
+      "if ($Mode -eq 'resume') {",
+      "  if ($Port -ne 12345 -or [IO.File]::Exists((Join-Path $PWD '.runtime/active.lock'))) { throw 'LEASE_OR_PORT' }",
+      "  if ($env:PT_SIM -eq 'busy') { Set-Content -LiteralPath (Join-Path $PWD 'boot.pid') -Value 123 }",
+      "  @{version='30.1.2.4';fileVersion='202.2.3.4';owner=456;startedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress; exit 0",
+      "}",
+      "if ($Mode -eq 'check' -and $OwnerId -ne 123 -and ($OwnerId -ne 456 -or $Port -ne 12345 -or !$StartedAt)) {throw 'WRONG_TARGET'}",
       "if ($Mode -eq 'plain') { '{\"plain\":true}'; exit 0 }",
       "if ($Mode -eq 'check') { '{\"verified\":true}'; exit 0 }",
       "'{\"ready\":true,\"capabilities\":{\"activate\":true},\"version\":\"30.1.2.3\",\"fileVersion\":\"201.1.2.3\",\"owner\":123,\"port\":12345}'"
@@ -170,36 +179,54 @@ test('silent cold start from a zone-marked archive only notifies for updates and
       '    if(!s.enabled || !s.quota || !s.sidebar || !p.reviewed) throw Error("DEFAULTS");',
       '    if(process.env.PT_SIM==="mount")throw Error("MOUNT");',
       '    if(process.env.PT_SIM==="exit" && !(p.history && p.content && p.pricing && p.retention==="7")) throw Error("FIRST_RUN");',
-      '    if(process.env.PT_SIM==="update" && (p.history || p.content || p.pricing || p.retention!=="memory")) throw Error("OPT_OUT");',
+      '    if(["update","resume","busy"].includes(process.env.PT_SIM) && (p.history || p.content || p.pricing || p.retention!=="memory")) throw Error("OPT_OUT");',
       '  }',
-      '  watchDocuments(){throw Error("DISCONNECTED");}',
+      '  watchDocuments(){',
+      '    if(this.config.build==="30.1.2.4") return;',
+      '    if(process.env.PT_SIM==="resume"){this.cdp.close();throw Error("OWNER_MISMATCH");}',
+      '    throw Error("DISCONNECTED");',
+      '  }',
       '  remove(){return true;}',
       '}'
     ].join('\n'));
-    for (const scenario of ['plain','retry','frame','mount','exit','update']) {
-      await writeFile(join(src,'calls'),'');
+    await initialize(root,VERSION);
+    for (const scenario of ['plain','retry','frame','mount','exit','resume','busy','update']) {
+      await writeFile(join(state,'calls'),'');
       const args=[join(src,'runner.mjs'),'start','--silent'];
       if(scenario==='retry')args.push('--retry');
       const child=spawnSync(process.execPath,args,{
         cwd:root,env:{...process.env,PT_SIM:scenario,CODEX_HOME:root},windowsHide:true,timeout:60000
       });
       assert.ifError(child.error);
-      const closed=scenario==='exit'||scenario==='update';
+      const closed=['exit','update','resume','busy'].includes(scenario);
       assert.equal(child.status,closed?0:2,child.stderr.toString());
       const report=JSON.parse(await readFile(join(state,'status.json'),'utf8'));
       assert.equal(report.adapter,VERSION);
       assert.equal(report.phase,closed?'stopped':'stopped-with-error');
       assert.equal(report.connected,false);
-      assert.equal((await readdir(src)).includes('dialog'),scenario==='update');
+      assert.equal((await readdir(state)).includes('dialog'),scenario==='update');
       assert.equal((await readdir(state)).includes('active.lock'),false);
       const policy=await readPrivacy(state);
       if(['plain','retry','frame'].includes(scenario))assert.deepEqual(policy,undecided);
       if(scenario==='exit')await savePrivacy(state,{...undecided,reviewed:true},policy);
-      const calls=(await readFile(join(src,'calls'),'utf8')).trim().split(/\s+/);
+      const calls=(await readFile(join(state,'calls'),'utf8')).trim().split(/\s+/);
+      if (scenario==='resume' || scenario==='busy') {
+        const restored=scenario==='resume';
+        assert.deepEqual(calls,['preflight','activate','check','check','alive','host','resume',...(restored?['check','check']:[])]);
+        assert.equal(report.updateReconnect,restored?true:undefined);
+        assert.equal(report.build,restored?'30.1.2.4':'30.1.2.3');
+        assert.equal(report.ownerVerified,true);
+        assert.doesNotMatch(JSON.stringify(report),/12345|startedAt|codex-update-attempt/);
+        if (!restored) {
+          assert.equal((await readFile(join(root,'boot.pid'),'utf8')).trim(),'123');
+          await rm(join(root,'boot.pid'));
+        }
+        continue;
+      }
       if (closed) {
         assert.equal(report.stopReason,'DESKTOP_EXITED');
         assert.deepEqual(calls,['preflight','activate','check','check','alive','host']);
-        if(scenario==='update')assert.equal((await readFile(join(src,'dialog'),'utf8')).trim(),'DESKTOP_UPDATED');
+        if(scenario==='update')assert.equal((await readFile(join(state,'dialog'),'utf8')).trim(),'DESKTOP_UPDATED');
       } else if (scenario==='retry') {
         assert.equal(report.error,'UNSUPPORTED_HOST');
         assert.equal(report.fallback,undefined);
@@ -225,6 +252,6 @@ test('silent cold start from a zone-marked archive only notifies for updates and
     });
     assert.ifError(blocked.error);
     assert.equal(blocked.status,2,blocked.stderr.toString());
-    assert.equal((await readFile(join(src,'dialog'),'utf8')).trim(),'SAFE_MODE');
+    assert.equal((await readFile(join(state,'dialog'),'utf8')).trim(),'SAFE_MODE');
     assert.equal(await readFile(notice+':Zone.Identifier','utf8'),zone);
   });

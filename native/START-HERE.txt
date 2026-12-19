@@ -24,7 +24,8 @@ DexGraft   /   Windows x64   /   v1.3.1   /   正式版 Stable release
 便携版须完整解压到独立、可写目录。请勿合并目录或在压缩包内运行。
 等现有任务结束，完全退出客户端及托盘后再打开 Launcher.exe。
 普通客户端已运行时，增强启动不会自动接管或强制结束任务。
-Codex 更新后可能以普通模式重启。若增强入口消失，打开 Codex Powertools 或 Launcher.exe。
+更新后，若新版 Codex 携带更新标记并沿用原来的本机调试端口，DexGraft 会短暂等待，核验后自动重连。
+若以普通模式重启、等待超时或无法核验，请打开 Codex Powertools 或 Launcher.exe。
 等任务完成，从托盘完全退出 Codex，再点「重试」。取消后不会自动重启。
 维护中心若显示「更新后未连接」，也可在完全退出 Codex 后直接点「恢复增强」。
 新安装根据系统语言显示中文或英文。原生窗口可按 Ctrl+L 临时切换语言，Esc 关闭。
@@ -126,7 +127,9 @@ Extract the entire portable ZIP to a separate writable folder. Do not merge
 installations or launch from inside the ZIP. Let tasks finish, fully quit the
 app and its tray icon, then run Launcher.exe. Enhanced startup leaves an
 existing normal session and its tasks running.
-Codex may reopen without enhancements after an update. Open Codex Powertools
+After an update, DexGraft briefly checks whether Codex kept its update marker
+and original loopback debugging port. It reconnects after verifying the new
+process. For an ordinary restart, timeout or failed check, open Codex Powertools
 or Launcher.exe. Finish tasks, quit Codex from the tray and choose Retry.
 Cancel leaves no pending restart. If Maintenance detects the update restart,
 you can also quit Codex completely and choose Reconnect there.
