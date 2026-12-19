@@ -39,7 +39,8 @@ test('chat limits require a fresh user gesture and stay outside preference and r
   await step(3,{}, {overviewHidden:true});
   assert.equal(calls.length,0);
   await step(4);
-  assert.deepEqual(replies.at(-1),[1,4,{context:300000,agents:8,overridden:false}]);
+  assert.deepEqual(replies.at(-1),[1,4,{context:300000,agents:8,overridden:false,disabled:false,
+    resolvedContext:null,resolvedAgents:null}]);
   await step(5,edit);
   await step(5,edit);
   await step(6,edit);
@@ -53,6 +54,40 @@ test('chat limits require a fresh user gesture and stay outside preference and r
   controller.abort();
   await step(10,{},{generation:2});
   assert.equal(calls.length,3);
+});
+test('a lost settings receipt retries only its verified projection and never repeats a write',async()=>{
+  const controller=new AbortController();
+  let writes=0,attempts=0,visible=true;
+  const widget=new IsolatedWidget({open:true});
+  widget.generation=1;
+  widget.evaluate=async expression=>{
+    if(expression.includes('chatLimitsActive'))return visible;
+    assert.doesNotMatch(expression,/PRIVATE|version/);
+    if(expression.includes('chatLimitsReport?.(1,2,')){
+      assert.match(expression,/"resolvedContext":120000,"resolvedAgents":null/);
+      if(++attempts===1) throw Error('CDP_COMMAND');
+    }
+    return true;
+  };
+  const service=new ChatLimitSettings({signal:controller.signal,permit:async()=>true,run:async({change})=>{
+    if(change)writes++;
+    return {version:'PRIVATE',context:100000,agents:change?.agents??2,resolvedContext:120000,resolvedAgents:'PRIVATE'};
+  }});
+  const step=limits=>service.step(widget,{generation:1,mounted:true,panelOpen:true,limits});
+  await step({action:'read',ticket:1});
+  const edit={action:'save',ticket:2,context:100000,agents:8};
+  await step(edit);
+  for(let i=0;i<12;i++)await step(edit);
+  assert.equal(writes,1);
+  assert.equal(attempts,2);
+  widget.evaluate=async expression=>{
+    if(expression.includes('chatLimitsActive'))return visible;
+    attempts++;visible=false;throw Error('CDP_COMMAND');
+  };
+  await step({...edit,ticket:3,agents:7});
+  assert.equal(writes,2);
+  assert.equal(attempts,3);
+  controller.abort();
 });
 const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json'];
 const thinkingFile='thinking-options.json';

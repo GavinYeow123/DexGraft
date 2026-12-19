@@ -179,12 +179,13 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.pt-remove'),/确认移除/);
   assert(!(await status()).action);
   await click('.pt-reset-all');
-  assert.match(await text('.pt-reset-all'),/确认恢复/);
+  assert.equal(await text('.pt-reset-all'),'确认重置 DexGraft 偏好');
   assert.equal(await text('.pt-remove'),'移除组件');
   assert.equal((await status()).dirty,initial.dirty);
   await module('display');
   await module('config');
-  assert.equal(await text('.pt-reset-all'),'恢复全部默认值');
+  assert.equal(await text('.pt-reset-all'),'重置 DexGraft 偏好');
+  assert.match(await text('.pt-restore .hint'),/保留隐私、更新和 Codex 对话设置/);
   ok('removal and full reset require a second click and cancelling does not change settings');
   await click('.export');
   const box=q('.transfer textarea');
@@ -196,7 +197,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const before=await status();
   for (const bad of ['{"version":1,"settings":{"localStats":true,"localStats":false}}','{"version":1,"settings":{},"speedOptions":{"speedMode":"request"}}','{','{"version":2,"settings":{}}','{"version":1,"settings":{"speed":"yes"}}',
     '{"version":1,"settings":{},"extras":{"enabled":true}}','{"version":1,"settings":{"__proto__":true}}','{"version":1,"settings":{"ringSize":"21"}}',
-    '{"version":1,"settings":{"quotaIcon":1}}','{"version":1,"settings":{"tasks":"yes"}}','{"version":1,"settings":{"sidebarState":"no"}}',
+    '{"version":1,"settings":{"quotaIcon":false}}','{"version":1,"settings":{},"extras":{"quotaIcon":true}}',
+    '{"version":1,"settings":{"tasks":false,"sidebarState":true}}','{"version":1,"settings":{"quotaIcon":1}}','{"version":1,"settings":{"tasks":"yes"}}','{"version":1,"settings":{"sidebarState":"no"}}',
     '{"version":1,"settings":{"currency":"EUR"}}','{"version":1,"settings":{"priceUpdates":"false"}}']) {
     await paste(bad);
     await click('.import');
@@ -209,7 +211,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.import');
   assert.deepEqual((await status()).settings,before.settings);
   assert.match(await text('.transfer .hint'),/将更改/);
-  assert.match(await text('.transfer .hint'),/最近请求模式将改为本轮动态均速/);
+  assert.match(await text('.transfer .hint'),/最近请求模式将改为动态估速/);
+  assert.match(await text('.transfer .hint'),/缺少的 [1-9]\d* 项将按默认规则重置/);
   await click('.import');
   const migrated=(await status()).settings;
   assert(!Object.hasOwn(migrated,'quotaIcon') && migrated.quota && !migrated.speed && !('sidebarMeter' in migrated));

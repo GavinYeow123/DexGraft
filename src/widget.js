@@ -285,7 +285,8 @@ const restore=element(settings,'div','pt-restore');
 const resetSelect=element(restore,'select','pt-reset-select');
 resetSelect.setAttribute('aria-label',tr('选择要恢复的模块'));
 const resetModule=element(restore,'button','module-reset',tr('恢复所选模块'));
-const reset=element(restore,'button','pt-reset-all',tr('恢复全部默认值'));
+const reset=element(restore,'button','pt-reset-all',tr('重置 DexGraft 偏好'));
+element(restore,'p','hint',tr('重置仅影响 DexGraft 普通偏好，保留隐私、更新和 Codex 对话设置。'));
 const transfer=element(settings,'div','transfer');
 restore.hidden=transfer.hidden=true;
 const jsonBox=element(transfer,'textarea');
@@ -329,7 +330,7 @@ exportButton.onclick=e=>{
 importButton.onclick=e=>{
 	if (!e.isTrusted || !modern || options.blocked || typeof parseImport!=='function') return;
 	try {
-		const {next,migrated}=parseImport(jsonBox.value);
+		const {next,migrated,resetCount}=parseImport(jsonBox.value);
 		if (pendingImport===JSON.stringify(next)) {
 			prefs=next;
 			changed();
@@ -340,7 +341,8 @@ importButton.onclick=e=>{
 		pendingImport=JSON.stringify(next);
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
 		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段')})[k] || k;
-		preview.textContent=(migrated?tr('最近请求模式将改为本轮动态均速。'):'')+(changes.length?tr('将更改 ')+changes.length+tr(' 项（缺项恢复默认）· ')+changes.map(k=>
+		preview.textContent=(migrated?tr('最近请求模式将改为动态估速。'):'')+(resetCount?tr`缺少的 ${resetCount} 项将按默认规则重置。`:'')+
+			(changes.length?tr('将更改 ')+changes.length+tr(' 项 · ')+changes.map(k=>
 			label(k)+' → '+(k==='thinkingCustom'?tr('自定义词库'):next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
 		importButton.textContent=tr('确认导入');
 	} catch {
@@ -888,7 +890,7 @@ function confirmAction(button,label,run) {
 		button.scrollIntoView({block:'nearest'});
 	};
 }
-confirmAction(reset,tr('确认恢复全部默认值'),()=>{prefs=defaultsForReset();changed();});
+confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();changed();});
 confirmAction(remove,tr('确认移除本次增强'),()=>requestRemoval('remove'));
 confirmAction(safeButton,tr('确认移除并启用安全模式'),()=>requestRemoval('safe'));
 refresh.onclick=e=>{if (e.isTrusted) command='reload';};

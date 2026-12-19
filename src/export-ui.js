@@ -324,12 +324,13 @@ function parseImport(text) {
 	if (Object.hasOwn(data,'modelCacheOptions') && (!canAnalyze || !object(data.modelCacheOptions) ||
 			Object.keys(data.modelCacheOptions).some(k=>k!=='modelCache'||Object.hasOwn(data.settings,k)))) throw Error();
 	const fields={...data.settings,...data.extras,...data.speedOptions,...data.compactionOptions,...data.modelCacheOptions};
-	if (!Object.keys(fields).length) throw Error();
+	let applied=0;
 	for (const [k,v] of Object.entries(fields)) {
 		if (retired.includes(k) || k==='sidebarMeter' || k==='sidebarState') {
 			if (typeof v!=='boolean') throw Error();
 			continue;
 		}
+		applied++;
 		if (k==='speedMode' && v==='request' && extra && Object.hasOwn(data.settings,k)) {
 			next.speedMode='dynamic';
 			continue;
@@ -338,6 +339,7 @@ function parseImport(text) {
 			options.choices[k]?options.choices[k].includes(v):typeof v==='boolean')) throw Error();
 		next[k]=v;
 	}
+	if (!applied) throw Error();
 	if (canAnalyze && ['context','usage','quota'].every(k=>fields[k]===false)) {
 		if (!Object.hasOwn(fields,'speed')) next.speed=false;
 		if (!next.speed && !Object.hasOwn(fields,'compaction')) next.compaction=false;
@@ -346,5 +348,7 @@ function parseImport(text) {
 	if (extra && Object.hasOwn(data.speedOptions||{},'speedMode') && !['dynamic','last'].includes(data.speedOptions.speedMode)) throw Error();
 	if (extra && !Object.hasOwn(fields,'localStats') && !['context','usage','quota','speed','compaction','modelCache'].some(k=>next[k])) next.localStats=false;
 	if (!next.sidebarModel) next.sidebar=false;
-	return {next,migrated:data.settings.speedMode==='request'};
+	const resetCount=Object.keys(next).filter(k=>!Object.hasOwn(fields,k) && next[k]!==prefs[k] &&
+		!retired.includes(k) && k!=='sidebarMeter' && k!=='sidebarState').length;
+	return {next,resetCount,migrated:data.settings.speedMode==='request'};
 }
