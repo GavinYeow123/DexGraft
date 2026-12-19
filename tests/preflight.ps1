@@ -65,18 +65,44 @@ function Get-CimInstance {
                 CommandLine = $line
                 ProcessId = 1234 + $index
                 ParentProcessId = 100
+                SessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId + $otherSession
+                CreationDate = [DateTimeOffset]::FromUnixTimeMilliseconds(1700000000000).UtcDateTime
             }
             $index++
         }
     }
 }
 
+function Invoke-CimMethod {
+    param($InputObject,$MethodName)
+    if ($MethodName -ne 'GetOwnerSid' -or $InputObject.ProcessId -lt 1234) {throw 'WRONG_QUERY'}
+    $sid=if ($otherUser) {'S-1-0-0'} else {[Security.Principal.WindowsIdentity]::GetCurrent().User.Value}
+    return @{ReturnValue=0;Sid=$sid}
+}
+function Get-NetTCPConnection {
+    param($State)
+    if ($State -ne 'Listen') {throw 'WRONG_QUERY'}
+    [pscustomobject]@{OwningProcess=$listener;LocalAddress=$binding;LocalPort=45123}
+}
 function Invoke-FixturePreflight {
     param($packageVersion, $fileVersion, [bool]$running = $false,
         $architecture='X64', $status='Ok', $signature='Store', [switch]$previous,
         $fixtureFamily='OpenAI.Codex_2p2nqsd0c76g0',$relativePath='app/ChatGPT.exe',
         $entryPoint='Windows.FullTrustApplication',[switch]$devMode,$children=@(),
-        [switch]$hostProbe,$lines=@('ChatGPT.exe'))
+        [switch]$hostProbe,$lines=@('ChatGPT.exe'),[switch]$resume,[long]$startedAt=0,
+        [int]$otherSession=0,[switch]$otherUser,[int]$listener=1234,$binding='127.0.0.1')
+    if ($resume) {
+        $mode=if ($startedAt) {'check'} else {'resume'}
+        $result=& $entry -Mode $mode -Port 45123 -OwnerId 1234 -StartedAt $startedAt | ConvertFrom-Json
+        if ($LASTEXITCODE -eq 2 -and $result.error) { return $result.error }
+        if ($LASTEXITCODE -ne 0) {throw 'RESUME_ERROR'}
+        if ($startedAt) {return $result.verified}
+        if (($result.PSObject.Properties.Name | Sort-Object) -join ',' -cne 'fileVersion,owner,startedAt,version' -or
+            $result.owner -ne 1234 -or $result.startedAt -ne 1700000000000 -or $result.version -ne $packageVersion) {
+            throw 'BAD_RESUME_RESULT'
+        }
+        return 'CANDIDATE'
+    }
     $mode=if ($hostProbe) {'host'} elseif ($children.Count) {'quotaCli'} else {'preflight'}
     $result = & $entry -Mode $mode | ConvertFrom-Json
     if ($LASTEXITCODE -eq 0 -and $hostProbe) {
@@ -99,12 +125,14 @@ function Invoke-FixturePreflight {
 $knownPackage = '26.1209.2770.0'
 $knownFile = '159.0.8154.59'
 $update='"C:\Program Files\Fixture\ChatGPT.exe" --codex-update-attempt=fixture-opaque'
+$enhanced='"C:\Program Files\Fixture\ChatGPT.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=45123'
+$handoff=$enhanced+' --codex-update-attempt=11111111-2222-4333-8444-555555555555'
 function Invoke-FixtureHost {
     param($commands,[string]$signatureKind='Store',[string]$arch='X64')
     Invoke-FixturePreflight '26.1209.5187.0' $knownFile $true -hostProbe -lines $commands -signature $signatureKind -architecture $arch
 }
 # GitHub's Windows VMs run elevated. Exercise the real refusal first. The
-# remaining cases need a synthetic standard-user identity for preflight only.
+# remaining cases need a synthetic standard-user identity for the read-only checks.
 $fixturePath = $null
 $simulation = $null
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -115,7 +143,7 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     $source = [IO.File]::ReadAllText($entry)
     $role = '([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
     if ([regex]::Matches($source,[regex]::Escape($role)).Count -ne 1) { throw 'UNEXPECTED_ROLE_CHECK' }
-    $simulation = $source.Replace($role,'$Mode -ne ''preflight'' -or $fixtureFamily -ne $family')
+    $simulation = $source.Replace($role,'$Mode -notin ''preflight'',''resume'' -or $fixtureFamily -ne $family')
     $path = Join-Path ([IO.Path]::GetTempPath()) ('dexgraft-fixture-'+[guid]::NewGuid().ToString('N')+'.ps1')
 }
 try {
@@ -169,6 +197,24 @@ try {
         address = Invoke-FixtureHost ($update+' --remote-debugging-address')
         pipe = Invoke-FixtureHost ($update+' "--remote-debugging-pipe"')
         futureFlag = Invoke-FixtureHost ($update+' --remote-debugging-unknown=true')
+    }
+    resume = [ordered]@{
+        inherited = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines @($handoff,'ChatGPT.exe --type=renderer')
+        quoted = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($handoff -replace '(--\S+)','"$1"') -startedAt 1700000000000
+        missing = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $enhanced
+        malformed = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($enhanced+' --codex-update-attempt=fixture')
+        moved = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($handoff.Replace('45123','45124'))
+        duplicate = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($handoff+' --remote-debugging-port=45123')
+        pipe = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($handoff+' --remote-debugging-pipe')
+        exposed = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines ($handoff.Replace('127.0.0.1','0.0.0.0'))
+        multiple = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines @($handoff,$handoff)
+        session = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -otherSession 1
+        user = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -otherUser
+        untrusted = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -signature 'Developer'
+        verified = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -startedAt 1700000000000
+        reused = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -startedAt 1700000000001
+        wrongOwner = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -startedAt 1700000000000 -listener 1235
+        wrongBind = Invoke-FixturePreflight $knownPackage $knownFile $true -resume -lines $handoff -startedAt 1700000000000 -binding '0.0.0.0'
     }
     restored = Invoke-FixturePreflight $knownPackage $knownFile
 } | ConvertTo-Json -Compress

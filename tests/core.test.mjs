@@ -263,6 +263,12 @@ test('Windows preflight checks identity, capabilities and CLI provenance indepen
         embedded:false,positional:false,unknown:false,unsupported:false,multiple:false,none:false,
         childOnly:false,debug:false,malformed:false,overflow:false,address:false,pipe:false,futureFlag:false
       },
+      resume:{
+        inherited:'CANDIDATE',quoted:true,missing:'ARGUMENTS_MISSING',malformed:'ARGUMENTS_MISSING',moved:'ARGUMENTS_MISSING',
+        duplicate:'ARGUMENTS_MISSING',pipe:'ARGUMENTS_MISSING',exposed:'ARGUMENTS_MISSING',multiple:'OWNER_MISMATCH',
+        session:'OWNER_MISMATCH',user:'OWNER_MISMATCH',untrusted:'PACKAGE_UNTRUSTED',verified:true,
+        reused:'OWNER_MISMATCH',wrongOwner:'BIND_MISMATCH',wrongBind:'BIND_MISMATCH'
+      },
       restored:'READY'
     });
   });

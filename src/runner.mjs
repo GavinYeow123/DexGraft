@@ -121,7 +121,8 @@ async function telemetry(id) {
 }
 
 async function checkOwner(start) {
-  const ok=await windows('check',['-OwnerId',start.owner,'-Port',start.port]);
+  const ok=await windows('check',['-OwnerId',start.owner,'-Port',start.port,
+    ...(start.startedAt?['-StartedAt',start.startedAt]:[])]);
   if (ok.verified!==true) throw Error('UNVERIFIED');
 }
 async function attach(start,report) {
@@ -138,6 +139,7 @@ async function attach(start,report) {
       return await connect(url);
     } catch (e) {
       last=reason(e);
+      if (start.startedAt && last==='OWNER_MISMATCH') throw e;
       if (!['OWNER_MISMATCH','NO_LISTENER','HTTP','NO_APP_PAGE','CONNECT'].includes(last)) throw e;
       await delay(850);
     }
@@ -918,18 +920,49 @@ export async function launchDesktop(report,silent,probe=windows,persist=save,can
   report.fileVersion=session.fileVersion;
   return session;
 }
-// A Store update can replace a verified enhanced desktop with a plain one.
-// One read-only probe after releasing the lease. Late restarts are handled
-// by Launcher and Maintenance. No listener discovery or background relaunch.
-export async function notifyUpdateRestart(report,probe,notify,cancelled) {
-  const version=v=>typeof v==='string'&&/^\d{1,5}(?:\.\d{1,5}){3}$/.test(v);
-  if (report.stopReason!=='DESKTOP_EXITED'||!report.ownerVerified||!version(report.build)||cancelled())return;
-  try {
-    const next=await probe('host');
-    if (next.trusted===true && next.capable===true && next.running===true && next.mainCount===1 &&
-        next.updateRestart===true && version(next.version) && next.version!==report.build && !cancelled())
-      await notify();
-  } catch { /* Exit stays quiet when a package or notification is unavailable. */ }
+// The updater can relaunch with the original flags or let Windows restart
+// without them. Never launch or discover a port. Give package registration
+// two short retries on an ordinary exit, then wait only for a newer build.
+function desktopVersion(value) {
+  if (typeof value!=='string' || !/^\d{1,5}(?:\.\d{1,5}){3}$/.test(value)) return;
+  const parts=value.split('.').map(Number);
+  if (parts.every(n=>n<=65535)) return parts.reduce((v,n)=>65536n*v+BigInt(n),0n);
+}
+export async function followUpdateRestart({report,session,disconnectedAt},probe,notify,cancelled,wait=delay) {
+  const prior=desktopVersion(report.build);
+  if (report.stopReason!=='DESKTOP_EXITED' || report.ownerVerified!==true || prior===undefined ||
+      !Number.isInteger(session?.owner) || session.owner<=0 || !Number.isInteger(session.port) ||
+      session.port<1024 || session.port>65535 || !Number.isSafeInteger(disconnectedAt)) return;
+  const expired=()=>cancelled() || Date.now()-disconnectedAt>30000;
+  for (const ms of [0,850,1800,2500,3500,4500,5500]) {
+    if (expired()) return;
+    if (ms) {
+      await wait(ms);
+      if (expired()) return;
+    }
+    let next;
+    try {next=await probe('host');}
+    catch (e) {
+      if (ms<=1800 && ['PACKAGE_COUNT','DESKTOP_RUNNING'].includes(reason(e))) continue;
+      return;
+    }
+    const version=desktopVersion(next?.version);
+    if (expired() || next?.trusted!==true || next.capable!==true || version===undefined || version<prior) return;
+    if (next.running===false && next.mainCount===0 && (version>prior || ms<1800)) continue;
+    if (version===prior || next.running!==true || next.mainCount!==1) return;
+    try {
+      if (next.updateRestart===true) {await notify();return;}
+      if (next.updateRestart!==false) return;
+      const candidate=await probe('resume',['-Port',session.port]);
+      if (!expired() && candidate.version===next.version && Number.isInteger(candidate.owner) &&
+          candidate.owner>0 && candidate.owner!==session.owner && Number.isSafeInteger(candidate.startedAt) &&
+          candidate.startedAt>=disconnectedAt-5000 && candidate.startedAt<=Date.now()+1000) {
+        return {owner:candidate.owner,startedAt:candidate.startedAt,port:session.port,
+          version:next.version,fileVersion:candidate.fileVersion};
+      }
+    } catch { /* No launch fallback for missing flags or an unverifiable owner. */ }
+    return;
+  }
 }
 // The outer process retains its original socket, signal handlers and active
 // lease. Each version owns its own reader, renderer and document reload code.
@@ -947,8 +980,29 @@ export const liveAdapter={
     return {...await readSettings(runtime),privacy:reloadedPrivacy(prior.privacy,await readPrivacy(runtime)),build:prior.build};
   }
 };
+const busyRestart=()=>stopRequested() || existsSync(lock) ||
+  ['boot.pid','uninstall.pending','online/switch.json','backups/links/commit.lock']
+    .some(file=>existsSync(join(dirname(runtime),file)));
+
 async function start(method,silent,retry) {
-  await initRuntime();
+  let resumed;
+  for (;;) {
+    const ended=await runDesktop(method,silent,retry,resumed);
+    if (!ended || !silent || dirname(runtime)===root) return;
+    const cancelled=()=>busyRestart() || existsSync(join(dirname(runtime),'lifecycle.lock'));
+    const session=await followUpdateRestart(ended,windows,()=>run(shell,[
+      '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(root,'src','silent.ps1'),
+      '-Reason','DESKTOP_UPDATED'
+    ],{windowsHide:true,timeout:25000}),cancelled);
+    if (!session || cancelled() || ended.report.adapter!==VERSION) return;
+    resumed={session,privacy:ended.privacy};
+  }
+}
+
+async function runDesktop(method,silent,retry,resumed) {
+  if (resumed) {
+    if (busyRestart()) return;
+  } else await initRuntime();
   if (stopRequested()) throw Error('SAFE_MODE');
   const report={phase:'preflight',adapter:VERSION,adapterPid:process.pid,overviewRanges:true,method,ownerVerified:false,connected:false,composerSeen:false,
     requestOutputSeen:false,modelSpeedSeen:false,localStatsSeen:false,
@@ -957,8 +1011,28 @@ async function start(method,silent,retry) {
     switches:0,reloads:0,removed:false};
   const {createLease,releaseLease}=await import('./version-store.mjs');
   let mine;
-  try {mine=await createLease(lock);}
-  catch {throw Error('ALREADY_ACTIVE_OR_STALE_LOCK');}
+  if (resumed) {
+    // The old lease was released before waiting. A cold start, maintenance
+    // or adapter switch wins. Do not reclaim a stale lock on this path.
+    const home=dirname(runtime);
+    const {locked,readState,verified,checkLease}=await import('./version-store.mjs');
+    try {
+      await locked(home,async lifecycle=>{
+        if (busyRestart()) return;
+        const state=await readState(home);
+        if (state.active!==VERSION || state.trial || state.testing || await verified(home,state,VERSION)!==root) return;
+        checkLease(lifecycle.file,lifecycle);
+        if (!busyRestart()) mine=await createLease(lock);
+      });
+    } catch {
+      if (mine) await releaseLease(mine);
+      return;
+    }
+    if (!mine) return;
+  } else {
+    try {mine=await createLease(lock);}
+    catch {throw Error('ALREADY_ACTIVE_OR_STALE_LOCK');}
+  }
   let connection,widget,session;
   try {
     await consume(reload);
@@ -970,7 +1044,11 @@ async function start(method,silent,retry) {
     if (config.blocked) report.settings='blocked';
     // Explicit recovery never falls back to an ordinary launch if the
     // package changes between the controller check and adapter preflight.
-    session=await launchDesktop(report,silent&&!retry);
+    if (resumed) {
+      session=resumed.session;
+      Object.assign(report,{build:session.version,fileVersion:session.fileVersion,
+        debugMayRemain:true,updateReconnect:true});
+    } else session=await launchDesktop(report,silent&&!retry);
     report.phase='waiting'; await save(report);
     connection=await attach(session,report);
     report.phase='attaching';
@@ -981,7 +1059,8 @@ async function start(method,silent,retry) {
     if (!stopRequested()) {
       // Do not change settings on failed activation, an unverified frame or
       // a reload. Only a verified desktop can enter the first-run path.
-      widget.config.privacy=config.blocked ? await readPrivacy(runtime) : await initializePrivacy(runtime);
+      widget.config.privacy=resumed ? reloadedPrivacy(resumed.privacy,await readPrivacy(runtime)) :
+        config.blocked ? await readPrivacy(runtime) : await initializePrivacy(runtime);
       if (stopRequested()) return;
       await widget.mount(initialAssets);
       initialAssets=null;
@@ -991,7 +1070,7 @@ async function start(method,silent,retry) {
           ()=>adapter.watch(widget,report),
           ()=>adapter.verifyReload(session,connection),
           async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
-        if (!candidate || stopRequested()) break;
+        if (!candidate || stopRequested()) return;
         const {applyLive}=await import('./live-update.mjs');
         const next=await applyLive({adapter,widget,candidate,mine,stopped:stopRequested,
           verify:()=>adapter.verifyReload(session,connection)});
@@ -1002,13 +1081,19 @@ async function start(method,silent,retry) {
           delete report.deferred;
         } else report.deferred=true;
       }
+      if (!stopRequested() && !connection.open) throw Error('DISCONNECTED');
     }
   } catch (e) {
-    if (await desktopExited(e,report,session?.owner)) {
+    const disconnectedAt=Date.now();
+    // A registration change can invalidate a reload check at the same time
+    // the socket closes. Still require the original process to have exited.
+    const lost=connection?.open===false &&
+      ['DESKTOP_RUNNING','OWNER_MISMATCH','NO_LISTENER','WIDGET_GONE'].includes(reason(e));
+    if (await desktopExited(lost?Error('DISCONNECTED'):e,report,session?.owner)) {
       report.connected=false;
       report.debugMayRemain=false;
       report.stopReason='DESKTOP_EXITED';
-      return;
+      return {report,session,disconnectedAt,privacy:widget.config.privacy};
     }
     report.failedAt=report.phase;
     report.error=reason(e);
@@ -1022,14 +1107,6 @@ async function start(method,silent,retry) {
     report.phase=report.error?'stopped-with-error':'stopped';
     try { await save(report); } finally { await releaseLease(mine); }
     out(report);
-    if (silent && dirname(runtime)!==root && report.stopReason==='DESKTOP_EXITED') {
-      const cancelled=()=>stopRequested()||existsSync(lock)||existsSync(join(dirname(runtime),'boot.pid'))||
-        existsSync(join(dirname(runtime),'uninstall.pending'))||existsSync(join(dirname(runtime),'lifecycle.lock'));
-      await notifyUpdateRestart(report,windows,()=>run(shell,[
-        '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(root,'src','silent.ps1'),
-        '-Reason','DESKTOP_UPDATED'
-      ],{windowsHide:true,timeout:25000}),cancelled);
-    }
   }
 }
 async function control(mode) {

@@ -1,9 +1,10 @@
 # Windows PowerShell 5.1. Only project-local test links are managed. No process shutdown.
 param(
-    [ValidateSet('inspect','preflight','activate','alias','check','com','ui','shortcut','link','unlink','alive','plain','quotaCli','host','normal')]
+    [ValidateSet('inspect','preflight','activate','alias','check','com','ui','shortcut','link','unlink','alive','plain','quotaCli','host','normal','resume')]
     [string] $Mode='inspect',
     [int] $OwnerId=0,
     [int] $Port=0,
+    [long] $StartedAt=0,
     [string] $Scratch=''
 )
 $ErrorActionPreference='Stop'
@@ -209,6 +210,26 @@ function Test-UpdateRestart([string]$line) {
     }
     return $found
 }
+# Stronger than the ordinary restart hint. Only the updater UUID and the
+# exact two original switches may follow the executable, in any order.
+function Get-RestartIdentity($row) {
+    $pattern='^(?:"[^"]+"|[^"\s]+)(?:[ \t]+(?<flag>"[^"\s]+"|[^"\s]+)){3}[ \t]*$'
+    $line=[regex]::Match($row.CommandLine,$pattern)
+    if ($Port -lt 1024 -or $Port -gt 65535 -or !$line.Success) { throw 'ARGUMENTS_MISSING' }
+    $flags=@($line.Groups['flag'].Captures | ForEach-Object { $_.Value.Trim('"') })
+    if ($flags -cnotcontains '--remote-debugging-address=127.0.0.1' -or
+        $flags -cnotcontains "--remote-debugging-port=$Port" -or
+        !($flags -cmatch '^--codex-update-attempt=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$')) {
+        throw 'ARGUMENTS_MISSING'
+    }
+    if ($row.CreationDate -isnot [DateTime] -or
+        $row.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) { throw 'OWNER_MISMATCH' }
+    $owner=Invoke-CimMethod -InputObject $row -MethodName GetOwnerSid
+    if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+        throw 'OWNER_MISMATCH'
+    }
+    return ([DateTimeOffset]$row.CreationDate).ToUnixTimeMilliseconds()
+}
 function Get-DesktopProcess {
     $rows=@(Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe' or Name='Codex.exe'")
     foreach($row in $rows) {
@@ -231,6 +252,12 @@ function Get-DesktopProcess {
             port=$debugPort; loopback=($row.CommandLine -match '(?:^|\s)--remote-debugging-address=127\.0\.0\.1(?:\s|$)')
         }
         if ($Mode -eq 'host' -and $role -eq 'main') { $facts.updateRestart=Test-UpdateRestart $row.CommandLine }
+        if ($role -eq 'main' -and ($Mode -eq 'resume' -or ($Mode -eq 'check' -and $StartedAt -gt 0))) {
+            $facts.startedAt=Get-RestartIdentity $row
+            # Exact switch values were checked above, even if individually quoted.
+            $facts.port=$Port
+            $facts.loopback=$true
+        }
         [pscustomobject]$facts
     }
 }
@@ -386,9 +413,18 @@ try {
     }
     if (!$info.capabilities.activate) { throw 'UNSUPPORTED_HOST' }
     if ($Mode -eq 'quotaCli') { Get-QuotaCli; exit 0 }
+    if ($Mode -eq 'resume') {
+        Assert-StandardUser
+        if ($main.Count -ne 1 -or $main[0].id -le 0 -or $main[0].startedAt -le 0) {throw 'OWNER_MISMATCH'}
+        # This is a candidate only. The listener and this process identity
+        # must agree again on both sides of target selection.
+        Write-Result @{owner=$main[0].id; startedAt=$main[0].startedAt; version=$info.version; fileVersion=$info.fileVersion}
+        exit 0
+    }
     if ($Mode -eq 'check') {
         if ($OwnerId -le 0 -or $Port -lt 1024 -or $Port -gt 65535 -or $main.Count -ne 1 -or
             $main[0].id -ne $OwnerId) {throw 'OWNER_MISMATCH'}
+        if ($StartedAt -gt 0 -and $main[0].startedAt -ne $StartedAt) {throw 'OWNER_MISMATCH'}
         if ($main[0].port -ne $Port -or !$main[0].loopback) {throw 'ARGUMENTS_MISSING'}
         $bound=@(Get-Listeners | Where-Object LocalPort -EQ $Port)
         if ($bound.Count -eq 0) {throw 'NO_LISTENER'}

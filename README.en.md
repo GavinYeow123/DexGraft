@@ -98,7 +98,9 @@ To return to one of those versions through v1.3.1 Setup, select its original por
 <details>
 <summary>When DexGraft disappears after a Codex update</summary>
 
-An automatic client restart can lose the enhanced launch arguments. Open **Codex Powertools** or the portable `Launcher.exe`. If prompted to retry, finish your work and fully quit the app and tray first. Maintenance also offers recovery after it detects a disconnected restart. Check the connection again and, if necessary, leave safe mode after quitting the client. DexGraft leaves active tasks running.
+Development builds check briefly after a connected Codex process exits. DexGraft verifies the new process and reconnects automatically if the updated client retains both the update marker and the original loopback debugging port. Manual recovery may be necessary if Windows reopens Codex in ordinary mode, the update takes too long, or verification fails.
+
+Open **Codex Powertools** or the portable `Launcher.exe`. If prompted to retry, finish your work and fully quit the app and tray first. Maintenance also offers recovery after it detects a disconnected restart. Check the connection again and, if necessary, leave safe mode after quitting the client. DexGraft leaves active tasks running.
 
 </details>
 
