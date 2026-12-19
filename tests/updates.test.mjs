@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,readFile,readdir,rename,rm,unlink,utimes,writeFile,symlink
 import {dirname,join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {inspectLease} from '../src/version-store.mjs';
-import {updateAction,compareVersions,parseVersion,recoverUpdateLease} from '../src/updates.mjs';
+import {updateAction,compareVersions,parseVersion,recoverUpdateLease,holdForLegacy} from '../src/updates.mjs';
 import {manifestName,signatureName,packageName,unpackEntries,digest} from '../src/update-package.mjs';
 import {route} from '../src/update-network.mjs';
 import {buildRelease} from '../scripts/sign-release.mjs';
@@ -187,6 +187,31 @@ test('later and ignore suppress prompts and auto downloads only for the target v
   assert.equal((await f.act('check')).notify,true);
 });
 
+test('full rollback to a legacy reader preserves explicit skips and cannot weaken policy validation',async t=>{
+  const f=await fixture(t);
+  await f.act('autoUpdate',true);
+  const old=version;
+  f.release.tag_name='v0.17.0';
+  const check=()=>f.act('check',undefined,{avoidDownload:true}); // Metadata only. The fixture signs only the original archive.
+  assert.equal((await check()).notify,true);
+  assert.equal((await f.act('ignore')).ignored,'0.17.0');
+  await holdForLegacy(f.home,old);
+  f.release.tag_name='v'+old;
+  f.time+=24*hours;
+  const info=await f.act('auto');
+  assert.equal(info.ignored,'0.17.0');
+  assert.equal(info.notify,false);
+  assert.equal(info.stage,undefined);
+  assert.equal(info.autoUpdate,true);
+  f.release.tag_name='v0.18.0';
+  assert.equal((await check()).notify,true);
+  const file=join(f.home,'updates.json');
+  await writeFile(file,'damaged');
+  await holdForLegacy(f.home,old);
+  assert.equal(await readFile(file,'utf8'),'damaged');
+  assert.equal((await f.act('auto')).error,'UPDATE_STATE');
+});
+
 test('full signed release exercises the same stage and progress path used by manual and automatic download',async t=>{
   const f=await fixture(t);
   const progress=[];
@@ -336,6 +361,28 @@ test('transient errors retry once, no direct fallback on failure, 30 minute fail
   assert.equal(r.latest,version);
 });
 
+test('a failed check keeps the time of the last success but cannot show the cached current badge',async t=>{
+  const f=await fixture(t),act=action=>f.act(action,undefined,{installed:version});
+  const good=await act('auto');
+  assert.equal(good.status,'current');
+  f.time+=24*hours;
+  f.handler=()=>new Response(null,{status:429});
+  assert.equal((await act('auto')).error,'UPDATE_HTTP_429');
+  const status=await act('status');
+  assert.equal(status.status,'stale');
+  assert.equal(status.checkedAt,good.checkedAt);
+  assert.equal(status.failedAt,new Date(f.time).toISOString());
+  assert.equal(status.retryAt,new Date(f.time+30*60_000).toISOString());
+  assert.equal(status.notify,false);
+  f.handler=null;
+  f.time+=30*60_000-1;
+  assert.equal((await act('auto')).status,'stale');
+  f.time++;
+  const recovered=await act('auto');
+  assert.equal(recovered.status,'current');
+  assert.equal(recovered.failedAt,'');
+  assert.equal(recovered.retryAt,'');
+});
 test('GitHub asset redirects are allowlisted, bytes and metadata bounded, no redirect from API',async t=>{
   const f=await fixture(t);
   f.handler=()=>Response.redirect('https://release-assets.githubusercontent.com/pkg',302);

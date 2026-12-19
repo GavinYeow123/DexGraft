@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,unlink,rmdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {ReleaseController,runtimeFor} from '../src/runner.mjs';
-import {IsolatedWidget} from '../src/bridge.mjs';
+import {IsolatedWidget,releaseNotes} from '../src/bridge.mjs';
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
 
 test('a mount pins the public product version separately from the adapter handshake',async()=>{
@@ -172,6 +172,54 @@ test('one opt-in runs immediately and only a new queue receipt arms a live hando
   assert(!updates.ready(closed));
   assert.equal(calls.filter(a=>a.action==='auto').length,1);
 });
+test('a trusted cancellation disarms a pending live handoff and cannot target a rollback or an older view',async()=>{
+  const version='1.99.1',adapter='0.99.1';
+  let queued=false,canCancel=true;
+  const {finish,updates,calls,reports}=make(({action})=>{
+    if(action==='install')queued=true;
+    if(action==='cancelInstall')queued=false;
+    return {autoCheck:false,pending:queued?version:'',downloaded:version,adapterInstalled:queued?adapter:VERSION,
+      hotCandidate:action==='install',cancellable:queued&&canCancel};
+  });
+  await finish();
+  await finish({action:'install',ticket:1});
+  const closed={...pulse,panelOpen:false};
+  assert(updates.ready(closed));
+  const old=updates.sent;
+  await finish({action:'cancelInstall',ticket:2});
+  assert.equal(calls.at(-1).expected,version);
+  assert(!updates.ready(closed));
+  assert.equal(reports.at(-1).pending,'');
+  await finish({action:'install',ticket:3});
+  await finish({action:'cancelInstall',ticket:4,basis:old});
+  assert.equal(reports.at(-1).error,'STATE_CHANGED');
+  assert(!updates.ready(closed),'explicit cancellation cannot run a stale handoff');
+  canCancel=false;
+  await finish({action:'status',ticket:5});
+  await finish({action:'cancelInstall',ticket:6});
+  assert.equal(reports.at(-1).error,'STATE_CHANGED');
+  assert.equal(calls.filter(x=>x.action==='cancelInstall').length,1);
+});
+
+test('failed automatic checks return at the retry deadline, not the next six-hour poll',async()=>{
+  const retryAt=new Date(15000+1800000).toISOString();
+  const {finish,calls}=make(({action})=>action==='auto'?{autoCheck:true,status:'error',error:'UPDATE_HTTP_429',retryAt}:undefined);
+  await finish();
+  await finish(null,15000);
+  await finish(null,15000+1800000-1);
+  assert.deepEqual(calls.map(v=>v.action),['status','auto']);
+  await finish(null,15000+1800000);
+  assert.deepEqual(calls.map(v=>v.action),['status','auto','auto']);
+});
+
+test('only language-specific plain-text notes survive in the panel',()=>{
+  const notes='## 中文\r\n[查看](https://example.org/a)\r\n## English\r\n[Read](https://example.org/b)\r\n- Fixed';
+  assert.equal(releaseNotes(notes,'zh-CN'),'## 中文\n查看');
+  assert.equal(releaseNotes(notes,'en'),'Read\n- Fixed');
+  assert.equal(releaseNotes('Short note https://example.org/','en'),'Short note');
+  assert.equal(releaseNotes('Incomplete [Notes](https://...','en'),'Incomplete Notes');
+});
+
 test('only the bounded public projection enters the isolated renderer',async()=>{
   const widget=new IsolatedWidget(null);
   let rendered;

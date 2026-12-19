@@ -219,7 +219,7 @@ async function switchUnderLease(home,src,controller,launcher,stateHash,host){
        if(await lstat(join(home,path)).catch(skipMissing))fail('MANAGER_BUSY');
    };
    try{
-     await applyFull(home,s,check);
+     await applyFull(home,s,check,undefined,undefined,lease);
    }catch(e){
      if(existsSync(join(home,'online','switch.json'))||!s.bundle||!e.invalidBundle)throw e;
      // Cancel only a proven bad download, after verifying the original tree.
@@ -278,11 +278,11 @@ export async function execute(home,cmd,args=[],injected={}){
    const [os,lnk]=await Promise.all([host('host').catch(e=>({error:reason(e)})),links('scan').catch(e=>({error:reason(e)}))]);
    return observe(home,rt,s,os,lnk,error);
  }
- if(['check','download','install','rollback','status'].includes(cmd)){
+ if(['check','download','install','rollback','cancelInstall','status'].includes(cmd)){
    const {desktopAction}=await runModule(src,'lifecycle.mjs');
    const view=await desktopAction({runtime:rt,action:cmd,value:cmd==='download'?safeVersion(args[0]):undefined,
       onProgress:cmd==='download'?injected.onProgress:undefined,
-      expected:['install','rollback'].includes(cmd)?safeVersion(args[0]):undefined});
+      expected:['install','rollback','cancelInstall'].includes(cmd)?safeVersion(args[0]):undefined});
    if(view.status==='error')fail(safeCode(view.error)||'UPDATE_FAILED');
    return view;
  }

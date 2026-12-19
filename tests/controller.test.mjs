@@ -179,6 +179,8 @@ test('controller only delegates explicit intents, drops untrusted version string
   assert.equal((await f.execute('download','../../tool')).value,'');
   assert.equal((await f.execute('install',next)).expected,next);
   assert.equal((await f.execute('rollback',VERSION)).expected,VERSION);
+  assert.equal((await f.execute('cancelInstall',next)).expected,next);
+  assert.equal((await f.execute('cancelInstall','../x')).expected,'');
   await assert.rejects(f.execute('check'),/UPDATE_NETWORK/);
   await assert.rejects(f.execute('run-script','malicious'),/UNKNOWN_COMMAND/);
   assert.deepEqual(f.attempts,[]);
@@ -680,7 +682,7 @@ test('an installer lease blocks all controller mutations, including independent 
   const f=await withLocks(t),dir=join(f.home,'lifecycle.lock'),file=join(dir,'switch-'+uuid);
   await mkdir(dir);
   await writeFile(file,gone);
-  for(const cmd of ['start','normal','repair','enable','safe','migrate','apply','restore','uninstall','check','download','install','rollback']){
+  for(const cmd of ['start','normal','repair','enable','safe','migrate','apply','restore','uninstall','check','download','install','rollback','cancelInstall']){
     await assert.rejects(f.execute(cmd),/SWITCH_RECOVERY/);
   }
   assert.deepEqual(f.probes,[]);

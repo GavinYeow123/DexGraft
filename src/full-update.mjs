@@ -178,7 +178,7 @@ export function needsSwitch(s){
 }
 // Caller holds the lifecycle and update leases. check() repeats the host,
 // active/boot ticket and uninstall probes immediately before the first rename.
-export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
+export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},lease){
  const revert=s.revert||s.testing==='started';
  if(!needsSwitch(s))fail('NO_TARGET');
  await check();
@@ -212,6 +212,7 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
    restore={id,version:current,hash:fingerprint(await inventory(home,false))};
    for(const name of ['bundle','revert','testing','restore'])delete next[name];
    next.pending=next.downloaded=next.trial='';
+   if(revert&&compareVersions(current,target)>0)next.held=current;
    if(s.testing==='started'){
      next.last='BOOT_REVERTED';
    }else{
@@ -223,6 +224,11 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{}){
    after=fingerprint(await inventory(stage));
    requireUpdate(fingerprint(await inventory(home,false))===restore.hash,'CHANGED');
    await check();
+   if(revert&&compareVersions(current,target)>0&&compareVersions(target,'1.4.1')<0){
+     const {holdForLegacy}=await import('./updates.mjs');
+     await holdForLegacy(home,current,lease);
+     await check();
+   }
    await mkdir(backup);
    createdBackup=true;
    await atomic(journal,{id,from:current,to:target,before:restore.hash,after,roots});

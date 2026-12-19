@@ -287,6 +287,18 @@ function projectModels(data,speed) {
   };
 }
 
+// Release bodies are untrusted Markdown. Pass only the selected section and
+// plain link captions to the renderer, never GitHub's targets or HTML nodes.
+export function releaseNotes(raw,language) {
+  if(typeof raw!=='string')return '';
+  const clean=raw.slice(0,6000).replace(/[\x00-\x08\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]/g,'');
+  const heading=/^#{1,3}[ \t]+English[ \t]*\r?$/im.exec(clean);
+  const section=heading?(language==='en'?clean.slice(heading.index+heading[0].length):clean.slice(0,heading.index)):'';
+  return (section.trim()||clean)
+    .replace(/!?\[([^\]\r\n]{1,256})\]\([^\r\n)]*(?:\)|$)/gm,'$1')
+    .replace(/https?:\/\/[^\s<>"']+/gi,'').trim();
+}
+
 export class IsolatedWidget {
   constructor(connection,config={settings:defaults}) {
     this.cdp=connection;
@@ -600,17 +612,19 @@ export class IsolatedWidget {
       busy:safe(data?.busy,/^[a-zA-Z]+$/),
       channel:data?.channel==='beta'?'beta':'stable',
       distribution:safe(data?.distribution,/^(?:setup|portable)$/),
-      last:safe(data?.last,/^(?:BOOT_REVERTED|UPDATE_CORRUPT)$/),
+      last:safe(data?.last,/^(?:BOOT_REVERTED|UPDATE_CORRUPT|UNCONFIRMED_BOOT|BOOT_FAILED|INSTALL_CANCELLED)$/),
       kind:safe(data?.kind,/^(?:adapter|full)$/),
       publishedAt:safe(data?.publishedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       checkedAt:safe(data?.checkedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
-      notes:typeof data?.notes==='string'?data.notes.slice(0,6000).replace(/[\x00-\x08\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]/g,''):'',
+      failedAt:safe(data?.failedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
+      retryAt:safe(data?.retryAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
+      notes:releaseNotes(data?.notes,this.mountedPrivacy?.language),
       ...amounts(data,'received total')
     };
-    for (const k of ['current','installed','latest','downloaded','pending','previous','ignored',
+    for (const k of ['current','installed','latest','downloaded','pending','previous','ignored','held',
                      'adapterCurrent','adapterInstalled','adapterLatest'])
       clean[k]=safe(data?.[k],/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly','livePending'])
+    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly','livePending','cancellable'])
       clean[k]=data?.[k]===true;
     return this.evaluate(api+'?.releaseReport?.('+JSON.stringify(clean)+','+generation+','+ack+','+basis+')');
   }

@@ -167,7 +167,7 @@ static partial class App {
     case "SAFE_MODE":return T("安全模式已开启。完全退出客户端和托盘后，可在维护中心解除。","Safe mode is on. Fully quit the desktop app and tray, then exit safe mode in Maintenance.");
     case "DESKTOP_RUNNING":return T("请等任务完成，并从托盘完全退出官方客户端后再试。","Wait for tasks to finish. Quit the desktop app and its tray icon, then try again.");
     case "ADAPTER_RUNNING":case "MANAGER_BUSY":case "LAUNCH_BUSY":return T("等待任务结束，完全退出客户端、托盘和维护窗口后重试。切换中断时只用同批完整安装器。其他情况可用原维护中心的「修复启动」。切勿删除锁。","Finish tasks and quit the app, tray and Maintenance. For an interrupted switch use only the same full installer. Otherwise try Repair startup in the matching Maintenance. Keep all locks.");
-    case "BOOT_REVERTED":return T("更新后的首次挂载未成功，已恢复旧版本。请在完全退出后重试。","The update did not attach on first launch. The previous version was restored. Quit completely before retrying.");
+    case "BOOT_FAILED":case "UNCONFIRMED_BOOT":case "BOOT_REVERTED":return T("更新后的首次挂载未成功，已恢复旧版本。请在完全退出后重试。","The update did not attach on first launch. The previous version was restored. Quit completely before retrying.");
     case "MOUNT_TIMEOUT":case "MOUNT_FAILED":return T("未确认组件挂载。已保留当前窗口，请打开维护中心检查。","The component did not confirm attachment. Your window was left open. Check Maintenance.");
     case "PACKAGE_COUNT":case "PACKAGE_UNTRUSTED":case "UNSUPPORTED_HOST":return T("没有找到兼容的官方客户端。请检查 Microsoft Store 应用和 Windows x64 架构。","No compatible desktop app was found. Check the Microsoft Store package and Windows x64 support.");
     case "USE_STANDARD_USER":return T("请用普通用户权限运行，勿以管理员身份启动。","Run as a standard user without administrator privileges.");
@@ -191,6 +191,10 @@ static partial class App {
     case "INVALID_LOCK":case "INVALID_PID":case "LOCK_CHANGED":return T("运行锁格式异常或已被替换。保留锁和目录，不要强制结束进程。未中断切换时，完全退出客户端和托盘后用原维护中心检查。切换中断请重开同批完整安装器。","A lock is invalid or was replaced. Keep the files and locks. Do not force quit. For an interrupted switch reopen the same full installer. Otherwise quit the app and tray, then check Maintenance.");
     case "LINK_BACKUP_INVALID":case "LINK_INTERRUPTED":case "LINK_RECORD_MISSING":case "LINK_RECORD_INVALID":return T("快捷方式备份缺失或未完成。请使用匹配的维护中心检查原入口。","Shortcut backups are missing or incomplete. Check shortcuts in the matching maintenance tool.");
     case "MANAGER_TIMEOUT":return T("操作超时。请先在维护中心检查当前状态，避免重复执行。","The operation timed out. Check the current state in Maintenance before retrying.");
+    case "UPDATE_HTTP_403":return T("GitHub 拒绝了访问。请稍后重试或检查网络代理。","GitHub denied access. Try again later or check your proxy.");
+    case "UPDATE_HTTP_429":case "UPDATE_RATE_LIMIT":return T("请求过于频繁，请稍后再检查更新。","Too many requests. Check again later.");
+    case "UPDATE_NETWORK":case "UPDATE_PROXY":case "UPDATE_TLS":case "UPDATE_DNS":case "UPDATE_CONNECT":case "UPDATE_TIMEOUT":return T("无法连接更新服务。请检查网络和系统代理。","Unable to reach the update service. Check the network and system proxy.");
+    case "STATE_CHANGED":case "RESTART_REQUIRED":return T("更新状态已变化，请重新检测后再试。","Update status changed. Refresh and try again.");
     case "UPDATE_NATIVE_REQUIRED":return T("此版本需要新的原生组件。请使用匹配的完整安装包，保留现有安装。","Updated native components are required. Keep your installation and use a matching full installer.");
     case "UPDATE_CHANGED":case "UPDATE_FAILED":return T("更新已变化或校验未通过。请重新检查更新。","The update changed or failed verification. Check again.");
     case "UNSAFE_DIRECTORY":case "UNKNOWN_INSTALL":return T("无法确认目录归属。请使用未重定向的原安装目录。","Cannot verify ownership. Use the original installation folder without redirects.");

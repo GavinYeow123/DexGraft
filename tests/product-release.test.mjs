@@ -157,6 +157,8 @@ test('signed product selects delta, schedules compatible auto-update and rolls b
  const undo=await act('rollback',undefined,PRODUCT_VERSION);
  assert.equal(undo.current,target);assert.equal(undo.pending,PRODUCT_VERSION);
  assert.equal(undo.hotCandidate,false);
+ assert.equal(undo.cancellable,false);
+ await assert.rejects(act('cancelInstall',undefined,PRODUCT_VERSION),/STATE_CHANGED/);
  assert.equal((await selectBoot(home,await readState(home))).active,VERSION);
 });
 test('opting in after a check queues the displayed release without waiting for the normal interval',async t=>{
@@ -213,6 +215,69 @@ test('a manual check can run an enabled policy but cannot bypass ignore, opt-out
  assert.equal(calls.filter(url=>url.endsWith('.ptgz')).length,1);
 });
 
+for(const full of [false,true])test('only a matching queued '+(full?'bundle':'adapter')+' can be canceled, retried and reverified',async t=>{
+ const {home,act,calls,source}=await fixture(t,{full});
+ let now=Date.now();
+ source.clock=()=>now;
+ await act('autoUpdate',true);
+ const queued=await act('auto');
+ assert.equal(queued.cancellable,true);
+ assert.equal(queued.pending,target);
+ const before=await readState(home);
+ for(const expected of [undefined,'','0.0.0',adapter])await assert.rejects(act('cancelInstall',undefined,expected),/STATE_CHANGED/);
+ const cancel=()=>act('cancelInstall',undefined,target);
+ for(const file of ['boot.pid','updates.lock','updates.lock.reclaim']) {
+   await writeFile(join(home,file),'guard');
+   await assert.rejects(cancel(),/MANAGER_BUSY/);
+   assert.deepEqual(await readState(home),before);
+   await unlink(join(home,file));
+ }
+ if(full){
+   const journal=join(home,'online','switch.json');
+   await writeFile(journal,'unresolved');
+   await assert.rejects(cancel(),/MANAGER_BUSY/);
+   await unlink(journal);
+ }
+ const status=await cancel();
+ assert.equal(status.cancellable,false);
+ assert.equal(status.last,'INSTALL_CANCELLED');
+ assert.equal(status.held,target);
+ assert.equal(status.notify,false);
+ assert.equal(status.hotCandidate,false);
+ assert.equal(status.pending,'');
+ assert.equal(status.current,PRODUCT_VERSION);
+ assert.equal(status.downloaded,target);
+ assert.equal(status.installed,PRODUCT_VERSION);
+ const saved=await readState(home);
+ if(full) {
+   assert.deepEqual(saved.bundle,{...before.bundle,queued:false});
+   assert.equal(await readPayload(home,saved.bundle,publicKey,async({m})=>m.version),target);
+ }else await verified(home,saved,adapter);
+ await assert.rejects(cancel(),/STATE_CHANGED/);
+ for(const action of ['auto','check']) {
+   now+=13*3600_000;
+   const r=await act(action);
+   assert.equal(r.notify,false);
+   assert.equal(r.pending,'');
+   assert.equal(r.downloaded,target);
+   assert.equal(r.hotCandidate,false);
+ }
+ const retried=await act('install',undefined,target);
+ assert.equal(retried.pending,target);
+ assert.equal(retried.hotCandidate,!full);
+ assert.equal(calls.filter(url=>/\.(ptgz|zip)$/.test(url)).length,1);
+ if(!full){
+   const trial=await selectBoot(home,await readState(home));
+   assert.equal(trial.trial,adapter);
+   await assert.rejects(cancel(),/STATE_CHANGED/);
+   const reverted=await selectBoot(home,trial);
+   assert.equal(reverted.last,'UNCONFIRMED_BOOT');
+   now+=13*3600_000;
+   assert.equal((await act('auto')).pending,'');
+   assert.equal((await act('download',target)).downloaded,target);
+   assert.equal((await act('install',undefined,target)).hotCandidate,true);
+ }
+});
 test('manual adapter install signals a live candidate only on the confirming request',async t=>{
  const {act}=await fixture(t);
  assert.equal((await act('download')).notify,true);

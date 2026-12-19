@@ -136,6 +136,37 @@ test('two successive signed upgrades: auto-install waits for cold boot, unconfir
   assert.equal((await f.act('status')).current,one);
 });
 
+test('failed and manual rollbacks stop only that release and never block a newer update',async t=>{
+  for(const manual of [true,false]) {
+    const f=await setup(t);
+    await f.act('autoUpdate',true);
+    await f.publish(one);
+    assert.equal((await f.act('auto')).pending,one);
+    assert.equal((await f.cold()).trial,one);
+    if(manual) {
+      await f.confirm(one);
+      assert.equal((await f.act('rollback')).pending,VERSION);
+    }
+    assert.equal((await f.cold()).active,VERSION);
+    if(manual)await f.confirm(VERSION);
+    for(let n=0;n<2;n++) {
+      f.time+=day;
+      const held=await f.act('auto');
+      assert.equal(held.autoUpdate,true);
+      assert.equal(held.latest,one);
+      assert.equal(held.held,one);
+      assert.equal(held.notify,false);
+      assert.equal(held.pending,'');
+      assert.equal(held.hotCandidate,false);
+    }
+    await f.publish(two);
+    f.time+=day;
+    const update=await f.act('auto');
+    assert.equal(update.pending,two);
+    assert.equal(update.hotCandidate,true);
+  }
+});
+
 test('corruption after verification prevents the pending build from starting',async t=>{
   const f=await setup(t);
   await f.publish(one);

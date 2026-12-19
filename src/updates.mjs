@@ -51,6 +51,30 @@ async function save(file,s,lease) {
   catch(e){await unlink(tmp).catch(()=>{});throw e;}
 }
 
+// Pre-1.4.1 readers have no current.json hold. Hand a verified full
+// rollback back to them with the same version-specific rule they understand.
+// They reject extra policy fields. Unreadable preferences already disable
+// updates and must never be overwritten to enable recovery.
+export async function holdForLegacy(home,version,existing) {
+  requireUpdate(installable(version),'VERSION');
+  const lease=existing||await createLease(join(home,'updates.lock'),'update');
+  try {
+    const file=join(home,'updates.json');
+    const state=await load(file,true).catch(e=>{
+      if(e.message!=='UPDATE_STATE')throw e;
+    });
+    if(!state?.source || state.ignored===version)return;
+    if(!state.ignored||compareVersions(state.ignored,version)<0)state.ignored=version;
+    else {
+      // Older policies have only one ignore slot. Preserve an explicit
+      // skip of a newer version and reserve their other per-version slot.
+      state.later=version;
+      state.until=Date.UTC(9999,11,31);
+    }
+    await save(file,state,lease);
+  }finally{if(!existing)await releaseLease(lease);}
+}
+
 // Serialize stale cleaners on the crash-recoverable lifecycle lease. Keep any
 // legacy .reclaim guard until its owner's *and* the update's identity check out.
 // Maintenance and offline recovery already hold the lifecycle lease.
@@ -164,19 +188,21 @@ function adjust(s,action,value,now) {
 
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
-export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false}) {
+export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held=''}) {
   let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
     const {channel,autoCheck,autoDownload,autoInstall,checked,ignored,until,later}=state;
     const latest=enabled?state.latest:'',notes=enabled?state.notes:'';
     const available=!!(latest&&parseVersion(installed)&&compareVersions(latest,installed)>0);
-    const notify=available&&!state.manualOnly&&latest!==ignored&&!(latest===later&&until>now);
+    const notify=available&&!state.failed&&!state.manualOnly&&latest!==held&&latest!==ignored&&!(latest===later&&until>now);
     const checkedAt=enabled&&checked?new Date(checked).toISOString():'';
-    const display=!enabled?'unconfigured':!checked?'idle':!latest?'no-release':available?'available':'current';
+    const failedAt=enabled&&state.failed?new Date(state.failed).toISOString():'';
+    const retryAt=failedAt&&state.failed<8640000000000000-backoff?new Date(state.failed+backoff).toISOString():'';
+    const display=!enabled?'unconfigured':failedAt?'stale':!checked?'idle':!latest?'no-release':available?'available':'current';
     return {kind:state.kind,adapterLatest:state.adapterLatest,publishedAt:state.publishedAt,manualOnly:state.manualOnly,status:status||display,current:running||'',installed:installed||'',latest,notes,
       channel,autoCheck,autoDownload,autoInstall,autoUpdate:autoCheck&&autoDownload&&autoInstall,
-      checkedAt,ignored,available,notify,...details};
+      checkedAt,failedAt,retryAt,ignored,available,notify,...details};
   };
   try {
     requireUpdate(typeof home==='string'&&isAbsolute(home),'PATH');
@@ -212,7 +238,7 @@ export async function updateAction({home,installed,running,action='status',value
     }
     if(!enabled) return view();
     const fresh=(at,ttl)=>at>0&&at<=now&&now-at<ttl;
-    if(action==='auto'&&(!state.autoCheck||fresh(state.checked,period)||fresh(state.failed,backoff))) return view();
+    if(action==='auto'&&(!state.autoCheck||(!state.failed&&fresh(state.checked,period))||fresh(state.failed,backoff))) return view();
     const expected=value||state.latest;
     let release,desc={};
     try {

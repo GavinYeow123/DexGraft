@@ -146,6 +146,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(status.last,'BOOT_OK');
  assert.equal(status.distribution,form);
  assert.equal(status.channel,preferred);
+ assert.equal(status.notify,false,'restored version must not schedule its own replacement again');
+ assert.equal(status.ignored===PRODUCT_VERSION||status.held===PRODUCT_VERSION,true);
  assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
  console.log('PASS',form,zip?'pinned':'synthetic',prior.version,'to',PRODUCT_VERSION,
    'channel selection, invalid signature rejection, full package, cold switch and verified rollback');
@@ -351,6 +353,8 @@ try{
    assert.equal(repaired.last,'ROLLBACK_PENDING');
    assert.equal(form==='setup'?repaired.revert:repaired.testing,form==='setup'?true:'started');
    assert.equal(await apply(),old);
+   assert.equal((await readState(home)).held,PRODUCT_VERSION,'both manual rollback and failed first boot pause the exact release');
+   assert.equal(JSON.parse(await readFile(join(home,'updates.json'),'utf8')).ignored,PRODUCT_VERSION,'legacy automatic update suppression');
    assert.equal(await treeHash(version,VERSION),before.hashes[VERSION]);
    for(const file of ['settings.json','privacy.json','overview-cache.json'])
      assert.equal(await readFile(join(runtime,file),'utf8'),'fixture only');
