@@ -512,6 +512,7 @@ function placeComposer(next) {
 		resize.disconnect();
 		observedSurface=surface;
 		resize.observe(panel);
+		resize.observe(measureText);
 		resize.observe(surface);
 		resize.observe(next.editor);
 		resize.observe(next.anchor);
@@ -1139,6 +1140,8 @@ function drawSpeed() {
 	const lines=historical?[title+' '+caption,h.model+' · '+fmt(h.count)+tr(' 个样本'),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
+	const reason=visibleSpeed?.limited?(live?tr('回复较长，显示本轮均速估算。'):last?
+		tr('回复较长，显示上轮均速。'):tr('回复较长，等待用量上报。')):'';
 	speedButton.classList.toggle('estimating',!!(estimate||live));
 	speedButton.toggleAttribute('data-sampling',!!estimate);
 	if(shown>0)gauge.style.setProperty('--pt-needle',(Math.max(-200,Math.min(20,-90+55*Math.log2(shown/50))))+'deg');
@@ -1147,6 +1150,7 @@ function drawSpeed() {
 		lines.unshift(tr('可见输出估速')+' '+caption,visibleRateNote);
 		speedPreview=lines.slice(0,main?3:2).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
+	if(reason){lines.push(reason);speedPreview+='\n'+reason;}
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
@@ -1168,7 +1172,11 @@ function drawSpeed() {
 	const sample=speedDetails.querySelector('.pt-visible-rate');
 	if(sample){
 		sample.hidden=!estimate;
-		if(estimate)sample.lastChild.textContent=caption;
+		sample.lastChild.classList.toggle('pt-speed-value',!!estimate);
+		if(estimate)sample.lastChild.firstChild.data=rate(estimate);
+		const note=speedDetails.querySelector('.pt-sample-limit');
+		note.hidden=!reason;
+		if(note.textContent!==reason)note.textContent=reason;
 		const empty=speedDetails.querySelector('.pt-empty');
 		if(empty)empty.hidden=!!estimate;
 	}
@@ -1206,7 +1214,7 @@ function draw() {
 	const known=Number.isFinite(ctx?.percent);
 	ring.hidden=setting;
 	meter.hidden=setting || !known || !active() || !overview;
-	const width=known?Math.max(0,Math.min(100,ctx.percent)):0;
+	const width=known?Math.max(0,Math.min(100,occupancy(ctx))):0;
 	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):
 		ready && known?contextPercent(occupancy(ctx)):'';
 	if (!percentLabel.textContent) percentLabel.hidden=true;
@@ -1482,9 +1490,9 @@ const api={
 		if (snapshot && !agentAccess()) { delete snapshot.childCount; delete snapshot.children; }
 		if (snapshot?.childTicket && snapshot.childTicket!==contextTicket) delete snapshot.children;
 		if (liveTicket && syncAgentStatus() && (!snapshot || snapshot.liveTicket===liveTicket)) {
-			try { agentStatus.render(snapshot?.liveRows??[]); } catch { clearAgentStatus(); }
+			try { agentStatus.render(snapshot?.liveRows??[],snapshot?.liveCapped,snapshot?.liveMissing); } catch { clearAgentStatus(); }
 		}
-		if (snapshot) { delete snapshot.liveRows; delete snapshot.liveTicket; }
+		if (snapshot) { delete snapshot.liveRows; delete snapshot.liveTicket; delete snapshot.liveCapped; delete snapshot.liveMissing; }
 		value=snapshot; draw(); scheduleLayout(); return true;
 	},
 	sidebar(rows,expected,rev) {

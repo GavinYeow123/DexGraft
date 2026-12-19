@@ -15,7 +15,7 @@ function parsePreferences(raw) {
 // Only sample a growing assistant reply in the bound, running main turn.
 // Counts stay in the renderer. Neither text nor estimates enter usage history.
 function createVisibleSpeed() {
-  let timer,start,node,points=[],reading;
+  let timer,start,node,points=[],reading,limited=false;
   const eligible=()=>{
     const t=value?.speed?.timing,now=Date.now();
     return alive && active() && policy.content && prefs.speed && prefs.speedMode==='dynamic' &&
@@ -43,10 +43,24 @@ function createVisibleSpeed() {
   // large code blocks and never count client controls as generated text.
   function weight(el){
     const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    // A visible markdown block can contain hidden copies of code. Resolve
+    // visibility once per text parent per tick, never cache across mutations.
+    const seen=new Map();
+    const shown=parent=>{
+      if(parent.closest('button,svg,script,style,[hidden],[inert],[aria-hidden=true],details:not([open]),[contenteditable]'))return false;
+      // Elements with display:contents have no own box. Check their container.
+      while(parent && getComputedStyle(parent).display==='contents'){
+        if(getComputedStyle(parent).visibility!=='visible')return false;
+        parent=parent.parentElement;
+      }
+      return parent?.checkVisibility({visibilityProperty:true,opacityProperty:true,contentVisibilityAuto:true});
+    };
     let units=0,n=0,chars=0;
     for(let text;text=walk.nextNode();){
       if(++n>2048)return;
-      if(text.parentElement.closest('button,svg,script,style,[hidden],[aria-hidden=true]'))continue;
+      const parent=text.parentElement;
+      if(!seen.has(parent))seen.set(parent,shown(parent));
+      if(!seen.get(parent))continue;
       if((chars+=text.length)>65536)return;
       const chunk=text.data;
       for(let i=0;i<chunk.length;i++){
@@ -56,12 +70,12 @@ function createVisibleSpeed() {
     }
     return units/4;
   }
-  function reset(){
-    points=[];node=reading=null;
+  function reset(tooLong=false){
+    points=[];node=reading=null;limited=tooLong;
   }
   function sample(el,now){
     const count=el && weight(el);
-    if(!count)return reset();
+    if(!count)return reset(!!el && count===undefined);
     const last=points.at(-1);
     if(node!==el || !last || now-last.at>1400 || count<last.count)reset();
     else if(last.count===count)return;
@@ -72,14 +86,13 @@ function createVisibleSpeed() {
     reading=points.length>=3 && ms>=700 && diff>=4 ? diff*1000/ms : null;
   }
   function tick(){
-    const previous=reading;
+    const previous=reading,wasLimited=limited;
     if(!eligible())stop();
     else if(document.hidden || start!==value.speed.timing.startMs)reset();
     else sample(reply(),performance.now());
-    if(previous!==reading){
-      drawSpeed();
-      scheduleLayout();
-    }
+    // ResizeObserver handles the reserved label and the open panel. Changes
+    // within one width need no additional full-page anchor scan.
+    if(rate(previous)!==rate(reading) || wasLimited!==limited)drawSpeed();
   }
   function stop(){
     clearInterval(timer);
@@ -99,7 +112,7 @@ function createVisibleSpeed() {
     }
     return reading;
   }
-  return {sync,stop};
+  return {sync,stop,get limited(){return limited;}};
 }
 // One curve uses cumulative reports from the active turn. The other uses
 // completed, comparable turns. No positional joins against recentResponses.
@@ -541,9 +554,14 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   speedDetails.replaceChildren();
   const hero=element(speedDetails,'div','pt-velocity');
   speedModes(hero);
-  const visibleRate=speedRow(hero,tr('可见输出估速'),'',visibleRateNote);
-  visibleRate.classList.add('pt-visible-rate');
+  const visibleRate=element(hero,'div','pt-visible-rate');
+  visibleRate.title=visibleRateNote;
+  element(visibleRate,'span',null,tr('可见输出估速 · 近 3 秒'));
+  const visibleValue=element(visibleRate,'strong');
+  visibleValue.append(document.createTextNode(''));
+  element(visibleValue,'small',null,' tok/s');
   visibleRate.hidden=true;
+  element(hero,'p','hint pt-sample-limit').hidden=true;
   if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost});
   else {
     speedClock(hero,speed?.timing);
@@ -646,7 +664,7 @@ function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
       if (o>0) segs.push({k:'out',lbl:tr('输出（含推理）'),tok:o,color:'var(--ok)'});
       if (used-sum>0) segs.push({k:'other',lbl:tr('其他已占'),tok:used-sum,color:'var(--seg-other)'});
     } else if (used>0) {
-      segs.push({k:'used',lbl:tr('已占上下文'),tok:used,color:ringTone(ctx.percent||0)});
+      segs.push({k:'used',lbl:tr('已占上下文'),tok:used,color:ringTone(occupancy(ctx)||0)});
     }
     if (free>0 || !segs.length) segs.push({k:'free',lbl:tr('剩余可用'),tok:free,color:'var(--seg-free)',free:true});
   }

@@ -120,7 +120,8 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
 @media (prefers-reduced-motion:no-preference) {
   .gauge::after { transition:transform .3s ease-out }
 }
-.pt-visible-rate strong { color:var(--blue); font-variant-numeric:tabular-nums }
+.pt-visible-rate { color:var(--sub);font-size:13px;margin-bottom:8px }
+.pt-visible-rate strong { display:block;color:var(--blue);font-variant-numeric:tabular-nums;margin-top:4px }
 .detail-nav { display: flex; gap: 3px; flex-wrap: wrap; margin: 8px 0 }
 .detail-nav button, .categories button { font-size: 12px; padding: 5px 10px }
 button[aria-pressed=true] { background: color-mix(in srgb,#22ad96 16%,transparent); font-weight: 600 }

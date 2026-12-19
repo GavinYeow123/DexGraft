@@ -300,7 +300,7 @@ function createCenter() {
     renderEstimate();
     host.dataset.tone=prefs.indicatorTone;
     host.dataset.density=prefs.density;
-    host.toggleAttribute('data-pt-warn',(value?.context?.percent??-1)>=Number(prefs.warn));
+    host.toggleAttribute('data-pt-warn',(occupancy(value?.context)??-1)>=Number(prefs.warn));
     if (statsTab) {
       const label=prefs.localStats?tr('用量概览'):tr('模型对比');
       if (statsTab.lastChild?.nodeType===3) statsTab.lastChild.textContent=label;

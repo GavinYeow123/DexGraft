@@ -1238,7 +1238,7 @@ try {
   assert.doesNotMatch(await page(panel+'.querySelector(".label").textContent'),/25%/);
   assert.equal((await w.pulse()).id,B);
   assert.equal(await w.update(A,data),false);
-  assert(await w.update(B,{...data,context:{...data.context,percent:92}}));
+  assert(await w.update(B,{...data,context:{...data.context,percent:92,tokens:46000}}));
   assert.match(await page(panel+'.querySelector(".label").textContent'),/92%/);
   ok('A to B clears old UI and refuses late A');
   await page('document.querySelector("form").replaceWith(document.querySelector("form").cloneNode(true))');
@@ -1463,8 +1463,27 @@ async function checkAgentSummary(widget) {
         {name:'anoTher-tAsk__name',avatar:2,slot:3,state:'aborted',startedAt:time,endedAt:time+17000,approximate:true},
         {name:'sk_sensitive',slot:4,state:'failed',startedAt:null,endedAt:time,activity:'PRIVATE'}
       ];
-      const send=(ticket,list=rows)=>widget.update(p.id,{liveTicket:ticket,liveRows:list},undefined,p.epoch);
+      const send=(ticket,list=rows,counts={})=>widget.update(p.id,{liveTicket:ticket,liveRows:list,...counts},undefined,p.epoch);
+      const workers=Array.from({length:14},(_,i)=>({slot:i+1,name:'worker_'+i,state:'started',startedAt:time}));
+      assert(await send(p.liveTicket,workers));
+      await checkGroup(running,true,12);
+      const notice=()=>page(liveNode('.omissions span')+'.textContent');
+      assert.equal(await notice(),en?'Over display limit: 2':'超出展示上限 2 个');
+      await page(liveNode('.omissions button')+'.click()');
+      assert(!await page(fixtureHost+'.hasAttribute("data-visited")'));
+      await click('.omissions button');
+      for(let i=0;i<20 && !await page('!!'+nativeList);i++)await delay(50);
+      assert(await page('!!'+nativeList));
+      assert(!await page(fixtureHost+'.hasAttribute("data-opened")'));
+      await page(nativeList+'.remove();'+fixtureHost+'.style.transform="";delete '+fixtureHost+'.dataset.visited');
+      const reattached=await widget.pulse();
+      assert(reattached.liveTicket>0);
+      p.liveTicket=reattached.liveTicket;
+      assert(await send(p.liveTicket,workers.slice(0,11),{liveCapped:2,liveMissing:1}));
+      await checkGroup(running,true,11);
+      assert.equal(await notice(),en?'Over display limit: 2 · Not yet verified: 1':'超出展示上限 2 个 · 尚未核实 1 个');
       assert(await send(p.liveTicket));
+      assert.equal(await notice(),'');
       const names=await liveText();
       assert.match(names,en?/Running command/:/执行命令/);
       assert.match(names,/Another task name/);
@@ -1546,6 +1565,7 @@ async function checkAgentSummary(widget) {
       await widget.remove();
       assert.equal(await page('!!'+liveHost),false);
     }
+    ok('capped and unverified live tasks stay separate in both languages, View all opens only the verified native list');
     ok('live groups keep counts, folds, native names, icons and calibrated times while tasks move');
     ok('native summary keeps controls, filters private data, routes only trusted unique matches and drops stale subscriptions');
   } finally {

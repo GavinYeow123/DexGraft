@@ -401,6 +401,9 @@ export class IsolatedWidget {
           Number.isSafeInteger(snapshot.liveTicket) && snapshot.liveTicket>0 && Array.isArray(snapshot.liveRows)) {
         const stampMs=n=>Number.isSafeInteger(n) && n>0 && n<=8640000000000000?n:null;
         data.liveTicket=snapshot.liveTicket;
+        const capped=counter((counter(snapshot.liveCapped)??0)+Math.max(0,snapshot.liveRows.length-12));
+        if(capped)data.liveCapped=capped;
+        if(counter(snapshot.liveMissing))data.liveMissing=snapshot.liveMissing;
         data.liveRows=snapshot.liveRows.slice(0,12).map(row=>{
           const state=['started','waiting','completed','failed','aborted'].includes(row.state)?row.state:null;
           const activity=state==='started' && ['command','tool','search','edit'].includes(row.activity)?row.activity:null;

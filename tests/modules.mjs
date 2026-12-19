@@ -159,7 +159,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
   ok('eight settings groups, 34 preference controls, conditional alerts, tone and density changes preserve reader and context');
-  await push({...main,context:{...main.context,percent:60}});
+  await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');
   await snap('context-settings-030');

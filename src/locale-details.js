@@ -2,6 +2,10 @@
 function detailMessages() {
   return {
     // Speed and model navigation
+    "可见输出估速 · 近 3 秒": "Visible output estimate · Last 3 s",
+    "回复较长，显示本轮均速估算。": "Long reply. Showing the estimated average for this turn.",
+    "回复较长，显示上轮均速。": "Long reply. Showing the previous turn average.",
+    "回复较长，等待用量上报。": "Long reply. Waiting for a usage report.",
     "本轮已运行": "This turn · Running",
     "上轮耗时": "Last turn",
     "上轮中断": "Last turn · Interrupted",
@@ -142,6 +146,11 @@ function detailMessages() {
     "提醒阈值 ": "Reminder at ",
     "上下文即将满载": "Context nearly full",
     "空间偏紧": "Low on space",
+    "查看全部": "View all",
+    "超出展示上限 {0} 个": "Over display limit: {0}",
+    "尚未核实 {0} 个": "Not yet verified: {0}",
+    "复制 /compact": "Copy /compact",
+    "只复制命令，不会发送或替换草稿。": "Copies the command without sending it or replacing your draft.",
     "建议发送 /compact 或新开会话继续": "Send /compact or start a new conversation",
     "可检查模型切换、上下文改写或较长间隔": "Check for a model change, rewritten context or a long pause",
     "压缩已完成，等待新的上下文用量。": "Compaction complete. Waiting for updated context usage.",

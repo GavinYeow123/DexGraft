@@ -37,6 +37,25 @@ function createContextUI(pop) {
   const bar=element(viz,'div','pt-ctx-bar');
   bar.setAttribute('role','img');
   const action=element(viz,'div','pt-ctx-action');
+  const warning=element(action,'strong');
+  const copy=element(action,'button','pt-copy-compact',tr('复制 /compact'));
+  copy.title=tr('只复制命令，不会发送或替换草稿。');
+  const result=element(action,'span');
+  result.setAttribute('role','status');
+  let attempt=0;
+  function resetCopy(){
+    attempt++;
+    result.textContent=warning.textContent='';
+  }
+  copy.onclick=async e=>{
+    if(!e.isTrusted || !alive || !id || !active() || kind!=='composer' || document.hidden ||
+       !panel.matches(':popover-open') || !copy.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
+    const ticket=++attempt, binding=epoch;
+    let message;
+    try{await navigator.clipboard.writeText('/compact');message=tr('已复制');}
+    catch{message=tr('无法访问剪贴板');}
+    if(alive && ticket===attempt && binding===epoch && !action.hidden)result.textContent=message;
+  };
   const rows=element(viz,'div','pt-ctx-rows');
   rows.setAttribute('role','group');
   rows.setAttribute('aria-label',tr('占用构成'));
@@ -183,7 +202,8 @@ function createContextUI(pop) {
     bar.removeAttribute('aria-label');
     delete hero.dataset.level;
     delete viz.dataset.hover;
-    for (const el of [ratio,summary,remaining,delta,action]) {
+    resetCopy();
+    for (const el of [ratio,summary,remaining,delta]) {
       el.removeAttribute('title');
       el.textContent='';
     }
@@ -208,12 +228,12 @@ function createContextUI(pop) {
     remaining.title=cap>0?tokenCount(rest):'';
     hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
     action.hidden=!high || !value.paired;
-    if (action.hidden) action.textContent='';
+    if (action.hidden) resetCopy();
     else {
       const top=parts[0];
       const condition=percent>100?tr('已超窗口上限'):percent>=Number(prefs.critical)?tr('上下文即将满载'):tr('空间偏紧');
-      action.textContent=condition+(top?' · '+top.name+' '+pct(top.n,used):'');
-      element(action,'span',null,tr('建议发送 /compact 或新开会话继续'));
+      warning.textContent=condition+(top?' · '+top.name+' '+pct(top.n,used):'');
+      warning.title=tr('建议发送 /compact 或新开会话继续');
     }
     if (!estimated) {
       const u=prefs.usage && value.paired?value.last:null;

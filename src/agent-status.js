@@ -12,6 +12,7 @@ function createAgentStatus(onLost) {
   const valid=n=>Number.isSafeInteger(n) && n>0;
   const pad=n=>String(n).padStart(2,'0');
   let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme;
+  let omissions,more,overflow=0,unverified=0;
   const groups=new Map();
   // Dark/light assets in Codex 26.1212. Resolve only already bundled files;
   // require an actual native avatar to confirm the table and color mode.
@@ -129,12 +130,16 @@ function createAgentStatus(onLost) {
     if (hits.length>1) return {ambiguous:true};
     if (count && hits.length===1) return {hit:hits[0]};
   }
-  function open(row,button) {
-    cancel();
-    if (binding!==epoch || target()!==section || !button.isConnected || !rows.includes(row)) return;
+  function controls(){
     const candidates=[...section.querySelectorAll('button[data-slot=thread-summary-panel-item-button]')].filter(clickable);
     const native=candidates.filter(b=>/^(打开子代理|打开子智能体|Open subagents)$/i.test(b.ariaLabel) &&
       b.querySelector('[data-slot=thread-summary-panel-item-avatar-group]'));
+    return {candidates,native};
+  }
+  function open(row,button) {
+    cancel();
+    if (binding!==epoch || target()!==section || !button.isConnected || !rows.includes(row)) return;
+    const {candidates,native}=controls();
     const name=displayName(row);
     const unique=()=>name && pairs[row.avatar] && rows.filter(r=>
       displayName(r)===name && r.avatar===row.avatar).length===1;
@@ -225,6 +230,8 @@ function createAgentStatus(onLost) {
       .toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
         border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
       .toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
+      .omissions{font-size:var(--text-xs,12px);color:var(--color-text-secondary,inherit);margin:4px 12px;overflow-wrap:anywhere}
+      .omissions button{display:inline-block;min-height:23px;padding:1px 5px;width:auto;text-decoration:underline}
       .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
       .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
       .face,.avatar{width:18px;height:18px;flex:none;border-radius:50%}
@@ -248,12 +255,23 @@ function createAgentStatus(onLost) {
     group('running');
     group('finished');
     group('unknown');
+    const foot=element(shadow,'div','omissions');
+    shadow.prepend(foot);
+    omissions=element(foot,'span');
+    more=element(foot,'button',null,tr('查看全部'));
+    more.onclick=e=>{
+      if(!e.isTrusted || binding!==epoch || target()!==section || !clickable(more) ||
+        locate().id!==id || nativePanel())return;
+      const {native}=controls();
+      if(native.length===1){cancel();native[0].click();}
+    };
   }
   function clear() {
     cancel();
     clearTimeout(timeout);
     clocks=[];
     rows=[];
+    overflow=unverified=0;
     key=null;
     for(const {list} of groups.values()) list.replaceChildren();
     mount?.remove();
@@ -286,7 +304,7 @@ function createAgentStatus(onLost) {
         attributeFilter:['aria-expanded','aria-hidden','aria-label','hidden','inert','data-slot']});
     }
     if (key && mount.parentElement!==section) section.append(mount);
-    if (key && palette()!==theme) render(rows);
+    if (key && palette()!==theme) render(rows,overflow,unverified);
     return true;
   }
   function format(ms) {
@@ -347,16 +365,21 @@ function createAgentStatus(onLost) {
     button.onclick=e=>{if (e.isTrusted) open(row,button);};
     clocks.push({node,row,list});
   }
-  function render(data) {
-    if (!Array.isArray(data) || !data.length) return clear();
+  function render(data,capped=0,missing=0) {
+    if (!Array.isArray(data) || !data.length && !capped && !missing) return clear();
     if (!section || epoch!==binding) return;
-    const next=JSON.stringify(data), mode=palette();
+    const next=JSON.stringify([data,capped,missing]), mode=palette();
     if (key===next && theme===mode) return;
     if (!mount) build();
     const focus=shadow.activeElement?.dataset.slot;
     key=next;
     theme=mode;
     rows=data;
+    overflow=capped;unverified=missing;
+    omissions.parentElement.hidden=!capped && !missing;
+    omissions.textContent=[capped?tr`超出展示上限 ${fmt(capped)} 个`:'',
+      missing?tr`尚未核实 ${fmt(missing)} 个`:''].filter(Boolean).join(' · ');
+    more.hidden=(!capped && !missing) || controls().native.length!==1;
     clocks=[];
     const parts={running:[],finished:[],unknown:[]};
     for(const row of rows) parts[!row.state?'unknown':live(row)?'running':'finished'].push(row);

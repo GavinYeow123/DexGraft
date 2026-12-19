@@ -545,9 +545,44 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click('.ctx-switch [data-scope=last]');
     assert(await update({cacheGrowth:null,cacheDrop:{...pair,hitPct:0,cached:0,nonCached:10000}}));
     assert.match(await badgeText(),/本次未命中缓存.*→ 0%/);
+    for (const [tokens,percent,level,tone] of [
+      [69999,70,'','#189985'],[70000,70,'warn','#c78a23'],[89999,90,'warn','#c78a23'],[90000,90,'critical','#df6556']
+    ]) {
+      assert(await update({context:{...main.context,tokens,capacity:100000,percent}}));
+      assert.equal(await page(q('.pt-ctx-hero')+'.dataset.level'),level);
+      assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),tone);
+      assert.equal(await page(root+'.host.hasAttribute("data-pt-warn")'),tokens>=70000);
+    }
+    ok('ring and context panel compare exact occupancy at both rounding boundaries');
     const high={...main.context,capacity:48000,percent:87.5};
     assert(await update({context:high}));
     assert.match(await page(q('.pt-ctx-action')+'.innerText'),/对话消息.*41\.7%[\s\S]*\/compact/);
+    // Stub only this disposable isolated world's Clipboard API. Do not issue
+    // editor input, touch the system clipboard or initiate a model request.
+    const editor=app+'.querySelector("[contenteditable=true]")';
+    const old=await page(editor+'.textContent');
+    assert(await widget.evaluate(`(()=>{
+      globalThis.ptCopy=[];
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        writeText:async text=>{if(ptCopy.length)throw Error();ptCopy.push(text);}
+      }});
+      return Object.hasOwn(navigator,'clipboard');
+    })()`));
+    try {
+      await page(editor+'.textContent="保留我的草稿"');
+      await page(q('.pt-copy-compact')+'.click()');
+      assert.equal(await widget.evaluate('ptCopy.length'),0);
+      await click('.pt-copy-compact');
+      assert.deepEqual(await widget.evaluate('ptCopy'),['/compact']);
+      assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'已复制');
+      await click('.pt-copy-compact');
+      assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'无法访问剪贴板');
+      assert.equal(await page(editor+'.textContent'),'保留我的草稿');
+    } finally {
+      await widget.evaluate('delete navigator.clipboard,delete globalThis.ptCopy');
+      await page(editor+'.textContent='+JSON.stringify(old));
+    }
+    ok('compact copies a fixed command on a trusted click only, preserves drafts and handles clipboard denial');
     assert(!await visible('.pt-cache-badge'));
     assert(await update({paired:false,context:high,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000}}));
     assert(!await visible('.pt-ctx-action') && await visible('.pt-cache-badge'));
