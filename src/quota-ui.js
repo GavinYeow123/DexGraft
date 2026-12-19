@@ -300,7 +300,7 @@ function createQuotaDesk(){
       !rem?[tr('额度用尽'),'bad']:stale?[tr('较早快照')]:
       rem<=Number(prefs.lowAt)?[tr('额度偏低'),'bad']:pace?.early?[tr('周期刚开始')]:
       pace?.final?[tr('最后一天')]:pace?pace.delta<=-5?[tr('消耗偏快'),'warn']:
-      pace.delta>=5?[tr('节奏宽裕'),'ok']:[tr('接近匀速')]:rem<=25?[tr('余量较少'),'warn']:[];
+      pace.delta>=5?[tr('节奏宽裕'),'ok']:[tr('接近匀速参考')]:rem<=25?[tr('余量较少'),'warn']:[];
     let recent='';
     if(change){
       const amount=Math.abs(change.delta);
@@ -353,7 +353,9 @@ function createQuotaDesk(){
     if(pace&&!pace.early&&rem>0){
       const tick=element(m,'i');tick.style.left=pace.expected+'%';
       tick.title=tr`按上报时刻计算的匀速参考剩余 ${num(pace.expected)}%`;
-      if(pace.budget!=null&&rem>0)tag(numbers,'budget',tr`剩余日均可用 ${num(pace.budget)}%`);
+      if(pace.budget!=null&&rem>0)tag(numbers,'budget',tr`每天可用约 ${num(pace.budget)} 个百分点`);
+      if(pace.budget!=null && !pace.rate)tag(note,'reason',
+        item.points.length===1?tr('仅有一次观测，暂不预测。'):tr('近期可比数据不足，暂不预测。'));
       if(pace.forecast!=null){
         const result=element(note,'strong',null,pace.fast?tr`按此速度，预计仅够用 ${duration(pace.forecast*86400000)}`:tr('按此速度，预计可用到重置'));
         if(pace.fast)result.dataset.fast='true';

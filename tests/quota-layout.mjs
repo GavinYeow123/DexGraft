@@ -56,7 +56,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await count('.pt-qd-card'),1);
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qd-meter i')+'.style.left'),'50%');
-    assert.match(await text('.pt-qd-card'),/剩余日均可用\s*17\.7%/);
+    assert.match(await text('.pt-qd-card'),/每天可用约\s*17\.7 个百分点/);
+    assert.match(await text('.pt-qd-forecast'),/仅有一次观测，暂不预测/);
     const chosen=()=>page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode');
     assert.equal(await chosen(),'cycle');
     assert.doesNotMatch(await text('.pt-qd-forecast'),/预计/);

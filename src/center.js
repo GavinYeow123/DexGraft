@@ -904,7 +904,7 @@ function createCenter() {
       effort?rows[0].activeEffort:report.activeCount):report.activeCount==null?null:0;
     const local=extended && source==='device';
     const text=[label,clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新')),
-      local?tr('本机 · 跨账号'):'',Number.isSafeInteger(n)?tr`活跃主对话 ${fmt(n)}`:''].filter(Boolean).join('  ·  ');
+      local?tr('本机统计 · 可能含多个账号'):'',Number.isSafeInteger(n)?tr`活跃主对话 ${fmt(n)}`:''].filter(Boolean).join('  ·  ');
     if(stamp.textContent!==text) stamp.textContent=text;
     stamp.title=[local?tr`扫描 ${fmt(report.files)} 个主对话`:'',
       tr('本地时间，周一开始自然周。近 7 天包含今天。周额度时段仅作对照，官方按 UTC 日统计。')].filter(Boolean).join(' · ');
@@ -998,8 +998,8 @@ function createCenter() {
     const note=element(home,'div','hub-note');
     const children=report?.childrenSkipped||0, skipped=(report?.skipped||0)-children;
     note.textContent=agents&&policy.history?agents.note(report,source):source==='device'?
-      (extended?tr('按响应时间汇总本机对话，含归档，不含子代理。'):tr('本机近 7 天目录抽样，不含归档和子代理，不区分登录账号。'))+
-      (children?tr('已排除 ')+children+tr(' 份子代理日志。'):'')+(skipped?tr('另跳过 ')+skipped+tr(' 份日志。'):''):tr('只统计当前会话中可归属的响应。');
+      (extended?tr('按响应时间汇总本机对话，含归档，不含子智能体。'):tr('本机近 7 天目录抽样，不含归档和子智能体，不区分登录账号。'))+
+      (children?tr('已排除 ')+children+tr(' 份子智能体日志。'):'')+(skipped?tr('另跳过 ')+skipped+tr(' 份日志。'):''):tr('只统计当前会话中可归属的响应。');
     if(period==='cycle')note.textContent+=tr('周期按当前会话上报的周限额计算。');
     if(report?.stale) element(filters,'span','hub-partial',tr('刷新失败，显示上次结果'));
     if(report?.limited) element(filters,'span','hub-partial',tr('仅部分数据'));

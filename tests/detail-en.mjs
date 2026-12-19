@@ -128,7 +128,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const p=await w.pulse();
     const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
     assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
-    await check('quota',/Daily budget 17\.7%/);
+    await check('quota',/Daily budget ≈ 17\.7 percentage points/);
     for(const mode of ['day','cycle','daily','compare']){
       const tab='.pt-qc-tab[data-mode='+mode+']';
       await click(tab);
