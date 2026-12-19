@@ -2,6 +2,27 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "上下文与额度": "Context and quota",
+    "费用预算": "Cost budget",
+    "长轮次": "Long turns",
+    "留空关闭": "Blank to hide",
+    "请输入不超过 {0} 的正数，最多两位小数。未保存。": "Enter a positive number up to {0} with at most two decimal places. Not saved.",
+    "估算费用预算提醒": "Estimated cost budget alert",
+    "每日": "Daily",
+    "每周": "Weekly",
+    "每月": "Monthly",
+    "月订阅费参考值（可选）": "Monthly subscription fee (optional)",
+    "长轮次结束提醒": "Notify when long turns end",
+    "最短耗时": "Minimum duration",
+    "播放轻提示音": "Play a soft chime",
+    "试听提示音": "Preview chime",
+    "打开匹配时段的用量概览时提醒。金额按当前币种解读，切换币种不会换算输入值。": "Alerts appear when you open a matching overview period. Changing currency keeps the entered numbers.",
+    "需要开启输出速度。仅提醒本窗口跟踪的主对话轮次。": "Requires output speed. Only main chat turns tracked in this window can trigger an alert.",
+    "复制当前会话摘要": "Copy session summary",
+    "等待当前会话数据": "Waiting for session data",
+    "请先打开有内容的本地主对话": "Open a local main chat with messages first",
+    "需开启输入框上下文圆环与侧栏悬停提示。": "Requires the composer context ring and sidebar hover details.",
+    "侧栏悬停显示上下文占用": "Show context usage on hover",
     "设置": "Settings",
     "仅在非输入区域生效。Alt+Shift+G 切换概览，Alt+Shift+Q 打开账号额度，Alt+Shift+C 切换上下文窗口，Alt+Shift+S 切换输出速度。": "Outside text fields and controls, Alt+Shift+G toggles Overview, Alt+Shift+Q opens Account quota, Alt+Shift+C toggles Context and Alt+Shift+S toggles Output speed.",
     "总开关": "Master switch",
@@ -372,7 +393,7 @@ function coreMessages() {
     "按隐私选择汇总当前会话或本机对话。": "Summarize this session or local sessions within your privacy choices.",
     "在当前会话明细中对照模型切换前后的用量。": "Compare usage before and after model changes in session details.",
     "查看余额、重置、趋势及用量节奏。": "View remaining quota, resets, trends and pacing.",
-    "鼠标停留或键盘聚焦时读取对应会话的模型信息。": "Read model details when hovering over or focusing a session.",
+    "鼠标停留或键盘聚焦时读取模型、档位和上下文占用。": "Read the model, effort and context usage when hovering over or focusing a session.",
     "静谧灰仅在达到预警阈值时突出显示颜色。": "Muted gray uses color only above the warning threshold.",
     "调整浮窗和设置列表的字号与间距。": "Adjust font size and spacing in popovers and settings.",
     "整轮耗时包含思考、工具执行与等待时间。": "Turn time includes reasoning, tools and waits.",
@@ -569,6 +590,9 @@ function coreMessages() {
 }
 function settingHints() {
   const descriptions={
+    sidebarContext:tr('需开启输入框上下文圆环与侧栏悬停提示。'),
+    budgetEnabled:tr('打开匹配时段的用量概览时提醒。金额按当前币种解读，切换币种不会换算输入值。'),
+    turnDoneAlert:tr('需要开启输出速度。仅提醒本窗口跟踪的主对话轮次。'),
     hotkeys:tr('仅在非输入区域生效。Alt+Shift+G 切换概览，Alt+Shift+Q 打开账号额度，Alt+Shift+C 切换上下文窗口，Alt+Shift+S 切换输出速度。'),
     currency:tr('按 API 单价估算用量费用，不代表实际扣款。'),
     priceUpdates:tr('需在「隐私与数据」允许联网更新。关闭后使用本地单价和汇率。'),
@@ -579,7 +603,7 @@ function settingHints() {
     includeAgents:tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。'),
     quotaHistory:tr('按当前额度周期汇总本机历史记录，绘制用量趋势。'),
     paceAlert:tr('根据本周用量节奏，提示额度可能在重置前耗尽。'),
-    modelCache:tr('在当前会话明细中对照模型切换前后的用量。'),quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('鼠标停留或键盘聚焦时读取对应会话的模型信息。'),
+    modelCache:tr('在当前会话明细中对照模型切换前后的用量。'),quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('鼠标停留或键盘聚焦时读取模型、档位和上下文占用。'),
     indicatorTone:tr('静谧灰仅在达到预警阈值时突出显示颜色。'),density:tr('调整浮窗和设置列表的字号与间距。'),
     speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('选择上下文浮窗的统计范围。'),
     compactAlert:tr('根据实际占用提示，不会主动压缩会话。'),lowAlert:tr('在窗口剩余额度达到阈值时提示。'),resetAlert:tr('在已知的额度重置时间到达时提示。')

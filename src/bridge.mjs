@@ -681,9 +681,18 @@ export class IsolatedWidget {
   }
   async updateSidebar(rows,settings,epoch=null,revision=null) {
     const row=rows.length===1 && rows[0];
+    const context={};
+    if (settings.context!==false && settings.sidebarContext!==false && row) {
+      const {contextTokens:n,contextCapacity:d,contextPct:p}=row;
+      if (Number.isSafeInteger(n) && n>=0 && Number.isSafeInteger(d) && d>0 &&
+          Number.isFinite(p) && p===Math.round(1000*n/d)/10) {
+        Object.assign(context,{contextTokens:n,contextCapacity:d,contextPct:p});
+      }
+      if (typeof row.running==='boolean') context.running=row.running;
+    }
     const visible=settings.enabled!==false && settings.sidebar!==false && settings.sidebarModel &&
       typeof row?.id==='string' && /^[a-z0-9-]{1,64}$/i.test(row.id)?
-      [{id:row.id,model:slug(row.model),effort:slug(row.effort),modelAt:stamp(row.modelAt)}]:[];
+      [{id:row.id,model:slug(row.model),effort:slug(row.effort),modelAt:stamp(row.modelAt),...context}]:[];
     const ticket=Number.isSafeInteger(revision)?','+revision:'';
     return this.evaluate(api+'?.sidebar('+JSON.stringify(visible)+','+JSON.stringify(epoch)+ticket+')');
   }

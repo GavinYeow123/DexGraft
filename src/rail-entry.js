@@ -1,6 +1,15 @@
 // Only the native navigation group is a valid anchor. Never inspect thread titles,
 // duplicate React actions, or depend on the composer / the optional row tooltip.
 function createRailEntry(openCenter,shortcuts) {
+  const icons={
+    home:'M4 20V10m8 10V4m8 16v-7',
+    stats:'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5',
+    quota:'M3 18a10 10 0 1 1 18 0M12 14l5-6',
+    summary:'M9 7h11v14H9zM5 17H3V3h11v1m-2 8h5m-5 4h5',
+    compact:'M4 4l6 6m-6 0h6V4m10 16-6-6m6 0h-6v6',
+    settings:'M10 2h4l1 3 2 1 3-1 2 4-2 2v2l2 2-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-2v-2L2 9l2-4 3 1 2-1z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    updates:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5'
+  };
   const rail='nav[role="navigation"] [data-app-action-sidebar-scroll] [data-sidebar-nav-list]';
   const own='button[data-pt-rail-entry="powertools"]';
   const excluded='[hidden],[inert],[aria-hidden="true"],[data-app-action-sidebar-thread-id],'+
@@ -78,7 +87,7 @@ function createRailEntry(openCenter,shortcuts) {
     }
     return found;
   }
-  const valid=event=>!disposed && event.isTrusted && button.isConnected && button.parentElement===mountedGroup &&
+  const valid=event=>!disposed && event.isTrusted && !document.hidden && button.isConnected && button.parentElement===mountedGroup &&
     mountedGroup?.matches(rail) && !button.closest(excluded) && button.checkVisibility({visibilityProperty:true,opacityProperty:true});
   function activate(event) {
     event.stopPropagation();
@@ -121,20 +130,26 @@ function createRailEntry(openCenter,shortcuts) {
     const shadow=host.attachShadow({mode:'open'});
     const skin=new CSSStyleSheet();
     skin.replaceSync(`
-      [role=menu]{box-sizing:border-box;padding:5px;border-radius:12px;color:CanvasText;background:Canvas;
-        border:1px solid color-mix(in srgb,CanvasText 15%,transparent);box-shadow:0 6px 25px #0003;
+      [role=menu]{--bg:#fff;--text:#14171f;--sub:#5f6776;--edge:#d5dbe6;--hover:#e7ebf2;
+        box-sizing:border-box;padding:5px;border-radius:12px;color:var(--text);background:var(--bg);
+        border:1px solid var(--edge);box-shadow:0 10px 30px #0f172a20,0 2px 6px #0f172a0d;
         font:13px/1.45 system-ui,"Microsoft YaHei",sans-serif;overflow:auto;overscroll-behavior:contain}
-      button{display:block;text-align:start;padding:7px 11px;color:inherit;background:none;border:0;
-        width:100%;border-radius:7px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
-      button[aria-disabled=true]{color:color-mix(in srgb,CanvasText 64%,Canvas);cursor:default}
-      button[aria-disabled=false]:hover,button:focus-visible{background:color-mix(in srgb,CanvasText 8%,Canvas)}
+      [role=menu][data-dark]{--bg:#22252c;--text:#f3f4f6;--sub:#9ea6b4;--edge:#3d4352;--hover:#323743;
+        box-shadow:0 10px 30px #0007,0 2px 6px #0003}
+      button{display:flex;gap:9px;align-items:flex-start;text-align:start;padding:7px 10px;color:inherit;background:none;
+        border:0;width:100%;border-radius:7px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+      svg{flex:none;margin-top:2px}
+      button[aria-disabled=true]{color:var(--sub);cursor:default}
+      button[aria-disabled=false]:hover,button:focus-visible{background:var(--hover)}
       button:focus-visible{outline:2px solid Highlight;outline-offset:-2px}
-      small{display:block;font-size:12px}
-      button[data-page=settings]{border-top:1px solid color-mix(in srgb,CanvasText 12%,transparent)}
+      small{display:block;font-size:12px;margin-top:2px;opacity:.78}
+      [role=separator]{margin:4px 6px;border-top:1px solid var(--edge)}
+      @media(prefers-reduced-motion:no-preference){button{transition:background-color .12s ease}}
     `);
     shadow.adoptedStyleSheets=[skin];
     const list=document.createElement('div');
     list.setAttribute('role','menu');
+    list.toggleAttribute('data-dark',host.style.colorScheme==='dark');
     list.setAttribute('aria-label','DexGraft');
     shadow.append(list);
     const entries=items.map(([page,label,reason])=>{
@@ -142,12 +157,27 @@ function createRailEntry(openCenter,shortcuts) {
       el.type='button';
       el.tabIndex=-1;
       el.dataset.page=page;
-      el.textContent=label;
+      if(page==='summary' || page==='settings') {
+        const divider=document.createElement('div');
+        divider.setAttribute('role','separator');
+        list.append(divider);
+      }
+      const ns='http://www.w3.org/2000/svg';
+      const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+      svg.setAttribute('viewBox','0 0 24 24');
+      svg.setAttribute('width','14');svg.setAttribute('height','14');
+      svg.setAttribute('aria-hidden','true');
+      path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+      path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');
+      path.setAttribute('d',icons[page]);svg.append(path);
+      const text=document.createElement('span');
+      text.textContent=label;
+      el.append(svg,text);
       el.setAttribute('role','menuitem');
       el.setAttribute('aria-disabled',String(!!reason));
-      if (reason) el.append(Object.assign(document.createElement('small'),{textContent:reason}));
+      if (reason) text.append(Object.assign(document.createElement('small'),{textContent:reason}));
       el.onclick=e=>{
-        if (!valid(e) || reason || menu?.host!==host || !el.checkVisibility() ||
+        if (!valid(e) || reason || menu?.host!==host || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
             locateMore()?.group!==mountedGroup) return;
         const item=shortcuts()?.find(([key])=>key===page);
         if (menu?.host!==host) return;

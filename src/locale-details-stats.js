@@ -1,6 +1,10 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "按标准价折算 ≈ 月订阅费的 {0} 倍": "At standard rates ≈ {0}× the monthly subscription fee",
+    "仅按 OpenAI API 标准文本单价折算，不代表实际账单或订阅权益": "Based on standard OpenAI API text rates only. Actual charges and subscription benefits may differ.",
+    "预算进度 {0}%（上限 {1}）": "Budget used {0}% (limit {1})",
+    "估算费用已达到预算上限 {0}": "Estimated cost reached the {0} budget limit",
     "旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。": "The older maintenance tool cannot manage the new preferences file. Reset v1.5 settings such as appearance, shortcuts, budgets and alerts to their defaults and wait for them to save before rolling back.",
     "页面内快捷键": "In-page shortcuts",
     "预算提醒": "Budget alerts",

@@ -66,7 +66,8 @@ test('selected row uses only the current snapshot and strips unrelated fields', 
   };
   const rows = reader.poll(['invalid', null, [A], A.toUpperCase(), A], A, snapshot);
   assert.deepEqual(rows, [{
-    id:A, model:'fixture', modelAt:at, effort:'max', state:'started', stateAt:at
+    id:A, model:'fixture', modelAt:at, effort:'max', state:'started', stateAt:at,
+    contextPct:15,contextTokens:300,contextCapacity:2000,running:false
   }]);
   assert.deepEqual(reader.poll([A], A, {context:{percent:10}}),[]);
   assert.deepEqual(reader.poll([A], A, null), []);
@@ -83,6 +84,10 @@ test('background rows isolate mismatches and reload after append, replacement or
   assert.equal(rows()[0].state, 'task_complete');
   assert.equal(rows()[0].stateAt, at);
   assert.equal(rows()[0].modelAt, at);
+  assert.equal(rows()[0].contextPct,24);
+  assert.equal(rows()[0].contextTokens,24);
+  assert.equal(rows()[0].contextCapacity,100);
+  assert.equal(rows()[0].running,false);
   assert(!('context' in rows()[0]));
   assert.equal(rows().length, 1);
   assert.doesNotMatch(JSON.stringify(rows()), /private-directory/);
@@ -91,6 +96,7 @@ test('background rows isolate mismatches and reload after append, replacement or
   assert.equal(rows()[0].model, 'fixture-24');
   advance(6000);
   await until(() => rows()[0]?.model === 'fixture-57');
+  assert.equal(rows()[0].contextPct,57);
   await write(A, history(B, 70));
   advance(6000);
   await until(() => rows().length === 0);
@@ -241,4 +247,20 @@ test('excess background history is omitted without repeatedly scanning or hiding
   const selected = reader.poll([A, B], A, {model:'selected',context:{at, percent:55}});
   assert.equal(selected[0].model,'selected');
   assert(!('context' in selected[0]));
+});
+
+test('sidebar rounds verified occupancy above 100% and expires open turns without leaking extra fields',async t=>{
+  const {reader}=await fixture(t);
+  const sample=(age,state,context)=>reader.poll([A],A,{state,stateAt:new Date(Date.now()-age).toISOString(),context})[0];
+  const row=sample(100,'started',{tokens:347,capacity:300,turn:'PRIVATE'});
+  assert.equal(row.contextPct,115.7);
+  assert.equal(row.running,true);
+  assert(!JSON.stringify(row).includes('PRIVATE'));
+  assert(!sample(100,'task_complete').running);
+  assert(!sample(900000,'running').running);
+  assert(!sample(-10000,'running').running);
+  for(const context of [{tokens:-1,capacity:30},{tokens:1,capacity:0},{tokens:'PRIVATE',capacity:30}]){
+    const invalid=sample(0,'started',context);
+    assert.deepEqual([invalid.contextTokens,invalid.contextCapacity,invalid.contextPct],[null,null,null]);
+  }
 });

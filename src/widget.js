@@ -33,6 +33,7 @@ const agentAccess=()=>active() && policy.history && prefs.includeAgents && prefs
 const showSide=()=>active() && policy.history && prefs.sidebar && prefs.sidebarModel;
 const seen=prior?.observations?.() || {last:null,switches:0,settings:false,composer:false};
 const cycles=prior?.cycles?.() || new Map();
+const budgetAlerts=prior?.budgetAlerts?.() || new Map();
 const restoreEntry=prior?.focusEntry?.();
 prior?.dispose?.();
 const HOST='data-pt-stage-one';
@@ -276,20 +277,25 @@ const optionGroups={
 		[tr('总开关'),['enabled','hotkeys']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
-		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar']]
+		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar','sidebarContext']]
 	],
 	display:[
 		[tr('外观与密度'),['indicatorTone','density','accentTheme']],
 		[tr('上下文圆环'),['ringSize','palette','warn','critical']],
-		[tr('速度与费用'),['speedMode','currency','priceUpdates']],
+		[tr('速度与费用'),['speedMode','currency','priceUpdates','subFee']],
 		[tr('高级'),['scope','position'],true]
+	],
+	alerts:[
+		[tr('上下文与额度'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert']],
+		[tr('费用预算'),['budgetEnabled','budgetPeriod','budgetAmount']],
+		[tr('长轮次'),['turnDoneAlert','turnDoneMinSec','turnDoneSound']]
 	]
 };
 const groupFields=key=>optionGroups[key].flatMap(([,names])=>names);
 const modules={
 	common:[tr('功能'),groupFields('common'),tr('开关保存在本机。')],
 	display:[tr('显示'),groupFields('display'),tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
-	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
+	alerts:[tr('提醒'),groupFields('alerts'),tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
@@ -298,9 +304,9 @@ if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('�
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
 const groups={
 	context:'context ringSize palette warn critical style position',
-	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode',
-	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState',agentLive:'agentLive',hotkeys:'hotkeys',
+	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode turnDoneAlert turnDoneMinSec turnDoneSound',
+	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents budgetEnabled budgetPeriod budgetAmount subFee',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
+	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
@@ -577,6 +583,13 @@ function resetDock() {
 }
 function placePopup(popup) {
 	if (popup===panel && center?.opened()) return center.place();
+	if (popup===notice && center?.opened()) {
+		const zoom=popup.currentCSSZoom||1;
+		popup.style.maxWidth=Math.min(420,(document.documentElement.clientWidth-24)/zoom)+'px';
+		popup.style.left=Math.max(0,(document.documentElement.clientWidth/zoom-popup.offsetWidth)/2)+'px';
+		popup.style.top='12px';
+		return;
+	}
 	const rect=(popup===hover && hovered?hovered:target).getBoundingClientRect();
 	const width=document.documentElement.clientWidth, height=document.documentElement.clientHeight;
 	const zoom=popup.currentCSSZoom || 1, above=rect.top-16, below=height-rect.bottom-16;
@@ -633,7 +646,7 @@ function focusOutside(e) {
 }
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'])
 	panel.addEventListener(type,e=>e.stopPropagation());
-function option(name,title,choices) {
+function option(name,title,choices,ux=false) {
 	const row=element(settings,'label','option');
 	settings.insertBefore(row,safety);
 	element(row,'span',null,title);
@@ -644,13 +657,59 @@ function option(name,title,choices) {
 		control.type='checkbox';
 		control.setAttribute('role','switch');
 	}
-	control.name=name;
+	if (ux) control.dataset.ux=name;
+	else control.name=name;
 	controls.set(name,control);
 	control.onchange=e=>{
 		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
 		if (name==='sidebar') prefs.sidebarModel=prefs.sidebar;
 		changed();
+	};
+}
+// Optional UX fields share search, import and resets with core preferences.
+function amountOption(name,title) {
+	const row=element(settings,'label','option dg-amount');
+	const label=element(row,'span',null,title);
+	const error=element(label,'span','pt-control-help');
+	error.setAttribute('role','status');
+	const control=element(row,'input');
+	control.dataset.ux=name;
+	control.inputMode='decimal';
+	control.autocomplete='off';
+	control.maxLength=10;
+	control.placeholder=tr('留空关闭');
+	controls.set(name,control);
+	const max=name==='subFee'?10000:100000;
+	for (const event of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
+		control.addEventListener(event,e=>e.stopPropagation());
+	control.oninput=e=>{
+		if (!e.isTrusted || document.hidden || control.disabled || options.blocked ||
+			!control.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+		const ok=validAmount(name,control.value);
+		control.setAttribute('aria-invalid',String(!ok));
+		error.textContent=ok?'':tr`请输入不超过 ${fmt(max)} 的正数，最多两位小数。未保存。`;
+		if (!ok || control.value===prefs[name]) return;
+		prefs[name]=control.value;
+		changed();
+	};
+	control.onblur=()=>{if (control.getAttribute('aria-invalid')==='true') syncControls();};
+}
+if ('budgetEnabled' in options.defaults) {
+	option('budgetEnabled',tr('估算费用预算提醒'),null,true);
+	option('budgetPeriod',tr('预算周期'),{day:tr('每日'),week:tr('每周'),month:tr('每月')},true);
+	amountOption('budgetAmount',tr('预算金额'));
+	amountOption('subFee',tr('月订阅费参考值（可选）'));
+	option('turnDoneAlert',tr('长轮次结束提醒'),null,true);
+	option('turnDoneMinSec',tr('最短耗时'),Object.fromEntries(options.choices.turnDoneMinSec.map(n=>[n,n+tr(' 秒')])),true);
+	option('turnDoneSound',tr('播放轻提示音'),null,true);
+	const row=controls.get('turnDoneSound').parentElement;
+	const previewSound=element(row,'button','dg-preview-sound',tr('试听提示音'));
+	previewSound.type='button';
+	previewSound.onclick=e=>{
+		e.preventDefault();
+		if (e.isTrusted && alive && active() && !options.blocked && !document.hidden &&
+			previewSound.checkVisibility({opacityProperty:true,visibilityProperty:true})) playChime(true);
 	};
 }
 option('enabled',tr('启用统计'));
@@ -683,6 +742,7 @@ option('quota',tr('额度窗口'));
 if ('quotaHistory' in options.defaults) option('quotaHistory',tr('额度页汇总本机同周期记录'));
 option('scope',tr('默认用量视角'),{all:tr('自动（优先本次）'),last:tr('本次'),turn:tr('本轮'),thread:tr('会话')});
 option('sidebar',tr('侧栏悬停显示模型与档位'));
+if ('sidebarContext' in options.defaults) option('sidebarContext',tr('侧栏悬停显示上下文占用'),null,true);
 if (modern) {
 	const values=(k,suffix)=>Object.fromEntries(options.choices[k].map(x=>[x,x+suffix]));
 	option('ringSize',tr('圆环直径'),values('ringSize',' px'));
@@ -717,19 +777,27 @@ function syncControls() {
 	resetSelect.disabled=resetModule.disabled=importButton.disabled=exportButton.disabled=jsonBox.disabled=!!options.blocked;
 	safety.hidden=modern && category!=='config';
 	for (const [name,control] of controls) {
+		if (control.inputMode==='decimal') {
+			control.parentElement.dataset.unit=prefs.currency==='CNY'?'¥':'$';
+			control.removeAttribute('aria-invalid');
+			control.previousElementSibling.lastChild.textContent='';
+		}
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else if (name==='thinkingCustom') syncWords();
 		else if (control.value!==prefs[name]) control.value=prefs[name];
-		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
+		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','sidebarContext','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
+			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
 			(name==='speedMode' && !prefs.speed) ||
+			(['turnDoneSound','turnDoneMinSec'].includes(name) && !prefs.turnDoneAlert) ||
+			(['budgetAmount','budgetPeriod'].includes(name) && !prefs.budgetEnabled) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
 		control.parentElement.hidden=modern && (!fields.includes(name) ||
-			category==='alerts' && !(name.startsWith('compact')?compact:prefs.quota));
+			category==='alerts' && !control.dataset.ux && !(name.startsWith('compact')?compact:prefs.quota));
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
@@ -739,6 +807,7 @@ let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
 function changed() {
 	discardImport();
+	if (!prefs.turnDoneAlert && typeof observeTurn==='function') observeTurn(null);
 	if (previousAgents!==prefs.includeAgents) {
 		previousAgents=prefs.includeAgents;
 		contextTicket++;
@@ -1027,6 +1096,9 @@ const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60
 const notice=element(root,'div',canCompact?'pt-notices':'quota-notice');
 notice.setAttribute('popover','manual');
 notice.setAttribute('role','status');
+const budgetNotice=element(notice,'div','dg-budget-notice');
+const turnNotice=element(notice,'div','dg-turn-notice');
+const copyNotice=element(notice,'div','dg-copy-notice');
 const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
@@ -1082,6 +1154,7 @@ function clearNotice() {
 	for (const timer of noticeTimers.values()) clearTimeout(timer);
 	noticeTimers.clear();
 	if (notice.matches(':popover-open')) notice.hidePopover();
+	budgetNotice.textContent=turnNotice.textContent=copyNotice.textContent='';
 	quotaNotice.textContent='';
 	compactUI?.clear();
 }
@@ -1381,6 +1454,17 @@ function renderSideTip() {
 			const line=element(sideTip,'div','side-tip-head');
 			element(line,'strong','side-tip-model',sideRow.model);
 			if (sideRow.effort) element(line,'span','side-tip-effort',sideRow.effort);
+			if (prefs.context && prefs.sidebarContext!==false) {
+				if (sideRow.running) element(line,'span','side-tip-live',tr('运行中'));
+				const {contextPct:p,contextTokens:n,contextCapacity:d}=sideRow;
+				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
+					const row=element(sideTip,'div','side-tip-context');
+					const ring=element(row,'span');
+					ring.style.background='conic-gradient('+ringTone(p)+' '+Math.min(p,100)+'%, var(--edge) 0)';
+					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+compactEnglish(n)+'/'+compactEnglish(d));
+					row.title=fmt(n)+' / '+fmt(d);
+				}
+			}
 			element(sideTip,'span','side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
 		}
 	}
@@ -1496,7 +1580,7 @@ const api={
 	closing:()=>command==='safe' || command==='remove',
 	canApply:expected=>alive && generation===expected && panel.hidden && !center?.opened() && !center?.menuOpen?.() &&
 		!command && !dirty && !design?.privacy?.request() && !design?.updates?.request(),
-	observations:()=>({...seen}),cycles:()=>cycles,compactCycles:()=>compactUI?.cycles,
+	observations:()=>({...seen}),cycles:()=>cycles,budgetAlerts:()=>budgetAlerts,compactCycles:()=>compactUI?.cycles,
 	saved(number,ok) {
 		if (dirty!==number) return;
 		dirty=0;
@@ -1549,7 +1633,9 @@ const api={
 			try { agentStatus.render(snapshot?.liveRows??[],snapshot?.liveCapped,snapshot?.liveMissing); } catch { clearAgentStatus(); }
 		}
 		if (snapshot) { delete snapshot.liveRows; delete snapshot.liveTicket; delete snapshot.liveCapped; delete snapshot.liveMissing; }
-		value=snapshot; draw(); scheduleLayout(); return true;
+		value=snapshot;
+		if (typeof observeTurn==='function') observeTurn(value?.speed?.timing);
+		draw(); scheduleLayout(); return true;
 	},
 	sidebar(rows,expected,rev) {
 		if (expected!=null && expected!==epoch || rev!=null && rev!==wakeRevision) return false;

@@ -324,6 +324,119 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(!await visible('.panel'));
   ok('keyboard speed view retains latency, Escape restores speed focus, outside click and alert deduplication after reload');
 
+  await click.settings();
+  await module('alerts');
+  assert.equal(await page(root+'.querySelectorAll(".prefs [data-ux]").length'),8);
+  const ux=name=>'[data-ux='+name+']';
+  const type=async(name,text)=>{
+    await click(ux(name));
+    await page(q(ux(name))+'.select()');
+    await conn.send('Input.insertText',{text});
+  };
+  const unit=()=>page(q(ux('budgetAmount'))+'.parentElement.dataset.unit');
+  const beforeAlerts=await status();
+  assert(!beforeAlerts.settings.turnDoneAlert && !beforeAlerts.settings.budgetEnabled);
+  assert(await page(q(ux('budgetAmount'))+'.disabled'));
+  await click(ux('budgetEnabled'));
+  assert.equal(await unit(),beforeAlerts.settings.currency==='CNY'?'¥':'$');
+  await type('budgetAmount','0');
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),'true');
+  assert.equal((await status()).settings.budgetAmount,'');
+  await type('budgetAmount','20');
+  assert.equal((await status()).settings.budgetAmount,'20');
+  await page(q(ux('budgetPeriod'))+'.focus()');
+  await key('End',35);
+  await module('display');
+  await choose('currency',true);
+  await type('subFee','10');
+  await module('alerts');
+  assert.equal(await unit(),'$');
+  assert.equal((await status()).settings.subFee,'10');
+  assert.equal((await status()).settings.budgetPeriod,'month');
+  assert.deepEqual(await page('[...'+q(ux('turnDoneMinSec'))+'.options].map(o=>o.value)'),['30','60','120','300']);
+  // Simulate two oscillator nodes without ever creating a real audio device.
+  await widget.evaluate(`(()=>{
+    globalThis.testAudio={saved:AudioContext,notes:[],gain:[],stops:[],closed:0};
+    globalThis.AudioContext=class {
+      currentTime=0;
+      createGain(){return {connect(){},gain:{setValueAtTime(){},exponentialRampToValueAtTime(){},
+        linearRampToValueAtTime(n){testAudio.gain.push(n)}}};}
+      createOscillator(){return {frequency:{},connect(){},start(){testAudio.notes.push(this.frequency.value)},
+        stop(t){testAudio.stops.push(t);if(this.onended)queueMicrotask(this.onended)}};}
+      async close(){testAudio.closed++;}
+    };
+    return true;
+  })()`);
+  try {
+    await page(q('.dg-preview-sound')+'.click()');
+    assert.equal(await widget.evaluate('testAudio.notes.length'),0);
+    await click('.dg-preview-sound');
+    assert.deepEqual(await widget.evaluate('[testAudio.notes,testAudio.gain,testAudio.closed]'),[[523.25,659.25],[.08,.08],1]);
+    assert(await widget.evaluate('Math.max(...testAudio.stops)<.35'));
+    const base=Date.now()-240000;
+    const timing=(status,i,turnMs=60000)=>push({...main,timing:{status,startMs:base+i*10000,
+      liveUntilMs:Date.now()+60000,turnMs:status==='running'?null:turnMs}});
+    await timing('running',0);await timing('completed',0);
+    await click(ux('turnDoneAlert'));
+    await timing('completed',1);
+    await timing('running',2);await timing('completed',2,59999);
+    await timing('running',3);await timing('failed',4);
+    assert.equal(await text('.dg-turn-notice'),'');
+    assert.equal(await widget.evaluate('testAudio.closed'),1);
+    for(const [i,end,expected] of [[5,'completed','已完成'],[6,'failed','失败'],[7,'interrupted','已中断']]){
+      await timing('running',i);await timing(end,i);
+      assert.equal(await text('.dg-turn-notice'),'本轮'+expected+' · 耗时 1 分 0 秒');
+      await timing(end,i);await timing('running',i);await timing(end,i);
+      assert.equal(await widget.evaluate('testAudio.closed'),i-3);
+      assert.deepEqual(await widget.evaluate('testAudio.notes.slice(-2)'),i===5?[523.25,659.25]:[659.25,523.25]);
+    }
+    await click(ux('turnDoneSound'));
+    await timing('running',8);await timing('completed',8,138000);
+    assert.match(await text('.dg-turn-notice'),/2 分 18 秒/);
+    assert.equal(await widget.evaluate('testAudio.closed'),4);
+    ok('offline preview and bound turn reminders respect trust, opt-in, duration, status, sound, deduplication and cleanup');
+  } finally {await widget.evaluate('globalThis.AudioContext=testAudio.saved,delete globalThis.testAudio');}
+
+  await click('.hub-home');
+  const days=q('[data-opt=days]');
+  assert.equal(await page(days+'.value'),'7');
+  for (let n=0;n<2;n++) {await page(days+'.focus()');await key('ArrowDown',40);}
+  const monthly=await status();
+  assert.equal(monthly.overview.period,'month');
+  const report=async (usd,priced=1)=>{
+    const current=await status();
+    const now=new Date(),day=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    assert(await widget.overview(current.overview.ticket,{at:now.toISOString(),grain:'day',files:1,
+      start:+new Date(now.getFullYear(),now.getMonth(),1),end:+now+1,pricing:{fx:7,rates:[]},
+      rows:[{day,hour:0,model:'alpha',count:1,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count:1}}]},current.epoch));
+  };
+  await report(null,0);
+  assert.equal(await page(q('.hub-budget')),null);
+  await report(0);
+  assert.match(await text('.hub-budget'),/0\.0%/);
+  assert.equal(await page(q('.hub-sub-fee')),null);
+  await report(16);
+  assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'warn');
+  assert.match(await text('.hub-sub-fee'),/1\.6 倍/);
+  assert.match(await page(q('.hub-sub-fee')+'.title'),/不代表实际账单/);
+  assert.equal(await text('.dg-budget-notice'),'');
+  await report(20);
+  assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'bad');
+  assert.match(await text('.dg-budget-notice'),/预算上限 \$20/);
+  await click('.hub-settings');
+  await click('.hub-home');
+  await report(30);
+  assert.equal(await text('.dg-budget-notice'),'');
+  await click('.hub-settings');
+  await module('alerts');
+  await click('.pt-sec-reset');
+  assert(!(await status()).settings.budgetEnabled && !(await status()).settings.turnDoneAlert);
+  await module('config');
+  await restoreModule('localStats');
+  assert.equal((await status()).settings.subFee,'');
+  await click('.hub-dismiss');
+  ok('currency-aware amounts, threshold colors and one alert per cycle, missing costs, subscription reference and resets');
+
   const html='<section id="pt-panes" data-settings-root style="display:grid;grid-template-columns:200px minmax(0,1fr);position:fixed;inset:30px;background:white;color:#222">'+
     '<nav aria-label="设置"><strong>设置</strong><p>常规</p><p>外观</p></nav><div data-settings-content style="min-width:0">原生设置内容</div></section>';
   await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(html)+')');

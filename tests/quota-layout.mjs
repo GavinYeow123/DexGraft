@@ -203,6 +203,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.doesNotMatch(await text('.pt-qd-forecast'),/预计/,'blocked quota forbids a forecast');
     assert(await update([fresh]));
     assert.match(await text('.pt-qd-forecast'),/预计仅够用/);
+    assert.match(await text('.pt-qd-advice'),/日均消耗 ≤ 6\.3%.*当前速率的 22%/);
     assert.match(await text('.pt-qd-forecast'),/6 小时.*7 个百分点/);
     assert.match(await text('.quota-notice'),/预计提前/);
     await mode('day');
@@ -296,6 +297,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await page(q('.pt-qd-card:last-child')+'.focus()');
     await key('Enter',13);
     assert.match(await text('.pt-qd-card[aria-pressed=true]'),/周额度/);
+    assert.equal(await text('.pt-qd-card[aria-pressed=true] .pt-qd-selected'),'趋势查看中');
+    assert.equal(await count('.pt-qd-selected'),1);
     assert.match(await text('.pt-qc-head'),/周额度.*剩余变化/);
     assert.equal(await chosen(),'cycle');
     for(const tab of ['day','cycle']) {
@@ -354,6 +357,19 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       await click.openHub();
       await click('.hub-quota');
       assert.deepEqual(await balances(),[62],'a matching cycle in another session cannot inherit a cached live result');
+      const daily=await current();
+      assert(await send({...local,data:{...local.data,series:[{...sample,points:points(series)}]}},daily.ticket,other.epoch));
+      await mode('daily');
+      await click('button.pt-qc-interval');
+      const start=Number(await page(q('button.pt-qc-interval')+'.dataset.period'));
+      const date=new Date(start);
+      const day=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+      await page(q('.pt-qc-day')+'.click()');
+      assert.equal((await widget.pulse()).overview,null);
+      await click('.pt-qc-day');
+      const query=(await widget.pulse()).overview;
+      assert.deepEqual([query.period,query.from,query.to,query.scope],['custom',day,day,'device']);
+      ok('only a trusted daily quota link opens the matching local day in Overview');
     } finally {
       await switchTo(id);
     }

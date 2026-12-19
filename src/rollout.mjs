@@ -30,7 +30,9 @@ const schemas={
     info:{model_context_window:true,last_token_usage:usage,total_token_usage:usage,last_usage_includes_reasoning:true},
     rate_limits:{limit_id:true,plan_type:true}}
 };
-const metadata={...common,token_usage_record:ids};
+const metadata={...common,token_usage_record:ids,
+  event_msg:{...common.event_msg,info:{model_context_window:true,
+    last_token_usage:fields('input_tokens','output_tokens','total_tokens')}}};
 // A visible agent list needs a verified parent, turn boundaries and paired
 // item types. Do not project usage, paths, names of tools or their arguments.
 const liveChild={
@@ -186,7 +188,12 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
           pos++;
           if (out && key!=null) {
             if (Object.hasOwn(out,key)) invalid();
-            if (Object.hasOwn(spec,key)) selected=spec[key];
+            if (Object.hasOwn(spec,key)) {
+              selected=spec[key];
+              // Skip non-numeric impostors without ever decoding their strings.
+              if ((spec===metadata.event_msg.info || spec===metadata.event_msg.info.last_token_usage) &&
+                  selected===true && !/[0-9]/.test(next())) selected=undefined;
+            }
             else if (spec===schemas.event_msg.rate_limits && /^[a-z][\w.-]{0,47}$/i.test(key)) selected=windows;
           }
         } else if (totals) {

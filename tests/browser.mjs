@@ -192,6 +192,9 @@ async function checkModelShares(widget,p,now) {
     await page('(() => {for(const animation of '+panel+'.querySelector(".hub-distribution").getAnimations({subtree:true}))animation.finish()})()');
     assert(await page('getComputedStyle('+panel+'.querySelector(".hub-highlighting .hub-model:not(.hub-highlight)")).opacity<1'));
   };
+  // A focused row may scroll under the stationary pointer left on the
+  // currency selector. Keep pointer hover separate from the keyboard check.
+  await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
   await linked('[data-opt=segment-alpha]','alpha');
   await linked('[data-opt=model-beta]','beta');
   await clickControl('[data-opt=segment-alpha]');
@@ -710,6 +713,12 @@ async function checkSideTip(widget,session) {
     assert.equal(await page(tip+'.querySelector(".side-tip-model").textContent'),'model-beta');
     assert.equal(await page(tip+'.querySelector(".side-tip-effort").textContent'),'high');
     assert.match(await page(tip+'.textContent'),/最近使用/);
+    const hint={id:B,model:'model-beta',effort:'high',modelAt:data.asOf,running:true,
+      contextTokens:174624,contextCapacity:272000,contextPct:64.2,private:'PRIVATE'};
+    assert(await widget.updateSidebar([hint],active.settings,active.epoch,active.wakeRevision));
+    assert.match(await page(tip+'.textContent'),/运行中.*上下文 64\.2% · 174\.6K\/272K/);
+    assert(await widget.updateSidebar([hint],{...active.settings,sidebarContext:false},active.epoch,active.wakeRevision));
+    assert.doesNotMatch(await page(tip+'.textContent'),/运行中|上下文|PRIVATE/);
     assert(await page(`(()=>{const a=${row}.getBoundingClientRect(),t=${tip},b=t.getBoundingClientRect();
       return t.currentCSSZoom>1 && Math.abs(b.left-a.right-8)<=1 && Math.abs(b.top-a.top)<=1 &&
         getComputedStyle(t).pointerEvents==='none';})()`),'scaled tooltip anchored beside row');
@@ -764,6 +773,7 @@ async function checkRailShortcuts(widget,selector,draft){
   const before=await widget.pulse();
   assert([A,B].includes(before.id));
   const other=before.id===A?B:A;
+  assert(await widget.update(before.id,{...data,secret:'PRIVATE'},before.settings,before.epoch));
   await page(selector+'.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}))');
   assert(!await page('!!'+host),'untrusted menu rejected');
   await page('document.addEventListener("contextmenu",()=>window.nativeMenu=true,{once:true})');
@@ -774,7 +784,32 @@ async function checkRailShortcuts(widget,selector,draft){
   await right(selector);
   assert(await page(host+'?.matches(":popover-open")'));
   assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
-    ['home','stats','quota','settings','updates']);
+    ['home','stats','quota','summary','compact','settings','updates']);
+  assert.equal(await page(menu+'.querySelectorAll("button svg").length'),7);
+  assert.equal(await page(menu+'.querySelectorAll("[role=separator]").length'),2);
+  assert(await widget.evaluate(`(()=>{
+    globalThis.ptRailWrites=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      writeText:async text=>{ptRailWrites.push(text);}
+    }});
+    return true;
+  })()`));
+  try {
+    for(const pageKey of ['summary','compact']){
+      const item='[data-page='+pageKey+']';
+      assert.equal(await page(menu+'.querySelector("'+item+'").ariaDisabled'),'false');
+      await page(menu+'.querySelector("'+item+'").click()');
+      assert(await page(host+'?.matches(":popover-open")'));
+      await clickControl(item,menu);
+      assert(!await page('!!'+host));
+      await viaKey();
+    }
+    const writes=await widget.evaluate('ptRailWrites');
+    assert.equal(writes.length,2);
+    assert.match(writes[0],/^> Codex 会话摘要.*fixture.*12,500/);
+    assert.doesNotMatch(writes[0],/PRIVATE|草稿/);
+    assert.equal(writes[1],'/compact');
+  } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.ptRailWrites');}
   const state=await widget.pulse();
   assert(state.panelOpen && !state.overview && !state.quotaRequest && !state.release);
   await page(menu+'.querySelector("[data-page=quota]").click()');
@@ -804,6 +839,9 @@ async function checkRailShortcuts(widget,selector,draft){
   assert(!await page('!!'+host),'navigation retires open shortcuts');
   await viaKey();
   assert.match(await page(menu+'.querySelector("[data-page=stats][aria-disabled=true]").innerText'),/本地对话/);
+  for (const key of ['summary','compact']) {
+    assert.match(await page(menu+'.querySelector("[data-page='+key+'][aria-disabled=true] small").textContent'),/主对话/);
+  }
   await key('Escape',27);
   await checkSideTip(widget,await widget.pulse());
   const trySide=async(duplicate=false)=>{
@@ -1635,6 +1673,16 @@ async function checkAgentSummary(widget) {
       await checkGroup(running,true,1);
       await checkGroup(finished,true,3);
       const rowFields=selector=>page('[...'+liveRoot+'.querySelectorAll('+JSON.stringify(selector)+')].map(x=>x.textContent)');
+      const dots=await page(`[...${liveRoot}.querySelectorAll('[data-state]')].map(el=>{
+        const css=getComputedStyle(el.querySelector('.face'),'::after');
+        return [el.dataset.state,css.width,css.backgroundColor,css.borderStyle,css.animationName];
+      })`);
+      assert.equal(dots.length,4);
+      assert(dots.every(row=>row[1]==='6px'));
+      assert.equal(dots.find(row=>row[0]==='started')[2],'rgb(16, 185, 129)');
+      assert.equal(dots.find(row=>row[0]==='aborted')[3],'solid');
+      assert.equal(dots.find(row=>row[0]==='failed')[2],'rgb(239, 68, 68)');
+      assert.equal(dots.find(row=>row[0]==='completed')[2],'rgb(148, 163, 184)');
       assert.deepEqual(await rowFields(running+' .name'),['Duplicate']);
       assert.deepEqual(await rowFields(running+' .index'),['#1']);
       assert.deepEqual(await rowFields(finished+' .index'),['#2']);
@@ -2219,6 +2267,15 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.deepEqual((await widget.pulse()).sideIds,[B]);
   assert.doesNotMatch(await page(tooltip+'.textContent'),/最近事件|完成/);
   assert.match(await page(tooltip+'.textContent'),/gpt-6.3-astra/);
+  assert.match(await page(tooltip+'.textContent'),/上下文 25\.0% · 25K\/100K/);
+  assert.doesNotMatch(await page(tooltip+'.textContent'),/上报|缓存|速度|75,000/);
+  await preferences();
+  await clickControl('[data-ux=sidebarContext]');
+  await until(async()=>!(await readSettings(run)).settings.sidebarContext);
+  await close();
+  await clickControl('.entry');
+  await hoverRow(58);
+  assert.match(await page(tooltip+'.textContent'),/gpt-6.3-astra/);
   assert.doesNotMatch(await page(tooltip+'.textContent'),/%|上报|上下文/);
   assert.equal(await page('document.querySelectorAll("[data-pt-sidebar]").length'),0);
   await page('document.querySelector("#list").lastElementChild.setAttribute("data-app-action-sidebar-thread-id","remote:invalid")');
@@ -2251,6 +2308,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await toggle('context');
   await toggle('speed');
   await toggle('sidebar');
+  await clickControl('[data-ux=sidebarContext]');
+  await until(async()=>!existsSync(join(run,'ux-options.json')));
   ok('metadata-only hover, legacy meter retired, native rows intact and recycled id cleared');
 
   const key=async (name,code)=>{

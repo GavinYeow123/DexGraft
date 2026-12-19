@@ -312,6 +312,7 @@ test('runtime starts before output; display ticks never change a sampled denomin
   log.ingest(finish(14,'PRIVATE',3917,0));
   const end=log.view();
   assert.equal(end.speed.latest.rate,300000/3917);
+  assert.equal(end.timing.startMs,clock.startMs);
   assert.deepEqual([end.timing.status,end.timing.turnMs,end.timing.totalMs,end.timing.firstTokenMs],
     ['completed',3917,3917,0]);
   assert.equal(clock.status,'running');

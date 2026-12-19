@@ -1,3 +1,14 @@
+function sessionBrief() {
+  const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
+  const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
+  const hit=th?.hitPct ?? (th?.input>0 && th.cached!=null?100*th.cached/th.input:null);
+  const parts=[tr('Codex 会话摘要（')+m+tr('）')];
+  if (ctx && Number.isFinite(ctx.percent)) parts.push(tr('上下文 ')+ctx.percent+'% ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')');
+  if (th) parts.push(tr('总 Token ')+fmt(th.total)+tr(' · 输出 ')+fmt(th.output));
+  if (Number.isFinite(hit)) parts.push(tr('缓存命中 ')+Number(hit.toFixed(1))+'%');
+  if (sp?.rate) parts.push((sp===value.speed?.current?tr('本轮估 ≈'):tr('上轮 '))+rate(sp.rate)+' tok/s');
+  return '> '+parts.join(' · ');
+}
 function navigateButtons(bar,name) {
   bar.setAttribute('role','group');
   bar.setAttribute('aria-label',name);
@@ -455,21 +466,14 @@ function createPanelUI() {
 
   let copyTimer=0;
   copyBtn.onclick=e=>{
-    if (!e.isTrusted || !value) return;
-    const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
-    const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
-    const hit=th?.hitPct ?? (th?.input>0 && th.cached!=null?100*th.cached/th.input:null);
-    const parts=[tr('Codex 会话摘要（')+m+tr('）')];
-    if (ctx && Number.isFinite(ctx.percent)) parts.push(tr('上下文 ')+ctx.percent+'% ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')');
-    if (th) parts.push(tr('总 Token ')+fmt(th.total)+tr(' · 输出 ')+fmt(th.output));
-    if (Number.isFinite(hit)) parts.push(tr('缓存命中 ')+Number(hit.toFixed(1))+'%');
-    if (sp?.rate) parts.push((sp===value.speed?.current?tr('本轮估 ≈'):tr('上轮 '))+rate(sp.rate)+' tok/s');
+    if (!e.isTrusted || !alive || !active() || !value || document.hidden ||
+        !copyBtn.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
     const done=()=>{
       if (!alive) return;
       clearTimeout(copyTimer); copyBtn.dataset.copied='true'; copyBtn.lastChild.textContent=tr('已复制');
       copyTimer=setTimeout(()=>{ delete copyBtn.dataset.copied; copyBtn.lastChild.textContent=tr('复制摘要'); },1800);
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText('> '+parts.join(' · ')).then(done,()=>{copyBtn.title=tr('无法访问剪贴板');});
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(sessionBrief()).then(done,()=>{copyBtn.title=tr('无法访问剪贴板');});
     else copyBtn.title=tr('无法访问剪贴板');
   };
 

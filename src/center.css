@@ -114,6 +114,11 @@
 .hub-spark {position:relative;height:36px;margin-top:auto;color:var(--blue)}
 .hub-spark svg {display:block;width:100%;height:100%}
 .hub-spark i {position:absolute;width:6px;height:6px;border-radius:50%;background:currentColor;transform:translate(-50%,-50%)}
+.hub-card .hub-budget {margin-top:5px;font-weight:550;color:var(--ok)}
+.hub-card .hub-budget[data-tone=warn] {color:var(--alert)}
+.hub-card .hub-budget[data-tone=bad] {color:var(--error)}
+.hub-budget-track {background:var(--edge);height:5px;border-radius:99px;overflow:hidden;margin-top:4px}
+.hub-budget-track span {display:block;background:currentColor;height:100%;border-radius:inherit}
 .hub-card .hub-saving {color:var(--ok);font-weight:550}
 .hub-card .hub-copy {overflow-wrap:anywhere}
 .hub-block {margin-top:16px;padding:14px 16px}

@@ -1,6 +1,13 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    "趋势查看中": "Viewing trend",
+    "去概览查看当天 ›": "View day in Overview ›",
+    "若要撑到重置，建议后续日均消耗 ≤ {0}%（约当前速率的 {1}%）": "To last until reset, stay under {0}%/day (~{1}% of current pace)",
+    "本轮已完成": "Turn completed",
+    "本轮失败": "Turn failed",
+    "本轮已中断": "Turn interrupted",
+    " · 耗时 ": " · Elapsed ",
     "场景快填只更新草稿，核对后再保存。": "Presets only fill in the draft. Review it before saving.",
     "省流低并发（默认 / 4）": "Light (default / 4)",
     "均衡常用（272K / 6）": "Balanced (272K / 6)",

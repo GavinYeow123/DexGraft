@@ -9,6 +9,17 @@ function priceCoverage(c) {
   return tr`已计价 ${fmt(c.priced)} / ${fmt(c.count)} 次`;
 }
 
+function budgetProgress(t,pricing,period,prefs) {
+  const rate=prefs.currency==='CNY'?pricing?.fx:1;
+  if(!t.priced || !Number.isFinite(t.usd) || t.usd<0 || !Number.isFinite(rate) || rate<=0) return;
+  const amount=t.usd*rate;
+  const cycle=({today:'day',week:'week',7:'week',month:'month',30:'month'})[period];
+  const limit=Number(prefs.budgetAmount),fee=Number(prefs.subFee);
+  const progress=prefs.budgetEnabled && cycle && cycle===prefs.budgetPeriod && limit>0?100*amount/limit:null;
+  const multiple=cycle==='month' && fee>0 && amount>0?amount/fee:null;
+  return {progress,multiple,partial:t.priced<t.count,limit,cycle};
+}
+
 // The visible overview owns one temporary scan. Never request it from a popover.
 function createCenter() {
   const extended=options.overviewRanges===true;
@@ -99,16 +110,31 @@ function createCenter() {
     const unavailable=!policy.reviewed?tr('请先检查隐私设置'):!active()?tr('请先启用统计'):'';
     const feature=tr('请先在设置中开启此功能');
     const editor=kind!=='composer'?tr('请先打开 Codex 主界面'):'';
+    const chat=unavailable || editor || (!id || !composerHasContent) && tr('请先打开有内容的本地主对话');
     return [
       ['home',names.home,unavailable || !prefs.localStats && feature],
       ['stats',prefs.localStats?tr('当前会话'):tr('模型对比'),unavailable || editor ||
         !id && tr('请先打开本地对话') || !(prefs.localStats || prefs.modelCache) && feature],
       ['quota',names.quota,unavailable || editor || !prefs.quota && feature],
+      ['summary',tr('复制当前会话摘要'),chat || !value && tr('等待当前会话数据')],
+      ['compact',tr('复制 /compact'),chat],
       ['settings',names.settings],
       ['updates',tr('关于与更新'),!policy.reviewed?unavailable:!modules.updates && feature]
     ];
   }
+  async function copyFromRail(event,key) {
+    if(!event.isTrusted || !shortcuts()?.some(([name,,reason])=>name===key && !reason))return;
+    const binding=epoch;
+    let message;
+    try {
+      await navigator.clipboard.writeText(key==='compact'?'/compact':sessionBrief());
+      message=tr('已复制');
+    } catch {message=tr('无法访问剪贴板');}
+    if(alive && epoch===binding && active() && !document.hidden && host.isConnected && notice.showPopover)
+      showNotice(copyNotice,message);
+  }
   const rail=createRailEntry((event,shortcut)=>{
+    if(shortcut==='summary' || shortcut==='compact')return copyFromRail(event,shortcut);
     if (shortcut && shortcut!=='updates') return open(shortcut,true);
     if (!(hasRelease || shortcut==='updates') || !policy.reviewed || !modules.updates)
       return opened()?close():open('home',true);
@@ -284,7 +310,10 @@ function createCenter() {
     report=data;updating=false;
     lastDevice=extended && data?.grain && period!=='cycle' && !data.stale?
       {data,key:cacheKey(),at:Date.now()}:undefined;
-    if(unchanged) updateTime();
+    if(unchanged) {
+      updateTime();
+      if(prefs.budgetEnabled && report.pricing)notifyBudget(budgetProgress(sum(selectedRows(report.rows)),report.pricing,period,prefs));
+    }
     else paint(true);
     return true;
   }
@@ -488,6 +517,38 @@ function createCenter() {
     node.dataset.tone=key==='rate' && change?change>0?'ok':'warn':'neutral';
     if(change)node.dataset.direction=change>0?'up':'down';
   }
+  // Calendar and rolling views share the same alert within a budget period.
+  function renderBudget(card,t) {
+    const data=budgetProgress(t,report.pricing,period,prefs);
+    if(!data)return;
+    const {progress,multiple,partial,limit}=data;
+    const suffix=partial?tr(' · 部分'):'';
+    if(multiple!=null) {
+      const text=tr`按标准价折算 ≈ 月订阅费的 ${multiple.toFixed(1)} 倍`;
+      element(card,'div','hub-copy hub-sub-fee',text+suffix).title=tr('仅按 OpenAI API 标准文本单价折算，不代表实际账单或订阅权益');
+    }
+    if(progress==null)return;
+    const cap=priceText(limit,{fx:1});
+    const label=tr`预算进度 ${progress.toFixed(1)}%（上限 ${cap}）`+suffix;
+    const budget=element(card,'div','hub-copy hub-budget',label);
+    budget.dataset.tone=progress>=100?'bad':progress>=80?'warn':'ok';
+    const track=element(budget,'div','hub-budget-track');
+    track.setAttribute('aria-hidden','true');
+    element(track,'span').style.width=Math.min(progress,100)+'%';
+    notifyBudget(data);
+  }
+  function notifyBudget(data){
+    if(!(data?.progress>=100) || updating || report.stale || !host.isConnected || document.hidden || !notice.showPopover)return;
+    const {cycle,limit,partial}=data;
+    const now=new Date(),date=dayKey(now);
+    const key=cycle==='month'?date.slice(0,7):cycle==='week'?offset(now,-((now.getDay()+6)%7)):date;
+    const entry=cycle+':'+prefs.currency+':'+limit;
+    if(budgetAlerts.get(entry)===key)return;
+    budgetAlerts.set(entry,key);
+    if(budgetAlerts.size>96)budgetAlerts.delete(budgetAlerts.keys().next().value);
+    const cap=priceText(limit,{fx:1});
+    showNotice(budgetNotice,tr`估算费用已达到预算上限 ${cap}`+(partial?tr(' · 部分'):''));
+  }
   function cards(parent,t,buckets,ms,activeCount,changes) {
     function headline(card,key,text) {
       const line=element(card,'div','hub-value-row');
@@ -534,6 +595,7 @@ function createCenter() {
         const line=element(card,'div','hub-copy hub-saving',tr`缓存估算价差 ${saving}`);
         line.title=tr('仅对比已计价响应的同档普通输入价，写入费用不变。');
       }
+      renderBudget(card,t);
       togglePrices(card,report.pricing);
       chart(card,buckets,'usd');
       if (pricesOpen) priceDetails(parent,t,ms);
@@ -1243,6 +1305,15 @@ function createCenter() {
   return {cycle(){
       source=startSource();period='cycle';metric='total';pricesOpen=false;
       model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
+      switchTo('home',true);
+    },
+    openDay(dateStr){
+      if(!extended || page!=='quota' || !active() || !prefs.localStats || document.hidden ||
+          typeof dateStr!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ||
+          dayKey(new Date(dateStr+'T12:00:00'))!==dateStr || dateStr>dayKey(new Date()))return;
+      forget();
+      source=startSource();period='custom';from=to=dateStr;draft=[from,to];
+      metric='total';pricesOpen=false;model=effort='';
       switchTo('home',true);
     },
     notify:()=>wake?.(true),

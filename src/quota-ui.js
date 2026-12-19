@@ -322,6 +322,7 @@ function createQuotaDesk(){
     const head=tag(box,'label');
     const label=title(w)+(w.minutes===10080?tr(' · 7 天'):'')+(distinguish?' · '+w.name:'');
     element(head,'strong',null,label);
+    if(selectable && pressed)tag(head,'selected',tr('趋势查看中'));
     if(mixed&&!expired){
       const source=tag(head,'small');
       timedText(source,now=>(w.liveAt?tr('实时查询'):tr('当前会话'))+' · '+age(at,now));
@@ -359,6 +360,8 @@ function createQuotaDesk(){
       if(pace.forecast!=null){
         const result=element(note,'strong',null,pace.fast?tr`按此速度，预计仅够用 ${duration(pace.forecast*86400000)}`:tr('按此速度，预计可用到重置'));
         if(pace.fast)result.dataset.fast='true';
+        if(pace.fast && pace.budget!=null && pace.rate>0)
+          tag(note,'advice',tr`若要撑到重置，建议后续日均消耗 ≤ ${num(pace.budget)}%（约当前速率的 ${Math.round(pace.budget/pace.rate*100)}%）`);
       }
       note.title=tr('日均可用按上报时剩余天数计算。预测仅参考本周期近 24 小时内的实际观测。');
     }

@@ -85,6 +85,15 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     const info=element(target,'div','pt-qc-info');
     element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
     const read=element(info,'span','pt-qc-read');
+    if(mode==='daily' && prefs.localStats && center?.openDay) {
+      const link=element(info,'button','hub-link pt-qc-day',tr('去概览查看当天 ›'));
+      const date=new Date(first.t);
+      const key=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+      link.onclick=e=>{
+        if(e.isTrusted && !document.hidden && link.checkVisibility({opacityProperty:true,visibilityProperty:true}))
+          center.openDay(key);
+      };
+    }
     const chart=element(target,'div','pt-qc-plot');
     const art=svg(chart,'svg',{width:'100%',height:'100%','aria-hidden':'true'});
     let min=pace?expected(right):100,max=pace?expected(left):0;

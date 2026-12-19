@@ -13,18 +13,28 @@ function localId(value) {
   return typeof value === 'string' && uuid.test(value) ? value.toLowerCase() : null;
 }
 
-// No totals, quotas, file paths or conversation content cross the sidebar bridge.
+// Only a current context pair, never cumulative usage, paths or conversation content.
+function recent(state,at) {
+  const age=Date.now()-Date.parse(at);
+  return (state==='started' || state==='running') && age>=0 && age<15*60_000;
+}
 function sidebarRow(id, snapshot) {
   if (!snapshot) return null;
   const { model, effort, state, stateAt } = snapshot;
   if (!model && !state) return null;
+  const {tokens,capacity,at}=snapshot.context??{};
+  const valid=Number.isSafeInteger(tokens) && tokens>=0 && Number.isSafeInteger(capacity) && capacity>0;
+  const activity=(state==='started' || state==='running') && Date.parse(at)>Date.parse(stateAt)?at:stateAt;
   return Object.freeze({
+    contextPct:valid?Math.round(1000*tokens/capacity)/10:null,
+    contextTokens:valid?tokens:null,contextCapacity:valid?capacity:null,
+    running:recent(state,activity),
     id,
     model: model ?? null,
     modelAt: snapshot.modelAt ?? null,
     effort: effort ?? null,
     state: state ?? null,
-    stateAt: stateAt ?? null
+    stateAt: activity ?? null
   });
 }
 
@@ -33,6 +43,7 @@ export class SidebarReader {
   #recent = new Map();
   #queue = [];
   #running = new Set();
+  #context = true;
 
   constructor({root, now = () => performance.now(),permit} = {}) {
     this.root = root;
@@ -78,7 +89,11 @@ export class SidebarReader {
   }
 
   // Each pulse permits one bounded read per due row. Nothing runs on a timer.
-  poll(ids, selectedId, snapshot) {
+  poll(ids, selectedId, snapshot, context=true) {
+    if (context!==this.#context) {
+      this.clear();
+      this.#context=context;
+    }
     const visible = new Set();
     if (Array.isArray(ids)) {
       for (const value of ids.slice(0, maxVisible)) {
@@ -106,7 +121,10 @@ export class SidebarReader {
       }
       if (entry.until <= now) entry.row = null;
       if (!entry.busy && entry.due <= now) this.#queue.push(entry);
-      if (entry.row) rows.push(entry.row);
+      if (entry.row) {
+        const row=entry.row;
+        rows.push(row.running && !recent(row.state,row.stateAt)?{...row,running:false}:row);
+      }
     }
     this.#pump();
     return rows;
@@ -132,7 +150,7 @@ export class SidebarReader {
         if (controller.signal.aborted) return;
         if (this.permit && await this.permit()!==true) throw Error('PRIVACY_REQUIRED');
         if (controller.signal.aborted) return;
-        entry.tail = new Tail(file, id, {metadataOnly:true});
+        entry.tail = new Tail(file, id, {metadataOnly:true,sidebarContext:this.#context});
       }
       const snapshot = await entry.tail.refresh(readBudget,null,controller.signal);
       if (controller.signal.aborted) return;

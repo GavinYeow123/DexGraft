@@ -475,6 +475,62 @@ function speedWait(fold,trend) {
     tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
   row.classList.add('pt-wait');
 }
+// Audio is synthesized locally. A blocked or suspended device must not
+// delay a notice or retain an audio context.
+function playChime(completed) {
+  let ctx,timer;
+  function close(){
+    clearTimeout(timer);
+    const audio=ctx;
+    ctx=null;
+    try {audio?.close().catch(()=>{});} catch {}
+  }
+  try {
+    ctx=new AudioContext();
+    const start=ctx.currentTime;
+    const notes=[523.25,659.25];
+    if(!completed)notes.reverse();
+    for(const [index,hz] of notes.entries()){
+      const osc=ctx.createOscillator(),gain=ctx.createGain(),at=start+index*.16;
+      osc.type='sine';
+      osc.frequency.value=hz;
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(.08,at+.015);
+      gain.gain.exponentialRampToValueAtTime(.0001,at+.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      if(index===1)osc.onended=close;
+      osc.start(at);
+      osc.stop(at+.15);
+    }
+    timer=setTimeout(close,500);
+    if(ctx.state==='suspended')ctx.resume().catch(close);
+  } catch {close();}
+}
+let watchedTurn,notifiedStart=0,watchedEpoch;
+function observeTurn(t){
+  if(epoch!==watchedEpoch){
+    watchedEpoch=epoch;
+    watchedTurn=null;
+    notifiedStart=0;
+  }
+  const previous=watchedTurn;
+  watchedTurn=null;
+  if(!prefs.turnDoneAlert || !prefs.speed || !Number.isSafeInteger(t?.startMs) || t.startMs<=notifiedStart)return;
+  if(t.status==='running'){
+    if(t.startMs<=Date.now() && t.liveUntilMs>Date.now()) watchedTurn=t.startMs;
+    return;
+  }
+  if(previous!==t.startMs || !['completed','failed','interrupted'].includes(t.status) ||
+      !Number.isSafeInteger(t.turnMs) || t.turnMs<Number(prefs.turnDoneMinSec)*1000)return;
+  notifiedStart=t.startMs;
+  const done=t.status==='completed';
+  if(!document.hidden && host.isConnected && notice.showPopover){
+    const title=done?tr('本轮已完成'):t.status==='failed'?tr('本轮失败'):tr('本轮已中断');
+    showNotice(turnNotice,title+tr(' · 耗时 ')+runtimeText(t.turnMs));
+  }
+  if(prefs.turnDoneSound)playChime(done);
+}
 function runtimeText(ms){
   const seconds=Math.floor(ms/1000);
   return (seconds>=3600?fmt(Math.floor(seconds/3600))+tr(' 小时 '):'')+

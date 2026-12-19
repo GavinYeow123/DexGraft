@@ -494,13 +494,14 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.liveOnly=liveOnly;
     if (live || liveOnly) this.live=new ChildRun();
     if (liveOnly) metadataOnly=true;
     this.metadataOnly=metadataOnly;
+    this.sidebarContext=metadataOnly && !liveOnly && sidebarContext;
     if (!metadataOnly && captureProject) this.captureProject=captureProject;
     if (details && !metadataOnly) this.composition=new Composition();
     if (childRefs && !metadataOnly) this.childRefs=new Map();
@@ -760,7 +761,18 @@ export class Ledger {
         this.stateAt=at;
       }
     }
-    if (p.type!=='token_count' || this.metadataOnly) return;
+    if (p.type!=='token_count') return;
+    if (this.metadataOnly) {
+      // Keep just the latest verified pair. The metadata reader has no
+      // response totals, composition, pricing, quota or speed history.
+      if (this.sidebarContext && p.info && at && !older(at,this.contextAt) && !older(at,this.turnAt) &&
+          !older(at,this.record?.at) && (!p.turn_id || !this.turnId || p.turn_id===this.turnId)) {
+        this.contextAt=at;
+        const tokens=usage(p.info.last_token_usage)?.total,capacity=count(p.info.model_context_window);
+        this.context=tokens!=null && capacity?{tokens,capacity,at}:null;
+      }
+      return;
+    }
     const raw=p.rate_limits;
     if (raw && typeof raw==='object' && !Array.isArray(raw)) {
       const id=label(raw.limit_id);
@@ -877,7 +889,7 @@ export class Ledger {
       modelAt:this.settingsAt??null, model:this.model??null, effort:this.effort??null,
       state:this.state??null, stateAt:this.stateAt??null
     };
-    if (this.metadataOnly) return metadata;
+    if (this.metadataOnly) return this.sidebarContext?{...metadata,context:this.context??null}:metadata;
 
     if (this.facts && (this.modules.speed || this.modules.localStats) && this.lastSpeedVersion!==this.facts.speedVersion) {
       this.facts.prepare();
@@ -927,7 +939,7 @@ export class Ledger {
       const event=payloadKind(head);
       if (event && !(this.live && event==='task_error') &&
           !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
-      if (this.metadataOnly && (event==='token_count' || event==='context_compacted' ||
+      if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
           !this.live && event==='item_completed' || this.liveOnly && event==='thread_settings_applied')) return;
       const timedItem=(event==='item_started' || event==='item_completed') &&
         (this.live || this.timing && /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line));

@@ -1260,6 +1260,17 @@ test('only one sidebar model hint may cross the bridge, even for stale event or 
   const opts={...defaults,sidebar:true,sidebarState:true};
   await w.updateSidebar([legacy],opts,3);
   assert.deepEqual(result,[[row],3]);
+  const context={contextTokens:348,contextCapacity:400,contextPct:87,running:true};
+  await w.updateSidebar([{...legacy,...context}],opts,3);
+  assert.deepEqual(result,[[{...row,...context}],3]);
+  await w.updateSidebar([{...legacy,...context}],{...opts,context:false},3);
+  assert.deepEqual(result,[[row],3]);
+  await w.updateSidebar([{...legacy,...context}],{...opts,sidebarContext:false},3);
+  assert.deepEqual(result,[[row],3]);
+  for(const change of [{contextPct:'PRIVATE'},{contextTokens:'PRIVATE'},{contextCapacity:0},{contextPct:90}]) {
+    await w.updateSidebar([{...legacy,...context,...change,running:'PRIVATE'}],opts,3);
+    assert.deepEqual(result,[[row],3]);
+  }
   await w.updateSidebar([legacy,legacy],opts,4);
   assert.deepEqual(result,[[],4]);
   await w.updateSidebar([legacy],{...opts,sidebarModel:false},5);

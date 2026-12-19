@@ -235,8 +235,18 @@ function createAgentStatus(onLost) {
       .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
       .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
       .face,.avatar{width:18px;height:18px;flex:none;border-radius:50%}
+      .face{position:relative}
+      :where([data-state]:not([data-state=unknown])) .face::after{
+        content:"";position:absolute;right:-1px;bottom:0;width:6px;height:6px;box-sizing:border-box;
+        background:#94a3b8;border-radius:50%;box-shadow:0 0 0 1px var(--color-background-primary,#fff)}
+      [data-state=started] .face::after{background:#10b981}
+      [data-state=failed] .face::after{background:#ef4444}
+      [data-state=waiting] .face::after{background:#f59e0b}
+      [data-state=aborted] .face::after{background:transparent;border:1.5px solid #f59e0b}
+      @keyframes breathe{50%{opacity:.54}}
+      @media(prefers-reduced-motion:no-preference){[data-state=started] .face::after{animation:breathe 2s infinite ease-in-out}}
       .face{display:grid;place-items:center;background:color-mix(in srgb,currentColor 8%,transparent)}
-      .face:empty::after,.face.missing::after{content:attr(data-initial)}
+      .face:empty::before,.face.missing::before{content:attr(data-initial)}
       .identity{display:flex;align-items:center;min-width:0;flex:1;gap:4px}
       .name{font-size:var(--text-sm,13px)}
       .name,.state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

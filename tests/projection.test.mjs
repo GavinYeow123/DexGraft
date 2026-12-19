@@ -88,3 +88,14 @@ test('only detailed event projection selects child activity fields, metadata-onl
   }
   assert.equal(projectLine(header(null),'session_meta').payload.source.subagent,null);
 });
+
+test('metadata projection selects numeric context only and never decodes private strings as counters',()=>{
+  const project=info=>projectLine(line({type:'token_count',info,message:'PRIVATE',cwd:'PRIVATE',rate_limits:{plan_type:'PRIVATE'}},
+    'event_msg'),'event_msg',true).payload;
+  const clean={model_context_window:100,last_token_usage:{input_tokens:70,output_tokens:5,total_tokens:75}};
+  const safe=project({...clean,last_token_usage:{...clean.last_token_usage,cached_input_tokens:30,extra:'PRIVATE'},
+    total_token_usage:clean.last_token_usage,content:'PRIVATE'});
+  assert.deepEqual(JSON.parse(JSON.stringify(safe)),{type:'token_count',info:clean});
+  const invalid=project({model_context_window:'PRIVATE',last_token_usage:{total_tokens:'PRIVATE',input_tokens:true,output_tokens:{}}});
+  assert.deepEqual(JSON.parse(JSON.stringify(invalid.info)),{last_token_usage:{}});
+});

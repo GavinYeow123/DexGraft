@@ -869,7 +869,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (readSide) {
       if (sentOverview && !await validateGrants()) continue;
       const key=p.sideIds[0].toLowerCase();
-      const rows=sidebar.poll([key],id,snapshot);
+      const rows=sidebar.poll([key],id,snapshot,settings.context!==false && settings.sidebarContext!==false);
       pendingSide=sidebar.pending(key);
       if (!rows.length && !pendingSide && !(key===id && tail && !tail.caughtUp))
         rows.push({id:key,model:null,effort:null,modelAt:null});

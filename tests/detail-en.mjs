@@ -175,6 +175,11 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('compaction',/compaction/i);
     await resize(390,1.25);
     await check('narrow compaction',/compaction/i);
+    await click.settings();
+    await click('[data-module=alerts]');
+    await check('budget and turn alerts',/Estimated cost budget alert[\s\S]*Preview chime/);
+    await click('[data-module=display]');
+    await check('subscription fee reference',/Monthly subscription fee/);
   } finally {
     w.config=saved;
     await w.remove();

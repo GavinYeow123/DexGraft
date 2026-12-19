@@ -164,7 +164,7 @@ export class TurnTiming {
       const newest=at!=null && (!latest || at>=latest.at);
       if (newest) {
         const status=t.stateConflict?'unknown':t.status??(range?'completed':'unknown');
-        latest={at,status,turnMs:range?range[1]-range[0]:null,firstTokenMs};
+        latest={at,status,start:range?.[0],turnMs:range?range[1]-range[0]:null,firstTokenMs};
       }
       if (!range) continue;
       ranges.push(range);
@@ -195,7 +195,7 @@ export class TurnTiming {
     this.activeId=activeId;
     return this.cached={
       status:running?'running':live?'unknown':latest?.status??'unknown',
-      startMs,liveUntilMs:running?live.last+freshness:null,
+      startMs:live?startMs:latest?.start??null,liveUntilMs:running?live.last+freshness:null,
       turnMs:live?null:latest?.turnMs??null,
       turnToolMs:live?null:latest?.turnToolMs??null,turnOverlap:!live && !!latest?.turnOverlap,
       totalMs:running && closedMs!=null?union(ranges,startMs):closedMs,closedMs,
