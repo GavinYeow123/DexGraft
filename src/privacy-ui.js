@@ -20,7 +20,7 @@ function graftMark(parent,mono=false) {
 
 // Consent lives outside normal preferences. Inspectable DOM values never become
 // grants by themselves. Only trusted edits affect the draft; save needs a click.
-function createPrivacyUI(body) {
+function createPrivacyUI(body,filter) {
   const box=element(body,'section','dg-privacy');
   const tab=categories.querySelector('[data-module=privacy]');
   const reminder=element(panel,'div','dg-draft');
@@ -75,6 +75,9 @@ function createPrivacyUI(body) {
   label(box,'p','dg-port','port');
   const entries=new Map();
   const draft={};
+  // Preserve the chosen duration in this draft. Only the submitted policy
+  // uses memory-only storage while cross-session access is off.
+  const selected=name=>name==='retention'&&!draft.history?'memory':draft[name];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='privacy' &&
     !box.hidden && !document.hidden && box.checkVisibility();
   const trusted=(e,node)=>e.isTrusted && !pending && !node.disabled && visible() && node.checkVisibility();
@@ -96,7 +99,6 @@ function createPrivacyUI(body) {
     input.onchange=e=>{
       if(trusted(e,input)){
         draft[name]=select?input.value:input.checked;
-        if (!draft.history) draft.retention='memory';
         feedback='';
       }
       paint();
@@ -134,19 +136,20 @@ function createPrivacyUI(body) {
     intro.textContent=t(policy.reviewed?'info':policy.blocked?'blocked':'missing');
     for(const [el,key] of texts)el.textContent=t(key);
     for(const [name,{key,input,desc}] of entries) {
+      input.parentElement.toggleAttribute('data-unsaved',selected(name)!==policy[name]);
       input.disabled=!!pending || !!policy.blocked || name==='retention'&&!draft.history;
       input.setAttribute('aria-label',t(key));
       if(name==='retention') {
         for(const opt of input.options) opt.textContent=opt.value==='memory'?t('memory'):
           opt.value+(lang==='en'?(opt.value==='1'?' day':' days'):' 天');
-        input.value=draft.retention;
-        desc.textContent=t(draft.retention==='memory'?'remove':'time');
+        input.value=selected(name);
+        desc.textContent=t(selected(name)==='memory'?'remove':'time');
       } else {
         input.checked=draft[name];
         desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');
       }
     }
-    const changed=lang!==policy.language || [...entries.keys()].some(name=>draft[name]!==policy[name]);
+    const changed=lang!==policy.language || [...entries.keys()].some(name=>selected(name)!==policy[name]);
     reminder.lang=lang;
     reminder.textContent=t('dirty');
     markDraft(changed && pending?.action!=='save');
@@ -159,6 +162,7 @@ function createPrivacyUI(body) {
     clear.textContent=t('clear');
     note.textContent=pending?t('saving'):feedback?t(feedback):!changed && policy.reviewed?t('applied'):'';
     note.classList.toggle('dg-error',feedback.includes('failed'));
+    if (!box.hidden) filter();
   }
   language.onchange=e=>{
     if(trusted(e,language)) { lang=language.value==='en'?'en':'zh-CN'; feedback=''; }
@@ -167,7 +171,9 @@ function createPrivacyUI(body) {
   function send(e,action) {
     if(!trusted(e,e.currentTarget)) return;
     pending={action,ticket:++serial};
-    if(action==='save') pending.value={language:lang,...draft};
+    if(action==='save') pending.value={language:lang,...draft,retention:selected('retention')};
+    // The reader's saved revision is invalidated on a privacy change or cache clear.
+    design?.limits?.invalidate();
     paint();
   }
   discard.onclick=e=>{

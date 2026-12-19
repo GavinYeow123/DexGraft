@@ -20,86 +20,144 @@ function describeOption(control,id,description) {
   control.setAttribute('aria-describedby',help.id);
 }
 function createChatLimits(body) {
+  const tab=categories.querySelector('[data-module=chats]');
   const box=element(body,'div','dg-limits');
   box.hidden=true;
-  element(box,'p','hint',tr('通过本机 Codex 读写用户级 config.toml。留空并保存可恢复默认。建议重启后新建对话，项目或模型设置可能覆盖这些值。'));
+  element(box,'p','hint',tr('编辑 Codex 用户级 config.toml。清空并保存可移除用户值。项目或模型限制仍可能生效。'));
   const list=element(box,'div','pt-option-list');
-  const fields=[], topics=new Map();
+  const fields=[],topics=new Map();
   function field(key,title,help) {
     const label=element(list,'label','option');
-    element(label,'span',null,title);
+    const name=element(label,'span',null,title);
     const input=element(label,'input','dg-limit-'+key);
     input.inputMode='numeric';
     input.maxLength=32;
     input.autocomplete='off';
-    input.placeholder=tr('由 Codex 决定');
     describeOption(input,'limit-'+key,help);
+    const note=element(name,'span','dg-limit-values');
+    note.id='dg-read-'+key;
+    input.setAttribute('aria-describedby',input.getAttribute('aria-describedby')+' '+note.id);
     for (const type of ['beforeinput','input','keydown','keyup','keypress','paste','copy','cut'])
       input.addEventListener(type,e=>e.stopPropagation());
     input.oninput=e=>{
-      if (!e.isTrusted || !visible() || input.disabled) return;
-      draft[key]=input.value;
+      if (!e.isTrusted || !visible() || !data || pending || input.disabled) return;
+      if (input.value===userValue(key)) delete edits[key];
+      else edits[key]=input.value;
       paint();
     };
     topics.set(label,[title,help,key]);
-    fields.push([key,input]);
+    fields.push([key,input,note]);
   }
-  field('context',tr('上下文窗口（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'));
+  field('context',tr('上下文窗口上限（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'));
   field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'));
   const actions=element(box,'div','dg-limit-actions');
   const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
-  const read=element(actions,'button','dg-limit-read',tr('重新读取'));
+  const read=element(actions,'button','dg-limit-read');
+  const discard=element(actions,'button','dg-limit-discard',tr('放弃草稿'));
   const status=element(box,'p','hint');
   status.setAttribute('role','status');
   const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
-  let serial=0, pending, data, draft={};
-  function paint(message='') {
+  let serial=0,pending=null,data,edits={},timer,message='';
+  const userValue=key=>String(data?.[key]??'');
+  const raw=key=>edits[key]??userValue(key);
+  function reported() {
+    if (box.hidden) return '';
+    if (!active() || !prefs.context) return tr('上下文统计已关闭');
+    if (kind!=='composer' || !id) return tr('请先打开 Codex 主对话');
+    const n=value?.context?.capacity;
+    return Number.isSafeInteger(n) && n>0?tr`当前会话上报 ${fmt(n)}`:tr('当前会话尚未上报窗口大小');
+  }
+  let lastReport;
+  function paint(feedback=message) {
+    message=feedback;
+    const dirty=Object.keys(edits).length>0;
+    tab.classList.toggle('dg-unsaved',dirty);
     read.disabled=!!pending || !!options.blocked || !policy.reviewed;
-    let valid=true,dirty=false;
-    for (const [key,input] of fields) {
+    read.textContent=data || message?tr('重新读取'):tr('读取 Codex 配置');
+    discard.hidden=!dirty;
+    discard.disabled=!!pending;
+    let valid=true;
+    for (const [key,input,note] of fields) {
       input.disabled=read.disabled || !data;
-      const raw=draft[key]??'';
-      const ok=!raw || /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw));
+      input.placeholder=!data?tr('尚未读取'):edits[key]===''?tr('移除用户值'):tr('未设置用户值');
+      const text=raw(key);
+      const ok=!text || /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text));
       input.setAttribute('aria-invalid',String(!ok));
-      if (raw!==input.value) input.value=raw;
+      if (text!==input.value) input.value=text;
       valid&&=ok;
-      dirty||=raw!==String(data?.[key]??'');
+      const labels=[];
+      if (data) {
+        const user=data[key],effective=key==='context'?data.resolvedContext:data.resolvedAgents;
+        labels.push(tr`用户值 ${user==null?tr('未设置'):fmt(user)}`,tr`本机配置解析值 ${effective==null?'—':fmt(effective)}`);
+        if (effective!=null && user!==null && effective!==user) labels.push(tr('已被其他设置覆盖'));
+        if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
+      }
+      if (key==='context') {
+        lastReport=reported();
+        if(lastReport) labels.push(lastReport);
+      } else if (Number(text)>12 || data?.resolvedAgents>12) labels.push(tr('实时摘要最多展示 12 个直接子任务'));
+      const line=labels.join(' · ');
+      if (line!==note.textContent) note.textContent=line;
     }
     save.disabled=read.disabled || !data || !valid || !dirty;
-    status.textContent=!valid?tr('请输入正整数或留空。'):message;
+    const notice=options.blocked || !policy.reviewed?tr('请先在「隐私与数据」确认设置，并检查本机偏好文件。'):
+      pending?feedback:!valid && data?tr('请输入正整数或留空。'):dirty && data?
+      tr('对话设置尚未保存。请核对用户值和草稿，关闭面板会放弃草稿。'):feedback;
+    if(status.textContent!==notice)status.textContent=notice;
   }
   function start(e,action) {
-    if (!e.isTrusted || !visible() || read.disabled || !e.currentTarget.checkVisibility()) return;
+    if (!e.isTrusted || !visible() || pending || read.disabled || !e.currentTarget.checkVisibility()) return;
     const write=action==='save';
-    if (write && (save.disabled || fields.some(([key,input])=>input.value!==draft[key]))) return;
-    pending={action,ticket:++serial};
-    if (write) for(const [key] of fields) pending[key]=draft[key]?Number(draft[key]):null;
+    if (write && (!data || !Object.keys(edits).length || save.disabled ||
+        fields.some(([key,input])=>input.value!==raw(key)))) return;
+    const ticket=++serial;
+    pending={action,ticket};
+    if (write) for(const [key] of fields) pending[key]=raw(key)?Number(raw(key)):null;
     paint(write?tr('正在保存并核验…'):tr('正在读取 Codex 配置…'));
+    timer=setTimeout(()=>deliver(ticket,null),24000);
     notifyRunner();
   }
+  function deliver(t,result) {
+    if (!pending || pending.ticket!==t) return false;
+    clearTimeout(timer);
+    const write=pending.action==='save',removed=write && Object.values(edits).includes('');
+    pending=null;
+    data=result?.stale?null:result;
+    // Keep only fields the user actually edited. After a conflicting write a
+    // fresh read may update the untouched field without changing the draft.
+    if (data) for(const key of Object.keys(edits)) if(write || edits[key]===userValue(key)) delete edits[key];
+    const note=result?.stale?tr('配置已变更，请重新读取后再编辑。'):
+      !data?write?tr('未能确认保存结果，请重新读取。'):tr('无法读取配置，请检查 Codex 和配置文件后重试。'):
+      write?(removed?tr('已移除清空项的用户值。'):'')+tr('已保存并核验用户配置。建议重启 Codex 后新建对话。'):'';
+    paint(note+(data?.overridden && !data.disabled?tr('其他设置可能覆盖用户值。'):''));
+    return true;
+  }
   const load=e=>start(e,'read');
-  categories.querySelector('[data-module=chats]').addEventListener('click',e=>{if(!data)load(e);});
+  tab.addEventListener('click',e=>{if(!data)load(e);});
   read.onclick=load;
   save.onclick=e=>start(e,'save');
-  function reset() {
-    pending=data=null;draft={};
+  discard.onclick=e=>{
+    if (!e.isTrusted || !visible() || pending) return;
+    edits={};
+    paint(data?'':message);
+    read.focus();
+  };
+  function reset(keepDraft=false) {
     box.hidden=true;
-    paint();
+    if (pending) deliver(pending.ticket,null);
+    if (!keepDraft) {
+      data=null;edits={};
+      paint('');
+    }
   }
   reset();
-  return {topics,reset,section(){if(category==='chats')box.hidden=false;else if(!box.hidden)reset();},
-    request:()=>pending,active:t=>pending?.ticket===t && visible(),
-    deliver(t,result) {
-      if (pending?.ticket!==t) return false;
-      const write=pending.action==='save';
-      pending=null;
-      data=result?.stale?null:result;
-      if (data) for(const [key] of fields) draft[key]=String(data[key]??'');
-      paint(result?.stale?tr('配置已变更，请重新读取后再编辑。'):
-        !data?write?tr('未能确认保存结果，请重新读取。'):tr('无法读取配置，请检查 Codex 和配置文件后重试。'):
-        data.overridden?tr('部分选项已被覆盖或子智能体已停用。'):write?tr('已写入并核验 Codex 配置。'):'');
-      return true;
-    }};
+  return {topics,reset,section(){
+      if (category==='chats') {box.hidden=false;paint();}
+      else if (!box.hidden) reset(true);
+    },
+    invalidate(){data=null;paint('');},
+    refresh(){if (!box.hidden && reported()!==lastReport)paint();},
+    request:()=>pending,active:t=>pending?.ticket===t && visible(),deliver};
 }
 function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
@@ -221,7 +279,7 @@ function createPanelUI() {
   const list=element(body,'div','pt-option-list');
   const advanced=element(body,'details','pt-advanced');
   element(advanced,'summary',null,tr('高级'));
-  const itemText=new Map();
+  const itemText=new Map(),optionNames=new Map();
   const playful=modules.thinking?thinkingPreview(body):null;
   for (const name of Object.values(modules).flatMap(group=>group[1])) {
     const input=controls.get(name);
@@ -244,10 +302,12 @@ function createPanelUI() {
       name==='playfulThinking'?tr('正在思考 趣味状态 词库 Thinking'):
       name==='position'?tr('高级 备用入口位置'):name==='palette'?tr('圆环 颜色 配色'):
       name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
-    itemText.set(name,((rowEl.firstElementChild?.textContent||'')+' '+extraTerms).toLowerCase());
+    const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
+    optionNames.set(name,names);
+    itemText.set(name,[rowEl.firstElementChild?.textContent,extraTerms,...names].join(' ').toLowerCase());
   }
   body.append(transfer,restore,safety);
-  const privacy=modules.privacy?createPrivacyUI(body):null;
+  const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
   const limits=modules.chats?createChatLimits(body):null;
   const updates=modules.updates?createReleaseUI(body):null;
   const empty=element(layout,'div','pt-no-results',tr('没有匹配的设置，请换个关键词。'));
@@ -279,7 +339,7 @@ function createPanelUI() {
       const matches=query && items.some(([el,s])=>el.matches('label') && s.includes(query));
       for(const [el,s] of items) {
         const hit=query && s.includes(query);
-        if(el.matches('label') && topics!==limits?.topics) el.hidden=!!matches && !hit;
+        if(el.matches('label') && topics!==limits?.topics) el.hidden=!!matches && !hit && !el.hasAttribute('data-unsaved');
         if(hit) el.dataset.match='true'; else delete el.dataset.match;
       }
     }
@@ -309,7 +369,8 @@ function createPanelUI() {
       badge.hidden=!query || button.hidden;
       badge.textContent=badge.hidden?'':String(hits||1);
       if (!button.hidden) {
-        const score=title===query?0:title.includes(query)?1:key==='common'?3:2;
+        const exact=modules[key][1].some(k=>optionNames.get(k)?.includes(query));
+        const score=title===query?0:exact?1:title.includes(query)?2:key==='common'?4:3;
         if (score<rank) { best=key; rank=score; }
       }
     }
@@ -386,6 +447,22 @@ function createPanelUI() {
     preferenceStatus.hidden=category==='privacy' || category==='updates' || category==='chats';
     limits?.section();
     updates?.section();privacy?.section();
+    const modeHint=body.querySelector('#pt-help-speedMode');
+    if (modeHint && category==='display') {
+      modeHint.textContent=policy.content?tr('整轮耗时包含思考、工具执行与等待时间。'):
+        tr('动态模式当前只显示本轮或上轮均速。要估算可见输出，请开启「分析上下文构成」。');
+      if (!policy.content && privacy) {
+        const link=element(modeHint,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+        link.onclick=e=>{
+          e.preventDefault();
+          if (!e.isTrusted || !link.checkVisibility()) return;
+          field.value='';
+          category='privacy';
+          filter();
+          body.querySelector('.dg-p-content')?.focus();
+        };
+      }
+    }
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));
     if (sectionKey!==category) panel.scrollTop=0;
@@ -394,7 +471,7 @@ function createPanelUI() {
   }
   function resetDesign(keepDraft) {
     playful?.stop();
-    limits?.reset();
+    limits?.reset(keepDraft);
     updates?.reset();privacy?.reset(keepDraft);
     context.clear();
     previous=sectionKey='';
@@ -419,6 +496,7 @@ function createPanelUI() {
       meta.removeAttribute('title');
       return;
     }
+    if (editing) limits?.refresh();
     const key=editing?'settings':view;
     const compact=!editing && (view==='overview' || view==='speed' || view==='quota');
     if (compact) lastCompact=view;
@@ -440,5 +518,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

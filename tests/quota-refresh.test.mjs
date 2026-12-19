@@ -86,8 +86,10 @@ test('local chat limits use only verified user values, conditional batch writes 
   for (const field of [undefined,old,modern]) {
     const {read,sent}=cli({field});
     const initial=await read({permit});
-    assert.deepEqual(initial,{version,agents:field?2:null,context:100000,overridden:false});
-    assert.deepEqual(await read({permit,change}),{...change,version:next,overridden:false});
+    assert.deepEqual(initial,{version,agents:field?2:null,context:100000,overridden:false,disabled:false,
+      resolvedContext:100000,resolvedAgents:field?2:null});
+    assert.deepEqual(await read({permit,change}),{...change,version:next,overridden:false,disabled:false,
+      resolvedContext:450000,resolvedAgents:8});
     assert.deepEqual(sent.filter(m=>m.method.startsWith('config/')),[
       {method:'config/read',id:2,params:{includeLayers:true}},
       {method:'config/read',id:2,params:{includeLayers:true}},
@@ -101,7 +103,25 @@ test('local chat limits use only verified user values, conditional batch writes 
   const stale=cli();
   assert.deepEqual(await stale.read({permit,change:{...change,version:next}}),{stale:true});
   assert.equal(stale.sent.length,3);
-  assert.equal((await cli({mode:'disabled'}).read({permit})).overridden,true);
+  assert.deepEqual(await cli({mode:'disabled'}).read({permit}),{version,agents:null,context:100000,overridden:true,
+    disabled:true,resolvedContext:100000,resolvedAgents:null});
+  // Two independent config reads can each fit the per-reply limit but exceed
+  // it in aggregate. Neither the user config nor the resolved layer is forwarded.
+  const large=bytes=>fixture((child,{id})=>{
+    const config={secret:'x'.repeat(bytes),...(id===4?{}:{model_context_window:100000,agents:{[old]:5}})};
+    const result=id===3?{version:next,status:'okOverridden',filePath:file}:{
+      config:{secret:config.secret,model_context_window:180000,agents:{[modern]:2}},
+      layers:[{name:{type:'user',file},version:id===4?next:version,config}]};
+    child.stdout.write(JSON.stringify({id,result})+'\n');
+  },{limits:true});
+  const clearing={version,context:null,agents:null};
+  const big=large(280000);
+  assert.deepEqual(await big.read({permit,change:clearing}),{...clearing,version:next,overridden:true,
+    disabled:false,resolvedContext:180000,resolvedAgents:2});
+  assert.equal(big.sent.filter(m=>m.method==='config/batchWrite').length,1);
+  const excess=large(550000);
+  await assert.rejects(excess.read({permit,change:clearing}),matches('QUOTA_PROTOCOL'));
+  assert(!excess.sent.some(m=>m.method==='config/batchWrite'));
   for(const mode of ['duplicate','foreign','mismatch','destination']){
     const f=cli({mode});
     await assert.rejects(f.read({permit,change}),matches('QUOTA_PROTOCOL'));

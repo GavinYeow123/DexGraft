@@ -221,7 +221,10 @@ export class ChatLimitSettings {
       } catch { /* A write may have completed. Do not retry it. */ }
       if (!current() || await this.permit()!==true || !current()) return;
       if (data?.version) this.base=data;
-      await widget.chatLimitsReport(g,t,data);
+      // Retry the projected receipt once, never the operation. If the first reply
+      // reached the panel, its ticket is no longer active.
+      if (await widget.chatLimitsReport(g,t,data).catch(()=>false)!==true && await permit())
+        await widget.chatLimitsReport(g,t,data);
     })().catch(()=>{}).finally(()=>{if (this.job===job) this.job=null;});
     return job.pending;
   }

@@ -251,7 +251,7 @@ function limitPages({permit,change},home) {
   const key='max_concurrent_threads_per_session';
   if (typeof permit!=='function' || change!==undefined && (!object(change) ||
     !version(change.version) || !valid(change.context) || !valid(change.agents))) throw Error('INVALID_LIMITS');
-  let edits, written;
+  let edits, written, writeOverridden=false;
   return {
     config:true,
     async permit() {
@@ -268,6 +268,7 @@ function limitPages({permit,change},home) {
         if (!['ok','okOverridden'].includes(result.status) || !version(result.version) ||
             !samePath(result.filePath,file)) throw Error();
         written=result.version;
+        writeOverridden=result.status==='okOverridden';
         return null;
       }
       const users=result.layers.filter(l=>l?.name?.type==='user' && l.name.profile==null);
@@ -291,9 +292,15 @@ function limitPages({permit,change},home) {
         if (edits.length) return null;
       }
       if (written && (written!==layer.version || context!==change.context || agents!==change.agents)) throw Error();
-      const overridden=context!==null && result.config.model_context_window!==context ||
-        agents!==null && (effective?.[key]??effective?.max_threads)!==agents || effective?.enabled===false;
-      return {version:layer.version,context,agents,overridden};
+      // These are the resolved settings of the helper, not necessarily the active chat.
+      const currentContext=result.config.model_context_window;
+      const currentAgents=effective?.[key]??effective?.max_threads;
+      const disabled=effective?.enabled===false;
+      const overridden=writeOverridden || disabled || context!==null && currentContext!==context ||
+        agents!==null && currentAgents!==agents;
+      return {version:layer.version,context,agents,overridden,disabled,
+        resolvedContext:positive(currentContext)?currentContext:null,
+        resolvedAgents:positive(currentAgents)?currentAgents:null};
     }
   };
 }
@@ -338,12 +345,15 @@ function query(child,home,signal,pages,resetDetails) {
     function receive(chunk) {
       if (complete) return;
       bytes+=Buffer.byteLength(chunk);
-      if (bytes>1024*1024) return finish('QUOTA_PROTOCOL');
+      // A save includes two independent layered config reads. Bound each response
+      // and the whole exchange, retaining the original cap on all other protocols.
+      const cap=1024*1024;
+      if (bytes>(pages?.config?3:1)*cap) return finish('QUOTA_PROTOCOL');
       text+=chunk;
       try {
         let idx;
         while (!complete && (idx=text.indexOf('\n'))!==-1) {
-          if (++lines>256) return finish('QUOTA_PROTOCOL');
+          if (++lines>256 || pages?.config && Buffer.byteLength(text.slice(0,idx))>cap) return finish('QUOTA_PROTOCOL');
           const line=text.slice(0,idx).trim();
           text=text.slice(idx+1);
           if (!line) continue;
@@ -367,6 +377,7 @@ function query(child,home,signal,pages,resetDetails) {
             sendPage();
           } else return finish(null,accountLimits(response.result,resetDetails));
         }
+        if (pages?.config && Buffer.byteLength(text)>cap) return finish('QUOTA_PROTOCOL');
       } catch (err) {finish(err.message==='QUOTA_EMPTY'?'QUOTA_EMPTY':'QUOTA_PROTOCOL');}
     }
     child.on('error',fail);

@@ -575,9 +575,11 @@ export class IsolatedWidget {
   }
   async chatLimitsReport(g,t,data) {
     if (g!==this.generation || !Number.isSafeInteger(g) || !Number.isSafeInteger(t) || t<1) return false;
+    const count=v=>Number.isSafeInteger(v) && v>0?v:null;
     const clean=data?.stale===true?{stale:true}:
-      [data?.context,data?.agents].every(v=>v===null || Number.isSafeInteger(v) && v>0)?
-        {context:data.context,agents:data.agents,overridden:data.overridden===true}:null;
+      [data?.context,data?.agents].every(v=>v===null || count(v)!==null)?
+        {context:data.context,agents:data.agents,overridden:data.overridden===true,disabled:data.disabled===true,
+          resolvedContext:count(data.resolvedContext),resolvedAgents:count(data.resolvedAgents)}:null;
     return this.evaluate(api+'?.chatLimitsReport?.('+g+','+t+','+JSON.stringify(clean)+')');
   }
   async releaseReport(data,generation,ack,basis=0) {
