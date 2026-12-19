@@ -516,7 +516,7 @@ class Center:Form {
      var d=App.Call(App.Here,"diagnose");
      // Diagnostic fields represent adapter directories. Use only the product
      // status for version prompts, including when recovery is unavailable.
-     var fields=new[]{"current","previous","pending","downloaded","distribution"};
+     var fields=new[]{"current","previous","pending","downloaded","distribution","cancellable","held"};
      foreach(var field in fields)d.Remove(field);
      if(d.Get("integrity")=="OK"){
        try{
@@ -542,9 +542,14 @@ class Center:Form {
    stats[2].Text=d.Yes("composer")?(d.Yes("sidebar")?App.T("输入框和侧栏","Composer + sidebar"):App.T("仅输入框","Composer only")):d.Yes("sidebar")?App.T("仅侧栏","Sidebar only"):App.T("未挂载","Detached");
    stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
    stats[4].Text=d.Get("current")==""?"—":d.Get("current");stats[5].Text=d.Get("pending")!=""?d.Get("pending"):App.T("无","None");
+   undo.Text=d.Yes("cancellable")?App.T("取消本次安装","Cancel install"):App.T("回退上一版","Roll back");
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
    var codes=new[]{"hostError","linksError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK");
    progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("检查完成    ·    Node.js ","Checked    ·    Node.js ")+d.Get("node")+App.T("    ·    本次诊断不含对话正文","    ·    Diagnostics exclude chat content");
+   if(d.Get("last")=="INSTALL_CANCELLED"&&codes.Count()==1)
+     progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
+   if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)
+     progress.Text=App.Explain(d.Get("last"));
    if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后以普通模式重启。等任务完成，从托盘完全退出 Codex，再点「恢复增强」。","Codex reopened after an update. Finish tasks, quit Codex from the tray, then choose Reconnect.");
    if(d.Get("changed")!=""&&d.Get("changed")!="0")progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
    if(d.Yes("stale"))progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
@@ -571,11 +576,25 @@ class Center:Form {
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.(?:0\.\d+|1\.0)(?:-|\z)")&&App.HasLiveAgentOption(App.Here))
      warning+=App.T("旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。\n\n",
        "The older build cannot read the live subagent status preference. Turn live subagent status back on and wait for it to save before rolling back.\n\n");
-   return warning+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
+   return warning+App.T("已写入 Codex 的对话设置将保留。\n\n","Chat settings saved to Codex will be kept.\n\n")+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
  void Rollback(){
+   if(report.Yes("cancellable")){
+     var pending=report.Get("pending");
+     if(pending!=""&&Ask(App.T("取消安装 ","Cancel installation of ")+pending+
+         App.T("？已下载的包会保留，此版本不会自动安装。","? The download will be kept for manual installation.")))
+       Do("cancelInstall",App.T("正在取消安装安排","Canceling scheduled installation"),pending);
+     return;
+   }
    string v=report.Get("previous");if(v==""){progress.Text=App.T("暂无可恢复的 DexGraft 版本，请先重新检测。","No previous DexGraft version is available. Try Refresh first.");return;}
    if(Ask(RollbackPrompt(v)))Do("rollback",App.T("正在校验上一版本","Verifying previous version"),v);
+ }
+ static string ReleasePreview(string raw){
+   var split=System.Text.RegularExpressions.Regex.Split(raw,@"(?im)^#{1,3}[ \t]+English[ \t]*\r?$");
+   if(split.Length>1&&!String.IsNullOrWhiteSpace(split[App.English?1:0]))raw=split[App.English?1:0];
+   string text=System.Text.RegularExpressions.Regex.Replace(raw,@"(?m)!?\[([^\]\r\n]{1,256})\]\([^\r\n)]*(?:\)|$)","$1");
+   text=System.Text.RegularExpressions.Regex.Replace(text,@"(?im)^#{1,3}[ \t]+|https?://[^\s<>]+|\*\*|[\x00-\x09\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]","").Trim();
+   return text.Length>440?text.Substring(0,Char.IsHighSurrogate(text[439])?439:440)+"…":text;
  }
  void Check(){
    Run(App.T("正在检查版本","Checking version"),()=>App.Call(App.Here,"check"),d=>{
@@ -584,7 +603,7 @@ class Center:Form {
      if(d.Get("status")=="unconfigured"){progress.Text=App.T("尚未配置正式发布仓库和公钥，本次未联网。","No release repository or public key is configured. No network request was made.");return;}
      if(!d.Yes("available")){progress.Text=d.Get("status")=="no-release"?App.T("此渠道尚未发布版本。","No releases on this channel yet."):App.T("当前已是最新版本。","You are up to date.");return;}
      if(d.Yes("manualOnly")){progress.Text=App.T("此版本缺少签名清单，请在官方 GitHub 发布页手动获取。","This version lacks a signed manifest. Use the official GitHub Releases page.");return;}
-     var latest=d.Get("latest");string log=d.Get("notes");if(log.Length>440)log=log.Substring(0,440)+"…";
+     var latest=d.Get("latest");string log=ReleasePreview(d.Get("notes"));
      string package=d.Get("kind")=="adapter"?App.T("适配器增量","Adapter update"):
        d.Get("distribution")=="portable"?App.T("完整便携包","Full portable ZIP"):App.T("完整安装包","Full installer");
      if(Ask(App.T("下载并验证 DexGraft ","Download and verify DexGraft ")+latest+" · "+package+App.T("，于下次完全启动时生效？\n\n"," for the next full restart?\n\n")+log))
@@ -595,7 +614,7 @@ class Center:Form {
    if(!App.Same(App.Here,App.Target)||!File.Exists(Path.Combine(App.Here,"installed.flag"))){
      if(Ask(App.T("这是便携副本。还原由此副本创建的入口吗？完全退出后可自行移除解压目录。","This is a portable copy. Restore its shortcuts? Once fully closed, its folder can be removed.")))Do("restore",App.T("正在还原入口","Restoring shortcuts"));return;
    }
-   var answer=MessageBox.Show(this,App.T("卸载会恢复图标并移除程序。是否保留普通偏好？\n\n是    保留普通偏好，删除缓存和隐私选择\n否    同时清除全部插件设置\n取消    返回维护中心","Uninstall and restore original shortcuts. Keep general preferences?\n\nYes    Keep general preferences and remove caches and privacy choices\nNo    Remove all add-on settings as well\nCancel    Return to Maintenance"),Text,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
+   var answer=MessageBox.Show(this,App.T("卸载会恢复图标并移除程序。已写入 Codex 的对话设置将保留。是否保留普通偏好？\n\n是    保留普通偏好，删除缓存和隐私选择\n否    同时清除全部插件设置\n取消    返回维护中心","Uninstall and restore original shortcuts. Chat settings saved to Codex will be kept. Keep general preferences?\n\nYes    Keep general preferences and remove caches and privacy choices\nNo    Remove all add-on settings as well\nCancel    Return to Maintenance"),Text,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
    if(answer==DialogResult.Cancel)return;
    Run(App.T("检查退出状态并恢复入口","Checking for active tasks and restoring shortcuts"),delegate{App.Remove(answer==DialogResult.No);return new Data();},d=>Close());
  }

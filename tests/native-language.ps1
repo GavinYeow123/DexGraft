@@ -109,6 +109,10 @@ partial class Center {
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.3.0")&&App.Explain("INTEGRITY").Contains("v1.3.0"),"supported v1.3.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.3.1")&&App.Explain("INTEGRITY").Contains("v1.3.1"),"supported v1.3.1 predecessor");
      Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
+     var notes=ReleasePreview("## 版本\n[安装](https://example.org/"+new string('a',500)+")\n- **已修复**\n## English\n- **Fixed** [details](https://example.org/)");
+     Require(notes.Contains(App.T("已修复","Fixed"))&&!notes.Contains("https")&&!notes.Contains("**")&&!notes.Contains(App.T("Fixed","已修复")),"localized short release preview");
+     Require(ReleasePreview(new string('a',600)).Length==441,"bounded release preview");
+     Require(App.Explain("UPDATE_HTTP_403")!=App.Explain("UPDATE_HTTP_429")&&App.Explain("UPDATE_NETWORK")!=App.Explain("UNKNOWN"),"update errors");
      string warning=App.T("趣味思考","Playful thinking");
      App.TestThinking=false;
      Require(!RollbackPrompt("1.0.0").Contains(warning),"no extra prompt without optional slot");
@@ -328,8 +332,12 @@ partial class Center {
        ShowState(new Data{{"active","0.19.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.4.1"},{"adapter","0.19.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
        Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.4.1"&&info.Text.Contains("0.19.0"),"product versions distinct from adapter");
        ValidateView();
+       ShowState(new Data{{"pending","1.4.2"},{"cancellable",true}});
+       Require(undo.Text==App.T("取消本次安装","Cancel install"),"cancel scheduled update");
+       ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        ValidateView();
+       Require(undo.Text==App.T("回退上一版","Roll back"),"cancel limited to a queued install");
        ShowState(new Data{{"stale",true},{"reuse",true},{"login",true}});
        ValidateView();
        ShowState(new Data{{"running",true},{"updateRestart",true},{"capable",true},{"hostVersion","26.1209.5187.0"},{"reuse",true},{"login",true}});

@@ -68,6 +68,22 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.deepEqual(await request(),check);
   assert(await send({status:'error',error:'NETWORK'},check.ticket));
   assert.match(await label(),/系统代理/);
+  await send({status:'error',error:'UPDATE_HTTP_403'});
+  assert.match(await label(),/拒绝了访问/);
+  await send({status:'error',error:'UPDATE_HTTP_429'});
+  assert.match(await label(),/过于频繁/);
+  const now=Date.now();
+  await send({status:'stale',checkedAt:new Date(now-86400000).toISOString(),failedAt:new Date(now).toISOString(),
+    retryAt:new Date(now+1800000).toISOString()});
+  assert.match(await label(),/上次检查失败/);
+  assert.match(await label(),/自动重试/);
+  assert.doesNotMatch(await label(),/已是最新版本/);
+  for(const last of ['BOOT_FAILED','UNCONFIRMED_BOOT','BOOT_REVERTED']){
+    await send({...advertised,notify:false,last,held:latest});
+    assert.match(await label(),/已恢复上一版/);
+    assert.match(await label(),/自动安装/);
+  }
+  assert(await send({status:'error',error:'NETWORK'}));
   await page(root('.pt-release-retry')+'.click()');
   assert.equal(await request(),null);
   await click('.pt-release-retry');
@@ -94,6 +110,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(await page(root('.pt-release-notes h3')+'.textContent'),'Test');
   assert.equal(await page(root('.pt-release-notes h4')+'.textContent'),'Subtitle');
   assert.deepEqual(await page('[...'+root('.pt-release-notes')+'.querySelectorAll("ul li")].map(n=>n.textContent)'),['One','Two']);
+  assert(await send({...report,notes:'## 中文\n- **已修复** [说明](https://example.org/)\n## English\n- Fixed'}));
+  assert.match(await label(),/已修复 说明/);
+  assert.doesNotMatch(await label(),/https:|\[说明\]|Fixed/);
+  assert.equal(await page(root('.pt-release-notes a')),null);
   await click('.pt-release-download');
   const save=await request();
   assert.equal(save.action,'download');
@@ -152,6 +172,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(repeated.action,'rollback');
   assert(await send({...ready,pending:report.previous},repeated.ticket));
   assert.match(await label(),/完全退出客户端和托盘/);
+  assert(await page(root('.pt-release-cancelInstall')+'.hidden'));
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
   assert(await send(ready));
   await click('.pt-release-install');
@@ -161,7 +182,19 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({...ready,pending:report.latest,installed:report.latest,livePending:true},install.ticket));
   assert.match(await label(),/等待应用/);
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
-  assert(await send({...ready,kind:'full',pending:report.latest,installed:report.latest}));
+  assert(await send({...ready,pending:report.latest,installed:report.latest,livePending:true,cancellable:true},install.ticket));
+  assert(await page(root('.pt-release-cancelInstall')+'.checkVisibility()'));
+  await page(root('.pt-release-cancelInstall')+'.click()');
+  assert.equal(await request(),null);
+  await click('.pt-release-cancelInstall');
+  const cancel=await request();
+  assert.equal(cancel.action,'cancelInstall');
+  assert.equal(cancel.value,undefined);
+  assert(await send({...ready,notify:false,last:'INSTALL_CANCELLED',held:report.latest},cancel.ticket));
+  assert.match(await label(),/已取消本次安装，下载包已保留/);
+  assert(await page(root('.pt-release-install')+'.checkVisibility()'));
+  assert(await send({...ready,kind:'full',pending:report.latest,installed:report.latest,cancellable:true}));
+  assert(await page(root('.pt-release-cancelInstall')+'.checkVisibility()'));
   assert.match(await label(),/等待重启/);
   assert(await send(report));
   await click('.pt-release-later');

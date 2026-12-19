@@ -202,6 +202,7 @@ export async function readState(home){
    restore!==undefined&&(!guid.test(restore?.id)||!validVersion(restore.version)||!/^[0-9a-f]{64}$/.test(restore.hash))||
    testing!==undefined&&(!restore||!['ready','started'].includes(testing)||s.pending||s.trial||revert)||
    revert!==undefined&&(revert!==true||!restore||s.pending||s.trial))fail('INVALID_STATE');
+ if(s.held!==undefined&&!validVersion(s.held))fail('INVALID_STATE');
  if(s.format!==1||!validVersion(s.active)||!s.hashes||typeof s.hashes!=='object'||
    ['previous','pending','downloaded','trial'].some(k=>s[k]!==''&&!validVersion(s[k]))||
    Object.keys(s.hashes).some(v=>!validVersion(v)||!/^[a-f0-9]{64}$/.test(s.hashes[v]))||

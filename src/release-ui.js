@@ -62,6 +62,7 @@ function createReleaseUI(body) {
   const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
   const later=button(bar,'later',tr('稍后提醒'),()=>send('later'));
   const ignore=button(bar,'ignore',tr('忽略此版本'),()=>send('ignore'));
+  const unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall'));
   const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
   const confirmation=element(box,'div','pt-release-confirmation');
   const prompt=element(confirmation,'p');
@@ -83,7 +84,7 @@ function createReleaseUI(body) {
   const values=new Map();
   for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
                               ['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
-  const topics=new Map([[check,[tr('检查更新')]],[technical,[technical.textContent]]]);
+  const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[technical.textContent]]]);
   const list=element(box,'div','pt-option-list');
   function row(key,name,caption) {
     const label=element(list,'label','option');
@@ -151,6 +152,7 @@ function createReleaseUI(body) {
     tick();
     const restore=action==='rollback';
     prompt.textContent=!restore && canReload()?tr`安装 ${to}？关闭 DexGraft 面板后将尝试直接应用，无需重启 Codex。`:tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
+    if (restore)prompt.textContent+=' '+tr('回退会保留已写入 Codex 的对话设置。');
     if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
       prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
     if (restore && /^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
@@ -173,7 +175,8 @@ function createReleaseUI(body) {
     if (code==='UPDATE_NATIVE_REQUIRED') return tr('此版本需要新的安装器，原安装保持不变。');
     if (/STATE_CHANGED|UPDATE_CHANGED|RESTART_REQUIRED/.test(code)) return tr('版本状态已变化，请重新打开本页核对。');
     if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY|MANIFEST|INTEGRITY/.test(code)) return tr('更新包未通过验证，已停止安装。');
-    if (/RATE_LIMIT|HTTP_(403|429)/.test(code)) return tr('GitHub 限制了访问，请稍后重试。');
+    if (/HTTP_403/.test(code)) return tr('GitHub 拒绝了访问，请稍后重试或检查网络代理。');
+    if (/RATE_LIMIT|HTTP_429/.test(code)) return tr('请求过于频繁，请稍后重试。');
     if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS|PROXY/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
     if (/LOCK|BUSY/.test(code)) return tr('另一项维护操作正在进行，请稍后重试。');
     if (/NOT_MANAGED|UNMANAGED/.test(code)) return tr('当前从源码启动，请使用安装版或便携版更新。');
@@ -226,6 +229,8 @@ function createReleaseUI(body) {
     } else if (info.downloaded) {
       label=tr('已下载并验证');
       explanation=canReload()?tr('确认安装后，关闭 DexGraft 面板即可尝试直接应用。'):tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
+    } else if (info.failedAt) {
+      label=tr('上次检查失败');
     } else if (info.manualOnly && info.latest && info.status!=='current') {
       label=tr('需手动更新');
       explanation=tr`v${info.latest} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。`;
@@ -236,9 +241,13 @@ function createReleaseUI(body) {
     } else if (info.status==='no-release') label=tr('当前渠道暂无发布');
     else if (info.status==='current') label=tr('已是最新版本');
     status.textContent=label;
-    status.dataset.state=error?'error':!configured?'muted':waiting || info.downloaded?'ok':canDownload?'new':'muted';
-    if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='BOOT_REVERTED')
-      explanation=tr('上次更新启动未确认，已恢复上一版。');
+    status.dataset.state=error || info.failedAt&&!busy&&!waiting&&!info.downloaded?'error':!configured?'muted':waiting || info.downloaded?'ok':canDownload?'new':'muted';
+    if(!busy&&!error&&!waiting&&!info.downloaded&&['BOOT_REVERTED','UNCONFIRMED_BOOT','BOOT_FAILED'].includes(info.last))
+      explanation=info.last==='BOOT_FAILED'?tr('更新版本启动失败，已恢复上一版。'):tr('上次更新启动未确认，已恢复上一版。');
+    if(!busy&&!error&&!waiting&&info.held&&[info.latest,info.downloaded].includes(info.held)){
+      if(info.last==='INSTALL_CANCELLED'&&info.downloaded===info.held)explanation=tr('已取消本次安装，下载包已保留。');
+      explanation+=(explanation?' ':'')+tr`已暂停 ${info.held} 的自动安装，仍可手动安装。`;
+    }
     if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
       explanation=tr('上次更新验证或切换失败，已保留原版本。');
     if (waiting && !busy && !error) explanation+=' '+tr('更改更新选项不会取消已安排的安装或回退。');
@@ -252,8 +261,14 @@ function createReleaseUI(body) {
     kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
       info.kind==='full'?tr('完整更新包'):'—';
     for (const [k,v] of values) v.textContent=info[k]?'v'+info[k]:'—';
-    const mark=Date.parse(info.checkedAt);
+    const mark=Date.parse(info.checkedAt),failureTime=Date.parse(info.failedAt),retryTime=Date.parse(info.retryAt);
     stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
+    if(Number.isFinite(failureTime)) {
+      const time=t=>new Date(t).toLocaleString(uiLocale,{hour12:false});
+      stamps.textContent=tr`${time(failureTime)} 检查失败`;
+      if(Number.isFinite(mark))stamps.textContent+=' · '+tr`显示 ${time(mark)} 的结果`;
+      if(info.autoCheck&&retryTime>Date.now())stamps.textContent+=' · '+tr`最早 ${time(retryTime)} 自动重试`;
+    }
     const published=Date.parse(info.publishedAt);
     if (info.latest && Number.isFinite(published))
       stamps.textContent+='  ·  '+tr`发布于 ${new Date(published).toLocaleDateString(uiLocale)}`;
@@ -270,9 +285,11 @@ function createReleaseUI(body) {
     download.hidden=!canDownload || info.downloaded===info.latest;
     install.hidden=!info.downloaded || !!info.pending;
     install.textContent=canReload()?tr`安装 ${info.downloaded}`:info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
+    unschedule.hidden=!info.pending||!info.cancellable;
+    unschedule.textContent=unschedule.hidden?tr('取消本次安装'):tr`取消安装 ${info.pending}`;
     rollback.hidden=!info.previous || !!info.pending;
     rollback.textContent=info.previous?tr`恢复 ${info.previous}`:tr('恢复上一版');
-    ignore.hidden=!canDownload || info.ignored===info.latest;
+    ignore.hidden=!canDownload || info.ignored===info.latest || info.held===info.latest;
     later.hidden=!canDownload || !info.notify;
     bar.hidden=!!ask || [...bar.children].every(b=>b.hidden);
     confirmation.hidden=!ask;

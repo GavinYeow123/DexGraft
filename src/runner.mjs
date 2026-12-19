@@ -198,6 +198,8 @@ export class ReleaseController {
           this.candidate.version!==data.adapterInstalled || data.error ||
           this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
       this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      const retryAt=Date.parse(data.retryAt);
+      if (Number.isFinite(retryAt) && retryAt>this.clock)this.next=Math.min(this.next,retryAt);
       if (!data.error && value===true && ['autoUpdate','autoCheck','autoDownload'].includes(action))
         this.next=0;
     }).catch(e=>{
@@ -215,6 +217,7 @@ export class ReleaseController {
       p.mounted && p.panelOpen===false && !p.privacy && !p.release && !p.dirty && !p.action;
   }
   async step(widget,p,now=Date.now()) {
+    this.clock=now;
     if (!widget.releaseReport || !p.mounted || !Number.isSafeInteger(p.generation) || p.generation<1) return;
     if (this.generation!==p.generation) {
       this.generation=p.generation;
@@ -226,7 +229,7 @@ export class ReleaseController {
     const request=p.release;
     if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
       const {action,value,ticket}=request;
-      const valid=['status','check','download','install','ignore','later','rollback'].includes(action)
+      const valid=['status','check','download','install','ignore','later','rollback','cancelInstall'].includes(action)
         ? value===undefined || value===null
         : action==='channel'?['stable','beta'].includes(value)
         : ['autoCheck','autoDownload','autoInstall','autoUpdate'].includes(action) && typeof value==='boolean';
@@ -234,12 +237,16 @@ export class ReleaseController {
       // Use only versions returned by the local lifecycle service. Never allow
       // a renderer string to choose a target, even after a maintenance race.
       const latest=['download','ignore','later'].includes(action);
-      const intent=['install','rollback'].includes(action);
-      const expected=intent?this.state[action==='install'?'downloaded':'previous']:undefined;
+      const cancelling=action==='cancelInstall';
+      // A concurrent check may have changed the revision. Never apply a
+      // previously armed handoff on panel close while cancellation is uncertain.
+      if(cancelling&&valid){this.candidate=null;this.state.livePending=false;}
+      const intent=cancelling||['install','rollback'].includes(action);
+      const expected=intent?this.state[cancelling?'pending':action==='install'?'downloaded':'previous']:undefined;
       const currentView=request.basis===this.sent && this.sent===this.revision;
       if (valid && (!(latest || intent) || currentView) &&
           (!latest || (this.state.available && this.state.latest && !this.state.manualOnly && !this.state.pending)) &&
-          (!intent || expected && !this.state.pending))
+          (!intent || expected && (cancelling?this.state.cancellable===true:!this.state.pending)))
         this.run(action,latest?this.state.latest:value,ticket,expected);
       else {
         this.ack=ticket;

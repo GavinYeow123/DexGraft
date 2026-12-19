@@ -1,17 +1,17 @@
 import {join,dirname} from 'node:path';
 import {existsSync} from 'node:fs';
 import {VERSION,PRODUCT_VERSION} from './settings.mjs';
-import {updateAction} from './updates.mjs';
+import {updateAction,compareVersions} from './updates.mjs';
 import {discardStage} from './update-package.mjs';
 import {RELEASE} from './release-source.mjs';
 import {declaredProduct,distribution,discardBundle} from './product-release.mjs';
-import {readState,writeState,owner,locked,importStage,queueVersion,finishBoot,reason,fail,folder,bytes,verified,validVersion} from './version-store.mjs';
+import {readState,writeState,owner,locked,checkLease,createLease,releaseLease,importStage,queueVersion,finishBoot,reason,fail,folder,bytes,verified,validVersion} from './version-store.mjs';
 const managed=home=>existsSync(join(home,'powertools.json'));
 export async function confirmBoot(runtime,version){
  const home=dirname(runtime);
  if(managed(home))return finishBoot(home,version);
 }
-const actions=new Set(['auto','check','status','download','install','rollback','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel']);
+const actions=new Set(['auto','check','status','download','install','rollback','cancelInstall','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel']);
 async function labels(home,s,product){
  if(!product)return {current:s.active,installed:s.pending||s.active,downloaded:s.downloaded,pending:s.pending,previous:s.previous};
  const label=async v=>{
@@ -28,6 +28,32 @@ async function labels(home,s,product){
  return {current,installed:pending||current,downloaded,pending,previous,distribution:await distribution(home),
    adapterCurrent:s.active,adapterInstalled:s.pending||s.active};
 }
+// Rollback clears downloaded. Only a queued installation with its own
+// matching payload is cancellable, never a trial, rollback or recovery.
+function canCancel(s) {
+ return !s.revert&&!s.testing&&!s.trial&&!!(s.bundle?.queued||s.pending&&s.pending===s.downloaded);
+}
+async function cancelInstall(home,before,target) {
+ await locked(home,async lifecycle=>{
+   const update=await createLease(join(home,'updates.lock'),'update').catch(e=>{
+     if(e.code==='EEXIST')fail('MANAGER_BUSY');
+     throw e;
+   });
+   try {
+     const s=await readState(home);
+     if(!canCancel(s)||JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
+     if(['boot.pid','uninstall.pending','online/switch.json','updates.lock.reclaim','backups/links/commit.lock']
+       .some(path=>existsSync(join(home,path))))fail('MANAGER_BUSY');
+     checkLease(lifecycle.file,lifecycle);
+     checkLease(update.file,update,'update');
+     if(s.bundle)s.bundle.queued=false;
+     else s.pending='';
+     s.held=target;
+     s.last='INSTALL_CANCELLED';
+     await writeState(home,s);
+   } finally {await releaseLease(update);}
+ });
+}
 // source is a test seam only. No URL, package path or command is accepted from the page.
 export async function perform({runtime,action,value,onProgress,source=RELEASE,expected,autoOnCheck=false}){
  const home=dirname(runtime);
@@ -38,6 +64,11 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
  await folder(runtime,true);
  const initial=await labels(home,before,source.product);
+ if(action==='cancelInstall'){
+   if(!canCancel(before)||!expected||expected!==initial.pending)fail('STATE_CHANGED');
+   await cancelInstall(home,before,expected);
+   return perform({runtime,action:'status',source});
+ }
  const running=await owner(join(runtime,'active.lock'))>0?initial.current:'';
  const installed=initial.installed;
  const intent=action==='install'||action==='rollback';
@@ -46,7 +77,7 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
  const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
  const result=await updateAction({home,installed,running,action:intent?'status':action,value,onProgress,source,
-   skipDownloaded:initial.downloaded,avoidDownload:deferred||action==='check'&&!autoOnCheck});
+   held:before.held,skipDownloaded:initial.downloaded,avoidDownload:deferred||action==='check'&&!autoOnCheck});
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
  const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
@@ -60,6 +91,12 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
      if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
      if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
      const old=s.bundle;
+     // Store the exact public version alongside the queue in current.json.
+     // A healthy install already runs this version. If a cold or live trial
+     // reverts, the previous adapter still knows which release to skip.
+     if(action==='rollback'){
+       if(initial.previous&&compareVersions(initial.current,initial.previous)>0)s.held=initial.current;
+     }else if(queue||action==='install')s.held=queue?info.latest:initial.downloaded;
      // A rechecked release can reuse only the matching local package.
      if(queueExisting&&source.product&&(old?info.kind!=='full':
         info.kind!=='adapter'||info.adapterLatest!==s.downloaded))fail('STATE_CHANGED');
@@ -91,7 +128,8 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  const hotCandidate=!!queuedAdapter&&s.pending===queuedAdapter&&s.downloaded===queuedAdapter&&
    !s.bundle&&!s.revert&&sameMajor(view.pending)&&(!source.product||
    info.kind==='adapter'&&info.adapterLatest===queuedAdapter&&info.latest===view.pending);
- return {...info,...view,last:s.last,notify:!!info.notify&&!view.pending,hotCandidate};
+ return {...info,...view,last:s.last,cancellable:canCancel(s),held:s.held===view.current?'':s.held||'',
+   notify:!!info.notify&&!view.pending,hotCandidate};
 }
 export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck}){
  try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck})}
