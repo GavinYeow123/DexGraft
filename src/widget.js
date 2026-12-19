@@ -102,9 +102,10 @@ function nativePane(anchor) {
 }
 // Codex and ChatGPT share the footer. Side chats also reuse the native
 // Codex composer, including its thread placement and conversation pin.
-const excludedConversation='aside,nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
-	'[data-chatgpt-composer],[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
+const excludedPane='aside,nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
+	'[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
 	'[data-dot-composer],[data-tab-id^="sidechat"],[data-tab-id^="side-chat:"],[data-app-shell-tab-panel-controller="right"]';
+const excludedConversation=excludedPane+',[data-chatgpt-composer]';
 const conversationScope=editor=>editor.closest('[data-request-input-activity-root]') ||
 	editor.closest('[data-app-shell-active-page],[data-app-shell-main-pane],main,[role="main"]') || document.body;
 const turnMarkers=['data-turn-key','data-turn-transcript','data-local-conversation-user-anchor','data-local-conversation-final-assistant'];
@@ -127,12 +128,17 @@ function locate() {
 	if (settings.length>1) return {};
 	if (document.querySelector('[role="dialog"][aria-modal="true"]:not([hidden])')) return {};
 	const routes=[location.pathname,location.hash.slice(1).split('?')[0]];
-	if (routes.some(route=>/^\/(?:chatgpt|(?:g\/[^/]+\/)?c)(?:\/|$)/i.test(route))) return {};
+	// An explicit ChatGPT route is an intentional pause. A missing editor,
+	// an ambiguous page or an arbitrary dialog is still an unknown surface.
+	if (routes.some(route=>/^\/(?:chatgpt|(?:g\/[^/]+\/)?c)(?:\/|$)/i.test(route))) return {chatGPT:true};
 	const editors=unique(document,'[contenteditable="true"],textarea,[role="textbox"][contenteditable="plaintext-only"]')
-		.filter(e=>!e.closest(excludedConversation+',[data-message-id],[data-turn-key]') &&
+		.filter(e=>!e.closest(excludedPane+',[data-message-id],[data-turn-key]') &&
 			(e.isContentEditable || e.tagName==='TEXTAREA') && !e.disabled && !e.readOnly);
+	// Some desktop views keep the local shell URL on both workspaces. A
+	// single explicitly marked main editor is sufficient to pause, never bind.
+	if (editors.length===1 && editors[0].closest('[data-chatgpt-composer]')) return {chatGPT:true};
 	const boxes=footer+','+composer+',[data-composer],[data-testid="composer"]';
-	const candidates=editors.filter(e=>e.getBoundingClientRect().width && e.getBoundingClientRect().height &&
+	const candidates=editors.filter(e=>!e.closest('[data-chatgpt-composer]') && e.getBoundingClientRect().width && e.getBoundingClientRect().height &&
 		(e.closest(boxes) || e.closest('form') && (e.closest(pin) || e.id==='prompt-textarea')));
 	if (candidates.length!==1) return {};
 	const editor=candidates[0], anchor=editor.closest(boxes+',form');
@@ -152,7 +158,8 @@ function locate() {
 	const ids=new Set();
 	let source='none', bad=false, provisionalSidebar=false;
 	// Keep the sidebar usable on Home, even if the old thread is still selected.
-	let pending=!!editor.closest('[data-composer-placement="home"]');
+	const home=!!editor.closest('[data-composer-placement="home"]');
+	let pending=home;
 	function hint(raw,from) {
 		const key=pick(raw);
 		if (key) {
@@ -173,7 +180,8 @@ function locate() {
 	const sessionState=ids.size>1?'conflict':bad?'unsupported':
 		pending || !ids.size || provisionalSidebar && source!=='composer'?'waiting':'identified';
 	const id=sessionState==='identified'?[...ids][0]:null;
-	return {kind:'composer',anchor,editor,id,hasContent:!!id && hasConversationContent(editor),
+	const localHome=home && sessionState==='waiting' && (!!owner || editor.matches('[data-codex-composer="true"]'));
+	return {kind:'composer',anchor,editor,id,home:localHome,hasContent:!!id && hasConversationContent(editor),
 		session:{activeComposerFound:true,scopedPinCount:pins.size,
 			provisionalSidebar,sessionSource:id?source:'none',sessionState,
 			sessionReason:id?'local':sessionState==='waiting' && (pending || provisionalSidebar)?'provisional':sessionState}};
@@ -367,6 +375,7 @@ resetModule.onclick=e=>{
 let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease;
 let lastBeat=Date.now(), mounts=0, pending=false, editing=false;
 let epoch=prior?.epoch?.() || 0, session={}, editorNode, composerHasContent=false;
+let localHome=false,chatGPT=false;
 const ttl=20000;
 let observedSurface=null, observedControls=[], layoutFrame=0;
 const resize=new ResizeObserver(scheduleLayout);
@@ -856,6 +865,7 @@ function cycleDialogFocus(e) {
 	if (!stops.length) panel.focus({preventScroll:true});
 }
 function escape(e) {
+	if (center?.menuOpen?.()) return;
 	if (e.key==='Tab' && center?.opened() && !panel.hidden && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
@@ -1273,11 +1283,13 @@ function clearSide() {
 }
 function visibleSideRows() {
 	const rows=new Map();
-	if (!sideTarget || sideTimer || !sideTarget.isConnected || !showSide() || kind!=='composer' || !id || document.hidden) return rows;
+	if (!sideTarget || sideTimer || !sideTarget.isConnected || !showSide() || kind!=='composer' ||
+			!id && !localHome || document.hidden) return rows;
 	const duplicates=new Set();
 	for (const el of document.querySelectorAll('[data-app-action-sidebar-thread-id]')) {
 		const key=pick(el.getAttribute('data-app-action-sidebar-thread-id'));
 		if (!key || key!==sideKeyAtEntry || !visible(el) || el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="dialog"]')) continue;
+		if (localHome && !el.closest('nav,aside,[role="navigation"],[data-app-action-sidebar-scroll]')) continue;
 		const rect=el.getBoundingClientRect();
 		if (rect.width<110 || rect.bottom<=0 || rect.right<=0 || rect.left>=innerWidth || rect.top>=innerHeight) continue;
 		// Native trailing actions may overlay the row's midpoint in a narrow rail.
@@ -1350,12 +1362,16 @@ function reconcile() {
 		center?.sync();
 		const next=locate();
 		const contentChanged=composerHasContent!==!!next.hasContent;
+		const pageChanged=localHome!==!!next.home || chatGPT!==!!next.chatGPT;
+		localHome=!!next.home;
+		chatGPT=!!next.chatGPT;
 		composerHasContent=!!next.hasContent;
 		row.hidden=next.kind!=='settings' && !composerHasContent;
 		host.toggleAttribute('data-pt-empty',row.hidden);
 		const last=session.sessionState;
 		session=next.session || {sessionState:'inactive'};
-		if (id!==next.id || kind!==next.kind || editorNode!==next.editor || last!==session.sessionState) {
+		if (pageChanged || id!==next.id || kind!==next.kind || editorNode!==next.editor || last!==session.sessionState) {
+			center?.closeMenu?.();
 			clearAgentStatus();
 			editorNode=next.editor;
 			epoch++;
@@ -1412,7 +1428,7 @@ const api={
 		return triggers.indexOf(panel.contains(root.activeElement)?center?.returnTarget()||target:root.activeElement);
 	},
 	closing:()=>command==='safe' || command==='remove',
-	canApply:expected=>alive && generation===expected && panel.hidden && !center?.opened() &&
+	canApply:expected=>alive && generation===expected && panel.hidden && !center?.opened() && !center?.menuOpen?.() &&
 		!command && !dirty && !design?.privacy?.request() && !design?.updates?.request(),
 	observations:()=>({...seen}),cycles:()=>cycles,compactCycles:()=>compactUI?.cycles,
 	saved(number,ok) {
@@ -1426,7 +1442,9 @@ const api={
 		const action=command;
 		if (command==='reload') command=null;
 		const sideIds=[...visibleSideRows().keys()];
-		const reading=active() && (prefs.context || prefs.usage || prefs.quota || prefs.speed ||
+		const mounted=host.isConnected || !!center?.button();
+		const standby=chatGPT && !mounted;
+		const reading=!standby && active() && (prefs.context || prefs.usage || prefs.quota || prefs.speed ||
 			canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats);
 		if (!sideIds.length && sideRow) clearSide();
 		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden;
@@ -1441,7 +1459,7 @@ const api={
 			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
 			limits:design?.limits?.request(),
-			mounted:host.isConnected || !!center?.button(),panelOpen:!panel.hidden || !!center?.opened(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
+			mounted,standby,panelOpen:!panel.hidden || !!center?.opened() || !!center?.menuOpen?.(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
 	},

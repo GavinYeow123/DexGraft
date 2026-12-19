@@ -119,6 +119,21 @@ test('an ordinary missing widget, another frame, unchanged or ambiguous target a
   }
 });
 
+test('a disconnect while reloading config reaches desktop exit confirmation unless stopped',async()=>{
+  for(const stopped of [false,true]){
+    const w=new IsolatedWidget({open:true});
+    w.document={id:'top',loader:'old'};
+    w.mainDocument=async()=>({id:'top',loader:'new'});
+    w.attach=async expected=>{w.document=expected;};
+    w.mount=()=>assert.fail('never mount after losing the socket');
+    let stop=false;
+    const attempt=w.watchDocuments(async()=>{throw Error('WIDGET_GONE');},async()=>{},
+      async()=>{w.cdp.open=false;stop=stopped;return {};},()=>stop);
+    if(stopped)assert.equal(await attempt,undefined);
+    else await assert.rejects(attempt,/DISCONNECTED/);
+  }
+});
+
 test('document churn is bounded and a navigation during world creation cannot reuse a check',async()=>{
   const frame={id:'top',url:'app://-/index.html',loaderId:'one'};
   const calls=[];
@@ -164,6 +179,31 @@ async function polling(t) {
   };
   return {run,rt,settings,sessions};
 }
+
+test('a verified mount can pause on ChatGPT beyond the anchor deadline, unknown and startup pages cannot',async t=>{
+  const {run,rt}=await polling(t);
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const idle={kind:null,id:null,mounted:false,active:false,standby:true};
+  const status=async()=>JSON.parse(await readFile(join(rt,'status.json'),'utf8'));
+  await run(async i=>{
+    if(!i)return {};
+    now+=120000;
+    if(i===1)return idle;
+    if(i===2){
+      const r=await status();
+      assert.equal(r.phase,'standby');
+      assert.equal(r.data,'paused');
+      assert(!r.statsLoaded && !r.rolloutMatched);
+      return {epoch:3};
+    }
+    assert.equal((await status()).phase,'mounted');
+  });
+  await assert.rejects(run(()=>{now+=120000;return idle;}),/NO_KNOWN_ANCHOR/);
+  for(const bad of [{standby:false},{active:true},{kind:'composer'}]){
+    await assert.rejects(run(i=>{if(!i)return {};now+=120000;return {...idle,...bad};}),/NO_KNOWN_ANCHOR/);
+  }
+});
 
 test('a retired generation or invalid dirty counter cannot save or acknowledge preferences',async t=>{
   const {run,rt,settings}=await polling(t);

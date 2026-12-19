@@ -89,8 +89,27 @@ function createCenter() {
   }
   const opened=()=>!!page;
   let hasRelease=false;
-  const rail=createRailEntry(()=>{
-    if (!hasRelease || !policy.reviewed || !modules.updates) return opened()?close():open('home',true);
+  function shortcuts(){
+    // Re-read the current surface on activation. A menu may have been
+    // opened on a main chat immediately before navigation or revocation.
+    reconcile();
+    if(opened() || !alive || !rail.button() || document.hidden) return;
+    const unavailable=!policy.reviewed?tr('请先检查隐私设置'):!active()?tr('请先启用统计'):'';
+    const feature=tr('请先在设置中开启此功能');
+    const editor=kind!=='composer'?tr('请先打开 Codex 主界面'):'';
+    return [
+      ['home',names.home,unavailable || !prefs.localStats && feature],
+      ['stats',prefs.localStats?tr('当前会话'):tr('模型对比'),unavailable || editor ||
+        !id && tr('请先打开本地对话') || !(prefs.localStats || prefs.modelCache) && feature],
+      ['quota',names.quota,unavailable || editor || !prefs.quota && feature],
+      ['settings',names.settings],
+      ['updates',tr('关于与更新'),!policy.reviewed?unavailable:!modules.updates && feature]
+    ];
+  }
+  const rail=createRailEntry((event,shortcut)=>{
+    if (shortcut && shortcut!=='updates') return open(shortcut,true);
+    if (!(hasRelease || shortcut==='updates') || !policy.reviewed || !modules.updates)
+      return opened()?close():open('home',true);
     if (page==='settings' && category==='updates' && !search?.value) return close();
     // Only a trusted rail activation navigates here. An incoming update never disrupts an open page.
     if (opened()) origin='rail';
@@ -100,7 +119,7 @@ function createCenter() {
     category='updates';
     syncControls();
     categories.querySelector('[data-module=updates]').focus({preventScroll:true});
-  });
+  },shortcuts);
   const dock=element(panel,'header','hub-head');
   panel.prepend(dock);
   dock.hidden=true;
@@ -1032,6 +1051,7 @@ function createCenter() {
     notify:()=>wake?.(true),
     forget,paused,currency,icon,openModelCache,indexRequest,
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
+    menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,
     dispose(){exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
 

@@ -613,6 +613,144 @@ async function checkSideTip(widget,session) {
   }
 }
 
+async function checkRailShortcuts(widget,selector,draft){
+  const host='document.querySelector("[data-dg-rail-menu]")';
+  const menu=host+'.shadowRoot';
+  const key=async(key,code,modifiers=0)=>{
+    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+      {type,key,code:key,modifiers,windowsVirtualKeyCode:code,...(key==='Enter'&&type==='keyDown'?{text:'\r'}:{})});
+  };
+  const right=async target=>{
+    const hit=await page('(()=>{const r='+target+'.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    for(const type of ['mousePressed','mouseReleased'])
+      await conn.send('Input.dispatchMouseEvent',{type,...hit,button:'right',clickCount:1});
+  };
+  const viaKey=async()=>{
+    await page(selector+'.focus()');
+    await key('F10',121,8);
+    assert(await page(host+'?.matches(":popover-open")'),'Shift+F10 shows the shortcut menu');
+  };
+  const current=()=>page(panel+'.querySelector(".panel").dataset.hub');
+  const out=async()=>{
+    await clickControl('.hub-dismiss');
+    assert(await page('document.activeElement==='+selector));
+  };
+  const before=await widget.pulse();
+  assert([A,B].includes(before.id));
+  const other=before.id===A?B:A;
+  await page(selector+'.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}))');
+  assert(!await page('!!'+host),'untrusted menu rejected');
+  await page('document.addEventListener("contextmenu",()=>window.nativeMenu=true,{once:true})');
+  await right(selector+'.previousElementSibling');
+  assert(await page('window.nativeMenu'));
+  await page('delete window.nativeMenu');
+  assert(!await page('!!'+host),'native row keeps its own context menu');
+  await right(selector);
+  assert(await page(host+'?.matches(":popover-open")'));
+  assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
+    ['home','stats','quota','settings','updates']);
+  const state=await widget.pulse();
+  assert(state.panelOpen && !state.overview && !state.quotaRequest && !state.release);
+  await page(menu+'.querySelector("[data-page=quota]").click()');
+  assert(await page(host+'?.matches(":popover-open")'),'untrusted shortcut ignored');
+  await clickControl('[data-page=quota]',menu);
+  assert.equal(await current(),'quota');
+  const quota=await widget.pulse();
+  assert(!quota.overview && quota.quotaRequest && !quota.quotaRequest.manual);
+  await out();
+  await viaKey();
+  await key('ArrowDown',40);
+  await key('Enter',13);
+  assert.equal(await current(),'stats');
+  await out();
+  await viaKey();
+  await key('End',35);await key('Enter',13);
+  assert.equal(await current(),'settings');
+  assert.equal((await widget.pulse()).release?.action,'status');
+  await out();
+  await viaKey();
+  await key('Escape',27);
+  assert(!await page('!!'+host));
+  assert(await page('document.activeElement==='+selector));
+  await viaKey();
+  await page(pin+'.dataset.composerPlacement="home"');
+  assert.equal((await widget.pulse()).id,null);
+  assert(!await page('!!'+host),'navigation retires open shortcuts');
+  await viaKey();
+  assert.match(await page(menu+'.querySelector("[data-page=stats][aria-disabled=true]").innerText'),/本地对话/);
+  await key('Escape',27);
+  await checkSideTip(widget,await widget.pulse());
+  const trySide=async(duplicate=false)=>{
+    await page(`(()=>{
+      const area=document.createElement('aside');
+      area.id='pt-home-side';
+      area.style.cssText='position:fixed;left:0;top:180px;width:156px;z-index:120';
+      const row=document.createElement('button');
+      row.dataset.appActionSidebarThreadId='${B}';
+      row.style.cssText='width:150px;height:32px;display:block';
+      area.append(row);if(${duplicate})area.append(row.cloneNode());
+      document.body.append(area);row.focus();
+    })()`);
+    await delay(210);
+    const ids=(await widget.pulse()).sideIds;
+    await page('document.getElementById("pt-home-side").remove()');
+    return ids;
+  };
+  assert.deepEqual(await trySide(true),[],'duplicate Home targets never prompt a read');
+  await page('location.hash="/remote/example"');
+  assert.equal((await widget.pulse()).sessionState,'unsupported');
+  assert.deepEqual(await trySide(),[],'remote Home cannot read a local sidebar target');
+  await page('location.hash="/thread/'+other+'"');
+  assert.equal((await widget.pulse()).sessionState,'conflict');
+  assert.deepEqual(await trySide(),[],'a conflict with the local pin still suppresses sidebar reads');
+  await page('location.hash=""');
+  await page('delete '+pin+'.dataset.composerPlacement');
+  assert.equal((await widget.pulse()).id,before.id);
+  await page('document.getElementById("pt-test-rail").style.width="80px";location.hash="/chatgpt/example"');
+  const idle=await widget.pulse();
+  assert(idle.standby && !idle.active && !idle.mounted && !idle.id && !idle.sideIds.length);
+  assert(!await widget.update(before.id,data,idle.settings,before.epoch));
+  await page('location.hash=""');
+  const resumed=await widget.pulse();
+  assert(resumed.mounted && resumed.id===before.id && resumed.active && !resumed.standby);
+  assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
+  assert.equal(await page('document.querySelector("main [contenteditable=true]").textContent'),draft);
+  await page(pin+'.setAttribute("data-chatgpt-composer","")');
+  assert((await widget.pulse()).standby,'explicit ChatGPT main editor can keep the same shell URL');
+  await page(pin+'.setAttribute("data-work-side-chat","")');
+  assert(!(await widget.pulse()).standby,'side chat alone cannot suppress the missing-anchor guard');
+  await page(pin+'.removeAttribute("data-work-side-chat");'+pin+'.removeAttribute("data-chatgpt-composer")');
+  await page('document.getElementById("pt-test-rail").style.removeProperty("width")');
+  await widget.pulse();
+  await viaKey();await key('Enter',13);
+  assert.equal(await current(),'home');
+  await out();
+  await viaKey();await clickControl('[data-page=settings]',menu);
+  assert.equal(await current(),'settings');
+  assert(await page(panel+'.querySelector("[data-module=common]").ariaPressed==="true"'));
+  await out();
+  await widget.remove();
+  const prior=widget.config;
+  widget.config={...prior,privacy:{...optedIn,language:'en',history:false,retention:'memory'},
+    settings:{...prior.settings,quota:false}};
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:240,deviceScaleFactor:1,mobile:false});
+  await page(pin+'.dataset.composerPlacement="home"');
+  await widget.mount();
+  assert.deepEqual(await trySide(),[],'history opt-out on Home');
+  await viaKey();
+  assert.match(await page(menu+'.querySelector("[data-page=quota][aria-disabled=true]").innerText'),/Enable this feature/);
+  assert(await page('(()=>{const r='+host+'.getBoundingClientRect();return r.top>=0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()'));
+  await key('Escape',27);
+  await page('delete '+pin+'.dataset.composerPlacement');
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
+  await widget.pulse();
+  await viaKey();
+  await widget.remove();
+  widget.config=prior;
+  assert(!await page('!!'+host));
+  ok('trusted rail shortcuts, Home hover and intentional ChatGPT standby restore the same draft');
+}
+
 async function checkRailCenter(widget) {
   const saved=widget.config;
   const settings={...saved.settings,currency:'CNY'}; // Exercise the CNY -> USD transition on either system locale.
@@ -962,6 +1100,10 @@ async function checkRailCenter(widget) {
       await conn.send('Input.dispatchMouseEvent',{type,x:3,y:3,button:'left',clickCount:1});
     await check(null,'real outside pointerdown dismisses panel');
     ok('sidebar panel survives redirected composer focus on quota, settings and dropdown, Escape and outside close with draft intact');
+    if(group!=='light') {
+      await widget.remove();await widget.mount();
+      await checkRailShortcuts(widget,selector,draft);
+    }
   } finally {
     widget.config=saved;
     await widget.remove();

@@ -51,6 +51,12 @@ test('update recovery waits briefly for registration and pins the old port to a 
   const recovered=await invoke([same,Error('PACKAGE_COUNT'),empty,next],{...candidate,port:9222,extra:'ignored'});
   assert.deepEqual(recovered.result,{...candidate,port:session.port});
   assert.deepEqual(recovered.calls,[...Array(4).fill(['host',undefined]),['resume',['-Port',session.port]]]);
+  const helpers={...empty,running:true};
+  const lingering=await invoke([{...same,running:true},helpers,next]);
+  assert.deepEqual(lingering.result,{...candidate,port:session.port});
+  assert.deepEqual(lingering.calls,[...Array(3).fill(['host',undefined]),['resume',['-Port',session.port]]]);
+  assert.equal((await invoke([helpers])).calls.length,7,'a lingering helper cannot itself resume');
+  assert.equal((await invoke([{...helpers,running:null},next])).calls.length,1);
   for(const invalid of [Error('ARGUMENTS_MISSING'),{owner:123},{owner:0},{owner:'234'},
     {startedAt:disconnectedAt-6000},{startedAt:disconnectedAt+120000},{startedAt:undefined},{version:report.build}]){
     const {calls,result}=await invoke([next],invalid instanceof Error?invalid:{...candidate,...invalid});

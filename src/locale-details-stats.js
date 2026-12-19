@@ -4,6 +4,12 @@ function detailMessages2() {
     // Sidebar
     "DexGraft · 打开用量概览、额度与设置": "DexGraft · Open usage, quota and settings",
     "DexGraft · 有新版本可用": "DexGraft · Update available",
+    "右键或 Shift+F10 打开快捷菜单": "Right-click or press Shift+F10 for quick links",
+    "请先检查隐私设置": "Check your privacy settings first",
+    "请先启用统计": "Enable statistics first",
+    "请先在设置中开启此功能": "Enable this feature in Settings",
+    "请先打开 Codex 主界面": "Open the main Codex view first",
+    "请先打开本地对话": "Open a local chat first",
     "正在读取模型信息…": "Loading model details…",
     "暂无本地模型记录": "No local model information",
     "最近使用 · ": "Last used · ",
