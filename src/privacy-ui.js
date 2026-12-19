@@ -106,7 +106,7 @@ function createPrivacyUI(body,filter) {
     entries.set(name,{key,input,desc});
   }
   label(box,'p','dg-addon','separate');
-  const footer=element(box,'div','dg-p-actions');
+  const footer=element(box,'div','dg-p-actions dg-draft-bar');
   const save=element(footer,'button','dg-p-apply');
   const discard=element(footer,'button','dg-p-discard');
   const clear=element(footer,'button','dg-p-clear');
@@ -124,6 +124,7 @@ function createPrivacyUI(body,filter) {
   }
   function markDraft(changed) {
     reminder.hidden=!changed;
+    footer.toggleAttribute('data-dirty',changed);
     tab.classList.toggle('dg-unsaved',changed);
     if(changed) tab.setAttribute('aria-describedby',reminder.id);
     else tab.removeAttribute('aria-describedby');
@@ -214,13 +215,22 @@ function createPrivacyUI(body,filter) {
     language.focus({preventScroll:true});
     scheduleLayout();
   }
+  // Keep the reminder visible across Hub pages, but never move consent buttons
+  // outside the active privacy section and its trusted-event checks.
+  function placeReminder() {
+    if (!box.hidden) {
+      if (reminder.parentElement!==footer) footer.prepend(reminder);
+    } else if (reminder.parentElement!==panel) panel.insertBefore(reminder,content);
+  }
   function section() {
     box.hidden=category!=='privacy';
+    placeReminder();
     if(!box.hidden) paint();
   }
   function reset(keepDraft) {
     if(!keepDraft){markDraft(false);if(pending?.action!=='save'){copyPolicy();feedback='';}}
     box.hidden=true;
+    placeReminder();
   }
   copyPolicy();
   return {section,reset,deliver,resume,topics,request:()=>pending};

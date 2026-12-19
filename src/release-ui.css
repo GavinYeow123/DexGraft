@@ -35,7 +35,7 @@
 .pt-release-technical .pt-release-versions>div:first-child {padding-inline-start:0}
 .pt-release-notes>div {white-space:pre-wrap;line-height:1.65;margin-top:8px;color:var(--sub);max-height:28vh;overflow:auto}
 .pt-has-release::after {
- display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:#e44949;border-radius:50%;margin-inline-start:4px
+ display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:var(--error);border-radius:50%;margin-inline-start:4px
 }
 @container (max-width:440px) {
  .pt-release-versions>div {padding:8px}

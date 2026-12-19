@@ -178,8 +178,37 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await open();
     await choose(language,'zh');
     await click('.pt-advanced:not([hidden]) summary');
-    await click('[name=thinkingCustom]');
+    const field=control('[name=thinkingCustom]'),counter=control('.dg-word-counter');
+    const before=await widget.pulse();
+    for (const [text,error] of [[Array(33).fill('行').join('\n'),/超过 32 行/],
+      [('字'.repeat(48)+'\n').repeat(12)+'字'.repeat(13),/超过 600 字符/],
+      ['第一行\n'+'字'.repeat(49),/第 2 行超过 48 字符/]]) {
+      await page(field+'.select()');
+      await conn.send('Input.insertText',{text});
+      assert.match(await page(counter+'.textContent'),error);
+      assert.equal(await page(field+'.getAttribute("aria-invalid")'),'true');
+      await click('.dg-thinking-preview button');
+      await click('[data-module=display]');
+      await click('[data-module=thinking]');
+      assert.equal(await page(field+'.value'),text);
+      assert.match(await page(counter+'.textContent'),error);
+      const after=await widget.pulse();
+      assert.equal(after.dirty,before.dirty);
+      assert.equal(after.settings.thinkingCustom,before.settings.thinkingCustom);
+      await page(control('.dg-word-restore')+'.click()');
+      assert.equal(await page(field+'.value'),text);
+    }
+    await click('.dg-word-restore');
+    assert.equal(await page(field+'.value'),before.settings.thinkingCustom);
+    assert.equal(await page(field+'.hasAttribute("aria-invalid")'),false);
+    await page(field+'.select()');
+    await conn.send('Input.insertText',{text:'字'.repeat(49)});
+    await click('.dg-thinking-preview button');
+    await page(field+'.select()');
     await conn.send('Input.insertText',{text:'正在收养一个黑洞'});
+    assert.equal(await page(field+'.hasAttribute("aria-invalid")'),false);
+    assert.match(await page(counter+'.textContent'),/1 \/ 32 行 · 8 \/ 600 字符/);
+    ok('Thinking retains invalid phrases on blur and sync, rejects synthetic restore and accepts a correction');
     await choose('[name=thinkingMode]','replace');
     assert.equal((await widget.pulse()).settings.thinkingCustom,'正在收养一个黑洞');
     await click('.hub-dismiss');

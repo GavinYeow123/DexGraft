@@ -1,6 +1,11 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    "超过 600 字符": "More than 600 characters",
+    "超过 32 行": "More than 32 lines",
+    "第 {0} 行包含不允许的控制字符": "Line {0} contains a prohibited control character",
+    "第 {0} 行不能为空": "Line {0} cannot be blank",
+    "第 {0} 行超过 48 字符": "Line {0} exceeds 48 characters",
     // Speed and model navigation
     "可见输出估速 · 近 3 秒": "Visible output estimate · Last 3 s",
     "回复较长，显示本轮均速估算。": "Long reply. Showing the estimated average for this turn.",

@@ -375,7 +375,7 @@ function showCacheDelta(box,t,pricing) {
 }
 
 function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel}) {
-  const colors=['#327bdc','#27a58c','#8567db','#d59c41','#dc708a','#8496ab'];
+  const colors=['var(--plot)','var(--ok)','var(--seg-other)','var(--seg-new)','var(--error)','var(--sub)'];
   const byModel=new Map([...ms].map(name=>[name,[]]));
   for(const row of rows)byModel.get(row.model||'?').push(row);
   const groups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));

@@ -1,20 +1,20 @@
 /* Full-window workspace. These selectors only apply in our own shadow root. */
 :host([data-pt-detached]) {position:fixed!important;inset:0 auto auto 0!important;width:0!important;height:0!important}
 :host([data-pt-detached]) .row {display:none}
-:host([data-tone=muted]:not([data-pt-warn])) .ring,:host([data-tone=muted]) .speed-button {filter:grayscale(1)}
+:host([data-tone=muted]:not([data-pt-warn])) .ring,:host([data-tone=muted]) .speed-button > * {filter:grayscale(1)}
 :host([data-density=comfortable]) .panel {--pt-sp:12px;--pt-type:15px}
 :host([data-density=compact]) .panel {--pt-sp:5px;--pt-type:13px}
 :host([data-density=comfortable]) .panel[data-compact=true] :is(.pt-pop-head,.pt-pop-foot){padding-block:10px;font-size:14px}
 :host([data-density=compact]) .panel[data-compact=true] :is(.pt-pop-head,.pt-pop-foot){padding-block:3px;font-size:12px}
 .panel[data-hub][popover] {
- --bg:#fff;--text:#141417;--sub:#676a74;--edge:#e5e6e9;--line:#ececef;--accent:#2c74c7;--blue:#206cca;--wash:#e6effb;--hover:#f0f0f2;--muted:#f8f9fa;--soft:#f4f4f6;
- --block:clamp(12px,2vw,24px);--gutter:clamp(12px,2.2vw,28px);--active:#ededee;--nav:#fbfbfc;--heat:#edf0f4;--heat1:#cbdcff;--heat2:#8ebeff;--heat3:#468df2;--heat4:#1b5ec4;
+ --block:clamp(12px,2vw,24px);--gutter:clamp(12px,2.2vw,28px);--heat:var(--soft);--heat4:var(--action);
+ --heat1:color-mix(in srgb,var(--heat4) 22%,var(--heat));--heat2:color-mix(in srgb,var(--heat4) 44%,var(--heat));
+ --heat3:color-mix(in srgb,var(--heat4) 69%,var(--heat));
  --max:928px;font-size:14px;line-height:1.45;border-radius:14px;box-shadow:0 1px 4px #11182712,0 18px 70px #121b332e;
  scroll-padding-top:82px;scrollbar-gutter:stable both-edges;
 }
 .panel[data-hub].dark[popover] {
- --bg:#1e1f22;--text:#f4f4f6;--sub:#a8aab4;--line:#323338;--edge:#3e4046;--accent:#438ee5;--blue:#74adff;--wash:#24364e;
- --hover:#36383d;--muted:#242529;--soft:#2b2c31;--active:#393b42;--nav:#25262a;--heat:#27292f;--heat1:#1d3e60;--heat2:#245990;--heat3:#3b82f6;--heat4:#82baff;box-shadow:0 1px 4px #0004,0 24px 96px #0007;
+ box-shadow:0 1px 4px #0004,0 24px 96px #0007;
 }
 .panel[data-hub]::backdrop {background:rgba(22,31,49,.26);backdrop-filter:blur(5px);pointer-events:none}
 .panel[data-hub].dark::backdrop {background:#05060a83}
@@ -33,17 +33,15 @@
 .panel .hub-circle {padding:0;border:1px solid var(--line);background:var(--bg);color:var(--sub);border-radius:50%}
 .panel .hub-circle:hover:enabled {background:var(--hover);color:var(--text)}
 .panel[data-hub] .hub-tabs,.panel[data-hub] .categories {
- display:flex;flex-flow:row wrap;align-items:center;background:var(--nav);border-radius:22px;gap:1px;
- border:1px solid var(--line);padding:2px;margin:0
+ display:flex;flex-flow:row wrap;align-items:center;margin:0
 }
 .panel[data-hub] :is(.hub-tabs,.categories) button {
- padding:5px 11px;border-radius:20px;font-size:13px;font-weight:450;line-height:1.35;white-space:nowrap;
- min-height:27px;text-align:center;justify-content:center;background:none;color:var(--text)
+ padding:5px 11px;font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap;
+ min-height:27px;text-align:center;justify-content:center;color:var(--text)
 }
 .panel[data-hub] :is(.hub-tabs,.categories) button:hover {background:var(--hover)}
-.panel[data-hub] :is(.hub-tabs,.categories) button[aria-pressed=true] {background:var(--active);color:var(--text);font-weight:550}
 .panel[data-hub] .hub-filters {flex-wrap:wrap;margin:9px 0 24px;gap:8px}
-.panel[data-hub] select {border-radius:99px;border-color:var(--edge);height:34px;font-size:13px;padding:4px 12px;background:var(--bg)}
+.panel[data-hub] .hub-filters select {height:32px;padding:4px 10px}
 .panel[data-hub] select.hub-filter {max-width:min(210px,100%);cursor:pointer}
 .hub-time,.hub-copy,.hub-legend,.hub-note {color:var(--sub);font-size:12px;line-height:1.6}
 .hub-time,.hub-upgrade {flex-basis:100%;grid-column:1/-1;font-size:12px}
@@ -57,7 +55,7 @@
 .hub-comparison tr {border-bottom:1px solid var(--line)}
 .hub-comparison th {font-weight:500;color:var(--sub)}
 .hub-comparison th:first-child {text-align:left;width:23%}
-.hub-comparison small {display:block;color:var(--alert);font-size:11px}
+.hub-comparison small {display:block;color:var(--alert);font-size:12px}
 .hub-comparison tbody td:first-of-type,.hub-shift {font-weight:600}
 .hub-shift {font-size:13px;margin:5px 0}
 @container (max-width:460px) {
@@ -66,7 +64,7 @@
  .hub-overview .hub-comparison {padding:9px 7px;margin-top:0}
 }
 @container (max-width:350px) {
- .hub-comparison table {font-size:11px}
+ .hub-comparison table {font-size:12px}
  .hub-comparison th:first-child {width:25%}
  .hub-comparison td:last-child {word-break:keep-all}
 }
@@ -122,7 +120,7 @@
 .panel .hub-grid .hub-cell[aria-selected=true] {box-shadow:0 0 0 1px var(--bg),0 0 0 2.5px var(--blue);font-weight:650;z-index:1}
 .panel .hub-grid:not(.hub-bars) .hub-cell:hover:not(:focus-visible) {outline:1px solid currentColor;outline-offset:-2px}
 .panel .hub-grid .hub-cell:focus-visible {outline:2px solid var(--text);outline-offset:1px;z-index:2}
-.hub-legend {font-size:11.5px;gap:4px 8px;margin-top:11px;min-height:18px}
+.hub-legend {font-size:12px;gap:4px 8px;margin-top:11px;min-height:18px}
 .hub-ramp {gap:4px;margin-left:auto;overflow-wrap:anywhere}
 .hub-ramp i,.hub-empty-key::before {width:12px;height:12px;border-radius:3px;flex:none}
 .hub-empty-key {display:flex;align-items:center;gap:6px}
@@ -131,7 +129,7 @@
 /* Each dense row spans a weekday. Month labels can use the blank ticks between them. */
 .hub-usage[data-view=dense] .hub-grid {--cell-gap:3px}
 .hub-usage[data-view=dense] :is(.hub-row,.hub-axis) {grid-template-columns:24px repeat(var(--columns),minmax(0,1fr))}
-.hub-usage[data-view=dense] .hub-hour {text-align:left;font-size:11px}
+.hub-usage[data-view=dense] .hub-hour {text-align:left;font-size:12px}
 .hub-usage[data-view=dense] .hub-hour:nth-last-child(-n+3) {text-align:right}
 .hub-usage[data-view=dense] .hub-row+.hub-axis {margin-top:10px}
 .panel .hub-usage[data-view=dense] .hub-cell {aspect-ratio:1.15;min-height:11px;max-height:19px;border-radius:3px}
@@ -158,7 +156,7 @@
 @container(max-width:355px) {
  .hub-grid:not(.hub-bars) {--cell-gap:4px}
  .hub-usage[data-view=dense] .hub-grid {--cell-gap:2px}
- .hub-hour,.hub-day,.hub-series-label {font-size:11px}
+ .hub-hour,.hub-day,.hub-series-label {font-size:12px}
  .panel .hub-grid .hub-cell {font-size:12px}
  .hub-ramp {gap:3px}
  .hub-ramp i {width:9px;height:9px}
@@ -192,7 +190,7 @@
 .panel[data-hub] .pt-top,.panel[data-hub] .prefs>.pt-head {position:static;padding:0;margin:0 0 12px;border:0;backdrop-filter:none}
 .panel[data-hub] .prefs>.pt-head {order:3;margin:10px 0 0;justify-content:flex-end}
 .panel[data-hub] .prefs {display:flex;flex-direction:column}
-.panel .pt-match-count {font-size:11px;line-height:16px;padding:0 5px;min-width:16px;
+.panel .pt-match-count {font-size:12px;line-height:16px;padding:0 5px;min-width:16px;
  border-radius:10px;color:var(--on-action);background:var(--action);font-variant-numeric:tabular-nums}
 .panel .prefs [data-match=true] {box-shadow:inset 3px 0 var(--action);background-color:var(--wash)}
 .panel .prefs button[data-match=true] {outline:2px solid var(--action);outline-offset:2px;background:var(--action);color:var(--on-action)}
@@ -203,10 +201,7 @@
 .panel[data-hub] .pt-preferences .pt-rail {display:flex;position:static;align-items:center;justify-content:space-between;gap:10px;background:none;border:0;padding:6px 0 16px;flex-wrap:wrap}
 .panel[data-hub] .pt-search {order:2;width:202px;min-height:33px;border-radius:22px;background:var(--soft);padding:5px 12px;border-color:var(--line)}
 .panel[data-hub] .pt-search input {min-width:0}
-.panel[data-hub] .pt-options-head {justify-content:flex-end;order:5}
 .panel[data-hub] .pt-options {display:flex;flex-direction:column}
-.panel[data-hub] .pt-module-title,.panel[data-hub] .prefs:has([data-module=common][aria-pressed=true]) .pt-options>.hint {display:none}
-.panel[data-hub] .pt-options .pt-sec-reset {margin-top:10px}
 .panel[data-hub] .option {font-size:var(--pt-type,14px);min-height:0;padding:var(--pt-sp,8px) 13px;font-weight:450;background:var(--bg);gap:10px}
 .panel[data-hub] .option:hover {background:var(--nav)}
 .panel[data-hub] .option>span {flex:1;line-height:1.35}
@@ -221,8 +216,8 @@
  .panel[data-hub] :is(.hub-tabs,.categories) button {padding:4px 7px;font-size:12px}
  .hub-time {width:100%}
  .panel[data-hub] .pt-search {width:100%;order:-1}
- .panel[data-hub] .categories {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;border-radius:14px;align-items:stretch}
- .panel[data-hub] .categories button {white-space:normal;overflow-wrap:anywhere;gap:2px;border-radius:11px;padding-inline:3px}
+ .panel[data-hub] .categories {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;align-items:stretch}
+ .panel[data-hub] .categories button {white-space:normal;overflow-wrap:anywhere;gap:2px;padding-inline:3px}
 }
 @container (max-width:560px) {
  .panel[data-hub] .hub-inner,.panel[data-hub] > :is(.hub-overview,.prefs,.content) {padding-inline:10px}
@@ -230,7 +225,7 @@
  .hub-card {position:relative;display:block;padding:10px 13px}
  .panel .hub-number {font-size:23px;margin:2px 0}
  .hub-spark {position:absolute;right:12px;bottom:14px;width:35%}
- .hub-card .hub-copy {font-size:11px}
+ .hub-card .hub-copy {font-size:12px}
  .hub-overview .hub-card .hub-copy {max-width:63%}
  .hub-block {padding:11px}
  .hub-model .hub-sub {display:none}
@@ -239,13 +234,13 @@
  .panel[data-hub] .hub-custom {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
  .panel[data-hub] .hub-custom input {width:100%;padding:5px 3px}
  .panel[data-hub] .hub-custom button.hub-link {grid-column:1/-1;justify-self:stretch}
- .panel[data-hub] .hub-time {grid-column:1/-1;font-size:11px}
+ .panel[data-hub] .hub-time {grid-column:1/-1;font-size:12px}
  .panel[data-hub] .option {padding-inline:9px}
  .panel[data-hub] .option:has(select) {flex-wrap:wrap}
  .panel[data-hub] .option select {max-width:100%}
 }
 @container (max-width:370px) {
- .panel[data-hub] .hub-inner>.hub-tabs {display:grid;grid-template-columns:1fr 1fr;border-radius:14px}
+ .panel[data-hub] .hub-inner>.hub-tabs {display:grid;grid-template-columns:1fr 1fr}
  .hub-brand strong {font-size:17px}
  .hub-brand,.hub-inner {gap:5px}
  .panel[data-hub] .hub-circle,.hub-brand .hub-mark {inline-size:27px;block-size:27px}
@@ -259,9 +254,7 @@
 .hub-cards.hub-with-cost {grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .panel .hub-price-card {background:linear-gradient(145deg,color-mix(in srgb,var(--wash) 72%,var(--bg)),var(--bg) 85%)}
 .panel .hub-price-card .hub-number {color:var(--blue);overflow-wrap:anywhere}
-.panel[data-hub] .hub-tabs.hub-currency {background:var(--bg);border-color:var(--edge);gap:0;padding:2px}
-.panel[data-hub] .hub-tabs.hub-currency button {font-size:11px;min-height:21px;padding:2px 7px;color:var(--sub);font-weight:550}
-.panel[data-hub] .hub-tabs.hub-currency button[aria-pressed=true] {background:var(--wash);color:var(--blue)}
+.panel[data-hub] .hub-tabs.hub-currency button {font-size:12px;min-height:21px;padding:2px 7px;color:var(--sub);font-weight:550}
 .panel .hub-price-link {background:transparent;color:var(--blue);font-size:12px;font-weight:500;
  padding:0;align-self:flex-start;line-height:1.6;min-height:0}
 .panel .hub-price-link:hover {text-decoration:underline}
@@ -292,7 +285,7 @@
 @container(max-width:685px) {
  .hub-model .hub-sub {display:none}
  .hub-cost-parts {grid-template-columns:repeat(2,minmax(0,1fr))}
- .hub-tariffs>div {grid-template-columns:repeat(4,minmax(0,1fr));font-size:11px;text-align:left}
+ .hub-tariffs>div {grid-template-columns:repeat(4,minmax(0,1fr));font-size:12px;text-align:left}
  .hub-tariffs>div>span:first-child {grid-column:1/-1}
 }
 @container(max-width:560px) {
@@ -304,7 +297,7 @@
  .hub-distribution[data-share=total] .hub-model-cost {display:none}
  .hub-price-card .hub-spark {width:28%}
  .panel .hub-overview .hub-price-card .hub-number {max-width:68%}
- .panel .hub-price-link {font-size:11px}
+ .panel .hub-price-link {font-size:12px}
 }
 @container(max-width:560px) {
  .panel[data-hub] .hub-filters .hub-link {grid-column:1/-1;justify-self:start}
@@ -315,9 +308,8 @@
 :host([data-density=comfortable]) .pt-velocity {--pt-row:32px;padding-top:16px}
 :host([data-density=compact]) .pt-velocity .pt-spark-card {padding-block:5px;margin-block:3px}
 :host([data-density=comfortable]) .pt-velocity .pt-spark-card {padding-block:12px;margin-block:10px}
-.pt-speed-modes {display:flex;align-items:center;padding:3px;gap:2px;margin-bottom:10px;background:var(--soft);border-radius:9px}
-.panel .pt-speed-modes button {flex:auto;background:none;font-size:12px;padding:5px 3px;color:var(--sub);border-radius:7px;line-height:1.35}
-.panel .pt-speed-modes button[aria-pressed=true] {background:var(--bg);box-shadow:0 1px 3px #0002;color:var(--blue)}
+.pt-speed-modes {display:flex;align-items:center;margin-bottom:10px}
+.panel .pt-speed-modes button {flex:auto;font-size:12px;padding:5px 3px;line-height:1.35}
 .pt-velocity .pt-speed-lead {margin:4px 0}
 .pt-speed-top>span:first-child {display:inline-flex;align-items:center}
 .pt-velocity .pt-kv-row.pt-speed-cost {padding-bottom:5px;font-size:12px}
@@ -339,7 +331,7 @@
 .pt-clock .pt-kv-row {font-size:12px;gap:4px;flex-wrap:wrap}
 .pt-clock .pt-kv-row strong {margin-left:auto}
 .pt-clock.running .pt-kv-row:first-child strong {color:var(--ok)}
-.pt-clock-note {font-size:11px;color:var(--sub);text-align:right;line-height:1.5}
+.pt-clock-note {font-size:12px;color:var(--sub);text-align:right;line-height:1.5}
 
 .hub-card .hub-coverage {color:var(--alert)}
 .hub-index {margin:0 0 8px}
@@ -347,8 +339,8 @@
 .hub-heat-detail {min-width:0;min-height:186px;border-left:1px solid var(--line);padding-left:var(--split);font-size:13px;overflow-wrap:anywhere}
 .hub-heat-detail>.hub-label {flex-wrap:nowrap;min-height:27px;gap:6px;font-size:13px}
 .panel[data-hub] .hub-heat-detail select.hub-filter {width:auto;field-sizing:content;max-width:100%;min-width:0;height:27px;
- padding:2px 0;font-size:13px;font-weight:550;border:0;border-radius:4px}
-.panel[data-hub] .hub-heat-detail select.hub-filter:hover {background:var(--soft)}
+ padding:2px 4px;font-size:13px;font-weight:550;border:0;border-radius:8px;cursor:pointer}
+.panel[data-hub] .hub-heat-detail select.hub-filter:is(:hover,:focus-visible) {background:var(--soft);color:var(--blue)}
 .panel .hub-heat-detail .hub-link {flex:none;padding:3px 0;white-space:nowrap;font-size:13px;background:transparent}
 .panel .hub-heat-detail .hub-link:hover {text-decoration:underline;background:none}
 .hub-preview,.hub-share,.hub-coverage {color:var(--sub);font-size:12px}
@@ -379,7 +371,7 @@
 @container(max-width:330px) {
  .hub-range {column-gap:8px}
  .hub-mix {column-gap:5px}
- .hub-usage[data-view=daily] .hub-hour {font-size:clamp(10px,3.9cqi,11px);letter-spacing:-.2px}
+ .hub-usage[data-view=daily] .hub-hour {font-size:12px;letter-spacing:-.2px}
  .panel .hub-value {font-size:23px}
  .panel[data-hub] .hub-usage .hub-tabs button {padding-inline:3px}
 }

@@ -40,9 +40,7 @@
 .panel[data-hub=quota] .pt-qd-low select,.panel[data-hub=quota] .pt-qd-choose {font-size:12px;border-radius:8px;height:30px;max-width:100%;padding:3px 7px}
 .pt-qd-choose {align-self:flex-start}
 .pt-qd-conflict {padding:9px 12px;background:var(--muted);border-radius:11px}
-.pt-qd-switch {gap:2px;padding:2px;border:1px solid var(--line);border-radius:18px;background:var(--nav)}
-.panel[data-hub=quota] .pt-qd-source-tab {border-radius:16px;min-height:26px;color:var(--sub);padding:4px 10px;font-size:12px;font-weight:450}
-.panel[data-hub=quota] .pt-qd-source-tab[aria-pressed=true] {background:var(--active);color:var(--text);font-weight:550}
+.panel[data-hub=quota] .pt-qd-source-tab {min-height:26px;padding:4px 10px;font-size:12px}
 .pt-qd-problem {color:var(--alert);background:var(--alert-bg);font-size:13px;padding:9px 13px;border-radius:10px}
 .pt-qd-grid {display:grid;gap:14px;min-width:0}
 .pt-qd-grid[data-pair] {grid-template-columns:repeat(2,minmax(0,1fr))}

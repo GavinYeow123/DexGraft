@@ -15,7 +15,7 @@ function panelState(root,button,section) {
   const visible=sel=>!!root.querySelector(sel)?.checkVisibility({visibilityProperty:true});
   const nav=button?root.querySelector(button)?.parentElement:null;
   const captions=box.querySelectorAll('.hint,.pt-small,.mc-note,.compaction-explanation,'+
-    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state');
+    '.pt-ctx-row,.pt-cache-row,.detail-nav button,.categories button,.option > span,.save-state,.pt-option-group-title,.dg-word-counter');
   const tiny=[...captions].filter(el=>el.checkVisibility() && el.textContent && parseFloat(getComputedStyle(el).fontSize)<12);
   return {
     show:(button?visible(button):true) && visible(section),
@@ -63,6 +63,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await index(),1);
     assert(await page(q('.panel')+'.scrollTop<=1'),nav+' new view should begin at the top');
   };
+  const groups=()=>page(`[...${root}.querySelectorAll('.pt-option-group')].filter(el=>el.checkVisibility())
+    .map(el=>[el.firstElementChild.textContent,...[...el.querySelectorAll('.option:not([hidden]) [name]')].map(c=>c.name)])`);
   const search=async ()=>{
     const field='.pt-search input';
     const modules=()=>page(`[...${root}.querySelectorAll('.categories [data-module]')]
@@ -80,6 +82,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(filtered.includes('display') && filtered.length<all.length);
     assert(await page(q('[data-module="display"]')+'.getAttribute("aria-pressed")==="true"'));
     assert(await page(q('[name="ringSize"]')+'.checkVisibility()'));
+    assert.deepEqual((await groups()).map(([name])=>name),['上下文圆环']);
     await type('热重载');
     assert.deepEqual(await modules(),['config']);
     assert(await visible('.pt-reload'));
@@ -87,6 +90,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.deepEqual(await modules(),[]);
     await type('备用入口');
     assert(await visible('[name=position]'));
+    assert.deepEqual(await groups(),[['高级','position']]);
     await type('xyzxyz');
     assert(await page(q('.pt-no-results')+'?.checkVisibility()'));
     assert.deepEqual(await modules(),[]);
@@ -120,7 +124,32 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       const start=await widget.pulse();
       assert.equal(start.id,id);
       assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));
+      if (width===1180) {
+        await key('Tab',9);
+        for (const selector of ['#pt-context-ring','#pt-speed']) {
+          const focus=await page(`(()=>{
+            const root=${root},button=${q(selector)};
+            button.focus();
+            const standard=getComputedStyle(button).outlineColor;
+            root.host.dataset.accent='violet';
+            const violet=getComputedStyle(button).outlineColor;
+            delete root.host.dataset.accent;
+            return [button.matches(':focus-visible'),standard,violet];
+          })()`);
+          assert.deepEqual(focus,[true,'rgb(76, 141, 246)','rgb(139, 126, 255)'],selector);
+        }
+      }
       await click('.entry');
+      if (width===1180) {
+        const media=value=>conn.send('Emulation.setEmulatedMedia',{features:value?[{name:'prefers-reduced-motion',value}]:[]});
+        const animation=()=>page(`getComputedStyle(${q('.panel')}).animationName`);
+        try {
+          await media('no-preference');
+          assert.equal(await animation(),'pt-pop-in');
+          await media('reduce');
+          assert.equal(await animation(),'none');
+        } finally { await media(''); }
+      }
       assert(!await visible('.numbers') && !await visible('.compaction-details'));
       assert.equal(await page(q('.limits')+'.childElementCount'),0);
       const check=async (button,section)=>{
@@ -209,7 +238,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             await click('[data-opt=metric-total]');
             await page(q('.panel')+'.scrollTop=0');
             await snap('overview-week');
-            await pick('mix-by','ArrowDown',40,'model');
+            assert.deepEqual(await page(`[...${root}.querySelectorAll('.hub-parts [data-value]')].map(n=>n.style.getPropertyValue('--part'))`),
+            ['var(--data-cached)','var(--data-uncached)','var(--data-unknown)','var(--data-output)']);
+          await pick('mix-by','ArrowDown',40,'model');
             await page(q('.panel')+'.scrollTop=0');
             await snap('overview-daily');
             await pick('mix-by','Home',36,'agent');
@@ -231,6 +262,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.match(await read('.hub-heat-detail .hub-value'),/125\s*Token/);
           assert.match(await read('.hub-mix'),/64%[\s\S]*36%/);
           assert.deepEqual(await page('[...'+root+'.querySelectorAll(".hub-parts [data-value]")].map(n=>+n.dataset.value)'),[54,6,40,25]);
+          assert.deepEqual(await page(`[...${root}.querySelectorAll('.hub-parts [data-value]')].map(n=>n.style.getPropertyValue('--part'))`),
+            ['var(--data-cached)','var(--data-uncached)','var(--data-unknown)','var(--data-output)']);
           await pick('mix-by','ArrowDown',40,'model');
           assert.match(await read('.hub-mix'),/alpha[\s\S]*beta/);
           await pick('mix-by','End',35,'effort');
@@ -310,6 +343,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),'85%');
           assert(await visible('.pt-ctx-history'));
           await check(null,'.pt-step-cache');
+          const colors=await page(`(()=>{
+            const root=${root},get=sel=>getComputedStyle(root.querySelector(sel));
+            return ['.pt-sc-hit','.pt-dot.hit','.pt-sc-new','.pt-dot.new'].map(sel=>get(sel).backgroundColor);
+          })()`);
+          assert.deepEqual(colors,dark?
+            ['rgb(52, 211, 153)','rgb(52, 211, 153)','rgb(245, 158, 11)','rgb(245, 158, 11)']:
+            ['rgb(15, 118, 110)','rgb(15, 118, 110)','rgb(217, 119, 6)','rgb(217, 119, 6)']);
+          assert.deepEqual(await page(`['.pt-ctx-tabs','.ctx-switch'].map(s=>getComputedStyle(${root}.querySelector(s)).borderRadius)`),['8px','8px']);
           await click('.pt-compact-pill');
           await check(null,'.compaction-details');
           assert(!await visible('.pt-ctx-viz') && !await visible('.pt-step-cache'));
@@ -397,6 +438,22 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             generation,release.ticket));
         }
         await check(selector,field);
+        assert(await visible('.pt-module-title'));
+        if(module==='common') {
+          assert.deepEqual(await groups(),[
+            ['总开关','enabled'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
+          ]);
+          assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));
+        }
+        if(module==='display') {
+          assert.deepEqual(await groups(),[
+            ['外观与密度','indicatorTone','density'],['上下文圆环','ringSize','palette','warn','critical'],
+            ['速度与费用','speedMode','currency','priceUpdates'],['高级','scope','position']
+          ]);
+          assert.deepEqual(await page(`['.hub-tabs','.categories','.categories button','[name=ringSize]'].map(s=>
+            getComputedStyle(${root}.querySelector(s)).borderRadius)`),['10px','10px','8px','8px']);
+        }
       }
       await click('.hub-dismiss');
       assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));

@@ -271,9 +271,24 @@ const safeButton=element(safety,'button','safe',tr('进入安全模式'));
 element(safety,'p','hint',tr('移除仅结束本次增强。安全模式还会阻止下次启动，可用维护工具解除。完全退出调试实例后可普通启动。'));
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
+const optionGroups={
+	common:[
+		[tr('总开关'),['enabled']],
+		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
+		[tr('概览与额度'),['localStats','quota','quotaHistory']],
+		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar']]
+	],
+	display:[
+		[tr('外观与密度'),['indicatorTone','density']],
+		[tr('上下文圆环'),['ringSize','palette','warn','critical']],
+		[tr('速度与费用'),['speedMode','currency','priceUpdates']],
+		[tr('高级'),['scope','position'],true]
+	]
+};
+const groupFields=key=>optionGroups[key].flatMap(([,names])=>names);
 const modules={
-	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','agentLive','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
-	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
+	common:[tr('功能'),groupFields('common'),tr('开关保存在本机。')],
+	display:[tr('显示'),groupFields('display'),tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
@@ -341,6 +356,7 @@ importButton.onclick=e=>{
 		const {next,migrated,resetCount}=parseImport(jsonBox.value);
 		if (pendingImport===JSON.stringify(next)) {
 			prefs=next;
+			syncWords?.(true);
 			changed();
 			discardImport();
 			preview.textContent=tr('已应用导入的偏好。');
@@ -372,6 +388,7 @@ resetModule.onclick=e=>{
 	if (!e.isTrusted || options.blocked || category!=='config' || !Object.hasOwn(groups,resetSelect.value)) return;
 	const defaults=defaultsForReset();
 	for (const k of groups[resetSelect.value].split(' ')) if (Object.hasOwn(defaults,k)) prefs[k]=defaults[k];
+	if (resetSelect.value==='playfulThinking') syncWords?.(true);
 	changed();
 };
 let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease;
@@ -567,7 +584,8 @@ function placePopup(popup) {
 	const maxH=popup===panel && design?784:popup===panel && !editing && view==='stats'?720:
 		popup===panel && !editing && view==='speed'?680:540;
 	popup.style.maxHeight=Math.max(0,Math.min(maxH,(up?above:below)/zoom))+'px';
-	const size=popup.getBoundingClientRect();
+	// CSS entry transforms affect client rects, but not the final layout box.
+	const size={width:popup.offsetWidth*zoom,height:popup.offsetHeight*zoom};
 	const start=compact?rect.left:(observedSurface?.getBoundingClientRect().left ?? rect.left);
 	const left=popup===hover?rect.left+rect.width/2-size.width/2:start;
 	popup.style.left=Math.max(8,Math.min(width-size.width-8,left))/zoom+'px';
@@ -580,6 +598,7 @@ function hideHover() {
 	if (hover.matches(':popover-open')) hover.hidePopover();
 }
 function showHover(e) {
+	design?.theme();
 	hideHover();
 	if (kind!=='composer' || !composerHasContent || !panel.hidden) return;
 	hovered=e.currentTarget;
@@ -632,7 +651,7 @@ function option(name,title,choices) {
 	};
 }
 option('enabled',tr('启用统计'));
-if (canThink) thinkingOptions();
+const syncWords=canThink?thinkingOptions():null;
 if (options.choices.indicatorTone) {
 	option('indicatorTone',tr('指示器配色'),{semantic:tr('状态色'),muted:tr('静谧灰')});
 	option('density',tr('信息密度'),{standard:tr('标准'),compact:tr('紧凑'),comfortable:tr('宽松')});
@@ -693,6 +712,7 @@ function syncControls() {
 	safety.hidden=modern && category!=='config';
 	for (const [name,control] of controls) {
 		if (control.type==='checkbox') control.checked=prefs[name];
+		else if (name==='thinkingCustom') syncWords();
 		else if (control.value!==prefs[name]) control.value=prefs[name];
 		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
@@ -901,7 +921,7 @@ function confirmAction(button,label,run) {
 		button.scrollIntoView({block:'nearest'});
 	};
 }
-confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();changed();});
+confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();syncWords?.(true);changed();});
 confirmAction(remove,tr('确认移除本次增强'),()=>requestRemoval('remove'));
 confirmAction(safeButton,tr('确认移除并启用安全模式'),()=>requestRemoval('safe'));
 refresh.onclick=e=>{if (e.isTrusted) command='reload';};

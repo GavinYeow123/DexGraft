@@ -107,13 +107,13 @@ async function readGroup(names,limit) {
 }
 export async function readWidget() {
   // Keep an independent ceiling for translation catalogues as the UI grows.
-  const locales=await readGroup(localeAssets,96*1024);
+  const locales=await readGroup(localeAssets,128*1024);
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
     quotaUI,quotaChart,thinking,words,agentStatus]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
     'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js'
-  ],448*1024);
+  ],576*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
@@ -137,7 +137,7 @@ export async function readWidget() {
 export async function readAssets() {
   const [file,[css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]]=await Promise.all([
     readWidget(),readGroup(['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
-      'quota-ui.css','quota-chart.css'],128*1024)
+      'quota-ui.css','quota-chart.css'],160*1024)
   ]);
   return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
 }

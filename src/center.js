@@ -664,8 +664,8 @@ function createCenter() {
     }
     if(metric!=='total'||total.base>total.input||total.cached>total.base||!total.total)return;
     const bar=element(parts,'div','hub-parts-bar');
-    const series=[[tr('缓存读取'),total.cached,'var(--ok)'],[tr('未缓存输入'),total.base-total.cached,'var(--blue)'],
-      [tr('缓存状态未知'),total.input-total.base,'var(--sub)'],[tr('输出'),total.output,'var(--alert)']];
+    const series=[[tr('缓存读取'),total.cached,'var(--data-cached)'],[tr('未缓存输入'),total.base-total.cached,'var(--data-uncached)'],
+      [tr('缓存状态未知'),total.input-total.base,'var(--data-unknown)'],[tr('输出'),total.output,'var(--data-output)']];
     for(const [label,n,color] of series){
       const item=element(parts,'span',null,label+' '+short(n));
       item.title=tokenCount(n);

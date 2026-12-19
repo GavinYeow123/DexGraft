@@ -398,7 +398,9 @@ async function checkHeatMap(widget,{overview,epoch}) {
     return currentOverview({responses},now,bundled.threshold,{period:'custom',from,to:'2026-09-26'});
   });
   try {
-    for(const [width,dark] of [[1100,false],[1100,true],[375,true]]){
+    for(const [width,dark,accent] of [[1100,false,'blue'],[1100,true,'blue'],[375,true,'blue'],
+      [1100,false,'violet'],[375,true,'violet']]){
+      await page(panel+'.host.dataset.accent='+JSON.stringify(accent));
       await conn.send('Emulation.setDeviceMetricsOverride',{width,height:790,deviceScaleFactor:1,mobile:false});
       await page('document.body.classList.toggle("dark",'+dark+')');
       await widget.pulse();
@@ -422,7 +424,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
             green:ramp.length?[...ctx.getImageData(0,0,ramp.length,1).data].filter((_,i)=>i%4===1):[]};
         })()`));
       }
-      const detail=width+'px '+JSON.stringify(samples);
+      const detail=accent+' '+width+'px '+JSON.stringify(samples);
       assert.deepEqual(samples.map(s=>s.view),['calendar','month','quarter','dense','daily','month'],detail);
       assert.deepEqual(samples.map(s=>s.columns),[7,12,24,13,7,12],detail);
       for(const s of samples){
@@ -439,6 +441,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
       }
     }
   } finally {
+    await page('delete '+panel+'.host.dataset.accent');
     await page('document.body.classList.remove("dark")');
     await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
     await widget.pulse();

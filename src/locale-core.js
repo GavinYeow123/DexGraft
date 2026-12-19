@@ -3,6 +3,11 @@
 function coreMessages() {
   return {
     "设置": "Settings",
+    "总开关": "Master switch",
+    "核心监控": "Core metrics",
+    "外观与密度": "Appearance and density",
+    "上下文圆环": "Context ring",
+    "速度与费用": "Speed and cost",
     "对话": "Chats",
     "编辑 Codex 用户级 config.toml。清空并保存可移除用户值。项目或模型限制仍可能生效。": "Edit your Codex config.toml. Clear a field and save to remove your override. Project and model limits may still apply.",
     "读取 Codex 配置": "Read Codex settings",
@@ -55,7 +60,8 @@ function coreMessages() {
     "换一句": "Shuffle",
     "每行一句，留空使用内置词库": "One per line. Leave blank for built-ins.",
     "最多 32 行，每行 48 个字符，共 600 个字符。偏好导出会包含这些词。": "Up to 32 lines, 48 characters per line and 600 in total. These phrases are included in preference exports.",
-    "未保存。请检查词库长度和特殊字符。": "Not saved. Check the length and special characters.",
+    "还原已保存": "Restore saved phrases",
+    "已输入 {0} / 32 行 · {1} / 600 字符": "{0} / 32 lines · {1} / 600 characters",
     "概览": "Overview",
     "速度": "Speed",
     "上轮均速": "Last turn avg.",

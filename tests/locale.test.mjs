@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {readAssets} from '../src/bridge.mjs';
+import {validThinkingCustom} from '../src/settings.mjs';
 
 const source=new URL('../src/',import.meta.url);
 const read=name=>readFile(new URL(name,source),'utf8');
@@ -39,6 +40,23 @@ test('playful thinking has two original 64-phrase decks with no repeats in a cyc
     const custom={thinkingCustom:'One\nTwo\nOne',thinkingMode:'replace'};
     assert.deepEqual([...thinkingPool(custom,lang)],['One','Two']);
     assert.equal(thinkingPool({...custom,thinkingMode:'append'},lang).length,66);
+  }
+});
+test('phrase feedback matches the shared validator at the line, character and control limits',async()=>{
+  const source=await read('thinking.js');
+  for(const [lang,messages] of [
+    ['en',['More than 32 lines','More than 600 characters','Line 2 exceeds 48 characters',
+      'Line 3 contains a prohibited control character','Line 2 cannot be blank']],
+    ['zh-CN',['超过 32 行','超过 600 字符','第 2 行超过 48 字符','第 3 行包含不允许的控制字符','第 2 行不能为空']]
+  ]) {
+    const inspect=runInNewContext(source+'\nthinkingFeedback',{tr:scope.translator(lang),validThinkingCustom},{timeout:1000});
+    const full=('a'.repeat(48)+'\n').repeat(12)+'b'.repeat(12);
+    assert.equal(inspect(full).error,'');
+    assert.match(inspect(full).summary,/13 \/ 32 .*600 \/ 600/);
+    assert.match(inspect('a\n'.repeat(32)).summary,/32 \/ 32/);
+    assert.match(inspect('').summary,/0 \/ 32/);
+    const bad=['a\n'.repeat(33),full+'b','ok\n'+'a'.repeat(49),'ok\nok\n\u202e','ok\n\nok'];
+    assert.deepEqual(bad.map(value=>inspect(value).error),messages);
   }
 });
 test('catalogues are unambiguous, complete for static labels and preserve ordered argument identities',async()=>{
@@ -105,7 +123,7 @@ test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
   await local.readAssets();
   for(const [ext,cap,large,other] of [
-    ['js',448*1024,'widget.js','center.js'],['locale',96*1024,'locale-core.js','locale.js'],['css',128*1024,'panel.css','widget.css']
+    ['js',576*1024,'widget.js','center.js'],['locale',128*1024,'locale-core.js','locale.js'],['css',160*1024,'panel.css','widget.css']
   ]){
     const room=cap-totals[ext],target=join(dir,other);
     assert(room>=0,ext);

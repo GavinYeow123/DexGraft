@@ -50,12 +50,12 @@ function createChatLimits(body) {
   }
   field('context',tr('上下文窗口上限（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'));
   field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'));
-  const actions=element(box,'div','dg-limit-actions');
+  const actions=element(box,'div','dg-limit-actions dg-draft-bar');
+  const status=element(actions,'p','hint');
+  status.setAttribute('role','status');
   const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
   const read=element(actions,'button','dg-limit-read');
   const discard=element(actions,'button','dg-limit-discard',tr('放弃草稿'));
-  const status=element(box,'p','hint');
-  status.setAttribute('role','status');
   const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
   let serial=0,pending=null,data,edits={},timer,message='';
   const userValue=key=>String(data?.[key]??'');
@@ -72,6 +72,7 @@ function createChatLimits(body) {
     message=feedback;
     const dirty=Object.keys(edits).length>0;
     tab.classList.toggle('dg-unsaved',dirty);
+    actions.toggleAttribute('data-dirty',dirty);
     read.disabled=!!pending || !!options.blocked || !policy.reviewed;
     read.textContent=data || message?tr('重新读取'):tr('读取 Codex 配置');
     discard.hidden=!dirty;
@@ -137,7 +138,7 @@ function createChatLimits(body) {
   read.onclick=load;
   save.onclick=e=>start(e,'save');
   discard.onclick=e=>{
-    if (!e.isTrusted || !visible() || pending) return;
+    if (!e.isTrusted || !visible() || pending || !discard.checkVisibility()) return;
     edits={};
     paint(data?'':message);
     read.focus();
@@ -269,16 +270,24 @@ function createPanelUI() {
   const secReset=element(optionsHead,'button','pt-sec-reset',tr('恢复本组'));
   secReset.hidden=true; icon(secReset,'refresh');
   secReset.onclick=e=>{
-    if (!e.isTrusted || options.blocked || category==='config') return;
+    if (!e.isTrusted || options.blocked || category==='config' || !secReset.checkVisibility() || document.hidden) return;
     const defs=defaultsForReset();
     for (const k of modules[category][1]) if (Object.hasOwn(defs,k)) prefs[k]=defs[k];
     if(category==='common') prefs.sidebarModel=defs.sidebarModel;
+    if(category==='thinking') syncWords?.(true);
     changed();
   };
   body.append(categoryHelp);
+  const cards=new Map();
+  let advanced;
+  for (const [title,names,fold] of Object.values(optionGroups).flat()) {
+    const group=element(body,fold?'details':'section',fold?'pt-option-group pt-advanced':'pt-option-group');
+    if (fold) advanced=group;
+    element(group,fold?'summary':'h3','pt-option-group-title',title);
+    const rows=element(group,'div','pt-option-list');
+    for (const name of names) cards.set(name,{rows,title});
+  }
   const list=element(body,'div','pt-option-list');
-  const advanced=element(body,'details','pt-advanced');
-  element(advanced,'summary',null,tr('高级'));
   const itemText=new Map(),optionNames=new Map();
   const playful=modules.thinking?thinkingPreview(body):null;
   for (const name of Object.values(modules).flatMap(group=>group[1])) {
@@ -295,7 +304,8 @@ function createPanelUI() {
       };
     }
     const custom=name==='thinkingMode'||name==='thinkingCustom';
-    (custom?playful.details:name==='position'||name==='scope'?advanced:list).append(rowEl);
+    const card=cards.get(name);
+    (custom?playful.details:card?.rows||list).append(rowEl);
     const extraTerms=name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
       name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
       name==='priceUpdates'?tr('联网更新 公开价格 汇率 API 费用 离线'):
@@ -304,7 +314,7 @@ function createPanelUI() {
       name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
     const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
     optionNames.set(name,names);
-    itemText.set(name,[rowEl.firstElementChild?.textContent,extraTerms,...names].join(' ').toLowerCase());
+    itemText.set(name,[rowEl.firstElementChild?.textContent,card?.title,extraTerms,...names].join(' ').toLowerCase());
   }
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
@@ -484,6 +494,7 @@ function createPanelUI() {
   const detectTheme=()=>{
     const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
     const dark=rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
+    host.toggleAttribute('data-pt-dark',!!dark);
     for (const el of [panel,hover,sideTip,notice]) el?.classList.toggle('dark',!!dark);
   };
   icon(refresh,'refresh'); icon(remove,'remove');

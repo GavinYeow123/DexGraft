@@ -30,8 +30,8 @@ function createRailEntry(openCenter,shortcuts) {
     compact=narrow;
     // Preserve the native label in cramped navigation. The accessible name always includes the update.
     tag.style.cssText='flex:none;margin-inline-start:auto;pointer-events:none;border-radius:999px;'+
-      (narrow?'width:7px;height:7px;overflow:hidden;font-size:0;background:#e44949':
-        'padding:0 6px;white-space:nowrap;font-size:11px;font-weight:600;line-height:17px;'+
+      (narrow?'width:7px;height:7px;overflow:hidden;font-size:0;background:var(--color-text-danger,Crimson)':
+        'padding:0 6px;white-space:nowrap;font-size:12px;font-weight:600;line-height:17px;'+
         'background:color-mix(in srgb,currentColor 12%,transparent)');
   }
   function badge(show) {

@@ -1,6 +1,8 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "概览与额度": "Overview and quota",
+    "子智能体与侧栏": "Subagents and sidebar",
     // Sidebar
     "DexGraft · 打开用量概览、额度与设置": "DexGraft · Open usage, quota and settings",
     "DexGraft · 有新版本可用": "DexGraft · Update available",

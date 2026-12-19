@@ -21,14 +21,28 @@ function thinkingDeck(pool) {
   };
 }
 
+function thinkingFeedback(text) {
+  const count=text?(text.endsWith('\n')?text.slice(0,-1):text).split('\n').length:0;
+  const summary=tr`已输入 ${count} / 32 行 · ${text.length} / 600 字符`;
+  const issue={};
+  if (validThinkingCustom(text,issue)) return {summary,error:''};
+  const {reason,line}=issue;
+  const error=reason==='size'?tr('超过 600 字符'):
+    reason==='count'?tr('超过 32 行'):
+    reason==='control'?tr`第 ${line} 行包含不允许的控制字符`:
+    reason==='empty'?tr`第 ${line} 行不能为空`:tr`第 ${line} 行超过 48 字符`;
+  return {summary,error};
+}
+
 function thinkingOptions() {
   option('playfulThinking',tr('启用趣味思考'));
   option('thinkingLanguage',tr('词库语言'),{auto:tr('跟随客户端'),zh:tr('简体中文'),en:tr('英文')});
   option('thinkingInterval',tr('换词间隔'),Object.fromEntries(options.choices.thinkingInterval.map(s=>[s,s+tr(' 秒')])));
   option('thinkingMode',tr('使用方式'),{append:tr('追加到内置词库'),replace:tr('仅使用自定义词')});
-  const row=element(settings,'label','option dg-word-list');
-  element(row,'span',null,tr('自定义词库'));
+  const row=element(settings,'div','option dg-word-list');
+  const label=element(row,'label',null,tr('自定义词库'));
   const field=element(row,'textarea');
+  label.htmlFor=field.id='dg-thinking-words';
   field.name='thinkingCustom';field.rows=4;field.spellcheck=false;
   for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
     field.addEventListener(type,e=>e.stopPropagation());
@@ -36,18 +50,46 @@ function thinkingOptions() {
   field.placeholder=tr('每行一句，留空使用内置词库');
   const help=element(row,'small','pt-control-help',tr('最多 32 行，每行 48 个字符，共 600 个字符。偏好导出会包含这些词。'));
   help.id='pt-thinking-help';
-  field.setAttribute('aria-describedby',help.id);
-  field.onchange=e=>{
-    if (!e.isTrusted || options.blocked) {syncControls();return;}
-    const value=field.value.split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
-    if (!validThinkingCustom(value)) {
-      field.value=prefs.thinkingCustom;
-      preferenceStatus.textContent=tr('未保存。请检查词库长度和特殊字符。');
-      return;
-    }
-    prefs.thinkingCustom=value;
-    changed();
+  const feedback=element(row,'div','dg-word-feedback');
+  const counter=element(feedback,'span','dg-word-counter');
+  counter.id='dg-word-count';
+  counter.setAttribute('role','status');
+  const restore=element(feedback,'button','dg-word-restore',tr('还原已保存'));
+  field.setAttribute('aria-describedby',help.id+' '+counter.id);
+  let draft=false;
+  function update() {
+    const {summary,error}=thinkingFeedback(field.value);
+    if (error) field.setAttribute('aria-invalid','true');
+    else field.removeAttribute('aria-invalid');
+    counter.textContent=error?summary+' · '+error:summary;
+    restore.hidden=!draft || !error;
+    return !error;
+  }
+  function sync(discard=false) {
+    if (discard) draft=false;
+    if (!draft && field.value!==prefs.thinkingCustom) field.value=prefs.thinkingCustom;
+    update();
+  }
+  const trusted=e=>e.isTrusted && !options.blocked && !document.hidden && !field.disabled &&
+    category==='thinking' && e.currentTarget.checkVisibility();
+  field.oninput=e=>{
+    if (!trusted(e)) return;
+    draft=field.value!==prefs.thinkingCustom;
+    update();
   };
+  field.onchange=e=>{
+    if (!trusted(e) || !draft || !update()) return;
+    const value=field.value.split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
+    draft=false;
+    if (value===prefs.thinkingCustom) sync();
+    else { prefs.thinkingCustom=value;changed(); }
+  };
+  restore.onclick=e=>{
+    if (!trusted(e)) return;
+    sync(true);
+    field.focus();
+  };
+  return sync;
 }
 
 function thinkingPreview(parent) {

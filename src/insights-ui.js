@@ -659,10 +659,10 @@ function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
   const sum=c+nc+o, segs=[];
   if (cap>0) {
     if (sum>0 && sum<=used && value?.paired) {
-      if (c>0) segs.push({k:'cached',lbl:tr('已缓存输入'),tok:c,color:'var(--accent)'});
-      if (nc>0) segs.push({k:'new',lbl:tr('新增输入'),tok:nc,color:'var(--seg-new)'});
-      if (o>0) segs.push({k:'out',lbl:tr('输出（含推理）'),tok:o,color:'var(--ok)'});
-      if (used-sum>0) segs.push({k:'other',lbl:tr('其他已占'),tok:used-sum,color:'var(--seg-other)'});
+      if (c>0) segs.push({k:'cached',lbl:tr('已缓存输入'),tok:c,color:'var(--data-cached)'});
+      if (nc>0) segs.push({k:'new',lbl:tr('新增输入'),tok:nc,color:'var(--data-uncached)'});
+      if (o>0) segs.push({k:'out',lbl:tr('输出（含推理）'),tok:o,color:'var(--data-output)'});
+      if (used-sum>0) segs.push({k:'other',lbl:tr('其他已占'),tok:used-sum,color:'var(--data-unknown)'});
     } else if (used>0) {
       segs.push({k:'used',lbl:tr('已占上下文'),tok:used,color:ringTone(occupancy(ctx)||0)});
     }

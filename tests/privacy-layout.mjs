@@ -24,6 +24,18 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await writeFile(new URL('../evidence/privacy-'+language+'.png',import.meta.url),Buffer.from(data,'base64'));
   };
   const saved=w.config;
+  async function checkBar(selector) {
+    const state=await page(`(()=>{
+      const box=${q('.panel')},bar=${q(selector)},before=box.scrollTop;
+      box.scrollTop=0;
+      const style=getComputedStyle(bar),rect=bar.getBoundingClientRect();
+      const result=[style.position,style.bottom,style.boxShadow!=='none',bar.hasAttribute('data-dirty'),
+        rect.bottom<=box.getBoundingClientRect().bottom+1,bar.scrollWidth<=bar.clientWidth+1];
+      box.scrollTop=before;
+      return result;
+    })()`);
+    assert.deepEqual(state,['sticky','0px',true,true,true,true],selector);
+  }
   async function checkSettingsTheme(dark) {
     await page('document.body.classList.toggle("dark",'+dark+')');
     await w.pulse();
@@ -36,6 +48,34 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert(await page(q(action)+'.disabled'));
         await click('.dg-p-pricing'); // Enable the save action without changing the sampled content switch.
         assert(await visible('.dg-p-discard'));
+        await checkBar('.dg-p-actions');
+        assert.deepEqual(await page(`['.dg-language','.dg-p-retention'].map(s=>{const css=getComputedStyle(${panel}.querySelector(s));
+          return [css.height,css.borderRadius,css.borderTopWidth]})`),[['30px','8px','1px'],['30px','8px','1px']]);
+        for(const accent of ['violet','blue']) {
+          const palette=await page(`(()=>{
+            const root=${panel};
+            root.host.dataset.accent='${accent}';
+            const css=getComputedStyle(root.querySelector('.panel'));
+            return ['accent','action','on-action','blue','selected','data-output','data-reasoning'].map(name=>css.getPropertyValue('--'+name).trim());
+          })()`);
+          const [focus,action,onAction,blue,selected,output,reasoning]=palette;
+          const purple=accent==='violet';
+          assert.equal(focus,purple?(dark?'#8b7eff':'#5b4fd6'):(dark?'#4c8df6':'#2563eb'));
+          assert.equal(output,purple?(dark?'#9b8cff':'#6e7dff'):(dark?'#60a5fa':'#3b82f6'));
+          assert.equal(reasoning,dark?'#a78bfa':'#7c3aed');
+          function luminance(hex) {
+            if(hex.length===4) hex=hex.replace(/[^#]/g,c=>c+c);
+            return hex.slice(1).match(/../g).reduce((sum,part,i)=>{
+              const n=parseInt(part,16)/255;
+              return sum+[.2126,.7152,.0722][i]*(n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+            },0);
+          }
+          for(const [text,bg] of [[onAction,action],[blue,selected]]) {
+            const a=luminance(text),b=luminance(bg);
+            assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,JSON.stringify(palette));
+          }
+        }
+        await page(`delete ${panel}.host.dataset.accent`);
       }
       if(tab==='updates'){
         const {release}=await w.pulse();
@@ -64,6 +104,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.dg-p-discard');
     assert(await page(q('.dg-p-pricing')+'.checked'));
     assert(!await visible('.dg-draft'));
+    assert(!await page(q('.dg-p-actions')+'.hasAttribute("data-dirty")'));
     const primary=styles['.transfer .import'].slice(0,2);
     for (const [selector,[bg,fg,width,height,checked,disabled]] of Object.entries(styles)){
       assert(!disabled,selector);
@@ -428,6 +469,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.match(await page(q('#dg-read-context')+'.innerText'),/150,000.*128,000.*Overridden.*90,000/);
         assert.doesNotMatch(await page(q('.dg-limits')+'.innerText'),/PRIVATE/);
         await type(agents,'16');
+        await checkBar('.dg-limit-actions');
         assert.match(await page(q('#dg-read-agents')+'.innerText'),/up to 12/);
         await click('[data-module=display]');
         assert(await visible('[data-module=chats].dg-unsaved'));
@@ -507,6 +549,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('#dg-read-context')+'.innerText'),/210,000/);
     assert.match(await page(q('.dg-limits')+'.innerText'),/Unsaved chat settings/);
     await english('reconciled values and pending draft on a narrow screen');
+    await checkBar('.dg-limit-actions');
     // Exercise the timeout with a controlled timer in this isolated world.
     await w.evaluate(`(()=>{const original=setTimeout;
       globalThis.setTimeout=(fn,ms,...args)=>{
@@ -547,6 +590,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     ok('eight narrow English tabs fit three columns in the hub and pane');
     await shot('en-narrow');
     await change('.dg-language','Home',36);
+    await checkBar('.dg-p-actions');
     const preview=await w.pulse();
     assert(!preview.privacy && preview.active);
     await click('.dg-p-apply');

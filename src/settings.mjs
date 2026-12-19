@@ -60,14 +60,18 @@ export function checkedSettings(input) {
 
 // Shared verbatim with the isolated renderer. LF is the only separator.
 // Keep two generations of the worst-case UTF-8 word list within one 8 KiB slot.
-export function validThinkingCustom(s) {
+export function validThinkingCustom(s,issue={}) {
   if (s==='') return true;
-  if (typeof s!=='string' || s.length>600) return false;
+  const fail=(reason,line)=>{issue.reason=reason;issue.line=line;return false;};
+  if (typeof s!=='string' || s.length>600) return fail('size');
   const lines=(s.endsWith('\n')?s.slice(0,-1):s).split('\n');
-  return lines.length<=32 && lines.every(line=>{
+  if (lines.length>32) return fail('count');
+  for (const [i,line] of lines.entries()) {
+    if (/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(line)) return fail('control',i+1);
     const n=line.trim().length;
-    return n>0 && n<=48 && !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(line);
-  });
+    if (!n || n>48) return fail(n?'length':'empty',i+1);
+  }
+  return true;
 }
 
 function validateSettings(input,baseline) {
