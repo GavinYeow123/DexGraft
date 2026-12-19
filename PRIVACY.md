@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 16 日。适用于 Windows x64 v1.3.1。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 19 日。适用于 Windows x64 v1.4.0。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -10,7 +10,7 @@
 
 启动器检查本机应用包、相关进程的路径和启动参数、监听端口及启动入口。增强启动在本机 `127.0.0.1` 上选择随机端口，通过 Chrome DevTools Protocol（CDP）取得页面列表，核对进程和目标页面，再在 Codex 主页面的隔离脚本环境中运行本地组件。组件读取页面结构、可见输入框及侧栏的会话标识、路由等，并向页面添加统计和设置界面。
 
-已连接的客户端退出后，v1.3.1 安装版和便携版在本机做一次只读检测。开发版会在断开后的 30 秒内短暂复查。只有新版客户端携带更新标记、沿用同一个本机调试端口，且通过应用包、进程归属、Windows 用户与会话、启动时间、监听地址和页面校验时，才尝试自动重连。重连时重新核对隐私设置。恢复过程中，程序不会主动启动或关闭客户端。若检测到更新后以普通模式重启，会短暂提示手动恢复方式。维护诊断不记录更新参数值。
+已连接的客户端退出后，安装版和便携版会在断开后的 30 秒内短暂复查。只有新版客户端携带更新标记、沿用同一个本机调试端口，且通过应用包、进程归属、Windows 用户与会话、启动时间、监听地址和页面校验时，才尝试自动重连。重连时重新核对隐私设置。恢复过程中，程序不会主动启动或关闭客户端。若检测到更新后以普通模式重启，会短暂提示手动恢复方式。维护诊断不记录更新参数值。
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
@@ -55,7 +55,7 @@
 | 对话设置 | 查询和保存调用本机官方 CLI 的配置接口，不附加会话标识或正文。CLI 启动时可按自身配置进行联网或缓存维护。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。刷新时可显示可用重置次数，主动选择「查询有效期」后才向官方请求明细。账号与权益编号不会传到界面。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
 | 官方消耗分析 | 主动点击后在默认浏览器打开固定的 ChatGPT [用量分析页](https://chatgpt.com/settings/usage?tab=analytics)。网站使用浏览器登录账号。DexGraft 不读取该页面或浏览器登录信息。 |
-| 软件更新 | 新装 v1.3.1 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
+| 软件更新 | 新装 v1.4.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，通常每 12 小时一次。可在「设置 → 关于与更新」关闭自动检查或主动检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 | 自动更新 | 从 v1.2.0 起提供「自动更新」开关，默认关闭。开启后会自动检查、下载、验证并安装同一主版本的更新。可单独开启自动下载，保留手动安装。兼容的同主版本签名增量包可在面板关闭后通过当前增强连接重新加载。此操作不接管普通启动的窗口。暂停统计后，已启用的自动下载或自动更新仍可联网。要停止后台检查，请关闭「自动检查更新」。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
@@ -78,11 +78,11 @@
 
 选择导入旧版时，只读取指定的普通偏好并校验、重建，不复制旧版概览、价格、汇率缓存或隐私选择。旧版目录导入会保留来源。请只从可信目录导入。
 
-在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 可在线获取 v1.3.1 完整包，beta.2 及更早版本需手动升级。手动迁移便携版时应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
+在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 可在线获取 v1.4.0 完整包，beta.2 及更早版本需手动升级。手动迁移便携版时应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
 
-v1.3.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0 和 v1.2.0 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。从 v1.3.0、v1.2.0、v1.1.0、v1.0.0 和上述 Beta 版本原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+v1.4.0 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0 和 v1.3.1 的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。从 v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0 和上述 Beta 版本原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
 
-原生版本 0.15.0.16 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
+原生版本 0.15.0.17 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与隐私设置，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -104,7 +104,7 @@ v1.3.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、b
 
 ## Privacy and local data
 
-Windows x64 · v1.3.1 · 16 December 2026
+Windows x64 · v1.4.0 · 19 December 2026
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -116,7 +116,7 @@ Enhanced startup opens a random local debugging port on `127.0.0.1`. Other local
 
 DexGraft checks the local app package, processes, port and page identity. Its isolated script shares the page with the host and can see page structure, the visible composer, session identifiers and routes. It also reads the add-on's own preferences, local price files and operating state.
 
-Installed and portable copies of v1.3.1 make one local read-only check when a connected desktop exits. Development builds can repeat that check within 30 seconds of disconnection. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
+Both editions check locally for an update restart for up to 30 seconds after a connected desktop exits. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
 
 ### Control access
 
@@ -148,7 +148,7 @@ Chat settings use the local CLI’s configuration API without sending chat ident
 
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Quota refresh may show the number of resets available. Only an explicit expiry check requests reset details. Neither account IDs nor credit IDs are passed to the UI. The analytics button opens a fixed ChatGPT URL in the default browser, without adding account or chat identifiers or reading the page. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
-Both editions have supported software updates since beta.3. New v1.3.1 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
+Both editions have supported software updates since beta.3. New v1.4.0 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. Automatic checks default to on after enhanced startup, usually once every 12 hours. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off automatic checks or check manually. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 
 Automatic updates have been available since v1.2.0 and are off by default. Enabling them turns on automatic checks, downloads and verification, and allows automatic installation within the same major version. You can opt into downloads alone and install manually. After the panel closes, DexGraft can reload a compatible signed adapter update within the same major version over the current enhanced connection. Windows launched normally are unaffected. When statistics are paused, automatic downloads or updates can still use the network if enabled. Turn off **Check automatically** to stop background checks.
 
@@ -164,11 +164,11 @@ The `online/` folder and staging directories can hold downloaded packages, signe
 
 Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 hours from the first snapshot write. Incremental updates do not extend the deadline. Cleanup runs while active or on the next load. The app runs no cleanup service while closed. New dated snapshots include the first write time and a checksum. With access enabled, startup checks a short header. The earlier of that time and the file modification time sets the deadline. Old snapshots without this field use their modification time and retain that starting point when rewritten. Later scans can rebuild a snapshot.
 
-A legacy import rebuilds only general preferences and leaves the source folder intact. The updater offers the full v1.3.1 package to v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5. Beta.2 and earlier builds need one manual upgrade. For a manual portable upgrade, extract the new build into a fresh folder and review its privacy and update settings separately.
+A legacy import rebuilds only general preferences and leaves the source folder intact. The updater offers the full v1.4.0 package to v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5. Beta.2 and earlier builds need one manual upgrade. For a manual portable upgrade, extract the new build into a fresh folder and review its privacy and update settings separately.
 
-The v1.3.1 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0 or v1.3.0. It keeps validated general preferences, managed shortcuts and their backups. In-place upgrades from v1.3.0, v1.2.0, v1.1.0, v1.0.0 and the listed betas also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+The v1.4.0 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0 or v1.3.1. It keeps validated general preferences, managed shortcuts and their backups. In-place upgrades from v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and the listed betas also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
 
-The 0.15.0.16 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The 0.15.0.17 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 

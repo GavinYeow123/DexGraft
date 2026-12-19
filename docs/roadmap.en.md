@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.3.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1) is the stable Windows x64 release** with Setup and portable editions. Users of v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.4.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,13 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.4.0 · Chat settings and dynamic speed
+
+- Set the user-level context window and concurrent subagent limit per chat in **Settings → Chats**. Clear either field and save to restore its default.
+- Context and speed appear after the first message in a main Codex chat. View quota from the sidebar. With **Analyze context composition** enabled, dynamic speed estimates visible reply growth over the last 3 seconds.
+- Refresh API prices from the updated OpenAI table. DexGraft can reconnect after a verified Codex update restart that preserves the original debugging port. Ordinary restarts still require manual recovery.
+- Upgrading from v1.3.1 requires a full package. Product 1.4.0 uses adapter 0.19.0 and native file version 0.15.0.17.
 
 ## v1.3.1 · Composer compatibility
 

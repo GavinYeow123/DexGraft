@@ -1,6 +1,6 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.3.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.3.1)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.4.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.0)
 
 Explore **v1.0.0** in 19 views, each available in both languages and themes. Native windows and the update page were captured with v1.0.0 in isolation. The image pairs a crop of Overview with a separately captured context popover.
 

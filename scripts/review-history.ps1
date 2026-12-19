@@ -15,10 +15,10 @@ function Resolve-DexGraftHistory {
     $rows=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'review-history.json') -Raw | ConvertFrom-Json
     # Match the independent native lab and the online predecessor order. Losing
     # a row must not make an incomplete matrix appear complete.
-    $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip Previous13Zip Previous14Zip Previous15Zip'
+    $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip Previous13Zip Previous14Zip Previous15Zip Previous16Zip'
     if(($rows.parameter -join ' ') -cne $expected -or
-       ($rows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130' -or
-       (($rows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130'){
+       ($rows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130 stable131' -or
+       (($rows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130 stable131'){
         throw 'Unexpected historical review matrix.'
     }
     $cache=@{}
