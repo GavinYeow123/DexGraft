@@ -846,13 +846,15 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       }
     } else if (req?.scope==='thread' && (!needTree || job.revision)) {
       const now=Date.now();
-      const tick=['24h','cycle'].includes(req.period)?Math.floor(now/15000):new Date(now).toDateString();
+      const tick=req.compare===true || ['24h','cycle'].includes(req.period)?Math.floor(now/15000):new Date(now).toDateString();
       const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0)+'/'+JSON.stringify(agentIndex);
       if ((lastOverview!==key || lastAnalysis!==tail?.ledger.analysis) && (!tail || tail.caughtUp)) {
         const main=tail?.ledger?.analysis;
         const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
         const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
         const data=currentOverview(selected,now,book.threshold,query,windows);
+        if (data.previous && (main?.insights?.conflicts || main?.insights?.unplaced || tail?.ledger?.facts?.bad))
+          data.previous.limited=true;
         if (tree && job.stale) data.stale=true;
         if (agentIndex) data.agentIndex=agentIndex;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);

@@ -58,6 +58,19 @@ export function overviewRange(query={},now=Date.now(),windows) {
   }
 }
 
+// Compare the same wall-clock progress across local days. The rolling preset
+// alone uses adjacent elapsed intervals. Never count the boundary twice.
+function previousRange(period,start,end) {
+  if (period==='24h') return {start:start-(end-start),end:start};
+  if (!['today','yesterday','3','7','30','week'].includes(period)) return;
+  const days=period==='week'?7:Number(period)||1;
+  const earlier=ms=>{
+    const d=new Date(ms);
+    return d.setDate(d.getDate()-days);
+  };
+  return {start:earlier(start),end:Math.min(start,earlier(end-1)+1)};
+}
+
 // Filter before rounding to buckets. In particular, rolling and quota windows
 // can start halfway through an hour. Long histories trade resolution for
 // coverage before the renderer's row budget can drop any model groups.
@@ -171,6 +184,13 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   result.end=end;
   const days=1+(Date.parse(dayOf(end-1))-Date.parse(dayOf(start)))/86400000;
   const grain=days<=2 || query.period==='24h'?'quarter':days<=8?'hour':days<=370?'day':'month';
+  // Reuse this already authorized projection. The reference period needs no
+  // fine-grained timeline. Its row cap and coverage never affect the export.
+  const previous=query.compare===true && previousRange(query.period??'7',start,end);
+  if (previous) {
+    result.previous=group(analysis??{},threshold,{...previous,limited:false},
+      previous.start,previous.end,'month',query.scope);
+  }
   return group(analysis??{},threshold,result,start,end,grain,query.scope);
 }
 

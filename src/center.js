@@ -46,6 +46,8 @@ function createCenter() {
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
   let compareOrigin;
   let modelMetric='total',opener,homeScroll=0,tariffScroll=0,drill,heatKey;
+  let comparing=false;
+  const comparable=()=>options.comparePeriods && ['today','yesterday','24h','3','7','week','30'].includes(period);
   // A single, bounded preview. The renderer never stores raw scans or identifiers.
   const cacheKey=()=>[epoch,source,period,period==='custom'?from:'',period==='custom'?to:'',
     policy.history,!!prefs.includeAgents].join('|');
@@ -177,7 +179,7 @@ function createCenter() {
   const search=settings.querySelector('.pt-search input');
   function reset() {
     if (!page) return;
-    modelMetric='total';mixBy='agent';indexTicket=0;
+    modelMetric='total';mixBy='agent';indexTicket=0;comparing=false;
     clearTimeout(priceTimer);
     exports.close();
     homeScroll=tariffScroll=scan=0;
@@ -265,6 +267,7 @@ function createCenter() {
   function request() {
     if(page!=='home'||panel.hidden||!active()||!prefs.localStats||!requested||binding!==epoch) return null;
     return {scope:source,ticket:requested,scan,period,force,...(agents?{includeAgents:policy.history&&prefs.includeAgents}:{}),
+      ...(comparing && comparable()?{compare:true}:{}),
       ...(period==='custom'?{from,to}:{}),...(reprice?{reprice}:{})};
   }
   function deliver(n,data,t) {
@@ -287,12 +290,19 @@ function createCenter() {
     };
     if(edge(a.start)!==edge(b.start) || edge(a.end-1)!==edge(b.end-1)) return false;
     for(const key of Object.keys({...a,...b})) {
-      if(!['rows','at','start','end','pricing','agentIndex'].includes(key) && a[key]!==b[key]) return false;
+      if(!['rows','at','start','end','pricing','agentIndex','previous'].includes(key) && a[key]!==b[key]) return false;
     }
     if(JSON.stringify(a.agentIndex)!==JSON.stringify(b.agentIndex))return false;
     if(JSON.stringify(a.pricing)!==JSON.stringify(b.pricing)) return false;
     const equal=(l,r)=>l===r || !!(l && r && Object.keys(l).length===Object.keys(r).length &&
       Object.keys(l).every(k=>k==='cost'?equal(l[k],r[k]):l[k]===r[k]));
+    const x=a.previous,y=b.previous;
+    if(x||y){
+      if(!x||!y||x.limited!==y.limited||x.rows.length!==y.rows.length||
+          Math.floor(x.start/60000)!==Math.floor(y.start/60000) ||
+          Math.floor((x.end-1)/60000)!==Math.floor((y.end-1)/60000)||
+          !x.rows.every((r,i)=>equal(r,y.rows[i])))return false;
+    }
     return a.rows.every((row,i)=>equal(row,b.rows[i]));
   }
   function render() {
@@ -913,7 +923,7 @@ function createCenter() {
       onModel:name=>{model=model===name?'':name;paint();panel.scrollTop=0;}});
   }
   function updateTime(){
-    const stamp=home.querySelector('.hub-time');
+    const stamp=home.querySelector('.hub-stamp');
     if(!stamp) return;
     const [first,last]=bounds();
     const exact=period==='cycle'||period==='24h';
@@ -930,6 +940,87 @@ function createCenter() {
   }
   function selectedRows(all){
     return all.filter(r=>(!model||(r.model||'?')===model)&&(!effort||(r.effort||'?')===effort));
+  }
+  function compareToggle(line) {
+    const label=period==='7'?tr('与前 7 天对比'):tr('与上期对比');
+    const toggle=btn(line,'hub-compare',comparing?tr('收起对比'):label,()=>{
+      // A new ticket invalidates late deliveries, while the same scan and
+      // pricing revision keep this a local operation.
+      comparing=!comparing;
+      requested=++serial;
+      indexTicket=0;
+      updating=true;
+      wake?.(true);
+      paint();
+    });
+    toggle.dataset.opt='compare';
+    toggle.setAttribute('aria-expanded',String(comparing));
+    if(comparing)toggle.setAttribute('aria-controls','hub-comparison');
+  }
+  function comparePeriods(rows){
+    const prior=report.previous;
+    const box=element(home,'section','hub-block hub-comparison');
+    box.id='hub-comparison';
+    box.setAttribute('aria-label',tr('与上期对比'));
+    if(!prior){
+      element(box,'div','hub-copy',updating?tr('正在汇总本地用量…'):tr('暂无可对比的历史周期'));
+      return;
+    }
+    const before=selectedRows(prior.rows),current=sum(rows),previous=sum(before);
+    const periods=[current,previous],missing=periods.some(t=>!t.count);
+    const partial=report.limited || prior.limited || report.stale;
+    const head=element(box,'div','hub-compare-range');
+    const time=t=>{
+      const d=new Date(t);
+      return dayKey(d)+' '+[d.getHours(),d.getMinutes()].map(v=>String(v).padStart(2,'0')).join(':');
+    };
+    const range=r=>time(r.start)+' – '+time(r.end-1);
+    element(head,'span',null,tr('本期')+'  '+range(report));
+    element(head,'span',null,tr('上期')+'  '+range(prior));
+    const table=element(box,'table');
+    const header=element(element(table,'thead'),'tr');
+    for(const name of [tr('指标'),tr('本期'),tr('上期'),tr('变化量')])element(header,'th',null,name).scope='col';
+    const body=element(table,'tbody');
+    const signed=n=>n>0?'+'+n:String(n);
+    const format=n=>Number(n.toFixed(1));
+    let zero=false;
+    function row(key,label,display,coverage){
+      const line=element(body,'tr');
+      line.dataset.metric=key;
+      element(line,'th',null,label).scope='row';
+      let valid=!missing&&!partial;
+      for(const t of periods){
+        const value=t.count?display(t[key]):'—';
+        const cell=element(line,'td',null,value);
+        const note=t.count&&coverage?.(t);
+        if(note)element(cell,'small',null,note);
+        if(!Number.isFinite(t[key]) || value==='—' || note)valid=false;
+      }
+      const a=current[key],b=previous[key];
+      let delta='—';
+      if(valid){
+        if(key==='rate')delta=signed(format(a-b))+tr(' 个百分点');
+        else if(b>0)delta=signed(format((a-b)*100/b))+'%';
+        else zero=true;
+      }
+      element(line,'td',null,delta);
+    }
+    row('total',tr('累计 Token'),fmt);
+    row('output',tr('输出 Token'),fmt);
+    row('rate',tr('缓存命中率'),percentage,t=>t.cacheCoverage!=null && t.cacheCoverage<100 &&
+      tr`输入覆盖 ${t.cacheCoverage>=99.95?'<100%':percentage(t.cacheCoverage)}`);
+    row('usd',tr('API 估算'),n=>priceText(n,report.pricing),t=>t.priced<t.count && priceCoverage(t));
+    if(missing||partial)element(box,'div','hub-copy',missing?tr('有一期无匹配记录，暂不比较。'):tr('记录不完整或已过期，暂不计算变化。'));
+    else {
+      const changes=new Map();
+      for(const [items,sign] of [[rows,1],[before,-1]])for(const r of items)
+        if(r.model)changes.set(r.model,(changes.get(r.model)||0)+sign*r.total);
+      let largest=0,name;
+      for(const [key,n] of changes)if(Math.abs(n)>Math.abs(largest)){name=key;largest=n;}
+      if(name)element(box,'div','hub-shift',tr`已识别模型中 Token 变化最大 · ${name}  ${largest>0?'+':''}${fmt(largest)}`);
+      if(zero)element(box,'div','hub-copy',tr('上期为零时不计算变化百分比。'));
+    }
+    element(box,'div','hub-copy',tr('两期沿用当前筛选和同一套价格。覆盖不足的指标不计算变化。导出仅含本期。'));
   }
   function paint(delivery=false){
     clearTimeout(priceTimer);
@@ -961,6 +1052,7 @@ function createCenter() {
     const all=(report?.rows||[]).filter(r=>report.grain || r.day>=first&&r.day<=last);
     function filter(key,val,title,change) {
       const unique=new Set(all.map(r=>r[key]||'?'));
+      if(comparing)for(const r of report?.previous?.rows||[])unique.add(r[key]||'?');
       if(val) unique.add(val);
       const prior=keep && filters.querySelector('[data-opt='+key+']');
       if(prior && prior===root.activeElement) return;
@@ -981,12 +1073,15 @@ function createCenter() {
       if(period==='custom') customDates(filters);
     }
     if(report && !report.unavailable) {
-      element(filters,'span','hub-time');
+      const line=element(filters,'div','hub-time');
+      element(line,'span','hub-stamp');
+      if(comparable())compareToggle(line);
       updateTime();
     }
     if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
     const rows=selectedRows(all);
     verifyIndex(home);
+    if(comparing&&comparable()&&report&&!report.unavailable)comparePeriods(rows);
     let snapshot=null;
     if(report===undefined) status(tr('正在汇总本地用量…'),extended?tr('仅在本机缓存用量记录，不保存对话正文。'):tr('正在读取本机会话。'));
     else if(report===null) status(tr('无法读取本地用量'),tr('请检查本地会话目录或稍后刷新。'));
@@ -1036,6 +1131,7 @@ function createCenter() {
   }
   function forget() {
     clearTimeout(priceTimer);
+    comparing=false;
     report=lastDevice=heatKey=drill=restoreScroll=undefined;
     homeScroll=tariffScroll=requested=scan=0;
     binding=-1;

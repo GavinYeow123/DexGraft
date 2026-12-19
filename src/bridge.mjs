@@ -368,7 +368,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,
+      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
@@ -577,6 +577,14 @@ export class IsolatedWidget {
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
         activeModel:counter(r.activeModel),activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
         ...(r.cost?{cost:cost(r.cost,true)}:{})}))}:null;
+    const prior=report?.previous;
+    if (Array.isArray(prior?.rows) && Number.isSafeInteger(prior.start) && Number.isSafeInteger(prior.end) &&
+        prior.start<prior.end && prior.end<=clean.start) {
+      clean.previous={start:prior.start,end:prior.end,limited:prior.limited===true || prior.rows.length>1500,
+        rows:prior.rows.slice(0,1500).map(r=>({model:slug(r.model),effort:slug(r.effort),
+          ...amounts(r,'count input cached base output total'),
+          ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd')}:{})}))};
+    }
     if (report?.agentIndex) {
       const {state,known,matched,nested,archived}=report.agentIndex;
       const within=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;

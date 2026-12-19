@@ -293,6 +293,17 @@ function detailMessages2() {
     "整轮输出": "Full-turn output",
     "整轮耗时（ms）": "Full-turn duration (ms)",
     "整轮均速（tok/s）": "Average turn speed (tok/s)",
-    "整轮峰值（tok/s）": "Peak turn speed (tok/s)"
+    "整轮峰值（tok/s）": "Peak turn speed (tok/s)",
+    "与前 7 天对比": "Compare with previous 7 days",
+    "与上期对比": "Compare with previous period",
+    "收起对比": "Hide comparison",
+    "指标": "Metric",
+    "本期": "Current",
+    "上期": "Previous",
+    "有一期无匹配记录，暂不比较。": "No matching records for one or both periods. Comparison unavailable.",
+    "记录不完整或已过期，暂不计算变化。": "Changes are unavailable for incomplete or stale data.",
+    "已识别模型中 Token 变化最大 · {0}  {1}{2}": "Largest token change among identified models · {0}  {1}{2}",
+    "上期为零时不计算变化百分比。": "No percentage change is shown when the previous value was zero.",
+    "两期沿用当前筛选和同一套价格。覆盖不足的指标不计算变化。导出仅含本期。": "Both periods use the same filters and prices. Changes require full coverage. Exports include only the current period."
   };
 }

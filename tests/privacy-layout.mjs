@@ -366,6 +366,22 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.overview(request.ticket,month,(await w.pulse()).epoch));
     assert.match(await page(q('.hub-usage[data-view=calendar] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*intens/i);
     await english('English usage calendar and selected day');
+    await click('[data-opt=compare]');
+    const compare=(await w.pulse()).overview;
+    assert.equal(compare.compare,true);
+    assert.equal(compare.scope,'thread');
+    assert.equal(compare.includeAgents,false);
+    assert.equal(compare.scan,request.scan);
+    const older=new Date(time);
+    older.setDate(older.getDate()-8);
+    const selected=currentOverview({responses:[{at,model:'alpha',usage},
+      {at:older.toISOString(),model:'alpha',usage:{input:100,cached:0,output:1,total:101}},
+      {at:older.toISOString(),model:'excluded',usage,agent:'PRIVATE'}]},time,bundled.threshold,compare);
+    assert(await w.overview(compare.ticket,priceOverview(selected,bundled),(await w.pulse()).epoch));
+    await english('English period comparison with history off');
+    assert.match(await page(q('.hub-comparison')+'.innerText'),/Current[\s\S]*Previous[\s\S]*\+80 pp/);
+    assert.equal(await page(q('.hub-comparison [data-metric=total] td:nth-child(3)')+'.innerText'),'101');
+    await click('[data-opt=compare]');
     ok('English overview, price coverage, offline action, currency, daily bars and calendar labels');
     await click('.hub-stats');
     const detail=await w.pulse();
