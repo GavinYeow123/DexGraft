@@ -713,7 +713,8 @@ async function checkRailShortcuts(widget,selector,draft){
       await conn.send('Input.dispatchMouseEvent',{type,...hit,button:'right',clickCount:1});
   };
   const viaKey=async()=>{
-    await page(selector+'.focus()');
+    assert(await page('(()=>{const button='+selector+';button.focus({preventScroll:true});return document.activeElement===button})()'),
+      'the DexGraft rail entry owns the keyboard gesture');
     await key('F10',121,8);
     assert(await page(host+'?.matches(":popover-open")'),'Shift+F10 shows the shortcut menu');
   };
@@ -832,7 +833,20 @@ async function checkRailShortcuts(widget,selector,draft){
   await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
   await widget.pulse();
   await viaKey();
+  // Chromium may deliver the resize from the previous emulated viewport
+  // after keyboard activation. The menu was measured at the new dimensions.
+  await page('window.dispatchEvent(new Event("resize"))');
+  assert(await page(host+'?.matches(":popover-open")'),'a queued resize must not dismiss a newly measured menu');
+  await page('document.dispatchEvent(new Event("scroll"))');
+  assert(await page(host+'?.matches(":popover-open")'),'a delayed scroll with the same anchor is harmless');
+  await page('document.querySelector("main").dispatchEvent(new Event("scroll"))');
+  assert(await page(host+'?.matches(":popover-open")'),'transcript scrolling cannot dismiss the rail menu');
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:760,height:580,deviceScaleFactor:1,mobile:false});
+  await conn.send('Runtime.evaluate',{expression:'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))',awaitPromise:true});
+  assert(!await page('!!'+host),'a real viewport change still retires the menu');
+  await viaKey();
   await widget.remove();
+  await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
   widget.config=prior;
   assert(!await page('!!'+host));
   ok('trusted rail shortcuts, Home hover and intentional ChatGPT standby restore the same draft');

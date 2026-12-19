@@ -187,6 +187,16 @@ function createRailEntry(openCenter,shortcuts) {
     for(const type of ['focusin','pointerdown','scroll','resize','visibilitychange','blur']){
       window.addEventListener(type,e=>{
         if (e.type==='blur' && e.target!==window || e.composedPath().includes(host)) return;
+        // Resize and scroll are queued until rendering. A notification may
+        // predate this menu even though we receive it after showPopover().
+        // The conversation can also keep scrolling while the menu is open.
+        if (e.type==='resize' || e.type==='scroll') {
+          if (e.type==='scroll' && e.target!==document && e.target!==window && !e.target.contains?.(button)) return;
+          const root=document.documentElement,now=button.getBoundingClientRect();
+          if(button.isConnected && root.clientWidth===w && root.clientHeight===h &&
+             (host.currentCSSZoom||1)===zoom && now.left===anchor.left && now.top===anchor.top &&
+             now.width===anchor.width && now.height===anchor.height)return;
+        }
         closeMenu();
       },{capture:true,signal:stop.signal});
     }
