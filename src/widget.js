@@ -1133,11 +1133,13 @@ function drawSpeed() {
 	else gauge.style.removeProperty('--pt-needle');
 	if(estimate){
 		lines.unshift(tr('可见输出估速')+' '+caption,visibleRateNote);
-		speedPreview=lines.slice(0,3).join('\n');
+		speedPreview=lines.slice(0,main?3:2).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
+	if(shown) speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
+	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	speedButton.setAttribute('aria-label',lines[0]);
 	speedButton.setAttribute('aria-description',lines.slice(1).join(tr('，')));
 	speedDetails.hidden=panel.hidden || editing || view!=='speed';
@@ -1347,6 +1349,7 @@ function reconcile() {
 	try {
 		center?.sync();
 		const next=locate();
+		const contentChanged=composerHasContent!==!!next.hasContent;
 		composerHasContent=!!next.hasContent;
 		row.hidden=next.kind!=='settings' && !composerHasContent;
 		host.toggleAttribute('data-pt-empty',row.hidden);
@@ -1366,7 +1369,7 @@ function reconcile() {
 			if (id) seen.last=id;
 			showPanel(false);
 			draw();
-		}
+		} else if (contentChanged) drawSpeed();
 		syncThinking();
 		if (!next.anchor) {
 			resetDock(); clearSide();
