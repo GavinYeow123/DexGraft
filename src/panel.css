@@ -334,11 +334,11 @@
 
 /* Shared across compact, docked and centered settings. */
 .panel .prefs { --accent:var(--action) }
-.panel .prefs button:is(.import,.dg-p-apply,.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes) {
+.panel .prefs button:is(.import,.dg-limit-save,.dg-p-apply,.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes) {
   background:var(--action);color:var(--on-action);border:1px solid transparent;font-size:13px;
   font-weight:600;line-height:1.5;padding:6px 12px;min-height:34px;border-radius:8px
 }
-.panel .prefs button:is(.import,.dg-p-apply,.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes):enabled:hover {
+.panel .prefs button:is(.import,.dg-limit-save,.dg-p-apply,.pt-release-check,.pt-release-download,.pt-release-install,.pt-release-yes):enabled:hover {
   background:color-mix(in srgb,var(--action) 90%,var(--text))
 }
 .panel .prefs :is(button,input[role=switch]):enabled:active { filter:brightness(.9) }
@@ -365,6 +365,12 @@
 .panel .pt-sec-reset { padding:3px 9px;border-radius:999px;font-size:12px;color:var(--sub);background:var(--soft);border:1px solid var(--line);gap:4px }
 .panel .pt-sec-reset:hover { color:var(--blue);border-color:color-mix(in srgb,var(--accent) 35%,transparent) }
 .pt-options .hint { font-size:12.5px }
+.dg-limits .pt-option-list { margin-block:12px }
+.dg-limits .option > span { flex:1 1 200px;min-width:0 }
+.dg-limits input { width:150px;max-width:100%;font:inherit;font-variant-numeric:tabular-nums;box-sizing:border-box;user-select:text;
+  background:var(--bg);color:var(--text);padding:6px 8px;border:1px solid var(--edge);border-radius:8px }
+.dg-limits input[aria-invalid=true] { border-color:var(--error) }
+.dg-limit-actions { display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px }
 .panel .pt-options > .hint { margin:2px 0 9px }
 .pt-option-list:has(.option:not([hidden])) { border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--bg) }
 .option { font-size:13.5px;padding:9px 12px;gap:8px;min-height:40px;margin:0;border:0;font-weight:400 }

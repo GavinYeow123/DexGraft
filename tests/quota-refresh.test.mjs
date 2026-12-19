@@ -4,20 +4,20 @@ import {EventEmitter} from 'node:events';
 import {PassThrough,Writable} from 'node:stream';
 import childProcess from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFile,mkdir,mkdtemp,readdir,readFile,rm,rmdir,unlink,writeFile} from 'node:fs/promises';
+import {copyFile,link,mkdir,mkdtemp,readdir,readFile,realpath,rm,rmdir,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {VERSION} from '../src/settings.mjs';
-import {createQuotaReader,createHistoryReader,createAgentIndexReader,findQuotaCli} from '../src/quota-refresh.mjs';
+import {createQuotaReader,createHistoryReader,createAgentIndexReader,createChatLimitReader,findQuotaCli} from '../src/quota-refresh.mjs';
 
 // The production executable and default account are never contacted.
 const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
 const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
 const base={rateLimits:regular};
-function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false}={}) {
+function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false,limits=false}={}) {
   const launches=[],sent=[];
-  const read=(index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
+  const read=(limits?createChatLimitReader:index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
     timeout,locate:async()=>'/synthetic/codex.exe',
     start(file,args,options) {
       const child=new EventEmitter();
@@ -54,6 +54,77 @@ function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=fa
   return {read,sent,launches};
 }
 const matches=code=>err=>err.message===code;
+
+test('local chat limits use only verified user values, conditional batch writes and a checked readback',async t=>{
+  const home=await mkdtemp(join(await realpath(tmpdir()),'pt-chat-limits-')),prior=process.env.CODEX_HOME;
+  process.env.CODEX_HOME=home;
+  t.after(async()=>{
+    if (prior===undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME=prior;
+    await rm(home,{recursive:true,force:true});
+  });
+  const file=join(home,'config.toml');
+  const modern='max_concurrent_threads_per_session',old='max_threads';
+  const version='sha256:'+'a'.repeat(64),next='sha256:'+'b'.repeat(64);
+  const permit=async()=>true;
+  const change={version,context:450000,agents:8};
+  function cli({field,mode}={}) {
+    return fixture((child,{id})=>{
+      const result=id===3?{version:next,status:'ok',filePath:mode==='destination'?'PRIVATE':file}:{
+        config:{model_context_window:id===4?change.context:100000,
+          agents:{[modern]:id===4?change.agents:field?2:null,enabled:mode!=='disabled'},password:'PRIVATE'},
+        layers:[
+          {name:{type:'system'},config:{model_context_window:111,agents:{max_threads:999}}},
+          {name:{type:'user',file:mode==='foreign'?'PRIVATE':file,profile:null},version:id===4?next:version,
+            config:{secret:'PRIVATE',model_context_window:id===4 && mode!=='mismatch'?change.context:100000,
+              agents:{max_depth:2,...(field?{[field]:2}:{}),...(id===4?{[field||modern]:8}:{}),
+                ...(mode==='duplicate'?{[modern]:1,[old]:1}:{})}}}]
+      };
+      child.stdout.write(JSON.stringify({id,result})+'\n');
+    },{limits:true,init:{userAgent:'codex_powertools/0.179.0-alpha.5.1 (Windows)'}});
+  }
+  for (const field of [undefined,old,modern]) {
+    const {read,sent}=cli({field});
+    const initial=await read({permit});
+    assert.deepEqual(initial,{version,agents:field?2:null,context:100000,overridden:false});
+    assert.deepEqual(await read({permit,change}),{...change,version:next,overridden:false});
+    assert.deepEqual(sent.filter(m=>m.method.startsWith('config/')),[
+      {method:'config/read',id:2,params:{includeLayers:true}},
+      {method:'config/read',id:2,params:{includeLayers:true}},
+      {method:'config/batchWrite',id:3,params:{edits:[
+        {keyPath:'model_context_window',value:450000,mergeStrategy:'replace'},
+        {keyPath:'agents.'+(field||modern),value:8,mergeStrategy:'replace'}],expectedVersion:version}},
+      {method:'config/read',id:4,params:{includeLayers:true}}
+    ]);
+    assert.doesNotMatch(JSON.stringify(sent),/PRIVATE/);
+  }
+  const stale=cli();
+  assert.deepEqual(await stale.read({permit,change:{...change,version:next}}),{stale:true});
+  assert.equal(stale.sent.length,3);
+  assert.equal((await cli({mode:'disabled'}).read({permit})).overridden,true);
+  for(const mode of ['duplicate','foreign','mismatch','destination']){
+    const f=cli({mode});
+    await assert.rejects(f.read({permit,change}),matches('QUOTA_PROTOCOL'));
+    assert.equal(f.sent.filter(m=>m.method==='config/batchWrite').length,['mismatch','destination'].includes(mode)?1:0);
+  }
+  const f=cli();
+  for(const value of [0,-1,1.5,'1',Number.MAX_SAFE_INTEGER+1,undefined]){
+    for(const key of ['context','agents']) await assert.rejects(f.read({permit,change:{...change,[key]:value}}),/INVALID_LIMITS/);
+  }
+  assert.equal(f.launches.length,0);
+  let allows=0;
+  await assert.rejects(f.read({permit:async()=>++allows<=3,change}));
+  assert.equal(f.sent.length,3);
+  const reset=cli({field:old});
+  // A dishonest success response followed by the wrong data cannot confirm a reset.
+  await assert.rejects(reset.read({permit,change:{version,context:100000,agents:null}}),matches('QUOTA_PROTOCOL'));
+  assert.deepEqual(reset.sent[3].params.edits,[{keyPath:'agents.max_threads',value:null,mergeStrategy:'replace'}]);
+  await writeFile(file,'# fixture');
+  await link(file,join(home,'linked.toml'));
+  const linked=cli();
+  await assert.rejects(linked.read({permit,change}));
+  assert.equal(linked.launches.length,0);
+});
 
 test('zone-marked quota helper runs in Windows PowerShell and the local digest is still enforced',
   {skip:process.platform!=='win32'},async t=>{

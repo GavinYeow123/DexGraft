@@ -19,6 +19,88 @@ function describeOption(control,id,description) {
   help.id='pt-help-'+id;
   control.setAttribute('aria-describedby',help.id);
 }
+function createChatLimits(body) {
+  const box=element(body,'div','dg-limits');
+  box.hidden=true;
+  element(box,'p','hint',tr('通过本机 Codex 读写用户级 config.toml。留空并保存可恢复默认。建议重启后新建对话，项目或模型设置可能覆盖这些值。'));
+  const list=element(box,'div','pt-option-list');
+  const fields=[], topics=new Map();
+  function field(key,title,help) {
+    const label=element(list,'label','option');
+    element(label,'span',null,title);
+    const input=element(label,'input','dg-limit-'+key);
+    input.inputMode='numeric';
+    input.maxLength=32;
+    input.autocomplete='off';
+    input.placeholder=tr('由 Codex 决定');
+    describeOption(input,'limit-'+key,help);
+    for (const type of ['beforeinput','input','keydown','keyup','keypress','paste','copy','cut'])
+      input.addEventListener(type,e=>e.stopPropagation());
+    input.oninput=e=>{
+      if (!e.isTrusted || !visible() || input.disabled) return;
+      draft[key]=input.value;
+      paint();
+    };
+    topics.set(label,[title,help,key]);
+    fields.push([key,input]);
+  }
+  field('context',tr('上下文窗口（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'));
+  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'));
+  const actions=element(box,'div','dg-limit-actions');
+  const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
+  const read=element(actions,'button','dg-limit-read',tr('重新读取'));
+  const status=element(box,'p','hint');
+  status.setAttribute('role','status');
+  const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
+  let serial=0, pending, data, draft={};
+  function paint(message='') {
+    read.disabled=!!pending || !!options.blocked || !policy.reviewed;
+    let valid=true,dirty=false;
+    for (const [key,input] of fields) {
+      input.disabled=read.disabled || !data;
+      const raw=draft[key]??'';
+      const ok=!raw || /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw));
+      input.setAttribute('aria-invalid',String(!ok));
+      if (raw!==input.value) input.value=raw;
+      valid&&=ok;
+      dirty||=raw!==String(data?.[key]??'');
+    }
+    save.disabled=read.disabled || !data || !valid || !dirty;
+    status.textContent=!valid?tr('请输入正整数或留空。'):message;
+  }
+  function start(e,action) {
+    if (!e.isTrusted || !visible() || read.disabled || !e.currentTarget.checkVisibility()) return;
+    const write=action==='save';
+    if (write && (save.disabled || fields.some(([key,input])=>input.value!==draft[key]))) return;
+    pending={action,ticket:++serial};
+    if (write) for(const [key] of fields) pending[key]=draft[key]?Number(draft[key]):null;
+    paint(write?tr('正在保存并核验…'):tr('正在读取 Codex 配置…'));
+    notifyRunner();
+  }
+  const load=e=>start(e,'read');
+  categories.querySelector('[data-module=chats]').addEventListener('click',e=>{if(!data)load(e);});
+  read.onclick=load;
+  save.onclick=e=>start(e,'save');
+  function reset() {
+    pending=data=null;draft={};
+    box.hidden=true;
+    paint();
+  }
+  reset();
+  return {topics,reset,section(){if(category==='chats')box.hidden=false;else if(!box.hidden)reset();},
+    request:()=>pending,active:t=>pending?.ticket===t && visible(),
+    deliver(t,result) {
+      if (pending?.ticket!==t) return false;
+      const write=pending.action==='save';
+      pending=null;
+      data=result?.stale?null:result;
+      if (data) for(const [key] of fields) draft[key]=String(data[key]??'');
+      paint(result?.stale?tr('配置已变更，请重新读取后再编辑。'):
+        !data?write?tr('未能确认保存结果，请重新读取。'):tr('无法读取配置，请检查 Codex 和配置文件后重试。'):
+        data.overridden?tr('部分选项已被覆盖或子智能体已停用。'):write?tr('已写入并核验 Codex 配置。'):'');
+      return true;
+    }};
+}
 function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
   const icons={
@@ -166,6 +248,7 @@ function createPanelUI() {
   }
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body):null;
+  const limits=modules.chats?createChatLimits(body):null;
   const updates=modules.updates?createReleaseUI(body):null;
   const empty=element(layout,'div','pt-no-results',tr('没有匹配的设置，请换个关键词。'));
   empty.setAttribute('role','status');
@@ -176,7 +259,7 @@ function createPanelUI() {
     categories.append(button);
     icon(button,key);
     const [name,fields]=modules[key];
-    const topics=(key==='privacy'?privacy:key==='updates'?updates:null)?.topics;
+    const topics=(key==='privacy'?privacy:key==='updates'?updates:key==='chats'?limits:null)?.topics;
     const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase()]):
       fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k)]);
     const badge=element(button,'span','pt-match-count');
@@ -196,7 +279,7 @@ function createPanelUI() {
       const matches=query && items.some(([el,s])=>el.matches('label') && s.includes(query));
       for(const [el,s] of items) {
         const hit=query && s.includes(query);
-        if(el.matches('label')) el.hidden=!!matches && !hit;
+        if(el.matches('label') && topics!==limits?.topics) el.hidden=!!matches && !hit;
         if(hit) el.dataset.match='true'; else delete el.dataset.match;
       }
     }
@@ -300,7 +383,8 @@ function createPanelUI() {
   let previous='', sectionKey='';
   function section() {
     playful?.section();
-    preferenceStatus.hidden=category==='privacy' || category==='updates';
+    preferenceStatus.hidden=category==='privacy' || category==='updates' || category==='chats';
+    limits?.section();
     updates?.section();privacy?.section();
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));
@@ -310,6 +394,7 @@ function createPanelUI() {
   }
   function resetDesign(keepDraft) {
     playful?.stop();
+    limits?.reset();
     updates?.reset();privacy?.reset(keepDraft);
     context.clear();
     previous=sectionKey='';
@@ -358,5 +443,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

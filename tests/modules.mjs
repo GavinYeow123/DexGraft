@@ -89,7 +89,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await page(q('.pt-ctx-ratio')+'.title'),/42,000.*100,000.*\+800/);
   await click.settings();
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
-    ['功能','显示','提醒','趣味思考','维护','隐私与数据','关于与更新']);
+    ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
   assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),34);
   assert(await visible('[name=quotaHistory]'));
@@ -158,7 +158,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('seven settings groups, 34 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 34 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');

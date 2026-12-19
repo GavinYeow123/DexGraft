@@ -8,10 +8,52 @@ import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {readSettings, saveSettings, defaults, choices, checkedSettings, extensionFields, validThinkingCustom, VERSION} from '../src/settings.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
+import {ChatLimitSettings} from '../src/quota-reader.mjs';
 import {PriceFeed} from '../src/price-feed.mjs';
 
 const previousDefaults={...defaults,quota:false,sidebar:false,
   compactAlert:false,lowAlert:false,resetAlert:false,paceAlert:false};
+
+test('chat limits require a fresh user gesture and stay outside preference and renderer payloads',async()=>{
+  const controller=new AbortController(), calls=[], replies=[];
+  const w=new IsolatedWidget({open:true});
+  let visible=true;
+  w.generation=1;
+  w.evaluate=async expression=>{
+    if (expression.includes('chatLimitsActive')) return visible;
+    assert.doesNotMatch(expression,/PRIVATE|version/);
+    replies.push(JSON.parse('['+expression.split('chatLimitsReport?.(')[1].slice(0,-1)+']'));
+    return true;
+  };
+  const service=new ChatLimitSettings({signal:controller.signal,permit:async()=>true,run:async({permit,change})=>{
+    assert(await permit());
+    calls.push(change);
+    if(change) throw Error('PRIVATE');
+    return {version:'PRIVATE',context:300000,agents:8,path:'PRIVATE'};
+  }});
+  const pulse={generation:1,mounted:true,panelOpen:true,overviewHidden:false};
+  const step=(ticket,fields={},p={})=>service.step(w,{...pulse,...p,limits:{ticket,action:'read',...fields}});
+  const edit={action:'save',context:null,agents:2};
+  await step(1,edit);
+  await step(2,{path:'PRIVATE'});
+  await step(3,{}, {overviewHidden:true});
+  assert.equal(calls.length,0);
+  await step(4);
+  assert.deepEqual(replies.at(-1),[1,4,{context:300000,agents:8,overridden:false}]);
+  await step(5,edit);
+  await step(5,edit);
+  await step(6,edit);
+  assert.deepEqual(calls,[undefined,{version:'PRIVATE',context:null,agents:2}]);
+  assert.deepEqual(replies.at(-1),[1,6,null]);
+  await step(7);
+  w.generation=2;
+  await step(8,edit,{generation:2});
+  visible=false;
+  await step(9,{},{generation:2});
+  controller.abort();
+  await step(10,{},{generation:2});
+  assert.equal(calls.length,3);
+});
 const diskNames=['agent-options.json','appearance.json','insights.json','model-cache.json','overview-options.json','pricing-options.json','quota-options.json','settings.json'];
 const thinkingFile='thinking-options.json';
 const thinkingOptions={playfulThinking:true,thinkingLanguage:'en',thinkingInterval:'15',thinkingMode:'replace',thinkingCustom:'正在光合作用\nTeaching a potato to fly 🥔\n'};

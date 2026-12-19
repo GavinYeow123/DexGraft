@@ -267,6 +267,7 @@ const modules={
 	common:[tr('功能'),['enabled','context','usage','compaction','speed','localStats','includeAgents','agentLive','modelCache','quota','quotaHistory','sidebar'],tr('开关保存在本机。')],
 	display:[tr('显示'),['indicatorTone','density','currency','priceUpdates','scope','speedMode','ringSize','palette','warn','critical','position'],tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert'],tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
+	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
 };
@@ -1436,11 +1437,14 @@ const api={
 			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
+			limits:design?.limits?.request(),
 			mounted:host.isConnected || !!center?.button(),panelOpen:!panel.hidden || !!center?.opened(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
 	},
 	privacyReport:(...args)=>design?.privacy?.deliver(...args),
+	chatLimitsActive:(g,t)=>g===generation && design?.limits?.active(t),
+	chatLimitsReport:(g,t,d)=>g===generation && design?.limits?.deliver(t,d),
 	releaseReport:(...args)=>design?.updates?.deliver(...args),
 	agentIndexActive:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden &&
 		center?.request()?.ticket===t && n>0 && center?.indexRequest()===n,
