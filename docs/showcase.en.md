@@ -1,8 +1,8 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.4.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.5.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.0)
 
-**Unreleased v1.5 preview.** Each language and theme has 23 stills and a 12-second loop. Version labels in the previews still show the v1.4.1 development baseline. The opening image pairs excerpts from Overview with a separately captured context popover.
+**DexGraft v1.5.0 features.** Each language and theme has 23 stills and a 12-second loop. We captured these examples in isolation with synthetic data before updating the version labels, so some still show v1.4.1. The opening image pairs excerpts from Overview with a separately captured context popover.
 
 <p align="center">
   <picture>

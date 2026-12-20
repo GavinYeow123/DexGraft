@@ -1,8 +1,8 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.4.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.5.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.0)
 
-**v1.5 开发预览，尚未发布。** 每种语言和主题均有 23 张静图和一段 12 秒动图。画面中的版本号沿用 v1.4.1 基线。主图将概览节选与单独拍摄的上下文浮窗并排展示。
+**v1.5.0 功能演示。** 每种语言和主题均有 23 张静图和一段 12 秒动图。图册使用隔离环境中的合成数据，拍摄时尚未更新版本号，部分画面仍显示 v1.4.1。主图将概览节选与单独拍摄的上下文浮窗并排展示。
 
 <p align="center">
   <picture>

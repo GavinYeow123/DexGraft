@@ -103,7 +103,7 @@ partial class Center {
    }
    foreach(bool en in new[]{true,false}){
      App.English=en;
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.18")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.19")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.2.0")&&App.Explain("INTEGRITY").Contains("v1.2.0"),"supported v1.2.0 predecessor");
@@ -397,14 +397,14 @@ partial class Center {
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.1")&&c.Text.Contains("ZIP")),"v1.4.1 downgrade target");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.19.1"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.4.2"},{"adapter","0.19.1"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.4.2"&&info.Text.Contains("0.19.1"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.20.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.5.1"},{"adapter","0.20.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.5.1"&&info.Text.Contains("0.20.0"),"product versions distinct from adapter");
        Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
        ValidateView();
        ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
        Require(StatusColor(0)==danger&&StatusColor(1)==danger,"app and attach errors");
        ValidateView();
-       ShowState(new Data{{"pending","1.4.2"},{"cancellable",true}});
+       ShowState(new Data{{"pending","1.5.1"},{"cancellable",true}});
        Require(StatusColor(0)==soft&&StatusColor(1)==soft,"stopped");
        Require(undo.Text==App.T("取消本次安装","Cancel install"),"cancel scheduled update");
        ValidateView();

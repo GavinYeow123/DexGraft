@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.4.1   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.5.0   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.18，适配器为 0.19.1。
+原生文件版本为 0.15.0.19，适配器为 0.20.0。
 为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
@@ -35,8 +35,8 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 点速度读数，查看本轮和会话累计运行时间。轮间空闲与子智能体独立耗时不计入。
 动态估速按最近 3 秒可见回复的文字增量计算，需要开启「分析上下文构成」。
 右键侧栏 DexGraft 或聚焦后按 Shift+F10 打开快捷菜单，可直接选择「账号额度」。
-在概览点「与前 7 天对比」可查看同期变化。导出仍只包含本期。
-上下文紧张时点「复制 /compact」，命令需要手动发送。
+在概览对比上期用量或复制 Markdown 简报。仅设备来源支持项目分布。JSON 和 CSV 只导出本期，项目名替换为编号。
+当前会话与日志配对后，可点「复制 /compact」，命令需要手动发送。
 周额度和 5 小时额度都默认显示本周期。官方消耗分析在默认浏览器中打开，使用浏览器登录账号。
 在概览中悬停预览，单击选中日期。选择「查看当天」打开分时明细，选择「返回原时段」恢复筛选。
 在日期菜单选择「整个时段」可查看汇总构成。多账号共用目录时，本机数据与官方分析可能不同。
@@ -45,6 +45,7 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 
 对话设置
 在「设置 → 对话」填写上下文窗口大小（Token）或每个对话的子智能体并发上限。主智能体不计入上限。
+预设只修改草稿。本机 CLI 支持时，还可设置自动压缩阈值。
 点击「保存到 Codex」写入用户级 config.toml。清空某项再保存可移除用户值。可对照本机解析值及当前会话上报的容量。建议重启 Codex 后新建对话。
 实际可用窗口受模型和项目设置限制。回退或卸载 DexGraft 不会撤销这里写入的配置。
 
@@ -54,20 +55,21 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
 请保留旧目录，不要合并或覆盖。
 
-在「设置 → 关于与更新」检查产品版本。v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取 v1.4.1 完整包。
+在「设置 → 关于与更新」检查产品版本。v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取 v1.5.0 完整包。
 手动在线更新时请选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
 自动检查默认开启，通常每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 安装版与便携版按兼容性获取适配器增量包或各自的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-装好 v1.4.1 后，侧栏出现「有更新」时，点击 DexGraft 直接进入更新页。「自动更新」会自动检查、
+装好 v1.5.0 后，侧栏出现「有更新」时，点击 DexGraft 直接进入更新页。「自动更新」会自动检查、
 下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
 开始切换前可点「取消本次安装」，保留下载包。取消或回退后暂停该版本的自动安装。
 后续兼容的同主版本增量包会在关闭 DexGraft 面板后尝试直接生效，无需重启 Codex。
 完整包、跨主版本更新或无法直接应用时，等任务结束，完全退出客户端及托盘，
 再从增强入口启动。在线升级保留本机数据和一份上一版程序。
 有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
-回退前先导出普通偏好。回到 v1.4.0、v1.3.1、v1.3.0 或 v1.2.0 可保留「子智能体实时状态」的关闭设置。
+回退前先导出普通偏好。旧版无法管理 ux-options.json。将强调色、快捷键、预算、订阅费、长轮次提醒和侧栏上下文偏好恢复默认，等候保存完成。
+回到 v1.4.1、v1.4.0、v1.3.1、v1.3.0 或 v1.2.0 可保留「子智能体实时状态」的关闭设置。
 回到 v1.1.0 或更早版本前，若关闭了该功能，请重新开启并等候保存。
 回到 v1.0.0 或更早版本前，如调整过「趣味思考」，还须恢复该组默认值并等候保存。
 旧版维护工具可能无法识别该偏好文件。自定义短句会随偏好导出，请妥善保存。
@@ -77,17 +79,17 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模式或还原图标。
 移动便携目录前先还原图标。卸载可选择保留普通偏好，重新安装时隐私设置恢复默认。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
-仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0 与本次构建。校验失败请保留原安装。
-安装器升级或回退保留普通偏好、快捷方式及备份。从 v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0 或上述 Beta 原位升级还保留已保存的
+仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1 与本次构建。校验失败请保留原安装。
+安装器升级或回退保留普通偏好、快捷方式及备份。从 v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0 或上述 Beta 原位升级还保留已保存的
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到旧版须在 v1.4.1 安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1 或 v1.4.0 便携 ZIP。
+回到旧版须在 v1.5.0 安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0 或 v1.4.1 便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
 页面刷新时，仅在原进程、端口和页面身份仍匹配时尝试恢复。关闭客户端不会触发自动重启。
-切换中断（本批原生 0.15.0.18）
+切换中断（本批原生 0.15.0.19）
 1. 等任务结束，完全退出客户端、托盘及维护中心。请勿移动、合并或删除原目录、
    同级 -switch-recovery-v1、-new-、-r1-、-beta-、-stable-、-a-、-b- 目录、-switch-v2.* 记录和租约文件。
 2. 重新打开当时使用的完整安装器，按 Ctrl+L 可切换语言。选择「核验并继续」。
@@ -111,7 +113,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.18 and the adapter version is 0.19.1.
+The native file version is 0.15.0.19 and the adapter version is 0.20.0.
 The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
@@ -154,8 +156,9 @@ between turns and separate subagent runtimes are excluded.
 Dynamic speed estimates visible reply growth over the last 3 seconds.
 It requires Analyze context composition.
 Right-click DexGraft or press Shift+F10 on its sidebar entry to open Account quota.
-Compare periods in Overview. Exports still cover the current period only.
-Copy /compact when space runs low and choose when to send it.
+Compare periods or copy a Markdown brief in Overview. Project breakdowns use device data.
+JSON and CSV cover the current period and replace project names with numbers.
+Once the current conversation is paired with its log, you can copy /compact and send it manually.
 Weekly and five-hour charts open on this cycle.
 Official usage analytics opens in the default browser with its signed-in account.
 In Overview, hover to preview a day or click to keep it selected. Choose View day
@@ -169,7 +172,8 @@ Turn off Live subagent status in Settings → Features.
 
 Chat settings
 In Settings → Chats, set the context window in tokens or the concurrent subagent
-limit per chat. The limit excludes the main agent. Save to Codex writes to your
+limit per chat. The limit excludes the main agent. Presets only edit the draft.
+Set an auto-compaction threshold if your CLI supports it. Save to Codex writes to your
 user config.toml. Clear a field and save to remove its user override.
 Check resolved settings and the reported context capacity. Restart Codex
 and start a new chat. Model and project limits still apply. Removing or rolling
@@ -183,8 +187,8 @@ tasks finish, quit the app and tray process, then extract the new ZIP into an
 empty, writable folder. Run Launcher.exe, import preferences and review privacy
 and update settings. Keep the old folder intact and separate.
 
-Open Settings → About & updates to check the product version. Users of v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0,
-public beta.3 and public beta.5 can download the full v1.4.1 package there.
+Open Settings → About & updates to check the product version. Users of v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0,
+public beta.3 and public beta.5 can download the full v1.5.0 package there.
 For a manual update, choose Install on next launch. Finish your work, fully quit
 Codex and its tray process, then use the enhanced launcher.
 New installations default to Stable. Upgrades retain saved update preferences.
@@ -195,7 +199,7 @@ updates when compatible, or a full package for the corresponding edition.
 DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
-After installing v1.4.1, click DexGraft in the sidebar when the Update badge
+After installing v1.5.0, click DexGraft in the sidebar when the Update badge
 appears to open About & updates. Enable Update automatically to check,
 download and verify releases and install updates within the same major
 version. You can also choose downloads only.
@@ -208,8 +212,11 @@ quit the app and tray completely and use the enhanced launcher on your next
 start. Online upgrades keep local data and one previous program version.
 When available, choose
 Restore under About & updates to revert on the next enhanced launch.
-Export preferences before rollback. Live subagent status can stay off when
-returning to v1.4.0, v1.3.1, v1.3.0 or v1.2.0. Before returning to v1.1.0 or earlier, turn it back on
+Export general preferences before rollback. Older versions cannot manage ux-options.json.
+Reset the accent color, shortcuts, budget, subscription fee, long-turn alerts and sidebar
+context preferences to their defaults. Wait for the changes to save.
+Live subagent status can stay off when
+returning to v1.4.1, v1.4.0, v1.3.1, v1.3.0 or v1.2.0. Before returning to v1.1.0 or earlier, turn it back on
 if disabled and wait for it to save. Before returning to v1.0.0 or earlier, also reset Playful
 thinking if customized and wait for the save to finish. Older tools
 may reject the extra file. Keep the export secure as it includes custom phrases.
@@ -224,23 +231,23 @@ privacy settings to defaults. English Start menu entries are Normal Launch and M
 Existing Chinese shortcuts keep their original names.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0 and this build. Leave unmatched
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1 and this build. Leave unmatched
 installations intact. For an R1 repair, use its original installer. Switching keeps general
-preferences, shortcuts and backups. Upgrades from v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and the listed betas
+preferences, shortcuts and backups. Upgrades from v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and the listed betas
 also retain saved privacy settings, the initialization marker, update preferences
 and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, use v1.4.1 Setup and select the original portable ZIP for R1,
-v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1 or v1.4.0. Restore English
+To downgrade, use v1.5.0 Setup and select the original portable ZIP for R1,
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0 or v1.4.1. Restore English
 Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.
 R1 has no new privacy controls. Leaving safe mode in R1 can
 read logs across accounts and fetch prices online.
 A page reload can recover on the same verified process, port and page only.
 Closing the app will not relaunch it.
-Interrupted switch (native build 0.15.0.18)
+Interrupted switch (native build 0.15.0.19)
 1. Wait for tasks. Quit the app, tray and Maintenance completely. Keep the
    original and adjacent -switch-recovery-v1, -new-, -r1-, -beta-, -stable-, -a-, -b- folders, all
    -switch-v2.* records and locks. Do not move, merge or delete them.

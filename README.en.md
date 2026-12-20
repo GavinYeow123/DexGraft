@@ -22,13 +22,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.4.1/DexGraft-1.4.1-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.4.1/DexGraft-1.4.1-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.4.1/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.5.0/DexGraft-1.5.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.5.0/DexGraft-1.5.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.5.0/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1">v1.4.1</a> · The gallery previews unreleased v1.5 features using isolated synthetic data.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.0">v1.5.0</a> · <a href="docs/release-v1.5.0.md#english">What’s new</a> · The gallery uses synthetic data in isolation. Some captures still show v1.4.1.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
@@ -41,32 +41,32 @@
 
 ## Feature guide
 
-[Browse the gallery](docs/showcase.en.md) · [See release history and development progress](docs/roadmap.en.md)
+[Browse the gallery](docs/showcase.en.md) · [See release history and plans](docs/roadmap.en.md)
 
-**Entries marked v1.5 describe the development branch.** The downloads above still install v1.4.1.
+**Upgrading from v1.4.1 also requires a full package.** Choose **Install on next launch** under **Settings → About & updates**. Finish your tasks, fully quit Codex and the tray process, then use the enhanced launcher.
 
 | Question | Where to look |
 | --- | --- |
-| v1.5 · What changed in Settings? | Browse grouped controls or search for a feature. Choose Classic blue or DexGraft violet in **Display**. Save bars for Chats and Privacy stay in view as you scroll, and drafts survive category changes. Maintenance now shows client, connection and attachment status on cards. |
-| How do I jump to quota or settings? | Right-click DexGraft or focus it and press Shift+F10. Choose Overview, Current session, Account quota, Settings or updates. **v1.5** also offers Copy session summary and Copy `/compact`. With cross-session access, hover over or focus a thread to see model and effort. Enable hover context usage and the context ring to see the percentage. |
-| Has usage changed? | In Overview, compare today, yesterday, the last 24 hours, 3, 7 or 30 days, or this week with the previous period at the same progress. **v1.5** adds this month, custom dates, delta badges and the three models with the largest token changes. Both periods share filters and prices. Incomplete coverage suppresses changes. JSON and CSV keep the current period only. |
-| How long has this session run? | The context and speed indicators appear after the first message in a main Codex conversation. Select the speed reading for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. **v1.5** breaks down first-token wait, tool time and the remainder where measured, and shows the reasoning share of output. |
-| How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. When space runs low, copy `/compact` and send it yourself. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. **v1.5** lets you switch between Latest, Turn and Session for usage and cache, and copy `/compact` below the warning threshold when usage records are paired. |
-| Will my quota last until reset? | Open DexGraft in the sidebar and select **Account quota**. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. **v1.5** suggests a daily ceiling when enough observations show fast spending. Open a day in Overview from the daily chart. |
+| Where can I find a setting? | Browse grouped controls or search for a feature. Choose Classic blue or DexGraft violet in **Display**. Save bars for Chats and Privacy stay in view as you scroll, and drafts survive category changes. Maintenance now shows client, connection and attachment status on cards. |
+| How do I jump to quota or settings? | Right-click DexGraft or focus it and press Shift+F10. Choose Overview, Current session, Account quota, Settings or updates. You can also copy a session summary or `/compact`. With cross-session access, hover over or focus a thread to see model and effort. Enable hover context usage and the context ring to see the percentage. |
+| Has usage changed? | In Overview, compare today, yesterday, the last 24 hours, 3, 7 or 30 days, this week, this month or custom dates with the previous period at the same point. Look for change badges and the three models with the largest token changes. Both periods share filters and prices. Incomplete coverage suppresses changes. JSON and CSV keep the current period only. |
+| How long has this session run? | The context and speed indicators appear after the first message in a main Codex conversation. Select the speed reading for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. The speed popover breaks down first-token wait, tool time and the remainder where measured, and shows the reasoning share of output. |
+| How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. Choose Latest, Turn or Session for usage and cache. With paired usage records you can copy `/compact` even below the warning threshold. You decide when to send it. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. |
+| Will my quota last until reset? | Open DexGraft in the sidebar and select **Account quota**. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. The weekly view suggests a daily limit when enough observations show fast spending. Open a day in Overview from the daily chart. |
 | When did usage spike? | Open DexGraft from the sidebar. Filter by time, model and effort. Hover to preview a day or select it to see usage by session type, model or effort. Choose **View day** to inspect 15-minute intervals, then return to the previous range. Active main sessions are counted once per filtered selection. |
-| v1.5 · Which project used the most? | In All sessions, hover over or focus a model segment to highlight its row. Switch to **Usage by project** to compare tokens and API estimates by workspace. Folder names appear locally when safe. Exports use project numbers. |
-| v1.5 · When can I get an alert? | Set a daily, weekly or monthly budget under **Settings → Alerts**. Open a matching Overview period for progress and a warning at the limit. Enter a monthly fee under **Display** to compare it with this month’s or the last 30 days’ API estimate. Switching currency keeps the entered numbers. Long-turn alerts are off by default and require output speed. Completion, failure or interruption can trigger an in-window notice and optional offline chime. |
+| Which project used the most? | In All sessions, hover over or focus a model segment to highlight its row. Switch to **Usage by project** to compare tokens and API estimates by workspace. Folder names appear locally when safe. Exports use project numbers. |
+| When can I get an alert? | Set a daily, weekly or monthly budget under **Settings → Alerts**. Open a matching Overview period for progress and a warning at the limit. Enter a monthly fee under **Display** to compare it with this month’s or the last 30 days’ API estimate. Switching currency keeps the entered numbers. Long-turn alerts are off by default and require output speed. Completion, failure or interruption can trigger an in-window notice and optional offline chime. |
 | What changed when I switched models? | Choose Dynamic, Same-model history or Last turn. Compare speed and cache hit rate across 12 or 24 turns. Open **Model and effort changes** for a one-line finding and five before-and-after metrics. The comparison spans the full session. |
 | Which agent is still running? | The live summary shows up to 12 direct subagents and flags omitted rows. Expand Running and Completed independently in the right summary. Select a subagent row to open its native details. Ambiguous matches stay in the native list. Requires cross-session access, Include subagents and Tokens and cache. Turn off Live subagent status in Settings → Features. |
-| How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. In **v1.5**, choose **Export stats → Copy Markdown brief** in Overview to share filtered totals, model shares and available changes since the previous period. |
+| How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. Choose **Export stats → Copy Markdown brief** in Overview to share filtered totals, model shares and available changes since the previous period. |
 | Can I change the “Thinking” label? | Playful thinking is on by default. Turn it off in **Settings → Playful thinking**. Choose English, Chinese or custom phrases. Specific progress, timers and prompts stay visible. |
-| How do I set the context window and subagent limit? | Under **Settings → Chats**, enter a context size in tokens supported by your model and the maximum number of open subagents per chat, excluding the primary agent. Select **Save to Codex**. **v1.5** adds three draft presets and a separate auto-compaction threshold when supported by the current CLI. Clear a field and save to remove its user override. Check the resolved values and the latest reported context capacity. Drafts survive category changes until you close the panel. These are Codex user settings. Restart Codex and start a new chat. Project and model limits still apply. |
-| v1.5 · Can I open panels from the keyboard? | Enable **In-page shortcuts** under Settings → Features. Outside text fields and controls, use Alt+Shift with G, Q, C or S for Overview, Account quota, Context or Output speed respectively. |
+| How do I set the context window and subagent limit? | Under **Settings → Chats**, enter a context size in tokens supported by your model and the maximum number of open subagents per chat, excluding the primary agent. Select **Save to Codex**. Three presets fill in a draft. If the current CLI supports it, you can also set a separate auto-compaction threshold. Clear a field and save to remove its user override. Check the resolved values and the latest reported context capacity. Drafts survive category changes until you close the panel. These are Codex user settings. Restart Codex and start a new chat. Project and model limits still apply. |
+| Can I open panels from the keyboard? | Enable **In-page shortcuts** under Settings → Features. Outside text fields and controls, use Alt+Shift with G, Q, C or S for Overview, Account quota, Context or Output speed respectively. |
 | Where do I manage access and updates? | Search Settings, discard pending privacy changes or choose an update channel. After an interrupted update, Maintenance, Launcher or Setup can guide you through verification and recovery. |
 
 ## Download and get started
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.4.1/DexGraft-1.4.1-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.5.0/DexGraft-1.5.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
 
 1. Use a standard Windows x64 account with the Microsoft Store OpenAI.Codex package, Windows PowerShell and .NET Framework 4.x. DexGraft checks the app’s identity. Both editions include Node.js.
 2. In the download folder, run the command below. For portable use, substitute the ZIP filename. Compare the result with the matching SHA-256 entry above. Finish your work and fully quit Codex, including the tray process. Review the local debugging port and data access notes below before your first enhanced launch.
@@ -74,16 +74,16 @@
 4. The initial language follows your system. Adjust **Features**, **Display** and **Alerts** in Settings. Use **Privacy & data** to change language, access or cache retention and save your choices.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.4.1-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.5.0-Setup-x64.exe
 ```
 
 ## Updating DexGraft
 
-**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.4.1 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
+**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.5.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
 
-DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. **Upgrades to v1.4.1 from v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
+DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update or a full package for your edition. This release updates native components. **Upgrades to v1.5.0 from v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
 
-**Getting future updates after installing v1.4.1**
+**Getting future updates after installing v1.5.0**
 
 - **Check for a new release.** When the **Update** badge appears to the right of DexGraft in the sidebar, click DexGraft to open **About & updates** directly.
 - **Choose how to update.** Enable **Update automatically** to check, download and verify releases and install updates within the same major version. To decide when to install, enable **Download automatically** alone. Before switching starts, use **Cancel installation** to keep the verified download without installing. Canceling or rolling back pauses automatic installation of that release. You can retry manually. Rollbacks and active switches cannot be canceled.
@@ -93,13 +93,18 @@ DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. 
 <details>
 <summary>Manual migration, compatibility and rollback</summary>
 
-Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.4.1 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1 and v1.4.0. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
+Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.5.0 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0 and v1.4.1. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
 
 For a manual portable upgrade, export general preferences from **Settings → Maintenance** and restore managed shortcuts first. Extract the new copy into a fresh folder, launch it and import the preferences. Review privacy and update options separately. Keep the original folder intact.
 
-Export your preferences before rollback. **Moving from the v1.5 development build to v1.4.1 or earlier?** Reset the new accent, shortcuts, budget, fee reference, long-turn and sidebar context options to their defaults and wait for the save. Older maintenance tools cannot manage the new preferences file. You can leave **Live subagent status** off when returning to v1.4.0, v1.3.1, v1.3.0 or v1.2.0. Before returning to v1.1.0 or earlier, turn it back on under **Settings → Features** if disabled and wait for the setting to save. Before returning to v1.0.0 or earlier, also reset **Playful thinking** if customized and wait for the save to finish.
+**Before rolling back to v1.4.1 or earlier**, export general preferences, restore these defaults and wait for the save. Older maintenance tools cannot manage `.runtime/ux-options.json`. Setup v1.5.0 blocks downgrades while that file remains. Rolling back or uninstalling keeps chat settings saved to Codex.
 
-To return to one of those versions through v1.4.1 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
+- Under **Features**, disable in-page shortcuts and enable context usage on sidebar hover.
+- Under **Display**, choose Classic blue and clear the monthly fee.
+- Under **Alerts**, set the budget period to daily and clear the amount before turning budget alerts off. Set the minimum duration to 60 seconds and enable the chime before turning long-turn alerts off.
+- For v1.1.0 or earlier, also turn **Live subagent status** back on. For v1.0.0 or earlier, reset **Playful thinking** too. Wait for the changes to save.
+
+To return to one of those versions through v1.5.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 
 </details>
 
@@ -116,7 +121,7 @@ Open **Codex Powertools** or the portable `Launcher.exe`. If prompted to retry, 
 
 | Topic | What to know |
 | --- | --- |
-| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.4.1 uses native file version 0.15.0.18 and adapter 0.19.1. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
+| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.5.0 uses native file version 0.15.0.19 and adapter 0.20.0. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
 | Debugging and exit | Use a trusted device. Other local software may read or control the page through the debugging port. Even after pausing stats or enabling safe mode, fully quit the client and tray process to close the port. Use Maintenance to restore shortcuts or uninstall. Restore managed shortcuts before removing a portable copy. |
 | Default access | New installs enable stats, cross-session access, context analysis and on-demand price and exchange-rate updates. Local logs can include text and mix accounts sharing a directory. Overview snapshots omit conversation text and default to 7 days. Memory only, 1 day and 30 days are available. Manual quota checks and software updates have separate network access. |
 | Context and agents | The latest report supplies the total. Category shares estimate used space. The parent window counts messages it receives from agents. Independent usage requires both cross-session access and **Include subagents**. Context shows up to 12 direct windows. Speed receives authorized numeric totals only. Overview, session details and exports can include verified anonymous figures at every depth. |

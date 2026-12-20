@@ -555,7 +555,7 @@ class Center:Form {
      b.FlatAppearance.BorderColor=b==del?dangerLine:warningLine;
    }
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
-   if(preview)ShowState(new Data{{"current","1.4.1"},{"active","0.19.1"},{"adapter","0.19.1"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   if(preview)ShowState(new Data{{"current","1.5.0"},{"active","0.20.0"},{"adapter","0.20.0"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
