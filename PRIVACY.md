@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 19 日。适用于 Windows x64 v1.4.1。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 20 日。本文说明 Windows x64 主线的 v1.5 开发功能。已发布的 v1.4.1 仍适用其[随包说明](https://github.com/GavinYeow123/DexGraft/blob/v1.4.1/PRIVACY.md)。已发布的 beta.2 及更早版本尚未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 **新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
@@ -23,7 +23,7 @@
 
 「趣味思考」默认开启，可以在设置中关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
 
-点击「设置 → 对话」或读取按钮会通过校验过的本机 Codex CLI 查询配置。仅搜索定位不会调用 CLI。配置层可能包含私密信息，界面仅接收两个选项的用户值、本机解析值和状态。当前会话容量取自统计与上下文圆环开启后收到的上报。点击「保存到 Codex」会按读取时的版本更新用户级 `config.toml`，仅修改有变动的 `model_context_window` 和 `agents.max_concurrent_threads_per_session`（已用旧名时保留 `agents.max_threads`），随后回读核验。修改影响使用同一配置的 Codex 实例。清空某项再保存可移除该项覆盖。导入、重置普通偏好或卸载 DexGraft 均不会恢复这些值。
+点击「设置 → 对话」或读取按钮会通过校验过的本机 Codex CLI 查询配置。仅搜索定位不会调用 CLI。配置层可能包含私密信息，界面仅接收支持的选项值和状态，包括用户值和本机解析值。场景快填只改草稿。当前会话容量取自统计与上下文圆环开启后收到的上报。点击「保存到 Codex」会按读取时的版本更新用户级 `config.toml`，仅修改有变动的选项，包括 `model_context_window` 和 `agents.max_concurrent_threads_per_session`（已用旧名时保留 `agents.max_threads`）。仅当当前 CLI 在配置中提供 `model_auto_compact_token_limit` 时才显示和读写自动压缩阈值。配置版本或支持范围有变需重新读取。写入后回读核验，并提示本机解析值是否受其他配置覆盖。修改影响使用同一配置的 Codex 实例。清空某项再保存可移除该项覆盖。导入、重置普通偏好或卸载 DexGraft 均不会恢复这些值。
 
 ## 会话、上下文与用量
 
@@ -35,13 +35,17 @@
 | 允许「分析上下文构成」并开启上下文圆环及 Token 用量 | 程序会在内存中检查消息、指令、工具定义及工具结果的部分前缀、类型、字符和长度，估算各类上下文占用。原始行和未读完的行片段可能包含正文。该计算向统计界面提供分类和估算值，正常生成的概览缓存不保存对话正文。 |
 | 允许「分析上下文构成」并开启动态估速 | 主对话运行期间，页面内按可见回复的字符类型和长度估算最近 3 秒的输出速度。只保留短时计数和时间点，不保存或发送文字，不用于历史统计和计费。 |
 | 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。「子智能体实时状态」默认开启。启用「Token 与缓存」且右侧原生分区展开时，按需读取最多 12 个经核实的直接子会话。状态行仅使用筛选后的名称、临时编号、内置头像序号、状态、起止时间和工具类型，不展示命令参数、工具输出或对话正文。点击子任务行后，程序在当前会话的原生列表核对名称和头像，唯一匹配时打开详情。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
-| 允许跨会话读取，并悬停或聚焦侧栏会话 | 可读取所指会话的模型与档位等元数据。 |
+| 允许跨会话读取，并悬停或聚焦侧栏会话 | 开启悬停摘要后，可读取所指会话的模型、档位与时间等元数据。同时开启上下文环和悬停占用时，还可显示运行状态和经校验的数字（已用 Token、容量和百分比）。摘要不传递正文或路径。 |
 | 查看本机概览、含子智能体的当前会话概览或明细 | 跨会话读取开启时，程序可能遍历 `sessions` 和 `archived_sessions`，核查父子关系，汇总并缓存响应记录。时间区间和显示筛选不限制目录遍历范围。计入子智能体时，即使选择当前会话，也可能读取其他会话。关闭跨会话读取后只汇总当前会话，独立子会话不计入。 |
 | 开启「额度窗口」 | 可查看日志中的额度类型、套餐、使用比例、窗口时长和重置时间。若允许跨会话读取并同时启用用量统计和本机同周期记录，打开额度页时程序可扫描上述两个目录。额度历史扫描结果缓存在内存中。手动联网刷新另见下表。 |
 
 即使关闭构成分析，读取 Token 等事件仍会在内存中经过可能含正文的原始日志行。关闭构成分析仅停止按正文前缀和长度估算占比。仅当前会话模式仍需在本机目录中定位匹配的日志文件。开发诊断命令 data 需要显式指定会话标识，并要求允许跨会话读取、启用统计且未在安全模式。
 
 多个账号共用同一个 Codex 数据目录时，统计无法可靠隔离账号，也无法据此确认订阅扣减。日志可能缺失，读取也有资源限制。不要将统计视为账单或完整活动记录。各显示开关控制不同功能，关闭单一指标后，其他已启用功能仍可能读取同一日志。
+
+**工作区与项目**　概览按主会话的规范化工作目录聚合。磁盘概览缓存对项目只保存 SHA-256 摘要（64 位十六进制），不写入明文路径、目录名或正文。仅在内存中按白名单筛选末级文件夹名，用于本机显示。无法安全命名时使用编号或未知分组。已知路径仍可能与摘要匹配，分享截图时请检查项目名。
+
+**长轮次提醒**　默认关闭，依赖输出速度。只根据本窗口跟踪的主会话轮次状态和时长提示完成、失败或中断。提醒不读取正文，不联网。可选提示音由 Web Audio 在本机合成，不下载音频。
 
 ## 何时联网
 
@@ -69,6 +73,7 @@
 | `.runtime/privacy.json` | 本副本的隐私设置、概览缓存期限和界面语言。普通偏好的导入、导出与卸载保留均不包含此文件。 |
 | `.runtime/privacy.initialized` | 空文件，标记本副本已初始化。若它与隐私设置文件同时被删除，下次增强启动会应用新安装的默认隐私设置。 |
 | `.runtime` 内的偏好 JSON | 统计开关、显示和提醒选项、价格与额度选项、概览时段及子智能体选择等。部分文件包含上一版偏好和校验摘要。 |
+| `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。旧维护工具不识别该文件。 |
 | `.runtime/overview-cache.json` | 默认按需写入，保留 7 天。包含每次响应的时间、模型、推理档位、各类 Token 计数和完整性标记，及以 SHA-256 摘要表示的会话关联、父子关系和文件状态。掌握原会话标识的人可能重新关联这些数据，时间和用量也能反映工作规律。 |
 | `.runtime/price-book.json`、`.runtime/price-fx.json` | 价格、汇率和获取时间等。 |
 | `.runtime/status.json`、运行锁及模式标记 | 最近运行状态、时间、版本、进程号、连接及挂载情况、统计功能使用标记、切换次数、价格来源或错误代码等。 |
@@ -90,7 +95,7 @@ v1.4.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、b
 
 ## 复制、导出与反馈
 
-- 概览上期对比复用当前授权下的本机数据，仅显示汇总。导出仍只覆盖本期。
+- 概览上期对比复用已授权的本机汇总。JSON / CSV 仅导出本期，项目按「项目 1 / Project 1」等匿名编号，省略目录名、路径与项目摘要值。「复制 Markdown 简报」会将筛选后的汇总、模型占比及可用的上期变化写入剪贴板，省略项目名。
 - 点击「复制 /compact」只把命令写入系统剪贴板，不修改草稿或代为发送。复制会话摘要或维护中心的「复制诊断」会写入系统剪贴板。维护诊断按固定字段生成，包含版本、功能状态、入口数量和错误代码等。开发命令输出可能包含更多系统或统计信息。
 - 导出的统计 JSON / CSV 可包含时区、日期、筛选条件、模型与档位、Token 数、速度、费用估算和子智能体分项等。统计预览打开时固定数据与筛选条件。字段名与固定说明默认跟随界面语言，预览中可切换中英文。偏好 JSON 的字段不受语言影响。导出偏好会在页面上显示可复制的 JSON。下载位置、剪贴板历史和云同步受所在系统及客户端设置影响。
 - 反馈前请先检查和遮盖个人信息。不要直接上传会话日志、整个安装目录、快捷方式备份、登录配置、令牌或含私人内容的截图。公开 Issue 中的内容可能被其他人看到。
@@ -105,7 +110,7 @@ v1.4.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、b
 
 ## Privacy and local data
 
-Windows x64 · v1.4.1 · 19 December 2026
+Windows x64 · v1.5 development branch · 20 December 2026. For the published v1.4.1 build, see the [notice supplied with that release](https://github.com/GavinYeow123/DexGraft/blob/v1.4.1/PRIVACY.md#privacy-and-local-data).
 
 DexGraft is an independent add-on. This notice covers its own behavior. The desktop client, official CLI, proxy and operating system have their own data practices.
 
@@ -123,7 +128,7 @@ Both editions check locally for an update restart for up to 30 seconds after a c
 
 Playful thinking is on by default. You can disable it in Settings. When enabled, it recognizes the native thinking label in the active conversation locally and makes no model requests. The optional `.runtime/thinking-options.json` file and exported preferences can contain custom phrases. The current phrase appears on the client page. Keep sensitive information out of the list.
 
-Selecting **Settings → Chats** or its read button queries the verified local Codex CLI. A settings search alone makes no call. Only the user values, resolved values and status of the two limits reach the UI. The current chat capacity comes from usage reports when statistics and the context ring are enabled. **Save to Codex** checks the previously read revision of the user’s `config.toml`, writes only changes to `model_context_window` and `agents.max_concurrent_threads_per_session` (preserving the legacy `agents.max_threads` spelling when present), then reads back the result. Changes apply to Codex instances sharing this configuration. Clear a field and save to remove its override. Importing or resetting general preferences and uninstalling DexGraft leave these values in place.
+Selecting **Settings → Chats** or its read button queries the verified local Codex CLI. A settings search alone makes no call. Only user values, resolved values and status for supported options reach the UI. Presets edit a draft. The current chat capacity comes from usage reports when statistics and the context ring are enabled. **Save to Codex** checks the previously read revision of the user’s `config.toml` and writes only changed settings. These include `model_context_window` and `agents.max_concurrent_threads_per_session` (preserving the legacy `agents.max_threads` spelling when present). The auto-compaction field is shown, read and written only if the current CLI exposes `model_auto_compact_token_limit`. A changed revision or different CLI support requires a fresh read. DexGraft verifies the saved values by reading them back and flags overrides in the resolved configuration. Changes apply to Codex instances sharing this configuration. Clear a field and save to remove its override. Importing or resetting general preferences and uninstalling DexGraft leave these values in place.
 
 After startup checks, DexGraft creates privacy settings for this copy without a first-run questionnaire. New installations enable statistics, context analysis, cross-session access, online pricing, indicators and alerts by default. Existing preferences still apply.
 
@@ -136,6 +141,12 @@ The session root is `CODEX_HOME` or the current user's `.codex` directory. Match
 When **Analyze context composition** and dynamic speed are enabled, the page estimates output speed over the last 3 seconds from character types and lengths in the visible reply while the main chat runs. This sampler retains only short-lived counts and times. It neither saves nor sends text. Estimates are excluded from history and costs.
 
 Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Reading subagent usage also requires **Include subagents**. Live subagent status is on by default. With Tokens and cache enabled, the expanded native summary can read up to 12 verified direct child sessions. Rows use filtered names, temporary numbers, built-in avatar indices, states, timestamps and activity categories. Command arguments, tool results and conversation text are excluded from these rows. Selecting a row checks names and avatars in the current conversation’s native list and opens details only for a unique match. The context popover shows up to 12 direct agents with filtered names, status and usage. The speed popover receives only authorized numeric totals. Overview, details and exports can include anonymous figures at every depth. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
+
+**Sidebar hover or focus** requires cross-session access and sidebar hover details. The summary can show model, effort and time. With the context ring and hover preview enabled, it can also show running status and validated numbers for tokens used, capacity and percentage. The summary excludes chat text and paths.
+
+**Projects** group usage by normalized working directory of the main session. The disk overview cache stores only a SHA-256 digest (64 hexadecimal characters) for each project identity. It excludes paths, folder names and chat text. An allowlist filters the last folder name in memory for local display. Unsafe or missing labels fall back to numbers or an unknown group. Someone who knows a path may match its digest. Check project names before sharing screenshots.
+
+**Long-turn alerts** are off by default and require output speed. They use the status and elapsed time of main chat turns tracked in this window to report completion, failure or interruption. Alerts use no message text or network access. Web Audio synthesizes the optional chime offline.
 
 ### Connections and files
 
@@ -154,6 +165,8 @@ Both editions have supported software updates since beta.3. New v1.4.1 installat
 Automatic updates have been available since v1.2.0 and are off by default. Enabling them turns on automatic checks, downloads and verification, and allows automatic installation within the same major version. You can opt into downloads alone and install manually. After the panel closes, DexGraft can reload a compatible signed adapter update within the same major version over the current enhanced connection. Windows launched normally are unaffected. When statistics are paused, automatic downloads or updates can still use the network if enabled. Turn off **Check automatically** to stop background checks.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
+
+The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget, monthly fee reference, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Older maintenance tools cannot handle the file.
 
 The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
 
@@ -175,6 +188,6 @@ After a page reload the component may remount in a new document only after reche
 
 Within a foreground poll, checks can reuse a read-only handle. Each check still reads the bytes and verifies the path and file identity. Authorization is never extended across polls. Cancellation cannot recall system calls or UI requests already dispatched.
 
-Period comparison reuses authorized local statistics. Exports still cover the current period. A local version marker prevents automatic reinstallation of a canceled or reverted release. Copy /compact writes only the command to the system clipboard and leaves your draft intact. Copied summaries and diagnostics also enter the clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. Opening an export preview freezes the data and filters. Field names and fixed labels default to the interface language. You can switch between Chinese and English in the preview. Preference JSON keys stay the same in both languages. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
+Period comparison reuses authorized local statistics. JSON and CSV cover the current period only. Projects use anonymous labels such as “Project 1” without folder names, paths or project digests. **Copy Markdown brief** puts filtered totals, model shares and available period changes on the clipboard, omitting project names. A local version marker prevents automatic reinstallation of a canceled or reverted release. Copy /compact writes only the command to the system clipboard and leaves your draft intact. Copied summaries and diagnostics also enter the clipboard. JSON and CSV exports may include dates, filters, models, effort, costs, speed, usage and subagent totals. Opening an export preview freezes the data and filters. Field names and fixed labels default to the interface language. You can switch between Chinese and English in the preview. Preference JSON keys stay the same in both languages. Check clipboard history, cloud sync and exported files. Redact personal details before sharing feedback. Never upload raw session logs, private configuration, credentials or the installation folder.
 
 Uninstall can keep general preferences or remove all add-on settings. Either way, it removes caches, privacy settings and the initialization marker. Reinstalling restores default privacy settings on the first enhanced launch. Restore shortcuts before removing a portable folder. Check for warnings about locked files, changed links or incomplete cleanup. Uninstall does not remove original sessions, other copies, manual exports, clipboard history or separate backups.

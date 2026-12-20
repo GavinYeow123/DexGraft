@@ -160,10 +160,16 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await resize(1100);
     await click('.entry');
     const {contextTicket}=await w.pulse();
-    await paint(model,{childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
+    const direct={childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
       total:25000,tokens:12000,capacity:48000,input:20000,cached:10000,slot:1,responses:2,
-      observedToolCalls:3,partial:false}]}});
+      observedToolCalls:3,partial:false}]}};
+    await paint(model,direct);
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Latest total');
+    await click('.ctx-switch [data-scope=turn]');
+    assert.equal(await page(q('.pt-copy-compact-quiet')+'.checkVisibility()'),false);
+    await paint(model,{...direct,paired:true,context:data.context});
+    await check('turn scope and compact action',/Turn total[\s\S]*Copy \/compact/);
+    await paint(model,direct);
     await click('.ctx-switch [data-scope=thread]');
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session total');
     await click('.pt-ctx-tabs [data-tab=agents]');
@@ -180,6 +186,13 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('budget and turn alerts',/Estimated cost budget alert[\s\S]*Preview chime/);
     await click('[data-module=display]');
     await check('subscription fee reference',/Monthly subscription fee/);
+    await click('[data-module=chats]');
+    const {generation,limits}=await w.pulse();
+    assert.equal(limits.action,'read');
+    assert(await w.chatLimitsReport(generation,limits.ticket,{context:272000,agents:6,
+      supportsCompactLimit:true,compactLimit:210000,resolvedCompactLimit:210000}));
+    await check('narrow chat presets and compaction threshold',/Balanced[\s\S]*Auto-compaction threshold/);
+    assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'210000');
   } finally {
     w.config=saved;
     await w.remove();

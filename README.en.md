@@ -28,34 +28,40 @@
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1">v1.4.1</a> · The gallery and preview show v1.0.0 with synthetic data in isolation.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1">v1.4.1</a> · The gallery previews unreleased v1.5 features using isolated synthetic data.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/showcase/preview/en-US/light/hero.png">
-      <img src="docs/showcase/preview/en-US/dark/hero.png" alt="Usage heatmap and context breakdown shown side by side using synthetic data" width="100%">
+      <img src="docs/showcase/preview/en-US/dark/hero.png" alt="Synthetic usage changes, budget and daily totals beside context and turn cache details" width="100%">
     </picture>
   </a>
 </p>
 
 ## Feature guide
 
-[Browse the gallery](docs/showcase.en.md) · [See what has shipped](docs/roadmap.en.md)
+[Browse the gallery](docs/showcase.en.md) · [See release history and development progress](docs/roadmap.en.md)
+
+**Entries marked v1.5 describe the development branch.** The downloads above still install v1.4.1.
 
 | Question | Where to look |
 | --- | --- |
-| How do I jump to quota or settings? | Right-click DexGraft or focus it and press Shift+F10. Choose Overview, Current session, Account quota, Settings or updates. |
-| Has usage changed? | In Overview, compare today, yesterday, the last 24 hours, 3, 7 or 30 days, or this week with the previous period at the same progress. Both periods share filters and prices. Incomplete coverage suppresses changes. Exports keep the current period only. |
-| How long has this session run? | The context and speed indicators appear after the first message in a main Codex conversation. Select the speed reading for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. |
-| How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. When space runs low, copy `/compact` and send it yourself. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. |
-| Will my quota last until reset? | Open DexGraft in the sidebar and select **Account quota**. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. |
+| v1.5 · What changed in Settings? | Browse grouped controls or search for a feature. Choose Classic blue or DexGraft violet in **Display**. Save bars for Chats and Privacy stay in view as you scroll, and drafts survive category changes. Maintenance now shows client, connection and attachment status on cards. |
+| How do I jump to quota or settings? | Right-click DexGraft or focus it and press Shift+F10. Choose Overview, Current session, Account quota, Settings or updates. **v1.5** also offers Copy session summary and Copy `/compact`. With cross-session access, hover over or focus a thread to see model and effort. Enable hover context usage and the context ring to see the percentage. |
+| Has usage changed? | In Overview, compare today, yesterday, the last 24 hours, 3, 7 or 30 days, or this week with the previous period at the same progress. **v1.5** adds this month, custom dates, delta badges and the three models with the largest token changes. Both periods share filters and prices. Incomplete coverage suppresses changes. JSON and CSV keep the current period only. |
+| How long has this session run? | The context and speed indicators appear after the first message in a main Codex conversation. Select the speed reading for elapsed time this turn or the duration of the last turn, plus total runtime for the main session. Overlaps count once. Idle gaps between turns and separate subagent runtimes are excluded. **v1.5** breaks down first-token wait, tool time and the remainder where measured, and shows the reasoning share of output. |
+| How much context is left? | Open the context ring on the left. A change appears beside the remaining space for consecutive paired responses with the same model and capacity. When space runs low, copy `/compact` and send it yourself. Select ⓘ for the estimation method or **Compactions** for before-and-after readings. **v1.5** lets you switch between Latest, Turn and Session for usage and cache, and copy `/compact` below the warning threshold when usage records are paired. |
+| Will my quota last until reset? | Open DexGraft in the sidebar and select **Account quota**. Both weekly and five-hour views open on the current cycle. Use the last 24 hours or daily usage for the week, or the last hour for a five-hour window. **v1.5** suggests a daily ceiling when enough observations show fast spending. Open a day in Overview from the daily chart. |
 | When did usage spike? | Open DexGraft from the sidebar. Filter by time, model and effort. Hover to preview a day or select it to see usage by session type, model or effort. Choose **View day** to inspect 15-minute intervals, then return to the previous range. Active main sessions are counted once per filtered selection. |
+| v1.5 · Which project used the most? | In All sessions, hover over or focus a model segment to highlight its row. Switch to **Usage by project** to compare tokens and API estimates by workspace. Folder names appear locally when safe. Exports use project numbers. |
+| v1.5 · When can I get an alert? | Set a daily, weekly or monthly budget under **Settings → Alerts**. Open a matching Overview period for progress and a warning at the limit. Enter a monthly fee under **Display** to compare it with this month’s or the last 30 days’ API estimate. Switching currency keeps the entered numbers. Long-turn alerts are off by default and require output speed. Completion, failure or interruption can trigger an in-window notice and optional offline chime. |
 | What changed when I switched models? | Choose Dynamic, Same-model history or Last turn. Compare speed and cache hit rate across 12 or 24 turns. Open **Model and effort changes** for a one-line finding and five before-and-after metrics. The comparison spans the full session. |
 | Which agent is still running? | The live summary shows up to 12 direct subagents and flags omitted rows. Expand Running and Completed independently in the right summary. Select a subagent row to open its native details. Ambiguous matches stay in the native list. Requires cross-session access, Include subagents and Tokens and cache. Turn off Live subagent status in Settings → Features. |
-| How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. |
+| How can I share the same figures twice? | Open an export preview from Overview or Current session. The data and filters stay fixed while you switch between English and Chinese field names. Copy the preview or confirm a JSON or CSV download. In **v1.5**, choose **Export stats → Copy Markdown brief** in Overview to share filtered totals, model shares and available changes since the previous period. |
 | Can I change the “Thinking” label? | Playful thinking is on by default. Turn it off in **Settings → Playful thinking**. Choose English, Chinese or custom phrases. Specific progress, timers and prompts stay visible. |
-| How do I set the context window and subagent limit? | Under **Settings → Chats**, enter a context size in tokens supported by your model and the maximum number of open subagents per chat, excluding the primary agent. Select **Save to Codex**. Clear a field and save to remove its user override. Check the resolved values and the latest reported context capacity. Drafts survive category changes until you close the panel. These are Codex user settings. Restart Codex and start a new chat. Project and model limits still apply. |
+| How do I set the context window and subagent limit? | Under **Settings → Chats**, enter a context size in tokens supported by your model and the maximum number of open subagents per chat, excluding the primary agent. Select **Save to Codex**. **v1.5** adds three draft presets and a separate auto-compaction threshold when supported by the current CLI. Clear a field and save to remove its user override. Check the resolved values and the latest reported context capacity. Drafts survive category changes until you close the panel. These are Codex user settings. Restart Codex and start a new chat. Project and model limits still apply. |
+| v1.5 · Can I open panels from the keyboard? | Enable **In-page shortcuts** under Settings → Features. Outside text fields and controls, use Alt+Shift with G, Q, C or S for Overview, Account quota, Context or Output speed respectively. |
 | Where do I manage access and updates? | Search Settings, discard pending privacy changes or choose an update channel. After an interrupted update, Maintenance, Launcher or Setup can guide you through verification and recovery. |
 
 ## Download and get started
@@ -91,7 +97,7 @@ Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process
 
 For a manual portable upgrade, export general preferences from **Settings → Maintenance** and restore managed shortcuts first. Extract the new copy into a fresh folder, launch it and import the preferences. Review privacy and update options separately. Keep the original folder intact.
 
-Export your preferences before rollback. You can leave **Live subagent status** off when returning to v1.4.0, v1.3.1, v1.3.0 or v1.2.0. Before returning to v1.1.0 or earlier, turn it back on under **Settings → Features** if disabled and wait for the setting to save. Before returning to v1.0.0 or earlier, also reset **Playful thinking** if customized and wait for the save to finish.
+Export your preferences before rollback. **Moving from the v1.5 development build to v1.4.1 or earlier?** Reset the new accent, shortcuts, budget, fee reference, long-turn and sidebar context options to their defaults and wait for the save. Older maintenance tools cannot manage the new preferences file. You can leave **Live subagent status** off when returning to v1.4.0, v1.3.1, v1.3.0 or v1.2.0. Before returning to v1.1.0 or earlier, turn it back on under **Settings → Features** if disabled and wait for the setting to save. Before returning to v1.0.0 or earlier, also reset **Playful thinking** if customized and wait for the save to finish.
 
 To return to one of those versions through v1.4.1 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 

@@ -2,129 +2,130 @@
 
 [返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.4.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.4.1)
 
-这里展示 **v1.0.0 的功能**。19 个画面均有中英文和深浅色版本。更新页和原生窗口取自 v1.0.0 的隔离测试环境。下图把两个独立画面并排放置，左边是概览节选，右边是上下文浮窗。
-
-v1.3.0 将用量图表与构成放在一起，v1.2.0 增加了子智能体分组和自动更新，v1.1.0 调整了额度环位置、速度浮窗、额度曲线与概览。改动见[路线图](roadmap.zh-CN.md)。
+**v1.5 开发预览，尚未发布。** 每种语言和主题均有 23 张静图和一段 12 秒动图。画面中的版本号沿用 v1.4.1 基线。主图将概览节选与单独拍摄的上下文浮窗并排展示。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/hero.png">
-    <img src="showcase/preview/zh-CN/dark/hero.png" alt="合成数据下的用量概览与上下文构成" width="100%">
+    <img src="showcase/preview/zh-CN/dark/hero.png" alt="用量变化、预算进度与本轮上下文" width="100%">
   </picture>
 </p>
 
 ## 动态演示
 
-动图按构成、压缩、子智能体和同模型历史的顺序轮播。下方每节都能单独展开，静态截图随主题切换。
-
 <details>
-<summary>播放 12 秒浮窗演示</summary>
+<summary>播放 12 秒演示，依次查看上下文、压缩、子智能体和耗时</summary>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/tour.gif">
-    <img src="showcase/preview/zh-CN/dark/tour.gif" alt="四个隔离界面截图组成的循环演示" width="388">
+    <img src="showcase/preview/zh-CN/dark/tour.gif" alt="四个浮窗的循环演示" width="368">
   </picture>
 </p>
 
 </details>
 
 <details open>
-<summary><strong>01 · 从输入框读数开始</strong></summary>
+<summary><strong>01 · 从输入框查看上下文</strong></summary>
 
-圆环的 77.3% 是已用比例。点开后，按已用量降序排列的五类构成中，工具与返回占 41.4%。色条上的细线标出提醒阈值，空间偏紧时可按提示发送 `/compact`。压缩页第 7 次记录有前后样本，本次释放约 8.77 万 Token。
+示例占用 64.2%，工具与返回占已用空间的 44.5%。点上下文环，在「本次」「本轮」「会话」间切换缓存与消耗。点「复制 /compact」后自行粘贴发送。第 8 次压缩前后均有记录，读数从 9.60 万降至 4.20 万。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/composer.png">
-    <img src="showcase/preview/zh-CN/dark/composer.png" alt="输入框旁的上下文、轮级均速与双环" width="760">
+    <img src="showcase/preview/zh-CN/dark/composer.png" alt="合成输入框中的上下文占比和速度" width="760">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/context.png">
-    <img src="showcase/preview/zh-CN/dark/context.png" alt="按占用排列的构成与缓存用量" width="340">
+    <img src="showcase/preview/zh-CN/dark/context.png" alt="本轮缓存、上下文构成与复制命令" width="340">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/compaction.png">
-    <img src="showcase/preview/zh-CN/dark/compaction.png" alt="压缩前后读数及间隔" width="340">
+    <img src="showcase/preview/zh-CN/dark/compaction.png" alt="压缩记录和前后读数" width="340">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>02 · 按卡片切换额度周期</strong></summary>
+<summary><strong>02 · 周额度能否用到重置</strong></summary>
 
-点周额度卡片，图表切到当前周期。示例中的模拟查询更新了余额，本机趋势仍在。把剩余曲线与周匀速参考线对照，再决定是否要调整用量。手动刷新使用官方 CLI 默认账号。重置时间 ±60 秒只用于实时读数的显示匹配，本机历史和周用量仍按 ±1000 毫秒匹配。
+周额度还剩 22%，重置前约有三天半。过去 6 小时消耗了 7 个百分点。按当前观测，建议把日均消耗控制在约 6.3 个百分点。切换到「每日消耗」可从选中的日期打开当天概览。本机趋势与账号额度的来源不同，不能据此确认实际扣减。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/quota.png">
-    <img src="showcase/preview/zh-CN/dark/quota.png" alt="模拟实时余额、选中的周额度卡片与本周期曲线" width="920">
+    <img src="showcase/preview/zh-CN/dark/quota.png" alt="周额度、降速建议与本周期趋势" width="930">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>03 · 从一周查到一刻钟</strong></summary>
+<summary><strong>03 · 哪些模型与项目用得最多</strong></summary>
 
-从侧栏打开概览。顶栏固定，切到其他页面后再返回可先看到匹配的近期快照。图中最近七天有 508 次响应。选中一天，切到费用查看每 15 分钟的 API 估算，再返回原时段。主会话和已核实的各级子智能体分开列出。
+打开概览，选择「近 7 天」与前 7 天对比。变化徽章紧跟本期数字，缓存命中率按百分点变化。先看 Token 变化最大的三个模型，再悬停或聚焦模型色条，核对高亮行。示例采用每周 42 美元的预算，按筛选后的 API 估算显示进度。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/overview.png">
-    <img src="showcase/preview/zh-CN/dark/overview.png" alt="七天概览、小时热力图和模型分布" width="890">
+    <img src="showcase/preview/zh-CN/dark/overview.png" alt="上期对比、模型变化、徽章与预算进度" width="930">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/heatmap.png">
-    <img src="showcase/preview/zh-CN/dark/heatmap.png" alt="一天内的 15 分钟费用估算与模型费用" width="890">
+    <img src="showcase/preview/zh-CN/dark/heatmap.png" alt="每日用量与高亮联动的模型色条和列表" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/projects.png">
+    <img src="showcase/preview/zh-CN/dark/projects.png" alt="按项目查看用量、缓存与费用" width="930">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>04 · 把同一份数据交给两种语言的读者</strong></summary>
+<summary><strong>04 · 分享筛选后的统计</strong></summary>
 
-在概览或当前会话筛选后打开导出预览。数据和筛选在这里冻结。切换字段语言可改变 JSON 键和 CSV 表头。先确认字段与下游脚本一致，再复制或确认导出。空值可能表示缺测、未开启或无法归属。
+在「项目分布」中查看工作区。示例项目名只在本机显示，分享截图前请核对。JSON / CSV 预览固定本期数据和筛选，项目改用匿名编号，可切换中英文字段。想发简短汇总时，在「导出统计」中选择「复制 Markdown 简报」，可包含上期变化和用量前三的模型。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/export.png">
-    <img src="showcase/preview/zh-CN/dark/export.png" alt="当前会话的冻结 JSON 预览与字段语言切换" width="920">
+    <img src="showcase/preview/zh-CN/dark/export.png" alt="固定本期数据和语言选项的 JSON 预览" width="930">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>05 · 从速度追到模型切换</strong></summary>
+<summary><strong>05 · 拆解上轮的 30 秒</strong></summary>
 
-在动态、同模型历史、仅上轮之间切换。双轴图可看最近 12 或 24 轮。轮级均速包含思考、工具和等待，首 Token 延迟反映等待时间。两者及相邻上报间隔均不能用于推算请求流式速度。
+上轮首 Token 等待 2.6 秒，工具执行 8.5 秒，剩余 18.9 秒可能包含生成、思考或其他等待。推理 Token 占输出 28.9%。选择「同模型历史」查看速度与缓存曲线，再到当前会话对照模型或档位切换。轮均速不能说明单个请求的流式速度。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed.png">
-    <img src="showcase/preview/zh-CN/dark/speed.png" alt="本轮动态估算和模型切换入口" width="320">
+    <img src="showcase/preview/zh-CN/dark/speed.png" alt="上轮耗时构成和推理占比" width="320">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-history.png">
-    <img src="showcase/preview/zh-CN/dark/speed-history.png" alt="同模型历史的 24 轮双轴趋势" width="320">
+    <img src="showcase/preview/zh-CN/dark/speed-history.png" alt="同模型历史与近 12 轮速度曲线" width="320">
   </picture>
 </p>
-
-点底部的切换入口，可查看整个会话的记录。样本命中率从 78.8% 降至 77.3%，相差 1.5 个百分点。结合缓存读取、未缓存输入、输出和轮级均速判断影响。仅凭前后差异无法认定原因。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/model-cache.png">
-    <img src="showcase/preview/zh-CN/dark/model-cache.png" alt="整个会话的切换对比与五行诊断" width="908">
+    <img src="showcase/preview/zh-CN/dark/model-cache.png" alt="模型与档位切换前后的五项对比" width="930">
   </picture>
 </p>
 
@@ -133,81 +134,90 @@ v1.3.0 将用量图表与构成放在一起，v1.2.0 增加了子智能体分组
 <details>
 <summary><strong>06 · 侧栏与子智能体</strong></summary>
 
-悬停或聚焦会话 150 毫秒可调出最近的模型和档位。摘要仅在内存保存 60 秒。独立子智能体读取同时受「跨会话读取」和「包含子智能体」控制，浮窗还需启用用量及对应功能。
+右键侧栏 DexGraft，或聚焦后按 Shift+F10。复制摘要和命令都不会代为发送。允许跨会话读取并开启悬停详情和上下文预览后，聚焦会话可看模型、档位、运行状态及上下文占用。独立子会话还需启用「包含子智能体」。上下文浮窗最多列出 12 个直接子智能体，速度页只接收获准的数值汇总。
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/menu.png">
+    <img src="showcase/preview/zh-CN/dark/menu.png" alt="右键快捷菜单和复制操作" width="381">
+  </picture>
+  <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/sidebar.png">
-    <img src="showcase/preview/zh-CN/dark/sidebar.png" alt="双环入口与会话模型摘要，宿主侧栏为测试布景" width="448">
+    <img src="showcase/preview/zh-CN/dark/sidebar.png" alt="侧栏运行状态和 64.2% 上下文提示" width="485">
   </picture>
 </p>
-
-主窗口构成只计收到的子智能体消息。独立窗口最多列 12 个直接子智能体，运行中优先。速度浮窗只接收获准的数值汇总。概览、当前会话明细和导出则可包含各级子智能体的匿名统计。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/subagents.png">
-    <img src="showcase/preview/zh-CN/dark/subagents.png" alt="运行中的直接子智能体及其独立上下文" width="340">
+    <img src="showcase/preview/zh-CN/dark/subagents.png" alt="直接子智能体的独立上下文窗口" width="340">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-agents.png">
-    <img src="showcase/preview/zh-CN/dark/speed-agents.png" alt="速度页展开后的直接子智能体合计" width="320">
+    <img src="showcase/preview/zh-CN/dark/speed-agents.png" alt="速度浮窗中的子智能体数值汇总" width="320">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>07 · 设置、隐私与更新</strong></summary>
+<summary><strong>07 · 配置、隐私与更新</strong></summary>
 
-用搜索定位功能。在隐私页修改选项后可以还原或保存。示例暂时取消了价格联网权限，仍未保存。关于与更新展示隔离便携副本的「尚未检查」状态。正式版新装默认使用 Stable，升级保留已有选择。自动安装依赖自动下载，安装或回退的确认有 60 秒时限，失败重试需再次确认。
+功能按组排列，可在显示设置中选择经典蓝或 DexGraft 靛紫。对话预设只填草稿，自动压缩阈值取决于当前 CLI。隐私示例将联网更新单价与汇率取消勾选，浮动保存条可保存或还原。更新页模拟便携版尚未检查更新的状态。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/settings.png">
-    <img src="showcase/preview/zh-CN/dark/settings.png" alt="功能开关和设置分类" width="920">
+    <img src="showcase/preview/zh-CN/dark/settings.png" alt="分组设置、搜索及可选页面内快捷键" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/chats.png">
+    <img src="showcase/preview/zh-CN/dark/chats.png" alt="对话预设、窗口上限、自动压缩阈值与并发数" width="930">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/privacy.png">
-    <img src="showcase/preview/zh-CN/dark/privacy.png" alt="隐私选项的未保存更改与还原入口" width="920">
+    <img src="showcase/preview/zh-CN/dark/privacy.png" alt="未保存的隐私草稿及浮动保存条" width="930">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/updates.png">
-    <img src="showcase/preview/zh-CN/dark/updates.png" alt="尚未检查更新的便携副本及适配器详情" width="920">
+    <img src="showcase/preview/zh-CN/dark/updates.png" alt="便携版更新选项和版本信息" width="930">
   </picture>
 </p>
 
 </details>
 
 <details>
-<summary><strong>08 · 安装与维护预览</strong></summary>
+<summary><strong>08 · 安装与维护中心</strong></summary>
 
-安装器提示程序没有 Windows 签名，并说明数据访问范围。维护页的连接状态来自内置预览，恢复页模拟在线更新中断。真实操作请按[安装与恢复指南](../native/START-HERE.txt)进行。
+安装页说明签名和数据访问。维护中心卡片使用内置连接示例，恢复页模拟在线更新中断。实际操作请阅读[安装与恢复指南](../native/START-HERE.txt)。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/installer.png">
-    <img src="showcase/preview/zh-CN/dark/installer.png" alt="原生安装器的立即安装与自定义选项" width="704">
+    <img src="showcase/preview/zh-CN/dark/installer.png" alt="安装和自定义选项" width="704">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/maintenance.png">
-    <img src="showcase/preview/zh-CN/dark/maintenance.png" alt="维护中心内置预览状态" width="704">
+    <img src="showcase/preview/zh-CN/dark/maintenance.png" alt="维护中心的状态卡片与安全恢复分区" width="704">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/recovery.png">
-    <img src="showcase/preview/zh-CN/dark/recovery.png" alt="模拟在线更新中断后的恢复页" width="704">
+    <img src="showcase/preview/zh-CN/dark/recovery.png" alt="中断后的核验与恢复预览" width="704">
   </picture>
 </p>
 
@@ -215,6 +225,6 @@ v1.3.0 将用量图表与构成放在一起，v1.2.0 增加了子智能体分组
 
 ## 画面来源
 
-在 Windows 10 22H2 上，用独立的无头 Chrome、临时配置和合成会话运行界面组件。输入框和侧栏宿主为测试布景，额度、费用、模型与会话均为示例。安装、维护、恢复画面来自隔离的 WinForms 客户区，不含系统标题栏。动图按固定间隔切换截图。
+实际组件在隔离的无头 Chrome 中运行，使用临时配置与合成会话。输入框和侧栏由测试夹具模拟。原生画面取自隔离 WinForms 预览，不含系统标题栏。动图每幅停留 3 秒。取景、数据与设置随画面而异。
 
-这些画面用于说明操作与统计范围，未测试真实账号、生产更新或 Windows 11 客户端。不同画面的设置和样本可能不同。[v1.0.0 发行说明](release-v1.0.0.md)与图册对应。使用前请阅读[隐私与数据](../PRIVACY.md)。
+这些示例未验证真实客户端、账号或生产更新。使用前请阅读[隐私与数据](../PRIVACY.md)。

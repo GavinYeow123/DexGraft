@@ -20,6 +20,17 @@
 
 </details>
 
+## v1.5 · Development preview, unreleased
+
+[Browse isolated examples](showcase.en.md) · [Review local data and rollback precautions](../PRIVACY.md#privacy-and-local-data)
+
+- **Find settings** with grouped controls, consistent selectors and light and dark themes. Switch between Classic blue and DexGraft violet. Sticky save bars keep chat and privacy actions visible. Correct invalid playful phrases without losing the draft.
+- **Configure chats** using Light, Balanced or Parallel presets. Each fills a draft. The auto-compaction threshold is independent of context capacity and requires CLI support. Saving checks the revision and reads back the result.
+- **Inspect a turn** with Latest, Turn and Session usage, cache and Copy `/compact`. Speed shows the reasoning share of output and available first-token, tool and remaining time. Overlaps are flagged. Optional in-page shortcuts start off.
+- **Review usage** for this month or custom dates against a previous period. Delta badges and the three biggest token changes by model help explain shifts. Model segments highlight their rows. Compare projects by workspace. JSON and CSV use anonymous numbers. Markdown briefs omit folder names.
+- **Manage quota and alerts** with suggested daily limits and a link from daily usage to that day in Overview. Daily, weekly and monthly budgets show progress in matching periods. Compare API estimates with an optional monthly fee. Long-turn alerts start off, require output speed and can play a locally generated chime.
+- **Navigate and maintain** with sidebar copy actions, context percentages on hover and grouped subagents linked to native details. Windows Maintenance separates status cards, routine actions and recovery. Before rollback, export preferences, reset new options to defaults and wait for the save.
+
 ## v1.4.1 · Period comparisons and shortcuts
 
 - Right-click DexGraft for quick access to quota and settings. Compare periods in Overview and copy `/compact` when context runs low.

@@ -137,3 +137,34 @@ test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one
     await writeFile(target,original);
   }
 });
+
+// Distribution exports carry the guides but deliberately exclude gallery binaries.
+// Keep both guides usable from the same checkout and the theme variants aligned.
+test('gallery pairs the same localized views and documents the optional data boundaries',async()=>{
+  const doc=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+  const galleries=[];
+  for(const [language,tag,readme] of [['zh-CN','zh-CN','README.md'],['en','en-US','README.en.md']]){
+    const gallery=await doc('docs/showcase.'+language+'.md');
+    const views=[];
+    for(const [picture] of gallery.matchAll(/<picture>[\s\S]*?<\/picture>/g)){
+      const paths=[...picture.matchAll(/(?:srcset|src)="([^"]+)"/g)].map(m=>m[1]);
+      assert.equal(paths.length,2);
+      const file=paths[0].split('/').at(-1);
+      assert.match(file,/^[a-z-]+\.(?:png|gif|webp)$/);
+      assert.deepEqual(paths,['light','dark'].map(theme=>'showcase/preview/'+tag+'/'+theme+'/'+file));
+      assert.match(picture,/alt="[^"]+"/);
+      views.push(file);
+    }
+    assert.equal(views.length,new Set(views).size);
+    for(const file of ['hero.png','tour.gif','chats.png','menu.png','projects.png','maintenance.png'])
+      assert(views.includes(file),file);
+    galleries.push(views);
+    const home=await doc(readme);
+    for(const theme of ['light','dark'])assert(home.includes('docs/showcase/preview/'+tag+'/'+theme+'/hero.png'));
+  }
+  assert.deepEqual(galleries[0],galleries[1]);
+  const notices=(await doc('PRIVACY.md')).split('\n## Privacy and local data\n');
+  assert.equal(notices.length,2);
+  for(const notice of notices)for(const term of ['ux-options.json','overview-cache.json','SHA-256','model_auto_compact_token_limit','Web Audio','Markdown'])
+    assert(notice.includes(term),term);
+});

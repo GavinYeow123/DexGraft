@@ -11,7 +11,7 @@ body:
   attributes:
     label: DexGraft version / DexGraft 版本
     description: Enter the product version shown in About & updates or in the download filename. 填写「关于与更新」或发行包文件名中的产品版本号。
-    placeholder: v1.0.0
+    placeholder: v1.4.1
   validations:
     required: true
 - type: input
@@ -47,13 +47,15 @@ body:
     options:
     - Composer / 输入框
     - Sidebar / 侧栏
-    - Usage overview & heatmap / 用量概览与热力图
+    - Usage overview, projects & charts / 用量概览、项目与图表
     - Context & compaction / 上下文与压缩
     - Speed & model cache / 速度与缓存
     - Quota / 额度
+    - Budgets & alerts / 预算与提醒
     - Subagents / 子智能体
     - Session details & export / 会话明细与导出
-    - Settings & privacy / 设置与隐私
+    - Chat settings / 对话配置
+    - Settings, shortcuts & privacy / 设置、快捷键与隐私
     - Online updates / 在线更新
     - Setup & Maintenance / 安装与维护
     - Other / 其他
