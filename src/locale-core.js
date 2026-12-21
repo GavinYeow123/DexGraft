@@ -2,6 +2,8 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "请求记录": "Request history",
+    "请求模型 返回模型 改道 路由 指纹": "request model returned model reroute routing fingerprint",
     "上下文与额度": "Context and quota",
     "费用预算": "Cost budget",
     "长轮次": "Long turns",

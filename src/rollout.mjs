@@ -33,6 +33,10 @@ const schemas={
 const metadata={...common,token_usage_record:ids,
   event_msg:{...common.event_msg,info:{model_context_window:true,
     last_token_usage:fields('input_tokens','output_tokens','total_tokens')}}};
+// Optional provider extensions, never inferred from the selected model.
+// Bound strings before decoding. ModelCache validates each value before use.
+const requestRecord={...schemas.token_usage_record,server_model:'requestField',
+  response_model:'requestField',system_fingerprint:'requestField'};
 // A visible agent list needs a verified parent, turn boundaries and paired
 // item types. Do not project usage, paths, names of tools or their arguments.
 const liveChild={
@@ -81,11 +85,12 @@ export function envelopeType(line) {
   if (!/"(?:session_meta|turn_context|token_usage_record|event_msg|response_item|compacted)"/.test(line)) return null;
   try {return projectLine(line,typeOnly);} catch {return null;}
 }
-export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details,liveOnly=false) {
+export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details,liveOnly=false,requests=false) {
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
   const expanded=type==='event_msg'?childRefs:details;
-  const payload=(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type];
+  const payload=requests===true && type==='token_usage_record' && !liveOnly && !metadataOnly
+    ?requestRecord:(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type];
   if (!payload && type!==typeOnly) return null;
   let pos=0;
   const invalid=()=>{throw Error('INVALID_ROW');};
@@ -134,6 +139,10 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     return Math.ceil(units/4);
   }
   function metric(spec,start,end) {
+    if (spec==='requestField') {
+      if (end-start<=48) return JSON.parse(line.slice(start-1,end+1));
+      return;
+    }
     if (spec==='mcp') return line.startsWith('mcp__',start);
     if (spec==='role' || spec==='blockType') {
       const allowed=spec==='role'?['user','developer','system']:['text','input_text'];
@@ -187,8 +196,11 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
           if (next()!==':') invalid();
           pos++;
           if (out && key!=null) {
-            if (Object.hasOwn(out,key)) invalid();
-            if (Object.hasOwn(spec,key)) {
+            if (Object.hasOwn(out,key)) {
+              // A duplicated extension cannot invalidate the usage counters.
+              if (spec!==requestRecord || spec[key]!=='requestField') invalid();
+              out[key]=undefined;
+            } else if (Object.hasOwn(spec,key)) {
               selected=spec[key];
               // Skip non-numeric impostors without ever decoding their strings.
               if ((spec===metadata.event_msg.info || spec===metadata.event_msg.info.last_token_usage) &&

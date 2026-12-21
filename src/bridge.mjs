@@ -376,7 +376,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,defaults,choices,extensionFields,uxKeys,
+      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,requestHistory:true,defaults,choices,extensionFields,uxKeys,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
@@ -574,6 +574,26 @@ export class IsolatedWidget {
     const clean=projectQuota(report);
     if (!clean) return false;
     return this.evaluate(api+'?.quotaReport('+ticket+','+JSON.stringify(clean)+','+epoch+')');
+  }
+  async requestReport(g,epoch,ticket,report) {
+    if (g!==this.generation || ![g,epoch,ticket].every(Number.isSafeInteger) || ticket<1) return false;
+    const rows=[];
+    for (const r of list(report?.rows).slice(0,200)) {
+      if (!stamp(r?.at)) continue;
+      const input=counter(r.input),output=counter(r.output),total=counter(r.total);
+      if (input==null || output==null || total==null || input+output!==total) continue;
+      const cached=counter(r.cached),reasoning=counter(r.reasoning);
+      const fp=r.fingerprint,index=counter(r.routeIndex);
+      rows.push({at:r.at,model:slug(r.model),configured:slug(r.configured),effort:slug(r.effort),
+        agent:r.agent===true,server:slug(r.server),
+        fingerprint:typeof fp==='string' && /^fp_[a-f0-9]{6,16}$/i.test(fp)?fp:null,
+        routeIndex:index!=null && index<12?index:null,input,output,total,
+        cached:cached!=null && cached<=input?cached:null,reasoning:reasoning!=null && reasoning<=output?reasoning:null,
+        ...amounts(r,'usd')});
+    }
+    const clean={rows,at:stamp(report?.at),limited:report?.limited===true,skipped:counter(report?.skipped),
+      total:counter(report?.total),error:!report || report.error===true,pricing:amounts(report?.pricing,'fx')};
+    return this.evaluate(api+'?.requestReport?.('+[g,epoch,ticket].join(',')+','+JSON.stringify(clean)+')');
   }
   async overview(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;

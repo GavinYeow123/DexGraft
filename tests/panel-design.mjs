@@ -8,7 +8,7 @@ const pages={
 };
 const settingsPages={
   common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',chats:'.dg-limit-context',
-  thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
+  requests:'.rq-refresh',thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
 };
 
 function panelState(root,button,section) {
@@ -455,6 +455,17 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         }
         await check(selector,field);
         assert(await visible('.pt-module-title'));
+        if(module==='requests'){
+          const {requests,epoch,generation}=await widget.pulse();
+          assert.equal(requests.scope,'thread');
+          const at=new Date().toISOString();
+          const rows=[{at,model:'demo-high-capacity-extended-2026-12-15',configured:'demo-pro',
+            input:120000,cached:108000,output:5000,total:125000,fingerprint:'fp_1234567890abcdef',
+            server:'demo-pro-long-version-2026-12-19',usd:1.7}];
+          assert(await widget.requestReport(generation,epoch,requests.ticket,{at,rows,total:1}));
+          await click('.rq-row');
+          await check(selector,'.rq-detail');
+        }
         if(module==='common') {
           assert.deepEqual(await groups(),[
             ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],

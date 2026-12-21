@@ -650,7 +650,7 @@ async function checkRetirement(w) {
       await clickControl.settings();
       await clickControl('[data-module=config]');
       const initial=await counts();
-      assert(initial[0]===11 && initial[1]===1 && initial[2]>0,JSON.stringify(initial));
+      assert(initial[0]===12 && initial[1]===1 && initial[2]>0,JSON.stringify(initial));
       await page('(()=>{const e=document.createElement("div");e.dataset.messageId="fixture";e.id="pt-stream";document.body.append(e)})()');
       await delay(180);
       await w.evaluate('(ptLab.reset(),true)');
@@ -1783,7 +1783,8 @@ async function checkLoop(widget,snap) {
     const rows=[
       {type:'session_meta',payload:{id}},
       {type:'turn_context',payload:{turn_id:'one',model:'gpt-6.3-astra',effort:'max'}},
-      {type:'token_usage_record',payload:{thread_id:id,turn_id:'one',response_id:'r',usage:one,turn_token_usage:turn,thread_token_usage:thread}},
+      {type:'token_usage_record',payload:{thread_id:id,turn_id:'one',response_id:'r',usage:one,turn_token_usage:turn,thread_token_usage:thread,
+        ...(id===A?{response_model:'demo-returned',system_fingerprint:'fp_1234abcd'}:{})}},
       {type:'event_msg',payload:{type:'task_complete',turn_id:'one',duration_ms:20000,time_to_first_token_ms:1500}},
       {type:'event_msg',payload:{type:'token_count',info:{last_token_usage:one,total_token_usage:thread,model_context_window:capacity,last_usage_includes_reasoning:true}}}
     ];
@@ -1839,6 +1840,28 @@ async function checkLoop(widget,snap) {
     assert.equal(await widget.update(B,data),false);
     await until(async()=>report.switches===2 && await shown(50));
     assert.equal(report.pairedSwitches,0);
+    // Actual controller + disposable logs + isolated renderer. Both sessions
+    // reuse the turn key, but only the selected thread can own a live notice.
+    await page("window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:window,data:"+
+      JSON.stringify({type:'mcp-notification',method:'model/rerouted',hostId:'local',
+        params:{threadId:A,turnId:'one',fromModel:'demo-pro',toModel:'demo-fast'}})+"}))");
+    await clickControl.settings();
+    await clickControl('[data-module=requests]');
+    const requestCount=()=>page(panel+'.querySelectorAll(".rq-row").length');
+    await until(async()=>await requestCount()===1);
+    await clickControl('.rq-row');
+    const detail=await page(panel+'.querySelector(".rq-detail").textContent');
+    assert.match(detail,/demo-returned/);
+    assert.match(detail,/demo-pro → demo-fast/);
+    assert.match(detail,/fp_1234abcd/);
+    assert.doesNotMatch(detail,/11111111-|thread_id|response_id/);
+    await clickControl('.rq-device');
+    await until(async()=>await requestCount()===2);
+    assert.equal(await page(panel+'.querySelectorAll(".rq-route-flag").length'),0);
+    assert.equal(await page(panel+'.querySelectorAll(".rq-fingerprint-flag").length'),1);
+    await clickControl('.hub-dismiss');
+    assert.equal(await requestCount(),0);
+    ok('request history across the live controller and isolated page, without cross-session route attribution');
     await checkUsage(usageA);
     const child='33333333-3333-4333-8333-333333333333';
     const childBase=Date.now()-180000;

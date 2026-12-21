@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:fs/promises';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {overviewRange,currentOverview,readOverview,scanOverview,descendants,projectKey,safeProjectLabel} from '../src/overview.mjs';
+import {overviewRange,currentOverview,readOverview,scanOverview,descendants,projectKey,safeProjectLabel,requestRows} from '../src/overview.mjs';
+import {Ledger} from '../src/telemetry.mjs';
 import {priceOverview} from '../src/cost.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 
@@ -55,6 +56,88 @@ async function fixture(t) {
   const archived=(n,text)=>log(n,text,'2024-02-29',undefined,true);
   return {directory,root,folder,log,archive,archived,cleanup,read:(signal)=>readOverview({directory,now,signal})};
 }
+
+function request(key,extra={},at=now) {
+  const usage={input_tokens:10,cached_input_tokens:6,output_tokens:8,reasoning_output_tokens:2,total_tokens:18};
+  return row('token_usage_record',{thread_id:id(1),turn_id:'turn-a',response_id:'secret-'+key,
+    model:'selected',usage,turn_token_usage:usage,thread_token_usage:usage,...extra},at);
+}
+const history={requests:true,localStats:true};
+const reported={server_model:'returned',system_fingerprint:'fp_1234abcd'};
+
+test('request rows keep selection, same-turn settings and optional provider evidence distinct and opt-in',()=>{
+  const lines=[header(1),request('1',reported),
+    row('turn_context',{turn_id:'turn-a',model:'configured',effort:'high'},now-10),
+    row('event_msg',{type:'thread_settings_applied',thread_id:id(1),thread_settings:{model:'different'}}),
+    request('2',{turn_id:'turn-b'},now+1),
+    row('turn_context',{turn_id:'turn-b',model:'later',effort:'low'},now+2),
+    request('3',{turn_id:'turn-b',response_model:'other'},now+3)];
+  for (const options of [{},history,{requests:true},{localStats:true},{...history,metadataOnly:true}]) {
+    const ledger=new Ledger(id(1),options);
+    for (const line of lines) ledger.ingest(line);
+    const snapshot=ledger.view({});
+    assert.doesNotMatch(JSON.stringify([snapshot,ledger.analysis]),/fp_|returned|secret-/);
+    if (options!==history) {
+      assert.deepEqual(requestRows(ledger),[]);
+      assert.doesNotMatch(JSON.stringify(ledger.facts?.rows??[]),/fp_|returned/);
+      continue;
+    }
+    const rows=requestRows(ledger);
+    assert.deepEqual(rows.map(r=>[r.turn,r.model,r.configured,r.effort,r.server,r.fingerprint]),[
+      ['turn-a','selected','configured','high','returned','fp_1234abcd'],
+      ['turn-b','selected',null,null,null,null],
+      ['turn-b','selected','later','low','other',null]
+    ]);
+    assert.equal(rows[0].usage.reasoning,2);
+    assert.equal(ledger.analysis.responses[0].effort,null);
+    assert.doesNotMatch(JSON.stringify(rows),/secret-|PRIVATE|00000000-/);
+  }
+});
+
+test('malformed or contradictory provider metadata never withdraws usage or survives as evidence',()=>{
+  const ledger=new Ledger(id(1),history);
+  ledger.ingest(header(1));
+  ledger.ingest(request('1'));
+  ledger.ingest(request('1',reported));
+  assert.equal(requestRows(ledger)[0].server,'returned');
+  ledger.ingest(request('1',{response_model:'conflict',system_fingerprint:'fp_000000'}));
+  ledger.ingest(request('1',reported));
+  ledger.ingest(request('2',{server_model:'a',response_model:'b',system_fingerprint:'fp_not_hex'}));
+  ledger.ingest(request('3',{server_model:'sk-private',system_fingerprint:'fp_00000000000000000'}));
+  ledger.ingest(request('4',{server_model:'PRIVATE'.repeat(5000),system_fingerprint:{token:'PRIVATE'}}));
+  ledger.ingest(request('5',{server_model:'a'}).replace('"server_model":','"server_model":"b","server_model":'));
+  ledger.ingest(request('6',{server_model:['a'],headers:reported,system_fingerprint:123}));
+  const rows=requestRows(ledger);
+  assert.equal(rows.length,6);
+  assert(rows.every(r=>r.server===null && r.fingerprint===null && r.usage.total===18));
+  assert.equal(ledger.view().modelCache.responses,6);
+  assert.equal(ledger.facts.conflicts,0);
+  assert.doesNotMatch(JSON.stringify(ledger.facts.rows),/private|fp_|returned/i);
+});
+
+test('request scans bypass all cache access and keep ownership, compaction and replay exclusions',async t=>{
+  const f=await fixture(t);
+  await f.log(1,header(1)+row('turn_context',{turn_id:'turn-a',model:'configured',effort:'low'})+
+    request('1',reported)+request('1',reported)+request('2',{thread_id:id(2)})+
+    request('3')+request('3',{model:'conflict'})+request('4')+
+    row('compacted',{compaction_response_id:'secret-4'})+request('5',{kind:'guardian'}));
+  await f.archived(2,spawn(2,1)+response(2,'child'));
+  await f.log(3,spawn(3,99)+response(3,'orphan'));
+  const base={directory:f.directory,now};
+  const cache=memoryCache();
+  const ordinary=await scanOverview({...base,cache});
+  assert.doesNotMatch(JSON.stringify([ordinary,[...cache.entries]]),/server|fingerprint|configured|returned|fp_/);
+  let touched=false;
+  const scan=await scanOverview({...base,requests:true,cache:new Proxy(cache,{get(){touched=true;}})});
+  assert.equal(touched,false);
+  assert.equal(scan.responses.length,2);
+  assert.equal(scan.responses.filter(r=>r.agent).length,1);
+  const [main]=scan.responses.filter(r=>!r.agent);
+  assert.deepEqual([main.model,main.configured,main.effort,main.server,main.fingerprint],
+    ['selected','configured','low','returned','fp_1234abcd']);
+  assert.doesNotMatch(JSON.stringify(scan),/PRIVATE|secret-|turn-|00000000-|orphan/);
+  assert.equal(scan.limited,true);
+});
 
 test('overview combines ordinary sessions by local day, hour, model and effort with paired cache coverage',async t=>{
   const f=await fixture(t);

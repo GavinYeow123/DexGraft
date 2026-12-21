@@ -219,6 +219,94 @@ function createChatLimits(body) {
     refresh(){if (!box.hidden && reported()!==lastReport)paint();},
     request:()=>pending,active:t=>pending?.ticket===t && visible(),deliver};
 }
+// A desktop notification identifies a turn, never an individual response.
+// It comes through the shared page and is informational only. No page event
+// can choose a file, start a scan, change preferences or authorize access.
+function createRequestPanel(body) {
+  const holder=element(body,'section','dg-request-panel');
+  const view=createRequestHistory(holder,load);
+  const tab=categories.querySelector('[data-module=requests]');
+  const enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage;
+  const current=()=>kind==='composer' && !!id && host.isConnected;
+  const visible=()=>enabled() && !document.hidden && editing && category==='requests' &&
+    !panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
+  const permitted=s=>s==='thread'?current():s==='device' && policy.history;
+  let serial=0,pending,report,scope,events=[],observed=-1;
+  holder.hidden=true;
+  function paint() {
+    view.render({scope,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report});
+  }
+  function load(next) {
+    if (!visible() || !permitted(next)) return;
+    if (scope!==next) report=null;
+    scope=next;
+    // Match using opaque positions. No log identifiers go to the page.
+    const routes=next==='thread'?events.slice():[];
+    pending={epoch,ticket:++serial,scope,routes};
+    paint();
+    notifyRunner();
+  }
+  function request() {
+    if (!pending || pending.epoch!==epoch || !visible() || !permitted(scope)) return;
+    return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn)};
+  }
+  function deliver(ticket,data) {
+    if (request()?.ticket!==ticket || !pending) return false;
+    const routes=pending.routes.map(({at,from,to})=>({at,from,to}));
+    pending=null;
+    report={...data,routes,rows:data.rows.map(r=>({...r,route:routes[r.routeIndex]}))};
+    paint();
+    return true;
+  }
+  function reset() {
+    holder.hidden=true;
+    scope=report=pending=null;
+    view.clear();
+  }
+  function section() {
+    if (category!=='requests') {
+      if (!holder.hidden) reset();
+      return;
+    }
+    holder.hidden=false;
+    scope??=current() || !policy.history?'thread':'device';
+    paint();
+  }
+  tab.addEventListener('click',e=>{
+    if (e.isTrusted && tab.checkVisibility() && !pending) load(scope);
+  });
+  const model=s=>typeof s==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(s) &&
+    !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(s);
+  function notice(event) {
+    if (event.source!==window || event.origin!==location.origin || !enabled() ||
+        observed!==epoch || !current() || design?.privacy?.request()) return;
+    try {
+      // The desktop dispatches a MessageEvent, not a trusted user gesture.
+      const m=event.data;
+      if (m?.type!=='mcp-notification' || m.method!=='model/rerouted' || m.hostId!=='local') return;
+      const {threadId,turnId:turn,fromModel:from,toModel:to}=m.params||{};
+      if (threadId!==id || typeof turn!=='string' || !/^[\w.:-]{1,100}$/.test(turn) ||
+          !model(from) || !model(to) || from===to ||
+          events.some(e=>e.turn===turn && e.from===from && e.to===to)) return;
+      events.unshift({turn,from,to,at:new Date().toISOString()});
+      events.length=Math.min(events.length,12);
+    } catch { /* Ignore inaccessible data from other worlds. */ }
+  }
+  function bind() {
+    const next=enabled() && current()?epoch:-1;
+    if (next===observed) return;
+    events=[];
+    observed=next;
+    window.removeEventListener('message',notice);
+    if (next>=0) window.addEventListener('message',notice);
+  }
+  function dispose() {
+    window.removeEventListener('message',notice);
+    events=[];
+    reset();
+  }
+  return {bind,request,deliver,section,reset,dispose};
+}
 function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
   const icons={
@@ -226,6 +314,7 @@ function createPanelUI() {
     gear:'M9.6 3 10 2h4l.7 2.4 2 .9 2.3-1 2.4 3.6-1.7 2.1v3.8l1.7 2.3-2.4 3.5-2.3-.9-2 .9L14 22h-4l-.7-2.4-2-.9-2.3.9-2.4-3.5 1.7-2.3V10L2.6 7.9 5 4.3l2.3 1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
     config:'m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
     display:'M3 4h18v13H3zM12 17v3M8 20h8',
+    requests:'M3 12a9 9 0 1 0 2.5-6.2L3 8m0-5v5h5m4-1v5l3 2',
     alerts:'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0',
     thinking:'M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6',
     back:'M20 12H4m7-7-7 7 7 7', close:'M6 6l12 12M6 18 18 6',
@@ -381,6 +470,7 @@ function createPanelUI() {
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
   const limits=modules.chats?createChatLimits(body):null;
+  const requests=modules.requests?createRequestPanel(body):null;
   const updates=modules.updates?createReleaseUI(body):null;
   const empty=element(layout,'div','pt-no-results',tr('没有匹配的设置，请换个关键词。'));
   empty.setAttribute('role','status');
@@ -399,6 +489,7 @@ function createPanelUI() {
     badge.hidden=true;
     const terms=[name,
       key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
+      key==='requests'?tr('请求模型 返回模型 改道 路由 指纹')+' system_fingerprint model/rerouted':
       key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
       key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase();
     index.set(button,{terms,items,badge,topics});
@@ -447,6 +538,7 @@ function createPanelUI() {
       }
     }
     body.hidden=!best; empty.hidden=!!best;
+    if (!best) requests?.reset();
     if (best && query && category!==best) { category=best; discardImport(); syncControls(); }
     else if (best) syncControls();
     if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
@@ -509,8 +601,9 @@ function createPanelUI() {
   let previous='', sectionKey='';
   function section() {
     playful?.section();
-    preferenceStatus.hidden=category==='privacy' || category==='updates' || category==='chats';
+    preferenceStatus.hidden=['privacy','updates','chats','requests'].includes(category);
     limits?.section();
+    requests?.section();
     updates?.section();privacy?.section();
     const modeHint=body.querySelector('#pt-help-speedMode');
     if (modeHint && category==='display') {
@@ -537,6 +630,7 @@ function createPanelUI() {
   function resetDesign(keepDraft) {
     playful?.stop();
     limits?.reset(keepDraft);
+    requests?.reset();
     updates?.reset();privacy?.reset(keepDraft);
     context.clear();
     previous=sectionKey='';
@@ -585,5 +679,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {limits,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();context.resetCopy();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

@@ -6,12 +6,12 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
-import {scanOverview,currentOverview,descendants,knownAgentParents} from './overview.mjs';
+import {scanOverview,currentOverview,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
 import {resolverEnv} from './network-env.mjs';
-import {priceOverview,priceSnapshot} from './cost.mjs';
+import {priceOverview,priceSnapshot,quote} from './cost.mjs';
 import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
@@ -322,6 +322,33 @@ function sessionStatus(p) {
     rolloutMatched:false,statsLoaded:false
   };
 }
+// Keep the device scan transient. A turn reference can match only the bound
+// thread. Device rows carry neither a turn key nor a live event association.
+function recentRequests(req,source,book,includeAgents) {
+  const device=req.scope==='device',now=Date.now();
+  if (!source) return null;
+  const events=!device && Array.isArray(req.turns)?req.turns.slice(0,12):[];
+  const all=device?source.responses:requestRows(source);
+  const selected=all.filter(r=>(includeAgents || !r.agent) && Date.parse(r.at)<=now);
+  // Millisecond UTC stamps are normalized by the ledger. Retain event order
+  // for ties, and price only the bounded window from the existing local book.
+  if (device) selected.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
+  const rows=selected.slice(-200).reverse().map(r=>{
+    const i=events.indexOf(r.turn);
+    // Multiple destinations for a turn cannot be disambiguated by response.
+    const routeIndex=i>=0 && events.lastIndexOf(r.turn)===i?i:null;
+    const {input,cached,output,reasoning,total}=r.usage;
+    return {at:r.at,model:r.model,configured:r.configured,effort:r.effort,server:r.server,
+      fingerprint:r.fingerprint,agent:!!r.agent,routeIndex,input,cached,output,reasoning,total,
+      usd:quote([r],book).usd};
+  });
+  const facts=source.facts;
+  const limited=device?source.limited:!!(facts?.bad || facts?.conflicts || facts?.unplaced ||
+    facts?.timeline?.requests.length!==all.length);
+  return {at:new Date(now).toISOString(),rows,limited,skipped:source.skipped??0,
+    total:selected.length,pricing:{fx:book.fx}};
+}
+
 async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   const releases=new ReleaseController();
   let confirmed=false,confirmAfter=0,attempts=0;
@@ -358,8 +385,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   let cache=makeCache(privacy);
   let loaded, privacyGeneration=-1, privacyTicket=0, privacyIntent, privacyResult;
   let overviewGeneration=-1, seenOverview=0, retiredOverview=0, retiredDetails;
+  let seenRequests=0,retiredRequests=0;
   function retireRequests(p) {
     retiredOverview=seenOverview;
+    retiredRequests=seenRequests;
     retiredDetails=p.epoch;
   }
   const clearReads=async(closeGrant=true)=>{
@@ -456,8 +485,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   }
   function rescan(target,force=false) {
     const signal=target.stop.signal;
-    target.pending=(loaded??=cache.load()).then(()=>scanOverview({
-      directory:sessionDirectory??sessionRoot(),signal,cache,force
+    const ready=target.requests?Promise.resolve():(loaded??=cache.load());
+    target.pending=ready.then(()=>scanOverview({
+      directory:sessionDirectory??sessionRoot(),signal,cache:target.requests?undefined:cache,
+      force,requests:target.requests
     })).then(data=>{
       target.data=data;
       target.stale=false;
@@ -571,6 +602,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (overviewGeneration!==p.generation) {
       overviewGeneration=p.generation;
       seenOverview=retiredOverview=0;
+      seenRequests=retiredRequests=0;
       retiredDetails=undefined;
     }
     if (retiredDetails!==undefined && (!Number.isSafeInteger(p.epoch) || p.epoch<retiredDetails)) {
@@ -578,6 +610,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       continue;
     }
     if (Number.isSafeInteger(p.overview?.ticket)) seenOverview=Math.max(seenOverview,p.overview.ticket);
+    if (Number.isSafeInteger(p.requests?.ticket)) seenRequests=Math.max(seenRequests,p.requests.ticket);
     // A same-pulse hot reload must never discard a pending clear or a
     // restrictive save. A language change may already have remounted.
     const handled=await permission(p,nextChoice);
@@ -629,26 +662,35 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const valuation=priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
     const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
     const id=active && showPrimary && uuid.test(p.id)?p.id:null;
+    const requestDetails=settings.localStats && settings.usage;
+    const requests=active && requestDetails && !p.overview && !p.statsQuery && p.mounted && p.panelOpen &&
+      !p.overviewHidden && !p.action && !widget.config.blocked && widget.requestReport &&
+      Number.isSafeInteger(p.requests?.ticket) && p.requests.ticket>retiredRequests &&
+      p.requests.ticket===seenRequests && Number.isSafeInteger(p.epoch) && p.generation===widget.generation &&
+      (p.requests.scope==='thread' && id && p.kind==='composer' || p.requests.scope==='device' && privacy.history)
+      ?p.requests:null;
+    const requestScan=requests?.scope==='device';
     // The overview and its detail tab share one scan while visible. A filter
     // change only reprojects. Never initiate a history scan for a popover.
     const detail=id && !p.overviewHidden && settings.localStats && p.statsQuery && !p.overview &&
       (retiredDetails===undefined || p.epoch!==retiredDetails);
     const includeAgents=settings.includeAgents && req?.includeAgents!==false;
     const needTree=includeAgents && id && (detail || req?.scope==='thread');
-    const needsScan=req?.scope==='device' || needTree;
+    const needsScan=requestScan || req?.scope==='device' || needTree;
     // A tab switch can park the matching *completed* scan. No timer or
     // history read runs for a parked job. Close, expiry or revocation drops it.
     const paused=!req && active && privacy.history && settings.localStats && !p.overviewHidden &&
       Number.isSafeInteger(p.pausedOverview) && p.pausedOverview>retiredOverview &&
       job?.data && !job.pending && Date.now()<job.next+45000 &&
       job.session===current+'/'+job.scope+'/'+p.pausedOverview;
-    if (job && (!needsScan && !paused || job.current!==current || job.id!==id ||
+    if (job && (job.requests!==requestScan || requestScan && job.ticket!==requests.ticket ||
+        !needsScan && !paused || job.current!==current || job.id!==id ||
         req && (req.force===true || job.scope===req.scope) && job.session!==session)) {
       job.stop.abort();job=null;
     }
     if (needsScan) {
       if (!job) {
-        job={current,id,stop:new AbortController(),revision:0};
+        job={current,id,stop:new AbortController(),revision:0,requests:requestScan,ticket:requests?.ticket};
         rescan(job,req?.force===true);
       } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
@@ -657,7 +699,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
-    if (id!==selected || binding!==current || tail && (tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
+    if (id!==selected || binding!==current || tail && (tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
       tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current;
       sidebar.clear();
@@ -689,7 +731,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
           // Walking a large session tree can outlive a grant. Recheck before
           // opening the selected file, including after a composer rebind.
           if (!await validateGrants()) continue;
-          tail=new Tail(path,id,{details,childRefs,compaction:settings.compaction,
+          tail=new Tail(path,id,{details,childRefs,requests:requestDetails,compaction:settings.compaction,
             modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed});
         }
         if (tail) {
@@ -835,7 +877,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
     const query=req && {...req,includeAgents};
     let sentOverview=false;
-    if (req?.scope==='device') {
+    if (requests && (requestScan?job.revision:!tail || tail.caughtUp)) {
+      const data=recentRequests(requests,requestScan?job.data:tail?.ledger,book,includeAgents);
+      if (!await validateGrants()) continue;
+      if (await widget.requestReport(p.generation,p.epoch,requests.ticket,data)) retiredRequests=requests.ticket;
+      sentOverview=true;
+    } else if (req?.scope==='device') {
       const key=reportKey+'/'+job.revision;
       if (job.revision && lastOverview!==key) {
         const data=job.data?currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,windows):null;

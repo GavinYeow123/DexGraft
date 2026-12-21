@@ -46,6 +46,20 @@ const change=(a,b)=>{
   return model && effort?'both':model?'model':effort?'effort':null;
 };
 
+// Replays may supply missing metadata. Once two reports disagree the field
+// stays unknown, independently of the ordinary usage/conflict checks.
+function evidence(r,p,label) {
+  const merge=(key,value)=>{
+    r[key]=r[key]===undefined || r[key]===value?value:null;
+  };
+  if (Object.hasOwn(p,'server_model')) merge('server',label(p.server_model));
+  if (Object.hasOwn(p,'response_model')) merge('server',label(p.response_model));
+  if (Object.hasOwn(p,'system_fingerprint')) {
+    const fp=p.system_fingerprint;
+    merge('fingerprint',typeof fp==='string' && /^fp_[a-f0-9]{6,16}$/i.test(fp)?fp:null);
+  }
+}
+
 export class ModelCache {
   rows=[];
   blocks=[];
@@ -94,8 +108,8 @@ export class ModelCache {
   unplaced=0;
   conflicts=0;
   bad=0;
-  constructor({label,safeKey,usage,same,modelCache=true}) {
-    Object.assign(this,{label,safeKey,usage,same,modelCache});
+  constructor({label,safeKey,usage,same,modelCache=true,requestDetails=false}) {
+    Object.assign(this,{label,safeKey,usage,same,modelCache,requestDetails});
     this.resetProjection();
   }
   directory(path) {
@@ -193,6 +207,7 @@ export class ModelCache {
       p.usage.reasoning_output_tokens:null;
     const cumulative=finite(p.turn_token_usage?.output_tokens)?p.turn_token_usage.output_tokens:null;
     if (prior) {
+      if (this.requestDetails) evidence(prior,p,this.label);
       const equal=(a,b)=>a===b || this.same(a,b);
       if (!prior.conflict && (prior.invalidWrite!==invalidWrite || prior.model!==model || prior.output!==output || prior.cumulative!==cumulative || prior.reasoning!==reasoning || !equal(prior.usage,usage) ||
           !equal(prior.turnUsage,turnUsage) || !equal(prior.thread,thread))) {
@@ -204,6 +219,7 @@ export class ModelCache {
       return prior.conflict; // new envelope timestamps alone do not make a new request
     }
     const fact={type:'response',at,turn,response,model,usage,turnUsage,thread,output,reasoning,cumulative,invalidWrite};
+    if (this.requestDetails) evidence(fact,p,this.label);
     this.push(fact);
     this.byResponse.set(key,fact);
   }
@@ -288,7 +304,13 @@ export class ModelCache {
     const evidence=incompatible?threadSetting:t || threadSetting;
     const conflict=!!(r.model && evidence?.model && evidence.model!==r.model) || !!incompatible;
     const effort=!conflict && r.model && r.model===t?.model?t.effort:null;
-    v.requests.push({record:r,effort,directory:t?.directory});
+    const request={record:r,effort,directory:t?.directory};
+    if (this.requestDetails) {
+      // Only the matching turn context can describe this turn's selection.
+      request.configured=t?.model??null;
+      request.configuredEffort=t?.effort??null;
+    }
+    v.requests.push(request);
     if (r.conflict || !r.usage) { v.excluded++; v.gap=true; return; }
     if (!this.modelCache) return;
     if (!v.stats.has(r.turn)) v.stats.set(r.turn,{totals:{},mixed:false});

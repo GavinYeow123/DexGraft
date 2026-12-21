@@ -350,6 +350,26 @@ function projectResponse(r) {
     usage:{input,cached,write,output,reasoning,total},invalidWrite:!!r.invalidWrite};
 }
 
+// Node only. The live binding uses a turn key to correlate explicit routing
+// notices. A device scan has no such binding and must discard the key.
+export function requestRows(ledger,includeTurn=true) {
+  const facts=ledger?.facts;
+  if (!ledger?.bound || !facts?.requestDetails) return [];
+  facts.prepare();
+  const rows=[];
+  for (const {record:r,configured,configuredEffort} of facts.timeline.requests) {
+    if (r.conflict || !r.usage) continue;
+    const row=projectResponse(r);
+    row.configured=configured;
+    row.effort=configuredEffort;
+    row.server=r.server??null;
+    row.fingerprint=r.fingerprint??null;
+    if (includeTurn) row.turn=r.turn;
+    rows.push(row);
+  }
+  return rows;
+}
+
 // Complete the tree only after discovering duplicate IDs across live and
 // archived logs. A spawn header proves the edge. Activity events are useful
 // for detecting missing logs, never for assigning a sibling to a parent.
@@ -455,8 +475,12 @@ export function knownAgentParents(scan,id,refs) {
 
 // The runner supplies the only allowed sessions root. Neither a date picker
 // nor a conversation selection can change the set of directories walked.
-export async function scanOverview({directory,signal,now=Date.now(),cache,force=false}={}) {
+export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false}={}) {
   signal?.throwIfAborted();
+  // Request metadata never enters the reusable overview snapshot. A normal
+  // cache hit also cannot provide the evidence we need for this projection.
+  requests=requests===true;
+  if (requests) cache=undefined;
   if (typeof directory!=='string' || !isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
       directory.split(/[\\/]/).includes('..') || basename(directory)!=='sessions')
     throw Error('INVALID_OVERVIEW_DIRECTORY');
@@ -526,7 +550,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         // and limits before a hit. A stale entry cannot resurrect a file.
         const stat=await plainLog(path);
         if (stat.size>Math.min(bytes,limits.fileBytes)) throw oversized;
-        const key=digest(id), stamp=cache && logStamp(stat);
+        const key=digest(id), stamp=(cache || requests) && logStamp(stat);
         let entry;
         if (cache && !force) {
           try { entry=cache.get(key,stamp); } catch { /* read the source */ }
@@ -546,7 +570,8 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           }
         } else {
           let project,name;
-          tail=new Tail(path,id,{...projection,captureProject(cwd) {
+          tail=new Tail(path,id,{...projection,requests,captureProject(cwd) {
+            if (requests) return;
             project=projectKey(cwd);
             name=safeProjectLabel(cwd);
           }});
@@ -567,7 +592,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs ||
               !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
           if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
-          if (cache && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
+          if ((cache || requests) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
           if (auxiliary && ledger.spawnDeclared) {
             // Conflicting fork and spawn headers cannot prove either edge.
             nodes.set(key,{child:true,invalid:true});
@@ -579,7 +604,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           if (project && !subagent) remember(project,name);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
-            responses:auxiliary?[]:ledger.analysis.responses.map(projectResponse)};
+            responses:auxiliary?[]:requests?requestRows(ledger,false):ledger.analysis.responses.map(projectResponse)};
         }
         const {responses}=entry;
         if (rows+responses.length>limits.responses) throw stop;

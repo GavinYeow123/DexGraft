@@ -89,7 +89,68 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await page(q('.pt-ctx-ratio')+'.title'),/42,000.*100,000.*\+800/);
   await click.settings();
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
-    ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
+    ['功能','显示','提醒','对话','请求记录','趣味思考','维护','隐私与数据','关于与更新']);
+  {
+    // Reproduce the desktop's main-world dispatch with the actual isolated
+    // widget listening. An unrelated thread or a different host cannot match.
+    const notice=(threadId,hostId='local',toModel='demo-fast')=>page(
+      "window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:window,data:"+
+      JSON.stringify({type:'mcp-notification',method:'model/rerouted',hostId,
+        params:{threadId,turnId:'turn-demo',fromModel:'demo-pro',toModel}})+"}))");
+    await notice(ids[1]);
+    await notice(ids[0],'remote');
+    await notice(ids[0],'local','sk-hidden');
+    await notice(ids[0],'local','abcdefab-abcd-1234-abcd-abcdefabcfab');
+    await notice(ids[0]);
+    await notice(ids[0]);
+    await page(q('[data-module=requests]')+'.click()');
+    assert(!(await status()).requests,'programmatic selection does not read requests');
+    await module('requests');
+    const {generation,epoch,requests}=await status();
+    assert.equal(requests?.scope,'thread');
+    assert.deepEqual(requests.turns,['turn-demo']);
+    const at=new Date().toISOString();
+    const rows=Array.from({length:14},(_,i)=>({at:new Date(Date.parse(at)-i*78000).toISOString(),
+      configured:'demo-pro',model:i===2?'demo-mini':'demo-pro',effort:'high',
+      server:i===0?'demo-pro-2026-12-01':null,fingerprint:i===0?'fp_1234abcd':null,
+      routeIndex:i===1?0:null,input:18000-245*i,cached:14400-300*i,output:540+i*20,
+      reasoning:188,total:18540-225*i,usd:.0142,agent:i===3}));
+    const report={rows,total:rows.length,at,pricing:{fx:7}};
+    const send=()=>widget.requestReport(generation,epoch,requests.ticket,report);
+    assert(!await widget.requestReport(generation,epoch+1,requests.ticket,report));
+    assert(await send());
+    assert(!(await status()).requests);
+    assert(!await send());
+    const count=s=>page(root+'.querySelectorAll("'+s+'").length');
+    assert.equal(await count('.rq-row'),12);
+    assert.equal(await count('.rq-route-flag'),1);
+    assert.equal(await count('.rq-server-flag'),1);
+    assert.equal(await count('.rq-configured-flag'),1);
+    assert.match(await text('.rq-routes'),/demo-pro → demo-fast/);
+    await page(q('.panel')+'.scrollTop=0');
+    await snap('request-list');
+    await click('.rq-row');
+    assert.match(await text('.rq-detail'),/fp_1234abcd/);
+    assert.doesNotMatch(await text('.rq-detail'),/demo-fast/);
+    assert(await fits());
+    await page(q('.panel')+'.scrollTop=0');
+    await snap('request-history');
+    await click('.rq-next');
+    assert.equal(await count('.rq-row'),2);
+    assert.equal(await count('.rq-detail'),0);
+    await page(q('.rq-evidence')+'.focus()');
+    await key('End',35);
+    assert.equal(await count('.rq-row'),1);
+    await click('.rq-device');
+    const device=(await status()).requests;
+    assert.equal(device.scope,'device');
+    assert.deepEqual(device.turns,[]);
+    await module('common');
+    assert(!await widget.requestReport(generation,epoch,device.ticket,report));
+    assert.equal(await count('.rq-row'),0);
+    assert.doesNotMatch(await text('.dg-requests'),/demo-pro|fp_1234abcd|demo-fast/);
+    ok('request history, isolated desktop rerouting notifications, evidence, pagination and stale replies');
+  }
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
   assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),36);
   assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
@@ -170,7 +231,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('eight settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('nine settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');

@@ -440,10 +440,20 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.hub-settings');
     const clientLocale=await page('document.documentElement.lang');
     await page('document.documentElement.lang="en"');
-    for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
+    for(const key of ['common','display','alerts','chats','requests','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
         'When off, pauses data access. Preferences and the sidebar entry are kept.']);
+      if(key==='requests'){
+        const {epoch,generation,requests}=await w.pulse();
+        assert.equal(requests.scope,'thread');
+        assert(await page(q('.rq-device')+'.disabled'));
+        assert(await w.requestReport(generation,epoch,requests.ticket,{rows:[
+          {at,configured:'demo',model:'demo',input:44,cached:20,output:10,total:54}]}));
+        await click('.rq-row');
+        assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
+        assert(!await visible('.rq-route-flag'));
+      }
       if(key==='updates'){
         const r=(await w.pulse()).release;
         assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
@@ -633,13 +643,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           return buttons.map(b=>[b.offsetLeft,b.offsetTop,b.scrollWidth<=b.clientWidth+1]);
         } finally {box.dataset.hub=hub;}
       })()`);
-      assert.equal(rows.length,8);
+      assert.equal(rows.length,9);
       assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('eight narrow English tabs fit three columns in the hub and pane');
+    ok('nine narrow English tabs fit three columns in the hub and pane');
     await shot('en-narrow');
     await change('.dg-language','Home',36);
     await checkBar('.dg-p-actions');

@@ -494,7 +494,7 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.liveOnly=liveOnly;
@@ -506,7 +506,8 @@ export class Ledger {
     if (details && !metadataOnly) this.composition=new Composition();
     if (childRefs && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
-    if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache});
+    if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache,
+      requestDetails:localStats===true && requests===true});
     if (!metadataOnly) this.speeds=new TurnSpeeds(speed?this.facts:null);
     this.modules={modelCache,speed,localStats,compaction};
     if (modelCache) this.models=this.facts;
@@ -948,7 +949,7 @@ export class Ledger {
           !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
     }
     let row;
-    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly); }
+    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly,this.facts?.requestDetails); }
     catch { this.unreadable(head,type); return; }
     this.apply(row);
   }

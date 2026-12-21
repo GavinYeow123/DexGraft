@@ -319,6 +319,65 @@ async function adapter(t) {
 const requested={sideIds:[other],needSide:true,contextTicket:1,speedChildren:true,
   overview:{scope:'device',ticket:1,scan:1,reprice:1,includeAgents:true,period:'7'}};
 
+test('request history joins only the current turn, device scans skip disk cache, retired tickets stay retired',async t=>{
+  const {rt,run,cache}=await adapter(t);
+  await initializePrivacy(rt,'en');
+  const reports=[];
+  const extra={requestReport(g,e,ticket,data){
+    reports.push({g,e,ticket,data});
+    return true;
+  }};
+  const pulse=(ticket,scope='thread')=>({panelOpen:true,requests:{ticket,scope,turns:['other','t']}});
+  let saved=false;
+  const calls=await run((i,c)=>{
+    if(!i)return {...pulse(1),panelOpen:false};
+    if(i===1)return {...pulse(2),overviewHidden:true};
+    if(i===2)return {...pulse(3),settings:{...generous,usage:false}};
+    if(i===3)return {...pulse(4),settings:{...generous,localStats:false}};
+    if(i===4)return {...pulse(5),requests:{ticket:5,scope:'other'}};
+    if(i<7)return pulse(6);
+    if(reports.length<2)return {...pulse(7,'device'),kind:'settings',id:null};
+    if(!saved){saved=true;return {privacy:save(local)};}
+    if(c.acks.length && i<20)return {...pulse(8,'device'),epoch:2};
+  },undefined,extra);
+  assert.deepEqual(reports.map(r=>r.ticket),[6,7]);
+  const [thread,device]=reports.map(r=>r.data);
+  assert.equal(thread.rows.length,1);
+  assert.equal(thread.rows[0].routeIndex,1);
+  assert.equal(thread.rows[0].configured,'test-model');
+  assert.equal(thread.rows[0].total,13);
+  assert.equal(device.rows.length,2);
+  assert(device.rows.every(r=>r.routeIndex===null));
+  assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|11111111-|22222222-|response_id|thread_id|"turn"|owner/);
+  assert.deepEqual(calls.network,[]);
+  assert.equal(calls.acks.at(-1)[3],'saved');
+  await assert.rejects(lstat(cache),{code:'ENOENT'});
+});
+
+test('request bridge rejects stale generations, bad counters and fields outside the display allowlist',async()=>{
+  const {IsolatedWidget}=await import('../src/bridge.mjs');
+  const widget=new IsolatedWidget(null);
+  widget.generation=1;
+  let clean;
+  widget.evaluate=expression=>{
+    assert.doesNotMatch(expression,/PRIVATE|11111111-|sk-|agent_id|thread_id|response_id/);
+    clean=JSON.parse('['+expression.split('?.requestReport?.(')[1].slice(0,-1)+']')[3];
+    return true;
+  };
+  const r={at:new Date().toISOString(),model:'demo',input:7,output:3,total:10,cached:8,reasoning:4,
+    fingerprint:'fp_PRIVATE',configured:'sk-PRIVATE',server:current,agent_id:'PRIVATE',thread_id:current,
+    response_id:'PRIVATE',routeIndex:12,turn:'PRIVATE',usd:'PRIVATE'};
+  const report={rows:[{...r,total:0},r,...Array(205).fill({...r,routeIndex:0,fingerprint:'fp_12345678'})]};
+  assert(!await widget.requestReport(0,1,1,report));
+  assert(!await widget.requestReport(1,1,0,report));
+  assert(await widget.requestReport(1,1,1,report));
+  assert.equal(clean.rows.length,199);
+  for(const k of ['configured','server','cached','reasoning','routeIndex','fingerprint','usd'])
+    assert.equal(clean.rows[0][k],null);
+  assert.equal(clean.rows[1].routeIndex,0);
+  assert.equal(clean.rows[1].fingerprint,'fp_12345678');
+});
+
 test('first mount works without a settings action and a later opt-out stops history, pricing and disk caching',async t=>{
   const {rt,run,cache}=await adapter(t);
   await initializePrivacy(rt,'zh-CN');

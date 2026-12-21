@@ -319,3 +319,223 @@ function createModelCache() {
   }
   return {render,openCompare,points};
 }
+
+// A visible settings category owns a single bounded, in-memory snapshot.
+// Never infer a route from a name mismatch or a missing response field.
+function createRequestHistory(parent,refresh) {
+  const box=element(parent,'div','dg-requests');
+  const toolbar=element(box,'div','rq-toolbar');
+  const scopes=element(toolbar,'div','rq-scopes');
+  const trusted=e=>e.isTrusted && !document.hidden && e.currentTarget.checkVisibility();
+  function button(target,cls,text,action) {
+    const b=element(target,'button',cls,text);
+    b.onclick=e=>{if(trusted(e) && !b.disabled) action(b);};
+    return b;
+  }
+  const thread=button(scopes,'rq-thread',tr('当前会话'),()=>refresh('thread'));
+  const device=button(scopes,'rq-device',tr('本机对话'),()=>refresh('device'));
+  const reload=button(toolbar,'rq-refresh',tr('刷新'),()=>{if(state) refresh(state.scope);});
+  const status=element(box,'div','rq-status');
+  status.setAttribute('role','status');
+  const routes=element(box,'div','rq-routes');
+  const note=element(box,'div','rq-note',tr('仅显示有用量记录的已完成响应。展开可查看模型来源与后端指纹。'));
+  element(note,'div',null,tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
+  const filters=element(box,'div','rq-filters');
+  const caption=element(filters,'span','rq-count');
+  caption.setAttribute('aria-live','polite');
+  const table=element(box,'div','rq-list');
+  const pager=element(box,'div','rq-pager');
+  const prev=button(pager,'rq-prev',tr('上一页'),()=>move(-1));
+  const pageText=element(pager,'span');
+  const next=button(pager,'rq-next',tr('下一页'),()=>move(1));
+  const date=new Intl.DateTimeFormat(uiLocale,{month:'2-digit',day:'2-digit'});
+  const time=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const when=(at,format=time)=>Number.isFinite(Date.parse(at))?format.format(new Date(at)):'—';
+  const checks={
+    route:r=>!!r.route,
+    server:r=>r.server && r.model && r.server!==r.model,
+    configured:r=>r.configured && r.model && r.configured!==r.model,
+    fingerprint:r=>!!r.fingerprint
+  };
+  const labels={route:tr('同轮改道通知'),server:tr('返回名不同'),configured:tr('配置名不同'),fingerprint:tr('有后端指纹')};
+  const size=12;
+  let state,page=0,opened,model='',evidence='',currency;
+  function picker(cls,name,change) {
+    const select=element(filters,'select',cls);
+    select.setAttribute('aria-label',name);
+    select.onchange=e=>{
+      if(!trusted(e)) {select.value=select===models?model:evidence;return;}
+      change(select.value);
+      page=0;
+      list();
+    };
+    return select;
+  }
+  const models=picker('rq-model',tr('请求模型'),v=>{model=v;});
+  const match=picker('rq-evidence',tr('按模型信息筛选'),v=>{evidence=v;});
+  element(match,'option',null,tr('全部记录')).value='';
+  for(const [key,label] of Object.entries(labels)) element(match,'option',null,label).value=key;
+  const routeOption=[...match.options].find(o=>o.value==='route');
+
+  function move(step) {
+    page+=step;
+    list();
+    const first=table.querySelector('.rq-row');
+    first?.focus({preventScroll:true});
+    table.scrollIntoView({block:'start'});
+  }
+  function toggle(row,r) {
+    const hide=opened===row;
+    if(opened) {
+      opened.setAttribute('aria-expanded','false');
+      opened.nextElementSibling.remove();
+      opened=null;
+    }
+    if(hide) return;
+    opened=row;
+    row.setAttribute('aria-expanded','true');
+    const detail=element(table,'div','rq-detail');
+    row.after(detail);
+    const grid=element(detail,'dl');
+    function field(name,value) {
+      const pair=element(grid,'div');
+      element(pair,'dt',null,name);
+      element(pair,'dd',null,value??tr('未提供'));
+    }
+    field(tr('本轮配置模型'),r.configured);
+    field(tr('本轮推理档位'),r.effort);
+    field(tr('请求模型'),r.model);
+    field(tr('返回模型'),r.server);
+    field(tr('后端指纹'),r.fingerprint);
+    field(labels.route,r.route?r.route.from+' → '+r.route.to:null);
+    field(tr('输入'),fmt(r.input));
+    field(tr('缓存读取'),fmt(r.cached));
+    field(tr('输出'),fmt(r.output));
+    field(tr('其中推理'),fmt(r.reasoning));
+    field(tr('Token 合计'),fmt(r.total));
+    field(tr('API 估算'),priceText(r.usd,state.report.pricing));
+    element(detail,'div','rq-note',tr('配置取自轮次上下文，请求模型取自用量记录。返回模型和 system_fingerprint 仅在记录提供时显示。指纹反映后端配置，不能验证模型身份。'));
+    if(r.route) element(detail,'div','rq-note',tr('本轮有 model/rerouted 通知。一轮可包含多个请求，无法确认具体哪条请求改道。'));
+    else if(checks.server(r) || checks.configured(r))
+      element(detail,'div','rq-note',tr('不同名称可能来自模型别名或版本快照，单凭名称无法确认改道。'));
+  }
+  function record(r) {
+    const b=button(table,'rq-row rq-grid','',row=>toggle(row,r));
+    b.setAttribute('aria-expanded','false');
+    const stamp=element(b,'span','rq-time',when(r.at));
+    element(stamp,'small',null,when(r.at,date));
+    stamp.title=new Date(r.at).toLocaleString(uiLocale);
+    const identity=element(b,'span','rq-identity');
+    const name=r.model||tr('模型未知');
+    element(identity,'strong',null,name).title=name;
+    if(r.server) element(identity,'small','rq-return','↳ '+r.server).title=r.server;
+    const flags=element(identity,'span','rq-flags');
+    if(r.agent) element(flags,'small',null,tr('子智能体'));
+    for(const [key,test] of Object.entries(checks))
+      if(test(r)) element(flags,'small','rq-'+key+'-flag',labels[key]);
+    function metric(cls,label,text) {
+      const cell=element(b,'span',cls,text);
+      cell.dataset.label=label;
+      cell.setAttribute('aria-label',label+' '+text);
+      return cell;
+    }
+    metric('rq-input',tr('输入'),fmt(r.input));
+    const cache=metric('rq-cache',tr('缓存读取'),fmt(r.cached));
+    if(r.cached!=null && r.input>0) {
+      const pct=(100*r.cached/r.input).toFixed(1)+'%';
+      element(cache,'small',null,pct);
+      cache.title=tr('缓存命中率')+' '+pct;
+      cache.setAttribute('aria-label',tr('缓存读取')+' '+fmt(r.cached)+' · '+cache.title);
+    }
+    metric('rq-output',tr('输出'),fmt(r.output));
+    metric('rq-cost',tr('API 估算'),priceText(r.usd,state.report.pricing));
+  }
+  function list() {
+    models.value=model;
+    match.value=evidence;
+    opened=null;
+    table.replaceChildren();
+    const rows=state?.report?.rows||[];
+    const filtered=rows.filter(r=>(!model || r.model===model) && (!evidence || checks[evidence](r)));
+    const pages=Math.ceil(filtered.length/size);
+    page=Math.min(page,Math.max(0,pages-1));
+    caption.textContent=tr`匹配 ${fmt(filtered.length)} / ${fmt(rows.length)} 条`;
+    pager.hidden=pages<2;
+    prev.disabled=page===0;
+    next.disabled=page+1>=pages;
+    pageText.textContent=pages?(page+1)+' / '+pages:'';
+    if(!filtered.length) {
+      element(table,'div','pt-empty',tr('没有匹配的请求，请调整筛选条件。'));
+      return;
+    }
+    const header=element(table,'div','rq-head rq-grid');
+    for(const label of [tr('记录时间'),tr('请求模型'),tr('输入'),tr('缓存读取'),tr('输出'),tr('API 估算')])
+      element(header,'span',null,label);
+    for(const r of filtered.slice(page*size,page*size+size)) record(r);
+  }
+  function clear() {
+    state=opened=null;
+    page=0;
+    model=evidence=match.value='';
+    for(const node of [status,routes,caption,models,table,pageText]) node.replaceChildren();
+    filters.hidden=pager.hidden=note.hidden=true;
+  }
+  function render(nextState) {
+    const {scope,enabled,canThread,canDevice,busy,report}=nextState;
+    if(state && currency===prefs.currency && state.scope===scope && state.enabled===enabled &&
+        state.canThread===canThread && state.canDevice===canDevice && state.busy===busy && state.report===report) return;
+    const allowed=enabled && (scope==='thread'?canThread:canDevice);
+    if(!allowed || state?.scope!==scope || state?.canDevice!==canDevice || state?.canThread!==canThread) clear();
+    state={scope,enabled,canThread,canDevice,busy,report:allowed?report:null};
+    currency=prefs.currency;
+    thread.disabled=!enabled || !canThread;
+    device.disabled=!enabled || !canDevice;
+    thread.title=canThread?'':tr('请先打开本地对话');
+    device.title=canDevice?'':tr('请在「隐私与数据」中允许跨会话读取。');
+    thread.setAttribute('aria-pressed',String(!!allowed && scope==='thread'));
+    device.setAttribute('aria-pressed',String(!!allowed && scope==='device'));
+    routeOption.disabled=scope!=='thread';
+    reload.disabled=!allowed || busy;
+    const loading=tr('正在读取请求记录…');
+    const message=!enabled?tr('请在「功能」中开启「启用统计」「用量概览与明细」和「Token 与缓存」。'):
+      !allowed?tr('请打开本地对话，或在「隐私与数据」中允许跨会话读取。'):
+      busy?loading:!report?tr('点击刷新读取请求记录。'):report.error?tr('无法读取请求记录，请稍后刷新。'):
+      !report.rows?.length?tr('暂未找到可核实的单次响应用量记录。'):'';
+    const visible=allowed && report && !report.error;
+    const messages=[message];
+    if(visible) {
+      if(report.rows && report.total>report.rows.length) messages.push(tr`仅展示最近 ${fmt(report.rows.length)} 条，共 ${fmt(report.total)} 条`);
+      if(report.limited || report.skipped) messages.push(tr('记录不完整'));
+      if(report.skipped) messages.push(tr`已跳过 ${fmt(report.skipped)} 项`);
+      if(report.at && !busy) messages.push(tr`更新于 ${when(report.at)}`);
+    }
+    if(enabled && scope==='device' && canDevice) messages.push(tr('本机统计 · 可能含多个账号'));
+    if(enabled && scope==='thread' && canThread && !canDevice) messages.push(tr('仅当前会话 · 跨会话读取已关闭'));
+    status.textContent=messages.filter(Boolean).join(' · ');
+    routes.replaceChildren();
+    if(allowed && scope==='thread' && report?.routes?.length) {
+      element(routes,'strong',null,tr('当前会话改道通知'));
+      for(const r of report.routes)
+        element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
+      element(routes,'div','rq-note',tr('通知按轮次记录，无法对应到单个请求。'));
+    }
+    note.hidden=!allowed;
+    filters.hidden=!visible || !report.rows?.length;
+    if(filters.hidden) {
+      table.replaceChildren();
+      models.replaceChildren();
+      opened=null;
+      page=0;
+      caption.textContent=pageText.textContent='';
+      pager.hidden=true;
+      return;
+    }
+    const choices=[...new Set(report.rows.map(r=>r.model).filter(Boolean))].sort();
+    if(!choices.includes(model)) model='';
+    models.replaceChildren();
+    element(models,'option',null,tr('全部模型')).value='';
+    for(const name of choices) element(models,'option',null,name).value=name;
+    list();
+  }
+  return {render,clear};
+}
