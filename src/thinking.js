@@ -158,7 +158,16 @@ function createThinking() {
       seen=true;
       const box=start?row:direct(row,'span[data-activity-text-slot]');
       const viewport=direct(box,'span:not([inert],[aria-hidden=true],[data-activity-outgoing])');
-      const label=direct(viewport,start?'span.truncate':'span');
+      let label=direct(viewport,start?'span.truncate':'span');
+      // Codex 26.1215 wraps the label and optional chevron in a caption.
+      // Tool lines share the title wrapper but lack the thinking row marker.
+      if (!start && viewport?.hasAttribute('data-activity-title') && label?.firstChild?.nodeType===1) {
+        const [text,chevron]=label.childNodes;
+        if (!row.matches('.select-none') || viewport.childNodes.length!==1 ||
+            label.childNodes.length>2 || !text.matches('span') ||
+            chevron && !chevron.matches?.('span[aria-hidden=true]')) continue;
+        label=text;
+      }
       if (!shown(label) || label.firstChild?.nodeType!==3) continue;
       const text=label.firstChild.data;
       if (text!=='正在思考' && text!=='Thinking') continue;
@@ -271,7 +280,7 @@ function createThinking() {
         attributeFilter:['role','inert','aria-hidden','hidden','disabled','aria-label','data-turn-finishing','class','style',
           'data-turn-key','data-turn-section','data-turn-disclosure-button','data-message-id','data-activity-outgoing','data-request-input-dismiss',
           'data-closing','data-codex-approval-surface','data-user-input-auto-resolution',
-          'data-activity-text-slot','data-response-starting','data-shimmer-visibility-root','data-live-response-surface']});
+          'data-activity-text-slot','data-activity-title','data-response-starting','data-shimmer-visibility-root','data-live-response-surface']});
       document.addEventListener('visibilitychange',refresh);
       window.addEventListener('resize',resizeThinking);
       refresh();

@@ -20,7 +20,7 @@ function setup() {
   owner.append(composer);
   add(owner,'button',{'aria-label':'停止',type:'button'}).textContent='停止';
   let leaf,glow,base,copy,text,height,retired;
-  function row(kind='activity',title='正在思考') {
+  function row(kind='activity',title='正在思考',caption=false) {
     retired=leaf;
     turn.replaceChildren();
     const parent=kind==='message'?add(turn,'div',{'data-message-id':'text'}):
@@ -37,7 +37,8 @@ function setup() {
       add(status,'span',{'data-activity-icon-slot':''});
       line=add(status,'span',{'data-activity-text-slot':''});
     }
-    leaf=add(add(line,'span'),'span',{class:'truncate'});
+    const viewport=add(line,'span',caption?{'data-activity-title':''}:{});
+    leaf=add(caption?add(viewport,'span'):viewport,'span',caption?{}:{class:'truncate'});
     leaf.style.cssText='position:relative;display:inline-block;vertical-align:top;font:500 14px/22px system-ui;white-space:nowrap';
     leaf.append(base=document.createTextNode(title));
     const mask=add(leaf,'span',{'aria-hidden':'true'});
@@ -100,7 +101,7 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     }
     assert.fail(label+' '+JSON.stringify(r));
   }
-  const row=async(kind,title)=>assert(await page('ptThinking.row('+JSON.stringify(kind)+','+JSON.stringify(title)+')'));
+  const row=async(...args)=>assert(await page('ptThinking.row(...'+JSON.stringify(args)+')'));
   const change=async title=>assert(await page('ptThinking.change('+JSON.stringify(title)+')'));
   try {
     await conn.send('Emulation.setDeviceMetricsOverride',{width:1080,height:850,deviceScaleFactor:1,mobile:false});
@@ -152,6 +153,39 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await row('approval','Thinking');
     await expect('approval is never touched');
     ok('Thinking follows native text, disclosure and opening rows without touching messages, timers or approvals');
+    await row('activity','正在思考',true);
+    await expect('wrapped native activity','en');
+    await change('Running a command');
+    await expect('wrapped tool activity');
+    await change('Thinking');
+    await expect('wrapped activity resumes','en');
+    const status='document.querySelector("[data-live-response-surface] [data-shimmer-visibility-root]")';
+    await page(status+'.classList.remove("select-none")');
+    await expect('a tool caption cannot opt in by title alone');
+    await page(status+'.classList.add("select-none")');
+    await expect('native thinking row restored','en');
+    const title='document.querySelector("[data-activity-text-slot] > span")';
+    await page(title+'.removeAttribute("data-activity-title")');
+    await expect('an unmarked wrapper is not a native title');
+    await page(title+'.setAttribute("data-activity-title","")');
+    await expect('native marker restored','en');
+    await row('disclosure','Thinking',true);
+    const caption=title+'.firstElementChild';
+    await page(caption+'.insertAdjacentHTML("beforeend",\'<span aria-hidden="true"><svg></svg></span>\')');
+    await expect('wrapped disclosure with a swept chevron','en');
+    await page(caption+'.lastElementChild.removeAttribute("aria-hidden")');
+    await expect('ambiguous caption');
+    await page(caption+'.lastElementChild.remove()');
+    await expect('unambiguous disclosure','en');
+    await page(caption+'.firstElementChild.lastElementChild.remove()');
+    const plain=await page('ptThinking.read()');
+    assert.match(plain.word,/^[A-Za-z]/);
+    assert.equal(plain.count,1);
+    assert.equal(plain.highlight,null);
+    assert(plain.intact && plain.clean && plain.sameHeight);
+    await row('approval','Thinking',true);
+    await expect('wrapped approval');
+    ok('Thinking supports native captions with or without a sweep and skips tools, approvals and ambiguous labels');
     await row('activity','Thinking');
     const unchanged=await expect('idle re-renders','en');
     await page('(()=>{for(let i=0;i<30;i++)window.dispatchEvent(new Event("resize"))})()');

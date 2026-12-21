@@ -1345,6 +1345,7 @@ try {
   if (['light','settings','full'].includes(group)) {
     begin('agent-summary');
     await checkAgentSummary(w);
+    await checkSplitAgentSummary(w);
     begin('thinking');
     await checkThinking({widget:w,conn,page,click:clickControl,ok,panel,A,full:group==='full'});
   }
@@ -1761,6 +1762,91 @@ async function checkAgentSummary(widget) {
     await widget.remove();
     await reset();
     widget.config=original;
+  }
+}
+// The active thread and the summary can live in parallel active pages.
+// A display:contents page has no rectangle of its own, unlike its visible panel.
+async function checkSplitAgentSummary(widget) {
+  const right='document.getElementById("summary-page")';
+  const rail='document.getElementById("sample-agents")';
+  const surface='document.querySelector("main[data-app-shell-main-surface]")';
+  const pane=surface+'.querySelector("[data-app-shell-main-pane]")';
+  const assertOff=async reason=>{
+    assert.equal((await widget.pulse()).liveTicket,0,reason);
+    assert.equal(await page('!!'+liveHost),false,reason);
+  };
+  const show=async p=>{
+    assert(p.liveTicket>0 && p.id===A);
+    const startedAt=Date.now()-60000;
+    assert(await widget.update(A,{liveTicket:p.liveTicket,liveRows:[
+      {slot:1,name:'alpha',state:'started',startedAt},
+      {slot:2,name:'beta',state:'completed',startedAt,endedAt:startedAt+17000}
+    ]},undefined,p.epoch));
+    assert.equal(await page(liveRoot+'.querySelectorAll("time[datetime]").length'),2);
+    assert.match(await liveText(),/00:17/);
+  };
+  try {
+    await page('('+addAgentSummary+')()');
+    await page(`(()=>{
+      const main=document.querySelector('main'), aside=${rail};
+      main.setAttribute('data-app-shell-main-surface','default');
+      const pane=document.createElement('div');
+      pane.setAttribute('data-app-shell-main-pane','true');
+      const thread=document.createElement('div'), summary=document.createElement('div');
+      thread.dataset.appShellActivePage=summary.dataset.appShellActivePage='true';
+      summary.id='summary-page';
+      summary.style.display='contents';
+      aside.setAttribute('data-app-shell-focus-area','right-panel');
+      thread.append(...main.childNodes);
+      pane.append(thread);
+      summary.append(aside);
+      main.append(pane,summary);
+    })()`);
+    await widget.mount();
+    const first=await widget.pulse();
+    await show(first);
+    await page(right+'.dataset.appShellActivePage="false"');
+    await assertOff('inactive summary');
+    await page(right+'.dataset.appShellActivePage="true"');
+    for (const [key,value] of [['workSideChat',''],['tabId','side-chat:other'],['tabId','sidechat-1'],
+      ['appShellTabPanelController','right'],['chatgptComposer',''],['dotComposer','']]) {
+      await page(right+'.dataset.'+key+'='+JSON.stringify(value));
+      await assertOff('unrelated surface '+key+' '+value);
+      await page('delete '+right+'.dataset.'+key);
+    }
+    await page(pane+'.append('+right+')');
+    await assertOff('another page inside the main pane');
+    await page(`(()=>{
+      const other=document.createElement('main');
+      other.id='other-surface';
+      other.setAttribute('data-app-shell-main-surface','default');
+      document.body.append(other);
+      other.append(${right});
+    })()`);
+    await assertOff('another surface');
+    await page(surface+'.append('+right+');'+rail+'.setAttribute("data-app-shell-focus-area","main")');
+    await assertOff('unrecognized sibling');
+    await page(rail+'.setAttribute("data-app-shell-focus-area","right-panel");'+rail+'.after('+rail+'.cloneNode(true))');
+    await assertOff('two summaries');
+    await page(right+'.lastElementChild.remove()');
+    const again=await widget.pulse();
+    assert(again.liveTicket>first.liveTicket);
+    await show(again);
+    await page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+B+'")');
+    const changed=await widget.pulse();
+    assert.equal(changed.id,B);
+    assert.equal(await page('!!'+liveHost),false);
+    assert.equal(await widget.update(A,{liveTicket:again.liveTicket,liveRows:[]},undefined,again.epoch),false);
+    ok('split summary binds only to its active main surface and clears on thread changes');
+  } finally {
+    await widget.remove();
+    await page(`(()=>{
+      const main=${surface}, thread=${pane}.firstElementChild;
+      ${pin}.setAttribute('data-above-composer-conversation-id','local:${A}');
+      main.replaceChildren(...thread.childNodes);
+      main.removeAttribute('data-app-shell-main-surface');
+      document.getElementById('other-surface')?.remove();
+    })()`);
   }
 }
 // Exercise the shipping controller in a copy under the disposable profile, with

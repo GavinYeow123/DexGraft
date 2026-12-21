@@ -61,12 +61,26 @@ function createAgentStatus(onLost) {
     const src=icon(img);
     return pairs.find(pair=>pair.includes(src))?.indexOf(src);
   }
+  function ownsSummary(panel) {
+    if (panel.closest(excludedSurface+',[data-chatgpt-composer]')) return false;
+    const page=panel.closest('[data-app-shell-active-page]');
+    const surface=panel.closest('main[data-app-shell-main-surface]');
+    if (surface && surface!==editorNode.closest('main[data-app-shell-main-surface]')) return false;
+    if (!page || page.contains(editorNode)) return true;
+    // Codex 26.1215 puts the summary in its own active page beside the main
+    // pane. Require both branches of the same surface, not just two active flags.
+    const pane=editorNode.closest('[data-app-shell-main-pane]');
+    const thread=editorNode.closest('[data-app-shell-active-page]');
+    const aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
+    return !!surface && !!pane && !!aside && page.dataset.appShellActivePage==='true' &&
+      thread?.dataset.appShellActivePage==='true' && surface.contains(pane) && pane.contains(thread) &&
+      surface.contains(page) && page.contains(aside) && !pane.contains(page);
+  }
   function target() {
     if (document.hidden || !id || kind!=='composer' || !editorNode?.isConnected) return;
     let found;
     for (const panel of document.querySelectorAll('[data-summary-panel-variant]')) {
-      const page=panel.closest('[data-app-shell-active-page]');
-      if (!shown(panel) || page && !page.contains(editorNode)) continue;
+      if (!shown(panel) || !ownsSummary(panel)) continue;
       const bounds=panel.getBoundingClientRect();
       if (bounds.width<120 || bounds.height<=0 || bounds.left>=innerWidth || bounds.right<=0 ||
           bounds.top>=innerHeight || bounds.bottom<=0) continue;

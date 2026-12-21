@@ -103,9 +103,10 @@ function nativePane(anchor) {
 }
 // Codex and ChatGPT share the footer. Side chats also reuse the native
 // Codex composer, including its thread placement and conversation pin.
-const excludedPane='aside,nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
+const excludedSurface='nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
 	'[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
 	'[data-dot-composer],[data-tab-id^="sidechat"],[data-tab-id^="side-chat:"],[data-app-shell-tab-panel-controller="right"]';
+const excludedPane='aside,'+excludedSurface;
 const excludedConversation=excludedPane+',[data-chatgpt-composer]';
 const conversationScope=editor=>editor.closest('[data-request-input-activity-root]') ||
 	editor.closest('[data-app-shell-active-page],[data-app-shell-main-pane],main,[role="main"]') || document.body;
