@@ -883,7 +883,7 @@ test('first-run currency follows the system locale, skips FX for USD and never r
 
 test('0.9.1 currency and public updates are independent of legacy slots and remain strict',async t=>{
   const {dir,file,pricing}=await fixture(t);
-  assert.equal(VERSION,'0.20.0');
+  assert.equal(VERSION,'0.20.1');
   assert.deepEqual(choices.currency,['CNY','USD']);
   assert(choices.currency.includes(defaults.currency));
   assert.equal(defaults.priceUpdates,true);

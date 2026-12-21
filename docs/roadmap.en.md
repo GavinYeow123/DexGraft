@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.5.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.5.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.1) is the stable Windows x64 release** with Setup and portable editions. Users of v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,14 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.5.1 · Request history and Codex 26.1215 compatibility
+
+[Release notes](release-v1.5.1.md#english) · [Request history and local data](../PRIVACY.md#privacy-and-local-data)
+
+- Filter up to 200 recent completed responses with usage records by model in **Settings → Request history**. Check tokens and any returned model or backend fingerprint. Reroute notices identify a turn in the current session.
+- Restored subagent groups and elapsed time in the right summary and playful phrases during ongoing thinking. Tool progress, timers and approval prompts retain their original text.
+- Upgrades from v1.5.0 require a full package. Product 1.5.1 uses adapter 0.20.1 and native build 0.15.0.20. Rolling back to v1.5.0 can keep v1.5 preferences.
 
 ## v1.5.0 · Project usage, budget alerts and chat presets
 

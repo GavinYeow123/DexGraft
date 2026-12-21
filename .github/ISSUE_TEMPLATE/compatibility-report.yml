@@ -11,7 +11,7 @@ body:
   attributes:
     label: DexGraft version / DexGraft 版本
     description: Enter the product version shown in About & updates or in the download filename. 填写「关于与更新」或发行包文件名中的产品版本号。
-    placeholder: v1.5.0
+    placeholder: v1.5.1
   validations:
     required: true
 - type: input

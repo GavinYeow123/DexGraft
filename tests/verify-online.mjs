@@ -25,7 +25,7 @@ const tag='v'+PRODUCT_VERSION;
 const prefix='DexGraft-'+PRODUCT_VERSION;
 const old='0.0.1';
 
-// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0 and 1.4.1 ZIPs in that order.
+// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.4.1 and 1.5.0 ZIPs in that order.
 // A dash requests a synthetic predecessor for just the omitted ZIP.
 const history=JSON.parse(await readFile(new URL('../scripts/review-history.json',import.meta.url),'utf8'));
 const predecessors=history.filter(row=>row.online).map(row=>({
@@ -40,7 +40,8 @@ assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
  ['1.3.0','0.15.0.15','0.18.0'],
  ['1.3.1','0.15.0.16','0.18.1'],
  ['1.4.0','0.15.0.17','0.19.0'],
- ['1.4.1','0.15.0.18','0.19.1']
+ ['1.4.1','0.15.0.18','0.19.1'],
+ ['1.5.0','0.15.0.19','0.20.0']
 ]);
 async function checkUpgrade(form,release,assets,prior,zip){
  const home=join(dir,prior.version+'-'+form),runtime=join(home,'.runtime');
@@ -149,8 +150,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(status.channel,preferred);
  assert.equal(status.notify,false,'restored version must not schedule its own replacement again');
  assert.equal(status.ignored===PRODUCT_VERSION||status.held===PRODUCT_VERSION,true);
- if(prior.version==='1.4.1'){
-   assert.equal(status.held,PRODUCT_VERSION,'v1.4.1 reads the rollback hold from current.json');
+ if(prior.version==='1.4.1'||prior.version==='1.5.0'){
+   assert.equal(status.held,PRODUCT_VERSION,'v'+prior.version+' reads the rollback hold from current.json');
    assert.equal(status.ignored,'','a rollback hold must leave the ignore preference unchanged');
  }
  assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
