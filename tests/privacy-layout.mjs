@@ -311,6 +311,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.dg-p-apply');
     const req=(await w.pulse()).privacy;
     assert.deepEqual(req.value,{language:'en',content:false,pricing:false,history:false,retention:'memory'});
+    await click('.hub-requests');
+    assert(!(await w.pulse()).requests);
+    assert(await visible('.hub-settings[aria-pressed=true]'));
     const local=await savePrivacy(runtime,{...req.value,reviewed:true},initial);
     assert.deepEqual(await initializePrivacy(runtime,'zh-CN'),local);
     assert.equal(await w.privacyReport(local,w.generation+1,req.ticket,'saved'),false);
@@ -437,23 +440,39 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话|Summarizing (the )?current session/i);
     assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-grain button")].map(el=>el.textContent)'),['Day','Week','Month']);
     await english('English session details');
-    await click('.hub-settings');
     const clientLocale=await page('document.documentElement.lang');
     await page('document.documentElement.lang="en"');
-    for(const key of ['common','display','alerts','chats','requests','thinking','config','updates','privacy']){
+    assert.equal(await page(q('.hub-home + .hub-requests')+'.textContent'),'Request history');
+    await click('.hub-requests');
+    {
+      const {epoch,generation,requests}=await w.pulse();
+      assert.equal(requests.scope,'thread');
+      assert(await page(q('.rq-device')+'.disabled'));
+      assert(await w.requestReport(generation,epoch,requests.ticket,{rows:[
+        {at,configured:'demo',model:'demo',input:44,cached:20,output:10,total:54}]}));
+      await click('.rq-row');
+      assert.doesNotMatch(await page(q('.rq-detail')+'.innerText'),/Not reported|fingerprint|Returned model|Reroute|API estimate|Effort for turn/i);
+      assert(!await visible('.rq-evidence') && !await visible('.rq-model'));
+      assert.equal(await page(panel+'.querySelectorAll(".rq-cost").length'),0);
+      assert(!await visible('.rq-route-flag'));
+      assert(!(await w.pulse()).requests);
+      await english('English request history without optional evidence');
+      await click('.rq-refresh');
+      const fresh=(await w.pulse()).requests;
+      assert(await w.requestReport(generation,epoch,fresh.ticket,{rows:[
+        {at,model:'demo',input:44,output:10,total:54,fingerprint:'fp_1234abcd'}]}));
+      await click('.rq-row');
+      assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
+      assert.equal(await page(panel+'.querySelectorAll(".rq-cache,.rq-cost").length'),0);
+      assert(await visible('.rq-evidence'));
+      await english('English request history with a reported fingerprint');
+    }
+    await click('.hub-settings');
+    assert(!(await w.pulse()).requests);
+    for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
         'When off, pauses data access. Preferences and the sidebar entry are kept.']);
-      if(key==='requests'){
-        const {epoch,generation,requests}=await w.pulse();
-        assert.equal(requests.scope,'thread');
-        assert(await page(q('.rq-device')+'.disabled'));
-        assert(await w.requestReport(generation,epoch,requests.ticket,{rows:[
-          {at,configured:'demo',model:'demo',input:44,cached:20,output:10,total:54}]}));
-        await click('.rq-row');
-        assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
-        assert(!await visible('.rq-route-flag'));
-      }
       if(key==='updates'){
         const r=(await w.pulse()).release;
         assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
@@ -643,13 +662,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           return buttons.map(b=>[b.offsetLeft,b.offsetTop,b.scrollWidth<=b.clientWidth+1]);
         } finally {box.dataset.hub=hub;}
       })()`);
-      assert.equal(rows.length,9);
+      assert.equal(rows.length,8);
       assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
       assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('nine narrow English tabs fit three columns in the hub and pane');
+    ok('eight narrow English settings categories fit three columns in the hub and pane');
     await shot('en-narrow');
     await change('.dg-language','Home',36);
     await checkBar('.dg-p-actions');

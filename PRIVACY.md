@@ -29,7 +29,7 @@
 
 **请求记录**　开启统计、「Token 与缓存」和「用量概览与明细」后，当前会话在内存中保留日志提供的返回模型和后端配置指纹。组件在绑定本地主对话期间筛选桌面的 `model/rerouted` 通知，最多暂存 12 条，使用轮次标识、收取时间和模型名。切换会话、重新绑定、重载、关闭相关统计或清除缓存后丢弃。通知来自共享页面，不能认证后端身份。没有通知也不能排除改道。
 
-打开「设置 → 请求记录」或点击刷新，可查看最新 200 条带用量的已完成响应。选择「本机对话」需允许跨会话读取。没有当前对话时，点击分类会在有此权限时直接查看本机对话。该扫描使用下述日志目录，不读写概览缓存。记录页面不拦截网络请求，不保存提示词、回复或凭据，不单独联网获取价格。离开分类会清空列表。
+打开「概览」旁的「请求记录」页签（v1.5.1 入口在设置中）或点击刷新，可查看最新 200 条响应用量。选择「本机对话」需允许跨会话读取。没有当前对话时，打开页签会在有此权限时直接查看本机对话。该扫描使用下述日志目录，不读写概览缓存。记录页面不拦截网络请求，不保存提示词、回复或凭据，不单独联网获取价格。离开页签会清空列表。
 
 会话根目录取自 `CODEX_HOME`，未设置时使用当前用户的 `%USERPROFILE%\.codex`。以下功能读取本地 Codex 已有的 JSONL 日志。统计代码以只读方式打开这些日志。
 
@@ -142,7 +142,7 @@ The adapter checks the privacy file while running and pauses affected reads if i
 
 **Request history** requires statistics, token and cache usage, and local usage details. The current session can retain a returned model and backend configuration fingerprint from the log in memory. While attached to a local main chat, the widget filters desktop `model/rerouted` notifications and keeps up to 12 notices with turn identifiers, receipt times and model names. Switching sessions, rebinding, reloading, disabling the required statistics or clearing the cache discards the notices. Shared-page notifications cannot authenticate a backend, and missing notifications cannot rule out rerouting.
 
-Opening **Settings → Request history** or refreshing shows up to 200 recent completed responses with usage records. Device scope requires cross-session access and is selected on opening when permitted and no session is bound. This scan uses the log directories below and bypasses the overview cache. The view does not intercept traffic, store prompts, replies or credentials, or fetch prices from the network. Leaving the category clears the list.
+Opening **Request history** next to **Overview** (under **Settings** in v1.5.1) or refreshing shows up to 200 recent response usage records. Device scope requires cross-session access and is selected on opening when permitted and no session is bound. This scan uses the log directories below and bypasses the overview cache. The view does not intercept traffic, store prompts, replies or credentials, or fetch prices from the network. Leaving the tab clears the list.
 
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 

@@ -89,8 +89,49 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await page(q('.pt-ctx-ratio')+'.title'),/42,000.*100,000.*\+800/);
   await click.settings();
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
-    ['功能','显示','提醒','对话','请求记录','趣味思考','维护','隐私与数据','关于与更新']);
+    ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
   {
+    const count=s=>page(root+'.querySelectorAll("'+s+'").length');
+    const options=()=>page('[...'+q('.rq-evidence')+'.options].map(o=>o.value)');
+    const fields=()=>page('[...'+root+'.querySelectorAll(".rq-detail dt")].map(o=>o.textContent)');
+    assert.equal(await count('[data-module=requests]'),0);
+    assert.equal(await text('.hub-tabs .hub-home + .hub-requests'),'请求记录');
+    await page(q('.hub-requests')+'.click()');
+    assert(!(await status()).requests,'programmatic selection does not read requests');
+    assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
+    await click('.hub-requests');
+    const first=await status();
+    assert.equal(first.requests?.scope,'thread');
+    assert.deepEqual(first.requests.turns,[]);
+    assert(!first.overview && !first.statsQuery);
+    assert.equal(await page(q('.panel')+'.dataset.hub'),'requests');
+    assert(await visible('.hub-requests[aria-pressed=true]'));
+    assert(!await visible('.prefs'));
+    const at=new Date().toISOString();
+    const plain=Array.from({length:161},(_,i)=>({at:new Date(Date.parse(at)-i*62000).toISOString(),
+      model:'demo-pro',configured:'demo-pro',effort:'high',input:15000-i,cached:12000-i,output:150+i,
+      total:15150,reasoning:0,usd:0}));
+    const ordinary=plain.map((r,i)=>({...r,effort:'ultra',input:220000-180*i,cached:218900-183*i,
+      output:1400+6*i,total:221400-174*i,reasoning:100+i,usd:.15-i*.0005}));
+    assert(await widget.requestReport(first.generation,first.epoch,first.requests.ticket,
+      {at,rows:ordinary,total:ordinary.length,pricing:{fx:7}}));
+    assert.equal(await count('.rq-row'),12);
+    assert.match(await text('.rq-count'),/161 \/ 161/);
+    assert.deepEqual(await options(),[]);
+    assert(!await visible('.rq-evidence') && !await visible('.rq-model'));
+    await click('.rq-row');
+    assert.doesNotMatch(await text('.dg-requests'),/指纹|返回模型|改道|未提供|system_fingerprint/);
+    assert(await fits());
+    await page(q('.panel')+'.scrollTop=0');
+    await snap('requests-current-clean');
+    assert(!(await status()).requests);
+    await push(main);
+    assert(!(await status()).requests,'a normal heartbeat does not re-read history');
+    assert(await visible('.rq-detail'),'an active detail stays open during updates');
+    await click('.hub-settings');
+    assert(await visible('[data-module=common][aria-pressed=true]'));
+    assert.equal(await count('.rq-row'),0);
+    assert(!(await status()).requests);
     // Reproduce the desktop's main-world dispatch with the actual isolated
     // widget listening. An unrelated thread or a different host cannot match.
     const notice=(threadId,hostId='local',toModel='demo-fast')=>page(
@@ -103,13 +144,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await notice(ids[0],'local','abcdefab-abcd-1234-abcd-abcdefabcfab');
     await notice(ids[0]);
     await notice(ids[0]);
-    await page(q('[data-module=requests]')+'.click()');
-    assert(!(await status()).requests,'programmatic selection does not read requests');
-    await module('requests');
+    await click('.hub-requests');
     const {generation,epoch,requests}=await status();
     assert.equal(requests?.scope,'thread');
+    assert(requests.ticket>first.requests.ticket);
     assert.deepEqual(requests.turns,['turn-demo']);
-    const at=new Date().toISOString();
     const rows=Array.from({length:14},(_,i)=>({at:new Date(Date.parse(at)-i*78000).toISOString(),
       configured:'demo-pro',model:i===2?'demo-mini':'demo-pro',effort:'high',
       server:i===0?'demo-pro-2026-12-01':null,fingerprint:i===0?'fp_1234abcd':null,
@@ -121,7 +160,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert(await send());
     assert(!(await status()).requests);
     assert(!await send());
-    const count=s=>page(root+'.querySelectorAll("'+s+'").length');
+    assert.deepEqual(await options(),['','route','server','configured','fingerprint']);
     assert.equal(await count('.rq-row'),12);
     assert.equal(await count('.rq-route-flag'),1);
     assert.equal(await count('.rq-server-flag'),1);
@@ -132,6 +171,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await click('.rq-row');
     assert.match(await text('.rq-detail'),/fp_1234abcd/);
     assert.doesNotMatch(await text('.rq-detail'),/demo-fast/);
+    assert(!(await fields()).includes('同轮改道通知'));
+    assert.match(await text('.rq-detail'),/system_fingerprint/);
     assert(await fits());
     await page(q('.panel')+'.scrollTop=0');
     await snap('request-history');
@@ -141,15 +182,68 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await page(q('.rq-evidence')+'.focus()');
     await key('End',35);
     assert.equal(await count('.rq-row'),1);
+    await page(q('.rq-model')+'.focus()');
+    await key('ArrowDown',40);
+    assert.deepEqual(await options(),['','configured']);
+    assert.equal(await page(q('.rq-evidence')+'.value'),'');
+    assert.equal(await count('.rq-row'),1);
+    await click('.rq-row');
+    assert.doesNotMatch(await text('.rq-detail'),/指纹|返回模型|改道通知|未提供/);
+    await page(q('.rq-model')+'.focus()');
+    await key('Home',36);
+    await page(q('.rq-evidence')+'.focus()');
+    await key('End',35);
+    const refreshRows=async rows=>{
+      await click('.rq-refresh');
+      const pulse=await status();
+      assert(await widget.requestReport(generation,epoch,pulse.requests.ticket,{...report,rows,total:rows.length}));
+    };
+    await refreshRows(plain);
+    assert.deepEqual(await options(),[]);
+    assert(!await visible('.rq-evidence') && !await visible('.rq-model'));
+    assert.equal(await count('.rq-row'),12);
+    await click('.rq-row');
+    assert.deepEqual(await fields(),['本轮配置模型','本轮推理档位','请求模型','输入','缓存读取','输出','其中推理','Token 合计','API 估算']);
+    assert.doesNotMatch(await text('.rq-detail'),/未提供|指纹|返回模型|改道|system_fingerprint/);
+    assert.match(await text('.rq-detail'),/其中推理0/);
+    assert.match(await text('.rq-detail'),/API 估算[¥$]0\.00/);
+    await refreshRows([...plain,{...plain[0],server:'demo-pro',fingerprint:'fp_1234abcd'}]);
+    assert.deepEqual(await options(),['','fingerprint'],'include later pages, exclude identical names');
+    await page(q('.rq-evidence')+'.focus()');
+    await key('End',35);
+    assert.equal(await count('.rq-row'),1);
+    await click('.rq-row');
+    assert((await fields()).includes('返回模型'));
+    assert((await fields()).includes('后端指纹'));
+    await refreshRows([{at,input:3,output:5,total:8}]);
+    assert.equal(await count('.rq-head span'),3);
+    await click('.rq-row');
+    assert.deepEqual(await fields(),['输入','输出','Token 合计']);
+    assert(await fits());
+    await refreshRows([]);
+    assert(!await visible('.rq-evidence') && !await visible('.rq-model'));
+    assert.equal(await count('.rq-row'),0);
+    assert.equal(await count('.rq-detail'),0);
     await click('.rq-device');
     const device=(await status()).requests;
     assert.equal(device.scope,'device');
     assert.deepEqual(device.turns,[]);
-    await module('common');
-    assert(!await widget.requestReport(generation,epoch,device.ticket,report));
+    assert(await widget.requestReport(generation,epoch,device.ticket,{...report,rows:plain,total:plain.length}));
+    await click('.rq-row');
+    assert.doesNotMatch(await text('.dg-requests'),/指纹|返回模型|改道|未提供|system_fingerprint/);
+    assert(await fits());
+    await page(q('.panel')+'.scrollTop=0');
+    await snap('requests-available-only');
+    await click('.rq-refresh');
+    const stale=(await status()).requests;
+    await click('.hub-settings');
+    assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
+    assert(await visible('[data-module=common][aria-pressed=true]'));
+    assert(!await widget.requestReport(generation,epoch,stale.ticket,report));
     assert.equal(await count('.rq-row'),0);
     assert.doesNotMatch(await text('.dg-requests'),/demo-pro|fp_1234abcd|demo-fast/);
     ok('request history, isolated desktop rerouting notifications, evidence, pagination and stale replies');
+    ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');
   }
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
   assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),36);
@@ -231,7 +325,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('nine settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');

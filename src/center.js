@@ -181,7 +181,8 @@ function createCenter() {
   element(brand,'strong',null,'DexGraft');
   const tabs=element(inner,'div','hub-tabs');
   navigateButtons(tabs,tr('DexGraft 页面'));
-  const names={home:tr('概览'),stats:tr('当前会话'),quota:tr('账号额度'),settings:tr('设置')};
+  const names={home:tr('概览'),...(design.requests?{requests:tr('请求记录')}:{}),
+    stats:tr('当前会话'),quota:tr('账号额度'),settings:tr('设置')};
   const pages=new Map();
   for (const [key,name] of Object.entries(names))
     pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
@@ -271,6 +272,8 @@ function createCenter() {
   }
   function switchTo(next,focusTab=false) {
     if(!policy.reviewed) next='settings';
+    // A pending privacy change can reset the reader and its scope.
+    if(next==='requests' && design.privacy?.request()) return;
     if (page===next) {panel.scrollTop=0;return;}
     if (page==='home') {
       indexTicket=0;
@@ -284,6 +287,7 @@ function createCenter() {
     page=next;
     view=next==='stats'||next==='quota'?next:'overview';
     showPanel(true,next==='settings',true);
+    if(next==='requests' && page===next) design.requests.open();
     panel.scrollTop=next==='home'?homeScroll:0;
     (focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus({preventScroll:true});
   }
@@ -358,6 +362,9 @@ function createCenter() {
       if (statsTab.lastChild?.nodeType===3) statsTab.lastChild.textContent=label;
     }
     if(!page) return;
+    const showRequests=active() && prefs.localStats && prefs.usage && !options.blocked;
+    if (design.requests) pages.get('requests').hidden=!showRequests;
+    if (page==='requests' && !showRequests) return switchTo('settings');
     if (page==='stats' && (!active() || !prefs.localStats && !prefs.modelCache) ||
         page==='quota' && (!active()||!prefs.quota)) return switchTo('home');
     const enabled=active() && kind==='composer';

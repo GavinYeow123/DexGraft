@@ -1931,8 +1931,9 @@ async function checkLoop(widget,snap) {
     await page("window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:window,data:"+
       JSON.stringify({type:'mcp-notification',method:'model/rerouted',hostId:'local',
         params:{threadId:A,turnId:'one',fromModel:'demo-pro',toModel:'demo-fast'}})+"}))");
-    await clickControl.settings();
-    await clickControl('[data-module=requests]');
+    await clickControl.openHub();
+    await clickControl('.hub-requests');
+    assert.equal(await page(panel+'.querySelector(".panel").dataset.hub'),'requests');
     const requestCount=()=>page(panel+'.querySelectorAll(".rq-row").length');
     await until(async()=>await requestCount()===1);
     await clickControl('.rq-row');

@@ -298,7 +298,6 @@ const modules={
 	display:[tr('显示'),groupFields('display'),tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
 	alerts:[tr('提醒'),groupFields('alerts'),tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
-	...(options.requestHistory && typeof createRequestHistory==='function'?{requests:[tr('请求记录'),[],'']}:{}),
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
 	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
 };

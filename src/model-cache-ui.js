@@ -320,7 +320,7 @@ function createModelCache() {
   return {render,openCompare,points};
 }
 
-// A visible settings category owns a single bounded, in-memory snapshot.
+// The visible Request history tab owns a single bounded, in-memory snapshot.
 // Never infer a route from a name mismatch or a missing response field.
 function createRequestHistory(parent,refresh) {
   const box=element(parent,'div','dg-requests');
@@ -338,8 +338,7 @@ function createRequestHistory(parent,refresh) {
   const status=element(box,'div','rq-status');
   status.setAttribute('role','status');
   const routes=element(box,'div','rq-routes');
-  const note=element(box,'div','rq-note',tr('仅显示有用量记录的已完成响应。展开可查看模型来源与后端指纹。'));
-  element(note,'div',null,tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
+  const note=element(box,'div','rq-note',tr('仅显示有用量记录的响应。请求模型取自用量记录，无法据此确认服务端实际使用的模型。'));
   const filters=element(box,'div','rq-filters');
   const caption=element(filters,'span','rq-count');
   caption.setAttribute('aria-live','polite');
@@ -373,9 +372,20 @@ function createRequestHistory(parent,refresh) {
   }
   const models=picker('rq-model',tr('请求模型'),v=>{model=v;});
   const match=picker('rq-evidence',tr('按模型信息筛选'),v=>{evidence=v;});
-  element(match,'option',null,tr('全部记录')).value='';
-  for(const [key,label] of Object.entries(labels)) element(match,'option',null,label).value=key;
-  const routeOption=[...match.options].find(o=>o.value==='route');
+  const cost=r=>priceText(r.usd,state.report.pricing);
+
+  // Use all pages for the selected model. Filtering by evidence itself must
+  // not remove the user's other choices. Clear a stale filter on refresh.
+  function evidenceOptions(rows) {
+    const keys=Object.keys(checks).filter(key=>rows.some(checks[key]));
+    if(evidence && !keys.includes(evidence)) {evidence='';page=0;}
+    match.hidden=!keys.length;
+    match.replaceChildren();
+    if(!keys.length) return;
+    element(match,'option',null,tr('全部记录')).value='';
+    for(const key of keys) element(match,'option',null,labels[key]).value=key;
+    match.value=evidence;
+  }
 
   function move(step) {
     page+=step;
@@ -398,9 +408,10 @@ function createRequestHistory(parent,refresh) {
     row.after(detail);
     const grid=element(detail,'dl');
     function field(name,value) {
+      if(value==null || value==='' || value==='—') return;
       const pair=element(grid,'div');
       element(pair,'dt',null,name);
-      element(pair,'dd',null,value??tr('未提供'));
+      element(pair,'dd',null,value);
     }
     field(tr('本轮配置模型'),r.configured);
     field(tr('本轮推理档位'),r.effort);
@@ -413,26 +424,28 @@ function createRequestHistory(parent,refresh) {
     field(tr('输出'),fmt(r.output));
     field(tr('其中推理'),fmt(r.reasoning));
     field(tr('Token 合计'),fmt(r.total));
-    field(tr('API 估算'),priceText(r.usd,state.report.pricing));
-    element(detail,'div','rq-note',tr('配置取自轮次上下文，请求模型取自用量记录。返回模型和 system_fingerprint 仅在记录提供时显示。指纹反映后端配置，不能验证模型身份。'));
+    field(tr('API 估算'),cost(r));
+    if(r.fingerprint) element(detail,'div','rq-note',tr('system_fingerprint 反映后端配置，不能验证模型身份。'));
     if(r.route) element(detail,'div','rq-note',tr('本轮有 model/rerouted 通知。一轮可包含多个请求，无法确认具体哪条请求改道。'));
     else if(checks.server(r) || checks.configured(r))
       element(detail,'div','rq-note',tr('不同名称可能来自模型别名或版本快照，单凭名称无法确认改道。'));
   }
-  function record(r) {
+  function record(r,{identity,cache:showCache,cost:showCost}) {
     const b=button(table,'rq-row rq-grid','',row=>toggle(row,r));
     b.setAttribute('aria-expanded','false');
     const stamp=element(b,'span','rq-time',when(r.at));
     element(stamp,'small',null,when(r.at,date));
     stamp.title=new Date(r.at).toLocaleString(uiLocale);
-    const identity=element(b,'span','rq-identity');
-    const name=r.model||tr('模型未知');
-    element(identity,'strong',null,name).title=name;
-    if(r.server) element(identity,'small','rq-return','↳ '+r.server).title=r.server;
-    const flags=element(identity,'span','rq-flags');
-    if(r.agent) element(flags,'small',null,tr('子智能体'));
-    for(const [key,test] of Object.entries(checks))
-      if(test(r)) element(flags,'small','rq-'+key+'-flag',labels[key]);
+    if(identity) {
+      const info=element(b,'span','rq-identity');
+      const name=r.model||tr('模型未知');
+      element(info,'strong',null,name).title=name;
+      if(r.server) element(info,'small','rq-return','↳ '+r.server).title=r.server;
+      const flags=element(info,'span','rq-flags');
+      if(r.agent) element(flags,'small',null,tr('子智能体'));
+      for(const [key,test] of Object.entries(checks))
+        if(test(r)) element(flags,'small','rq-'+key+'-flag',labels[key]);
+    }
     function metric(cls,label,text) {
       const cell=element(b,'span',cls,text);
       cell.dataset.label=label;
@@ -440,7 +453,7 @@ function createRequestHistory(parent,refresh) {
       return cell;
     }
     metric('rq-input',tr('输入'),fmt(r.input));
-    const cache=metric('rq-cache',tr('缓存读取'),fmt(r.cached));
+    const cache=showCache && metric('rq-cache',tr('缓存读取'),fmt(r.cached));
     if(r.cached!=null && r.input>0) {
       const pct=(100*r.cached/r.input).toFixed(1)+'%';
       element(cache,'small',null,pct);
@@ -448,15 +461,16 @@ function createRequestHistory(parent,refresh) {
       cache.setAttribute('aria-label',tr('缓存读取')+' '+fmt(r.cached)+' · '+cache.title);
     }
     metric('rq-output',tr('输出'),fmt(r.output));
-    metric('rq-cost',tr('API 估算'),priceText(r.usd,state.report.pricing));
+    if(showCost) metric('rq-cost',tr('API 估算'),cost(r));
   }
   function list() {
     models.value=model;
-    match.value=evidence;
     opened=null;
     table.replaceChildren();
     const rows=state?.report?.rows||[];
-    const filtered=rows.filter(r=>(!model || r.model===model) && (!evidence || checks[evidence](r)));
+    const selected=model?rows.filter(r=>r.model===model):rows;
+    evidenceOptions(selected);
+    const filtered=evidence?selected.filter(checks[evidence]):selected;
     const pages=Math.ceil(filtered.length/size);
     page=Math.min(page,Math.max(0,pages-1));
     caption.textContent=tr`匹配 ${fmt(filtered.length)} / ${fmt(rows.length)} 条`;
@@ -468,16 +482,20 @@ function createRequestHistory(parent,refresh) {
       element(table,'div','pt-empty',tr('没有匹配的请求，请调整筛选条件。'));
       return;
     }
+    const columns={identity:filtered.some(r=>r.model || r.server || r.agent || r.route || r.fingerprint),
+      cache:filtered.some(r=>r.cached!=null),cost:filtered.some(r=>cost(r)!=='—')};
+    table.classList.toggle('rq-no-identity',!columns.identity);
+    table.style.setProperty('--rq-metrics',String(2+Number(columns.cache)+Number(columns.cost)));
     const header=element(table,'div','rq-head rq-grid');
-    for(const label of [tr('记录时间'),tr('请求模型'),tr('输入'),tr('缓存读取'),tr('输出'),tr('API 估算')])
+    for(const label of [tr('记录时间'),columns.identity && tr('请求模型'),tr('输入'),columns.cache && tr('缓存读取'),tr('输出'),columns.cost && tr('API 估算')].filter(Boolean))
       element(header,'span',null,label);
-    for(const r of filtered.slice(page*size,page*size+size)) record(r);
+    for(const r of filtered.slice(page*size,page*size+size)) record(r,columns);
   }
   function clear() {
     state=opened=null;
     page=0;
-    model=evidence=match.value='';
-    for(const node of [status,routes,caption,models,table,pageText]) node.replaceChildren();
+    model=evidence='';
+    for(const node of [status,routes,caption,models,match,table,pageText]) node.replaceChildren();
     filters.hidden=pager.hidden=note.hidden=true;
   }
   function render(nextState) {
@@ -494,7 +512,6 @@ function createRequestHistory(parent,refresh) {
     device.title=canDevice?'':tr('请在「隐私与数据」中允许跨会话读取。');
     thread.setAttribute('aria-pressed',String(!!allowed && scope==='thread'));
     device.setAttribute('aria-pressed',String(!!allowed && scope==='device'));
-    routeOption.disabled=scope!=='thread';
     reload.disabled=!allowed || busy;
     const loading=tr('正在读取请求记录…');
     const message=!enabled?tr('请在「功能」中开启「启用统计」「用量概览与明细」和「Token 与缓存」。'):
@@ -518,12 +535,15 @@ function createRequestHistory(parent,refresh) {
       for(const r of report.routes)
         element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
       element(routes,'div','rq-note',tr('通知按轮次记录，无法对应到单个请求。'));
+      element(routes,'div','rq-note',tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
     }
     note.hidden=!allowed;
     filters.hidden=!visible || !report.rows?.length;
     if(filters.hidden) {
       table.replaceChildren();
       models.replaceChildren();
+      match.replaceChildren();
+      model=evidence='';
       opened=null;
       page=0;
       caption.textContent=pageText.textContent='';
@@ -531,10 +551,13 @@ function createRequestHistory(parent,refresh) {
       return;
     }
     const choices=[...new Set(report.rows.map(r=>r.model).filter(Boolean))].sort();
-    if(!choices.includes(model)) model='';
+    models.hidden=!choices.length || choices.length===1 && report.rows.every(r=>r.model===choices[0]);
+    if(model && (models.hidden || !choices.includes(model))) {model='';page=0;}
     models.replaceChildren();
-    element(models,'option',null,tr('全部模型')).value='';
-    for(const name of choices) element(models,'option',null,name).value=name;
+    if(!models.hidden) {
+      element(models,'option',null,tr('全部模型')).value='';
+      for(const name of choices) element(models,'option',null,name).value=name;
+    }
     list();
   }
   return {render,clear};

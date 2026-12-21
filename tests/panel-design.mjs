@@ -8,7 +8,7 @@ const pages={
 };
 const settingsPages={
   common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',chats:'.dg-limit-context',
-  requests:'.rq-refresh',thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
+  thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
 };
 
 function panelState(root,button,section) {
@@ -89,6 +89,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await visible('.pt-reload'));
     await type('任务中心');
     assert.deepEqual(await modules(),[]);
+    await type('请求记录');
+    assert.deepEqual(await modules(),[]);
+    assert(!(await widget.pulse()).requests);
     await type('备用入口');
     assert(await visible('[name=position]'));
     assert.deepEqual(await groups(),[['高级','position']]);
@@ -441,6 +444,26 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await page('document.activeElement.matches("[data-pt-rail-entry]")'));
       ok('design '+label+' keyboard navigation, back button, scroll reset and Escape focus return');
       await click('.entry');
+      await click('.pt-ctx-settings');
+      await click('.hub-requests');
+      {
+        const {requests,epoch,generation}=await widget.pulse();
+        assert.equal(requests.scope,'thread');
+        assert.equal((await check('.hub-requests','.rq-refresh')).hub,'requests');
+        const at=new Date().toISOString();
+        const rows=[{at,model:'demo-high-capacity-extended-2026-12-15',configured:'demo-pro',
+          input:120000,cached:108000,output:5000,total:125000,fingerprint:'fp_1234567890abcdef',
+          server:'demo-pro-long-version-2026-12-19',usd:1.7}];
+        assert(await widget.requestReport(generation,epoch,requests.ticket,{at,rows,total:1}));
+        await click('.rq-row');
+        await check('.hub-requests','.rq-detail');
+        assert(!(await widget.pulse()).requests);
+        await click('.hub-return');
+        assert(await visible('.pt-ctx-pop'));
+        assert(!await visible('.dg-requests'));
+        assert(!(await widget.pulse()).requests);
+        assert.equal(await page(root+'.querySelectorAll(".rq-row").length'),0);
+      }
       await click.settings();
       await search();
       ok('design '+label+' settings search by category, no results, clear and retained selection');
@@ -455,17 +478,6 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         }
         await check(selector,field);
         assert(await visible('.pt-module-title'));
-        if(module==='requests'){
-          const {requests,epoch,generation}=await widget.pulse();
-          assert.equal(requests.scope,'thread');
-          const at=new Date().toISOString();
-          const rows=[{at,model:'demo-high-capacity-extended-2026-12-15',configured:'demo-pro',
-            input:120000,cached:108000,output:5000,total:125000,fingerprint:'fp_1234567890abcdef',
-            server:'demo-pro-long-version-2026-12-19',usd:1.7}];
-          assert(await widget.requestReport(generation,epoch,requests.ticket,{at,rows,total:1}));
-          await click('.rq-row');
-          await check(selector,'.rq-detail');
-        }
         if(module==='common') {
           assert.deepEqual(await groups(),[
             ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],

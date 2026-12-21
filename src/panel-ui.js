@@ -222,13 +222,12 @@ function createChatLimits(body) {
 // A desktop notification identifies a turn, never an individual response.
 // It comes through the shared page and is informational only. No page event
 // can choose a file, start a scan, change preferences or authorize access.
-function createRequestPanel(body) {
-  const holder=element(body,'section','dg-request-panel');
+function createRequestPanel() {
+  const holder=element(panel,'section','dg-request-panel');
   const view=createRequestHistory(holder,load);
-  const tab=categories.querySelector('[data-module=requests]');
   const enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage;
   const current=()=>kind==='composer' && !!id && host.isConnected;
-  const visible=()=>enabled() && !document.hidden && editing && category==='requests' &&
+  const visible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
     !panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
   const permitted=s=>s==='thread'?current():s==='device' && policy.history;
   let serial=0,pending,report,scope,events=[],observed=-1;
@@ -263,18 +262,12 @@ function createRequestPanel(body) {
     scope=report=pending=null;
     view.clear();
   }
-  function section() {
-    if (category!=='requests') {
-      if (!holder.hidden) reset();
-      return;
-    }
+  function open() {
     holder.hidden=false;
-    scope??=current() || !policy.history?'thread':'device';
+    scope=current() || !policy.history?'thread':'device';
     paint();
+    load(scope);
   }
-  tab.addEventListener('click',e=>{
-    if (e.isTrusted && tab.checkVisibility() && !pending) load(scope);
-  });
   const model=s=>typeof s==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(s) &&
     !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}|^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(s);
   function notice(event) {
@@ -305,7 +298,7 @@ function createRequestPanel(body) {
     events=[];
     reset();
   }
-  return {bind,request,deliver,section,reset,dispose};
+  return {bind,request,deliver,open,reset,dispose};
 }
 function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
@@ -314,7 +307,6 @@ function createPanelUI() {
     gear:'M9.6 3 10 2h4l.7 2.4 2 .9 2.3-1 2.4 3.6-1.7 2.1v3.8l1.7 2.3-2.4 3.5-2.3-.9-2 .9L14 22h-4l-.7-2.4-2-.9-2.3.9-2.4-3.5 1.7-2.3V10L2.6 7.9 5 4.3l2.3 1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
     config:'m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
     display:'M3 4h18v13H3zM12 17v3M8 20h8',
-    requests:'M3 12a9 9 0 1 0 2.5-6.2L3 8m0-5v5h5m4-1v5l3 2',
     alerts:'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0',
     thinking:'M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6',
     back:'M20 12H4m7-7-7 7 7 7', close:'M6 6l12 12M6 18 18 6',
@@ -470,7 +462,7 @@ function createPanelUI() {
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
   const limits=modules.chats?createChatLimits(body):null;
-  const requests=modules.requests?createRequestPanel(body):null;
+  const requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
   const updates=modules.updates?createReleaseUI(body):null;
   const empty=element(layout,'div','pt-no-results',tr('没有匹配的设置，请换个关键词。'));
   empty.setAttribute('role','status');
@@ -489,7 +481,6 @@ function createPanelUI() {
     badge.hidden=true;
     const terms=[name,
       key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
-      key==='requests'?tr('请求模型 返回模型 改道 路由 指纹')+' system_fingerprint model/rerouted':
       key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
       key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase();
     index.set(button,{terms,items,badge,topics});
@@ -538,7 +529,6 @@ function createPanelUI() {
       }
     }
     body.hidden=!best; empty.hidden=!!best;
-    if (!best) requests?.reset();
     if (best && query && category!==best) { category=best; discardImport(); syncControls(); }
     else if (best) syncControls();
     if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
@@ -601,9 +591,8 @@ function createPanelUI() {
   let previous='', sectionKey='';
   function section() {
     playful?.section();
-    preferenceStatus.hidden=['privacy','updates','chats','requests'].includes(category);
+    preferenceStatus.hidden=['privacy','updates','chats'].includes(category);
     limits?.section();
-    requests?.section();
     updates?.section();privacy?.section();
     const modeHint=body.querySelector('#pt-help-speedMode');
     if (modeHint && category==='display') {
