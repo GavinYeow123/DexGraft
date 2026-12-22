@@ -200,5 +200,17 @@
     "verifierSha256": "543826ffd8882deed3269cf09fe36da9a24bf4317e2c3036e28e5aee59cc3501",
     "online": true,
     "baseHash": "9de1095d2268cd303ad56cee56300db6d8ff16d68ed2c47fea4cd56443d65629"
+  },
+  {
+    "id": "online153",
+    "parameter": "Online153Zip",
+    "version": "v1.5.3",
+    "adapter": "0.20.3",
+    "native": "0.15.0.22",
+    "archiveSha256": "c922b9a49faeb1e63ac52670164ec41d42e11746c9e0fdcc47c7efad9aa56acf",
+    "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
+    "online": true,
+    "onlineOnly": true,
+    "baseHash": "4e7ae34053b464a370f58d2fadeadc64acaf32bc7a3fc6cc21dc1f2e27bf2e3f"
   }
 ]

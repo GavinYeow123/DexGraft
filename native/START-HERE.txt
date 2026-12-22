@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.5.3   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.5.4   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.22，适配器为 0.20.3。
+原生文件版本为 0.15.0.22，适配器为 0.20.4。
 为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
@@ -57,13 +57,14 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
 请保留旧目录，不要合并或覆盖。
 
-在「设置 → 关于与更新」检查产品版本。v1.5.2、v1.5.1、v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取 v1.5.3 完整包。
+v1.5.3 可在「关于与更新」使用签名增量包。概览会重新核验本机压缩日志。
+在「设置 → 关于与更新」检查产品版本。v1.5.2、v1.5.1、v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取 v1.5.4 完整包。
 手动在线更新时请选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
 自动检查默认开启，通常每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 安装版与便携版按兼容性获取适配器增量包或各自的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-装好 v1.5.3 后，侧栏出现「有更新」时，点击 DexGraft 直接进入更新页。「自动更新」会自动检查、
+装好 v1.5.4 后，侧栏出现「有更新」时，点击 DexGraft 直接进入更新页。「自动更新」会自动检查、
 下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
 开始切换前可点「取消本次安装」，保留下载包。取消或回退后暂停该版本的自动安装。
 后续同主版本的兼容更新会自动收起更新页并尝试生效。兼容的原生更新可在当前窗口切换后台，
@@ -88,7 +89,7 @@ Maintenance.exe 可检查状态、复制诊断、修复入口、切换安全模�
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到旧版须在 v1.5.3 安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0、v1.5.1 或 v1.5.2 便携 ZIP。
+回到旧版须在 v1.5.4 安装器中选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0、v1.5.1 或 v1.5.2 便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
@@ -117,7 +118,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.22 and the adapter version is 0.20.3.
+The native file version is 0.15.0.22 and the adapter version is 0.20.4.
 The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
@@ -195,7 +196,7 @@ empty, writable folder. Run Launcher.exe, import preferences and review privacy
 and update settings. Keep the old folder intact and separate.
 
 Open Settings → About & updates to check the product version. Users of v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0,
-public beta.3 and public beta.5 can download the full v1.5.3 package there.
+public beta.3 and public beta.5 can download the full v1.5.4 package there.
 For a manual update, choose Install on next launch. Finish your work, fully quit
 Codex and its tray process, then use the enhanced launcher.
 New installations default to Stable. Upgrades retain saved update preferences.
@@ -206,7 +207,8 @@ updates when compatible, or a full package for the corresponding edition.
 DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
-After installing v1.5.3, click DexGraft in the sidebar when the Update badge
+Version 1.5.3 can apply the signed adapter update. Overview rechecks compressed history locally.
+After installing v1.5.4, click DexGraft in the sidebar when the Update badge
 appears to open About & updates. Enable Update automatically to check,
 download and verify releases and install updates within the same major
 version. You can also choose downloads only.
@@ -248,7 +250,7 @@ and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, use v1.5.3 Setup and select the original portable ZIP for R1,
+To downgrade, use v1.5.4 Setup and select the original portable ZIP for R1,
 v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1, v1.5.0, v1.5.1 or v1.5.2. Restore English
 Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.

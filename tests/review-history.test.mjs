@@ -15,7 +15,20 @@ test('all original archive and verifier pins match the trusted release matrix',a
   const native=history.filter(row=>!row.onlineOnly);
   // New online-only pins are reviewed independently of the native matrix.
   const onlineOnly=history.filter(row=>row.onlineOnly);
-  assert.deepEqual(onlineOnly,[]);
+  assert.deepEqual(onlineOnly,[
+    {
+      "id": "online153",
+      "parameter": "Online153Zip",
+      "version": "v1.5.3",
+      "adapter": "0.20.3",
+      "native": "0.15.0.22",
+      "archiveSha256": "c922b9a49faeb1e63ac52670164ec41d42e11746c9e0fdcc47c7efad9aa56acf",
+      "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "4e7ae34053b464a370f58d2fadeadc64acaf32bc7a3fc6cc21dc1f2e27bf2e3f"
+    }
+  ]);
   const pins=native.map(r=>[r.id,r.version,r.adapter,r.native,r.archiveSha256,r.verifierSha256,r.baseHash]);
   // Check the existing trust anchors independently of adding later versions.
   assert.equal(createHash('sha256').update(JSON.stringify(pins.slice(0,10))).digest('hex'),

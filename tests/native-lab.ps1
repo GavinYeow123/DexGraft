@@ -519,7 +519,7 @@ static partial class App {
   string script=Path.Combine(Target,"versions",n==152?"0.20.2":n==151?"0.20.1":n==150?"0.20.0":n==141?"0.19.1":n==140?"0.19.0":n==131?"0.18.1":n==130?"0.18.0":n==120?"0.17.0":n==110?"0.16.0":"0.15.0","src","runner.mjs");
   // Development builds may share an adapter number with the last release.
   // Match the actual program bytes in that case, in addition to both tree pins.
-  string currentScript=Path.Combine(Target,@"versions\0.20.3\src\runner.mjs");
+  string currentScript=Path.Combine(Target,@"versions\0.20.4\src\runner.mjs");
   string currentHash=Hash(currentScript);
   if(n==110||n==120||n==130||n==131||n==140||n==141||n==150||n==151||n==152){
     string prefix="{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\",";
