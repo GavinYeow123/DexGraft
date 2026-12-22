@@ -12,7 +12,11 @@ const history=JSON.parse(await readFile(new URL('review-history.json',scripts),'
 test('all original archive and verifier pins match the trusted release matrix',async()=>{
   const laboratory=await readFile(new URL('native-lab.ps1',import.meta.url),'utf8');
   const review=await readFile(new URL('review.ps1',scripts),'utf8');
-  const pins=history.map(r=>[r.id,r.version,r.adapter,r.native,r.archiveSha256,r.verifierSha256,r.baseHash]);
+  const native=history.filter(row=>!row.onlineOnly);
+  // New online-only pins are reviewed independently of the native matrix.
+  const onlineOnly=history.filter(row=>row.onlineOnly);
+  assert.deepEqual(onlineOnly,[]);
+  const pins=native.map(r=>[r.id,r.version,r.adapter,r.native,r.archiveSha256,r.verifierSha256,r.baseHash]);
   // Check the existing trust anchors independently of adding later versions.
   assert.equal(createHash('sha256').update(JSON.stringify(pins.slice(0,10))).digest('hex'),
     '5d762a8a440e3def06fd1499d84b292fb0234e981f525ae1a9304e40e06c6dae');
@@ -33,12 +37,15 @@ test('all original archive and verifier pins match the trusted release matrix',a
   assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
     'adeca4061346d542f7de64dec3de65451b576b2daf4d01ac08c4ff23ce363580');
   const online=['beta5','stable100','stable110','stable120','stable130','stable131','stable140','stable141','stable150','stable151'];
-  assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),online);
-  assert.deepEqual(history.filter(r=>r.baseHash).map(r=>r.id),['beta3',...online]);
-  for(const name of ['id','parameter','archiveSha256','verifierSha256']){
+  assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),[...online,...onlineOnly.map(r=>r.id)]);
+  assert.deepEqual(history.filter(r=>r.baseHash).map(r=>r.id),['beta3',...online,...onlineOnly.map(r=>r.id)]);
+  // Compatible builds may ship byte-identical verifier code. Keep all
+  // original uniqueness assertions and separately pin later shared digests.
+  assert.equal(new Set(native.map(r=>r.verifierSha256)).size,native.length);
+  for(const name of ['id','parameter','archiveSha256']){
     assert.equal(new Set(history.map(r=>r[name])).size,history.length);
   }
-  for(const row of history){
+  for(const row of native){
     assert.ok(laboratory.includes(row.archiveSha256));
     for(const source of [review,laboratory])assert.ok(source.includes('[string]$'+row.parameter));
   }
@@ -60,6 +67,8 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
       throw "Expected rejection: $Reason"
     }
     $list=Get-Content ./review-history.json -Raw | ConvertFrom-Json
+    $list=@($list | Where-Object { !$_.onlineOnly })
+    $list | ConvertTo-Json | Set-Content ./review-history.json
     if($list[-4].adapter -ne '0.19.0'){throw 'Expected v1.4.0 adapter.'}
     if($list[-3].adapter -ne '0.19.1'){throw 'Expected v1.4.1 adapter.'}
     if($list[-2].adapter -ne '0.20.0'){throw 'Expected v1.5.0 adapter.'}
@@ -112,6 +121,19 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
       Assert-Blocked {Resolve-DexGraftHistory @{} . $other} 'verifier digest'
     }
     $list=$original | ConvertFrom-Json
+    $extra=$list[-1].PSObject.Copy()
+    $extra.id='online152'
+    $extra.parameter='Online152Zip'
+    $extra | Add-Member -NotePropertyName onlineOnly -NotePropertyValue $true
+    $extra.archiveSha256=(Get-FileHash fixture.zip).Hash.ToLowerInvariant()
+    $extra.verifierSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes('0.20.1'))).ToLowerInvariant()
+    ($list+@($extra)) | ConvertTo-Json | Set-Content ./review-history.json
+    $plan=Test-Preflight
+    if($plan.native.Count -or $plan.online.Count -ne 11 -or $plan.online[-1] -ne (Resolve-Path fixture.zip).Path -or
+        $plan.notices[0] -ne '--online152-verifier' -or $plan.present[0] -ne 'online152'){throw 'Online-only history bypassed verification or changed native migration.'}
+    $extra.online=$false
+    ($list+@($extra)) | ConvertTo-Json | Set-Content ./review-history.json
+    Assert-Blocked {Test-Preflight} 'Invalid online-only predecessor'
     $list[0..15] | ConvertTo-Json | Set-Content ./review-history.json
     Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
     $list[1..17] | ConvertTo-Json | Set-Content ./review-history.json

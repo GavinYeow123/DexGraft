@@ -6,7 +6,7 @@ import {readFile,writeFile,rm} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as pause} from 'node:timers/promises';
-import {classify,changes,runImpact} from './impact.mjs';
+import {changes,runImpact,programBody,releasePlan} from './impact.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {verifiedRun} from './ci-evidence.mjs';
@@ -77,6 +77,14 @@ async function checkProof(sha,dir){
   await rm(temp,{recursive:true,maxRetries:4});
   return sha256;
 }
+function planSince(since){
+  assert.match(since,/^[a-f0-9]{40}$/);
+  git('merge-base','--is-ancestor',since,head());
+  const files=git('diff','--name-only','--no-renames','-z',since,head(),'--').split('\0').filter(Boolean);
+  const body=sha=>programBody(git('show',sha+':native/Program.cs'));
+  const program=files.includes('native/Program.cs') && body(since)!==body(head());
+  return {files,...releasePlan(files,program)};
+}
 async function prepare(){
   checkRemote();versions();
   const latest=api('/releases/latest').tag_name;
@@ -89,7 +97,7 @@ async function prepare(){
   const draft={latest,candidate:tag,adapter:VERSION,native:NATIVE_BASE,sha:head(),
     versionAdvanced:compareVersions(PRODUCT_VERSION,latest.slice(1))>0,
     previousCovered:history.some(h=>h.version===latest&&h.online),
-    files:changes(since,head()),commits:git('log','--format=%h %s',since+'..HEAD').split(/\r?\n/).filter(Boolean)};
+    ...planSince(since),commits:git('log','--format=%h %s',since+'..HEAD').split(/\r?\n/).filter(Boolean)};
   const summary=draft.commits.map(c=>'- '+c).join('\n');
   await writeFile(join(dir,'prepare.json'),JSON.stringify(draft,null,2)+'\n',{flag:'wx'});
   await writeFile(join(dir,'notes.md'),'# DexGraft '+tag+' · 草稿 / Draft\n\n## 更新内容 / Changes\n\n'+
@@ -151,7 +159,13 @@ if(mode==='dev check'&&!args.length){
   assert.ok(await verifiedRun({sha,digest:sha256,request:api}),'No trusted matching full Windows CI');
   const prior=api('/releases/latest').tag_name;
   const history=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
-  assert.ok(history.some(h=>h.version===prior&&h.online),'Add the latest stable release to the migration matrix');
+  const previous=history.find(h=>h.version===prior&&h.online);
+  assert.ok(previous,'Add the latest stable release to the migration matrix');
+  if(previous.native===NATIVE_BASE){
+    const plan=planSince(api('/commits/refs/tags/'+prior).sha);
+    assert.deepEqual(plan.nativeChanges,[],'Native changes require a new compatible base or a separate release');
+    assert.ok(compareVersions(VERSION,previous.adapter)>0,'Advance the adapter for an incremental release');
+  }
   assert.ok(compareVersions(PRODUCT_VERSION,prior.slice(1))>0);
   assert.equal(git('ls-remote','origin','refs/tags/'+tag),'');
   assert.equal(git('tag','--list',tag),'');

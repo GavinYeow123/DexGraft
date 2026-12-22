@@ -125,7 +125,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   const retry=await request();
   assert.equal(retry.action,'download');
   assert(await send(ready,retry.ticket));
-  assert.match(await label(),/关闭 DexGraft 面板/);
+  assert.match(await label(),/自动应用，无需重启 Codex/);
   assert.equal(await page(selector+'.querySelector("[data-pt-release-dot]").textContent'),'有更新');
   await click('.pt-release-install');
   assert.match(await label(),/无需重启 Codex/);
@@ -324,4 +324,43 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert.equal(await request(),null);
   }
   ok('custom UX warns on rollback to older maintenance tools');
+  const live={...ready,pending:report.latest,installed:report.latest,livePending:true,cancellable:true};
+  await send(ready,0,1006);
+  await click('.pt-release-install');
+  await click('.pt-release-yes');
+  const ticket=(await request()).ticket;
+  assert(await send(live,ticket,1007));
+  const pref=(await widget.pulse()).dirty;
+  assert(pref>0);
+  assert((await widget.pulse()).panelOpen,'allow cancellation before folding');
+  try {
+    await widget.evaluate(`(${clock}=Date.now,Date.now=()=>${clock}()+4000,true)`);
+    assert((await widget.pulse()).panelOpen,'wait for outstanding settings');
+    await widget.settingsSaved(pref,true);
+    const draft=root('.dg-limit-actions');
+    await page(draft+'.setAttribute("data-dirty","")');
+    assert((await widget.pulse()).panelOpen,'keep other settings drafts');
+    await page(draft+'.removeAttribute("data-dirty")');
+    assert(!(await widget.pulse()).panelOpen,'fold only the update panel');
+    assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false');
+    assert(await widget.liveFeedback(false));
+    assert(await page('document.body.innerText.includes("下次增强启动时重试")'));
+  } finally {
+    await widget.evaluate(`(Date.now=${clock},delete ${clock},true)`);
+  }
+  await send(advertised,0,1008);
+  await clickRail();
+  const reopened=await direct();
+  await send({...ready,pending:report.latest,kind:'full'},reopened.ticket,1009);
+  assert((await widget.pulse()).panelOpen);
+  await click('[data-module=common]');
+  await send(live,0,1010);
+  assert((await widget.pulse()).panelOpen);
+  try {
+    await widget.evaluate(`(${clock}=Date.now,Date.now=()=>${clock}()+4000,true)`);
+    assert((await widget.pulse()).panelOpen,'background update must not close another page');
+  } finally {
+    await widget.evaluate(`(Date.now=${clock},delete ${clock},true)`);
+  }
+  ok('live install folds after save, protects drafts and keeps full packages on the cold path');
 }

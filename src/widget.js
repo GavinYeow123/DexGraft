@@ -25,6 +25,7 @@ const exportPrefs=()=>Object.fromEntries(Object.keys(options.defaults).map(name=
 if ('sidebarMeter' in prefs) prefs.sidebarMeter=false;
 let revision=prior?.revision?.() || 0;
 let dirty=prior?.dirty?.() || 0;
+let saveFailed=false;
 let policy=options.privacy??{reviewed:false,blocked:true,history:false,pricing:false};
 const uiLocale=policy.language==='en'?'en':'zh-CN';
 const tr=typeof translator==='function'?translator(uiLocale):(s,...a)=>typeof s==='string'?s:String.raw({raw:s},...a);
@@ -1151,8 +1152,24 @@ const design=typeof createPanelUI==='function' && typeof createContextUI==='func
 const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null;
 const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
 const noticeTimers=new Map();
+let liveNotice,liveTimer;
+function showLiveFeedback(message) {
+	if (host.isConnected && notice.showPopover) return showNotice(copyNotice,message);
+	// A sidebar-only window detaches the panel host as soon as it closes.
+	if (!center?.button() || !notice.showPopover) return;
+	liveNotice?.remove();
+	clearTimeout(liveTimer);
+	liveNotice=element(document.body,'div',null,message);
+	liveNotice.setAttribute('role','status');
+	liveNotice.setAttribute('popover','manual');
+	liveNotice.style.cssText='inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:10px 14px;border:1px solid GrayText;border-radius:10px;background:Canvas;color:CanvasText;font:13px system-ui;pointer-events:none';
+	liveNotice.showPopover();
+	liveTimer=setTimeout(()=>liveNotice.remove(),6500);
+}
 let nextReset=Infinity;
 function clearNotice() {
+	clearTimeout(liveTimer);
+	liveNotice?.remove();
 	for (const timer of noticeTimers.values()) clearTimeout(timer);
 	noticeTimers.clear();
 	if (notice.matches(':popover-open')) notice.hidePopover();
@@ -1588,11 +1605,15 @@ const api={
 	saved(number,ok) {
 		if (dirty!==number) return;
 		dirty=0;
+		saveFailed=!ok;
 		preferenceStatus.textContent=ok?tr('已保存到本机'):tr('仅在本窗口生效，保存失败');
 	},
 	pulse(){
 		lastBeat=Date.now();
 		reconcile();
+		if (design?.updates?.shouldFold() && !dirty && !saveFailed && !command && !center?.menuOpen?.() &&
+			!design.privacy?.request() && !design.limits?.request() && !jsonBox.value &&
+			!panel.querySelector('.dg-draft-bar[data-dirty]')) showPanel(false);
 		const action=command;
 		if (command==='reload') command=null;
 		const sideIds=[...visibleSideRows().keys()];
@@ -1622,6 +1643,12 @@ const api={
 	chatLimitsReport:(g,t,d)=>g===generation && design?.limits?.deliver(t,d),
 	requestReport:(g,e,t,d)=>g===generation && e===epoch && design?.requests?.deliver(t,d),
 	releaseReport:(...args)=>design?.updates?.deliver(...args),
+	liveFeedback(expected,ok){
+		if (!alive || expected!==generation || !panel.hidden) return false;
+		showLiveFeedback(ok?tr`DexGraft 已更新至 v${options.productVersion}`:
+			tr('暂时无法应用更新，将在下次增强启动时重试。'));
+		return true;
+	},
 	agentIndexActive:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden &&
 		center?.request()?.ticket===t && n>0 && center?.indexRequest()===n,
 	claimAnalytics:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden && !!desk?.claimAnalytics(t,n),

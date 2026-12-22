@@ -13,13 +13,16 @@ import {buildRelease} from '../scripts/sign-release.mjs';
 const [major,minor]=PRODUCT_VERSION.split('.').map(Number);
 const target=major+'.'+(minor+1)+'.0',adapter='0.99.0';
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
-async function fixture(t,{full=false,onAsset}={}){
+async function fixture(t,{full=false,onAsset,product:targetVersion=target,version:adapterVersion=adapter}={}){
  const root=await mkdtemp(join(await realpath(tmpdir()),'dg-signed-')),home=join(root,'user'),runtime=join(home,'.runtime');
  t.after(()=>rm(root,{recursive:true,maxRetries:3}));
  await mkdir(runtime,{recursive:true});
  const src=join(home,'versions',VERSION,'src');
  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
  await initialize(home,VERSION,NATIVE_BASE);
+ return signFixture(root,home,runtime,src,full,onAsset,targetVersion,adapterVersion);
+}
+async function signFixture(root,home,runtime,src,full,onAsset,target,adapter){
  await cp(src,join(root,'src'),{recursive:true});
  await copyDocuments(root);
  const settings=join(root,'src','settings.mjs');

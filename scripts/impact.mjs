@@ -15,6 +15,18 @@ const features=[
   ['pricing',/^(?:cost|price-feed)\./],['stats',/^(?:stats-ui|local-stats|export)\./],
   ['compaction',/^compaction-ui\./],['model',/^model-cache\./]
 ];
+// Diff against the last public tag, not just the version-bump commit.
+// Installer captions and the bundled Getting Started guide are packaging
+// metadata. A functional Program.cs change still needs a native release.
+export function releasePlan(files,programChanged=true){
+  const nativeChanges=files.filter(path=>
+    path==='native/Program.cs'?programChanged:
+    path!=='native/START-HERE.txt' && /^(?:native\/|bootstrap\/|src\/(?:version-store\.mjs|shortcuts\.ps1|windows\.ps1|release-source\.mjs)$|scripts\/(?:native-build|build)\.ps1$)/.test(path));
+  return {recommended:nativeChanges.length?'full':'adapter',nativeChanges};
+}
+export function programBody(source){
+  return source.replace(/^(?:\[assembly: AssemblyInformationalVersion\("[^"\r\n]+"\)\]| internal static string Revision \{ get \{return T\("[^"\r\n]*","[^"\r\n]*"\);\} \})\r?$/gm,'');
+}
 export function classify(paths){
   const full={level:'full',modules:[]};
   if(!paths.length)return full;

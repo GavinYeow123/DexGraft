@@ -14,7 +14,7 @@ import {perform as currentAction} from '../src/lifecycle.mjs';
 import {initialize,readState,writeState,treeHash,selectBoot,finishBoot,locked,fileDigest} from '../src/version-store.mjs';
 
 import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
-import {digest} from '../src/update-package.mjs';
+import {digest,packageName as deltaName,compareVersions} from '../src/update-package.mjs';
 import {payloadPath} from '../src/product-release.mjs';
 
 const build=resolve(process.argv[2]);
@@ -97,7 +97,11 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal((await readState(home)).bundle,undefined);
  assert.equal(requests.length,3);
  corrupt=false;
- const packageName=prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
+ const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
+ const packageName=delta?deltaName(VERSION):prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
+ const binaries=['Launcher.exe','Maintenance.exe','runtime/node.exe','bootstrap/controller.mjs','powertools.json'];
+ const nativeFiles=()=>Promise.all(binaries.map(name=>fileDigest(join(home,name))));
+ const original=delta?await nativeFiles():null;
  for(const channel of preferred==='beta'?['stable','beta']:['beta','stable']){
    assert.equal((await act('channel',channel)).channel,channel);
    requests.length=0;
@@ -112,20 +116,30 @@ async function checkUpgrade(form,release,assets,prior,zip){
    }
    assert.equal(checked.available,true);
    assert.equal(checked.latest,PRODUCT_VERSION);
-   assert.equal(checked.kind,'full');
+   assert.equal(checked.kind,delta?'adapter':'full');
    assert.equal(checked.adapterLatest,VERSION);
    assert.equal((await act('download',PRODUCT_VERSION)).downloaded,PRODUCT_VERSION);
    assert.equal(requests.at(-1),'https://github.com/fixture/only/releases/download/'+tag+'/'+packageName);
-   assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
+   if(delta)assert.ok(!requests.some(url=>/\.(exe|zip)$/.test(url)));
+   else assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
  }
  const queue=await perform({runtime,source,action:'install',expected:PRODUCT_VERSION});
  assert.equal(queue.pending,PRODUCT_VERSION);
- assert.equal(await locked(home,async()=>upgrade(home,await readState(home),async()=>{},publicKey)),PRODUCT_VERSION);
+ if(delta){
+   assert.equal(queue.hotCandidate,prior.version.split('.')[0]===PRODUCT_VERSION.split('.')[0]);
+   assert.equal((await readState(home)).bundle,undefined);
+   assert.deepEqual(await nativeFiles(),original);
+ }else assert.equal(await locked(home,async()=>upgrade(home,await readState(home),async()=>{},publicKey)),PRODUCT_VERSION);
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,NATIVE_BASE);
  const trial=await selectBoot(home,await readState(home));
  assert.equal(trial.active,VERSION);
- assert.equal(trial.testing,'started');
- assert.equal(trial.restore.version,prior.version);
+ if(delta){
+   assert.equal(trial.trial,VERSION);
+   assert.equal(trial.previous,prior.adapter);
+ }else{
+   assert.equal(trial.testing,'started');
+   assert.equal(trial.restore.version,prior.version);
+ }
  await finishBoot(home,VERSION);
  const confirmed=await currentAction({runtime,source,action:'status'});
  assert.equal(confirmed.current,PRODUCT_VERSION);
@@ -136,11 +150,18 @@ async function checkUpgrade(form,release,assets,prior,zip){
 
  const revert=await currentAction({runtime,source,action:'rollback',expected:prior.version});
  assert.equal(revert.pending,prior.version);
- assert.equal(await locked(home,async()=>applyFull(home,await readState(home),async()=>{},publicKey)),prior.version);
+ if(delta)assert.equal(revert.hotCandidate,false);
+ else assert.equal(await locked(home,async()=>applyFull(home,await readState(home),async()=>{},publicKey)),prior.version);
  const restored=await selectBoot(home,await readState(home));
  assert.equal(restored.active,prior.adapter);
- assert.equal(restored.testing,'started');
- assert.equal(restored.restore.version,PRODUCT_VERSION);
+ if(delta){
+   assert.equal(restored.trial,prior.adapter);
+   assert.equal(restored.previous,VERSION);
+   assert.deepEqual(await nativeFiles(),original);
+ }else{
+   assert.equal(restored.testing,'started');
+   assert.equal(restored.restore.version,PRODUCT_VERSION);
+ }
  assert.equal(await treeHash(version,prior.adapter),previousHash);
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,prior.native);
  await finishBoot(home,prior.adapter);
@@ -157,7 +178,7 @@ async function checkUpgrade(form,release,assets,prior,zip){
  }
  assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
  console.log('PASS',form,zip?'pinned':'synthetic',prior.version,'to',PRODUCT_VERSION,
-   'channel selection, invalid signature rejection, full package, cold switch and verified rollback');
+   'channel selection, invalid signature rejection,',delta?'signed adapter, unchanged native files':'full package, cold switch','and verified rollback');
 }
 
 // Compile only the production pinning and process helpers. Never include
@@ -231,6 +252,10 @@ try{
  const assets=await assemble({build,sourceZip,privateKey,tag},publicKey);
  const release={tag_name:tag,draft:false,prerelease:tag.includes('-'),body:'fixture',
    assets:[...assets].map(([name,b])=>({name,size:b.length,state:'uploaded'}))};
+ // Always exercise a compatible predecessor, even on a native release.
+ for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+   version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.0',adapter:'0.0.1',native:NATIVE_BASE
+ },null);
  for(const [index,prior] of predecessors.entries()){
    const path=process.argv[index+3];
    const zip=path&&path!=='-'?await readFile(resolve(path)):null;

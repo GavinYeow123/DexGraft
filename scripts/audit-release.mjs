@@ -5,8 +5,8 @@ import {mkdir,mkdtemp,readFile,readdir,lstat,writeFile,rm} from 'node:fs/promise
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {verifyDelivery,verifyAssets} from './publish.mjs';
-import {digest,packageName,manifestName,signatureName} from '../src/update-package.mjs';
-import {VERSION,PRODUCT_VERSION as product} from '../src/settings.mjs';
+import {digest,compareVersions,packageName,manifestName,signatureName} from '../src/update-package.mjs';
+import {VERSION,NATIVE_BASE,PRODUCT_VERSION as product} from '../src/settings.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {downloadBytes} from '../src/update-network.mjs';
 import {applyFull,extractProgram} from '../src/full-update.mjs';
@@ -53,14 +53,20 @@ async function exercise(dir,form,prior,zip,source){
   assert.equal(check.latest,product,check.error);
   assert.equal(check.current,old);
   assert.equal(check.distribution,form);
-  assert.equal(check.kind,'full');
+  const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
+  assert.equal(check.kind,delta?'adapter':'full');
   assert.equal((await act('download',product)).downloaded,product);
-  assert.equal((await previous({action:'install',source,runtime,expected:product})).pending,product);
+  const queued=await previous({action:'install',source,runtime,expected:product});
+  assert.equal(queued.pending,product);
+  if(delta)assert.equal(queued.hotCandidate,old.split('.')[0]===product.split('.')[0]);
   async function swap(install,version,adapter){
-    assert.equal(await locked(home,async()=>install(home,await readState(home),async()=>{},RELEASE.publicKey)),version);
+    if(!delta)assert.equal(await locked(home,async()=>install(home,await readState(home),async()=>{},RELEASE.publicKey)),version);
     const first=await selectBoot(home,await readState(home));
     assert.equal(first.active,adapter);
-    assert.equal(first.testing,'started');
+    if(delta){
+      assert.equal(first.trial,adapter);
+      assert.equal(first.bundle,undefined);
+    }else assert.equal(first.testing,'started');
     await finishBoot(home,adapter);
     assert.equal(await readFile(policy,'utf8'),'fixture only');
   }
@@ -70,7 +76,7 @@ async function exercise(dir,form,prior,zip,source){
   await swap(applyFull,old,prior.adapter);
   assert.equal((await act('status')).current,old);
   assert.equal(await treeHash(tree,prior.adapter),before);
-  console.log('PASS',old,form,channel,source===RELEASE?'live':'verified assets','upgrade + rollback');
+  console.log('PASS',old,form,channel,source===RELEASE?'live':'verified assets',check.kind,'upgrade + rollback');
   await rm(home,{recursive:true,maxRetries:5});
 }
 export async function audit(dir,historyDirectory){

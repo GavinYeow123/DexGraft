@@ -16,9 +16,19 @@ function Resolve-DexGraftHistory {
     # Match the independent native lab and the online predecessor order. Losing
     # a row must not make an incomplete matrix appear complete.
     $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip Previous13Zip Previous14Zip Previous15Zip Previous16Zip Previous17Zip Previous18Zip Previous19Zip Previous20Zip'
-    if(($rows.parameter -join ' ') -cne $expected -or
-       ($rows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151' -or
-       (($rows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151'){
+    # Online-only predecessors still require the original ZIP, verifier and
+    # upgrade/rollback checks, without adding a C# installer switch.
+    $nativeRows=@($rows | Where-Object { $_.onlineOnly -ne $true })
+    foreach($item in $rows | Where-Object onlineOnly){
+        if($item.onlineOnly -isnot [bool] -or $item.online -ne $true -or
+           $item.id -cnotmatch '^online[0-9]+$' -or $item.parameter -cne "Online$($item.id.Substring(6))Zip" -or
+           $item.baseHash -cnotmatch '^[a-f0-9]{64}$' -or $item.native -cnotmatch '^\d+\.\d+\.\d+\.\d+$'){
+            throw 'Invalid online-only predecessor.'
+        }
+    }
+    if(($nativeRows.parameter -join ' ') -cne $expected -or
+       ($nativeRows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151' -or
+       (($nativeRows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151'){
         throw 'Unexpected historical review matrix.'
     }
     $cache=@{}
@@ -66,7 +76,7 @@ function Resolve-DexGraftHistory {
             } finally {$archive.Dispose()}
         } finally {$stream.Dispose()}
         $result.present+=$row.id
-        $result.native+=@("-$($row.parameter)",$path)
+        if(!$row.onlineOnly){$result.native+=@("-$($row.parameter)",$path)}
         $result.notices+=@("--$($row.id)-verifier",$verifier)
         if($row.online){$result.online+=$path}
     }

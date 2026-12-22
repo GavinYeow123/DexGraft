@@ -13,11 +13,12 @@ function createReleaseUI(body) {
   const controls=new Map();
   const policy=[
     ['autoCheck',tr('自动检查更新'),tr('启动后检查，通常每 12 小时联网一次。')],
-    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的增量包会在关闭面板后生效，完整包在下次增强启动时安装。')],
+    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的增量包会自动应用，完整包在下次增强启动时安装。')],
     ['autoDownload',tr('自动下载更新'),tr('只想下载并验证更新包时，单独开启此项。')]
   ];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
     !box.hidden && box.checkVisibility() && !document.hidden;
+  let foldAfter=0;
   let serial=0, pending=null, ask=null, loaded=false, basis=-1;
   let info={current:options.productVersion,installed:options.productVersion,
     adapterCurrent:options.version,adapterInstalled:options.version,autoCheck:true,channel:'stable'};
@@ -151,7 +152,7 @@ function createReleaseUI(body) {
     ask={action,to,expires:Date.now()+60_000};
     tick();
     const restore=action==='rollback';
-    prompt.textContent=!restore && canReload()?tr`安装 ${to}？关闭 DexGraft 面板后将尝试直接应用，无需重启 Codex。`:tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
+    prompt.textContent=!restore && canReload()?tr`安装 ${to}？更新页将自动收起并应用新版，无需重启 Codex。`:tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
     if (restore)prompt.textContent+=' '+tr('回退会保留已写入 Codex 的对话设置。');
     if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
       prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
@@ -222,7 +223,7 @@ function createReleaseUI(body) {
       explanation=failure(info.error||'')+(info.error?' ('+info.error+')':'');
     } else if (waiting && info.livePending) {
       label=tr('等待应用');
-      explanation=tr`关闭 DexGraft 面板后将尝试直接应用 ${waiting}。若无法应用，下次增强启动时安装。`;
+      explanation=tr`即将自动收起更新页并应用 ${waiting}。如有未保存的设置，请先处理。`;
     } else if (waiting) {
       label=tr('等待重启');
       explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
@@ -231,7 +232,7 @@ function createReleaseUI(body) {
       explanation=tr('此构建尚未连接发布仓库。当前版本可继续使用，配置发布源后再检查。');
     } else if (info.downloaded) {
       label=tr('已下载并验证');
-      explanation=canReload()?tr('确认安装后，关闭 DexGraft 面板即可尝试直接应用。'):tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
+      explanation=canReload()?tr('确认安装后将自动应用，无需重启 Codex。'):tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
     } else if (info.failedAt) {
       label=tr('上次检查失败');
     } else if (info.manualOnly && info.latest && info.status!=='current') {
@@ -316,14 +317,14 @@ function createReleaseUI(body) {
   function section() {
     const wasHidden=box.hidden;
     box.hidden=category!=='updates';
-    if (box.hidden) {expired=false;return cancel();}
+    if (box.hidden) {foldAfter=0;expired=false;return cancel();}
     if (wasHidden && !pending && !info.busy) {
       receipt.hidden=true;
       pending={action:'status',ticket:++serial};
     }
     paint();
   }
-  function reset() {cancel();expired=false;box.hidden=true;}
+  function reset() {foldAfter=0;cancel();expired=false;box.hidden=true;}
   function deliver(next,which,ack,revision) {
     if (!alive || which!==generation || revision<basis) return false;
     basis=revision;
@@ -338,6 +339,8 @@ function createReleaseUI(body) {
       pending=null;
     }
     if (ask && (next.busy || next.pending || error || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
+    // Only the controller that queued this install can report livePending.
+    if (!next.livePending || next.pending!==info.pending || error) foldAfter=0;
     info={...next,autoUpdate};
     loaded=true;
     const dot=!!(info.notify && info.available && info.latest && !info.pending && !info.manualOnly && info.latest!==info.ignored);
@@ -346,5 +349,16 @@ function createReleaseUI(body) {
     if (!box.hidden) paint();
     return true;
   }
-  return {request:()=>pending,deliver,section,reset,dismiss,topics};
+  function shouldFold() {
+    // Count only time spent on the visible update page. Other pages and
+    // background windows must never lose their place to an automatic install.
+    if (!info.livePending || !info.pending || info.error || info.status==='error' ||
+        info.kind!=='adapter' || pending || ask || info.busy || !visible()) {
+      foldAfter=0;
+      return false;
+    }
+    if (!foldAfter) foldAfter=Date.now()+3000;
+    return Date.now()>=foldAfter;
+  }
+  return {request:()=>pending,deliver,section,reset,dismiss,topics,shouldFold};
 }

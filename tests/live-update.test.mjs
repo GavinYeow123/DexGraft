@@ -9,10 +9,10 @@ import {VERSION,defaults} from '../src/settings.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 import {grantFixture,optedIn} from './privacy-fixture.mjs';
 import {withOfflineFixture} from './perf-mount.mjs';
-import {fixture,target,adapter as version} from './signed-product.mjs';
+import {fixture as signedFixture,target,adapter as version} from './signed-product.mjs';
 
 async function queued(t) {
-  const {home,runtime,act}=await fixture(t);
+  const {home,runtime,act}=await signedFixture(t);
   const mine=await createLease(join(runtime,'active.lock'));
   await grantFixture(runtime);
   const {liveAdapter:adapter}=await import(pathToFileURL(join(home,'versions',VERSION,'src','runner.mjs')));
@@ -143,6 +143,30 @@ test('signed adapter replaces its reader and isolated UI on one socket without t
     assert.equal((await readState(home)).last,'BOOT_OK');
     assert.equal((await readState(home)).trial,'');
     assert.equal(JSON.parse(await readFile(join(runtime,'status.json'),'utf8')).phase,'mounted');
-    assert(await w.remove());
+    const toast='document.querySelector("[data-pt-stage-one]").shadowRoot.querySelector(".dg-copy-notice").textContent';
+    assert.match(await page(toast),new RegExp(target.replaceAll('.','[.]')));
+    // A second signed release must use the new reader on the original socket.
+    const product=target.slice(0,-1)+'1',second='0.99.1';
+    const {source,calls}=await signedFixture(t,{product,version:second});
+    const {perform}=await import(pathToFileURL(join(home,'versions',version,'src','lifecycle.mjs')));
+    const act=(action,value,expected)=>perform({runtime,source,action,value,expected});
+    assert.equal((await act('check')).kind,'adapter');
+    assert.equal((await act('download',product)).downloaded,product);
+    assert.equal((await act('install',undefined,product)).hotCandidate,true);
+    assert(calls.some(url=>url.endsWith('.ptgz')));
+    await assert.rejects(w.mainDocument(),/FRAME/);
+    w.mainDocument=widget.mainDocument; // exact fixture URL check for the second reader too
+    const latest=await applyLive({...args,adapter:next.adapter,widget:w,verify:verifyTarget,candidate:{version:second,product}});
+    assert(latest);
+    assert.equal(latest.widget.cdp,conn);
+    assert.equal(latest.widget.generation,w.generation+1);
+    assert.equal(await page(label),'DexGraft v'+product);
+    assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
+    assert.equal(await page('performance.timeOrigin'),before);
+    assert.equal(await page(draft+'.textContent'),'keep my draft');
+    assert.equal((await readState(home)).previous,version);
+    checkLease(mine.file,mine);
+    assert(await latest.widget.remove());
+    assert.equal((await selectBoot(home,await readState(home))).active,version,'unconfirmed replacement reverts');
   });
 });

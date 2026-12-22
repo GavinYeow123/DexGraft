@@ -657,6 +657,9 @@ export class IsolatedWidget {
           ...(supportsCompactLimit?{compactLimit:data.compactLimit,resolvedCompactLimit:count(data.resolvedCompactLimit)}:{})}:null;
     return this.evaluate(api+'?.chatLimitsReport?.('+g+','+t+','+JSON.stringify(clean)+')');
   }
+  async liveFeedback(ok) {
+    return this.evaluate(api+'?.liveFeedback?.('+this.generation+','+(ok===true)+')');
+  }
   async releaseReport(data,generation,ack,basis=0) {
     if (!Number.isSafeInteger(generation) || generation!==this.generation ||
         !Number.isSafeInteger(ack) || ack<0 || !Number.isSafeInteger(basis) || basis<0) return false;

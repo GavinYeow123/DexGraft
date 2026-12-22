@@ -715,6 +715,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       try {
         await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION);
         confirmed=true;
+        if (widget.liveTrial) {
+          widget.liveTrial=false;
+          await widget.liveFeedback(true).catch(()=>{});
+        }
         delete report.confirmError;
       } catch (e) {
         report.confirmError=reason(e);
@@ -1040,6 +1044,7 @@ export const liveAdapter={
     const config=await this.config(prior.config);
     if (config.blocked || !config.privacy.reviewed) throw Error('ACCESS_CHANGED');
     const widget=new IsolatedWidget(prior.cdp,config);
+    widget.liveTrial=true;
     for (const key of ['document','context','guard','generation']) widget[key]=prior[key];
     return {widget,assets:await readAssets()};
   },
@@ -1146,7 +1151,10 @@ async function runDesktop(method,silent,retry,resumed) {
           report.adapter=adapter.version;
           report.reloads++;
           delete report.deferred;
-        } else report.deferred=true;
+        } else {
+          report.deferred=true;
+          await widget.liveFeedback?.(false).catch(()=>{});
+        }
       }
       if (!stopRequested() && !connection.open) throw Error('DISCONNECTED');
     }

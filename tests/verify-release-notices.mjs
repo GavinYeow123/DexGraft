@@ -44,6 +44,13 @@ else {
       throws(()=>previous.verifyManifest(...signed),/UPDATE_MANIFEST/);
     }else{
       equal(previous.nativeBase,row.native);
+      if(row.native===NATIVE_BASE){
+        const accepted=previous.verifyManifest(...signed,previous.nativeBase);
+        equal(accepted.version,VERSION);
+        equal(accepted.sha256,digest(assets.get(packageName(VERSION))));
+        console.log('PASS pinned',row.version,'verifier accepts the compatible signed adapter');
+        continue;
+      }
       throws(()=>previous.verifyManifest(...signed,previous.nativeBase),/UPDATE_NATIVE_REQUIRED/);
     }
     console.log('PASS pinned',row.version,'verifier rejects the signed native-dependent package');
