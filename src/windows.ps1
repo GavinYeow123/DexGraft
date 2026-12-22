@@ -251,6 +251,12 @@ function Get-DesktopProcess {
             flagNames=@([regex]::Matches($row.CommandLine,'(?<!\S)--[\w-]+') | ForEach-Object {$_.Value})
             port=$debugPort; loopback=($row.CommandLine -match '(?:^|\s)--remote-debugging-address=127\.0\.0\.1(?:\s|$)')
         }
+        if ($Mode -eq 'check' -and $role -eq 'main') {
+            if ($row.CreationDate -isnot [DateTime] -or $row.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {throw 'OWNER_MISMATCH'}
+            $sid=Invoke-CimMethod -InputObject $row -MethodName GetOwnerSid
+            if ($sid.ReturnValue -ne 0 -or $sid.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {throw 'OWNER_MISMATCH'}
+            $facts.created=([DateTimeOffset]$row.CreationDate).ToUnixTimeMilliseconds()
+        }
         if ($Mode -eq 'host' -and $role -eq 'main') { $facts.updateRestart=Test-UpdateRestart $row.CommandLine }
         if ($role -eq 'main' -and ($Mode -eq 'resume' -or ($Mode -eq 'check' -and $StartedAt -gt 0))) {
             $facts.startedAt=Get-RestartIdentity $row
@@ -429,7 +435,7 @@ try {
         $bound=@(Get-Listeners | Where-Object LocalPort -EQ $Port)
         if ($bound.Count -eq 0) {throw 'NO_LISTENER'}
         if ($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1' -or $bound[0].OwningProcess -ne $OwnerId) { throw 'BIND_MISMATCH' }
-        Write-Result @{verified=$true}
+        Write-Result @{verified=$true;created=$main[0].created}
         exit 0
     }
     if ($all.Count -gt 0) { throw 'DESKTOP_RUNNING' }

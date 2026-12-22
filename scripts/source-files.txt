@@ -101,6 +101,7 @@ src/locale-details.js
 src/locale.js
 src/model-cache-ui.js
 src/model-cache.mjs
+src/native-transfer.mjs
 src/network-env.mjs
 src/overview-cache.mjs
 src/overview.mjs
@@ -177,6 +178,8 @@ tests/native-lab.ps1
 tests/native-language.ps1
 tests/native-process.cs
 tests/native-process.ps1
+tests/native-runtime.test.mjs
+tests/native-transfer.test.mjs
 tests/navigation-016.test.mjs
 tests/network-env.test.mjs
 tests/overview-after-boot.test.mjs

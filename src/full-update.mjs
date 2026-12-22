@@ -1,4 +1,4 @@
-// Only reached at a cold enhanced start. No host termination, shell commands,
+// Cold switch or signed, coordinated live handoff. No host termination, shell commands,
 // registry or shortcut changes. The immutable program and user data are disjoint.
 import {randomUUID,createHash} from 'node:crypto';
 import {createInflateRaw} from 'node:zlib';
@@ -178,15 +178,15 @@ export function needsSwitch(s){
 }
 // Caller holds the lifecycle and update leases. check() repeats the host,
 // active/boot ticket and uninstall probes immediately before the first rename.
-export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},lease){
+export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},lease,live){
  const revert=s.revert||s.testing==='started';
- if(!needsSwitch(s))fail('NO_TARGET');
+ if(!needsSwitch(s)||live&&revert)fail('NO_TARGET');
  await check();
  const store=await folder(join(home,'online')),id=randomUUID();
  const stage=join(store,'next-'+id),backup=previousPath(home,id),journal=join(store,'switch.json');
  requireUpdate(!await lstat(journal).catch(skipMissing),'RECOVERY');
  const current=await productAt(home,s);
- let next,target,restore,after,createdBackup=false;
+ let next,target,restore,after,manifest,createdBackup=false;
  await mkdir(stage);
  try{
    if(revert){
@@ -196,6 +196,7 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},l
    }else{
      try{
        next=await readPayload(home,s.bundle,key,async data=>{
+         manifest=data.m;
          target=data.m.version;
          requireUpdate(compareVersions(target,current)>0,'VERSION');
          return extractProgram(stage,data);
@@ -217,11 +218,16 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},l
      next.last='BOOT_REVERTED';
    }else{
      next.restore=restore;
-     next.testing='ready';
+     next.testing=live?'started':'ready';
      next.last='VERIFYING_BOOT';
    }
    await writeState(stage,next);
-   after=fingerprint(await inventory(stage));
+   const stagedFiles=await inventory(stage);
+   after=fingerprint(stagedFiles);
+   if(live){
+     requireUpdate(fingerprint(new Map(base.map(name=>[name,stagedFiles.get(name)])))===manifest.baseHash,'INTEGRITY');
+     await live.prepare(stage,manifest,stagedFiles);
+   }
    requireUpdate(fingerprint(await inventory(home,false))===restore.hash,'CHANGED');
    await check();
    if(revert&&compareVersions(current,target)>0&&compareVersions(target,'1.4.1')<0){
@@ -249,8 +255,11 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},l
      await move(join(stage,name),join(home,name));
    }
    requireUpdate(fingerprint(await inventory(home,false))===after&&fingerprint(await inventory(backup))===restore.hash,'DIGEST');
+   if(live)await live.transfer(next,manifest);
    await unlink(journal);
+   if(live)live.committed=true;
  }catch(e){
+   if(live)await live.abort();
    for(const [from,to] of moves.reverse()){
      requireUpdate(!await lstat(from).catch(skipMissing),'RECOVERY');
      await rename(to,from);

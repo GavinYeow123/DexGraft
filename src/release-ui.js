@@ -13,7 +13,7 @@ function createReleaseUI(body) {
   const controls=new Map();
   const policy=[
     ['autoCheck',tr('自动检查更新'),tr('启动后检查，通常每 12 小时联网一次。')],
-    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的增量包会自动应用，完整包在下次增强启动时安装。')],
+    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的插件和后台组件会自动应用，其他更新在下次增强启动时安装。')],
     ['autoDownload',tr('自动下载更新'),tr('只想下载并验证更新包时，单独开启此项。')]
   ];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
@@ -143,7 +143,7 @@ function createReleaseUI(body) {
     countdown.textContent=tr`剩余 ${Math.ceil(ms/1000)} 秒`;
     timer=setTimeout(tick,Math.min(1000,ms));
   }
-  const canReload=()=>info.kind==='adapter' && info.downloaded===info.latest &&
+  const canReload=()=>(info.kind==='adapter'||info.nativePending) && info.downloaded===info.latest &&
     info.downloaded?.split('.')[0]===info.current?.split('.')[0];
   function requestConfirm(action) {
     const to=target(action);
@@ -263,7 +263,7 @@ function createReleaseUI(body) {
     distribution.textContent=info.distribution==='setup'?tr('安装版'):info.distribution==='portable'?tr('便携版'):'—';
     latest.textContent=info.latest?'v'+info.latest:'—';
     kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
-      info.kind==='full'?tr('完整更新包'):'—';
+      info.nativePending?tr('后台组件更新'):info.kind==='full'?tr('完整更新包'):'—';
     for (const [k,v] of values) v.textContent=info[k]?'v'+info[k]:'—';
     const mark=Date.parse(info.checkedAt),failureTime=Date.parse(info.failedAt),retryTime=Date.parse(info.retryAt);
     stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
@@ -353,7 +353,7 @@ function createReleaseUI(body) {
     // Count only time spent on the visible update page. Other pages and
     // background windows must never lose their place to an automatic install.
     if (!info.livePending || !info.pending || info.error || info.status==='error' ||
-        info.kind!=='adapter' || pending || ask || info.busy || !visible()) {
+        (info.kind!=='adapter'&&!info.nativePending) || pending || ask || info.busy || !visible()) {
       foldAfter=0;
       return false;
     }

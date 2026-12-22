@@ -125,11 +125,14 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
    }
  }
  const s=await readState(home),view=await labels(home,s,source.product);
+ const nativePending=!!(s.bundle?.live && !s.revert && !s.testing && sameMajor(s.bundle.version));
+ const nativeCandidate=nativePending && !before.bundle?.queued && s.bundle.queued &&
+   ['auto','check','install'].includes(action) && info.kind==='full' && info.latest===s.bundle.version && !info.error;
  const hotCandidate=!!queuedAdapter&&s.pending===queuedAdapter&&s.downloaded===queuedAdapter&&
    !s.bundle&&!s.revert&&sameMajor(view.pending)&&(!source.product||
    info.kind==='adapter'&&info.adapterLatest===queuedAdapter&&info.latest===view.pending);
  return {...info,...view,last:s.last,cancellable:canCancel(s),held:s.held===view.current?'':s.held||'',
-   notify:!!info.notify&&!view.pending,hotCandidate};
+   notify:!!info.notify&&!view.pending,hotCandidate,nativePending,nativeCandidate};
 }
 export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck}){
  try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck})}

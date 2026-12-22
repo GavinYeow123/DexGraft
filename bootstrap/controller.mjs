@@ -139,7 +139,14 @@ async function startAdapter(home,s,runner,retry){
  // unref() only releases the event-loop reference. On Windows an ordinary
  // child also belongs to the launcher's kill-on-close job. The adapter owns
  // its session until the desktop closes, independently of this short-lived CLI.
- const child=spawn(process.execPath,[runner,'start','--silent',...(retry?['--retry']:[])],{
+ // Keep the mapped image outside the roots exchanged by applyFull.
+ // Never launch a pre-existing worker without comparing it to the pinned host.
+ let exe=process.execPath;
+ if(process.platform==='win32'&&windowsPath(exe)===windowsPath(join(home,'runtime','node.exe'))){
+   try {exe=await workerImage(home);}
+   catch { /* Restricted storage: keep the pinned runtime and cold updates. */ }
+ }
+ const child=spawn(exe,[runner,'start','--silent',...(retry?['--retry']:[])],{
    cwd:home,stdio:'ignore',windowsHide:true,detached:process.platform==='win32'
  });
  const exited=new Promise(resolve=>{
@@ -161,12 +168,16 @@ async function startAdapter(home,s,runner,retry){
 // The launcher and the bundled node.exe are locked while they run on Windows.
 // Hand off to a byte-identical copy only after cold-start preflight. Its cwd and
 // the lifecycle lease stay in the stable home, outside every exchanged path.
-async function handoff(home,s){
- const store=await folder(join(home,'online'));
+async function workerImage(home){
+ const store=await folder(join(home,'online'),true);
  const hash=await fileDigest(process.execPath);
  const exe=join(store,'worker-'+hash+'.exe');
  try{await copyFile(process.execPath,exe,constants.COPYFILE_EXCL)}catch(e){if(e.code!=='EEXIST')throw e}
  if(await fileDigest(exe)!==hash)fail('INTEGRITY');
+ return exe;
+}
+async function handoff(home,s){
+ const exe=await workerImage(home);
  const child=spawn(exe,[fileURLToPath(import.meta.url),'switch-product',String(process.pid),String(process.ppid),digest(JSON.stringify(s))],
    {cwd:home,stdio:'ignore',windowsHide:true,detached:true});
  await new Promise((ok,bad)=>{child.once('error',bad);child.once('spawn',ok)});

@@ -4,8 +4,11 @@ import {lstat,readFile,open,rename,unlink} from 'node:fs/promises';
 import {digest,installable,requireUpdate,publicKeyOf,packageName,maxPackage,compareVersions,plainDir,stagePackage,discardStage,nativeProduct} from './update-package.mjs';
 import {downloadBytes} from './update-network.mjs';
 import {NATIVE_BASE,VERSION} from './settings.mjs';
-import {skipMissing} from './version-store.mjs';
+import {createInflateRaw} from 'node:zlib';
+import {Readable} from 'node:stream';
+import {fileDigest,skipMissing} from './version-store.mjs';
 
+export const componentProtocol=1;
 export const maxFull=180*1024*1024;
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig';
 const hash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -19,6 +22,14 @@ export function signedProduct(raw,sig,key,version){
     installable(m.adapter)&&typeof m.native==='string'&&/^\d{1,8}(?:\.\d{1,8}){3}$/.test(m.native)&&hash(m.baseHash)&&
     fileOK(m.setup,prefix+'-Setup-x64.exe',maxFull)&&fileOK(m.portable,prefix+'-Portable-x64.zip',maxFull)&&
     fileOK(m.incremental,packageName(m.adapter),maxPackage),'MANIFEST');
+  if(m.components!==undefined){
+    const c=m.components;
+    requireUpdate(fileOK(c?.core,prefix+'-Native.bin',24*1024*1024)&&
+      fileOK(c.runtime,prefix+'-Runtime.bin',maxFull)&&[0,8].includes(c.method)&&
+      Number.isSafeInteger(c.offset)&&c.offset>0&&c.offset<c.core.bytes&&
+      Number.isSafeInteger(c.nodeBytes)&&c.nodeBytes>0&&c.nodeBytes<=150*1024*1024&&
+      c.nodeBytes+c.core.bytes<=maxFull&&hash(c.nodeHash)&&hash(c.imageHash),'MANIFEST');
+  }
   return m;
 }
 export async function distribution(home){
@@ -54,6 +65,45 @@ export function payloadPath(home,id){
   requireUpdate(typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id),'PATH');
   return join(home,'online',id+'.pkg');
 }
+// The stored image is independently signed. Reuse only a plain local
+// runtime with the exact expected hash, and hash again while copying it.
+async function writeComponents(handle,home,c,release,source,onProgress){
+  const local=join(home,'runtime','node.exe');
+  await plainDir(join(home,'runtime'));
+  const reuse=await fileDigest(local)===c.nodeHash;
+  const total=c.core.bytes+(reuse?0:c.runtime.bytes);
+  const get=async(a,prior)=>{
+    const data=await getAsset(release,source,a.name,a.bytes,
+      p=>onProgress?.({received:p.received+prior,total}),a.bytes);
+    requireUpdate(data.length===a.bytes&&digest(data)===a.sha256,'DIGEST');
+    return data;
+  };
+  const core=await get(c.core,0),head=core.subarray(0,c.offset),tail=core.subarray(c.offset);
+  const image=payloadHash('sha256').update(head),node=payloadHash('sha256');
+  await handle.writeFile(head);
+  let size=0,fd;
+  try{
+    let stream;
+    if(reuse){
+      fd=await open(local,'r');
+      const st=await fd.stat();
+      requireUpdate(st.isFile()&&st.nlink===1&&st.size===c.nodeBytes,'CHANGED');
+      stream=fd.createReadStream({autoClose:false});
+    }else{
+      const runtime=await get(c.runtime,c.core.bytes);
+      stream=c.method?Readable.from([runtime]).pipe(createInflateRaw()):[runtime];
+    }
+    for await(const data of stream){
+      size+=data.length;
+      requireUpdate(size<=c.nodeBytes,'LIMIT');
+      node.update(data);image.update(data);
+      await handle.writeFile(data);
+    }
+  }finally{await fd?.close();}
+  requireUpdate(size===c.nodeBytes&&node.digest('hex')===c.nodeHash&&
+    image.update(tail).digest('hex')===c.imageHash,'DIGEST');
+  await handle.writeFile(tail);
+}
 export async function downloadProduct(home,release,source,desc,onProgress){
   const {m,kind,raw,sig}=desc;
   requireUpdate(!desc.manualOnly&&m,'SIGNATURE');
@@ -70,7 +120,10 @@ export async function downloadProduct(home,release,source,desc,onProgress){
   }
   await plainDir(join(home,'online'),true);
   const id=randomUUID(),length=Buffer.alloc(4);
-  length.writeUInt32LE(raw.length);
+  const parts=m.native!==NATIVE_BASE&&m.components&&
+    [m.components.core,m.components.runtime].every(a=>release.assets.some(r=>r.name===a.name))?m.components:null;
+  // Bit 16 identifies the internal record stream, never an ordinary ZIP.
+  length.writeUInt32LE(raw.length+(parts?65536:0));
   const path=payloadPath(home,id),tmp=path+'.tmp';
   const handle=await open(tmp,'wx',0o600);
   let identity;
@@ -84,8 +137,9 @@ export async function downloadProduct(home,release,source,desc,onProgress){
       identity=await handle.stat({bigint:true});
       const offset=length.length+raw.length+sig.length;
       for(const part of [length,raw,sig])await handle.writeFile(part);
-      await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes,{handle,offset,sha256:a.sha256});
-      requireUpdate((await handle.stat()).size===offset+a.bytes,'DIGEST');
+      if(parts)await writeComponents(handle,home,parts,release,source,onProgress);
+      else await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes,{handle,offset,sha256:a.sha256});
+      requireUpdate((await handle.stat()).size===offset+(parts?parts.core.bytes+parts.nodeBytes:a.bytes),'DIGEST');
       await handle.sync();
     }finally{await handle.close()}
     requireUpdate(await owned(),'CHANGED');
@@ -94,7 +148,8 @@ export async function downloadProduct(home,release,source,desc,onProgress){
     if(await owned().catch(()=>false))await unlink(tmp).catch(()=>{});
     throw e;
   }
-  return {bundle:{id,version:m.version,form,queued:false}};
+  return {bundle:{id,version:m.version,form,queued:false,
+    ...(m.handoff===1&&m.native!==NATIVE_BASE?{live:true}:{})}};
 }
 const chunkSize=128*1024;
 async function readBlock(file,pos,length){
@@ -135,15 +190,18 @@ export async function readPayload(home,bundle,key,consume){
   }
   try{
     await check();
-    const len=(await readBlock(file,0,4)).readUInt32LE(0),start=68+len;
+    const field=(await readBlock(file,0,4)).readUInt32LE(0),parts=field>=65536;
+    const len=field-(parts?65536:0),start=68+len;
     requireUpdate(len>0&&len<=8192&&start<before.size,'FORMAT');
     const header=await readBlock(file,4,len+64);
     const m=signedProduct(header.subarray(0,len),header.subarray(len),key,bundle.version);
-    const form=await distribution(home),asset=m[form];
+    requireUpdate(!parts||m.components,'MANIFEST');
+    const form=await distribution(home),asset=parts?
+      {bytes:m.components.nodeBytes+m.components.core.bytes,sha256:m.components.imageHash}:m[form];
     requireUpdate(form===bundle.form&&Number(before.size)-start===asset.bytes,'DIGEST');
-    const offset=await checkAsset(file,start,asset,form==='setup'),length=m.portable.bytes;
+    const offset=await checkAsset(file,start,asset,!parts&&form==='setup'),image=parts?asset:m.portable,length=image.bytes;
     requireUpdate(offset+length<=asset.bytes,'DIGEST');
-    if(form==='setup')await checkAsset(file,start+offset,m.portable);
+    if(!parts&&form==='setup')await checkAsset(file,start+offset,m.portable);
     await check();
     // Verify the exact bytes consumed, including the central directory.
     // A mutable path cannot substitute a second input between verification
@@ -159,7 +217,7 @@ export async function readPayload(home,bundle,key,consume){
     const result=await consume({m,zip});
     while(pos<length)await zip.read(Math.min(chunkSize,length-pos));
     await check();
-    requireUpdate(hash.digest('hex')===m.portable.sha256,'DIGEST');
+    requireUpdate(hash.digest('hex')===image.sha256,'DIGEST');
     return result;
   }catch(error){
     // A concurrent change can look like a short read or invalid deflate.

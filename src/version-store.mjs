@@ -198,7 +198,7 @@ export async function readState(home){
  const s=await json(join(home,'current.json'));
  const {bundle,restore,testing,revert}=s;
  if(bundle!==undefined&&(!guid.test(bundle?.id)||!validVersion(bundle.version)||!['setup','portable'].includes(bundle.form)||
-     typeof bundle.queued!=='boolean'||s.pending||s.trial||s.downloaded||testing||revert)||
+     typeof bundle.queued!=='boolean'||(bundle.live!==undefined&&bundle.live!==true)||s.pending||s.trial||s.downloaded||testing||revert)||
    restore!==undefined&&(!guid.test(restore?.id)||!validVersion(restore.version)||!/^[0-9a-f]{64}$/.test(restore.hash))||
    testing!==undefined&&(!restore||!['ready','started'].includes(testing)||s.pending||s.trial||revert)||
    revert!==undefined&&(revert!==true||!restore||s.pending||s.trial))fail('INVALID_STATE');

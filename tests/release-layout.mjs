@@ -363,4 +363,22 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     await widget.evaluate(`(Date.now=${clock},delete ${clock},true)`);
   }
   ok('live install folds after save, protects drafts and keeps full packages on the cold path');
+  await click('[data-module=updates]');
+  const native={...ready,kind:'full',nativePending:true};
+  await send(native,(await request()).ticket,1011);
+  await click('.pt-release-install');
+  assert.match(await label(),/无需重启 Codex/);
+  await click('.pt-release-yes');
+  await send({...native,pending:report.latest,livePending:true},(await request()).ticket,1012);
+  assert((await widget.pulse()).panelOpen);
+  try {
+    await widget.evaluate(`(${clock}=Date.now,Date.now=()=>${clock}()+4000,true)`);
+    assert(!(await widget.pulse()).panelOpen);
+  } finally {
+    await widget.evaluate(`(Date.now=${clock},delete ${clock},true)`);
+  }
+  await send(advertised,0,1013);
+  await clickRail();
+  await send(advertised,(await direct()).ticket,1014);
+  ok('compatible signed native update folds without a desktop restart');
 }

@@ -17,9 +17,9 @@ test('local release evidence rejects a missing step, missing history, drift and 
    assert.throws(()=>check(doc));
  }
 });
-test('public readback requires exact URLs, metadata, digest format and all ten assets',()=>{
+test('public readback requires exact URLs, metadata, digest format and all twelve assets',()=>{
  const prefix='DexGraft-'+PRODUCT_VERSION,tag='v'+PRODUCT_VERSION;
- const names=[prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
+ const names=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
    'dexgraft-release.json','dexgraft-release.sig','powertools-'+VERSION+'-win-x64.ptgz',
    'powertools-manifest.json','powertools-manifest.sig','DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt'];
  const metadata={tag_name:tag,prerelease:tag.includes('-'),draft:false,body:'test',assets:names.map(name=>({

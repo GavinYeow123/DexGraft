@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
 import {copyFile,mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
-import {initialize,owner} from '../src/version-store.mjs';
+import {fileDigest,initialize,owner} from '../src/version-store.mjs';
 import {VERSION} from '../src/settings.mjs';
 
 // Both host and adapter are inert fixtures. No official executable, profile,
@@ -40,7 +40,7 @@ const stub=`
     // A reader polling for a file can observe its name before writeFile closes.
     // Publish complete payloads only, so neither process can read partial data.
     await writeFile(dir+'status.tmp',JSON.stringify({
-      phase:'mounted',adapter:VERSION,adapterPid:process.pid,connected:true,ownerVerified:true
+      phase:'mounted',adapter:VERSION,adapterPid:process.pid,connected:true,ownerVerified:true,image:process.execPath
     }));
     await rename(dir+'status.tmp',dir+'status.json');
     // These files are created by the test only AFTER controller.mjs exits.
@@ -81,7 +81,12 @@ test('adapter survives real controller exit, pulses twice and handles a later re
       'version-store.mjs':'throw Error("NOT_USED")'
     }))await writeFile(join(src,file),text);
     await initialize(home,VERSION);
-    const {stdout}=await promisify(execFile)(process.execPath,[script,'start'],{
+    const bin=join(home,'runtime','node.exe');
+    await mkdir(join(home,'runtime'));
+    await copyFile(process.execPath,bin);
+    const hash=await fileDigest(process.execPath);
+    assert.equal(await fileDigest(bin),hash);
+    const {stdout}=await promisify(execFile)(bin,[script,'start'],{
       cwd:home,windowsHide:true,timeout:16000,encoding:'utf8',
       env:{...process.env,NODE_OPTIONS:'',NODE_PATH:'',CODEX_HOME:home}
     });
@@ -89,6 +94,9 @@ test('adapter survives real controller exit, pulses twice and handles a later re
     assert(result.ok&&result.mounted,stdout);
     assert.equal(existsSync(join(home,'boot.pid')),false);
     const report=JSON.parse(await readFile(join(rt,'status.json'),'utf8'));
+    assert.equal(report.image.toLowerCase(),join(home,'online','worker-'+hash+'.exe').toLowerCase());
+    assert.equal(await fileDigest(report.image),hash);
+    await rename(join(home,'runtime'),join(home,'parked'));
     const events=async()=>readFile(join(rt,'events'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e;});
     async function waitFor(label){
       for(let i=0;i<140;i++){

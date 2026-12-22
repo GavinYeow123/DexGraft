@@ -1,6 +1,6 @@
 // Only the upload subcommand talks to GitHub. Signing uses an environment
 // secret and a compiled-in public key. CLI callers cannot override that key.
-import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
+import {createHash,createPrivateKey,createPublicKey,sign} from 'node:crypto';
 import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -10,7 +10,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
 import {buildRelease} from './sign-release.mjs';
 import {releaseDocuments} from './distribution-docs.mjs';
-import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
+import {VERSION,PRODUCT_VERSION,NATIVE_BASE,HANDOFF_PROTOCOL} from '../src/settings.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {maxFull,signedProduct} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
@@ -22,9 +22,10 @@ const repo='GavinYeow123/DexGraft';
 const product='DexGraft/windows-x64', version=PRODUCT_VERSION, adapter=VERSION, native=NATIVE_BASE;
 const prefix='DexGraft-'+version;
 const setup=prefix+'-Setup-x64.exe',portable=prefix+'-Portable-x64.zip',source=prefix+'-Source.zip';
+const nativeAsset=prefix+'-Native.bin',runtimeAsset=prefix+'-Runtime.bin';
 const increment=packageName(adapter),notice='DexGraft-'+adapter+'-Notices.txt';
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig',checksums='SHA256SUMS.txt';
-const limits=new Map([[setup,maxFull],[portable,maxFull],[source,maxFull],[manifest,4096],[signature,64],
+const limits=new Map([[nativeAsset,24*1024*1024],[runtimeAsset,maxFull],[setup,maxFull],[portable,maxFull],[source,maxFull],[manifest,4096],[signature,64],
   [increment,maxPackage],[manifestName,4096],[signatureName,64],[notice,4*1024*1024],[checksums,4096]]);
 const requireBuild=(ok,code)=>{if(!ok)throw Error('PUBLISH_'+code);};
 const row=(name,bytes)=>({name,bytes:bytes.length,sha256:digest(bytes)});
@@ -141,8 +142,36 @@ export async function baseHash(directory) {
   return digest([...hashes.keys()].sort().map(name=>name+' '+hashes.get(name)+'\n').join(''));
 }
 
-function descriptor(assets,hash) {
-  return {schema:1,product,version,adapter,native,baseHash:hash,
+// Split the original deterministic ZIP at the Node record. Native.bin is
+// an internal record stream, never a user-extractable archive. Only the
+// signed local records up to the central-directory marker are consumed.
+export function splitProgram(zip){
+  let pos=0,start,end,method,size,header;
+  while(zip.readUInt32LE(pos)===0x04034b50){
+    const length=zip.readUInt16LE(pos+26),body=pos+30+length+zip.readUInt16LE(pos+28);
+    const next=body+zip.readUInt32LE(pos+18);
+    requireBuild(next<=zip.length&&next>body,'RECORD');
+    if(zip.toString('ascii',pos+30,pos+30+length)==='runtime/node.exe'){
+      requireBuild(!start,'NODE');
+      method=zip.readUInt16LE(pos+8);size=zip.readUInt32LE(pos+22);
+      start=body;end=next;
+      header=pos;
+    }
+    pos=next;
+  }
+  requireBuild(start&&zip.readUInt32LE(pos)===0x02014b50&&[0,8].includes(method)&&size>0&&size<=150*1024*1024,'NODE');
+  const runtime=zip.subarray(start,end);
+  const node=method?inflateRawSync(runtime,{maxOutputLength:size}):runtime;
+  requireBuild(node.length===size&&crc32(node)===zip.readUInt32LE(header+14),'NODE');
+  const parts=Buffer.concat([zip.subarray(0,start),zip.subarray(end,pos+4)]);
+  parts.writeUInt16LE(0,header+8);
+  parts.writeUInt32LE(size,header+18);
+  const imageHash=createHash('sha256').update(parts.subarray(0,start)).update(node).update(parts.subarray(start)).digest('hex');
+  return {runtime,parts,components:{core:row(nativeAsset,parts),runtime:row(runtimeAsset,runtime),
+    offset:start,method,nodeBytes:size,nodeHash:digest(node),imageHash}};
+}
+function descriptor(assets,hash,components) {
+  return {schema:1,product,version,adapter,native,baseHash:hash,handoff:HANDOFF_PROTOCOL,components,
     setup:row(setup,assets.get(setup)),portable:row(portable,assets.get(portable)),
     incremental:row(increment,assets.get(increment))};
 }
@@ -160,7 +189,11 @@ export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEAS
   const {assets}=await buildRelease({root,version:adapter,privateKey:key,repo});
   for(const name of [setup,portable])assets.set(name,await file(join(build,name),limits.get(name)));
   assets.set(source,archive);
-  const bytes=Buffer.from(JSON.stringify(descriptor(assets,await baseHash(tree))));
+  const {parts,runtime,components}=splitProgram(assets.get(portable));
+  requireBuild(components.nodeHash===digest(await file(join(tree,'runtime','node.exe'),maxFull)),'NODE');
+  assets.set(nativeAsset,parts);
+  assets.set(runtimeAsset,runtime);
+  const bytes=Buffer.from(JSON.stringify(descriptor(assets,await baseHash(tree),components)));
   assets.set(manifest,bytes);
   assets.set(signature,sign(null,bytes,key));
   assets.set(checksums,sums(assets));
@@ -177,7 +210,9 @@ export async function verifyAssets(assets,tag,publicKey=RELEASE.publicKey) {
   }
   const data=assets.get(manifest),key=publicKeyOf(publicKey);
   const {baseHash:hash}=signedProduct(data,assets.get(signature),key,version);
-  requireBuild(data.equals(Buffer.from(JSON.stringify(descriptor(assets,hash)))),'MANIFEST');
+  const {parts,runtime,components}=splitProgram(assets.get(portable));
+  requireBuild(parts.equals(assets.get(nativeAsset))&&runtime.equals(assets.get(runtimeAsset)),'COMPONENT');
+  requireBuild(data.equals(Buffer.from(JSON.stringify(descriptor(assets,hash,components)))),'MANIFEST');
   const exe=assets.get(setup),zip=assets.get(portable),offset=exe.indexOf(Buffer.from([80,75,3,4]));
   requireBuild(offset>0&&exe.subarray(offset,offset+zip.length).equals(zip),'BUNDLE');
   const delta=verifyManifest(assets.get(manifestName),assets.get(signatureName),key,adapter,native);

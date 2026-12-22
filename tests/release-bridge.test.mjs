@@ -172,6 +172,21 @@ test('one opt-in runs immediately and only a new queue receipt arms a live hando
   assert(!updates.ready(closed));
   assert.equal(calls.filter(a=>a.action==='auto').length,1);
 });
+test('native handoff is armed by a local install only and binds to the signed target adapter',async()=>{
+  let installed=false;
+  const {updates,finish}=make(({action})=>{
+    if(action==='install')installed=true;
+    return {autoCheck:false,downloaded:'1.99.1',latest:'1.99.1',kind:'full',nativePending:true,
+      pending:installed?'1.99.1':'',adapterInstalled:VERSION,adapterLatest:'0.99.1',nativeCandidate:true};
+  });
+  await finish();
+  assert(!updates.candidate);
+  await finish({action:'install',ticket:1});
+  assert.deepEqual(updates.candidate,{product:'1.99.1',version:'0.99.1',automatic:false,native:true});
+  assert(!updates.ready({...pulse,panelOpen:true}));
+  assert(updates.ready({...pulse,panelOpen:false}));
+});
+
 test('a trusted cancellation disarms a pending live handoff and cannot target a rollback or an older view',async()=>{
   const version='1.99.1',adapter='0.99.1';
   let queued=false,canCancel=true;

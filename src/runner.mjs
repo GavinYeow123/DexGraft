@@ -124,6 +124,8 @@ async function checkOwner(start) {
   const ok=await windows('check',['-OwnerId',start.owner,'-Port',start.port,
     ...(start.startedAt?['-StartedAt',start.startedAt]:[])]);
   if (ok.verified!==true) throw Error('UNVERIFIED');
+  if (start.created && start.created!==ok.created) throw Error('OWNER_MISMATCH');
+  if (Number.isSafeInteger(ok.created)) start.created=ok.created;
 }
 async function attach(start,report) {
   if (!Number.isInteger(start.owner) || !Number.isInteger(start.port)) throw Error('BAD_ACTIVATION');
@@ -192,10 +194,12 @@ export class ReleaseController {
     this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,autoOnCheck:true})).then(data=>{
       // Only an install committed by this controller can arm a live handoff.
       // A status read, saved pending version or renderer message cannot arm it.
-      if (data.hotCandidate && ['install','auto','check'].includes(action) && !data.error)
-        this.candidate={product:data.pending,version:data.adapterInstalled,automatic:action!=='install'};
+      if ((data.hotCandidate || data.nativeCandidate) && ['install','auto','check'].includes(action) && !data.error)
+        this.candidate={product:data.pending,version:data.nativeCandidate?data.adapterLatest:data.adapterInstalled,
+          ...(data.nativeCandidate?{native:true}:{}),automatic:action!=='install'};
       if (this.candidate && (this.candidate.product!==data.pending ||
-          this.candidate.version!==data.adapterInstalled || data.error ||
+          this.candidate.version!==(this.candidate.native?data.adapterLatest:data.adapterInstalled) ||
+          this.candidate.native && !data.nativePending || data.error ||
           this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
       this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
       const retryAt=Date.parse(data.retryAt);
@@ -1056,10 +1060,11 @@ const busyRestart=()=>stopRequested() || existsSync(lock) ||
   ['boot.pid','uninstall.pending','online/switch.json','backups/links/commit.lock']
     .some(file=>existsSync(join(dirname(runtime),file)));
 
-async function start(method,silent,retry) {
+async function start(method,silent,retry,received) {
   let resumed;
   for (;;) {
-    const ended=await runDesktop(method,silent,retry,resumed);
+    const ended=await runDesktop(method,silent,retry,resumed,received);
+    received=null;
     if (!ended || !silent || dirname(runtime)===root) return;
     const cancelled=()=>busyRestart() || existsSync(join(dirname(runtime),'lifecycle.lock'));
     const session=await followUpdateRestart(ended,windows,()=>run(shell,[
@@ -1071,19 +1076,22 @@ async function start(method,silent,retry) {
   }
 }
 
-async function runDesktop(method,silent,retry,resumed) {
-  if (resumed) {
-    if (busyRestart()) return;
-  } else await initRuntime();
-  if (stopRequested()) throw Error('SAFE_MODE');
+async function runDesktop(method,silent,retry,resumed,received) {
+  if (!received) {
+    if (resumed) {
+      if (busyRestart()) return;
+    } else await initRuntime();
+    if (stopRequested()) throw Error('SAFE_MODE');
+  }
   const report={phase:'preflight',adapter:VERSION,adapterPid:process.pid,overviewRanges:true,method,ownerVerified:false,connected:false,composerSeen:false,
     requestOutputSeen:false,modelSpeedSeen:false,localStatsSeen:false,
     settingsSeen:false,contextSeen:false,speedSeen:false,dynamicSpeedSeen:false,
     compactionSeen:false,compactionEventSeen:false,modelCacheSeen:false,modelChangeSeen:false,
     switches:0,reloads:0,removed:false};
   const {createLease,releaseLease}=await import('./version-store.mjs');
-  let mine;
-  if (resumed) {
+  let mine,transferred=false;
+  if (received) mine=received.mine;
+  else if (resumed) {
     // The old lease was released before waiting. A cold start, maintenance
     // or adapter switch wins. Do not reclaim a stale lock on this path.
     const home=dirname(runtime);
@@ -1107,35 +1115,43 @@ async function runDesktop(method,silent,retry,resumed) {
   }
   let connection,widget,session;
   try {
-    await consume(reload);
-    await save(report);
-    // Validate before launching. Keep the exact validated snapshot for the
-    // first mount only. Reloads and language changes reread the current files.
-    let initialAssets=await readAssets();
-    const config=await readSettings(runtime);
-    if (config.blocked) report.settings='blocked';
-    // Explicit recovery never falls back to an ordinary launch if the
-    // package changes between the controller check and adapter preflight.
-    if (resumed) {
-      session=resumed.session;
+    if(received){
+      ({connection,widget,session}=received);
       Object.assign(report,{build:session.version,fileVersion:session.fileVersion,
-        debugMayRemain:true,updateReconnect:true});
-    } else session=await launchDesktop(report,silent&&!retry);
-    report.phase='waiting'; await save(report);
-    connection=await attach(session,report);
-    report.phase='attaching';
-    widget=new IsolatedWidget(connection,{...config,build:session.version});
-    await widget.attach();
-    report.connected=true;
-    report.phase='mounting';
-    if (!stopRequested()) {
-      // Do not change settings on failed activation, an unverified frame or
-      // a reload. Only a verified desktop can enter the first-run path.
-      widget.config.privacy=resumed ? reloadedPrivacy(resumed.privacy,await readPrivacy(runtime)) :
-        config.blocked ? await readPrivacy(runtime) : await initializePrivacy(runtime);
-      if (stopRequested()) return;
-      await widget.mount(initialAssets);
-      initialAssets=null;
+        connected:true,ownerVerified:true,debugMayRemain:true,phase:'mounting'});
+    }else{
+      await consume(reload);
+      await save(report);
+      // Validate before launching. Keep the exact validated snapshot for the
+      // first mount only. Reloads and language changes reread the current files.
+      let initialAssets=await readAssets();
+      const config=await readSettings(runtime);
+      if (config.blocked) report.settings='blocked';
+      // Explicit recovery never falls back to an ordinary launch if the
+      // package changes between the controller check and adapter preflight.
+      if (resumed) {
+        session=resumed.session;
+        Object.assign(report,{build:session.version,fileVersion:session.fileVersion,
+          debugMayRemain:true,updateReconnect:true});
+      } else session=await launchDesktop(report,silent&&!retry);
+      report.phase='waiting'; await save(report);
+      connection=await attach(session,report);
+      report.phase='attaching';
+      widget=new IsolatedWidget(connection,{...config,build:session.version});
+      await widget.attach();
+      report.connected=true;
+      report.phase='mounting';
+      if (!stopRequested()) {
+        // Do not change settings on failed activation, an unverified frame or
+        // a reload. Only a verified desktop can enter the first-run path.
+        widget.config.privacy=resumed ? reloadedPrivacy(resumed.privacy,await readPrivacy(runtime)) :
+          config.blocked ? await readPrivacy(runtime) : await initializePrivacy(runtime);
+        if (stopRequested()) return;
+        await widget.mount(initialAssets);
+        initialAssets=null;
+      }
+    }
+    if(!stopRequested()){
       let adapter=liveAdapter;
       while (!stopRequested() && connection.open) {
         const candidate=await widget.watchDocuments(
@@ -1143,6 +1159,15 @@ async function runDesktop(method,silent,retry,resumed) {
           ()=>adapter.verifyReload(session,connection),
           async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
         if (!candidate || stopRequested()) return;
+        if(candidate.native){
+          const {applyNative}=await import('./native-transfer.mjs');
+          transferred=await applyNative({adapter,widget,candidate,mine,session,stopped:stopRequested,
+            verify:()=>adapter.verifyReload(session,connection)});
+          if(transferred)return;
+          report.deferred=true;
+          await widget.liveFeedback(false).catch(()=>{});
+          continue;
+        }
         const {applyLive}=await import('./live-update.mjs');
         const next=await applyLive({adapter,widget,candidate,mine,stopped:stopRequested,
           verify:()=>adapter.verifyReload(session,connection)});
@@ -1174,14 +1199,19 @@ async function runDesktop(method,silent,retry,resumed) {
     report.error=reason(e);
     throw e;
   } finally {
-    if (widget?.context && connection?.open) {
-      try { report.removed=await widget.remove(); } catch { /* renderer lease */ }
+    // After a successful handoff the successor owns the page, status and
+    // lease. Closing the old socket must not dispose the new generation.
+    if(transferred) connection.close();
+    else {
+      if (widget?.context && connection?.open) {
+        try { report.removed=await widget.remove(); } catch { /* renderer lease */ }
+      }
+      connection?.close();
+      report.connected=false;
+      report.phase=report.error?'stopped-with-error':'stopped';
+      try { await save(report); } finally { await releaseLease(mine); }
+      out(report);
     }
-    connection?.close();
-    report.connected=false;
-    report.phase=report.error?'stopped-with-error':'stopped';
-    try { await save(report); } finally { await releaseLease(mine); }
-    out(report);
   }
 }
 async function control(mode) {
@@ -1228,7 +1258,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) tr
   cliLanguage=(await readPrivacy(runtime)).language;
   const [major,minor]=process.versions.node.split('.').map(Number);
   if (major<22 || (major===22 && minor<15)) throw Error('NEED_NODE_22');
-  if (mode==='inspect') await inspect();
+  if (mode==='receive-update') {
+    const {receiveNative}=await import('./native-transfer.mjs');
+    const received=await receiveNative({adapter:liveAdapter,checkOwner,verifyReload,stopped:stopRequested});
+    await start('activate',true,false,received);
+  }
+  else if (mode==='inspect') await inspect();
   else if (mode==='data') await telemetry(process.argv[3]);
   else if (mode==='link') out(await windows('link'));
   else if (mode==='start' || mode==='alias') { console.log(note()); await start(mode==='start'?'activate':'alias',process.argv[3]==='--silent',process.argv[4]==='--retry'); }

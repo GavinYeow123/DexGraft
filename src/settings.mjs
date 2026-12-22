@@ -9,6 +9,9 @@ export const PRODUCT_VERSION = '1.5.2';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
 export const NATIVE_BASE = '0.15.0.21';
+// Set to zero for releases requiring new desktop launch flags or an
+// incompatible transfer protocol. Old clients never infer this capability.
+export const HANDOFF_PROTOCOL = 1;
 const compactionDefaults={compaction:true,compactAlert:true,compactAt:'85'};
 const legacy = {
   enabled:true, context:true, usage:true, quota:true, sidebar:true,

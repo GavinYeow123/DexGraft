@@ -15,7 +15,7 @@ import {perform} from '../src/lifecycle.mjs';
 
 const tag='v'+product, prefix='DexGraft-'+product;
 const base='https://github.com/'+RELEASE.repo+'/releases/download/'+tag+'/';
-const expected=[prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
+const expected=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
   'dexgraft-release.json','dexgraft-release.sig',packageName(VERSION),manifestName,signatureName,
   'DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt'];
 
@@ -100,7 +100,7 @@ export async function audit(dir,historyDirectory){
   }
   await verifyAssets(assets,tag);
   await verifyDelivery(assets);
-  console.log('PASS public release metadata, ten assets, source, payloads and both signatures');
+  console.log('PASS public release metadata, twelve assets, source, payloads and both signatures');
   const history=JSON.parse(await readFile(new URL('review-history.json',import.meta.url)));
   const prior=history.filter(x=>x.baseHash);
   const stable=prior.filter(x=>!x.version.includes('-')).at(-1);

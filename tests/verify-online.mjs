@@ -76,6 +76,9 @@ async function checkUpgrade(form,release,assets,prior,zip){
  // executable, launcher, host probe, or shortcut handler runs in this test.
  const {perform}=await import(pathToFileURL(join(src,'lifecycle.mjs')));
  const {applyFull:upgrade}=await import(pathToFileURL(join(src,'full-update.mjs')));
+ const hasParts=(await import(pathToFileURL(join(src,'product-release.mjs')))).componentProtocol===1;
+ // Keep the original EXE/ZIP fixtures and exercise both modern package paths.
+ if(!zip&&!prior.components)release={...release,assets:release.assets.filter(a=>!a.name.endsWith('.bin'))};
  const requests=[],invalid=Buffer.from(assets.get('dexgraft-release.sig'));
  invalid[0]^=1;
  let corrupt=true;
@@ -98,7 +101,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(requests.length,3);
  corrupt=false;
  const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
- const packageName=delta?deltaName(VERSION):prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
+ const components=hasParts&&!delta&&prior.native!==NATIVE_BASE&&(zip||prior.components);
+ const packageName=delta?deltaName(VERSION):components?prefix+'-Native.bin':prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
  const binaries=['Launcher.exe','Maintenance.exe','runtime/node.exe','bootstrap/controller.mjs','powertools.json'];
  const nativeFiles=()=>Promise.all(binaries.map(name=>fileDigest(join(home,name))));
  const original=delta?await nativeFiles():null;
@@ -120,6 +124,10 @@ async function checkUpgrade(form,release,assets,prior,zip){
    assert.equal(checked.adapterLatest,VERSION);
    assert.equal((await act('download',PRODUCT_VERSION)).downloaded,PRODUCT_VERSION);
    assert.equal(requests.at(-1),'https://github.com/fixture/only/releases/download/'+tag+'/'+packageName);
+   if(components){
+     assert.ok(!requests.some(url=>/\.(exe|zip|ptgz)$/.test(url)));
+     assert.ok(!requests.some(url=>url.endsWith('-Runtime.bin')));
+   }
    if(delta)assert.ok(!requests.some(url=>/\.(exe|zip)$/.test(url)));
    else assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
  }
@@ -178,7 +186,7 @@ async function checkUpgrade(form,release,assets,prior,zip){
  }
  assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
  console.log('PASS',form,zip?'pinned':'synthetic',prior.version,'to',PRODUCT_VERSION,
-   'channel selection, invalid signature rejection,',delta?'signed adapter, unchanged native files':'full package, cold switch','and verified rollback');
+   'channel selection, invalid signature rejection,',delta?'signed adapter, unchanged native files':components?'signed components, reused runtime':'full package, cold switch','and verified rollback');
 }
 
 // Compile only the production pinning and process helpers. Never include
@@ -255,6 +263,9 @@ try{
  // Always exercise a compatible predecessor, even on a native release.
  for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.0',adapter:'0.0.1',native:NATIVE_BASE
+ },null);
+ for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+   version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.1',adapter:'0.0.2',native:'0.0.0.1',components:true
  },null);
  for(const [index,prior] of predecessors.entries()){
    const path=process.argv[index+3];

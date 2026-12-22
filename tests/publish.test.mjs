@@ -70,7 +70,12 @@ test('both full packages and the adapter are bound to one product manifest and p
   const base={'Launcher.exe':'shell','Maintenance.exe':'shell','runtime/node.exe':'node','LICENSE':'license'};
   for (const [name,text] of Object.entries({...base,'powertools.json':JSON.stringify({base:VERSION,native:NATIVE_BASE}),
     'current.json':'state','versions/adapter':'adapter'}))await writeFile(join(p,name),text);
-  const zip=Buffer.from([80,75,3,4,9,9]);
+  const {crc32}=await import('node:zlib');
+  const header=Buffer.alloc(30),node=Buffer.from('node'),name=Buffer.from('runtime/node.exe');
+  header.writeUInt32LE(0x04034b50);header.writeUInt32LE(crc32(node),14);
+  header.writeUInt32LE(node.length,18);header.writeUInt32LE(node.length,22);
+  header.writeUInt16LE(name.length,26);
+  const zip=Buffer.concat([header,name,node,Buffer.from([80,75,1,2])]);
   await writeFile(sourceZip,'source');
   await writeFile(join(build,prefix+'-Portable-x64.zip'),zip);
   const exe=join(build,prefix+'-Setup-x64.exe');
@@ -82,9 +87,14 @@ test('both full packages and the adapter are bound to one product manifest and p
   await rm(sourceZip);
   await createSourceArchive(sourceZip);
   const assets=await assemble(params,publicKey);
-  equal(assets.size,10);
+  equal(assets.size,12);
+  equal(assets.get(prefix+'-Runtime.bin').equals(node),true);
+  equal(assets.get(prefix+'-Native.bin').includes(Buffer.from('nodePK')),false);
   const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
   equal(m.native,NATIVE_BASE);
+  equal(m.handoff,1);
+  equal(m.components.nodeHash,digest(node));
+  equal(m.components.imageHash,digest(zip));
   equal(m.adapter,VERSION);
   equal(m.incremental.name,packageName(VERSION));
   equal(m.baseHash,digest(Object.keys(base).sort().map(k=>k+' '+digest(base[k])+'\n').join('')));
