@@ -359,8 +359,8 @@ class Center:Form {
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),30,302,644,38,9.5f,false,ink);
-   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0 或 v1.5.1。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Use the original ZIP for v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0,\nv1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or R1. R1 has no privacy controls.\nLeaving safe mode in R1 may read logs across accounts and fetch prices online."):
+   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0 或 v1.5.1。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Use the original ZIP for v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0,\nv1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or R1.\nR1 has no privacy controls.\nLeaving safe mode in R1 may read logs across accounts and fetch prices online."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
                 "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
      30,344,644,103,9.5f,false,ink);

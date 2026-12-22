@@ -396,6 +396,7 @@ partial class Center {
      if(transition=="stable140")Require(headline.Text.Contains("v1.4.0"),"upgrade from v1.4.0");
      if(transition=="stable141")Require(headline.Text.Contains("v1.4.1"),"upgrade from v1.4.1");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.1")&&c.Text.Contains("ZIP")),"v1.4.1 downgrade target");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("ZIP")&&c.Text.Contains("v1.5.1")&&c.Text.IndexOf('\n')>0&&c.Text.IndexOf('\n')<c.Text.LastIndexOf("v1.0.0",StringComparison.Ordinal)),"wrap downgrade versions before v1.0.0");
      if(transition=="stable151")Require(headline.Text.Contains("v1.5.1"),"upgrade from v1.5.1");
      if(transition=="stable150")Require(headline.Text.Contains("v1.5.0"),"upgrade from v1.5.0");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.5.0")&&c.Text.Contains("ZIP")),"v1.5.0 downgrade target");
