@@ -1093,6 +1093,44 @@ export class Tail {
     }
     return true;
   }
+  // Both live tails and decoded history use the same bounded line parser.
+  // offset always refers to decoded bytes, including this chunk.
+  consume(buf,n) {
+    let start=0;
+    for (let i=0;i<n;i++) {
+      if (buf[i]!==10) continue;
+      const bytes=buf.subarray(start,i);
+      if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
+        if (this.expectHeader) throw Error('MISSING_IDENTITY');
+        this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
+      } else {
+        const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
+        const line=full.toString('utf8');
+        if (this.expectHeader) {
+          const p=projectLine(line,'session_meta')?.payload;
+          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.id ||
+              (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
+              (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
+            throw Error('THREAD_MISMATCH');
+          this.expectHeader=false;
+        }
+        const bound=this.ledger.bound;
+        this.ledger.ingest(line,full.length);
+        if (!bound && this.ledger.bound) {
+          const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
+          if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
+            this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
+        }
+      }
+      this.skip=false; this.rest=Buffer.alloc(0); start=i+1;
+    }
+    if (!this.skip && start<n) {
+      this.rest=Buffer.concat([this.rest,buf.subarray(start,n)]);
+      if (overLimit(this.rest,this.rest.length)) {
+        this.skip=true; this.rest=Buffer.from(this.rest.subarray(0,640));
+      }
+    }
+  }
   async refresh(budget=8*1024*1024,query=null,signal=null) {
     signal?.throwIfAborted();
     const link=await lstat(this.file);
@@ -1132,40 +1170,7 @@ export class Tail {
         signal?.throwIfAborted();
         if (!n) break;
         this.offset+=n; budget-=n;
-        let start=0;
-        for (let i=0;i<n;i++) {
-          if (buf[i]!==10) continue;
-          const bytes=buf.subarray(start,i);
-          if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
-            if (this.expectHeader) throw Error('MISSING_IDENTITY');
-            this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
-          } else {
-            const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
-            const line=full.toString('utf8');
-            if (this.expectHeader) {
-              const p=projectLine(line,'session_meta')?.payload;
-              if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.id ||
-                  (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
-                  (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
-                throw Error('THREAD_MISMATCH');
-              this.expectHeader=false;
-            }
-            const bound=this.ledger.bound;
-            this.ledger.ingest(line,full.length);
-            if (!bound && this.ledger.bound) {
-              const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
-              if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
-                this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
-            }
-          }
-          this.skip=false; this.rest=Buffer.alloc(0); start=i+1;
-        }
-        if (!this.skip && start<n) {
-          this.rest=Buffer.concat([this.rest,buf.subarray(start,n)]);
-          if (overLimit(this.rest,this.rest.length)) {
-            this.skip=true; this.rest=Buffer.from(this.rest.subarray(0,640));
-          }
-        }
+        this.consume(buf,n);
       }
       this.caughtUp=this.offset>=size;
       return this.caughtUp?this.ledger.view(query):null;

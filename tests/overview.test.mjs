@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {zstdCompressSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:fs/promises';
@@ -266,7 +267,7 @@ test('ambiguous logs, mismatched headers, oversize files and hard links are skip
   await f.log(1,header(1)+response(1,'b'),'2026-01-02');
   await f.log(2,header(22)+response(22,'a'));
   const huge=await f.log(3,header(3)+response(3,'a'));
-  await truncate(huge,64*1024*1024+1);
+  await truncate(huge,256*1024*1024+1);
   const hard=await f.log(4,header(4)+response(4,'a'));
   const other=join(f.root,'outside');
   await link(hard,other);
@@ -534,7 +535,7 @@ test('cache is pruned for absent, ambiguous, hard-linked and oversized logs befo
   assert.equal(cache.entries.size,4);
   await f.cleanup.pop()(); // delete log 4
   await f.archived(3,header(3)+response(3,'duplicate'));
-  await truncate(huge,64*1024*1024+1);
+  await truncate(huge,256*1024*1024+1);
   const alias=join(f.root,'outside');
   await link(ordinary,alias);
   f.cleanup.push(()=>unlink(alias));
@@ -770,4 +771,57 @@ test('old and segmented rollouts share response deduplication across dates, requ
   assert.equal((await scanOverview({directory,now,cache})).responses.length,3);
   await log(1,header(2)+response(1,'wrong'),'2026-01-03',name(4));
   assert.equal((await scanOverview({directory,now,cache})).responses.length,0);
+});
+
+test('compressed history, mixed rotations, verified children and cache identity survive recompression',async t=>{
+  const f=await fixture(t),cache=memoryCache();
+  const scan=(extra={})=>scanOverview({directory:f.directory,now,cache,...extra});
+  const name=n=>'rollout-2026-01-03T12-00-00-'+id(n)+'.jsonl.zst';
+  const first=header(1)+response(1,'before');
+  await f.log(1,first);
+  assert.equal((await scan()).responses.length,1);
+  await f.cleanup.pop()();
+  const zipped=await f.log(1,zstdCompressSync(first),undefined,name(1));
+  await f.log(1,first+response(1,'after'),undefined,
+    'rollout-2026-01-03T13-00-00-'+id(1)+'_'+id(2)+'.jsonl');
+  await f.log(2,zstdCompressSync(spawn(2,1)+response(2,'child')),undefined,name(2),true);
+  for(const options of [{},{},{requests:true},{force:true}]){
+    const data=await scan(options);
+    assert.deepEqual([data.files,data.children,data.skipped,data.responses.length],[1,1,0,3]);
+    assert.equal(data.responses.reduce((a,r)=>a+r.usage.total,0),54);
+  }
+  assert.equal(cache.hits,2);
+  assert.doesNotMatch(JSON.stringify([...cache.entries]),/PRIVATE|secret-|jsonl|00000000-/);
+  await writeFile(zipped,zstdCompressSync(header(1)+response(1,'replacement')));
+  assert.equal((await scan()).responses.length,4);
+  await writeFile(zipped,zstdCompressSync(header(9)));
+  const bad=await scan();
+  assert.equal(bad.responses.length,0);
+  assert.equal(bad.unreadableLogs,2);
+  assert.equal(cache.entries.has(keyOf(1)),false);
+});
+
+test('truncated, concatenated, unsupported and oversize frames cannot publish partial counters',async t=>{
+  const f=await fixture(t),cache=memoryCache();
+  const name=n=>'rollout-2026-01-03T12-00-00-'+id(n)+'.jsonl.';
+  const frame=n=>zstdCompressSync(header(n)+response(n,'a'));
+  await f.log(1,frame(1).subarray(0,-1),undefined,name(1)+'zst');
+  await f.log(2,Buffer.concat([frame(2),frame(2)]),undefined,name(2)+'zst');
+  await f.log(3,header(3),undefined,name(3)+'gz');
+  await f.log(4,Buffer.from('28b52ffda001000010010000','hex'),undefined,name(4)+'zst');
+  await f.log(5,frame(5),undefined,name(5)+'zst');
+  const data=await scanOverview({directory:f.directory,now,cache});
+  const report=currentOverview(data,now);
+  assert.deepEqual([report.unsupportedLogs,report.unreadableLogs,report.limitedLogs],[1,2,1]);
+  assert.deepEqual([report.skipped,report.limited,data.responses.length,cache.entries.size],[4,true,1,1]);
+});
+
+test('plain and compressed history stream past 64 MiB without losing the final response',async t=>{
+  const f=await fixture(t);
+  const padding=(JSON.stringify({type:'response_item',payload:{text:'x'.repeat(65536)}})+'\n').repeat(1024);
+  await f.log(1,header(1)+padding+response(1,'last'));
+  await f.log(2,zstdCompressSync(header(2)+padding+response(2,'last')),undefined,
+    'rollout-2026-01-03T12-00-00-'+id(2)+'.jsonl.zst');
+  const data=await f.read();
+  assert.deepEqual([data.files,data.skipped,data.rows[0].count,data.rows[0].total],[2,0,2,36]);
 });

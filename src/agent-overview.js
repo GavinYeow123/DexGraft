@@ -50,11 +50,16 @@ function createAgentOverview(load,showDetails) {
   function note(report,source) {
     const device=source==='device';
     const gaps=report?.childrenSkipped||0, others=report?.otherAgents||0;
-    const skipped=(report?.skipped||0)-gaps;
+    const {unsupportedLogs=0,unreadableLogs=0,limitedLogs=0,partialThreads=0}=report||{};
+    const skipped=(report?.skipped||0)-gaps-unsupportedLogs-unreadableLogs-limitedLogs;
     let s=device?tr('按响应时间汇总本机对话，含归档。'):tr('按响应时间统计当前会话。');
     s+=prefs.includeAgents?tr('包含可核实的各级子智能体用量。'):tr('未计入子智能体的独立用量。');
     if(prefs.includeAgents && gaps) s+=tr`${fmt(gaps)} 份子智能体日志未能核实。`;
     if(device && others) s+=tr`已排除 ${fmt(others)} 份系统辅助或其他代理日志。`;
+    if(device && unsupportedLogs) s+=tr`格式不支持，跳过 ${fmt(unsupportedLogs)} 份日志。`;
+    if(device && unreadableLogs) s+=tr`无法读取或核实，跳过 ${fmt(unreadableLogs)} 份日志。`;
+    if(device && limitedLogs) s+=tr`达到扫描上限，跳过 ${fmt(limitedLogs)} 份日志。`;
+    if(device && partialThreads) s+=tr`${fmt(partialThreads)} 个会话的记录不完整。`;
     if(skipped>0) s+=tr`另跳过 ${fmt(skipped)} 份日志。`;
     return s;
   }

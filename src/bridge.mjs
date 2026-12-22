@@ -598,7 +598,7 @@ export class IsolatedWidget {
   async overview(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
     const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
-      ...amounts(report,'agentCount otherAgents'),activeCount:counter(report.activeCount),
+      ...amounts(report,'agentCount otherAgents unsupportedLogs unreadableLogs limitedLogs partialThreads'),activeCount:counter(report.activeCount),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
       unavailable:report.unavailable===true,...(report.stale===true?{stale:true}:{}),
       grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,

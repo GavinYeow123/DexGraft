@@ -1,4 +1,6 @@
 import {lstat,open,opendir,realpath} from 'node:fs/promises';
+import {createZstdDecompress,constants} from 'node:zlib';
+import {pipeline} from 'node:stream/promises';
 import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve,win32,posix} from 'node:path';
 import {homedir} from 'node:os';
@@ -11,8 +13,8 @@ import {Tail,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telem
 // and the flat archive, then apply the requested interval to response times.
 const dayOf=calendar();
 const MiB=1024*1024;
-const limits={entries:65536,candidates:8192,bytes:2048*MiB,fileBytes:64*MiB,
-  milliseconds:60000,events:16384,responses:250000,buckets:1500};
+const limits={entries:65536,candidates:8192,bytes:8192*MiB,fileBytes:256*MiB,
+  milliseconds:120000,events:16384,responses:250000,buckets:1500};
 const projection={localStats:true,speed:false,modelCache:false,compaction:false,childRefs:true};
 const stop=Symbol('stop'), child=Symbol('child'), oversized=Symbol('oversized');
 const label=x=>typeof x==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(x) &&
@@ -241,6 +243,8 @@ function group(analysis,threshold,result,start,end,grain,scope,scan) {
 export function currentOverview(analysis,now=Date.now(),threshold,query={},windows) {
   const result={at:new Date(now).toISOString(),files:analysis?.files??Number(Array.isArray(analysis?.responses)),
     skipped:analysis?.skipped??0,limited:!!analysis?.limited,rows:[]};
+  for (const key of ['unsupportedLogs','unreadableLogs','limitedLogs','partialThreads'])
+    if (analysis?.[key]) result[key]=analysis[key];
   if(analysis?.childrenSkipped)result.childrenSkipped=analysis.childrenSkipped;
   if (analysis?.otherAgents) result.otherAgents=analysis.otherAgents;
   const scan=query?.scope==='device'?analysis:null;
@@ -309,12 +313,75 @@ export function safeProjectLabel(cwd) {
 }
 const projectLabels=new WeakMap();
 // Invalidate pre-project log stamps without changing the v2 TTL header.
-const logStamp=s=>digest(['projection-4',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
+const logStamp=s=>digest(['projection-5',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
 async function plainLog(path) {
   const stat=await lstat(path,{bigint:true});
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || await realpath(path)!==path)
     throw Error('INVALID_LOG');
   return stat;
+}
+
+// Codex writes one Zstandard frame per compressed part. Node may accept a
+// truncated last block or silently stop at a second frame. Walk the block
+// boundaries alongside the decoder and require the exact end of this file.
+async function compressedPart(tail,part,budget,gate) {
+  const file=await open(part.path,'r');
+  try {
+    const stat=await file.stat({bigint:true});
+    if (!stat.isFile() || stat.nlink!==1n || logStamp(stat)!==part.stamp) throw Error('INVALID_LOG');
+    const size=Number(stat.size);
+    tail.stamp=stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs;
+    tail.mtime=stat.mtimeNs;
+    let expected=null;
+    async function* chunks() {
+      let pos=0, next=0, end=null, checksum=0, header=Buffer.alloc(0);
+      while (pos<size) {
+        gate.throwIfAborted();
+        const buf=Buffer.allocUnsafe(Math.min(65536,size-pos));
+        const {bytesRead:n}=await file.read(buf,0,buf.length,pos);
+        if (!n) throw Error('INCOMPLETE_LOG');
+        const block=buf.subarray(0,n);
+        if (!pos) {
+          if (n<6 || buf.readUInt32LE(0)!==0xfd2fb528) throw Error('INVALID_FRAME');
+          const flags=buf[4], single=(flags>>5)&1, width=[single,2,4,8][flags>>6];
+          checksum=flags&4;
+          const offset=6-single+[0,1,2,4][flags&3];
+          next=offset+width;
+          if (n<next) throw Error('INCOMPLETE_LOG');
+          if (width) {
+            expected=width===8?Number(buf.readBigUInt64LE(offset)):buf.readUIntLE(offset,width)+(width===2?256:0);
+            if (expected>budget) throw oversized;
+          }
+        }
+        while (end===null && next<pos+n) {
+          const slice=block.subarray(next-pos,next-pos+3-header.length);
+          next+=slice.length;
+          header=header.length?Buffer.concat([header,slice]):slice;
+          if (header.length<3) break;
+          const word=header.readUIntLE(0,3);
+          next+=(word&6)===2?1:word>>>3;
+          header=Buffer.alloc(0);
+          if (word&1) end=next+checksum;
+        }
+        pos+=n;
+        if ((end!==null || pos===size) && end!==size) throw Error('INVALID_FRAME');
+        yield block;
+      }
+    }
+    const decoder=createZstdDecompress({chunkSize:65536,params:{[constants.ZSTD_d_windowLogMax]:27}});
+    await pipeline(chunks(),decoder,async output=>{
+      for await (const buf of output) {
+        gate.throwIfAborted();
+        tail.offset+=buf.length;
+        if (tail.offset>budget) throw oversized;
+        tail.consume(buf,buf.length);
+      }
+    });
+    if (!tail.offset || expected!==null && tail.offset!==expected || tail.rest.length || tail.skip ||
+        logStamp(await file.stat({bigint:true}))!==part.stamp) throw Error('INCOMPLETE_LOG');
+    tail.caughtUp=true;
+    tail.ledger.view();
+  } finally {await file.close();}
 }
 
 // A restart can recover a label from one bounded, verified header per key.
@@ -418,7 +485,10 @@ function attachTree(result,nodes,seen) {
       if (!known.has(ref)) result.skipped++;
       result.limited=true;
     }
-    if (node.partial) result.limited=true;
+    if (node.partial) {
+      result.limited=true;
+      result.partialThreads=(result.partialThreads||0)+1;
+    }
     node.rows=node.responses.map(r=>({...r,owner,root,...(node.child?{agent:owner}:{}),
       project:'unknown',usage:{...r.usage,nonCached:r.usage.cached==null?null:r.usage.input-r.usage.cached}}));
     for (const row of node.rows) result.responses.push(row);
@@ -506,6 +576,12 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     if (performance.now()>=deadline) throw stop;
   }
   const files=[], groups=new Map();
+  function gap(key,n=1) {
+    if (!n) return;
+    result[key]=(result[key]||0)+n;
+    result.skipped+=n;
+    result.limited=true;
+  }
   async function visit(path,depth,prefix='') {
     check();
     try {
@@ -520,11 +596,14 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           await visit(join(path,ent.name),depth+1,date+'-');
           continue;
         }
-        const part=rolloutPart(ent.name);
+        const compressed=/\.jsonl\.zst$/i.test(ent.name);
+        const part=rolloutPart(compressed?ent.name.slice(0,-4):ent.name);
+        if (!part && /\.jsonl\.[a-z0-9]+$/i.test(ent.name) &&
+            rolloutPart(ent.name.slice(0,ent.name.lastIndexOf('.')))) gap('unsupportedLogs');
         if (!part) continue;
         const {id}=part;
-        if (ent.isSymbolicLink() || !ent.isFile()) { result.skipped++; result.limited=true; continue; }
-        const file={...part,path:join(path,ent.name)};
+        if (ent.isSymbolicLink() || !ent.isFile()) { gap('unreadableLogs'); continue; }
+        const file={...part,compressed,path:join(path,ent.name)};
         if (!groups.has(id)) groups.set(id,[]);
         groups.get(id).push(file);
         files.push(file);
@@ -545,7 +624,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
       if (!parts) continue;
       groups.delete(id);
       check();
-      if (attempted+parts.length>limits.candidates || !bytes) throw stop;
+      if (attempted+parts.length>limits.candidates || bytes<=0) throw stop;
       attempted+=parts.length;
       let tail;
       try {
@@ -561,7 +640,8 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           if (stat.size>limits.fileBytes || size>bytes) throw oversized;
           part.stamp=logStamp(stat);
         }
-        const key=digest(id), stamp=parts.length===1?parts[0].stamp:digest(parts.map(p=>p.stamp).join('/'));
+        const key=digest(id), stamp=digest(parts.map(p=>
+          [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
         let entry;
         if (cache && !force) {
           try { entry=cache.get(key,stamp); } catch { /* read the source */ }
@@ -572,7 +652,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             entry.responses.length<=(entry.child&&!entry.parent?0:limits.events)) {
           // A cache hit already charges the entire root file to the scan.
           bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
-          if (!entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
+          if (!parts[0].compressed && !entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
             checked.add(entry.project);
             let name=null;
             try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check);} catch {check();}
@@ -597,7 +677,10 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
               if (tail.ledger.facts.rows.length>limits.events || tail.ledger.childRefs.size>limits.candidates) throw oversized;
             }};
             try {
-              await tail.refresh(Math.min(bytes,limits.fileBytes),null,gate);
+              const budget=Math.min(bytes,limits.fileBytes);
+              if (!part.compressed && stat.size>budget) throw oversized;
+              if (part.compressed) await compressedPart(tail,part,budget,gate);
+              else await tail.refresh(budget,null,gate);
               gate.throwIfAborted();
             } catch (error) {
               if (error!==child) throw error;
@@ -609,7 +692,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
                 !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
             if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
             if ((cache || requests) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
-            bytes-=tail.offset;
+            bytes=Math.max(0,bytes-tail.offset);
             tail=null;
             if (auxiliary) break;
           }
@@ -619,7 +702,8 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             continue;
           }
           const refs=auxiliary?[]:[...ledger.childRefs.values()].filter(r=>r.state).map(r=>digest(r.id));
-          const partial=!stable || !auxiliary && (ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
+          const partial=!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
+            ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
             ledger.facts.timeline.requests.length!==ledger.analysis.responses.length);
           if (project && !subagent) remember(project,name);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
@@ -633,16 +717,15 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         nodes.set(key,{...entry});
       } catch (error) {
         signal?.throwIfAborted();
-        result.skipped+=parts.length;
+        gap(error===stop || error===oversized?'limitedLogs':'unreadableLogs',parts.length);
         if (error===stop) throw error;
-        result.limited=true;
-      } finally { if (tail) bytes-=tail.offset; }
+      } finally { if (tail) bytes=Math.max(0,bytes-tail.offset); }
     }
   } catch (error) {
     signal?.throwIfAborted();
     if (error!==stop) throw Error('INVALID_OVERVIEW_DIRECTORY');
     result.limited=true;
-    result.skipped+=files.length-attempted;
+    gap('limitedLogs',files.length-attempted);
   }
   signal?.throwIfAborted();
   if (result.limited) result.incomplete=true;
