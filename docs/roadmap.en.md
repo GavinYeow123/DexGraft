@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.5.4](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.4) is the stable Windows x64 release** with Setup and portable editions. Users of v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.5.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5) is the stable Windows x64 release** with Setup and portable editions. Users of v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can download the full package through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.5.5 · Update checks and reminders
+
+[Release notes](release-v1.5.5.md#english) · Opening About & updates or switching channels refreshes the result when automatic checks are enabled. Versions 1.5.3 and 1.5.4 can use a signed adapter update.
 
 ## v1.5.4 · Compressed history
 

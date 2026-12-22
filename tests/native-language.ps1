@@ -403,14 +403,14 @@ partial class Center {
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.5.0")&&c.Text.Contains("ZIP")),"v1.5.0 downgrade target");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.20.4"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.5.4"},{"adapter","0.20.4"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.5.4"&&info.Text.Contains("0.20.4"),"product versions distinct from adapter");
+       ShowState(new Data{{"active","0.20.5"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.5.5"},{"adapter","0.20.5"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.5.5"&&info.Text.Contains("0.20.5"),"product versions distinct from adapter");
        Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
        ValidateView();
        ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
        Require(StatusColor(0)==danger&&StatusColor(1)==danger,"app and attach errors");
        ValidateView();
-       ShowState(new Data{{"pending","1.5.4"},{"cancellable",true}});
+       ShowState(new Data{{"pending","1.5.5"},{"cancellable",true}});
        Require(StatusColor(0)==soft&&StatusColor(1)==soft,"stopped");
        Require(undo.Text==App.T("取消本次安装","Cancel install"),"cancel scheduled update");
        ValidateView();

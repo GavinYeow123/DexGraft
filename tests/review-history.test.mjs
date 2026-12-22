@@ -27,6 +27,18 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "online": true,
       "onlineOnly": true,
       "baseHash": "4e7ae34053b464a370f58d2fadeadc64acaf32bc7a3fc6cc21dc1f2e27bf2e3f"
+    },
+    {
+      "id": "online154",
+      "parameter": "Online154Zip",
+      "version": "v1.5.4",
+      "adapter": "0.20.4",
+      "native": "0.15.0.22",
+      "archiveSha256": "4a995782baef81030e7a3130a10c1b7ac6f348d606bbfb26372806679074ed94",
+      "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "6a3bf28baa5efb45177849ce96f9ba7cac005b9292f80804bf9c33d8a7c23193"
     }
   ]);
   const pins=native.map(r=>[r.id,r.version,r.adapter,r.native,r.archiveSha256,r.verifierSha256,r.baseHash]);
