@@ -388,10 +388,12 @@ importButton.onclick=e=>{
 for (const [key,[name]] of Object.entries(modules)) {
 	const button=element(categories,'button',null,name);
 	button.dataset.module=key;
-	button.onclick=()=>{
+	button.onclick=e=>{
+		const openUpdates=e.isTrusted && key==='updates' && category!==key;
 		category=key;
 		discardImport();
 		syncControls();
+		if (openUpdates) design?.updates?.opened();
 		if (kind==='composer') placePopup(panel);
 	};
 }

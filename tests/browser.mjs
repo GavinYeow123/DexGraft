@@ -827,7 +827,7 @@ async function checkRailShortcuts(widget,selector,draft){
   await viaKey();
   await key('End',35);await key('Enter',13);
   assert.equal(await current(),'settings');
-  assert.equal((await widget.pulse()).release?.action,'status');
+  assert.equal((await widget.pulse()).release?.action,'refresh');
   await out();
   await viaKey();
   await key('Escape',27);

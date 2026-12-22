@@ -146,6 +146,7 @@ function createCenter() {
     discardImport();
     category='updates';
     syncControls();
+    design.updates.opened();
     categories.querySelector('[data-module=updates]').focus({preventScroll:true});
   },shortcuts);
   const dock=element(panel,'header','hub-head');

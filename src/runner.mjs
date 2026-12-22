@@ -182,6 +182,8 @@ export class ReleaseController {
     this.ack=0;
   }
   run(action,value,ticket,expected) {
+    const refreshOnOpen=action==='refresh';
+    if (refreshOnOpen) action='auto';
     const progress=({received,total})=>{
       if (!this.job || !Number.isSafeInteger(received) || !Number.isSafeInteger(total) ||
         total<=0 || received<0 || received>total) return;
@@ -191,7 +193,7 @@ export class ReleaseController {
     this.state={...this.state,busy:action,received:0,total:0};
     this.revision++;
     const generation=this.generation;
-    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,autoOnCheck:true})).then(data=>{
+    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,autoOnCheck:true,refreshOnOpen})).then(data=>{
       // Only an install committed by this controller can arm a live handoff.
       // A status read, saved pending version or renderer message cannot arm it.
       if ((data.hotCandidate || data.nativeCandidate) && ['install','auto','check'].includes(action) && !data.error)
@@ -233,7 +235,7 @@ export class ReleaseController {
     const request=p.release;
     if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
       const {action,value,ticket}=request;
-      const valid=['status','check','download','install','ignore','later','rollback','cancelInstall'].includes(action)
+      const valid=['status','refresh','check','download','install','ignore','later','rollback','cancelInstall'].includes(action)
         ? value===undefined || value===null
         : action==='channel'?['stable','beta'].includes(value)
         : ['autoCheck','autoDownload','autoInstall','autoUpdate'].includes(action) && typeof value==='boolean';
@@ -248,7 +250,11 @@ export class ReleaseController {
       const intent=cancelling||['install','rollback'].includes(action);
       const expected=intent?this.state[cancelling?'pending':action==='install'?'downloaded':'previous']:undefined;
       const currentView=request.basis===this.sent && this.sent===this.revision;
-      if (valid && (!(latest || intent) || currentView) &&
+      if (valid && action==='refresh') {
+        const refresh=p.panelOpen && !p.overviewHidden && !widget.config?.blocked &&
+          this.state.autoCheck===true && !this.state.pending && this.state.status!=='unconfigured';
+        this.run(refresh?'refresh':'status',undefined,ticket);
+      } else if (valid && (!(latest || intent) || currentView) &&
           (!latest || (this.state.available && this.state.latest && !this.state.manualOnly && !this.state.pending)) &&
           (!intent || expected && (cancelling?this.state.cancellable===true:!this.state.pending)))
         this.run(action,latest?this.state.latest:value,ticket,expected);

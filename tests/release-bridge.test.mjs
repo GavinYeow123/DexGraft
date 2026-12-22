@@ -5,6 +5,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {ReleaseController,runtimeFor} from '../src/runner.mjs';
 import {IsolatedWidget,releaseNotes} from '../src/bridge.mjs';
+import {perform} from '../src/lifecycle.mjs';
+import {fixture as signedFixture,target} from './signed-product.mjs';
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
 
 test('a mount pins the public product version separately from the adapter handshake',async()=>{
@@ -67,11 +69,49 @@ test('first status is local, automatic polls are delayed and manual checks bypas
   await finish(null,15000+6*3600_000);
   assert.equal(calls.at(-1).action,'auto');
 });
+test('page open finds a newly signed release before the next background poll',async t=>{
+  const {runtime,source,r,act,calls}=await signedFixture(t);
+  const current={...r,tag_name:'v'+PRODUCT_VERSION,assets:[]};
+  const fetch=source.fetcher;
+  source.fetcher=async url=>Response.json(url.endsWith('/latest')?current:[current]);
+  assert.equal((await act('auto')).status,'current');
+  source.fetcher=fetch;
+  assert.equal((await act('auto')).status,'current');
+  const {finish,reports}=make(args=>perform({...args,runtime,source}));
+  await finish();
+  assert.deepEqual(calls,[]);
+  const request={ticket:1,action:'refresh'};
+  await finish(request,100,{panelOpen:true});
+  await finish(request,200,{panelOpen:true});
+  const result=reports.at(-1);
+  assert.equal(result.ack,1);
+  assert.equal(result.status,'available');
+  assert.equal(result.latest,target);
+  assert.equal(result.kind,'adapter');
+  assert.equal(result.downloaded,'');
+  assert.equal(calls.length,3,'one release lookup, one manifest and one signature');
+});
+test('open refresh requires a visible panel and an enabled, idle update policy',async()=>{
+  for(const [state,fields,expected] of [
+    [{},{panelOpen:true},'auto'],
+    [{},{panelOpen:false},'status'],
+    [{},{panelOpen:true,overviewHidden:true},'status'],
+    [{autoCheck:false},{panelOpen:true},'status'],
+    [{pending:'1.99.0'},{panelOpen:true},'status'],
+    [{status:'unconfigured'},{panelOpen:true},'status']
+  ]){
+    const {calls,finish}=make(()=>({autoCheck:true,...state}));
+    await finish();
+    await finish({ticket:1,action:'refresh'},100,fields);
+    assert.deepEqual(calls.map(c=>c.action),['status',expected]);
+    assert.equal(calls[1].refreshOnOpen,expected==='auto');
+  }
+});
 test('untrusted action names, paths, URLs, booleans and forged automatic checks are denied',async()=>{
   const {calls,finish}=make();
   await finish();
   let ticket=0;
-  for(const [action,value] of [['__proto__'],['auto'],['exec'],['install'],['rollback'],
+  for(const [action,value] of [['__proto__'],['auto'],['refresh',true],['exec'],['install'],['rollback'],
       ['channel','stable/../'],['autoDownload','true'],['download','file:///data'],['ignore',{v:'2.0.0'}],
       ['autoInstall',1],['autoUpdate','true'],['check',{url:'https://evil.invalid'}]]) await finish({ticket:++ticket,action,value});
   assert.equal(calls.length,1);

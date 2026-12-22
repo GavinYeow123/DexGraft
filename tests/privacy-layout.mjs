@@ -278,6 +278,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await visible('.option[data-match=true] .pt-release-autoDownload'));
     assert(!await visible('.pt-release-channel'));
     const lookup=(await w.pulse()).release;
+    assert.equal(lookup.action,'status','search results must stay offline');
     assert(await w.releaseReport({status:'idle',autoCheck:true},w.generation,lookup.ticket));
     await click('.pt-search-clear');
     assert(await visible('.pt-release-channel'));

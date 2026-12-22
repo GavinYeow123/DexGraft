@@ -416,7 +416,7 @@ function detailMessages() {
     "下次启动安装 {0}": "Install {0} on next launch",
     "恢复 {0}": "Restore {0}",
     "自动检查更新": "Check automatically",
-    "启动后检查，通常每 12 小时联网一次。": "Check after launch, usually once every 12 hours.",
+    "打开此页时检查，后台通常每 12 小时检查一次。": "Check when you open this page and in the background about every 12 hours.",
     "自动下载更新": "Download automatically",
     "只想下载并验证更新包时，单独开启此项。": "Enable this alone to download and verify updates without installing them.",
     "自动更新": "Update automatically",

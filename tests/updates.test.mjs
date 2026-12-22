@@ -106,6 +106,31 @@ test('status does not contact GitHub, auto checks every 12 hours, manual bypasse
   assert.equal(f.urls.length,4);
 });
 
+test('opening updates refreshes a recent current result but respects opt-out and failure backoff',async t=>{
+  const f=await fixture(t);
+  const open=()=>f.act('auto',undefined,{refreshOnOpen:true});
+  f.handler=()=>Response.json({...f.release,tag_name:'v0.15.0'});
+  assert.equal((await f.act('auto')).status,'current');
+  f.handler=null;
+  f.time+=60000;
+  assert.equal((await f.act('auto')).status,'current');
+  assert.equal(f.urls.length,1);
+  assert.equal((await open()).latest,version);
+  assert.equal(f.urls.length,2);
+  assert.equal((await f.act('auto')).latest,version);
+  await f.act('autoCheck',false);
+  await open();
+  assert.equal(f.urls.length,2);
+  await f.act('autoCheck',true);
+  f.handler=()=>new Response(null,{status:429});
+  assert.equal((await open()).error,'UPDATE_HTTP_429');
+  f.handler=null;
+  assert.equal((await open()).status,'stale');
+  assert.equal(f.urls.length,3);
+  assert.equal((await f.act('check')).status,'available');
+  assert.equal(f.urls.length,4);
+});
+
 test('automatic updates are one opt-in with legacy settings and no implicit reactivation',async t=>{
   const f=await fixture(t);
   const policy=({autoCheck,autoDownload,autoInstall,autoUpdate})=>[autoCheck,autoDownload,autoInstall,autoUpdate];

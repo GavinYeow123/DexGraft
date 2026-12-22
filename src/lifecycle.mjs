@@ -55,7 +55,7 @@ async function cancelInstall(home,before,target) {
  });
 }
 // source is a test seam only. No URL, package path or command is accepted from the page.
-export async function perform({runtime,action,value,onProgress,source=RELEASE,expected,autoOnCheck=false}){
+export async function perform({runtime,action,value,onProgress,source=RELEASE,expected,autoOnCheck=false,refreshOnOpen=false}){
  const home=dirname(runtime);
  if(!actions.has(action))fail('BAD_ACTION');
  if(!managed(home))return {status:'unconfigured',current:PRODUCT_VERSION,installed:PRODUCT_VERSION,latest:'',channel:'stable',
@@ -77,7 +77,7 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
  const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
  const result=await updateAction({home,installed,running,action:intent?'status':action,value,onProgress,source,
-   held:before.held,skipDownloaded:initial.downloaded,avoidDownload:deferred||action==='check'&&!autoOnCheck});
+   held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,avoidDownload:deferred||action==='check'&&!autoOnCheck});
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
  const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
@@ -134,7 +134,7 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  return {...info,...view,last:s.last,cancellable:canCancel(s),held:s.held===view.current?'':s.held||'',
    notify:!!info.notify&&!view.pending,hotCandidate,nativePending,nativeCandidate};
 }
-export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck}){
- try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck})}
+export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen}){
+ try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen})}
  catch(e){return {status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
 }

@@ -80,7 +80,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.5.4-Setup-x64.exe
 
 ## Updating DexGraft
 
-**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.5.4 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. Checks run roughly every 12 hours by default. Automatic download and installation start off disabled.
+**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.5.4 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. By default, DexGraft checks roughly every 12 hours in the background. Builds from the main branch also check when you open **About & updates**. Turn off **Check automatically** to check manually only. On v1.5.4, select **Check for updates** to refresh the result. Automatic download and installation start off disabled.
 
 DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update, components or a full package for your edition. Version 1.5.3 can apply the signed adapter update and keep its native components. **Upgrades to v1.5.4 from v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
 

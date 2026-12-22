@@ -34,7 +34,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'true');
     const p=await widget.pulse();
     assert.equal(p.overview,null);
-    assert.equal(p.release.action,'status','opening updates only reads status');
+    assert.equal(p.release.action,'refresh','trusted rail navigation refreshes updates');
     return p.release;
   };
   const opened=await direct();
@@ -45,7 +45,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
   const peek=await direct();
   ok('update badge links directly to updates by mouse or keyboard without opening overview');
-  assert.equal(peek.action,'status');
+  assert.equal(peek.action,'refresh');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
   assert(await page(root('.pt-release-check')+'.disabled'));
@@ -239,12 +239,29 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.match(await label(),/需先开启自动检查/);
   assert.match(await label(),/更新设置已保存/);
   assert(await page('(()=>{const p='+root('.panel')+';return p.scrollWidth<=p.clientWidth+1})()'));
+  await click('[data-module=common]');
+  await click('[data-module=updates]');
+  const offline=await request();
+  assert.equal(offline.action,'status');
+  assert(await send({status:'current',autoCheck:false},offline.ticket));
+  await click('[data-module=common]');
+  assert(await send({status:'idle',busy:'status',autoCheck:false}));
+  await click('[data-module=updates]');
+  const early=await request();
+  assert.equal(early.action,'refresh');
+  assert(await send({status:'error',error:'NETWORK'},early.ticket));
+  await click('.pt-release-retry');
+  const retryOpen=await request();
+  assert.equal(retryOpen.action,'check');
+  assert(await send({status:'current'},retryOpen.ticket));
   ok('release controls, rail badge, offline, safe notes, progress, restart, confirmations and deferrals');
   // Real renderer <-> controller with a synthetic local service. No file, host
   // or network access. Version choices must originate at the service boundary.
   const calls=[];
-  let service={...report,channel:'stable',autoCheck:true,installed:PRODUCT_VERSION,adapterInstalled:VERSION};
-  const controller=new ReleaseController(async({action,value,expected})=>{
+  let service={status:'current',latest:PRODUCT_VERSION,channel:'stable',autoCheck:true,
+    installed:PRODUCT_VERSION,adapterInstalled:VERSION};
+  const controller=new ReleaseController(async({action,value,expected,refreshOnOpen})=>{
+    if (action==='auto' && refreshOnOpen) service={...service,...report};
     calls.push({action,value,expected});
     if (action==='channel') service={...service,channel:value};
     if (action==='download') service={...service,downloaded:service.latest};
@@ -258,6 +275,23 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert.equal(await request(),null);
   };
   await pump();
+  await click('[data-module=common]');
+  await page(root('[data-module=updates]')+'.click()');
+  assert.equal((await request()).action,'status');
+  await pump();
+  assert.match(await label(),/已是最新版本/);
+  await click('[data-module=common]');
+  await click('[data-module=updates]');
+  const opening=await request();
+  assert.equal(opening.action,'refresh');
+  assert.deepEqual(await request(),opening);
+  assert.match(await label(),/正在检查/);
+  await pump();
+  assert.match(await label(),/有新版本/);
+  assert.equal(await page(root('.pt-release-latest')+'.textContent'),'v'+latest);
+  await click('[data-module=updates]');
+  assert.equal(await request(),null);
+  ok('opening updates replaces cached current with a new version once, without a manual check');
   await page(root('.pt-release-channel')+'.focus()');
   for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'End',code:'End',windowsVirtualKeyCode:35});
@@ -272,7 +306,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await pump();
   assert.equal(calls.at(-1).expected,report.latest);
   assert.match(await label(),/等待重启/);
-  assert.deepEqual(calls.map(c=>c.action),['status','channel','download','install']);
+  assert.deepEqual(calls.map(c=>c.action),['status','status','auto','channel','download','install']);
   ok('renderer and controller carry trusted channel changes, pin the displayed release and wait for cold start');
   await click('[data-module=thinking]');
   assert.equal((await widget.pulse()).settings.playfulThinking,true);

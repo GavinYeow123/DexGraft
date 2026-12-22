@@ -12,7 +12,7 @@ function createReleaseUI(body) {
   const actions=new Map();
   const controls=new Map();
   const policy=[
-    ['autoCheck',tr('自动检查更新'),tr('启动后检查，通常每 12 小时联网一次。')],
+    ['autoCheck',tr('自动检查更新'),tr('打开此页时检查，后台通常每 12 小时检查一次。')],
     ['autoUpdate',tr('自动更新'),tr('自动检查、下载并安装同一主版本的更新。兼容的插件和后台组件会自动应用，其他更新在下次增强启动时安装。')],
     ['autoDownload',tr('自动下载更新'),tr('只想下载并验证更新包时，单独开启此项。')]
   ];
@@ -50,7 +50,7 @@ function createReleaseUI(body) {
     if (controls.has(key) && !controls.get(key).disabled) return send(key,failed.value);
     if (['download','ignore','later'].includes(key) && failed.version===info.latest &&
         !actions.get(key).hidden) return send(key);
-    if (key==='check' || !failed) return send('check');
+    if (key==='check' || key==='refresh' || !failed) return send('check');
     if (['install','rollback'].includes(key) && !info.pending && target(key)===failed.version && failed.version)
       return requestConfirm(key);
     send('status');
@@ -205,7 +205,7 @@ function createReleaseUI(body) {
     }
   }
   function paint() {
-    const busy=info.busy || pending?.action;
+    const busy=info.busy || (pending?.action==='refresh'?'auto':pending?.action);
     const error=info.status==='error' || !!info.error;
     const configured=info.status!=='unconfigured' && info.error!=='UNMANAGED';
     const canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly;
@@ -324,6 +324,16 @@ function createReleaseUI(body) {
     }
     paint();
   }
+  // Only explicit navigation can upgrade the local read. Search and re-renders stay offline.
+  function opened() {
+    if (!visible() || options.blocked || info.pending) return;
+    // A first status read has no policy yet. The controller waits for it before deciding.
+    if (info.busy!=='status' && loaded && !info.autoCheck) return;
+    if (pending?.action==='status' || (!pending && info.busy==='status')) {
+      pending={action:'refresh',ticket:++serial};
+      paint();
+    }
+  }
   function reset() {foldAfter=0;cancel();expired=false;box.hidden=true;}
   function deliver(next,which,ack,revision) {
     if (!alive || which!==generation || revision<basis) return false;
@@ -360,5 +370,5 @@ function createReleaseUI(body) {
     if (!foldAfter) foldAfter=Date.now()+3000;
     return Date.now()>=foldAfter;
   }
-  return {request:()=>pending,deliver,section,reset,dismiss,topics,shouldFold};
+  return {request:()=>pending,deliver,section,opened,reset,dismiss,topics,shouldFold};
 }

@@ -188,7 +188,7 @@ function adjust(s,action,value,now) {
 
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
-export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held=''}) {
+export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false}) {
   let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
@@ -238,7 +238,9 @@ export async function updateAction({home,installed,running,action='status',value
     }
     if(!enabled) return view();
     const fresh=(at,ttl)=>at>0&&at<=now&&now-at<ttl;
-    if(action==='auto'&&(!state.autoCheck||(!state.failed&&fresh(state.checked,period))||fresh(state.failed,backoff))) return view();
+    // Explicit page opens bypass only the successful background check cache.
+    if(action==='auto'&&(!state.autoCheck||fresh(state.failed,backoff)||
+        (!refreshOnOpen&&!state.failed&&fresh(state.checked,period)))) return view();
     const expected=value||state.latest;
     let release,desc={};
     try {
