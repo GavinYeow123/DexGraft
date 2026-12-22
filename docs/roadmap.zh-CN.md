@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.5.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.1) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.5.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.2) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.1、v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线获取完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.5.2 · 分段对话统计
+
+[发行说明](release-v1.5.2.md) · 自动跟踪新分段，合并历史用量时按响应去重。请求记录移至概览旁。
 
 ## v1.5.1 · 请求记录与 Codex 26.1215 兼容
 

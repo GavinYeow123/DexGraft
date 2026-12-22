@@ -29,6 +29,8 @@ test('Setup and the migration controller share the same bounded optional UX slot
   assert(change.includes('Stable141Archive="'+archive+'"')&&lab.includes(archive));
   assert(change.includes('Stable141Files="078a6408d662fa12cce0dd85c10307862e739229fe828e52cd116e1c6dee73d2"'));
   assert(change.includes('Stable141Exe="840fe2cd37d1f568db936967ac9a3228c3b8d74924133d6b927c1e12598b6c24"'));
+  const stable151='c95ef18bb07c2a7ed3ea5cbec5ef550d5fdf9e3888f9e569c2124410ccc39c56';
+  assert(change.includes('Stable151Archive="'+stable151+'"')&&lab.includes(stable151));
   const stable150='1a2c06272df8db0c01a8ad14de542a32786ff4a336288be9a6decf4d6ba081ce';
   assert(change.includes('Stable150Archive="'+stable150+'"')&&lab.includes(stable150));
   assert(change.includes('Stable150Files="80c903e5cf0bf83ac0abab83cfc114038c3a8bcd6d75f82ff897e3f01f093c30"'));

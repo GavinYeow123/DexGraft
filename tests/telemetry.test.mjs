@@ -1009,3 +1009,49 @@ test('a relabelled pre-boundary report cannot revive a retired legacy context or
   assert.equal(analysis(log).percent,null);
   assert.equal(recent(log).after,null);
 });
+
+test('segmented rollouts follow the same thread across days, prefer a valid index and reject foreign paths',async t=>{
+  const {mkdir,mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {DatabaseSync}=await import('node:sqlite');
+  const {Tail,rolloutId}=await import('../src/telemetry.mjs');
+  const root=await mkdtemp(join(tmpdir(),'dg-parts-')), sessions=join(root,'sessions');
+  const home=process.env.CODEX_HOME;
+  process.env.CODEX_HOME=root;
+  t.after(async()=>{
+    if (home==null) delete process.env.CODEX_HOME; else process.env.CODEX_HOME=home;
+    await rm(root,{recursive:true,force:true});
+  });
+  const day=n=>join(sessions,'2026','12',String(n));
+  const part=n=>'rollout-2026-12-12T00-00-0'+n+'-'+id+'_'+id.replace(/^a/,String(n))+'.jsonl';
+  const now=Date.parse(stamp(0));
+  const data=n=>[row(0,'session_meta',{id}),record(n,n),report(n,n)].map((r,ordinal)=>JSON.stringify({
+    timestamp:r.timestamp,ordinal,...r})).join('\n')+'\n';
+  for (const n of [11,12]) await mkdir(day(n),{recursive:true});
+  const old=join(day(11),'rollout-old-'+id+'.jsonl');
+  await writeFile(old,data(1));
+  const tail=new Tail(await findRollout(id,sessions,undefined,now),id);
+  await tail.follow(sessions,null,now);
+  await tail.refresh();
+  assert.equal(tail.ledger.context.tokens,10);
+  assert.equal(rolloutId(part(2)),id);
+  assert.equal(rolloutId(part(2).replace(id,'bad')),null);
+  const next=join(day(12),part(2));
+  await writeFile(next,data(2));
+  await writeFile(join(day(12),part(3)),data(3));
+  await tail.follow(sessions,null,now+6000);
+  await tail.refresh();
+  assert.equal(tail.ledger.context.tokens,30);
+  const db=new DatabaseSync(join(root,'state_5.sqlite'));
+  try {
+    db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT)');
+    const set=path=>db.prepare('INSERT OR REPLACE INTO threads VALUES (?,?)').run(id,path);
+    set('\\\\?\\'+next);
+    await tail.follow(sessions,null,now+12000);
+    await tail.refresh();
+    assert.equal(tail.ledger.context.tokens,20);
+    set(join(root,part(2)));
+    assert.equal(await findRollout(id,sessions,null,now),join(day(12),part(3)));
+  } finally {db.close();}
+});

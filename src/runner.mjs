@@ -726,6 +726,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     let snapshot=null, firstChildren, sentPrimary=false;
     if (id) {
       try {
+        if (tail && await tail.follow(sessionDirectory,primarySignal) && !await validateGrants()) continue;
         if (!tail && Date.now()>=retryAt) {
           const path=await findRollout(id,sessionDirectory,primarySignal);
           // Walking a large session tree can outlive a grant. Recheck before

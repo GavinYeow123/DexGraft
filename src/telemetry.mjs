@@ -968,20 +968,48 @@ export function partition(name,depth,prefix,limit) {
   if (date>limit || depth===2 && new Date(date).toISOString().slice(0,10)!==date) return null;
   return date;
 }
-export function rolloutId(name) {
+// Only a timestamped rollout may carry a second UUID. Never interpret
+// a segment ID as a thread, even when the first UUID is malformed.
+export function rolloutPart(name) {
+  const m=/^rollout-(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)-([a-f0-9-]{36})_([a-f0-9-]{36})\.jsonl$/i.exec(name);
+  if (m && uuid.test(m[2]) && uuid.test(m[3]))
+    return {id:m[2].toLowerCase(),segment:m[3].toLowerCase(),time:m[1]};
   const id=/^rollout-[\w.-]{1,64}-([a-f0-9-]{36})\.jsonl$/i.exec(name)?.[1].toLowerCase();
-  return uuid.test(id)?id:null;
+  return uuid.test(id)?{id,segment:'',time:''}:null;
+}
+export const rolloutId=name=>rolloutPart(name)?.id??null;
+export function orderParts(parts) {
+  if (new Set(parts.map(p=>p.segment)).size!==parts.length) throw Error('AMBIGUOUS_LOG');
+  return parts.sort((a,b)=>a.time.localeCompare(b.time)||a.segment.localeCompare(b.segment));
+}
+
+// Treat the local index as a hint only. A custom reader has no permission
+// to query a sibling database. Never open a log path supplied by SQLite.
+async function indexedPath(base,id) {
+  if (base!==resolve(sessionRoot())) return;
+  const dbPath=join(base,'..','state_5.sqlite');
+  let db;
+  try {
+    const stat=await lstat(dbPath);
+    if (!stat.isFile() || stat.nlink!==1 || await realpath(dbPath)!==dbPath) return;
+    const {DatabaseSync}=await import('node:sqlite');
+    db=new DatabaseSync(dbPath,{readOnly:true,timeout:0});
+    const path=db.prepare('SELECT rollout_path FROM threads WHERE id=?').get(id)?.rollout_path;
+    if (typeof path==='string') return path.replace(/^\\\\\?\\/,'');
+  } catch { /* unavailable, busy or incompatible index: use plain partitions */ }
+  finally { db?.close(); }
 }
 async function folders(dir,depth,prefix,limit,signal) {
   signal?.throwIfAborted();
   return (await readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory() && !e.isSymbolicLink() &&
     partition(e.name,depth,prefix,limit)).map(e=>e.name).sort().reverse();
 }
-// Resolve an exact UUID by filename only. Never fall back to the newest thread.
+// Resolve an exact UUID by validated filename. Never fall back to the newest thread.
 export async function findRollout(id,root=sessionRoot(),signal,now=Date.now()) {
   signal?.throwIfAborted();
   if (typeof id!=='string'||!uuid.test(id)) throw Error('INVALID_THREAD');
   const base=resolve(root),limit=partitionLimit(now),wanted=id.toLowerCase();
+  const hint=await indexedPath(base,wanted);
   async function directory(path) {
     signal?.throwIfAborted();
     const stat=await lstat(path).catch(error=>{if (error.code!=='ENOENT') throw error;});
@@ -992,14 +1020,27 @@ export async function findRollout(id,root=sessionRoot(),signal,now=Date.now()) {
   async function match(dir) {
     signal?.throwIfAborted();
     const files=(await readdir(dir,{withFileTypes:true})).filter(e=>rolloutId(e.name)===wanted);
-    if (files.length>1) throw Error('AMBIGUOUS_LOG');
+
     if (!files.length) return null;
-    const file=join(dir,files[0].name), stat=await lstat(file);
+    const parts=orderParts(files.map(e=>({...rolloutPart(e.name),path:join(dir,e.name)})));
+    const file=(parts.find(p=>p.path===hint)??parts.at(-1)).path, stat=await lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1 || await realpath(file)!==file) throw Error('INVALID_LOG');
     signal?.throwIfAborted();
     return file;
   }
   if (await directory(base)) {
+    // An index hit skips unrelated partitions but must pass all the same
+    // directory, filename, hard-link and realpath checks as discovery.
+    if (hint && rolloutId(basename(hint))===wanted) {
+      const day=hint.slice(base.length+1).split(/[\\/]/);
+      const [y,m,d,name]=day;
+      if (day.length===4 && join(base,y,m,d,name)===hint && partition(y,0,'',limit) &&
+          partition(m,1,y+'-',limit) && partition(d,2,y+'-'+m+'-',limit) &&
+          await directory(join(base,y)) && await directory(join(base,y,m)) && await directory(join(base,y,m,d))) {
+        const file=await match(join(base,y,m,d));
+        if (file===hint) return file;
+      }
+    }
     for (const y of await folders(base,0,'',limit,signal)) {
       for (const m of await folders(join(base,y),1,y+'-',limit,signal)) {
         for (const d of await folders(join(base,y,m),2,y+'-'+m+'-',limit,signal)) {
@@ -1037,8 +1078,20 @@ export class Tail {
   constructor(file,id,options) { this.file=file; this.id=id; this.options=options; this.reset(); }
   reset() {
     this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
-    this.ledger=new Ledger(this.id,this.options);
+    this.ledger=this.options?.previousLedger??new Ledger(this.id,this.options);
+    this.expectHeader=!!this.options?.previousLedger;
     this.stamp=null; this.caughtUp=false; this.identityOffset=null;
+  }
+  async follow(root,signal,now=Date.now()) {
+    if (this.nextLookup==null) this.nextLookup=now+5000;
+    if (now<this.nextLookup) return;
+    const path=await findRollout(this.id,root,signal,now);
+    this.nextLookup=now+5000;
+    if (path!==this.file) {
+      this.file=path;
+      this.reset();
+    }
+    return true;
   }
   async refresh(budget=8*1024*1024,query=null,signal=null) {
     signal?.throwIfAborted();
@@ -1084,10 +1137,19 @@ export class Tail {
           if (buf[i]!==10) continue;
           const bytes=buf.subarray(start,i);
           if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
+            if (this.expectHeader) throw Error('MISSING_IDENTITY');
             this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
           } else {
             const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
             const line=full.toString('utf8');
+            if (this.expectHeader) {
+              const p=projectLine(line,'session_meta')?.payload;
+              if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.id ||
+                  (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
+                  (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
+                throw Error('THREAD_MISMATCH');
+              this.expectHeader=false;
+            }
             const bound=this.ledger.bound;
             this.ledger.ingest(line,full.length);
             if (!bound && this.ledger.bound) {

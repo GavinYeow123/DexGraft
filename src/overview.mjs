@@ -5,7 +5,7 @@ import {homedir} from 'node:os';
 import {projectLine} from './rollout.mjs';
 import {calendar} from './local-stats.mjs';
 import {meter} from './cost.mjs';
-import {Tail,uuid,partitionLimit,partition,rolloutId} from './telemetry.mjs';
+import {Tail,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
 
 // Partitions denote creation, not activity. Scan all plain date directories
 // and the flat archive, then apply the requested interval to response times.
@@ -505,7 +505,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     signal?.throwIfAborted();
     if (performance.now()>=deadline) throw stop;
   }
-  const files=[], seen=new Set(), ambiguous=new Set();
+  const files=[], groups=new Map();
   async function visit(path,depth,prefix='') {
     check();
     try {
@@ -520,13 +520,14 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           await visit(join(path,ent.name),depth+1,date+'-');
           continue;
         }
-        const id=rolloutId(ent.name);
-        if (!id) continue;
+        const part=rolloutPart(ent.name);
+        if (!part) continue;
+        const {id}=part;
         if (ent.isSymbolicLink() || !ent.isFile()) { result.skipped++; result.limited=true; continue; }
-        // Discover ambiguous IDs across both trees before accepting any log.
-        if (seen.has(id)) ambiguous.add(id);
-        seen.add(id);
-        files.push({path:join(path,ent.name),id});
+        const file={...part,path:join(path,ent.name)};
+        if (!groups.has(id)) groups.set(id,[]);
+        groups.get(id).push(file);
+        files.push(file);
       }
     } catch (error) {
       signal?.throwIfAborted();
@@ -539,18 +540,28 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     await visit(root,0);
     await visit(archive,3);
     files.sort((a,b)=>a.path<b.path?1:a.path>b.path?-1:0);
-    for (const {path,id} of files) {
+    for (const {id} of files) {
+      const parts=groups.get(id);
+      if (!parts) continue;
+      groups.delete(id);
       check();
-      if (attempted>=limits.candidates || !bytes) throw stop;
-      attempted++;
-      if (ambiguous.has(id)) { result.skipped++; result.limited=true; continue; }
+      if (attempted+parts.length>limits.candidates || !bytes) throw stop;
+      attempted+=parts.length;
       let tail;
       try {
         // Always re-enumerate both trees and check the current path, identity
         // and limits before a hit. A stale entry cannot resurrect a file.
-        const stat=await plainLog(path);
-        if (stat.size>Math.min(bytes,limits.fileBytes)) throw oversized;
-        const key=digest(id), stamp=(cache || requests) && logStamp(stat);
+        orderParts(parts);
+        const {path}=parts[0];
+        let size=0;
+        for (const part of parts) {
+          check();
+          const stat=part.stat=await plainLog(part.path);
+          size+=Number(stat.size);
+          if (stat.size>limits.fileBytes || size>bytes) throw oversized;
+          part.stamp=logStamp(stat);
+        }
+        const key=digest(id), stamp=parts.length===1?parts[0].stamp:digest(parts.map(p=>p.stamp).join('/'));
         let entry;
         if (cache && !force) {
           try { entry=cache.get(key,stamp); } catch { /* read the source */ }
@@ -560,39 +571,48 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         if (entry && typeof entry.child==='boolean' && Array.isArray(entry.responses) &&
             entry.responses.length<=(entry.child&&!entry.parent?0:limits.events)) {
           // A cache hit already charges the entire root file to the scan.
-          bytes-=entry.child&&!entry.parent?Math.min(65536,Number(stat.size)):Number(stat.size);
+          bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
           if (!entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
             checked.add(entry.project);
             let name=null;
-            try {name=await headerLabel(path,id,stamp,entry.project,check);} catch {check();}
+            try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check);} catch {check();}
             check();
             remember(entry.project,name);
           }
         } else {
           let project,name;
-          tail=new Tail(path,id,{...projection,requests,captureProject(cwd) {
-            if (requests) return;
-            project=projectKey(cwd);
-            name=safeProjectLabel(cwd);
-          }});
-          // Auxiliary agents (e.g. guardian) do not have a spawn edge.
-          const gate={throwIfAborted(){
-            check();
-            if (tail.ledger.child && !tail.ledger.spawnParent) throw child;
-            if (tail.ledger.facts.rows.length>limits.events || tail.ledger.childRefs.size>limits.candidates) throw oversized;
-          }};
-          try {
-            await tail.refresh(Math.min(bytes,limits.fileBytes),null,gate);
-            gate.throwIfAborted();
-          } catch (error) {
-            if (error!==child) throw error;
+          // Carry one ledger across verified headers. Its response keys,
+          // late conflicts and compaction withdrawals span file boundaries.
+          let ledger, auxiliary, subagent;
+          for (const part of parts) {
+            const {path,stat,stamp}=part;
+            tail=new Tail(path,id,{...projection,requests,previousLedger:ledger,captureProject(cwd) {
+              if (requests) return;
+              project=projectKey(cwd);
+              name=safeProjectLabel(cwd);
+            }});
+            const gate={throwIfAborted(){
+              check();
+              if (tail.ledger.child && !tail.ledger.spawnParent) throw child;
+              if (tail.ledger.facts.rows.length>limits.events || tail.ledger.childRefs.size>limits.candidates) throw oversized;
+            }};
+            try {
+              await tail.refresh(Math.min(bytes,limits.fileBytes),null,gate);
+              gate.throwIfAborted();
+            } catch (error) {
+              if (error!==child) throw error;
+            }
+            ledger=tail.ledger;
+            subagent=!!ledger.child;
+            auxiliary=subagent && !ledger.spawnParent;
+            if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs || tail.expectHeader ||
+                !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
+            if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
+            if ((cache || requests) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
+            bytes-=tail.offset;
+            tail=null;
+            if (auxiliary) break;
           }
-          const {ledger}=tail, subagent=!!ledger.child;
-          const auxiliary=subagent && !ledger.spawnParent;
-          if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs ||
-              !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
-          if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
-          if ((cache || requests) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
           if (auxiliary && ledger.spawnDeclared) {
             // Conflicting fork and spawn headers cannot prove either edge.
             nodes.set(key,{child:true,invalid:true});
@@ -613,7 +633,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         nodes.set(key,{...entry});
       } catch (error) {
         signal?.throwIfAborted();
-        result.skipped++;
+        result.skipped+=parts.length;
         if (error===stop) throw error;
         result.limited=true;
       } finally { if (tail) bytes-=tail.offset; }
@@ -626,7 +646,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   }
   signal?.throwIfAborted();
   if (result.limited) result.incomplete=true;
-  attachTree(result,nodes,seen);
+  attachTree(result,nodes,new Set(files.map(f=>f.id)));
   if (cache) {
     // Replace rather than merge, dropping deleted, ambiguous and unstable logs.
     try { await cache.replace(next,signal,cacheEpoch); } catch { /* caching is optional */ }

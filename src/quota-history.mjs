@@ -2,7 +2,7 @@ import {lstat,open,opendir,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve} from 'node:path';
 import {projectLine,envelopeType} from './rollout.mjs';
-import {uuid,quotaPlan,partitionLimit,partition,rolloutId} from './telemetry.mjs';
+import {uuid,quotaPlan,partitionLimit,partition,rolloutPart} from './telemetry.mjs';
 
 // An observation is a percentage reported by the host. It is not a debit,
 // an account identifier or proof that two conversations use the same account.
@@ -113,14 +113,15 @@ async function discover(root,now,check,result) {
           await visit(join(path,ent.name),depth+1,day+'-');
           continue;
         }
-        const id=rolloutId(ent.name);
-        if (!id) continue;
-        if (!ent.isFile() || ent.isSymbolicLink() || files.has(id)) {
+        const part=rolloutPart(ent.name);
+        if (!part) continue;
+        const {id,segment}=part, key=id+'/'+segment;
+        if (!ent.isFile() || ent.isSymbolicLink() || files.has(key)) {
           result.limited=true;
-          files.set(id,null);
+          files.set(key,null);
           continue;
         }
-        files.set(id,{id,path:join(path,ent.name),name:ent.name});
+        files.set(key,{id,path:join(path,ent.name),name:ent.name});
       }
     } catch (error) {
       check();

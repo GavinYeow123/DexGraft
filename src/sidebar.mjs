@@ -145,6 +145,9 @@ export class SidebarReader {
   async #refresh(entry) {
     const {id, controller} = entry;
     try {
+      if (entry.tail && await entry.tail.follow(this.root,controller.signal)) {
+        if (this.permit && await this.permit()!==true) throw Error('PRIVACY_REQUIRED');
+      }
       if (!entry.tail) {
         const file = await findRollout(id, this.root, controller.signal);
         if (controller.signal.aborted) return;

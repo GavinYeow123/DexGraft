@@ -747,3 +747,27 @@ test('the project table caps labels at 64 without multiplying quarter-hour rows 
   assert.equal(report.byProject.reduce((n,r)=>n+r.count,0),65*24);
   assert.equal(report.rows.reduce((n,r)=>n+r.count,0),65*24);
 });
+
+test('old and segmented rollouts share response deduplication across dates, requests and cache hits',async t=>{
+  const {log,directory}=await fixture(t);
+  const first=response(1,'first',{at:now-5000});
+  await log(1,header(1)+response(1,'checkpoint',{at:now-6000})+first,'2026-01-01');
+  const name=n=>'rollout-2026-01-03T00-00-0'+n+'-'+id(1)+'_'+id(n)+'.jsonl';
+  const cumulative={input_tokens:1000,cached_input_tokens:800,output_tokens:100,total_tokens:1100};
+  const snapshot=row('event_msg',{type:'token_count',info:{total_token_usage:cumulative}});
+  await log(1,header(1)+first+row('compacted',{compaction_response_id:'secret-checkpoint'})+
+    response(1,'second')+snapshot+snapshot,'2026-01-03',name(2));
+  let saved=new Map();
+  const cache={get:(k,s)=>saved.get(k)?.stamp===s?saved.get(k):null,replace:m=>{saved=m;}};
+  for (const options of [{cache},{cache},{requests:true}]) {
+    const result=await scanOverview({directory,now,...options});
+    assert.equal(result.skipped,0);
+    assert.equal(result.files,1);
+    assert.equal(result.responses.length,2);
+    assert.equal(result.responses.reduce((n,r)=>n+r.usage.total,0),36);
+  }
+  await log(1,header(1)+response(1,'third',{at:now+1}),'2026-01-03',name(3));
+  assert.equal((await scanOverview({directory,now,cache})).responses.length,3);
+  await log(1,header(2)+response(1,'wrong'),'2026-01-03',name(4));
+  assert.equal((await scanOverview({directory,now,cache})).responses.length,0);
+});

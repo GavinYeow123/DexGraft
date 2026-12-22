@@ -223,6 +223,7 @@ export class ChildReader {
       if (entry.retryAt>performance.now()) return;
       this.#entries.set(id,entry);
       try {
+        if (entry.tail) await entry.tail.follow(directory,{throwIfAborted:guard});
         const tail=entry.tail??=new Tail(await findRollout(id,directory,{throwIfAborted:guard}),id,this.options);
         // A walk for one child can outlive the parent pulse. Do not open
         // another log after permission changes or the popover is closed.

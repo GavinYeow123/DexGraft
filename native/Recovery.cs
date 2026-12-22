@@ -155,7 +155,7 @@ static partial class App {
  }
  static void ValidatePair(SwitchRecord tx){
    RequireSwitch(ProgramHash(tx.Old)==tx.OldPackage&&ProgramHash(tx.New)==tx.NewPackage);
-   // Only v1.5.0 supports the optional UX slot among these predecessors.
+   // Both v1.5.0 and v1.5.1 support the optional UX slot among these predecessors.
    // A resumed downgrade must obey the same precondition as a fresh one.
    if(tx.Down&&!tx.SupportsUx)RequireSwitch(!tx.Old.Concat(tx.New).Any(row=>row.StartsWith(".runtime/ux-options.json ",StringComparison.Ordinal)));
    RequireSwitch(LinkRows(tx.Old).SequenceEqual(LinkRows(tx.New))&&tx.New.Any(s=>s.StartsWith("backups/links/state.json ")));
@@ -198,7 +198,7 @@ static partial class App {
    internal readonly bool Down;
    internal readonly string Prior;
    bool IsDexGraft {get{return Prior!="upgrade";}}
-   internal bool SupportsUx {get{return Prior=="stable150";}}
+   internal bool SupportsUx {get{return Prior=="stable150"||Prior=="stable151";}}
    internal bool KeepPrivacy {get{return !Down&&IsDexGraft;}}
    internal string Id,OriginalLease,ReplacementLease,JournalStamp;
    internal int Pid;
@@ -207,18 +207,19 @@ static partial class App {
    // All DexGraft releases share registration details with the public betas.
    // Keep the predecessor explicit in both records even after either move.
    string Direction {get{return (Down?"down":"up")+(IsDexGraft?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="stable150"?Stable150Files:Prior=="stable141"?Stable141Files:Prior=="stable140"?Stable140Files:Prior=="stable131"?Stable131Files:Prior=="stable130"?Stable130Files:Prior=="stable120"?Stable120Files:Prior=="stable110"?Stable110Files:Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
+   string PriorPackage {get{return Prior=="stable151"?Stable151Files:Prior=="stable150"?Stable150Files:Prior=="stable141"?Stable141Files:Prior=="stable140"?Stable140Files:Prior=="stable131"?Stable131Files:Prior=="stable130"?Stable130Files:Prior=="stable120"?Stable120Files:Prior=="stable110"?Stable110Files:Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
    internal string Before {get{return Down||IsDexGraft?CurrentName:PriorName;}}
    internal string After {get{return Down&&!IsDexGraft?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
    internal string NewPackage {get{return Down?PriorPackage:CurrentPackage.Value;}}
    internal string Holder {get{return "switch-"+Id;}}
-   internal string Stage {get{return Target+(!Down?"-new-":(Prior=="stable100"||Prior=="stable110"||Prior=="stable120"||Prior=="stable130"||Prior=="stable131"||Prior=="stable140"||Prior=="stable141"||Prior=="stable150")?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
+   internal string Stage {get{return Target+(!Down?"-new-":(Prior=="stable100"||Prior=="stable110"||Prior=="stable120"||Prior=="stable130"||Prior=="stable131"||Prior=="stable140"||Prior=="stable141"||Prior=="stable150"||Prior=="stable151")?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100"||prior=="stable110"||prior=="stable120"||prior=="stable130"||prior=="stable131"||prior=="stable140"||prior=="stable141"||prior=="stable150");
+     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100"||prior=="stable110"||prior=="stable120"||prior=="stable130"||prior=="stable131"||prior=="stable140"||prior=="stable141"||prior=="stable150"||prior=="stable151");
      Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
    }
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
+     direction.EndsWith("-stable151",StringComparison.Ordinal)?"stable151":
      direction.EndsWith("-stable150",StringComparison.Ordinal)?"stable150":
      direction.EndsWith("-stable141",StringComparison.Ordinal)?"stable141":
      direction.EndsWith("-stable140",StringComparison.Ordinal)?"stable140":
