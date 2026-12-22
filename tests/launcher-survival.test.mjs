@@ -11,6 +11,7 @@ import {existsSync} from 'node:fs';
 import {copyFile,mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {fileDigest,initialize,owner} from '../src/version-store.mjs';
 import {VERSION} from '../src/settings.mjs';
+import {moveRuntime} from '../src/full-update.mjs';
 
 // Both host and adapter are inert fixtures. No official executable, profile,
 // shortcuts, remote endpoint or launcher from an installed copy is consulted.
@@ -56,6 +57,28 @@ const stub=`
   await log('stopped');
 `;
 
+test('runtime exchange retries only busy images and stops if the image or destination changes',async t=>{
+  const home=await mkdtemp(join(tmpdir(),'dg-runtime-move-'));
+  t.after(()=>rm(home,{recursive:true,maxRetries:4}));
+  const dir=join(home,'runtime'),to=join(home,'parked');
+  await mkdir(dir);
+  const file=join(dir,'node.exe');
+  await writeFile(file,'first');
+  const busy=()=>{throw Object.assign(Error('busy'),{code:'EPERM'});};
+  let count=0;
+  await assert.rejects(moveRuntime(dir,to,async()=>{count++;throw Error('IO');}),/IO/);
+  assert.equal(count,1);
+  await assert.rejects(moveRuntime(dir,to,async()=>{count++;await writeFile(file,'other');busy();}),/UPDATE_CHANGED/);
+  assert.equal(count,2);
+  await assert.rejects(moveRuntime(dir,to,async()=>{count++;await mkdir(to);busy();}),/UPDATE_PATH/);
+  assert.equal(count,3);
+  assert.equal(await readFile(file,'utf8'),'other');
+  const dest=join(home,'final');
+  await moveRuntime(dir,dest,async(a,b)=>{if(++count===4)busy();await rename(a,b);});
+  assert.equal(count,5);
+  assert.equal(await readFile(join(dest,'node.exe'),'utf8'),'other');
+});
+
 test('adapter survives real controller exit, pulses twice and handles a later request before releasing the lock',
   {skip:process.platform!=='win32',timeout:35000},async t=>{
     const home=await mkdtemp(join(tmpdir(),'pt-survival-'));
@@ -96,7 +119,9 @@ test('adapter survives real controller exit, pulses twice and handles a later re
     const report=JSON.parse(await readFile(join(rt,'status.json'),'utf8'));
     assert.equal(report.image.toLowerCase(),join(home,'online','worker-'+hash+'.exe').toLowerCase());
     assert.equal(await fileDigest(report.image),hash);
-    await rename(join(home,'runtime'),join(home,'parked'));
+    await moveRuntime(join(home,'runtime'),join(home,'parked'));
+    assert.equal(existsSync(bin),false);
+    assert.equal(await fileDigest(join(home,'parked','node.exe')),hash);
     const events=async()=>readFile(join(rt,'events'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e;});
     async function waitFor(label){
       for(let i=0;i<140;i++){

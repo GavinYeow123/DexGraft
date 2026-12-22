@@ -3,7 +3,8 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {createInflateRaw} from 'node:zlib';
 import {pipeline} from 'node:stream/promises';
-import {join,dirname,resolve} from 'node:path';
+import {join,dirname,resolve,basename} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {mkdir,readdir,lstat,open,rename,unlink,rmdir,copyFile,realpath} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {bytes,fileDigest,folder,readState,writeState,json,verified,validVersion,skipMissing,fail,atomic,
@@ -173,6 +174,30 @@ async function copyBackup(home,restore,stage){
  requireUpdate(await productAt(stage,s)===restore.version,'VERSION');
  return s;
 }
+// A just-exited controller can leave its image briefly busy on Windows.
+// Retry only the runtime directory, never replace a destination that
+// appeared during the wait and never retry after an identity change.
+export async function moveRuntime(from,to,move=rename){
+ const identity=async path=>{
+   await folder(path);
+   const s=await lstat(path,{bigint:true});
+   requireUpdate(s.isDirectory()&&!s.isSymbolicLink(),'PATH');
+   return [s.dev,s.ino,s.birthtimeNs].join('/');
+ };
+ const observe=async()=>[await identity(dirname(from)),await identity(dirname(to)),
+   await identity(from),await fileDigest(join(from,'node.exe'))].join(':');
+ const expected=await observe();
+ const waits=[50,100,200,400,800,1000,1000];
+ for(let i=0;;i++){
+   if(i)requireUpdate(await observe()===expected,'CHANGED');
+   requireUpdate(!await lstat(to).catch(skipMissing),'PATH');
+   try{return await move(from,to);}
+   catch(e){
+     if(i>=waits.length||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e;
+     await delay(waits[i]);
+   }
+ }
+}
 export function needsSwitch(s){
  return !!(s.bundle?.queued||s.revert||s.testing==='started');
 }
@@ -246,7 +271,9 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},l
  const moves=[];
  async function move(from,to){
    requireUpdate(!await lstat(to).catch(skipMissing),'PATH');
-   await rename(from,to);moves.push([from,to]);
+   if(basename(from)==='runtime')await moveRuntime(from,to);
+   else await rename(from,to);
+   moves.push([from,to]);
  }
  try{
    for(const name of roots){
@@ -262,7 +289,8 @@ export async function applyFull(home,s,check,key=RELEASE.publicKey,hook=()=>{},l
    if(live)await live.abort();
    for(const [from,to] of moves.reverse()){
      requireUpdate(!await lstat(from).catch(skipMissing),'RECOVERY');
-     await rename(to,from);
+     if(basename(to)==='runtime')await moveRuntime(to,from);
+     else await rename(to,from);
    }
    requireUpdate(fingerprint(await inventory(home,false))===restore.hash,'RECOVERY');
    await unlink(journal);
