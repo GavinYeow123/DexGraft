@@ -198,7 +198,9 @@ test('beta sorts published releases, channel resets cached releases, stable neve
 test('later and ignore suppress prompts and auto downloads only for the target version',async t=>{
   const f=await fixture(t);
   await f.act('check');await f.act('autoDownload',true);
-  assert.equal((await f.act('later')).notify,false);
+  const paused=await f.act('later');
+  assert.equal(paused.notify,false);
+  assert.equal(paused.remindAt,f.time+24*hours);
   f.time+=13*hours;
   const r=await f.act('auto');assert.equal(r.available,true);assert.equal(r.notify,false);assert.equal(r.stage,undefined);
   f.time+=12*hours;

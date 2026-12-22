@@ -256,6 +256,19 @@ test('a trusted cancellation disarms a pending live handoff and cannot target a 
   assert.equal(calls.filter(x=>x.action==='cancelInstall').length,1);
 });
 
+test('a snoozed reminder returns via a local read even if automatic checks are off',async()=>{
+  let count=0;
+  const {finish,calls,reports}=make(()=>({autoCheck:false,available:true,latest:target,
+    remindAt:++count===1?8000:0,notify:count>1}));
+  await finish();
+  await finish(null,7999);
+  assert.equal(calls.length,1);
+  await finish(null,8000);
+  assert.equal(reports.at(-1).notify,true);
+  await finish(null,9000);
+  assert.deepEqual(calls.map(c=>c.action),['status','status']);
+});
+
 test('failed automatic checks return at the retry deadline, not the next six-hour poll',async()=>{
   const retryAt=new Date(15000+1800000).toISOString();
   const {finish,calls}=make(({action})=>action==='auto'?{autoCheck:true,status:'error',error:'UPDATE_HTTP_429',retryAt}:undefined);
@@ -271,6 +284,9 @@ test('only language-specific plain-text notes survive in the panel',()=>{
   const notes='## 中文\r\n[查看](https://example.org/a)\r\n## English\r\n[Read](https://example.org/b)\r\n- Fixed';
   assert.equal(releaseNotes(notes,'zh-CN'),'## 中文\n查看');
   assert.equal(releaseNotes(notes,'en'),'Read\n- Fixed');
+  const published='# DexGraft v1.2.3\n## 中文\n修复\n## English\nFixed\n\nDexGraft 1.2.3 · Adapter 0.1.0 · Native 0.2.0.0\n\n## 下载 · Downloads\n- [Setup](https://example.org/a)';
+  assert.equal(releaseNotes(published,'en'),'Fixed');
+  assert.equal(releaseNotes(published,'zh-CN'),'修复');
   assert.equal(releaseNotes('Short note https://example.org/','en'),'Short note');
   assert.equal(releaseNotes('Incomplete [Notes](https://...','en'),'Incomplete Notes');
 });

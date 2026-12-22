@@ -188,21 +188,23 @@ function adjust(s,action,value,now) {
 
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
-export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false}) {
+export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false,autoOnCheck=false}) {
   let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
     const {channel,autoCheck,autoDownload,autoInstall,checked,ignored,until,later}=state;
     const latest=enabled?state.latest:'',notes=enabled?state.notes:'';
     const available=!!(latest&&parseVersion(installed)&&compareVersions(latest,installed)>0);
-    const notify=available&&!state.failed&&!state.manualOnly&&latest!==held&&latest!==ignored&&!(latest===later&&until>now);
+    const eligible=available&&!state.failed&&!state.manualOnly&&latest!==held&&latest!==ignored;
+    const remindAt=eligible&&latest===later&&until>now?until:0;
+    const notify=eligible&&!remindAt;
     const checkedAt=enabled&&checked?new Date(checked).toISOString():'';
     const failedAt=enabled&&state.failed?new Date(state.failed).toISOString():'';
     const retryAt=failedAt&&state.failed<8640000000000000-backoff?new Date(state.failed+backoff).toISOString():'';
     const display=!enabled?'unconfigured':failedAt?'stale':!checked?'idle':!latest?'no-release':available?'available':'current';
     return {kind:state.kind,adapterLatest:state.adapterLatest,publishedAt:state.publishedAt,manualOnly:state.manualOnly,status:status||display,current:running||'',installed:installed||'',latest,notes,
       channel,autoCheck,autoDownload,autoInstall,autoUpdate:autoCheck&&autoDownload&&autoInstall,
-      checkedAt,failedAt,retryAt,ignored,available,notify,...details};
+      checkedAt,failedAt,retryAt,remindAt,ignored,available,notify,...details};
   };
   try {
     requireUpdate(typeof home==='string'&&isAbsolute(home),'PATH');
@@ -254,7 +256,7 @@ export async function updateAction({home,installed,running,action='status',value
     if(action==='download'&&expected&&state.latest!==expected) throw new UpdateError('CHANGED');
     const info=view();
     const automatic=info.notify&&avoidDownload!==true&&avoidDownload!==info.latest&&
-      (action==='auto'&&info.autoDownload||action==='check'&&info.autoUpdate);
+      info.autoCheck&&info.autoDownload&&(action==='auto'||action==='check'&&(autoOnCheck||info.autoUpdate));
     if(automatic&&skipDownloaded===info.latest)return {...info,reuse:true};
     if(info.available&&(action==='download'||automatic)) {
       const result=source.product?await downloadProduct(home,release,source,desc,onProgress):

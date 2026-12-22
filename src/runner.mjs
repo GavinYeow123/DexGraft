@@ -204,6 +204,7 @@ export class ReleaseController {
           this.candidate.native && !data.nativePending || data.error ||
           this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
       this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      this.remindAt=data.remindAt;
       const retryAt=Date.parse(data.retryAt);
       if (Number.isFinite(retryAt) && retryAt>this.clock)this.next=Math.min(this.next,retryAt);
       if (!data.error && value===true && ['autoUpdate','autoCheck','autoDownload'].includes(action))
@@ -269,6 +270,11 @@ export class ReleaseController {
         (p.settings?.enabled || this.state.autoDownload) && this.state.autoCheck!==false) {
       this.next=now+6*60*60*1000;
       this.run('auto');
+    }
+    // Expiring a snooze only needs a local read, including with auto-checks off.
+    if (!this.job && this.remindAt && now>=this.remindAt) {
+      this.remindAt=0;
+      this.run('status');
     }
     if (this.sent===this.revision) return;
     const rev=this.revision;

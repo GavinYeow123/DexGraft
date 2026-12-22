@@ -77,7 +77,7 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
  const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
  const result=await updateAction({home,installed,running,action:intent?'status':action,value,onProgress,source,
-   held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,avoidDownload:deferred||action==='check'&&!autoOnCheck});
+   held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck});
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
  const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
@@ -135,6 +135,14 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
    notify:!!info.notify&&!view.pending,hotCandidate,nativePending,nativeCandidate};
 }
 export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen}){
- try{return await perform({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen})}
- catch(e){return {status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
+ let result;
+ try{result=await perform({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen})}
+ catch(e){result={status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
+ // A rejected transaction may have failed before reading preferences or the
+ // pending version. Recover only from a fresh local read, never replay a write.
+ if(action!=='status' && result.error && (!result.channel || ['UPDATE_BUSY','UPDATE_STORAGE'].includes(result.error))){
+   const status=await perform({runtime,action:'status'}).catch(()=>null);
+   if(status&&!status.error)return {...status,status:'error',error:result.error,notify:false};
+ }
+ return result;
 }

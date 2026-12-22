@@ -302,7 +302,11 @@ export function releaseNotes(raw,language) {
   const clean=raw.slice(0,6000).replace(/[\x00-\x08\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]/g,'');
   const heading=/^#{1,3}[ \t]+English[ \t]*\r?$/im.exec(clean);
   const section=heading?(language==='en'?clean.slice(heading.index+heading[0].length):clean.slice(0,heading.index)):'';
+  // The published download appendix becomes a list of dead captions here.
   return (section.trim()||clean)
+    .replace(/^# DexGraft v[\w.+-]+\s+## 中文\s+/i,'')
+    .split(/^## 下载 · Downloads[ \t]*\r?$/im,1)[0]
+    .replace(/\nDexGraft [\w.+-]+ · Adapter [\w.+-]+ · Native [\w.+-]+\s*$/i,'')
     .replace(/!?\[([^\]\r\n]{1,256})\]\([^\r\n)]*(?:\)|$)/gm,'$1')
     .replace(/https?:\/\/[^\s<>"']+/gi,'').trim();
 }

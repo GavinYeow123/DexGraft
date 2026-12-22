@@ -11,7 +11,7 @@
 .pt-release-status[data-state=new] {color:var(--blue);background:var(--wash)}
 .pt-release-status[data-state=error] {color:var(--error);background:var(--error-bg)}
 .pt-release-status[data-state=ok] {color:var(--ok);background:var(--ok-bg)}
-.pt-release-versions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:11px}
+.pt-release-versions {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:11px}
 .pt-release-versions>div {padding:12px 14px}
 .pt-release-versions>div+div {border-left:1px solid var(--line)}
 .pt-release-stamp,.pt-release-foot,.pt-release-versions span {font-size:12px;color:var(--sub);line-height:1.6}

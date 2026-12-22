@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
 import {readState,writeState,selectBoot,verified} from '../src/version-store.mjs';
-import {perform,confirmBoot} from '../src/lifecycle.mjs';
+import {perform,confirmBoot,desktopAction} from '../src/lifecycle.mjs';
 import {digest,UpdateError} from '../src/update-package.mjs';
 import {readPayload,payloadPath} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
@@ -194,6 +194,20 @@ for(const full of [false,true])test('download-only keeps the reminder and opt-in
  assert.equal(calls.filter(url=>/\.(ptgz|zip)$/.test(url)).length,1);
 });
 
+test('desktop manual checks honor download-only without opting into installation or bypassing opt-out',async t=>{
+ const {act,calls}=await fixture(t);
+ await act('autoDownload',true);
+ await act('autoCheck',false);
+ assert.equal((await act('check')).downloaded,'');
+ await act('autoCheck',true);
+ const result=await act('check');
+ assert.equal(result.downloaded,target);
+ assert.equal(result.pending,'');
+ assert.equal(result.hotCandidate,false);
+ await act('check');
+ assert.equal(calls.filter(url=>url.endsWith('.ptgz')).length,1);
+});
+
 test('a manual check can run an enabled policy but cannot bypass ignore, opt-out or invalid signatures',async t=>{
  const {act,assets,calls,home}=await fixture(t);
  const sig=assets.get('dexgraft-release.sig');
@@ -216,7 +230,7 @@ test('a manual check can run an enabled policy but cannot bypass ignore, opt-out
 });
 
 for(const full of [false,true])test('only a matching queued '+(full?'bundle':'adapter')+' can be canceled, retried and reverified',async t=>{
- const {home,act,calls,source}=await fixture(t,{full});
+ const {home,act,calls,source,runtime}=await fixture(t,{full});
  let now=Date.now();
  source.clock=()=>now;
  await act('autoUpdate',true);
@@ -229,6 +243,11 @@ for(const full of [false,true])test('only a matching queued '+(full?'bundle':'ad
  for(const file of ['boot.pid','updates.lock','updates.lock.reclaim']) {
    await writeFile(join(home,file),'guard');
    await assert.rejects(cancel(),/MANAGER_BUSY/);
+   const failed=await desktopAction({runtime,action:'cancelInstall',expected:target});
+   assert.equal(failed.error,'MANAGER_BUSY');
+   assert.equal(failed.pending,target);
+   assert.equal(failed.cancellable,true);
+   assert.equal(failed.livePending,undefined);
    assert.deepEqual(await readState(home),before);
    await unlink(join(home,file));
  }
