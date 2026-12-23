@@ -394,7 +394,24 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'ok');
   assert.equal(await page(query(box+' [data-metric=rate] td:last-child')+'.dataset.direction'),'up');
   assert(await send(req,[current,past,sample(2,500,0,0,'beta'),sample(1,1000,0,0,'gamma'),sample(2,1,0,0,'delta')]));
-  assert.deepEqual(await page('[...'+query('.hub-shift')+'.querySelectorAll("span")].map(n=>n.innerText.split(" ")[0])'),['alpha','gamma','beta']);
+  assert.deepEqual(await page('[...'+query('.hub-shift')+'.querySelectorAll("button")].map(n=>n.innerText.split(" ")[0])'),['alpha','gamma','beta']);
+  const topAlpha=query('[data-opt=shift-alpha]');
+  await page(topAlpha+'.click()');
+  assert.equal(await page(query('[data-opt=model]')+'.value'),'');
+  await page(topAlpha+'.focus()');
+  for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+    {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+  assert.deepEqual(await values('total'),['200,000','100,000','+100%']);
+  assert(await page(topAlpha+'.matches(":focus") && '+topAlpha+'.ariaPressed==="true"'));
+  await clickControl('[data-opt=shift-alpha]');
+  assert.deepEqual(await values('total'),['201,501','100,000','+101.5%']);
+  await clickControl('[data-opt=shift-gamma]');
+  assert.equal(await page(query('[data-opt=model]')+'.value'),'gamma');
+  assert.deepEqual(await values('total'),['1,000','—','—']);
+  assert(await page(query('[data-opt=clear-model]')+'.matches(":focus")'));
+  await clickControl('[data-opt=clear-model]');
+  assert.deepEqual((await widget.pulse()).overview,req);
+  ok('top three model shifts filter both periods without another scan, retain focus and reject synthetic activation');
   assert(await send(req,[sample(1,100,25,0),past]));
   assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'warn');
   assert(await send(req));
@@ -515,7 +532,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
   });
   try {
     for(const [width,dark,accent] of [[1100,false,'blue'],[1100,true,'blue'],[375,true,'blue'],
-      [1100,false,'violet'],[375,true,'violet']]){
+      [1100,false,'violet'],[375,true,'violet'],[320,false,'blue'],[320,true,'violet']]){
       await page(panel+'.host.dataset.accent='+JSON.stringify(accent));
       await conn.send('Emulation.setDeviceMetricsOverride',{width,height:790,deviceScaleFactor:1,mobile:false});
       await page('document.body.classList.toggle("dark",'+dark+')');
@@ -533,7 +550,10 @@ async function checkHeatMap(widget,{overview,epoch}) {
           const view=root.querySelector('.hub-usage').dataset.view;
           const columns=grid.querySelector('.hub-axis').querySelectorAll('.hub-hour').length;
           const bars=[...grid.querySelectorAll('.hub-cell i')].map(el=>[parseFloat(el.style.height),el.getBoundingClientRect().height]);
+          const axis=grid.querySelector('.hub-y-axis'),peak=root.querySelector('.hub-peak');
           return {view,columns,bars,ratio:width/height,
+            plot:grid.parentElement.clientWidth,axis:axis?.checkVisibility(),peak:peak?.checkVisibility(),
+            ticks:axis&&[...axis.children].map(n=>n.textContent),
             fits:grid.scrollWidth<=grid.clientWidth+1,dark:root.querySelector('.panel').classList.contains('dark'),
             matches:cells.every(el=>getComputedStyle(el).backgroundColor===ramp[el.dataset.level]),
             levels:cells.map(el=>+el.dataset.level).filter(Boolean),
@@ -551,6 +571,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
           assert(s.matches&&s.green.length===5,detail);
           assert(s.green.slice(1).every((g,i)=>(g-s.green[i])*(dark?1:-1)>=20),detail);
         }else{
+          assert.deepEqual([s.axis,s.peak,s.ticks],[s.plot>=320,s.plot<320,['100','50','0']],detail);
           assert.deepEqual(s.bars.map(b=>b[0]),[20,40,60,100],detail);
           assert(s.bars.every(([pct,h])=>h>0&&Math.abs(h/s.bars.at(-1)[1]*100-pct)<1),detail);
         }
@@ -563,6 +584,36 @@ async function checkHeatMap(widget,{overview,epoch}) {
     await widget.pulse();
   }
   ok('adaptive day, month and quarter bars, weekday calendars and compact week columns retain their scales in both themes');
+  // Size the real plot across the axis breakpoint. Keep the original bars
+  // and read the actual numeric ticks, alignment, fonts and available space.
+  for(const n of [1,3,101]){
+    const odd=structuredClone(reports[4]);
+    odd.rows=[{...odd.rows[0],input:n,total:n}];
+    assert(await widget.overview(overview.ticket,odd,epoch));
+    const axes=await page(`(()=>{
+      const root=${panel},plot=root.querySelector('.hub-plot'),axis=plot.querySelector('.hub-y-axis');
+      const mid=axis.querySelector('.hub-mid'),style=plot.style.width;
+      try {
+        return [319,320,321].map(w=>{
+          plot.style.width=w+'px';
+          const r=axis.getBoundingClientRect(),m=mid?.getBoundingClientRect();
+          return {width:plot.clientWidth,axis:axis.checkVisibility(),labels:[...axis.children].map(n=>n.textContent),
+            position:m&&r.height?(m.top+m.height/2-r.top)/r.height:null,
+            full:[...axis.children].every(n=>n.scrollWidth<=n.clientWidth+1 && parseFloat(getComputedStyle(n).fontSize)>=12),
+            fit:plot.scrollWidth<=plot.clientWidth+1&&plot.firstChild.scrollWidth<=plot.firstChild.clientWidth+1,
+            exact:plot.querySelector('.hub-cell[data-sample=observed]').getAttribute('aria-label')};
+        });
+      } finally {plot.style.width=style;}
+    })()`);
+    assert.deepEqual(axes.map(a=>[a.width,a.axis]),[[319,false],[320,true],[321,true]]);
+    for(const a of axes){
+      assert(a.fit&&a.full,JSON.stringify(a));
+      assert.deepEqual(a.labels,n===1?['1','0']:[String(n),String(Math.round(n/2)),'0']);
+      assert(a.exact.includes(' · '+n+' Token'),a.exact);
+      if(a.axis&&n>1)assert(Math.abs(a.position-(1-Math.round(n/2)/n))<.001,JSON.stringify(a));
+    }
+  }
+  ok('319/320/321px plots use aligned integer ticks and preserve one, three and 101 tokens');
   const priced=priceOverview(reports[0],{...bundled,fx:7});
   const refresh=async()=>assert(await widget.overview(overview.ticket,priced,epoch));
   const key=async(key,windowsVirtualKeyCode)=>{
@@ -1552,6 +1603,42 @@ async function checkRailCenter(widget) {
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','never persist custom dates');
       assert(await send(applied));assert.equal(await count(),'1');
       assert.equal(await cells(),11);
+      const dayField=k=>panel+'.querySelector("[data-opt='+k+']")';
+      const checkDay=async(n,prior)=>{
+        const req=(await widget.pulse()).overview;
+        assert.deepEqual([req.period,req.from,req.to,req.scan],['custom',date(n),date(n),prior.scan]);
+        assert.notEqual(req.ticket,prior.ticket);
+        assert(!await send(prior));
+        assert(await send(req));
+        assert.equal(await page(dayField('from')+'.value'),date(n));
+        assert.equal(await page(dayField('to')+'.value'),date(n));
+        return req;
+      };
+      await focus(opt('heat-'+date(9)));
+      await press('Enter',13,8);
+      assert.deepEqual((await widget.pulse()).overview,applied,'Shift+Enter cannot drill into an empty day');
+      await focus(opt('heat-'+date(10)));
+      assert.equal(await page(panel+'.activeElement.getAttribute("aria-keyshortcuts")'),'Shift+Enter');
+      await page(panel+'.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",shiftKey:true,bubbles:true}))');
+      assert.deepEqual((await widget.pulse()).overview,applied,'synthetic Shift+Enter does not authorize a drill');
+      await press('Enter',13,8);
+      const singleDay=await checkDay(10,applied);
+      await page(dayField('prev-day')+'.click()');
+      assert.deepEqual((await widget.pulse()).overview,singleDay,'synthetic stepping is ignored');
+      await focus(opt('prev-day'));await press('Enter',13);
+      const emptyDay=await checkDay(11,singleDay);
+      assert.equal(await count(),undefined,'an empty day must not jump to a populated day');
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'prev-day');
+      await press('Enter',13);
+      const lowerDay=await checkDay(12,emptyDay);
+      assert(await page(dayField('prev-day')+'.disabled'));
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'apply');
+      await clickControl(opt('restore'));
+      applied=(await widget.pulse()).overview;
+      assert.deepEqual([applied.from,applied.to,applied.scan],[date(12),date(2),lowerDay.scan]);
+      assert(await send(applied));assert.equal(await count(),'1');
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'heat-'+date(10));
+      ok('Shift+Enter drills a populated day, steps keep gaps and the original lower boundary, restore returns focus');
       async function roundTrip(req,n,tab) {
         const scroll=await page(`(()=>{
           const root=${panel},box=root.querySelector('.panel');
@@ -1668,6 +1755,30 @@ async function checkRailCenter(widget) {
       assert.equal(await page(panel+'.querySelector("[data-opt=metric-total]").getAttribute("aria-pressed")'),'true');
       assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),beforeDay);
       ok('30-day snapshot, model and scan survive quota navigation, day drill-down and restore');
+      const recent='heat-'+date(1);
+      await clickControl(opt(recent));
+      await page(dayField(recent)+'.dispatchEvent(new MouseEvent("dblclick",{bubbles:true,detail:2}))');
+      assert.deepEqual((await widget.pulse()).overview,month,'single click pins and synthetic double-click cannot drill');
+      const hit=await page(`(()=>{
+        const root=${panel},cell=${dayField(recent)},r=cell.getBoundingClientRect();
+        const x=r.left+r.width/2,y=r.top+r.height/2;
+        return document.elementFromPoint(x,y)===root.host&&cell.contains(root.elementFromPoint(x,y))?{x,y}:null;
+      })()`);
+      assert(hit);
+      for(const type of ['mousePressed','mouseReleased'])
+        await conn.send('Input.dispatchMouseEvent',{type,...hit,button:'left',clickCount:2});
+      const recentDay=await checkDay(1,month);
+      await clickControl(opt('next-day'));
+      const latestDay=await checkDay(0,recentDay);
+      assert(await page(dayField('next-day')+'.disabled'));
+      assert(await page(panel+'.querySelector(".panel").scrollWidth<='+panel+'.querySelector(".panel").clientWidth+1'));
+      await clickControl(opt('restore'));
+      month=(await widget.pulse()).overview;
+      assert.deepEqual([month.period,month.scan],['30',latestDay.scan]);
+      assert(await send(month));
+      assert.equal(await page(dayField('model')+'.value'),'gpt-6.3-astra');
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),recent);
+      ok('trusted double-click opens a date, next day stops at today and back preserves the model and pinned day');
       await page(panel+'.querySelector("[data-opt=scope-thread]").click()');
       await focus(opt('scope-device'));await key('End',35);
       assert.equal(await page(panel+'.activeElement.dataset.opt'),'scope-thread');

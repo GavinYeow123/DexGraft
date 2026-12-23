@@ -1,6 +1,7 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "按命中率排序，占比按 Token 计算。": "Sorted by hit rate. Shares use tokens.",
     "对比明细": "Comparison details",
     "未舍入美元金额": "Unrounded USD",
     "流式生成": "Streaming",

@@ -72,7 +72,9 @@
 .hub-comparison small {display:block;color:var(--alert);font-size:12px}
 .hub-comparison tbody td:first-of-type,.hub-shift {font-weight:600}
 .hub-shift {display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;font-size:13px;margin:8px 0}
-.hub-shift span,.hub-delta-badge {border-radius:999px;padding:3px 8px;background:var(--wash);overflow-wrap:anywhere}
+.panel .hub-shift button {white-space:normal;min-height:27px;color:var(--blue)}
+.panel .hub-shift button[aria-pressed=true] {box-shadow:inset 0 0 0 1px currentColor}
+.panel .hub-shift button,.hub-delta-badge {border-radius:999px;padding:3px 8px;background:var(--wash);overflow-wrap:anywhere}
 .hub-value-row {display:flex;flex-wrap:wrap;gap:0 6px;align-items:center;overflow-wrap:anywhere}
 .hub-delta-badge {font-size:12px;font-weight:550;line-height:1.35;color:var(--sub);font-variant-numeric:tabular-nums}
 .hub-delta-badge[data-tone=ok],.hub-comparison td[data-tone=ok] {color:var(--ok)}
@@ -88,7 +90,8 @@
 .hub-overview .hub-card {position:relative}
 .hub-spark {cursor:crosshair}
 .hub-spark-marker {position:absolute;inset-block:0;width:1px;background:currentColor;pointer-events:none}
-.hub-spark-value {position:absolute;inset:7px 7px auto auto;z-index:1;max-width:calc(100% - 14px);padding:4px 7px;
+.hub-overview .hub-card .hub-label {position:relative}
+.hub-spark-value {position:absolute;inset:calc(100% + 3px) 0 auto auto;z-index:1;max-width:100%;padding:4px 7px;
  border:1px solid var(--edge);border-radius:8px;font-size:12px;background:var(--bg);color:var(--text);overflow-wrap:anywhere;pointer-events:none}
 .hub-skeleton .hub-cards {margin-top:10px}
 .hub-skeleton :is(.hub-card,.hub-block) {height:132px;background:linear-gradient(120deg,var(--soft),var(--wash),var(--soft))}
@@ -118,7 +121,10 @@
  font:inherit;font-variant-numeric:tabular-nums;padding:5px 8px;box-sizing:border-box;cursor:pointer;color-scheme:light
 }
 .panel[data-hub].dark .hub-custom input {color-scheme:dark}
-.panel[data-hub] .hub-custom button {font-size:12px;padding:5px 12px}
+.hub-date-actions {display:flex;gap:5px;grid-column:1/-1;flex-wrap:wrap}
+.panel[data-hub] .hub-custom button {font-size:12px;padding:5px 10px;flex:auto}
+.panel[data-hub] .hub-date-actions button:not(.hub-link) {background:var(--soft);border:1px solid var(--line)}
+.panel[data-hub] .hub-date-actions button:not(.hub-link):enabled:hover {background:var(--wash)}
 .hub-partial {font-size:12px;color:var(--alert);background:var(--alert-bg);border-radius:8px;padding:3px 8px}
 .hub-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .hub-card,.hub-block,.hub-status {border-radius:12px;border:1px solid var(--line);padding:14px 16px;background:var(--bg);min-width:0}
@@ -200,14 +206,18 @@
  background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 33.333%}
 .hub-bars .hub-axis {margin-top:6px}
 .hub-y-axis {display:none}
-@container(min-width:356px) {
- .hub-scaled {--y-width:clamp(47px,13cqi,72px)}
+@container(min-width:320px) {
+ .hub-scaled {--y-width:clamp(62px,15cqi,80px)}
  .hub-scaled :is(.hub-row,.hub-axis) {margin-left:var(--y-width)}
- .hub-scaled .hub-row {background-size:100% 50%}
+ .hub-scaled .hub-row {
+  background:linear-gradient(transparent var(--tick,100%),var(--line) var(--tick,100%) calc(var(--tick,100%) + 1px),transparent 0);
+  box-shadow:inset 0 1px var(--line)
+ }
  .hub-y-axis {display:flex;position:relative;flex-direction:column;justify-content:space-between;align-items:flex-end;
   width:calc(var(--y-width) - 7px);height:var(--bar-height);margin-bottom:calc(0px - var(--bar-height));
   font-size:12px;line-height:1;color:var(--sub)}
- .hub-y-axis span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+ .hub-y-axis span {white-space:nowrap;max-width:100%}
+ .hub-y-axis .hub-mid {position:absolute;top:var(--tick);transform:translateY(-50%)}
 }
 .panel .hub-grid.hub-bars button.hub-cell {display:flex;justify-content:center;align-items:end;height:100%;background:none;border-radius:3px}
 .hub-bars .hub-cell i {display:block;pointer-events:none;min-height:2px;width:65%;max-width:34px;background:var(--blue);border-radius:3px 3px 0 0}
@@ -229,7 +239,10 @@
  .hub-ramp i {width:9px;height:9px}
 }
 .hub-distribution {position:relative}
-.hub-tooltip {position:absolute;right:12px;max-width:calc(100% - 24px);transform:translateY(calc(-100% - 6px));
+.hub-group-row {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24px;gap:4px}
+.hub-group-row .pt-info-note {grid-column:1/-1;margin:0 0 6px;padding:8px 10px;background:var(--soft);border-radius:8px}
+.hub-distribution[data-order=rate] .hub-model .hub-rate {color:var(--text);font-weight:550}
+.hub-tooltip {position:absolute;right:12px;max-width:calc(100% - 24px);
  font-size:12px;line-height:1.4;padding:5px 9px;background:var(--bg);border:1px solid var(--edge);
  border-radius:8px;box-shadow:0 2px 10px #0002;pointer-events:none;z-index:2;overflow-wrap:anywhere}
 .hub-stripe {display:flex;gap:2px;overflow:auto;scrollbar-width:thin;border-radius:8px;margin:14px 0 10px}
@@ -243,11 +256,15 @@
 .hub-project {border-radius:8px;font-variant-numeric:tabular-nums;box-sizing:border-box}
 .hub-project .hub-sub {overflow-wrap:anywhere}
 @container(max-width:685px) {
- .panel .hub-distribution .hub-project {display:grid;gap:5px;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline}
- .panel .hub-distribution .hub-project :is(.hub-sub,.hub-amount,.hub-model-cost) {display:block;max-width:none;font-size:12px;text-align:start}
- .hub-project :is(.hub-sub:nth-of-type(2),.hub-amount) {grid-column:2}
- .hub-project .hub-sub:nth-of-type(3),.hub-project .hub-model-cost {grid-column:3}
- .hub-project strong {grid-area:1/3}
+ .panel .hub-distribution :is(.hub-project,[data-order=rate] .hub-model) {
+   display:grid;gap:5px;grid-template-columns:auto minmax(0,1fr) minmax(0,.85fr);align-items:baseline
+ }
+ .panel .hub-distribution :is(.hub-project,[data-order=rate] .hub-model) :is(.hub-sub,.hub-amount,.hub-model-cost) {
+   display:block;max-width:none;font-size:12px;text-align:start
+ }
+ .hub-model :is(.hub-sub:nth-of-type(2),.hub-amount) {grid-column:2}
+ .hub-model .hub-rate,.hub-model .hub-model-cost {grid-column:3}
+ .hub-model strong {grid-area:1/3}
 }
 .panel .hub-model {width:100%;text-align:left;font-size:13px;padding:9px 6px;gap:9px}
 .hub-model i {width:9px;height:9px;border-radius:3px;flex:none}
@@ -332,7 +349,6 @@
  .hub-secondary {flex-basis:100%;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
  .panel[data-hub] .hub-custom {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
  .panel[data-hub] .hub-custom input {width:100%;padding:5px 3px}
- .panel[data-hub] .hub-custom button.hub-link {grid-column:1/-1;justify-self:stretch}
  .panel[data-hub] .hub-time {grid-column:1/-1;font-size:12px}
  .panel[data-hub] .option {padding-inline:9px}
  .panel[data-hub] .option:has(select) {flex-wrap:wrap}

@@ -65,6 +65,77 @@ function panelState(root,button,section) {
   };
 }
 
+async function checkSparks({widget,first,at,root,q,key,page,label}){
+  // 365 local days, one absent day, one unpriced day, a real zero, and
+  // two sub-cent charges in the first slot. The total peak and valley
+  // are consecutive internal points in the same sampling bucket.
+  const rows=[];
+  for(let i=0;i<365;i++){
+    if(i===180)continue;
+    const date=new Date(2025,11,14+i);
+    const day=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    const total=[35,997,0,81][i]??50+i%5;
+    const cost={count:1,priced:i===231?0:1,pricedTokens:i===231?0:total,usd:i===231?null:total ? .004 : 0};
+    const row={day,hour:0,model:'alpha',count:1,input:total,base:total,cached:0,output:0,total,cost};
+    rows.push(row);
+    if(!i)rows.push({...row,model:'beta'});
+  }
+  assert(await widget.overview(first.overview.ticket,{at,files:1,rows,grain:'day',
+    start:+new Date(2025,11,14),end:Date.parse(at)+1,pricing:{fx:7,rates:[]}},first.epoch));
+  const total=q('[data-opt=spark-total]'),usd=q('[data-opt=spark-usd]');
+  const paths=async selector=>page(`(()=>{
+    const n=${selector},paths=[...n.querySelectorAll('path[stroke]')].map(p=>{
+      const a=p.getAttribute('d').match(/[0-9.]+/g).map(Number),points=[];
+      for(let i=0;i<a.length;i+=6)points.push([Math.round(a[i]*364/250),a[i+1]]);
+      return points;
+    });
+    return {paths,width:n.clientWidth};
+  })()`);
+  const series=await paths(total),points=series.paths.flat();
+  assert(points.length<364 && points.length<=series.width,label+' bounded vertices');
+  assert.equal(series.paths.length,2,label);
+  assert(series.paths[0].at(-1)[0]<180 && series.paths[1][0][0]>180,label+' no path across empty day');
+  assert.deepEqual(points.map(([i])=>i).slice(0,3),[0,1,2]);
+  assert.deepEqual([points[1][1],points[2][1],points.at(-1)[0]],[3,34,364],label+' peak, valley and end');
+  assert(!points.some(([i])=>i===3),label+' fourth day is not a drawn vertex');
+  const prices=await paths(usd);
+  assert.equal(prices.paths.length,3);
+  assert(prices.paths[1].at(-1)[0]<231 && prices.paths[2][0][0]>231,label+' unpriced gap');
+  const point=async(n,i)=>page(`(()=>{
+    const chart=${n},r=chart.getBoundingClientRect();
+    chart.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*${i}/364}));
+    return [chart.getAttribute('aria-valuetext'),chart.parentElement.querySelector('.hub-spark-value').innerText];
+  })()`);
+  const exact='2025-12-17 · 81';
+  assert.deepEqual(await point(total,3),[exact,exact]);
+  assert.match((await point(total,180))[0],/当前筛选下无记录/);
+  assert.match((await point(usd,231))[0],/ · —$/);
+  assert.match((await point(usd,2))[0],/[¥$]0\.00$/);
+  await page(usd+'.parentElement.scrollIntoView({block:"center",behavior:"instant"})');
+  await page(usd+'.focus({preventScroll:true})');
+  await key('Home',36);
+  const reading=()=>page(usd+'.getAttribute("aria-valuetext")');
+  assert.match(await reading(),/^2025-12-14 · (?:¥0\.056|\$0\.008)$/);
+  assert(await page(`(()=>{
+    const chart=${usd},card=chart.parentElement,read=card.querySelector('.hub-spark-value'),tip=read.getBoundingClientRect();
+    const controls=[...card.querySelectorAll('button')],root=${root};
+    return read.checkVisibility() && read.scrollWidth<=read.clientWidth+1 &&
+      root.activeElement===chart && chart.getAttribute('role')==='slider' && controls.length>=3 &&
+      controls.every(b=>{
+        const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        return (tip.top>=r.bottom || tip.bottom<=r.top || tip.left>=r.right || tip.right<=r.left) &&
+          document.elementFromPoint(x,y)===root.host && b.contains(root.elementFromPoint(x,y));
+      });
+  })()`),label+' price controls remain visible and clickable');
+  await key('ArrowRight',39);
+  assert.match(await reading(),/^2025-12-15 · /);
+  await key('End',35);
+  assert.match(await reading(),/^2026-12-13 · /);
+  assert.equal((await widget.pulse()).overview.ticket,first.overview.ticket);
+  await page(usd+'.blur()');
+  await page(q('.panel')+'.scrollTop=0');
+}
+
 export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,root,q,ids,app,measure,checkRows,main,shortcut}) {
   const saved=widget.config, id=ids[0];
   const controlHits=()=>page(`[...${app}.querySelectorAll('.controls button')].map(b=>{
@@ -249,11 +320,16 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             {day:'2026-12-12',hour:19,model:'alpha',effort:'high',count:2,input:400,cached:360,base:400,output:20,total:420},
             {day:'2026-12-13',hour:10,model:'beta',effort:'low',count:1,input:100,cached:40,base:100,output:10,total:110}
           ]};
+          await checkSparks({widget,first,at,root,q,key,page,label});
           const send=()=>widget.overview(first.overview.ticket,sample,first.epoch);
           assert(await send());
           await check('.hub-home','.hub-grid');
           const cards=()=>page('[...'+root+'.querySelectorAll(".hub-number")].map(n=>n.textContent)');
           assert.deepEqual(await cards(),['3','530','80%']);
+          // 90% of 400 and 40% of 100 give 80%, scaled between 35% and 95%.
+          const mean=await page(q('[data-opt=spark-rate] line')+'.getAttribute("y1")');
+          assert.equal(Number(mean),10.75,label+' weighted rate guide');
+          ok(label+' bounded trends keep extrema, gaps, raw pointer and keyboard values and price controls');
           assert.doesNotMatch(await read('.hub-cards'),/已排除重复上报|含缓存输入|可比输入|输入覆盖/);
           assert.match(await read('.hub-range'),/2 天有记录/);
           const clearFilters='[data-opt=clear-filters]',toggle='[data-opt=toggle-filters]';
@@ -348,9 +424,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await isFocused(help) && await visible('.hub-overview'));
           assert.equal(await page(q(help)+'.getAttribute("aria-expanded")'),'false');
           assert.match(await read('.hub-cards'),/2 个主对话 · 2 个模型/);
-          assert.equal(await visible('.hub-y-axis'),width===1180);
-          assert.equal(await visible('.hub-peak'),width!==1180);
-          assert.equal(await read(width===1180?'.hub-y-axis span':'.hub-peak'),width===1180?'80':'峰值 2');
+          const hasScale=await page(q('.hub-plot')+'.clientWidth>=320');
+          if(width===1180)assert(hasScale);
+          if(width===355)assert(!hasScale);
+          assert.equal(await visible('.hub-y-axis'),hasScale);
+          assert.equal(await visible('.hub-peak'),!hasScale);
+          const expectedPeak=width===1180?'80':'2';
+          assert.equal(await read(hasScale?'.hub-y-axis span':'.hub-peak'),(hasScale?'':'峰值 ')+expectedPeak);
           await click('[data-opt=distribution-projects]');
           await check(null,'.hub-distribution');
           assert.match(await read('.hub-distribution'),/示例工程[\s\S]*未命名项目 #2/);

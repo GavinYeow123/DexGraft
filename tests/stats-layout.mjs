@@ -405,7 +405,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
       const id=row.dataset.model,segment=segments.find(node=>node.dataset.model===id),dot=row.querySelector('i');
       return {id,color:getComputedStyle(dot).backgroundColor,token:dot.style.background,
         linked:getComputedStyle(segment).backgroundColor===getComputedStyle(dot).backgroundColor &&
-          segment.getAttribute('aria-label')===row.title && row.title.includes(row.querySelector('.hub-name').textContent) &&
+          !row.title && !segment.title && segment.ariaLabel===row.ariaLabel && row.ariaLabel.includes(row.querySelector('.hub-name').textContent) &&
           row.querySelector('strong').textContent===segment.dataset.share};
     });
   })()`);
@@ -416,7 +416,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.equal(entries.length,7);
     assert.equal(new Set(entries.map(r=>r.color)).size,6);
     assert(entries.every((r,i)=>r.linked && r.token==='var(--cat-'+(i%6+1)+')'));
-    await page(q('.hub-model:last-child')+'.focus()');
+    await page(q('.hub-group-row:last-child .hub-model')+'.focus()');
+    assert(await focused('.hub-group-row:last-child .hub-model'));
     assert.deepEqual(await page(`[...${q('.hub-distribution')}.querySelectorAll('.hub-highlight')].map(n=>n.dataset.model)`),
       [entries.at(-1).id,entries.at(-1).id]);
     await click('[data-opt=share-usd]');
@@ -435,6 +436,88 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await click('.pt-cancel');
   await click('[data-opt=distribution-models]');
   ok('seven model and project identities keep their palette, linked labels and keyboard highlight when cost reverses the order');
+  // Split sample 1 into a 100% and a 0% bucket. Its 20% weighted rate sorts
+  // below 30%, not at the 50% arithmetic mean. Keep zero ahead of missing.
+  const slices=series.flatMap(({model,usage},i)=>{
+    const part=(input,cached,hour)=>({model,input,total:input,cached,base:cached==null?null:input,
+      count:1,output:0,day:'2026-09-26',hour,projectId:'p'+(i+1),activeCount:i===4?null:1});
+    return i===1?[part(1200,1200,10),part(4800,0,11)]:[part(usage.input,[0,0,1500,3200,null,600,1000][i],10)];
+  });
+  const aliases=distribution.projects.map((p,i)=>i<2?{...p,label:'Same'}:p);
+  const rateReport={...distribution,projects:aliases,pricing:null,rows:slices,byProject:slices};
+  assert(await widget.overview(overview.ticket,rateReport,epoch));
+  const dist=q('.hub-distribution');
+  const move=(x,y)=>conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+  for(const type of ['models','projects']){
+    await click('[data-opt=distribution-'+type+']');
+    const identities=await readSeries();
+    assert.equal(await page(dist+'.querySelector("[data-opt=share-usd]")'),null);
+    if(type==='projects')assert.deepEqual(await page(`[...${dist}.querySelectorAll('.hub-name')].slice(0,2).map(n=>n.textContent)`),
+      ['Same #1','Same #2']);
+    await page(q('[data-opt=share-total]')+'.focus()');await key('End',35);
+    assert(await focused('[data-opt=share-rate]'));await key('Enter',13);
+    assert(await focused('[data-opt=share-rate]'));
+    assert.deepEqual(await page(`[${dist}.dataset.order,${dist}.dataset.share,${q('[data-opt=share-rate]')}.ariaPressed]`),
+      ['rate','total','true']);
+    assert.match(await get('.hub-distribution>.hub-copy'),/按命中率排序，占比按 Token 计算/);
+    assert.deepEqual(await readSeries(),[6,3,2,5,1,0,4].map(i=>identities[i]));
+    assert.deepEqual(await page(`[...${dist}.querySelectorAll('.hub-rate')].map(n=>n.textContent)`),
+      ['命中 100%','命中 80%','命中 30%','命中 30%','命中 20%','命中 0%','命中 — · 输入覆盖 0%']);
+    assert.deepEqual(await page(`[...${dist}.querySelectorAll('.hub-segment')].map(n=>n.dataset.share)`),
+      ['3.6%','14.3%','17.9%','7.1%','21.4%','25%','10.7%']);
+    // Mirror the narrow host fixture above. Leaving the 274px sidebar open
+    // collapses the main editor to zero width and invalidates its binding.
+    await page(app+'.style.setProperty("--rail","0px")');
+    await page(app+'.querySelector("aside").style.visibility="hidden"');
+    await resize(320,790);
+    const narrow=await widget.pulse();
+    assert.equal(await page('innerWidth'),320);
+    assert.equal(narrow.id,a);
+    assert.equal(narrow.epoch,epoch);
+    assert.deepEqual(narrow.overview,overview);
+    await page(dist+'.querySelector(".hub-segment").scrollIntoView({block:"center",behavior:"instant"})');
+    await delay(50);
+    const point=await page(`(()=>{
+      const seg=${dist}.querySelector('.hub-segment');
+      const r=seg.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];
+    })()`);
+    await move(...point);
+    assert(await page(`(()=>{
+      const d=${dist},header=d.querySelector('.hub-label'),seg=d.querySelector('.hub-segment'),tip=d.querySelector('.hub-tooltip');
+      const r=tip.getBoundingClientRect(),panel=${q('.panel')};
+      return seg.matches(':hover.hub-highlight') && tip.checkVisibility() && tip.innerText===seg.ariaLabel &&
+        r.top>=header.getBoundingClientRect().bottom && r.top>=seg.getBoundingClientRect().bottom &&
+        r.bottom<=panel.getBoundingClientRect().bottom && [panel,d,tip,...d.querySelectorAll('.hub-group-row,.hub-rate')]
+          .every(n=>n.checkVisibility() && n.scrollWidth<=n.clientWidth+1);
+    })()`),'320px rate view keeps the hovered segment and sort controls clear of the tooltip');
+    await move(1,1);
+    const row=i=>'.hub-group-row:has(.hub-model[data-model="'+identities[i].id+'"])';
+    await help(row(1),/命中 20%[\s\S]*缓存输入 1,200 \/ 可比输入 6,000/);
+    await click(row(4)+' .pt-info');
+    assert.match(await get(row(4)+' .pt-info-note'),/暂无可比输入/);
+    if(type==='projects')assert.match(await get(row(4)+' .hub-sub'),/活跃主对话 —/);
+    const refreshed=slices.map(r=>r.projectId==='p5'?{...r,cached:0,base:r.input}:r);
+    assert(await widget.overview(overview.ticket,{...rateReport,rows:refreshed,byProject:refreshed},epoch));
+    assert(await focused(row(4)+' .pt-info'));
+    assert.equal(await get(row(4)+' .pt-info','ariaExpanded'),'true');
+    assert.match(await get(row(4)+' .pt-info-note'),/缓存输入 0 \/ 可比输入 3,000/);
+    assert(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'));
+    await key('Escape',27);
+    assert(await focused(row(4)+' .pt-info'));
+    assert.equal(await get('.hub-number'),'8');
+    assert.deepEqual((await widget.pulse()).overview,overview);
+    await click('[data-opt=share-total]');
+    await resize(1160,940);
+    await page(app+'.style.removeProperty("--rail")');
+    await page(app+'.querySelector("aside").style.removeProperty("visibility")');
+    const wide=await widget.pulse();
+    assert.equal(wide.id,a);
+    assert.equal(wide.epoch,epoch);
+    assert.deepEqual(wide.overview,overview);
+    assert(await widget.overview(overview.ticket,rateReport,epoch));
+  }
+  await click('[data-opt=distribution-models]');
+  ok('weighted hit order keeps token shares, unknowns, duplicate project labels and in-place keyboard details independent of filters');
   const send=async (time,count)=>{
     const at=new Date(now).toISOString();
     const item=model=>({at,model,effort:'high',message:'private-message',thread_id:'private-thread',
