@@ -7,7 +7,7 @@ import {homedir} from 'node:os';
 import {projectLine} from './rollout.mjs';
 import {calendar} from './local-stats.mjs';
 import {meter} from './cost.mjs';
-import {Tail,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
+import {Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
 
 // Partitions denote creation, not activity. Scan all plain date directories
 // and the flat archive, then apply the requested interval to response times.
@@ -305,7 +305,11 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   if (query?.includeAgents===false && analysis?.responses)
     analysis={responses:analysis.responses.filter(r=>!r.agent)};
   const range=overviewRange(query,now,windows);
-  if (!range) return {...result,unavailable:true};
+  if (!range) {
+    if (query?.period==='cycle' && windows?.some(g=>g.windows?.some(w=>w.minutes===10080 &&
+        Date.parse(w.resetsAt)>now && Date.parse(w.resetsAt)<=now+10080*60000))) result.cycleConflict=true;
+    return {...result,unavailable:true};
+  }
   let {start,end}=range;
   if (start===-Infinity) {
     start=now;
@@ -368,7 +372,7 @@ export function safeProjectLabel(cwd) {
 }
 const projectLabels=new WeakMap();
 // Invalidate pre-project log stamps without changing the v2 TTL header.
-const logStamp=s=>digest(['projection-5',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
+const logStamp=s=>digest(['projection-6',s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.ctimeNs,s.size].join('/'));
 async function plainLog(path) {
   const stat=await lstat(path,{bigint:true});
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || await realpath(path)!==path)
@@ -461,6 +465,66 @@ async function headerLabel(path,id,stamp,project,check) {
         p.source?.subagent || projectKey(p.cwd)!==project) return null;
     return safeProjectLabel(p.cwd);
   } finally {await file.close();}
+}
+
+// Older spawned logs may have no response IDs. Accept only a single completed
+// child task with its own time-ordered UUID, context and exact per-event deltas.
+// Fork replay can be re-timestamped at creation. Its counters are a baseline
+// only, never responses. Do not synthesize request IDs or live speed samples.
+function legacyChild(id) {
+  const born=key=>typeof key==='string' && uuid.test(key) && key[14]==='7'?
+    parseInt(key.slice(0,13).replace('-',''),16):NaN;
+  let header, fork, turn, context, baseline, last, done=false, invalid=false;
+  const rows=[], keys=['input','cached','write','output','reasoning','total'];
+  function observe(row) {
+    if (invalid) return;
+    const p=row?.payload, at=Date.parse(row?.timestamp);
+    const fail=()=>{invalid=true;};
+    if (!p || typeof row.timestamp!=='string' || row.type==='token_usage_record' || row.type==='compacted') return fail();
+    if (row.type==='session_meta') {
+      if (header!=null || !p.source?.subagent?.thread_spawn || !Number.isFinite(at) ||
+          !(born(id)<=at)) return fail();
+      header=at;
+      fork=!!p.forked_from_id;
+      return;
+    }
+    if (header==null) return fail();
+    const event=row.type==='event_msg'?p.type:null;
+    if (event==='task_started') {
+      if (turn || !Number.isSafeInteger(p.started_at) || !Number.isFinite(born(p.turn_id))) return fail();
+      if (fork && born(p.turn_id)<born(id) && p.started_at<Math.floor(header/1000)) return;
+      if (!(born(p.turn_id)>=born(id) && at>=header && born(p.turn_id)<=at) ||
+          p.started_at<Math.floor(header/1000) || p.started_at>Math.floor(at/1000) ||
+          (p.thread_id!=null && p.thread_id!==id) || (fork && !baseline)) return fail();
+      turn=p.turn_id;
+      last=at;
+      return;
+    }
+    if (!turn) {
+      if (!fork) return fail();
+      if (event==='token_count' && p.info) baseline=usage(p.info.total_token_usage);
+      return;
+    }
+    if (done || !(at>=last) || p.thread_id!=null && p.thread_id!==id ||
+        p.turn_id!=null && p.turn_id!==turn) return fail();
+    last=at;
+    if (row.type==='turn_context') {
+      if (context || p.turn_id!==turn) return fail();
+      context={model:label(p.model),effort:label(p.effort)};
+    } else if (event==='task_complete') {
+      if (p.turn_id!==turn || !rows.length) return fail();
+      done=true;
+    } else if (event==='token_count' && p.info) {
+      const total=usage(p.info.total_token_usage), single=usage(p.info.last_token_usage);
+      if (!context || !total || !single?.total || rows.length>=limits.events ||
+          !keys.every(k=>count(total[k]) && count(single[k]) &&
+            total[k]-(baseline?baseline[k]:0)===single[k])) return fail();
+      rows.push(projectResponse({...context,at:new Date(at).toISOString(),usage:single}));
+      baseline=total;
+    } else if (['turn_aborted','error','context_compacted','turn_started','turn_complete'].includes(event) ||
+               p.item?.type==='ContextCompaction') return fail();
+  }
+  return {observe,finish:()=>done && !invalid?rows:null};
 }
 
 // Keep only response-level counters. The topology uses hashed thread IDs,
@@ -719,9 +783,10 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           // Carry one ledger across verified headers. Its response keys,
           // late conflicts and compaction withdrawals span file boundaries.
           let ledger, auxiliary, subagent;
+          const legacy=!requests && parts.length===1?legacyChild(id):null;
           for (const part of parts) {
             const {path,stat,stamp}=part;
-            tail=new Tail(path,id,{...projection,requests,previousLedger:ledger,captureProject(cwd) {
+            tail=new Tail(path,id,{...projection,requests,observeLegacy:legacy?.observe,previousLedger:ledger,captureProject(cwd) {
               if (requests) return;
               project=projectKey(cwd);
               name=safeProjectLabel(cwd);
@@ -757,13 +822,14 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             continue;
           }
           const refs=auxiliary?[]:[...ledger.childRefs.values()].filter(r=>r.state).map(r=>digest(r.id));
-          const partial=!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
+          const recovered=stable && ledger.spawnParent && !ledger.analysis.responses.length && legacy?.finish();
+          const partial=!recovered && (!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
             ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
-            ledger.facts.timeline.requests.length!==ledger.analysis.responses.length);
+            ledger.facts.timeline.requests.length!==ledger.analysis.responses.length));
           if (project && !subagent) remember(project,name);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
-            responses:auxiliary?[]:requests?requestRows(ledger,false):ledger.analysis.responses.map(projectResponse)};
+            responses:auxiliary?[]:requests?requestRows(ledger,false):recovered||ledger.analysis.responses.map(projectResponse)};
         }
         const {responses}=entry;
         if (rows+responses.length>limits.responses) throw stop;

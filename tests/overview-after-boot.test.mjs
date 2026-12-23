@@ -154,3 +154,47 @@ test('after a cold mount the sidebar delivers device totals, keeps pulsing and r
     assert.equal(last.confirmError,undefined);
     assert.equal(await readFile(join(rt,'active.lock'),'utf8'),String(process.pid));
   });
+
+test('weekly overview resolves an empty session without replacing its quota or leaking across bindings',
+  {timeout:12000},async t=>{
+    const home=await mkdtemp(join(await realpath(tmpdir()),'pt-weekly-'));
+    t.after(()=>rm(home,{recursive:true,force:true,maxRetries:4}));
+    const rt=join(home,'.runtime'),src=join(home,'src'),sessions=join(home,'sessions');
+    const day=join(sessions,'2025','01','02');
+    await mkdir(rt);await mkdir(day,{recursive:true});await grantFixture(rt);
+    await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+    const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+    const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    const timestamp=new Date(Date.now()-60000).toISOString();
+    const line=(type,payload)=>JSON.stringify({timestamp,type,payload})+'\n';
+    const reset=Math.floor(Date.now()/1000)+86400;
+    for (const n of [1,2,3]) {
+      const header=line('session_meta',{id:id(n),model_provider:'openai',account_scoped:true,
+        creator_account_id:id(n===3?98:99),creator_user_id:'local-only'});
+      const quota=line('event_msg',{type:'token_count',info:null,rate_limits:{limit_id:'codex',
+        primary:{window_minutes:10080,resets_at:reset,used_percent:12}}});
+      await writeFile(join(day,'rollout-2025-01-02T00-00-00-'+id(n)+'.jsonl'),header+(n===2?quota:''));
+    }
+    const settings={...defaults,priceUpdates:false,quota:true,includeAgents:false};
+    let ticket=1,pulses=0;
+    const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
+      async pulse(){
+        assert(++pulses<300);
+        return {generation:1,epoch:ticket<3?1:2,id:id(ticket<3?1:3),settings,transitions:0,kind:'composer',
+          mounted:true,active:true,composerMounted:true,overviewHidden:false,
+          overview:{scope:ticket===2?'thread':'device',ticket,scan:ticket,period:'cycle',includeAgents:false},
+          action:ticket>3?'remove':null};
+      },
+      async waitForOverview(){await pause(5);},
+      async update(key,data){assert(!data?.windows?.length);return true;},
+      async overview(received,data){
+        assert.equal(received,ticket);
+        if (ticket<3) assert.equal(data.start,reset*1000-604800000);
+        else assert(data.unavailable);
+        assert(!JSON.stringify(data).includes('local-only'));
+        ticket++;
+        return true;
+      }};
+    await watch(widget,{switches:0,reloads:0},sessions);
+    assert.equal(ticket,4);
+  });

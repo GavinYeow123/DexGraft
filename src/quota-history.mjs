@@ -134,21 +134,120 @@ async function discover(root,now,check,result) {
   return [...files.values()].filter(Boolean).sort((a,b)=>a.name<b.name?1:a.name>b.name?-1:0);
 }
 
+// One background lookup per visible selection. Never block the heartbeat,
+// keep an account key, or reuse a result across grants/editor bindings.
+export class WeeklyFallback {
+  clear() {
+    this.job?.stop.abort();
+    this.job=null;
+  }
+  step(key,id,windows,directory,now=Date.now()) {
+    if (!key || !id || windows?.some(g=>g.windows.some(w=>w.minutes===week &&
+        Date.parse(w.resetsAt)>now && Date.parse(w.resetsAt)<=now+week*60000))) {
+      this.clear();
+      return windows;
+    }
+    if (this.job?.key!==key || this.job.id!==id || this.job.expires<=now) {
+      this.clear();
+      const stop=new AbortController();
+      const job=this.job={key,id,stop,expires:now+60000};
+      job.pending=scanWeekly({directory,id,signal:stop.signal,now})
+        .then(data=>{job.windows=data;},()=>{job.windows=[];})
+        .finally(()=>{job.pending=null;});
+    }
+    return this.job.windows;
+  }
+}
+
+// A fallback needs explicit account AND user scope. Neither a matching plan
+// nor a shared directory proves identity. Keep the join local to one scan.
+function owner(p) {
+  const account=p.creator_account_id, user=p.creator_user_id;
+  return p.account_scoped===true && p.model_provider==='openai' &&
+    typeof account==='string' && uuid.test(account) &&
+    typeof user==='string' && /^[a-z0-9_-]{1,128}$/i.test(user)?
+    digest(account.toLowerCase()+'/'+user):null;
+}
+
+function weeklyReport(row,now,rows) {
+  const raw=row.payload.rate_limits, at=Date.parse(row.timestamp);
+  if (raw?.limit_id!=='codex' || !(at<=now) || typeof row.timestamp!=='string' ||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(row.timestamp)) return;
+  for (const w of Object.values(raw)) {
+    if (w?.window_minutes!==week || !Number.isSafeInteger(w.resets_at) ||
+        !Number.isFinite(w.used_percent) || w.used_percent<0 || w.used_percent>100) continue;
+    const reset=w.resets_at*1000;
+    if (reset>now && reset-week*60000<=at) {
+      if (rows.length>=cap.perFile) throw Error('QUOTA_LOG_LIMIT');
+      // Older reports may have been corrected by the host. Preserve all
+      // windows tied at the newest observation, even when they conflict.
+      if (rows.length && at>rows[0].at) rows.length=0;
+      if (!rows.length || at===rows[0].at) rows.push({at,reset});
+    }
+  }
+}
+
+// Reuse the quota reader's path checks, fork filter and budgets. Only return
+// the extremes so multiple reset times cannot be chained through a middle one.
+export async function scanWeekly({directory,id,signal,now=Date.now()}) {
+  if (!uuid.test(id) || !Number.isSafeInteger(now) || typeof directory!=='string' ||
+      !isAbsolute(directory) || /^[\\/]{2}/.test(directory) || directory.split(/[\\/]/).includes('..') ||
+      basename(directory)!=='sessions') return [];
+  const deadline=performance.now()+cap.ms, budget={left:cap.bytes};
+  function check() {
+    signal?.throwIfAborted();
+    if (performance.now()>=deadline) throw stop;
+  }
+  const logs=await discover(resolve(directory),now,check,{});
+  const current=logs.filter(log=>log.id===id);
+  if (current.length!==1) return [];
+  const buf=Buffer.allocUnsafe(MiB+256*1024);
+  const stat=await plainFile(current[0].path);
+  const anchor=await readLog(current[0],stat,null,check,budget,buf,{now});
+  if (!anchor.scope) return [];
+  let first=Infinity,last=-Infinity,attempted=0;
+  for (const log of logs) {
+    check();
+    if (log.id===id) continue;
+    if (++attempted>cap.files) return [];
+    try {
+      const file=await plainFile(log.path);
+      if (Number(file.mtimeMs)<now-week*60000 || file.size>cap.file) continue;
+      const entry=await readLog(log,file,null,check,budget,buf,{now,match:anchor.scope});
+      if (entry.child || entry.scope!==anchor.scope) continue;
+      for (const {reset} of entry.rows) {
+        first=Math.min(first,reset);
+        last=Math.max(last,reset);
+      }
+    } catch (e) {
+      check();
+      if (e===stop) return [];
+    }
+  }
+  check();
+  if (!Number.isFinite(first) || stamp(await plainFile(current[0].path))!==stamp(stat)) return [];
+  return [{windows:[...new Set([first,last])].map(reset=>({minutes:week,resetsAt:iso(reset)}))}];
+}
+
 const meta=Buffer.from('"session_meta"'), rates=Buffer.from('"rate_limits"'), usage=Buffer.from('"token_usage_record"');
-async function readLog({path,id},stat,groups,check,budget,buf) {
+async function readLog({path,id},stat,groups,check,budget,buf,weekly) {
   const file=await open(path,'r');
   const rows=[];
-  let bound=false, parent=null, inherited=false, child=false, limited=false;
+  let scope=null, bound=false, parent=null, inherited=false, child=false, limited=false;
   function parse(line) {
     if (bound && !line.includes(rates) && !line.includes(meta) && !(inherited && line.includes(usage))) return;
     const text=line.toString('utf8'),type=envelopeType(text);
     if (type==='session_meta') {
-      const p=projectLine(text,type,true).payload;
+      const p=projectLine(text,type,weekly?'weekly':true).payload;
       if (bound && parent && p.id===parent) {inherited=true;return;}
       if (typeof p.id!=='string' || p.id.toLowerCase()!==id) throw Error('THREAD_MISMATCH');
+      if (weekly) {
+        if (bound) throw Error('DUPLICATE_HEADER');
+        scope=owner(p);
+      }
       if (bound) return;
       bound=true;
-      child=!!p.source?.subagent;
+      child=!!p.source?.subagent || !!weekly && (!weekly.match || weekly.match!==scope);
       parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
       inherited=!!parent;
       return;
@@ -163,7 +262,10 @@ async function readLog({path,id},stat,groups,check,budget,buf) {
     let row;
     try {row=projectLine(text,type);} catch {limited=true;return;}
     const p=row.payload;
-    if (p.type==='token_count' && (p.thread_id==null || p.thread_id===id)) collect(row,groups,rows);
+    if (p.type==='token_count' && (p.thread_id==null || p.thread_id===id)) {
+      if (weekly) weeklyReport(row,weekly.now,rows);
+      else collect(row,groups,rows);
+    }
   }
   try {
     if (stamp(await file.stat({bigint:true}))!==stamp(stat)) throw Error('CHANGED_LOG');
@@ -192,7 +294,7 @@ async function readLog({path,id},stat,groups,check,budget,buf) {
     if (!bound) throw Error('MISSING_IDENTITY');
     if (stamp(await file.stat({bigint:true}))!==stamp(stat) || stamp(await plainFile(path))!==stamp(stat))
       throw Error('CHANGED_LOG');
-    return {child,rows,limited:!child && (limited || !!rest || skip)};
+    return {...(weekly?{scope}:{}),child,rows,limited:!child && (limited || !!rest || skip)};
   } finally {await file.close();}
 }
 

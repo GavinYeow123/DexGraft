@@ -242,3 +242,42 @@ test('quota: clear invalidates cached observations and an in-flight scan cannot 
     assert.equal(reads,3);
   } finally {hook.mock.restore();syncBuiltinESMExports();clearQuotaHistoryCache();}
 });
+
+test('weekly overview borrows only active, scoped reports and preserves competing boundaries',async t=>{
+  const {scanWeekly,WeeklyFallback}=await import('../src/quota-history.mjs');
+  const {currentOverview}=await import('../src/overview.mjs');
+  const f=await fixture(t), scope={account_scoped:true,creator_account_id:id(99),creator_user_id:'private-user',model_provider:'openai'};
+  const read=()=>scanWeekly({directory:f.directory,now,id:id(1)});
+  const other=rate(now,9,{primary:slot(9,10080,end+hour)});
+  await f.log(1,header(1,scope));
+  await f.log(2,header(2,{...scope,creator_account_id:id(98)})+other);
+  await f.log(3,header(3,{...scope,creator_user_id:'another'})+other);
+  await f.log(4,header(4,{...scope,account_scoped:false})+other);
+  await f.log(5,header(5,{...scope,source:{subagent:{}}})+other);
+  await f.log(6,header(6,{...scope,forked_from_id:id(8)})+other);
+  await f.log(7,header(7,scope)+rate(now+1,5)+rate(now-hour,5,{primary:slot(5,10080,now)}));
+  assert.deepEqual(await read(),[]);
+  await f.log(8,header(8,scope)+rate(now-3000,5,{primary:slot(5,10080,end+2000)})+rate(now,10),'archive');
+  const expected=[{windows:[{minutes:10080,resetsAt:iso(end)}]}];
+  assert.deepEqual(await read(),expected);
+  const fallback=new WeeklyFallback();
+  const step=(key,windows=[])=>fallback.step(key,id(1),windows,f.directory,now);
+  assert.deepEqual(step(false),[]);
+  assert.equal(fallback.job,null);
+  step('bound');
+  await fallback.job.pending;
+  assert.deepEqual(step('bound'),expected);
+  const live=[group()];
+  assert.equal(step('bound',live),live);
+  assert.equal(fallback.job,null);
+  step('again');
+  const job=fallback.job;
+  step(false);
+  await job.pending;
+  assert(job.stop.signal.aborted);
+  assert.equal(fallback.job,null);
+  await f.log(9,header(9,scope)+other);
+  const report=currentOverview({responses:[]},now,0,{period:'cycle'},await read());
+  assert(report.unavailable && report.cycleConflict);
+  assert.deepEqual(await scanWeekly({directory:f.directory,id:id(4),now}),[]);
+});

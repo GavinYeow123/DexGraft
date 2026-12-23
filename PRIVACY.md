@@ -51,6 +51,8 @@
 
 多个账号共用同一个 Codex 数据目录时，统计无法可靠隔离账号，也无法据此确认订阅扣减。日志可能缺失，读取也有资源限制。不要将统计视为账单或完整活动记录。各显示开关控制不同功能，关闭单一指标后，其他已启用功能仍可能读取同一日志。
 
+**周限额与旧版用量**　开启账号额度和跨会话读取后，若当前会话缺少有效周限额，选择本轮周限额可在内存中核对本地 OpenAI 会话头中明确限定的账号和用户标识，仅用匹配的主会话上报确定周期。标识和比对摘要不写入缓存或界面。周期只限定时间，本机用量仍可能包含多个账号。旧版子智能体缺少响应标识时，概览可计入有独立轮次、完整结束记录和逐项累计差值佐证的用量，不生成请求记录。
+
 **工作区与项目**　概览按主会话的规范化工作目录聚合。磁盘概览缓存对项目只保存 SHA-256 摘要（64 位十六进制），不写入明文路径、目录名或正文。仅在内存中按白名单筛选末级文件夹名，用于本机显示。无法安全命名时使用编号或未知分组。概览在本机汇总前按项目筛选两期响应，最多区分 64 个项目。更新后无法核实项目对应关系时会清除项目筛选。已知路径仍可能与摘要匹配，分享截图时请检查项目名。
 
 **长轮次提醒**　默认关闭，依赖输出速度。只根据本窗口跟踪的主会话轮次状态和时长提示完成、失败或中断。提醒不读取正文，不联网。可选提示音由 Web Audio 在本机合成，不下载音频。
@@ -159,6 +161,8 @@ Opening **Request history** next to **Overview** or refreshing shows up to 200 r
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 
 When **Analyze context composition** and dynamic speed are enabled, the page estimates output speed over the last 3 seconds from character types and lengths in the visible reply while the main chat runs. This sampler retains only short-lived counts and times. It neither saves nor sends text. Estimates are excluded from history and costs.
+
+With quota and cross-session access enabled, a missing weekly cycle can be resolved by comparing explicit OpenAI account and user scopes from local session headers in memory. Only matching main sessions supply fallback reset times. Neither the identifiers nor comparison hashes are cached or displayed. This sets a time range only. Device totals can still cover multiple accounts. For older subagents without response IDs, Overview can count increments verified by a distinct completed turn and matching counter deltas. These do not create request history entries.
 
 Cross-session access allows scans of `sessions` and `archived_sessions` for device totals, subagents, quota history and sidebar details. Reading subagent usage also requires **Include subagents**. Live subagent status is on by default. With Tokens and cache enabled, the expanded native summary can read up to 12 verified direct child sessions. Rows use filtered names, temporary numbers, built-in avatar indices, states, timestamps and activity categories. Command arguments, tool results and conversation text are excluded from these rows. Selecting a row checks names and avatars in the current conversation’s native list and opens details only for a unique match. The context popover shows up to 12 direct agents with filtered names, status and usage. The speed popover receives only authorized numeric totals. Overview, details and exports can include anonymous figures at every depth. Time filters do not restrict directory traversal. Even a current-session view may scan other logs when subagents are included. Multiple accounts can share a data directory. Figures may be incomplete and cannot establish actual subscription charges. Developer data diagnostics require a specific session ID, cross-session permission, enabled statistics and safe mode off.
 

@@ -77,6 +77,7 @@ function weights({type,role,content,tools,output}) {
 // Fast path for the ordinary envelope. A nested "type" must never select a
 // schema. For reordered fields, walk the JSON once with only the outer type
 // selected, skipping all payload strings in place.
+const scopedHeader={...common.session_meta,...fields('account_scoped','creator_account_id','creator_user_id','model_provider')};
 const typeOnly=Symbol('type');
 export const prefixType=head=>/^\s*\{\s*(?:"timestamp"\s*:\s*"[-+0-9:.TZ]+"\s*,\s*)?"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
 export function envelopeType(line) {
@@ -89,7 +90,8 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
   const expanded=type==='event_msg'?childRefs:details;
-  const payload=requests===true && type==='token_usage_record' && !liveOnly && !metadataOnly
+  const payload=metadataOnly==='weekly' && type==='session_meta'?scopedHeader:
+    requests===true && type==='token_usage_record' && !liveOnly && !metadataOnly
     ?requestRecord:(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type];
   if (!payload && type!==typeOnly) return null;
   let pos=0;

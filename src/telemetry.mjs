@@ -494,9 +494,10 @@ class TurnSpeeds {
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 export class Ledger {
-  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
+    this.observeLegacy=observeLegacy;
     this.liveOnly=liveOnly;
     if (live || liveOnly) this.live=new ChildRun();
     if (liveOnly) metadataOnly=true;
@@ -832,6 +833,14 @@ export class Ledger {
     this.needsResponse=!!this.record || !at;
   }
   unreadable(head,type=prefixType(head)) {
+    if (this.observeLegacy) {
+      // Older envelopes put an ordinal before type. Large tool output and
+      // extension items do not carry counters or turn boundaries.
+      const prefix=head.replace(/^(\s*\{\s*"timestamp":"[-+0-9:.TZ]+",)"ordinal":\d+,/,'$1');
+      const kind=type??prefixType(prefix);
+      if (kind!=='response_item' && !(kind==='event_msg' && payloadKind(prefix)==='item_completed' &&
+          /"item"\s*:\s*\{\s*"type"\s*:\s*"Extension"/.test(prefix))) this.observeLegacy(null);
+    }
     this.audit.ignoredLines++;
     if (!this.bound || this.inherited || this.metadataOnly) return;
     if (type==='token_usage_record') this.usageGap();
@@ -951,6 +960,7 @@ export class Ledger {
     let row;
     try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly,this.facts?.requestDetails); }
     catch { this.unreadable(head,type); return; }
+    this.observeLegacy?.(row);
     this.apply(row);
   }
 }

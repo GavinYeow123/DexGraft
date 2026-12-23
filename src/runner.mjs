@@ -17,7 +17,7 @@ import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } fro
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
-import {clearQuotaHistoryCache} from './quota-history.mjs';
+import {clearQuotaHistoryCache,WeeklyFallback} from './quota-history.mjs';
 import { ChildReader, liveIdleMs } from './children.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -401,6 +401,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   const releases=widget.releaseController??=new ReleaseController();
   releases.resume(report.handoffIssue);
   let confirmed=false,confirmAfter=0,attempts=0;
+  const weekly=new WeeklyFallback();
   let job=null, lastOverview='', lastAnalysis;
   let children;
   const clearChildren=()=>{children?.stop.abort();children=null;};
@@ -413,7 +414,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
-    quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
+    weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     sidebar.clear();
   }
   // A background task can be the first to see a revocation. Retire its
@@ -447,7 +448,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     job=null;
     clearChildren();
     network?.abort(); network=null; refreshKey='';
-    quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
+    weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
@@ -937,7 +938,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const parents=indexScope && req && job?.data && !job.stale && tail?.caughtUp &&
       knownAgentParents(job.data,id,tail.ledger.childRefs);
     const agentIndex=agentCheck.step(p,parents?tail.ledger:null,parents);
-    const cycle=req?.period==='cycle'?JSON.stringify(windows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
+    const weeklyKey=req?.period==='cycle' && settings.quota && privacy.history && token;
+    const rangeWindows=weekly.step(weeklyKey,id,windows,sessionDirectory??sessionRoot());
+    const cycle=req?.period==='cycle'?JSON.stringify(rangeWindows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
     const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
     const query=req && {...req,includeAgents};
     let sentOverview=false;
@@ -948,14 +951,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       sentOverview=true;
     } else if (req?.scope==='device') {
       const key=reportKey+'/'+job.revision;
-      if (job.revision && lastOverview!==key) {
-        const data=job.data?currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,windows):null;
+      if (!weekly.job?.pending && job.revision && lastOverview!==key) {
+        const data=job.data?currentOverview(job.data,Date.parse(job.data.at),book.threshold,query,rangeWindows):null;
         if (data && job.stale) data.stale=true;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
         sentOverview=true;
         lastOverview=key;
       }
-    } else if (req?.scope==='thread' && (!needTree || job.revision)) {
+    } else if (req?.scope==='thread' && !weekly.job?.pending && (!needTree || job.revision)) {
       const now=Date.now();
       const tick=req.compare===true || ['24h','cycle'].includes(req.period)?Math.floor(now/15000):new Date(now).toDateString();
       const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0)+'/'+JSON.stringify(agentIndex);
@@ -963,7 +966,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         const main=tail?.ledger?.analysis;
         const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
         const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
-        const data=currentOverview(selected,now,book.threshold,query,windows);
+        const data=currentOverview(selected,now,book.threshold,query,rangeWindows);
         if (data.previous && (main?.insights?.conflicts || main?.insights?.unplaced || tail?.ledger?.facts?.bad))
           data.previous.limited=true;
         if (tree && job.stale) data.stale=true;
@@ -994,11 +997,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // Yield between large chunks without waiting a full idle poll each time.
     const timeout=tail && !tail.caughtUp ? 100 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
-    await Promise.race([idle,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
+    await Promise.race([idle,weekly.job?.pending,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
-    job?.stop.abort(); clearChildren(); network?.abort(); quotas.clear(); historyCheck.clear(); agentCheck.clear();
+    job?.stop.abort(); clearChildren(); network?.abort(); weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear();
     clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
   }

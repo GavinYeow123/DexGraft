@@ -1469,7 +1469,7 @@ function createCenter() {
     }
     if(device && extended && Number.isSafeInteger(report.files))parts.push(tr`扫描 ${fmt(report.files)} 个主对话`);
     parts.push(tr('本地时间，周一开始自然周。近 7 天包含今天。周额度时段仅作对照，官方按 UTC 日统计。'));
-    if(period==='cycle')parts.push(tr('周期按当前会话上报的周限额计算。'));
+    if(period==='cycle')parts.push(tr('优先使用当前会话的周限额。允许跨会话读取时，可用同一账号的记录补充。'));
     if(t)parts.push([tr('已排除重复上报'),tr('含缓存输入'),t.base?tr('可比输入 ')+short(t.base):tr('不计作零命中')].join(' · '));
     const note=element(home,'div','hub-note',tr('统计口径'));
     explain(note,note,'scope-info',tr('统计口径'),parts.join('\n'));
@@ -1700,7 +1700,8 @@ function createCenter() {
     }
     else if(report===null) status(tr('无法读取本地用量'),tr('请检查本地会话目录或稍后刷新。'));
     else if(report.unavailable) {
-      if(period==='cycle')status(tr('暂无可确认的周限额周期'),prefs.quota?tr('请切换到有有效周限额记录的会话，或选择其他时段。'):tr('请先开启账号额度，或选择其他时段。'),!prefs.quota);
+      if(period==='cycle' && report.cycleConflict)status(tr('暂无可确认的周限额周期'),tr('存在多个周额度周期，无法确定用量范围。'));
+      else if(period==='cycle')status(tr('暂无可确认的周限额周期'),prefs.quota?tr('未找到可核实的有效周限额。请打开已上报额度的会话或选择其他时段。'):tr('请先开启账号额度，或选择其他时段。'),!prefs.quota);
       else status(tr('日期无效'),tr('请选择有效的起止日期。'));
     } else if(rows.length) {
       const t=sum(rows),ms=new Set(rows.map(r=>r.model||'?')),chart=timeline(rows,first,last);

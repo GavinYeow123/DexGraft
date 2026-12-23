@@ -1031,3 +1031,44 @@ test('plain and compressed history stream past 64 MiB without losing the final r
   const data=await f.read();
   assert.deepEqual([data.files,data.skipped,data.rows[0].count,data.rows[0].total],[2,0,2,36]);
 });
+
+test('legacy children require a complete own turn, exact deltas and no response records',async t=>{
+  const f=await fixture(t), start=now-10000;
+  const key=n=>(start+n).toString(16).padStart(12,'0').replace(/^(.{8})/,'$1-')+'-7000-8000-000000000000';
+  const total=n=>({input_tokens:8*n,output_tokens:2*n,cached_input_tokens:3*n,reasoning_output_tokens:n,
+    cache_write_input_tokens:0,total_tokens:10*n});
+  const event=(type,p,at=now)=>row('event_msg',{type,...p},at);
+  const count=n=>event('token_count',{info:{last_token_usage:total(1),total_token_usage:total(n)}});
+  await f.log(1,header(1)+response(1,'root'));
+  async function child(n,{fork=true,base=100,complete=true,extra='',badTurn=false}={}) {
+    const childId=key(n),turn_id=badTurn?key(-2):key(100+n);
+    const head=row('session_meta',{id:childId,source:{subagent:{thread_spawn:{parent_thread_id:id(1)}}},
+      ...(fork?{forked_from_id:id(1)}:{})},start+90);
+    const inherited=fork?event('task_started',{turn_id:key(-3),started_at:Math.floor(start/1000)-1})+count(100):'';
+    const body=event('task_started',{turn_id,started_at:Math.floor((start+150)/1000)},start+150)+
+      row('turn_context',{turn_id,model:'alpha',effort:'high'},start+151)+
+      count(base+1)+extra+count(base+2)+(complete?event('task_complete',{turn_id}):'');
+    await f.log(n,zstdCompressSync(head+inherited+body),'2026-01-03','rollout-legacy-'+childId+'.jsonl.zst');
+  }
+  const bulky=event('item_completed',{item:{type:'Extension',text:'x'.repeat(1100000)}})
+    .replace(',"type":"event_msg"',',"ordinal":3,"type":"event_msg"');
+  await child(2,{extra:bulky+row('response_item',{type:'message',text:'x'.repeat(1100000)})});
+  await child(3,{fork:false,base:0});
+  await child(4,{base:101});
+  await child(5,{complete:false});
+  await child(6,{extra:count(101)});
+  await child(7,{badTurn:true});
+  await child(8,{extra:event('turn_aborted',{})});
+  await child(9,{extra:row('token_usage_record',{thread_id:id(1)})});
+  const cache=memoryCache();
+  for (let i=0;i<2;i++) {
+    const scan=await scanOverview({directory:f.directory,now,cache});
+    assert.equal(scan.children,2);
+    assert.equal(scan.childrenSkipped,6);
+    assert.equal(scan.responses.length,5);
+    const tree=descendants(scan,id(1));
+    assert.equal(tree.responses.reduce((n,r)=>n+r.usage.total,0),40);
+    assert(tree.responses.every(r=>r.model==='alpha' && r.effort==='high'));
+  }
+  assert.equal((await scanOverview({directory:f.directory,now,requests:true})).responses.length,1);
+});

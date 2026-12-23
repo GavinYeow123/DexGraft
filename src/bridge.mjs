@@ -609,7 +609,7 @@ export class IsolatedWidget {
     const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
       ...amounts(report,'agentCount otherAgents unsupportedLogs unreadableLogs limitedLogs partialThreads'),activeCount:counter(report.activeCount),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
-      unavailable:report.unavailable===true,...(report.stale===true?{stale:true}:{}),
+      unavailable:report.unavailable===true,...(report.cycleConflict===true?{cycleConflict:true}:{}),...(report.stale===true?{stale:true}:{}),
       grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,
       ...(report.pricing?{pricing:pricing(report.pricing,true)}:{}),
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
