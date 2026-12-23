@@ -231,6 +231,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           const first=await widget.pulse();
           assert.equal(first.overview.scope,'device');
           assert.equal(await page(root+'.querySelectorAll(".hub-skeleton[role=status] .hub-card").length'),4);
+          assert(!await visible('.hub-budget-strip'));
+          if (width===1180) {
+            assert.equal(await page(q('.hub-overview')+'.clientWidth'),1080);
+            assert.equal(await page(q('.hub-inner')+'.clientWidth'),1080);
+          }
           const at=new Date(2026,11,13,22).toISOString();
           const read=selector=>page(q(selector)+'.innerText');
           const selected=()=>page(q('[data-opt=mix-day]')+'.value');
@@ -251,6 +256,37 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(await cards(),['3','530','80%']);
           assert.doesNotMatch(await read('.hub-cards'),/已排除重复上报|含缓存输入|可比输入|输入覆盖/);
           assert.match(await read('.hub-range'),/2 天有记录/);
+          const clearFilters='[data-opt=clear-filters]',toggle='[data-opt=toggle-filters]';
+          const controls='.hub-filters button,.hub-filters select,.hub-filters label';
+          assert(await page(`[...${root}.querySelectorAll('${controls}')].filter(n=>n.checkVisibility()).every(n=>
+            parseFloat(getComputedStyle(n).fontSize)>=12 && n.scrollWidth<=n.clientWidth+1)`),label+' filter sizes');
+          assert.equal(await visible(toggle),width<560);
+          assert.equal(await visible('[data-opt=model]'),width>=560);
+          if(width<560){
+            assert.equal(await page(q(toggle)+'.ariaExpanded'),'false');
+            await click(toggle);
+            assert.equal(await page(q(toggle)+'.ariaExpanded'),'true');
+            assert(await page(q(toggle)+'.getAttribute("aria-controls")==='+q('[data-opt=model]')+'.parentNode.id'));
+          }
+          await pick('effort','End',35,'low');
+          assert.deepEqual(await cards(),['1','110','40%']);
+          assert(await isFocused('[data-opt=effort]'));
+          if(width<560){
+            await key('Escape',27);
+            assert(await isFocused(toggle) && !await visible('[data-opt=effort]'));
+            assert(await visible(clearFilters) && await visible('[data-opt=clear-effort]'));
+            assert.match(await read('[data-opt=clear-effort]'),/low/);
+            await key('Enter',13);
+            assert(await visible('[data-opt=effort]'));
+          }
+          await pick('model','ArrowDown',40,'alpha');
+          assert.match(await read('.hub-status'),/没有符合条件的响应/);
+          assert(await visible('.hub-status '+clearFilters));
+          await click(clearFilters);
+          assert(await isFocused('[data-opt=model]'));
+          if(width<560)await click(toggle);
+          assert.deepEqual(await cards(),['3','530','80%']);
+          assert.equal((await widget.pulse()).overview.ticket,first.overview.ticket);
           assert.equal(await page(root+'.querySelectorAll(".hub-usage[data-view=daily] .hub-grid button.hub-cell").length'),7);
           assert(await visible('.hub-mix'));
           assert.equal(await selected(),'2026-12-13');
@@ -259,7 +295,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await page(q('[data-opt="metric-count"]')+'.getAttribute("aria-pressed")==="true"'));
           await click('.hub-model');
           assert.deepEqual(await cards(),['2','420','90%']);
-          await click('.hub-filters .hub-link');
+          assert(await visible('[data-opt=clear-model]'));
+          await click('.hub-filters '+clearFilters);
+          assert(await isFocused(width<560?toggle:'[data-opt=model]'));
           assert.deepEqual(await cards(),['3','530','80%']);
           const overview={...sample,activeCount:2,files:38,rows:[
             {day:'2026-12-12',hour:19,model:'alpha',effort:'high',count:2,input:60,cached:54,base:60,output:20,total:80,
@@ -396,7 +434,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
           await snap(width===1180?'overview-calendar':'overview-calendar-'+width);
           await pick('days','ArrowUp',38,'week');
-          await pick('days','ArrowUp',38,'7');
+          await click('[data-opt=period-7]');
+          assert(await isFocused('[data-opt=period-7]'));
+          assert.equal(await page(q('[data-opt=period-7]')+'.ariaPressed'),'true');
           const recovered=(await widget.pulse()).overview;
           assert.equal(recovered.scan,first.overview.scan);
           assert(await widget.overview(recovered.ticket,overview,first.epoch));

@@ -376,6 +376,15 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert(await send(req));
   assert(await page(query(toggle)+'.matches(":focus")'));
   const values=k=>page('[...'+query(box+' [data-metric='+k+']')+'.querySelectorAll("td")].map(x=>x.innerText)');
+  const details=query('.hub-compare-details');
+  assert.equal(await page(details+'.open'),false);
+  assert.equal(await page(query(box+' table')+'.checkVisibility()'),false);
+  assert.match(await text('.hub-shift'),/alpha.*\+100,000/);
+  const previous=()=>page('[...'+panel+'.querySelectorAll(".hub-card .hub-previous")].map(x=>x.innerText)');
+  assert.deepEqual(await previous(),['上期 1','上期 100,000','上期 50%','上期 ¥5.88']);
+  await clickControl('.hub-compare-details > summary');
+  assert.equal(await page(details+'.open'),true);
+  assert.equal(await page(query(box+' table')+'.checkVisibility()'),true);
   assert.deepEqual(await values('total'),['200,000','100,000','+100%']);
   assert.deepEqual(await values('output'),['40,000','20,000','+100%']);
   assert.deepEqual(await values('rate'),['75%','50%','+25 个百分点']);
@@ -393,9 +402,37 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.equal(await text('.hub-number'),'1');
   await clickControl('[data-opt=currency-USD]');
   assert.deepEqual(await values('usd'),['$1.32','$0.84','+57.1%']);
+  const closeAmounts=[sample(1,12100,0,0),sample(9,12000,0,0)];
+  assert(await send(req,closeAmounts));
+  assert.deepEqual(await values('total'),['12,100','12,000','+0.8%']);
+  assert.deepEqual(await values('usd'),['$0.12','$0.12','+0.8%']);
+  await clickControl('.pt-export-menu > summary');
+  await clickControl('.pt-json');
+  const raw=JSON.parse(await page(query('.pt-preview textarea')+'.value'));
+  assert.equal(raw.统计[0]['API 估算（USD）'],.121);
+  await clickControl('.pt-cancel');
+  const priceBadge=()=>page(query('.hub-price-card .hub-delta-badge')+'?.textContent??null');
+  const roundedBadge=await priceBadge();
+  assert.equal(await text('.hub-price-card .hub-number'),'$0.12');
+  assert.equal(await text('.hub-price-card .hub-previous'),'上期 $0.12');
+  assert.match(await text('.hub-compare-raw'),/\$0\.121.*\$0\.12$/);
+  assert(await send(req,[sample(1,12100,12100,0),sample(9,12000,12000,0)]));
+  assert.deepEqual(await values('cacheDeltaUSD'),['$0.11','$0.11','+0.8%']);
+  assert.match(await text('.hub-compare-raw'),/缓存估算价差.*\$0\.1089.*\$0\.108$/);
+  assert(await send(req,[sample(1,2,0,0),sample(9,1,0,0)]));
+  assert.deepEqual(await values('usd'),['<$0.0001','<$0.0001','+100%']);
+  assert.equal(await priceBadge(),null);
+  assert.match(await text('.hub-compare-raw'),/\$0\.00002.*\$0\.00001$/);
+  assert(await send(req,closeAmounts));
   await clickControl('[data-opt=currency-CNY]');
+  assert.deepEqual(await values('usd'),['¥0.85','¥0.84','+0.8%']);
+  assert.equal(await priceBadge(),'+0.8%');
+  assert.equal(roundedBadge,null,'identical displayed amounts must not have a change badge');
+  assert(await send(req));
   assert.deepEqual(await values('usd'),['¥9.24','¥5.88','+57.1%']);
   assert(await send(req,[current,past,sample(8,500,null,200,'old-only','low')]));
+  assert.equal(await page(details+'.open'),true);
+  assert.deepEqual(await previous(),['上期 2','上期 100,700']);
   assert.match((await values('rate'))[1],/输入覆盖/);
   assert.match((await values('usd'))[1],/1 \/ 2/);
   for(const k of ['rate','usd','cacheDeltaUSD'])assert.equal((await values(k))[2],'—');
@@ -436,12 +473,19 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   for(const state of [{stale:true},{limited:true}]){
     assert(await send(req,[current,past],state));
     assert.match(await text(box),/不完整或已过期/);
+    assert.deepEqual(await previous(),[]);
+    assert.equal(await page(panel+'.querySelectorAll(".hub-delta-badge").length'),0);
     assert.match(await text('.hub-partial'),state.stale?/刷新失败，显示上次结果/:/部分数据/);
     assert.equal((await values('total'))[2],'—');
   }
   await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:790,deviceScaleFactor:1,mobile:false});
   assert(await send(req));
+  assert.equal(await page(details+'.open'),true);
   assert(await page(query(box)+'.scrollWidth<='+query(box)+'.clientWidth+1'));
+  await clickControl('.hub-compare-details > summary');
+  assert(await send(req,[current,past],{stale:true}));
+  assert.equal(await page(details+'.open'),false);
+  assert.match(await text(box),/不完整或已过期/);
   await clickControl(toggle);
   const closed=(await widget.pulse()).overview;
   assert.equal(closed.compare,undefined);
@@ -1094,6 +1138,125 @@ async function checkRailShortcuts(widget,selector,draft){
   ok('trusted rail shortcuts, Home hover and intentional ChatGPT standby restore the same draft');
 }
 
+async function checkOverviewMenu(widget,clickRail,press) {
+  const saved=widget.config,q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
+  const original=await page('[document.body.classList.contains("dark"),document.querySelector("main").style.zoom]');
+  const resize=(width,height=790,deviceScaleFactor=1)=>
+    conn.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+  const selector='.hub-filters .pt-export-menu';
+  const focused=()=>page(panel+'.activeElement.dataset.opt');
+  const dates=['2024-10-01','2024-10-11'];
+  try {
+    for(const language of ['zh-CN','en'])for(const dark of [false,true]){
+      const en=language==='en',accentTheme=dark?'violet':'blue';
+      const labels=en?['Preview JSON','Preview CSV','Copy Markdown brief']:['预览 JSON','预览 CSV','复制 Markdown 简报'];
+      const scope=en?'JSON and CSV cover this period only. Projects use anonymous numbers.':'JSON 和 CSV 仅含本期。项目使用匿名编号。';
+      await resize(1100,800);
+      await page('document.body.classList.toggle("dark",'+dark+');document.querySelector("main").style.zoom=1');
+      widget.config={...saved,privacy:{...optedIn,language},settings:{...saved.settings,accentTheme}};
+      await widget.mount();
+      await clickRail();
+      await page(q('[data-opt=days]')+'.focus()');
+      await press('End',35);
+      for(const [i,name] of ['from','to'].entries())await page(q('[data-opt='+name+']')+'.value="'+dates[i]+'"');
+      await clickControl('[data-opt=apply]');
+      const {overview,epoch}=await widget.pulse();
+      assert.deepEqual([overview.scope,overview.period,overview.from,overview.to],['device','custom',...dates]);
+      const report=currentOverview({responses:[{at:new Date(2024,9,6,12).toISOString(),model:'alpha',
+        usage:{input:100,cached:80,output:20,total:120}}]},+new Date(2024,9,12),bundled.threshold,overview);
+      report.projects=[{id:'p1',label:'SyntheticWorkspace'}];
+      report.byProject=report.rows.map(row=>({...row,projectId:'p1',activeCount:1}));
+      assert(await widget.overview(overview.ticket,report,epoch));
+      // Derive viewport widths from the real scrollbar gutters. Leave the panel's positioning code in charge.
+      let gutter;
+      for(const [size,dpr=1,zoom=1] of [[320],[340],[355],[375],[400,1.5,1.25],[443,2,1.1],[559],[560],[561]]){
+        const breakpoint=size>=559,width=breakpoint?size+gutter:size;
+        const label=[language,accentTheme,width+'px',zoom+' zoom',dpr+'x'].join(' ');
+        await page('document.querySelector("main").style.zoom='+zoom);
+        await resize(width,790,dpr);
+        await widget.pulse();
+        await clickControl(selector+' > summary');
+        const sample=await page(`(()=>{
+          const root=${panel},box=root.querySelector('.panel'),filters=root.querySelector('.hub-filters');
+          const menu=filters.querySelector('.pt-export-menu'),bar=menu.querySelector('.pt-toolbar');
+          const notice=bar.querySelector('.pt-export-scope'),buttons=[...bar.querySelectorAll('button')];
+          const receipt=filters.querySelector('.hub-brief');
+          const fits=n=>n.scrollWidth<=n.clientWidth+1;
+          const inside=(r,b)=>r.left>=b.left-1 && r.right<=b.right+1 && r.top>=b.top-1 && r.bottom<=b.bottom+1;
+          const readable=n=>{
+            const area=n.getBoundingClientRect(),range=document.createRange();
+            range.selectNodeContents(n);
+            const lines=[...range.getClientRects()];
+            return n.checkVisibility({opacityProperty:true,visibilityProperty:true}) && parseFloat(getComputedStyle(n).fontSize)>=12 &&
+              fits(n) && n.scrollHeight<=n.clientHeight+1 && inside(area,bar.getBoundingClientRect()) &&
+              lines.length>0 && lines.every(line=>line.width>0 && inside(line,area));
+          };
+          const hit=n=>{
+            const r=n.getBoundingClientRect(),y=r.top+r.height/2;
+            return !n.disabled && [r.left+5,r.left+r.width/2,r.right-5].every(x=>
+              document.elementFromPoint(x,y)===root.host && n.contains(root.elementFromPoint(x,y)));
+          };
+          return {width:box.clientWidth,viewport:innerWidth,dpr:devicePixelRatio,zoom:box.currentCSSZoom,
+            accent:root.host.dataset.accent,dark:box.classList.contains('dark'),open:menu.open,
+            receipt:receipt?.checkVisibility() && receipt.innerText,
+            scope:notice.innerText,labels:buttons.map(b=>b.innerText),collapsed:filters.querySelector('.hub-filter-toggle').checkVisibility(),
+            visible:inside(bar.getBoundingClientRect(),box.getBoundingClientRect()) && [notice,...buttons].every(readable),
+            targets:buttons.every(hit),overflow:[document.documentElement,box,filters,bar].map(n=>n.scrollWidth-n.clientWidth)};
+        })()`);
+        const detail=label+' '+JSON.stringify(sample);
+        assert(sample?.open && sample.visible && sample.targets && sample.overflow.every(n=>n<=1),detail);
+        assert.deepEqual([sample.viewport,sample.dpr,sample.accent,sample.dark],[width,dpr,accentTheme,dark],detail);
+        assert(Math.abs(sample.zoom-zoom)<.001,detail);
+        // The 375px action just copied a brief. Its live receipt must not push
+        // a reopened menu outside the panel, even on the negative scroll side.
+        if(size===400)assert.equal(sample.receipt,en?'Markdown brief copied':'已复制 Markdown 简报',detail);
+        if(size===375)gutter=width-sample.width;
+        if(breakpoint)assert.deepEqual([sample.width,sample.collapsed],[size,size<=560],detail);
+        assert.equal(sample.scope,scope,detail);
+        assert.deepEqual(sample.labels,labels,detail);
+        if(process.env.DEXGRAFT_LAYOUT_TRACE==='1')console.log('export layout',detail);
+        for(const name of ['pt-json','pt-csv','pt-markdown']){
+          await press('Tab',9);
+          assert.equal(await focused(),name,detail);
+        }
+        await press('Escape',27);
+        assert.equal(await focused(),'pt-export-menu',detail);
+        assert.equal(await page(q(selector)+'.open'),false,detail);
+        if(size===375){
+          for(const format of ['json','csv']){
+            await press('Enter',13);
+            await clickControl(selector+' .pt-'+format);
+            assert(await page(q('.pt-preview')+'.innerText.includes('+JSON.stringify(scope)+')'),detail);
+            const value=await page(q('.pt-preview textarea')+'.value');
+            assert.doesNotMatch(value,/SyntheticWorkspace/);
+            if(format==='json')assert(JSON.parse(value)[en?'Statistics':'统计'].length>0);
+            else assert.match(value,/^\uFEFF"/);
+            await press('Escape',27);
+            assert.equal(await focused(),'pt-export-menu',detail);
+          }
+          assert(await widget.evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,
+            value:{writeText:async text=>{globalThis.ptMenuBrief=text;}}}),true`));
+          try {
+            await press('Enter',13);
+            await clickControl(selector+' .pt-markdown');
+            const text=await widget.evaluate('globalThis.ptMenuBrief');
+            assert.match(text,/2024-10-01.*2024-10-11/);
+            assert.doesNotMatch(text,/SyntheticWorkspace/);
+          } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.ptMenuBrief');}
+        }
+        assert.deepEqual((await widget.pulse()).overview,overview,detail);
+      }
+      await widget.remove();
+    }
+  } finally {
+    widget.config=saved;
+    await widget.remove();
+    await page('document.body.classList.toggle("dark",'+original[0]+');document.querySelector("main").style.zoom='+JSON.stringify(original[1]));
+    await resize(1100,800);
+  }
+  ok('overview export scope, labels, pointer targets, keyboard and focus across 36 bilingual theme and width cases');
+}
+
 async function checkRailCenter(widget) {
   const saved=widget.config;
   const settings={...saved.settings,currency:'CNY'}; // Exercise the CNY -> USD transition on either system locale.
@@ -1281,12 +1444,19 @@ async function checkRailCenter(widget) {
         {type,key,code:key,windowsVirtualKeyCode:code});
     };
     const period=panel+'.querySelector("select[data-opt=days]")';
-    assert.equal(await page(period+'.value'),'7');
+    const selectedPeriod=()=>page(panel+'.querySelector(".hub-periods button[aria-pressed=true]")?.dataset.opt');
+    const periods=()=>page(`[...${panel}.querySelectorAll('.hub-periods button,select[data-opt=days] option:enabled')]
+      .map(n=>n.dataset.opt?.slice(7)??n.value)`);
+    assert.deepEqual(await periods(),['today','7','30','week','month','yesterday','24h','3','cycle','all','custom']);
+    assert.equal(await selectedPeriod(),'period-7');
+    assert.equal(await page(period+'.value'),'');
+    assert.equal(await page(period+'.selectedOptions[0].textContent'),'更多');
     await clickControl('select[data-opt=days]');
     await key('ArrowDown',40);
     await key('Enter',13);
     await check('home','choosing a period from the native selector');
     assert.equal(await page(period+'.value'),'week');
+    assert.equal(await selectedPeriod(),undefined);
     assert.deepEqual(await page('window.ptBubbled'),[],'panel gestures must not reach editor handlers');
     await key('Escape',27);
     await check(null,'Escape dismisses panel');
@@ -1302,7 +1472,24 @@ async function checkRailCenter(widget) {
         await key(keyName,code);
         return (await widget.pulse()).overview;
       };
-      let current=await periodKey('ArrowUp',38);
+      const shortcut=async period=>{
+        await clickControl(opt('period-'+period));
+        assert.equal(await selectedPeriod(),'period-'+period);
+        assert.equal(await page(panel+'.activeElement.dataset.opt'),'period-'+period);
+        return (await widget.pulse()).overview;
+      };
+      const weekBefore=(await widget.pulse()).overview;
+      await page(panel+'.querySelector("[data-opt=period-7]").click()');
+      await focus(opt('period-today'));await key('End',35);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'period-30');
+      await key('ArrowLeft',37);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'period-7');
+      assert.deepEqual((await widget.pulse()).overview,weekBefore,'untrusted activation and focus do not change the period');
+      await press('Enter',13);
+      let current=(await widget.pulse()).overview;
+      assert.equal(await selectedPeriod(),'period-7');
+      assert.equal(current.scan,weekBefore.scan);
+      assert.deepEqual(await shortcut('7'),current,'same preset does not rescan');
       assert.equal(current.scope,'device');assert.equal(current.period,'7');
       const now=Date.now(),day=new Date(now);
       current=await checkAgentScope(widget,current,session.epoch,now);
@@ -1327,7 +1514,7 @@ async function checkRailCenter(widget) {
       const reused=(await widget.pulse()).overview;
       assert(reused.scan!==current.scan);
       const waking=widget.waitForOverview(reused,900);
-      const today=await periodKey('Home',36);
+      const today=await shortcut('today');
       assert.equal(await waking,true,'period selection wakes the controller');
       assert.equal(today.period,'today');assert.equal(today.scan,reused.scan);
       assert(!await send(reused),'previous filter rejected');
@@ -1338,6 +1525,8 @@ async function checkRailCenter(widget) {
         assert.equal(await page(panel+'.querySelectorAll(".hub-cell[aria-disabled=true][aria-selected=true]").length'),0);
       };
       await quarters();
+      assert.equal((await periodKey('ArrowDown',40)).period,'week');
+      assert.equal((await periodKey('ArrowDown',40)).period,'month');
       const yesterday=await periodKey('ArrowDown',40);
       assert.equal(yesterday.period,'yesterday');assert(await send(yesterday));
       assert.equal(await count(),'1');
@@ -1393,9 +1582,29 @@ async function checkRailCenter(widget) {
       applied=await roundTrip(applied,'1','stats');
       assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
       ok('custom range and scroll survive fixed-tab navigation without a second scan or a stale ticket');
+      for(const width of [559,560,561]){
+        const dimensions=await page(`(()=>{
+          const root=${panel},box=root.querySelector('.panel'),original=box.style.width;
+          try {
+            box.style.width=(${width}+box.offsetWidth-box.clientWidth)+'px';
+            return [box.clientWidth,root.querySelector('.hub-filter-toggle').checkVisibility(),
+              root.querySelector('[data-opt=model]').checkVisibility(),box.scrollWidth<=box.clientWidth+1];
+          } finally {box.style.width=original;}
+        })()`);
+        assert.deepEqual(dimensions,[width,width<=560,width>560,true],'overview filter breakpoint');
+      }
       await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
       await delay(150);
       assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'custom dates fit at 375px');
+      await clickControl('.hub-filters .pt-export-menu > summary');
+      assert(await page(`(()=>{
+        const root=${panel},box=root.querySelector('.panel'),bounds=box.getBoundingClientRect();
+        const menu=root.querySelector('.hub-filters .pt-export-menu .pt-toolbar'),r=menu.getBoundingClientRect();
+        return menu.checkVisibility() && r.left>=bounds.left && r.right<=bounds.right && box.scrollWidth<=box.clientWidth+1;
+      })()`),'open overview export menu fits beside the filters');
+      await key('Escape',27);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'pt-export-menu');
+      assert.deepEqual((await widget.pulse()).overview,applied);
       let all=await periodKey('ArrowUp',38);
       assert.equal(all.period,'all');assert(await send(all));
       assert.equal(await count(),'4');
@@ -1417,7 +1626,7 @@ async function checkRailCenter(widget) {
       assert.equal(cycle.period,'cycle');assert(await send(cycle));
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','all-time and quota windows are temporary');
       assert.match(await page(panel+'.querySelector(".hub-status").innerText'),/周限额周期/);
-      let month=await periodKey('ArrowUp',38);
+      let month=await shortcut('30');
       assert.equal(month.period,'30');assert(await send(month));
       assert.equal(await count(),'3');assert.equal(await cells(),30);
       await clickControl('.hub-model');
@@ -1459,7 +1668,13 @@ async function checkRailCenter(widget) {
       assert.equal(await page(panel+'.querySelector("[data-opt=metric-total]").getAttribute("aria-pressed")'),'true');
       assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),beforeDay);
       ok('30-day snapshot, model and scan survive quota navigation, day drill-down and restore');
-      await focus(opt('scope'));await key('End',35);
+      await page(panel+'.querySelector("[data-opt=scope-thread]").click()');
+      await focus(opt('scope-device'));await key('End',35);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'scope-thread');
+      assert.deepEqual((await widget.pulse()).overview,month,'moving the scope focus does not authorize a scan');
+      await press('Enter',13);
+      assert.equal(await page(panel+'.activeElement.dataset.opt'),'scope-thread');
+      assert.equal(await page(panel+'.activeElement.ariaPressed'),'true');
       const single=(await widget.pulse()).overview;
       assert.equal(single.scope,'thread');assert.equal(single.period,'30');assert(!await send(month));
       await checkAgentScope(widget,single,session.epoch,now);
@@ -1482,7 +1697,35 @@ async function checkRailCenter(widget) {
     await check(null,'real outside pointerdown dismisses panel');
     ok('sidebar panel survives redirected composer focus on quota, settings and dropdown, Escape and outside close with draft intact');
     if(group!=='light') {
-      await widget.remove();await widget.mount();
+      await widget.remove();
+      const assets=await readAssets(),capability='const extended=options.overviewRanges===true;';
+      assert.equal(assets.file.split(capability).length,2);
+      await widget.mount({...assets,file:assets.file.replace(capability,'const extended=false;')});
+      await clickRail();
+      assert.deepEqual(await periods(),['today','7','week','yesterday','3']);
+      assert.equal(await selectedPeriod(),'period-7');
+      const legacy=await widget.pulse();
+      const oldSample={at:new Date(2026,11,13,12).toISOString(),files:1,skipped:0,limited:false,rows:[
+        {day:'2026-12-12',hour:12,model:'alpha',count:1,input:24,base:24,cached:12,output:1,total:25},
+        {day:'2026-12-13',hour:10,model:'beta',count:2,input:40,base:40,cached:0,output:2,total:42}
+      ]};
+      assert(await widget.overview(legacy.overview.ticket,oldSample,legacy.epoch));
+      const total=()=>page(panel+'.querySelector(".hub-card:nth-child(2) .hub-number").textContent');
+      assert.equal(await total(),'67');
+      await clickControl('[data-opt=period-today]');
+      assert.equal(await total(),'42');
+      await page(period+'.focus()');await key('End',35);
+      assert.equal(await page(period+'.value'),'3');
+      assert.equal(await total(),'67');
+      const legacyAfter=await widget.pulse();
+      assert.equal(legacyAfter.settings.overviewPeriod,legacy.settings.overviewPeriod);
+      assert.equal(legacyAfter.overview.ticket,legacy.overview.ticket);
+      assert.match(await page(panel+'.querySelector(".hub-upgrade").innerText'),/仅支持近 7 天/);
+      await clickControl('.hub-dismiss');
+      ok('legacy overview supports five local periods without changing the saved preset or requesting a scan');
+      await widget.remove();
+      await checkOverviewMenu(widget,clickRail,press);
+      await widget.mount();
       await checkRailShortcuts(widget,selector,draft);
     }
   } finally {

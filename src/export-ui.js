@@ -360,7 +360,9 @@ function createOverviewExport(home) {
         await navigator.clipboard.writeText(text);
         if(!allowed())return;
         notice=element(menu.parentNode,'span','hub-copy hub-brief',tr('已复制 Markdown 简报'));
-        menu.after(notice);
+        // Keep the end-aligned popup anchored at the end of its flex line,
+        // including when it is reopened while the copy receipt is still visible.
+        menu.before(notice);
         notice.setAttribute('role','status');
         noticeTimer=setTimeout(clearNotice,1800);
       }catch{

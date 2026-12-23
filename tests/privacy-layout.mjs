@@ -466,7 +466,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     const request=(await w.pulse()).overview;
     assert.equal(request.scope,'thread');
     assert.equal(request.includeAgents,false);
-    assert.equal(await page(q('[data-opt=scope]')+'.options.length'),1);
+    assert.equal(await page(q('[data-opt=scope]')+'.innerText'),'Current session');
+    assert.equal(await page(q('.hub-filters [data-opt=scope-device],.hub-filters [data-opt=scope-thread]')),null);
+    assert(await visible('[data-opt=history-off]'));
     assert(!await visible('.hub-agents'));
     // Exercise the real overview, including missing prices and accessible names.
     const english=async name=>{
@@ -587,10 +589,17 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('[data-opt=distribution-projects]')),null);
     assert.equal(await page(q('.hub-card:nth-child(3) .hub-delta-badge')+'.textContent'),'+80pp');
     assert.equal(await page(q('.hub-comparison tbody')+'.rows.length'),6);
+    assert.equal(await page(q('.hub-card:nth-child(3) .hub-previous')+'.innerText'),'Previous 0%');
+    assert.equal(await page(q('.hub-compare-details')+'.open'),false);
+    assert.equal(await page(q('.hub-compare-details > summary')+'.innerText'),'Comparison details');
     await click('[data-opt=compare-info]');
     assert.match(await page(q('.hub-comparison')+'.innerText'),/Both periods use the same filters and prices/);
     await english('English comparison rules');
     await click('[data-opt=compare-info]');
+    await page(q('.hub-compare-details > summary')+'.focus()');
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+      {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+    assert.equal(await page(q('.hub-compare-details')+'.open'),true);
     assert(await page('[...'+q('.hub-comparison tbody')+'.rows].every(r=>r.cells.length===4)'));
     assert.match(await page(q('.hub-comparison')+'.innerText'),/Current[\s\S]*Previous[\s\S]*\+80 pp/);
     assert.equal(await page(q('.hub-comparison [data-metric=total] td:nth-child(3)')+'.innerText'),'101');

@@ -626,19 +626,21 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
 
   await click('.hub-home');
   const days=q('[data-opt=days]');
-  assert.equal(await page(days+'.value'),'7');
+  assert.equal(await page(q('[data-opt=period-7]')+'.ariaPressed'),'true');
+  assert.equal(await page(days+'.value'),'');
   for (let n=0;n<2;n++) {await page(days+'.focus()');await key('ArrowDown',40);}
   const monthly=await status();
   assert.equal(monthly.overview.period,'month');
-  const report=async (usd,priced=1)=>{
+  const report=async (usd,priced=1,count=1,fx=7)=>{
     const current=await status();
     const now=new Date(),day=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
     assert(await widget.overview(current.overview.ticket,{at:now.toISOString(),grain:'day',files:1,
-      start:+new Date(now.getFullYear(),now.getMonth(),1),end:+now+1,pricing:{fx:7,rates:[]},
-      rows:[{day,hour:0,model:'alpha',count:1,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count:1}}]},current.epoch));
+      start:+new Date(now.getFullYear(),now.getMonth(),1),end:+now+1,pricing:{fx,rates:[]},
+      rows:[{day,hour:0,model:'alpha',count,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count}}]},current.epoch));
   };
   await report(null,0);
   assert.equal(await page(q('.hub-budget')),null);
+  assert.equal(await page(q('.hub-budget-strip')),null);
   await report(0);
   assert.match(await text('.hub-budget'),/0\.0%/);
   assert.equal(await page(q('.hub-sub-fee')),null);
@@ -646,6 +648,33 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'warn');
   assert.match(await text('.hub-sub-fee'),/1\.6 倍/);
   assert.match(await page(q('.hub-sub-fee')+'.title'),/不代表实际账单/);
+  const kpis=()=>page(`[...${q('.hub-cards')}.querySelectorAll('.hub-number')].map(n=>n.textContent)`);
+  assert.deepEqual(await kpis(),['1','12','0%','$16.00']);
+  assert.match(await text('.hub-budget'),/80\.0%.*\$20\.00/);
+  assert.equal(await page(q('.hub-budget-track span')+'.style.width'),'80%');
+  assert(await page(`(()=>{
+    const strip=${q('.hub-budget-strip')},cards=${q('.hub-cards')};
+    if (!strip || strip.previousElementSibling!==cards || cards.querySelector('.hub-budget,.hub-sub-fee')) return false;
+    const bar=strip.querySelector('.hub-budget-track'),fill=bar.firstElementChild;
+    return strip.querySelector('.hub-sub-fee') && strip.querySelector('.hub-budget') &&
+      strip.scrollWidth<=strip.clientWidth+1 && bar.clientWidth>0 &&
+      Math.abs(fill.getBoundingClientRect().width/bar.getBoundingClientRect().width-.8)<.001;
+  })()`),'one budget strip follows the cards, with an accurate track and no duplicate');
+  await report(4,1,2);
+  assert.deepEqual(await kpis(),['2','12','0%','$4.00']);
+  assert.match(await text('.hub-budget'),/20\.0%.*部分/);
+  assert.match(await text('.hub-sub-fee'),/0\.4 倍.*部分/);
+  await report(4,1,1,null);
+  await click('[data-opt=currency-CNY]');
+  assert.deepEqual(await kpis(),['1','12','0%','—']);
+  assert.equal(await page(q('.hub-budget,.hub-sub-fee')),null);
+  assert.equal(await page(q('.hub-budget-strip')),null);
+  assert.equal((await status()).settings.budgetAmount,'20');
+  assert.equal((await status()).settings.subFee,'10');
+  await click('[data-opt=currency-USD]');
+  await report(16);
+  assert.deepEqual(await kpis(),['1','12','0%','$16.00']);
+  ok('identical KPI, budget and subscription amounts with zero, partial pricing and missing conversion');
   assert.equal(await text('.dg-budget-notice'),'');
   await report(20);
   assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'bad');

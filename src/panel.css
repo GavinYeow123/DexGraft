@@ -331,9 +331,11 @@
 .pt-export-menu[open] > summary { background:var(--wash);color:var(--blue);border-color:color-mix(in srgb,var(--accent) 30%,transparent) }
 .pt-export-menu .pt-toolbar {
  position:absolute;inset:calc(100% + 6px) 0 auto auto;z-index:6;display:grid;gap:3px;
+ /* The positioned details is only as wide as its summary. Size the menu against the panel. */
+ width:max-content;max-width:calc(100cqi - 2 * var(--gutter,12px));grid-template-columns:minmax(0,1fr);
  padding:5px;background:var(--bg);border:1px solid var(--edge);border-radius:12px;box-shadow:0 8px 24px #0002
 }
-.panel .pt-export-menu .pt-toolbar button {white-space:nowrap;text-align:left;background:transparent;font-size:12.5px;padding:7px 11px}
+.panel .pt-export-menu .pt-toolbar button {white-space:normal;overflow-wrap:anywhere;text-align:left;background:transparent;font-size:12.5px;padding:7px 11px}
 .pt-export-scope { padding:0 11px 4px;white-space:normal;max-width:200px;overflow-wrap:anywhere }
 .panel .pt-export-menu .pt-toolbar button:hover {background:var(--wash);color:var(--blue)}
 .panel[data-hub=home]:has(> .pt-preview) .hub-overview {display:none}

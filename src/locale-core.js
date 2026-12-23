@@ -2,6 +2,11 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "本机": "Device",
+    "7 天": "7 days",
+    "30 天": "30 days",
+    "更多": "More",
+    "更多时段": "More periods",
     "请等待隐私操作完成": "Wait for the privacy action to finish",
     "版本与诊断": "Versions and diagnostics",
     "{0}说明": "{0} details",

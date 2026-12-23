@@ -10,7 +10,7 @@
  --block:clamp(12px,2vw,24px);--gutter:clamp(12px,2.2vw,28px);--heat:var(--soft);--heat4:var(--action);
  --heat1:color-mix(in srgb,var(--heat4) 22%,var(--heat));--heat2:color-mix(in srgb,var(--heat4) 44%,var(--heat));
  --heat3:color-mix(in srgb,var(--heat4) 69%,var(--heat));
- --max:928px;font-size:14px;line-height:1.45;border-radius:14px;box-shadow:0 1px 4px #11182712,0 18px 70px #121b332e;
+ --max:1080px;font-size:14px;line-height:1.45;border-radius:14px;box-shadow:0 1px 4px #11182712,0 18px 70px #121b332e;
  scroll-padding-top:82px;scrollbar-gutter:stable both-edges;
 }
 .panel[data-hub].dark[popover] {
@@ -44,6 +44,16 @@
 .panel[data-hub] :is(.hub-tabs,.categories) button:hover {background:var(--hover)}
 .panel[data-hub] .hub-filters {flex-wrap:wrap;margin:9px 0 24px;gap:8px}
 .panel[data-hub] .hub-filters select {height:32px;padding:4px 10px}
+.panel .hub-fixed-scope {font-weight:600;font-size:13px}
+.panel .hub-filter-toggle {display:none;background:var(--soft);border:1px solid var(--line)}
+.hub-secondary {display:flex;flex-wrap:wrap;gap:8px}
+.panel[data-hub] .hub-filters .hub-periods select {
+ width:auto;field-sizing:content;font-size:13px;padding:2px 6px;height:27px;background:transparent;border-color:transparent
+}
+.panel[data-hub] .hub-filters .hub-periods select.hub-current {
+ background:var(--selected);color:var(--blue);font-weight:600;box-shadow:var(--selected-shadow)
+}
+.panel[data-hub] .hub-filters .hub-periods select:hover {border-color:var(--accent)}
 .panel[data-hub] select.hub-filter {max-width:min(210px,100%);cursor:pointer}
 .hub-time,.hub-copy,.hub-legend,.hub-note {color:var(--sub);font-size:12px;line-height:1.6}
 .hub-time,.hub-upgrade {flex-basis:100%;grid-column:1/-1;font-size:12px}
@@ -52,6 +62,8 @@
 .panel .hub-compare:hover,.panel .hub-compare[aria-expanded=true] {background:var(--wash)}
 .hub-overview .hub-comparison {margin:-8px 0 14px;background:var(--nav);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .hub-compare-range {font-size:12px;color:var(--sub)}
+.hub-previous,.hub-compare-raw {font-variant-numeric:tabular-nums}
+.hub-compare-details > summary {min-height:24px}
 .hub-comparison table {table-layout:fixed;width:100%;border-collapse:collapse;font-size:13px;margin:7px 0}
 .hub-comparison :is(th,td) {border:0;padding:6px 3px;text-align:right;vertical-align:top}
 .hub-comparison tr {border-bottom:1px solid var(--line)}
@@ -87,7 +99,6 @@
 }
 .hub-brief {color:var(--ok);grid-column:1/-1}
 @container(max-width:560px){
- .hub-filters .pt-export-menu .pt-toolbar {inset-inline:0 auto}
  .hub-value-row {max-width:100%}
 }
 @container (max-width:460px) {
@@ -120,9 +131,18 @@
 .hub-spark {position:relative;height:36px;margin-top:auto;color:var(--blue)}
 .hub-spark svg {display:block;width:100%;height:100%}
 .hub-spark i {position:absolute;width:6px;height:6px;border-radius:50%;background:currentColor;transform:translate(-50%,-50%)}
-.hub-card .hub-budget {margin-top:5px;font-weight:550;color:var(--ok)}
-.hub-card .hub-budget[data-tone=warn] {color:var(--alert)}
-.hub-card .hub-budget[data-tone=bad] {color:var(--error)}
+.hub-budget-strip {
+ display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;min-width:0;
+ margin-top:10px;padding:10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px
+}
+.hub-budget-strip .hub-copy {min-width:0;overflow-wrap:anywhere;font-size:13px}
+.hub-budget-strip .hub-budget {order:-1;flex:1 1 240px;font-weight:550;color:var(--ok)}
+.hub-budget-strip .hub-budget[data-tone=warn] {color:var(--alert)}
+.hub-budget-strip .hub-budget[data-tone=bad] {color:var(--error)}
+@media(forced-colors:active) {
+ .hub-budget-track {outline:1px solid CanvasText}
+ .hub-budget-track span {forced-color-adjust:none;background:CanvasText}
+}
 .hub-budget-track {background:var(--edge);height:5px;border-radius:99px;overflow:hidden;margin-top:4px}
 .hub-budget-track span {display:block;background:currentColor;height:100%;border-radius:inherit}
 .hub-card .hub-saving {color:var(--ok);font-weight:550}
@@ -300,8 +320,16 @@
  .hub-overview .hub-card .hub-copy {max-width:63%}
  .hub-block {padding:11px}
  .hub-model .hub-sub {display:none}
- .panel[data-hub] .hub-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:4px 0 13px}
+ .panel[data-hub] .hub-filters {gap:6px;margin:4px 0 13px}
  .panel[data-hub] select.hub-filter {width:100%;max-width:none}
+ .hub-filters .hub-tabs {flex:1 1 auto;min-width:0}
+ .panel[data-hub] .hub-filters .hub-tabs > * {flex:auto}
+ .panel[data-hub] .hub-filters .hub-periods select {font-size:12px}
+ .panel .hub-filter-toggle {display:flex;justify-content:center;align-items:center;gap:8px}
+ .hub-filter-toggle::after {content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+ .hub-filter-toggle[aria-expanded=true]::after {transform:rotate(135deg)}
+ .hub-filter-toggle[aria-expanded=false]+.hub-secondary {display:none}
+ .hub-secondary {flex-basis:100%;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
  .panel[data-hub] .hub-custom {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
  .panel[data-hub] .hub-custom input {width:100%;padding:5px 3px}
  .panel[data-hub] .hub-custom button.hub-link {grid-column:1/-1;justify-self:stretch}
@@ -369,9 +397,6 @@
  .hub-price-card .hub-spark {width:28%}
  .panel .hub-overview .hub-price-card .hub-number {max-width:68%}
  .panel .hub-price-link {font-size:12px}
-}
-@container(max-width:560px) {
- .panel[data-hub] .hub-filters .hub-link {grid-column:1/-1;justify-self:start}
 }
 
 /* Compact speed popover */

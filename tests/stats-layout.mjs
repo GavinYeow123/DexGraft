@@ -581,6 +581,20 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   // inside the aggregate exclusion field. Keep the exported raw total intact.
   const assets=await readAssets(), capability='const extended=options.overviewRanges===true;';
   assert.equal(assets.file.split(capability).length,2);
+  // Without the price option a fresh adapter can only promise three cards.
+  const withoutPrice=assets.file.replace("'use strict';","'use strict'; delete options.choices.currency;");
+  assert.notEqual(withoutPrice,assets.file);
+  assert(await widget.mount({...assets,file:withoutPrice}));
+  await push();await click.openHub();
+  const plain=await widget.pulse();
+  assert.equal(await page(q('.hub-skeleton .hub-cards')+'.children.length'),3);
+  assert.equal(await page(q('.hub-skeleton .hub-with-cost')),null);
+  const unpriced=currentOverview({responses:series,files:2},now,bundled.threshold);
+  assert(await widget.overview(plain.overview.ticket,unpriced,plain.epoch));
+  assert.equal(await page(q('.hub-overview .hub-cards')+'.children.length'),3);
+  assert.equal(await page(q('.hub-price-card,.hub-budget-strip')),null);
+  assert(await widget.remove());
+  ok('loading and unpriced overview work without a price capability or an existing report');
   for(const legacy of [true,false]){
     const file=legacy?assets.file.replace(capability,'const extended=false;'):assets.file;
     assert(await widget.mount({...assets,file}));
