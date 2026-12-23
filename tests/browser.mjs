@@ -1200,7 +1200,10 @@ async function checkOverviewMenu(widget,clickRail,press) {
   try {
     for(const language of ['zh-CN','en'])for(const dark of [false,true]){
       const en=language==='en',accentTheme=dark?'violet':'blue';
-      const labels=en?['Preview JSON','Preview CSV','Copy Markdown brief']:['预览 JSON','预览 CSV','复制 Markdown 简报'];
+      const labels=en?['Download JSON','Download CSV','Preview JSON','Preview CSV','Copy Markdown brief']:
+        ['下载 JSON','下载 CSV','预览 JSON','预览 CSV','复制 Markdown 简报'];
+      const brief=en?'Statistics only, no chat text · Markdown may include changes from the previous period.':
+        '仅含统计，不含对话正文 · Markdown 简报可含上期变化。';
       const scope=en?'JSON and CSV cover this period only. Projects use anonymous numbers.':'JSON 和 CSV 仅含本期。项目使用匿名编号。';
       await resize(1100,800);
       await page('document.body.classList.toggle("dark",'+dark+');document.querySelector("main").style.zoom=1');
@@ -1231,6 +1234,7 @@ async function checkOverviewMenu(widget,clickRail,press) {
           const root=${panel},box=root.querySelector('.panel'),filters=root.querySelector('.hub-filters');
           const menu=filters.querySelector('.pt-export-menu'),bar=menu.querySelector('.pt-toolbar');
           const notice=bar.querySelector('.pt-export-scope'),buttons=[...bar.querySelectorAll('button')];
+          const brief=bar.querySelector('.pt-brief-scope');
           const receipt=filters.querySelector('.hub-brief');
           const fits=n=>n.scrollWidth<=n.clientWidth+1;
           const inside=(r,b)=>r.left>=b.left-1 && r.right<=b.right+1 && r.top>=b.top-1 && r.bottom<=b.bottom+1;
@@ -1251,7 +1255,8 @@ async function checkOverviewMenu(widget,clickRail,press) {
             accent:root.host.dataset.accent,dark:box.classList.contains('dark'),open:menu.open,
             receipt:receipt?.checkVisibility() && receipt.innerText,
             scope:notice.innerText,labels:buttons.map(b=>b.innerText),collapsed:filters.querySelector('.hub-filter-toggle').checkVisibility(),
-            visible:inside(bar.getBoundingClientRect(),box.getBoundingClientRect()) && [notice,...buttons].every(readable),
+            brief:brief.innerText,
+            visible:inside(bar.getBoundingClientRect(),box.getBoundingClientRect()) && [notice,brief,...buttons].every(readable),
             targets:buttons.every(hit),overflow:[document.documentElement,box,filters,bar].map(n=>n.scrollWidth-n.clientWidth)};
         })()`);
         const detail=label+' '+JSON.stringify(sample);
@@ -1264,9 +1269,10 @@ async function checkOverviewMenu(widget,clickRail,press) {
         if(size===375)gutter=width-sample.width;
         if(breakpoint)assert.deepEqual([sample.width,sample.collapsed],[size,size<=560],detail);
         assert.equal(sample.scope,scope,detail);
+        assert.equal(sample.brief,brief,detail);
         assert.deepEqual(sample.labels,labels,detail);
         if(process.env.DEXGRAFT_LAYOUT_TRACE==='1')console.log('export layout',detail);
-        for(const name of ['pt-json','pt-csv','pt-markdown']){
+        for(const name of ['pt-save-json','pt-save-csv','pt-json','pt-csv','pt-markdown']){
           await press('Tab',9);
           assert.equal(await focused(),name,detail);
         }

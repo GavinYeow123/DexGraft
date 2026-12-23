@@ -82,13 +82,37 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     assert(await widget.update(p.id,data.ledger.view(p.statsQuery||{}),p.settings,p.epoch));
     await paint();
   };
-  const open=async()=>{
+  const usageTab='.hub-session-tabs [data-opt=session-usage]',modelTab='.hub-session-tabs [data-opt=session-model]';
+  const pressed=selector=>get(selector,'getAttribute("aria-pressed")');
+  async function checkUsage() {
+    assert(await visible('.pt-stats') && !await visible(pane));
+    assert.equal(await get(pane),'');
+    assert.equal(await pressed(usageTab),'true');
+    assert.equal(await pressed(modelTab),'false');
+    assert((await widget.pulse()).statsQuery);
+  }
+  async function chooseModel(keyboard=false) {
+    if (keyboard) {
+      await page(q(modelTab)+'.focus()');
+      await key('Enter',13);
+    } else await click(modelTab);
+    await paint();
+    assert(await visible(pane) && await fit());
+    assert(!await visible('.pt-stats'));
+    assert.equal(await pressed(modelTab),'true');
+    assert.equal(await pressed(usageTab),'false');
+    const p=await widget.pulse();
+    assert.equal(p.statsQuery,null);
+    assert(!p.hubSpeed && !p.contextTicket && !p.timingTicket && !p.speedChildren && !p.agentWindows);
+  }
+  const open=async(usage=false)=>{
     await click('.entry');
     await paint();
     await click.openHub();
     await click('.hub-stats');
     await paint();
-    assert(await visible(pane) && await fit());
+    await checkUsage();
+    if (!usage) await chooseModel();
   };
   const {first,second,replay,noRequest,third,fourth}=modelExample(a);
   const two=snapshot(a,first+second+replay);
@@ -105,11 +129,15 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert(Math.abs(geometry.diameter-30.8)<.1 && geometry.clear);
   assert.equal(await page(root+'.querySelectorAll(".row button").length'),2);
   assert.equal(await page(q('#pt-quota')),null);
-  await open();
+  await open(true);
   assert(await page(q('.pt-trend')+'===null'));
   assert(await page(q('.model-cache-tab')+'===null'));
   assert(await page(q('[data-mc=summary]')+'===null'));
   assert(await page(q('.pt-filter-menu')+'!==null'));
+  await page(q(modelTab)+'.click()');
+  await checkUsage();
+  await chooseModel();
+  assert.equal(await page(q('[data-mc=summary]')),null);
   assert.equal(await page(root+'.querySelectorAll(".hub-stats").length'),1);
   for (const selector of ['.pt-step-cache','.limits','.speed-details','.context-summary','.compaction-details']) {
     assert(!await visible(selector),selector);
@@ -237,6 +265,12 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await page(q('.panel')+'.scrollTop=0');
   await snap('model-switch-082');
   await click(mc('compare'));
+  await paint();
+  assert(!await get(mc('compare'),'parentElement.open'));
+  await click(usageTab);
+  await paint();
+  await checkUsage();
+  await push(two);
   const summary=()=>get('.pt-stats','innerText');
   const stat=field=>'[data-stat="'+field+'"]';
   const selectStats=async(field,value,data)=>{
@@ -286,7 +320,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   ok('one full-query weighted summary excludes replay, shows write and total, omits a single-day chart and recalculates model or effort filters');
   await push(four);
   assert.equal((await diagnostics())['缺缓存'],'1');
-  assert(!await get(mc('compare'),'parentElement.open'));
+  assert.equal(await get(pane),'');
   await selectStats('project','other',four);
   assert.equal(await page(root+'.activeElement?.dataset.stat'),'project');
   await detail();
@@ -317,6 +351,8 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await selectStats('model','gpt-alpha',four);
   assert.equal(await hit(),'—');
   assert(await page(q('.pt-trend')+'===null'));
+  await chooseModel();
+  assert(!await get(mc('compare'),'parentElement.open'));
   await click(mc('compare'));
   await paint();
   const changes=await page('[...'+q(mc('change'))+'.options].map(o=>o.value)');
@@ -396,7 +432,8 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await page(q('.hub-stats')+'.focus()');
   await key('Enter',13);
   await paint();
-  assert(await visible(pane) && await fit());
+  await checkUsage();
+  await chooseModel(true);
   for (const name of ['settings','compare','compare','metrics']) {
     await click(mc(name));
     await paint();
@@ -440,6 +477,17 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   checkRows(await measure());
   ok('isolated module reset activates the analysis-only reader from full disable without altering the sidebar or enabling other modules');
   await click.settings();
+  await click('.hub-stats');
+  await paint();
+  assert(await visible(pane) && await fit());
+  assert(!await visible('.pt-stats'));
+  assert.equal(await page(q(usageTab)+'?.checkVisibility()||false'),false);
+  assert.equal((await widget.pulse()).statsQuery,null);
+  assert.deepEqual(await rates(),['90.0%','10.0%']);
+  assert.doesNotMatch(await get(pane),/速度已关闭|轮级均速|tok\/s/);
+  assert.deepEqual(await page('[...'+q(core)+'.rows].map(r=>r.cells[0].textContent)'),
+    ['缓存命中率','缓存读取','未缓存输入','输出 Token']);
+  await click('.hub-settings');
   await module('config');
   await click('.export');
   const exported=JSON.parse(await get('.transfer textarea','value'));
@@ -484,4 +532,99 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     assert(!['context','speed','usage','compaction','quota','modelCache'].some(k=>old[k]));
   }
   ok('legacy sidebar-only and all-off imports keep every primary reader off, including model analysis');
+
+  const saved=widget.config,well=app+'.querySelector(".well")',side=app+'.querySelector("aside")';
+  const styles=await page('['+[well,side,app].join(',')+'].map(n=>n.style.cssText)');
+  const slug='m'.repeat(48);
+  const unmeasured=snapshot(a,(first+second+noRequest+third+fourth).replaceAll('gpt-alpha',slug));
+  const conflict=snapshot(a,first+second+replay.replace('gpt-beta','gpt-delta'));
+  assert.equal(conflict.modelCache.excluded,1);
+  assert.equal(conflict.modelCache.conflicts,1);
+  async function verifyCards(language,dark) {
+    const en=language==='en',accentTheme=dark?'violet':'blue';
+    assert(await widget.remove());
+    await page(well+'.style.cssText="zoom:1;color:'+(dark?'#ededed':'#23252b')+'"');
+    await resize(1180,850);
+    widget.config={...saved,settings:{...saved.settings,accentTheme},privacy:{...saved.privacy,language}};
+    assert(await widget.mount());
+    await push(snapshot(a,modelExample(a).head));
+    await click.openHub();
+    await click('.hub-stats');
+    await checkUsage();
+    await chooseModel();
+    assert.match(await text(),en?/No verified model or effort changes/:/暂无可确认的模型或档位切换/);
+    await push(conflict);
+    assert.match(await text(),en?/Excluded 1 .*including 1 conflict/:/已排除 1 条（含冲突 1 条）/);
+    assert(await visible('.mc-status'));
+    assert.equal(await page(q('.mc-card')),null);
+    await push(unmeasured);
+    assert.equal(await page(q('.mc-status')),null);
+    await click(mc('metrics'));
+    await click(mc('settings'));
+    await paint();
+    assert.deepEqual(await rates(),['0.0%','—']);
+    assert.deepEqual(await rates('title'),['0.00%','—']);
+    assert.match(await text(),en?/Missing cache or usage data/:/缓存或用量缺报/);
+    assert.match(await text(),en?/No comparable hit rate/:/命中率不可比/);
+    assert.match(await text(),en?/Settings evidence/:/设置依据/);
+    assert.match(await text(),en?/No matching request observed/:/未观测到同模型请求/);
+    assert.doesNotMatch(await get(pane),/private-|MUST_NOT_RENDER|aaaaaaaa-/);
+    for (const [width,dpr=1,zoom=1] of [[1180],[443,2,1.1],[400,1.5,1.25],[375],[355],[340],[320]]) {
+      await page(well+'.style.zoom='+zoom);
+      await resize(width,850,dpr);
+      await widget.pulse();
+      await paint();
+      const sample=await page(`(()=>{
+        const r=${root}, p=r.querySelector('.panel'), m=r.querySelector('.model-cache-details');
+        const cards=[...m.querySelectorAll('.mc-card')], bounds=p.getBoundingClientRect();
+        const rects=cards.map(n=>n.getBoundingClientRect());
+        const visible=n=>n.checkVisibility({opacityProperty:true,visibilityProperty:true});
+        const attrs=['aria-description','aria-label','aria-valuetext','title','placeholder','data-help'];
+        const blocks=[p,r.querySelector('.content'),m,...r.querySelectorAll('.hub-session-row,.hub-session-tabs,.hub-session-tabs button:not([hidden])'),...m.querySelectorAll(
+          'summary,select,button,.mc-choices,.mc-section,.mc-result,.mc-flags,.mc-warning,.mc-diff,.mc-cards,.mc-card,.mc-model,.mc-top,.mc-rate,.mc-log,.mc-note,.mc-table,th,td')];
+        return {width:innerWidth,dpr:devicePixelRatio,zoom:p.currentCSSZoom,dark:p.classList.contains('dark'),
+          accent:r.host.dataset.accent,page:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+          font:parseFloat(getComputedStyle(p).fontSize),
+          failed:blocks.filter(n=>{
+            const b=n.getBoundingClientRect();
+            return !visible(n) || !b.width || b.left<bounds.left-1 || b.right>bounds.right+1 ||
+              n.scrollWidth>n.clientWidth+1 || parseFloat(getComputedStyle(n).fontSize)<12;
+          }).map(n=>[n.className||n.tagName,n.scrollWidth,n.clientWidth]),
+          captions:cards.map(c=>c.querySelector('.mc-top span').textContent),
+          labels:cards.map(c=>c.querySelector('.mc-model').innerText),
+          tracks:cards.map(c=>[c.querySelector('.mc-track').classList.contains('mc-missing'),
+            c.querySelector('.mc-track i')?.style.width??null]),
+          stacked:rects.length===2 && rects[0].bottom<rects[1].top && rects.every(b=>Math.abs(b.width-m.getBoundingClientRect().width)<1),
+          paired:rects.length===2 && rects[0].right<rects[1].left && rects[0].top===rects[1].top,
+          chinese:/[\u3400-\u9fff]/.test(m.innerText+[...m.querySelectorAll('*')].filter(visible)
+            .flatMap(n=>attrs.map(a=>n.getAttribute(a))).join(''))};
+      })()`);
+      const why=[language,width,zoom,JSON.stringify(sample)].join(' ');
+      assert.deepEqual([sample.width,sample.dpr,sample.dark,sample.accent],[width,dpr,dark,accentTheme],why);
+      assert(sample.font>=14 && sample.page<=1 && Math.abs(sample.zoom-zoom)<.001,why);
+      assert.deepEqual(sample.failed,[],why);
+      assert.equal(sample.chinese,!en,why);
+      assert.deepEqual(sample.captions,en?['Before','After']:['切换前','切换后'],why);
+      assert.deepEqual(sample.labels,['gpt-beta · low',slug+' · low'],why);
+      assert.deepEqual(sample.tracks,[[false,'0%'],[true,null]],why);
+      assert(width===1180?sample.paired:sample.stacked,why);
+    }
+    await explainRate(en?/full output or duration could not be verified/:/缺少可核实的整轮输出或完成耗时/);
+    const help='[data-panel=settings] .pt-info';
+    await click(help);
+    assert.match(await text(),en?/Consecutive identical settings keep the first timestamp/:/保留首次时间/);
+    await key('Escape',27);
+    assert(await get(help,'matches(":focus")'));
+    assert.equal(await get(help,'getAttribute("aria-expanded")'),'false');
+    assert(await fit());
+    ok('session comparison and diagnostics preserve long labels, zero vs missing and conflict notices at 320–1180px · '+language+' '+accentTheme);
+  }
+  try {
+    await page(app+'.style.setProperty("--rail","0px");'+side+'.style.visibility="hidden"');
+    for(const language of ['zh-CN','en'])for(const dark of [false,true])await verifyCards(language,dark);
+  } finally {
+    widget.config=saved;
+    for(const [i,node] of [well,side,app].entries())await page(node+'.style.cssText='+JSON.stringify(styles[i]));
+    await resize(1160,860);
+  }
 }

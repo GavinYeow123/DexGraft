@@ -14,7 +14,8 @@ function createStats() {
     reset();
   }
   const enabled=()=>active() && prefs.localStats && !!id && kind==='composer';
-  const visible=()=>enabled() && !editing && !panel.hidden && view==='stats';
+  const selected=()=>!center?.opened() || center.sessionView('usage');
+  const visible=()=>enabled() && !editing && !panel.hidden && !document.hidden && view==='stats' && selected();
   const info=(box,t)=>element(box,'div','pt-small',t);
   const button=(box,cls,title,action)=>{
     const b=element(box,'button',cls,title);
@@ -74,7 +75,12 @@ function createStats() {
       const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
       b.setAttribute('aria-pressed',String(grain===query.grain));
     }
-    if (ready) exportMenu(top,format=>openPreview(format,ready));
+    if (ready) {
+      const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
+      const agents=ready.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
+        includesAgents(ready)?tr('包含子智能体'):tr('不含子智能体');
+      exportNotice(menu,(ready.child?tr('当前子会话'):tr('当前会话'))+' · '+agents,tr('仅含统计，不含对话正文'));
+    }
     const chipSpecs=[
       query.from && ['from',tr('起日 ')+query.from],
       query.to && ['to',tr('止日 ')+query.to],
@@ -298,9 +304,13 @@ function createStats() {
     if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('显示范围已截短，合计仍覆盖全部匹配样本。'));
     return notes.join(' · ');
   }
-  function openPreview(format,d) {
+  function openPreview(format,d,trigger,direct) {
+    reconcile();
     if (!visible() || d!==shown || d.agentStatus==='pending') return;
     const pricing=value?.pricing,t=d.total,q=d.query,initialKey=key();
+    const history=policy.history,agents=prefs.includeAgents;
+    const canRead=()=>visible() && initialKey===key() && history===policy.history && agents===prefs.includeAgents &&
+      (!includesAgents(d) || history && agents!==false);
     const notes=[
       [coverage(d)+tr(' · 按')+units[d.grain],q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')]
         .map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),
@@ -309,17 +319,16 @@ function createStats() {
       includesAgents(d) && tr('整轮速度和压缩仅统计本会话'),
       d.agentCount>d.agents?.length && tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`
     ].filter(Boolean);
-    pane.replaceChildren();
-    exporter.open(pane,{format,name:d.grain+'-'+d.today,canRead:()=>visible() && initialKey===key(),
-      encode:translate=>makeExport(d,format,pricing,translate),notes,label:tr('返回统计'),
+    exporter.open(pane,{format,menu:trigger,direct,name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
+      prepare:box=>{pane.replaceChildren(box);draw();},notes,label:tr('返回统计'),
+      encode:t=>format==='markdown'?makeSessionBrief(d,t,prefs.currency,pricing):makeExport(d,format,pricing,t),
       restore:()=>{last=null;draw();(pane.querySelector('.pt-export-menu > summary')||panel).focus();}});
-    draw();
   }
   function render(show) {
     tab.hidden=!show;
     tab.setAttribute('aria-pressed',String(view==='stats'));
     if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
-    pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats';
+    pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
     if (pane.hidden) {jump=null;close();last=shown=null;pane.replaceChildren();return;}
     if (exporter.opened()) return;
     const d=value?.localStats;
@@ -366,7 +375,10 @@ function createStats() {
     focusAgents();
   }
   tab.onclick=()=>{view='stats';draw();};
-  return {render,reset,close,dispose,openAgents,query:()=>visible()?{...query,serial}:null};
+  function invalidateScope(){
+    close();serial++;last=shown=null;
+  }
+  return {render,reset,close,dispose,openAgents,invalidateScope,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.

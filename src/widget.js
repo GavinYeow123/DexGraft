@@ -1537,7 +1537,8 @@ function drawSpeed() {
 	if(shown) speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	speedButton.setAttribute('aria-label',lines[0]);
-	speedDetails.hidden=panel.hidden || editing || view!=='speed';
+	const motion=center?.sessionView('motion') && prefs.speed && !document.hidden;
+	speedDetails.hidden=panel.hidden || editing || view!=='speed' && !motion;
 	if(speedDetails.hidden){
 		closeTiming();
 		if(speedChildrenOpen){
@@ -1571,7 +1572,7 @@ function draw() {
 	const pages=[];
 	if (ready && (prefs.context || prefs.usage || showCompaction)) pages.push('overview');
 	if (ready && modern && prefs.speed) pages.push('speed');
-	if (showStats || showModels) pages.push('stats');
+	if (showStats || showModels || center?.sessionView('motion')) pages.push('stats');
 	if (ready && prefs.quota) pages.push('quota');
 	if (!pages.includes(view)) view=pages[0] || 'overview';
 	overviewTab.hidden=!pages.includes('overview');
@@ -1588,6 +1589,7 @@ function draw() {
 	for (const [i,tab] of [overviewTab,speedTab,quotaTab].entries()) {
 		tab.setAttribute('aria-pressed',String(view===['overview','speed','quota'][i]));
 	}
+	center?.prepareSession();
 	drawSpeed();
 	wrap.className=(setting?'settings ':'')+prefs.position;
 	const ctx=prefs.context?value?.context:null;
@@ -1764,6 +1766,7 @@ function reconcile() {
 		center?.sync();
 		const next=locate();
 		const contentChanged=composerHasContent!==!!next.hasContent;
+		if(contentChanged && !next.hasContent && center?.sessionView('motion'))showPanel(false);
 		const pageChanged=localHome!==!!next.home || chatGPT!==!!next.chatGPT;
 		localHome=!!next.home;
 		chatGPT=!!next.chatGPT;
@@ -1856,15 +1859,17 @@ const api={
 			canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats);
 		if (!sideIds.length && sideRow) clearSide();
 		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden;
-		const speedChildren=visiblePanel && agentAccess() && view==='speed' && speedChildrenOpen &&
+		const hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility();
+		const speedVisible=visiblePanel && view==='speed' || hubSpeed;
+		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
 			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
-			timingTicket:visiblePanel && view==='speed' && prefs.speed?timingRequest:0,
-			speedChildren,contextTicket:visiblePanel && agentAccess() && (view==='overview' && prefs.context || speedChildren)?contextTicket:0,
+			timingTicket:speedVisible && prefs.speed?timingRequest:0,hubSpeed,
+			speedChildren,contextTicket:agentAccess() && (visiblePanel && view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
 			limits:design?.limits?.request(),requests:design?.requests?.request(),
 			mounted,standby,panelOpen:!panel.hidden || !!center?.opened() || !!center?.menuOpen?.(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,

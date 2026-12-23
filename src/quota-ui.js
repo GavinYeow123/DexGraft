@@ -392,7 +392,7 @@ function createQuotaDesk(){
     const data=remote?online.groups:state.groups;
     const now=Date.now(),valid=w=>validQuotaCycle(w,now);
     const sig=JSON.stringify([state.credits,state.remoteCredits,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
-      prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,
+      prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
       data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
     if(sig===signature&&limits.childElementCount)return updateTimers(now);
     signature=sig;
@@ -510,12 +510,14 @@ function createQuotaDesk(){
       chart.dataset.samples=String(item.points.length>1?item.points.length:history?.length||item.points.length);
       const sameScope=chartBefore?.dataset.scope===chart.dataset.scope;
       const openHelp=sameScope?[...chartBefore.querySelectorAll('.pt-info[aria-expanded=true]')].map(b=>b.dataset.helpKey):[];
-      renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp,points:item.points,previous:item.previous,expired:item.expired,
+      const historyAccess=policy.history;
+      const onDay=prefs.localStats&&options.overviewRanges===true&&center?.openDay?date=>{
+        if(request()&&!remote&&mode==='daily'&&limits.contains(chart)&&historyAccess===policy.history&&prefs.localStats)
+          center.openDay(date);
+      }:null;
+      renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp,onDay,expanded:sameScope?expanded:null,
+        points:item.points,previous:item.previous,expired:item.expired,
         limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,onMode:next=>{mode=next;render();}});
-      if(sameScope){
-        for(const b of chart.querySelectorAll('button.pt-qc-interval'))
-          if(expanded.has(b.dataset.period))b.click();
-      }
       if(prefs.localStats){
         const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt));
         const unique=sameQuotaCycle(cycles);
@@ -524,24 +526,23 @@ function createQuotaDesk(){
         else tag(foot,'small',cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
       }
     }
-    if(prefs.localStats || options.usageAnalytics && !options.blocked){
+    if(options.usageAnalytics && !options.blocked){
       const links=tag(fragment,'links',null,'div');
-      if(prefs.localStats)button(links,'local',tr('查看本机统计'),()=>center.open('home'));
-      if(options.usageAnalytics && !options.blocked){
-        const open=button(links,'analytics',tr('查看官方消耗分析 ↗'),()=>{
-          if(!open.isConnected || !open.checkVisibility() || document.hidden || !request())return;
-          analytics=++analyticsSerial;
-          deadline=Date.now()+5000;
-          notifyRunner();
-        });
-        const browser=tag(links,'small',tr('浏览器账号可能不同'));
-        browser.id='pt-qd-browser';
-        open.setAttribute('aria-describedby',browser.id);
-      }
+      const open=button(links,'analytics',tr('查看官方消耗分析 ↗'),()=>{
+        if(!open.isConnected || !open.checkVisibility() || document.hidden || !request())return;
+        analytics=++analyticsSerial;
+        deadline=Date.now()+5000;
+        notifyRunner();
+      });
+      const browser=tag(links,'small',tr('浏览器账号可能不同'));
+      browser.id='pt-qd-browser';
+      open.setAttribute('aria-describedby',browser.id);
     }
     updateTimers(now);
     limits.append(fragment);
-    const next=pos>=0?all()[pos]:null;
+    // A refresh can fill in an earlier day. Keep focus on the same action and date.
+    const next=pos<0?null:focus.matches('.pt-qc-day')?
+      all().find(b=>b.dataset.day===focus.dataset.day):all()[pos];
     if(next?.tagName===focus?.tagName&&next&&next.className===focus.className){
       if(kept&&next.matches('.pt-qc-slider'))next.restorePoint?.(kept);
       next.focus({preventScroll:true});

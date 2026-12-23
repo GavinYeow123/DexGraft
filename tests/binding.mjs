@@ -212,6 +212,10 @@ export async function checkBinding(params) {
       assert(!await visible('.pt-compact-pill') && !await visible('.compaction-details'));
     }
     await click('.pt-ctx-history');
+    if(await page(shadow+'.querySelector("[data-opt=session-model]").checkVisibility()')){
+      await click('[data-opt=session-model]');
+      assert.equal((await pulse()).statsQuery,null);
+    }
     await until(()=>page(shadow+'.querySelector("summary[data-mc=compare]")!==null'),'switch available');
     assert(await page(shadow+'.querySelector("summary[data-mc=compare]").parentElement.open'));
     if(!await page(shadow+'.querySelector("[data-panel=metrics]").open'))await click('[data-panel=metrics] summary');

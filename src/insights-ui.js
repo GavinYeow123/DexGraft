@@ -392,8 +392,20 @@ function speedAgents(parent,open,showRules) {
         speedRow(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
     }
   }
+  // A DOM-only change to <details open> must not request child records.
+  let activated=false;
+  fold.querySelector('summary').onclick=e=>{
+    activated=e.isTrusted && !document.hidden && agentAccess() && prefs.speed &&
+      !hostModal() && visible(e.currentTarget) && (!center?.opened() || center.motionVisible());
+    if(!activated)e.preventDefault();
+  };
   fold.ontoggle=()=>{
+    const trusted=activated;
+    activated=false;
     if(!fold.isConnected || !parent.isConnected || fold.open===speedChildrenOpen)return;
+    if(fold.open && (!trusted || !agentAccess() || document.hidden || center?.opened() && !center.motionVisible())){
+      fold.open=false;return;
+    }
     contextTicket++;
     speedChildrenOpen=fold.open;
     showRules=false;
@@ -652,7 +664,10 @@ function historyCheck(parent,state){
   b.disabled=!!timingRequest;
   b.setAttribute('aria-description',tr('通过本机 CLI 核对本会话历史耗时'));
   b.onclick=e=>{
-    if(!e.isTrusted || !b.isConnected || timingRequest || !visible(b))return;
+    if(!e.isTrusted || timingRequest || document.hidden || !prefs.speed || hostModal())return;
+    reconcile();
+    if(!b.isConnected || !visible(b) || !speedDetails.contains(b) || b.disabled ||
+        (center?.opened() && !center.motionVisible()))return;
     timingRequest=++timingTicket;
     b.disabled=true;
     notifyRunner();

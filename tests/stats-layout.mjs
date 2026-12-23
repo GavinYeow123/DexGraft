@@ -280,6 +280,12 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await page(q('.pt-confirm')+'.click()');
     assert(!(await readdir(destination)).some(name=>name.endsWith('.'+f)));
     await click('.pt-confirm');
+    const actual=await savedBytes(f,destination);
+    // A textarea exposes normalized LF. The frozen CSV bytes use CRLF and a BOM.
+    assert.equal(actual,f==='csv'?text.replaceAll('\n','\r\n'):text);
+    return actual;
+  }
+  async function savedBytes(f,destination) {
     let path;
     for (let n=0;n<60;n++) {
       const name=(await readdir(destination)).find(x=>x.endsWith('.'+f));
@@ -287,10 +293,33 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
       await delay(50);
     }
     assert(path,'no '+f+' download');
-    const actual=await readFile(path,'utf8');
-    // A textarea exposes normalized LF. The frozen CSV bytes use CRLF and a BOM.
-    assert.equal(actual,f==='csv'?text.replaceAll('\n','\r\n'):text);
-    return actual;
+    return readFile(path,'utf8');
+  }
+  async function directDownload(f,parent,expected,english=false) {
+    const target=join(parent,'direct-'+f);
+    await mkdir(target,{recursive:true});
+    await conn.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:target});
+    try {
+      await expand('.pt-export-menu');
+      const selector='.pt-save-'+f;
+      assert.equal(await get(selector),(english?'Download ':'下载 ')+f.toUpperCase());
+      assert.match(await get('.pt-brief-scope','innerText'),english?/Statistics only, no chat text/:/仅含统计，不含对话正文/);
+      await page(q(selector)+'.click()');
+      assert(await get('.pt-export-menu','open'));
+      assert.deepEqual(await readdir(target),[]);
+      if(f==='json'){
+        await page(q(selector)+'.focus()');
+        await key('Enter',13);
+      } else await click(selector);
+      assert(!await get('.pt-export-menu','open'));
+      assert(await focused('.pt-export-menu > summary'));
+      assert.equal(await page(q('.pt-preview')),null);
+      assert.match(await get('.hub-brief'),english?/Download requested/:/已请求下载/);
+      assert.equal(await savedBytes(f,target),expected);
+      assert.equal((await readdir(target)).length,1);
+    } finally {
+      await conn.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:parent});
+    }
   }
   for(const f of ['json','csv']) {
     const actual=await confirmDownload(f,folder);
@@ -298,6 +327,49 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     else assert.deepEqual(JSON.parse(actual),JSON.parse(frozen));
     await click('.pt-cancel');
     ok('P1 '+f.toUpperCase()+' confirmed browser download in disposable profile matches frozen preview bytes');
+    await directDownload(f,folder,actual);
+  }
+  ok('one-step session JSON and CSV downloads match both confirmed files byte for byte');
+  assert(await widget.evaluate(`(()=>{
+    const calls=globalThis.sessionCopies=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      writeText(text){
+        calls.push(text);
+        if(calls.length===1)return Promise.resolve();
+        if(calls.length===2)return Promise.reject(Error('denied'));
+        return new Promise((_,reject)=>{globalThis.rejectBrief=reject;});
+      }
+    }});
+    return Object.hasOwn(navigator,'clipboard');
+  })()`));
+  try {
+    await expand('.pt-export-menu');
+    await page(q('.pt-markdown')+'.click()');
+    assert.equal(await widget.evaluate('sessionCopies.length'),0);
+    await click('.pt-markdown');
+    const text=await widget.evaluate('sessionCopies[0]');
+    assert.match(text,/^### DexGraft 用量简报[\s\S]*模型 gpt-alpha.*档位 high.*当前目录[\s\S]*响应次数 2/);
+    assert.doesNotMatch(text,/private-|response_id|thread_id|cwd|windows/);
+    assert.match(await get('.hub-brief'),/已复制 Markdown 简报/);
+    assert(await focused('.pt-export-menu > summary'));
+    await expand('.pt-export-menu');await click('.pt-markdown');
+    assert.equal(await preview(),text);
+    assert(await get('.pt-preview textarea','readOnly'));
+    assert.equal(await get('.pt-preview textarea','selectionStart'),0);
+    assert.equal(await get('.pt-preview textarea','selectionEnd'),text.length);
+    assert.match(await get('.pt-preview'),/Ctrl\+C/);
+    assert.equal(await page(q('.pt-preview .pt-confirm')),null);
+    await key('Escape',27);
+    assert(await focused('.pt-export-menu > summary'));
+    await expand('.pt-export-menu');await click('.pt-markdown');
+    assert.equal(await widget.evaluate('sessionCopies.length'),3);
+    assert.equal((await push(newer)).total.count,1);
+    await widget.evaluate('rejectBrief()');
+    assert.equal(await page(q('.pt-preview,.hub-brief')),null);
+    await push();
+    ok('filtered session brief requires trusted input, selects a fallback and drops late denials after a new snapshot');
+  } finally {
+    assert(await widget.evaluate('delete navigator.clipboard && delete globalThis.sessionCopies && delete globalThis.rejectBrief'));
   }
   await expand('.pt-filter-menu');
   await choose('model','End');
@@ -573,8 +645,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     else assert.match(actual,/^\ufeff"类别","统计时段起点"/);
     assert.doesNotMatch(actual,/beta|private-|thread_id|message/);
     await click('.pt-cancel');
+    await directDownload(format,destination,actual);
   }
-  ok('filtered overview exports freeze exact bounds, chronological heat cells and model charges, both formats download only after confirmation');
+  ok('filtered overview bounds, heat cells and model charges stay frozen, direct files match both confirmed previews');
   assert(await widget.evaluate(`(()=>{
     const calls=globalThis.briefCalls=[];
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
@@ -621,7 +694,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(await widget.evaluate(`(()=>{
       const start=setTimeout,stop=clearTimeout,create=URL.createObjectURL,revoke=URL.revokeObjectURL;
       const urls=new Set(),timers=new Map();
+      const click=HTMLAnchorElement.prototype.click;
       const probe=globalThis.exportProbe={
+        restoreClick:()=>{HTMLAnchorElement.prototype.click=click;},
         state:()=>[urls.size,...timers.values()],
         restore:()=>{
           setTimeout=start;clearTimeout=stop;URL.createObjectURL=create;URL.revokeObjectURL=revoke;
@@ -635,6 +710,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
       URL.revokeObjectURL=url=>{urls.delete(url);revoke(url);};
       setTimeout=(fn,ms,...args)=>{
         const id=start(fn,ms,...args);
+        if(ms===30000)probe.expire=fn;
         if(ms===1500||ms===30000)timers.set(id,ms);
         return id;
       };
@@ -647,6 +723,22 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.match(await readout(),/Statistics only, no chat text/);
     await help('.pt-preview',/Blank values.*missing data.*disabled metrics/);
     await click('.pt-cancel');
+    await directDownload('json',english,json,true);
+    assert.deepEqual(await widget.evaluate('exportProbe.state()'),[2,30000,30000]);
+    await widget.evaluate('exportProbe.expire()');
+    assert.deepEqual(await widget.evaluate('exportProbe.state()'),[1,30000]);
+    assert(await widget.evaluate("HTMLAnchorElement.prototype.click=()=>{throw Error('denied')},true"));
+    try {
+      await expand('.pt-export-menu');await click('.pt-save-json');
+      assert.equal(await preview(),json);
+      assert.match(await get('.pt-preview'),/Download failed.*Ctrl\+C/);
+      assert.equal(await get('.pt-preview textarea','selectionEnd'),json.length);
+      assert.deepEqual(await widget.evaluate('exportProbe.state()'),[1,30000]);
+      await click('.pt-cancel');
+    } finally {
+      await widget.evaluate('exportProbe.restoreClick()');
+    }
+    ok('direct download expiry and failed browser save both release the Blob URL and keep a selectable fallback');
     const csv=await confirmDownload('csv',english);
     assert.match(csv,/^\ufeff"Category","Period start"/);
     assert.doesNotMatch(json+csv,/[\u3400-\u9fff]|private-|response_id/);
@@ -834,6 +926,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.doesNotMatch(csv,privateFields);
     assert.match(csv,/项目筛选.*项目 2/);
     await click('.pt-cancel');
+    const projectDir=join(folder,'selected-project');
+    await directDownload('json',projectDir,raw);
+    await directDownload('csv',projectDir,csv.replaceAll('\n','\r\n'));
     assert(await widget.evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,
       value:{writeText:async text=>{globalThis.projectBrief=text;}}}),Object.hasOwn(navigator,'clipboard')`));
     try {

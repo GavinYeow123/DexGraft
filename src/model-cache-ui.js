@@ -263,7 +263,7 @@ function createModelCache() {
     }
     const data=value?.modelCache;
     const key=generation+'/'+epoch+'/'+id;
-    if (!enabled || binding!==key || !data) {
+    if (!enabled || binding!==key || !id || !data) {
       clear();
       opened.clear();
       binding=key;
@@ -271,7 +271,7 @@ function createModelCache() {
       scope='usage';
     }
     pane.hidden=!enabled || view!=='stats' || panel.hidden || editing ||
-      !!content.querySelector('.pt-preview');
+      (center?.opened() && !center.sessionView('model')) || !!content.querySelector('.pt-preview');
     // The model module may be created before the stats module on an older mount.
     const stats=content.querySelector('.pt-stats');
     if (stats && stats.nextElementSibling!==pane) stats.after(pane);
@@ -279,8 +279,11 @@ function createModelCache() {
       if (pane.childElementCount) clear();
       return;
     }
+    // The Hub separates usage and model evidence. Keep the same coverage notices
+    // here even when the summary reader is enabled on its own tab.
+    const separate=!prefs.localStats || center?.opened();
     if (!id || !data) {
-      if (!prefs.localStats) element(pane,'p','mc-note mc-empty',id?tr('等待本会话的模型记录。'):tr('尚未识别本地会话。'));
+      if (separate) element(pane,'p','mc-note mc-empty',id?tr('等待本会话的模型记录。'):tr('尚未识别本地会话。'));
       return;
     }
     if(data.changes.length) {
@@ -290,10 +293,10 @@ function createModelCache() {
     } else {
       comparison?.box.remove();
       comparison=null;
-      if(!prefs.localStats || data.settingCount) {
+      if(separate || data.settingCount) {
         const empty=pane.querySelector('.mc-empty')||element(pane,'p','mc-note mc-empty');
         write(empty,tr('当前会话暂无可确认的模型或档位切换。'));
-        if(empty!==pane.firstChild) pane.prepend(empty);
+        if(empty!==pane.firstChild && !empty.previousElementSibling?.matches('.mc-status')) pane.prepend(empty);
       } else pane.querySelector('.mc-empty')?.remove();
     }
     if(data.settings.length) {
@@ -306,12 +309,15 @@ function createModelCache() {
       settingsLog?.box.remove();
       settingsLog=null;
     }
-    const warnings=!prefs.localStats && [data.branch?tr('分支会话，仅计明确归属的请求'):'',data.child?tr('子会话'):'',
+    const warnings=separate && [data.branch?tr('分支会话，仅计明确归属的请求'):'',data.child?tr('子会话'):'',
       data.excluded?tr`已排除 ${fmt(data.excluded)} 条（含冲突 ${fmt(data.conflicts)} 条）`:'',
       data.unplaced?tr`时间或记录缺失 ${fmt(data.unplaced)} 条`:''].filter(Boolean).join(' · ');
     const warning=pane.querySelector('.mc-status');
-    if(warnings) write(warning||element(pane,'p','mc-status mc-note'),warnings);
-    else warning?.remove();
+    if(warnings) {
+      const status=warning||element(pane,'p','mc-status mc-note');
+      write(status,warnings);
+      if(status!==pane.firstChild) pane.prepend(status);
+    } else warning?.remove();
   }
   function openCompare() {
     if(!comparison || pane.hidden || !value?.modelCache?.changes.length) return;

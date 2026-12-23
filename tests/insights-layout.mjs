@@ -657,11 +657,12 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await page(q(link)+'.click()');
   assert.equal((await widget.pulse()).statsQuery,null);
   await click(link);
-  const stats=(await widget.pulse()).statsQuery;
-  assert(stats && !stats.model && !stats.effort);
+  assert.equal((await widget.pulse()).statsQuery,null);
+  assert(await page(q('.hub-session-tabs [data-opt=session-model]')+'.matches("[aria-pressed=true]")'));
   assert(await page(q('.hub-stats')+'.matches("[aria-pressed=true]")'));
   assert(await page(q(box)+'.open && '+q(box+' summary')+'.matches(":focus")'));
-  await push({...source.view(stats),timingCheck:'available'});
+  // A late, unfiltered usage summary cannot displace the requested comparison.
+  await push({...source.view({grain:'day',from:'',to:'',model:'',effort:'',project:''}),timingCheck:'available'});
   await delay(600);
   assert(await page(`(()=>{
     const r=${q(box+' summary')}.getBoundingClientRect();
@@ -732,4 +733,278 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await page(q('.pt-clock')+'===null'),true);
   await click('#pt-speed');
   ok('renewals keep pending timing checks disabled and cannot revive a collapsed, rebound or disabled reader');
+  await checkHubMotion({widget,conn,page,click,ok,resize,q,ids});
+}
+
+async function checkHubMotion({widget,conn,page,click,ok,resize,q,ids}) {
+  const [a,b]=ids, original=widget.config;
+  const app='document.getElementById("pt-layout")',well=app+'.querySelector(".well")';
+  const note=app+'.querySelector(".note")',nodes=[app,well,app+'.querySelector("aside")'];
+  const styles=await page('['+nodes+'].map(n=>n.style.cssText)');
+  const marker=await page(note+'.dataset.turnKey');
+  const bind=id=>page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(id));
+  const tab=name=>'.hub-session-tabs [data-opt=session-'+name+']';
+  const motion=tab('motion'),usage=tab('usage'),agents='[data-opt=session-agents]';
+  const fold='.pt-speed-agents > summary',history='.pt-speed-history',verify=history+' button.pt-speed-switch';
+  const visible=s=>page('!!'+q(s)+'?.checkVisibility()');
+  const text=s=>page(q(s)+'.textContent');
+  const enter=async selector=>{
+    await page(q(selector)+'.focus()');
+    assert(await page(q(selector)+'.matches(":focus")'),selector);
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
+      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})
+    });
+  };
+  const pulse=()=>widget.pulse();
+  // These checks use a fresh mount with the independent right-hand status reader off.
+  async function demand({child=0,timing=0,stats=false}={}) {
+    const p=await pulse();
+    assert.deepEqual([p.contextTicket,p.speedChildren,p.timingTicket,p.agentWindows,p.agentIndexTicket,p.liveTicket],
+      [child,child>0,timing,false,0,0]);
+    if(stats)assert(p.statsQuery);
+    else assert.equal(p.statsQuery,null);
+    assert(!p.overview && !p.requests);
+    return p;
+  }
+  const data=new Map([a,b].map(id=>[id,sampleLog(id).view()]));
+  function snapshot(id,extra={}) {
+    const now=Date.now(),at=offset=>new Date(now+offset).toISOString();
+    const points=[1,2,3].map(n=>({at:at((n-3)*10000),model:id===a?'model-a':'model-b',
+      durationMs:n*10000,output:n*200,reasoning:n*50,input:n*400,cached:n*100,rate:20,responses:n}));
+    const sample=(offset,tokens)=>({at:at(offset),tokens,capacity:100000,quality:'paired'});
+    const events=[{at:at(-45000),kind:'manual',before:sample(-50000,73000),after:null,delta:null,reason:'missing-after'},
+      {at:at(-15000),kind:'auto',before:sample(-20000,60000),after:sample(-10000,68400),delta:8400}];
+    return {...data.get(id),asOf:at(0),childCount:2,timingCheck:'available',
+      speed:{current:points.at(-1),points},timing:{status:'running',startMs:now-30000,liveUntilMs:now+60000,
+        valid:1,turns:2,closedMs:18000,totalMs:18000},
+      compaction:{events,count:2,markers:3,uncertain:1,ignored:0},...extra};
+  }
+  const reply=p=>snapshot(p.id,{childTicket:p.contextTicket,speedChildren:true,
+    children:{rows:[{total:321,input:300,cached:30,responses:1,toolCalls:2,partial:false}],omitted:1}});
+  async function push(data) {
+    const p=await pulse();
+    assert(await widget.update(p.id,data??snapshot(p.id),p.settings,p.epoch));
+  }
+  async function startChecks() {
+    if(!await page(q(history)+'.open'))await click(history+' > summary');
+    await page(q(verify)+'.click()');
+    await page(q(fold)+'.click()');
+    await delay(40);
+    assert.equal(await page(q('.pt-speed-agents')+'.open'),false);
+    await page(q('.pt-speed-agents')+'.open=true');
+    await delay(60);
+    assert.equal(await page(q('.pt-speed-agents')+'.open'),false);
+    await demand();
+    await click(verify);
+    const timing=(await pulse()).timingTicket;
+    assert(timing>0);
+    await demand({timing});
+    await click(fold);
+    const child=(await pulse()).contextTicket;
+    assert(child>0);
+    const p=await demand({child,timing});
+    await push(reply(p));
+    assert.match(await text('.pt-children-sum'),/已核实 1\/2.*已核实 Token.*321/);
+    assert(await page(q(verify)+'.disabled'));
+    return demand({child,timing});
+  }
+  async function openSession() {
+    await click.openHub();
+    await click('.hub-stats');
+    const stats=(await demand({stats:true})).statsQuery;
+    assert(stats && !stats.model && !stats.effort);
+    assert(await visible(usage+'[aria-pressed=true]'));
+    assert(!await visible('.pt-velocity') && !await visible('.pt-compression'));
+  }
+  const empty=async()=>{
+    assert.equal((await demand()).hubSpeed,false);
+    assert.equal(await page(q('.pt-clock.running,.pt-velocity,.pt-children-sum')),null);
+    assert(!await visible('.pt-compression'));
+  };
+  const hide=async hidden=>{
+    assert.equal(await widget.evaluate('(()=>{'+(hidden?
+      'Object.defineProperty(document,"hidden",{configurable:true,value:true});':'delete document.hidden;')+
+      'document.dispatchEvent(new Event("visibilitychange"));return document.hidden})()'),hidden);
+  };
+  try {
+    assert(marker);
+    for(const language of ['zh-CN','en']) {
+      const en=language==='en';
+      assert(await widget.remove());
+      widget.config={...original,settings:{...original.settings,agentLive:false,accentTheme:en?'violet':'blue'},
+        privacy:{...original.privacy,language}};
+      await page(well+'.style.color="'+(en?'#ededed':'#23252b')+'"');
+      await resize(1180,920);
+      assert(await widget.mount());
+      await push();
+      const initial=await demand();
+      assert.equal(initial.id,a);
+      assert(initial.composerMounted && initial.sessionState==='identified');
+      await openSession();
+      assert(await visible(agents));
+      await page(q(motion)+'.click()');
+      await demand({stats:true});
+      assert(!await visible('.pt-velocity'));
+      await enter(motion);
+      assert.equal((await demand()).hubSpeed,true);
+      assert.equal(await text(motion),en?'Compaction and speed':'压缩与速度');
+      assert(await visible(motion+'[aria-pressed=true]'));
+      const parts=['.pt-velocity','.pt-speed-modes','.pt-clock.running','.turn-chart','.pt-reasoning-bar',
+        history,fold,'.pt-compression','.compaction-info','.pt-compaction-audit'];
+      const panel=q('.panel');
+      assert(await page(panel+'.matches("[data-hub=stats][aria-modal=true]")'));
+      assert.equal(await page(panel+'.classList.contains("dark")'),en);
+      for(const part of parts)assert(await visible(part),part);
+      assert.equal(await page(panel+'.querySelectorAll(".turn-chart button").length'),3);
+      assert.equal(await page(q('.pt-sample-chart')),null,'the current turn is not a history series');
+      assert.deepEqual(await page('[".speed-details",".pt-compression"].map(s=>'+panel+'.querySelectorAll(s).length)'),[1,1]);
+      assert.match(await text('.pt-speed-value'),/20\.0 tok\/s/);
+      assert.match(await text('.pt-speed-top'),en?/Current turn estimate.*model-a/:/本轮估算.*model-a/);
+      assert.match(await text(fold),en?/Direct subagents/:/直接子智能体/);
+      assert.match(await text('.compaction-info'),en?/Net increase\+8\.4K/:/净增\+8,400/);
+      assert(await visible('.compaction-graph .gap'));
+      await click('.pt-compaction-audit');
+      assert.match(await text('.compaction-help'),en?/Confirmed 2.*Markers 3/s:/已确认 2 次.*原始标志 3 条/s);
+      await click('.pt-compaction-audit');
+      await demand();
+      assert.equal(await widget.mount(undefined,null,widget.config.privacy,true),false,'an open Hub blocks a live replacement');
+      if(en) {
+        await page(app+'.style.setProperty("--rail","0px");'+nodes[2]+'.style.visibility="hidden"');
+        await click(history+' > summary');
+        await click(fold);
+        const p=await pulse();
+        await push(reply(p));
+        assert.match(await text('.pt-children-sum'),/Verified tokens.*321/);
+        await click('.pt-compaction-audit');
+        for(const width of [443,375,355,320]) {
+          await resize(width,790,width===443?2:1);
+          const shape=await page('['+[panel,q('.content'),q('.hub-motion'),q('.pt-velocity'),q('.pt-compression')]+
+            '].map(n=>[n.className,n.clientWidth,n.scrollWidth])');
+          assert(shape.every(([,client,scroll])=>client>0 && scroll<=client+1),JSON.stringify({width,shape}));
+          assert(await visible(verify) && await visible('.compaction-help'));
+          await demand({child:p.contextTicket});
+        }
+        await click('.hub-dismiss');
+        await empty();
+        ok('English Hub speed and compaction share the live views and fit narrow windows with both details open');
+        continue;
+      }
+      const first=await startChecks();
+      await click(tab('model'));
+      await empty();
+      assert(await visible(tab('model')+'[aria-pressed=true]'));
+      await push(reply(first));
+      await empty();
+      await click(motion);
+      await demand();
+      assert(await visible('.pt-speed-agents:not([open])'));
+      assert.equal(await text('.pt-children-sum'),'');
+      assert(!await page(q(verify)+'.disabled'));
+      await click(usage);
+      await demand({stats:true});
+      await page(q(agents)+'.click()');
+      assert((await pulse()).settings.includeAgents);
+      await click(agents);
+      assert(!(await pulse()).settings.includeAgents);
+      await click(motion);
+      await push(reply(first));
+      assert(!await visible(fold));
+      await demand();
+      await click(usage);
+      await click(agents);
+      assert((await pulse()).settings.includeAgents);
+      await push();
+      await click(motion);
+      const old=await startChecks();
+      assert(old.timingTicket>first.timingTicket && old.contextTicket>first.contextTicket);
+      await click(fold);
+      await demand({timing:old.timingTicket});
+      assert.equal(await text('.pt-children-sum'),'');
+      await click(fold);
+      const again=await pulse();
+      assert(again.contextTicket>old.contextTicket);
+      await push(reply(old));
+      assert.doesNotMatch(await text('.pt-children-sum'),/321/);
+      await demand({child:again.contextTicket,timing:old.timingTicket});
+      await click(fold);
+      await demand({timing:old.timingTicket});
+      await bind(b);
+      const switched=await demand();
+      assert.equal(switched.id,b);
+      assert(switched.epoch>old.epoch && !switched.panelOpen);
+      await empty();
+      assert(!await widget.update(a,reply(old),old.settings,old.epoch));
+      await push();
+      await openSession();
+      await click(motion);
+      assert.match(await text('.pt-speed-top'),/model-b/);
+      assert.doesNotMatch(await text('.pt-speed-top'),/model-a/);
+      const pending=await startChecks();
+      await hide(true);
+      assert((await pulse()).overviewHidden);
+      await empty();
+      await push(reply(pending));
+      await empty();
+      await hide(false);
+      await demand();
+      assert(await visible('.pt-clock.running') && await visible('.pt-speed-agents:not([open])'));
+      assert(!await page(q(verify)+'.disabled'));
+      await click(fold);
+      const restored=await pulse();
+      assert(restored.contextTicket>pending.contextTicket && restored.speedChildren);
+      await push(reply(pending));
+      assert.doesNotMatch(await text('.pt-children-sum'),/321/);
+      await click('.hub-settings');
+      await demand();
+      await click('[data-module=privacy]');
+      await click('.dg-p-history');
+      await click('.dg-p-apply');
+      const {privacy,generation}=await pulse();
+      assert.equal(privacy?.action,'save');
+      assert.equal(privacy.value.history,false);
+      const revoked={...privacy.value,reviewed:true};
+      assert(await widget.privacyReport(revoked,generation,privacy.ticket,'saved'));
+      assert((await demand()).epoch>restored.epoch);
+      assert(!await widget.update(b,reply(restored),restored.settings,restored.epoch));
+      assert(!await widget.privacyReport(original.privacy,generation,privacy.ticket,'saved'));
+      await click('.hub-stats');
+      assert(!await visible(agents));
+      await push(reply(restored));
+      await click(motion);
+      assert(await visible('.pt-velocity') && await visible('.compaction-info'));
+      assert.equal(await page(q('.pt-speed-agents')),null);
+      await demand();
+      ok('Hub timing and direct child reads require separate gestures, close across tabs, rebind, hide and revocation, and reject stale replies');
+
+      await page(note+'.removeAttribute("data-turn-key")');
+      const blank=await demand();
+      assert.equal(blank.id,b);
+      assert(!await visible(motion) && !await visible('.pt-velocity'));
+      await push();
+      await demand();
+      assert(!await visible('.pt-velocity') && !await visible('.pt-compression'));
+      await page(note+'.dataset.turnKey='+JSON.stringify(marker));
+      await bind(a);
+      assert.equal((await demand()).id,a);
+      assert(!await widget.update(a,reply(old),old.settings,old.epoch));
+      await push();
+      await click('#pt-speed');
+      assert(await visible('.pt-velocity') && !await visible('.pt-compression'));
+      assert(!await visible('.hub-head') && !await visible(fold));
+      await click(history+' > summary');
+      await click(verify);
+      const popup=await pulse();
+      assert(!popup.hubSpeed && popup.timingTicket>pending.timingTicket);
+      await click('#pt-speed');
+      await empty();
+      ok('a blank thread with a valid ID cannot revive Hub motion, and the original speed popover still checks timing on request');
+    }
+  } finally {
+    widget.config=original;
+    await widget.evaluate('delete document.hidden');
+    await page('['+nodes+'].forEach((n,i)=>n.style.cssText='+JSON.stringify(styles)+'[i]);'+
+      note+'.dataset.turnKey='+JSON.stringify(marker));
+    await bind(a);
+    await resize(1150,940);
+  }
 }

@@ -38,6 +38,10 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     {...sample,resetsAt:iso(85),points:points([[.01,2]])},sample]}};
   const account={...g,plan:'pro',windows:[{...w,usedPct:4,remainingPct:96,history:undefined}]};
   const current=async()=> (await widget.pulse()).quotaRequest;
+  const localDate=t=>{
+    const d=new Date(t);
+    return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+  };
   try {
     await resize(1180,900);
     widget.config={...saved,settings};
@@ -68,6 +72,19 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await page(q('.pt-qd-refresh')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-cli')+'.id'));
     assert.equal(await text('.pt-qd-links .pt-qd-small'),'浏览器账号可能不同');
     assert(await visible('.pt-qd-cli')&&await visible('.pt-qd-links .pt-qd-small'));
+    assert.equal(await count('.pt-qd-local'),0);
+    assert(await visible('.hub-home'));
+    assert.equal(await page(q('.pt-qd-analytics')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-links .pt-qd-small')+'.id'));
+    await page(q('.pt-qd-analytics')+'.click()');
+    assert.equal((await current()).analytics,0);
+    await page(q('.pt-qd-analytics')+'.focus()');
+    await key('Enter',13);
+    const {analytics}=await current();
+    assert(analytics>0 && !await widget.claimAnalytics(initial.generation,epoch+1,req.ticket,analytics));
+    assert(await widget.claimAnalytics(initial.generation,epoch,req.ticket,analytics));
+    assert(!await widget.claimAnalytics(initial.generation,epoch,req.ticket,analytics));
+    assert.equal((await current()).manual,0);
+    ok('one Overview entry, separate cycle action and keyboard-only one-use official analytics claim');
     const chosen=()=>page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode');
     assert.equal(await chosen(),'cycle');
     assert.doesNotMatch(await text('.pt-qd-forecast'),/预计/);
@@ -139,6 +156,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.match(await text('.pt-info-note:not([hidden])'),/首末观测/);
     await mode('compare');
     assert.equal(await count('.pt-qc-daily-help,.pt-qd-chart .pt-info[aria-expanded=true]'),0);
+    assert.equal(await count('.pt-qc-day'),0,'whole cycles must not imply a single local date');
     assert.doesNotMatch(await text('.pt-qc-wrap'),/仅本周期/);
     assert.equal(await count('.pt-qc-interval'),3);
     assert.match(await text('.pt-qc-note'),/历史.*部分观测.*推算/);
@@ -223,12 +241,18 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await text('.pt-qd-conflict .pt-qd-small'),'CLI 与会话周期或套餐不同，分开展示');
     assert(!await visible('.pt-qc-wrap'));
     assert(!await visible('.pt-qd-link'));
+    assert.equal(await count('.pt-qc-day'),0,'a conflicting CLI account has no session day links');
     assert(!await send(local));
     assert.equal((await current()).local,false);
     await click('.pt-qd-source-tab:first-child');
     assert.equal(await chosen(),'cycle');
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
+    await mode('daily');
+    assert(await visible('.pt-qc-day'));
+    assert.equal(await page(q('.pt-qd-source-tab:first-child')+'.getAttribute("aria-pressed")'),'true');
+    assert.equal((await current()).manual,0);
+    await mode('cycle');
     ok('rail quota reminder controls, simulated refresh failure and retry, default-account results separate from local reports');
 
     await click('.pt-qd-refresh');
@@ -476,13 +500,15 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       const daily=await current();
       assert(await send({...local,data:{...local.data,series:[{...sample,points:points(series)}]}},daily.ticket,other.epoch));
       await mode('daily');
+      assert(await visible('button.pt-qc-interval[aria-expanded=false] + .pt-qc-day'));
       await click('button.pt-qc-interval');
       const start=Number(await page(q('button.pt-qc-interval')+'.dataset.period'));
-      const date=new Date(start);
-      const day=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
-      await page(q('.pt-qc-day')+'.click()');
+      const day=localDate(start),link='button.pt-qc-interval[aria-expanded=true] + .pt-qc-day';
+      assert.equal(await count('.pt-qc-detail .pt-qc-day,.pt-qc-wrap button button'),0);
+      assert.equal(await page(q(link)+'.dataset.day'),day);
+      await page(q(link)+'.click()');
       assert.equal((await widget.pulse()).overview,null);
-      await click('.pt-qc-day');
+      await click(link);
       const query=(await widget.pulse()).overview;
       assert.deepEqual([query.period,query.from,query.to,query.scope],['custom',day,day,'device']);
       ok('only a trusted daily quota link opens the matching local day in Overview');
@@ -505,7 +531,104 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click('.pt-qd-link');
     const sessionOnly=(await widget.pulse()).overview;
     assert.deepEqual([sessionOnly.period,sessionOnly.scope],['cycle','thread']);
-    ok('with history off the cycle link names and opens only this session without a device scan');
+    await click('.hub-quota');
+    await mode('daily');
+    assert.equal(await count('.pt-qc-day'),1);
+    assert.equal(await count('button.pt-qc-interval'),0);
+    assert.match(await text('.pt-qc-row:has(.pt-qc-day)'),/样本不足/);
+    assert.match(await page(q('.pt-qc-day')+'.getAttribute("aria-label")'),/当前会话/);
+    assert(!await send(local,(await current()).ticket,restricted.epoch));
+    await page(q('.pt-qc-day')+'.focus()');
+    await key(' ',32);
+    const threadDay=(await widget.pulse()).overview;
+    assert.deepEqual([threadDay.period,threadDay.scope,threadDay.from,threadDay.to],['custom','thread',localDate(seen),localDate(seen)]);
+    assert.equal((await current()),null);
+    ok('without history, both cycle and one-sample day actions open only this session');
+
+    // Fix observations on either side of *local* midnight, independent of CI timezone and wall clock.
+    const at=(offset,h,m=0)=>{
+      const d=new Date(seen);
+      d.setDate(d.getDate()+offset);
+      d.setHours(h,m,0,0);
+      return d.toISOString();
+    };
+    const resetsAt=at(2,12),week={...g,windows:[{...w,resetsAt}]};
+    const readings=[[at(-4,12),95],[at(-3,23,58),92],[at(-3,23,59),88],[at(-2,0),70],[at(-2,0,5),65]];
+    const report=values=>({kind:'local',data:{series:[{...sample,resetsAt,
+      points:values.map(([at,remainingPct])=>({at,remainingPct}))}]}});
+    const linkFor=offset=>'.pt-qc-day[data-day="'+localDate(at(offset,12))+'"]';
+    const rowFor=offset=>'.pt-qc-row:has('+linkFor(offset)+')';
+    const color=await page(well+'.style.color');
+    try {
+      for(const language of ['zh-CN','en'])for(const dark of [false,true]){
+        await widget.remove();
+        const en=language==='en',prefs={...settings,accentTheme:dark?'violet':'blue'};
+        await page(well+'.style.color="'+(dark?'#ededed':'#23252b')+'"');
+        widget.config={...saved,settings:prefs,privacy:{...saved.privacy,language,history:true}};
+        assert(await widget.mount());
+        const run=await widget.pulse();
+        assert(await widget.update(id,{...main,windows:[week]},prefs,run.epoch));
+        await click.openHub();
+        await click('.hub-quota');
+        const {ticket}=await current();
+        assert(await send(report(readings),ticket,run.epoch));
+        await mode('daily');
+        assert.equal(await page(q('.panel')+'.classList.contains("dark")'),dark);
+        assert.equal(await page(root+'.host.dataset.accent'),prefs.accentTheme);
+        assert.equal(await count('.pt-qc-day'),4);
+        assert.equal(await count(linkFor(-1)),0);
+        assert.equal(await count('.pt-qc-row:not(:has(.pt-qc-day)) button'),0);
+        assert.equal(await text(rowFor(-4)+' .pt-qc-change'),en?'Too little data':'样本不足');
+        assert.equal(await text(rowFor(-3)+' .pt-qc-change'),en?'Down 4 pp':'减少 4 个百分点');
+        assert.equal(await text(rowFor(-2)+' .pt-qc-change'),en?'Down 5 pp':'减少 5 个百分点');
+        assert.equal(await text(linkFor(-2)),en?'View day':'查看当天');
+        assert.equal(await page(q(linkFor(-2))+'.getAttribute("aria-label")'),
+          (en?'View day in Overview ›':'去概览查看当天 ›')+' · '+localDate(at(-2,0))+' · '+(en?'Device':'本机'));
+        const disclosure=rowFor(-2)+' button.pt-qc-interval';
+        await page(q(disclosure)+'.focus()');
+        await key('Enter',13);
+        assert.equal(await count('.pt-qc-detail:not([hidden]) .pt-qc-slider[max="2"]'),1);
+        await key('Tab',9);
+        assert(await page(root+'.activeElement==='+q(linkFor(-2))));
+        assert(await send(report([[at(-5,18),99],...readings]),ticket,run.epoch));
+        assert(await page(root+'.activeElement==='+q(linkFor(-2))),'an earlier sample must not move focus to a different date');
+        assert.equal(await page(q(disclosure)+'.getAttribute("aria-expanded")'),'true');
+        for(const width of [264,265,266,351,352,520,521]){
+          // Size the real chart container directly, independent of OS scrollbar gutters.
+          const metrics=await page(`(()=>{
+            const root=${root},chart=root.querySelector('.pt-qd-chart'),wrap=chart.querySelector('.pt-qc-wrap');
+            chart.style.width='${width}px';
+            const link=chart.querySelector('${linkFor(-2)}');
+            link.scrollIntoView({block:'center',behavior:'instant'});
+            const detail=chart.querySelector('.pt-qc-detail:not([hidden])');
+            const plot=detail.querySelector('.pt-qc-plot').getBoundingClientRect();
+            const ticks=[...detail.querySelectorAll('.pt-qc-times>span')].filter(n=>n.checkVisibility());
+            const vertical=[...detail.querySelectorAll('.pt-qc-axis')];
+            const x=ticks.map(n=>n.getBoundingClientRect()),y=vertical.map(n=>n.getBoundingClientRect());
+            const r=link.getBoundingClientRect(),cy=r.top+r.height/2;
+            return {width:wrap.clientWidth,overflow:[root.querySelector('.panel'),chart,wrap,...ticks,...vertical,
+                ...wrap.querySelectorAll('.pt-qc-row,.pt-qc-interval,.pt-qc-day')].map(el=>el.scrollWidth-el.clientWidth),
+              hit:[r.left+5,r.left+r.width/2,r.right-5].every(cx=>document.elementFromPoint(cx,cy)===root.host&&root.elementFromPoint(cx,cy)===link),
+              aligned:Math.abs(x[0].left-plot.left)<=1 && Math.abs(x.at(-1).right-plot.right)<=1,
+              clear:x.length>=2 && x.every((t,i)=>t.width>0 && (!i || t.left>x[i-1].right)) &&
+                y.length===3 && y.every((t,i)=>t.right<plot.left && (!i || t.top>y[i-1].bottom)),
+              readable:[link,...ticks,...vertical].every(n=>n.checkVisibility()&&parseFloat(getComputedStyle(n).fontSize)>=12)};
+          })()`);
+          const label=language+' '+prefs.accentTheme+' '+width+'px '+JSON.stringify(metrics);
+          assert.equal(metrics?.width,width,label);
+          assert(metrics.aligned&&metrics.clear&&metrics.hit&&metrics.readable&&metrics.overflow.every(n=>n<=1),label);
+        }
+        assert.equal((await current()).manual,0);
+        assert.equal((await current()).analytics,0);
+        await key('Enter',13);
+        const day=(await widget.pulse()).overview;
+        assert.deepEqual([day.scope,day.period,day.from,day.to],['device','custom',localDate(at(-2,0)),localDate(at(-2,0))]);
+        assert(!await send(report(readings),ticket,run.epoch));
+      }
+    } finally {
+      await page(well+'.style.color='+JSON.stringify(color));
+    }
+    ok('quota local midnight, missing days, bilingual focus and exact axis alignment at 264/265/266px in both themes');
   } finally {
     widget.config=saved;
     await widget.remove();

@@ -1,5 +1,5 @@
 // Only timestamped observations in the selected window enter time-based views.
-function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status,help,openHelp=[]}) {
+function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,onDay,expanded,windowTitle,status,help,openHelp=[]}) {
   const day=86400000,now=Date.now(),end=Date.parse(resetsAt);
   const span=Number.isSafeInteger(minutes)&&minutes>0&&Number.isSafeInteger(minutes*60000)?minutes*60000:0;
   const start=end-span,weekly=minutes===10080;
@@ -91,15 +91,6 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     const info=element(target,'div','pt-qc-info');
     element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
     const read=element(info,'span','pt-qc-read');
-    if(mode==='daily' && prefs.localStats && center?.openDay) {
-      const link=element(info,'button','hub-link pt-qc-day',tr('去概览查看当天 ›'));
-      const date=new Date(first.t);
-      const key=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
-      link.onclick=e=>{
-        if(e.isTrusted && !document.hidden && link.checkVisibility({opacityProperty:true,visibilityProperty:true}))
-          center.openDay(key);
-      };
-    }
     const chart=element(target,'div','pt-qc-plot');
     const art=svg(chart,'svg',{width:'100%',height:'100%','aria-hidden':'true'});
     let min=pace?expected(right):100,max=pace?expected(left):0;
@@ -208,7 +199,9 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
   // or between reset windows, and do not invent 100% or 0% endpoints.
   function interval(label,rows,reset,windowStart,windowEnd) {
     const more=rows.length>=2;
-    const button=element(box,more?'button':'div','pt-qc-interval');
+    const daily=mode==='daily'&&onDay;
+    const row=daily?element(box,'div','pt-qc-row'):box;
+    const button=element(row,more?'button':'div','pt-qc-interval');
     const title=element(button,'span','pt-qc-caption');
     element(title,'strong',null,label);
     element(title,'span',null,rows.length?tr`${fmt(rows.length)} 次观测`:tr('无观测'));
@@ -221,16 +214,30 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     mark.style.left=Math.min(first.v,last.v)+'%';
     mark.style.width=Math.abs(first.v-last.v)+'%';
     const change=element(button,'span','pt-qc-change',more?summary(rows):tr('样本不足'));
+    // A single timestamp identifies the local day, even without a measurable change.
+    if(daily) {
+      const d=new Date(first.t);
+      const key=[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
+      const link=element(row,'button','hub-link pt-qc-day',tr('查看当天'));
+      link.dataset.day=key;
+      link.setAttribute('aria-label',tr('去概览查看当天 ›')+' · '+key+' · '+(policy.history?tr('本机'):tr('当前会话')));
+      link.onclick=e=>{
+        if(e.isTrusted&&!document.hidden&&!link.disabled&&parent.contains(link)&&
+           link.checkVisibility({opacityProperty:true,visibilityProperty:true}))onDay(key);
+      };
+    }
     if(!more) return;
     button.dataset.period=String(windowStart);
     change.classList.add('pt-qc-expand');
-    button.setAttribute('aria-expanded','false');
     const detail=element(box,'div','pt-qc-detail');
-    detail.hidden=true;
-    button.onclick=()=>{
-      detail.hidden=!detail.hidden;
-      button.setAttribute('aria-expanded',String(!detail.hidden));
-      if(!detail.hidden&&!detail.firstChild) plot(detail,rows,windowStart,windowEnd,reset);
+    function expand(open) {
+      detail.hidden=!open;
+      button.setAttribute('aria-expanded',String(open));
+      if(open&&!detail.firstChild) plot(detail,rows,windowStart,windowEnd,reset);
+    }
+    expand(!!expanded?.has(button.dataset.period));
+    button.onclick=e=>{
+      if(e.isTrusted&&!button.disabled&&button.checkVisibility())expand(detail.hidden);
     };
   }
   function breakdown() {

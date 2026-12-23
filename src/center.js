@@ -245,6 +245,107 @@ function createCenter() {
     statsTab.onclick=()=>open(prefs.localStats?'home':'stats');
   }
   const search=settings.querySelector('.pt-search input');
+  let sessionMode='',watchingMotion=false;
+  const sessionRow=element(content,'div','hub-session-row');
+  const sessionTabs=element(sessionRow,'div','hub-tabs hub-session-tabs');
+  const motion=element(content,'section','hub-motion');
+  content.querySelector('.pt-top').after(sessionRow,motion);
+  const compression=content.querySelector('.pt-compression'),logAfter=compression?.nextSibling;
+  const logParent=compression?.parentNode,speedAfter=speedDetails.nextSibling;
+  sessionRow.hidden=motion.hidden=true;
+  const motionAvailable=()=>!!(id && composerHasContent && kind==='composer' &&
+    (prefs.speed || compactUI && prefs.compaction));
+  const available=key=>key==='usage'?prefs.localStats:key==='model'?prefs.modelCache:motionAvailable();
+  const firstMode=()=>prefs.localStats?'usage':prefs.modelCache?'model':motionAvailable()?'motion':'';
+  const sessionView=key=>page==='stats' && view==='stats' && active() && !editing && !panel.hidden &&
+    sessionMode===key && available(key);
+  function sessionAction(node){
+    reconcile();
+    return page==='stats' && active() && kind==='composer' && !!id && !editing && !panel.hidden &&
+      !api.closing() && !hostModal() && !document.hidden && !design.privacy?.request() &&
+      sessionRow.contains(node) && !node.disabled && visible(node) && node.checkVisibility();
+  }
+  function chooseMode(key){
+    if(sessionMode===key || !available(key))return;
+    sessionMode=key;
+    panel.scrollTop=0;
+    draw();
+    notifyRunner();
+  }
+  navigateButtons(sessionTabs,tr('当前会话'));
+  for(const [key,title] of [['usage',tr('用量明细')],['model',tr('模型切换')],['motion',tr('压缩与速度')]]){
+    const item=btn(sessionTabs,'',title,()=>{if(sessionAction(item))chooseMode(key);});
+    item.dataset.opt='session-'+key;
+  }
+  const agentOption=element(sessionRow,'label','hub-agents',tr('包含子智能体'));
+  const include=element(agentOption,'input');
+  include.type='checkbox';
+  include.dataset.opt='session-agents';
+  include.setAttribute('role','switch');
+  include.setAttribute('aria-description',tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。'));
+  const canInclude=()=>sessionView('usage') && policy.history && !!agents && !options.blocked &&
+    !content.querySelector('.pt-preview');
+  agentOption.addEventListener('click',e=>{
+    if(!e.isTrusted || !canInclude() || !sessionAction(include))e.preventDefault();
+  },true);
+  include.onchange=e=>{
+    if(!e.isTrusted || !canInclude() || !sessionAction(include)){include.checked=prefs.includeAgents;return;}
+    prefs.includeAgents=include.checked;
+    if(value)delete value.localStats;
+    localUI?.invalidateScope();
+    changed();
+  };
+  const scope=element(motion,'div','hub-copy',tr('整轮速度和压缩仅统计本会话'));
+  function prepareSession(){
+    if(page==='stats' && !available(sessionMode))sessionMode=firstMode();
+    const watching=!!sessionView('motion');
+    if(watching!==watchingMotion){
+      watchingMotion=watching;
+      if(watching)document.addEventListener('visibilitychange',visibility);
+      else document.removeEventListener('visibilitychange',visibility);
+    }
+    const show=watching && !document.hidden;
+    if(show===motion.hidden){
+      motion.hidden=!show;
+      if(show){
+        motion.append(speedDetails);
+        if(compression){
+          compression.removeAttribute('role');
+          compression.removeAttribute('aria-labelledby');
+          motion.append(compression);
+        }
+      }else{
+        content.insertBefore(speedDetails,speedAfter);
+        if(compression)logParent.insertBefore(compression,logAfter);
+      }
+    }
+    if(show && compression)compression.hidden=!prefs.compaction;
+    scope.hidden=!(prefs.speed && prefs.compaction);
+    sessionRow.hidden=page!=='stats';
+    if(sessionRow.hidden)return;
+    let count=0;
+    for(const button of sessionTabs.children){
+      const key=button.dataset.opt.slice(8);
+      button.hidden=!available(key);
+      if(!button.hidden)count++;
+      button.setAttribute('aria-pressed',String(sessionMode===key));
+    }
+    sessionTabs.hidden=count<2;
+    agentOption.hidden=!policy.history || !agents || !sessionView('usage') || !!content.querySelector('.pt-preview');
+    include.disabled=!canInclude();
+    include.checked=!!prefs.includeAgents;
+  }
+  function motionVisible(){
+    return sessionView('motion') && !document.hidden && !options.blocked && !design.privacy?.request() &&
+      host.isConnected && motion.checkVisibility() && !motion.hidden && panel.dataset.hub==='stats';
+  }
+  function visibility(){
+    if(!alive || page!=='stats' || sessionMode!=='motion')return;
+    contextTicket++;speedChildrenOpen=false;closeTiming();speedKey='';
+    if(value?.childTicket)delete value.children;
+    speedDetails.replaceChildren();
+    draw();notifyRunner();
+  }
   function reset() {
     if (!page) return;
     dropProject();
@@ -254,7 +355,8 @@ function createCenter() {
     homeScroll=tariffScroll=scan=0;
     heatKey=drill=restoreScroll=undefined;
     if(source!=='device' || lastDevice?.data?.projectId) lastDevice=undefined;
-    page=origin='';opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
+    sessionMode='';
+    page=origin='';prepareSession();opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
     report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
     wake?.(true);
     home.replaceChildren();panel.removeAttribute('data-hub');panel.removeAttribute('aria-modal');
@@ -299,15 +401,18 @@ function createCenter() {
   }
   function openModelCache() {
     if (!active() || !id || !prefs.modelCache || !modelUI || !value?.modelCache?.changes?.length) return;
-    compareOrigin=epoch;
-    open('stats');
+    if(page==='stats')chooseMode('model');
+    else {
+      compareOrigin=epoch;
+      open('stats',false,null,'model');
+    }
     const box=modelUI.openCompare();
     if (!box) return;
     const top=box.getBoundingClientRect().top-dock.getBoundingClientRect().bottom;
     panel.scrollBy({top:top/(panel.currentCSSZoom||1)-8,
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
-  function open(next,viaRail=false,button=null) {
+  function open(next,viaRail=false,button=null,mode='') {
     if(!page) {
       compactSource=button?{button,epoch}:null;
       opener=target;previous=view;origin=viaRail?'rail':'popover';period=preferred();
@@ -315,9 +420,9 @@ function createCenter() {
     if(!host.isConnected) {
       host.setAttribute('data-pt-detached','');document.body.append(host);
     }
-    switchTo(next);
+    switchTo(next,false,mode);
   }
-  function switchTo(next,focusTab=false) {
+  function switchTo(next,focusTab=false,mode='') {
     if(!policy.reviewed) next='settings';
     // A pending privacy change can reset the reader and its scope.
     if(next==='requests' && design.privacy?.request()) return;
@@ -332,6 +437,7 @@ function createCenter() {
       wake?.(true);
     }
     page=next;
+    sessionMode=next==='stats'?(mode||firstMode()):'';
     view=next==='stats'||next==='quota'?next:'overview';
     showPanel(true,next==='settings',true);
     if(next==='requests' && page===next) design.requests.open();
@@ -422,12 +528,12 @@ function createCenter() {
     const showRequests=requestsEnabled();
     if (design.requests) pages.get('requests').hidden=!showRequests;
     if (page==='requests' && !showRequests) return switchTo('settings');
-    if (page==='stats' && (!active() || !prefs.localStats && !prefs.modelCache) ||
+    if (page==='stats' && (!active() || !firstMode()) ||
         page==='quota' && (!active()||!prefs.quota)) return switchTo('home');
     const enabled=active() && kind==='composer';
     // The existing model-only view still owns this slot if stats are off.
-    detail.hidden=!enabled || !(prefs.localStats || prefs.modelCache);
-    const name=prefs.localStats?tr('当前会话'):tr('模型对比');
+    detail.hidden=!enabled || !firstMode();
+    const name=prefs.localStats||!prefs.modelCache?tr('当前会话'):tr('模型对比');
     if(names.stats!==name) detail.textContent=names.stats=name;
     detail.title=prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):name;
     pages.get('quota').hidden=!enabled || !prefs.quota;
@@ -1653,7 +1759,7 @@ function createCenter() {
     },
     openDay:date=>openDay(date,true),
     notify:()=>wake?.(true),
-    forget,paused,currency,icon,openModelCache,indexRequest,
+    forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,
     shortcut(next){
       if (page==='home' && next==='home') { close(); return panel.hidden; }
       if (opened()) origin='rail';
@@ -1662,6 +1768,6 @@ function createCenter() {
     },
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,
-    dispose(){sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
+    dispose(){document.removeEventListener('visibilitychange',visibility);sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
 

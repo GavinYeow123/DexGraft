@@ -16,12 +16,16 @@ function exportSchema(tr) {
     const priced=number(x.count)!=null && cost?.count===x.count && number(cost.priced)!=null && cost.priced<=x.count;
     return {已计价响应数:priced?cost.priced:null,'API 估算（USD）':priced && cost.priced?number(cost.usd):null};
   }
-  return {number,flag,label,date,choice,localize,estimate};
+  function tokens(x) {
+    const input=number(x.input),output=number(x.output);
+    return input!=null && output!=null && Number.isSafeInteger(input+output)?input+output:number(x.total);
+  }
+  return {number,flag,label,date,choice,localize,estimate,tokens};
 }
 
 function makeExport(d,format,pricing,tr=text=>text) {
   if (d.agentStatus==='pending') throw Error('EXPORT_PENDING');
-  const {number,flag,label,date,choice,localize,estimate}=exportSchema(tr);
+  const {number,flag,label,date,choice,localize,estimate,tokens}=exportSchema(tr);
   const q=d.query || {};
   const scope=d.agentStatus==='ready'?tr('包含子智能体'):d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
     d.agentStatus==='off'?tr('不含子智能体'):null;
@@ -49,12 +53,11 @@ function makeExport(d,format,pricing,tr=text=>text) {
   });
   function row(kind,x={},cost,ordinal=null) {
     const period=kind==='周期';
-    const input=number(x.input),output=number(x.output);
     return localize({
       类别:tr(kind),周期起日:period?date(x.period):null,已覆盖:period?flag(x.covered):null,
       周期未完整:period?flag(x.partial):null,模型:label(x.model),档位:kind==='模型与档位'?label(x.effort):null,
       ...(split?{子智能体序号:ordinal}:{}),
-      'Token 合计':input!=null && output!=null && Number.isSafeInteger(input+output)?input+output:number(x.total),
+      'Token 合计':tokens(x),
       ...estimate(x,cost),
       响应数:number(x.count),输入:number(x.input),可比响应数:number(x.comparable),可比输入:number(x.base),
       缓存输入:number(x.cached),未缓存输入:number(x.nonCached),'命中率（%）':number(x.hitPct),
@@ -119,20 +122,43 @@ function makeOverviewExport(d,format,tr=text=>text) {
 
 // Do not interpolate arbitrary text (including UI labels, project names,
 // Markdown links or a time zone) into a brief intended for sharing.
-function makeOverviewBrief(d,tr,currency) {
-  const {date,number}=exportSchema(tr);
-  const t=d.total, {report}=d;
+function briefFields(tr,currency,pricing,priced) {
+  const {number}=exportSchema(tr);
   const slug=s=>typeof s==='string' && /^[a-z][a-z\d._-]{0,47}$/i.test(s) &&
     !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f\d]{16}|\d{8}|[a-f\d]{8}-[a-f\d]{4}-/i.test(s)?s:tr('未知');
   const count=n=>Number.isSafeInteger(n)&&n>=0?String(n):'—';
   const pct=n=>number(n)!=null&&n<=100?Number(n.toFixed(1))+'%':'—';
   const cny=currency==='CNY';
-  const factor=cny?number(report.pricing?.fx):1;
+  const factor=cny?number(pricing?.fx):1;
   const price=n=>{
-    if(!report.pricing || !factor || !t.priced || number(n)==null)return '—';
+    if(!pricing || !factor || !priced || number(n)==null || !Number.isFinite(n*factor))return '—';
     const value=n*factor;
     return (cny?'CNY ':'USD ')+(value>0&&value<.0001?'<0.0001':value.toFixed(4));
   };
+  return {slug,count,pct,price};
+}
+
+function makeSessionBrief(d,tr,currency,pricing) {
+  if(d.agentStatus==='pending')throw Error('EXPORT_PENDING');
+  const {date,tokens,estimate}=exportSchema(tr),t=d.total,q=d.query||{};
+  const cost=estimate(t,pricing?.detail),priced=cost.已计价响应数;
+  const {slug,count,pct,price}=briefFields(tr,currency,pricing,priced);
+  const scope=[(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),
+    q.model?tr('模型')+' '+slug(q.model):tr('全部模型'),q.effort?tr('档位')+' '+slug(q.effort):tr('全部档位'),
+    q.project==='current'?tr('当前目录'):q.project==='other'?tr('其他目录'):q.project?tr('未知目录'):tr('全部目录'),
+    d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):d.agentStatus==='ready'?tr('包含子智能体'):tr('不含子智能体')];
+  if(d.excluded || d.unplaced || d.conflicts)scope.push(tr('仅部分数据'));
+  return ['### '+tr('DexGraft 用量简报')+' · '+(date(d.from)||'—')+' — '+(date(d.to)||'—'),'',
+    scope.join(' · '),'','- '+tr('响应次数')+' '+count(t.count)+' · '+tr('累计 Token')+' '+count(tokens(t)),
+    '- '+tr('输入')+' '+count(t.input)+' / '+tr('输出')+' '+count(t.output),
+    '- '+tr('缓存命中率')+' '+pct(t.hitPct)+(t.comparable>0 && t.comparable<t.count?tr(' · 部分'):''),
+    '- '+tr('API 估算')+' '+price(cost['API 估算（USD）'])+(priced>0 && priced<t.count?tr(' · 部分'):''),''].join('\n');
+}
+
+function makeOverviewBrief(d,tr,currency) {
+  const {date,number}=exportSchema(tr);
+  const t=d.total, {report}=d;
+  const {slug,count,pct,price}=briefFields(tr,currency,report.pricing,t.priced);
   const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
     d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
     d.agents===true?tr('包含子智能体'):tr('不含子智能体')];
@@ -189,28 +215,44 @@ function previewButton(parent,cls,title,action) {
   const b=element(parent,'button',cls,title);
   b.type='button';
   b.dataset.focus=b.dataset.opt=cls;
-  b.onclick=e=>{if(e.isTrusted) action(b);};
+  b.onclick=e=>{
+    if(e.isTrusted && !document.hidden && !b.matches(':disabled,[aria-disabled=true]') &&
+        !b.closest('[inert],[aria-busy=true]') && panel.contains(b) &&
+        b.checkVisibility({opacityProperty:true,visibilityProperty:true}))action(b);
+  };
   return b;
 }
 
-function exportMenu(parent,open,brief) {
+function exportMenu(parent,open) {
   const menu=element(parent,'details','pt-export-menu');
   const button=element(menu,'summary',null,tr('导出统计'));
   button.dataset.focus=button.dataset.opt='pt-export-menu';
   const options=element(menu,'div','pt-toolbar');
-  for (const format of ['json','csv']) {
-    previewButton(options,'pt-'+format,tr('预览 ')+format.toUpperCase(),()=>{
-      menu.open=false;
-      open(format);
-    });
-  }
-  if(brief) element(options,'div','pt-small pt-export-scope');
-  if(brief)previewButton(options,'pt-markdown',tr('复制 Markdown 简报'),button=>{
-    if(!button.checkVisibility() || document.hidden || !menu.open)return;
+  const run=(format,direct)=>()=>{
+    if(!menu.open)return;
     menu.open=false;
-    brief(menu);
-  });
+    button.focus({preventScroll:true});
+    open(format,menu,direct);
+  };
+  element(options,'div','pt-small pt-export-scope');
+  for(const direct of [true,false])for(const format of ['json','csv']){
+    const title=(direct?tr('下载 '):tr('预览 '))+format.toUpperCase();
+    previewButton(options,(direct?'pt-save-':'pt-')+format,title,run(format,direct));
+  }
+  element(options,'div','pt-small pt-brief-scope');
+  previewButton(options,'pt-markdown',tr('复制 Markdown 简报'),run('markdown'));
   return menu;
+}
+
+function exportNotice(menu,scope,brief) {
+  for(const [cls,text] of [['pt-export-scope',scope],['pt-brief-scope',brief]]){
+    const note=menu.querySelector('.'+cls);
+    if(note.textContent!==text)note.textContent=text;
+  }
+  for(const b of menu.querySelectorAll('button')){
+    const text=scope+' '+brief;
+    if(b.getAttribute('aria-description')!==text)b.setAttribute('aria-description',text);
+  }
 }
 
 const previewBack=new WeakMap();
@@ -232,14 +274,43 @@ function dismissExport(e) {
 // to the next delivered report, and the mount owns every pending revocation.
 function createExporter() {
   const downloads=new Map();
-  let copyTimer,body;
+  let copyTimer,body,notice,ticket=0;
   function release(url) {
     clearTimeout(downloads.get(url));
     downloads.delete(url);
     URL.revokeObjectURL(url);
   }
+  function save(format,name,text) {
+    const type=format==='csv'?'text/csv':'application/json';
+    let url;
+    try {
+      const link=document.createElement('a');
+      url=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));
+      link.href=url;
+      link.download='DexGraft-'+name+'.'+format;
+      downloads.set(url,setTimeout(()=>release(url),30000));
+      link.click();
+      return true;
+    } catch {
+      if(url)release(url);
+      return false;
+    }
+  }
+  function clearNotice() {
+    notice?.remove();
+    notice=null;
+  }
+  function announce(menu,text) {
+    notice=element(menu.parentNode,'span','hub-copy hub-brief',text);
+    // Keep the popup anchored at the end of its flex line if reopened.
+    menu.before(notice);
+    notice.setAttribute('role','status');
+    copyTimer=setTimeout(clearNotice,1800);
+  }
   function close() {
+    ticket++;
     clearTimeout(copyTimer);
+    clearNotice();
     body?.remove();
     body=null;
   }
@@ -247,19 +318,36 @@ function createExporter() {
     close();
     for(const url of downloads.keys()) release(url);
   }
-  function open(parent,{format,name,canRead,encode,notes,label,restore}) {
+  async function open(parent,{format,name,canRead,encode,notes,label,restore,menu,direct,current,prepare}) {
     close();
-    const start=epoch;
+    const start=epoch,request=ticket;
+    const valid=()=>{
+      reconcile();
+      return start===epoch && request===ticket && alive && !api.closing() && !options.blocked && !design?.privacy?.request() &&
+        !document.hidden && !hostModal() && !panel.hidden && parent.isConnected && canRead();
+    };
+    const ready=()=>valid() && current() && menu.isConnected && menu.checkVisibility();
+    if(!ready())return;
+    const frozen=encode(tr);
+    if(format==='markdown'){
+      const button=menu.querySelector('.pt-markdown');
+      button.setAttribute('aria-busy','true');
+      let copied=false;
+      try {await navigator.clipboard.writeText(frozen);copied=true;} catch {}
+      button.removeAttribute('aria-busy');
+      if(!ready())return;
+      if(copied)return announce(menu,tr('已复制 Markdown 简报'));
+    } else if(direct && save(format,name,frozen.text)){
+      return announce(menu,tr('已请求下载。也可在预览中复制。'));
+    }
     const box=body=element(parent,'div','pt-preview');
+    prepare?.(box);
     const back=()=>{
       close();
       restore();
     };
     previewBack.set(box,back);
-    const allowed=()=>{
-      reconcile();
-      return body===box && box.isConnected && epoch===start && !panel.hidden && canRead();
-    };
+    const allowed=()=>valid() && body===box && box.isConnected && box.checkVisibility();
     const title=element(box,'strong');
     for(const note of notes) element(box,'div','pt-small',note);
     if(format==='markdown'){
@@ -267,7 +355,7 @@ function createExporter() {
       const field=element(box,'textarea');
       field.readOnly=true;
       field.setAttribute('aria-label',tr('DexGraft 用量简报'));
-      field.value=encode();
+      field.value=frozen;
       previewButton(box,'pt-cancel',label,back);
       panel.scrollTop=0;
       field.focus();field.select();
@@ -287,35 +375,32 @@ function createExporter() {
     const cancel=previewButton(row,'pt-cancel',label,back);
     const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
       if (!allowed()) return;
-      const snapshot=data;
+      const snapshot=data,version=revision;
+      b.setAttribute('aria-busy','true');
       field.focus();field.select();
       let result;
       try { await navigator.clipboard.writeText(snapshot.text);result=tr('已复制'); }
       catch { result=tr('请按 Ctrl+C 复制'); }
-      if(body!==box || snapshot!==data || !b.isConnected) return;
+      b.removeAttribute('aria-busy');
+      if(!allowed() || version!==revision || snapshot!==data || !b.isConnected) return;
       clearTimeout(copyTimer);
       b.textContent=result;
       copyTimer=setTimeout(()=>{ if (b.isConnected) b.textContent=tr('复制内容'); },1500);
     });
     previewButton(row,'pt-confirm',tr('确认导出 ')+format.toUpperCase(),()=>{
       if (!allowed()) return;
-      const link=document.createElement('a');
-      const type=format==='csv'?'text/csv':'application/json';
-      const url=URL.createObjectURL(new Blob([data.text],{type:type+';charset=utf-8'}));
-      link.href=url;
-      link.download='DexGraft-'+name+'.'+format;
-      downloads.set(url,setTimeout(()=>release(url),30000));
-      link.click();
+      const sent=save(format,name,data.text);
       field.focus();field.select();
-      status.textContent=tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。');
+      status.textContent=sent?tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。'):tr('下载失败，请按 Ctrl+C 复制。');
     });
     const status=element(box,'p','pt-download');
     status.setAttribute('role','status');
-    let data,original;
+    let data,original,revision=0;
     function show(lang) {
+      revision++;
       original=lang===uiLocale;
       const translate=original?tr:translator(lang);
-      data=encode(translate);
+      data=original?frozen:encode(translate);
       title.textContent=tr`${format.toUpperCase()} 导出预览 · ${fmt(data.rows)} 行（含合计）`;
       count.textContent=translate('中文字段 · ')+data.fields.length;
       count.title=data.fields.join(tr('、'));
@@ -326,19 +411,17 @@ function createExporter() {
     }
     show(uiLocale);
     panel.scrollTop=0;
-    cancel.focus({preventScroll:true});
+    if(direct){
+      status.textContent=tr('下载失败，请按 Ctrl+C 复制。');
+      field.focus();field.select();
+    } else cancel.focus({preventScroll:true});
   }
   return {open,opened:()=>!!body,close,dispose};
 }
 
 function createOverviewExport(home) {
   const exporter=createExporter();
-  let current,notice,noticeTimer;
-  function clearNotice(){
-    clearTimeout(noticeTimer);
-    notice?.remove();
-    notice=null;
-  }
+  let current;
   function outside(e) {
     const menu=panel.querySelector('.pt-export-menu[open]');
     if (menu && !menu.contains(e.target)) menu.open=false;
@@ -349,7 +432,7 @@ function createOverviewExport(home) {
     return d.source==='device' && (d.projectGroups?.length || selectedProject(d,tr))?
       tr('JSON 和 CSV 仅含本期。项目使用匿名编号。'):tr('JSON 和 CSV 仅含本期。');
   }
-  async function open(format,menu) {
+  function open(format,menu,direct) {
     reconcile();
     if (!current || exporter.opened() || document.hidden || panel.hidden || !home.checkVisibility()) return;
     // Capture the latest reporting boundaries once. Subsequent deliveries
@@ -359,28 +442,8 @@ function createOverviewExport(home) {
     const canRead=()=>active() && prefs.localStats && !home.hidden && panel.dataset.hub==='home' &&
       (policy.history || d.source==='thread' && !d.agents) && d.agents===!!(policy.history && prefs.includeAgents);
     if (!canRead()) return;
+    const request=current;
     const restore=()=>(home.querySelector('.pt-export-menu > summary')||panel).focus();
-    if(format==='markdown'){
-      const request=current;
-      const allowed=()=>request===current && current.epoch===epoch && menu.isConnected &&
-        !document.hidden && home.checkVisibility() && !exporter.opened() && canRead();
-      if(!allowed())return;
-      const text=makeOverviewBrief(d,tr,prefs.currency);
-      clearNotice();
-      try {
-        await navigator.clipboard.writeText(text);
-        if(!allowed())return;
-        notice=element(menu.parentNode,'span','hub-copy hub-brief',tr('已复制 Markdown 简报'));
-        // Keep the end-aligned popup anchored at the end of its flex line,
-        // including when it is reopened while the copy receipt is still visible.
-        menu.before(notice);
-        notice.setAttribute('role','status');
-        noticeTimer=setTimeout(clearNotice,1800);
-      }catch{
-        if(allowed())exporter.open(panel,{format,canRead,encode:()=>text,notes:[],label:tr('返回总览'),restore});
-      }
-      return;
-    }
     const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
     const notes=[[scope,d.first+' — '+d.last,d.zone,...(selectedProject(d,tr)?[selectedProject(d,tr)]:[]),
       d.model||tr('全部模型'),d.effort||tr('全部档位'),
@@ -390,8 +453,8 @@ function createOverviewExport(home) {
     if (skipped) notes.push(tr`已跳过 ${fmt(skipped)} 项`);
     if (d.report.limited) notes.push(tr('仅部分数据'));
     if (d.report.stale) notes.push(tr('刷新失败，显示上次结果'));
-    exporter.open(panel,{format,name:'overview-'+d.first+'-'+d.last,canRead,
-      encode:t=>makeOverviewExport(d,format,t),notes,label:tr('返回总览'),
+    exporter.open(panel,{format,menu,direct,name:'overview-'+d.first+'-'+d.last,canRead,current:()=>request===current,
+      encode:t=>format==='markdown'?makeOverviewBrief(d,t,prefs.currency):makeOverviewExport(d,format,t),notes,label:tr('返回总览'),
       restore});
   }
   function menu(filters,d) {
@@ -402,23 +465,20 @@ function createOverviewExport(home) {
       return;
     }
     current={data:d,epoch,agents:!!(policy.history && prefs.includeAgents)};
-    const menu=prior||exportMenu(filters,open,menu=>open('markdown',menu));
-    const note=menu.querySelector('.pt-export-scope'),text=fileScope(d);
-    if (note.textContent!==text) note.textContent=text;
+    const menu=prior||exportMenu(filters,open);
+    exportNotice(menu,fileScope(d),tr('仅含统计，不含对话正文')+' · '+tr('Markdown 简报可含上期变化。'));
     if (!prior) {
       filters.insertBefore(menu,filters.querySelector('.hub-custom,.hub-time,.hub-upgrade'));
     }
   }
   function close() {
     current=null;
-    clearNotice();
     exporter.close();
   }
   return {menu,close,dispose(){
     panel.removeEventListener('pointerdown',outside,true);
     panel.removeEventListener('focusin',outside,true);
     current=null;
-    clearNotice();
     exporter.dispose();
   }};
 }

@@ -303,3 +303,38 @@ test('device project exports are ordinal only and bilingual Markdown is a separa
   snapshot.groups[3].name='folder/private';
   assert.doesNotMatch(brief(snapshot,'en','USD'),/private|https|\+25%/);
 });
+
+test('session Markdown uses the filtered aggregate, independently validated labels, genuine zeros and bilingual coverage',async()=>{
+  const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
+  const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
+  const brief=new Script(sources.join('\n')+
+    '\n;(d,l,c,p)=>makeSessionBrief(d,translator(l),c,p)').runInNewContext({});
+  const privateFields={body:'PRIVATE',agent:'PRIVATE',thread_id:'PRIVATE',cwd:'C:/PRIVATE'};
+  const d={...data,...privateFields,agentStatus:'partial',branch:true,agents:[privateFields],
+    query:{...privateFields,model:'gpt-alpha',effort:'high',project:'current'},
+    total:{...total,...privateFields,comparable:1,rate:89},zone:'PRIVATE',deltas:{count:1234}};
+  const before=JSON.stringify(d),pricing={...privateFields,fx:7,detail:{count:2,priced:1,usd:.125}};
+  for(const lang of ['zh-CN','en']){
+    const en=lang==='en',text=brief(d,lang,en?'USD':'CNY',pricing);
+    assert.match(text,/^### DexGraft .*2026-12-01 — 2026-12-12/);
+    assert.match(text,en?/Current child session.*Inherited.*gpt-alpha.*high.*Current folder.*incomplete/:
+      /当前子会话.*排除分支继承.*gpt-alpha.*high.*当前目录.*记录不完整/);
+    assert.match(text,en?/Responses 2.*Total tokens 11200/:/响应次数 2.*累计 Token 11200/);
+    assert.match(text,en?/Cache hit rate 18% · Partial/:/缓存命中率 18% · 部分/);
+    assert.match(text,en?/API estimate USD 0\.1250 · Partial/:/API 估算 CNY 0\.8750 · 部分/);
+    assert.doesNotMatch(text,/PRIVATE|thread_id|cwd|1234|89%|新模型/);
+    if(en)assert.doesNotMatch(text,/[\u3400-\u9fff]/);
+    for(const model of ['[PRIVATE](https://x)','C:/PRIVATE','user-PRIVATE','sk-PRIVATE','org-PRIVATE','gpt-12345678']){
+      const bad={...d,query:{model,effort:model,project:model},from:model,to:model};
+      assert.doesNotMatch(brief(bad,lang,'USD',pricing),/PRIVATE|https:|12345678/);
+    }
+  }
+  assert.equal(JSON.stringify(d),before);
+  const free={detail:{count:2,priced:2,usd:0}};
+  assert.match(brief(d,'en','USD',free),/USD 0\.0000/);
+  assert.match(brief(d,'en','CNY',free),/API estimate —/);
+  assert.match(brief(d,'en','USD',{detail:{count:1,priced:1,usd:.5}}),/API estimate —/);
+  const empty={...d,agentStatus:'off',total:{count:0,input:null,output:null,rate:89}};
+  assert.match(brief(empty,'en','USD',pricing),/Responses 0.*Total tokens —[\s\S]*Cache hit rate —[\s\S]*API estimate —/);
+  assert.throws(()=>brief({...d,agentStatus:'pending'},'en','USD',pricing),/EXPORT_PENDING/);
+});

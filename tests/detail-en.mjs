@@ -95,6 +95,8 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
 
     const e=modelExample(A),model=new Ledger(A,{localStats:true,modelCache:true});
     for(const row of (e.first+e.second+e.third+e.fourth).trim().split('\n'))model.ingest(row);
+    await click('[data-opt=session-model]');
+    assert.equal((await w.pulse()).statsQuery,null);
     await paint(model);
     for(const section of ['compare','settings','metrics']){
       const selector='.mc-section[data-panel='+section+']';

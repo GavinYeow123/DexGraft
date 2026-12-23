@@ -561,7 +561,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if (!indexScope || p.privacy || p.action || p.overviewHidden || p.id!==selected ||
         current!==binding || !p.agentIndexTicket) agentCheck.clear();
     const summary=p.speedChildren===true;
-    const ticket=allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
+    // A Hub speed view is separate from both the compact popover and
+    // session usage. It cannot ask for a tree, raw windows or a device scan.
+    const hubSpeed=p.hubSpeed===true;
+    const speedGrant=!hubSpeed || (settings.speed && settings.enabled && p.active &&
+      !widget.config?.blocked && p.panelOpen && p.composerMounted && p.kind==='composer' &&
+      p.generation===widget.generation && uuid.test(p.id) && !p.overview && !p.statsQuery &&
+      !p.requests && !p.agentWindows && !p.action && !p.privacy && !p.overviewHidden);
+    const ticket=speedGrant && (!hubSpeed || summary) && allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
       (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
     const liveTicket=allowChildren && settings.agentLive && !widget.config?.blocked && p.mounted &&
       p.composerMounted && p.kind==='composer' && !p.overviewHidden && !p.action && !p.privacy &&
@@ -778,7 +785,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // The page can signal visibility, never which files to read. A background
       // pass is scoped to this opening and this ledger, including log rotation.
       if (children && children.ledger!==tail?.ledger) clearChildren();
-      const timingCheck=historyCheck.step(p,settings.speed && snapshot?tail.ledger:null);
+      const timingCheck=historyCheck.step(p,speedGrant && settings.speed && snapshot?tail.ledger:null);
       if(timingCheck)snapshot.timingCheck=timingCheck;
       // A history result can land while awaiting a grant check after refresh().
       if(timingCheck==='verified')snapshot.timing=tail.ledger.timing.view(tail.ledger.speeds.active?.id);

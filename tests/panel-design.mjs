@@ -567,7 +567,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await isFocused('.pt-qc-slider'));
           assert.match(await page(q('.pt-qc-read')+'.textContent'),/95%/);
           await check(null,'.pt-qd-analytics');
-          assert(await visible('.pt-qd-local'));
+          assert.equal(await page(q('.pt-qd-local')),null);
+          assert(await visible('.hub-home'));
           await page(q('.pt-qd-analytics')+'.click()');
           assert.equal((await widget.pulse()).quotaRequest.analytics,0);
           await click('.pt-qd-analytics');
@@ -601,7 +602,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             assert.match(await page(q('.limits')+'.innerText'),/周额度[\s\S]*62%/);
             await snap('quota-cards');
           } else {
-            await click('.pt-qd-local');
+            await click('.hub-home');
             assert(await visible('.hub-overview'));
             await click('.hub-dismiss');
           }
