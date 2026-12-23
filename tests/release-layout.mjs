@@ -330,6 +330,37 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(retryOpen.action,'check');
   assert(await send({status:'current'},retryOpen.ticket));
   ok('release controls, rail badge, offline, safe notes, progress, restart, confirmations and deferrals');
+  const supported={status:'current',policySupported:true};
+  for(let bits=0;bits<8;bits++){
+    assert(await send({...supported,autoCheck:!!(bits&4),autoDownload:!!(bits&2),autoInstall:!!(bits&1)}));
+    const policy=bits<4?'manual':bits<6?'check':bits<7?'download':'install';
+    assert(await page(root('.pt-release-policy-'+policy)+'.matches("[aria-pressed=true]")'));
+    assert.equal(await page(root('.pt-release-resume')+'.checkVisibility()'),bits===2||bits===3);
+    assert(!await page(root('.pt-release-autoDownload')+'.checkVisibility()'));
+    assert.equal(await request(),null);
+  }
+  assert(await send({...supported,autoCheck:false,autoDownload:true,autoInstall:true}));
+  await page(root('.pt-release-policy-install')+'.click()');
+  assert.equal(await request(),null);
+  await click('.pt-release-resume');
+  const resume=await request();
+  assert.deepEqual([resume.action,resume.value],['policy','resume']);
+  assert(await send({...supported,autoDownload:true,autoInstall:false},resume.ticket));
+  assert(await page(root('.pt-release-receipt')+'.checkVisibility()'));
+  await click('.pt-release-policy-manual');
+  const stop=await request();
+  assert.deepEqual([stop.action,stop.value],['policy','manual']);
+  assert(await send({...supported,status:'error',error:'UPDATE_CHANGED',autoDownload:true},stop.ticket));
+  assert(!await page(root('.pt-release-receipt')+'.checkVisibility()'));
+  assert(await send({...supported,autoCheck:false,pending:'1.0.0',cancellable:true}));
+  assert.match(await label(),/不会取消已安排/);
+  await click('.pt-release-diagnostics');
+  assert(await page(root('.pt-diagnostics .pt-release-adapterCurrent')+'.checkVisibility()'));
+  await click('[data-module=updates]');
+  const backPolicy=await request();
+  assert.equal(backPolicy.action,'status');
+  assert(await send({status:'current'},backPolicy.ticket));
+  ok('four policy levels preserve old values on reads, require one trusted action and keep scheduling explicit');
   // Real renderer <-> controller with a synthetic local service. No file, host
   // or network access. Version choices must originate at the service boundary.
   const calls=[];
@@ -428,7 +459,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert((await widget.pulse()).settings.agentLive);
   ok('independent status toggle preserves subagent access and warns about older preference readers');
   await click('[data-module=display]');
-  await page(root('[name=accentTheme]')+'.focus()');
+  await page(root('[name=accentTheme] + [role=radiogroup] [aria-checked=true]')+'.focus()');
   for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'End',code:'End',windowsVirtualKeyCode:35});
   assert.equal((await widget.pulse()).settings.accentTheme,'violet');

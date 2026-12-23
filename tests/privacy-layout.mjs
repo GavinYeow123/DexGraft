@@ -780,6 +780,19 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.equal(await w.chatLimitsActive(w.generation,4),false);
         assert.equal(await w.chatLimitsReport(w.generation,4,{context:null,agents:5}),false);
         assert.equal(obj.settings.scope,detail.settings.scope);
+        await w.evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async s=>{
+          if(globalThis.prefSample)throw Error('denied');globalThis.prefSample=s;
+        }}}),true`);
+        try {
+          await page(q('.pt-copy-settings')+'.click()');
+          assert(await w.evaluate('!globalThis.prefSample'));
+          await click('.pt-copy-settings');
+          assert.deepEqual(JSON.parse(await w.evaluate('prefSample')),obj);
+          await click('.pt-copy-settings');
+          assert.match(await page(q('.transfer')+'.innerText'),/Ctrl\+C/);
+          assert.equal(await page(q('.transfer textarea')+'.selectionStart'),0);
+          assert(await page(q('.transfer textarea')+'.selectionEnd==='+q('.transfer textarea')+'.value.length'));
+        } finally {await w.evaluate('delete navigator.clipboard,delete globalThis.prefSample');}
         await click('.import');
         assert.match(await page(q('.transfer')+'.innerText'),/Confirm import/);
       }
@@ -845,6 +858,16 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:8,context:272000,agents:6,compactLimit:340000});
     assert(await w.chatLimitsReport(w.generation,8,{context:272000,agents:6,supportsCompactLimit:true,
       compactLimit:340000,resolvedCompactLimit:340000}));
+    assert(await visible('.dg-threshold') && await visible('.dg-adjust'));
+    assert.equal(await page(q('.dg-limit-scenes button:nth-child(2)')+'.ariaPressed'),'true');
+    await page(q('.dg-adjust')+'.click()');
+    assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'340000');
+    await click('.dg-adjust');
+    assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'230000');
+    assert.equal((await w.pulse()).limits,null);
+    assert(!await visible('.dg-threshold'));
+    await click('.dg-limit-discard');
+    assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'340000');
     await click('.dg-limit-compactLimit ~ .dg-limit-presets button:last-child');
     await click('.dg-limit-save');
     assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:9,context:272000,agents:6,compactLimit:null});
@@ -869,12 +892,29 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         } finally {box.dataset.hub=hub;}
       })()`);
       assert.equal(rows.length,8);
-      assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
-      assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
-      assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
+      if(centered){
+        assert.equal(new Set(rows.map(r=>r[0])).size,8,JSON.stringify(rows));
+        assert.equal(new Set(rows.map(r=>r[1])).size,1,JSON.stringify(rows));
+        for(const [key,code,index] of [['End',35,7],['Home',36,0]]){
+          await change('.categories button',key,code);
+          assert(await page(`(()=>{
+            const group=${q('.categories')},b=group.children[${index}],rect=b.getBoundingClientRect(),r=group.getBoundingClientRect();
+            return b.matches(':focus') && rect.left>=r.left-1 && rect.right<=r.right+1;
+          })()`));
+        }
+      }else{
+        assert(rows.every((r,i)=>r[0]===rows[i%3][0]),JSON.stringify(rows));
+        assert.equal(new Set(rows.map(r=>r[0])).size,3,JSON.stringify(rows));
+        assert.equal(new Set(rows.map(r=>r[1])).size,3,JSON.stringify(rows));
+      }
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('eight narrow English settings categories fit three columns in the hub and pane');
+    ok('eight categories scroll by keyboard in the narrow Hub and retain three columns in the embedded pane');
+    assert.equal(await page(q('.dg-p-clear')+'.closest("label")'),null);
+    await click('[data-module=display]');
+    await click('.dg-language-link');
+    assert(await page(q('.dg-language')+'.matches(":focus")'));
+    assert.equal((await w.pulse()).privacy,null);
     await shot('en-narrow');
     await change('.dg-language','Home',36);
     await checkBar('.dg-p-actions');

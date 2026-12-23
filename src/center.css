@@ -318,9 +318,21 @@
 .panel .pt-release-receipt {font-size:13px;color:var(--ok)}
 .panel .dg-draft {font-size:13px;padding:8px 14px;text-align:center;color:var(--alert);background:var(--alert-bg);overflow-wrap:anywhere}
 .panel[data-hub] .dg-draft {max-width:var(--max);margin:0 auto 8px;border-radius:8px}
-.panel[data-hub] .pt-preferences {display:block}
-.panel[data-hub] .pt-preferences .pt-rail {display:flex;position:static;align-items:center;justify-content:space-between;gap:10px;background:none;border:0;padding:6px 0 16px;flex-wrap:wrap}
-.panel[data-hub] .pt-search {order:2;width:202px;min-height:33px;border-radius:22px;background:var(--soft);padding:5px 12px;border-color:var(--line)}
+.panel[data-hub] .pt-preferences {display:grid;grid-template-columns:168px minmax(0,1fr);gap:18px;align-items:start}
+.panel[data-hub] .pt-preferences .pt-rail {display:grid;position:static;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;padding:0;background:none;border:0}
+.panel[data-hub] .pt-search {width:100%;min-height:33px;border-radius:12px;background:var(--soft);padding:5px 8px;border-color:var(--line)}
+.panel[data-hub] .pt-rail .categories {display:flex;flex-flow:column nowrap;align-items:stretch;gap:4px;min-width:0}
+.panel[data-hub] .pt-rail .categories button {justify-content:flex-start;text-align:left;white-space:normal;min-height:32px;overflow-wrap:anywhere}
+.panel[data-hub] .pt-options {min-width:0}
+.panel .option:has(> :disabled) {background:var(--surface)}
+.pt-permission-group {display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--sub);font-size:13px;margin:6px 0}
+.panel .pt-permission-group button {color:var(--blue);background:var(--wash);font-size:13px}
+@container(max-width:640px) {
+ .panel[data-hub] .pt-preferences {display:block}
+ .panel[data-hub] .pt-preferences .pt-rail {margin-bottom:12px}
+ .panel[data-hub] .pt-rail .categories {flex-direction:row;overflow-x:auto;scrollbar-width:thin;padding:4px;scroll-padding-inline:5px;max-width:100%}
+ .panel[data-hub] .pt-rail .categories button {flex:none;white-space:nowrap;min-height:30px;padding-inline:9px}
+}
 .panel[data-hub] .pt-search input {min-width:0}
 .panel[data-hub] .pt-options {display:flex;flex-direction:column}
 .panel[data-hub] .option {font-size:var(--pt-type,14px);min-height:0;padding:var(--pt-sp,8px) 13px;font-weight:450;background:var(--bg);gap:10px}
@@ -337,8 +349,7 @@
  .panel[data-hub] :is(.hub-tabs,.categories) button {padding:4px 7px;font-size:12px}
  .hub-time {width:100%}
  .panel[data-hub] .pt-search {width:100%;order:-1}
- .panel[data-hub] .categories {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;align-items:stretch}
- .panel[data-hub] .categories button {white-space:normal;overflow-wrap:anywhere;gap:2px;padding-inline:3px}
+ .panel[data-hub] .categories button {gap:3px;padding-inline:6px}
 }
 @container (max-width:560px) {
  .panel[data-hub] .hub-inner,.panel[data-hub] > :is(.hub-overview,.prefs,.content,.dg-request-panel) {padding-inline:10px}

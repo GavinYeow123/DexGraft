@@ -11,6 +11,15 @@
 .pt-release-status[data-state=new] {color:var(--blue);background:var(--wash)}
 .pt-release-status[data-state=error] {color:var(--error);background:var(--error-bg)}
 .pt-release-status[data-state=ok] {color:var(--ok);background:var(--ok-bg)}
+.pt-policy {display:grid;gap:8px;padding:12px;min-width:0}
+.pt-policy .hub-tabs {display:flex;flex-wrap:wrap}
+.panel .pt-policy .hub-tabs button {flex:auto;white-space:normal;overflow-wrap:anywhere}
+.pt-policy .hint {white-space:pre-line;line-height:1.65}
+.panel :is(.pt-release-diagnostics,.pt-release-resume) {color:var(--blue);background:var(--wash);justify-self:start}
+@media(prefers-reduced-motion:no-preference){
+ .pt-release-receipt:not([hidden]) {animation:pt-saved 2.5s ease-in forwards}
+ @keyframes pt-saved {0%,85%{opacity:1}100%{opacity:0}}
+}
 .pt-release-versions {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:11px}
 .pt-release-versions>div {padding:12px 14px}
 .pt-release-versions>div+div {border-left:1px solid var(--line)}

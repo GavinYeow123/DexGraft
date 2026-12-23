@@ -165,7 +165,13 @@ function reset(s) {
   Object.assign(s,extra(),{ignored:'',later:'',until:0,checked:0,failed:0,latest:'',notes:''});
 }
 function adjust(s,action,value,now) {
-  if(action==='autoUpdate'||switches.includes(action)) {
+  if(action==='policy') {
+    requireUpdate(['manual','check','download','install','resume'].includes(value),'ACTION');
+    if(value==='resume')requireUpdate(!s.autoCheck&&s.autoDownload,'CHANGED');
+    s.autoCheck=value!=='manual';
+    s.autoDownload=value==='download'||value==='install'||value==='resume';
+    s.autoInstall=value==='install';
+  } else if(action==='autoUpdate'||switches.includes(action)) {
     requireUpdate(typeof value==='boolean','ACTION');
     // One atomic preference change, still readable by older adapters.
     if(action==='autoUpdate') {
@@ -188,7 +194,7 @@ function adjust(s,action,value,now) {
 
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
-export async function updateAction({home,installed,running,action='status',value,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false,autoOnCheck=false}) {
+export async function updateAction({home,installed,running,action='status',value,expected:policyBasis,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false,autoOnCheck=false}) {
   let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
@@ -229,13 +235,17 @@ export async function updateAction({home,installed,running,action='status',value
     if(!['auto','check','download'].includes(action)) {
       // A new opt-in should act on the update already shown. Invalidate this
       // check once, retaining the target, ignore/snooze and failure backoff.
-      const prior=view();
-      adjust(state,action,value,now);
-      if(prior.notify&&!avoidDownload&&state.autoCheck&&state.autoDownload) {
+      const prior=view(),next={...state};
+      if(action==='policy'&&policyBasis!==undefined)
+        requireUpdate(['installed','channel',...switches].every(k=>policyBasis?.[k]===prior[k]),'CHANGED');
+      adjust(next,action,value,now);
+      if(action==='policy'&&switches.every(k=>prior[k]===next[k]))return prior;
+      if(prior.notify&&!avoidDownload&&next.autoCheck&&next.autoDownload) {
         const startDownload=(!prior.autoCheck||!prior.autoDownload)&&prior.latest!==skipDownloaded;
-        if(startDownload||state.autoInstall&&!prior.autoUpdate)state.checked=0;
+        if(startDownload||next.autoInstall&&!prior.autoUpdate)next.checked=0;
       }
-      await save(file,state,lease);
+      await save(file,next,lease);
+      state=next;
       return view();
     }
     if(!enabled) return view();

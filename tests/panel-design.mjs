@@ -713,12 +713,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           ]);
           const accent='[name=accentTheme]';
           assert.equal(await page(q(accent)+'.value'),'blue');
-          await page(q(accent)+'.focus()');
+          const chosen=accent+' + [role=radiogroup] [role=radio][aria-checked=true]';
+          await page(q(chosen)+'.focus()');
           for(const [stroke,code,tone] of [['End',35,'violet'],['Home',36,'blue']]) {
             await key(stroke,code);
             assert.equal((await widget.pulse()).settings.accentTheme,tone);
             assert.equal(await page(root+'.host.dataset.accent'),tone);
-            await check(selector,accent);
+            assert.equal(await page(q(accent)+'.value'),tone);
+            assert(await isFocused(chosen));
+            await check(selector,chosen);
           }
           assert.deepEqual(await page(`['.hub-tabs','.categories','.categories button','[name=ringSize]'].map(s=>
             getComputedStyle(${root}.querySelector(s)).borderRadius)`),['12px','12px','8px','8px']);
@@ -1625,9 +1628,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible('[data-module='+(history?'common':'privacy')+'][aria-pressed=true]'));
       if (!history) {
         await click('[data-module=common]');
-        assert.deepEqual(await page('[...'+root+'.querySelectorAll(".option .pt-agent-permission")].map(b=>b.closest(".option").querySelector("[name]").name).sort()'),
+        assert.deepEqual(await page('[...'+root+'.querySelectorAll(".option [aria-description]")].filter(b=>b.disabled&&b.ariaDescription.includes("跨会话读取权限")).map(b=>b.name).sort()'),
           ['agentLive','includeAgents','quotaHistory','sidebar']);
-        await click('.option:has([name=agentLive]) .pt-agent-permission');
+        assert.equal(await page(root+'.querySelectorAll(".pt-permission-group .pt-agent-permission").length'),1);
+        await click('.pt-permission-group .pt-agent-permission');
         assert(await visible('.dg-privacy'));
       }
       assert.equal((await widget.pulse()).privacy,null);

@@ -348,16 +348,19 @@ function discardImport() {
 	preview.textContent='';
 }
 jsonBox.oninput=discardImport;
-exportButton.onclick=e=>{
-	if (!e.isTrusted || !modern) return;
-	discardImport();
+function sharePreferences(){
 	const data={version:1,settings:exportPrefs()};
 	for (const k of retired) delete data.settings[k];
 	if (canAnalyze) {
 		data.modelCacheOptions={modelCache:data.settings.modelCache};
 		delete data.settings.modelCache;
 	}
-	jsonBox.value=JSON.stringify(data,null,2);
+	return JSON.stringify(data,null,2);
+}
+exportButton.onclick=e=>{
+	if (!e.isTrusted || !modern || options.blocked || document.hidden || !exportButton.checkVisibility()) return;
+	discardImport();
+	jsonBox.value=sharePreferences();
 	jsonBox.select();
 	preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
 };
@@ -665,8 +668,49 @@ function focusOutside(e) {
 }
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'])
 	panel.addEventListener(type,e=>e.stopPropagation());
+const segmentSync=new Map();
+function segmentOption(control,name,title,choices) {
+	const values=Object.keys(choices);
+	const group=element(control.parentElement,'div','dg-segments');
+	group.setAttribute('role','radiogroup');
+	group.setAttribute('aria-label',title);
+	control.hidden=true;
+	const buttons=Array.from(control.options,option=>element(group,'button',null,option.textContent));
+	const n=buttons.length;
+	buttons.forEach((button,i)=>{
+		button.setAttribute('role','radio');
+		button.onclick=button.onkeydown=e=>{
+			if (!e.isTrusted || !alive || !editing || document.hidden || options.blocked || control.disabled ||
+				button.disabled || !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+			let at=i;
+			if (e.type==='keydown') {
+				if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+				at={ArrowLeft:(i+n-1)%n,ArrowUp:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[e.key];
+				if (!Number.isInteger(at)) return;
+				e.preventDefault();
+				e.stopPropagation();
+			}
+			buttons[at].focus();
+			if (prefs[name]===values[at]) return;
+			prefs[name]=values[at];
+			changed();
+		};
+	});
+	segmentSync.set(control,()=>{
+		const help=control.getAttribute('aria-describedby');
+		if (help) group.setAttribute('aria-describedby',help);
+		buttons.forEach((button,i)=>{
+			const checked=i===control.selectedIndex;
+			button.disabled=control.disabled;
+			button.tabIndex=checked?0:-1;
+			button.setAttribute('aria-checked',String(checked));
+		});
+	});
+}
 function option(name,title,choices,ux=false) {
-	const row=element(settings,'label','option');
+	const segmented=['accentTheme','indicatorTone','density','currency'].includes(name) &&
+		typeof createPanelUI==='function' && typeof createContextUI==='function' && options.css?.includes('.dg-segments');
+	const row=element(settings,segmented?'div':'label','option');
 	settings.insertBefore(row,safety);
 	element(row,'span',null,title);
 	const control=element(row,choices?'select':'input');
@@ -679,6 +723,7 @@ function option(name,title,choices,ux=false) {
 	if (ux) control.dataset.ux=name;
 	else control.name=name;
 	controls.set(name,control);
+	if (segmented) segmentOption(control,name,title,choices);
 	control.onchange=e=>{
 		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
@@ -816,6 +861,7 @@ function syncControls() {
 			(['budgetAmount','budgetPeriod'].includes(name) && !prefs.budgetEnabled) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
+		segmentSync.get(control)?.();
 		control.parentElement.hidden=modern && (!fields.includes(name) ||
 			category==='alerts' && !control.dataset.ux && !(name.startsWith('compact')?compact:prefs.quota));
 	}

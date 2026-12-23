@@ -28,8 +28,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert(!next.action && !next.privacy && !next.release && !next.requests && !next.quotaRequest?.manual);
     return next;
   };
+  const segment=name=>'[name='+name+'] + [role=radiogroup]';
+  const selected=name=>segment(name)+' [role=radio][aria-checked=true][tabindex="0"]';
   const choose=async (name,toLast=true)=>{
-    await page(q('select[name="'+name+'"]')+'.focus()');
+    const target=['indicatorTone','density','currency'].includes(name)?selected(name):'select[name='+name+']';
+    await page(q(target)+'.focus()');
     await key(toLast?'End':'Home',toLast?35:36);
   };
   const setId=id=>page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(id));
@@ -334,12 +337,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(displayBefore.settings.priceUpdates,true);
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'美元'});
-  assert(await visible('[name=currency]') && !await visible('[name=priceUpdates]'));
+  assert(await visible(selected('currency')) && !await visible('[name=priceUpdates]'));
+  assert.equal(await page(q(segment('currency'))+'.getAttribute("aria-describedby")'),'pt-help-currency');
+  await page(q(segment('currency')+' [aria-checked=false]')+'.click()');
+  assert.equal((await status()).settings.currency,defaults.currency);
   await choose('currency',defaults.currency==='CNY');
   assert.equal((await status()).settings.currency,defaults.currency==='CNY'?'USD':'CNY');
   await click('.pt-search-clear');
   await conn.send('Input.insertText',{text:'汇率'});
-  assert(!await visible('[name=currency]') && await visible('[name=priceUpdates]'));
+  assert(!await visible(selected('currency')) && await visible('[name=priceUpdates]'));
   await toggle('priceUpdates');
   assert.equal((await status()).settings.priceUpdates,false);
   assert.equal((await status()).epoch,displayBefore.epoch);
@@ -358,6 +364,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await choose('warn',false);
   await choose('critical',false);
   await choose('indicatorTone');
+  await click(segment('density')+' button:nth-child(2)');
+  assert.equal((await status()).settings.density,'compact');
+  await key('ArrowLeft',37);
+  assert(await focused(selected('density')+':first-child'));
+  await key('ArrowUp',38);
+  assert(await focused(selected('density')+':last-child'));
+  await key('ArrowRight',39);
+  await key('ArrowDown',40);
+  assert(await focused(selected('density')+':nth-child(2)'));
   await choose('density');
   assert.equal((await status()).settings.indicatorTone,'muted');
   assert.equal((await status()).settings.density,'comfortable');

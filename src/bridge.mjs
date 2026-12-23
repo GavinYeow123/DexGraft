@@ -709,7 +709,7 @@ export class IsolatedWidget {
     for (const k of ['current','installed','latest','downloaded','pending','previous','ignored','held',
                      'adapterCurrent','adapterInstalled','adapterLatest'])
       clean[k]=safe(data?.[k],/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-    for (const k of ['autoCheck','autoDownload','autoInstall','available','notify','manualOnly','livePending','nativePending','cancellable'])
+    for (const k of ['autoCheck','autoDownload','autoInstall','policySupported','available','notify','manualOnly','livePending','nativePending','cancellable'])
       clean[k]=data?.[k]===true;
     return this.evaluate(api+'?.releaseReport?.('+JSON.stringify(clean)+','+generation+','+ack+','+basis+')');
   }

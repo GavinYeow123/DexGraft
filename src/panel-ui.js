@@ -57,6 +57,7 @@ function createChatLimits(body) {
     [tr('重度并行（400K / 12）'),400000,12]
   ]) {
     const button=element(sceneBar,'button',null,title);
+    button.dataset.context=String(context);button.dataset.agents=String(agents);
     button.onclick=e=>fill(e,{context,agents});
   }
   const list=element(box,'div','pt-option-list');
@@ -103,6 +104,15 @@ function createChatLimits(body) {
   field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
   field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
   field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
+  const conflict=element(box,'div','dg-threshold');
+  const warning=element(conflict,'span',null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
+  warning.id='dg-compact-warning';
+  const adjust=element(conflict,'button','dg-adjust');
+  const suggested=()=>({272000:230000,400000:340000})[raw('context')];
+  adjust.onclick=e=>{
+    const value=suggested();
+    if(value && !conflict.hidden && data?.supportsCompactLimit)fill(e,{compactLimit:value});
+  };
   const actions=element(box,'div','dg-limit-actions dg-draft-bar');
   const status=element(actions,'p','hint');
   status.setAttribute('role','status');
@@ -131,7 +141,18 @@ function createChatLimits(body) {
     discard.hidden=!dirty;
     discard.disabled=!!pending;
     let valid=true;
-    for (const button of sceneBar.children) button.disabled=read.disabled || !data;
+    for (const button of sceneBar.children){
+      button.disabled=read.disabled || !data;
+      button.setAttribute('aria-pressed',String(!!data && raw('context')===button.dataset.context && raw('agents')===button.dataset.agents));
+    }
+    const positive=v=>/^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v));
+    conflict.hidden=!data?.supportsCompactLimit || !positive(raw('context')) || !positive(raw('compactLimit')) ||
+      Number(raw('compactLimit'))<=Number(raw('context'));
+    const proposal=conflict.hidden?null:suggested();
+    adjust.hidden=!proposal;
+    adjust.disabled=read.disabled || !proposal;
+    adjust.textContent=proposal?tr('调整草稿')+' · '+compactEnglish(proposal):'';
+    read.classList.toggle('dg-read-first',!data);
     for (const {key,input,note,bar,conversion,row} of fields) {
       row.hidden=key==='compactLimit' && !data?.supportsCompactLimit;
       if (row.hidden) {input.disabled=true;input.value='';note.textContent='';continue;}
@@ -505,6 +526,35 @@ function createPanelUI() {
     changed();
   };
   body.append(categoryHelp);
+  const permission=element(body,'div','pt-permission-group');
+  permission.id='pt-access-note';
+  element(permission,'span',null,tr('侧栏、额度历史和子智能体需要跨会话读取权限。'));
+  const grant=element(permission,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+  grant.onclick=e=>{
+    if(!e.isTrusted || document.hidden || !grant.checkVisibility())return;
+    field.value='';category='privacy';filter();
+    body.querySelector('.dg-p-history')?.focus();
+  };
+  const copyPrefs=element(transfer,'button','pt-copy-settings',tr('复制偏好'));
+  exportButton.after(copyPrefs);
+  copyPrefs.disabled=!!options.blocked;
+  copyPrefs.onclick=async e=>{
+    const current=()=>alive && !options.blocked && !document.hidden && editing && category==='config' &&
+      copyPrefs.checkVisibility() && !hostModal() && !api.closing();
+    if(!e.isTrusted || copyPrefs.disabled || !current())return;
+    const text=sharePreferences(),start=epoch;
+    discardImport();
+    jsonBox.value=text;
+    copyPrefs.disabled=true;
+    try{
+      await navigator.clipboard.writeText(text);
+      if(current() && epoch===start && jsonBox.value===text)preview.textContent=tr('已复制');
+    }catch{
+      if(current() && epoch===start && jsonBox.value===text){
+        jsonBox.select();preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
+      }
+    }finally{copyPrefs.disabled=!!options.blocked;}
+  };
   // Descriptions must exist before we build the search index.
   const hints=typeof settingHints==='function'?settingHints():null;
   const cards=new Map();
@@ -533,15 +583,6 @@ function createPanelUI() {
     const input=controls.get(name);
     if (!input) continue;
     const rowEl=input.parentElement;
-    if (!policy.history && modules.privacy && ['sidebar','quotaHistory','includeAgents','agentLive'].includes(name)) {
-      const link=element(rowEl.firstElementChild,'button','pt-agent-permission',tr('前往隐私设置 ›'));
-      link.onclick=e=>{
-        e.preventDefault();
-        if (!e.isTrusted) return;
-        field.value='';filter();
-        openAgentSettings();
-      };
-    }
     const custom=name==='thinkingMode'||name==='thinkingCustom';
     const card=cards.get(name);
     (custom?playful.details:card?.rows||list).append(rowEl);
@@ -559,9 +600,21 @@ function createPanelUI() {
   }
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
+  const language=element(optionsHead,'button','dg-language-link',tr('界面语言 ›'));
+  language.onclick=e=>{
+    if(!e.isTrusted || !privacy || !language.checkVisibility() || document.hidden || category!=='display')return;
+    field.value='';category='privacy';filter();
+    body.querySelector('.dg-language')?.focus();
+  };
   const limits=modules.chats?createChatLimits(body):null;
   const requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
-  const updates=modules.updates?createReleaseUI(body):null;
+  const updates=modules.updates?createReleaseUI(body,()=>{
+    field.value='';category='config';filter();
+    diagnostics.open=true;
+    const technical=diagnostics.querySelector('.pt-release-technical');
+    if(technical)technical.open=true;
+    diagnostics.firstElementChild.focus();
+  }):null;
   const empty=element(layout,'div','pt-no-results',tr('未找到设置'));
   empty.setAttribute('role','status');
   const index=new Map();
@@ -578,7 +631,7 @@ function createPanelUI() {
     badge.title=tr('匹配的设置');
     badge.hidden=true;
     const terms=[name,
-      key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
+      key==='config'?tr('复制偏好')+' '+tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
       key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
       key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase();
     index.set(button,{terms,items,badge,topics});
@@ -599,8 +652,11 @@ function createPanelUI() {
     for (const [name,control] of controls) {
       const rowEl=control.parentElement;
       if (!query || titleHit) { delete rowEl.dataset.match; continue; }
-      if (rowEl.hidden) { delete rowEl.dataset.match; continue; }
       const hit=(itemText.get(name)||'').includes(query);
+      if(rowEl.hidden && !(hit && modules[category][1].includes(name) && category==='alerts')){
+        delete rowEl.dataset.match;continue;
+      }
+      if(hit && rowEl.hidden)control.disabled=true;
       rowEl.hidden=!hit;
       if (hit) rowEl.dataset.match='true'; else delete rowEl.dataset.match;
     }
@@ -723,6 +779,13 @@ function createPanelUI() {
           body.querySelector('.dg-p-content')?.focus();
         };
       }
+    }
+    language.hidden=!privacy || category!=='display';
+    permission.hidden=category!=='common'||policy.history||!modules.privacy;
+    for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
+      const control=controls.get(key);
+      if(!permission.hidden)control?.setAttribute('aria-description',permission.firstChild.textContent);
+      else control?.removeAttribute('aria-description');
     }
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));

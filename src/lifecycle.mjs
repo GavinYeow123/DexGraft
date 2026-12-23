@@ -11,7 +11,7 @@ export async function confirmBoot(runtime,version){
  const home=dirname(runtime);
  if(managed(home))return finishBoot(home,version);
 }
-const actions=new Set(['auto','check','status','download','install','rollback','cancelInstall','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel']);
+const actions=new Set(['auto','check','status','download','install','rollback','cancelInstall','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel','policy']);
 async function labels(home,s,product){
  if(!product)return {current:s.active,installed:s.pending||s.active,downloaded:s.downloaded,pending:s.pending,previous:s.previous};
  const label=async v=>{
@@ -76,7 +76,7 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  const deferred=Boolean(initial.pending||before.trial||before.testing);
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
  const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
- const result=await updateAction({home,installed,running,action:intent?'status':action,value,onProgress,source,
+ const result=await updateAction({home,installed,running,action:intent?'status':action,value,expected,onProgress,source,
    held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck});
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
@@ -140,7 +140,7 @@ export async function desktopAction({runtime,action,value,onProgress,expected,au
  catch(e){result={status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
  // A rejected transaction may have failed before reading preferences or the
  // pending version. Recover only from a fresh local read, never replay a write.
- if(action!=='status' && result.error && (!result.channel || ['UPDATE_BUSY','UPDATE_STORAGE'].includes(result.error))){
+ if(action!=='status' && result.error && (action==='policy' || !result.channel || ['UPDATE_BUSY','UPDATE_STORAGE'].includes(result.error))){
    const status=await perform({runtime,action:'status'}).catch(()=>null);
    if(status&&!status.error)return {...status,status:'error',error:result.error,notify:false};
  }

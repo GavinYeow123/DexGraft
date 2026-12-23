@@ -1,6 +1,6 @@
 // Only a trusted gesture on this settings panel can emit one of the fixed intents.
 // No links, executable HTML, paths or configuration contents are sent to the host.
-function createReleaseUI(body) {
+function createReleaseUI(body,showDiagnostics) {
   const box=element(body,'div','pt-releases');
   box.hidden=true;
   const header=element(box,'div','pt-release-head');
@@ -114,7 +114,40 @@ function createReleaseUI(body) {
   element(channel,'option',null,tr('稳定版 Stable')).value='stable';
   element(channel,'option',null,tr('测试版 Beta')).value='beta';
   topics.get(channel.parentElement).push(channel.textContent);
-  for (const entry of policy) row(...entry);
+  const legacy=element(list,'div','pt-release-legacy');
+  for (const entry of policy) legacy.append(row(...entry).parentElement);
+  const choices=[
+    ['manual',tr('手动'),tr('仅在主动检查时连接 GitHub。')],
+    ['check',tr('仅检查'),policy[0][2]],
+    ['download',tr('自动下载'),policy[2][2]],
+    ['install',tr('自动更新'),tr('同一主版本内自动检查、下载、验证和安装。可热应用或在下次启动生效。')]
+  ];
+  const modes=element(list,'section','pt-policy');
+  const heading=tr('更新策略');
+  element(modes,'strong',null,heading);
+  const strip=element(modes,'div','hub-tabs');
+  navigateButtons(strip,heading);
+  const mask=data=>[data.autoCheck,data.autoDownload,data.autoInstall].map(b=>b?'1':'0').join('');
+  const masks=['000','100','110','111'];
+  function selectPolicy(value){
+    if(!info.policySupported || !loaded || ask || options.blocked || info.error==='UNMANAGED' ||
+       info.status==='unconfigured' || hostModal() || api.closing())return;
+    send('policy',value);
+  }
+  const levels=choices.map(([value,title,help],i)=>{
+    const b=button(strip,'policy-'+value,title,()=>{
+      if(mask(info)!==masks[i])selectPolicy(value);
+    });
+    b.setAttribute('aria-description',help);
+    return b;
+  });
+  const consequence=element(modes,'p','hint',choices.map(([,title,help])=>title+' · '+help).join('\n'));
+  const history=element(modes,'p','hint');
+  const resume=button(modes,'resume',tr('恢复自动下载'),()=>{if(!info.autoCheck && info.autoDownload)selectPolicy('resume');});
+  const scheduled=element(modes,'p','hint',tr('更改策略不会取消已安排的安装或回退。'));
+  const diagnosticsLink=button(box,'diagnostics',tr('适配器详情'),()=>showDiagnostics());
+  topics.set(modes,[heading,consequence.textContent,'policy updates auto check download install']);
+  let receiptTimer;
   const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
   receipt.hidden=true;
   receipt.setAttribute('role','status');
@@ -273,11 +306,7 @@ function createReleaseUI(body) {
     kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
       info.nativePending && info.downloaded===info.latest?tr('后台组件更新'):info.kind==='full'?tr('完整更新包'):'—';
     kind.parentElement.hidden=kind.textContent==='—';
-    for (const [k,v] of values) {
-      v.textContent=info[k]?'v'+info[k]:'—';
-      v.parentElement.hidden=!info[k] || (k==='adapterInstalled' && info[k]===info.adapterCurrent);
-    }
-    technical.hidden=![...values.values()].some(v=>!v.parentElement.hidden);
+    adapterDetails();
     const mark=Date.parse(info.checkedAt),failureTime=Date.parse(info.failedAt),retryTime=Date.parse(info.retryAt);
     stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
     if(Number.isFinite(failureTime)) {
@@ -315,6 +344,20 @@ function createReleaseUI(body) {
     for (const [key,b] of actions) b.disabled=disabled || (!!ask && key!=='yes' && key!=='no');
     check.disabled ||= !configured;
     retry.hidden=!configured || !error || !!busy || !!ask;
+    const modern=info.policySupported===true;
+    legacy.hidden=modern;
+    modes.hidden=!modern;
+    const level=!info.autoCheck?0:!info.autoDownload?1:info.autoInstall?3:2;
+    levels.forEach((b,i)=>{
+      b.setAttribute('aria-pressed',String(i===level));
+      b.disabled ||= !configured || !!options.blocked;
+    });
+    history.hidden=masks.includes(mask(info));
+    history.textContent=history.hidden?'':!info.autoCheck && info.autoDownload?
+      tr('自动下载已暂停。恢复下载不会恢复安装。'):tr('保留了历史安装选项。仅明确选择自动更新才会启用。');
+    resume.hidden=!!info.autoCheck || !info.autoDownload;
+    resume.disabled ||= !configured || !!options.blocked;
+    scheduled.hidden=!info.pending;
     for (const [key,control] of controls) {
       control.disabled=disabled || !!ask || !configured || (key==='channel' && !!info.pending);
       if(key==='autoDownload') {
@@ -330,6 +373,16 @@ function createReleaseUI(body) {
     const repeat=retry.hidden?'':retryAction();
     retry.textContent=repeat==='status'?tr('重新读取状态'):repeat==='check'?tr('重试检查'):tr('重试');
     check.hidden=repeat==='check';
+  }
+  function adapterDetails(){
+    for(const [k,v] of values){
+      v.textContent=info[k]?'v'+info[k]:'—';
+      v.parentElement.hidden=!info[k] || (k==='adapterInstalled' && info[k]===info.adapterCurrent);
+    }
+    technical.hidden=![...values.values()].some(v=>!v.parentElement.hidden);
+    diagnosticsLink.hidden=!info.policySupported || technical.hidden;
+    if(info.policySupported && !diagnostics.contains(technical))diagnostics.append(technical);
+    if(!info.policySupported && !box.contains(technical))list.before(technical);
   }
   function section() {
     const wasHidden=box.hidden;
@@ -351,7 +404,7 @@ function createReleaseUI(body) {
       paint();
     }
   }
-  function reset() {foldAfter=0;cancel();expired=false;box.hidden=true;}
+  function reset() {clearTimeout(receiptTimer);receipt.hidden=true;foldAfter=0;cancel();expired=false;box.hidden=true;}
   function deliver(next,which,ack,revision) {
     if (!alive || which!==generation || revision<basis) return false;
     basis=revision;
@@ -363,8 +416,12 @@ function createReleaseUI(body) {
       const changedChannel=pending.action==='channel' && next.channel!==info.channel &&
         pending.value===next.channel && !error && !next.busy && next.autoCheck && !next.pending && visible();
       if(error) failed={...pending,version:attemptedVersion};
-      receipt.hidden=!controls.has(pending.action) || error || !!next.busy ||
-        (pending.action==='autoUpdate'?autoUpdate:next[pending.action])!==pending.value;
+      const expected=pending.value==='resume'?'110':masks[choices.findIndex(([value])=>value===pending.value)];
+      const saved=pending.action==='policy'?next.policySupported===true && mask(next)===expected:
+        controls.has(pending.action) && (pending.action==='autoUpdate'?autoUpdate:next[pending.action])===pending.value;
+      clearTimeout(receiptTimer);
+      receipt.hidden=!saved || error || !!next.busy;
+      if(!receipt.hidden)receiptTimer=setTimeout(()=>{receipt.hidden=true;},2500);
       pending=changedChannel?{action:'refresh',ticket:++serial}:null;
     }
     if (ask && (next.busy || next.pending || error || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
@@ -375,7 +432,7 @@ function createReleaseUI(body) {
     const dot=!!(info.notify && info.available && info.latest && !info.pending && !info.manualOnly && info.latest!==info.ignored);
     categories.querySelector('[data-module="updates"]').classList.toggle('pt-has-release',dot);
     center?.badge?.(dot);
-    if (!box.hidden) paint();
+    if (!box.hidden) paint();else adapterDetails();
     return true;
   }
   function shouldFold() {

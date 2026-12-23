@@ -110,14 +110,15 @@ function createPrivacyUI(body,filter) {
   }
   const separate=label(box,'p','dg-addon','separate');
   // Keep the cache action and its consequences visible even when search filters the retention field.
-  const cache=element(box,'div','dg-addon');
+  const cache=element(box,'div','dg-addon dg-cache-line');
+  entries.get('retention').input.parentElement.after(cache);
   const consequence=label(cache,'span',null,'cache');
   consequence.id='dg-clear-effect';
   const help=infoDisclosure(cache,cache,t('details'),t('time'),{buttonClass:'dg-cache-info',noteClass:'dg-cache-note',title:''});
   const footer=element(box,'div','dg-p-actions dg-draft-bar');
   const save=element(footer,'button','dg-p-apply');
   const discard=element(footer,'button','dg-p-discard');
-  const clear=element(footer,'button','dg-p-clear');
+  const clear=element(cache,'button','dg-p-clear');
   clear.setAttribute('aria-describedby',consequence.id);
   const note=element(box,'div','dg-p-result');
   note.setAttribute('role','status');

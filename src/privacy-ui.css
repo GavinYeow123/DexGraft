@@ -8,6 +8,20 @@
 .dg-p-head,.dg-p-line,.dg-p-actions {display:flex;align-items:center;gap:14px;justify-content:space-between}
 .dg-p-head,.dg-p-actions {flex-wrap:wrap;gap:8px}
 .dg-p-head label {font-size:13.5px;font-weight:600}
+.dg-privacy .dg-p-line {border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0;background:var(--surface)}
+.dg-cache-line {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px}
+.dg-cache-line .pt-info-note {flex-basis:100%}
+.panel .dg-cache-line .dg-p-clear {margin-left:auto;border:1px solid var(--edge);color:var(--text)}
+.panel .dg-limits .dg-read-first {background:var(--action);color:var(--on-action)}
+.dg-limits input {text-align:right}
+.panel .dg-limits .option .dg-limit-conversion {flex:0 0 74px;text-align:right}
+.panel .dg-limits .option input.dg-limit-agents {margin-right:84px}
+.dg-threshold {display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:var(--alert-bg);color:var(--alert);font-size:13px}
+.panel :is(.dg-adjust,.dg-language-link) {color:var(--blue);background:var(--wash)}
+@container(max-width:560px) {
+ .panel .dg-limits .option>label {flex-basis:100%}
+ .panel .dg-limits .option input {width:min(150px,calc(100% - 84px))}
+}
 .dg-privacy .dg-cache-info {margin-inline-start:4px;vertical-align:middle}
 .dg-privacy .dg-intro,.dg-privacy .dg-addon,.dg-privacy .dg-port {font-size:12.5px;margin:7px 0;color:var(--sub);line-height:1.55}
 .dg-privacy .dg-port {

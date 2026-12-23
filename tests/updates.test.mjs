@@ -131,6 +131,43 @@ test('opening updates refreshes a recent current result but respects opt-out and
   assert.equal(f.urls.length,4);
 });
 
+test('all eight saved policies read without migration and change atomically to each explicit level',async t=>{
+  const f=await fixture(t),file=join(f.home,'updates.json');
+  const bits=s=>[s.autoCheck,s.autoDownload,s.autoInstall].map(Number).join('');
+  await f.act('channel','beta');
+  const {sha256,kind,adapterLatest,publishedAt,manualOnly,...legacy}=JSON.parse(await readFile(file));
+  for(const old of ['000','001','010','011','100','101','110','111']){
+    const [autoCheck,autoDownload,autoInstall]=[...old].map(bit=>bit==='1');
+    const state={...legacy,v:1,autoCheck,autoDownload,autoInstall};
+    const raw=JSON.stringify({...state,sha256:digest(JSON.stringify(state))});
+    await writeFile(file,raw);
+    const prior=await f.act();
+    assert.equal(bits(prior),old);
+    assert.equal(prior.autoUpdate,old==='111');
+    assert.equal(await readFile(file,'utf8'),raw);
+    const paused=!autoCheck&&autoDownload;
+    const resumed=await f.act('policy','resume');
+    if(paused)assert.equal(bits(resumed),'110');
+    else {
+      assert.equal(resumed.error,'UPDATE_CHANGED');
+      assert.equal(await readFile(file,'utf8'),raw);
+    }
+    for(const [value,want] of Object.entries({manual:'000',check:'100',download:'110',install:'111'})){
+      await writeFile(file,raw);
+      const next=await f.act('policy',value,{expected:prior});
+      assert.equal(next.error,undefined);
+      assert.equal(bits(next),want);
+      assert.equal(next.autoUpdate,want==='111');
+      assert.deepEqual(await f.act(),next);
+      assert.equal(next.channel,'beta');
+    }
+  }
+  const before=await readFile(file,'utf8');
+  for(const value of [true,null,['install'],'auto','__proto__'])assert.equal((await f.act('policy',value)).error,'UPDATE_ACTION');
+  assert.equal(await readFile(file,'utf8'),before);
+  assert.deepEqual(f.urls,[]);
+});
+
 test('automatic updates are one opt-in with legacy settings and no implicit reactivation',async t=>{
   const f=await fixture(t);
   const policy=({autoCheck,autoDownload,autoInstall,autoUpdate})=>[autoCheck,autoDownload,autoInstall,autoUpdate];
@@ -347,6 +384,8 @@ test('concurrent actions see cached state, updater refuses to race a live lock a
   assert.equal((await f.act('status')).latest,version);
   assert.equal((await f.act('auto')).error,'UPDATE_BUSY');
   assert.equal((await f.act('channel','beta')).error,'UPDATE_BUSY');
+  assert.equal((await f.act('policy','install')).error,'UPDATE_BUSY');
+  assert.equal((await f.act()).autoInstall,false);
   finish.resolve();assert.equal((await check).status,'available');
   await writeFile(join(f.home,'updates.lock'),'2147483647 12345678-0000-0000-0000-0123456789ab');
   assert.equal((await f.act('check')).status,'available');

@@ -174,7 +174,7 @@ export class ReleaseController {
   constructor(call=async args=>(await import('./lifecycle.mjs')).desktopAction(args),now=Date.now()) {
     this.call=call;
     this.next=now+15_000;
-    this.state={current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,status:'idle'};
+    this.state={policySupported:true,current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,status:'idle'};
     this.revision=0;
     this.sent=-1;
     this.generation=0;
@@ -203,11 +203,12 @@ export class ReleaseController {
           this.candidate.version!==(this.candidate.native?data.adapterLatest:data.adapterInstalled) ||
           this.candidate.native && !data.nativePending || data.error ||
           this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
-      this.state={...data,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      this.state={...data,policySupported:true,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
       this.remindAt=data.remindAt;
       const retryAt=Date.parse(data.retryAt);
       if (Number.isFinite(retryAt) && retryAt>this.clock)this.next=Math.min(this.next,retryAt);
-      if (!data.error && value===true && ['autoUpdate','autoCheck','autoDownload'].includes(action))
+      if (!data.error && (action==='policy'?data.autoCheck && !data.pending:
+          value===true && ['autoUpdate','autoCheck','autoDownload'].includes(action)))
         this.next=0;
     }).catch(e=>{
       this.state={...this.state,status:'error',error:reason(e)};
@@ -236,8 +237,10 @@ export class ReleaseController {
     const request=p.release;
     if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
       const {action,value,ticket}=request;
+      const policy=action==='policy';
       const valid=['status','refresh','check','download','install','ignore','later','rollback','cancelInstall'].includes(action)
         ? value===undefined || value===null
+        : policy?['manual','check','download','install','resume'].includes(value)
         : action==='channel'?['stable','beta'].includes(value)
         : ['autoCheck','autoDownload','autoInstall','autoUpdate'].includes(action) && typeof value==='boolean';
       this.ticket=ticket;
@@ -249,13 +252,13 @@ export class ReleaseController {
       // previously armed handoff on panel close while cancellation is uncertain.
       if(cancelling&&valid){this.candidate=null;this.state.livePending=false;}
       const intent=cancelling||['install','rollback'].includes(action);
-      const expected=intent?this.state[cancelling?'pending':action==='install'?'downloaded':'previous']:undefined;
+      const expected=policy?this.state:intent?this.state[cancelling?'pending':action==='install'?'downloaded':'previous']:undefined;
       const currentView=request.basis===this.sent && this.sent===this.revision;
       if (valid && action==='refresh') {
         const refresh=p.panelOpen && !p.overviewHidden && !widget.config?.blocked &&
           this.state.autoCheck===true && !this.state.pending && this.state.status!=='unconfigured';
         this.run(refresh?'refresh':'status',undefined,ticket);
-      } else if (valid && (!(latest || intent) || currentView) &&
+      } else if (valid && (!(latest || intent || policy) || currentView) &&
           (!latest || (this.state.available && this.state.latest && !this.state.manualOnly && !this.state.pending)) &&
           (!intent || expected && (cancelling?this.state.cancellable===true:!this.state.pending)))
         this.run(action,latest?this.state.latest:value,ticket,expected);
@@ -265,14 +268,16 @@ export class ReleaseController {
         this.revision++;
       }
     }
+    // Report the policy receipt before a follow-up auto check sets busy again.
+    const policyReceipt=request?.action==='policy' && request.ticket===this.ack && this.sent!==this.revision;
     // An explicit download policy works even when usage statistics are paused.
-    if (!this.job && now>=this.next && !widget.config?.blocked &&
+    if (!this.job && !policyReceipt && now>=this.next && !widget.config?.blocked &&
         (p.settings?.enabled || this.state.autoDownload) && this.state.autoCheck!==false) {
       this.next=now+6*60*60*1000;
       this.run('auto');
     }
     // Expiring a snooze only needs a local read, including with auto-checks off.
-    if (!this.job && this.remindAt && now>=this.remindAt) {
+    if (!this.job && !policyReceipt && this.remindAt && now>=this.remindAt) {
       this.remindAt=0;
       this.run('status');
     }

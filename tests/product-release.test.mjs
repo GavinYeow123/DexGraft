@@ -158,6 +158,7 @@ test('signed product selects delta, schedules compatible auto-update and rolls b
  assert.equal(undo.current,target);assert.equal(undo.pending,PRODUCT_VERSION);
  assert.equal(undo.hotCandidate,false);
  assert.equal(undo.cancellable,false);
+ assert.equal((await act('policy','manual')).pending,PRODUCT_VERSION);
  await assert.rejects(act('cancelInstall',undefined,PRODUCT_VERSION),/STATE_CHANGED/);
  assert.equal((await selectBoot(home,await readState(home))).active,VERSION);
 });

@@ -113,11 +113,41 @@ test('untrusted action names, paths, URLs, booleans and forged automatic checks 
   let ticket=0;
   for(const [action,value] of [['__proto__'],['auto'],['refresh',true],['exec'],['install'],['rollback'],
       ['channel','stable/../'],['autoDownload','true'],['download','file:///data'],['ignore',{v:'2.0.0'}],
+      ['policy',['install']],['policy','auto'],['policy',true],
       ['autoInstall',1],['autoUpdate','true'],['check',{url:'https://evil.invalid'}]]) await finish({ticket:++ticket,action,value});
   assert.equal(calls.length,1);
   await finish({ticket:++ticket,action:'channel',value:'beta'});
   await finish({ticket:++ticket,action:'autoInstall',value:true});
   assert.deepEqual(calls.slice(1).map(c=>c.value),['beta',true]);
+});
+test('policy binds to both revisions, resumes only downloads and keeps scheduled installs',async t=>{
+  const {runtime,source,act}=await signedFixture(t);
+  const {updates,finish,calls,reports}=make(args=>perform({...args,runtime,source}));
+  await finish();
+  assert.equal(reports.at(-1).policySupported,true);
+  const basis=updates.sent;
+  await act('autoDownload',true);
+  await act('autoCheck',false);
+  await finish({ticket:1,action:'policy',value:'install'});
+  assert.equal(reports.at(-1).error,'UPDATE_CHANGED');
+  assert.equal(reports.at(-1).autoCheck,false);
+  await finish({ticket:2,action:'policy',value:'install',basis});
+  assert.equal(reports.at(-1).error,'STATE_CHANGED');
+  const resume={ticket:3,action:'policy',value:'resume'};
+  await finish(resume);
+  assert.equal(reports.at(-1).ack,3);
+  assert.equal(reports.at(-1).busy,'');
+  await finish(resume);
+  assert.equal(reports.at(-1).downloaded,target);
+  assert.equal(reports.at(-1).pending,'');
+  await finish({ticket:4,action:'policy',value:'install'});
+  await finish();
+  assert.equal(reports.at(-1).pending,target);
+  await finish({ticket:5,action:'policy',value:'manual'});
+  assert.equal(reports.at(-1).autoCheck,false);
+  assert.equal(reports.at(-1).pending,target);
+  assert.equal(reports.at(-1).cancellable,true);
+  assert.deepEqual(calls.map(c=>c.action),['status','policy','policy','auto','policy','auto','policy']);
 });
 test('controller accepts each intent once, pins version to backend facts and rejects stale generation acknowledgements',async()=>{
   const {calls,finish,reports}=make(()=>({available:true,latest:'0.16.0',downloaded:'0.16.0',previous:'0.14.0',autoCheck:false}));
@@ -301,7 +331,7 @@ test('only the bounded public projection enters the isolated renderer',async()=>
   const payload={current:'0.15.0',latest:'0.16.0-beta.2',autoInstall:'true',notify:true,channel:'unsafe',
     previous:'file:///PRIVATE',error:'unsafe/PRIVATE',source:{repo:'PRIVATE'},stage:'PRIVATE',
     distribution:'PRIVATE',kind:'PRIVATE',adapterCurrent:'PRIVATE',adapterInstalled:'PRIVATE',adapterLatest:'PRIVATE',
-    publishedAt:'PRIVATE',manualOnly:'true',
+    publishedAt:'PRIVATE',manualOnly:'true',policySupported:'true',
     notes:'\u202e'+ 'x'.repeat(8000)};
   assert(await widget.releaseReport(payload,3,0));
   const [data,generation,ack]=rendered;
@@ -309,9 +339,10 @@ test('only the bounded public projection enters the isolated renderer',async()=>
   assert.equal(data.latest,payload.latest);
   assert.equal(data.autoInstall,false);assert.equal(data.channel,'stable');
   assert.equal(data.manualOnly,false);
+  assert.equal(data.policySupported,false);
   assert(data.notes.length<=6000);assert.doesNotMatch(JSON.stringify(data),/PRIVATE|\u202e/);
   const safe={distribution:'portable',kind:'full',adapterCurrent:VERSION,adapterInstalled:VERSION,adapterLatest:'0.16.0',
-    manualOnly:true,publishedAt:'2026-12-13T06:10:00Z',received:50*1024**2,total:100*1024**2};
+    manualOnly:true,policySupported:true,publishedAt:'2026-12-13T06:10:00Z',received:50*1024**2,total:100*1024**2};
   assert(await widget.releaseReport(safe,3,0));
   for(const [key,value] of Object.entries(safe))assert.equal(rendered[0][key],value);
 });
