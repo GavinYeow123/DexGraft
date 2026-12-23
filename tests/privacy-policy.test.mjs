@@ -354,6 +354,33 @@ test('request history joins only the current turn, device scans skip disk cache,
   await assert.rejects(lstat(cache),{code:'ENOENT'});
 });
 
+test('request history bounds a delayed thread timeline before delivery and ignores idle heartbeats',async t=>{
+  const {rt,run,sessions}=await adapter(t);
+  await initializePrivacy(rt,'en');
+  const now=Date.now()-10000;
+  const file=join(sessions,'2025','01','02','rollout-test-'+current+'.jsonl');
+  const row=(type,payload,i=0)=>JSON.stringify({timestamp:new Date(now+i*1000).toISOString(),type,payload})+'\n';
+  const scope={thread_id:current,turn_id:'t',model:'test-model'};
+  const lines=Array.from({length:205},(_,i)=>{
+    const usage={input_tokens:i+1,cached_input_tokens:0,output_tokens:1,total_tokens:i+2};
+    return row('token_usage_record',{...scope,response_id:'private-response-'+i,usage,
+      turn_token_usage:usage,thread_token_usage:usage},i-205);
+  });
+  // The last appended record is older than the visible window.
+  await writeFile(file,row('session_meta',{id:current,cwd:'PRIVATE'},-240)+
+    row('turn_context',scope,-230)+lines.slice(1).join('')+lines[0]);
+  const reports=[];
+  let idle=0;
+  const calls=await run(()=>{
+    if(!reports.length || ++idle<=3)return {panelOpen:true,requests:{ticket:1,scope:'thread',turns:[]}};
+  },undefined,{requestReport(g,e,ticket,data){reports.push(data);return true;}});
+  assert.equal(reports.length,1);
+  assert.equal(reports[0].total,205);
+  assert.deepEqual(reports[0].rows.map(r=>r.input),Array.from({length:200},(_,i)=>205-i));
+  assert.deepEqual(calls.network,[]);
+  assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|private-response-|thread_id|response_id/);
+});
+
 test('request bridge rejects stale generations, bad counters and fields outside the display allowlist',async()=>{
   const {IsolatedWidget}=await import('../src/bridge.mjs');
   const widget=new IsolatedWidget(null);
@@ -372,6 +399,11 @@ test('request bridge rejects stale generations, bad counters and fields outside 
   assert(!await widget.requestReport(1,1,0,report));
   assert(await widget.requestReport(1,1,1,report));
   assert.equal(clean.rows.length,199);
+  assert.deepEqual([clean.limited,clean.skipped,clean.total],[true,1,207]);
+  const mixed=clean;
+  assert(await widget.requestReport(1,1,2,{rows:Array(201).fill({...r,total:10}),total:205,skipped:2}));
+  assert.deepEqual([clean.rows.length,clean.total,clean.skipped,clean.limited],[200,205,2,false]);
+  clean=mixed;
   for(const k of ['configured','server','cached','reasoning','routeIndex','fingerprint','usd'])
     assert.equal(clean.rows[0][k],null);
   assert.equal(clean.rows[1].routeIndex,0);

@@ -581,8 +581,8 @@ export class IsolatedWidget {
   }
   async requestReport(g,epoch,ticket,report) {
     if (g!==this.generation || ![g,epoch,ticket].every(Number.isSafeInteger) || ticket<1) return false;
-    const rows=[];
-    for (const r of list(report?.rows).slice(0,200)) {
+    const rows=[],recent=list(report?.rows).slice(0,200);
+    for (const r of recent) {
       if (!stamp(r?.at)) continue;
       const input=counter(r.input),output=counter(r.output),total=counter(r.total);
       if (input==null || output==null || total==null || input+output!==total) continue;
@@ -595,8 +595,13 @@ export class IsolatedWidget {
         cached:cached!=null && cached<=input?cached:null,reasoning:reasoning!=null && reasoning<=output?reasoning:null,
         ...amounts(r,'usd')});
     }
-    const clean={rows,at:stamp(report?.at),limited:report?.limited===true,skipped:counter(report?.skipped),
-      total:counter(report?.total),error:!report || report.error===true,pricing:amounts(report?.pricing,'fx')};
+    // Invalid records count as gaps within this window. Do not backfill
+    // from older entries or confuse the 200-record window with data loss.
+    const rejected=recent.length-rows.length,skipped=counter(report?.skipped);
+    const clean={rows,at:stamp(report?.at),limited:report?.limited===true || rejected>0,
+      skipped:rejected?counter((skipped??0)+rejected):skipped,
+      total:Math.max(counter(report?.total)??0,list(report?.rows).length),
+      error:!report || report.error===true,pricing:amounts(report?.pricing,'fx')};
     return this.evaluate(api+'?.requestReport?.('+[g,epoch,ticket].join(',')+','+JSON.stringify(clean)+')');
   }
   async overview(ticket,report,epoch) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {delay} from '../src/bridge.mjs';
 import {defaults} from '../src/settings.mjs';
+import {optedIn} from './privacy-fixture.mjs';
 
 export async function checkModules({widget,conn,page,clickControl:click,ok,resize,snap,root,q,main,ids,app,move,inspectSpeed}) {
   const module=name=>click('[data-module="'+name+'"]');
@@ -727,4 +728,426 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
   assert.equal(await page('document.querySelectorAll("[data-pt-sidebar]").length'),0);
   ok('native settings pane alignment and resize, untouched content, compact navigation fallback and return');
+  await checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main,ids,app,key,focused,text,visible,setId,push});
+}
+
+// A separate mount exercises the same bridge, isolated renderer and trusted
+// controls with a fixed report. No files or system clipboard are involved.
+async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main,ids,app,key,focused,text,visible,setId,push}) {
+  const saved=widget.config,well=app+'.querySelector(".well")',side=app+'.querySelector("aside")';
+  const style=await page('['+[well,app,side].map(el=>el+'.style.cssText').join(',')+']');
+  const pulse=()=>widget.pulse();
+  const value=s=>page(q(s)+'.value');
+  const focus=s=>page(q(s)+'.focus()');
+  const activate=async s=>{await focus(s);assert(await focused(s),s);await key('Enter',13);};
+  const options=s=>page('[...'+q(s)+'.options].map(o=>o.value)');
+  const rows=()=>page('[...'+root+'.querySelectorAll(".rq-row .rq-identity strong")].map(n=>n.textContent)');
+  const report=(p,data)=>widget.requestReport(p.generation,p.epoch,p.requests.ticket,data);
+  const busy=()=>page(q('.dg-requests')+'.ariaBusy');
+  const search='input.rq-search[type=search]',agents='input.rq-agents[type=checkbox]';
+  const expanded='.rq-row[aria-expanded=true]',currency=code=>'.rq-currency [data-unit='+code+']';
+  const input=async word=>{
+    await click(search);
+    await page(q(search)+'.select()');
+    await conn.send('Input.insertText',{text:word});
+    assert.equal(await value(search),word);
+    assert(await focused(search));
+  };
+  const choose=async (s,name)=>{
+    const choices=await options(s),index=choices.indexOf(name);
+    assert(index>=0,s+' missing '+name);
+    await focus(s);
+    if(index===choices.length-1)await key('End',35);
+    else {
+      await key('Home',36);
+      for(let i=0;i<index;i++)await key('ArrowDown',40);
+    }
+    assert.equal(await value(s),name);
+  };
+  const at='2026-06-20T16:00:00.000Z',stamp=i=>new Date(Date.parse(at)-i*60000).toISOString();
+  const name=i=>'request-'+String(i).padStart(3,'0');
+  const data={at,total:239,skipped:3,limited:true,pricing:{fx:7},rows:Array.from({length:201},(_,i)=>({
+    at:stamp(i),model:name(i),configured:name(i),effort:'high',agent:i%2===1,
+    input:10*(i+1),cached:i*5,output:11,reasoning:0,total:10*(i+1)+11,usd:i+1,
+    server:i===199?'reply-omega':null,fingerprint:i%3===1?'fp_'+(0xabc000+i).toString(16):null
+  }))};
+  const refresh=async data=>{
+    await click('.rq-refresh');
+    const p=await pulse();
+    assert.equal(p.requests?.scope,'thread');
+    assert(await report(p,data));
+  };
+  async function checkPages() {
+    const before=await pulse();
+    assert.equal(await busy(),'false');
+    assert.deepEqual(await options('.rq-sort'),['time','cost','input','rate']);
+    assert.deepEqual(await options('.rq-size'),['12','25','50']);
+    assert.equal(await value('.rq-sort'),'time');
+    assert.equal(await value('.rq-size'),'12');
+    assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'desc');
+    assert.match(await text('.rq-status'),/最近 200 条.*239 条.*跳过 3 项/);
+    assert.match(await text('.rq-count'),/200 \/ 200/);
+    assert.deepEqual(await rows(),data.rows.slice(0,12).map(r=>r.model));
+    await activate('.rq-next');
+    assert(await focused('.rq-row'));
+    assert.deepEqual(await rows(),data.rows.slice(12,24).map(r=>r.model));
+    await input(name(200));
+    assert.deepEqual(await rows(),[],'the 201st row is outside the approved snapshot');
+    assert.match(await text('.rq-count'),/0 \/ 200/);
+    for(const query of ['REQUEST-199','RePLy-OmEgA',data.rows[199].fingerprint.toUpperCase()]){
+      await input(query);
+      assert.deepEqual(await rows(),[name(199)],query);
+    }
+    await key('Escape',27);
+    assert(await focused(search) && await visible(search));
+    assert.equal(await value(search),'');
+    assert.deepEqual(await rows(),data.rows.slice(0,12).map(r=>r.model));
+    await input('request-');
+    await click(agents);
+    assert.match(await text('.rq-count'),/100 \/ 200/);
+    await click('.rq-next');
+    await choose('.rq-evidence','fingerprint');
+    const matches=Array.from({length:34},(_,i)=>name(1+6*i));
+    assert.match(await text('.rq-count'),/34 \/ 200/);
+    assert.deepEqual(await rows(),matches.slice(0,12));
+    await click('.rq-next');
+    await choose('.rq-sort','cost');
+    matches.reverse();
+    assert.deepEqual(await rows(),matches.slice(0,12),'sort the whole filtered result before paging');
+    await click('.rq-next');
+    assert.deepEqual(await rows(),matches.slice(12,24));
+    await choose('.rq-size','25');
+    assert.deepEqual(await rows(),matches.slice(0,25));
+    await click('.rq-next');
+    assert.deepEqual(await rows(),matches.slice(25));
+    assert(await page(q('.rq-next')+'.disabled'));
+    await choose('.rq-size','50');
+    assert.deepEqual(await rows(),matches);
+    await click('.rq-clear');
+    assert.equal(await value(search),'');
+    assert.equal(await page(q(agents)+'.checked'),false);
+    assert.equal(await value('.rq-evidence'),'');
+    for(let i=0;i<4;i++){
+      if(i)await click('.rq-next');
+      assert.deepEqual(await rows(),Array.from({length:50},(_,j)=>name(199-50*i-j)));
+    }
+    assert(await page(q('.rq-next')+'.disabled'));
+    await choose('.rq-size','12');
+    await choose('.rq-sort','time');
+    const after=await pulse();
+    assert.deepEqual(after.settings,before.settings);
+    assert.equal(after.dirty,before.dirty);
+    assert(!after.requests,'filter, sort and paging do not re-read history');
+    ok('requests limit, model, returned model and fingerprint search, agent and evidence intersection before 12/25/50 paging');
+  }
+
+  async function checkSort() {
+    // Equal timestamps, rates and costs are deliberately out of model order.
+    const models=['delta','alpha','beta','gamma','epsilon'];
+    const sample=[[3,8,4,0],[1,16,4,1],[3,8,4,null],[2,0,0,0],[1,16,0,.75]];
+    await refresh({at,total:5,pricing:{fx:7},rows:sample.map(([minute,input,cached,usd],i)=>({
+      at:stamp(minute),model:models[i],input,cached,output:1,total:input+1,usd
+    }))});
+    for(const [field,desc,asc] of [
+      ['time',[1,4,3,0,2],[0,2,3,1,4]],['cost',[1,4,0,3,2],[0,3,4,1,2]],
+      ['input',[1,4,0,2,3],[3,0,2,1,4]],['rate',[0,2,1,4,3],[4,1,0,2,3]]
+    ]){
+      await choose('.rq-sort',field);
+      assert.deepEqual(await rows(),desc.map(i=>models[i]),field+' descending');
+      await activate('.rq-direction');
+      assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'asc');
+      assert.deepEqual(await rows(),asc.map(i=>models[i]),field+' ascending');
+      await click('.rq-direction');
+      assert.deepEqual(await rows(),desc.map(i=>models[i]),field+' descending again');
+    }
+    await choose('.rq-sort','time');
+    ok('request sort is stable in both directions with genuine zero before unavailable cost and zero-denominator hit rates');
+  }
+
+  const share={at:stamp(1),model:'example-pro',configured:'example-base',server:'example-return',effort:'high',
+    agent:true,input:8,cached:0,output:3,reasoning:0,total:11,usd:.121};
+  const privateRow={...share,fingerprint:'fp_cafebabe',routeIndex:0,internalIndex:17,path:'/private/example',
+    account:'hidden-account',turnId:'turn-example',threadId:ids[0],body:'PRIVATE_BODY',apiKey:'PRIVATE_KEY'};
+  const other={at:stamp(2),model:'other',input:1,output:0,total:1,usd:0};
+  const sample={at,pricing:{fx:7},total:2,rows:[privateRow,other]};
+  const copied=()=>widget.evaluate('requestProbe.writes');
+  const feedback='.rq-copy-status[role=status]',manual='textarea.rq-manual';
+  async function checkRefresh() {
+    await page("window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:window,data:"+
+      JSON.stringify({type:'mcp-notification',method:'model/rerouted',hostId:'local',
+        params:{threadId:ids[0],turnId:'turn-example',fromModel:'example-base',toModel:'demo-route'}})+"}))");
+    await refresh(sample);
+    await activate('.rq-row');
+    assert.match(await text('.rq-detail'),/fp_cafebabe.*example-base → demo-route/);
+    await activate('.rq-refresh');
+    const pending=await pulse();
+    assert.equal(await busy(),'true');
+    assert.match(await text('.rq-status'),/正在读取请求记录.*正在显示上次结果/);
+    assert(await visible('.rq-detail'));
+    for(const s of ['.rq-copy','.rq-refresh',currency('CNY'),currency('USD')])assert(await page(q(s)+'.disabled'),s);
+    await page(q('.rq-copy')+'.click()');
+    assert.deepEqual(await copied(),[]);
+    await focus(expanded);
+    const newer={...sample,total:3,rows:[{...other,model:'newer',at},...sample.rows]};
+    assert(await report(pending,newer));
+    assert.equal(await busy(),'false');
+    assert(await focused(expanded));
+    assert.equal(await text(expanded+' strong'),share.model);
+    assert.deepEqual(await rows(),['newer',share.model,other.model]);
+    assert(!await report(pending,sample));
+    const inserted=Array.from({length:12},(_,i)=>({...other,model:name(i),at:stamp(-i)}));
+    await click('.rq-refresh');
+    await focus(expanded);
+    assert(await report(await pulse(),{...sample,total:14,rows:[...inserted,...sample.rows]}));
+    assert.deepEqual(await rows(),[share.model,other.model]);
+    assert(await focused(expanded) && await page(q('.rq-next')+'.disabled'));
+    await refresh(newer);
+    await activate('.rq-refresh');
+    assert(await report(await pulse(),{error:true,rows:[]}));
+    assert.match(await text('.rq-status'),/无法读取请求记录.*正在显示上次结果/);
+    assert.equal(await busy(),'false');
+    assert(await focused('.rq-refresh'));
+    assert.deepEqual(await rows(),['newer',share.model,other.model]);
+    assert.equal(await text(expanded+' strong'),share.model);
+    await refresh({...sample,rows:[privateRow,privateRow]});
+    assert.equal(await page(q('.rq-detail')),null,'identical rows cannot recover a unique selection');
+    await refresh(sample);
+    assert.doesNotMatch(await text('.rq-status'),/无法读取请求记录|正在显示上次结果/);
+    await activate('.rq-row');
+    await push(main);
+    assert(!(await pulse()).requests);
+    assert(await focused(expanded));
+    ok('same-scope refresh keeps rows, restores focus and unique details after insertion, marks failure and discards ambiguous selections');
+  }
+
+  async function checkCopy() {
+    assert.match(await text('#rq-price-hint'),/非实际扣款.*不换算预算或月费/);
+    assert.match(await text('#rq-copy-hint'),/仅本条统计.*美元.*剪贴板/);
+    const initial=await pulse();
+    for(const s of ['.rq-copy',currency('CNY'),'.rq-direction','.rq-device','.rq-refresh',agents])
+      await page(q(s)+'.click()');
+    assert.deepEqual(await copied(),[]);
+    assert.equal(await text(feedback),'');
+    assert.deepEqual((await pulse()).settings,initial.settings);
+    assert(!(await pulse()).requests);
+    assert.equal(await page(q(agents)+'.checked'),false);
+    assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'desc');
+    await activate('.rq-copy');
+    assert.equal(await text(feedback),'已复制');
+    assert.deepEqual((await copied()).map(s=>JSON.parse(s)),[share]);
+    assert.equal(await text(expanded+' .rq-cost'),'$0.12');
+    await click(currency('CNY'));
+    assert.equal(await text(expanded+' .rq-cost'),'¥0.85');
+    const changed=await pulse();
+    assert.deepEqual(changed.settings,{...initial.settings,currency:'CNY'});
+    assert.deepEqual([changed.settings.budgetAmount,changed.settings.subFee],['20','10']);
+    assert(!changed.requests);
+    await refresh({...sample,pricing:{}});
+    assert.match(await text('#rq-price-hint'),/暂无可用汇率/);
+    assert.equal(await page(q('.rq-cost')),null);
+    await click('.rq-copy');
+    const {usd,...withoutPrice}=share;
+    assert.deepEqual(JSON.parse((await copied())[1]),withoutPrice);
+    await activate(currency('USD'));
+    assert.deepEqual((await pulse()).settings,initial.settings);
+    const bare={at,model:'sparse',input:1,output:0,total:1};
+    await refresh({at,total:2,rows:[{...bare,server:'sk-hidden',configured:'/private/model',effort:ids[0],
+      cached:2,reasoning:1,usd:-1,agent:false},other]});
+    await click('.rq-row');
+    await click('.rq-copy');
+    assert.deepEqual(JSON.parse((await copied())[2]),bare);
+    await click('.rq-row:last-child');
+    await widget.evaluate("requestProbe.mode='deny'");
+    await click('.rq-copy');
+    assert.equal(await text(feedback),'请按 Ctrl+C 复制');
+    assert(await visible(manual) && await focused(manual));
+    assert.deepEqual(JSON.parse(await value(manual)),other);
+    assert(await page('((f)=>f.readOnly && f.selectionStart===0 && f.selectionEnd===f.value.length)('+q(manual)+')'));
+    assert.deepEqual((await copied()).map(s=>JSON.parse(s)),[share,withoutPrice,bare,other]);
+    ok('trusted single-request JSON copies visible fields only, preserves zero, omits absent prices and provides selected manual fallback');
+    ok('request currency warning, missing rate and unchanged nonzero budget and subscription');
+  }
+
+  async function checkSource() {
+    await widget.evaluate("requestProbe.mode='wait'");
+    await click('.rq-copy');
+    assert(await page(q('.rq-copy')+'.disabled'));
+    assert.equal((await copied()).length,5);
+    await click('.rq-device');
+    const device=await pulse();
+    assert.equal(device.requests?.scope,'device');
+    assert.equal(await busy(),'true');
+    assert.equal(await page(q('.rq-row,.rq-detail,.rq-copy,.rq-manual')),null);
+    assert.doesNotMatch(await text('.dg-requests'),/sparse|demo-route|fp_cafebabe|example-pro/);
+    assert(await report(device,data));
+    await click('.rq-row');
+    assert(await widget.evaluate('(requestProbe.reject(Error("DELAYED")),true)'));
+    assert.equal(await text(feedback),'');
+    assert.equal(await page(q(manual)),null);
+    assert.equal(await text(expanded+' strong'),name(0));
+    await input(name(1));
+    await click('.rq-row');
+    await click('.rq-refresh');
+    const stale=await pulse();
+    assert.equal(stale.requests?.scope,'device');
+    await click('.rq-thread');
+    const current=await pulse();
+    assert.equal(current.requests?.scope,'thread');
+    assert.equal(await busy(),'true');
+    assert.equal(await value(search),'');
+    assert.equal(await page(q('.rq-row,.rq-detail')),null);
+    assert.doesNotMatch(await text('.dg-requests'),/request-001|最近 200 条/);
+    assert(!await report(stale,data));
+    assert.deepEqual((await pulse()).requests,current.requests);
+    assert(await report(current,sample));
+    assert.deepEqual(await rows(),[share.model,other.model]);
+    assert(!await report(stale,data));
+    ok('request source changes immediately clear old rows, pending clipboard failures and stale read tickets');
+  }
+
+  async function checkInvalidation() {
+    for(const action of ['clear','save']){
+      await click('.rq-device');
+      assert(await report(await pulse(),sample));
+      await click('.rq-row');
+      await click('.rq-refresh');
+      const stale=await pulse();
+      assert.equal(stale.requests?.scope,'device');
+      await click('.hub-settings');
+      assert.equal(await page(q('.rq-row,.rq-detail,.rq-copy')),null);
+      await click('[data-module=privacy]');
+      if(action==='save')await click('.dg-p-history');
+      await click(action==='save'?'.dg-p-apply':'.dg-p-clear');
+      const {privacy,generation}=await pulse();
+      assert.equal(privacy?.action,action);
+      const policy=action==='save'?{...privacy.value,reviewed:true}:optedIn;
+      assert.equal(policy.history,action==='clear');
+      assert(await widget.privacyReport(policy,generation,privacy.ticket,action==='save'?'saved':'cleared'));
+      assert((await pulse()).epoch>stale.epoch);
+      assert(!await report(stale,sample));
+      await click('.hub-requests');
+      const next=await pulse();
+      assert.equal(next.requests?.scope,'thread');
+      assert.deepEqual(next.requests.turns,[]);
+      assert.equal(await page(q('.rq-device')+'.disabled'),action==='save');
+      assert.equal(await page(q('.rq-row,.rq-detail')),null);
+      assert(!await report(stale,sample));
+      assert(await report(next,sample));
+    }
+    await click('.rq-row');
+    await click('.rq-refresh');
+    const old=await pulse();
+    await setId(ids[1]);
+    assert.equal((await pulse()).id,ids[1]);
+    assert.equal(await page(q('.rq-row,.rq-detail,.rq-copy')),null);
+    assert.doesNotMatch(await text('.dg-requests'),/example-pro|fp_cafebabe|demo-route/);
+    await setId(ids[0]);
+    assert.equal((await pulse()).id,ids[0]);
+    assert(!await report(old,sample));
+    assert(!(await pulse()).requests);
+    ok('cache clear, history revocation and thread recycling discard request rows, route notices and stale replies');
+  }
+
+  async function mount(language,dark) {
+    // A hot mount intentionally keeps the old user's preferences. Start each
+    // independent fixture without inheriting the preceding currency or accent.
+    assert(await widget.remove());
+    await page(well+'.style.cssText="zoom:1;color:'+(dark?'#ededed':'#23252b')+'"');
+    await resize(1180,850);
+    widget.config={...saved,privacy:{...optedIn,language},settings:{...saved.settings,
+      accentTheme:dark?'violet':'blue',currency:'USD',budgetEnabled:true,budgetAmount:'20',subFee:'10'}};
+    assert(await widget.mount());
+    await push(main);
+    await click.openHub();
+    await click('.hub-requests');
+    const p=await pulse();
+    assert.equal(p.requests?.scope,'thread');
+    assert.deepEqual([p.settings.currency,p.settings.budgetAmount,p.settings.subFee,p.settings.accentTheme],
+      ['USD','20','10',dark?'violet':'blue']);
+    assert.equal(await busy(),'true');
+    assert(await report(p,data));
+  }
+
+  async function checkLayout(language,dark) {
+    await choose('.rq-sort','cost');
+    await click('.rq-row');
+    assert.equal(await text(expanded+' strong'),name(199));
+    const nodes=['.panel','.dg-request-panel','.dg-requests','.rq-toolbar','.rq-filters','.rq-price','.rq-find',
+      '.rq-order','.rq-list','.rq-row','.rq-detail','.rq-share','.rq-pager'];
+    const controls=[search,agents,'.rq-model','.rq-evidence','.rq-size','.rq-sort','.rq-direction',
+      '.rq-next','.rq-copy',currency('CNY'),currency('USD'),'#rq-copy-hint','#rq-price-hint'];
+    for(const [width,dpr=1,zoom=1] of [[1180],[443,2,1.1],[400,1.5,1.25],[375],[355],[340],[320]]){
+      await page(well+'.style.zoom='+zoom);
+      await resize(width,850,dpr);
+      await pulse();
+      const sample=await page(`(()=>{
+        const r=${root}, panel=r.querySelector('.panel'),list=r.querySelector('.dg-requests');
+        const nodes=${JSON.stringify(nodes)}.map(s=>r.querySelector(s)),controls=${JSON.stringify(controls)}.map(s=>r.querySelector(s));
+        const visible=n=>n?.checkVisibility({opacityProperty:true,visibilityProperty:true});
+        const bounds=panel.getBoundingClientRect();
+        const fits=n=>{
+          if(!visible(n))return false;
+          const b=n.getBoundingClientRect();
+          return b.width>0 && b.left>=bounds.left-1 && b.right<=bounds.right+1 && n.scrollWidth<=n.clientWidth+1;
+        };
+        const attrs=['title','aria-label','placeholder','aria-description','aria-valuetext','data-help','data-label'];
+        return {viewport:innerWidth,dpr:devicePixelRatio,zoom:panel.currentCSSZoom,dark:panel.classList.contains('dark'),
+          accent:r.host.dataset.accent,page:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+          panel:parseFloat(getComputedStyle(panel).fontSize),failed:[...nodes,...controls].filter(n=>!fits(n) ||
+            parseFloat(getComputedStyle(n).fontSize)<12).map(n=>[n?.className,n?.scrollWidth,n?.clientWidth]),
+          chinese:/[\u3400-\u9fff]/.test(list.innerText+[...list.querySelectorAll('*')].filter(visible)
+            .flatMap(n=>attrs.map(a=>n.getAttribute(a))).join(''))};
+      })()`);
+      const label=[language,width,zoom,JSON.stringify(sample)].join(' ');
+      assert.deepEqual([sample.viewport,sample.dpr,sample.dark,sample.accent],[width,dpr,dark,dark?'violet':'blue'],label);
+      assert(sample.panel>=14 && sample.page<=1 && Math.abs(sample.zoom-zoom)<.001,label);
+      assert.deepEqual(sample.failed,[],label);
+      assert.equal(sample.chinese,language==='zh-CN',label);
+    }
+    await click('.rq-copy');
+    assert.equal(await text(feedback),language==='en'?'Copied':'已复制');
+    assert.equal(JSON.parse((await copied()).at(-1)).model,name(199));
+    await click('.rq-next');
+    assert(await focused('.rq-row'));
+    assert.equal((await rows())[0],name(187));
+    await activate('.rq-prev');
+    assert.equal((await rows())[0],name(199));
+    ok('request controls and detail fit 320–1180px including zoom, with keyboard paging and narrow copy · '+language+' '+(dark?'dark':'light'));
+  }
+
+  try {
+    assert(await widget.evaluate(`(()=>{
+      globalThis.requestProbe={saved:Object.getOwnPropertyDescriptor(navigator,'clipboard'),writes:[],mode:'allow'};
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{
+        requestProbe.writes.push(text);
+        if(requestProbe.mode==='deny')throw Error('DENIED');
+        if(requestProbe.mode==='wait')return new Promise((resolve,reject)=>{requestProbe.reject=reject;});
+      }}});
+      return true;
+    })()`));
+    await page(app+'.style.setProperty("--rail","0px");'+side+'.style.visibility="hidden"');
+    await mount('zh-CN',false);
+    await checkPages();
+    await checkSort();
+    await checkRefresh();
+    await checkCopy();
+    await checkSource();
+    await checkInvalidation();
+    await widget.evaluate("requestProbe.mode='allow'");
+    for(const language of ['zh-CN','en'])for(const dark of [false,true]){
+      await mount(language,dark);
+      await checkLayout(language,dark);
+    }
+  } finally {
+    await widget.evaluate(`(()=>{
+      if(!globalThis.requestProbe)return;
+      if(requestProbe.saved)Object.defineProperty(navigator,'clipboard',requestProbe.saved);
+      else delete navigator.clipboard;
+      delete globalThis.requestProbe;
+    })()`);
+    widget.config=saved;
+    await setId(ids[0]);
+    for(const [i,node] of [well,app,side].entries())await page(node+'.style.cssText='+JSON.stringify(style[i]));
+    await resize(650,580,2);
+  }
 }

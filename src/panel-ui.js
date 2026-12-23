@@ -234,20 +234,75 @@ function createChatLimits(body) {
 // can choose a file, start a scan, change preferences or authorize access.
 function createRequestPanel() {
   const holder=element(panel,'section','dg-request-panel');
-  const view=createRequestHistory(holder,load);
+  const view=createRequestHistory(holder,load,copyRecord,allowed);
   const enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage;
   const current=()=>kind==='composer' && !!id && host.isConnected;
   const visible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
     !panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
   const permitted=s=>s==='thread'?current():s==='device' && policy.history;
-  let serial=0,pending,report,scope,events=[],observed=-1;
+  let serial=0,pending,report,scope,events=[],observed=-1,binding=-1,failed=false;
+  function allowed(){
+    return binding===epoch && visible() && permitted(scope) && !api.closing() && !hostModal();
+  }
+  // Revalidate the visible statistics. Never copy the report object,
+  // evidence, notification text or opaque positions from the controller.
+  function recordText(r){
+    const count=n=>Number.isSafeInteger(n)&&n>=0;
+    if(typeof r.at!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(r.at) ||
+        !Number.isFinite(Date.parse(r.at)) || ![r.input,r.output,r.total].every(count) ||
+        r.input+r.output!==r.total)return;
+    const data={at:r.at};
+    for(const key of ['model','configured','server','effort'])if(model(r[key]))data[key]=r[key];
+    if(r.agent===true)data.agent=true;
+    data.input=r.input;
+    if(count(r.cached)&&r.cached<=r.input)data.cached=r.cached;
+    data.output=r.output;
+    if(count(r.reasoning)&&r.reasoning<=r.output)data.reasoning=r.reasoning;
+    data.total=r.total;
+    if(priceText(r.usd,report.pricing)!=='—')data.usd=r.usd;
+    return JSON.stringify(data,null,2);
+  }
+  async function copyRecord(r,b){
+    reconcile();
+    const source=report,revision=serial,detail=b.closest('.rq-detail');
+    const valid=()=>allowed() && !pending && source===report && serial===revision &&
+      source?.rows.includes(r) && detail && holder.contains(detail) && detail.contains(b) &&
+      b.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+      detail.previousElementSibling?.getAttribute('aria-expanded')==='true';
+    if(b.disabled || !valid())return;
+    const text=recordText(r);
+    if(!text)return;
+    const feedback=detail.querySelector('.rq-copy-status');
+    feedback.textContent='';
+    detail.querySelector('.rq-manual')?.remove();
+    b.disabled=true;
+    try {
+      await navigator.clipboard.writeText(text);
+      if(valid())feedback.textContent=tr('已复制');
+    }catch{
+      if(!valid())return;
+      feedback.textContent=tr('请按 Ctrl+C 复制');
+      const field=element(detail,'textarea','rq-manual');
+      field.readOnly=true;
+      field.setAttribute('aria-label',tr('请按 Ctrl+C 复制'));
+      field.value=text;
+      field.focus();field.select();
+    }finally{
+      if(holder.contains(b) && !pending)b.disabled=false;
+    }
+  }
   holder.hidden=true;
   function paint() {
-    view.render({scope,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report});
+    view.render({scope,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report,failed});
   }
   function load(next) {
-    if (!visible() || !permitted(next)) return;
+    reconcile();
+    if (!visible() || !permitted(next) || pending && scope===next || binding!==epoch || api.closing() || hostModal()) return;
     if (scope!==next) report=null;
+    failed=false;
+    holder.querySelector('.rq-manual')?.remove();
+    const feedback=holder.querySelector('.rq-copy-status');
+    if(feedback)feedback.textContent='';
     scope=next;
     // Match using opaque positions. No log identifiers go to the page.
     const routes=next==='thread'?events.slice():[];
@@ -263,17 +318,20 @@ function createRequestPanel() {
     if (request()?.ticket!==ticket || !pending) return false;
     const routes=pending.routes.map(({at,from,to})=>({at,from,to}));
     pending=null;
-    report={...data,routes,rows:data.rows.map(r=>({...r,route:routes[r.routeIndex]}))};
+    failed=!!(data?.error && report && !report.error);
+    if(!failed)report={...data,routes,rows:data.rows.slice(0,200).map(r=>({...r,route:routes[r.routeIndex]}))};
     paint();
     return true;
   }
   function reset() {
     holder.hidden=true;
     scope=report=pending=null;
+    binding=-1;failed=false;
     view.clear();
   }
   function open() {
     holder.hidden=false;
+    binding=epoch;
     scope=current() || !policy.history?'thread':'device';
     paint();
     load(scope);
@@ -296,6 +354,7 @@ function createRequestPanel() {
     } catch { /* Ignore inaccessible data from other worlds. */ }
   }
   function bind() {
+    if(scope && (binding!==epoch || !enabled() || !permitted(scope)))reset();
     const next=enabled() && current()?epoch:-1;
     if (next===observed) return;
     events=[];

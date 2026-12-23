@@ -284,6 +284,7 @@ function createCenter() {
       }
     }
     if (e.composedPath().includes(search) && search.value) return;
+    if (page==='requests' && e.isTrusted && e.composedPath().some(n=>n?.matches?.('input.rq-search') && n.value)) return;
     e.stopPropagation();e.preventDefault();close();
   }
   function place() {
