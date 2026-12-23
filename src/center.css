@@ -395,8 +395,11 @@
 .panel .hub-price-card {background:linear-gradient(145deg,color-mix(in srgb,var(--wash) 72%,var(--bg)),var(--bg) 85%)}
 .panel .hub-price-card .hub-number {color:var(--blue);overflow-wrap:anywhere}
 .panel[data-hub] .hub-tabs.hub-currency button {font-size:12px;min-height:21px;padding:2px 7px;color:var(--sub);font-weight:550}
+.hub-overview .hub-price-card .hub-label {min-height:28px}
+.hub-price-footer {display:flex;align-items:center;gap:10px;margin-top:auto}
+.hub-price-footer .hub-spark {flex:1;min-width:0}
 .panel .hub-price-link {background:transparent;color:var(--blue);font-size:12px;font-weight:500;
- padding:0;align-self:flex-start;line-height:1.6;min-height:0}
+ padding:0;flex:none;line-height:1.6;min-height:28px}
 .panel .hub-price-link:hover {text-decoration:underline}
 .hub-currency,.hub-model-cost {flex:none}
 .hub-model-cost {min-width:11%;text-align:right;font-variant-numeric:tabular-nums}

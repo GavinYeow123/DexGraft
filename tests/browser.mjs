@@ -225,17 +225,19 @@ async function checkModelShares(widget,p,now) {
   assert(await send(make([item('unknown',400,0)])));
   assert.deepEqual(await shareRows(),[['unknown','—']]);assert.equal(await stripe(),'');
   assert.equal(await text('.hub-cache-delta'),'');
-  assert.match(await text('.hub-price-card'),/暂无可计价响应/);
+  assert.match(await text('.hub-prices'),/暂无可计价响应/);
   assert(await send(make([item('alpha',400,null)])));
   assert.match(await text('.hub-card:nth-child(3)'),/暂无可比输入.*输入覆盖 0%/);
-  assert.match(await text('.hub-price-card'),/缓存分项缺失或异常 1 次未计入/);
+  assert.match(await text('.hub-prices'),/缓存分项缺失或异常 1 次未计入/);
   const incomplete=item('alpha',400,20);
   delete incomplete.usage.write;
   assert(await send(make([incomplete])));
-  assert.match(await text('.hub-price-card'),/1 次未报告写入量，按 0 估算/);
+  assert.doesNotMatch(await text('.hub-price-card'),/未报告写入量/);
+  assert.match(await text('.hub-prices'),/1 次未报告写入量，按 0 估算/);
   assert(await send(make([item('alpha',10000,0),item('beta',1,null)])));
   assert.match(await text('.hub-card:nth-child(3)'),/输入覆盖 <100%/);
-  assert.match(await text('.hub-price-card'),/Token 覆盖 <100%/);
+  assert.doesNotMatch(await text('.hub-price-card'),/未计入|Token 覆盖/);
+  assert.match(await text('.hub-prices'),/Token 覆盖 <100%/);
   await clickControl('[data-opt=share-total]');
   assert.equal((await widget.pulse()).overview.ticket,p.overview.ticket);
   ok('model shares and stripe switch together at 320px, preserve null vs zero, partial coverage, comparison currency and legacy data');
@@ -259,15 +261,16 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".hub-agent-split strong")].map(n=>n.title)'),
     ['100,000 Token','300,000 Token']);
   const scopeInfo='[data-opt=scope-info]';
-  assert.match(await text('.hub-partial'),/部分数据.*跳过 3 项/);
+  assert.equal(await text('.hub-partial'),'');
   assert.doesNotMatch(await text('.hub-note'),/子智能体日志|另跳过/);
   await clickControl(scopeInfo);
+  assert.match(await text('.hub-note'),/部分数据.*跳过 3 项/);
   assert.match(await text('.hub-note'),/1 份子智能体日志.*另跳过 2 份/);
   if(request.scope==='device') {
     assert.match(await text('.hub-note'),/4 份系统辅助/);
     // A missing child can already be in the unreadable file count.
     assert(await send(request,{unreadableLogs:1,limitedLogs:1,unsupportedLogs:1,partialThreads:2}));
-    assert.match(await text('.hub-partial'),/部分数据.*跳过 3 项$/);
+    assert.match(await text('.hub-note'),/部分数据.*跳过 3 项$/);
     assert.match(await text('.hub-note'),/未能核实.*4 份系统辅助.*格式不支持.*无法读取.*扫描上限.*2 个会话的记录不完整/);
     assert.doesNotMatch(await text('.hub-note'),/另跳过|跳过 -/);
     assert(await page(panel+'.querySelector("[data-opt=scope-info]").matches(":focus")'));
@@ -492,7 +495,10 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
     assert.match(await text(box),/不完整或已过期/);
     assert.deepEqual(await previous(),[]);
     assert.equal(await page(panel+'.querySelectorAll(".hub-delta-badge").length'),0);
-    assert.match(await text('.hub-partial'),state.stale?/刷新失败，显示上次结果/:/部分数据/);
+    assert.equal(await page(query('.hub-partial')),null);
+    await clickControl('[data-opt=scope-info]');
+    assert.match(await text('.hub-note'),state.stale?/刷新失败，显示上次结果/:/部分数据/);
+    await clickControl('[data-opt=scope-info]');
     assert.equal((await values('total'))[2],'—');
   }
   await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:790,deviceScaleFactor:1,mobile:false});
@@ -1375,13 +1381,19 @@ async function checkRailCenter(widget) {
       assert(await send({...bundled,fx:7}));
       assert.equal(await money(),'¥2.11');
       const summary=()=>page(panel+'.querySelector(".hub-price-card").innerText');
-      assert.match(await summary(),/已计价 1\/2[\s\S]*Token 覆盖 50%/);
-      assert.match(await summary(),/缺模型或单价 1 次未计入/);
-      assert.match(await summary(),/单价 \d{4}-\d\d-\d\d.*1 美元 ≈ 7 元/);
+      const prices=()=>page(panel+'.querySelector(".hub-prices").innerText');
+      const hint=()=>page(panel+'.querySelector(".hub-price-card .hub-number").title');
+      assert.match(await hint(),/已计价 1 \/ 2 次/);
+      assert.doesNotMatch(await summary(),/已计价|Token 覆盖|单价 \d|1 美元|缺模型|未计入/);
+      await clickControl('[data-opt=prices]');
+      assert.match(await prices(),/已计价 1 \/ 2 次[\s\S]*Token 覆盖 50%/);
+      assert.match(await prices(),/缺模型或单价 1 次未计入/);
+      assert.match(await prices(),/单价 \d{4}-\d\d-\d\d.*1 美元 ≈ 7 元/);
+      await clickControl('[data-opt=prices]');
       assert(await send({...bundled,fx:null,fxError:true,fxIssue:'TIMEOUT'}));
       assert.equal(await money(),'—');
-      assert.match(await summary(),/暂无可用汇率/);
-      assert.match(await summary(),/更新失败/);
+      assert.match(await hint(),/暂无可用汇率/);
+      assert.match(await hint(),/更新失败/);
       assert.doesNotMatch(await summary(),/沿用|缓存价差/);
       assert(await send({...bundled,fx:7}));
       await clickControl('[data-opt=currency-USD]');
@@ -1395,7 +1407,6 @@ async function checkRailCenter(widget) {
       assert.equal(after.overview.reprice,1);
       const old={...bundled,source:'cache',priceAt:now-1000,fxError:true,fxIssue:'TIMEOUT'};
       assert(await send({...old,priceError:true,priceIssue:'HTTP_403'},Date.now()+1500));
-      const prices=()=>page(panel+'.querySelector(".hub-prices").innerText');
       const disabled=()=>page(panel+'.querySelector("[data-opt=update-prices]").disabled');
       assert.match(await prices(),/单价更新失败.*HTTP 403.*代理/);
       assert.match(await prices(),/更新失败.*沿用/);
@@ -1409,7 +1420,7 @@ async function checkRailCenter(widget) {
       assert(await send({...old,priceError:true,priceIssue:'FORMAT'}));
       assert.match(await prices(),/数据校验失败/);
       await clickControl('[data-opt=prices]');
-      assert.match(await summary(),/更新失败.*沿用/);
+      assert.match(await hint(),/更新失败.*沿用/);
       await clickControl('[data-opt=prices]');
       await clickControl('[data-opt=currency-CNY]');
       assert.match(await prices(),/汇率更新失败.*超时/);

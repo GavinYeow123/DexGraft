@@ -779,7 +779,10 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     const summary=currentOverview({responses:series,files:2,skipped:3,childrenSkipped:2,limited:true},now,bundled.threshold);
     assert(await widget.overview(state.overview.ticket,priceOverview(summary,{...bundled,rates,fx:7}),state.epoch));
     const count=legacy?1:3;
-    assert((await get('.hub-partial')).includes('跳过 '+count+' 项'));
+    assert.equal(await page(q('.hub-filters .hub-partial')),null);
+    await click('[data-opt=scope-info]');
+    assert((await get('.hub-note')).includes('跳过 '+count+' 项'));
+    await click('[data-opt=scope-info]');
     await expand('.pt-export-menu');
     await click('.pt-json');
     assert((await get('.pt-preview','innerText')).includes('已跳过 '+count+' 项'));
@@ -846,7 +849,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     async function check(total,prior,roots,hit){
       const values=await page(`[...${q('.hub-cards')}.querySelectorAll('.hub-number')].map(n=>n.textContent)`);
       assert.deepEqual(values,[String(roots),String(total),hit,'$'+(total/100).toFixed(2)]);
-      assert((await get('.hub-stamp')).includes('活跃主对话 '+roots));
+      assert.doesNotMatch(await get('.hub-stamp'),/活跃主对话/);
+      assert((await get('.hub-card:first-child .hub-copy:not(.hub-previous)')).includes(roots+' 个主对话'));
       assert.equal(await get('[data-opt=heat-2026-09-26]','ariaLabel'),'2026-09-26 · '+total+' Token');
       const compare=metric=>page(`[...${q('.hub-comparison [data-metric='+metric+']')}.querySelectorAll('td')].map(n=>n.textContent)`);
       assert.deepEqual((await compare('total')).slice(0,2),[String(total),String(prior)]);
@@ -952,7 +956,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(await deliver(again,projectReport(again,snapshot,true)));
     assert.equal(await get('.hub-agent-main strong'),'75 Token');
     assert.equal(await get('.hub-agent-child strong'),'25 Token');
-    assert.match(await get('.hub-stamp'),/活跃主对话 1/);
+    assert.match(await get('.hub-card:first-child .hub-copy:not(.hub-previous)'),/1 个主对话/);
     await page(q(opt('effort'))+'.focus()');await key('End',35);
     assert.equal(await get(opt('effort'),'value'),'low');
     assert.equal(await get('.hub-card:nth-child(2) .hub-number'),'25');
@@ -971,7 +975,10 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.equal(await page(q(chip)),null);
     assert.equal(await get(select,'value'),'');
     assert(await get('.hub-project-reset','checkVisibility()'));
-    assert.match(await get('.hub-filters .hub-partial'),/已合并时段.*项目分布已达上限.*含其他或未知项目/);
+    assert.equal(await page(q('.hub-filters .hub-partial')),null);
+    await click(opt('scope-info'));
+    assert.match(await get('.hub-note'),/已合并时段.*项目分布已达上限.*含其他或未知项目/);
+    await click(opt('scope-info'));
     await check(300,130,2,'33.3%');
     ok('project and effort filter verified agents without double counting roots, and a new snapshot releases matching anonymous ordinals');
   } finally {

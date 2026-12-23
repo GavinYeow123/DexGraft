@@ -104,7 +104,7 @@ async function checkSparks({widget,first,at,root,q,key,page,label}){
   const point=async(n,i)=>page(`(()=>{
     const chart=${n},r=chart.getBoundingClientRect();
     chart.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*${i}/364}));
-    return [chart.getAttribute('aria-valuetext'),chart.parentElement.querySelector('.hub-spark-value').innerText];
+    return [chart.getAttribute('aria-valuetext'),chart.closest('.hub-card').querySelector('.hub-spark-value').innerText];
   })()`);
   const exact='2025-12-17 · 81';
   assert.deepEqual(await point(total,3),[exact,exact]);
@@ -117,7 +117,7 @@ async function checkSparks({widget,first,at,root,q,key,page,label}){
   const reading=()=>page(usd+'.getAttribute("aria-valuetext")');
   assert.match(await reading(),/^2025-12-14 · (?:¥0\.056|\$0\.008)$/);
   assert(await page(`(()=>{
-    const chart=${usd},card=chart.parentElement,read=card.querySelector('.hub-spark-value'),tip=read.getBoundingClientRect();
+    const chart=${usd},card=chart.closest('.hub-card'),read=card.querySelector('.hub-spark-value'),tip=read.getBoundingClientRect();
     const controls=[...card.querySelectorAll('button')],root=${root};
     return read.checkVisibility() && read.scrollWidth<=read.clientWidth+1 &&
       root.activeElement===chart && chart.getAttribute('role')==='slider' && controls.length>=3 &&
@@ -413,7 +413,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           overview.byProject=overview.rows.map((row,i)=>({...row,activeCount:1,projectId:'p'+(i+1)}));
           const apply=()=>widget.overview(first.overview.ticket,overview,first.epoch);
           assert(await apply());
-          assert.match(await read('.hub-time'),/更新.*本机 · 可能含多账号.*活跃主对话 2/);
+          assert.match(await read('.hub-stamp'),/\d\d:\d\d:\d\d 更新$/);
+          assert.doesNotMatch(await read('.hub-time'),/本机|多账号|活跃主对话/);
           const help='[data-opt=scope-info]';
           assert.equal(await page(q(help)+'.getAttribute("aria-expanded")'),'false');
           await page(q(help)+'.focus()');
@@ -442,11 +443,25 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await click('[data-opt=distribution-models]');
           assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
           assert.match(await read('.hub-cards'),/输入覆盖 60%/);
-          assert.match(await read('.hub-cards'),/Token 覆盖 64%/);
-          assert.match(await read('.hub-price-card'),/API 估算[\s\S]*非实际账单[\s\S]*缓存价差 [¥$]/);
-          assert.match(await read('.hub-price-card'),/已计价 2\/3/);
+          assert.match(await read('.hub-price-card'),/API 估算[\s\S]*缓存价差 [¥$][\s\S]*单价与明细/);
+          assert.doesNotMatch(await read('.hub-price-card'),/非实际账单|已计价|Token 覆盖|未计入|单价 \d/);
+          assert.match(await page(q('.hub-price-card .hub-number')+'.title'),/不代表实际扣费/);
+          const heights=()=>page('[...'+root+'.querySelectorAll(".hub-cards .hub-card")].map(n=>n.offsetHeight)');
+          const closed=await heights();
+          if(width===1180){
+            assert.equal(closed.length,4);
+            assert(closed.every(h=>h===closed[0] && h<=185),label+' compact KPI cards '+closed);
+          }
+          const prices='[data-opt=prices]';
+          assert.equal(await page(q(prices)+'.ariaExpanded'),'false');
+          await click(prices);
+          assert.equal(await page(q(prices)+'.ariaExpanded'),'true');
+          assert.match(await read('.hub-prices'),/已计价 2 \/ 3 次.*Token 覆盖 64%/);
+          assert.deepEqual(await heights(),closed,label+' details outside the cards');
+          await click(prices);
           await click('[data-opt=model-alpha]');
-          assert.match(await read('.hub-time'),/活跃主对话 1/);
+          assert.match(await read('.hub-card:first-child'),/1 个主对话/);
+          assert.doesNotMatch(await read('.hub-time'),/活跃主对话/);
           assert.doesNotMatch(await read('.hub-cards'),/输入覆盖|Token 覆盖/);
           await click('[data-opt=model-alpha]');
           await click('[data-opt=metric-total]');

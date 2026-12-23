@@ -718,7 +718,7 @@ function createCenter() {
     wrap.setAttribute('aria-valuemax',String(vals.length));
     // Only drawing is sampled. Pointer and keyboard use the original slots,
     // including gaps, real zeros and partial prices.
-    const read=element(parent.querySelector('.hub-label'),'span','hub-spark-value');
+    const read=element(parent.closest('.hub-card').querySelector('.hub-label'),'span','hub-spark-value');
     read.setAttribute('aria-hidden','true');
     const marker=element(wrap,'span','hub-spark-marker');
     let index;
@@ -877,22 +877,21 @@ function createCenter() {
       const card=element(line,'article','hub-card hub-price-card');
       const top=element(card,'div','hub-label',tr('API 估算'));
       currency(top);
-      const amount=headline(card,'usd',priceText(t.usd,report.pricing));
-      amount.title=priceText(t.usd,report.pricing,true)+tr(' · OpenAI 标准价，不代表实际扣费');
-      element(card,'div','hub-copy',tr('非实际账单'));
-      if(!t.priced || t.priced<t.count) element(card,'div','hub-copy hub-coverage',t.priced?
-        tr`已计价 ${fmt(t.priced)}/${fmt(t.count)}`:tr('暂无可计价响应'));
-      if(t.tokenCoverage!=null && t.tokenCoverage<100)
-        element(card,'div','hub-copy hub-coverage',tr`Token 覆盖 ${coveragePercent(t.tokenCoverage)}`);
-      const gaps=[t.missingRate?tr('缺模型或单价 ')+fmt(t.missingRate)+tr(' 次未计入'):'',
-        t.missingUsage?tr('缓存分项缺失或异常 ')+fmt(t.missingUsage)+tr(' 次未计入'):'',
-        t.assumed?fmt(t.assumed)+tr(' 次未报告写入量，按 0 估算'):''].filter(Boolean);
-      if(gaps.length)element(card,'div','hub-copy hub-coverage',gaps.join(' · '));
-      const saving=priceText(t.cacheDeltaUSD,report.pricing);
+      const p=report.pricing,cny=prefs.currency==='CNY';
+      const amount=headline(card,'usd',priceText(t.usd,p));
+      const hints=[priceText(t.usd,p,true)+tr(' · OpenAI 标准价，不代表实际扣费')];
+      if(!t.priced)hints.push(tr('暂无可计价响应'));
+      else if(t.priced<t.count)hints.push(priceCoverage(t));
+      if(cny && !hasFx(p))hints.push(tr('暂无可用汇率'));
+      if(p.priceError || cny && p.fxError)
+        hints.push(p.priceError || hasFx(p)?tr('更新失败，沿用上次数据'):tr('汇率更新失败'));
+      amount.title=hints.join(' · ');
+      const saving=priceText(t.cacheDeltaUSD,p);
       if(t.cacheDeltaUSD>0 && saving!=='—')
         element(card,'div','hub-copy hub-saving',tr`缓存价差 ${saving}`);
-      togglePrices(card,report.pricing);
-      chart(card,buckets,'usd',tr('API 估算'));
+      const footer=element(card,'div','hub-price-footer');
+      togglePrices(footer);
+      chart(footer,buckets,'usd',tr('API 估算'));
       renderBudget(parent,t);
       if (pricesOpen) priceDetails(parent,t,ms);
     }
@@ -912,14 +911,7 @@ function createCenter() {
     }
   }
   const hasFx=p=>Number.isFinite(p.fx) && p.fx>0;
-  function togglePrices(parent,p) {
-    const cny=prefs.currency==='CNY';
-    const basis=[p.date?tr('单价 ')+p.date:'',!cny?'':hasFx(p)?tr`1 美元 ≈ ${Number(p.fx.toFixed(4))} 元`:tr('暂无可用汇率')].filter(Boolean);
-    if(basis.length)element(parent,'div','hub-copy hub-price-basis',basis.join(' · '));
-    if(!pricesOpen && (p.priceError || cny && p.fxError)){
-      const message=p.priceError || hasFx(p)?tr('更新失败，沿用上次数据'):tr('汇率更新失败');
-      element(parent,'div','hub-copy hub-price-warning',message);
-    }
+  function togglePrices(parent) {
     const label=pricesOpen?tr('收起单价与明细'):tr('单价与明细');
     const b=btn(parent,'hub-price-link',label+(pricesOpen?'  ▴':'  ▾'),()=>{pricesOpen=!pricesOpen;paint();});
     b.dataset.opt='prices';b.setAttribute('aria-expanded',String(pricesOpen));
@@ -948,8 +940,8 @@ function createCenter() {
       tick();
     }
     const source=k=>({live:tr('在线'),builtin:tr('内置快照'),cache:tr('本地缓存')})[k]||tr('未知');
-    const time=tr('OpenAI 标准价 · ')+source(p.source);
-    const fx=cny&&hasFx(p)?[tr('欧洲央行'),p.fxDate,source(p.fxSource)].filter(Boolean).join(' · '):'';
+    const time=[tr('OpenAI 标准价 · ')+source(p.source),p.date?tr('单价 ')+p.date:''].filter(Boolean).join(' · ');
+    const fx=cny&&hasFx(p)?[tr`1 美元 ≈ ${Number(p.fx.toFixed(4))} 元`,tr('欧洲央行'),p.fxDate,source(p.fxSource)].filter(Boolean).join(' · '):cny?tr('暂无可用汇率'):'';
     element(box,'div','hub-copy hub-source',[time,fx].filter(Boolean).join(' / '));
     const stamp=at=>dayKey(new Date(at))+' '+clock(at);
     const times=[p.priceAt&&tr('单价 ')+stamp(p.priceAt),cny&&p.fxAt&&tr('汇率 ')+stamp(p.fxAt)].filter(Boolean);
@@ -971,8 +963,13 @@ function createCenter() {
       }
       showCacheDelta(box,t,p);
     }
-    const coverage=[priceCoverage(t),t.long?tr`其中长上下文 ${fmt(t.long)} 次`:''].filter(Boolean).join(' · ');
+    const coverage=[t.priced?priceCoverage(t):tr('暂无可计价响应'),t.tokenCoverage!=null && t.tokenCoverage<100?tr`Token 覆盖 ${coveragePercent(t.tokenCoverage)}`:'',
+      t.long?tr`其中长上下文 ${fmt(t.long)} 次`:''].filter(Boolean).join(' · ');
     element(box,'div','hub-copy',coverage);
+    const gaps=[t.missingRate?tr('缺模型或单价 ')+fmt(t.missingRate)+tr(' 次未计入'):'',
+      t.missingUsage?tr('缓存分项缺失或异常 ')+fmt(t.missingUsage)+tr(' 次未计入'):'',
+      t.assumed?fmt(t.assumed)+tr(' 次未报告写入量，按 0 估算'):''].filter(Boolean);
+    if(gaps.length)element(box,'div','hub-price-warning',gaps.join(' · '));
     const rates=p.rates.filter(r=>!ms.size||ms.has(r.model));
     if(rates.length) {
       const table=element(box,'div','hub-tariffs');
@@ -1437,10 +1434,7 @@ function createCenter() {
     const [first,last]=bounds();
     const exact=period==='cycle'||period==='24h';
     const label=exact?first+' '+clock(report.start)+' — '+last+' '+clock(report.end-1):first===last?first:first+' — '+last;
-    const rows=selectedRows(report.rows);
-    const n=activeRoots(rows);
-    const text=[label,clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新')),
-      source==='device'?tr('本机 · 可能含多账号'):'',Number.isSafeInteger(n)?tr`活跃主对话 ${fmt(n)}`:''].filter(Boolean).join('  ·  ');
+    const text=label+'  ·  '+clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新'));
     if(stamp.textContent!==text) stamp.textContent=text;
   }
   function exclusions(){
@@ -1450,7 +1444,8 @@ function createCenter() {
     const children=source==='device' && !tree?report.childrenSkipped||0:0;
     return {tree,children,skipped:Math.max(0,(report.skipped||0)-children)};
   }
-  function scopeNote(filters,t){
+  function scopeNote(t){
+    if(report.unavailable)return;
     const device=source==='device';
     const {tree,children,skipped}=exclusions();
     const status=[report.coarsened?tr('数据较多，已合并时段'):'',
@@ -1458,9 +1453,8 @@ function createCenter() {
       report.projectUnknown||report.byProject?.some(r=>!r.projectId)?tr('含其他或未知项目'):'',
       report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',
       skipped>0?tr`跳过 ${fmt(skipped)} 项`:''].filter(Boolean);
-    if(status.length)element(filters,'span','hub-partial',status.join(' · '));
-    if(report.unavailable)return;
     const parts=[];
+    if(device)parts.push(tr('本机 · 可能含多账号'));
     if(tree)parts.push(agents.note(report,source));
     else {
       parts.push(!device?tr('只统计当前会话中可归属的响应。'):extended?
@@ -1471,6 +1465,7 @@ function createCenter() {
     parts.push(tr('本地时间，周一开始自然周。近 7 天包含今天。周额度时段仅作对照，官方按 UTC 日统计。'));
     if(period==='cycle')parts.push(tr('优先使用当前会话的周限额。允许跨会话读取时，可用同一账号的记录补充。'));
     if(t)parts.push([tr('已排除重复上报'),tr('含缓存输入'),t.base?tr('可比输入 ')+short(t.base):tr('不计作零命中')].join(' · '));
+    if(status.length)parts.push(status.join(' · '));
     const note=element(home,'div','hub-note',tr('统计口径'));
     explain(note,note,'scope-info',tr('统计口径'),parts.join('\n'));
   }
@@ -1601,7 +1596,7 @@ function createCenter() {
     const keep=delivery && home.querySelector('.hub-filters');
     if(keep) {
       for(const node of [...home.children]) if(node!==keep) node.remove();
-      for(const node of keep.querySelectorAll('.hub-time,.hub-partial'))node.remove();
+      keep.querySelector('.hub-time')?.remove();
     } else home.replaceChildren();
     const status=(title,copy,settingsKey)=>{
       const box=element(home,'div','hub-status');
@@ -1718,14 +1713,14 @@ function createCenter() {
       if (report.pricing) {
         const line=element(home,'div','hub-block hub-label');
         element(line,'strong',null,tr('API 估算'));
-        currency(line);togglePrices(line,report.pricing);
+        currency(line);togglePrices(line);
         if (pricesOpen) priceDetails(home,sum([]),new Set());
       }
     }
     exports.menu(filters,snapshot);
     const table=home.querySelector('.hub-tariffs');
     if(table) table.scrollTop=tariffScroll;
-    if(report)scopeNote(filters,snapshot?.total);
+    if(report)scopeNote(snapshot?.total);
     if(at) {
       let target=[...home.querySelectorAll('[data-opt]')].find(e=>e.dataset.opt===at);
       if(target?.disabled&&(at==='prev-day'||at==='next-day'))target=home.querySelector('[data-opt=apply]');
