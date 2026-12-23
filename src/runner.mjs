@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
-import {scanOverview,currentOverview,descendants,knownAgentParents,requestRows} from './overview.mjs';
+import {scanOverview,currentOverview,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
@@ -501,11 +501,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   }
   function rescan(target,force=false) {
     const signal=target.stop.signal;
+    const session=!force && !target.requests && target.scope==='device' && target.session;
     const ready=target.requests?Promise.resolve():(loaded??=cache.load());
     target.pending=ready.then(()=>scanOverview({
       directory:sessionDirectory??sessionRoot(),signal,cache:target.requests?undefined:cache,
       force,requests:target.requests
     })).then(data=>{
+      if (session && target===job && !signal.aborted && session===target.session)
+        renewProjectIndex(target.data,data);
       target.data=data;
       target.stale=false;
     },()=>{

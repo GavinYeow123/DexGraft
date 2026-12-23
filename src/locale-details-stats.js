@@ -2,6 +2,12 @@
 function detailMessages2() {
   return {
     "按命中率排序，占比按 Token 计算。": "Sorted by hit rate. Shares use tokens.",
+    "全部项目": "All projects",
+    "项目筛选": "Project filter",
+    "项目快照已失效，已清除项目筛选。": "Project snapshot expired. Project filter cleared.",
+    "含其他或未知项目": "Includes other or unknown projects",
+    "数据较多，已合并时段": "High volume. Intervals grouped.",
+    "项目分布已达上限": "Project breakdown limit reached",
     "对比明细": "Comparison details",
     "未舍入美元金额": "Unrounded USD",
     "流式生成": "Streaming",

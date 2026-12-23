@@ -280,6 +280,23 @@ test('device project exports are ordinal only and bilingual Markdown is a separa
     const name=en?'Project 1':'项目 1',key=en?'Project':'项目';
     assert.equal(JSON.parse(json)[en?'Statistics':'统计'].at(-1)[key],name);
     assert.equal(parseCSV(csv).rows.at(-1)[key],name);
+    const filtered={...snapshot,report:{...snapshot.report,projectSnapshot:921736,projectId:'p64'},
+      projectGroups:[{...snapshot.projectGroups[0],id:'p64'}]};
+    const filter=en?'Project filter':'项目筛选',ordinal=en?'Project 64':'项目 64';
+    const record=encode(filtered,'json',lang).text,table=encode(filtered,'csv',lang).text;
+    const result=JSON.parse(record),sheet=parseCSV(table).rows;
+    const summary=brief(filtered,lang,'USD');
+    assert.equal(result[filter],ordinal);
+    assert.equal(result[en?'Statistics':'统计'][0][en?'Active main chats':'活跃主对话'],2);
+    assert.equal(JSON.parse(sheet[0][en?'Metadata':'元数据'])[filter],ordinal);
+    assert.equal(sheet.at(-1)[key],ordinal);
+    assert(summary.includes(ordinal));
+    assert.doesNotMatch(record+table+summary,/921736|projectId|p64|LocalProject|private|[a-f0-9]{64}/);
+    for(const id of ['p65','p0','p1/private','p03',true]){
+      const invalid={...filtered,report:{...filtered.report,projectId:id}};
+      assert(!Object.hasOwn(JSON.parse(encode(invalid,'json',lang).text),filter));
+      assert.doesNotMatch(brief(invalid,lang,'USD'),/private|Project 0|项目 0/);
+    }
   }
   snapshot.report.limited=true;
   snapshot.model='[private](https://example.com)';

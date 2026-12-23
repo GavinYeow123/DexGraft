@@ -5,6 +5,10 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,writeFile,truncate,symlink,link,unlink,rmdir} from 'node:fs/promises';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {defaults} from '../src/settings.mjs';
+import {optedIn,grantFixture} from './privacy-fixture.mjs';
 import {overviewRange,currentOverview,readOverview,scanOverview,descendants,projectKey,safeProjectLabel,requestRows} from '../src/overview.mjs';
 import {Ledger} from '../src/telemetry.mjs';
 import {priceOverview} from '../src/cost.mjs';
@@ -414,6 +418,7 @@ test('large overviews coarsen time buckets before discarding valid model totals'
     model:'gpt-'+(i%15),usage:{input:10,output:3,total:13}}));
   const data=currentOverview({responses},now);
   assert.equal(data.grain,'day');
+  assert.equal(data.coarsened,true);
   assert.equal(data.limited,false);
   assert.equal(data.rows.reduce((n,r)=>n+r.count,0),1800);
 });
@@ -731,6 +736,183 @@ test('device projects follow verified roots across models, cache restarts and re
   assert(view(original).projects.every(p=>p.label===null));
 });
 
+test('one scan reprojects a mixed time bucket before grouping, comparing and pricing, then clears to the original totals',async t=>{
+  const f=await fixture(t),cache=memoryCache();
+  for (const [n,name,input] of [[1,'Alpha',100],[2,'Beta',200]]) {
+    const data=(at,input)=>response(n,'r'+at,{at,input,output:0,cached:0});
+    await f.log(n,header(n,{cwd:'C:/HiddenParent/'+name})+data(now-86400000,input/10)+data(now,input));
+  }
+  const load=()=>scanOverview({directory:f.directory,now,cache});
+  const scan=await load();
+  const query={scope:'device',period:'today',compare:true};
+  const read=(opts={},source=scan)=>currentOverview(source,now,150,{...query,...opts});
+  const all=read(), {projectSnapshot}=all;
+  assert(Number.isSafeInteger(projectSnapshot) && projectSnapshot>0);
+  assert.equal(all.rows.length,1);
+  assert.deepEqual([all.rows[0].projectId,all.rows[0].count,all.rows[0].total,all.activeCount],[null,2,300,2]);
+  assert.equal(all.previous.rows[0].total,30);
+  const choose=name=>({projectSnapshot,projectId:all.projects.find(p=>p.label===name).id});
+  const a=choose('Alpha'),b=choose('Beta');
+  const book={threshold:150,rates:{alpha:{short:{input:1,output:1},long:{input:2,output:2}}}};
+  for(const [selection,total,usd] of [[a,100,.0001],[b,200,.0004]]) {
+    const value=read(selection);
+    assert.deepEqual(value.projects,all.projects);
+    assert.equal(value.projectId,selection.projectId);
+    assert.equal(value.projectSnapshot,projectSnapshot);
+    assert.equal(value.rows.length,1);
+    const row=value.rows[0];
+    assert.deepEqual([row.day,row.hour,row.minute,row.model,row.effort,row.total,row.projectId],
+      ['2026-01-03',17,15,'alpha','high',total,selection.projectId]);
+    assert.deepEqual([value.activeCount,row.activeModel,row.activeEffort,row.activePair],[1,1,1,1]);
+    assert.deepEqual(value.byProject.map(r=>[r.projectId,r.total]),[[selection.projectId,total]]);
+    assert.deepEqual(value.previous.rows.map(r=>r.total),[total/10]);
+    const priced=priceOverview(value,book);
+    assert.deepEqual([priced.rows[0].cost.usd,priced.byProject[0].cost.usd,priced.previous.rows[0].cost.usd],
+      [usd,usd,total/10/1e6]);
+    assert.equal(priced.rows[0].cost.long,Number(total>150));
+    const refreshed=priceOverview(read(selection),{...book,rates:{}});
+    assert.equal(refreshed.projectSnapshot,projectSnapshot);
+    assert([...refreshed.rows,...refreshed.previous.rows,...refreshed.byProject].every(r=>r.cost.usd===null));
+  }
+  assert.deepEqual(read({projectSnapshot}),all);
+  for(const invalid of [{projectId:a.projectId},{...a,projectSnapshot:String(projectSnapshot)},
+      {...a,projectId:'p65'},{...a,projectId:'p3'},{...a,projectId:'Alpha'},{...a,projectId:'?'}])
+    assert.deepEqual(read(invalid),all);
+  const empty=read({...a,period:'custom',from:'2026-01-01',to:'2026-01-01'});
+  assert.deepEqual([empty.projectId,empty.activeCount,empty.rows.length,empty.byProject.length],[a.projectId,0,0,0]);
+  assert.deepEqual(empty.projects,[{id:a.projectId,label:'Alpha'}]);
+  const current=read({...a,scope:'thread'});
+  assert.equal(current.projectId,undefined);
+  assert.equal(current.projectSnapshot,undefined);
+  assert.equal(current.rows[0].total,300);
+  assert.deepEqual([cache.writes,cache.lookups],[1,2]);
+  assert.doesNotMatch(JSON.stringify([...cache.entries]),/projectSnapshot|projectId|HiddenParent|Alpha|Beta/);
+  const next=await load();
+  assert.equal(cache.hits,2);
+  const stale=read(a,next);
+  assert.notEqual(stale.projectSnapshot,projectSnapshot);
+  assert.deepEqual([stale.projectId,stale.rows[0].total,stale.previous.rows[0].total],[undefined,300,30]);
+  assert.deepEqual(stale,read({},next));
+  assert.doesNotMatch(JSON.stringify([all,read(a),read(b)]),/PRIVATE|HiddenParent|secret-|[a-f0-9]{64}|00000000-0000/);
+
+  let clean;
+  const widget=new IsolatedWidget(null);
+  widget.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE|HiddenParent|secret-|[a-f0-9]{64}|00000000-0000/);
+    clean=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];return true;
+  };
+  await widget.overview(1,priceOverview(read(b),book),5);
+  assert.deepEqual([clean.projectSnapshot,clean.projectId,clean.projects,clean.rows[0].total,clean.previous.rows[0].total],
+    [projectSnapshot,b.projectId,all.projects,200,20]);
+  await widget.overview(2,empty,5);
+  assert.deepEqual([clean.projectSnapshot,clean.projectId,clean.projects,clean.byProject],[projectSnapshot,a.projectId,empty.projects,[]]);
+  for (const bad of [0,-1,1.5,'PRIVATE',Number.MAX_SAFE_INTEGER+1,undefined]) {
+    await widget.overview(3,{...all,projectId:a.projectId,projectSnapshot:bad,coarsened:'PRIVATE'},5);
+    assert.equal(clean.projectSnapshot,undefined);
+    assert.equal(clean.projectId,undefined);
+    assert.equal(clean.coarsened,undefined);
+    assert.deepEqual(clean.projects,all.projects);
+  }
+  await widget.overview(4,{...all,projectId:'p65',coarsened:true,
+    rows:Array(1501).fill(all.rows[0]),byProject:Array(1501).fill(all.byProject[0])},5);
+  assert.equal(clean.projectId,undefined);
+  assert.deepEqual([clean.rows.length,clean.limited,clean.coarsened,clean.projectLimited,clean.byProject],[1500,true,true,true,undefined]);
+});
+
+test('only a periodic refresh of the same device job keeps a verified project mapping',async t=>{
+  const {cp,rm}=await import('node:fs/promises');
+  const f=await fixture(t),src=join(f.root,'src'),rt=join(f.root,'.runtime');
+  for (const path of [src,rt]) f.cleanup.push(()=>rm(path,{recursive:true,force:true,maxRetries:4}));
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  await mkdir(rt);await grantFixture(rt);
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+  const log=(n,drive,input)=>header(n,{cwd:drive+':/HiddenParent/Shared'})+
+    response(n,'past',{at:now-86400000,input:input/10,cached:0,output:0})+
+    response(n,'now',{input,cached:0,output:0});
+  const first=await f.log(1,log(1,'C',100)),second=await f.log(2,log(2,'D',200));
+  let clock=now,step=0,pulses=0,epoch=1;
+  t.mock.method(Date,'now',()=>clock);
+  const settings={...defaults,priceUpdates:false,quota:false,includeAgents:false};
+  let req={scope:'device',period:'today',compare:true,scan:1,ticket:1};
+  const select=(data,total)=>({projectSnapshot:data.projectSnapshot,
+    projectId:data.byProject.find(r=>r.total===total).projectId});
+  await watch({generation:1,config:{privacy:optedIn},cdp:{open:true},
+    pulse(){
+      assert(++pulses<300,'device refresh did not settle at step '+step);
+      return {generation:1,epoch,transitions:0,mounted:true,active:true,settings,overview:req,
+        action:step===7?'remove':null};
+    },
+    waitForOverview(){return delay(5);},
+    async overview(ticket,data,binding){
+      assert.equal(ticket,req.ticket);
+      assert.equal(binding,epoch);
+      assert.deepEqual(data.projects.map(p=>p.label),['Shared','Shared']);
+      const total=[300,100,110,330,330,330,330][step];
+      assert.deepEqual(data.rows.map(r=>r.total),[total]);
+      assert.deepEqual(data.previous.rows.map(r=>r.total),[total/10]);
+      if (step===0) {
+        req={...req,...select(data,100),ticket:2};
+      } else if (step===1 || step===2) {
+        assert.deepEqual([data.projectSnapshot,data.projectId],[req.projectSnapshot,req.projectId]);
+        if (step===1) {
+          // Reverse discovery order and replace both amounts. Only the
+          // normalized directory digest can distinguish these two names.
+          await writeFile(first,log(1,'D',210));
+          await writeFile(second,log(2,'c',110));
+        } else {
+          // Same label and same thread as before, different root directory.
+          await writeFile(second,log(2,'E',120));
+        }
+        clock+=16000;
+      } else {
+        assert.notEqual(data.projectSnapshot,req.projectSnapshot);
+        assert.equal(data.projectId,undefined);
+        if (step===3) req={...req,ticket:3}; // Replaying the expired selection cannot revive it.
+        if (step===4) req={...req,...select(data,120),ticket:4,scan:4,force:true};
+        if (step===5) {epoch++;req={...req,...select(data,120),ticket:5,force:false};}
+      }
+      step++;
+      return true;
+    }
+  },{switches:0,reloads:0},f.directory);
+  assert.equal(step,7);
+});
+
+test('same project names stay distinct, child usage follows the root and unknown roots never join a named filter',async t=>{
+  const f=await fixture(t);
+  const here='D:/HiddenParent/Shared',other='E:/HiddenParent/Shared';
+  await f.log(1,header(1,{cwd:here})+response(1,'first')+response(1,'early',{at:now-3600000}));
+  await f.archived(2,header(2,{cwd:here})+response(2,'second',{effort:'low'}));
+  await f.log(3,header(3,{cwd:other})+response(3,'other'));
+  await f.log(4,spawn(4,1,{cwd:other})+response(4,'child',{model:'beta'}));
+  await f.log(5,spawn(5,4,{cwd:other})+response(5,'nested')+response(5,'past',{at:now-86400000}));
+  await f.log(6,header(6)+response(6,'unknown'));
+  const scan=await scanOverview({directory:f.directory,now});
+  const view=opts=>currentOverview(scan,now,100,{scope:'device',period:'today',compare:true,...opts});
+  const all=view();
+  assert.deepEqual(all.projects.map(p=>p.label),['Shared','Shared']);
+  assert.equal(all.projectUnknown,true);
+  assert.equal(all.byProject.find(p=>p.projectId===null).count,1);
+  const projectId=all.byProject.find(p=>p.model==='beta').projectId;
+  const filter={projectId,projectSnapshot:all.projectSnapshot};
+  const chosen=view(filter);
+  assert.equal(chosen.projectUnknown,undefined);
+  assert.deepEqual([chosen.activeCount,chosen.agentCount,chosen.previous.activeCount,chosen.previous.agentCount],[2,2,1,1]);
+  assert.equal(chosen.rows.reduce((n,r)=>n+r.count,0),5);
+  assert(chosen.rows.every(r=>r.projectId===projectId));
+  const children=chosen.rows.filter(r=>r.agent);
+  assert.equal(children.length,2);
+  assert(children.every(r=>r.activeEffort===1 && r.activePair===1));
+  assert.equal(children.find(r=>r.model==='alpha').activeModel,2);
+  const main=view({...filter,includeAgents:false});
+  assert.deepEqual([main.agentCount,main.activeCount,main.previous.activeCount],[0,2,0]);
+  assert.equal(main.rows.reduce((n,r)=>n+r.count,0),3);
+  assert(main.rows.every(r=>!r.agent));
+  const separate=view({...filter,projectId:all.projects.find(p=>p.id!==projectId).id});
+  assert.deepEqual([separate.rows.length,separate.rows[0].count,separate.agentCount,separate.activeCount],[1,1,0,1]);
+  assert.deepEqual(view(),all);
+});
+
 test('the project table caps labels at 64 without multiplying quarter-hour rows or losing totals',async t=>{
   const f=await fixture(t);
   for(let i=1;i<=65;i++){
@@ -743,10 +925,34 @@ test('the project table caps labels at 64 without multiplying quarter-hour rows 
   assert.equal(report.grain,'quarter');
   assert.equal(report.rows.length,24);
   assert.equal(report.projects.length,64);
+  assert.equal(report.projectLimited,true);
+  assert.equal(report.projectUnknown,undefined);
+  assert.equal(report.coarsened,undefined);
   assert.equal(report.byProject.length,65);
   assert.equal(report.byProject.filter(r=>r.projectId===null).length,1);
   assert.equal(report.byProject.reduce((n,r)=>n+r.count,0),65*24);
   assert.equal(report.rows.reduce((n,r)=>n+r.count,0),65*24);
+  const selected=currentOverview(scan,now,0,{scope:'device',period:'today',projectId:'p64',projectSnapshot:report.projectSnapshot});
+  assert.equal(selected.rows.reduce((n,r)=>n+r.count,0),24);
+  assert.equal(selected.projects.length,64);
+  assert.equal(selected.projectLimited,true);
+});
+
+test('a full project distribution is never presented as complete and still permits exact reprojection',async t=>{
+  const f=await fixture(t);
+  for (const n of [1,2]) {
+    const rows=Array.from({length:751},(_,i)=>response(n,'slot'+i,{model:'m'+i})).join('');
+    await f.log(n,header(n,{cwd:'D:/Examples/App-'+n})+rows);
+  }
+  const scan=await scanOverview({directory:f.directory,now});
+  const query={scope:'device',period:'today'};
+  const all=currentOverview(scan,now,0,query);
+  assert.deepEqual([all.rows.length,all.limited,all.projectLimited,all.byProject,all.projects.length],
+    [751,false,true,undefined,2]);
+  assert(all.rows.every(r=>r.count===2 && !Object.hasOwn(r,'projectId')));
+  const part=currentOverview(scan,now,0,{...query,projectId:'p1',projectSnapshot:all.projectSnapshot});
+  assert.equal(part.byProject.length,751);
+  assert(part.rows.every(r=>r.count===1 && r.projectId==='p1'));
 });
 
 test('old and segmented rollouts share response deduplication across dates, requests and cache hits',async t=>{

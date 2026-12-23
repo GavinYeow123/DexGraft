@@ -610,21 +610,38 @@ export class IsolatedWidget {
       rows:report.rows.slice(0,1500).map(r=>({agent:r.agent===true,...take(r,'day hour minute model effort count input cached base output total'),
         activeModel:counter(r.activeModel),activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
         ...(r.cost?{cost:cost(r.cost,true)}:{})}))}:null;
-    if (clean && list(report.projects).length && list(report.byProject).length && report.byProject.length<=1500) {
+    if (clean) {
+      if (report.rows.length>1500) clean.limited=true;
+      if (report.coarsened===true) clean.coarsened=true;
+      if (report.projectUnknown===true) clean.projectUnknown=true;
+      if (report.projectLimited===true || list(report.projects).length>64 || list(report.byProject).length>1500)
+        clean.projectLimited=true;
+    }
+    if (clean && list(report.projects).length) {
       const projects=new Map();
       for (const p of report.projects.slice(0,64)) {
         if (typeof p?.id==='string' && /^p(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(p.id))
           projects.set(p.id,displayProject(p.label));
       }
-      const projectId=r=>projects.has(r.projectId)?r.projectId:null;
-      if (projects.size) {
+      const projectId=r=>projects.has(r?.projectId)?r.projectId:null;
+      const snapshot=counter(report.projectSnapshot);
+      const slices=list(report.byProject);
+      // A filtered scan may have no rows. Preserve its validated choices
+      // without exposing controls for old reports that cannot reproject.
+      if (projects.size && (snapshot || slices.length && slices.length<=1500)) {
         clean.projects=Array.from(projects,([id,label])=>({id,label}));
-        clean.rows.forEach((r,i)=>{r.projectId=projectId(report.rows[i]);});
-        clean.byProject=report.byProject.map(r=>({projectId:projectId(r),model:slug(r.model),effort:slug(r.effort),
-          ...amounts(r,'count input cached base output total'),
-          activeCount:counter(r.activeCount),activeModel:counter(r.activeModel),
-          activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
-          ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}));
+        if (snapshot) {
+          clean.projectSnapshot=snapshot;
+          if (projectId(report)) clean.projectId=report.projectId;
+        }
+        if (slices.length<=1500) {
+          clean.rows.forEach((r,i)=>{r.projectId=projectId(report.rows[i]);});
+          clean.byProject=slices.map(r=>({projectId:projectId(r),model:slug(r.model),effort:slug(r.effort),
+            ...amounts(r,'count input cached base output total'),
+            activeCount:counter(r.activeCount),activeModel:counter(r.activeModel),
+            activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
+            ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}));
+        }
       }
     }
     const prior=report?.previous;

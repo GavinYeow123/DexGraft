@@ -51,7 +51,7 @@
 
 多个账号共用同一个 Codex 数据目录时，统计无法可靠隔离账号，也无法据此确认订阅扣减。日志可能缺失，读取也有资源限制。不要将统计视为账单或完整活动记录。各显示开关控制不同功能，关闭单一指标后，其他已启用功能仍可能读取同一日志。
 
-**工作区与项目**　概览按主会话的规范化工作目录聚合。磁盘概览缓存对项目只保存 SHA-256 摘要（64 位十六进制），不写入明文路径、目录名或正文。仅在内存中按白名单筛选末级文件夹名，用于本机显示。无法安全命名时使用编号或未知分组。已知路径仍可能与摘要匹配，分享截图时请检查项目名。
+**工作区与项目**　概览按主会话的规范化工作目录聚合。磁盘概览缓存对项目只保存 SHA-256 摘要（64 位十六进制），不写入明文路径、目录名或正文。仅在内存中按白名单筛选末级文件夹名，用于本机显示。无法安全命名时使用编号或未知分组。概览在本机汇总前按项目筛选两期响应，最多区分 64 个项目。更新后无法核实项目对应关系时会清除项目筛选。已知路径仍可能与摘要匹配，分享截图时请检查项目名。
 
 **长轮次提醒**　默认关闭，依赖输出速度。只根据本窗口跟踪的主会话轮次状态和时长提示完成、失败或中断。提醒不读取正文，不联网。可选提示音由 Web Audio 在本机合成，不下载音频。
 
@@ -164,7 +164,7 @@ Cross-session access allows scans of `sessions` and `archived_sessions` for devi
 
 **Sidebar hover or focus** requires cross-session access and sidebar hover details. The summary can show model, effort and time. With the context ring and hover preview enabled, it can also show running status and validated numbers for tokens used, capacity and percentage. The summary excludes chat text and paths.
 
-**Projects** group usage by normalized working directory of the main session. The disk overview cache stores only a SHA-256 digest (64 hexadecimal characters) for each project identity. It excludes paths, folder names and chat text. An allowlist filters the last folder name in memory for local display. Unsafe or missing labels fall back to numbers or an unknown group. Someone who knows a path may match its digest. Check project names before sharing screenshots.
+**Projects** group usage by normalized working directory of the main session. The disk overview cache stores only a SHA-256 digest (64 hexadecimal characters) for each project identity. It excludes paths, folder names and chat text. An allowlist filters the last folder name in memory for local display. Unsafe or missing labels fall back to numbers or an unknown group. Overview filters both periods by project locally before grouping responses, with up to 64 distinct projects. If a refresh cannot verify the project mapping, the filter clears. Someone who knows a path may match its digest. Check project names before sharing screenshots.
 
 **Long-turn alerts** are off by default and require output speed. They use the status and elapsed time of main chat turns tracked in this window to report completion, failure or interruption. Alerts use no message text or network access. Web Audio synthesizes the optional chime offline.
 

@@ -697,4 +697,190 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(await widget.remove());
   }
   ok('legacy excluded children and modern unverified children keep distinct skip counts in the overview and frozen preview');
+
+  // Two projects with the same display name, timestamp, model and effort.
+  // Project-specific reports come from the original synthetic responses. The
+  // all-projects bucket deliberately has no usable project identity.
+  try {
+    widget.config={...saved,settings:{...saved.settings,currency:'USD',overviewPeriod:'7',includeAgents:true}};
+    await widget.mount();await push();await click.openHub();
+    const state=await widget.pulse(),initial=state.overview;
+    assert.deepEqual([initial.scope,initial.period,initial.includeAgents],['device','7',true]);
+    const snapshot=401,labels=['p1','p2'].map(id=>({id,label:'Same'}));
+    const sample=(row,amount,day=26,agent=false)=>({
+      at:new Date(2026,8,day,12).toISOString(),model:'alpha',effort:agent?'low':'high',
+      root:'private-root-'+row,agent:agent?'private-child-'+row:null,
+      usage:{input:amount,output:0,cached:row===1?amount:0,write:0,total:amount}
+    });
+    const book={...bundled,fx:7,rates:{alpha:{short:{input:10000,cached:10000,output:10000}}}};
+    function projectReport(req,serial=snapshot,children=false) {
+      const selected=req.projectId;
+      const groups=labels.map(({id},i)=>{
+        const n=i+1;
+        const responses=children?[sample(n,75*n),sample(n,25*n,26,true)]:[sample(n,100*n)];
+        responses.push(sample(n,i===0?50:80,18));
+        return {id,responses};
+      }).filter(g=>!selected||selected===g.id);
+      const project=responses=>priceOverview(currentOverview({responses},now,book.threshold,{
+        period:'7',scope:'device',includeAgents:true,compare:req.compare===true
+      }),book);
+      const data=project(groups.flatMap(g=>g.responses));
+      data.projects=labels;
+      data.projectSnapshot=serial;
+      if(selected)data.projectId=selected;
+      data.byProject=groups.flatMap(({id,responses})=>project(responses).rows.map(r=>({...r,projectId:id,activeCount:1})));
+      data.rows.forEach(r=>{r.projectId=selected??null;});
+      if(!selected&&!children)assert.deepEqual(data.rows.map(r=>[r.model,r.total,r.projectId]),[['alpha',300,null]]);
+      return data;
+    }
+    const deliver=(req,data=projectReport(req))=>widget.overview(req.ticket,data,state.epoch);
+    const request=async()=>(await widget.pulse()).overview;
+    const select='select[data-opt=project]',chip='[data-opt=clear-project]';
+    const opt=k=>'[data-opt='+k+']',one=opt('project-p1');
+    const plain=req=>{
+      assert(!Object.hasOwn(req,'projectId')&&!Object.hasOwn(req,'projectSnapshot'));
+    };
+    async function change(previous,id){
+      const next=await request();
+      assert.equal(next.scan,initial.scan);
+      assert.notEqual(next.ticket,previous.ticket);
+      assert.equal(next.compare,true);
+      if(id)assert.deepEqual([next.projectId,next.projectSnapshot],[id,snapshot]);
+      else plain(next);
+      assert(!await deliver(previous),'old project ticket must not overwrite this projection');
+      assert(await deliver(next));
+      return next;
+    }
+    async function check(total,prior,roots,hit){
+      const values=await page(`[...${q('.hub-cards')}.querySelectorAll('.hub-number')].map(n=>n.textContent)`);
+      assert.deepEqual(values,[String(roots),String(total),hit,'$'+(total/100).toFixed(2)]);
+      assert((await get('.hub-stamp')).includes('活跃主对话 '+roots));
+      assert.equal(await get('[data-opt=heat-2026-09-26]','ariaLabel'),'2026-09-26 · '+total+' Token');
+      const compare=metric=>page(`[...${q('.hub-comparison [data-metric='+metric+']')}.querySelectorAll('td')].map(n=>n.textContent)`);
+      assert.deepEqual((await compare('total')).slice(0,2),[String(total),String(prior)]);
+      assert.deepEqual((await compare('usd')).slice(0,2),['$'+(total/100).toFixed(2),'$'+(prior/100).toFixed(2)]);
+      assert.equal(await get('.hub-card:nth-child(2) .hub-previous'),'上期 '+prior);
+      assert.equal(await get('.hub-filters [data-opt=model]','value'),'');
+      assert.equal(await get('.hub-filters [data-opt=effort]','value'),'');
+      assert(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'));
+    }
+    plain(initial);
+    const oldReport=projectReport(initial);
+    delete oldReport.projectSnapshot;
+    assert(await deliver(initial,oldReport));
+    await click(opt('distribution-projects'));
+    assert.equal(await get(one,'tagName'),'DIV');
+    await click(one);
+    assert.deepEqual(await request(),initial,'legacy project rows support local inspection only');
+    assert(await deliver(initial));
+    await click(opt('compare'));
+    const all=await change(initial);
+    await check(300,130,2,'33.3%');
+    assert.equal(await get(one,'tagName'),'BUTTON');
+    await page(q(one)+'.click()');
+    assert.deepEqual(await request(),all,'scripted selection cannot authorize a projection');
+    await page(q(one)+'.focus()');await key('Enter',13);
+    const first=await change(all,'p1');
+    await check(100,50,1,'100%');
+    assert.equal(await get(select,'value'),'p1');
+    assert(await focused(select));
+    await page(app+'.style.setProperty("--rail","0px")');
+    await page(app+'.querySelector("aside").style.visibility="hidden"');
+    await resize(320,790);
+    assert.deepEqual(await request(),first);
+    assert(!await get(select,'checkVisibility()') && await get(chip,'checkVisibility()'));
+    await click(opt('toggle-filters'));
+    assert(await get(select,'checkVisibility()'));
+    assert(await page(`[${q('.panel')},${q('.hub-filters')},${q('.hub-secondary')},${q(chip)}].every(n=>n.scrollWidth<=n.clientWidth+1)`));
+    await page(q(select)+'.focus()');await key('Escape',27);
+    assert(await focused(opt('toggle-filters')));
+    await resize(1160,940);
+    await page(app+'.style.removeProperty("--rail")');
+    await page(app+'.querySelector("aside").style.removeProperty("visibility")');
+    assert.deepEqual(await request(),first);
+    assert.deepEqual(await page(`[...${q(select)}.options].map(o=>o.value)`),['','p1','p2']);
+    await page(q(select)+'.focus()');await key('End',35);
+    const second=await change(first,'p2');
+    assert(!await deliver(second,projectReport(all)),'reject an unfiltered reply for a selected project in the same scan');
+    assert(!await deliver(second,projectReport(first)),'reject a different project with the same ticket');
+    assert(!await deliver(second,projectReport(second,snapshot+1)),'reject matching ordinals from a different scan');
+    await check(200,80,1,'0%');
+    assert.equal(await get(select,'value'),'p2');
+    assert(await focused(select));
+    assert(await get(chip,'checkVisibility()'));
+    await click(opt('distribution-models'));
+    assert.equal(await get(opt('model-alpha')+' .hub-amount'),'200 Token');
+    const privateFields=/Same|\bp[12]\b|projectId|projectSnapshot|private-|thread_id|message/;
+    await download('json');
+    const raw=await preview(),json=JSON.parse(raw);
+    assert.doesNotMatch(raw,privateFields);
+    assert.equal(json.项目筛选,'项目 2');
+    assert.deepEqual(Object.keys(json).sort(),['范围','时区','范围起日','范围止日','区间起点（UTC）','区间终点（UTC，不含）',
+      '粒度','模型筛选','档位筛选','包含子智能体','项目筛选','数据不完整','显示上次结果','已排除数','计价说明','统计'].sort());
+    const fields=['类别','统计时段起点','模型','项目','活跃主对话','响应数','Token 合计','输入','输出','可比输入',
+      '缓存输入','命中率（%）','已计价响应数','API 估算（USD）'];
+    for(const r of json.统计){
+      assert.deepEqual(Object.keys(r),fields);
+      assert.equal(r.项目,'项目 2');
+    }
+    const total=json.统计[0];
+    assert.deepEqual([total.类别,total['Token 合计'],total.活跃主对话,total['API 估算（USD）']],['合计',200,1,2]);
+    assert.deepEqual(json.统计.filter(r=>r.类别==='项目分布').map(r=>[r.项目,r['Token 合计'],r.活跃主对话]),[['项目 2',200,1]]);
+    assert.deepEqual(json.统计.filter(r=>r.类别==='模型用量').map(r=>[r.模型,r['Token 合计']]),[['alpha',200]]);
+    assert.deepEqual(json.统计.filter(r=>r.类别==='周期'&&r.响应数).map(r=>[r.统计时段起点,r['Token 合计']]),[['2026-09-26 12:00',200]]);
+    await click('.pt-cancel');
+    await download('csv');
+    const csv=await preview();
+    assert.doesNotMatch(csv,privateFields);
+    assert.match(csv,/项目筛选.*项目 2/);
+    await click('.pt-cancel');
+    assert(await widget.evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,
+      value:{writeText:async text=>{globalThis.projectBrief=text;}}}),Object.hasOwn(navigator,'clipboard')`));
+    try {
+      await expand('.pt-export-menu');await click('.pt-markdown');
+      const brief=await widget.evaluate('globalThis.projectBrief');
+      assert.doesNotMatch(brief,privateFields);
+      assert.match(brief,/项目 2[\s\S]*活跃主对话 1[\s\S]*累计 Token 200[\s\S]*USD 2\.0000/);
+    } finally {
+      assert(await widget.evaluate('delete navigator.clipboard && delete globalThis.projectBrief'));
+    }
+    await click(chip);
+    const cleared=await change(second);
+    await check(300,130,2,'33.3%');
+    assert.equal(await get(select,'value'),'');
+    assert.equal(await page(q(chip)),null);
+    ok('same-model mixed bucket 300 → 100 → 200 → 300 keeps one scan, filtered pricing, periods, comparison and anonymous exports');
+
+    await click(opt('distribution-projects'));
+    await click(one);
+    const again=await change(cleared,'p1');
+    assert(await deliver(again,projectReport(again,snapshot,true)));
+    assert.equal(await get('.hub-agent-main strong'),'75 Token');
+    assert.equal(await get('.hub-agent-child strong'),'25 Token');
+    assert.match(await get('.hub-stamp'),/活跃主对话 1/);
+    await page(q(opt('effort'))+'.focus()');await key('End',35);
+    assert.equal(await get(opt('effort'),'value'),'low');
+    assert.equal(await get('.hub-card:nth-child(2) .hub-number'),'25');
+    assert.equal(await get('.hub-price-card .hub-number'),'$0.25');
+    assert.match(await get('.hub-agent-main'),/无可核实的响应/);
+    assert.deepEqual(await request(),again);
+    await click(opt('clear-filters'));
+    const reset=await change(again);
+    await check(300,130,2,'33.3%');
+    await click(one);
+    const selected=await change(reset,'p1');
+    const replacement=projectReport(reset,snapshot+1);
+    Object.assign(replacement,{projectUnknown:true,projectLimited:true,coarsened:true});
+    assert(await deliver(selected,replacement));
+    plain(await request());
+    assert.equal(await page(q(chip)),null);
+    assert.equal(await get(select,'value'),'');
+    assert(await get('.hub-project-reset','checkVisibility()'));
+    assert.match(await get('.hub-filters .hub-partial'),/已合并时段.*项目分布已达上限.*含其他或未知项目/);
+    await check(300,130,2,'33.3%');
+    ok('project and effort filter verified agents without double counting roots, and a new snapshot releases matching anonymous ordinals');
+  } finally {
+    await widget.remove();
+    widget.config=saved;
+  }
 }

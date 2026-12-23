@@ -73,16 +73,25 @@ function makeExport(d,format,pricing,tr=text=>text) {
   return encodeExport(format,localize(metadata),records,tr);
 }
 
+function projectNumber(id) {
+  return typeof id==='string' && /^p(?:[1-9]|[1-5]\d|6[0-4])$/.test(id)?Number(id.slice(1)):null;
+}
+function selectedProject(d,tr) {
+  const n=d.source==='device' && projectNumber(d.report?.projectId);
+  return n?tr('项目')+' '+n:null;
+}
 function makeOverviewExport(d,format,tr=text=>text) {
   const {number,label,date,choice,localize,estimate}=exportSchema(tr);
   const {report,first,last,source,agents,model,effort,slots,total,groups}=d;
   const iso=v=>Number.isSafeInteger(v) && Math.abs(v)<=8.64e15?new Date(v).toISOString():null;
-  const grain=report.grain||'hour';
+  const grain=report.grain||'hour',selected=selectedProject(d,tr);
   const meta=localize({
     范围:source==='device'?tr('所有对话'):tr('当前本地会话'),时区:label(d.zone),
     范围起日:date(first),范围止日:date(last),'区间起点（UTC）':iso(report.start),'区间终点（UTC，不含）':iso(report.end),
     粒度:grain==='month'?tr('月'):grain==='day'?tr('日'):grain==='quarter'?tr('15 分钟'):tr('小时'),
     模型筛选:choice(model),档位筛选:choice(effort),包含子智能体:agents===true,
+    ...(selected?{项目筛选:selected}:{}),
+    ...(report.projectLimited?{项目分布已达上限:true}:{}),
     数据不完整:report.limited===true,显示上次结果:report.stale===true,已排除数:number(report.skipped),
     ...(format==='json'?{计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。')}:{})
   });
@@ -91,7 +100,8 @@ function makeOverviewExport(d,format,tr=text=>text) {
   function row(kind,x,k=null,name=null,ordinal=null) {
     return localize({
       类别:tr(kind),统计时段起点:k,模型:name==='?'?tr('未知'):label(name),
-      ...(projects.length?{项目:ordinal?tr('项目')+' '+ordinal:null,活跃主对话:number(ordinal?x.activeCount:null)}:{}),
+      ...(projects.length||selected?{项目:kind==='项目分布'?ordinal?tr('项目')+' '+ordinal:tr('其他或未知项目'):selected,
+        活跃主对话:number(kind==='合计'?d.activeCount:ordinal?x.activeCount:null)}:{}),
       响应数:number(x.count),'Token 合计':number(x.total),输入:number(x.input),输出:number(x.output),
       可比输入:number(x.base),缓存输入:number(x.cached),'命中率（%）':number(x.rate),
       ...estimate(x,report.pricing?x:null)
@@ -103,7 +113,7 @@ function makeOverviewExport(d,format,tr=text=>text) {
   periods.sort((a,b)=>a.k.localeCompare(b.k));
   for (const s of periods) records.push(row('周期',s.t,s.k));
   for (const g of groups) records.push(row('模型用量',g,null,g.name));
-  projects.forEach((g,i)=>records.push(row('项目分布',g,null,null,i+1)));
+  projects.forEach(g=>records.push(row('项目分布',g,null,null,projectNumber(g.id))));
   return encodeExport(format,meta,records,tr);
 }
 
@@ -126,6 +136,7 @@ function makeOverviewBrief(d,tr,currency) {
   const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
     d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
     d.agents===true?tr('包含子智能体'):tr('不含子智能体')];
+  if(selectedProject(d,tr))scope.push(selectedProject(d,tr));
   if(report.limited)scope.push(tr('仅部分数据'));
   if(report.stale)scope.push(tr('刷新失败，显示上次结果'));
   const coverage=t.priced>0 && t.priced<t.count?tr(' · 部分'):'';
@@ -335,7 +346,7 @@ function createOverviewExport(home) {
   panel.addEventListener('pointerdown',outside,true);
   panel.addEventListener('focusin',outside,true);
   function fileScope(d) {
-    return d.source==='device' && d.projectGroups?.length?
+    return d.source==='device' && (d.projectGroups?.length || selectedProject(d,tr))?
       tr('JSON 和 CSV 仅含本期。项目使用匿名编号。'):tr('JSON 和 CSV 仅含本期。');
   }
   async function open(format,menu) {
@@ -371,7 +382,8 @@ function createOverviewExport(home) {
       return;
     }
     const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
-    const notes=[[scope,d.first+' — '+d.last,d.zone,d.model||tr('全部模型'),d.effort||tr('全部档位'),
+    const notes=[[scope,d.first+' — '+d.last,d.zone,...(selectedProject(d,tr)?[selectedProject(d,tr)]:[]),
+      d.model||tr('全部模型'),d.effort||tr('全部档位'),
       d.agents?tr('包含子智能体'):tr('不含子智能体')].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
     if (d.exclusions?.children) notes.push(tr('已排除 ')+fmt(d.exclusions.children)+tr(' 份子智能体日志。'));
     const skipped=d.exclusions?.skipped??d.report.skipped;

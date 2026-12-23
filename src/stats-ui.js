@@ -412,8 +412,15 @@ function showCacheDelta(box,t,pricing) {
   element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }
 
+function overviewProjectName(projects,id) {
+  if(!id)return tr('其他或未知项目');
+  const label=projects.find(p=>p.id===id)?.label;
+  if(!label)return tr`未命名项目 #${id.slice(1)}`;
+  return projects.some(p=>p.id!==id&&p.label===label)?label+' #'+id.slice(1):label;
+}
+
 function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel,
-  projectRows,projects,distribution,onDistribution,activeCount,expandedInfo}) {
+  projectRows,projects,distribution,onDistribution,activeCount,expandedInfo,onProject,activeProject}) {
   const byModel=new Map([...ms].map(name=>[name,[]]));
   for(const row of rows)byModel.get(row.model||'?').push(row);
   const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
@@ -495,15 +502,9 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
     node.onpointerleave=()=>highlight(root.activeElement);
     node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
   }
-  function projectName(id) {
-    if(!id)return tr('其他或未知项目');
-    const label=projects.find(p=>p.id===id)?.label;
-    if(!label)return tr`未命名项目 #${id.slice(1)}`;
-    return projects.some(p=>p.id!==id&&p.label===label)?label+' #'+id.slice(1):label;
-  }
   for(const g of groups) {
     const id=project?g.id||'?':g.name;
-    const name=project?projectName(g.id):g.name==='?'?tr('未知模型'):g.name;
+    const name=project?overviewProjectName(projects,g.id):g.name==='?'?tr('未知模型'):g.name;
     const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
     const portion=tr`${cost?tr('已计价费用'):'Token'}占比 ${share}`;
     const count=tr`${fmt(g.count)} 次响应`;
@@ -514,18 +515,21 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
     const tip=[name,active+count,tokenCount(g.total),rate,coverage,
       pricing?priceText(g.usd,pricing,true)+(g.priced&&g.priced<g.count?tr(' · 部分'):''):'',portion].filter(Boolean).join(' · ');
     const row=element(block,'div','hub-group-row');
-    const b=project?element(row,'div','hub-model hub-project'):btn(row,'hub-model','',()=>onModel(g.name));
-    if(project){b.tabIndex=0;b.setAttribute('role','group');}
-    else b.setAttribute('aria-pressed',String(activeModel===g.name));
+    const selectable=project && onProject && g.id;
+    const apply=target=>onProject(g.id===activeProject?'':g.id,target);
+    const b=!project?btn(row,'hub-model','',()=>onModel(g.name)):
+      selectable?btn(row,'hub-model hub-project','',()=>apply(b)):element(row,'div','hub-model hub-project');
+    if(project && !selectable){b.tabIndex=0;b.setAttribute('role','group');}
+    else b.setAttribute('aria-pressed',String(project?activeProject===g.id:activeModel===g.name));
     b.dataset.opt=(project?'project-':'model-')+id;
-    connect(b,id,tip);
+    connect(b,id,selectable?tr('筛选')+' · '+tip:tip);
     if(stripe && g[key]>0){
-      const segment=btn(stripe,'hub-segment','',()=>project?b.focus():onModel(g.name));
+      const segment=btn(stripe,'hub-segment','',()=>selectable?apply(segment):project?b.focus():onModel(g.name));
       segment.dataset.opt='segment-'+id;
       segment.dataset.share=share;
       segment.style.flexGrow=String(g[key]/base);
       segment.style.background=colors.get(g);
-      connect(segment,id,tip);
+      connect(segment,id,b.getAttribute('aria-label'));
     }
     element(b,'i').style.background=colors.get(g);
     element(b,'span','hub-name',name);

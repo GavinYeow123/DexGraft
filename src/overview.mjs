@@ -105,27 +105,62 @@ function accumulate(row,r,threshold) {
   }
 }
 
-// A parallel, time-independent projection keeps the timeline resolution and
-// totals invariant. Fold excess or unknown roots together, never into a named
-// project. If even this smaller table overflows, omit only the distribution.
-function distribution(scan,threshold) {
+// Ordinals belong to a verified mapping, not to a period, an ordering or
+// a folder name. Keep hashes in Node and read labels from the revocable map.
+const projectIndexes=new WeakMap();
+let projectSerial=0;
+// A natural refresh within one device job can move the bounded ordinal
+// map only if every assigned digest still owns verified responses. Never
+// carry forward labels, usage, tree nodes or an ordinal for a missing key.
+export function renewProjectIndex(previous,next) {
+  const index=projectIndexes.get(previous), nodes=trees.get(next);
+  if (!index?.ids.size || !nodes || projectIndexes.has(next)) return;
+  const missing=new Set(index.ids.keys());
+  for (const node of nodes.values()) {
+    const root=node.rows?.[0]?.root;
+    if (root) missing.delete(nodes.get(root)?.project);
+    if (!missing.size) {
+      projectIndexes.delete(previous);
+      projectIndexes.set(next,index);
+      return;
+    }
+  }
+}
+function projectIndex(scan,query) {
   const nodes=trees.get(scan), labels=projectLabels.get(scan);
   if (!nodes || !labels) return;
-  const ids=new Map(), projects=[], slices=new Map(), groups=new Map();
-  let full=false;
+  let index=projectIndexes.get(scan);
+  if (!index) {
+    index={snapshot:++projectSerial,ids:new Map()};
+    projectIndexes.set(scan,index);
+  }
+  const selected=query.projectSnapshot===index.snapshot && [...index.ids.values()].includes(query.projectId)?
+    query.projectId:null;
+  return {...index,selected,labels,key:root=>nodes.get(root)?.project};
+}
+
+// Collect choices before applying the filter. The parallel distribution
+// then counts exactly the same responses as the filtered timeline.
+function distribution({ids,labels,snapshot,selected,key},threshold) {
+  const available=new Set(), slices=new Map(), groups=new Map();
+  let full=false,excess=false,unknown=false;
+  function identify(root) {
+    const hash=key(root);
+    if (!hash) {unknown=true;return null;}
+    if (!ids.has(hash)) {
+      if (ids.size>=64) {excess=true;return null;}
+      ids.set(hash,'p'+(ids.size+1));
+    }
+    const id=ids.get(hash);
+    available.add(id);
+    return id;
+  }
   function members(map,key) {
     if (!map.has(key)) map.set(key,new Set());
     return map.get(key);
   }
-  function add(root,r,row) {
+  function add(root,r,row,projectId) {
     if (full) return;
-    const key=nodes.get(root)?.project;
-    if (key && !ids.has(key) && ids.size<64) {
-      const id='p'+(ids.size+1);
-      ids.set(key,id);
-      projects.push({id,label:labels.get(key)??null});
-    }
-    const projectId=ids.get(key)??null;
     if (!row.count) row.projectId=projectId;
     else if (row.projectId!==projectId) row.projectId=null;
     if (!groups.has(projectId)) groups.set(projectId,{all:new Set(),models:new Map(),efforts:new Map()});
@@ -146,20 +181,33 @@ function distribution(scan,threshold) {
     accumulate(slice.data,r,threshold);
   }
   function finish(result,buckets) {
-    if (!projects.length || full) {
+    if (excess || full) result.projectLimited=true;
+    if (unknown && !selected) result.projectUnknown=true;
+    if (selected) {
+      result.projectId=selected;
+      available.add(selected); // A valid zero-result selection can still be cleared.
+    }
+    if (!available.size) {
       for (const row of buckets.values()) delete row.projectId;
       return;
     }
-    result.projects=projects;
+    result.projectSnapshot=snapshot;
+    result.projects=[];
+    for (const [hash,id] of ids) if (available.has(id))
+      result.projects.push({id,label:labels.get(hash)??null});
+    if (full) {
+      for (const row of buckets.values()) delete row.projectId;
+      return;
+    }
     result.byProject=Array.from(slices.values(),({data,all,models,efforts,roots})=>({
       ...data,activeCount:all.size,activeModel:models.size,activeEffort:efforts.size,activePair:roots.size
     }));
   }
-  return {add,finish};
+  return {identify,add,finish};
 }
 
-function group(analysis,threshold,result,start,end,grain,scope,scan) {
-  const projects=scan && distribution(scan,threshold);
+function group(analysis,threshold,result,start,end,grain,scope,index,prior=false) {
+  const projects=index && !prior?distribution(index,threshold):null;
   const buckets=new Map(), agents=new Set();
   // Filters change locally in the renderer. Count distinct roots for each
   // possible filter, across *all* time buckets and both primary/agent rows.
@@ -180,6 +228,11 @@ function group(analysis,threshold,result,start,end,grain,scope,scan) {
         u.cached!=null && (!count(u.cached) || u.cached>u.input) || typeof r.at!=='string') continue;
     const time=Date.parse(r.at);
     if (!Number.isFinite(time) || time<start || time>=end) continue;
+    // A verified root owns its descendants' usage. Filter original responses
+    // before combining identical time/model buckets, pricing or counting roots.
+    const root=scope==='thread'?true:r.root??(scope==='device'?null:true);
+    const projectId=projects?.identify(root);
+    if (index?.selected && (prior?index.ids.get(index.key(root)):projectId)!==index.selected) continue;
     const at=new Date(time);
     // Adjacent responses often share a local date and billing bucket.
     // Compare civil components, including across DST, never elapsed days.
@@ -202,8 +255,10 @@ function group(analysis,threshold,result,start,end,grain,scope,scan) {
       key=JSON.stringify([day,hour,minute,model,effort,agent]);
       row=buckets.get(key);
     }
-    if (!row && buckets.size>=limits.buckets && grain!=='month')
-      return group(analysis,threshold,result,start,end,coarser[grain],scope,scan);
+    if (!row && buckets.size>=limits.buckets && grain!=='month') {
+      result.coarsened=true;
+      return group(analysis,threshold,result,start,end,coarser[grain],scope,index,prior);
+    }
     if (!Number.isSafeInteger(total+u.total) || !row && buckets.size>=limits.buckets) {
       result.limited=true;
       continue;
@@ -215,13 +270,12 @@ function group(analysis,threshold,result,start,end,grain,scope,scan) {
     }
     // A selected thread and its verified descendants form exactly one tree.
     // An unverified root cannot contribute a guessed count in a device scan.
-    const root=scope==='thread'?true:r.root??(scope==='device'?null:true);
     roots.add(root);
     for (const set of filters.get(row)) set.add(root);
     if (agent) agents.add(r.agent);
     previous=row;
     total+=u.total;
-    projects?.add(root,r,row);
+    projects?.add(root,r,row,projectId);
     accumulate(row,r,threshold);
   }
   projects?.finish(result,buckets);
@@ -268,11 +322,12 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   // Reuse this already authorized projection. The reference period needs no
   // fine-grained timeline. Its row cap and coverage never affect the export.
   const previous=query.compare===true && previousRange(query.period??'7',start,end);
+  const index=scan && projectIndex(scan,query);
   if (previous) {
     result.previous=group(analysis??{},threshold,{...previous,limited:false},
-      previous.start,previous.end,'month',query.scope);
+      previous.start,previous.end,'month',query.scope,index,true);
   }
-  return group(analysis??{},threshold,result,start,end,grain,query.scope,scan);
+  return group(analysis??{},threshold,result,start,end,grain,query.scope,index);
 }
 
 async function plainDirectory(path) {

@@ -347,6 +347,7 @@
  .hub-filter-toggle[aria-expanded=true]::after {transform:rotate(135deg)}
  .hub-filter-toggle[aria-expanded=false]+.hub-secondary {display:none}
  .hub-secondary {flex-basis:100%;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .hub-secondary [data-opt=project] {grid-column:1/-1}
  .panel[data-hub] .hub-custom {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
  .panel[data-hub] .hub-custom input {width:100%;padding:5px 3px}
  .panel[data-hub] .hub-time {grid-column:1/-1;font-size:12px}

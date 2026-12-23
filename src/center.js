@@ -62,6 +62,25 @@ function createCenter() {
       if(details.length)explain(line,line,'index-info',tr('索引明细'),details.join(' · '));
     }else line.textContent=s.state==='pending'?tr('正在核对索引…'):tr('索引不可用，沿用本机统计');
   }
+  // Only the controller can confirm that an anonymous project mapping still applies.
+  let project=null,projectReset=false,projectFocus;
+  function dropProject(){
+    project=null;projectReset=false;projectFocus=null;
+  }
+  function selectableProjects(){
+    return extended && source==='device' && policy.history && Number.isSafeInteger(report?.projectSnapshot) &&
+      report.projectSnapshot>0 && report.projects?.length?report.projects:null;
+  }
+  function chooseProject(next,target){
+    const choices=selectableProjects();
+    if(!request() || !choices || document.hidden || !target.checkVisibility() || !home.contains(target) ||
+        target.disabled || next && !choices.some(p=>p.id===next) || next===(project?.id||''))return;
+    project=next?{id:next,snapshot:report.projectSnapshot}:null;
+    projectReset=false;
+    lastDevice=undefined;
+    load(false,false);
+    focusFilter('project');
+  }
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
   let compareOrigin;
   let modelMetric='total',opener,compactSource,homeScroll=0,tariffScroll=0,drill,heatKey;
@@ -69,7 +88,7 @@ function createCenter() {
   const comparable=()=>options.comparePeriods && ['today','yesterday','24h','3','7','week','30','custom','month'].includes(period);
   // A single, bounded preview. The renderer never stores raw scans or identifiers.
   const cacheKey=()=>[epoch,source,period,period==='custom'?from:'',period==='custom'?to:'',
-    policy.history,!!prefs.includeAgents].join('|');
+    policy.history,!!prefs.includeAgents,project?.snapshot,project?.id].join('|');
   function preview() {
     if (!extended || !lastDevice || lastDevice.key!==cacheKey() || Date.now()-lastDevice.at>=60000 ||
         dayKey(new Date(lastDevice.data.at))!==dayKey(new Date())) return;
@@ -228,12 +247,13 @@ function createCenter() {
   const search=settings.querySelector('.pt-search input');
   function reset() {
     if (!page) return;
+    dropProject();
     modelMetric='total';mixBy='agent';indexTicket=0;comparing=filtersOpen=false;
     clearTimeout(priceTimer);
     exports.close();
     homeScroll=tariffScroll=scan=0;
     heatKey=drill=restoreScroll=undefined;
-    if(source!=='device') lastDevice=undefined;
+    if(source!=='device' || lastDevice?.data?.projectId) lastDevice=undefined;
     page=origin='';opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
     report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
     wake?.(true);
@@ -319,7 +339,7 @@ function createCenter() {
   }
   function load(clear=true,rescan=true,refresh=false) {
     indexTicket=0;
-    if(clear) { distribution='models';model=effort='';heatKey=drill=restoreScroll=undefined; }
+    if(clear) { dropProject();distribution='models';model=effort='';heatKey=drill=restoreScroll=undefined; }
     requested=++serial;binding=epoch;
     if(rescan) {scan=requested;reprice=0;force=refresh;}
     if(!refresh) report=preview();
@@ -331,12 +351,21 @@ function createCenter() {
   function request() {
     if(page!=='home'||panel.hidden||!active()||!prefs.localStats||!requested||binding!==epoch) return null;
     return {scope:source,ticket:requested,scan,period,force,...(agents?{includeAgents:policy.history&&prefs.includeAgents}:{}),
+      ...(project && policy.history && source==='device'?{projectId:project.id,projectSnapshot:project.snapshot}:{}),
       ...(comparing && comparable()?{compare:true}:{}),
       ...(period==='custom'?{from,to}:{}),...(reprice?{reprice}:{})};
   }
   function deliver(n,data,t) {
     if (t!==epoch||!request()||n!==requested) return false;
-    const unchanged=report && data && sameOverview(report,data);
+    if(project && data?.projectSnapshot===project.snapshot && !data.projectId)return false;
+    if(data?.projectId && (data.projectId!==project?.id || data.projectSnapshot!==project.snapshot ||
+        !data.projects?.some(p=>p.id===project.id)))return false;
+    const reset=!!project && !data?.projectId;
+    if(reset){project=null;projectReset=true;}
+    const newScan=report?.projectSnapshot!==data?.projectSnapshot;
+    const restoreProject=projectFocus && root.activeElement===projectFocus;
+    projectFocus=null;
+    const unchanged=!reset && report && data && sameOverview(report,data);
     report=data;updating=false;
     lastDevice=extended && data?.grain && period!=='cycle' && !data.stale?
       {data,key:cacheKey(),at:Date.now()}:undefined;
@@ -344,7 +373,8 @@ function createCenter() {
       updateTime();
       if(prefs.budgetEnabled && report.pricing)notifyBudget(budgetProgress(sum(selectedRows(report.rows)),report.pricing,period,prefs));
     }
-    else paint(true);
+    else paint(!reset && !newScan,newScan);
+    if(restoreProject && selectableProjects())focusFilter('project');
     return true;
   }
   // Ignore the clock alone. Compare all projected aggregates, coverage, price
@@ -482,7 +512,11 @@ function createCenter() {
   }
   function focusFilter(key) {
     const field=home.querySelector('[data-opt='+key+']');
-    (field?.checkVisibility()?field:home.querySelector('[data-opt=toggle-filters]'))?.focus({preventScroll:true});
+    const toggle=home.querySelector('[data-opt=toggle-filters]');
+    const fallback=toggle?.checkVisibility()?toggle:home.querySelector('[data-opt=model]');
+    const target=field?.checkVisibility()?field:fallback;
+    target?.focus({preventScroll:true});
+    if(key==='project' && !field)projectFocus=target;
   }
   function toolbar(filters) {
     if(policy.history){
@@ -922,7 +956,7 @@ function createCenter() {
     if(!extended||!k||!request()||document.hidden)return;
     const month=k.length===7,day=month?k+'-01':k,[first,last]=bounds();
     if(!validDay(day)||day>last||(!month&&day<first))return;
-    drill={period,from,to,first,last,draft:[...draft],heatKey:k,metric,mixBy,model,effort,scroll:panel.scrollTop,drill};
+    drill={period,from,to,first,last,draft:[...draft],heatKey:k,metric,mixBy,model,effort,project,scroll:panel.scrollTop,drill};
     if(month){
       period='custom';from=day;
       to=dayKey(new Date(Number(k.slice(0,4)),Number(k.slice(5)),0));
@@ -1280,6 +1314,7 @@ function createCenter() {
       selectedRows(report.byProject||[]):[];
     return overviewModels(parent,rows,ms,t,{btn,compact:short,percentage,activeModel:model,pricing:report.pricing,metric:modelMetric,
       projectRows,projects:report.projects,distribution,expandedInfo,
+      onProject:selectableProjects()?chooseProject:null,activeProject:project?.id,
       activeCount:items=>activeRoots(items,items[0]?.activeCount),
       onDistribution:key=>{distribution=key;paint();},
       onMetric:key=>{modelMetric=key;paint();},
@@ -1311,7 +1346,10 @@ function createCenter() {
   function scopeNote(filters,t){
     const device=source==='device';
     const {tree,children,skipped}=exclusions();
-    const status=[report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',
+    const status=[report.coarsened?tr('数据较多，已合并时段'):'',
+      report.projectLimited?tr('项目分布已达上限'):'',
+      report.projectUnknown||report.byProject?.some(r=>!r.projectId)?tr('含其他或未知项目'):'',
+      report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',
       skipped>0?tr`跳过 ${fmt(skipped)} 项`:''].filter(Boolean);
     if(status.length)element(filters,'span','hub-partial',status.join(' · '));
     if(report.unavailable)return;
@@ -1443,10 +1481,11 @@ function createCenter() {
     box.append(details);
     if(!partial && !missing)return {deltas,priorValues};
   }
-  function paint(delivery=false){
+  function paint(delivery=false,newScan=false){
     clearTimeout(priceTimer);
     const comparisonOpen=home.querySelector('.hub-compare-details')?.open===true;
     expandedInfo=new Set([...home.querySelectorAll('.pt-info[aria-expanded=true]')].map(n=>n.dataset.opt));
+    if(newScan)for(const key of expandedInfo)if(key?.startsWith('group-project-'))expandedInfo.delete(key);
     const at=root.activeElement?.dataset?.opt,pos=panel.scrollTop;
     const cursor=at?.startsWith('heat-')?at:null;
     tariffScroll=home.querySelector('.hub-tariffs')?.scrollTop??tariffScroll;
@@ -1469,7 +1508,8 @@ function createCenter() {
     }
     function clearFilters(){
       model=effort='';
-      paint();
+      if(project){dropProject();load(false,false);}
+      else paint();
       focusFilter('model');
     }
     const filters=keep||element(home,'div','hub-filters');
@@ -1488,17 +1528,27 @@ function createCenter() {
     }
     filter('model',model,tr('全部模型'),v=>{model=v;});
     filter('effort',effort,tr('全部档位'),v=>{effort=v;});
+    const choices=selectableProjects();
+    const oldProject=secondary.querySelector('[data-opt=project]');
+    if(choices){
+      const items=[['',tr('全部项目')],...choices.map(p=>[p.id,overviewProjectName(choices,p.id)])];
+      if(!oldProject || oldProject!==root.activeElement){
+        const field=pickOne(secondary,tr('项目筛选'),project?.id||'',items,v=>chooseProject(v,field),'project');
+        if(oldProject)oldProject.replaceWith(field);
+      }
+    }else oldProject?.remove();
     if(!keep){
       if(policy.history) agents?.toggle(filters);
       else btn(filters,'hub-link',tr('跨会话已关闭'),()=>{switchTo('settings');category='privacy';syncControls();}).dataset.opt='history-off';
       if(drill) btn(filters,'hub-link',tr('返回原时段'),()=>{
+        project=drill.project?.snapshot===report?.projectSnapshot?drill.project:null;
         ({period,from,to,draft,heatKey,metric,mixBy,model,effort,scroll:restoreScroll,drill}=drill);
         load(false,false);
         home.querySelector('[data-opt=days]')?.focus({preventScroll:true});
       }).dataset.opt='restore';
       if(period==='custom') customDates(filters);
     }
-    if((model||effort) && !clear){
+    if((model||effort||project) && !clear){
       clear=btn(filters,'hub-link',tr('清空筛选'),clearFilters);
       clear.dataset.opt='clear-filters';
     }
@@ -1509,12 +1559,17 @@ function createCenter() {
       updateTime();
     }
     if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
-    if(model || effort){
+    if(projectReset)element(home,'div','hub-project-reset hub-partial',tr('项目快照已失效，已清除项目筛选。')).setAttribute('role','status');
+    if(model || effort || project){
       const chips=element(home,'div','pt-chips');
-      for(const [key,name,title] of [['model',model,tr('模型')],['effort',effort,tr('档位')]]){
+      const projectLabel=project && overviewProjectName(choices||[],project.id);
+      for(const [key,name,title] of [['model',model,tr('模型')],['effort',effort,tr('档位')],['project',projectLabel,tr('项目')]]){
         if(!name)continue;
         const text=title+' · '+(name==='?'?tr('未知'):name);
         const chip=btn(chips,'pt-chip',text+' ×',()=>{
+          if(key==='project'){
+            dropProject();load(false,false);focusFilter('project');return;
+          }
           if(key==='model')model='';else effort='';
           paint();
           focusFilter(key);
@@ -1551,7 +1606,7 @@ function createCenter() {
         groups,projectGroups,source,period,model,effort,first,last,activeCount,deltas};
     } else {
       status(source==='thread'&&!id?tr('尚未选择本地会话'):tr('没有符合条件的响应'),
-        model||effort?'':tr('可以切换统计时段或统计来源。'));
+        model||effort||project?'':tr('可以切换统计时段或统计来源。'));
       if (report.pricing) {
         const line=element(home,'div','hub-block hub-label');
         element(line,'strong',null,tr('API 估算'));
@@ -1566,6 +1621,8 @@ function createCenter() {
     if(at) {
       let target=[...home.querySelectorAll('[data-opt]')].find(e=>e.dataset.opt===at);
       if(target?.disabled&&(at==='prev-day'||at==='next-day'))target=home.querySelector('[data-opt=apply]');
+      if(newScan && (/^(group-)?project-/.test(at) || distribution==='projects' && at.startsWith('segment-')))
+        target=home.querySelector('[data-opt=distribution-projects]')||home.querySelector('[data-opt=scope-device]');
       if(!target && /^(heat|metric|currency)-/.test(at))
         target=home.querySelector('.hub-cell[tabindex="0"]')||home.querySelector('[data-opt=days]');
       target?.focus({preventScroll:true});
@@ -1577,6 +1634,7 @@ function createCenter() {
     }else panel.scrollTop=pos;
   }
   function forget() {
+    dropProject();
     clearTimeout(priceTimer);
     comparing=filtersOpen=false;
     report=lastDevice=heatKey=drill=restoreScroll=undefined;
@@ -1587,6 +1645,7 @@ function createCenter() {
     wake?.(true);
   }
   return {cycle(){
+      dropProject();
       source=startSource();period='cycle';metric='total';pricesOpen=false;
       model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
       switchTo('home',true);
