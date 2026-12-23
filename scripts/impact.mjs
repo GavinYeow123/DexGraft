@@ -1,5 +1,5 @@
-// A fast signal only. A successful focused run is never proof of release readiness.
-import {execFileSync} from 'node:child_process';
+// Daily checks are not evidence of release readiness.
+import {execFileSync,spawn} from 'node:child_process';
 import {mkdtemp,mkdir,rm,readFile,lstat} from 'node:fs/promises';
 import {join,dirname,resolve,relative} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -7,13 +7,54 @@ import {prepareSource} from './publish.mjs';
 import {inventory} from './source-check.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
-const docs=/^(?:(?:README(?:\.en|\.zh-CN)?|CONTRIBUTING|CODE_OF_CONDUCT|AGENTS)\.md|docs\/(?:showcase|roadmap)\.(?:en|zh-CN)\.md|docs\/showcase\/[A-Za-z0-9_.\/-]+\.(?:png|webp))$/;
-const features=[
-  ['quota',/^quota-(?:chart|history|reader|refresh|ui)\./],
-  ['context',/^context(?:-ui)?\./],['speed',/^(?:speed|insights|insights-ui)\./],
-  ['rail',/^(?:sidebar|rail-entry)\./],['overview',/^overview(?:-cache)?\./],
-  ['pricing',/^(?:cost|price-feed)\./],['stats',/^(?:stats-ui|local-stats|export)\./],
-  ['compaction',/^compaction-ui\./],['model',/^model-cache\./]
+const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/.+|PULL_REQUEST_TEMPLATE\.md)|gitignore)|LICENSE|licenses\/.+|native\/START-HERE\.txt)$/;
+// Each match contributes unit files, browser groups and/or native checks.
+// UI changes do not need parser tests just because their labels mention a feature.
+const routes=[
+  [/^docs\/brand\//,'build-icons'],
+  [/^src\/(?:tasks-ui|sessions-ui|agent-overview)\./,'','settings'],
+  [/^src\/locale.*\.js$|^tests\/detail-en\.mjs$/,'','english'],
+  [/^src\/(?:privacy-ui|panel-ui|widget)\.|^tests\/(?:privacy-layout|privacy-fixture)\./,'','quick'],
+  [/^src\/(?:widget\.|panel(?:-ui)?\.|thinking|agent-status|model-cache-ui)|^tests\/(?:modules|thinking)\./,'','settings'],
+  [/^src\/(?:panel(?:-ui)?\.|context(?:-ui)?\.|quota-(?:ui|chart)|center\.css)|^tests\/(?:quota-layout|panel-design)\./,'','panel'],
+  [/^src\/(?:center\.|agent-overview|rail-entry|release-ui)|^tests\/release-layout\./,'','rail'],
+  [/^src\/(?:stats-ui|export-ui)|^tests\/stats-layout\./,'','stats'],
+  [/^src\/insights-ui|^tests\/insights-layout\./,'','speed'],
+  [/^src\/compaction-ui|^tests\/compaction-layout\./,'','compaction'],
+  [/^src\/model-cache-ui|^tests\/model-cache-layout\./,'','model'],
+  [/^src\/widget\./,'','composer'],
+  [/^src\/quota-.*\.mjs$/,'quota-history quota-pace quota-reader quota-refresh','panel'],
+  [/^src\/overview.*\.mjs$/,'overview overview-cache overview-after-boot','rail'],
+  [/^src\/(?:price-feed|cost)\.mjs$/,'cost price-feed','rail'],
+  [/^src\/(?:speed|insights|timing).*\.mjs$/,'speed.cases insights.cases speed-trend speed-extras','speed'],
+  [/^src\/(?:composition|children)\.mjs$/,'children composition projection','panel'],
+  [/^src\/(?:telemetry|rollout|compaction)\.mjs$/,'telemetry projection core overview-after-boot','binding compaction'],
+  [/^src\/local-stats\.mjs$/,'local-stats.cases export.cases','stats'],
+  [/^src\/model-cache\.mjs$/,'model-cache','model'],
+  [/^src\/privacy\.mjs$/,'privacy-boundaries privacy-policy cache-policy','quick'],
+  [/^src\/settings\.mjs$/,'settings privacy-policy','settings quick'],
+  [/^src\/sidebar\.mjs$/,'sidebar rail-entry','rail'],
+  [/^src\/(?:bridge|runner|lifecycle)\.mjs$/,'core page-reload silent-disconnect release-bridge privacy-boundaries','binding watch'],
+  [/^src\/(?:updates?|product-release|live-update|full-update|release-source|version-store|native-transfer|network-env).*\.mjs$/,
+    'updates product-release live-update upgrade-flow store-guard native-transfer network-env release-bridge'],
+  [/^bootstrap\/|^src\/(?:windows|silent|entry|shortcuts)\.|^Silent\.vbs$/,'controller desktop-exit launcher-survival shortcuts compat-launch'],
+  [/^native\/(?:Center|Language|Program)\.cs$|^tests\/native-language\./,'','', 'language'],
+  [/^native\/(?:Program|Install)\.cs$|^tests\/native-process\./,'','', 'process'],
+  [/^native\/(?:Install|Switch|Online|Recovery)\.cs$/,'native-runtime native-transfer upgrade-flow shortcuts build'],
+  [/^scripts\/(?:build|native-build)|^native\/desktop\.manifest$|^tests\/verify-(?:icons|delivery)\./,'build build-icons','','delivery'],
+  [/^scripts\/(?:review|audit|sign-|publish|distribution|recover)|^Release\.cmd$|^tests\/(?:signed-product|verify-online|verify-release|native-lab|worker-lab)/,
+    'review-run review-history publish upgrade-flow'],
+  [/^scripts\/(?:engineering|impact|ci-evidence)|^Dev\.cmd$|^\.github\/workflows\//,'impact ci-evidence'],
+  [/^scripts\/(?:source-|initialize)|^package\.json$/,'source-check build'],
+  [/^\.gitattributes$/,'source-check'],
+  [/^tests\/(?:run|profiles)\.|^Test(?:-UI)?\.cmd$/,'profiles impact'],
+  [/^tests\/(?:browser|ui-smoke|fixture)\./,'','quick'],
+  [/^tests\/layout[.-]/,'','panel'],
+  [/^tests\/binding\./,'','binding'],
+  [/^tests\/shortcuts-lab\./,'shortcuts'],
+  [/^tests\/source-archive\./,'publish source-check'],
+  [/^tests\/perf-/,'','watch'],
+  [/^tests\/preflight\./,'review-run']
 ];
 // Diff against the last public tag, not just the version-bump commit.
 // Installer captions and the bundled Getting Started guide are packaging
@@ -28,35 +69,38 @@ export function programBody(source){
   return source.replace(/^(?:\[assembly: AssemblyInformationalVersion\("[^"\r\n]+"\)\]| internal static string Revision \{ get \{return T\("[^"\r\n]*","[^"\r\n]*"\);\} \})\r?$/gm,'');
 }
 export function classify(paths){
-  const full={level:'full',modules:[]};
-  if(!paths.length)return full;
-  const modules=new Set();
-  let layout=false;
-  for(const file of paths){
-    if(file.split('/').some(x=>!x||x==='.'||x==='..'))return full;
+  const units=new Set(),ui=new Set(),native=new Set(),unmapped=[];
+  const add=(set,list)=>{if(list)for(const item of list.split(' '))set.add(item);};
+  for(const file of new Set(paths)){
+    if(file.split('/').some(x=>!x||x==='.'||x==='..')||file.includes('\\'))throw Error('Invalid changed path');
     if(docs.test(file))continue;
-    if(!/^src\/[a-z0-9-]+\.(?:m?js|css)$/.test(file))return full;
-    const feature=features.find(([,pattern])=>pattern.test(file.slice(4)));
-    if(!feature)return full;
-    modules.add(feature[0]);
-    layout ||= file.endsWith('.css')||file.endsWith('.js');
+    const test=/^tests\/([a-z0-9-]+(?:\.(?:test|cases))?\.mjs)$/.exec(file);
+    if(test && /(?:\.(?:test|cases)|rail-entry)\.mjs$/.test(file)){units.add(test[1]);continue;}
+    const matches=routes.filter(([pattern])=>pattern.test(file));
+    if(/^src\/.*\.(?:js|css)$/.test(file))units.add('locale.test.mjs');
+    if(!matches.length)unmapped.push(file);
+    for(const [,files,groups,checks] of matches){
+      if(files)for(const name of files.split(' '))
+        units.add(name+((name.endsWith('.cases')||name==='rail-entry')?'.mjs':'.test.mjs'));
+      add(ui,groups);add(native,checks);
+    }
   }
-  if(modules.size>1)return full;
-  return {level:modules.size?'standard':'docs',modules:[...modules],layout};
+  if(unmapped.length)units.add('source-check.test.mjs');
+  if(unmapped.some(file=>/^src\/.*\.(?:js|css)$/.test(file)))ui.add('quick');
+  if(units.has('core.test.mjs'))for(const name of units)if(name.endsWith('.cases.mjs'))units.delete(name);
+  return {units:[...units].sort(),ui:[...ui].sort(),native:[...native].sort(),unmapped};
 }
 export function changes(base,head){
   const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true});
   if(![base,head].every(x=>/^[a-f0-9]{40}$/.test(x)&&!/^0+$/.test(x)))return [];
-  try {
-    const tracked=git('diff','--name-only','--no-renames','-z',base,head,'--').split('\0');
-    return tracked.filter(Boolean);
-  } catch{return []}
+  const tracked=git('diff','--name-only','--no-renames','-z',base,head,'--').split('\0');
+  return tracked.filter(Boolean);
 }
 export async function checkDocs(paths){
   for(const file of paths.filter(f=>docs.test(f)&&f.endsWith('.md'))){
     const path=join(root,file);
     const body=await readFile(path,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e});
-    if(body===undefined)continue; // Deletions still go through the full hosted check.
+    if(body===undefined)continue; // The inventory check handles removed files.
     if(!body.trim()||/^<{7} /m.test(body))throw Error('Invalid document '+file);
     for(const [,href] of body.matchAll(/\[[^\]\r\n]*\]\(([^)\s]+)\)/g)){
       if(/^(?:https?:|#|mailto:)/.test(href))continue;
@@ -67,7 +111,8 @@ export async function checkDocs(paths){
     }
   }
 }
-export async function runImpact(paths,ci=false,delivery=false){
+export async function runImpact(paths,{preview=false}={}){
+  if(!paths.length && !preview)throw Error('No changes to test');
   const selection=classify(paths);
   console.log(JSON.stringify({changed:paths.length,...selection}));
   const names=new Set((await readFile(join(root,'scripts/source-files.txt'),'utf8')).trim().split(/\r?\n/));
@@ -76,7 +121,7 @@ export async function runImpact(paths,ci=false,delivery=false){
     if(await lstat(join(root,name)).catch(e=>{if(e.code!=='ENOENT')throw e}))
       throw Error('Missing from scripts/source-files.txt: '+name);
   }
-  if(ci&&selection.level==='full'){console.log('Full verification runs in the required Windows job.');return;}
+  if(preview)return;
   const work=join(root,'work');
   await mkdir(work,{recursive:true});
   const parent=await mkdtemp(join(work,'impact-'));
@@ -84,24 +129,37 @@ export async function runImpact(paths,ci=false,delivery=false){
   const before=await prepareSource(dir);
   const env={...process.env,CODEX_HOME:dir+'-home',CODEX_THREAD_ID:'',NODE_OPTIONS:'',NODE_PATH:''};
   await mkdir(env.CODEX_HOME);
-  const execute=(...args)=>execFileSync(process.execPath,['tests/run.mjs',...args],
-    {cwd:dir,env,stdio:'inherit',windowsHide:true});
+  const opts={cwd:dir,env,stdio:'inherit',windowsHide:true};
   await checkDocs(paths);
-  if(selection.level==='full'){
-    execute('full');
-    if(delivery){
-      const opts={cwd:dir,env,stdio:'inherit',windowsHide:true};
-      const ps=file=>execFileSync('pwsh',['-NoProfile','-File','tests/'+file+'.ps1'],opts);
-      ps('native-language');
-      ps('native-process');
+  for(const path of selection.unmapped){
+    console.log('Unmapped file, checking source inventory and syntax where applicable:',path);
+    if(names.has(path)&&path.endsWith('.mjs'))execFileSync(process.execPath,['--check',path],opts);
+  }
+  const units=selection.units;
+  for(const name of units)if(!names.has('tests/'+name))throw Error('Missing selected test: '+name);
+  if(units.length)execFileSync(process.execPath,['tests/run.mjs','unit',...units],opts);
+  // Separate fixture homes and browser profiles. Always let siblings clean up before failing.
+  const execute=async group=>{
+    const home=env.CODEX_HOME+'-'+group;
+    await mkdir(home);
+    await new Promise((resolve,reject)=>{
+      const child=spawn(process.execPath,['tests/run.mjs','ui',group],{...opts,env:{...env,CODEX_HOME:home}});
+      child.once('error',reject);
+      child.once('close',code=>code===0?resolve():reject(Error('Failed UI group '+group)));
+    });
+  };
+  const width=process.env.DEXGRAFT_SERIAL==='1'?1:2;
+  for(let i=0;i<selection.ui.length;i+=width){
+    const results=await Promise.allSettled(selection.ui.slice(i,i+width).map(execute));
+    const failed=results.find(r=>r.status==='rejected');
+    if(failed)throw failed.reason;
+  }
+  for(const check of selection.native){
+    if(check==='delivery'){
       const build=join(parent,'work','build');
       execFileSync('pwsh',['-NoProfile','-File','scripts/build.ps1','-NodePath',process.execPath,'-Destination',build],opts);
       execFileSync(process.execPath,['tests/verify-delivery.mjs',build],opts);
-    }
-  }
-  else if(selection.level==='standard'){
-    if(selection.layout)execute('light');
-    execute('standard',...selection.modules);
+    }else execFileSync('pwsh',['-NoProfile','-File','tests/native-'+check+'.ps1'],opts);
   }
   if((await inventory(dir)).sha256!==before.sha256)throw Error('Source changed during checks');
   console.log('PASS inventory',before.files,before.sha256);
@@ -111,5 +169,5 @@ export async function runImpact(paths,ci=false,delivery=false){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [mode,base,head,...other]=process.argv.slice(2);
   if(mode!=='--ci'||other.length)throw Error('Expected --ci BASE HEAD');
-  await runImpact(changes(base,head),true);
+  await runImpact(changes(base,head));
 }

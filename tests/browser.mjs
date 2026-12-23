@@ -1908,8 +1908,8 @@ try {
     begin('privacy','quick');
     await checkPrivacy({w,conn,page,click:clickControl,panel,ok,dir});
   }
-  if (group==='full') {
-    begin('english');
+  if (group==='full'||group==='english') {
+    begin('english','english');
     await checkEnglishDetails({w,conn,page,click:clickControl,panel,ok,A,data});
   }
   w.config={...w.config,privacy:optedIn};
@@ -1942,10 +1942,10 @@ try {
     begin('watch');
     await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
     await checkLoop(w,snap);
-  } else if (group!=='full') {
+  } else if (group!=='full' && group!=='english') {
     begin('layout');
     await checkLayout({widget:w,conn,page,clickControl,ok,dir,group,begin});
-  } else {
+  } else if(group==='full') {
   begin('smoke','light');
   await smoke(false);
   begin('binding','binding');

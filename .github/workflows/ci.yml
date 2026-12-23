@@ -14,10 +14,12 @@ defaults:
     shell: pwsh
 
 jobs:
-  # Early feedback runs independently. It never substitutes for either full lane.
+  # Only the main branch preparing a new version needs release evidence.
   impact:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      scope: ${{ steps.checks.outputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,13 +32,25 @@ jobs:
           architecture: x64
           package-manager-cache: false
       - name: Check affected modules
+        id: checks
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           $env:CODEX_HOME = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')).FullName
-          node scripts/impact.mjs --ci "$env:BASE" "$env:GITHUB_SHA"
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/initialize.mjs --versions
+          $tag = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $released = git tag --merged HEAD --list $tag
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $released -cne $tag) {
+            "scope=release" >> $env:GITHUB_OUTPUT
+          } else {
+            node scripts/impact.mjs --ci "$env:BASE" "$env:GITHUB_SHA"
+            "scope=daily" >> $env:GITHUB_OUTPUT
+          }
 
   regression:
+    needs: impact
+    if: needs.impact.outputs.scope == 'release'
     runs-on: windows-2025
     timeout-minutes: 30
     outputs:
@@ -74,6 +88,8 @@ jobs:
           }
 
   delivery:
+    needs: impact
+    if: needs.impact.outputs.scope == 'release'
     runs-on: windows-2025
     timeout-minutes: 30
     outputs:
@@ -114,12 +130,23 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Verified inventory ${{ needs.regression.outputs.digest }}
+      - name: Verify daily checks
+        if: needs.impact.outputs.scope == 'daily'
         shell: bash
         env:
+          IMPACT: ${{ needs.impact.result }}
+          REGRESSION: ${{ needs.regression.result }}
+          DELIVERY: ${{ needs.delivery.result }}
+        run: |
+          [[ "$IMPACT" == success && "$REGRESSION" == skipped && "$DELIVERY" == skipped ]]
+      - name: Verified inventory ${{ needs.regression.outputs.digest }}
+        if: needs.impact.outputs.scope != 'daily'
+        shell: bash
+        env:
+          SCOPE: ${{ needs.impact.outputs.scope }}
           RESULTS: ${{ join(needs.*.result, ',') }}
           REGRESSION: ${{ needs.regression.outputs.digest }}
           DELIVERY: ${{ needs.delivery.outputs.digest }}
         run: |
-          [[ "$RESULTS" == success,success,success ]]
+          [[ "$SCOPE" == release && "$RESULTS" == success,success,success ]]
           [[ "$REGRESSION" =~ ^[0-9a-f]{64}$ && "$REGRESSION" == "$DELIVERY" ]]

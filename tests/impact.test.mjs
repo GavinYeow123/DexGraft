@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classify,changes,releasePlan,programBody} from '../scripts/impact.mjs';
+import {readFileSync} from 'node:fs';
+import {plan,browserGroups} from './profiles.mjs';
+import {classify,changes,releasePlan,programBody,runImpact} from '../scripts/impact.mjs';
 
 test('ordinary updates keep the existing native base and packaging metadata separate',()=>{
   const files=['src/widget.js','src/runner.mjs','native/START-HERE.txt','native/Program.cs','tests/browser.mjs'];
@@ -13,14 +15,45 @@ test('ordinary updates keep the existing native base and packaging metadata sepa
   assert.notEqual(programBody(metadata),programBody(metadata+'\nvoid Install(){}'));
 });
 
-test('early feedback routes a narrow set, defaults to full for ambiguous inputs',()=>{
-  assert.equal(classify(['README.md','docs/showcase.en.md']).level,'docs');
-  assert.deepEqual(classify(['src/quota-ui.js','src/quota-history.mjs','README.md']),
-    {level:'standard',modules:['quota'],layout:true});
-  for(const files of [[],['src/widget.js'],['src/quota-ui.js','src/speed.mjs'],['src/telemetry.mjs'],
-    ['src/settings.mjs'],['src/privacy.mjs'],['src/unknown.css'],['scripts/source-files.txt'],
-    ['docs/../README.md'],['.github/workflows/release.yml'],['native/Install.cs'],['tests/profiles.mjs']])
-    assert.equal(classify(files).level,'full');
+test('daily UI, data and doc checks combine without duplicate units, packaging or full regression',()=>{
+  assert.deepEqual(classify(['README.md','docs/pipeline.md']),{units:[],ui:[],native:[],unmapped:[]});
+  assert.deepEqual(classify(['src/quota-ui.js','tests/quota-layout.mjs','src/locale-core.js']),
+    {units:['locale.test.mjs'],ui:['english','panel'],native:[],unmapped:[]});
+  const mixed=classify(['src/quota-history.mjs','tests/quota-history.test.mjs','src/speed.mjs','README.md']);
+  assert.deepEqual(mixed.ui,['panel','speed']);
+  assert(mixed.units.includes('speed.cases.mjs'));
+  assert.equal(mixed.units.filter(x=>x==='quota-history.test.mjs').length,1);
+  assert.deepEqual(mixed.native,[]);
+  assert.deepEqual(classify(['src/widget.js']).ui,['composer','quick','settings']);
+  assert.deepEqual(classify(['src/privacy.mjs']).units,['cache-policy.test.mjs','privacy-boundaries.test.mjs','privacy-policy.test.mjs']);
+  assert.deepEqual(classify(['src/settings.mjs']).ui,['quick','settings']);
+  assert.deepEqual(classify(['native/Center.cs']).native,['language']);
+  assert.deepEqual(classify(['native/Install.cs']).native,['process']);
+  assert.deepEqual(classify(['scripts/build.ps1']).native,['delivery']);
+  assert.deepEqual(classify(['tests/profiles.mjs']).units,['impact.test.mjs','profiles.test.mjs']);
+  assert.deepEqual(classify(['.github/workflows/ci.yml']).units,['ci-evidence.test.mjs','impact.test.mjs']);
+  assert.deepEqual(classify(['scripts/source-files.txt']).units,['build.test.mjs','source-check.test.mjs']);
+  assert.deepEqual(classify(['tests/modules.mjs']).ui,['settings']);
+  assert.deepEqual(classify(['src/unknown.css']).unmapped,['src/unknown.css']);
+  assert.deepEqual(classify(['src/unknown.css']).ui,['quick']);
+  assert.deepEqual(classify(['src/unknown.mjs']).units,['source-check.test.mjs']);
+});
+test('daily checks select runnable cases and never duplicate cases imported by core',()=>{
+  const files=readFileSync(new URL('../scripts/source-files.txt',import.meta.url),'utf8').trim().split(/\r?\n/);
+  assert.deepEqual(classify(files).unmapped,[]);
+  const tests=files.filter(f=>f.startsWith('tests/')).map(f=>f.slice(6));
+  for(const file of files){
+    const {units,ui}=classify([file]);
+    if(units.length)assert.doesNotThrow(()=>plan(['unit',...units],tests),file);
+    for(const group of ui)assert(group!=='full' && browserGroups.includes(group),file);
+  }
+  const merged=classify(['src/telemetry.mjs','src/speed.mjs','src/local-stats.mjs']);
+  assert(merged.units.includes('core.test.mjs'));
+  assert(!merged.units.some(x=>x.endsWith('.cases.mjs')));
+});
+test('bad paths and missing comparisons do not produce green daily checks',async()=>{
+  assert.throws(()=>classify(['docs/../README.md']),/Invalid changed path/);
   assert.deepEqual(changes('0'.repeat(40),'a'.repeat(40)),[]);
   assert.deepEqual(changes('--help','HEAD'),[]);
+  await assert.rejects(runImpact([]),/No changes/);
 });

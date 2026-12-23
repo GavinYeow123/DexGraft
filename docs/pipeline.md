@@ -5,9 +5,9 @@
 ## 日常开发
 
 1. `Dev.cmd check` 核对公开仓库 ID、推送地址、主线、工作树、版本及邮箱。检查工作流变更时留意 CLI 授权与 Git 使用的凭据可能不同。用 GitHub 提供的 noreply 地址提交，不改全局身份。
-2. `Dev.cmd test` 读取相对 origin/main 的差异及未跟踪文件。文档检查清单和仓库内链接，已知模块执行对应单测和界面检查，其他变更执行 full。多模块手动复测可用 `node tests/run.mjs standard quota context`。使用 `--plan` 预览。单测失败可用 `node tests/run.mjs unit launcher-survival.test.mjs` 定位，界面失败可单跑 `node tests/run.mjs ui watch`。单项成功只用于诊断。
-3. 复核并提交相关文件。经授权的维护者用 `Dev.cmd merge <完整提交SHA>` 再检查干净提交，跨模块增加原生、构建及双包验证。已通过下文完整审查的提交可用 `Dev.cmd merge <完整提交SHA> <审查目录>`。仅快进 main，等待完整 CI。主线变化或拒绝推送时停止，重新同步和验证。外部贡献由 PR 流程合入。
-4. 主线与 PR 的 impact 先报结果，regression 和 delivery 各自独立导出、复查摘要。windows 汇总全部成功且两个摘要匹配才通过。即使只改文档，也保留完整托管覆盖。
+2. `Dev.cmd plan` 预览相对 `origin/main` 的变更和未跟踪文件对应的单测、界面组和原生检查。`scripts/impact.mjs` 合并多模块的选择，去掉重复项。文档检查源码清单与本地链接。未映射文件会列在 `unmapped` 中，执行源码检查及适用的语法检查，界面文件另跑快速检查。请根据实际影响补充规则。
+3. 只需本地测试时用 `Dev.cmd test`。准备合入时直接用 `Dev.cmd merge <完整提交SHA>`，脚本在独立副本中选测，复核清单，通过后快进推送并等待 CI。无需预跑相同测试。定位问题时可用 `node tests/run.mjs ui settings` 等单组命令。主线变化时先同步和复核，再检查新的差异。
+4. 日常主线和 PR 均由 `impact` 执行选测，`windows` 检查结果。主线推送的产品版本尚无对应的已合入标签时，视为发布候选。此时 `regression` 和 `delivery` 各自导出源码，执行完整回归、原生检查和安装版与便携版验证。两边都成功且清单摘要一致，才产生可用于发布的完整 CI 证明。日常选测不能用于发布。
 
 ## 发布审查
 
@@ -22,4 +22,4 @@
 
 ## English summary
 
-Run Dev.cmd check and Dev.cmd test before integration. CI always requires both exhaustive lanes and matching inventories. Release.cmd prepare and verify do not publish. Only an explicitly authorized maintainer may opt into early main integration or push a new release tag. Preserve all historical fixtures, signed update checks and independent source rebuilds. Use the audit command on the trusted released commit. Never supply a production signing key locally.
+Use Dev.cmd plan to preview daily checks. Dev.cmd merge runs the selected checks before pushing, so a separate Dev.cmd test is optional. Daily CI uses the same selection. Main pushes for a new product version require both full lanes and matching inventories. Release.cmd prepare and verify do not publish. Only an explicitly authorized maintainer may opt into early main integration or push a new release tag. Preserve all historical fixtures, signed update checks and independent source rebuilds. Use the audit command on the trusted released commit. Never supply a production signing key locally.

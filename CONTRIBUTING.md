@@ -22,35 +22,15 @@ Reproduction steps, documentation fixes and code are welcome in English or Chine
 
 ## 本地检查 · Local checks
 
-在 Windows 上使用 `Dev.cmd test` 根据相对主线的改动选择检查。可用 `node tests/run.mjs standard quota context --plan` 查看合并后的测试清单。快速结果不能替代要求的全套检查。详见[验证流程](docs/pipeline.md)。
+在 Windows 上运行 `Dev.cmd plan` 预览改动影响。`Dev.cmd test` 在独立副本执行相关测试。日常合入和 GitHub CI 使用同一套选测规则。仅在发布前执行全套验证。详见[验证流程](docs/pipeline.md)。
 
-On Windows, use `Dev.cmd test` for local impact checks. Preview combined suites with `node tests/run.mjs standard quota context --plan`. Focused results never replace required full checks. See the [workflow guide](docs/pipeline.md).
+Run `Dev.cmd plan` on Windows to preview the affected checks. `Dev.cmd test` runs them in an isolated copy. Daily integration and CI use the same selection. Full regression runs before release. See the [workflow guide](docs/pipeline.md).
 
 Windows x64 · Node.js ≥ 22.15 (CI 24.19.0 x64) · Chrome / Edge · PowerShell 7.4+ · .NET Framework 4.x
 
 | 改动范围 · Scope | 检查方式 · Check |
 | --- | --- |
-| 文档 · Docs | 预览排版，检查链接和两种语言的内容。Preview both languages and check links. |
-| 界面 · UI | `node tests/run.mjs light` |
-| 单个模块 · One module | `node tests/run.mjs standard quota` · 其他模块见 / More profiles via `node tests/run.mjs --help` |
-| 跨模块或原生窗口 · Cross-module or native UI | 在独立副本中运行下列命令。Use the isolated copy below. |
-
-从仓库根目录开始，选用尚不存在的目标目录。Start at the repository root with a fresh destination under `work/`.
-
-```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $PSNativeCommandUseErrorActionPreference = $true
-    node scripts/publish.mjs source work/review
-    Push-Location work/review
-    try {
-        node tests/run.mjs full
-        pwsh -NoProfile -File tests/native-language.ps1
-        node scripts/source-check.mjs
-    } finally {
-        Pop-Location
-    }
-}
-```
-
-更多构建和交付检查见 [Windows CI](.github/workflows/ci.yml)。The workflow includes additional build and delivery checks.
+| 文档 · Docs | 预览排版、核对链接。Preview layout and check links. |
+| 功能和界面 · Features and UI | 按改动选择单测及界面组。Combine relevant unit and browser tests once. |
+| 原生窗口和构建 · Native UI and build | 按改动选择窗口、进程或交付检查。Run the relevant dialog, process or package checks. |
+| 发布前 · Release candidate | [完整验证与发布流程 · Full review](docs/pipeline.md) |

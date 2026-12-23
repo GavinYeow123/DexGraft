@@ -51,6 +51,7 @@ test('missing, stale, ambiguous or untrusted metadata requires a full tag review
     d=>d.run.created_at=new Date(now-86400000).toISOString(),d=>d.run.created_at='malformed',
     d=>d.run.status='queued',d=>d.run.conclusion='failure',d=>d.current.run_attempt++,
     d=>d.current.status='in_progress',d=>d.jobs[0].conclusion='skipped',d=>d.jobs[1].head_sha='wrong',
+    d=>{d.jobs[1].conclusion=d.jobs[2].conclusion='skipped';d.jobs[3].steps[0].name='Verify daily checks';},
     d=>d.jobs[1].run_id++,d=>d.jobs[1].labels=['self-hosted'],d=>d.jobs[2].steps.pop(),
     d=>d.jobs[2].steps[1].conclusion='skipped',d=>d.jobs[3].steps.push(d.jobs[3].steps[0]),
     d=>d.jobs[3].name='other',d=>d.jobs.splice(0,1),d=>d.jobs[1].steps=null,
@@ -71,6 +72,11 @@ test('the full workflow includes all evidence gates and keeps signing isolated',
       if (job.name!=='windows') equal(ci.includes('name: '+step.name+'\n'),true,step.name);
     }
   }
+  match(ci,/git tag --merged HEAD --list \$tag/);
+  match(ci,/GITHUB_EVENT_NAME -eq 'push' -and \$released -cne \$tag/);
+  equal((ci.match(/needs: impact\n    if: needs\.impact\.outputs\.scope == 'release'/g)||[]).length,2);
+  match(ci,/Verify daily checks[\s\S]*"\$IMPACT" == success && "\$REGRESSION" == skipped && "\$DELIVERY" == skipped/);
+  match(ci,/"\$SCOPE" == release && "\$RESULTS" == success,success,success/);
   match(ci,/needs: \[impact, regression, delivery\]/);
   match(ci,/name: Verified inventory \$\{\{ needs\.regression\.outputs\.digest }}/);
   match(ci,/node tests\/run\.mjs full/);

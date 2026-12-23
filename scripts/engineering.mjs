@@ -105,7 +105,7 @@ async function prepare(){
   console.log('Review version, migration coverage and release notes before publication.',draft);
 }
 const usage=[
- 'Dev.cmd check | test | merge <tested-sha> [review-directory] | cleanup <review-directory>',
+ 'Dev.cmd check | plan | test | merge <tested-sha> [review-directory] | cleanup <review-directory>',
  'Release.cmd prepare | verify <history-directory> [--serial | --merge-tested=<exact-sha>]',
  'Release.cmd publish <vVersion> <exact-sha> <review-directory> | audit <history-directory>'
 ].join('\n');
@@ -121,16 +121,16 @@ if(mode==='dev check'&&!args.length){
     const scopes=command('gh','api','-i','user').match(/^x-oauth-scopes:\s*([^\r\n]*)/im)?.[1];
     console.log('Workflow changes. CLI workflow scope:',scopes?scopes.split(/,\s*/).includes('workflow'):'unconfirmed');
   }
-}else if(mode==='dev test'&&!args.length){
+}else if(['dev test','dev plan'].includes(mode)&&!args.length){
   const base=main();
   const paths=git('diff','--no-renames','--name-only','-z',base,'--')+'\0'+git('ls-files','--others','--exclude-standard','-z');
-  await runImpact(paths.split('\0').filter(Boolean));
+  await runImpact(paths.split('\0').filter(Boolean),{preview:action==='plan'});
 }else if(mode==='dev merge'&&[1,2].includes(args.length)){
   const [sha,dir]=args;
   const files=checkRange(sha);
   if(dir)await checkProof(sha,dir);
   else{
-    await runImpact(files,false,true);
+    await runImpact(files);
   }
   pushMain(sha);
   await follow(sha);
