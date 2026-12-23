@@ -133,11 +133,11 @@ function createRailEntry(openCenter,shortcuts) {
       [role=menu]{--bg:#fff;--text:#14171f;--sub:#5f6776;--edge:#d5dbe6;--hover:#e7ebf2;
         box-sizing:border-box;padding:5px;border-radius:12px;color:var(--text);background:var(--bg);
         border:1px solid var(--edge);box-shadow:0 10px 30px #0f172a20,0 2px 6px #0f172a0d;
-        font:13px/1.45 system-ui,"Microsoft YaHei",sans-serif;overflow:auto;overscroll-behavior:contain}
+        font:13px/1.45 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
       [role=menu][data-dark]{--bg:#22252c;--text:#f3f4f6;--sub:#9ea6b4;--edge:#3d4352;--hover:#323743;
         box-shadow:0 10px 30px #0007,0 2px 6px #0003}
       button{display:flex;gap:9px;align-items:flex-start;text-align:start;padding:7px 10px;color:inherit;background:none;
-        border:0;width:100%;border-radius:7px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+        border:0;width:100%;border-radius:8px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
       svg{flex:none;margin-top:2px}
       button[aria-disabled=true]{color:var(--sub);cursor:default}
       button[aria-disabled=false]:hover,button:focus-visible{background:var(--hover)}
@@ -269,6 +269,10 @@ function createRailEntry(openCenter,shortcuts) {
       if (to.className!==classes) to.className=classes;
     }
     if (anchor.nextElementSibling!==button) anchor.after(button);
+    // The host's spacing utility may be absent or resolve to zero. Keep the
+    // fallback off the row itself so a live density change is still observable.
+    const spacing=parseFloat(getComputedStyle(line).columnGap)>0?'':'8px';
+    if (lead.style.marginInlineEnd!==spacing) lead.style.marginInlineEnd=spacing;
   }
   function dispose() {
     disposed=true;

@@ -24,6 +24,43 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await writeFile(new URL('../evidence/privacy-'+language+'.png',import.meta.url),Buffer.from(data,'base64'));
   };
   const saved=w.config;
+  // Resolve color-mix(), translucent surfaces and the missing-day stripes in Chromium.
+  const minimum={action:Infinity,calendar:Infinity};
+  async function checkContrast(selector,count,kind) {
+    const readings=await page(`(()=>{
+      const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+      const paint=color=>{ctx.fillStyle=color;ctx.fillRect(0,0,1,1);};
+      const pixel=()=>Array.from(ctx.getImageData(0,0,1,1).data);
+      return [...${panel}.querySelectorAll(${JSON.stringify(selector)})].filter(el=>el.checkVisibility()).map(el=>{
+        for(const animation of el.getAnimations())animation.finish();
+        const css=getComputedStyle(el),stack=[];
+        for(let n=el;n;n=n.parentElement)stack.unshift(getComputedStyle(n).backgroundColor);
+        const samples=[];
+        const stops=css.backgroundImage.match(/(?:color|rgba?)\\([^)]+\\)/g)||[];
+        for(const shade of new Set(['transparent',...stops])){
+          ctx.clearRect(0,0,1,1);stack.forEach(paint);paint(shade);
+          const background=pixel();paint(css.color);
+          samples.push([background,pixel()]);
+        }
+        return {key:el.dataset.level||el.className,samples};
+      });
+    })()`);
+    assert.equal(readings.length,count,selector);
+    function luminance(rgb) {
+      assert.equal(rgb[3],255);
+      return rgb.slice(0,3).reduce((sum,n,i)=>{
+        const c=n/255;
+        return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+      },0);
+    }
+    for(const {key,samples} of readings)for(const pair of samples) {
+      const [low,high]=pair.map(luminance).sort((a,b)=>a-b);
+      const ratio=(high+.05)/(low+.05);
+      assert(ratio>=4.5,JSON.stringify({key,pair,selector}));
+      minimum[kind]=Math.min(minimum[kind],ratio);
+    }
+    return readings;
+  }
   async function checkBar(selector) {
     const state=await page(`(()=>{
       const box=${q('.panel')},bar=${q(selector)},before=box.scrollTop;
@@ -59,10 +96,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
             return ['accent','action','on-action','blue','selected','data-output','data-reasoning'].map(name=>css.getPropertyValue('--'+name).trim());
           })()`);
           const [focus,action,onAction,blue,selected,output,reasoning]=palette;
+          await checkContrast('.dg-p-apply,.hub-settings[aria-pressed=true],[data-module=privacy][aria-pressed=true]',3,'action');
           const purple=accent==='violet';
           assert.equal(focus,purple?(dark?'#8b7eff':'#5b4fd6'):(dark?'#4c8df6':'#2563eb'));
           assert.equal(output,purple?(dark?'#9b8cff':'#6e7dff'):(dark?'#60a5fa':'#3b82f6'));
-          assert.equal(reasoning,dark?'#a78bfa':'#7c3aed');
+          assert.equal(reasoning,dark?'#f472b6':'#db2777');
+          assert.notEqual(reasoning,output);
           function luminance(hex) {
             if(hex.length===4) hex=hex.replace(/[^#]/g,c=>c+c);
             return hex.slice(1).match(/../g).reduce((sum,part,i)=>{
@@ -134,6 +173,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     const home=await w.pulse();
     assert.equal(home.overview.scope,'device');
     assert(home.overview.includeAgents);
+    try {
+      for(const [name,value,animation] of [['prefers-reduced-motion','no-preference','hub-shimmer'],
+        ['prefers-reduced-motion','reduce','none'],['forced-colors','active','none']]){
+        await conn.send('Emulation.setEmulatedMedia',{features:[{name,value}]});
+        assert.equal(await page('getComputedStyle('+q('.hub-skeleton .hub-card')+').animationName'),animation);
+      }
+    } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
     await click('.hub-settings');
     assert(await visible('[name=enabled]'));
     assert.equal(await page(q('.panel')+'.getAttribute("aria-modal")'),'true');
@@ -411,6 +457,50 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.overview(request.ticket,month,(await w.pulse()).epoch));
     assert.match(await page(q('.hub-usage[data-view=calendar] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*intens/i);
     await english('English usage calendar and selected day');
+    const samples=[0,20,40,60,100].map((input,i)=>{
+      const day=new Date(time);
+      day.setDate(day.getDate()-i);
+      return {at:day.toISOString(),model:'test',usage:{input,cached:0,output:0,total:input}};
+    });
+    const calendar=currentOverview({responses:samples},time,bundled.threshold,{period:'30'});
+    assert(await w.overview(request.ticket,calendar,(await w.pulse()).epoch));
+    const originalDark=await page('document.body.classList.contains("dark")');
+    try {
+      for(const dark of [false,true]) {
+        await page('document.body.classList.toggle("dark",'+dark+')');
+        await w.pulse();
+        assert.equal(await page(q('.panel')+'.classList.contains("dark")'),dark);
+        for(const accent of ['blue','violet']) {
+          await page(panel+'.host.dataset.accent='+JSON.stringify(accent));
+          const cells=await checkContrast('.hub-usage[data-view=calendar] .hub-cell',30,'calendar');
+          assert.deepEqual([...new Set(cells.map(c=>c.key))].sort(),['0','1','2','3','4']);
+          assert(cells.some(c=>c.samples.length>1),'missing days retain their striped treatment');
+        }
+      }
+    } finally {
+      await page('document.body.classList.toggle("dark",'+originalDark+')');
+      await w.pulse();
+    }
+    const mixed=currentOverview({responses:[...samples.slice(0,4),{...samples[2],model:'unknown'},
+      {...samples[4],model:'unknown'}]},time,bundled.threshold,{period:'30'});
+    const rates={test:{short:{input:1,cached:.1,output:2}}};
+    assert(await w.overview(request.ticket,priceOverview(mixed,{...bundled,rates,fx:7}),(await w.pulse()).epoch));
+    await click('[data-opt=metric-usd]');
+    const distinctions=()=>page(`[getComputedStyle(${q('.hub-cell[data-sample=partial]')}).borderBottomStyle,
+      getComputedStyle(${q('.hub-cell[data-sample=unpriced]')}).borderTopStyle,
+      getComputedStyle(${q('.hub-cell[data-sample=zero]')}).borderTopStyle]`);
+    assert.deepEqual(await distinctions(),['dotted','dashed','solid']);
+    await checkContrast('.hub-cell[data-sample=partial],.hub-cell[data-sample=unpriced]',2,'calendar');
+    try {
+      await conn.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+      assert.deepEqual(await distinctions(),['dotted','dashed','solid']);
+      assert.deepEqual(await page(`[getComputedStyle(${q('.hub-cell[aria-selected=true]')}).outlineWidth,
+        getComputedStyle(${q('.hub-cell[data-sample=missing]')}).borderTopStyle,
+        getComputedStyle(${q('.hub-cell[data-sample=zero]')}).borderTopStyle]`),['2px','dotted','solid']);
+    } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
+    await click('[data-opt=metric-total]');
+    ok('minimum text contrast for actions and selections '+minimum.action.toFixed(2)+':1, calendar '+minimum.calendar.toFixed(2)+
+      ':1. Missing, zero, partial and unpriced days keep distinct treatments in forced colors');
     await click('[data-opt=compare]');
     const compare=(await w.pulse()).overview;
     assert.equal(compare.compare,true);

@@ -120,7 +120,7 @@ function createQuotaDesk(){
       credits:show&&!separate?credits:null,remoteCredits:show&&separate?credits:null};
   }
   const tag=(parent,cls,text,type='span')=>element(parent,type,'pt-qd-'+cls,text);
-  const errors={QUOTA_CLI:tr('无法核实官方 CLI 或默认配置目录，已保留本地额度'),QUOTA_EMPTY:tr('默认账号没有返回额度窗口'),
+  const errors={QUOTA_CLI:tr('无法核实官方 CLI 或默认配置目录'),QUOTA_EMPTY:tr('默认账号没有返回额度窗口'),
     QUOTA_TIMEOUT:tr('额度查询超时'),QUOTA_BUSY:tr('请稍等几秒再刷新'),QUOTA_PROTOCOL:tr('无法识别额度数据'),
     QUOTA_CANCELLED:tr('查询已取消'),QUOTA_UNAVAILABLE:tr('查询失败，请检查 Codex 登录状态和网络')};
   function close(){

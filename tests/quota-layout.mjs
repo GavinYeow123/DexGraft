@@ -161,6 +161,13 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await chosen(),'day','a manual refresh keeps the selected range');
     assert.equal(await text('.pt-qd-number strong'),'62%');
     await click('.pt-qd-refresh');
+    const cli=await current();
+    assert(cli.manual>first.manual);
+    assert(await send({kind:'online',manual:cli.manual,error:'QUOTA_CLI'}));
+    assert.equal(await text('.pt-qd-problem[role=status]'),'无法核实官方 CLI 或默认配置目录，已保留之前的数据。');
+    assert.equal(await chosen(),'day','a CLI verification error keeps the selected range');
+    assert.equal(await text('.pt-qd-number strong'),'62%');
+    await click('.pt-qd-refresh');
     const second=await current();
     assert(second.manual>first.manual);
     assert(!await send(online(first.manual)));
@@ -274,6 +281,49 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await send({kind:'local',data:{series:[]}},(await current()).ticket));
     assert.equal(await count('.pt-qd-card'),2);
     assert.equal(await count('.pt-qd-choose'),0);
+    const geometry=()=>page(`(()=>{
+      const root=${root},grid=root.querySelector('.pt-qd-grid'),origin=grid.getBoundingClientRect();
+      const position=el=>{
+        const {left,top,width,height}=el.getBoundingClientRect();
+        return [left-origin.left,top-origin.top,width,height];
+      };
+      return [...grid.children].map(card=>({
+        border:getComputedStyle(card).borderWidth,card:position(card),
+        number:position(card.querySelector('.pt-qd-number')),meter:position(card.querySelector('.pt-qd-meter')),
+        overflow:card.scrollWidth-card.clientWidth
+      }));
+    })()`);
+    const well=app+'.querySelector(".well")';
+    const zoomBefore=await page(well+'.style.zoom');
+    const railBefore=await page(app+'.style.getPropertyValue("--rail")');
+    try {
+      await page(app+'.style.setProperty("--rail","0px")');
+      for(const [width,scale=1,zoom=1] of [[1180],[443,2,1.1],[400,1.5,1.25],[375],[355],[340],[320]]) {
+        await page(well+'.style.zoom='+zoom);
+        await resize(width,900,scale);
+        assert(await visible('.pt-qd-grid[data-pair]'),width+'px: missing quota pair');
+        assert(Math.abs(await page(q('.panel')+'.currentCSSZoom')-zoom)<.001,width+'px: panel zoom');
+        assert(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),width+'px: panel overflow');
+        const normal=await geometry();
+        await click('.pt-qd-card:first-child');
+        const pressed=await geometry();
+        assert.deepEqual(pressed,normal,width+'px: selection must not move either card or its contents');
+        assert(pressed.every(c=>c.overflow<=1 && c.meter[2]>0));
+        assert.equal(await page(q('.pt-qd-card[aria-pressed=true]')+'.getAttribute("aria-controls")'),'pt-qd-trend');
+        assert.match(await page('getComputedStyle('+q('.pt-qd-card[aria-pressed=true]')+').boxShadow'),/inset/);
+        assert(await page(`(()=>{
+          const label=${q('.pt-qd-selected')}.getBoundingClientRect(),card=${q('.pt-qd-card[aria-pressed=true]')};
+          return label.width>0 && label.bottom<=card.querySelector('strong').getBoundingClientRect().top &&
+            label.top>=${q('.pt-qd-top')}.getBoundingClientRect().bottom;
+        })()`),width+'px: selection label clears title and tools');
+        await click('.pt-qd-card:last-child');
+        assert.deepEqual(await geometry(),normal);
+      }
+    } finally {
+      await page(app+'.style.setProperty("--rail",'+JSON.stringify(railBefore)+')');
+      await page(well+'.style.zoom='+JSON.stringify(zoomBefore));
+      await resize(1180,900);
+    }
     await click('.pt-qd-card:first-child');
     assert.match(await text('.pt-qd-card[aria-pressed=true]'),/5 小时/);
     assert.match(await text('.pt-qc-head'),/5 小时额度 · 剩余变化/);

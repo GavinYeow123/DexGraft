@@ -13,7 +13,7 @@ import {appendFile,writeFile,readFile,copyFile,utimes,unlink,mkdtemp,mkdir,rmdir
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Ledger,Tail,usage,findRollout} from '../src/telemetry.mjs';
-import {appURL,selectPage,socketURL,readWidget,IsolatedWidget} from '../src/bridge.mjs';
+import {appURL,selectPage,socketURL,readWidget,readAssets,IsolatedWidget} from '../src/bridge.mjs';
 import {defaults} from '../src/settings.mjs';
 
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
@@ -141,11 +141,36 @@ test('four archival insertion points remain parseable, the panel has no task or 
   const raw=await readFile(new URL('../src/widget.js',import.meta.url),'utf8');
   const panel=await readFile(new URL('../src/panel-ui.js',import.meta.url),'utf8');
   const combined=await readWidget();
-  for(const name of ['TASKS','INSIGHTS','COMPACTION','MODEL_CACHE']) assert.equal(raw.split('/* '+name+'_UI */').length,2);
+  for(const name of ['TASKS','INSIGHTS','COMPACTION','MODEL_CACHE']) {
+    const marker='/* '+name+'_UI */';
+    assert.equal(raw.split(marker).length,2);
+    assert(!combined.includes(marker));
+  }
   for(const text of [combined,raw,panel]) for(const end of ['\n','\r\n']) new Script(text.replace(/\r?\n/g,end));
   assert.equal(combined.split(panel).length,2);
   assert.doesNotMatch(combined,/createTasks\(|setupTasks\(|createSessions\(|taskMemory|taskAction|taskRemovals|pt-task-notice/);
   assert.equal(IsolatedWidget.prototype.updateTasks,undefined);
+});
+
+test('the exact panel marker opts into the ordered stylesheets and legacy renderers get only the base CSS',async()=>{
+  const assets=await readAssets(), marker='const design=typeof createPanelUI';
+  assert.equal(assets.file.split(marker).length,2);
+  const [base,...styles]=await Promise.all(['widget','panel','center','context','quota-ui','quota-chart','release-ui','privacy-ui']
+    .map(name=>readFile(new URL('../src/'+name+'.css',import.meta.url),'utf8')));
+  // Capture the production mount payload without running renderer code in Node.
+  for(const [file,expected] of [
+    [assets.file,'@layer base {\n'+base+'\n}\n'+styles.join('\n')],
+    [assets.file.replace(marker,'const design = typeof createPanelUI'),base]
+  ]) {
+    const widget=new IsolatedWidget(null);
+    widget.evaluate=async expression=>{
+      const prefix=file+'(1,';
+      assert(expression.startsWith(prefix) && expression.endsWith(')'));
+      assert.equal(JSON.parse(expression.slice(prefix.length,-1)).css,expected);
+      return true;
+    };
+    assert(await widget.mount({...assets,file}));
+  }
 });
 
 test('legacy task flags cannot allocate probes, subscribe to another cursor or consume child activity',()=>{

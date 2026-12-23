@@ -376,7 +376,6 @@ function showCacheDelta(box,t,pricing) {
 
 function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel,
   projectRows,projects,distribution,onDistribution,activeCount}) {
-  const colors=['var(--plot)','var(--ok)','var(--seg-other)','var(--seg-new)','var(--error)','var(--sub)'];
   const byModel=new Map([...ms].map(name=>[name,[]]));
   for(const row of rows)byModel.get(row.model||'?').push(row);
   const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
@@ -392,7 +391,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
   const project=available && distribution==='projects';
   const groups=project?[...projectGroups]:modelGroups;
   groups.sort((a,b)=>b.total-a.total);
-  groups.forEach((g,i)=>{g.color=colors[i%colors.length];});
+  groups.forEach((g,i)=>{g.color='var(--cat-'+(i%6+1)+')';});
   const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
   // Keep a real $0 above unknown prices. A partially priced model contributes
   // exactly the subtotal shown on its row, even after a currency switch.

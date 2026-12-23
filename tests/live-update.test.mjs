@@ -143,7 +143,7 @@ test('signed adapter replaces its reader and isolated UI on one socket without t
     assert.equal((await readState(home)).last,'BOOT_OK');
     assert.equal((await readState(home)).trial,'');
     assert.equal(JSON.parse(await readFile(join(runtime,'status.json'),'utf8')).phase,'mounted');
-    const toast='document.querySelector("[data-pt-stage-one]").shadowRoot.querySelector(".dg-copy-notice").textContent';
+    const toast='document.querySelector("[data-pt-stage-one]").shadowRoot.querySelector(".dg-update-notice[data-tone=info]").textContent';
     assert.match(await page(toast),new RegExp(target.replaceAll('.','[.]')));
     // A second signed release must use the new reader on the original socket.
     const product=target.slice(0,-1)+'1',second='0.99.1';

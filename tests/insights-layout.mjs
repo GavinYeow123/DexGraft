@@ -163,6 +163,53 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.deepEqual(await page(`[...${q('.pt-time-breakdown')}.children].map(b=>b.title.split('\\n')[0])`),
     ['首 Token · 2,400 毫秒 · 5%','工具 · 31,000 毫秒 · 64.3%','其余 · 14,800 毫秒 · 30.7%']);
   assert.equal(await page(q('.pt-reasoning-bar')+'.offsetHeight'),6);
+  assert(await page(`(()=>{
+    const sections=${q('.pt-time-breakdown')},labels=${q('.pt-time-legend')};
+    const fills=[...sections.children].map(node=>getComputedStyle(node).backgroundColor);
+    return new Set(fills).size===3 && fills.every((color,i)=>
+      getComputedStyle(labels.children[i],'::before').backgroundColor===color &&
+      Math.abs(sections.children[i].getBoundingClientRect().width/sections.getBoundingClientRect().width-
+        [2400,31000,14800][i]/48200)<.001);
+  })()`));
+  const luminance=css=>css.match(/\d+/g).reduce((sum,n,i)=>{
+    const c=n/255;
+    return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+  },0);
+  let minContrast=Infinity;
+  for(const percent of [0,1,28.9,50,99,100]){
+    await breakdown({},{output:1000,reasoning:Math.round(percent*10)});
+    const {width,fill,colors}=await page(`(()=>{
+      const bar=${q('.pt-reasoning-bar')},part=bar.firstElementChild;
+      const host=bar.getRootNode().host,original=host.getAttribute('data-accent'),dark=host.hasAttribute('data-pt-dark');
+      const colors=[];
+      try{
+        for(const night of [true,false])for(const accent of ['violet','blue']){
+          host.toggleAttribute('data-pt-dark',night);
+          host.dataset.accent=accent;
+          colors.push([getComputedStyle(bar).backgroundColor,getComputedStyle(part).backgroundColor]);
+        }
+      }finally{
+        host.toggleAttribute('data-pt-dark',dark);
+        if(original===null)delete host.dataset.accent;else host.dataset.accent=original;
+      }
+      return {width:bar.getBoundingClientRect().width,fill:part.getBoundingClientRect().width,colors};
+    })()`);
+    assert(width>0 && Math.abs(fill-width*percent/100)<.05,JSON.stringify({width,fill,percent}));
+    assert.equal(await page(q('.pt-reasoning-label strong')+'.textContent'),'上轮推理 '+percent.toFixed(1)+'%');
+    for(const pair of colors){
+      const [low,high]=pair.map(luminance).sort((a,b)=>a-b);
+      minContrast=Math.min(minContrast,(high+.05)/(low+.05));
+      assert((high+.05)/(low+.05)>=3,'Reasoning contrast at '+percent+'%: '+pair.join(' / '));
+    }
+  }
+  await breakdown();
+  try {
+    await conn.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+    const [track,fill]=await page(`[getComputedStyle(${q('.pt-reasoning-bar')}).backgroundColor,
+      getComputedStyle(${q('.pt-reasoning-bar span')}).backgroundColor]`);
+    assert.notEqual(track,fill);
+  } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
+  ok('six reasoning shares retain geometry in both palettes, minimum contrast '+minContrast.toFixed(2)+':1 and distinct system colors');
   for (const width of [320,302,276]) {
     const shape=await page(`(()=>{
       const box=${q('.panel')};
@@ -265,6 +312,11 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await content(),/首 Token 延迟/);
   assert.equal(await page(q('.pt-sample-chart')+'.querySelectorAll("button").length'),12);
   assert(await page(q('.pt-rate-line')+'!==null && '+q('.pt-cache-line')+'!==null'));
+  assert(await page(`(()=>{
+    const svg=${q('.pt-sample-chart svg')},lines=svg.querySelectorAll('line,path[stroke]');
+    return svg.querySelectorAll('line').length===2 && lines.length>=4 &&
+      [...lines].every(node=>getComputedStyle(node).vectorEffect==='non-scaling-stroke');
+  })()`));
   const ticks=()=>page('[...'+q('.pt-spark-card')+'.querySelectorAll(".pt-speed-axis span")].map(t=>t.textContent)');
   const peak=Math.max(...s.insights.trend.slice(-12).map(p=>p.rate));
   assert.deepEqual(await ticks(),['90','0','100%','0%']);

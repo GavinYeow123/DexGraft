@@ -205,6 +205,7 @@ function speedPlot(card,points,dynamic,main,keep) {
   const Y=fraction=>H-8-(H-16)*Math.min(1,fraction);
   const add=(parent,tag,attrs)=>{
     const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    if(attrs.stroke)node.setAttribute('vector-effect','non-scaling-stroke');
     for(const [key,v] of Object.entries(attrs)) node.setAttribute(key,v);
     parent.append(node);return node;
   };
@@ -527,7 +528,7 @@ function observeTurn(t){
   const done=t.status==='completed';
   if(!document.hidden && host.isConnected && notice.showPopover){
     const title=done?tr('本轮已完成'):t.status==='failed'?tr('本轮失败'):tr('本轮已中断');
-    showNotice(turnNotice,title+tr(' · 耗时 ')+runtimeText(t.turnMs));
+    showNotice(turnNotice,title+tr(' · 耗时 ')+runtimeText(t.turnMs),done?'info':'warn');
   }
   if(prefs.turnDoneSound)playChime(done);
 }
@@ -552,15 +553,15 @@ function timeBreakdown(box,t) {
   const legend=element(section,'div','pt-time-legend');
   const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
   for (const [name,ms,tone,note] of [
-    [tr('首 Token'),first,'uncached'],[tr('工具'),tools,'cached'],
-    [tr('其余'),Math.max(0,total-known),'output',rest]
+    [tr('首 Token'),first,3],[tr('工具'),tools,2],
+    [tr('其余'),Math.max(0,total-known),1,rest]
   ]) {
     if (ms==null) continue;
     const percent=100*ms/total;
     const title=name+' · '+fmt(ms)+tr(' 毫秒')+' · '+contextPercent(percent)+(note?'\n'+note:'');
     const segment=element(bar,'span');
     segment.style.width=percent+'%';
-    segment.style.background='var(--data-'+tone+')';
+    segment.style.background='var(--cat-'+tone+')';
     const item=element(legend,'span',null,name+' '+elapsed(ms));
     item.style.setProperty('--dot',segment.style.background);
     item.title=segment.title=title;

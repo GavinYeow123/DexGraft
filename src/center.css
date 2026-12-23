@@ -21,7 +21,8 @@
 .panel[data-hub] :is(.hub-inner,.hub-overview),.panel[data-hub] > :is(.prefs,.content,.dg-request-panel) {
  width:100%;max-width:var(--max);margin-inline:auto;padding-inline:var(--gutter);box-sizing:border-box
 }
-.panel[data-hub] .hub-head {background:var(--bg);position:sticky;top:0;z-index:8}
+.panel[data-hub] .hub-head {background:var(--bg);position:sticky;top:0;z-index:8;border-bottom:1px solid var(--line)}
+.panel[data-hub=stats] :is(.pt-periods,.pt-breakdown) {max-height:none}
 .hub-inner,.hub-brand,.hub-mark,.hub-tabs,.hub-label,.hub-filters,.hub-legend,.hub-ramp,.hub-model,.hub-circle {
  display:flex;align-items:center;gap:10px
 }
@@ -47,7 +48,7 @@
 .hub-time,.hub-copy,.hub-legend,.hub-note {color:var(--sub);font-size:12px;line-height:1.6}
 .hub-time,.hub-upgrade {flex-basis:100%;grid-column:1/-1;font-size:12px}
 .hub-time,.hub-compare-range {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
-.panel .hub-compare {background:none;color:var(--blue);font-size:12px;padding:3px 6px;border-radius:5px;min-height:24px}
+.panel .hub-compare {background:none;color:var(--blue);font-size:12px;padding:3px 6px;border-radius:6px;min-height:24px}
 .panel .hub-compare:hover,.panel .hub-compare[aria-expanded=true] {background:var(--wash)}
 .hub-overview .hub-comparison {margin:-8px 0 14px;background:var(--nav);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .hub-compare-range {font-size:12px;color:var(--sub)}
@@ -76,10 +77,14 @@
 .hub-spark {cursor:crosshair}
 .hub-spark-marker {position:absolute;inset-block:0;width:1px;background:currentColor;pointer-events:none}
 .hub-spark-value {position:absolute;inset:7px 7px auto auto;z-index:1;max-width:calc(100% - 14px);padding:4px 7px;
- border:1px solid var(--edge);border-radius:7px;font-size:12px;background:var(--bg);color:var(--text);overflow-wrap:anywhere;pointer-events:none}
+ border:1px solid var(--edge);border-radius:8px;font-size:12px;background:var(--bg);color:var(--text);overflow-wrap:anywhere;pointer-events:none}
 .hub-skeleton .hub-cards {margin-top:10px}
 .hub-skeleton :is(.hub-card,.hub-block) {height:132px;background:linear-gradient(120deg,var(--soft),var(--wash),var(--soft))}
 .hub-skeleton .hub-block {height:210px}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+ @keyframes hub-shimmer {from{background-position:100% 0}to{background-position:0 0}}
+ .hub-skeleton :is(.hub-card,.hub-block) {background-size:250% 100%;animation:hub-shimmer 1.8s ease-in-out infinite}
+}
 .hub-brief {color:var(--ok);grid-column:1/-1}
 @container(max-width:560px){
  .hub-filters .pt-export-menu .pt-toolbar {inset-inline:0 auto}
@@ -98,14 +103,14 @@
 .hub-upgrade {color:var(--alert)}
 .hub-custom {display:flex;flex-wrap:wrap;align-items:center;gap:7px;flex-basis:100%;grid-column:1/-1;color:var(--sub);font-size:12px}
 .panel[data-hub] .hub-custom input {
- min-width:0;max-width:100%;border:1px solid var(--edge);background:var(--bg);color:var(--text);border-radius:9px;
+ min-width:0;max-width:100%;border:1px solid var(--edge);background:var(--bg);color:var(--text);border-radius:8px;
  font:inherit;font-variant-numeric:tabular-nums;padding:5px 8px;box-sizing:border-box;cursor:pointer;color-scheme:light
 }
 .panel[data-hub].dark .hub-custom input {color-scheme:dark}
 .panel[data-hub] .hub-custom button {font-size:12px;padding:5px 12px}
 .hub-partial {font-size:12px;color:var(--alert);background:var(--alert-bg);border-radius:8px;padding:3px 8px}
 .hub-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.hub-card,.hub-block,.hub-status {border-radius:13px;border:1px solid var(--line);padding:14px 16px;background:var(--bg);min-width:0}
+.hub-card,.hub-block,.hub-status {border-radius:12px;border:1px solid var(--line);padding:14px 16px;background:var(--bg);min-width:0}
 .hub-card {background:linear-gradient(155deg,color-mix(in srgb,var(--wash) 33%,var(--bg)),var(--bg) 70%);display:flex;flex-direction:column}
 .hub-label,.hub-legend {justify-content:space-between;flex-wrap:wrap}
 .hub-label {font-size:14px}
@@ -208,7 +213,7 @@
  font-size:12px;line-height:1.4;padding:5px 9px;background:var(--bg);border:1px solid var(--edge);
  border-radius:8px;box-shadow:0 2px 10px #0002;pointer-events:none;z-index:2;overflow-wrap:anywhere}
 .hub-stripe {display:flex;gap:2px;overflow:auto;scrollbar-width:thin;border-radius:8px;margin:14px 0 10px}
-.panel .hub-stripe button.hub-segment {flex:0 1 0;min-width:3px;min-height:14px;border-radius:5px;padding:0;border:0}
+.panel .hub-stripe button.hub-segment {flex:0 1 0;min-width:3px;min-height:14px;border-radius:6px;padding:0;border:0}
 .hub-highlighting [data-model]:not(.hub-highlight) {opacity:.43}
 .panel .hub-highlight.hub-model {background:var(--wash)}
 .panel .hub-stripe .hub-segment:is(:focus-visible,.hub-highlight) {outline:2px solid var(--text);outline-offset:-2px}
@@ -253,7 +258,7 @@
 .panel[data-hub] .prefs>.pt-head {order:3;margin:10px 0 0;justify-content:flex-end}
 .panel[data-hub] .prefs {display:flex;flex-direction:column}
 .panel .pt-match-count {font-size:12px;line-height:16px;padding:0 5px;min-width:16px;
- border-radius:10px;color:var(--on-action);background:var(--action);font-variant-numeric:tabular-nums}
+ border-radius:12px;color:var(--on-action);background:var(--action);font-variant-numeric:tabular-nums}
 .panel .prefs [data-match=true] {box-shadow:inset 3px 0 var(--action);background-color:var(--wash)}
 .panel .prefs button[data-match=true] {outline:2px solid var(--action);outline-offset:2px;background:var(--action);color:var(--on-action)}
 .panel .pt-release-receipt {font-size:13px;color:var(--ok)}
@@ -334,7 +339,7 @@
 .hub-source {margin:5px 0}
 .hub-price-warning {font-size:12px;color:var(--alert);margin-top:6px}
 .hub-cost-parts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:var(--muted);
- margin:12px 0 8px;border-radius:10px;padding:11px 14px;overflow-wrap:anywhere}
+ margin:12px 0 8px;border-radius:12px;padding:11px 14px;overflow-wrap:anywhere}
 .panel .hub-cost-parts strong {display:block;margin-top:3px;font-weight:580;font-size:17px}
 .hub-tariffs {font-size:12px;font-variant-numeric:tabular-nums;margin:10px 0;line-height:1.55;max-height:270px;overflow:auto}
 .hub-tariffs>div {display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:5px;
@@ -388,7 +393,7 @@
  .pt-velocity .pt-fold .pt-wait strong {white-space:normal}
 }
 
-.pt-clock {margin:7px 0 9px;padding:6px 10px;border-radius:10px;background:var(--soft);font-variant-numeric:tabular-nums}
+.pt-clock {margin:7px 0 9px;padding:6px 10px;border-radius:12px;background:var(--soft);font-variant-numeric:tabular-nums}
 .pt-clock:empty {display:none}
 .pt-time-parts {margin-top:5px;padding-top:7px;border-top:1px solid var(--line)}
 .pt-time-parts,.pt-reasoning-share {font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
@@ -398,7 +403,7 @@
 .pt-time-legend span::before {content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dot);margin-right:4px}
 .pt-time-overlap {color:var(--alert)}
 .pt-reasoning-share {margin:8px 0 12px}
-.pt-reasoning-bar {background:var(--data-output)}
+.pt-reasoning-bar {background:var(--edge)}
 .pt-reasoning-bar span {background:var(--data-reasoning)}
 .pt-clock .pt-kv-row {font-size:12px;gap:4px;flex-wrap:wrap}
 .pt-clock .pt-kv-row strong {margin-left:auto}
@@ -449,5 +454,18 @@
 }
 @media(forced-colors:active) {
  .panel .hub-grid .hub-cell[aria-selected=true] {outline:2px solid Highlight;outline-offset:-2px}
+ .panel .hub-grid .hub-cell:focus-visible {outline:2px dashed CanvasText;outline-offset:1px}
+ .panel .hub-grid .hub-cell[aria-selected=true]:focus-visible {text-decoration:underline}
+ .panel .hub-grid:not(.hub-bars) .hub-cell[data-sample=missing] {border:1px dotted GrayText}
+ .pt-reasoning-bar {outline:1px solid CanvasText;background:Canvas}
+ .pt-reasoning-bar span {forced-color-adjust:none;background:CanvasText}
+ .pt-time-breakdown,.hub-stripe {
+  --cat-1:CanvasText;--cat-2:CanvasText;--cat-3:CanvasText;--cat-4:CanvasText;--cat-5:CanvasText;--cat-6:CanvasText
+ }
+ .hub-segment,.pt-time-breakdown span {forced-color-adjust:none}
+ .pt-time-breakdown span+span {box-shadow:inset 1px 0 Canvas}
+ .panel .hub-stripe .hub-segment:is(:focus-visible,.hub-highlight) {outline-color:Canvas;outline-offset:-3px}
+ .panel .hub-model.hub-highlight {text-decoration:underline}
+ .hub-highlighting [data-model]:not(.hub-highlight) {opacity:1}
  .hub-bars .hub-cell i,.hub-mix-track i {background:CanvasText}
 }

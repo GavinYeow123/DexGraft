@@ -234,17 +234,17 @@ function createAgentStatus(onLost) {
     style.replaceSync(`
       :host{display:block;min-width:0;container-type:inline-size;cursor:default}
       [hidden]{display:none!important}
-      section{margin:4px 12px 6px;font-size:var(--text-xs,12px);line-height:1.45}
+      section{margin:4px 12px 6px;font-size:max(12px,var(--text-xs,12px));line-height:1.45}
       button{display:flex;align-items:center;width:100%;gap:8px;min-height:30px;padding:3px 7px;
         box-sizing:border-box;text-align:start;background:none;color:inherit;border:0;
-        border-radius:7px;font:inherit;user-select:none;cursor:pointer}
+        border-radius:8px;font:inherit;user-select:none;cursor:pointer}
       button:hover{background:var(--color-surface-secondary,color-mix(in srgb,currentColor 7%,transparent))}
       button:focus-visible{outline:2px solid var(--color-ring,#438bea);outline-offset:-1px}
       .toggle{min-height:25px;gap:6px;color:var(--color-text-secondary,inherit);font-weight:500}
       .toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
         border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
       .toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
-      .omissions{font-size:var(--text-xs,12px);color:var(--color-text-secondary,inherit);margin:4px 12px;overflow-wrap:anywhere}
+      .omissions{font-size:max(12px,var(--text-xs,12px));color:var(--color-text-secondary,inherit);margin:4px 12px;overflow-wrap:anywhere}
       .omissions button{display:inline-block;min-height:23px;padding:1px 5px;width:auto;text-decoration:underline}
       .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
       .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
@@ -252,7 +252,7 @@ function createAgentStatus(onLost) {
       .face{position:relative}
       :where([data-state]:not([data-state=unknown])) .face::after{
         content:"";position:absolute;right:-1px;bottom:0;width:6px;height:6px;box-sizing:border-box;
-        background:#94a3b8;border-radius:50%;box-shadow:0 0 0 1px var(--color-background-primary,#fff)}
+        background:#94a3b8;border-radius:50%;box-shadow:0 0 0 1px var(--color-background-primary,Canvas)}
       [data-state=started] .face::after{background:#10b981}
       [data-state=failed] .face::after{background:#ef4444}
       [data-state=waiting] .face::after{background:#f59e0b}

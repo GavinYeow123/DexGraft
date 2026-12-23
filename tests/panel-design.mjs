@@ -517,7 +517,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             await check(selector,accent);
           }
           assert.deepEqual(await page(`['.hub-tabs','.categories','.categories button','[name=ringSize]'].map(s=>
-            getComputedStyle(${root}.querySelector(s)).borderRadius)`),['10px','10px','8px','8px']);
+            getComputedStyle(${root}.querySelector(s)).borderRadius)`),['12px','12px','8px','8px']);
         }
       }
       await click('.hub-dismiss');
@@ -539,12 +539,65 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const focusModel=()=>page(well+'.querySelector(".model").focus()');
     const closed=async()=>assert(!(await widget.pulse()).panelOpen);
     const hot={...settings,hotkeys:true};
+    const resetColor=await page(well+'.style.color');
+    const alerts={...settings,compaction:false,compactAlert:true,compactAt:'60'};
+    await page(well+'.style.color="#ededed"');
+    widget.config={...saved,settings:alerts};
+    await widget.mount();
+    const first=await widget.pulse();
+    assert(!first.panelOpen);
+    const sampleAt=percent=>widget.update(id,{...main,context:{...main.context,tokens:percent*1000,percent}},alerts,first.epoch);
+    assert(await sampleAt(65));
+    const digits=async (dark)=>{
+      await page(well+'.style.cssText+=";color:'+(dark?'#ededed;background:#202123':'#23252b;background:white')+'"');
+      assert(await sampleAt(65));
+      const ratios=await page(`(()=>{
+        const channels=c=>c.match(/\\d+/g).map(Number);
+        const bg=channels(getComputedStyle(${well}).backgroundColor);
+        const lum=rgb=>rgb.map(n=>n/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+          .reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+        return [...${root}.querySelectorAll('.context-percent,.speed-label')].map(el=>{
+          const style=getComputedStyle(el),a=+style.opacity;
+          const x=lum(bg),y=lum(channels(style.color).map((v,i)=>a*v+(1-a)*bg[i]));
+          return [el.checkVisibility(),parseFloat(style.fontSize),(Math.max(x,y)+.05)/(Math.min(x,y)+.05)];
+        });
+      })()`);
+      assert.equal(ratios.length,2);
+      for(const [shown,size,ratio] of ratios) assert(shown && size>=12 && ratio>=4.5,JSON.stringify(ratios));
+    };
+    assert(await visible('.compaction-notice'));
+    assert(await widget.liveFeedback(true));
+    const receipt=q('.dg-update-notice');
+    const alert=q('.compaction-notice');
+    const bar=q('.pt-notices');
+    const feedback=await page(receipt+'.textContent');
+    assert.match(feedback,/已更新至/);
+    assert(await page(bar+'.matches(".dark:popover-open")'));
+    assert(await sampleAt(42));
+    assert(!await visible('.compaction-notice'));
+    assert.equal(await page(receipt+'.textContent'),feedback,'clearing compaction must preserve the live update receipt');
+    assert(await visible('.dg-update-notice'));
+    assert(await sampleAt(66));
+    assert(await page(alert+'.dataset.tone==="warn" && '+receipt+'.dataset.tone==="info"'));
+    assert(await page('getComputedStyle('+alert+').borderInlineStartColor!==getComputedStyle('+receipt+').borderInlineStartColor'));
+    await digits(false);
+    await digits(true);
+    await page(well+'.style.removeProperty("background")');
+    assert(await widget.liveFeedback(false));
+    assert(await page(receipt+'.dataset.tone==="warn" && '+alert+'.checkVisibility()'));
+    assert(await widget.remove());
+    await page(well+'.style.color='+JSON.stringify(resetColor));
+    ok('first dark reminder, per-message warning and independent live update feedback');
     for (const [prefs,reviewed] of [[settings,true],[hot,false],[{...hot,localStats:false,context:false,speed:false,quota:false},true]]) {
       widget.config={...saved,privacy:{...saved.privacy,reviewed},settings:prefs};
       await widget.mount();
       await focusModel();
       for (const letter of 'GCQS') {await shortcut(letter);await closed();}
       assert.equal(await page(q('.entry')+'.title'),'');
+      for(const selector of ['.entry','#pt-speed']){
+        assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),null);
+        assert.doesNotMatch(await page(q(selector)+'.dataset.hint || ""'),/Alt\+Shift/);
+      }
       assert.doesNotMatch(await page(rail+'.title'),/Alt\+Shift/);
       assert(await widget.remove());
     }
@@ -554,7 +607,18 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await widget.update(id,main,hot,hotStatus.epoch));
     assert.match(await page(rail+'.title'),/Alt\+Shift\+G[\s\S]*Alt\+Shift\+Q/);
     for (const [selector,letter] of [['.entry','C'],['#pt-speed','S']]) {
-      assert((await page(q(selector)+'.title')).endsWith('Alt+Shift+'+letter));
+      const chord='Alt+Shift+'+letter;
+      const button=q(selector);
+      assert.equal(await page(button+'.title'),'');
+      assert.equal(await page(button+'.getAttribute("aria-keyshortcuts")'),chord);
+      assert((await page(button+'.getAttribute("aria-description")')).includes(chord));
+      await page(button+'.focus()');
+      await delay(260);
+      assert.equal(await page(root+'.querySelectorAll(".ring-hint:popover-open").length'),1);
+      assert.equal((await page(q('.ring-hint')+'.innerText')).split(chord).length,2);
+      await key('Escape',27);
+      assert(!await visible('.ring-hint'));
+      assert(await isFocused(selector));
       await focusModel();
       await shortcut(letter);
       assert(await visible(letter==='C'?'.pt-ctx-main':'.pt-velocity'));
@@ -601,7 +665,16 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await page(note+'.removeAttribute("data-turn-key")');
     await focusModel();
     for (const letter of 'CS') {await shortcut(letter);await closed();}
+    await widget.pulse();
+    for (const selector of ['.entry','#pt-speed'])
+      assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),null);
     await page(note+'.setAttribute("data-turn-key","example")');
+    await widget.pulse();
+    for (const [selector,key] of [['.entry','C'],['#pt-speed','S']]) {
+      const chord='Alt+Shift+'+key;
+      assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),chord);
+      assert((await page(q(selector)+'.getAttribute("aria-description")')).includes(chord));
+    }
     await page(well+'.setAttribute("data-chatgpt-composer","")');
     await widget.pulse();
     for (const letter of 'GCQS') {await shortcut(letter);await closed();}
@@ -699,11 +772,81 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const agentTab='.pt-ctx-tabs [data-tab=agents]', partsTab='.pt-ctx-tabs [data-tab=parts]';
     const order=()=>page(`[...${root}.querySelectorAll('.pt-ctx-bar [data-seg]')].map(el=>el.dataset.seg)`);
     assert.deepEqual(await order(),['messages','tools','instructions','reasoning','other','free']);
+    const compositionColors=await page(`(()=>{
+      const root=${root},host=root.host,pop=root.querySelector('.pt-ctx-pop'),probe=document.createElement('span');
+      const dark=host.hasAttribute('data-pt-dark'),accent=host.dataset.accent;
+      const palettes=[];
+      pop.append(probe);
+      try {
+        for(const night of [false,true])for(const hue of ['blue','violet']){
+          host.toggleAttribute('data-pt-dark',night);
+          host.dataset.accent=hue;
+          const read=el=>{
+            for(const motion of el.getAnimations())motion.finish();
+            return getComputedStyle(el).backgroundColor;
+          };
+          const segs=[...pop.querySelectorAll('.pt-ctx-seg')];
+          const expected=['cat-1','cat-2','cat-3','cat-5','cat-6','seg-free'].map(key=>{
+            probe.style.background='var(--'+key+')';
+            return read(probe);
+          });
+          const swatches=segs.slice(0,-1).map(s=>read(pop.querySelector('.pt-ctx-row[data-seg='+s.dataset.seg+'] .pt-ctx-sw')));
+          palettes.push({night,hue,expected,segments:segs.map(read),swatches});
+        }
+        return palettes;
+      } finally {
+        probe.remove();
+        host.toggleAttribute('data-pt-dark',dark);
+        if(accent==null)delete host.dataset.accent;else host.dataset.accent=accent;
+      }
+    })()`);
+    for(const {night,hue,expected,segments,swatches} of compositionColors){
+      assert.equal(new Set(segments).size,6);
+      assert.deepEqual(segments,expected,'context palette '+night+' '+hue);
+      assert.deepEqual(swatches,segments.slice(0,-1));
+    }
+    try {
+      await conn.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+      const system=await page(`(()=>{
+        const style=s=>getComputedStyle(${root}.querySelector(s));
+        const color=s=>style(s).backgroundColor;
+        return {used:color('.pt-ctx-seg'),unused:color('.pt-ctx-seg[data-seg=free]'),
+          marker:color('.pt-ctx-mark'),outline:style('.pt-ctx-mark').outlineStyle,
+          line:style('.pt-ctx-seg + .pt-ctx-seg').boxShadow,
+          hit:color('.pt-sc-hit'),fresh:color('.pt-sc-new'),ring:style('.ring').backgroundImage};
+      })()`);
+      assert.notEqual(system.used,system.unused);
+      assert.notEqual(system.marker,system.unused);
+      assert.equal(system.outline,'solid');
+      assert.match(system.line,/inset/);
+      assert.notEqual(system.hit,system.fresh);
+      assert.match(system.ring,/conic-gradient/);
+    } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
     assert.equal(await page(q('.pt-ctx-seg[data-seg=messages]')+'.style.width'),'17.5%');
     assert.equal(await page(q('.pt-ctx-rows .pt-ctx-rpct')+'.textContent'),'41.7%');
     assert.match(await page(q('.pt-ctx-seg[data-seg=tools]')+'.title'),/工具返回.*15,000[\s\S]*MCP.*200/);
     assert(!await visible('.pt-ctx-rows [data-seg=free]') && !await visible('.pt-ctx-action'));
     assert(!await visible('.ctx-agents') && await visible(agentTab+'[data-running]'));
+    const inspectButton=selector=>page(`(()=>{
+      const b=${q(selector)}, css=getComputedStyle(b);
+      return [css.color,css.backgroundColor];
+    })()`);
+    const hoverButton=async selector=>{
+      const point=await page(`(()=>{
+        const b=${q(selector)};
+        b.scrollIntoView({block:'center',behavior:'instant'});
+        const r=b.getBoundingClientRect();
+        return {x:r.left+r.width/2,y:r.top+r.height/2};
+      })()`);
+      await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      assert(await page(q(selector)+'.matches(":hover")'),selector);
+    };
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+    for(const selected of [partsTab,'.ctx-switch [aria-pressed=true]']) {
+      const initial=await inspectButton(selected);
+      await hoverButton(selected);
+      assert.deepEqual(await inspectButton(selected),initial,selected+' must retain selection on hover');
+    }
     await page(q(partsTab)+'.focus()');
     await key('ArrowRight',39);
     assert(await isFocused(agentTab) && await visible(agentTab+'[aria-selected=true]'));
@@ -711,6 +854,12 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q('.ctx-child .ctx-state')+'.innerText'),'运行中');
     assert.equal(await page(q('.ctx-running')+'.innerText'),'1 个运行中');
     assert.equal(await page(q('.ctx-effort')+'.innerText'),'xhigh');
+    const childLayout=kind=>page(`(()=>{
+      const line=${q(kind+'.ctx-child .ctx-line')};
+      return [getComputedStyle(line,'::after').content,
+        line.getBoundingClientRect().right-line.querySelector('.ctx-percent').getBoundingClientRect().right];
+    })()`);
+    assert.deepEqual(await childLayout('article'),['none',0],'static rows have no reserved arrow column');
     assert(await page(q('.ctx-list')+'.scrollWidth<='+q('.ctx-list')+'.clientWidth+1'));
     assert.equal(await page('getComputedStyle('+q('.ctx-list')+').maxHeight'),'none');
     await key('ArrowLeft',37);
@@ -728,6 +877,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await key('End',35);
     assert(await visible('.ctx-agents'));
     assert(!await visible('.ctx-calls'));
+    const [arrow,reserved]=await childLayout('details');
+    assert(arrow!=='none' && reserved>=14,'expandable rows keep the disclosure indicator');
     await click('.ctx-summary');
     assert(await visible('.ctx-calls'));
     assert.match(await page(q('.ctx-calls')+'.innerText'),/响应 8 次[\s\S]*工具调用 至少 12 次/);
@@ -752,15 +903,23 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click('.ctx-switch [data-scope=last]');
     assert(await update({cacheGrowth:null,cacheDrop:{...pair,hitPct:0,cached:0,nonCached:10000}}));
     assert.match(await badgeText(),/本次未命中缓存.*→ 0%/);
-    for (const [tokens,percent,level,tone] of [
-      [69999,70,'','#189985'],[70000,70,'warn','#c78a23'],[89999,90,'warn','#c78a23'],[90000,90,'critical','#df6556']
-    ]) {
-      assert(await update({context:{...main.context,tokens,capacity:100000,percent}}));
-      assert.equal(await page(q('.pt-ctx-hero')+'.dataset.level'),level);
-      assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),tone);
-      assert.equal(await page(root+'.host.hasAttribute("data-pt-warn")'),tokens>=70000);
+    for(const dark of [false,true]){
+      await page(well+'.style.color="'+(dark?'#ededed':'#23252b')+'"');
+      for (const [tokens,percent,level,day,night] of [
+        [69999,70,'','#087c6d','#34d399'],[70000,70,'warn','#a66504','#fbbf24'],
+        [89999,90,'warn','#a66504','#fbbf24'],[90000,90,'critical','#c4483e','#fb7185']
+      ]) {
+        assert(await update({context:{...main.context,tokens,capacity:100000,percent}}));
+        assert.equal(await page(q('.pt-ctx-hero')+'.dataset.level'),level);
+        assert.equal(await page('getComputedStyle('+q('.ring')+').getPropertyValue("--tone").trim()'),dark?night:day);
+        assert.equal(await page(root+'.host.hasAttribute("data-pt-warn")'),tokens>=70000);
+      }
     }
-    ok('ring and context panel compare exact occupancy at both rounding boundaries');
+    await page(well+'.style.color="#23252b"');
+    await widget.pulse();
+    assert.equal(await page('getComputedStyle('+q('.ring')+').getPropertyValue("--tone").trim()'),'#c4483e');
+    await page(well+'.style.color='+JSON.stringify(resetColor));
+    ok('ring and context panel compare exact occupancy at both rounding boundaries and follow theme changes without new samples');
     const high={...main.context,capacity:48000,percent:87.5};
     assert(await update({context:high}));
     assert.match(await page(q('.pt-ctx-action')+'.innerText'),/对话消息.*41\.7%[\s\S]*\/compact/);
@@ -794,6 +953,24 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible(secondary+'[data-copied=true]'));
       assert(await visible(secondary+' .pt-command-check') && !await visible(secondary+' .pt-command-copy'));
       assert.equal(await page(q(secondary)+'.innerText'),'已复制');
+      const copied=async selector=>{
+        await hoverButton(selector);
+        const [text,background]=await inspectButton(selector);
+        assert.deepEqual([text,background],await page(`(()=>{
+          const probe=document.createElement('span');
+          probe.style.cssText='color:var(--ok);background:var(--ok-bg)';
+          ${q('.pt-ctx-pop')}.append(probe);
+          const css=getComputedStyle(probe),pair=[css.color,css.backgroundColor];
+          probe.remove();
+          return pair;
+        })()`));
+        const luminance=color=>color.match(/\d+/g).map(n=>n/255)
+          .map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+          .reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+        const a=luminance(text),b=luminance(background);
+        assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,selector+' success contrast');
+      };
+      await copied(secondary);
       await delay(1900);
       assert.equal(await page(q(secondary)+'.innerText'),'复制 /compact');
       assert(!await visible(secondary+'[data-copied]'));
@@ -804,6 +981,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.deepEqual(await widget.evaluate('ptCopy'),['/compact']);
       assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'已复制');
       assert(await visible('.pt-copy-compact[data-copied=true]'));
+      await copied('.pt-copy-compact');
       await delay(1900);
       assert.equal(await page(q('.pt-copy-compact')+'.innerText'),'复制 /compact');
       assert(!await visible('.pt-copy-compact[data-copied]'));

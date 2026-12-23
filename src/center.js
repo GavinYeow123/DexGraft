@@ -125,13 +125,13 @@ function createCenter() {
   async function copyFromRail(event,key) {
     if(!event.isTrusted || !shortcuts()?.some(([name,,reason])=>name===key && !reason))return;
     const binding=epoch;
-    let message;
+    let copied=false;
     try {
       await navigator.clipboard.writeText(key==='compact'?'/compact':sessionBrief());
-      message=tr('已复制');
-    } catch {message=tr('无法访问剪贴板');}
+      copied=true;
+    } catch {}
     if(alive && epoch===binding && active() && !document.hidden && host.isConnected && notice.showPopover)
-      showNotice(copyNotice,message);
+      showNotice(copyNotice,copied?tr('已复制'):tr('无法访问剪贴板'),copied?'info':'warn');
   }
   const rail=createRailEntry((event,shortcut)=>{
     if(shortcut==='summary' || shortcut==='compact')return copyFromRail(event,shortcut);

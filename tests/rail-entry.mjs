@@ -47,6 +47,20 @@ function checkFixture() {
   expect(['height','iconWidth','textLeft','size','color'].every(key=>normal[key]!==compact[key]),
     'fixture exercises variable styles');
   nav.classList.remove('compact');
+  const gap=button=>{
+    const [icon,text]=button.firstElementChild.children;
+    return text.getBoundingClientRect().left-icon.getBoundingClientRect().right;
+  };
+  for (const [spacing,expected] of [['0px',8],['5px',5],['normal',8],['12px',12]]) {
+    nav.style.setProperty('--spacing-nav-row-content',spacing);
+    rail.sync();
+    const actual=gap(original);
+    expect(actual===expected,spacing+' navigation spacing expected '+expected+', got '+actual);
+    expect(gap(more())===(parseFloat(spacing)||0),'keep native gap unchanged');
+  }
+  nav.style.removeProperty('--spacing-nav-row-content');
+  rail.sync();
+  checkLayout('native spacing restored');
   expect(!original.matches('[data-state],[data-sidebar-destination],[data-sidebar-cycle-item],[aria-controls]'),'no action reuse');
   expect(original.querySelectorAll('svg path[fill=currentColor]').length===2 &&
     original.title.includes('用量概览'),'brand and title');

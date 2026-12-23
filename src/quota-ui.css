@@ -16,7 +16,7 @@
 .pt-qd-updated[data-live]::before {margin:0 6px 2px 0}
 .panel[data-hub=quota] .pt-qd-tools button {
   display:flex;align-items:center;justify-content:center;gap:6px;background:var(--bg);border:1px solid var(--edge);
-  padding:6px 11px;border-radius:9px;font-size:13px;font-weight:500
+  padding:6px 11px;border-radius:8px;font-size:13px;font-weight:500
 }
 .panel[data-hub=quota] .pt-qd-tools button[aria-expanded=true] {background:var(--wash);color:var(--blue);border-color:var(--blue)}
 .panel[data-hub=quota] .pt-qd-tools button:hover:enabled {background:var(--hover)}
@@ -39,9 +39,9 @@
 .pt-qd-low {justify-content:space-between}
 .panel[data-hub=quota] .pt-qd-low select,.panel[data-hub=quota] .pt-qd-choose {font-size:12px;border-radius:8px;height:30px;max-width:100%;padding:3px 7px}
 .pt-qd-choose {align-self:flex-start}
-.pt-qd-conflict {padding:9px 12px;background:var(--muted);border-radius:11px}
+.pt-qd-conflict {padding:9px 12px;background:var(--muted);border-radius:12px}
 .panel[data-hub=quota] .pt-qd-source-tab {min-height:26px;padding:4px 10px;font-size:12px}
-.pt-qd-problem {color:var(--alert);background:var(--alert-bg);font-size:13px;padding:9px 13px;border-radius:10px}
+.pt-qd-problem {color:var(--alert);background:var(--alert-bg);font-size:13px;padding:9px 13px;border-radius:12px}
 .pt-qd-grid {display:grid;gap:14px;min-width:0}
 .pt-qd-grid[data-pair] {grid-template-columns:repeat(2,minmax(0,1fr))}
 .panel[data-hub=quota] .pt-qd-card {
@@ -49,17 +49,25 @@
   border:1px solid var(--edge);border-radius:14px;background:var(--bg);
   color:var(--text);text-align:start;line-height:1.48;font-weight:400
 }
-.panel[data-hub=quota] button.pt-qd-card:hover {background:var(--muted);border-color:var(--blue)}
+.panel[data-hub=quota] .pt-qd-card[aria-pressed=false]:hover {background:var(--muted);border-color:var(--blue)}
 .panel[data-hub=quota] .pt-qd-card[aria-pressed=true] {
-  border:2px solid var(--accent);box-shadow:0 3px 12px color-mix(in srgb,var(--accent) 15%,transparent);
+  position:relative;
+  border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent),0 3px 12px color-mix(in srgb,var(--accent) 15%,transparent);
   background:linear-gradient(135deg,color-mix(in srgb,var(--wash) 45%,var(--bg)),var(--bg) 85%)
 }
+@media (forced-colors:active) {
+  .panel[data-hub=quota] .pt-qd-card[aria-pressed=true] {border-color:Highlight}
+}
 .panel[data-hub=quota] .pt-qd-card:focus-visible {outline-offset:4px}
-.pt-qd-selected {padding:2px 8px;background:var(--wash);border-radius:99px;font-size:12px;font-weight:600;color:var(--blue)}
+/* Keep the selection label out of the wrapping row, including at 320px. */
+.pt-qd-selected {
+  position:absolute;inset-inline-end:16px;top:-8px;padding:1px 8px;pointer-events:none;
+  background:var(--wash);border-radius:99px;font-size:12px;line-height:16px;font-weight:600;color:var(--blue)
+}
 .pt-qd-advice {font-size:12px;color:var(--alert);overflow-wrap:anywhere}
 .pt-qd-label {gap:4px 8px;min-height:23px}
 .pt-qd-label strong {font-size:15px;letter-spacing:.1px}
-.pt-qd-badge {padding:2px 8px;border-radius:7px;color:var(--sub);font-size:12px;background:var(--soft);font-weight:500}
+.pt-qd-badge {padding:2px 8px;border-radius:8px;color:var(--sub);font-size:12px;background:var(--soft);font-weight:500}
 .pt-qd-badge[data-tone=ok] {color:var(--ok);background:var(--ok-bg)}
 .pt-qd-badge[data-tone=warn] {color:var(--alert);background:var(--alert-bg)}
 .pt-qd-badge[data-tone=bad] {color:var(--error);background:var(--error-bg)}
@@ -84,7 +92,7 @@
 .pt-qd-scope[tabindex] {cursor:help}
 .pt-qd-info {
   display:none;position:absolute;right:0;top:calc(100% + 5px);z-index:3;width:min(300px,90cqi);
-  padding:9px 12px;border:1px solid var(--edge);border-radius:10px;box-shadow:0 4px 16px #0002;
+  padding:9px 12px;border:1px solid var(--edge);border-radius:12px;box-shadow:0 4px 16px #0002;
   color:var(--text);background:var(--bg);line-height:1.55
 }
 .pt-qd-scope:is(:hover,:focus) .pt-qd-info {display:block}

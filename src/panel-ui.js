@@ -637,7 +637,6 @@ function createPanelUI() {
   };
   icon(refresh,'refresh'); icon(remove,'remove');
   function render(overview,ctx,model,title) {
-    detectTheme();
     if (panel.hidden) {
       context.clear();
       ctxPop.hidden=popFoot.hidden=true;

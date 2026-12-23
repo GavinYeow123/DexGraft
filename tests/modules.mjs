@@ -328,7 +328,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   ok('eight settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
-  assert.equal(await page(q('.ring')+'.style.getPropertyValue("--tone")'),'#c59816');
+  const night=await page('getComputedStyle('+root+'.host).color.match(/\\d+/g).slice(0,3).map(Number).reduce((a,b)=>a+b)>400');
+  assert.equal(await page('getComputedStyle('+q('.ring')+').getPropertyValue("--tone").trim()'),night?'#facc15':'#916600');
+  assert.equal(await page('getComputedStyle('+q('.ring')+').filter'),'none','muted mode must keep a warning visible');
+  await push(main);
+  assert.equal(await page('getComputedStyle('+q('.ring')+').filter'),'grayscale(1)');
+  await push({...main,context:{...main.context,percent:60,tokens:60000}});
   await snap('context-settings-030');
   await module('common');
   await toggle('speed');
@@ -541,6 +546,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     for(const [i,end,expected] of [[5,'completed','已完成'],[6,'failed','失败'],[7,'interrupted','已中断']]){
       await timing('running',i);await timing(end,i);
       assert.equal(await text('.dg-turn-notice'),'本轮'+expected+' · 耗时 1 分 0 秒');
+      assert.equal(await page(q('.dg-turn-notice')+'.dataset.tone'),end==='completed'?'info':'warn');
       await timing(end,i);await timing('running',i);await timing(end,i);
       assert.equal(await widget.evaluate('testAudio.closed'),i-3);
       assert.deepEqual(await widget.evaluate('testAudio.notes.slice(-2)'),i===5?[523.25,659.25]:[659.25,523.25]);

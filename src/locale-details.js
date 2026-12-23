@@ -365,7 +365,7 @@ function detailMessages() {
     "按此速度，预计仅够用 {0}": "About {0} left at this pace",
     "{0}，已保留之前的数据。": "{0}. Previous data kept.",
     "周额度": "Weekly quota",
-    "无法核实官方 CLI 或默认配置目录，已保留本地额度": "Could not verify the official CLI or default settings folder",
+    "无法核实官方 CLI 或默认配置目录": "Could not verify the official CLI or default settings folder",
     "默认账号没有返回额度窗口": "The default account returned no quota windows",
     "额度查询超时": "Quota request timed out",
     "请稍等几秒再刷新": "Wait a few seconds before refreshing",

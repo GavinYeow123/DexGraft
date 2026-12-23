@@ -146,6 +146,17 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   ok('session cards share the overview style, compact counts retain precise titles, unchanged delivery preserves nodes, quotes follow currency and coverage');
   const choice='.pt-breakdown > button';
   assert.equal(await page(q('.pt-breakdown')+'.querySelectorAll("button").length'),d.groups.length);
+  const periods='details.pt-periods';
+  await expand(periods);
+  const sizes=await page(`(()=>{
+    const head=getComputedStyle(${q('.hub-head')});
+    const rows=[${q(periods)},${q('.pt-breakdown')}].map(el=>[getComputedStyle(el).maxHeight,
+      el.scrollHeight-el.clientHeight,el.childElementCount]);
+    return {rows,border:head.borderBottomWidth,sticky:head.position};
+  })()`);
+  assert.deepEqual(sizes,{rows:[['none',0,d.periods.length+1],['none',0,d.groups.length+1]],border:'1px',sticky:'sticky'});
+  await click(periods+' > summary');
+  ok('Hub statistics expand in the panel scroll area below a separated sticky header');
   const first=d.groups[0];
   assert.match(await get(choice,'getAttribute("aria-label")'),/响应 .*输出 .*命中率/);
   await page(q(choice)+'.click()');
@@ -317,6 +328,43 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await conn.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:destination});
   const {overview,epoch}=await widget.pulse();
   const now=+new Date(2026,8,26,12,32);
+  // Force the token and cost orderings to disagree. The seventh identity shares
+  // a swatch, so also verify row labels, accessible names and focus linkage.
+  const series=Array.from({length:7},(_,i)=>{
+    const input=7000-1000*i;
+    return {at:new Date(now).toISOString(),model:'sample-'+i,usage:{input,cached:0,write:0,output:0,total:input}};
+  });
+  const rates=Object.fromEntries(series.map(({model},i)=>[model,{short:{input:3**i,cached:1,output:1}}]));
+  const distribution=priceOverview(currentOverview({responses:series},now,bundled.threshold),{...bundled,rates,fx:7});
+  distribution.projects=series.map((_,i)=>({id:'p'+(i+1),label:'Sample '+i}));
+  distribution.byProject=distribution.rows.map((row,i)=>({...row,projectId:'p'+(i+1),activeCount:1}));
+  assert(await widget.overview(overview.ticket,distribution,epoch));
+  const readSeries=()=>page(`(()=>{
+    const el=${q('.hub-distribution')},segments=[...el.querySelectorAll('.hub-segment')];
+    return [...el.querySelectorAll('.hub-model')].map(row=>{
+      const id=row.dataset.model,segment=segments.find(node=>node.dataset.model===id),dot=row.querySelector('i');
+      return {id,color:getComputedStyle(dot).backgroundColor,token:dot.style.background,
+        linked:getComputedStyle(segment).backgroundColor===getComputedStyle(dot).backgroundColor &&
+          segment.getAttribute('aria-label')===row.title && row.title.includes(row.querySelector('.hub-name').textContent) &&
+          row.querySelector('strong').textContent===segment.dataset.share};
+    });
+  })()`);
+  for(const type of ['models','projects']) {
+    await click('[data-opt=distribution-'+type+']');
+    const entries=await readSeries();
+    assert.equal(entries.length,7);
+    assert.equal(new Set(entries.map(r=>r.color)).size,6);
+    assert(entries.every((r,i)=>r.linked && r.token==='var(--cat-'+(i%6+1)+')'));
+    await page(q('.hub-model:last-child')+'.focus()');
+    assert.deepEqual(await page(`[...${q('.hub-distribution')}.querySelectorAll('.hub-highlight')].map(n=>n.dataset.model)`),
+      [entries.at(-1).id,entries.at(-1).id]);
+    await click('[data-opt=share-usd]');
+    const reordered=await readSeries();
+    assert.deepEqual(reordered,entries.toReversed());
+    await click('[data-opt=share-total]');
+  }
+  await click('[data-opt=distribution-models]');
+  ok('seven model and project identities keep their palette, linked labels and keyboard highlight when cost reverses the order');
   const send=async (time,count)=>{
     const at=new Date(now).toISOString();
     const item=model=>({at,model,effort:'high',message:'private-message',thread_id:'private-thread',

@@ -108,7 +108,7 @@ test('assembled renderer includes each locale once and omits cold-start migratio
     assert(!file.includes(stub.trim()));
   }
 });
-test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
+async function crlfAssets(t) {
   const dir=await mkdtemp(join(tmpdir(),'pt-assets-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   for(const name of ['bridge.mjs','speed-labels.mjs','composition.mjs','privacy.mjs','settings.mjs'])
@@ -122,6 +122,23 @@ test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one
   }
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
   await local.readAssets();
+  return {dir,local,totals};
+}
+test('each missing or duplicated archival slot is rejected before assembly',async t=>{
+  const {dir,local}=await crlfAssets(t);
+  const target=join(dir,'widget.js'), raw=await readFile(target,'utf8');
+  for(const name of ['TASKS','INSIGHTS','COMPACTION','MODEL_CACHE']) {
+    const marker='/* '+name+'_UI */';
+    for(const n of [0,2]) {
+      await writeFile(target,raw.replace(marker,marker.repeat(n)));
+      await assert.rejects(local.readAssets(),{message:'WIDGET_ASSETS'},name+' x '+n);
+    }
+  }
+  await writeFile(target,raw);
+  await local.readAssets();
+});
+test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
+  const {dir,local,totals}=await crlfAssets(t);
   for(const [ext,cap,large,other] of [
     ['js',576*1024,'widget.js','center.js'],['locale',128*1024,'locale-core.js','locale.js'],['css',160*1024,'panel.css','widget.css']
   ]){

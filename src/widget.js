@@ -998,7 +998,13 @@ function escape(e) {
 	if (e.key==='Tab' && center?.opened() && !panel.hidden && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
-	if (e.key!=='Escape' || e.isComposing || panel.hidden) return;
+	if (e.key!=='Escape' || e.isComposing) return;
+	if (panel.hidden) {
+		if (!e.isTrusted || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (hovered || sideTarget) { hideHover(); clearSide(); }
+		return;
+	}
+	if (typeof dismissInfo==='function' && dismissInfo(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (desk?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (center?.opened()) return center.escape(e);
@@ -1082,9 +1088,11 @@ function dispose() {
 const stamp=at=>at?new Date(at).toLocaleString(uiLocale,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):tr('时间未知');
 const color=percent=>percent>=90?'#df6556':percent>=70?'#c78a23':'#189985';
 function ringTone(percent) {
-	const palette={jade:['#189985','#c78a23','#df6556'],blue:['#418ddc','#e38a31','#e25352'],
-		violet:['#9973db','#c59816','#db4876']}[prefs.palette];
-	return palette?palette[percent>=Number(prefs.critical)?2:percent>=Number(prefs.warn)?1:0]:color(percent);
+	const palette={jade:['#087c6d','#a66504','#c4483e'],blue:['#2469bc','#b45309','#be3030'],
+		violet:['#7046c0','#916600','#be185d']}[prefs.palette];
+	if (!palette) return color(percent);
+	const level=percent>=Number(prefs.critical)?2:percent>=Number(prefs.warn)?1:0;
+	return 'var(--ring-'+prefs.palette+'-'+level+','+palette[level]+')';
 }
 function countdown(at) {
 	const diff=Date.parse(at)-Date.now();
@@ -1104,6 +1112,7 @@ notice.setAttribute('role','status');
 const budgetNotice=element(notice,'div','dg-budget-notice');
 const turnNotice=element(notice,'div','dg-turn-notice');
 const copyNotice=element(notice,'div','dg-copy-notice');
+const updateNotice=element(notice,'div','dg-update-notice');
 const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
@@ -1155,41 +1164,44 @@ const center=design && typeof createCenter==='function' && options.choices.indic
 const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
 const noticeTimers=new Map();
 let liveNotice,liveTimer;
-function showLiveFeedback(message) {
-	if (host.isConnected && notice.showPopover) return showNotice(copyNotice,message);
+function showLiveFeedback(message,ok) {
+	if (host.isConnected && notice.showPopover) return showNotice(updateNotice,message,ok?'info':'warn');
 	// A sidebar-only window detaches the panel host as soon as it closes.
 	if (!center?.button() || !notice.showPopover) return;
 	liveNotice?.remove();
 	clearTimeout(liveTimer);
 	liveNotice=element(document.body,'div',null,message);
 	liveNotice.setAttribute('role','status');
+	liveNotice.dataset.tone=ok?'info':'warn';
 	liveNotice.setAttribute('popover','manual');
-	liveNotice.style.cssText='inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:10px 14px;border:1px solid GrayText;border-radius:10px;background:Canvas;color:CanvasText;font:13px system-ui;pointer-events:none';
+	liveNotice.style.cssText='inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:10px 14px;border:1px solid GrayText;border-radius:10px;color-scheme:light dark;background:Canvas;color:CanvasText;font:13px system-ui;pointer-events:none';
 	liveNotice.showPopover();
 	liveTimer=setTimeout(()=>liveNotice.remove(),6500);
 }
 let nextReset=Infinity;
+function releaseNotice(node) {
+	clearTimeout(noticeTimers.get(node));
+	noticeTimers.delete(node);
+	node.textContent='';
+	delete node.dataset.tone;
+	if (!notice.matches(':popover-open')) return;
+	if (!noticeTimers.size) notice.hidePopover();
+	else placePopup(notice);
+}
 function clearNotice() {
 	clearTimeout(liveTimer);
 	liveNotice?.remove();
-	for (const timer of noticeTimers.values()) clearTimeout(timer);
-	noticeTimers.clear();
 	if (notice.matches(':popover-open')) notice.hidePopover();
-	budgetNotice.textContent=turnNotice.textContent=copyNotice.textContent='';
-	quotaNotice.textContent='';
-	compactUI?.clear();
+	for (const node of noticeTimers.keys()) releaseNotice(node);
 }
-function showNotice(node,text) {
+function showNotice(node,text,tone='warn') {
+	design?.theme();
 	clearTimeout(noticeTimers.get(node));
+	node.dataset.tone=tone;
 	node.textContent=text;
 	if (!notice.matches(':popover-open')) notice.showPopover();
 	placePopup(notice);
-	noticeTimers.set(node,setTimeout(()=>{
-		noticeTimers.delete(node);
-		node.textContent='';
-		if (!notice.textContent) clearNotice();
-		else placePopup(notice);
-	},6500));
+	noticeTimers.set(node,setTimeout(()=>releaseNotice(node),6500));
 }
 function quotaReminders(group,window,label,messages,conflict) {
 	const reset=Date.parse(window.resetsAt);
@@ -1271,6 +1283,14 @@ function currentLines(p) {
 const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
 const visibleRateNote=tr('按近 3 秒可见回复的文字增量估算，不含隐藏推理和工具。');
 let speedKey,speedPreview='';
+function composerShortcut(button,on,key,description) {
+	const shortcut=prefs.hotkeys && active() && on && center && !options.blocked && kind==='composer' && composerHasContent && id?
+		'Alt+Shift+'+key:'';
+	if (shortcut) button.setAttribute('aria-keyshortcuts',shortcut);
+	else button.removeAttribute('aria-keyshortcuts');
+	button.setAttribute('aria-description',[description,shortcut].filter(Boolean).join(' · '));
+	return shortcut?'\n'+shortcut:'';
+}
 function drawSpeed() {
 	const speed=active() && prefs.speed ? value?.speed : null;
 	const last=speed?.latest;
@@ -1297,13 +1317,13 @@ function drawSpeed() {
 		speedPreview=lines.slice(0,main?3:2).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
 	if(reason){lines.push(reason);speedPreview+='\n'+reason;}
+	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
 	if(shown) speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	speedButton.setAttribute('aria-label',lines[0]);
-	speedButton.setAttribute('aria-description',lines.slice(1).join(tr('，')));
 	speedDetails.hidden=panel.hidden || editing || view!=='speed';
 	if(speedDetails.hidden){
 		closeTiming();
@@ -1329,6 +1349,7 @@ function drawSpeed() {
 
 }
 function draw() {
+	design?.theme();
 	const setting=kind==='settings';
 	const ready=active() && !setting;
 	const showCompaction=!!compactUI && ready && prefs.compaction;
@@ -1405,13 +1426,9 @@ function draw() {
 	const lines=setting?[tr('打开 DexGraft 设置')]:[summary.hidden?title:summary.textContent,model,
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
 	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
-	entry.setAttribute('aria-description',lines.join(tr('，')));
-	for (const [button,on,key,name] of [[entry,prefs.context,'C',tr('上下文窗口')],[speedButton,prefs.speed,'S',tr('输出速度')]]) {
-		if (prefs.hotkeys && ready && on) button.title=name+' · Alt+Shift+'+key;
-		else button.removeAttribute('title');
-	}
-	entry.dataset.hint=ready && ctx && design?design.contextHint(ctx):title;
-	if (hovered===entry) hover.textContent=entry.dataset.hint;
+	entry.dataset.hint=(ready && ctx && design?design.contextHint(ctx):title)+
+		composerShortcut(entry,prefs.context,'C',lines.join(tr('，')));
+	if (hovered) hover.textContent=hovered.dataset.hint;
 	drawQuotas();
 	if (hover.matches(':popover-open')) placePopup(hover);
 	compactUI?.render(showCompaction);
@@ -1481,7 +1498,8 @@ function renderSideTip() {
 				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
 					const row=element(sideTip,'div','side-tip-context');
 					const ring=element(row,'span');
-					ring.style.background='conic-gradient('+ringTone(p)+' '+Math.min(p,100)+'%, var(--edge) 0)';
+					ring.style.setProperty('--fill',Math.min(p,100)+'%');
+					ring.style.background='conic-gradient('+ringTone(p)+' var(--fill), var(--edge) 0)';
 					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+compactEnglish(n)+'/'+compactEnglish(d));
 					row.title=fmt(n)+' / '+fmt(d);
 				}
@@ -1557,7 +1575,7 @@ function reconcile() {
 			if (id) seen.last=id;
 			showPanel(false);
 			draw();
-		} else if (contentChanged) drawSpeed();
+		} else if (contentChanged) draw();
 		syncThinking();
 		if (!next.anchor) {
 			resetDock(); clearSide();
@@ -1583,7 +1601,7 @@ function reconcile() {
 		}
 		if (host.isConnected && visible(host)) seen[kind]=true;
 		design?.requests?.bind();
-		if (!panel.hidden || sideTarget && !sideTimer) design?.theme();
+		if (kind==='composer' || !panel.hidden || sideTarget && !sideTimer || noticeTimers.size || hovered) design?.theme();
 		if (sideTarget && !sideTimer) renderSideTip();
 	} catch { dispose(); }
 }
@@ -1648,7 +1666,7 @@ const api={
 	liveFeedback(expected,ok){
 		if (!alive || expected!==generation || !panel.hidden) return false;
 		showLiveFeedback(ok?tr`DexGraft 已更新至 v${options.productVersion}`:
-			tr('暂时无法应用更新，将在下次增强启动时重试。'));
+			tr('暂时无法应用更新，将在下次增强启动时重试。'),ok);
 		return true;
 	},
 	agentIndexActive:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden &&

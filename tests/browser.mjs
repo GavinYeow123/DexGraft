@@ -717,6 +717,10 @@ async function checkSideTip(widget,session) {
       contextTokens:174624,contextCapacity:272000,contextPct:64.2,private:'PRIVATE'};
     assert(await widget.updateSidebar([hint],active.settings,active.epoch,active.wakeRevision));
     assert.match(await page(tip+'.textContent'),/运行中.*上下文 64\.2% · 174\.6K\/272K/);
+    try {
+      await conn.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+      assert.match(await page('getComputedStyle('+tip+'.querySelector(".side-tip-context span")).backgroundImage'),/conic-gradient/);
+    } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
     assert(await widget.updateSidebar([hint],{...active.settings,sidebarContext:false},active.epoch,active.wakeRevision));
     assert.doesNotMatch(await page(tip+'.textContent'),/运行中|上下文|PRIVATE/);
     assert(await page(`(()=>{const a=${row}.getBoundingClientRect(),t=${tip},b=t.getBoundingClientRect();
@@ -739,6 +743,12 @@ async function checkSideTip(widget,session) {
     assert.match(await page(tip+'.textContent'),/暂无本地模型记录/);
     assert(await page(`(()=>{const a=${row}.getBoundingClientRect(),b=${tip}.getBoundingClientRect();
       return b.bottom<=a.top && b.right<=innerWidth;})()`),'flip above the row at the right edge');
+    for(const type of ['keyDown','keyUp'])
+      await conn.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert(!await page(tip+'.matches(":popover-open")'));
+    assert.deepEqual((await widget.pulse()).sideIds,[]);
+    assert(await page('document.activeElement==='+row));
+    assert(!await send(next,B,'late-after-escape'));
     await page(row+'.blur()');
     assert.deepEqual((await widget.pulse()).sideIds,[]);
     ok('hover and focus wake immediately, preserve native menus, handle loading, misses, zoom and late results');
@@ -809,6 +819,16 @@ async function checkRailShortcuts(widget,selector,draft){
     assert.match(writes[0],/^> Codex 会话摘要.*fixture.*12,500/);
     assert.doesNotMatch(writes[0],/PRIVATE|草稿/);
     assert.equal(writes[1],'/compact');
+    const receipt=panel+'.querySelector(".dg-copy-notice")';
+    assert.equal(await page(receipt+'.dataset.tone'),'info');
+    assert(await widget.evaluate('(navigator.clipboard.writeText=async()=>{throw Error("DENIED")},true)'));
+    await clickControl('[data-page=compact]',menu);
+    assert.equal(await page(receipt+'.textContent'),'无法访问剪贴板');
+    assert.equal(await page(receipt+'.dataset.tone'),'warn');
+    assert(await widget.liveFeedback(true));
+    assert.equal(await page(receipt+'.textContent'),'无法访问剪贴板');
+    assert(await page(panel+'.querySelector(".dg-update-notice[data-tone=info]").checkVisibility()'));
+    await viaKey();
   } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.ptRailWrites');}
   const state=await widget.pulse();
   assert(state.panelOpen && !state.overview && !state.quotaRequest && !state.release);
@@ -1684,6 +1704,17 @@ async function checkAgentSummary(widget) {
       assert.equal(dots.find(row=>row[0]==='aborted')[3],'solid');
       assert.equal(dots.find(row=>row[0]==='failed')[2],'rgb(239, 68, 68)');
       assert.equal(dots.find(row=>row[0]==='completed')[2],'rgb(148, 163, 184)');
+      for (const [scheme,custom] of [['dark',''],['light',''],['dark','rgb(56, 72, 92)']]) {
+        const [halo,surface]=await page(`(()=>{
+          const aside=${fixtureHost};
+          aside.style.colorScheme='${scheme}';
+          aside.style.setProperty('--color-background-primary','${custom}');
+          const face=${liveNode(running+' .face')};
+          return [getComputedStyle(face,'::after').boxShadow,getComputedStyle(aside).backgroundColor];
+        })()`);
+        assert(halo.includes(custom||surface),scheme+' status halo '+halo+' on '+(custom||surface));
+      }
+      await page(fixtureHost+'.style.colorScheme="";'+fixtureHost+'.style.removeProperty("--color-background-primary")');
       assert.deepEqual(await rowFields(running+' .name'),['Duplicate']);
       assert.deepEqual(await rowFields(running+' .index'),['#1']);
       assert.deepEqual(await rowFields(finished+' .index'),['#2']);

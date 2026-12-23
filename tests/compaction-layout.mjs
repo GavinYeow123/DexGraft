@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {delay} from '../src/bridge.mjs';
+import {delay,readAssets} from '../src/bridge.mjs';
 
 // Only the dedicated chrome fixture, synthetic thread IDs and fabricated DTOs.
 export async function checkCompaction({widget,conn,page,click,ok,resize,snap,root,q,main,ids,app,move,measure,checkRows}) {
@@ -19,7 +19,8 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   };
   const toggle=name=>click('[name="'+name+'"]');
   const key=async (key,code)=>{
-    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode:code,
+      ...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const fit=()=>page('(()=>{const p='+q('.panel')+',r=p.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && p.scrollWidth<=p.clientWidth})()');
   const end=Date.parse(main.asOf);
@@ -69,6 +70,50 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert.match(await text('.compaction-help'),/原始标志 17 条.*未确认 9 条/);
   await click('.pt-compaction-audit');
   assert(!await visible('.compaction-help'));
+  const audit=q('.pt-compaction-audit');
+  const checkHelp=async(open,name='采样说明')=>{
+    const data=await page(`(()=>{
+      const root=${root}, b=${audit}, note=root.querySelector('.compaction-help');
+      return [b.type,b.getAttribute('aria-label'),b.getAttribute('aria-expanded'),b.getAttribute('aria-controls')===note.id,
+        !!note.id && [...root.querySelectorAll('[id]')].filter(n=>n.id===note.id).length===1,
+        !b.parentElement.closest('button,label,[role=button]'),note.checkVisibility(),b.getAttribute('aria-describedby')===note.id,
+        parseFloat(getComputedStyle(note).fontSize)>=12];
+    })()`);
+    assert.deepEqual(data,['button',name,String(open),true,true,true,open,open,true]);
+    assert(await fit());
+  };
+  const focused=selector=>page(root+'.activeElement==='+q(selector));
+  const beforeHelp=await state();
+  await page(audit+'.click()');
+  await checkHelp(false);
+  await page(audit+'.focus()');
+  await key(' ',32);
+  assert(await visible('.compaction-help'));
+  await key('Escape',27);
+  assert(await visible('.panel') && await focused('.pt-compaction-audit'),'Escape closes sampling details before the panel');
+  await checkHelp(false);
+  await key('Enter',13);
+  await checkHelp(true);
+  assert.match(await text('.compaction-help'),/变化量为后值减前值，可能包含新增输入。缺测显示为 —。/);
+  await push(43,events.slice(0,7));
+  assert(await focused('.pt-compaction-audit'));
+  await checkHelp(true);
+  assert.match(await text('.compaction-help'),/已确认 7 次[\s\S]*原始标志 15 条.*未确认 8 条/);
+  await key('Tab',9);
+  assert(await focused('.compaction-graph [aria-pressed=true]'));
+  await push();
+  assert(await focused('.compaction-graph [aria-pressed=true]'));
+  await checkHelp(true);
+  await key('Escape',27);
+  assert(await visible('.panel') && await focused('.pt-compaction-audit'));
+  await checkHelp(false);
+  await key(' ',32);
+  await checkHelp(true);
+  await key(' ',32);
+  await checkHelp(false);
+  assert(await focused('.pt-compaction-audit'));
+  assert.equal((await state()).dirty,beforeHelp.dirty);
+  ok('trusted Enter/Space toggle inline sampling details, updates preserve expansion and focus, Escape restores the trigger first');
   assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%.*12 分 30 秒/);
   assert.match(await page(q('.compaction-samples div')+'.title'),/96,000 Token.*100,000 Token/);
   assert.equal(await page(q('.compaction-samples .freed')+'.title'),'-54,000 Token');
@@ -125,6 +170,8 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await move({x:8,y:8});
   assert(await fit());
   await snap('compaction-040');
+  await click('.pt-compaction-audit');
+  await checkHelp(true);
   const old=await state();
   await setId(b);
   assert.equal(await text('.compaction-details'),'');
@@ -132,6 +179,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await click('.entry');
   await paint();
   await expand();
+  await checkHelp(false);
   assert.match(await text('.pt-compression'),/有待确认.*证据不足/);
   const clean=fixture(50,[]);
   clean.compaction.uncertain=clean.compaction.markers=0;
@@ -273,4 +321,42 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   const imported=(await state()).settings;
   assert(imported.compactAlert && imported.compactAt==='90' && imported.compaction && !imported.speed);
   ok('compaction import validates adapter group, duplicate keys and allowed values before confirmation');
+
+  // Exercise the modern English view and the pre-panel fallback with the same
+  // synthetic snapshot. Only the latter must work with widget.css alone.
+  const config=widget.config, assets=await readAssets();
+  const legacy=assets.file.replace(/const design=typeof createPanelUI[^;]+;/,'const design=null;');
+  assert(!legacy.includes('const design=typeof createPanelUI'));
+  const well=app+'.querySelector(".well")', side=app+'.querySelector("aside")';
+  const nodes=[well,side,app], styles=await page('['+nodes+'].map(n=>n.style.cssText)');
+  try {
+    await page(well+'.style.color="#23252b"');
+    await page(app+'.style.setProperty("--rail","0px")');
+    await page(side+'.style.visibility="hidden"');
+    for(const modern of [true,false]) {
+      assert(await widget.remove());
+      await resize(modern?320:1080,750);
+      widget.config={...config,privacy:{...config.privacy,language:'en'}};
+      assert(await widget.mount(modern?assets:{file:legacy,css:assets.css}));
+      await push();
+      await click('.entry');
+      await expand();
+      await click('.pt-compaction-audit');
+      await checkHelp(true,'Sampling details');
+      assert(!await page(q('.panel')+'.classList.contains("dark")'));
+      assert.match(await text('.compaction-help'),/Confirmed 8[\s\S]*may include new input[\s\S]*data is missing[\s\S]*Markers 17.*Unconfirmed 9.*Ignored 0/);
+      if (!modern) {
+        assert.equal(await page('getComputedStyle('+q('.panel')+').overflowY'),'auto');
+        assert.equal(await page('getComputedStyle('+q('.heading')+').display'),'flex');
+        assert.equal(await page('getComputedStyle('+q('input[role=switch]')+',"::before").display'),'block');
+      }
+      await key('Escape',27);
+      await checkHelp(false,'Sampling details');
+      assert(await focused('.pt-compaction-audit'));
+    }
+  } finally {
+    widget.config=config;
+    await page('['+nodes+'].forEach((n,i)=>n.style.cssText='+JSON.stringify(styles)+'[i])');
+  }
+  ok('English sampling details and the legacy widget-only stylesheet remain usable in the isolated renderer');
 }

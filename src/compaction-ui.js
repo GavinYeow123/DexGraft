@@ -1,22 +1,60 @@
 // Inlined into mount() by adapters with compaction support. Uses the existing
 // isolated shadow root and popover without adding any native toolbar controls.
+// Shared by the panel views, including the widget-only compatibility path.
+// Pass a non-interactive heading outside the form label and a body for the note.
+let infoSequence=0;
+const infoClosers=new WeakMap();
+function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteClass='',title=text}={}) {
+  const button=element(heading,'button',('pt-info '+buttonClass).trim(),'ⓘ');
+  const note=element(body,'p',('hint pt-info-note '+noteClass).trim());
+  note.id='pt-info-'+(++infoSequence);
+  button.setAttribute('aria-label',label);
+  button.setAttribute('aria-controls',note.id);
+  if (title) button.title=title;
+  function show(expanded) {
+    button.setAttribute('aria-expanded',String(expanded));
+    note.hidden=!expanded;
+    note.textContent=expanded?text:'';
+    if (expanded) button.setAttribute('aria-describedby',note.id);
+    else button.removeAttribute('aria-describedby');
+  }
+  function toggle() {
+    show(note.hidden);
+    if (panel.matches(':popover-open')) placePopup(panel);
+    if (note.hidden) button.focus();
+  }
+  show(open);
+  infoClosers.set(button,toggle);
+  button.onclick=e=>{
+    if (!e.isTrusted || !visible(button)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggle();
+  };
+  return {button,note};
+}
+function dismissInfo(e) {
+  if (!e.isTrusted || !e.composedPath().includes(host) || !panel.contains(root.activeElement)) return false;
+  const open=unique(panel,'.pt-info[aria-expanded=true]');
+  const close=infoClosers.get(open.includes(root.activeElement)?root.activeElement:open.at(-1));
+  if (!close) return false;
+  close();
+  return true;
+}
+
 function createCompaction() {
   const section=element(content,'section','pt-compression');
   const pane=element(section,'div','compaction-details');
   const alert=element(notice,'div','compaction-notice');
   // A threshold latch, never a sample history. Missing reports cannot re-arm it.
   const cycles=prior?.compactCycles?.() || new Map();
-  function clear() { alert.textContent=''; }
+  function clear() { releaseNotice(alert); }
   function remind(percent) {
     if (!id || !host.isConnected || !notice.showPopover || document.hidden) return;
     const valid=Number.isFinite(percent) && percent>=0;
     if (!valid || percent<Number(prefs.compactAt)) {
       if (valid) cycles.delete(id);
-      if (alert.textContent) {
-        clear();
-        if (!quotaNotice.textContent) clearNotice();
-        else placePopup(notice);
-      }
+      if (alert.textContent) clear();
       return;
     }
     if (cycles.get(id)===prefs.compactAt) return;
@@ -185,11 +223,13 @@ function createCompaction() {
     const only=!prefs.context && !prefs.usage;
     const available=enabled && view==='overview' && (only || events.length || data?.count || data?.uncertain);
     if (!design) section.hidden=!available;
-    if (owner!==id || !enabled) pinnedKey=null;
+    const same=owner===id && enabled;
+    if (!same) pinnedKey=null;
     owner=id;
     const next=available?JSON.stringify([id,only,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
     if (previous===next) return;
-    const focus=pane.contains(root.activeElement) && root.activeElement;
+    const focus=same && pane.contains(root.activeElement) && root.activeElement;
+    const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
     previous=next;
     pane.replaceChildren();
     if (!available) return;
@@ -198,23 +238,10 @@ function createCompaction() {
     else if (events.length) element(title,'span',null,tr('Token · 按时间排列'));
     else if (data?.uncertain) element(title,'span',null,tr('有待确认的记录'));
     if (data && (data.uncertain || data.ignored || data.markers)) {
-      const help=element(title,'button','pt-compaction-audit','ⓘ');
-      help.setAttribute('aria-label',tr('采样说明'));
-      help.title=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
+      const text=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
         tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'),
         tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`].filter(Boolean).join('\n');
-      const explanation=element(pane,'p','hint compaction-help');
-      explanation.id='pt-compaction-help';
-      explanation.hidden=true;
-      help.setAttribute('aria-controls',explanation.id);
-      help.setAttribute('aria-expanded','false');
-      help.onclick=e=>{
-        if (!e.isTrusted) return;
-        explanation.hidden=!explanation.hidden;
-        explanation.textContent=explanation.hidden?'':help.title;
-        help.setAttribute('aria-expanded',String(!explanation.hidden));
-        if (panel.matches(':popover-open')) placePopup(panel);
-      };
+      infoDisclosure(title,pane,tr('采样说明'),text,{open,buttonClass:'pt-compaction-audit',noteClass:'compaction-help'});
     }
     if (events.length) chart(events,data.count);
     else element(pane,'p','hint',!id?tr('尚未识别本地会话。'):!data?tr('等待本会话统计。'):data.uncertain?
