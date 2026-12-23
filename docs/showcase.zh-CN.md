@@ -2,24 +2,24 @@
 
 [返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.5.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5)
 
-**v1.5.0 功能演示。** 每种语言和主题均有 23 张静图和一段 12 秒动图。图册使用隔离环境中的合成数据，拍摄时尚未更新版本号，部分画面仍显示 v1.4.1。主图将概览节选与单独拍摄的上下文浮窗并排展示。
+**开发版界面预览**　每种语言和主题各有 31 张静图和一段 12 秒动图。使用合成数据，构建元数据为 DexGraft 1.5.5、适配器 0.20.5。以下改动尚未发布。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/hero.png">
-    <img src="showcase/preview/zh-CN/dark/hero.png" alt="用量变化、预算进度与本轮上下文" width="100%">
+    <img src="showcase/preview/zh-CN/dark/hero.png" alt="本机概览、预算和趋势" width="100%">
   </picture>
 </p>
 
 ## 动态演示
 
 <details>
-<summary>播放 12 秒演示，依次查看上下文、压缩、子智能体和耗时</summary>
+<summary>播放 12 秒演示，查看概览、请求记录、压缩与速度、显示设置</summary>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/tour.gif">
-    <img src="showcase/preview/zh-CN/dark/tour.gif" alt="四个浮窗的循环演示" width="368">
+    <img src="showcase/preview/zh-CN/dark/tour.gif" alt="概览、请求、速度与显示设置轮播" width="930">
   </picture>
 </p>
 
@@ -28,7 +28,7 @@
 <details open>
 <summary><strong>01 · 从输入框查看上下文</strong></summary>
 
-示例占用 64.2%，工具与返回占已用空间的 44.5%。点上下文环，在「本次」「本轮」「会话」间切换缓存与消耗。点「复制 /compact」后自行粘贴发送。第 8 次压缩前后均有记录，读数从 9.60 万降至 4.20 万。
+示例占用 64.2%。点上下文环可查看本次、本轮和会话的用量。点「复制 /compact」后自行粘贴发送。压缩页按实际采样显示压缩前后的读数。
 
 <p align="center">
   <picture>
@@ -40,7 +40,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/context.png">
-    <img src="showcase/preview/zh-CN/dark/context.png" alt="本轮缓存、上下文构成与复制命令" width="340">
+    <img src="showcase/preview/zh-CN/dark/context.png" alt="会话用量与上下文" width="340">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/compaction.png">
@@ -53,12 +53,12 @@
 <details>
 <summary><strong>02 · 周额度能否用到重置</strong></summary>
 
-周额度还剩 22%，重置前约有三天半。过去 6 小时消耗了 7 个百分点。按当前观测，建议把日均消耗控制在约 6.3 个百分点。切换到「每日消耗」可从选中的日期打开当天概览。本机趋势与账号额度的来源不同，不能据此确认实际扣减。
+周额度还剩 62%。在每日消耗中可从有观测的日期跳到概览。只有一次观测时仍显示样本不足。本机趋势与账号额度来源不同。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/quota.png">
-    <img src="showcase/preview/zh-CN/dark/quota.png" alt="周额度、降速建议与本周期趋势" width="930">
+    <img src="showcase/preview/zh-CN/dark/quota.png" alt="周额度剩余量与观测变化" width="930">
   </picture>
 </p>
 
@@ -67,7 +67,7 @@
 <details>
 <summary><strong>03 · 哪些模型与项目用得最多</strong></summary>
 
-打开概览，选择「近 7 天」与前 7 天对比。变化徽章紧跟本期数字，缓存命中率按百分点变化。先看 Token 变化最大的三个模型，再悬停或聚焦模型色条，核对高亮行。示例采用每周 42 美元的预算，按筛选后的 API 估算显示进度。
+切到 7 天并展开上期对比，点模型变化可筛选两期。切到 30 天查看日历热力图，选中日期后可双击或按 Shift+Enter 查看当天。
 
 <p align="center">
   <picture>
@@ -79,7 +79,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/heatmap.png">
-    <img src="showcase/preview/zh-CN/dark/heatmap.png" alt="每日用量与高亮联动的模型色条和列表" width="930">
+    <img src="showcase/preview/zh-CN/dark/heatmap.png" alt="30 天日历热力图及当日构成" width="930">
   </picture>
 </p>
 
@@ -95,7 +95,7 @@
 <details>
 <summary><strong>04 · 分享筛选后的统计</strong></summary>
 
-在「项目分布」中查看工作区。示例项目名只在本机显示，分享截图前请核对。JSON / CSV 预览固定本期数据和筛选，项目改用匿名编号，可切换中英文字段。想发简短汇总时，在「导出统计」中选择「复制 Markdown 简报」，可包含上期变化和用量前三的模型。
+项目可按 Token、费用或命中率排序。文件只用匿名项目编号。JSON 和 CSV 仅含本期，可直接下载，或在预览中切换字段语言。概览和会话均可复制 Markdown 简报。
 
 <p align="center">
   <picture>
@@ -107,14 +107,14 @@
 </details>
 
 <details>
-<summary><strong>05 · 拆解上轮的 30 秒</strong></summary>
+<summary><strong>05 · 区分本轮估算与历史均速</strong></summary>
 
-上轮首 Token 等待 2.6 秒，工具执行 8.5 秒，剩余 18.9 秒可能包含生成、思考或其他等待。推理 Token 占输出 28.9%。选择「同模型历史」查看速度与缓存曲线，再到当前会话对照模型或档位切换。轮均速不能说明单个请求的流式速度。
+使用动态和同模型历史模式查看速度、缓存与推理占比。模型切换页展示变化前后的数据及可比性。轮级均速无法证明单次请求的流式速度。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed.png">
-    <img src="showcase/preview/zh-CN/dark/speed.png" alt="上轮耗时构成和推理占比" width="320">
+    <img src="showcase/preview/zh-CN/dark/speed.png" alt="本轮速度估算、推理与趋势" width="320">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-history.png">
@@ -139,11 +139,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/menu.png">
-    <img src="showcase/preview/zh-CN/dark/menu.png" alt="右键快捷菜单和复制操作" width="381">
+    <img src="showcase/preview/zh-CN/dark/menu.png" alt="右键快捷菜单和复制操作" width="260">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/sidebar.png">
-    <img src="showcase/preview/zh-CN/dark/sidebar.png" alt="侧栏运行状态和 64.2% 上下文提示" width="485">
+    <img src="showcase/preview/zh-CN/dark/sidebar.png" alt="侧栏运行状态和 64.2% 上下文提示" width="260">
   </picture>
 </p>
 
@@ -163,7 +163,7 @@
 <details>
 <summary><strong>07 · 配置、隐私与更新</strong></summary>
 
-功能按组排列，可在显示设置中选择经典蓝或 DexGraft 靛紫。对话预设只填草稿，自动压缩阈值取决于当前 CLI。隐私示例将联网更新单价与汇率取消勾选，浮动保存条可保存或还原。更新页模拟便携版尚未检查更新的状态。
+显示页可直达语言草稿。均衡场景保留手填的 340K 阈值，允许单独调整草稿。隐私示例有尚未保存的选择。更新页展示四档策略及当前版本。
 
 <p align="center">
   <picture>
@@ -198,12 +198,12 @@
 <details>
 <summary><strong>08 · 安装与维护中心</strong></summary>
 
-安装页说明签名和数据访问。维护中心卡片使用内置连接示例，恢复页模拟在线更新中断。实际操作请阅读[安装与恢复指南](../native/START-HERE.txt)。
+安装前核对权限和签名告知。维护中心按状态区分更新、启动与恢复。安装切换和在线更新的中断各有核验步骤。详见[安装与恢复指南](../native/START-HERE.txt)。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/installer.png">
-    <img src="showcase/preview/zh-CN/dark/installer.png" alt="安装和自定义选项" width="704">
+    <img src="showcase/preview/zh-CN/dark/installer.png" alt="安装前的权限与更新告知" width="704">
   </picture>
 </p>
 
@@ -218,6 +218,72 @@
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/recovery.png">
     <img src="showcase/preview/zh-CN/dark/recovery.png" alt="中断后的核验与恢复预览" width="704">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>09 · 请求记录与当前会话</strong></summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/requests.png">
+    <img src="showcase/preview/zh-CN/dark/requests.png" alt="搜索、按证据筛选和分页查看请求用量" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/request-detail.png">
+    <img src="showcase/preview/zh-CN/dark/request-detail.png" alt="展开一条请求查看证据和复制范围" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/usage.png">
+    <img src="showcase/preview/zh-CN/dark/usage.png" alt="当前会话用量及子智能体开关" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/motion.png">
+    <img src="showcase/preview/zh-CN/dark/motion.png" alt="压缩变化与本轮速度" width="930">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>10 · 显示设置与安装恢复</strong></summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/display.png">
+    <img src="showcase/preview/zh-CN/dark/display.png" alt="强调色、密度及语言入口" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/completion.png">
+    <img src="showcase/preview/zh-CN/dark/completion.png" alt="安装完成及启动选项" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/switch-version.png">
+    <img src="showcase/preview/zh-CN/dark/switch-version.png" alt="切换版本前的核对与风险说明" width="704">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/online-recovery.png">
+    <img src="showcase/preview/zh-CN/dark/online-recovery.png" alt="在线更新中断后的两步恢复" width="704">
   </picture>
 </p>
 

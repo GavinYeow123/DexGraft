@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -11,6 +12,16 @@ namespace Powertools {
 class Center:Form {
  Color ink,soft,accent,line,paper,surface,brand,caution,amber,danger,dangerFill,dangerLine,warningLine;
  Color ok,hover,primaryHover,dangerHover;
+ enum ActionTone { Normal, Soft, Primary, Caution, Danger }
+ void Style(Button b,ActionTone tone){
+   b.Tag=tone;
+   bool primary=tone==ActionTone.Primary,warn=tone==ActionTone.Caution,delete=tone==ActionTone.Danger;
+   b.Font=F(9.6f,primary);
+   b.ForeColor=primary?Color.White:warn?caution:delete?danger:ink;
+   b.BackColor=primary?accent:delete?dangerFill:tone==ActionTone.Soft?paper:surface;
+   b.FlatAppearance.BorderColor=primary?accent:warn?warningLine:delete?dangerLine:line;
+   b.FlatAppearance.MouseOverBackColor=primary?primaryHover:warn?amber:delete?dangerHover:hover;
+ }
  bool dark;
  IEnumerable<Control> ViewControls(){
    foreach(Control control in Controls){
@@ -48,14 +59,10 @@ class Center:Form {
    BackColor=surface;
    Color value;
    foreach(Control c in ViewControls()){
+     var button=c as Button;
+     if(button!=null){Style(button,(ActionTone)button.Tag);continue;}
      if(colors.TryGetValue(c.ForeColor,out value))c.ForeColor=value;
      if(colors.TryGetValue(c.BackColor,out value))c.BackColor=value;
-     var button=c as Button;
-     if(button!=null){
-       var flat=button.FlatAppearance;
-       if(colors.TryGetValue(flat.BorderColor,out value))flat.BorderColor=value;
-       if(colors.TryGetValue(flat.MouseOverBackColor,out value))flat.MouseOverBackColor=value;
-     }
    }
    if(IsHandleCreated)App.ThemeTitle(Handle,dark);
  }
@@ -65,7 +72,9 @@ class Center:Form {
  List<Control> inputs=new List<Control>();
  Label info,progress,headline;
  CheckBox reuse,login,import,start;
- Button install,restore,fix,apply,undo,guard,del;
+ Button install,restore,fix,apply,undo,guard,del,updates,manage,copy;
+ Label shortcutHelp;
+ bool managing;
  Button customize;
  Control[] setupOptions,setupIntro;
  Label optionSummary;
@@ -108,7 +117,8 @@ class Center:Form {
    // controls in place during an async operation or while editing options.
    var spec=fonts.FirstOrDefault(pair=>ReferenceEquals(pair.Value,c.Font)).Key;
    layoutSteps.Add(delegate{
-     if(spec!=null)c.Font=F(spec.Item1,spec.Item2);
+     if(c is Button)c.Font=F(9.6f,(ActionTone)c.Tag==ActionTone.Primary);
+     else if(spec!=null)c.Font=F(spec.Item1,spec.Item2);
      c.SetBounds(D(x),D(y),D(w),D(h));
    });
    c.SetBounds(D(x),D(y),D(w),D(h));(parent??this).Controls.Add(c);c.BringToFront();return c;
@@ -117,11 +127,10 @@ class Center:Form {
    return At(new Label{Text=text,Font=F(size,bold),ForeColor=color??ink,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,BackColor=Color.Transparent},x,y,w,h,parent);
  }
  Button B(string name,int x,int y,int w,Action run,bool primary=false,int height=36){
-   var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,Font=F(9.6f,primary),BackColor=primary?accent:surface,
-     ForeColor=primary?Color.White:ink,UseVisualStyleBackColor=false},x,y,w,height);
+   var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false},x,y,w,height);
    b.TabIndex=inputs.Count;
-   b.FlatAppearance.MouseOverBackColor=primary?primaryHover:hover;
-   b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?accent:line;b.Click+=delegate{if(!busy&&!preview)try{run();}catch(Exception e){App.Error(e);}};
+   Style(b,primary?ActionTone.Primary:ActionTone.Normal);
+   b.Click+=delegate{if(!busy&&!preview)try{run();}catch(Exception e){App.Error(e);}};
    inputs.Add(b);return b;
  }
  CheckBox C(string name,int x,int y,int w,bool value){
@@ -243,6 +252,10 @@ class Center:Form {
    note.AccessibleRole=AccessibleRole.Alert;
    return note;
  }
+ void SetupNotice(){
+   L(App.T("安装程序无 Windows 签名。默认向 GitHub 检查更新，更新包另验发布签名。",
+           "No Windows signature. Checks GitHub by default and verifies signed updates."),30,105,644,24,9,false,caution);
+ }
  void DrawView(){
    Text=setup?App.T("安装 DexGraft","Install DexGraft"):App.T("DexGraft 维护中心","DexGraft Maintenance");
    var brandImage=Icon.ToBitmap();
@@ -254,8 +267,6 @@ class Center:Form {
    L("Windows x64   ·   "+App.Revision,165,13,389,27,9,false,soft).TextAlign=ContentAlignment.MiddleRight;
    headline=L(setup?App.T("安装桌面增强工具","Install desktop enhancements"):App.T("维护与更新","Maintenance"),28,41,645,42,19,true);
    info=L("",30,83,646,22,9.5f,false,soft);info.AutoEllipsis=true;
-   Warning(App.T("安装程序无 Windows 签名。默认向 GitHub 检查更新，下载后验证发布签名。",
-           "No Windows signature. Checks GitHub by default and verifies signed updates."),105,24);
    progress=L("",30,500,644,43,9.5f,false,soft);progress.AccessibleRole=AccessibleRole.StatusBar;progress.AutoEllipsis=true;
    if(transition=="online"){OnlineView();return;}
 #if SETUP && DEXGRAFT_REVIEW
@@ -281,9 +292,10 @@ class Center:Form {
  void OnlineView(){
    headline.Text=App.T("在线更新中断","Online update interrupted");
    info.Text=App.T("已暂停启动与其他维护操作，以保护你的文件。","Startup and other maintenance actions are paused to protect your files.");
-   Warning(App.T("请等任务完成，从托盘完全退出 Codex，并关闭其他维护窗口。",
-     "Finish your work, quit Codex from the tray and close other maintenance windows."),149,46);
-   L(App.T("核验并恢复原程序","Verify and restore the previous program"),30,214,644,30,11,true);
+   L(App.T("1   结束任务并退出","1   Finish your work and quit"),30,117,644,30,11,true);
+   Warning(App.T("请从托盘完全退出 Codex，并关闭其他维护窗口。",
+     "Quit Codex from the tray and close other maintenance windows."),151,40);
+   L(App.T("2   核验并恢复原程序","2   Verify and restore the previous program"),30,207,644,30,11,true);
    L(App.T("DexGraft 会核对两套程序文件和更新记录，恢复本次切换前的版本。\n保留现有设置、历史、快捷方式及更新安排，不会启动或关闭客户端。",
      "DexGraft verifies both file sets and restores the program from before the switch.\nSettings, history, shortcuts and queued updates stay intact. The app stays closed."),30,252,644,66,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(328);
@@ -303,8 +315,9 @@ class Center:Form {
 #if SETUP && DEXGRAFT_REVIEW
  void RecoveryView(){
    headline.Text=App.T("继续中断的版本切换","Resume an interrupted switch");
-   info.Text=App.T("等任务完成，完全退出客户端、托盘和维护中心。","Finish tasks, then quit the app, its tray icon and Maintenance.");
-   L(App.T("先核对，再继续","Verify before continuing"),30,143,644,32,11,true);
+   info.Text=App.T("1   结束任务，完全退出客户端、托盘和维护中心。","1   Finish tasks, then quit the app, its tray icon and Maintenance.");
+   Warning(App.T("请使用发起本次切换的完整安装器。","Use the same full installer that started this switch."),110,30);
+   L(App.T("2   核验并继续切换","2   Verify and resume the switch"),30,143,644,32,11,true);
    L(App.T("安装器会核对本批记录、两个目录、登记、运行锁和快捷方式。\n一致时继续上次选择的切换，或完成已回退操作的清理。不会启动客户端。",
      "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
@@ -326,7 +339,8 @@ class Center:Form {
          Close();
        });
    },true);
-   progress.Text=App.T("只使用发起本次切换的完整安装器。","Use the same full installer that started this switch.");
+   progress.Text=App.T("回退至 R1 后，解除安全模式可能跨账号读取日志并联网更新价格。",
+     "In R1, leaving safe mode may read logs across accounts and fetch prices online.");
  }
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
@@ -347,19 +361,21 @@ class Center:Form {
      App.T("从 v1.0.0-beta.2 升级","Upgrade from v1.0.0-beta.2"):transition=="beta1"?
      App.T("从 v1.0.0-beta.1 升级","Upgrade from v1.0.0-beta.1"):transition=="beta"?
      App.T("从 v1.0.0-beta 升级","Upgrade from v1.0.0-beta"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
-   info.Text=App.T("将完整切换程序版本。请先结束任务，完全退出官方客户端、托盘及维护中心。",
-                   "Finish tasks and quit the app, its tray icon and Maintenance before switching.");
-   L(App.T("切换后保留的内容","What stays"),30,142,640,30,11,true);
+   info.Text=App.T("1   结束任务，完全退出官方客户端、托盘及维护中心。",
+                   "1   Finish tasks and quit the app, its tray icon and Maintenance.");
+   SetupNotice();
+   L(down?App.T("2   请选择受支持的原版便携 ZIP","2   Choose a supported original portable ZIP"):
+          App.T("2   核对保留项并升级","2   Review what stays and upgrade"),30,142,640,30,11,true);
    L(App.T("校验并重建普通偏好，保留原有快捷方式和备份。不会自动启动客户端。\n安装目录、快捷方式所有权和卸载入口保持不变。",
            "General preferences are validated and rebuilt. Shortcuts and backups stay in place.\nThe app stays closed. The installation and uninstall paths stay the same."),30,178,644,54,9.5f,false,ink);
    Rule(250);
    L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,brand);
-   L(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
+   Warning(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
                 "Downgrades reset privacy, caches and update options, and start in safe mode."):
      transition=="upgrade"?App.T("R1 没有独立的隐私设置。升级会重置缓存和软件更新选项。",
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
-                 "Upgrades keep privacy and update settings and eligible overview caches."),30,302,644,38,9.5f,false,ink);
+                 "Upgrades keep privacy and update settings and eligible overview caches."),302,38);
    L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0、v1.5.1 或 v1.5.2。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
                 "Use ZIP for v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0,\nv1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or R1.\nR1 has no privacy controls.\nLeaving safe mode in R1 may read logs across accounts and fetch prices online."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
@@ -373,7 +389,7 @@ class Center:Form {
    B(down?App.T("选择 ZIP 并回退","Restore from ZIP"):App.T("升级至正式版","Upgrade to stable"),down?271:459,458,215,delegate{
      string zip=null;
      if(down){
-       using(var dialog=new OpenFileDialog{Title=App.T("选择原版 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、v1.5.0、v1.5.1 或 v1.5.2 便携包","Choose the original R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1, v1.5.0, v1.5.1 or v1.5.2 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
+       using(var dialog=new OpenFileDialog{Title=App.T("请选择受支持的原版便携 ZIP","Choose a supported original portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true}){
          if(dialog.ShowDialog(this)!=DialogResult.OK)return;
          zip=dialog.FileName;
        }
@@ -390,11 +406,12 @@ class Center:Form {
  }
 #endif
  void SetupView(){
+   SetupNotice();
    info.Text=App.T("仅为当前 Windows 用户安装，已包含所需运行环境。","Installs for the current Windows user and includes the required runtime.");
    setupIntro=new Control[]{
-     L(App.T("安装后，从桌面打开 Codex Powertools","Open Codex Powertools on your desktop after installation"),30,147,644,32,11,true),
-     L(App.T("使用量、上下文、速度、额度提醒和侧栏提示等功能默认开启。\n可随时在 DexGraft 设置中逐项关闭。",
-             "Usage, context, speed, quota alerts and sidebar hints are on by default.\nYou can turn off individual features in DexGraft settings."),30,182,644,55,10),
+     L(App.T("从桌面打开 Codex Powertools 启用增强","Open Codex Powertools on your desktop to start"),30,147,644,32,11,true),
+     L(App.T("默认显示使用量、上下文、速度、额度提醒和侧栏提示。\n可在 DexGraft 设置中逐项关闭。启动前请先从托盘完全退出 Codex。",
+             "Usage, context, speed, quota alerts and sidebar hints start on.\nManage them in DexGraft settings. Quit Codex from the tray before starting."),30,182,644,55,10),
      optionSummary=L("",30,241,644,55,9.5f,false,soft)
    };
    customize=B("",30,458,180,()=>ShowOptions(!expanded));
@@ -488,8 +505,8 @@ class Center:Form {
    L(App.T("从桌面或开始菜单打开 Codex Powertools","Open Codex Powertools from the desktop or Start menu"),30,155,644,33,11,true);
    L(App.T("请先完成手头的任务，完全退出 Codex 和托盘进程，再启动增强版。","Finish your work and quit Codex, including the tray process, before launching."),30,192,644,48).TextAlign=ContentAlignment.TopLeft;
    Rule(246);
-   L(App.T("数据与设备安全","Data and device security"),30,262,644,28,11,true);
-   L(App.T("本机日志可能包含正文及多个账号的记录。默认保留 7 天概览缓存，按需联网更新单价和汇率。可在「隐私与数据」中调整。","Local logs may contain chats across accounts. A 7-day cache and online price and rate updates are on by default. Manage them in Privacy & data."),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("管理增强功能","Manage enhancements"),30,262,644,28,11,true);
+   L(App.T("在「隐私与数据」调整日志、缓存与联网选项。\n在维护中心检查更新、管理入口或开启安全模式。","Manage logs, caching and online lookups in Privacy & data.\nUse Maintenance for updates, shortcuts and safe mode."),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面。完全退出客户端和托盘后才会关闭端口。","Enhanced startup opens a debug port. Local apps may control the page.\nTo close the port, quit the app and its tray icon."),369,60);
    B(App.T("维护与更新","Maintenance"),30,458,154,delegate{OpenInstalled("Maintenance.exe");});
    B(App.T("完成","Done"),351,458,108,Close);
@@ -517,47 +534,93 @@ class Center:Form {
      30+index%3*217,135+index/3*64,210,58);
    card.Paint+=(sender,e)=>{
      var g=e.Graphics;
-     using(var pen=new Pen(line))g.DrawRectangle(pen,0,0,card.ClientSize.Width-1,card.ClientSize.Height-1);
-     if(index>1)return;
      var state=g.Save();
      try{
-       g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-       using(var brush=new SolidBrush(StatusColor(index)))g.FillEllipse(brush,D(10),D(11),D(8),D(8));
+       int stroke=Math.Max(1,D(1)),diameter=2*D(9);
+       float insetPx=(stroke-1)/2f;
+       float right=card.ClientSize.Width-1-insetPx,bottom=card.ClientSize.Height-1-insetPx;
+       using(var path=new GraphicsPath())
+       using(var outside=new SolidBrush(surface))
+       using(var fill=new SolidBrush(paper))
+       using(var pen=new Pen(line,stroke)){
+         path.AddArc(insetPx,insetPx,diameter,diameter,180,90);
+         path.AddArc(right-diameter,insetPx,diameter,diameter,270,90);
+         path.AddArc(right-diameter,bottom-diameter,diameter,diameter,0,90);
+         path.AddArc(insetPx,bottom-diameter,diameter,diameter,90,90);
+         path.CloseFigure();
+         // Clear the whole panel before antialiasing the rounded path. Otherwise
+         // the native panel color bleeds through at the four outside corners.
+         g.SmoothingMode=SmoothingMode.None;
+         g.FillRectangle(outside,card.ClientRectangle);
+         g.SmoothingMode=SmoothingMode.AntiAlias;
+         g.FillPath(fill,path);
+         g.DrawPath(pen,path);
+       }
+       if(index<2)using(var brush=new SolidBrush(StatusColor(index)))g.FillEllipse(brush,D(10),D(11),D(8),D(8));
      }finally{g.Restore(state);}
    };
    int inset=index<2?24:9;
    L(title,inset,4,202-inset,22,9,false,soft,card);
    stats[index]=L(App.T("检测中","Checking"),9,27,193,27,index==3?10:11,true,ink,card);
    stats[index].AutoEllipsis=true;
+   var value=stats[index];
+   value.TextChanged+=delegate{value.AccessibleName=title+"  "+value.Text;};
+   value.AccessibleName=title+"  "+value.Text;
+ }
+ void ShowShortcuts(bool show){
+   managing=show;
+   manage.Text=show?App.T("收起入口","Hide shortcuts"):App.T("管理入口","Manage shortcuts");
+   foreach(var c in new Control[]{reuse,login,apply,restore})c.Visible=show;
+   shortcutHelp.Text=show?
+     App.T("沿用的图标将启动 Codex Powertools 增强版。请手动核对任务栏固定图标。",
+           "Reused icons start Codex Powertools with enhancements. Check taskbar pins manually."):
+     App.T("普通启动会打开官方 Codex，不加载增强。请先完全退出客户端和托盘。",
+           "Start normally opens Codex without enhancements. Quit the app and tray first.");
+ }
+ string Diagnostics(){
+   return App.T("适配器  ","Adapter  ")+report.Get("active")+"    ·    Node.js "+report.Get("node");
  }
  void ToolsView(){
-   info.Text=App.T("检查 Windows 客户端、增强组件和本地入口。更新与回退均在下次完全启动时生效。","Check the app and shortcuts. Updates and rollbacks apply after a full restart.");
+   info.Text=App.T("正在检查…","Checking…");
+   L(App.T("从 GitHub 检查更新，更新包另验发布签名。安装和回退安排在下次完全启动时生效。",
+           "Check GitHub for signed updates. Installations and rollbacks apply on a full restart."),30,105,644,24,9,false,soft);
    string[] names={App.T("官方客户端","Desktop app"),App.T("后台连接","Connection"),App.T("挂载区域","Attached to"),App.T("启动入口","Shortcuts"),App.T("当前 DexGraft","Current DexGraft"),App.T("待启用版本","Queued version")};
    for(int i=0;i<names.Length;i++)StatusCard(i,names[i]);
-   reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,275,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,275,160,false);
-   apply=B(App.T("保存入口","Save shortcuts"),398,272,126,SaveLinks);restore=B(App.T("还原原图标","Restore icons"),534,272,140,RestoreLinks);
-   var refresh=B(App.T("重新检测","Refresh"),30,320,122,()=>RefreshState());fix=B(App.T("修复启动","Repair startup"),160,320,142,delegate{
+   L(App.T("更新与诊断","Updates & info"),30,267,143,36,10,true);
+   var refresh=B(App.T("重新检测","Refresh"),183,267,145,()=>RefreshState());
+   copy=B(App.T("复制诊断","Copy diagnostics"),336,267,158,delegate{
+     if(report.Get("diagnostics")==""){progress.Text=App.T("暂无诊断，请重新检测。","No diagnostics yet. Refresh first.");return;}
+     Clipboard.SetText(report.Get("diagnostics"));
+     progress.Text=App.T("已复制状态、数量、版本和错误码，不含对话正文。\n",
+       "Copied status, counts, versions and error codes. No chat content.\n")+Diagnostics();
+   });
+   updates=B(App.T("检查更新","Check for updates"),502,267,172,Check,true);
+   L(App.T("启动与入口","Startup"),30,311,143,36,10,true);
+   var plain=B(App.T("普通启动","Start normally"),183,311,145,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
+   manage=B("",336,311,158,()=>ShowShortcuts(!managing));
+   fix=B(App.T("修复启动","Repair startup"),502,311,172,delegate{
      if(report.Yes("updateRestart"))Run(App.T("正在重新检测","Checking again"),()=>App.Call(App.Here,"retry"),d=>{if(d.Yes("handedOff"))Close();else RefreshState();});
      else Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts"));
    });
-   var copy=B(App.T("复制诊断","Copy diagnostics"),310,320,164,delegate{if(report.Get("diagnostics")!=""){Clipboard.SetText(report.Get("diagnostics"));progress.Text=App.T("已复制脱敏诊断，只包含状态、数量、版本与错误代码。","Copied safe diagnostics. Only status, counts, versions and error codes are included.");}});
-   B(App.T("检查更新","Check for updates"),482,320,192,Check,true);
-   var plain=B(App.T("普通启动","Start normally"),30,364,144,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
-   foreach(var button in new[]{refresh,fix,copy,plain})button.BackColor=paper;
-   L(App.T("通过兼容入口 Codex Powertools 启动增强版，任务栏固定需手动确认。","Enhanced shortcut: Codex Powertools. Check taskbar pins manually."),185,361,489,42,9,false,soft);
+   foreach(var button in new[]{refresh,fix,copy,plain})Style(button,ActionTone.Soft);
+   shortcutHelp=L("",30,348,644,24,9,false,soft);
+   reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,375,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,375,160,false);
+   apply=B(App.T("保存入口","Save shortcuts"),398,373,126,SaveLinks,false,32);restore=B(App.T("还原原图标","Restore icons"),534,373,140,RestoreLinks,false,32);
+   ShowShortcuts(managing);
    Rule(411);
    L(App.T("安全与恢复","Safety & recovery"),30,421,143,36,10,true,caution);
-   guard=B(App.T("安全模式","Safe mode"),183,421,157,Safe);
-   undo=B(App.T("回退上一版","Roll back"),348,421,151,Rollback);
-   del=B(App.T("卸载与恢复","Uninstall"),507,421,167,Uninstall);
-   foreach(var b in new[]{guard,undo,del}){
-     b.ForeColor=b==del?danger:caution;
-     b.BackColor=b==del?dangerFill:surface;
-     b.FlatAppearance.MouseOverBackColor=b==del?dangerHover:amber;
-     b.FlatAppearance.BorderColor=b==del?dangerLine:warningLine;
-   }
+   guard=B(App.T("安全模式","Safe mode"),183,421,145,Safe);
+   undo=B(App.T("回退上一版","Roll back"),336,421,158,Rollback);
+   del=B(App.T("卸载与恢复","Uninstall"),502,421,172,Uninstall);
+   Style(guard,ActionTone.Caution);Style(undo,ActionTone.Caution);Style(del,ActionTone.Danger);
    Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
-   if(preview)ShowState(new Data{{"current","1.5.3"},{"active","0.20.3"},{"adapter","0.20.3"},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   if(preview){
+     var build=(System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+       typeof(Center).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+     var versions=build==null?new[]{App.Revision}:build.InformationalVersion.Split(new[]{"+base."},StringSplitOptions.None);
+     var adapter=versions.Length==2?versions[1]:"—";
+     ShowState(new Data{{"current",versions[0]},{"active",adapter},{"adapter",adapter},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
+   }
  }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
@@ -590,23 +653,33 @@ class Center:Form {
      d.Yes("connected")?App.T("已验证连接","Verified"):d.Yes("running")?App.T("未确认挂载","Unconfirmed"):App.T("未运行","Stopped");
    stats[0].Parent.Invalidate();stats[1].Parent.Invalidate();
    fix.Text=d.Yes("updateRestart")?App.T("恢复增强","Reconnect"):App.T("修复启动","Repair startup");
+   bool changed=d.Get("changed")!=""&&d.Get("changed")!="0";
+   bool canRepair=d.Get("lockError")==""&&d.Get("hostError")==""&&!changed&&
+     (d.Get("linksError")==""||d.Get("linksError")=="LINK_INTERRUPTED");
+   bool repair=canRepair&&(d.Yes("stale")||d.Get("linksError")=="LINK_INTERRUPTED"||
+     (d.Yes("hasRecord")&&d.Get("missing")!=""&&d.Get("missing")!="0")||
+     (d.Get("integrity")!=""&&d.Get("integrity")!="OK"));
+   bool promote=d.Yes("updateRestart")?!d.Yes("safe")&&d.Yes("capable")&&d.Get("lockError")=="":repair;
+   Style(fix,promote?ActionTone.Primary:ActionTone.Soft);
+   Style(updates,promote?ActionTone.Soft:ActionTone.Primary);
    stats[2].Text=d.Yes("composer")?(d.Yes("sidebar")?App.T("输入框和侧栏","Composer + sidebar"):App.T("仅输入框","Composer only")):d.Yes("sidebar")?App.T("仅侧栏","Sidebar only"):App.T("未挂载","Detached");
    stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
    stats[4].Text=d.Get("current")==""?"—":d.Get("current");stats[5].Text=d.Get("pending")!=""?d.Get("pending"):App.T("无","None");
    undo.Text=d.Yes("cancellable")?App.T("取消本次安装","Cancel install"):App.T("回退上一版","Roll back");
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
    var codes=new[]{"hostError","linksError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK");
-   progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("检查完成    ·    Node.js ","Checked    ·    Node.js ")+d.Get("node")+App.T("    ·    本次诊断不含对话正文","    ·    Diagnostics exclude chat content");
+   copy.AccessibleDescription=Diagnostics();
+   progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("诊断仅含状态、数量、版本和错误码，不含对话正文。分享前请核对。",
+     "Diagnostics contain status, counts, versions and error codes. Review before sharing.");
    if(d.Get("last")=="INSTALL_CANCELLED"&&codes.Count()==1)
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
    if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)
      progress.Text=App.Explain(d.Get("last"));
    if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后以普通模式重启。等任务完成，从托盘完全退出 Codex，再点「恢复增强」。","Codex reopened after an update. Finish tasks, quit Codex from the tray, then choose Reconnect.");
-   if(d.Get("changed")!=""&&d.Get("changed")!="0")progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
-   if(d.Yes("stale"))progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
+   if(changed)progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
+   if(d.Yes("stale")&&canRepair)progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");
    info.Text=(d.Get("distribution")=="portable"?App.T("便携版","Portable"):d.Get("distribution")=="setup"?App.T("安装版","Installed"):"DexGraft")+
-     App.T("      适配器  ","      Adapter  ")+(d.Get("active")==""?"—":d.Get("active"))+
      App.T("      已下载  ","      Downloaded  ")+(d.Get("downloaded")==""?App.T("无","None"):d.Get("downloaded"));
    if(d.Yes("productUnavailable"))info.Text=App.T("暂时无法读取产品版本，请重新检测。","Product status unavailable. Refresh to try again.");
  }
@@ -664,12 +737,16 @@ class Center:Form {
        Run(App.T("正在下载和验证","Downloading and verifying"),delegate{var a=App.Call(App.Here,"download",latest);if(a.Get("downloaded")!=latest)throw new Exception("UPDATE_CHANGED");return App.Call(App.Here,"install",latest);},a=>RefreshState());
    });
  }
+ static string UninstallPrompt(){
+   return App.T("卸载会移除程序并还原入口。已写入 Codex 的对话设置将保留。\n是否保留普通偏好？\n\n是    保留普通偏好，删除缓存和隐私选择\n否    同时清除全部插件设置\n取消    不作更改，返回维护中心",
+     "Uninstall removes the program and restores shortcuts. Chat settings saved to Codex stay in place.\nKeep general preferences?\n\nYes    Keep preferences and delete caches and privacy choices\nNo    Also remove all add-on settings\nCancel    Return to Maintenance without changes");
+ }
  void Uninstall(){
    if(!App.Same(App.Here,App.Target)||!File.Exists(Path.Combine(App.Here,"installed.flag"))){
      if(Ask(App.T("这是便携副本。还原由此副本创建的入口吗？完全退出后可自行移除解压目录。","This is a portable copy. Restore its shortcuts? Once fully closed, its folder can be removed.")))Do("restore",App.T("正在还原入口","Restoring shortcuts"));return;
    }
-   var answer=MessageBox.Show(this,App.T("卸载会恢复图标并移除程序。已写入 Codex 的对话设置将保留。是否保留普通偏好？\n\n是    保留普通偏好，删除缓存和隐私选择\n否    同时清除全部插件设置\n取消    返回维护中心","Uninstall and restore original shortcuts. Chat settings saved to Codex will be kept. Keep general preferences?\n\nYes    Keep general preferences and remove caches and privacy choices\nNo    Remove all add-on settings as well\nCancel    Return to Maintenance"),Text,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
-   if(answer==DialogResult.Cancel)return;
+   var answer=MessageBox.Show(this,UninstallPrompt(),Text,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
+   if(answer!=DialogResult.Yes&&answer!=DialogResult.No)return;
    Run(App.T("检查退出状态并恢复入口","Checking for active tasks and restoring shortcuts"),delegate{App.Remove(answer==DialogResult.No);return new Data();},d=>Close());
  }
 }

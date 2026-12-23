@@ -39,6 +39,8 @@ $revision=[regex]::Match($program,'(?m)^ internal static string Revision \{ get 
 if (!$revision.Success) {throw 'Missing native release label'}
 $product=(Get-Content -LiteralPath (Join-Path $source '..\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 if ($product -cnotmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$') {throw 'Invalid product version'}
+$build=[regex]::Match($program,'(?m)^\[assembly: AssemblyInformationalVersion\("'+[regex]::Escape($product)+'\+base\.(\d+\.\d+\.\d+)"\)\]')
+if (!$build.Success) {throw 'Missing product and adapter preview metadata'}
 $formatters=foreach ($name in 'Quote','Explain','ErrorMessage') {
     $method=[regex]::Match($program,"(?ms)^ (?:public|internal) static string $name\(string \w+\)\{.*?^ \}")
     if (!$method.Success -or $method.Value -match 'MessageBox\.|Process\.') {throw "Invalid formatter $name"}
@@ -49,10 +51,12 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using Data=System.Collections.Generic.Dictionary<string,object>;
+__BUILD__
 namespace Powertools {
 static partial class App {
  public static string Me=System.Reflection.Assembly.GetExecutingAssembly().Location;
@@ -103,6 +107,10 @@ partial class Center {
    }
    foreach(bool en in new[]{true,false}){
      App.English=en;
+     var removal=UninstallPrompt();
+     Require(removal.Contains("Codex")&&removal.Contains(App.T("删除缓存和隐私选择","delete caches and privacy choices"))&&
+       removal.Contains(App.T("清除全部插件设置","remove all add-on settings"))&&
+       removal.Contains(App.T("不作更改","without changes")),"uninstall choices");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.22")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
@@ -157,25 +165,30 @@ partial class Center {
      var card=cards[i];
      var title=card.Controls.OfType<Label>().Single(c=>c!=stats[i]);
      Require(card is Panel&&card.Parent==this&&card.AccessibleName==title.Text&&title.Text!=""&&
-       card.BackColor==paper&&stats[i].ForeColor==ink&&title.ForeColor==soft,"status semantics and theme");
+       card.BackColor==paper&&stats[i].ForeColor==ink&&title.ForeColor==soft&&
+       stats[i].AccessibleName==title.Text+"  "+stats[i].Text,"status semantics and theme");
      Require(card.Bounds==new Rectangle(D(30+i%3*217),D(135+i/3*64),D(210),D(58))&&
        title.Bottom<=stats[i].Top&&title.Left>=D(i<2?24:9),"logical card layout");
      Require(Controls.Cast<Control>().All(c=>c==card||!c.Bounds.IntersectsWith(card.Bounds)),"overlapping card");
      using(var bmp=new Bitmap(card.Width,card.Height)){
        card.DrawToBitmap(bmp,card.ClientRectangle);
-       Require(bmp.GetPixel(0,1).ToArgb()==line.ToArgb()&&bmp.GetPixel(1,1).ToArgb()==paper.ToArgb()&&
-         bmp.GetPixel(card.Width-1,1).ToArgb()==line.ToArgb(),"painted 1px outline");
+       Require(bmp.GetPixel(0,0).ToArgb()==surface.ToArgb()&&bmp.GetPixel(card.Width-1,0).ToArgb()==surface.ToArgb()&&
+         bmp.GetPixel(0,card.Height/2).ToArgb()==line.ToArgb()&&bmp.GetPixel(card.Width-1,card.Height/2).ToArgb()==line.ToArgb()&&
+         bmp.GetPixel(D(5),card.Height/2).ToArgb()==paper.ToArgb(),"rounded corners, scaled outline and fill");
        if(i<2)Require(bmp.GetPixel(D(14),D(15)).ToArgb()==StatusColor(i).ToArgb()&&
          bmp.GetPixel(D(8),D(15)).ToArgb()==paper.ToArgb()&&bmp.GetPixel(D(20),D(15)).ToArgb()==paper.ToArgb(),"painted status dot");
      }
    }
-   Require(Controls.OfType<Button>().Single(b=>b.BackColor==accent).Text==App.T("检查更新","Check for updates"),"one primary update action");
-   Require(Controls.OfType<Button>().Count(b=>b.BackColor==paper)==4&&fix.BackColor==paper,"four soft actions");
+   var primary=Controls.OfType<Button>().Single(b=>b.BackColor==accent);
+   Require(primary==(report.Yes("stale")||report.Yes("updateRestart")?fix:updates)&&primary.Font.Bold&&
+     updates.Text==App.T("检查更新","Check for updates"),"one primary action for this status");
+   Require(Controls.OfType<Button>().Count(b=>b.BackColor==paper)==4&&(primary==fix?updates:fix).BackColor==paper,"four soft actions");
  }
  void ValidateView(){
    var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
    Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("正式版","Stable"))),"stable revision");
-   Require(labels.Any(s=>s.Contains(App.T("无 Windows 签名","No Windows signature"))&&s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates"))),"update scope");
+   Require(labels.Any(s=>s.Contains(App.T("无 Windows 签名","No Windows signature"))&&s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates")))==
+     (setup&&!installed&&transition!="recover"&&transition!="online"),"installer notice before decisions only");
    Require(language.Left>D(540)&&language.Top<D(20)&&language.Visible,"top right language control");
    var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
    Require(warnings.Length>0&&warnings.All(c=>c.ForeColor==caution&&c.BackColor==amber),"warning contrast");
@@ -186,13 +199,13 @@ partial class Center {
      var flat=b.FlatAppearance;
      bool warning=b==undo||b==guard;
      if(b.BackColor==paper)Require(!setup&&transition==""&&b.ForeColor==ink&&
-       (b==fix||b.Text==App.T("重新检测","Refresh")||b.Text==App.T("复制诊断","Copy diagnostics")||b.Text==App.T("普通启动","Start normally")),"soft maintenance action");
+       (b==fix||b==updates||b.Text==App.T("重新检测","Refresh")||b.Text==App.T("复制诊断","Copy diagnostics")||b.Text==App.T("普通启动","Start normally")),"soft maintenance action");
      else Require(b.BackColor==accent?b.ForeColor==Color.White:b.BackColor==surface||b.BackColor==dangerFill,"buttons follow theme");
      Require(flat.MouseOverBackColor==(b==del?dangerHover:warning?amber:b.BackColor==accent?primaryHover:hover)&&
        flat.BorderColor==(b==del?dangerLine:warning?warningLine:b.BackColor==accent?accent:line),"hover and border follow theme");
    }
    if(transition=="online"){
-     Require(warnings.Length==2&&warnings.Any(c=>c.Text.Contains(App.T("托盘","tray"))),"online warning");
+     Require(warnings.Length==1&&warnings.Any(c=>c.Text.Contains(App.T("托盘","tray"))),"online warning");
      Require(Controls.OfType<Button>().Count()==3&&Controls.OfType<Button>().Any(c=>c.BackColor==accent&&
        c.Text==App.T("恢复中断的更新","Recover interrupted update")),"only recovery, cancel and language available");
    }
@@ -201,6 +214,8 @@ partial class Center {
      Require(Controls.OfType<Label>().Count(c=>c.Text.Contains("\n")&&c.TextAlign==ContentAlignment.TopLeft)==2,"recovery alignment");
    if(!setup&&transition==""){
      ValidateCards();
+     Require(labels.Any(s=>s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates")))&&
+       warnings.Any(c=>c.Text.Contains(App.T("调试端口","CDP"))),"update and startup risks");
      Require(guard.Top==undo.Top&&del.Top==guard.Top&&guard.Top>fix.Bottom,"separate recovery group");
      Require(guard.ForeColor==caution&&undo.ForeColor==caution&&del.ForeColor==danger,"recovery emphasis");
    }
@@ -230,6 +245,12 @@ partial class Center {
  }
  static bool SimulateMove;
  void TestCardChanges(){
+   Require(stats[4].Text=="__PRODUCT__"&&copy.AccessibleDescription.Contains("__ADAPTER__"),"preview uses build versions");
+   Require(!managing&&!apply.Visible&&shortcutHelp.Text.Contains("不加载增强"),"normal startup without enhancements");
+   ShowShortcuts(true);
+   Require(apply.Visible&&restore.Visible&&reuse.Visible&&login.Visible&&shortcutHelp.Text.Contains("Codex Powertools"),"shortcut management");
+   ValidateView();
+   ShowShortcuts(false);
    var first=ViewControls().ToArray();
    var bounds=first.Select(c=>c.Bounds).ToArray();
    bool original=dark;
@@ -404,7 +425,7 @@ partial class Center {
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
        ShowState(new Data{{"active","0.20.5"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.5.5"},{"adapter","0.20.5"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.5.5"&&info.Text.Contains("0.20.5"),"product versions distinct from adapter");
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.5.5"&&!info.Text.Contains("0.20.5")&&copy.AccessibleDescription.Contains("0.20.5"),"product versions distinct from adapter diagnostics");
        Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
        ValidateView();
        ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
@@ -496,7 +517,7 @@ partial class Center {
 }
 }
 '@
-$test=$test.Replace('__REVISION__',$revision.Value).Replace('__PRODUCT__',$product)
+$test=$test.Replace('__REVISION__',$revision.Value).Replace('__PRODUCT__',$product).Replace('__BUILD__',$build.Value).Replace('__ADAPTER__',$build.Groups[1].Value)
 [IO.File]::WriteAllText((Join-Path $lab 'Test.cs'),$test.Replace('__FORMATTERS__',($formatters -join [Environment]::NewLine)),[Text.UTF8Encoding]::new($true))
 $exe=Join-Path $lab 'LanguageLab.exe'
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /define:SETUP /define:DEXGRAFT_REVIEW /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Accessibility.dll "/out:$exe" (Join-Path $source 'Language.cs') (Join-Path $lab 'Center.cs') (Join-Path $lab 'Test.cs')

@@ -28,13 +28,13 @@
   <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5">v1.5.5</a> 正式版 · <a href="docs/release-v1.5.5.md">本版变化</a> · 图册使用隔离环境中的合成数据，部分画面仍显示 v1.4.1。</p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5">v1.5.5</a> 正式版 · <a href="docs/release-v1.5.5.md">本版变化</a> · 下方图册展示尚未发布的界面改动，使用合成数据。</p>
 
 <p align="center">
   <a href="docs/showcase.zh-CN.md">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/showcase/preview/zh-CN/light/hero.png">
-      <img src="docs/showcase/preview/zh-CN/dark/hero.png" alt="左侧是用量变化、预算与每日构成，右侧是上下文和本轮缓存，均为合成样本" width="100%">
+      <img src="docs/showcase/preview/zh-CN/dark/hero.png" alt="合成会话的本机用量、预算和每日趋势" width="100%">
     </picture>
   </a>
 </p>
@@ -107,7 +107,7 @@ beta.2 及更早版本需手动升级一次。关闭客户端、托盘及维护�
 - 「提醒」先将预算周期设为每日、清空预算金额，再关闭预算提醒。长轮次最短耗时恢复为 60 秒，勾选播放轻提示音，再关闭长轮次结束提醒。
 - 回到 v1.1.0 或更早版本，还要重新开启「子智能体实时状态」。回到 v1.0.0 或更早版本，另将「趣味思考」恢复默认。等候保存完成后再回退。
 
-通过 v1.5.5 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。卸载后重装仅可保留普通偏好。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
+通过 v1.5.5 安装器退回上述旧版需选对应的原版便携 ZIP。先还原英文开始菜单图标。此操作保留普通偏好和快捷方式，清除隐私、缓存和更新选项并进入安全模式。维护中心的「普通启动」仅本次跳过增强。卸载时选择「是」保留普通偏好并删除缓存与隐私选择，选择「否」还会清除插件设置。「取消」不做更改。已写入 Codex 的对话配置会保留。中断时保留目录、记录与锁，重新打开同一安装器，按提示核验后继续。详见 [START-HERE.txt](native/START-HERE.txt)。
 
 </details>
 

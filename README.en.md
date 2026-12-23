@@ -28,13 +28,13 @@
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5">v1.5.5</a> · <a href="docs/release-v1.5.5.md#english">What’s new</a> · The gallery uses synthetic data in isolation. Some captures still show v1.4.1.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.5.5">v1.5.5</a> · <a href="docs/release-v1.5.5.md#english">What’s new</a> · The gallery previews unreleased interface changes with synthetic data.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/showcase/preview/en-US/light/hero.png">
-      <img src="docs/showcase/preview/en-US/dark/hero.png" alt="Synthetic usage changes, budget and daily totals beside context and turn cache details" width="100%">
+      <img src="docs/showcase/preview/en-US/dark/hero.png" alt="Device usage, budget and daily trends with synthetic data" width="100%">
     </picture>
   </a>
 </p>
@@ -107,7 +107,7 @@ Export general preferences before rollback. You can keep v1.5 preferences when r
 - Under **Alerts**, set the budget period to daily and clear the amount before turning budget alerts off. Set the minimum duration to 60 seconds and enable the chime before turning long-turn alerts off.
 - For v1.1.0 or earlier, also turn **Live subagent status** back on. For v1.0.0 or earlier, reset **Playful thinking** too. Wait for the changes to save.
 
-To return to one of those versions through v1.5.5 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. Reinstallation after uninstall can retain only general preferences. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
+To return to one of those versions through v1.5.5 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. In Maintenance, **Start normally** skips enhancements for this launch. When uninstalling, **Yes** keeps general preferences and removes caches and privacy choices. **No** also clears add-on settings. **Cancel** leaves everything in place. Chat settings written to Codex are retained. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 
 </details>
 
