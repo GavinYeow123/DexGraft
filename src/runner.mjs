@@ -181,7 +181,29 @@ export class ReleaseController {
     this.ticket=0;
     this.ack=0;
   }
+  // Resume the same renderer with monotonic revisions and one-shot tickets.
+  take() {
+    this.attempt=this.candidate;
+    this.candidate=null;
+    return this.attempt;
+  }
+  resume(issue) {
+    if (!this.attempt) return;
+    this.retry=this.attempt;
+    this.attempt=null;
+    this.issue=issue||'APPLY';
+    this.run('status');
+  }
+  matches(data) {
+    const saved=this.retry;
+    return saved && !data.error && data.cancellable && saved.product===data.pending &&
+      data.downloaded===data.pending && (saved.native ?
+        data.nativePending && data.kind==='full' && data.latest===saved.product && data.adapterLatest===saved.version :
+        data.kind==='adapter' && data.adapterInstalled===saved.version);
+  }
   run(action,value,ticket,expected) {
+    const retrying=action==='retryLive';
+    if (retrying) action='status';
     const refreshOnOpen=action==='refresh';
     if (refreshOnOpen) action='auto';
     const progress=({received,total})=>{
@@ -203,7 +225,12 @@ export class ReleaseController {
           this.candidate.version!==(this.candidate.native?data.adapterLatest:data.adapterInstalled) ||
           this.candidate.native && !data.nativePending || data.error ||
           this.candidate.automatic && data.autoUpdate===false)) this.candidate=null;
-      this.state={...data,policySupported:true,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      if (!this.matches(data) && !data.error) this.retry=null;
+      if (retrying && this.matches(data) && expected===data.pending && generation===this.generation) {
+        this.candidate={...this.retry,automatic:false};
+        this.retry=null;
+      }
+      this.state={...data,liveIssue:this.matches(data)?this.issue:'',policySupported:true,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
       this.remindAt=data.remindAt;
       const retryAt=Date.parse(data.retryAt);
       if (Number.isFinite(retryAt) && retryAt>this.clock)this.next=Math.min(this.next,retryAt);
@@ -238,7 +265,7 @@ export class ReleaseController {
     if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
       const {action,value,ticket}=request;
       const policy=action==='policy';
-      const valid=['status','refresh','check','download','install','ignore','later','rollback','cancelInstall'].includes(action)
+      const valid=['status','refresh','check','download','install','ignore','later','rollback','cancelInstall','retryLive'].includes(action)
         ? value===undefined || value===null
         : policy?['manual','check','download','install','resume'].includes(value)
         : action==='channel'?['stable','beta'].includes(value)
@@ -247,12 +274,12 @@ export class ReleaseController {
       // Use only versions returned by the local lifecycle service. Never allow
       // a renderer string to choose a target, even after a maintenance race.
       const latest=['download','ignore','later'].includes(action);
-      const cancelling=action==='cancelInstall';
+      const cancelling=action==='cancelInstall',retrying=action==='retryLive';
       // A concurrent check may have changed the revision. Never apply a
       // previously armed handoff on panel close while cancellation is uncertain.
-      if(cancelling&&valid){this.candidate=null;this.state.livePending=false;}
-      const intent=cancelling||['install','rollback'].includes(action);
-      const expected=policy?this.state:intent?this.state[cancelling?'pending':action==='install'?'downloaded':'previous']:undefined;
+      if(cancelling&&valid){this.retry=null;this.candidate=null;this.state.livePending=false;}
+      const intent=cancelling||retrying||['install','rollback'].includes(action);
+      const expected=policy?this.state:intent?this.state[cancelling||retrying?'pending':action==='install'?'downloaded':'previous']:undefined;
       const currentView=request.basis===this.sent && this.sent===this.revision;
       if (valid && action==='refresh') {
         const refresh=p.panelOpen && !p.overviewHidden && !widget.config?.blocked &&
@@ -260,7 +287,7 @@ export class ReleaseController {
         this.run(refresh?'refresh':'status',undefined,ticket);
       } else if (valid && (!(latest || intent || policy) || currentView) &&
           (!latest || (this.state.available && this.state.latest && !this.state.manualOnly && !this.state.pending)) &&
-          (!intent || expected && (cancelling?this.state.cancellable===true:!this.state.pending)))
+          (!intent || expected && (retrying?p.panelOpen && !widget.config?.blocked && this.matches(this.state):cancelling?this.state.cancellable===true:!this.state.pending)))
         this.run(action,latest?this.state.latest:value,ticket,expected);
       else {
         this.ack=ticket;
@@ -371,7 +398,8 @@ function recentRequests(req,source,book,includeAgents) {
 }
 
 async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
-  const releases=new ReleaseController();
+  const releases=widget.releaseController??=new ReleaseController();
+  releases.resume(report.handoffIssue);
   let confirmed=false,confirmAfter=0,attempts=0;
   let job=null, lastOverview='', lastAnalysis;
   let children;
@@ -661,7 +689,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // an open panel, a settings write, a privacy request or an unconfirmed boot.
     if (confirmed && releases.ready(p) && !widget.config.blocked && await validateGrants()) {
       await clearReads();
-      return releases.candidate;
+      return releases.take();
     }
     const active=settings.enabled && p.active;
     const scan=Number.isSafeInteger(p.overview?.scan) && p.overview.scan>0?p.overview.scan:p.overview?.ticket;
@@ -1186,9 +1214,11 @@ async function runDesktop(method,silent,retry,resumed,received) {
           ()=>adapter.verifyReload(session,connection),
           async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
         if (!candidate || stopRequested()) return;
+        delete report.handoffIssue;
         if(candidate.native){
           const {applyNative}=await import('./native-transfer.mjs');
           transferred=await applyNative({adapter,widget,candidate,mine,session,stopped:stopRequested,
+            diagnose:issue=>{report.handoffIssue=issue;},
             verify:()=>adapter.verifyReload(session,connection)});
           if(transferred)return;
           report.deferred=true;

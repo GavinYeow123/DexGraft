@@ -43,7 +43,8 @@ async function oldReader(){
   const mine=await createLease(active(home));
   const adapter={runtime,version:oldVersion,native:oldNative,product:oldProduct,config:async()=>config};
   const session={owner:123,created:123456,port:Number(new URL(endpoint).port),version:'test'};
-  const run=()=>applyNative({adapter,widget,session,candidate:target,mine,key,
+  const issues=[];
+  const run=()=>applyNative({adapter,widget,session,candidate:target,mine,key,diagnose:s=>issues.push(s),
     stopped:()=>false,verify:async()=>assert.deepEqual(await widget.mainDocument(),document)});
   try{
     assert(await widget.mount());
@@ -55,7 +56,17 @@ async function oldReader(){
     assert.equal((await readState(home)).active,oldVersion);
     assert.equal((await widget.pulse()).generation,widget.generation);
     assert.equal((await readdir(join(home,'online'))).includes('switch.json'),false);
+    assert.equal(issues.pop(),'PEER_OWNER');
     session.created--;
+    // A panel reopened during staging must not cause a blind mount.
+    const evaluate=widget.evaluate.bind(widget);
+    let busy=true;
+    widget.evaluate=async expr=>busy && expr.includes('canApply')?false:evaluate(expr);
+    assert.equal(await run(),false);
+    assert.equal(issues.pop(),'PAGE_BUSY');
+    assert.equal((await readState(home)).active,oldVersion);
+    checkLease(active(home),mine);
+    busy=false;
     // Simulate a lost successor after it takes the lease, before commit.
     await writeFile(join(runtime,'fixture-crash'),'');
     assert.equal(await run(),false);
@@ -64,7 +75,12 @@ async function oldReader(){
     assert.equal((await widget.pulse()).generation,widget.generation);
     assert.equal(await text(join(runtime,'fixture-crash')),'owned');
     await rm(join(runtime,'fixture-crash'));
+    assert.equal(issues.pop(),'CLAIM');
+    let blocked=2;
+    widget.evaluate=async expr=>expr.includes('canApply') && blocked-->0?false:evaluate(expr);
     assert(await run());
+    assert(blocked<0);
+    assert.deepEqual(issues,[]);
     const peer=await inspectLease(active(home));
     assert.notEqual(peer.pid,process.pid);
     process.send({pid:peer.pid});

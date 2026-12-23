@@ -259,6 +259,16 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({...ready,kind:'full',pending:report.latest,installed:report.latest,cancellable:true}));
   assert(await page(root('.pt-release-cancelInstall')+'.checkVisibility()'));
   assert.match(await label(),/等待重启/);
+  assert(!await page(root('.pt-release-retryLive')+'.checkVisibility()'));
+  const deferred={...ready,kind:'full',pending:report.latest,installed:report.latest,cancellable:true,nativePending:true,liveIssue:'PAGE_BUSY'};
+  assert(await send(deferred));
+  assert.match(await label(),/PAGE_BUSY/);
+  await click('.pt-release-retryLive');
+  const attempt=await request();
+  assert.equal(attempt.action,'retryLive');
+  assert(await send({...deferred,liveIssue:'',livePending:true},attempt.ticket));
+  assert.equal(await request(),null);
+  assert.match(await label(),/等待应用/);
   assert(await send(report));
   assert.match(await label(),/24 小时后提醒/);
   await click('.pt-release-later');

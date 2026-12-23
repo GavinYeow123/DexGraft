@@ -64,6 +64,7 @@ function createReleaseUI(body,showDiagnostics) {
   const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
   const later=button(bar,'later',tr('24 小时后提醒'),()=>send('later'));
   const ignore=button(bar,'ignore',tr('忽略此版本'),()=>send('ignore'));
+  const reapply=button(bar,'retryLive',tr('重新应用'),()=>send('retryLive'));
   const unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall'));
   const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
   const confirmation=element(box,'div','pt-release-confirmation');
@@ -262,6 +263,11 @@ function createReleaseUI(body,showDiagnostics) {
     } else if (waiting && info.livePending) {
       label=tr('等待应用');
       explanation=tr`即将自动收起更新页并应用 ${waiting}。如有未保存的设置，请先处理。`;
+    } else if (waiting && info.liveIssue) {
+      label=tr('更新尚未应用');
+      explanation=(info.liveIssue==='PAGE_BUSY'?tr('请先保存设置并关闭其他面板。'):
+        info.liveIssue==='TIMEOUT'?tr('后台交接超时。'):tr('更新交接未完成。'))+
+        tr('可重新应用，或在下次增强启动时安装。')+' ('+info.liveIssue+')';
     } else if (waiting) {
       label=tr('等待重启');
       explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
@@ -332,6 +338,7 @@ function createReleaseUI(body,showDiagnostics) {
     download.hidden=!canDownload || info.downloaded===info.latest;
     install.hidden=!info.downloaded || !!info.pending;
     install.textContent=canReload()?tr`安装 ${info.downloaded}`:info.downloaded?tr`下次启动安装 ${info.downloaded}`:tr('下次启动安装');
+    reapply.hidden=!info.liveIssue || !info.pending || !info.cancellable || !!info.livePending;
     unschedule.hidden=!info.pending||!info.cancellable;
     unschedule.textContent=unschedule.hidden?tr('取消本次安装'):tr`取消安装 ${info.pending}`;
     rollback.hidden=!info.previous || !!info.pending;

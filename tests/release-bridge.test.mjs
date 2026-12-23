@@ -346,3 +346,42 @@ test('only the bounded public projection enters the isolated renderer',async()=>
   assert(await widget.releaseReport(safe,3,0));
   for(const [key,value] of Object.entries(safe))assert.equal(rendered[0][key],value);
 });
+
+test('failed handoff keeps download revision and retries only the exact local pending version',async()=>{
+  for(const native of [true,false]){
+    const v='1.99.1',adapter='0.99.1';
+    let queued=false,changed=false;
+    const {updates,finish,calls}=make(({action,onProgress})=>{
+      if(action==='install'){
+        queued=true;
+        for(let i=1;i<=40;i++)onProgress({received:i,total:40});
+      }
+      return {autoCheck:false,kind:native?'full':'adapter',latest:v,downloaded:v,pending:queued?v:'',
+        nativeCandidate:native && action==='install',hotCandidate:!native && action==='install',
+        nativePending:native,cancellable:queued,adapterInstalled:changed?'0.99.2':adapter,
+        adapterLatest:changed?'0.99.2':adapter};
+    });
+    await finish();
+    await finish({ticket:1,action:'install'});
+    const basis=updates.sent;
+    assert(basis>40);
+    const original=updates.take();
+    assert(original);
+    updates.resume('PAGE_BUSY');
+    await updates.job;
+    await finish({ticket:2,action:'status'});
+    assert(updates.sent>basis);
+    assert.equal(updates.ack,2);
+    assert.equal(updates.state.liveIssue,'PAGE_BUSY');
+    assert(!updates.candidate);
+    await finish({ticket:3,action:'retryLive'},0,{panelOpen:true});
+    assert.deepEqual(updates.take(),original);
+    updates.resume('TIMEOUT');
+    await updates.job;
+    await finish();
+    changed=true;
+    await finish({ticket:4,action:'retryLive'},0,{panelOpen:true});
+    assert(!updates.candidate);
+    assert.equal(calls.filter(c=>c.action!=='status').length,1);
+  }
+});

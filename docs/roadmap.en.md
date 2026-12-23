@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.6.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.0) is the stable Windows x64 release** with Setup and portable editions. Users of v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can upgrade through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.6.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.1) is the stable Windows x64 release** with Setup and portable editions. Users of v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can upgrade through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>

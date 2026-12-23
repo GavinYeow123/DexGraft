@@ -2,10 +2,10 @@ import {lstat, readFile, writeFile, rename, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 
-export const VERSION = '0.21.0';
+export const VERSION = '0.21.1';
 // The public bundle version is independent of the adapter's directory,
 // update manifest and CLI handshake. Do not use it for those protocols.
-export const PRODUCT_VERSION = '1.6.0';
+export const PRODUCT_VERSION = '1.6.1';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
 export const NATIVE_BASE = '0.15.0.23';

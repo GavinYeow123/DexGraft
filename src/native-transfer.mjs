@@ -45,7 +45,9 @@ function launch(exe,entry,home){
     child.once('exit',done);
     child.on('error',()=>{if(!child.pid)done();});
   });
-  const deadline=performance.now()+10000;
+  // Windows owner probes can consume most of the old shared 10s budget.
+  // Keep pulsing until ready. Mount and lease transfer stay tightly bounded.
+  let deadline=performance.now()+25000;
   async function exchange(message,expected){
     ensure(!exited&&child.connected&&performance.now()<deadline);
     let timer,listener;
@@ -56,7 +58,11 @@ function launch(exe,entry,home){
         timer=setTimeout(resolve,deadline-performance.now());
         child.send(message,error=>{if(error)resolve();});
       });
-      ensure(await Promise.race([got,exit])===expected&&!exited);
+      const reply=await Promise.race([got,exit]);
+      if(reply==='TIMEOUT'||reply==='PEER_OWNER'||reply==='PEER_PAGE'||reply==='PEER_STATE')fail(reply);
+      if(!reply && performance.now()>=deadline-5)fail('TIMEOUT');
+      ensure(reply===expected&&!exited);
+      if(expected==='ready')deadline=performance.now()+10000;
     }finally{clearTimeout(timer);child.off('message',listener);}
   }
   return {child,exchange,alive:()=>!exited&&child.connected,
@@ -69,20 +75,23 @@ function launch(exe,entry,home){
     }};
 }
 
-export async function applyNative({adapter,widget,candidate,mine,session,verify,stopped,key=RELEASE.publicKey}){
+export async function applyNative({adapter,widget,candidate,mine,session,verify,stopped,diagnose=()=>{},key=RELEASE.publicKey}){
   const runtime=adapter.runtime,home=dirname(runtime),active=join(runtime,'active.lock');
+  let phase='PREFLIGHT';
   let peer,exe,prepared,mountAttempt=false,released=false,beat,lease,owner;
   const nonce=randomUUID();
   const live={committed:false,async prepare(stage,m,files){
     ensure(m.handoff===1&&m.native!==adapter.native&&m.version===candidate.product&&
       m.version.split('.')[0]===adapter.product.split('.')[0]&&m.adapter===candidate.version);
     prepared=files.get('runtime/node.exe');
+    phase='WORKER';
     exe=await workerImage(home,stage,prepared);
   },async transfer(next,m){
     await guard();
     ensure(next.testing==='started'&&next.active===m.adapter&&await fileDigest(exe)===prepared);
     ensure(await fileDigest(join(home,'runtime','node.exe'))===prepared);
     const entry=join(await verified(home,next,next.active),'src','runner.mjs');
+    phase='PEER_START';
     peer=launch(exe,entry,home);
     const doc=widget.document;
     await peer.exchange({nonce,session,endpoint:widget.cdp.endpoint,context:widget.context,
@@ -90,10 +99,13 @@ export async function applyNative({adapter,widget,candidate,mine,session,verify,
       native:m.native,adapter:m.adapter},'ready');
     await guard();
     clearInterval(beat);
+    phase='PAGE_BUSY';
     ensure(await widget.evaluate('globalThis.__codexPowertoolsStage1?.canApply?.('+widget.generation+')'));
+    phase='MOUNT';
     mountAttempt=true;
     await peer.exchange('mount','mounted');
     await guard();
+    phase='CLAIM';
     await releaseLease(mine);
     released=true;
     await peer.exchange('claim','owned');
@@ -143,15 +155,35 @@ export async function applyNative({adapter,widget,candidate,mine,session,verify,
           polling=true;
           try{await widget.pulse();}catch{}finally{polling=false;}
         },2500);
+        phase='PACKAGE';
         const check=async()=>{
           await guard();
           ensure(JSON.stringify(await readState(home))===JSON.stringify(s));
           if(exe){
-            await verify();
-            const doc=await widget.mainDocument();
-            ensure(doc.id===widget.document.id&&doc.loader===widget.document.loader);
-            ensure(await widget.evaluate(marker+'==='+JSON.stringify(nonce)+' && globalThis.__codexPowertoolsStage1?.canApply?.('+widget.generation+')'));
+            const proof=marker+'==='+JSON.stringify(nonce);
+            const ready=proof+' && globalThis.__codexPowertoolsStage1?.canApply?.('+widget.generation+')';
+            // The user may reopen settings while the package is being staged.
+            // Wait only before any file moves. Never dismiss a draft or omit
+            // an identity check after the wait.
+            for(let pass=0;pass<2;pass++){
+              phase='OWNER';
+              await verify();
+              phase='DOCUMENT';
+              const doc=await widget.mainDocument();
+              ensure(doc.id===widget.document.id&&doc.loader===widget.document.loader);
+              if(await widget.evaluate(ready))break;
+              ensure(await widget.evaluate(proof));
+              phase='PAGE_BUSY';
+              ensure(!pass);
+              const until=performance.now()+5000;
+              do{
+                await delay(250);
+                await guard();
+                ensure(performance.now()<until);
+              }while(!await widget.evaluate(ready));
+            }
             await guard();
+            phase='SWITCH';
           }
         };
         await applyFull(home,s,check,key,undefined,lease,live);
@@ -160,8 +192,10 @@ export async function applyNative({adapter,widget,candidate,mine,session,verify,
         await releaseLease(lease);
       }
     });
-  }catch{
+  }catch(e){
     if(!live.committed){
+      diagnose(['TIMEOUT','PEER_OWNER','PEER_STATE','PEER_PAGE','TARGET_CHANGED','OWNER_MISMATCH',
+        'AMBIGUOUS_PAGE','BIND_MISMATCH','NO_LISTENER','FRAME_CHANGED'].includes(e.message)?e.message:phase);
       if(released||existsSync(join(home,journal)))fail('UPDATE_RECOVERY');
       if(mountAttempt&&!stopped()&&widget.cdp.open&&
           (await widget.pulse().catch(()=>null))?.generation!==widget.generation){
@@ -185,7 +219,7 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
   ensure(HANDOFF_PROTOCOL===1&&process.send&&process.connected);
   const runtime=adapter.runtime,home=dirname(runtime),active=join(runtime,'active.lock');
   const parent=process.ppid;
-  let mine,connection;
+  let mine,connection,phase='PEER_STATE';
   const message=()=>new Promise(resolve=>{
     const finish=value=>{
       clearTimeout(timer);
@@ -211,8 +245,10 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     ensure(state.active===VERSION&&state.testing==='started'&&
       (await json(join(home,journal))).to===PRODUCT_VERSION&&
       (await verified(home,state,VERSION))===dirname(dirname(process.argv[1])));
+    phase='PEER_OWNER';
     await checkOwner(session);
     ensure(new URL(endpoint).port===String(session.port));
+    phase='PEER_PAGE';
     connection=await connect(endpoint);
     await verifyReload(session,connection);
     const config=await adapter.config({privacy:await readPrivacy(runtime),build:session.version});
@@ -225,6 +261,7 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     const proof=marker+'==='+JSON.stringify(nonce);
     ensure(await widget.evaluate(proof));
     const assets=await readAssets();
+    phase=null;
     process.send('ready');
     ensure(await message()==='mount');
     await transaction();
@@ -250,6 +287,7 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     widget.liveTrial=true;
     return {widget,connection,session,mine};
   }catch(e){
+    if(phase && process.connected)process.send(phase,()=>{});
     connection?.close();
     if(mine)await releaseLease(mine).catch(()=>{});
     if(process.connected)process.disconnect();

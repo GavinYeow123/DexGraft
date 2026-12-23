@@ -15,7 +15,20 @@ test('all original archive and verifier pins match the trusted release matrix',a
   const native=history.filter(row=>!row.onlineOnly);
   // New online-only pins are reviewed independently of the native matrix.
   const onlineOnly=history.filter(row=>row.onlineOnly);
-  assert.deepEqual(onlineOnly,[]);
+  assert.deepEqual(onlineOnly,[
+    {
+      "id": "online160",
+      "parameter": "Online160Zip",
+      "version": "v1.6.0",
+      "adapter": "0.21.0",
+      "native": "0.15.0.23",
+      "archiveSha256": "a1a3ec2fbd698c8a140af31cf114d69c2f9fc7ab711d433e20ef5f0170c829cf",
+      "verifierSha256": "0aed9499e4e5971ae1a7172efa4cd756c89ff0e89cb322a6647bcbc1ded1c1c1",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "cefbc9eed999e5317b8e637a43202f8ab45477a3a9e8ff0bf947bb782385dc4b"
+    }
+  ]);
   assert.deepEqual(native.slice(19),[
     {
       "id": "stable153",

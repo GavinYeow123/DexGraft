@@ -698,6 +698,7 @@ export class IsolatedWidget {
       channel:data?.channel==='beta'?'beta':'stable',
       distribution:safe(data?.distribution,/^(?:setup|portable)$/),
       last:safe(data?.last,/^(?:BOOT_REVERTED|UPDATE_CORRUPT|UNCONFIRMED_BOOT|BOOT_FAILED|INSTALL_CANCELLED)$/),
+      liveIssue:safe(data?.liveIssue,/^[A-Z_]+$/),
       kind:safe(data?.kind,/^(?:adapter|full)$/),
       publishedAt:safe(data?.publishedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       checkedAt:safe(data?.checkedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
