@@ -27,3 +27,14 @@ DexGraft v1.6.0 redesigns Overview, Current session, Settings, Setup and Mainten
 **Upgrading**　This version changes native components. On v1.5.5 and other supported releases, check for updates in Settings → About & updates and follow the prompts. Compatible clients can reuse their installed runtime. If a restart is required, save your work, fully quit Codex and its tray process, then use the enhanced launcher. For manual installation, use Setup or extract the portable ZIP into a fresh folder. Keep the old folder and review rollback instructions first.
 
 Windows executables lack Authenticode signatures. The updater verifies release signatures and file checksums independently.
+
+DexGraft 1.6.0 · Adapter 0.21.0 · Native 0.15.0.23
+
+## 下载 · Downloads
+
+- [安装版 · Setup](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.0/DexGraft-1.6.0-Setup-x64.exe)
+- [便携版 · Portable](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.0/DexGraft-1.6.0-Portable-x64.zip)
+- [源码 · Source](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.0/DexGraft-1.6.0-Source.zip)
+- [SHA-256](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.0/SHA256SUMS.txt)
+- [安装与回退 · Guide](https://github.com/GavinYeow123/DexGraft/blob/v1.6.0/native/START-HERE.txt)
+- [隐私 · Privacy](https://github.com/GavinYeow123/DexGraft/blob/v1.6.0/PRIVACY.md)
