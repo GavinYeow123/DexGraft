@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.6.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.1) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线升级至 v1.6.0。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.6.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.2) 是 Windows x64 正式版**，提供安装版和便携版。v1.6.1、v1.6.0、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.1、v1.4.0、v1.3.1、v1.3.0、v1.2.0、v1.1.0、v1.0.0、公开版 beta.3 和 beta.5 均可在线升级至 v1.6.2。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>

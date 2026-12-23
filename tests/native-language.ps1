@@ -111,7 +111,7 @@ partial class Center {
      Require(removal.Contains("Codex")&&removal.Contains(App.T("删除缓存和隐私选择","delete caches and privacy choices"))&&
        removal.Contains(App.T("清除全部插件设置","remove all add-on settings"))&&
        removal.Contains(App.T("不作更改","without changes")),"uninstall choices");
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.23")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.24")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.2.0")&&App.Explain("INTEGRITY").Contains("v1.2.0"),"supported v1.2.0 predecessor");
@@ -417,18 +417,20 @@ partial class Center {
      if(transition=="stable140")Require(headline.Text.Contains("v1.4.0"),"upgrade from v1.4.0");
      if(transition=="stable141")Require(headline.Text.Contains("v1.4.1"),"upgrade from v1.4.1");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.1")&&c.Text.Contains("ZIP")),"v1.4.1 downgrade target");
-     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("ZIP")&&c.Text.Contains("v1.5.3")&&c.Text.Contains("v1.5.4")&&c.Text.Contains("v1.5.5")&&c.Text.Contains("v1.5.2")&&c.Text.Contains("v1.5.1")&&c.Text.IndexOf('\n')>0&&c.Text.IndexOf('\n')<c.Text.LastIndexOf("v1.0.0",StringComparison.Ordinal)),"wrap downgrade versions before v1.0.0");
+     if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("ZIP")&&c.Text.Contains("v1.5.3")&&c.Text.Contains("v1.5.4")&&c.Text.Contains("v1.6.1")&&c.Text.Contains("v1.6.0")&&c.Text.Contains("v1.5.5")&&c.Text.Contains("v1.5.2")&&c.Text.Contains("v1.5.1")&&c.Text.IndexOf('\n')>0&&c.Text.IndexOf('\n')<c.Text.LastIndexOf("v1.0.0",StringComparison.Ordinal)),"wrap downgrade versions before v1.0.0");
      if(transition=="stable153")Require(headline.Text.Contains("v1.5.3"),"upgrade from v1.5.3");
      if(transition=="stable154")Require(headline.Text.Contains("v1.5.4"),"upgrade from v1.5.4");
      if(transition=="stable155")Require(headline.Text.Contains("v1.5.5"),"upgrade from v1.5.5");
+     if(transition=="stable160")Require(headline.Text.Contains("v1.6.0"),"upgrade from v1.6.0");
+     if(transition=="stable161")Require(headline.Text.Contains("v1.6.1"),"upgrade from v1.6.1");
      if(transition=="stable152")Require(headline.Text.Contains("v1.5.2"),"upgrade from v1.5.2");
      if(transition=="stable151")Require(headline.Text.Contains("v1.5.1"),"upgrade from v1.5.1");
      if(transition=="stable150")Require(headline.Text.Contains("v1.5.0"),"upgrade from v1.5.0");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.5.0")&&c.Text.Contains("ZIP")),"v1.5.0 downgrade target");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.21.1"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.6.0"},{"adapter","0.21.1"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.6.0"&&!info.Text.Contains("0.21.1")&&copy.AccessibleDescription.Contains("0.21.1"),"product versions distinct from adapter diagnostics");
+       ShowState(new Data{{"active","0.21.2"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.6.0"},{"adapter","0.21.2"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.6.0"&&!info.Text.Contains("0.21.2")&&copy.AccessibleDescription.Contains("0.21.2"),"product versions distinct from adapter diagnostics");
        Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
        ValidateView();
        ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
@@ -491,7 +493,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){

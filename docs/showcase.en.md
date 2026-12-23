@@ -1,6 +1,6 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.6.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.1)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.6.2](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.2)
 
 **DexGraft v1.6.0**　Each language and theme includes 31 stills and a 12-second loop. The synthetic examples use DexGraft 1.6.0 and adapter 0.21.0 build metadata.
 

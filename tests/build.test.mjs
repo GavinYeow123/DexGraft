@@ -35,6 +35,10 @@ test('Setup and the migration controller share the same bounded optional UX slot
   assert(change.includes('Stable154Files="6996a6bcda03d0b38483c4121d7bb6d301eb80bb28dac7b623e3e163ade7cbd3"')&&change.includes('Stable154Exe="3c3ff6e0cf36d5084c4de895a260de60eb98b9e1ca5f571ce163520ed5dcfa3b"'));
   assert(change.includes('Stable155Archive="6e200a087e3bd04fb812853f893a4a3d79f3a0220edf002f53775dc7eeb35984"')&&lab.includes('6e200a087e3bd04fb812853f893a4a3d79f3a0220edf002f53775dc7eeb35984'));
   assert(change.includes('Stable155Files="033be4faf4aaf71437f8c9490486655575d44e548b054db3d22ee93504bb6ebc"')&&change.includes('Stable155Exe="a9fc26cffaee64a0956b7bda2a3435c1ca681d99586bde5c01e287e85907e2af"'));
+  assert(change.includes('Stable160Archive="a1a3ec2fbd698c8a140af31cf114d69c2f9fc7ab711d433e20ef5f0170c829cf"')&&lab.includes('a1a3ec2fbd698c8a140af31cf114d69c2f9fc7ab711d433e20ef5f0170c829cf'));
+  assert(change.includes('Stable160Files="9307a7e073590d33175ff4eac1d82492c90ce1df3958034080954926e2e422cc"')&&change.includes('Stable160Exe="d1f2d87f1dba22f4800781d0ba9b6a5caf1f44df0a4b3a081b4b9eee6c262e1d"'));
+  assert(change.includes('Stable161Archive="1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5"')&&lab.includes('1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5'));
+  assert(change.includes('Stable161Files="06a6c79917b9f2a6c6d7fbe6c68ecec2c513a7f5ab811765995b2daadcdf5d0c"')&&change.includes('Stable161Exe="697d4ccbfe5d9fa5fd575c383c79e4d8e89387a9cea6baaeea00eca06c5699ee"'));
   const stable152='f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d';
   assert(change.includes('Stable152Archive="'+stable152+'"')&&lab.includes(stable152));
   assert(change.includes('Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338"'));

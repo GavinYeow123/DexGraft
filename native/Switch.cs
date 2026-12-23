@@ -47,6 +47,12 @@ static partial class App {
  const string Stable155Archive="6e200a087e3bd04fb812853f893a4a3d79f3a0220edf002f53775dc7eeb35984";
  const string Stable155Files="033be4faf4aaf71437f8c9490486655575d44e548b054db3d22ee93504bb6ebc";
  const string Stable155Exe="a9fc26cffaee64a0956b7bda2a3435c1ca681d99586bde5c01e287e85907e2af";
+ const string Stable160Archive="a1a3ec2fbd698c8a140af31cf114d69c2f9fc7ab711d433e20ef5f0170c829cf";
+ const string Stable160Files="9307a7e073590d33175ff4eac1d82492c90ce1df3958034080954926e2e422cc";
+ const string Stable160Exe="d1f2d87f1dba22f4800781d0ba9b6a5caf1f44df0a4b3a081b4b9eee6c262e1d";
+ const string Stable161Archive="1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5";
+ const string Stable161Files="06a6c79917b9f2a6c6d7fbe6c68ecec2c513a7f5ab811765995b2daadcdf5d0c";
+ const string Stable161Exe="697d4ccbfe5d9fa5fd575c383c79e4d8e89387a9cea6baaeea00eca06c5699ee";
  const string Stable152Archive="f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d";
  const string Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338";
  const string Stable152Exe="e41cde6f97d14559830a2ca1d639cd329a07312250fca3a9514e44e540a9369f";
@@ -102,6 +108,8 @@ static partial class App {
    if(hash==Stable153Exe)return "stable153";
    if(hash==Stable154Exe)return "stable154";
    if(hash==Stable155Exe)return "stable155";
+   if(hash==Stable160Exe)return "stable160";
+   if(hash==Stable161Exe)return "stable161";
    if(hash==Stable152Exe)return "stable152";
    if(hash==Stable151Exe)return "stable151";
    if(hash==Stable150Exe)return "stable150";
@@ -310,15 +318,15 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5"&&mode!="stable100"&&mode!="stable110"&&mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5"&&mode!="stable100"&&mode!="stable110"&&mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155"&&mode!="stable160"&&mode!="stable161")throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive&&archive!=Stable100Archive&&archive!=Stable110Archive&&archive!=Stable120Archive&&archive!=Stable130Archive&&archive!=Stable131Archive&&archive!=Stable140Archive&&archive!=Stable141Archive&&archive!=Stable150Archive&&archive!=Stable151Archive&&archive!=Stable152Archive&&archive!=Stable153Archive&&archive!=Stable154Archive&&archive!=Stable155Archive)throw new Exception("INTEGRITY");
-         mode=archive==Stable153Archive?"stable153":archive==Stable154Archive?"stable154":archive==Stable155Archive?"stable155":archive==Stable152Archive?"stable152":archive==Stable151Archive?"stable151":archive==Stable150Archive?"stable150":archive==Stable141Archive?"stable141":archive==Stable140Archive?"stable140":archive==Stable131Archive?"stable131":archive==Stable130Archive?"stable130":archive==Stable120Archive?"stable120":archive==Stable110Archive?"stable110":archive==Stable100Archive?"stable100":archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive&&archive!=Stable100Archive&&archive!=Stable110Archive&&archive!=Stable120Archive&&archive!=Stable130Archive&&archive!=Stable131Archive&&archive!=Stable140Archive&&archive!=Stable141Archive&&archive!=Stable150Archive&&archive!=Stable151Archive&&archive!=Stable152Archive&&archive!=Stable153Archive&&archive!=Stable154Archive&&archive!=Stable155Archive&&archive!=Stable160Archive&&archive!=Stable161Archive)throw new Exception("INTEGRITY");
+         mode=archive==Stable153Archive?"stable153":archive==Stable154Archive?"stable154":archive==Stable155Archive?"stable155":archive==Stable160Archive?"stable160":archive==Stable161Archive?"stable161":archive==Stable152Archive?"stable152":archive==Stable151Archive?"stable151":archive==Stable150Archive?"stable150":archive==Stable141Archive?"stable141":archive==Stable140Archive?"stable140":archive==Stable131Archive?"stable131":archive==Stable130Archive?"stable130":archive==Stable120Archive?"stable120":archive==Stable110Archive?"stable110":archive==Stable100Archive?"stable100":archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();
@@ -326,7 +334,7 @@ static partial class App {
        string work=Target+"-new-"+tx.Id;
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
-       bool supportsThinking=mode=="stable110"||mode=="stable120"||mode=="stable130"||mode=="stable131"||mode=="stable140"||mode=="stable141"||mode=="stable150"||mode=="stable151"||mode=="stable152"||mode=="stable153"||mode=="stable154"||mode=="stable155";
+       bool supportsThinking=mode=="stable110"||mode=="stable120"||mode=="stable130"||mode=="stable131"||mode=="stable140"||mode=="stable141"||mode=="stable150"||mode=="stable151"||mode=="stable152"||mode=="stable153"||mode=="stable154"||mode=="stable155"||mode=="stable160"||mode=="stable161";
        if(HasUxOptions(Target)&&down&&!tx.SupportsUx)throw new Exception("UX_DOWNGRADE");
        if(down&&!supportsThinking&&HasThinkingOptions(Target))throw new Exception("THINKING_DOWNGRADE");
        CheckEnvironment(Target,tx.Down);
@@ -360,7 +368,7 @@ static partial class App {
            if(tx.Down){
              if(ux&&!tx.SupportsUx)throw new Exception("UX_DOWNGRADE");
              if(thinking&&!supportsThinking)throw new Exception("THINKING_DOWNGRADE");
-             if(mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155"&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
+             if(mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155"&&mode!="stable160"&&mode!="stable161"&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
              next.Preferences(false,thinking,ux);

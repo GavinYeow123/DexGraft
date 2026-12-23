@@ -346,7 +346,9 @@ class Center:Form {
    bool down=transition=="current";
    headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable153"?
      App.T("从 v1.5.3 升级","Upgrade from v1.5.3"):transition=="stable154"?
-     App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable155"?
+     App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable160"?
+     App.T("从 v1.6.0 升级","Upgrade from v1.6.0"):transition=="stable161"?
+     App.T("从 v1.6.1 升级","Upgrade from v1.6.1"):transition=="stable155"?
      App.T("从 v1.5.5 升级","Upgrade from v1.5.5"):transition=="stable152"?
      App.T("从 v1.5.2 升级","Upgrade from v1.5.2"):transition=="stable151"?
      App.T("从 v1.5.1 升级","Upgrade from v1.5.1"):transition=="stable150"?
@@ -378,8 +380,8 @@ class Center:Form {
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),302,38);
-   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4 或 v1.5.5。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Use ZIP for v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0,\nv1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5\nor R1. R1 has no privacy controls. Leaving safe mode in R1 may read logs\nacross accounts and fetch prices online."):
+   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0 或 v1.6.1。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+                "Use ZIP for v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1. Leaving safe mode in R1 can read logs across\naccounts and fetch online prices. R1 has no privacy controls."):
           App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
                 "Defaults include cross-session statistics, a 7-day cache and online price and currency updates.\nEnhanced mode opens a debug port that lets local apps read or control the page."),
      30,344,644,103,9.5f,false,ink);
