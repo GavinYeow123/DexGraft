@@ -1,3 +1,12 @@
+function currentPanelAction(button,binding=epoch,thread=id) {
+  if (!alive || !active() || options.blocked || !id || id!==thread || epoch!==binding || api.closing() ||
+      document.hidden || hostModal() || !host.isConnected || panel.hidden || !panel.contains(button) ||
+      button.matches(':disabled,[aria-disabled=true]') || !visible(button) ||
+      !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
+  const here=locate();
+  return here.kind==='composer' && here.editor===editorNode && here.id===id && here.hasContent;
+}
+
 function sessionBrief() {
   const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
   const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
@@ -357,6 +366,9 @@ function createPanelUI() {
   const copyBtn=element(heading,'button','pt-copy-btn',tr('复制摘要'));
   heading.insertBefore(copyBtn,configure);
   copyBtn.title=tr('复制脱敏 Markdown 会话摘要');
+  copyBtn.setAttribute('aria-label',tr('复制会话摘要'));
+  const briefResult=element(heading,'span','pt-brief-result');
+  briefResult.setAttribute('role','status');
   icon(copyBtn,'copy');
   icon(configure,'gear');
   const close=element(heading,'button','pt-close');
@@ -386,12 +398,24 @@ function createPanelUI() {
   foot.append(context.quiet);
   const history=element(foot,'button','pt-ctx-history',tr('会话明细 ›'));
   history.setAttribute('aria-description',tr('查看当前会话的全部统计，单独筛选或导出'));
-  history.onclick=e=>{if (e.isTrusted) center.open('stats');};
+  const speedFoot=element(content,'div','pt-speed-foot');
+  speedDetails.after(speedFoot);
+  const speedHistory=element(speedFoot,'button','pt-speed-details-link');
+  const speedGear=element(speedFoot,'button','pt-speed-settings',tr('设置'));
+  icon(speedGear,'gear');
+  const hasDetails=()=>!!center && active() && !!id && (prefs.localStats || prefs.modelCache);
+  history.onclick=speedHistory.onclick=e=>{
+    if(e.isTrusted && hasDetails() && currentPanelAction(e.currentTarget)) center.open('stats',false,e.currentTarget);
+  };
   const gear=element(foot,'button','pt-ctx-settings');
   gear.title=tr('DexGraft 设置');
   gear.setAttribute('aria-label',gear.title);
   icon(gear,'gear');
-  gear.onclick=e=>{if (e.isTrusted) center.open('settings');};
+  gear.onclick=speedGear.onclick=e=>{
+    if(e.isTrusted && alive && !document.hidden && !hostModal() && !api.closing() && !editing && !panel.hidden &&
+      !center?.opened() && visible(e.currentTarget) && e.currentTarget.checkVisibility({opacityProperty:true}))
+      center?.open('settings',false,e.currentTarget);
+  };
 
   settingsHeader.querySelector('strong').remove();
   brand(settingsHeader,tr('DexGraft 设置'));
@@ -560,17 +584,33 @@ function createPanelUI() {
   for (const type of ['beforeinput','input','keyup','keypress','paste','copy','cut'])
     field.addEventListener(type,e=>e.stopPropagation());
 
-  let copyTimer=0;
-  copyBtn.onclick=e=>{
-    if (!e.isTrusted || !alive || !active() || !value || document.hidden ||
-        !copyBtn.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
-    const done=()=>{
-      if (!alive) return;
-      clearTimeout(copyTimer); copyBtn.dataset.copied='true'; copyBtn.lastChild.textContent=tr('已复制');
-      copyTimer=setTimeout(()=>{ delete copyBtn.dataset.copied; copyBtn.lastChild.textContent=tr('复制摘要'); },1800);
-    };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(sessionBrief()).then(done,()=>{copyBtn.title=tr('无法访问剪贴板');});
-    else copyBtn.title=tr('无法访问剪贴板');
+  let copyTimer=0,copySerial=0;
+  function resetBrief() {
+    ++copySerial;
+    clearTimeout(copyTimer);
+    delete copyBtn.dataset.copied;
+    copyBtn.removeAttribute('aria-busy');
+    briefResult.textContent='';
+  }
+  copyBtn.onclick=async e=>{
+    const binding=epoch,thread=id,page=view;
+    const allowed=()=>value && view===page && !editing && currentPanelAction(copyBtn,binding,thread);
+    if (!e.isTrusted || copyBtn.hasAttribute('aria-busy') || !allowed()) return;
+    resetBrief();
+    const ticket=copySerial;
+    copyBtn.setAttribute('aria-busy','true');
+    let copied=false;
+    try {
+      await navigator.clipboard.writeText(sessionBrief());
+      copied=true;
+    } catch {}
+    if (ticket!==copySerial) return;
+    copyBtn.removeAttribute('aria-busy');
+    if (!allowed()) return;
+    if (copied) copyBtn.dataset.copied='true';
+    briefResult.textContent=copied?tr('已复制'):tr('无法访问剪贴板');
+    if (copied) copyTimer=setTimeout(resetBrief,1800);
+    scheduleLayout();
   };
 
   panel.addEventListener('keydown',e=>{
@@ -591,7 +631,7 @@ function createPanelUI() {
     for (const b of nav.children) {
       if (!compact) { delete b.dataset.menuHide; continue; }
       const show=b===speedTab ? view!=='speed' && speedButton.hidden :
-        b.classList.contains('stats-tab') && !quotaMenu && view!=='overview' && !prefs.localStats && prefs.modelCache;
+        b.classList.contains('stats-tab') && !quotaMenu && view!=='overview' && !center && !prefs.localStats && prefs.modelCache;
       b.dataset.menuHide=String(!show);
       if (!show || b.hidden) continue;
       if (!b.querySelector('svg')) icon(b,b===speedTab?'speed':'stats');
@@ -631,6 +671,7 @@ function createPanelUI() {
     queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
   }
   function resetDesign(keepDraft) {
+    resetBrief();
     playful?.stop();
     limits?.reset(keepDraft);
     requests?.reset();
@@ -654,7 +695,8 @@ function createPanelUI() {
   function render(overview,ctx,model,title) {
     if (panel.hidden) {
       context.clear();
-      ctxPop.hidden=popFoot.hidden=true;
+      resetBrief();
+      ctxPop.hidden=popFoot.hidden=speedFoot.hidden=true;
       meta.textContent='';
       meta.removeAttribute('title');
       return;
@@ -665,9 +707,20 @@ function createPanelUI() {
     if (compact) lastCompact=view;
     panel.dataset.compact=String(compact);
     panel.dataset.page=key;
-    if (previous!==key) { panel.scrollTop=0; previous=key; }
+    if (previous!==key) { resetBrief(); panel.scrollTop=0; previous=key; }
     if (!back.querySelector('svg')) icon(back,kind==='settings'?'close':'back');
-    copyBtn.hidden=editing || compact || !active() || !value;
+    const speedMenu=compact && view==='speed' && !center?.opened();
+    speedFoot.hidden=!speedMenu || !center;
+    const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
+    if (copyBtn.parentElement!==destination) {
+      resetBrief();
+      const before=destination===foot?gear:destination===speedFoot?speedGear:close;
+      destination.insertBefore(copyBtn,before);
+      destination.insertBefore(briefResult,before);
+    }
+    copyBtn.hidden=editing || view==='quota' || !active() || !value || !id || !!options.blocked ||
+      !(value.thread || value.context || value.speed?.current || value.speed?.latest);
+    if (copyBtn.hidden && briefResult.textContent) resetBrief();
     const compactTabs=[['overview',overviewTab],['speed',speedTab],['quota',quotaTab]].filter(([,b])=>!b.hidden);
     statsBack.hidden=view!=='stats' || !compactTabs.length;
     if (view==='stats' && compactTabs.length && !compactTabs.some(([k])=>k===lastCompact)) lastCompact=compactTabs[0][0];
@@ -676,11 +729,17 @@ function createPanelUI() {
     meta.title=meta.textContent;
     syncMenuButtons(compact);
     context.render(overview && !editing && !center?.opened(),ctx,model);
-    history.hidden=gear.hidden=!center || !(prefs.localStats || prefs.modelCache);
-    foot.hidden=history.hidden && context.quiet.hidden;
+    history.hidden=speedHistory.hidden=!hasDetails();
+    const detailText=prefs.localStats?tr('会话明细 ›'):tr('模型对比');
+    for (const link of [history,speedHistory]) {
+      if (link.textContent!==detailText) link.textContent=detailText;
+      link.setAttribute('aria-description',prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比'));
+    }
+    gear.hidden=!center;
+    foot.hidden=gear.hidden && history.hidden && context.quiet.hidden && copyBtn.hidden;
 
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();clearTimeout(copyTimer);playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

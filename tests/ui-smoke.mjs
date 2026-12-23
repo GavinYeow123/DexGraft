@@ -51,7 +51,82 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
     ok('composer mounts and renders the fixture context reading');
     if (!quick) {
       await checkPopover('.entry','overview','.context-summary','25%','.pt-ctx-foot');
-      await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-velocity');
+      const copy='.pt-ctx-foot .pt-copy-btn';
+      assert(await page(q(copy)+'?.checkVisibility()'));
+      assert.equal(await page(q(copy)+'.ariaLabel'),'复制会话摘要');
+      // Clipboard stays in the disposable isolated world, including error paths.
+      await widget.evaluate(`(()=>{
+        globalThis.copyLog=[];
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+          async writeText(text){copyLog.push(text); if(copyLog.length===2)throw Error('DENIED');}
+        }});
+      })()`);
+      try {
+        await page(q(copy)+'.click()');
+        assert.deepEqual(await widget.evaluate('copyLog'),[]);
+        await click(copy);
+        const writes=await widget.evaluate('copyLog');
+        assert.equal(writes.length,1);
+        assert.match(writes[0],/^> Codex 会话摘要.*fixture.*12,500.*25\.0 tok\/s/);
+        assert(!writes[0].includes(A) && !writes[0].includes(draft));
+        assert.equal(await page(q(copy)+'.dataset.copied'),'true');
+        await click(copy);
+        assert.equal(await page(q('.pt-brief-result')+'.innerText'),'无法访问剪贴板');
+        assert.equal(await page(editor+'.textContent'),draft);
+      } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.copyLog');}
+      await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-speed-foot');
+      const history='.pt-speed-details-link',gear='.pt-speed-settings';
+      assert(await page(q(history)+'.checkVisibility() && '+q(gear)+'.checkVisibility()'));
+      await page(q(history)+'.focus()');
+      assert(await widget.update(A,snapshot,start.settings,start.epoch));
+      assert(await page(panel+'.activeElement==='+q(history)));
+      await page(q(history)+'.click();'+q(gear)+'.click()');
+      assert(await page(q('.pt-velocity')+'.checkVisibility()'));
+      await click(history);
+      assert.equal(await page(q('.panel')+'.dataset.hub'),'stats');
+      await click('.hub-return');
+      assert(await page(q('.pt-velocity')+'.checkVisibility()'));
+      assert(await page(q(history)+'.matches(":focus")'));
+      await click(gear);
+      assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
+      await click('.hub-return');
+      assert(await page(q('.pt-velocity')+'.checkVisibility()'));
+      assert(await page(q(gear)+'.matches(":focus")'));
+      const delayed='.pt-speed-foot .pt-copy-btn';
+      // On Hub return the native popover restarts its entrance at zero opacity.
+      const entered=await conn.send('Runtime.evaluate',{expression:`(async()=>{
+        const pop=${q('.panel')};
+        await Promise.all(pop.getAnimations().filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished));
+        return ${q(delayed)}.checkVisibility({opacityProperty:true,visibilityProperty:true});
+      })()`,awaitPromise:true,returnByValue:true});
+      assert.equal(entered.result?.value,true);
+      const pin='document.querySelector("[data-above-composer-conversation-id]")';
+      const originalPin=await page(pin+'.dataset.aboveComposerConversationId');
+      assert(await widget.evaluate(`(()=>{
+        globalThis.lateSummary={count:0};
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>new Promise(resolve=>{
+          lateSummary.count++;lateSummary.resolve=resolve;
+        })}});
+        return true;
+      })()`));
+      try {
+        await click(delayed);await click(delayed);
+        assert.equal(await widget.evaluate('lateSummary.count'),1);
+        await page(pin+'.dataset.aboveComposerConversationId="22222222-2222-4222-8222-222222222222"');
+        assert.notEqual((await widget.pulse()).epoch,start.epoch);
+        await page(pin+'.dataset.aboveComposerConversationId='+JSON.stringify(originalPin));
+        const fresh=await widget.pulse();
+        assert.equal(fresh.id,A);
+        assert(await widget.update(A,snapshot,fresh.settings,fresh.epoch));
+        await click('#pt-speed');
+        await widget.evaluate('lateSummary.resolve()');
+        assert.equal(await page(q('.pt-brief-result')+'.textContent'),'');
+        assert(!await page(q(delayed)+'.matches("[aria-busy],[data-copied]")'));
+      } finally {
+        await page(pin+'.dataset.aboveComposerConversationId='+JSON.stringify(originalPin));
+        await widget.evaluate('delete navigator.clipboard,delete globalThis.lateSummary');
+      }
+      ok('compact summaries reject untrusted and late writes, handle denial, and speed exits restore the right focus');
       assert(await widget.remove());
       widget.config={...saved,settings:{...settings,context:false,usage:false,speed:false,compaction:false,
         localStats:false,modelCache:false}};

@@ -1,4 +1,4 @@
-/* Widths in the top bar are exact. The thin row bars compare occupied shares. */
+/* The bar shows window occupancy. Ranked percentages use occupied tokens. */
 .pt-ctx-pop {
   --ctx-messages:var(--cat-1);--ctx-tools:var(--cat-2);--ctx-instructions:var(--cat-3);--ctx-input:var(--data-unknown);
   --ctx-reasoning:var(--cat-5);--ctx-other:var(--cat-6);--ctx-free:var(--seg-free);--ctx-output:var(--data-output);
@@ -38,8 +38,6 @@
 .pt-ctx-rlbl,.pt-cr-lbl {color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pt-ctx-rtok,.pt-cr-tok {color:var(--sub);white-space:nowrap}
 .pt-ctx-rpct,.pt-cr-pct {font-weight:550;text-align:right;min-width:3.6em;white-space:nowrap}
-.ctx-share {width:44px;flex:none;height:5px;border-radius:5px;overflow:hidden;background:var(--soft)}
-.ctx-share span {display:block;height:100%;border-radius:inherit}
 .pt-ctx-pop summary.pt-ctx-row {cursor:pointer;list-style:none}
 .pt-ctx-pop summary.pt-ctx-row::-webkit-details-marker {display:none}
 .ctx-group summary .pt-ctx-rlbl::after {content:'';display:inline-block;width:5px;height:5px;margin:0 0 2px 6px;border:solid var(--sub);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
@@ -135,15 +133,14 @@ details.ctx-child:is(:hover,:focus-within) {border-color:color-mix(in srgb,var(-
 .ctx-track {height:5px;border-radius:5px;background:var(--seg-free);flex:1;overflow:hidden}
 .ctx-track span {display:block;height:100%;border-radius:inherit;background:var(--accent)}
 @container (max-width:290px) {
-  .ctx-share {display:none}
   .pt-ctx-pop .pt-pop-head,.pt-ctx-pop .pt-cache-head {flex-wrap:wrap}
   .pt-ctx-pop .pt-ctx-row,.pt-ctx-pop .pt-cache-row {font-size:12px;gap:5px}
   .pt-ctx-pop .pt-ctx-hero {row-gap:0}
   .ctx-line {gap:4px}
 }
 @media (forced-colors:active) {
-  .pt-ctx-bar,.pt-step-cache-bar,.ctx-share {outline:1px solid CanvasText}
-  .pt-ctx-seg,.pt-ctx-mark,.pt-step-cache-bar > span,.ctx-share span {
+  .pt-ctx-bar,.pt-step-cache-bar {outline:1px solid CanvasText}
+  .pt-ctx-seg,.pt-ctx-mark,.pt-step-cache-bar > span {
     forced-color-adjust:none;background:CanvasText!important;transition:none
   }
   .pt-ctx-seg[data-seg=free],.pt-step-cache-bar > .pt-sc-new {background:Canvas!important}

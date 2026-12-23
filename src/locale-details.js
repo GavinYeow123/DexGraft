@@ -1,6 +1,14 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    "超限 {0} 个": "Over limit: {0}",
+    "未核实 {0} 个": "Unverified: {0}",
+    "无法唯一匹配子智能体": "No unique subagent match",
+    "无法唯一匹配列表入口": "No unique list control",
+    "子智能体标签页已打开": "Subagents tab already open",
+    "正在打开子智能体…": "Opening subagent…",
+    "正在打开列表…": "Opening list…",
+    "打开超时，请重试": "Opening timed out. Try again.",
     "压缩前后变化": "Change after compaction",
     "快照 · 待配对": "Snapshot · Awaiting match",
     "占用取最近上报，分类按消息、指令和工具的长度估算，占比以已用量为准。会话总计包含历次响应。缓存复用不会释放上下文。": "Usage comes from the latest report. Category shares use occupied tokens and estimated message, instruction and tool lengths. Session totals include all responses. Cache reuse does not free context space.",
@@ -191,8 +199,6 @@ function detailMessages() {
     "上下文即将满载": "Context nearly full",
     "空间偏紧": "Low on space",
     "查看全部": "View all",
-    "超出展示上限 {0} 个": "Over display limit: {0}",
-    "尚未核实 {0} 个": "Not yet verified: {0}",
     "复制 /compact": "Copy /compact",
     "只复制命令，不会发送或替换草稿。": "Copies the command without sending it or replacing your draft.",
     "建议发送 /compact 或新开会话继续": "Send /compact or start a new conversation",
@@ -369,6 +375,7 @@ function detailMessages() {
     "每日消耗计算方法": "How daily usage is measured",
     "按本地日期比较当天首末观测。": "Compares the first and last samples of each local day.",
     "仅有部分观测，缺测期间变化未知。": "Partial history. Changes in gaps are unknown.",
+    "收到数据后自动更新。": "Updates automatically when data arrives.",
     "额度来源": "Quota source",
     "CLI 默认账号": "Default CLI account",
     "近 {0} 消耗 {1}": "Used {1} in the last {0}",

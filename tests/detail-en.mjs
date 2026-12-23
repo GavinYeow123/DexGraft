@@ -181,6 +181,13 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400}},
       timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
     await check('narrow timing and reasoning',/Last turn breakdown[\s\S]*Reasoning 25\.0%/);
+    await click('.pt-speed-modes [value=history]');
+    await check('narrow same-model history',/Weighted · Full turn[\s\S]*Samples · 12/);
+    assert.doesNotMatch(await page(q('.speed-details')+'.innerText'),/Last turn (?:average|TTFT|breakdown|· Reasoning|tool calls)/);
+    assert.match(await page(q('#pt-speed')+'.dataset.hint'),/Weighted · Full turn/);
+    await paint(detail,{insights:{...detail.view().insights,history:{count:0,points:[]}}});
+    await check('limited speed history',/Limited history · Showing this turn’s estimate/);
+    await click('.pt-speed-modes [value=dynamic]');
 
     await resize(1100);
     await click('.entry');
@@ -188,6 +195,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const direct={childTicket:contextTicket,children:{rows:[{name:'Test agent',state:'completed',
       total:25000,tokens:12000,capacity:48000,input:20000,cached:10000,slot:1,responses:2,
       observedToolCalls:3,partial:false}]}};
+    await paint(model,{paired:false,context:null,compaction:null});
+    await check('waiting for context',/Waiting for a context report\s+Updates automatically when data arrives\./);
+    for (const action of ['.pt-copy-compact','.pt-copy-compact-quiet']) assert(!await page(q(action)+'.checkVisibility()'));
     await paint(model,direct);
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Latest total');
     await click('.ctx-switch [data-scope=turn]');
@@ -199,6 +209,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.doesNotMatch(await page(q('.pt-ctx-main')+'.innerText'),/Snapshot|Awaiting match/);
     await paint(model,{...direct,paired:true,context:data.context});
     await check('turn scope and compact action',/Turn total[\s\S]*Copy \/compact/);
+    assert.equal(await page(q('.pt-copy-compact-quiet')+'.ariaDescription'),'Copies the command without sending it or replacing your draft.');
     await paint(model,direct);
     await click('.ctx-switch [data-scope=thread]');
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session total');

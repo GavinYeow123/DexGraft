@@ -2,6 +2,7 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "请等待隐私操作完成": "Wait for the privacy action to finish",
     "版本与诊断": "Versions and diagnostics",
     "{0}说明": "{0} details",
     "请求记录": "Request history",

@@ -1086,6 +1086,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     } finally { await conn.send('Emulation.setEmulatedMedia',{features:[]}); }
     assert.equal(await page(q('.pt-ctx-seg[data-seg=messages]')+'.style.width'),'17.5%');
     assert.equal(await page(q('.pt-ctx-rows .pt-ctx-rpct')+'.textContent'),'41.7%');
+    assert.equal(await page(q('.ctx-share')),null,'show the capacity bar once, keep occupied shares as numbers');
+    const rankedRows=()=>page(`[...${root}.querySelectorAll('.pt-ctx-rows > .pt-ctx-row,.ctx-group > summary')].map(row=>
+      [row.dataset.seg,row.querySelector('.pt-ctx-rtok').title,row.querySelector('.pt-ctx-rpct').innerText])`);
+    assert.deepEqual(await rankedRows(),[
+      ['messages','17,500 Token','41.7%'],['tools','17,200 Token','41%'],['instructions','4,300 Token','10.2%'],
+      ['reasoning','2,000 Token','4.8%'],['other','1,000 Token','2.4%']
+    ]);
     assert.match(await page(q('.pt-ctx-seg[data-seg=tools]')+'.title'),/工具返回.*15,000[\s\S]*MCP.*200/);
     assert(!await visible('.pt-ctx-rows [data-seg=free]') && !await visible('.pt-ctx-action'));
     assert(!await visible('.ctx-agents') && await visible(agentTab+'[data-running]'));
@@ -1103,7 +1110,26 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
       assert(await page(q(selector)+'.matches(":hover")'),selector);
     };
+    const linked=async key=>{
+      assert(await visible('.pt-ctx-seg.ctx-lit[data-seg='+key+']'));
+      assert(await visible('.pt-ctx-row.ctx-lit[data-seg='+key+']'));
+      assert.equal(await page(q('.ctx-lit:not([data-seg='+key+'])')),null);
+    };
+    await hoverButton('summary[data-seg=tools] .pt-ctx-rpct');
+    await linked('tools');
+    await hoverButton('.pt-ctx-seg[data-seg=messages]');
+    await linked('messages');
     await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+    await page(q('summary[data-seg=instructions]')+'.focus()');
+    await key('Tab',9);
+    assert(await isFocused('.pt-ctx-row[data-seg=reasoning]'));
+    await linked('reasoning');
+    assert(await widget.update(id,{...enriched,composition:{...enriched.composition,reasoning:1200,other:1800}},settings,before.epoch));
+    assert.deepEqual((await rankedRows()).slice(-2),[['other','1,800 Token','4.3%'],['reasoning','1,200 Token','2.9%']]);
+    assert(await isFocused('.pt-ctx-row[data-seg=reasoning]'));
+    await linked('reasoning');
+    assert(await widget.update(id,enriched,settings,before.epoch));
+    ok('one context bar links to ranked numbers by pointer and keyboard, preserving focus after reordering');
     for(const selected of [partsTab,'.ctx-switch [aria-pressed=true]']) {
       const initial=await inspectButton(selected);
       await hoverButton(selected);
@@ -1213,6 +1239,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.match(await page(q(secondary)+'.ariaDescription'),/只复制命令，不会发送或替换草稿/);
       await page(q(secondary)+'.click()');
       assert.equal(await widget.evaluate('ptCopy.length'),0);
+      // The timeline disappears during a trusted click, before the next layout pass.
+      await page(`(()=>{
+        const button=${q(secondary)},turn=${note},display=turn.style.display;
+        button.addEventListener('click',()=>{turn.style.display='none'},{capture:true,once:true});
+        button.addEventListener('click',()=>{turn.style.display=display},{once:true});
+      })()`);
+      await click(secondary);
+      assert.equal(await widget.evaluate('ptCopy.length'),0,'stale composer must not write');
       await widget.evaluate(`(()=>{globalThis.restoreWrite=navigator.clipboard.writeText;
         navigator.clipboard.writeText=text=>new Promise(resolve=>{ptCopy.push(text);globalThis.finishCopy=resolve})})()`);
       await click(secondary);
@@ -1357,10 +1391,25 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const p=await widget.pulse();
     await click('.entry');
     assert(await page(q('.pt-empty')+'.checkVisibility()'));
-    assert.equal(await page(q('.pt-empty')+'.innerText'),'等待上下文上报');
+    assert.equal(await page(q('.pt-ctx-main .pt-empty strong')+'.innerText'),'等待上下文上报');
+    assert.equal(await page(q('.pt-ctx-main .pt-empty span')+'.innerText'),'收到数据后自动更新。');
+    assert(!await visible('.pt-copy-compact') && !await visible('.pt-copy-compact-quiet'));
     assert(await widget.update(id,sample,restricted,p.epoch));
+    assert(!await visible('.pt-ctx-main .pt-empty'));
     assert.deepEqual(await amounts(),['42%']);
     assert(!await visible('.pt-step-cache'));
+    const compact='.pt-copy-compact-quiet';
+    assert(await widget.evaluate(`(()=>{
+      globalThis.ptCommands=[];
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:text=>new Promise(resolve=>{
+        ptCommands.push(text);
+        if (ptCommands.length===1) globalThis.finishFirst=resolve;
+        else throw Error('DENIED');
+      })}});
+      return Object.hasOwn(navigator,'clipboard');
+    })()`));
+    await click(compact);
+    assert.deepEqual(await widget.evaluate('ptCommands'),['/compact']);
     await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(ids[1]));
     const switched=await widget.pulse();
     assert.equal(switched.id,ids[1]);
@@ -1369,11 +1418,31 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click('.entry');
     assert.deepEqual(await amounts(),[]);
     assert(!await page(q('.content')+'.innerText.includes("demo-only")'));
+    assert(await widget.update(ids[1],sample,restricted,switched.epoch));
+    await click(compact);
+    assert.deepEqual(await widget.evaluate('ptCommands'),['/compact','/compact']);
+    assert.equal(await page(q(compact)+'.innerText'),'无法访问剪贴板');
+    await widget.evaluate('finishFirst(),delete globalThis.finishFirst,delete globalThis.ptCommands,delete navigator.clipboard');
+    assert.equal(await page(q(compact)+'.innerText'),'无法访问剪贴板','the old success must not replace this thread’s error');
+    assert(!await visible(compact+'[data-copied]'));
     await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(id));
     await widget.pulse();
     ok('design disabled usage, waiting state and no stale card values or metadata after changing sessions');
     assert(await widget.remove());
     const off={...restricted,context:false,speed:false,compaction:false,modelCache:false,localStats:false,sidebar:false};
+    const usageOnly={...off,usage:true};
+    widget.config={...saved,settings:usageOnly};
+    await widget.mount();
+    const usageEpoch=(await widget.pulse()).epoch;
+    assert(await widget.update(id,{model:'pending'},usageOnly,usageEpoch));
+    await click('.entry');
+    assert.match(await page(q('.pt-ctx-main .pt-empty')+'.innerText'),/等待用量数据\s*收到数据后自动更新。/);
+    assert(!await visible('.pt-step-cache') && !await visible('.pt-copy-compact-quiet'));
+    assert(await widget.update(id,sample,usageOnly,usageEpoch));
+    assert(!await visible('.pt-ctx-main .pt-empty') && await visible('.pt-step-cache'));
+    assert(!await visible('.pt-ctx-viz') && !await visible('.pt-copy-compact-quiet'));
+    assert(await widget.remove());
+    ok('a metadata-only snapshot waits for usage, then shows real totals without enabling context');
     for (const [key,target] of [['quota','.limit'],['speed','.pt-velocity'],['compaction','.pt-compression'],
       ['modelCache','.model-cache-details'],['localStats','.pt-summary']]) {
       const only={...off,[key]:true};

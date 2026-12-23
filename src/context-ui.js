@@ -35,6 +35,7 @@ function createContextUI(pop,icon) {
   let attempt=0, resetTimer=0, copying=false, feedback;
   function resetCopy(){
     attempt++;
+    copying=false;
     clearTimeout(resetTimer);
     if (!feedback) return;
     delete feedback.dataset.copied;
@@ -48,16 +49,19 @@ function createContextUI(pop,icon) {
     icon(button,'check',true).classList.add('pt-command-check');
     element(button,'span',null,commandLabel).setAttribute('role','status');
     button.onclick=async e=>{
-      if(!e.isTrusted || copying || !alive || !id || !active() || kind!=='composer' || document.hidden ||
-         !value?.paired || !prefs.context || !value.context || !panel.matches(':popover-open') ||
-         !button.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
+      const binding=epoch, thread=id;
+      const allowed=()=>prefs.context && value?.paired && value.context && kind==='composer' && view==='overview' &&
+        !editing && !center?.opened() && panel.matches(':popover-open') && currentPanelAction(button,binding,thread);
+      if (!e.isTrusted || copying || !allowed()) return;
       resetCopy();
-      const ticket=attempt, binding=epoch;
+      const ticket=attempt;
       copying=true;
       let copied=false;
       try { await navigator.clipboard.writeText('/compact'); copied=true; }
-      catch {} finally { copying=false; }
-      if (!alive || ticket!==attempt || binding!==epoch || !button.checkVisibility()) return;
+      catch {}
+      if (ticket!==attempt) return;
+      copying=false;
+      if (!allowed()) return;
       feedback=button;
       if (copied) button.dataset.copied='true';
       button.lastChild.textContent=copied?tr('已复制'):tr('无法访问剪贴板');
@@ -239,9 +243,10 @@ function createContextUI(pop,icon) {
     remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest);
     remaining.title=cap>0?tokenCount(rest):'';
     hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
-    const alert=high && value.paired, secondary=!high && value.paired;
+    const alert=high && value.paired, secondary=!high && value.paired && !options.blocked;
     if (action.hidden===!!alert || quiet.hidden===!!secondary) resetCopy();
     action.hidden=!alert;
+    copy.hidden=!!options.blocked;
     quiet.hidden=!secondary;
     if (!action.hidden) {
       const top=parts[0];
@@ -277,12 +282,6 @@ function createContextUI(pop,icon) {
       element(row,'span','pt-ctx-rlbl',name);
       amount(element(row,'span','pt-ctx-rtok'),n);
       element(row,'span','pt-ctx-rpct',pct(n,used));
-      if (tone) {
-        const track=element(row,'span','ctx-share');
-        const fill=element(track,'span');
-        fill.style.background=tone;
-        fill.style.width=(used>0?n*100/used:0)+'%';
-      }
       return row;
     }
     for (const {key,name,n,items} of parts) {
@@ -303,7 +302,13 @@ function createContextUI(pop,icon) {
         more.open=opened.has(key);
         createRow(more,'summary',name,n,key,tone).title=tip;
         for (const [label,v] of items) createRow(more,'div',label,v,key).title=label+' · '+tokenCount(v);
-      } else createRow(rows,'div',name,n,key,tone).title=tip;
+      } else {
+        const row=createRow(rows,'div',name,n,key,tone);
+        row.title=tip;
+        row.tabIndex=0;
+        row.setAttribute('role','group');
+        row.setAttribute('aria-label',tip);
+      }
     }
     if (cap>0 && threshold>0 && threshold<100) {
       const mark=element(bar,'span','pt-ctx-mark');
@@ -312,7 +317,7 @@ function createContextUI(pop,icon) {
       bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' · '+mark.title);
     }
     if (focus) {
-      const targetRow=rows.querySelector('summary[data-seg="'+focus+'"]');
+      const targetRow=rows.querySelector('.pt-ctx-row[data-seg="'+focus+'"]');
       (targetRow || panel).focus({preventScroll:true});
     }
     highlight(segment(root.activeElement)||viz.querySelector('[data-seg]:hover')?.dataset.seg);
@@ -546,6 +551,7 @@ function createContextUI(pop,icon) {
     if (!show) {if (!pop.hidden) clear();return;}
     pop.hidden=false;
     const usage=prefs.usage && !!value;
+    const hasUsage=usage && !!(value.last || value.turn || value.thread);
     const only=!!compactUI && prefs.compaction && active() && !prefs.usage && !prefs.context;
     const checkpoint=value?.compaction?.events?.at(-1);
     const waiting=prefs.context && !ctx && checkpoint && !checkpoint.after;
@@ -561,21 +567,22 @@ function createContextUI(pop,icon) {
     tag.title=[model,time].filter(Boolean).join(' · ');
     tag.hidden=!tag.textContent;
     pending.hidden=!waiting;
-    blank.hidden=!!ctx || waiting || !prefs.context && (usage || only);
+    blank.hidden=!!ctx || waiting || !prefs.context && (hasUsage || only);
     if (!prefs.context && !prefs.usage && !only) {
       noData.textContent=tr('上下文与用量已关闭');
       why.textContent=tr('在功能设置中开启上下文或用量。');
     } else if (!blank.hidden) {
       noData.textContent=!prefs.enabled?tr('已关闭'):!id?(session.sessionState==='waiting'?tr('等待会话创建'):tr('会话未识别')):
         !prefs.context?tr('等待用量数据'):tr('等待上下文上报');
-      why.textContent=!prefs.enabled?tr('在「设置」的「功能」中重新启用统计。'):'';
+      why.textContent=!prefs.enabled?tr('在「设置」的「功能」中重新启用统计。'):
+        !id?tr('请先打开有内容的本地主对话'):tr('收到数据后自动更新。');
     }
     why.hidden=!why.textContent;
     hero.hidden=viz.hidden=!ctx;
     if (ctx) renderParts(ctx);
     else clearParts();
     if (badge.hidden) resetHelp();
-    renderCache(usage && freshUsage,!action.hidden);
+    renderCache(hasUsage && freshUsage,!action.hidden);
   }
   return {render,clear,scope,preview,openAgents,quiet,resetCopy};
 }

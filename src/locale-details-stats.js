@@ -1,6 +1,8 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "流式生成": "Streaming",
+    "输出含推理，可能多于可见文本。": "Output includes reasoning and may exceed the visible text.",
     "统计口径": "How usage is counted",
     "索引明细": "Index details",
     "本机 · 可能含多账号": "Device · May include multiple accounts",

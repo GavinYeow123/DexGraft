@@ -1,14 +1,14 @@
 // Only the native navigation group is a valid anchor. Never inspect thread titles,
 // duplicate React actions, or depend on the composer / the optional row tooltip.
-function createRailEntry(openCenter,shortcuts) {
+function createRailEntry(openCenter,shortcuts,currentEpoch) {
   const icons={
     home:'M4 20V10m8 10V4m8 16v-7',
+    requests:'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
     stats:'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5',
     quota:'M3 18a10 10 0 1 1 18 0M12 14l5-6',
     summary:'M9 7h11v14H9zM5 17H3V3h11v1m-2 8h5m-5 4h5',
     compact:'M4 4l6 6m-6 0h6V4m10 16-6-6m6 0h-6v6',
-    settings:'M10 2h4l1 3 2 1 3-1 2 4-2 2v2l2 2-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-2v-2L2 9l2-4 3 1 2-1z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-    updates:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5'
+    settings:'M10 2h4l1 3 2 1 3-1 2 4-2 2v2l2 2-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-2v-2L2 9l2-4 3 1 2-1z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'
   };
   const rail='nav[role="navigation"] [data-app-action-sidebar-scroll] [data-sidebar-nav-list]';
   const own='button[data-pt-rail-entry="powertools"]';
@@ -116,6 +116,7 @@ function createRailEntry(openCenter,shortcuts) {
     if (!shortcuts || !valid(event) || !button.showPopover || locateMore()?.group!==mountedGroup) return;
     const items=shortcuts();
     if (!items) return;
+    const binding=currentEpoch?.();
     event.preventDefault();
     event.stopPropagation();
     closeMenu();
@@ -182,12 +183,14 @@ function createRailEntry(openCenter,shortcuts) {
         el.title=details;
       } else if (page==='compact') el.setAttribute('aria-description',tr('只复制命令，不会发送或替换草稿。'));
       el.onclick=e=>{
-        if (!valid(e) || reason || menu?.host!==host || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
+        if (!valid(e) || reason || menu?.host!==host || !host.matches(':popover-open') || !list.contains(el) ||
+            el.matches(':disabled,[aria-disabled=true]') || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
             locateMore()?.group!==mountedGroup) return;
-        const item=shortcuts()?.find(([key])=>key===page);
-        if (menu?.host!==host) return;
         closeMenu(true);
-        if (item && !item[2]) openCenter(e,page);
+        // Restoring focus can synchronously switch sessions. Reconcile afterwards
+        // so a stale selection cannot silently fall back to a different scope.
+        const item=shortcuts()?.find(([key])=>key===page);
+        if (item && !item[2] && !menu && binding===currentEpoch?.() && valid(e)) openCenter(e,page);
       };
       list.append(el);
       return el;

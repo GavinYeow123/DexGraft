@@ -121,6 +121,14 @@
 .pt-dot.new { background:var(--data-uncached) }
 
 /* Summary copy and maintenance controls */
+.pt-speed-foot { display:flex;align-items:center;justify-content:space-between;gap:2px;flex-wrap:wrap;border-top:1px solid var(--line);padding:4px 7px 0 }
+.panel .pt-speed-foot button,.panel .pt-ctx-foot .pt-copy-btn { display:inline-flex;align-items:center;gap:3px;font-size:12px;min-height:28px;padding:4px 6px;border-radius:6px;color:var(--sub);overflow-wrap:anywhere }
+.panel .pt-speed-foot .pt-speed-details-link { color:var(--blue);flex:1;min-width:7em }
+.panel .pt-speed-foot button:hover:enabled { background:var(--hover);color:var(--text) }
+.panel :is(.pt-speed-foot,.pt-ctx-foot) .pt-copy-btn[data-copied=true] { color:var(--ok);background:var(--ok-bg) }
+.pt-brief-result { order:5;font-size:12px;overflow-wrap:anywhere;color:var(--error) }
+.pt-brief-result:empty { display:none }
+.pt-copy-btn[data-copied=true] + .pt-brief-result { color:var(--ok) }
 .pt-head .pt-copy-btn { display:flex;align-items:center;gap:5px;border-radius:999px;padding:5px 10px;font-size:12.5px;color:var(--sub);background:transparent;border:1px solid transparent }
 .pt-head .pt-copy-btn:hover { color:var(--text);background:var(--soft);border-color:var(--line) }
 .pt-head .pt-copy-btn[data-copied=true] { color:var(--ok);background:var(--ok-bg);border-color:color-mix(in srgb,var(--ok) 25%,transparent) }

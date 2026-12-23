@@ -26,6 +26,18 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.hub-dismiss');
   await page(selector+'.click()');
   assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false','synthetic rail click rejected');
+  await page(selector+'.focus()');
+  for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+    {type,key:'F10',code:'F10',windowsVirtualKeyCode:121,modifiers:8});
+  const menu='document.querySelector("[data-dg-rail-menu]").shadowRoot';
+  assert.equal(await page(menu+'.querySelector("[data-page=updates]")'),null);
+  await click('[data-page=requests]',menu);
+  assert.equal(await page(root('.panel')+'.dataset.hub'),'requests');
+  const shortcut=await widget.pulse();
+  assert.equal(shortcut.requests?.scope,'device');
+  assert(!shortcut.release && !shortcut.overview);
+  await click('.hub-dismiss');
+  assert(await page(selector+'.querySelector("[data-pt-release-dot]").checkVisibility()'));
   await clickRail();
   const direct=async()=>{
     assert(await page(root('.pt-releases')+'.checkVisibility()'));

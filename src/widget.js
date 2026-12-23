@@ -1386,7 +1386,7 @@ function drawSpeed() {
 	const shown=estimate||main?.rate;
 	const caption=shown?rate(shown)+' tok/s':'—';
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
-	const lines=historical?[title+' '+caption,h.model+' · '+fmt(h.count)+tr(' 个样本'),
+	const lines=historical?[title+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
 	const reason=visibleSpeed?.limited?(live?tr('回复较长，显示本轮均速估算。'):last?

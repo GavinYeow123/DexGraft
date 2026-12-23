@@ -346,6 +346,36 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await page(q('.pt-mean')+'.textContent'),'均 '+current.rate.toFixed(1));
   assert(!await page(q('.pt-cache-line')+'!==null'));
   ok('rounded trend axes align with the true peak and zero, and a single cache sample adds no second axis');
+  // A live report can renew the clock without changing any chart measurement.
+  const now=Date.now(),longClock={...timing,startMs:now-7200000,liveUntilMs:now+60000};
+  const points=Array.from({length:12},(_,i)=>({...current,at:new Date(now-(11-i)*600000).toISOString(),
+    output:(i+1)*12000,durationMs:(i+1)*600000,rate:20,responses:i+1}));
+  const heartbeat=ms=>push({...s,speed:{...s.speed,current:points.at(-1),points},
+    timing:{...longClock,liveUntilMs:longClock.liveUntilMs+ms}});
+  await heartbeat(0);
+  await click('.pt-speed-history > summary');
+  await page(`(()=>{
+    const mark=globalThis.speedBeat={clock:${q('.pt-clock')},chart:${q('.turn-chart')},
+      hero:${q('.pt-velocity')},fold:${q('.pt-speed-history')},panel:${q('.panel')}};
+    mark.chart.querySelector('button').focus({preventScroll:true});
+    mark.panel.scrollTop=16;
+    mark.scroll=mark.panel.scrollTop;
+  })()`);
+  const retained=()=>page(`[speedBeat.hero,speedBeat.clock,speedBeat.chart,speedBeat.fold].map(el=>el.isConnected)`);
+  const clockBefore=await page('speedBeat.clock.innerText');
+  assert.match(clockBefore,/2 小时/);
+  await heartbeat(0);
+  await delay(1100);
+  assert.notEqual(await page('speedBeat.clock.innerText'),clockBefore);
+  assert.deepEqual(await retained(),[true,true,true,true]);
+  await heartbeat(1000);
+  await heartbeat(2000);
+  assert(await page(q('.turn-chart button')+'.matches(":focus")'));
+  assert.match(await page(q('.pt-speed-note')+'.innerText'),/第 1 次响应/);
+  assert(await page(q('.pt-speed-history')+'.open && speedBeat.panel.scrollTop===speedBeat.scroll'));
+  ok('long turn clock and chart focus across renewed timing, retained nodes '+(await retained()).join('/'));
+  await page('delete globalThis.speedBeat');
+  await click('.pt-speed-history > summary');
   const last={...s,speed:{...s.speed,current:null,points:[]},childCount:2,
     pricing:{scope:'last',partial:false,fx:7,cost:{usd:1,count:1,priced:1},
       threadCost:{usd:2,count:17,priced:17},threadPartial:false}};
@@ -519,23 +549,62 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await mode(1,'history');
   assert.equal(await label(),s.insights.history.rate.toFixed(1)+' tok/s');
   assert.match(await content(),/同模型历史/);
+  const historicalOnly=async()=>{
+    assert.doesNotMatch(await content(),/上一轮|上轮(?:均速|推理|首 Token|耗时|工具调用)|本轮(?:已运行|推理|首 Token)|历史不足/);
+    assert.equal(await page(q('.pt-reasoning-share,.pt-time-parts,.pt-time-overlap,.turn-chart')+'===null'),true);
+    assert.doesNotMatch(await page(q('#pt-speed')+'.dataset.hint'),/上一轮|上轮|本轮/);
+  };
+  await historicalOnly();
+  const samples=s.insights.history.count+' 个样本';
+  assert((await content()).includes(samples));
+  assert.match(await content(),/整轮加权/);
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/整轮加权/);
+  assert.match(await page(q('#pt-speed')+'.ariaDescription'),/整轮加权/);
   await click('.pt-speed-history > summary');
   assert.match(await content(),/整轮加权/);
   assert(await page(q('.pt-sample-chart .missing')+'.checkVisibility()'));
   assert(await page(q('.pt-speed-history .pt-spark')+'===null'));
   assert.doesNotMatch(await content(),/private-/);
   checkRows(await geometry());
+  await push({...s,timing:closed});
+  await historicalOnly();
+  assert.match(await content(),/会话累计运行[\s\S]*累计工具用时[\s\S]*平均首 Token 延迟/);
+  assert.match(await content(),/单轮峰值[\s\S]*排除 1 个样本[\s\S]*主会话累计/);
+  await push({...s,timing:{...longClock,previousFirstTokenMs:1700}});
+  await historicalOnly();
+  assert.match(await content(),/会话累计运行[\s\S]*2 小时/);
+  await push({...s,timing:null});
+  await historicalOnly();
+  for(const [basis,text,method] of [['stream','流式生成加权',/同响应流式计时/],['whole','请求全程加权',/缺少可靠的流式计时/]]){
+    await push({...s,timing:closed,insights:{...s.insights,history:{...s.insights.history,basis,crossEffort:true}}});
+    await historicalOnly();
+    assert.equal(await page(q('.pt-sample-chart')+'===null'),true);
+    assert((await content()).includes(text) && (await content()).includes(samples));
+    assert.match(await content(),/跨档位/);
+    assert((await page(q('#pt-speed')+'.dataset.hint')).includes(text));
+    await click('.pt-speed-help');
+    assert.match(await content(),method);
+    assert.match(await content(),/输出含推理，可能多于可见文本/);
+    assert.doesNotMatch(await content(),/耗时含思考、工具和等待/);
+    await click('.pt-speed-help');
+  }
   ok('same-model history, gaps and accessible foldout independent of model analysis');
   await push({...s,insights:{...s.insights,history:{...s.insights.history,count:0,rate:null,points:[]}}});
   assert.equal(await label(),live);
   assert.match(await content(),/历史不足 · 显示本轮估算/);
+  assert.match(await content(),/本轮推理/);
   await push({...s,speed:{...s.speed,current:null},insights:{...s.insights,
     history:{...s.insights.history,count:0,rate:null,points:[]}},timingCheck:'available'});
   assert.match(await content(),/历史不足 · 显示上轮均速/);
+  assert.match(await content(),/上轮推理/);
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/历史不足 · 显示上轮均速/);
   if(!await page(q('.pt-speed-history')+'.open'))await click('.pt-speed-history > summary');
   assert.equal(await page(q('.pt-speed-history .pt-speed-switch')+'.innerText'),'用 CLI 核对耗时');
   assert.match(await page(q('.pt-speed-history .pt-speed-switch')+'.ariaDescription'),/本机 CLI 核对本会话历史耗时/);
+  await push({speed:{},timing:null});
+  assert.equal(await label(),'—');
+  assert.match(await content(),/同模型历史暂无合格样本/);
+  assert.doesNotMatch(await content(),/显示本轮估算|显示上轮均速/);
   await mode(2,'last');
   assert.match(await label(),/^\d+\.\d tok\/s$/);
   assert(!await page(q('.turn-chart')+'!==null'));

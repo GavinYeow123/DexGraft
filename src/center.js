@@ -62,7 +62,7 @@ function createCenter() {
   }
   let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
   let compareOrigin;
-  let modelMetric='total',opener,homeScroll=0,tariffScroll=0,drill,heatKey;
+  let modelMetric='total',opener,compactSource,homeScroll=0,tariffScroll=0,drill,heatKey;
   let comparing=false,distribution='models';
   const comparable=()=>options.comparePeriods && ['today','yesterday','24h','3','7','week','30','custom','month'].includes(period);
   // A single, bounded preview. The renderer never stores raw scans or identifiers.
@@ -108,24 +108,30 @@ function createCenter() {
   }
   const opened=()=>!!page;
   let hasRelease=false;
+  const requestsEnabled=()=>active() && prefs.localStats && prefs.usage && !options.blocked;
   function shortcuts(){
     // Re-read the current surface on activation. A menu may have been
     // opened on a main chat immediately before navigation or revocation.
     reconcile();
-    if(opened() || !alive || !rail.button() || document.hidden) return;
+    if(opened() || !alive || !rail.button() || document.hidden || api.closing() || hostModal()) return;
     const unavailable=!policy.reviewed?[tr('待确认'),tr('请先检查隐私设置')]:!active()?[tr('未开启'),tr('请先启用统计')]:null;
     const feature=[tr('未开启'),tr('请先在设置中开启此功能')];
     const editor=kind!=='composer'?[tr('仅会话页'),tr('请先打开 Codex 主界面')]:null;
     const chat=unavailable || editor || (!id || !composerHasContent) && [tr('仅会话页'),tr('请先打开有内容的本地主对话')];
+    const requestReason=options.blocked && [tr('待确认'),tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。')] ||
+      unavailable || design.privacy?.request() && [tr('待确认'),tr('请等待隐私操作完成')] ||
+      !requestsEnabled() && [tr('未开启'),tr('请在「功能」中开启「启用统计」「用量概览与明细」和「Token 与缓存」。')] ||
+      !policy.history && (editor || !id || !host.isConnected) &&
+        [tr('仅会话页'),tr('请打开本地对话，或在「隐私与数据」中允许跨会话读取。')];
     return [
       ['home',names.home,unavailable || !prefs.localStats && feature],
+      ...(design.requests?[['requests',names.requests,requestReason]]:[]),
       ['stats',prefs.localStats?tr('当前会话'):tr('模型对比'),unavailable || editor ||
         !id && [tr('仅会话页'),tr('请先打开本地对话')] || !(prefs.localStats || prefs.modelCache) && feature],
       ['quota',names.quota,unavailable || editor || !prefs.quota && feature],
       ['summary',tr('复制会话摘要'),chat || !value && [tr('待确认'),tr('等待当前会话数据')]],
       ['compact',tr('复制 /compact'),chat],
-      ['settings',names.settings],
-      ['updates',tr('关于与更新'),!policy.reviewed?unavailable:!modules.updates && feature]
+      ['settings',names.settings]
     ];
   }
   async function copyFromRail(event,key) {
@@ -141,8 +147,8 @@ function createCenter() {
   }
   const rail=createRailEntry((event,shortcut)=>{
     if(shortcut==='summary' || shortcut==='compact')return copyFromRail(event,shortcut);
-    if (shortcut && shortcut!=='updates') return open(shortcut,true);
-    if (!(hasRelease || shortcut==='updates') || !policy.reviewed || !modules.updates)
+    if (shortcut) return open(shortcut,true);
+    if (!hasRelease || !policy.reviewed || !modules.updates)
       return opened()?close():open('home',true);
     if (page==='settings' && category==='updates' && !search?.value) return close();
     // Only a trusted rail activation navigates here. An incoming update never disrupts an open page.
@@ -154,7 +160,7 @@ function createCenter() {
     syncControls();
     design.updates.opened();
     categories.querySelector('[data-module=updates]').focus({preventScroll:true});
-  },shortcuts);
+  },shortcuts,()=>epoch);
   const dock=element(panel,'header','hub-head');
   panel.prepend(dock);
   dock.hidden=true;
@@ -226,7 +232,7 @@ function createCenter() {
     homeScroll=tariffScroll=scan=0;
     heatKey=drill=restoreScroll=undefined;
     if(source!=='device') lastDevice=undefined;
-    page=origin='';opener=null;compareOrigin=null;dock.hidden=home.hidden=true;
+    page=origin='';opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
     report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
     wake?.(true);
     home.replaceChildren();panel.removeAttribute('data-hub');panel.removeAttribute('aria-modal');
@@ -240,8 +246,9 @@ function createCenter() {
     if (origin==='rail'||kind!=='composer') return close();
     view=previous;
     const restore=compareOrigin===epoch;
+    const source=compactSource?.epoch===epoch?compactSource.button:null;
     showPanel(true,false);
-    const link=restore && panel.querySelector(view==='speed'?'.pt-speed-switch':'.pt-cache-compare');
+    const link=restore?panel.querySelector(view==='speed'?'.pt-speed-switch':'.pt-cache-compare'):source;
     (link?.checkVisibility?.()?link:configure.checkVisibility()?configure:panel).focus({preventScroll:!restore});
   }
   function escape(e) {
@@ -269,8 +276,11 @@ function createCenter() {
     panel.scrollBy({top:top/(panel.currentCSSZoom||1)-8,
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
-  function open(next,viaRail=false) {
-    if(!page) {opener=target;previous=view;origin=viaRail?'rail':'popover';period=preferred();}
+  function open(next,viaRail=false,button=null) {
+    if(!page) {
+      compactSource=button?{button,epoch}:null;
+      opener=target;previous=view;origin=viaRail?'rail':'popover';period=preferred();
+    }
     if(!host.isConnected) {
       host.setAttribute('data-pt-detached','');document.body.append(host);
     }
@@ -368,7 +378,7 @@ function createCenter() {
       if (statsTab.lastChild?.nodeType===3) statsTab.lastChild.textContent=label;
     }
     if(!page) return;
-    const showRequests=active() && prefs.localStats && prefs.usage && !options.blocked;
+    const showRequests=requestsEnabled();
     if (design.requests) pages.get('requests').hidden=!showRequests;
     if (page==='requests' && !showRequests) return switchTo('settings');
     if (page==='stats' && (!active() || !prefs.localStats && !prefs.modelCache) ||

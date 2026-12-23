@@ -11,7 +11,7 @@ import { join, resolve, basename, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { once } from 'node:events';
-import { IsolatedWidget, listPages, socketURL, connect, delay } from '../src/bridge.mjs';
+import { IsolatedWidget, listPages, socketURL, connect, delay, readAssets } from '../src/bridge.mjs';
 import { usage, findRollout, Tail, uuid } from '../src/telemetry.mjs';
 import { checkLayout } from './layout.mjs';
 import { checkBinding } from './binding.mjs';
@@ -837,8 +837,36 @@ async function checkRailShortcuts(widget,selector,draft){
   await right(selector);
   assert(await page(host+'?.matches(":popover-open")'));
   assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
-    ['home','stats','quota','summary','compact','settings','updates']);
+    ['home','requests','stats','quota','summary','compact','settings']);
   assert.equal(await page(menu+'.querySelectorAll("button svg").length'),7);
+  const requests=menu+'.querySelector("[data-page=requests]")';
+  assert.equal(await page(requests+'.innerText'),'请求记录');
+  assert(await page(requests+'.querySelector("svg path").getTotalLength()>0'));
+  assert.equal(await page(requests+'.ariaDisabled'),'false');
+  await page(requests+'.click()');
+  assert(await page(host+'?.matches(":popover-open")'),'synthetic request shortcut ignored');
+  assert(!(await widget.pulse()).requests);
+  await clickControl('[data-page=requests]',menu);
+  assert.equal(await current(),'requests');
+  const thread=await widget.pulse();
+  assert.equal(thread.requests?.scope,'thread');
+  assert(!thread.release && !thread.overview && !thread.quotaRequest);
+  assert(await page(panel+'.querySelector(".hub-requests[aria-pressed=true]").checkVisibility()'));
+  await out();
+  assert(!await widget.requestReport(thread.generation,thread.epoch,thread.requests.ticket,{rows:[]}));
+  // A native focus handler can change the binding as the menu returns focus to the rail.
+  await viaKey();
+  await key('ArrowDown',40);
+  await page('window.ptRailObserved=false;window.ptRailObserver=new MutationObserver(()=>window.ptRailObserved=true);'+
+    'ptRailObserver.observe('+panel+'.querySelector(".panel"),{attributeFilter:["data-hub"]});'+
+    selector+'.addEventListener("focus",()=>'+pin+'.dataset.composerPlacement="home",{once:true})');
+  await key('Enter',13);
+  assert.equal((await widget.pulse()).id,null);
+  assert.equal(await page('ptRailObserver.disconnect();window.ptRailObserved'),false,'focus change must not open stale requests');
+  await page('delete window.ptRailObserved;delete window.ptRailObserver;delete '+pin+'.dataset.composerPlacement');
+  assert.equal((await widget.pulse()).id,before.id);
+  assert(await widget.update(before.id,{...data,secret:'PRIVATE'},before.settings,(await widget.pulse()).epoch));
+  await viaKey();
   assert.equal(await page(menu+'.querySelector("[data-page=summary]").innerText'),'复制会话摘要');
   assert.equal(await page(menu+'.querySelectorAll("[role=separator]").length'),2);
   assert(await widget.evaluate(`(()=>{
@@ -885,12 +913,17 @@ async function checkRailShortcuts(widget,selector,draft){
   await out();
   await viaKey();
   await key('ArrowDown',40);
+  assert(await page(menu+'.activeElement==='+requests));
+  await key('ArrowDown',40);
   await key('Enter',13);
   assert.equal(await current(),'stats');
   await out();
   await viaKey();
   await key('End',35);await key('Enter',13);
   assert.equal(await current(),'settings');
+  assert(await page(panel+'.querySelector("[data-module=common]").ariaPressed==="true"'));
+  assert.equal((await widget.pulse()).release,null,'opening Settings stays offline');
+  await clickControl('[data-module=updates]');
   assert.equal((await widget.pulse()).release?.action,'refresh');
   await out();
   await viaKey();
@@ -902,6 +935,8 @@ async function checkRailShortcuts(widget,selector,draft){
   assert.equal((await widget.pulse()).id,null);
   assert(!await page('!!'+host),'navigation retires open shortcuts');
   await viaKey();
+  await key('ArrowDown',40);
+  assert(await page(menu+'.activeElement==='+requests+' && '+requests+'.ariaDisabled==="false"'));
   for (const name of ['stats','quota','summary','compact']) {
     await key('ArrowDown',40);
     if(name==='quota')continue;
@@ -962,7 +997,17 @@ async function checkRailShortcuts(widget,selector,draft){
   await viaKey();await clickControl('[data-page=settings]',menu);
   assert.equal(await current(),'settings');
   assert(await page(panel+'.querySelector("[data-module=common]").ariaPressed==="true"'));
+  await clickControl('[data-module=privacy]');
+  await clickControl('.dg-p-clear');
+  const pending=(await widget.pulse()).privacy;
+  assert.equal(pending?.action,'clear');
   await out();
+  await viaKey();
+  assert.equal(await page(requests+'.ariaDisabled'),'true');
+  assert.match(await page(requests+'.ariaDescription'),/请等待隐私操作完成/);
+  await clickControl('[data-page=requests]',menu);
+  assert.deepEqual((await widget.pulse()).privacy,pending);
+  assert(!(await widget.pulse()).requests);
   await widget.remove();
   const prior=widget.config;
   widget.config={...prior,privacy:{...optedIn,language:'en',history:false,retention:'memory'},
@@ -976,6 +1021,14 @@ async function checkRailShortcuts(widget,selector,draft){
   assert.equal(await page(disabledQuota+'.querySelector("small").textContent'),'Off');
   assert.match(await page(disabledQuota+'.ariaDescription'),/Enable this feature/);
   assert.match(await page(menu+'.querySelector("[data-page=summary]").innerText'),/Copy session summary/);
+  await key('ArrowDown',40);
+  assert(await page(menu+'.activeElement==='+requests));
+  assert.equal(await page(requests+'.ariaDisabled'),'true');
+  assert.match(await page(requests+'.innerText'),/Request history\s*Session pages only/);
+  assert.match(await page(requests+'.ariaDescription'),/Open a local chat or allow cross-session access/);
+  await key('Enter',13);
+  assert(await page(host+'?.matches(":popover-open")'));
+  assert(!(await widget.pulse()).requests);
   assert(await page('(()=>{const r='+host+'.getBoundingClientRect();return r.top>=0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()'));
   await key('Escape',27);
   await page('delete '+pin+'.dataset.composerPlacement');
@@ -994,10 +1047,50 @@ async function checkRailShortcuts(widget,selector,draft){
   await conn.send('Runtime.evaluate',{expression:'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))',awaitPromise:true});
   assert(!await page('!!'+host),'a real viewport change still retires the menu');
   await viaKey();
+  await key('ArrowDown',40);
+  await key('Enter',13);
+  const local=await widget.pulse();
+  assert.equal(local.requests?.scope,'thread','history opt-out retains local requests');
+  assert.match(await page(panel+'.querySelector(".dg-requests").innerText'),/Current session only · Cross-session access is off/);
+  await out();
+  await viaKey();
   await widget.remove();
   await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
-  widget.config=prior;
   assert(!await page('!!'+host));
+  for(const [overrides,reason] of [
+    [{settings:{...prior.settings,usage:false}},/Token 与缓存/],
+    [{settings:{...prior.settings,localStats:false}},/用量概览与明细/],
+    [{settings:{...prior.settings,enabled:false}},/请先启用统计/],
+    [{privacy:{reviewed:false}},/请先检查隐私设置/],
+    [{blocked:true},/无法识别配置/],
+    [{blocked:true,settings:{...prior.settings,enabled:false}},/无法识别配置/]
+  ]){
+    widget.config={...prior,...overrides};
+    await widget.mount();
+    await viaKey();
+    assert.equal(await page(requests+'.ariaDisabled'),'true');
+    assert.match(await page(requests+'.ariaDescription'),reason);
+    await clickControl('[data-page=requests]',menu);
+    assert(await page(host+'?.matches(":popover-open")'));
+    assert(!(await widget.pulse()).requests);
+    await widget.remove();
+  }
+  widget.config=prior;
+  const assets=await readAssets();
+  const file=assets.file.replace('function createRequestHistory(','function legacyWithoutRequestHistory(');
+  assert.notEqual(file,assets.file);
+  await widget.mount({...assets,file});
+  await viaKey();
+  assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
+    ['home','stats','quota','summary','compact','settings']);
+  await key('End',35);await key('Enter',13);
+  assert.equal(await current(),'settings');
+  assert.equal(await page(panel+'.querySelector(".hub-requests")'),null);
+  assert(await page(panel+'.querySelector("[data-module=updates]").checkVisibility()'));
+  await out();
+  await widget.remove();
+  assert(!await page('!!'+host));
+  ok('rail request history respects thread scope, feature switches, privacy and legacy capabilities');
   ok('trusted rail shortcuts, Home hover and intentional ChatGPT standby restore the same draft');
 }
 
@@ -1016,6 +1109,28 @@ async function checkRailCenter(widget) {
     assert.equal(detached.composerMounted,false);
     assert(detached.mounted && !detached.id && !detached.kind && !detached.overview);
     assert.equal(await page(query),null);
+    const press=async(key,code,modifiers=0)=>{
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key,code:key,modifiers,windowsVirtualKeyCode:code,...(key==='Enter'&&type==='keyDown'?{text:'\r'}:{})});
+    };
+    await page(selector+'.focus()');
+    await press('F10',121,8);
+    const menu='document.querySelector("[data-dg-rail-menu]").shadowRoot';
+    const requestItem=menu+'.querySelector("[data-page=requests]")';
+    assert.equal(await page(requestItem+'?.ariaDisabled'),'false','sidebar alone can open authorized device requests');
+    assert(!(await widget.pulse()).requests);
+    await press('ArrowDown',40);
+    assert(await page(menu+'.activeElement==='+requestItem));
+    await press('Enter',13);
+    const device=await widget.pulse();
+    assert.equal(device.requests?.scope,'device');
+    assert(!device.id && !device.release && !device.overview && !device.quotaRequest);
+    assert.match(await page(panel+'.querySelector(".dg-requests").innerText'),/本机统计 · 可能含多个账号/);
+    await press('Escape',27);
+    assert.equal(await page(query),null);
+    assert(await page('document.activeElement==='+selector));
+    assert(!await widget.requestReport(device.generation,device.epoch,device.requests.ticket,{rows:[]}));
+    ok('sidebar-only keyboard opens authorized device requests without loading overview or accepting stale data');
     const clickRail=async()=>{
       const hit=await page('(()=>{const b='+selector+';if(b?.previousElementSibling.textContent!=="更多")return null;'+
         'const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;'+
@@ -1640,7 +1755,7 @@ function addAgentSummary(english=false) {
   const host=document.createElement('aside');
   host.id='sample-agents';
   host.setAttribute('data-thread-summary-card-host','true');
-  host.style.cssText='position:fixed;right:0;top:0;width:310px;background:Canvas;color:CanvasText';
+  host.style.cssText='position:fixed;right:0;top:0;width:310px;max-height:100vh;overflow:auto;background:Canvas;color:CanvasText';
   host.innerHTML='<div data-summary-panel-variant="summary"><section role="presentation">'+
     '<header><button type="button" aria-expanded="true"><span>'+(english?'Subagents':'子智能体')+'</span></button></header>'+
     '<div class="native"><button type="button" data-slot="thread-summary-panel-item-button" aria-label="'+(english?'Open subagents':'打开子代理')+'">'+
@@ -1648,6 +1763,7 @@ function addAgentSummary(english=false) {
     (english?'1 working':'1 个运行中')+'</button></div></section></div>';
   host.querySelector('button[aria-label]').onclick=()=>{
     host.dataset.visited='yes';
+    if (host.dataset.stalled) return;
     // Native tab opening temporarily pushes the summary out of view.
     host.style.transform='translateX(120%)';
     // The native list normally materializes asynchronously. Put the other
@@ -1735,7 +1851,39 @@ async function checkAgentSummary(widget) {
       assert(await send(p.liveTicket,workers));
       await checkGroup(running,true,12);
       const notice=()=>page(liveNode('.omissions span')+'.textContent');
-      assert.equal(await notice(),en?'Over display limit: 2':'超出展示上限 2 个');
+      const feedback=()=>page(liveNode('[role=status]')+'.textContent');
+      const unavailable=en?'No unique subagent match':'无法唯一匹配子智能体';
+      const noList=en?'No unique list control':'无法唯一匹配列表入口';
+      const control=fixtureHost+'.querySelector(".native button")';
+      const more=liveNode('.omissions button');
+      assert(await page(liveNode('.omissions')+'.previousElementSibling?.matches("[data-group=unknown]")'),'Omissions follow every group');
+      assert.equal(await notice(),en?'Over limit: 2':'超限 2 个');
+      assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true','No avatar to verify');
+      assert.equal(await page(liveNode(agent(running))+'.ariaDescription'),unavailable);
+      await click(agent(running));
+      assert.equal(await feedback(),unavailable);
+      assert(!await page(fixtureHost+'.hasAttribute("data-visited")'));
+      await page(control+'.after('+control+'.cloneNode(true))');
+      assert.equal(await page(more+'.ariaDisabled'),'true');
+      assert.equal(await page(more+'.ariaDescription'),noList);
+      await click('.omissions button');
+      assert.equal(await feedback(),noList);
+      assert(!await page(fixtureHost+'.hasAttribute("data-visited")'));
+      await page(control+'.nextElementSibling.remove()');
+      assert.notEqual(await page(more+'.ariaDisabled'),'true');
+      assert.equal(await feedback(),'');
+      await page(more+'.setAttribute("aria-disabled","true")');
+      await click('.omissions button');
+      assert(!await page(fixtureHost+'.hasAttribute("data-visited")'),'A disabled button cannot open a valid native target');
+      await page(more+'.removeAttribute("aria-disabled");'+fixtureHost+'.dataset.stalled="yes"');
+      await click('.omissions button');
+      assert.equal(await page(more+'.ariaBusy'),'true');
+      assert.equal(await feedback(),en?'Opening list…':'正在打开列表…');
+      await page('delete '+fixtureHost+'.dataset.stalled;delete '+fixtureHost+'.dataset.visited');
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      assert.equal(await feedback(),'');
+      assert.notEqual(await page(more+'.ariaBusy'),'true');
       await page(liveNode('.omissions button')+'.click()');
       assert(!await page(fixtureHost+'.hasAttribute("data-visited")'));
       await click('.omissions button');
@@ -1748,9 +1896,18 @@ async function checkAgentSummary(widget) {
       p.liveTicket=reattached.liveTicket;
       assert(await send(p.liveTicket,workers.slice(0,11),{liveCapped:2,liveMissing:1}));
       await checkGroup(running,true,11);
-      assert.equal(await notice(),en?'Over display limit: 2 · Not yet verified: 1':'超出展示上限 2 个 · 尚未核实 1 个');
+      assert.equal(await notice(),en?'Over limit: 2 · Unverified: 1':'超限 2 个 · 未核实 1 个');
+      assert(await send(p.liveTicket,[],{liveMissing:1}));
+      assert.equal(await notice(),en?'Unverified: 1':'未核实 1 个');
+      assert(await page(more+'.checkVisibility()'));
+      assert(await send(p.liveTicket,[rows[1],{...rows[1],slot:5}]));
+      assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true');
+      await click(agent(running));
+      assert.equal(await feedback(),unavailable);
+      assert(!await page(fixtureHost+'.hasAttribute("data-visited")'));
       assert(await send(p.liveTicket));
       assert.equal(await notice(),'');
+      assert.equal(await feedback(),'');
       const names=await liveText();
       assert.match(names,en?/Running command/:/执行命令/);
       assert.match(names,/Another task name/);
@@ -1822,6 +1979,20 @@ async function checkAgentSummary(widget) {
       const open=agent(running);
       await page(liveNode(open)+'.click()');
       assert.equal(await page(fixtureHost+'.hasAttribute("data-visited")'),false);
+      await page(fixtureHost+'.dataset.stalled="yes";'+liveNode(open)+'.focus()');
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+      assert.equal(await page(liveNode(open)+'.ariaBusy'),'true');
+      assert.equal(await feedback(),en?'Opening subagent…':'正在打开子智能体…');
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      assert.equal(await feedback(),'');
+      assert.notEqual(await page(liveNode(open)+'.ariaBusy'),'true');
+      await click(open);
+      for (let i=0;i<65 && await page(liveNode(open)+'.ariaBusy==="true"');i++) await delay(50);
+      assert.equal(await feedback(),en?'Opening timed out. Try again.':'打开超时，请重试');
+      assert.equal(await page(liveRoot+'.activeElement==='+liveNode(open)),true);
+      await page('delete '+fixtureHost+'.dataset.stalled;delete '+fixtureHost+'.dataset.visited');
       await page(fixtureHost+'.dataset.paged="yes"');
       await click(open);
       for (let i=0;i<50 && !await page(fixtureHost+'.dataset.opened');i++) await delay(50);
@@ -1829,12 +2000,14 @@ async function checkAgentSummary(widget) {
       assert.equal(await page(fixtureHost+'.dataset.paged'),'done');
       await page(fixtureHost+'.style.transform=""');
       assert.equal(await page(fixtureHost+'.dataset.opened'),'target');
+      assert.equal(await feedback(),'');
       await page(nativeList+'.remove();'+fixtureHost+'.dataset.collision="yes";delete '+fixtureHost+'.dataset.opened');
       await click(open);
       for (let i=0;i<50 && !await page('!!'+nativeList);i++) await delay(50);
       assert.equal(await page(nativeList+'.querySelectorAll("button").length'),2);
       await delay(150);
       assert.equal(await page(fixtureHost+'.hasAttribute("data-opened")'),false,'No guess for identical names and avatars');
+      assert.equal(await feedback(),unavailable);
       await page(nativeList+'.remove();'+fixtureHost+'.style.transform=""');
       await page(toggle+'.setAttribute("aria-expanded","false")');
       assert.equal((await widget.pulse()).liveTicket,0);
@@ -1854,6 +2027,7 @@ async function checkAgentSummary(widget) {
       assert.equal(await page('!!'+liveHost),false);
     }
     ok('capped and unverified live tasks stay separate in both languages, View all opens only the verified native list');
+    ok('agent navigation explains unavailable controls, handles keyboard cancellation and times out without guessing');
     ok('live groups keep counts, folds, native names, icons and calibrated times while tasks move');
     ok('native summary keeps controls, filters private data, routes only trusted unique matches and drops stale subscriptions');
   } finally {

@@ -12,7 +12,8 @@ function createAgentStatus(onLost) {
   const valid=n=>Number.isSafeInteger(n) && n>0;
   const pad=n=>String(n).padStart(2,'0');
   let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme;
-  let omissions,more,overflow=0,unverified=0;
+  let omissions,more,feedback,overflow=0,unverified=0;
+  const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口');
   const groups=new Map();
   // Dark/light assets in Codex 26.1212. Resolve only already bundled files;
   // require an actual native avatar to confirm the table and color mode.
@@ -103,14 +104,14 @@ function createAgentStatus(onLost) {
     return found;
   }
 
-  function cancel() {
-    flight?.abort();
+  function cancel(message='') {
+    flight?.stop.abort();
     flight=null;
+    if (feedback) feedback.textContent=message;
   }
-  function nativePanel() {
-    const panels=[...document.querySelectorAll('[role=tabpanel][data-app-shell-tab-panel-controller=right][data-tab-id]')]
+  function nativePanels() {
+    return [...document.querySelectorAll('[role=tabpanel][data-app-shell-tab-panel-controller=right][data-tab-id]')]
       .filter(p=>p.dataset.tabId==='subagents:'+id && shown(p));
-    return panels.length===1?panels[0]:null;
   }
   function clickable(b) {
     return b?.matches('button[type=button]:enabled:not([aria-disabled=true])') && shown(b);
@@ -150,49 +151,89 @@ function createAgentStatus(onLost) {
       b.querySelector('[data-slot=thread-summary-panel-item-avatar-group]'));
     return {candidates,native};
   }
-  function open(row,button) {
-    cancel();
-    if (binding!==epoch || target()!==section || !button.isConnected || !rows.includes(row)) return;
-    const {candidates,native}=controls();
+  function unique(row) {
     const name=displayName(row);
-    const unique=()=>name && pairs[row.avatar] && rows.filter(r=>
+    return name && pairs[row.avatar] && rows.filter(r=>
       displayName(r)===name && r.avatar===row.avatar).length===1;
-    const current=nativePanel();
+  }
+  function describe(button,reason) {
+    button.ariaDisabled=reason?'true':null;
+    button.ariaDescription=reason||null;
+  }
+  function listReason(panels,native) {
+    if (panels.length===1) return tr('子智能体标签页已打开');
+    return panels.length || native.length!==1?noList:'';
+  }
+  function updateListControl() {
+    if (!key || more.hidden || flight) return;
+    const reason=listReason(nativePanels(),controls().native);
+    if ((more.ariaDescription||'')===reason) return;
+    if (feedback.textContent===more.ariaDescription) feedback.textContent='';
+    describe(more,reason);
+  }
+  function bound() {
+    if (binding!==epoch || !agentAccess() || !prefs.agentLive || options.blocked ||
+        document.hidden || !editorNode?.isConnected) return false;
+    const here=locate();
+    return here.id===id && here.editor===editorNode;
+  }
+  function open(button,row) {
+    if (!bound() || target()!==section || !button.isConnected || row && !rows.includes(row)) return;
+    if (!clickable(button)) return cancel(button.ariaDescription || (row?noAgent:noList));
+    cancel();
+    const {candidates,native}=controls();
+    const panels=nativePanels(),current=panels[0];
+    if (!row) {
+      const reason=listReason(panels,native);
+      describe(more,reason);
+      if (reason) return cancel(reason);
+    } else if (!unique(row) || panels.length>1) return cancel(noAgent);
+    const name=row && displayName(row);
     // Some native summaries already have a separate button per child.
-    if (!current && !native.length && unique()) {
+    if (row && !current && !native.length) {
       const direct=candidates.filter(b=>b.querySelector('[data-slot=thread-summary-panel-item-label]')?.textContent.trim()===name &&
         pairs[row.avatar].includes(icon(b.querySelector('[data-slot=thread-summary-panel-item-leading] img'))));
-      if (direct.length===1) direct[0].click();
+      if (direct.length!==1) return cancel(noAgent);
+      direct[0].click();
       return;
     }
-    if (!current && native.length!==1) return;
+    if (!current && native.length!==1) return cancel(noList);
     const stop=new AbortController();
-    flight=stop;
+    const pending=flight={stop,button,row};
+    button.ariaBusy='true';
+    feedback.textContent=row?tr('正在打开子智能体…'):tr('正在打开列表…');
     let timer,back=false;
     const viewed=new Set(),started=performance.now();
     const signal=stop.signal;
-    const finish=()=>{if (flight===stop) cancel();};
-    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    const finish=()=>{if (flight?.stop===stop) cancel();};
+    signal.addEventListener('abort',()=>{
+      clearTimeout(timer);
+      pending.button.ariaBusy=null;
+    },{once:true});
     for (const event of ['pointerdown','keydown','wheel','visibilitychange'])
       document.addEventListener(event,finish,{capture:true,signal});
     if (!current) native[0].click();
     function step() {
-      if (signal.aborted || performance.now()-started>2200 || binding!==epoch || document.hidden || !editorNode?.isConnected ||
-          locate().id!==id || !rows.some(r=>r.slot===row.slot && r.avatar===row.avatar && displayName(r)===name)) return finish();
-      const panel=nativePanel();
+      if (signal.aborted || !bound() || row && !rows.some(r=>
+          r.slot===row.slot && r.avatar===row.avatar && displayName(r)===name)) return finish();
+      if (performance.now()-started>2200) return cancel(tr('打开超时，请重试'));
+      const panels=nativePanels(),panel=panels[0];
+      if (panels.length>1) return cancel(noList);
       if (panel) {
+        if (!row) return finish();
         const previous=[...panel.querySelectorAll('button[aria-label]')].filter(b=>clickable(b) &&
           /^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
         if (previous.length===1 && !back) {
           back=true;
           previous[0].click();
         } else if (!previous.length) {
-          if (!unique()) return finish();
+          if (!unique(row)) return cancel(noAgent);
           const found=scan(panel,row);
-          if (found?.ambiguous) return finish();
+          if (found?.ambiguous) return cancel(noAgent);
           if (found?.hit) {
             finish();
-            if (nativePanel()===panel && clickable(found.hit) && matches(found.hit,row)) found.hit.click();
+            const current=nativePanels();
+            if (current.length===1 && current[0]===panel && clickable(found.hit) && matches(found.hit,row)) found.hit.click();
             return;
           }
           if (found?.more && !viewed.has(found.more) && viewed.size<3) {
@@ -244,7 +285,10 @@ function createAgentStatus(onLost) {
       .toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
         border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
       .toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
-      .omissions{font-size:max(12px,var(--text-xs,12px));color:var(--color-text-secondary,inherit);margin:4px 12px;overflow-wrap:anywhere}
+      .omissions,[role=status]{font-size:max(12px,var(--text-xs,12px));color:var(--color-text-secondary,inherit);margin:4px 12px;overflow-wrap:anywhere}
+      [role=status]:empty{margin:0}
+      button[aria-disabled=true]{cursor:not-allowed}
+      button[aria-busy=true]{cursor:progress}
       .omissions button{display:inline-block;min-height:23px;padding:1px 5px;width:auto;text-decoration:underline}
       .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
       .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
@@ -280,15 +324,12 @@ function createAgentStatus(onLost) {
     group('finished');
     group('unknown');
     const foot=element(shadow,'div','omissions');
-    shadow.prepend(foot);
     omissions=element(foot,'span');
     more=element(foot,'button',null,tr('查看全部'));
-    more.onclick=e=>{
-      if(!e.isTrusted || binding!==epoch || target()!==section || !clickable(more) ||
-        locate().id!==id || nativePanel())return;
-      const {native}=controls();
-      if(native.length===1){cancel();native[0].click();}
-    };
+    more.onclick=e=>{if (e.isTrusted) open(more);};
+    feedback=element(shadow,'div');
+    feedback.setAttribute('role','status');
+    feedback.setAttribute('aria-atomic','true');
   }
   function clear() {
     cancel();
@@ -313,7 +354,8 @@ function createAgentStatus(onLost) {
     // Opening a right tab can temporarily move the summary offscreen.
     // The short navigation transaction verifies the composer separately.
     if (section && (binding!==epoch || !flight && target()!==section ||
-        section.querySelector(':scope > header button[aria-expanded=false]'))) lost();
+        section.querySelector(':scope > header button[aria-expanded=false]'))) return lost();
+    updateListControl();
   }
   function sync() {
     if (flight && binding===epoch && !document.hidden && editorNode?.isConnected) return true;
@@ -325,10 +367,11 @@ function createAgentStatus(onLost) {
       binding=epoch;
       watch=new MutationObserver(recheck);
       watch.observe(section,{subtree:true,childList:true,attributes:true,
-        attributeFilter:['aria-expanded','aria-hidden','aria-label','hidden','inert','data-slot']});
+        attributeFilter:['aria-expanded','aria-hidden','aria-label','aria-disabled','disabled','hidden','inert','data-slot']});
     }
     if (key && mount.parentElement!==section) section.append(mount);
     if (key && palette()!==theme) render(rows,overflow,unverified);
+    updateListControl();
     return true;
   }
   function format(ms) {
@@ -386,7 +429,13 @@ function createAgentStatus(onLost) {
     if (row.approximate) node.title=tr('根据主会话通知估算用时');
     button.title=name;
     if (valid(row.slot)) button.dataset.slot=String(row.slot);
-    button.onclick=e=>{if (e.isTrusted) open(row,button);};
+    describe(button,unique(row)?'':noAgent);
+    button.onclick=e=>{if (e.isTrusted) open(button,row);};
+    const pending=flight?.row;
+    if (pending && unique(row) && pending.slot===row.slot && pending.avatar===row.avatar && displayName(pending)===name) {
+      flight.button=button;
+      button.ariaBusy='true';
+    }
     clocks.push({node,row,list});
   }
   function render(data,capped=0,missing=0) {
@@ -401,9 +450,11 @@ function createAgentStatus(onLost) {
     rows=data;
     overflow=capped;unverified=missing;
     omissions.parentElement.hidden=!capped && !missing;
-    omissions.textContent=[capped?tr`超出展示上限 ${fmt(capped)} 个`:'',
-      missing?tr`尚未核实 ${fmt(missing)} 个`:''].filter(Boolean).join(' · ');
-    more.hidden=(!capped && !missing) || controls().native.length!==1;
+    omissions.textContent=[capped?tr`超限 ${fmt(capped)} 个`:'',
+      missing?tr`未核实 ${fmt(missing)} 个`:''].filter(Boolean).join(' · ');
+    more.hidden=!capped && !missing;
+    if (!flight || !flight.row && more.hidden) cancel();
+    updateListControl();
     clocks=[];
     const parts={running:[],finished:[],unknown:[]};
     for(const row of rows) parts[!row.state?'unknown':live(row)?'running':'finished'].push(row);
