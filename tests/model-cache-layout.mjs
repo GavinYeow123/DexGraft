@@ -175,9 +175,10 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert.match(comparison,/[-−]80\.0 个百分点/);
   assert.match(await get('.mc-diff strong','title'),/−80\.00 个百分点/);
   assert.match(comparison,/上报上下文/);
-  assert.match(comparison,/单独证明/);
+  assert.doesNotMatch(comparison,/单独证明|无法推断/);
+  assert.match(comparison,/档位取自本轮设置，输出含推理/);
   assert.match(comparison,/设置依据.*gpt-alpha.*gpt-beta/);
-  assert.match(comparison,/工具.*等待.*流式速度/);
+  assert.match(comparison,/整轮均速.*思考.*工具.*等待时间/);
   assert.doesNotMatch(comparison,/private-|MUST_NOT_RENDER|aaaaaaaa-/);
   ok('model comparison via real parser and pointer hits at 110% zoom and 2x shows 90%, 10%, -80 points, context and usage');
   const fractional=snapshot(a,first.replaceAll('"cached_input_tokens":900','"cached_input_tokens":773')+
