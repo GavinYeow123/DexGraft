@@ -155,8 +155,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(await get('.pt-summary','getBoundingClientRect().height'),await get('.pt-summary .hub-card','getBoundingClientRect().height'));
   assert.match(await get('.pt-summary'),/4720\.45万.*5782\.80万/);
   assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'57,828,000 Token');
-  assert.match(await get('.pt-summary .hub-saving'),/缓存估算价差/);
-  assert.match(await get('.pt-stats-cost','innerText'),/非实际账单/);
+  assert.match(await get('.pt-summary .hub-saving'),/缓存价差/);
+  assert.doesNotMatch(await get('.pt-stats-cost','innerText'),/非实际账单/);
+  assert.match(await get('.pt-stats-cost','title'),/筛选范围.*非实际账单/);
   const originalCurrency=(await widget.pulse()).settings.currency;
   assert(['USD','CNY'].includes(originalCurrency));
   const cur=code=>'.pt-summary [data-opt="currency-'+code+'"]';
@@ -410,7 +411,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     return {...snapshot,localStats};
   }};
   await push(gaps);
-  const omitted=/会话排除 2.*冲突 1.*缺时间 3.*未归属轮 4.*早期周期 5.*分布行 6.*筛选项 7.*截短/;
+  const omitted=/会话排除 2.*冲突 1.*缺时间 3.*未归属轮 4.*早期周期 5.*分布行 6.*筛选项 7.*合计含省略项/;
   assert.match(await get('.pt-range','innerText'),omitted);
   await download('csv');
   assert.match(await readout(),omitted);

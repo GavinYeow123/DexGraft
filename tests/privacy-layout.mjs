@@ -202,7 +202,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       return [input.getAttribute('aria-label'),help?.checkVisibility() && help.textContent];
     })()`);
     assert(!await visible('.save-state'));
-    assert.deepEqual(await description('[name=enabled]'),['启用统计','关闭后停止读取数据，保留当前设置和侧栏入口。']);
+    assert.deepEqual(await description('[name=enabled]'),['启用统计',false]);
+    assert.equal(await page(q('#pt-help-enabled')+'.textContent'),'关闭后停止读取数据，保留当前设置和侧栏入口。');
+    assert.equal(await page('[...'+panel+'.querySelectorAll(".pt-option-group .pt-control-help")].filter(el=>el.checkVisibility()).length'),0);
     const tree=(await conn.send('Accessibility.getFullAXTree')).nodes;
     assert(tree.some(n=>n.role.value==='switch' && n.name?.value==='启用统计' && n.description?.value.includes('关闭后停止读取数据')));
     assert(tree.some(n=>n.role.value==='dialog' && n.properties?.some(p=>p.name==='modal' && p.value.value)));
@@ -225,10 +227,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.pt-module-title')+'.innerText'),'隐私与数据');
     assert.equal(await page(q('.dg-p-head label')+'.innerText'),'界面语言');
     assert(await page(q('.dg-p-head label')+'.control==='+q('.dg-language')));
-    assert.match(await page(q('.dg-intro')+'.innerText'),/新装.*默认.*当前会话.*日志.*正文.*功能.*导入.*重置/);
+    assert.match(await page(q('.dg-intro')+'.innerText'),/默认.*当前会话.*日志.*正文.*功能/);
     assert.match((await description('.dg-p-history'))[1],/归档.*多个账号/);
-    assert.match((await description('.dg-p-retention'))[1],/默认.*7 天/);
-    assert.match((await description('.dg-p-pricing'))[1],/按需.*OpenAI.*欧洲央行.*不.*会话.*本地价格/);
+    assert(!await visible('#dg-privacy-help-retention'));
+    assert.match((await description('.dg-p-pricing'))[1],/按需.*OpenAI.*欧洲央行.*不.*会话/);
     assert.match(await page(q('.dg-privacy')+'.innerText'),/手动刷新额度.*软件更新.*单独联网/);
     assert.match((await description('.dg-p-clear'))[1],/清除缓存.*保留原会话/);
     const cacheInfo='.dg-cache-info',cacheNote='.dg-cache-note';
@@ -243,7 +245,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
         {type,key,code,windowsVirtualKeyCode:num,...(type==='keyDown'?{text}:{})});
       assert(await visible(cacheNote));
-      assert.match(await page(q(cacheNote)+'.innerText'),/首次保存.*过期.*下次启动.*重建/);
+      assert.match(await page(q(cacheNote)+'.innerText'),/默认.*7 天.*首次保存.*过期.*下次启动.*重建/);
       assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-expanded")'),'true');
       await change(cacheInfo,'Escape',27);
       assert(!await visible(cacheNote));
@@ -264,7 +266,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
     for(const name of ['content','history','pricing'])
       assert.equal(await page(q('.dg-p-'+name)+'.checked'),true);
-    assert.match(await page(q('.dg-port')+'.innerText'),/调试端口.*本机程序.*读取或控制页面.*暂停统计.*完全退出客户端和托盘/);
+    assert.match(await page(q('.dg-port')+'.innerText'),/调试端口.*本机程序.*读取或控制页面.*完全退出客户端和托盘.*关闭端口/);
     assert(await visible('.hub-tabs'));
     assert(await visible('.pt-rail'));
     await new Promise(resolve=>setTimeout(resolve,260));
@@ -353,11 +355,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await search('并发');
     assert(await visible('.dg-limits'));
     assert.equal((await w.pulse()).limits,null);
-    assert.match(await page(q('#dg-read-context')+'.innerText'),/尚未上报/);
+    assert.equal(await page(q('#dg-read-context')+'.innerText'),'');
     assert.equal(await page(q('.dg-limit-context')+'.placeholder'),'尚未读取');
-    assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/编辑 Codex 用户配置.*config\.toml.*清空.*保存.*移除.*覆盖.*项目.*模型/);
-    assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/快填只改草稿/);
-    assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/不含主智能体.*可能增加用量/);
+    assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/编辑 Codex 用户配置.*config\.toml.*清空.*保存.*移除.*覆盖/);
+    assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/快速填入草稿/);
+    assert(!await visible('#pt-help-limit-agents'));
+    assert.match(await page(q('#pt-help-limit-agents')+'.textContent'),/不含主智能体.*可能增加用量/);
     assert.equal(await page(q('.dg-limit-read')+'.textContent'),'读取 Codex 配置');
     assert(await page(q('.dg-limit-agents')+'.disabled'));
     await click('.pt-search-clear');
@@ -398,7 +401,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(draft.active && draft.id && !draft.overview && !draft.release);
     assert.equal(await page(q('.dg-p-head label')+'.innerText'),'Interface language');
     assert.match(await page(q('.dg-intro')+'.innerText'),/default.*current.*log.*message text/i);
-    assert.match(await page(q('.dg-port')+'.innerText'),/local.*port.*local programs.*control.*pausing.*quit.*tray/i);
+    assert.match(await page(q('.dg-port')+'.innerText'),/local.*port.*local programs.*control.*quit.*tray.*close/i);
     assert.match(await page(q('.dg-privacy')+'.innerText'),/clearing.*keeps.*original sessions/i);
     assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-label")'),'Cache cleanup details');
     await click(cacheInfo);
@@ -640,11 +643,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       assert(await w.requestReport(generation,epoch,fresh.ticket,{rows:[
         {at,model:'demo',input:44,output:10,total:54,fingerprint:'fp_1234abcd'}]}));
       await click('.rq-row');
-      assert.match(await page(q('.dg-requests > .rq-note')+'.innerText'),/Usage records.*cannot verify the actual model/i);
-      assert.match(await page(q('.rq-detail')+'.innerText'),/fingerprint cannot verify model identity/i);
+      assert.doesNotMatch(await page(q('.dg-requests')+'.innerText'),/cannot verify the actual model|model used by the server/i);
+      await click('.rq-toolbar .pt-info');
+      assert.match(await page(q('.dg-requests')+'.innerText'),/Usage records.*requested model.*model used by the server/i);
+      await click('.rq-toolbar .pt-info');
+      assert.doesNotMatch(await page(q('.rq-detail')+'.innerText'),/cannot verify model identity/i);
       assert.doesNotMatch(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
       await click('.rq-detail .pt-info');
-      assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint.*backend configuration/);
+      assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint.*backend configuration.*cannot verify model identity/i);
       assert.equal(await page(panel+'.querySelectorAll(".rq-cache,.rq-cost").length'),0);
       assert(await visible('.rq-evidence'));
       await english('English request history with a reported fingerprint');
@@ -654,15 +660,15 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common'){
-        assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
-          'When off, pauses data access. Preferences and the sidebar entry are kept.']);
+        assert.deepEqual(await description('[name=enabled]'),['Enable statistics',false]);
+        assert.equal(await page(q('#pt-help-enabled')+'.textContent'),'When off, pauses data access. Preferences and the sidebar entry are kept.');
         await click('.pt-option-group:has([name=hotkeys]) > .pt-info');
         assert.match(await page(q('.pt-option-group:has([name=hotkeys]) > .pt-info-note')+'.innerText'),
           /verified main Codex composer.*Alt\+Shift\+G.*Alt\+Shift\+Q.*with messages.*Alt\+Shift\+C.*Alt\+Shift\+S.*text composition/);
         await click('.pt-option-group:has([name=hotkeys]) > .pt-info');
       }
       if(key==='config'){
-        assert.match(await page(q('.pt-options')+'.innerText'),/custom phrases.*budget.*clipboard/i);
+        assert.doesNotMatch(await page(q('.pt-options')+'.innerText'),/custom phrases.*budget.*clipboard/i);
         await click('.pt-diagnostics > summary');
         assert(await visible('.pt-diagnostics .hint'));
         await click('.pt-diagnostics > summary');
@@ -675,13 +681,15 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert((await page(q('.safety .hint')+'.textContent')).startsWith('DexGraft v'+PRODUCT_VERSION+' · Adapter v'+VERSION+' · '));
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
+        assert(!await visible('.pt-release-foot'));
+        await click('.pt-release-title .pt-info');
         assert.match(await page(q('.pt-release-foot')+'.innerText'),/GitHub.*signatures.*files.*local.*exports/i);
-        assert.match((await description('.pt-release-autoCheck'))[1],/page.*channel.*12 hours/i);
-        assert.match((await description('.pt-release-autoUpdate'))[1],/check.*download.*install.*same major/i);
+        assert.match(await page(q('.pt-release-autoCheck')+'.title'),/page.*channel.*12 hours/i);
+        assert.match(await page(q('.pt-release-autoUpdate')+'.title'),/check.*download.*install.*same major/i);
       }
       if(key==='thinking'){
         await click('.pt-advanced:not([hidden]) summary');
-        assert.equal(await page(q('#pt-thinking-help')+'.innerText'),'48 characters per line. Exports include custom phrases.');
+        assert.equal(await page(q('#pt-thinking-help')+'.innerText'),'Up to 48 characters per line');
         assert.equal(await page(q('.dg-word-restore')+'.textContent'),'Restore saved phrases');
       }
       if(key==='chats'){
@@ -700,9 +708,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         };
         assert.equal(await page(q(context)+'.value'),'150000');
         assert.equal(await page(q(agents)+'.placeholder'),'No user value');
-        assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/config\.toml.*clear.*save.*override.*project.*model/i);
-        assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/presets.*draft only/i);
-        assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/excludes.*primary agent.*increase usage/i);
+        assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/config\.toml.*clear.*save.*override/i);
+        assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/Draft presets/);
+        assert(!await visible('#pt-help-limit-agents'));
         assert(await w.update(detail.id,{...snapshot,context:{tokens:3000,capacity:90000,percent:3.33,at}},detail.settings,detail.epoch));
         assert.match(await page(q('#dg-read-context')+'.innerText'),/150,000.*128,000.*Overridden.*90,000/);
         assert.doesNotMatch(await page(q('.dg-limits')+'.innerText'),/PRIVATE/);
@@ -734,6 +742,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('.dg-limit-discard');
         assert.equal(await page(q(context)+'.value'),'150000');
         await type(agents,'16');
+        assert(await visible('#pt-help-limit-agents'));
+        assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/excludes.*primary agent.*increase usage/i);
         await checkBar('.dg-limit-actions');
         assert.match(await page(q('#dg-read-agents')+'.innerText'),/up to 12/);
         await click('[data-module=display]');
@@ -829,7 +839,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.chatLimitsReport(w.generation,5,{context:210000,agents:10,resolvedAgents:10,resolvedContext:210000}));
     assert.equal(await page(q('.dg-limit-context')+'.value'),'500000');
     assert.equal(await page(q('.dg-limit-agents')+'.value'),'10');
-    assert.match(await page(q('#dg-read-context')+'.innerText'),/210,000/);
+    assert.equal((await page(q('#dg-read-context')+'.innerText')).match(/210,000/g)?.length,1);
     assert.match(await page(q('.dg-limits')+'.innerText'),/Unsaved chat settings.*Closing.*discards.*draft/);
     await english('reconciled values and pending draft on a narrow screen');
     await checkBar('.dg-limit-actions');

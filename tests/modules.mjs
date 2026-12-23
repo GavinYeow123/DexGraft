@@ -132,11 +132,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
       {at,rows:ordinary,total:ordinary.length,pricing:{fx:7}}));
     assert.equal(await count('.rq-row'),12);
     assert.match(await text('.rq-count'),/161 \/ 161/);
-    assert.match(await text('.dg-requests'),/用量记录 · 无法确认实际模型/);
-    const explanation='.dg-requests > .rq-note .pt-info';
+    assert.doesNotMatch(await text('.dg-requests'),/无法确认实际模型|服务端实际使用|改道通知/);
+    assert.doesNotMatch(await text('.rq-status'),/最近 161 条/);
+    const explanation='.rq-toolbar .pt-info';
     await page(q(explanation)+'.focus()');
     await key('Enter',13);
-    assert.match(await text('.dg-requests'),/仅显示有用量记录.*请求模型取自用量记录/);
+    assert.match(await text('.dg-requests'),/请求模型来自用量记录.*服务端实际使用.*连接期间.*改道通知/);
     await key('Escape',27);
     assert(await page(q(explanation)+'.matches(":focus")'));
     assert(!await visible('.rq-clear'));
@@ -189,20 +190,24 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert.equal(await count('.rq-server-flag'),1);
     assert.equal(await count('.rq-configured-flag'),1);
     assert.match(await text('.rq-routes'),/demo-pro → demo-fast/);
-    assert.match(await text('.rq-routes'),/仅当前绑定期间 · 按轮记录.*不能排除改道/);
+    assert.match(await text('.rq-routes'),/本次连接 · 按轮记录/);
     await page(q('.panel')+'.scrollTop=0');
     await snap('request-list');
     await click('.rq-row');
     assert.match(await text('.rq-detail'),/fp_1234abcd/);
     assert.doesNotMatch(await text('.rq-detail'),/demo-fast/);
     assert(!(await fields()).includes('同轮改道通知'));
-    assert.match(await text('.rq-detail'),/指纹不能验证模型身份.*名称不同不能证明改道/);
-    assert.equal(await count('.rq-detail .rq-note'),1);
+    assert.doesNotMatch(await text('.rq-detail'),/不能验证模型身份|无法确认改道/);
+    assert.equal(await count('.rq-detail .pt-info[aria-expanded=false]'),1);
     await click('.rq-detail .pt-info');
-    assert.match(await text('.rq-detail'),/system_fingerprint.*后端配置[\s\S]*别名/);
+    assert.match(await text('.rq-detail'),/system_fingerprint.*后端配置.*不能验证模型身份[\s\S]*别名.*无法确认改道/);
     await key('Escape',27);
     await click('.rq-row:has(.rq-route-flag)');
-    assert.match(await text('.rq-detail'),/demo-pro → demo-fast.*无法对应到单个请求/);
+    assert.match(await text('.rq-detail'),/demo-pro → demo-fast/);
+    assert.doesNotMatch(await text('.rq-detail'),/model\/rerouted/);
+    await click('.rq-detail .pt-info');
+    assert.match(await text('.rq-detail'),/model\/rerouted.*整轮.*单个请求/);
+    await key('Escape',27);
     await click('.rq-row');
     assert(await fits());
     await page(q('.panel')+'.scrollTop=0');
@@ -402,16 +407,21 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
 
   await module('config');
   const initial=await status();
+  assert(!await visible('.pt-restore .hint'));
   await click('.pt-remove');
+  assert(await visible('.safety > .hint'));
   assert.match(await text('.pt-remove'),/确认移除/);
   assert(!(await status()).action);
   await click('.pt-reset-all');
   assert.equal(await text('.pt-reset-all'),'确认重置 DexGraft 偏好');
+  assert(await visible('.pt-restore .hint'));
+  assert(!await visible('.safety > .hint'));
   assert.equal(await text('.pt-remove'),'移除组件');
   assert.equal((await status()).dirty,initial.dirty);
   await module('display');
   await module('config');
   assert.equal(await text('.pt-reset-all'),'重置 DexGraft 偏好');
+  assert(!await visible('.pt-restore .hint'));
   assert.match(await text('.pt-restore .hint'),/保留隐私、更新和 Codex 对话设置/);
   ok('removal and full reset require a second click and cancelling does not change settings');
   await click('.export');
@@ -709,6 +719,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.pt-sec-reset');
   assert(!(await status()).settings.budgetEnabled && !(await status()).settings.turnDoneAlert);
   await module('config');
+  assert.match(await page(q('.pt-options')+'.innerText'),/不含用量和会话正文.*自定义词.*预算.*剪贴板/);
   await restoreModule('localStats');
   assert.equal((await status()).settings.subFee,'');
   await click('.hub-dismiss');
@@ -936,8 +947,8 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   }
 
   async function checkCopy() {
-    assert.match(await text('#rq-price-hint'),/非实际扣款.*不换算预算或月费/);
-    assert.match(await text('#rq-copy-hint'),/仅本条统计.*美元.*剪贴板/);
+    assert.match(await text('#rq-price-hint'),/API 估算.*不换算预算或月费/);
+    assert.match(await text('#rq-copy-hint'),/单条统计.*UTC.*USD.*剪贴板/);
     const initial=await pulse();
     for(const s of ['.rq-copy',currency('CNY'),'.rq-direction','.rq-device','.rq-refresh',agents])
       await page(q(s)+'.click()');

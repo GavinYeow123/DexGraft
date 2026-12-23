@@ -4,6 +4,7 @@
 .panel .pt-releases button {border-radius:8px;padding:6px 12px;line-height:1.5;background:var(--soft);white-space:normal}
 .pt-release-head,.pt-release-title,.pt-release-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .pt-release-head {justify-content:space-between}
+.panel .pt-release-title .pt-info {background:transparent;padding:0;font-size:15px}
 .panel .pt-release-title strong {font-size:17px;letter-spacing:-.35px}
 .pt-release-status {
  padding:3px 9px;color:var(--sub);background:var(--soft);border-radius:18px;font-size:12px;line-height:1.45

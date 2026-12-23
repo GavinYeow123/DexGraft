@@ -116,8 +116,8 @@ function createModelCache() {
     more(tr('上报时间'),clock(b.context?.at),clock(a.context?.at),'—');
     note(extra,[
       scope!=='usage' && tr('累计快照含其他请求，上下文仍取单次配对上报。'),
-      tr('档位取同轮设置，输出含推理。差异不能单独证明切换的影响。'),
-      prefs.speed && tr('均速按整轮输出和耗时计算，含思考、工具和等待，无法推断单次请求的流式速度。')
+      tr('档位取自本轮设置，输出含推理。'),
+      prefs.speed && tr('整轮均速计入思考、工具和等待时间。')
     ].filter(Boolean).join(' '));
     return extra;
   }
@@ -295,7 +295,7 @@ function createModelCache() {
       comparison=null;
       if(separate || data.settingCount) {
         const empty=pane.querySelector('.mc-empty')||element(pane,'p','mc-note mc-empty');
-        write(empty,tr('当前会话暂无可确认的模型或档位切换。'));
+        write(empty,tr('暂无模型或档位切换'));
         if(empty!==pane.firstChild && !empty.previousElementSibling?.matches('.mc-status')) pane.prepend(empty);
       } else pane.querySelector('.mc-empty')?.remove();
     }
@@ -351,9 +351,8 @@ function createRequestHistory(parent,refresh,copy,allowed) {
   const status=element(box,'div','rq-status');
   status.setAttribute('role','status');
   const routes=element(box,'div','rq-routes');
-  const note=element(box,'div','rq-note',tr('用量记录 · 无法确认实际模型'));
-  const help=infoDisclosure(note,note,tr('用量记录说明'),tr('仅显示有用量记录的响应。请求模型取自用量记录，无法据此确认服务端实际使用的模型。')+
-    ' '+tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
+  const help=infoDisclosure(toolbar,box,tr('用量记录说明'),tr('请求模型来自用量记录，不代表服务端实际使用的模型。')+
+    ' '+tr('仅记录连接期间收到的改道通知。'));
   const filters=element(box,'div','rq-filters');
   const pricing=element(filters,'div','rq-price');
   const units=element(pricing,'div','rq-scopes rq-currency');
@@ -501,30 +500,24 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     field(tr('其中推理'),fmt(r.reasoning));
     field(tr('Token 合计'),fmt(r.total));
     field(tr('API 估算'),cost(r));
-    const warnings=[],rules=[];
+    const rules=[];
     if(r.fingerprint) {
-      warnings.push(tr('指纹不能验证模型身份'));
       rules.push(tr('system_fingerprint 反映后端配置，不能验证模型身份。'));
     }
     if(checks.server(r) || checks.configured(r)) {
-      warnings.push(tr('名称不同不能证明改道'));
       rules.push(tr('不同名称可能来自模型别名或版本快照，单凭名称无法确认改道。'));
     }
     if(r.route) {
-      warnings.push(tr('轮次通知无法对应到单个请求'));
-      rules.push(tr('本轮有 model/rerouted 通知。一轮可包含多个请求，无法确认具体哪条请求改道。'));
-    }
-    if(warnings.length) {
-      const caption=element(detail,'div','rq-note',warnings.join(' · '));
-      infoDisclosure(caption,detail,tr('模型证据说明'),rules.join('\n'),{open});
+      rules.push(tr('model/rerouted 通知对应整轮，无法定位单个请求。'));
     }
     const share=element(detail,'div','rq-share');
+    if(rules.length) infoDisclosure(share,detail,tr('模型证据说明'),rules.join('\n'),{open,title:''});
     const send=button(share,'rq-copy',tr('复制本条 JSON'),b=>{
       if(state && !state.busy && opened===row && row.nextElementSibling===detail) copy(r,b);
     });
     send.disabled=state.busy;
     element(share,'span','rq-copy-status').setAttribute('role','status');
-    const warning=element(share,'span',null,tr('仅本条统计 · UTC 时间，费用按美元。剪贴板可能保留副本。'));
+    const warning=element(share,'span',null,tr('单条统计 · UTC · USD · 剪贴板可能留存'));
     warning.id='rq-copy-hint';
     send.setAttribute('aria-describedby',warning.id);
   }
@@ -660,7 +653,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     status.replaceChildren();
     routes.replaceChildren();
     help.close();
-    note.hidden=true;
+    help.button.hidden=true;
     empty();
   }
   function render(nextState) {
@@ -688,22 +681,21 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     const message=!enabled?tr('请在「功能」中开启「启用统计」「用量概览与明细」和「Token 与缓存」。'):
       !permitted?tr('请打开本地对话，或在「隐私与数据」中允许跨会话读取。'):
       busy?loading:!report?tr('点击刷新读取请求记录。'):failed || report.error?tr('无法读取请求记录，请稍后刷新。'):
-      !report.rows?.length?tr('暂未找到可核实的单次响应用量记录。'):'';
+      !report.rows?.length?tr('暂无请求记录'):'';
     const visible=permitted && report && !report.error;
     const messages=[message];
     if(visible) {
       const count=report.rows.length;
       if(report.total>count) messages.push(tr`仅展示最近 ${fmt(count)} 条，共 ${fmt(report.total)} 条`);
-      else if(count) messages.push(tr`最近 ${fmt(count)} 条`);
       if(report.limited || report.skipped) messages.push(tr('记录不完整'));
       if(report.skipped) messages.push(tr`已跳过 ${fmt(report.skipped)} 项`);
       if(report.at) messages.push(tr`更新于 ${when(report.at,date)} ${when(report.at)}`);
       if((busy || failed) && count) messages.push(tr('正在显示上次结果'));
     }
     if(enabled && scope==='device' && canDevice) messages.push(tr('本机统计 · 可能含多个账号'));
-    if(enabled && scope==='thread' && canThread && !canDevice) messages.push(tr('仅当前会话 · 跨会话读取已关闭'));
     status.textContent=messages.filter(Boolean).join(' · ');
-    note.hidden=!permitted;
+    help.button.hidden=!visible || !report.rows.length;
+    if(help.button.hidden) help.close();
     for(const b of units.children) {
       b.disabled=!!options.blocked || busy;
       b.setAttribute('aria-pressed',String(b.dataset.unit===currency));
@@ -716,7 +708,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     routes.replaceChildren();
     if(visible && scope==='thread' && report.routes?.length) {
       element(routes,'strong',null,tr('当前会话改道通知'));
-      element(routes,'div','rq-note',tr('仅当前绑定期间 · 按轮记录，无法对应到单个请求。无通知也不能排除改道。'));
+      element(routes,'div','rq-note',tr('本次连接 · 按轮记录'));
       for(const r of report.routes)
         element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
     }
@@ -727,7 +719,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     if(!pricing.hidden) {
       const priced=rows.filter(r=>Number.isFinite(r.usd) && r.usd>=0).length;
       const fx=report.pricing?.fx;
-      hint.textContent=[tr('API 估算，非实际扣款。切换币种不换算预算或月费。'),
+      hint.textContent=[tr('API 估算'),(prefs.budgetAmount || prefs.subFee) && tr('切换币种不换算预算或月费。'),
         !priced?tr('暂无可计价响应'):priced<rows.length?tr`已计价 ${fmt(priced)}/${fmt(rows.length)}`:'',
         currency==='CNY' && !(Number.isFinite(fx) && fx>0)?tr('暂无可用汇率'):''].filter(Boolean).join(' · ');
     }

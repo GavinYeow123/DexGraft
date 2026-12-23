@@ -274,7 +274,8 @@ const diagnosis=element(diagnostics,'p','hint');
 const refresh=element(safety,'button','pt-reload',tr('热重载'));
 const remove=element(safety,'button','pt-remove',tr('移除组件'));
 const safeButton=element(safety,'button','safe',tr('进入安全模式'));
-element(safety,'p','hint',tr('移除仅结束本次增强。安全模式还会阻止下次启动，可用维护工具解除。完全退出调试实例后可普通启动。'));
+const safetyHelp=element(safety,'p','hint',tr('移除仅本次生效。退出安全模式请使用维护中心。'));
+safetyHelp.hidden=true;
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
@@ -300,10 +301,10 @@ const groupFields=key=>optionGroups[key].flatMap(([,names])=>names);
 const modules={
 	common:[tr('功能'),groupFields('common'),''],
 	display:[tr('显示'),groupFields('display'),''],
-	alerts:[tr('提醒'),groupFields('alerts'),tr('仅在本窗口短暂显示，不会触发自动压缩。')],
+	alerts:[tr('提醒'),groupFields('alerts'),''],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
-	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，保留实际进度。')]}:{}),
-	config:[tr('维护'),[],tr('仅导入或导出偏好，不含用量和会话正文。导出含自定义词、预算与月费，复制后剪贴板可能留存。')]
+	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,'']}:{}),
+	config:[tr('维护'),[],tr('导出不含用量和会话正文。自定义词、预算和月费可能留在剪贴板。')]
 };
 if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('隐私与数据'),[],''];
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
@@ -320,12 +321,13 @@ const resetSelect=element(restore,'select','pt-reset-select');
 resetSelect.setAttribute('aria-label',tr('选择要恢复的模块'));
 const resetModule=element(restore,'button','module-reset',tr('恢复所选模块'));
 const reset=element(restore,'button','pt-reset-all',tr('重置 DexGraft 偏好'));
-element(restore,'p','hint',tr('重置仅影响 DexGraft 普通偏好，保留隐私、更新和 Codex 对话设置。'));
+const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
+resetHelp.hidden=true;
 const transfer=element(settings,'div','transfer');
 restore.hidden=transfer.hidden=true;
 const jsonBox=element(transfer,'textarea');
 jsonBox.setAttribute('aria-label',tr('DexGraft 设置 JSON'));
-jsonBox.placeholder=tr('粘贴已导出的设置 JSON，或点击下方导出');
+jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
 jsonBox.maxLength=8192;
 for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress']) {
@@ -832,8 +834,9 @@ function syncControls() {
 	for (const b of categories.children) b.setAttribute('aria-pressed',String(category===b.dataset.module));
 	const compact=canCompact && (prefs.context || prefs.compaction);
 	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
-	categoryHelp.textContent=help+(category==='alerts' && missing.length?
-		tr('如需更多提醒，请先在「功能」开启')+missing.join(tr('或'))+tr('。'):'');
+	const sensitive=prefs.thinkingCustom || prefs.budgetAmount || prefs.subFee;
+	categoryHelp.textContent=(category==='config' && !sensitive?'':help)+(category==='alerts' && missing.length?
+		tr('请在「功能」开启')+missing.join(tr('或'))+tr('。'):'');
 	categoryHelp.hidden=!modern || !categoryHelp.textContent;
 	design?.section();
 	transfer.hidden=!modern || category!=='config';
@@ -1163,6 +1166,7 @@ function escape(e) {
 let armed=null;
 function cancelConfirm() {
 	if (armed) armed.lastChild.textContent=armed.dataset.original;
+	resetHelp.hidden=safetyHelp.hidden=true;
 	armed=null;
 }
 function confirmAction(button,label,run) {
@@ -1174,6 +1178,8 @@ function confirmAction(button,label,run) {
 		cancelConfirm();
 		discardImport();
 		armed=button;
+		resetHelp.hidden=button!==reset;
+		safetyHelp.hidden=button!==remove && button!==safeButton;
 		button.lastChild.textContent=label;
 		button.scrollIntoView({block:'nearest'});
 	};

@@ -38,15 +38,16 @@ function describeOption(control,id,description) {
   const help=element(title,'span','pt-control-help',description);
   help.id='pt-help-'+id;
   control.setAttribute('aria-describedby',help.id);
+  return help;
 }
 function createChatLimits(body) {
   const tab=categories.querySelector('[data-module=chats]');
   const box=element(body,'div','dg-limits');
   box.hidden=true;
-  const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。项目或模型限制仍可能生效。'));
+  const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。'));
   const fields=[],topics=new Map([[intro,[intro.textContent]]]);
   const scenes=element(box,'div','dg-limit-scenes');
-  const sceneTitle=tr('场景快填只改草稿');
+  const sceneTitle=tr('快速填入草稿');
   element(scenes,'span','hint',sceneTitle);
   topics.set(scenes,[sceneTitle]);
   const sceneBar=element(scenes,'div','dg-limit-presets');
@@ -79,7 +80,8 @@ function createChatLimits(body) {
     input.inputMode='numeric';
     input.maxLength=32;
     input.autocomplete='off';
-    describeOption(input,'limit-'+key,help);
+    const hint=describeOption(input,'limit-'+key,help);
+    hint.hidden=true;
     const conversion=key==='agents'?null:element(row,'span','dg-limit-conversion');
     const bar=element(row,'div','dg-limit-presets');
     navigateButtons(bar,title);
@@ -99,11 +101,11 @@ function createChatLimits(body) {
       paint();
     };
     topics.set(row,[title,help,key]);
-    fields.push({key,input,note,bar,conversion,row});
+    fields.push({key,input,note,bar,conversion,row,hint});
   }
   field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
   field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
-  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
+  field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
   const conflict=element(box,'div','dg-threshold');
   const warning=element(conflict,'span',null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
   warning.id='dg-compact-warning';
@@ -124,11 +126,9 @@ function createChatLimits(body) {
   const userValue=key=>String(data?.[key]??'');
   const raw=key=>edits[key]??userValue(key);
   function reported() {
-    if (box.hidden) return '';
-    if (!active() || !prefs.context) return tr('上下文统计已关闭');
-    if (kind!=='composer' || !id) return tr('请先打开 Codex 主对话');
+    if (box.hidden || !active() || !prefs.context || kind!=='composer' || !id) return '';
     const n=value?.context?.capacity;
-    return Number.isSafeInteger(n) && n>0?tr`当前会话上报 ${fmt(n)}`:tr('当前会话尚未上报窗口大小');
+    return Number.isSafeInteger(n) && n>0?tr`当前会话上报 ${fmt(n)}`:'';
   }
   let lastReport;
   function paint(feedback=message) {
@@ -153,7 +153,8 @@ function createChatLimits(body) {
     adjust.disabled=read.disabled || !proposal;
     adjust.textContent=proposal?tr('调整草稿')+' · '+compactEnglish(proposal):'';
     read.classList.toggle('dg-read-first',!data);
-    for (const {key,input,note,bar,conversion,row} of fields) {
+    for (const {key,input,note,bar,conversion,row,hint} of fields) {
+      hint.hidden=key!=='agents' || !Object.hasOwn(edits,key);
       row.hidden=key==='compactLimit' && !data?.supportsCompactLimit;
       if (row.hidden) {input.disabled=true;input.value='';note.textContent='';continue;}
       input.disabled=read.disabled || !data;
@@ -175,8 +176,9 @@ function createChatLimits(body) {
       if (data) {
         const user=data[key],effective=key==='context'?data.resolvedContext:
           key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents;
-        labels.push(tr`用户值 ${user==null?tr('未设置'):fmt(user)}`,tr`本机配置解析值 ${effective==null?'—':fmt(effective)}`);
-        if (effective!=null && user!==null && effective!==user) labels.push(tr('已被其他设置覆盖'));
+        labels.push(tr`用户值 ${user==null?tr('未设置'):fmt(user)}`);
+        if(effective!=null && effective!==user) labels.push(tr`解析值 ${fmt(effective)}`);
+        if (effective!=null && user!=null && effective!==user) labels.push(tr('已被其他设置覆盖'));
         if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
       }
       if (key==='context') {
@@ -766,9 +768,11 @@ function createPanelUI() {
     updates?.section();privacy?.section();
     const modeHint=body.querySelector('#pt-help-speedMode');
     if (modeHint && category==='display') {
-      modeHint.textContent=policy.content?tr('整轮耗时包含思考、工具执行与等待时间。'):
-        tr('动态模式当前只显示本轮或上轮均速。要估算可见输出，请开启「分析上下文构成」。');
-      if (!policy.content && privacy) {
+      const needsContent=!policy.content && prefs.speed && prefs.speedMode==='dynamic';
+      modeHint.hidden=!needsContent;
+      modeHint.textContent=!needsContent?tr('整轮耗时包含思考、工具执行与等待时间。'):
+        tr('估算可见输出需开启「分析上下文构成」。');
+      if (needsContent && privacy) {
         const link=element(modeHint,'button','pt-agent-permission',tr('前往隐私设置 ›'));
         link.onclick=e=>{
           e.preventDefault();
@@ -786,6 +790,17 @@ function createPanelUI() {
       const control=controls.get(key);
       if(!permission.hidden)control?.setAttribute('aria-description',permission.firstChild.textContent);
       else control?.removeAttribute('aria-description');
+    }
+    // Explain unavailable controls at the point of use. Keep aria-describedby and search intact.
+    for(const [key,show] of [
+      ['agentLive',policy.history && (!prefs.includeAgents || !prefs.usage)],
+      ['sidebarContext',policy.history && (!prefs.context || !prefs.sidebar)],
+      ['priceUpdates',!policy.pricing],['currency',!!(prefs.budgetAmount || prefs.subFee)],
+      ['budgetEnabled',prefs.budgetEnabled],
+      ['turnDoneAlert',!prefs.speed]
+    ]) {
+      const help=root.getElementById('pt-help-'+key);
+      if(help) help.hidden=!show;
     }
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));

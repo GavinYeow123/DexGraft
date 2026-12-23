@@ -1152,7 +1152,9 @@ async function checkRailShortcuts(widget,selector,draft){
   await key('Enter',13);
   const local=await widget.pulse();
   assert.equal(local.requests?.scope,'thread','history opt-out retains local requests');
-  assert.match(await page(panel+'.querySelector(".dg-requests").innerText'),/Current session only · Cross-session access is off/);
+  assert.doesNotMatch(await page(panel+'.querySelector(".dg-requests").innerText'),/Current session only · Cross-session access is off/);
+  assert(await page(panel+'.querySelector(".rq-device").disabled'));
+  assert.match(await page(panel+'.querySelector(".rq-device").title'),/Allow cross-session access in Privacy/);
   await out();
   await viaKey();
   await widget.remove();

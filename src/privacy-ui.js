@@ -29,32 +29,31 @@ function createPrivacyUI(body,filter) {
   reminder.setAttribute('role','status');
   box.hidden=reminder.hidden=true;
   const dict={
-    info:['新装默认开启统计，读取当前会话的本机日志，可能含正文。可在「功能」关闭统计。导入或重置偏好不影响隐私设置。','New installs enable statistics by default. They read the current session log, which may contain message text. Turn off in Features. Importing or resetting preferences keeps privacy settings.'],
+    info:['统计默认读取当前会话日志，可能含正文。可在「功能」关闭。','By default, statistics read the current session log, which may contain message text. Turn off in Features.'],
     paused:['统计已暂停','Statistics paused'],
     missing:['找不到隐私设置文件。请检查 .runtime/privacy.json，或保存以下设置以恢复统计。','The privacy settings file is missing. Check .runtime/privacy.json or save these settings to resume statistics.'],
-    port:['仅在可信设备使用增强模式。开放的调试端口可让本机程序读取或控制页面。暂停统计不保证关闭端口，请完全退出客户端和托盘。','Use enhanced mode only on trusted devices. It opens a local debugging port. Other local programs may read or control the page. Pausing statistics may leave the port open. Quit the app and tray process completely.'],
+    port:['调试端口允许本机程序读取或控制页面。完全退出客户端和托盘才能关闭端口。','The local debug port lets other local programs read or control the page. Quit the app and tray process to close it.'],
     content:['分析上下文构成','Analyze context composition'],
-    contentInfo:['在内存中分析文本，动态估速统计可见回复的文字增量。','Analyzes text in memory. Dynamic speed counts growth in visible replies.'],
+    contentInfo:['在内存中分析文本，用于动态估速。','Analyzes text in memory for dynamic speed estimates.'],
     history:['允许跨会话读取','Allow cross-session access'],
-    historyInfo:['本机概览、子智能体、侧栏和额度历史可扫描当前及归档日志，可能混合多个账号。','Overview, subagents, sidebar and quota history may scan active and archived logs across multiple accounts.'],
+    historyInfo:['读取当前和归档日志，可能涉及多个账号。','Reads active and archived logs across accounts.'],
     retention:['概览缓存','Overview cache'],
-    retentionInfo:['新装默认在本机保留 7 天。','New installs keep snapshots locally for 7 days by default.'],
     cache:['清除缓存会保留原会话。','Clearing the cache keeps original sessions.'],
     details:['缓存清理说明','Cache cleanup details'],
-    time:['从快照首次保存起算。过期后在运行中或下次启动时清理。重新查看概览可从源日志重建。','Retention starts at first save. Expired snapshots are removed while running or on next start. Reopening Overview can rebuild them from logs.'],
+    time:['默认保留 7 天，从首次保存起算。过期后在运行中或下次启动清理，可从日志重建。','The default is 7 days from first save. Expired snapshots are cleared during use or at the next start. Logs can rebuild them.'],
     memory:['仅内存','Memory only'],
-    remove:['保存为仅内存会清除磁盘上的概览缓存，保留原会话。','Saving memory-only mode clears the disk cache and keeps original sessions.'],
+    remove:['保存后会清除磁盘缓存，保留原会话。','Saving clears the disk cache and keeps original sessions.'],
     price:['允许联网更新单价与汇率','Allow online prices and exchange rates'],
-    priceInfo:['概览按需访问 OpenAI 和欧洲央行，不发送会话。关闭后仍可用本地价格。','Overview queries OpenAI and the ECB as needed without sending chat data. Local prices remain available when off.'],
+    priceInfo:['按需访问 OpenAI 和欧洲央行，不发送会话。','Contacts OpenAI and the ECB as needed without sending chats.'],
     priceOff:['还需在「显示」中开启联网更新。','Also turn on price updates under Display.'],
-    separate:['保存后应用语言。手动刷新额度和软件更新单独联网。','Save to apply the language. Manual quota refresh and software updates use separate network access.'],
+    separate:['手动刷新额度和软件更新单独联网。','Quota refresh and software updates connect separately.'],
     apply:['保存选择','Save choices'],
-    dirty:['隐私选择尚未保存，关闭将放弃。','Unsaved privacy changes. Closing the panel discards them.'],
+    dirty:['隐私设置尚未保存，关闭将放弃。','Unsaved privacy changes. Closing discards them.'],
     discard:['还原更改','Discard changes'],
     clear:['清除概览缓存','Clear overview cache'],
     saving:['正在处理…','Working…'],
-    saved:['选择已保存。','Choices saved.'],
-    cleared:['已清除概览缓存。重新查看时可重建。','Cache cleared. Reopening the overview can rebuild it.'],
+    saved:['已保存','Choices saved.'],
+    cleared:['已清除概览缓存。','Overview cache cleared.'],
     failed:['操作未完成，原选择保留。请检查本地文件权限。','Could not complete this action. Existing choices were kept. Check local file permissions.'],
     'cleanup-failed':['选择已保存，但旧缓存清理未完成，请检查权限后重试。','Choices saved, but cache cleanup failed. Check permissions and try clearing it again.'],
     blocked:['无法安全读取或保存隐私设置。请检查 .runtime/privacy.json 和文件权限，然后重启。','Could not safely read or save privacy settings. Check .runtime/privacy.json and its permissions, then restart.'],
@@ -131,7 +130,7 @@ function createPrivacyUI(body,filter) {
     [separate,dict.separate],[clear,[...dict.clear,...dict.cache,...dict.details]],[save,dict.apply]]);
   for(const [name,{key,input}] of entries) {
     const terms=name==='retention'?[...dict.memory,...dict.time,...dict.remove]:[];
-    topics.set(input.parentElement,[...dict[key],...dict[key+'Info'],...terms]);
+    topics.set(input.parentElement,[...dict[key],...(dict[key+'Info']||[]),...terms]);
   }
   function markDraft(changed) {
     reminder.hidden=!changed;
@@ -156,7 +155,11 @@ function createPrivacyUI(body,filter) {
         for(const opt of input.options) opt.textContent=opt.value==='memory'?t('memory'):
           opt.value+(lang==='en'?(opt.value==='1'?' day':' days'):' 天');
         input.value=selected(name);
-        desc.textContent=t(selected(name)==='memory'?'remove':'retentionInfo');
+        const removing=selected(name)==='memory' && policy.retention!=='memory';
+        desc.hidden=!removing;
+        desc.textContent=removing?t('remove'):'';
+        if(removing)input.setAttribute('aria-describedby',desc.id);
+        else input.removeAttribute('aria-describedby');
       } else {
         input.checked=draft[name];
         desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');

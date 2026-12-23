@@ -60,6 +60,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(peek.action,'refresh');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
+  assert.equal(await page(root('.pt-release-message')+'.textContent'),'');
   assert(await page(root('.pt-release-check')+'.disabled'));
   assert(await page(root('.pt-release-autoUpdate')+'.disabled'));
   for(const key of ['autoCheck','autoDownload','channel'])assert(await page(root('.pt-release-'+key)+'.disabled'));
@@ -78,10 +79,13 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({status:'current',latest:'0.1.0',checkedAt:'2026-12-14T06:10:00Z',publishedAt:'2026-12-13T06:10:00Z'}));
   assert.match(await page(root('.pt-release-stamp')+'.innerText'),/^上次检查.*2026/);
   assert.doesNotMatch(await label(),/发布于/);
+  assert(!await page(root('.pt-release-foot')+'.checkVisibility()'));
+  await click('.pt-release-title .pt-info');
   assert.match(await page(root('.pt-release-foot')+'.innerText'),/GitHub.*签名.*文件.*本机.*不随偏好导出/);
-  assert.match(await page(root('#pt-help-release-autoCheck')+'.innerText'),/本页.*渠道.*12 小时/);
-  assert.match(await page(root('#pt-help-release-autoUpdate')+'.innerText'),/检查.*下载.*同一主版本.*自动安装/);
-  assert.match(await page(root('#pt-help-release-autoDownload')+'.innerText'),/下载.*验证.*确认.*安装/);
+  await click('.pt-release-title .pt-info');
+  assert.match(await page(root('#pt-help-release-autoCheck')+'.textContent'),/本页.*渠道.*12 小时/);
+  assert.match(await page(root('#pt-help-release-autoUpdate')+'.textContent'),/检查.*下载.*同一主版本.*自动安装/);
+  assert.match(await page(root('#pt-help-release-autoDownload')+'.textContent'),/下载.*验证.*确认.*安装/);
   await click('.pt-release-notes summary');
   assert.match(await label(),/发布于.*2026/);
   await click('.pt-release-notes summary');
@@ -345,6 +349,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert(await send({...supported,autoCheck:!!(bits&4),autoDownload:!!(bits&2),autoInstall:!!(bits&1)}));
     const policy=bits<4?'manual':bits<6?'check':bits<7?'download':'install';
     assert(await page(root('.pt-release-policy-'+policy)+'.matches("[aria-pressed=true]")'));
+    const help=await page(root('.pt-release-policy-'+policy)+'.getAttribute("aria-description")');
+    assert(help && !help.includes('\n'));
+    assert.equal(await page(root('.pt-policy-detail')+'.textContent'),help);
+    assert.equal(await page(root('.pt-policy-detail')+'.checkVisibility()'),policy!=='manual');
     assert.equal(await page(root('.pt-release-resume')+'.checkVisibility()'),bits===2||bits===3);
     assert(!await page(root('.pt-release-autoDownload')+'.checkVisibility()'));
     assert.equal(await request(),null);
@@ -363,7 +371,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({...supported,status:'error',error:'UPDATE_CHANGED',autoDownload:true},stop.ticket));
   assert(!await page(root('.pt-release-receipt')+'.checkVisibility()'));
   assert(await send({...supported,autoCheck:false,pending:'1.0.0',cancellable:true}));
-  assert.match(await label(),/不会取消已安排/);
+  assert.equal((await label()).match(/不会取消已安排/g)?.length,1);
   await click('.pt-release-diagnostics');
   assert(await page(root('.pt-diagnostics .pt-release-adapterCurrent')+'.checkVisibility()'));
   await click('[data-module=updates]');

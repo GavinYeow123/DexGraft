@@ -12,9 +12,9 @@ function createReleaseUI(body,showDiagnostics) {
   const actions=new Map();
   const controls=new Map();
   const policy=[
-    ['autoCheck',tr('自动检查更新'),tr('增强启动、打开本页或切换渠道时检查，后台通常每 12 小时一次。')],
+    ['autoCheck',tr('自动检查更新'),tr('增强启动、打开本页、切换渠道及后台约每 12 小时检查一次。')],
     ['autoUpdate',tr('自动更新'),tr('自动检查、下载并验证，同一主版本内自动安装。')],
-    ['autoDownload',tr('自动下载更新'),tr('下载并验证，确认后安装。')]
+    ['autoDownload',tr('自动下载更新'),tr('自动下载并验证，确认后安装。')]
   ];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
     !box.hidden && box.checkVisibility() && !document.hidden;
@@ -99,7 +99,8 @@ function createReleaseUI(body,showDiagnostics) {
       control.type='checkbox';
       control.setAttribute('role','switch');
     }
-    describeOption(control,'release-'+key,caption);
+    describeOption(control,'release-'+key,caption).hidden=!select;
+    if(!select) control.title=caption;
     // Cancel synthetic label activation before the browser emits a trusted change.
     label.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
     control.onchange=e=>{
@@ -118,10 +119,10 @@ function createReleaseUI(body,showDiagnostics) {
   const legacy=element(list,'div','pt-release-legacy');
   for (const entry of policy) legacy.append(row(...entry).parentElement);
   const choices=[
-    ['manual',tr('手动'),tr('仅在主动检查时连接 GitHub。')],
+    ['manual',tr('手动'),tr('点击「检查更新」时连接 GitHub。')],
     ['check',tr('仅检查'),policy[0][2]],
     ['download',tr('自动下载'),policy[2][2]],
-    ['install',tr('自动更新'),tr('同一主版本内自动检查、下载、验证和安装。可热应用或在下次启动生效。')]
+    ['install',tr('自动更新'),tr('同一主版本内自动安装，立即或下次启动生效。')]
   ];
   const modes=element(list,'section','pt-policy');
   const heading=tr('更新策略');
@@ -139,21 +140,23 @@ function createReleaseUI(body,showDiagnostics) {
     const b=button(strip,'policy-'+value,title,()=>{
       if(mask(info)!==masks[i])selectPolicy(value);
     });
+    b.title=help;
     b.setAttribute('aria-description',help);
     return b;
   });
-  const consequence=element(modes,'p','hint',choices.map(([,title,help])=>title+' · '+help).join('\n'));
+  const consequence=element(modes,'p','hint pt-policy-detail');
   const history=element(modes,'p','hint');
   const resume=button(modes,'resume',tr('恢复自动下载'),()=>{if(!info.autoCheck && info.autoDownload)selectPolicy('resume');});
-  const scheduled=element(modes,'p','hint',tr('更改策略不会取消已安排的安装或回退。'));
   const diagnosticsLink=button(box,'diagnostics',tr('适配器详情'),()=>showDiagnostics());
-  topics.set(modes,[heading,consequence.textContent,'policy updates auto check download install']);
+  topics.set(modes,[heading,...choices.flat(),'policy updates auto check download install']);
   let receiptTimer;
   const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
   receipt.hidden=true;
   receipt.setAttribute('role','status');
-  const source=element(box,'div','pt-release-foot',tr('更新来自 GitHub，安装前验证签名和文件。更新设置仅存本机，不随偏好导出。'));
-  topics.set(source,[source.textContent]);
+  const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。');
+  const about=infoDisclosure(identity,box,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
+  header.after(about.note);
+  topics.get(check).push(source);
   const target=action=>action==='rollback'?info.previous:action==='install'?info.downloaded:
     action==='cancelInstall'?info.pending:info.latest;
   function cancel() {
@@ -273,7 +276,6 @@ function createReleaseUI(body,showDiagnostics) {
       explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
     } else if (!configured) {
       label=tr('更新源未配置');
-      explanation=tr('此构建尚未连接发布仓库。当前版本可继续使用，配置发布源后再检查。');
     } else if (ready) {
       label=tr('已下载并验证');
       if (info.ignored===info.downloaded) explanation=tr`已忽略 ${info.downloaded} 的自动提醒，仍可手动更新。`;
@@ -364,14 +366,18 @@ function createReleaseUI(body,showDiagnostics) {
       tr('自动下载已暂停。恢复下载不会恢复安装。'):tr('保留了历史安装选项。仅明确选择自动更新才会启用。');
     resume.hidden=!!info.autoCheck || !info.autoDownload;
     resume.disabled ||= !configured || !!options.blocked;
-    scheduled.hidden=!info.pending;
+    consequence.textContent=choices[level][2];
+    consequence.hidden=!configured || level===0;
     for (const [key,control] of controls) {
       control.disabled=disabled || !!ask || !configured || (key==='channel' && !!info.pending);
       if(key==='autoDownload') {
         control.disabled ||= !info.autoCheck;
-        control.previousElementSibling.querySelector('.pt-control-help').textContent=!info.autoCheck?
+        const help=control.previousElementSibling.querySelector('.pt-control-help');
+        help.hidden=info.autoCheck && !info.autoUpdate;
+        help.textContent=!info.autoCheck?
           (info.autoDownload?tr('已暂停。重新开启自动检查后恢复下载。'):tr('需先开启自动检查。')):
           info.autoUpdate?tr('随自动更新开启。关闭此项也会关闭自动更新。'):topics.get(control.parentElement)[1];
+        control.title=help.textContent;
       }
       const v=pending?.action===key?pending.value:info[key];
       if (key==='channel') control.value=v==='beta'?'beta':'stable';

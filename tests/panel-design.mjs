@@ -673,7 +673,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         await check(selector,field);
         assert(await visible('.pt-module-title'));
         if(module==='config') {
-          assert.match(await page(q('.pt-options')+'.innerText'),/不含用量和会话正文.*自定义词.*预算.*剪贴板/);
+          assert.doesNotMatch(await page(q('.pt-options')+'.innerText'),/自定义词.*预算.*剪贴板|重置保留|移除仅本次/);
           assert(!await visible('.pt-diagnostics .hint'));
           await click('.pt-diagnostics > summary');
           assert.match(await page(q('.pt-diagnostics')+'.innerText'),/DexGraft v[\s\S]*适配器 v[\s\S]*检测到 \d+ 次会话切换/);

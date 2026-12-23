@@ -214,7 +214,7 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await click('.pt-advanced:not([hidden]) summary');
     const field=control('[name=thinkingCustom]'),counter=control('.dg-word-counter');
     assert.equal(await page(field+'.getAttribute("aria-describedby")'),'pt-thinking-help dg-word-count');
-    assert.equal(await page(control('#pt-thinking-help')+'.innerText'),'每行最多 48 字符。导出包含自定义词。');
+    assert.equal(await page(control('#pt-thinking-help')+'.innerText'),'每行最多 48 字符');
     assert.match(await page(counter+'.innerText'),/0 \/ 32 行 · 0 \/ 600 字符/);
     const before=await widget.pulse();
     for (const [text,error] of [[Array(33).fill('行').join('\n'),/超过 32 行/],

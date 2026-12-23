@@ -210,7 +210,8 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await click.settings();
   await alerts();
   assert(await page(q('[name="compactAt"]')+'.disabled'));
-  assert.match(await text('.prefs'),/不会触发自动压缩/);
+  assert.match(await text('#pt-help-compactAlert'),/不会触发自动压缩/);
+  assert.doesNotMatch(await page(q('.prefs')+'.innerText'),/不会触发自动压缩|按实际占用提醒/);
   await snap('compaction-settings-040');
   await toggle('compactAlert');
   await page(q('[name="compactAt"]')+'.focus()');

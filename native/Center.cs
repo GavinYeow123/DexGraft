@@ -291,26 +291,25 @@ class Center:Form {
  bool Ask(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
  void OnlineView(){
    headline.Text=App.T("在线更新中断","Online update interrupted");
-   info.Text=App.T("已暂停启动与其他维护操作，以保护你的文件。","Startup and other maintenance actions are paused to protect your files.");
+   info.Text=App.T("已暂停启动和其他维护操作。","Startup and maintenance are paused.");
    L(App.T("1   结束任务并退出","1   Finish your work and quit"),30,117,644,30,11,true);
    Warning(App.T("请从托盘完全退出 Codex，并关闭其他维护窗口。",
      "Quit Codex from the tray and close other maintenance windows."),151,40);
    L(App.T("2   核验并恢复原程序","2   Verify and restore the previous program"),30,207,644,30,11,true);
-   L(App.T("DexGraft 会核对两套程序文件和更新记录，恢复本次切换前的版本。\n保留现有设置、历史、快捷方式及更新安排，不会启动或关闭客户端。",
-     "DexGraft verifies both file sets and restores the program from before the switch.\nSettings, history, shortcuts and queued updates stay intact. The app stays closed."),30,252,644,66,9.5f).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("恢复更新前的版本，保留设置、历史、快捷方式和更新安排。",
+     "Restore the previous version and keep settings, history, shortcuts and queued updates."),30,252,644,66,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(328);
    L(App.T("如果无法完成核验","If verification fails"),30,345,644,30,11,true,caution);
    L(App.T("请保留程序目录、备份、锁和更新记录。不要合并、删除或覆盖安装。\n已排期的更新可能在下次完全启动时重试。",
      "Keep all folders, backups, locks and update records. Do not merge or reinstall.\nA queued update may be retried at the next full start."),30,380,644,70,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("恢复中断的更新","Recover interrupted update"),401,458,273,delegate{
-     if(!Ask(App.T("确认核验文件并恢复本次切换前的程序？","Verify files and restore the program from before this switch?")))return;
+     if(!Ask(App.T("恢复更新前的版本？","Restore the previous version?")))return;
      Run(App.T("正在核验并恢复程序，请勿关闭窗口","Checking and restoring files. Keep this window open."),App.RecoverOnline,d=>{
-       MessageBox.Show(this,App.T("已恢复切换前的程序。客户端未启动。","Previous program restored. The app remains closed."),Text);
+       MessageBox.Show(this,App.T("已恢复更新前的版本。","Previous version restored."),Text);
        Close();
      });
    },true);
-   progress.Text=App.T("只处理本次中断的在线更新。","Only the interrupted online update will be recovered.");
  }
 #if SETUP && DEXGRAFT_REVIEW
  void RecoveryView(){
@@ -318,12 +317,12 @@ class Center:Form {
    info.Text=App.T("1   结束任务，完全退出客户端、托盘和维护中心。","1   Finish tasks, then quit the app, its tray icon and Maintenance.");
    Warning(App.T("请使用发起本次切换的完整安装器。","Use the same full installer that started this switch."),110,30);
    L(App.T("2   核验并继续切换","2   Verify and resume the switch"),30,143,644,32,11,true);
-   L(App.T("安装器会核对本批记录、两个目录、登记、运行锁和快捷方式。\n一致时继续上次选择的切换，或完成已回退操作的清理。不会启动客户端。",
-     "Setup checks the record, both folders, registration, locks and shortcuts.\nIt resumes the chosen switch or finishes rollback cleanup. The app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("核验通过后，继续上次切换或完成回退清理。\n客户端将保持关闭。",
+     "After verification, setup resumes the switch or finishes rollback cleanup.\nThe app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
    L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,caution);
-   L(App.T("保留普通偏好和入口。从 DexGraft 升级还保留隐私设置、更新选项和有效概览缓存。\n回退会重置隐私设置、缓存及更新选项，并开启安全模式。\n无法核实时，保留所有目录、切换记录和锁。不要合并、手动删除或重装。",
-     "Preferences and shortcuts stay. Upgrades from DexGraft also keep\nprivacy and update settings and eligible caches. Downgrades reset these\nand enable safe mode. If verification fails, keep all folders, records and locks.\nDo not merge folders, delete files or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("保留普通偏好和入口。从 DexGraft 升级还保留隐私设置、更新选项和有效缓存。\n回退会重置这三项并开启安全模式。\n核验失败请保留目录、记录和锁，勿合并、删除或重装。",
+     "Preferences and shortcuts stay. DexGraft upgrades also keep privacy settings,\nupdate options and valid caches. Downgrades reset these three and enable safe mode.\nIf verification fails, keep folders, records and locks. Do not merge, delete or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
    B(App.T("核验并继续","Verify and resume"),456,458,218,delegate{
      if(!Ask(App.T("按原记录继续切换或清理？若涉及回退，请在解除安全模式前核对数据访问范围。",
@@ -332,7 +331,7 @@ class Center:Form {
        ()=>new Data{{"result",App.RecoverSwitch()}},d=>{
          string outcome=d.Get("result");
          MessageBox.Show(this,outcome=="down"?App.T("已回退，安全模式已开启。","Downgrade complete. Safe mode is on."):
-           outcome=="up"?App.T("升级已完成。可在 DexGraft 设置中调整功能和隐私选项。","Upgrade complete. Manage features and privacy in DexGraft settings."):
+           outcome=="up"?App.T("升级完成。","Upgrade complete."):
            outcome=="prepared"?App.T("原安装未变。准备阶段已中止，请保留未核实的临时文件。需要切换时可重新打开安装器。","Your installation is unchanged. Preparation stopped. Keep unverified temporary files. Reopen setup to start a new switch."):
            outcome=="reverted"?App.T("已完成回退清理，保留原安装。","Rollback cleanup complete. The original installation remains."):
            App.T("没有待恢复的切换。","No pending switch."),Text);
@@ -369,8 +368,8 @@ class Center:Form {
    SetupNotice();
    L(down?App.T("2   请选择受支持的原版便携 ZIP","2   Choose a supported original portable ZIP"):
           App.T("2   核对保留项并升级","2   Review what stays and upgrade"),30,142,640,30,11,true);
-   L(App.T("校验并重建普通偏好，保留原有快捷方式和备份。不会自动启动客户端。\n安装目录、快捷方式所有权和卸载入口保持不变。",
-           "General preferences are validated and rebuilt. Shortcuts and backups stay in place.\nThe app stays closed. The installation and uninstall paths stay the same."),30,178,644,54,9.5f,false,ink);
+   L(App.T("保留普通偏好、快捷方式、备份和卸载入口。",
+           "Keeps general preferences, shortcuts, backups and the uninstall entry."),30,178,644,54,9.5f,false,ink);
    Rule(250);
    L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,brand);
    Warning(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
@@ -381,8 +380,8 @@ class Center:Form {
                  "Upgrades keep privacy and update settings and eligible overview caches."),302,38);
    L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4 或 v1.5.5。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
                 "Use ZIP for v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0,\nv1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5\nor R1. R1 has no privacy controls. Leaving safe mode in R1 may read logs\nacross accounts and fetch prices online."):
-          App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n可在 DexGraft 设置中关闭。增强启动会开放本机调试端口，\n其他本机程序可能读取或控制页面。修复 R1 请使用原版安装器。",
-                "Cross-session stats, a 7-day overview cache and online price and exchange rate\nupdates are on by default. Turn them off in DexGraft settings. Enhanced startup\nopens a local debug port. Local apps may read or control the page.\nFor R1 repairs, use the R1 installer."),
+          App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
+                "Defaults include cross-session statistics, a 7-day cache and online price and currency updates.\nEnhanced mode opens a debug port that lets local apps read or control the page."),
      30,344,644,103,9.5f,false,ink);
    B(App.T("取消","Cancel"),30,458,110,Close);
    if(down)B(App.T("打开维护中心","Maintenance"),495,458,179,delegate{
@@ -401,27 +400,26 @@ class Center:Form {
                   App.T("确认升级到正式版？未关闭的更新选项将生效。","Upgrade to the stable release? Enabled update preferences will take effect.")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
        MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
-         App.T("升级完成。可在 DexGraft 设置中调整功能和隐私选项。若已开启安全模式，请在客户端完全退出后从维护中心解除。","Upgrade complete. Manage features and privacy in DexGraft settings. If safe mode was on, fully quit the app and leave safe mode in Maintenance."),Text);
+         App.T("升级完成。如需退出安全模式，请完全退出客户端后打开维护中心。","Upgrade complete. To leave safe mode, quit the app and open Maintenance."),Text);
        Close();
      });
    },!down);
-   progress.Text=App.T("仅限匹配的原版文件。无法通过校验时保留现有安装。","Only exact builds are supported. Verification failures leave the existing installation intact.");
  }
 #endif
  void SetupView(){
    SetupNotice();
-   info.Text=App.T("仅为当前 Windows 用户安装，已包含所需运行环境。","Installs for the current Windows user and includes the required runtime.");
+   info.Text=App.T("仅为当前 Windows 用户安装。","Installs for the current Windows user.");
    setupIntro=new Control[]{
      L(App.T("从桌面打开 Codex Powertools 启用增强","Open Codex Powertools on your desktop to start"),30,147,644,32,11,true),
-     L(App.T("默认显示使用量、上下文、速度、额度提醒和侧栏提示。\n可在 DexGraft 设置中逐项关闭。启动前请先从托盘完全退出 Codex。",
-             "Usage, context, speed, quota alerts and sidebar hints start on.\nManage them in DexGraft settings. Quit Codex from the tray before starting."),30,182,644,55,10),
+     L(App.T("首次启动前，请从托盘完全退出 Codex。",
+             "Before the first launch, quit Codex from the tray."),30,182,644,55,10),
      optionSummary=L("",30,241,644,55,9.5f,false,soft)
    };
    customize=B("",30,458,180,()=>ShowOptions(!expanded));
-   reuse=C(App.T("沿用已有的 ChatGPT 或 Codex 桌面图标，先备份原链接","Reuse existing ChatGPT or Codex desktop shortcuts after backing them up"),30,134,645,false);
+   reuse=C(App.T("备份并沿用 ChatGPT 或 Codex 桌面图标","Back up and reuse ChatGPT or Codex desktop shortcuts"),30,134,645,false);
    login=C(App.T("登录 Windows 后自动启动增强版","Start enhancements at Windows sign-in"),30,165,330,false);
    start=C(App.T("安装后启动增强版","Start after installation"),380,165,275,false);
-   import=C(App.T("仅导入旧版普通偏好，保留原文件。缓存和隐私设置不导入。","Import general preferences only. Keep original files and skip caches and privacy settings."),30,197,640,false);
+   import=C(App.T("导入旧版普通偏好，不含缓存和隐私设置","Import general preferences without caches or privacy settings"),30,197,640,false);
    // Only look for the old shortcut when the user actually asks to import.
    import.Click+=delegate{
      if(import.Checked&&!scanned&&old.Text==""){scanned=true;Detect();}
@@ -438,10 +436,10 @@ class Center:Form {
    ShowOptions(expanded);
    Rule(301);
    L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,brand);
-   L(App.T("默认读取本机日志，可能包含正文及多个账号的记录。概览缓存保留 7 天，按需联网\n更新单价和汇率。可在「隐私与数据」中关闭，详见 PRIVACY.md。",
-           "Local logs may include chats across accounts. Defaults include a 7-day overview cache\nand online price and rate updates on demand. See Privacy & data and PRIVACY.md."),30,338,644,49,9.5f);
-   Warning(App.T("增强启动会开放本机调试端口（CDP），同机程序可能读取或控制页面。请仅在可信设备上使用。\n停止统计不会关闭端口，需完全退出官方客户端及托盘。",
-           "Enhanced startup opens a debug port (CDP). Local apps may read or control the page.\nUse a trusted device. To close the port, fully quit the app and its tray icon."),390,55);
+   L(App.T("默认读取本机日志，可能含正文和多个账号的记录。概览缓存保留 7 天。\n按需联网更新单价和汇率。可在「隐私与数据」关闭。",
+           "By default, logs may include chat text and multiple accounts. Cache duration is 7 days.\nOnline prices and exchange rates are on. Manage access in Privacy & data."),30,338,644,49,9.5f);
+   Warning(App.T("增强模式的调试端口允许本机程序读取或控制页面。\n完全退出客户端和托盘才能关闭端口。",
+           "The local debug port lets other apps read or control the page.\nQuit Codex and its tray process to close the port."),390,55);
    B(App.T("取消","Cancel"),405,458,110,Close);
    install=B(App.T("立即安装","Install now"),525,458,149,StartInstall,true);
    progress.Text=App.T("程序位置     %LOCALAPPDATA%\\CodexPowertools","Location     %LOCALAPPDATA%\\CodexPowertools");
@@ -457,8 +455,8 @@ class Center:Form {
    if(start.Checked)chosen.Add(App.T("安装后启动","Launch after setup"));
    if(import.Checked)chosen.Add(App.T("导入普通偏好","Import preferences"));
    optionSummary.Text=chosen.Count==0?
-     App.T("保留原桌面图标，登录时不自动启动。如需导入旧版偏好，请展开「自定义安装」。",
-           "Original shortcuts stay in place. Sign-in startup is off. Choose Customize to import preferences."):
+     App.T("保留原桌面图标，不随 Windows 启动。",
+           "Keeps existing shortcuts. Sign-in startup is off."):
      App.T("已选择    ","Selected    ")+String.Join("   ·   ",chosen);
  }
  void Detect(){
@@ -466,7 +464,7 @@ class Center:Form {
    Run(App.T("正在识别旧版入口","Looking for earlier shortcuts"),delegate{
      try{return App.EmbeddedProbe("links","-Mode legacy",8000);}
      catch{return new Data();}
-   },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已识别旧版。将仅导入普通偏好。","Previous version found. Only general preferences will be imported."):App.T("未找到旧版，请选择旧版程序目录。","Previous version not found. Browse to the previous installation folder.");});
+   },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已找到旧版。","Previous version found."):App.T("未找到旧版，请选择旧版程序目录。","Previous version not found. Browse to the previous installation folder.");});
  }
  void StartInstall(){
    if(import.Checked&&old.Text==""){ShowOptions(true);progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");return;}
@@ -506,11 +504,11 @@ class Center:Form {
    headline.Text=App.T("安装完成","Installation complete");
    info.Text=App.T("已为当前 Windows 用户安装 DexGraft。","DexGraft is installed for this Windows user.");
    L(App.T("从桌面或开始菜单打开 Codex Powertools","Open Codex Powertools from the desktop or Start menu"),30,155,644,33,11,true);
-   L(App.T("请先完成手头的任务，完全退出 Codex 和托盘进程，再启动增强版。","Finish your work and quit Codex, including the tray process, before launching."),30,192,644,48).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("请先完成任务，并从托盘完全退出 Codex。","Finish your work and quit Codex from the tray first."),30,192,644,48).TextAlign=ContentAlignment.TopLeft;
    Rule(246);
    L(App.T("管理增强功能","Manage enhancements"),30,262,644,28,11,true);
-   L(App.T("在「隐私与数据」调整日志、缓存与联网选项。\n在维护中心检查更新、管理入口或开启安全模式。","Manage logs, caching and online lookups in Privacy & data.\nUse Maintenance for updates, shortcuts and safe mode."),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
-   Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面。完全退出客户端和托盘后才会关闭端口。","Enhanced startup opens a debug port. Local apps may control the page.\nTo close the port, quit the app and its tray icon."),369,60);
+   L(App.T("隐私与数据  ·  日志、缓存与联网\n维护中心  ·  更新、快捷方式与安全模式","Privacy & data  ·  Logs, cache and online access\nMaintenance  ·  Updates, shortcuts and safe mode"),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
+   Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via the debug port. Quit the app and tray process to close it."),369,60);
    B(App.T("维护与更新","Maintenance"),30,458,154,delegate{OpenInstalled("Maintenance.exe");});
    B(App.T("完成","Done"),351,458,108,Close);
    launchNow=B("",469,458,205,LaunchInstalled,true);
@@ -575,18 +573,18 @@ class Center:Form {
    manage.Text=show?App.T("收起入口","Hide shortcuts"):App.T("管理入口","Manage shortcuts");
    foreach(var c in new Control[]{reuse,login,apply,restore})c.Visible=show;
    shortcutHelp.Text=show?
-     App.T("沿用的图标将启动 Codex Powertools 增强版。请手动核对任务栏固定图标。",
-           "Reused icons start Codex Powertools with enhancements. Check taskbar pins manually."):
-     App.T("普通启动会打开官方 Codex，不加载增强。请先完全退出客户端和托盘。",
-           "Start normally opens Codex without enhancements. Quit the app and tray first.");
+     App.T("这些图标将启动 Codex Powertools。请核对任务栏固定图标。",
+           "These shortcuts open Codex Powertools. Check your pinned taskbar icons."):
+     App.T("普通启动不加载增强。请先退出客户端和托盘。",
+           "Normal startup skips enhancements. Quit the app and tray process first.");
  }
  string Diagnostics(){
    return App.T("适配器  ","Adapter  ")+report.Get("active")+"    ·    Node.js "+report.Get("node");
  }
  void ToolsView(){
    info.Text=App.T("正在检查…","Checking…");
-   L(App.T("从 GitHub 检查更新，更新包另验发布签名。安装和回退安排在下次完全启动时生效。",
-           "Check GitHub for signed updates. Installations and rollbacks apply on a full restart."),30,105,644,24,9,false,soft);
+   L(App.T("GitHub 更新包需验证发布签名。安装和回退在下次完整启动时生效。",
+           "GitHub signed updates are verified. Installs and rollbacks apply at next full launch."),30,105,644,24,9,false,soft);
    string[] names={App.T("官方客户端","Desktop app"),App.T("后台连接","Connection"),App.T("挂载区域","Attached to"),App.T("启动入口","Shortcuts"),App.T("当前 DexGraft","Current DexGraft"),App.T("待启用版本","Queued version")};
    for(int i=0;i<names.Length;i++)StatusCard(i,names[i]);
    L(App.T("更新与诊断","Updates & info"),30,267,143,36,10,true);
@@ -594,8 +592,8 @@ class Center:Form {
    copy=B(App.T("复制诊断","Copy diagnostics"),336,267,158,delegate{
      if(report.Get("diagnostics")==""){progress.Text=App.T("暂无诊断，请重新检测。","No diagnostics yet. Refresh first.");return;}
      Clipboard.SetText(report.Get("diagnostics"));
-     progress.Text=App.T("已复制状态、数量、版本和错误码，不含对话正文。\n",
-       "Copied status, counts, versions and error codes. No chat content.\n")+Diagnostics();
+     progress.Text=App.T("已复制诊断信息。\n",
+       "Diagnostics copied.\n")+Diagnostics();
    });
    updates=B(App.T("检查更新","Check for updates"),502,267,172,Check,true);
    L(App.T("启动与入口","Startup"),30,311,143,36,10,true);
@@ -616,7 +614,7 @@ class Center:Form {
    undo=B(App.T("回退上一版","Roll back"),336,421,158,Rollback);
    del=B(App.T("卸载与恢复","Uninstall"),502,421,172,Uninstall);
    Style(guard,ActionTone.Caution);Style(undo,ActionTone.Caution);Style(del,ActionTone.Danger);
-   Warning(App.T("增强启动会开放本机调试端口。其他本机程序可能控制页面，完全退出客户端和托盘后才关闭。","Local apps may control the page via CDP. Fully quit the app and tray icon to close the port."),465,31);
+   Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via CDP. Quit the app and tray process to close it."),465,31);
    if(preview){
      var build=(System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
        typeof(Center).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute));
@@ -672,13 +670,13 @@ class Center:Form {
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
    var codes=new[]{"hostError","linksError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK");
    copy.AccessibleDescription=Diagnostics();
-   progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("诊断仅含状态、数量、版本和错误码，不含对话正文。分享前请核对。",
-     "Diagnostics contain status, counts, versions and error codes. Review before sharing.");
+   progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
+     "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
    if(d.Get("last")=="INSTALL_CANCELLED"&&codes.Count()==1)
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
    if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)
      progress.Text=App.Explain(d.Get("last"));
-   if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后以普通模式重启。等任务完成，从托盘完全退出 Codex，再点「恢复增强」。","Codex reopened after an update. Finish tasks, quit Codex from the tray, then choose Reconnect.");
+   if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后已断开。任务结束后从托盘退出 Codex，再点「恢复增强」。","Disconnected after a Codex update. Finish tasks, quit from the tray, then choose Reconnect.");
    if(changed)progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
    if(d.Yes("stale")&&canRepair)progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");

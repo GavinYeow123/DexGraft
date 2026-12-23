@@ -138,11 +138,11 @@ function createStats() {
       const top=element(box,'div','hub-label',tr('API 估算'));
       center?.currency(top);
       element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
-      element(box,'div','hub-copy',c.priced?
-        priceCoverage(c)+(c.priced<c.count?tr(' · 部分'):'')+' · '+tr('非实际账单'):tr('暂无可计价响应'));
+      if(!c.priced || c.priced<c.count)
+        element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
       const saved=priceText(c.cacheDeltaUSD,p);
       if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
-        element(box,'div','hub-copy hub-saving',tr`缓存估算价差 ${saved}`);
+        element(box,'div','hub-copy hub-saving',tr`缓存价差 ${saved}`);
       box.title=tr('仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。');
     }
     if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
@@ -193,7 +193,7 @@ function createStats() {
     }
     if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
     info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
-    info(line,tr('只累加筛选范围内能归属的普通响应，可能与概览的会话累计快照不同。'));
+    info(line,tr('按筛选后的普通响应汇总。'));
     info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
     if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
   }
@@ -288,7 +288,7 @@ function createStats() {
   const includesAgents=d=>d.agentStatus==='ready' || d.agentStatus==='partial';
   function coverage(d) {
     const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
-      pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体，可在概览开启'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
+      pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体用量'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
     return [(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),d.from||'—',tr('至'),d.to||'—',d.zone].join(' ')+
       (scope?' · '+scope:'');
   }
@@ -301,7 +301,7 @@ function createStats() {
     if (d.omitted) notes.push(tr`省略早期周期 ${fmt(d.omitted)}`);
     if (d.groupsOmitted) notes.push(tr`省略分布行 ${fmt(d.groupsOmitted)}`);
     if (d.optionsOmitted) notes.push(tr`省略筛选项 ${fmt(d.optionsOmitted)}`);
-    if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('显示范围已截短，合计仍覆盖全部匹配样本。'));
+    if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('合计含省略项'));
     return notes.join(' · ');
   }
   function openPreview(format,d,trigger,direct) {
@@ -355,7 +355,7 @@ function createStats() {
       if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total,short)} · 整轮速度和压缩仅统计本会话`).title=tokenCount(d.total.total);
       else if (includesAgents(d)) info(bar,tr('整轮速度和压缩仅统计本会话'));
       const noAgents=!d.agentCount && includesAgents(d);
-      const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('当前筛选下暂无可核实的子智能体响应。'):'';
+      const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('无匹配的子智能体响应'):'';
       const status=[empty,gaps(d)].filter(Boolean).join(' · ');
       if (status) {
         const line=info(bar,status);

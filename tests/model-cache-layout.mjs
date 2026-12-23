@@ -552,7 +552,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     await click('.hub-stats');
     await checkUsage();
     await chooseModel();
-    assert.match(await text(),en?/No verified model or effort changes/:/暂无可确认的模型或档位切换/);
+    assert.match(await text(),en?/No model or effort changes/:/暂无模型或档位切换/);
     await push(conflict);
     assert.match(await text(),en?/Excluded 1 .*including 1 conflict/:/已排除 1 条（含冲突 1 条）/);
     assert(await visible('.mc-status'));

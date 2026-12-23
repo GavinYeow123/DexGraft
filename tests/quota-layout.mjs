@@ -95,7 +95,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
     assert(await visible('.pt-qc-pace'));
-    assert.match(await text('.pt-qc-note'),/部分观测/);
+    assert.match(await text('.pt-qc-note'),/记录不完整/);
     assert.match(await text('.pt-qc-meta'),/间隔超过 6 小时处缺测/);
     assert.match(await text('.pt-qd-scope'),/本机.*可能含多账号/);
     assert.equal(await text('.pt-qd-reason'),'可比样本不足');
@@ -147,9 +147,10 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
     await mode('daily');
     assert(await count('.pt-qc-interval')>=3);
-    assert.match(await text('.pt-qc-note'),/仅本周期.*跨日.*缺测不按零/);
+    assert.match(await text('.pt-qc-note'),/仅本周期/);
+    assert.doesNotMatch(await text('.pt-qc-note'),/跨日|缺测不按零/);
     assert.doesNotMatch(await text('.pt-qc-note'),/首末/);
-    await help('.pt-qc-daily-help',/本地日期.*首末观测/);
+    await help('.pt-qc-daily-help',/本地日期.*首末观测.*跨日.*缺测不按零/);
     await key('Enter',13);
     assert(await send({...local,data:{...local.data,files:3}}));
     assert(await page(root+'.activeElement==='+q('.pt-qc-daily-help[aria-expanded=true]')));
@@ -159,7 +160,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await count('.pt-qc-day'),0,'whole cycles must not imply a single local date');
     assert.doesNotMatch(await text('.pt-qc-wrap'),/仅本周期/);
     assert.equal(await count('.pt-qc-interval'),3);
-    assert.match(await text('.pt-qc-note'),/历史.*部分观测.*推算/);
+    assert.doesNotMatch(await text('.pt-qc-note'),/部分观测/);
+    await help('.pt-qc-compare-help',/历史.*部分观测.*推算/);
     assert.match(await text('.pt-qc-wrap'),/起点推算/);
     await click('button.pt-qc-interval:last-of-type');
     assert.match(await text('.pt-qc-detail:not([hidden]) .pt-qc-read'),/剩余 20%/);

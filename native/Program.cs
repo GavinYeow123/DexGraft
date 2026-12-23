@@ -172,7 +172,7 @@ static partial class App {
     case "PACKAGE_COUNT":case "PACKAGE_UNTRUSTED":case "UNSUPPORTED_HOST":return T("没有找到兼容的官方客户端。请检查 Microsoft Store 应用和 Windows x64 架构。","No compatible desktop app was found. Check the Microsoft Store package and Windows x64 support.");
     case "USE_STANDARD_USER":return T("请用普通用户权限运行，勿以管理员身份启动。","Run as a standard user without administrator privileges.");
     case "LINK_DOWNGRADE_LANGUAGE":return T("旧版不支持英文快捷方式。请先在当前维护中心选择「还原原图标」，关闭维护中心后再回退。","Older versions cannot manage English shortcuts. Choose Restore icons in the current Maintenance window, close it, then retry the downgrade.");
-    case "LINK_CHANGED":case "LINK_CONFLICT":return T("检测到同名或已被修改的快捷方式。为保护你的更改，未强制覆盖。请检查原链接和备份。","A shortcut already exists or was modified. Your changes were preserved. Check the original shortcut and backup.");
+    case "LINK_CHANGED":case "LINK_CONFLICT":return T("快捷方式重名或已修改，未覆盖。请核对原链接和备份。","Shortcut already exists or was edited. Check the original and backup.");
     case "LINK_REDIRECTED":return T("快捷方式目录含不支持的重定向，或无法确认云同步标记。请检查桌面和开始菜单的实际位置。","The shortcut folder has an unsupported redirect or an unverified cloud tag. Check your Desktop and Start menu locations.");
     case "LINK_BUSY":return T("快捷方式正在使用或锁文件异常。请等待其他操作完成，再用维护中心「修复启动」。请保留锁文件。","The shortcuts are busy or the lock is invalid. Wait for other operations to finish, then use Repair startup in Maintenance. Keep the lock file.");
     case "LINK_LOCATION_CHANGED":return T("快捷方式的保存位置已改变。请核对原桌面、开始菜单和启动文件夹的位置，并保留备份。","Shortcut locations have changed. Check the original Desktop, Start menu and Startup folders. Keep the backups.");
@@ -375,8 +375,8 @@ static partial class App {
        string reason=r.Yes("updateRestart")
          ?T("Codex 更新后以普通模式重新打开，DexGraft 已断开。","Codex reopened after an update without DexGraft.")
          :T("Codex 正在运行，DexGraft 尚未连接。","Codex is running without a DexGraft connection.");
-       string steps=T("等任务完成，从系统托盘完全退出 Codex，再点「重试」以增强模式启动。仅关闭窗口可能仍会保留后台进程。\n\n「取消」保留当前状态。DexGraft 不会结束任务。",
-         "Wait for tasks to finish, then quit Codex from the system tray. Choose Retry to start with enhancements. Closing the window alone may leave Codex running.\n\nCancel leaves things as they are. DexGraft will not stop any tasks.");
+       string steps=T("任务完成后，从系统托盘完全退出 Codex，再点「重试」启动增强版。",
+         "Finish your tasks, quit Codex from the system tray, then choose Retry to start with enhancements.");
        if(MessageBox.Show(reason+"\n\n"+steps,"DexGraft",MessageBoxButtons.RetryCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Retry)return 0;
        r=Call(Here,"retry");
      }

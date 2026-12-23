@@ -144,9 +144,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       assert.equal(await page(q(tab)+'.getAttribute("aria-pressed")'),'true');
       await check('quota '+mode,/Remaining/);
       if(mode==='daily'){
-        assert.match(await page(q('.pt-qc-note')+'.innerText'),/Missing usage stays unknown/);
+        assert.doesNotMatch(await page(q('.pt-qc-note')+'.innerText'),/Missing usage stays unknown/);
         await click('.pt-qc-daily-help');
-        await check('daily quota method',/first and last samples of each local day/);
+        await check('daily quota method',/first and last samples of each local day[\s\S]*Missing usage stays unknown/);
       }
     }
     await click('.pt-qd-bell');

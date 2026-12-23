@@ -35,7 +35,7 @@ function thinkingFeedback(text) {
 }
 
 function thinkingOptions() {
-  option('playfulThinking',tr('启用趣味思考'));
+  option('playfulThinking',tr('替换「正在思考」'));
   option('thinkingLanguage',tr('词库语言'),{auto:tr('跟随客户端'),zh:tr('简体中文'),en:tr('英文')});
   option('thinkingInterval',tr('换词间隔'),Object.fromEntries(options.choices.thinkingInterval.map(s=>[s,s+tr(' 秒')])));
   option('thinkingMode',tr('使用方式'),{append:tr('追加到内置词库'),replace:tr('仅使用自定义词')});
@@ -48,7 +48,7 @@ function thinkingOptions() {
     field.addEventListener(type,e=>e.stopPropagation());
   controls.set(field.name,field);
   field.placeholder=tr('每行一句，留空使用内置词库');
-  const help=element(row,'small','pt-control-help',tr('每行最多 48 字符。导出包含自定义词。'));
+  const help=element(row,'small','pt-control-help',tr('每行最多 48 字符'));
   help.id='pt-thinking-help';
   const feedback=element(row,'div','dg-word-feedback');
   const counter=element(feedback,'span','dg-word-counter');
