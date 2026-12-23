@@ -284,7 +284,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const initialEpoch=(await status()).epoch;
   assert.equal((await status()).settings.hotkeys,false);
   assert(await visible('[name=hotkeys]'));
-  assert.match(await text('#pt-help-hotkeys'),/Alt\+Shift\+G.*Alt\+Shift\+Q.*Alt\+Shift\+C.*Alt\+Shift\+S/);
+  assert.match(await text('#pt-help-hotkeys'),/已识别的 Codex 主对话输入框.*Alt\+Shift\+G.*Alt\+Shift\+Q.*有消息.*Alt\+Shift\+C.*Alt\+Shift\+S.*组字时暂停/);
   await toggle('hotkeys');
   assert.equal((await status()).settings.hotkeys,true);
   assert.equal((await status()).epoch,initialEpoch);

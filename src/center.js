@@ -195,7 +195,7 @@ function createCenter() {
     pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
   const detail=pages.get('stats');
   function railHints() {
-    return !prefs.hotkeys || !active()?'':[
+    return !prefs.hotkeys || !active() || options.blocked?'':[
       prefs.localStats?'\n'+names.home+' · Alt+Shift+G':'',
       prefs.quota?'\n'+names.quota+' · Alt+Shift+Q':''
     ].join('');
@@ -234,9 +234,7 @@ function createCenter() {
     if (host.hasAttribute('data-pt-detached')) {host.remove();host.removeAttribute('data-pt-detached');}
   }
   function close() {
-    const focus=returnTarget();
-    showPanel(false);
-    (visible(focus)?focus:triggers.find(visible))?.focus({preventScroll:true});
+    closePanel(returnTarget() || triggers.find(visible));
   }
   function goBack() {
     if (origin==='rail'||kind!=='composer') return close();
@@ -1391,9 +1389,10 @@ function createCenter() {
     notify:()=>wake?.(true),
     forget,paused,currency,icon,openModelCache,indexRequest,
     shortcut(next){
-      if (page==='home' && next==='home') return close();
+      if (page==='home' && next==='home') { close(); return panel.hidden; }
       if (opened()) origin='rail';
       open(next,true);
+      return page===next && !panel.hidden;
     },
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,

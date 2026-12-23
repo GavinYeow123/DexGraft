@@ -130,6 +130,28 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert(Math.abs(rect.centered)<1 && Math.abs(rect.gap-4)<1,JSON.stringify(rect));
   }
   const q=selector=>root+'.querySelector('+JSON.stringify(selector)+')';
+  // Observe a trusted key before widget capture and again after propagation. A
+  // closed panel by itself cannot prove the host still received the shortcut.
+  const shortcut=async(letter,{handled=true,modifiers=9,repeat=false,prevented=false,composing=false,bubbles=!handled}={})=>{
+    await page(`window.addEventListener('keydown',e=>{
+      window.ptStroke={event:e,bubbled:false,bubble(){window.ptStroke.bubbled=true}};
+      window.addEventListener('keydown',window.ptStroke.bubble);
+    },{once:true,capture:true})`);
+    const slash=letter==='/';
+    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{
+      type,key:letter,code:slash?'Slash':'Key'+letter,modifiers,
+      windowsVirtualKeyCode:slash?191:letter.charCodeAt(0),autoRepeat:repeat,
+      ...(type==='keyDown' && slash && !modifiers?{text:letter}:{})
+    });
+    const state=await page(`(()=>{
+      const {event:e,bubbled,bubble}=window.ptStroke;
+      window.removeEventListener('keydown',bubble);
+      delete window.ptStroke;
+      return [e.key,e.isTrusted,e.repeat,e.isComposing,e.defaultPrevented,bubbled];
+    })()`);
+    assert.deepEqual(state,[letter,true,repeat,composing,handled||prevented,bubbles],
+      'shortcut '+letter+' modifiers='+modifiers+' trusted / repeat / composing / prevented / reached host');
+  };
   const inspectSpeed=()=>page(`(()=>{
     const r=${root}, b=r.getElementById('pt-speed'), box=b.getBoundingClientRect();
     const ring=r.querySelector('.entry').getBoundingClientRect(), y=box.top+box.height/2;
@@ -176,12 +198,23 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       })()`);
       assert.deepEqual(result,[context,speed,false,true]);
     };
+    const hot={...settings,hotkeys:true};
+    assert(await widget.remove());
+    widget.config={...config,settings:hot};
+    assert(await widget.mount());
+    assert(await widget.update(ids[0],main,hot));
+    const ignored=async(field=edit)=>{
+      assert(await page(field+'.focus();document.activeElement==='+field));
+      for (const letter of 'GCQS') await shortcut(letter,{handled:false});
+      assert(!(await widget.pulse()).panelOpen);
+      assert(await page('document.activeElement==='+field));
+    };
     // The route can already have a UUID and a previous snapshot as a blank composer appears.
     await page(note+'.removeAttribute("data-turn-key");'+edit+'.textContent="仅有草稿";'+edit+'.focus()');
     await delay(150);
     await shown(false,false);
     assert.equal(await page(root+'.host.getBoundingClientRect().height'),0);
-    assert(await widget.update(ids[0],main,settings));
+    assert(await widget.update(ids[0],main,hot));
     await shown(false,false);
     await page(`(()=>{
       const main=${work},side=main.cloneNode(true);
@@ -201,6 +234,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert.equal((await widget.pulse()).id,ids[0]);
     assert(await page(well+'.contains('+root+'.host) && document.activeElement==='+edit));
     assert.equal(await page(edit+'.textContent'),'仅有草稿');
+    await ignored('document.querySelector(".side-test [contenteditable]")');
     await page(work+'.style.visibility="hidden"');
     assert.equal((await widget.pulse()).kind,null);
     await page(work+'.style.removeProperty("visibility");document.querySelector(".side-test").remove();'+
@@ -210,11 +244,13 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
         ['data-chatgpt-composer',''],['data-app-shell-tab-panel-controller','right']]) {
       await page(well+'.setAttribute('+JSON.stringify(attribute)+','+JSON.stringify(value)+')');
       assert.equal((await widget.pulse()).kind,null,attribute);
+      await ignored();
       await page(well+'.removeAttribute('+JSON.stringify(attribute)+')');
       assert.equal((await widget.pulse()).id,ids[0]);
     }
     await page(well+'.dataset.composerPlacement="home"');
     assert.equal((await widget.pulse()).id,null);
+    await ignored();
     await shown(false,false);
     const hadRail=await page('!!document.getElementById("pt-test-rail")');
     await clickControl.openHub();
@@ -226,14 +262,22 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     for (const route of ['/c/','/g/example/c/','/chatgpt/']) {
       await page('location.hash='+JSON.stringify(route+ids[0]));
       assert.equal((await widget.pulse()).kind,null,route);
+      await ignored();
     }
     await page('location.hash=""');
     await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify('client-new-thread:'+ids[1]));
     assert.equal((await widget.pulse()).id,null);
+    await ignored();
     await shown(false,false);
     await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(ids[0]));
     await widget.pulse();
     await shown(true,true);
+    await page(edit+'.focus()');
+    await shortcut('C');
+    assert(await page(q('.pt-ctx-pop')+'.checkVisibility()'));
+    await shortcut('C');
+    assert(await page('document.activeElement==='+edit));
+    ok('opted-in shortcuts reach only the bound main editor, excluding simultaneous side chat, ChatGPT, home and pending threads');
     await clickControl('.entry');
     await page(note+'.removeAttribute("data-turn-key")');
     await delay(150);
@@ -509,7 +553,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     const main={paired:true,asOf:at,model:'示例模型',effort:'max',speed,
       last:usageFor(1),turn:usageFor(2),thread:usageFor(5),
       context:{at,percent:42,tokens:42000,capacity:100000,delta:800}};
-    const context={widget,conn,page,clickControl,click:clickControl,ok,resize,snap,root,q,main,ids,app,
+    const context={widget,conn,page,clickControl,click:clickControl,ok,resize,snap,root,q,main,ids,app,shortcut,
       move,inspectSpeed,measure,checkRows,dir};
     if (withComposer || withSettings) {
       widget.config={...config,settings};

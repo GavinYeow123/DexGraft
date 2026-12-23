@@ -32,7 +32,7 @@ function panelState(root,button,section) {
   };
 }
 
-export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,root,q,ids,app,measure,checkRows,main}) {
+export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,root,q,ids,app,measure,checkRows,main,shortcut}) {
   const saved=widget.config, id=ids[0];
   const controlHits=()=>page(`[...${app}.querySelectorAll('.controls button')].map(b=>{
     const r=b.getBoundingClientRect();
@@ -580,10 +580,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await page(app+'.style.removeProperty("--rail")');
     await page(side+'.style.removeProperty("visibility")');
     await resize(1180,900);
-    const shortcut=async(letter,modifiers=9,repeat=false)=>{
-      for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{
-        type,key:letter,code:'Key'+letter,modifiers,windowsVirtualKeyCode:letter.charCodeAt(0),autoRepeat:repeat
-      });
+    const edit=well+'.querySelector("[contenteditable]")';
+    const focusEdit=()=>page(edit+'.focus()');
+    const ignored=async(letters='GCQS',options={})=>{
+      for (const letter of letters) {
+        await shortcut(letter,{handled:false,...options});
+        await closed();
+      }
     };
     const rail='document.querySelector("[data-pt-rail-entry]")';
     const focusModel=()=>page(well+'.querySelector(".model").focus()');
@@ -638,11 +641,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await widget.remove());
     await page(well+'.style.color='+JSON.stringify(resetColor));
     ok('first dark reminder, per-message warning and independent live update feedback');
-    for (const [prefs,reviewed] of [[settings,true],[hot,false],[{...hot,localStats:false,context:false,speed:false,quota:false},true]]) {
-      widget.config={...saved,privacy:{...saved.privacy,reviewed},settings:prefs};
+    for (const [prefs,reviewed,blocked=false] of [[settings,true],[hot,false],[hot,true,true],[{...hot,enabled:false},true],
+        [{...hot,localStats:false,context:false,speed:false,quota:false},true]]) {
+      widget.config={...saved,privacy:{...saved.privacy,reviewed},settings:prefs,blocked};
       await widget.mount();
       await focusModel();
-      for (const letter of 'GCQS') {await shortcut(letter);await closed();}
+      await ignored();
+      await focusEdit();
+      await ignored();
+      assert(await page('document.activeElement==='+edit));
       assert.equal(await page(q('.entry')+'.title'),'');
       for(const selector of ['.entry','#pt-speed']){
         assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),null);
@@ -692,29 +699,77 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await key('Escape',27);
     assert(await isFocused('#pt-speed'));
     assert(await page(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'G',altKey:true,shiftKey:true,cancelable:true}))`));
-    for (const mods of [1,8,11,13]) {await shortcut('G',mods);await closed();}
-    await shortcut('G',9,true);
-    await closed();
-    await page(well+'.querySelector("[contenteditable]").focus()');
-    await shortcut('G');
-    await closed();
-    assert(await page('document.activeElement.isContentEditable'));
-    for (const tag of ['input','textarea','select','div']) {
-      await page(`(()=>{
-        const n=document.createElement('${tag}');
-        n.id='pt-test-control';
-        if (n.tagName==='DIV') {n.setAttribute('role','dialog');n.setAttribute('aria-modal','true');n.tabIndex=0;}
-        document.body.append(n);n.focus();
-      })()`);
-      await shortcut('G');
-      await closed();
-      assert(await page('document.activeElement.id==="pt-test-control"'));
-      await page('document.getElementById("pt-test-control").remove()');
+    for (const focus of [focusModel,focusEdit]) {
+      await focus();
+      for (const modifiers of [1,8,11,13]) await ignored('G',{modifiers});
+      await ignored('G',{repeat:true});
+      await ignored('X/');
     }
+    assert(await page(`${edit}.dispatchEvent(new KeyboardEvent('keydown',{
+      key:'G',altKey:true,shiftKey:true,cancelable:true,composed:true,bubbles:true}))`));
+    await closed();
+    // Run before the widget's document capture listener. CDP cannot express
+    // AltGraph as a modifiers bit, so override that query on this stroke only.
+    const beforeKey=action=>widget.evaluate(`window.addEventListener('keydown',e=>{${action}},{capture:true,once:true})`);
+    await beforeKey('e.preventDefault()');
+    await ignored('G',{prevented:true});
+    await beforeKey('e.getModifierState=key=>key==="AltGraph"');
+    await ignored('G');
+    await beforeKey('Object.defineProperty(e,"keyCode",{value:229})');
+    await ignored('G');
+    assert(await widget.evaluate('Object.defineProperty(document,"hidden",{configurable:true,value:true}).hidden'));
+    try { await ignored(); }
+    finally { assert(await widget.evaluate('delete document.hidden')); }
+    await beforeKey(well+'.querySelector(".model").focus()');
+    await ignored('G');
+    await beforeKey(edit+'.focus()');
+    await ignored('G');
+    assert(await page('document.activeElement==='+edit));
+    const initialDraft=await page(edit+'.textContent');
+    await page(edit+'.textContent=""');
+    await ignored('/',{modifiers:0});
+    assert.equal(await page(edit+'.textContent'),'/');
+    await conn.send('Input.imeSetComposition',{text:'拼',selectionStart:1,selectionEnd:1});
+    await ignored('G',{composing:true});
+    assert.equal(await page(edit+'.textContent'),'/拼');
+    await conn.send('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+    await page(edit+'.textContent='+JSON.stringify(initialDraft));
+    for (const tag of ['input','textarea','select','textbox','searchbox','combobox','contenteditable','dialog','alertdialog','modal','native']) {
+      await page(`(()=>{
+        const tag='${tag}',n=document.createElement(tag==='native'?'dialog':['input','textarea','select'].includes(tag)?tag:'div');
+        n.id='pt-test-control';
+        if (tag==='contenteditable') n.contentEditable='true';
+        else if (n.tagName==='DIV' && tag!=='modal') n.setAttribute('role',tag);
+        if (['dialog','alertdialog','modal'].includes(tag)) n.setAttribute('aria-modal','true');
+        n.tabIndex=0;
+        document.body.append(n);
+        if (tag==='native') n.show();
+        n.focus();
+      })()`);
+      await ignored('G');
+      assert(await page('document.activeElement.id==="pt-test-control"'));
+      if (['dialog','alertdialog','modal','native'].includes(tag)) {
+        await focusEdit();
+        await ignored('G');
+        assert(await page('document.activeElement==='+edit));
+      }
+      await page('document.getElementById("pt-test-control").remove()');
+      await widget.pulse();
+    }
+    ok('host controls, modal overlays, IME, modified, repeated, synthetic, handled and mismatched-focus keys stay with the host');
     const note=app+'.querySelector(".note")';
     await page(note+'.removeAttribute("data-turn-key")');
     await focusModel();
-    for (const letter of 'CS') {await shortcut(letter);await closed();}
+    await ignored('CS');
+    await focusEdit();
+    await ignored('CS');
+    for (const letter of 'GQ') {
+      await shortcut(letter);
+      assert(await visible(letter==='G'?'.hub-overview':'.hub-quota[aria-pressed=true]'));
+      await key('Escape',27);
+      await closed();
+      assert(await page('document.activeElement==='+edit));
+    }
     await widget.pulse();
     for (const selector of ['.entry','#pt-speed'])
       assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),null);
@@ -725,9 +780,157 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.equal(await page(q(selector)+'.getAttribute("aria-keyshortcuts")'),chord);
       assert((await page(q(selector)+'.getAttribute("aria-description")')).includes(chord));
     }
+    const bound=await widget.pulse();
+    assert(await widget.update(id,main,hot,bound.epoch));
+    // Select backwards across real text nodes. Clear the live browser Range
+    // after opening, so a native focus round trip alone cannot pass this test.
+    const selectDraft=()=>page(`(()=>{
+      const editor=${edit},em=document.createElement('em');
+      em.textContent='draft';
+      editor.replaceChildren('保留',em);
+      editor.focus();
+      getSelection().setBaseAndExtent(em.firstChild,4,editor.firstChild,1);
+    })()`);
+    const restored=async()=>{
+      await closed();
+      assert.deepEqual(await page(`(()=>{
+        const editor=${edit},s=getSelection();
+        return [document.activeElement===editor,editor.textContent,s.anchorNode===editor.lastChild.firstChild,
+          s.anchorOffset,s.focusNode===editor.firstChild,s.focusOffset,s.toString()];
+      })()`),[true,'保留draft',true,4,true,1,'留draf']);
+    };
+    const destinations={G:'.hub-overview',Q:'.hub-quota[aria-pressed=true]',C:'.pt-ctx-main',S:'.pt-velocity'};
+    const openFromEditor=async letter=>{
+      await selectDraft();
+      await shortcut(letter);
+      assert(await visible(destinations[letter]),'opt-in Alt+Shift+'+letter+' from the current main Composer');
+      assert(await isFocused('.panel'));
+      assert(await page('getSelection().removeAllRanges();!getSelection().rangeCount'));
+    };
+    for (const letter of 'GQCS') {
+      await openFromEditor(letter);
+      await key('Escape',27);
+      await restored();
+      await openFromEditor(letter);
+      if (letter==='Q') await click('.hub-dismiss');
+      else await shortcut(letter);
+      await restored();
+    }
+    await openFromEditor('C');
+    await shortcut('S');
+    assert(await visible(destinations.S));
+    await click('#pt-speed');
+    await restored();
+    await openFromEditor('G');
+    for (const letter of 'QG') {
+      await shortcut(letter);
+      assert(await visible(destinations[letter]));
+    }
+    assert.equal(await page(q('.panel')+'.getAttribute("aria-modal")'),'true');
+    for (const modifiers of [0,8,0]) {
+      for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{
+        type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers
+      });
+      assert(await page(q('.panel')+'.contains('+root+'.activeElement)'));
+    }
+    await click('.hub-settings');
+    const searchBox='.pt-search input';
+    await click(searchBox);
+    await conn.send('Input.insertText',{text:'快捷键'});
+    for (const letter of 'GCQS') {
+      // The settings field owns propagation but must keep native editing.
+      await shortcut(letter,{handled:false,bubbles:false});
+      assert(await isFocused(searchBox));
+      assert.equal(await page(q(searchBox)+'.value'),'快捷键');
+    }
+    await key('Escape',27);
+    assert(await isFocused(searchBox));
+    assert.equal(await page(q(searchBox)+'.value'),'');
+    await key('Escape',27);
+    await restored();
+    ok('main Composer G/Q/C/S restore backwards selection after toggles, navigation, compact or Hub close, Tab and layered Escape');
+    await openFromEditor('G');
+    await page(edit+'.lastChild.firstChild.data="other"');
+    await key('Escape',27);
+    await closed();
+    assert.equal(await page(edit+'.textContent'),'保留other');
+    assert(await page('!getSelection().toString() && document.activeElement!=='+edit));
+    await openFromEditor('S');
+    await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(ids[1]));
+    const changed=await widget.pulse();
+    assert.equal(changed.id,ids[1]);
+    assert(!changed.panelOpen && changed.epoch!==bound.epoch);
+    assert(await page('!getSelection().toString() && document.activeElement!=='+edit));
+    await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(id));
+    await widget.pulse();
+    // A native focus listener can rebind this very editor synchronously,
+    // between validating the pin and restoring the selection.
+    await openFromEditor('G');
+    await page(edit+'.addEventListener("focus",()=>{'+well+'.dataset.aboveComposerConversationId='+
+      JSON.stringify(ids[1])+'},{once:true})');
+    await key('Escape',27);
+    assert.equal((await widget.pulse()).id,ids[1]);
+    assert(await page('!getSelection().toString()'));
+    await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(id));
+    await widget.pulse();
+    await focusModel();
+    await shortcut('G');
+    await key('Escape',27);
+    assert(await page('document.activeElement==='+rail+' && !getSelection().toString()'));
+    await openFromEditor('Q');
+    const area=well+'.querySelector("textarea")';
+    await page(`(()=>{
+      const editor=${edit},area=document.createElement('textarea');
+      area.value=editor.textContent;
+      editor.replaceWith(area);
+      window.ptEditor=editor;
+    })()`);
+    await closed();
+    assert(await page('document.activeElement!=='+area+' && !getSelection().toString()'));
+    await page(area+'.focus();'+area+'.setSelectionRange(1,5,"backward")');
+    await shortcut('G');
+    await page(area+'.setSelectionRange(0,0)');
+    await key('Escape',27);
+    const areaState=()=>page(`(()=>{
+      const a=${area};
+      return [document.activeElement===a,a.value,a.selectionStart,a.selectionEnd,a.selectionDirection];
+    })()`);
+    assert.deepEqual(await areaState(),[true,'保留draft',1,5,'backward']);
+    await shortcut('G');
+    await page(area+'.value="保留other";'+area+'.setSelectionRange(2,4,"forward")');
+    await key('Escape',27);
+    await closed();
+    assert.deepEqual(await areaState(),[false,'保留other',2,4,'forward']);
+    await page(area+'.replaceWith(window.ptEditor);delete window.ptEditor;'+edit+'.textContent='+JSON.stringify(initialDraft));
+    await widget.pulse();
+    ok('textarea selection direction survives close, changed drafts, replacement editors and other threads never receive stale selections');
+    await focusEdit();
+    for (const letter of 'GC') {
+      await page(q('.panel')+'.addEventListener("beforetoggle",e=>e.preventDefault(),{once:true})');
+      await ignored(letter);
+      assert(await page('document.activeElement==='+edit));
+    }
+    for (const [selector,letter] of [['.entry','C'],['#pt-speed','S']]) {
+      await page(q(selector)+'.disabled=true');
+      await ignored(letter);
+      await page(q(selector)+'.disabled=false');
+      await page(q(selector)+'.style.opacity="0"');
+      await ignored(letter);
+      await page(q(selector)+'.style.removeProperty("opacity")');
+    }
+    for (const attribute of ['aria-disabled','aria-readonly']) {
+      await page(edit+'.setAttribute("'+attribute+'","true")');
+      await ignored();
+      await page(edit+'.removeAttribute("'+attribute+'")');
+    }
+    const composer=well+'.querySelector(".surface")';
+    await page(composer+'.removeAttribute("data-codex-composer-root")');
+    await ignored();
+    await page(composer+'.setAttribute("data-codex-composer-root","")');
+    await focusModel();
     await page(well+'.setAttribute("data-chatgpt-composer","")');
     await widget.pulse();
-    for (const letter of 'GCQS') {await shortcut(letter);await closed();}
+    await ignored();
     await page(well+'.removeAttribute("data-chatgpt-composer")');
     assert(await widget.remove());
     ok('trusted page shortcuts toggle and restore focus, respecting opt-in, consent, features, editors, dialogs and page boundaries');

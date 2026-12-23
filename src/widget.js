@@ -104,11 +104,12 @@ function nativePane(anchor) {
 }
 // Codex and ChatGPT share the footer. Side chats also reuse the native
 // Codex composer, including its thread placement and conversation pin.
-const excludedSurface='nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+
-	'[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
+const otherChat='[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
 	'[data-dot-composer],[data-tab-id^="sidechat"],[data-tab-id^="side-chat:"],[data-app-shell-tab-panel-controller="right"]';
+const excludedSurface='nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+otherChat;
 const excludedPane='aside,'+excludedSurface;
 const excludedConversation=excludedPane+',[data-chatgpt-composer]';
+const markedComposer=editor=>editor.closest(composer) || editor.matches('[data-codex-composer="true"]');
 const conversationScope=editor=>editor.closest('[data-request-input-activity-root]') ||
 	editor.closest('[data-app-shell-active-page],[data-app-shell-main-pane],main,[role="main"]') || document.body;
 const turnMarkers=['data-turn-key','data-turn-transcript','data-local-conversation-user-anchor','data-local-conversation-final-assistant'];
@@ -116,7 +117,7 @@ const turnSelector=turnMarkers.map(name=>'['+name+']').join(',');
 function hasConversationContent(editor) {
 	// Look only for rendered rows in this timeline. A UUID, a draft or a
 	// snapshot from the last reading alone cannot establish a nonempty chat.
-	if (!editor.closest(composer) && !editor.matches('[data-codex-composer="true"]')) return false;
+	if (!markedComposer(editor)) return false;
 	const scope=conversationScope(editor);
 	for (const turn of scope.querySelectorAll(turnSelector)) {
 		if (turn.matches(':empty') || turn.closest(excludedConversation+','+composer+','+footer+',[contenteditable],[data-composer]') ||
@@ -642,7 +643,7 @@ function focusOutside(e) {
 	if (center?.opened() && !panel.hidden && !restoringFocus && !e.composedPath().includes(panel)) {
 		// The host can reclaim the composer on a delayed click. Never blur an
 		// external dialog, or recursively compete with a second focus guard.
-		if (editorFocused()) {
+		if (editorFocused() && !hostModal()) {
 			restoringFocus=true;
 			try { panel.focus({preventScroll:true}); } finally { restoringFocus=false; }
 		}
@@ -831,6 +832,7 @@ function changed() {
 	if (key!==previousReadKey) {
 		previousReadKey=key;
 		clearAgentStatus();
+		forgetShortcut();
 		epoch++;
 		value=null;
 		clearNotice();
@@ -876,6 +878,7 @@ function openAgentWindows() {
 	design.openAgents();
 }
 function showPanel(open,showSettings=kind==='settings',hub=false) {
+	if (!open) forgetShortcut();
 	if(open && !policy.reviewed) showSettings=true;
 	desk?.close();
 	contextTicket++;
@@ -932,11 +935,13 @@ for (const [i,button] of triggers.entries()) {
 	button.onpointerdown=e=>{if (editorFocused()) e.preventDefault();};
 	button.onclick=e=>{
 		e.stopPropagation();
+		if (shortcutOrigin && !e.isTrusted) return;
 		if (!policy.reviewed && center && panel.hidden) {
 			target=button;
 			return center.open('settings');
 		}
 		const open=panel.hidden || target!==button;
+		if (!open && shortcutOrigin) return closePanel(button);
 		target=button; view=['overview','speed'][i];
 		showPanel(open,kind==='settings' || !prefs.enabled);
 		if (open && !editorFocused()) {
@@ -970,38 +975,114 @@ function cycleDialogFocus(e) {
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();
 	if (!stops.length) panel.focus({preventScroll:true});
 }
+const hostModal=()=>document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])');
+const inputControl=n=>n?.isContentEditable || n?.matches?.('input,select,textarea,[role="textbox"],[role="combobox"],[role="searchbox"]');
+const editableComposer=editor=>markedComposer(editor) &&
+	!editor.closest(':disabled,[aria-disabled="true"],[aria-readonly="true"],button,[role="button"],[role="toolbar"],[role="menu"],[role="combobox"],[role="searchbox"]') &&
+	editor.checkVisibility({opacityProperty:true,visibilityProperty:true});
+let shortcutOrigin;
+function forgetShortcut() {
+	shortcutOrigin?.changes?.disconnect();
+	shortcutOrigin=null;
+}
+function rememberComposer(editor) {
+	forgetShortcut();
+	const saved=shortcutOrigin={editor,id,epoch};
+	if (editor.tagName==='TEXTAREA') {
+		// Programmatic changes to .value need not dispatch input. Compare only
+		// in this renderer while open and never assign a draft back to the host.
+		saved.value=editor.value;
+		saved.selection=[editor.selectionStart,editor.selectionEnd,editor.selectionDirection];
+		return;
+	}
+	// A live Range follows mutations and loses backward selection direction.
+	// Keep the actual endpoints and invalidate them on any edit or rerender.
+	const s=document.getSelection();
+	if (s?.rangeCount===1 && editor.contains(s.anchorNode) && editor.contains(s.focusNode))
+		saved.selection=[s.anchorNode,s.anchorOffset,s.focusNode,s.focusOffset];
+	saved.changes=new MutationObserver(forgetShortcut);
+	saved.changes.observe(editor,{subtree:true,characterData:true,childList:true});
+}
+function restoreComposer(saved) {
+	const {editor,selection}=saved;
+	function valid() {
+		if (!alive || api.closing() || !active() || document.hidden || hostModal() || !host.isConnected ||
+			saved.id!==id || saved.epoch!==epoch || editor!==editorNode || !editableComposer(editor) ||
+			(saved.changes?saved.changes.takeRecords().length:editor.value!==saved.value)) return false;
+		const here=locate();
+		return here.editor===editor && here.id===id;
+	}
+	if (!valid()) return false;
+	editor.focus({preventScroll:true});
+	// Native focus handlers can replace an editor or change its draft synchronously.
+	if (document.activeElement!==editor || !valid()) return false;
+	if (selection) {
+		if (saved.changes) document.getSelection().setBaseAndExtent(...selection);
+		else editor.setSelectionRange(...selection);
+	}
+	return true;
+}
+function closePanel(fallback) {
+	const saved=shortcutOrigin;
+	shortcutOrigin=null;
+	try {
+		showPanel(false);
+		if (saved && restoreComposer(saved)) return;
+	} finally { saved?.changes?.disconnect(); }
+	if (fallback && !document.hidden && !hostModal())
+		(visible(fallback)?fallback:triggers.find(visible))?.focus({preventScroll:true});
+}
 function pageShortcut(e) {
 	if (!e.isTrusted || !prefs.hotkeys || !active() || !alive || !center || options.blocked ||
-		document.hidden || chatGPT || api.closing() || e.defaultPrevented || e.isComposing || e.repeat ||
+		document.hidden || chatGPT || api.closing() || e.defaultPrevented || e.isComposing || e.keyCode===229 || e.repeat ||
 		!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.getModifierState('AltGraph')) return;
 	const key=e.key.toUpperCase();
 	const feature={G:'localStats',Q:'quota',C:'context',S:'speed'}[key];
-	if (!feature || !prefs[feature] || editorFocused() ||
-		e.composedPath().some(n=>n.isContentEditable || n.matches?.('input,textarea,select,[role="textbox"],[role="combobox"]')) ||
-		document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]:not([hidden])')) return;
+	if (!feature || !prefs[feature] || hostModal()) return;
+	const path=e.composedPath();
+	const fromEditor=document.activeElement===editorNode && path[0]===editorNode;
+	if (!fromEditor && (inputControl(document.activeElement) || inputControl(root.activeElement))) return;
+	if (path.some(n=>n.matches?.(otherChat+',[data-chatgpt-composer]') ||
+		(!fromEditor || n!==editorNode) && inputControl(n))) return;
 	// Navigation and modal changes can land before the next observer pass.
 	const here=locate();
-	if (here.kind!=='composer' || here.editor!==editorNode || here.id!==id || !host.isConnected) return;
+	if (here.kind!=='composer' || here.editor!==editorNode || here.id!==id || !host.isConnected ||
+		fromEditor && (!id || !editableComposer(editorNode))) return;
 	const popup=key==='S' || key==='C';
-	if (popup && (!id || !here.hasContent || !composerHasContent || !triggers.some(visible))) return;
+	// Narrow toolbars expose speed from the context menu instead.
+	const anchor=key==='S' && !speedButton.hidden?speedButton:entry;
+	if (popup && (!id || !here.hasContent || !composerHasContent || !visible(anchor) ||
+		!anchor.checkVisibility({opacityProperty:true}) || anchor.disabled ||
+		anchor.getAttribute('aria-disabled')==='true' || key==='S' && speedTab.hidden)) return;
+	if (fromEditor) rememberComposer(editorNode);
+	let handled;
+	if (!popup) handled=center.shortcut(key==='G'?'home':'quota');
+	else {
+		const next=key==='S'?'speed':'overview';
+		const close=!panel.hidden && !center.opened() && !editing && view===next;
+		target=anchor;
+		view=next;
+		if (close) {
+			closePanel(target);
+			handled=panel.hidden;
+		} else {
+			showPanel(true,false);
+			panel.focus({preventScroll:true});
+			handled=!panel.hidden && !center.opened() && !editing && view===next;
+		}
+	}
+	if (!panel.hidden && (!panel.matches(':popover-open') || !visible(panel))) { closePanel(null); return; }
+	if (!handled) return;
 	e.preventDefault();
 	e.stopPropagation();
-	if (!popup) return center.shortcut(key==='G'?'home':'quota');
-	const next=key==='S'?'speed':'overview';
-	const close=!panel.hidden && !center.opened() && !editing && view===next;
-	const button=next==='speed'?speedButton:entry;
-	target=visible(button)?button:triggers.find(visible);
-	view=next;
-	showPanel(!close,false);
-	(close?target:panel).focus({preventScroll:true});
 }
 function escape(e) {
 	if (center?.menuOpen?.()) return;
 	if (e.altKey && e.shiftKey) return pageShortcut(e);
-	if (e.key==='Tab' && center?.opened() && !panel.hidden && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
+	if (e.key==='Tab' && center?.opened() && !panel.hidden && !hostModal() && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
-	if (e.key!=='Escape' || e.isComposing) return;
+	if (e.key!=='Escape' || e.isComposing || shortcutOrigin && (!e.isTrusted || e.defaultPrevented || hostModal())) return;
 	if (panel.hidden) {
 		if (!e.isTrusted || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
 		if (hovered || sideTarget) { hideHover(); clearSide(); }
@@ -1013,9 +1094,7 @@ function escape(e) {
 	if (center?.opened()) return center.escape(e);
 	if (!e.composedPath().includes(host) && !editorFocused()) return;
 	e.stopPropagation();
-	const restore=!editorFocused();
-	showPanel(false);
-	if (restore) target.focus({preventScroll:true});
+	closePanel(editorFocused()?null:target);
 	hideHover();
 }
 let armed=null;
@@ -1059,6 +1138,7 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
+	forgetShortcut();
 	clearAgentStatus();
 	thinking?.dispose();
 	desk?.close();

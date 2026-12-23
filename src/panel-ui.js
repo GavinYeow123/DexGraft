@@ -363,10 +363,9 @@ function createPanelUI() {
   close.setAttribute('aria-label',tr('关闭面板'));
   close.title=tr('关闭面板 (Esc)');
   icon(close,'close');
-  close.onclick=()=>{
-    const keep=editorFocused();
-    showPanel(false);
-    if (!keep) target.focus({preventScroll:true});
+  close.onclick=e=>{
+    if (!e.isTrusted && shortcutOrigin) return;
+    closePanel(editorFocused()?null:target);
     hideHover();
   };
   const top=element(content,'div','pt-top');

@@ -640,8 +640,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!(await w.pulse()).requests);
     for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
-      if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
-        'When off, pauses data access. Preferences and the sidebar entry are kept.']);
+      if(key==='common'){
+        assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
+          'When off, pauses data access. Preferences and the sidebar entry are kept.']);
+        await click('.pt-option-group:has([name=hotkeys]) > .pt-info');
+        assert.match(await page(q('.pt-option-group:has([name=hotkeys]) > .pt-info-note')+'.innerText'),
+          /verified main Codex composer.*Alt\+Shift\+G.*Alt\+Shift\+Q.*with messages.*Alt\+Shift\+C.*Alt\+Shift\+S.*text composition/);
+        await click('.pt-option-group:has([name=hotkeys]) > .pt-info');
+      }
       if(key==='config'){
         assert.match(await page(q('.pt-options')+'.innerText'),/custom phrases.*budget.*clipboard/i);
         await click('.pt-diagnostics > summary');

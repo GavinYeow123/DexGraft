@@ -16,6 +16,8 @@
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
+页面内快捷键默认关闭。启用后，从已识别的 Codex 主对话输入框打开面板时，组件会在当前页面临时记录焦点和选区，并检查草稿是否变化。普通文本框仅在面板打开期间暂存原值以便比对，富文本输入框则监听编辑变动。恢复选区不会重写或发送草稿，这些信息不写入偏好、缓存或导出文件。
+
 ## 首次使用和权限
 
 - 新安装首次增强启动通过校验后，DexGraft 自动创建本副本的隐私设置，无需逐项确认。统计、上下文构成分析、跨会话读取、联网更新单价与汇率、侧栏上下文摘要、上下文及额度提醒默认开启。页面内快捷键、预算提醒和长轮次结束提醒默认关闭。已有偏好继续生效。导入或重置普通偏好不会改变隐私设置。
@@ -135,6 +137,8 @@ Enhanced startup opens a random local debugging port on `127.0.0.1`. Other local
 DexGraft checks the local app package, processes, port and page identity. Its isolated script shares the page with the host and can see page structure, the visible composer, session identifiers and routes. It also reads the add-on's own preferences, local price files and operating state.
 
 Both editions check locally for an update restart for up to 30 seconds after a connected desktop exits. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
+
+In-page shortcuts are off by default. When you use one in a verified main Codex composer, DexGraft temporarily tracks focus and selection on the page and checks whether the draft changed. For a plain text area, it keeps the original value in memory while the panel is open. For rich text, it watches for edits. Restoring the selection never rewrites or sends the draft. This information stays out of preferences, caches and exports.
 
 ### Control access
 
