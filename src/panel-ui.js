@@ -411,6 +411,7 @@ function createPanelUI() {
   gear.title=tr('DexGraft 设置');
   gear.setAttribute('aria-label',gear.title);
   icon(gear,'gear');
+  element(gear,'span',null,tr('设置'));
   gear.onclick=speedGear.onclick=e=>{
     if(e.isTrusted && alive && !document.hidden && !hostModal() && !api.closing() && !editing && !panel.hidden &&
       !center?.opened() && visible(e.currentTarget) && e.currentTarget.checkVisibility({opacityProperty:true}))
@@ -732,7 +733,8 @@ function createPanelUI() {
     history.hidden=speedHistory.hidden=!hasDetails();
     const detailText=prefs.localStats?tr('会话明细 ›'):tr('模型对比');
     for (const link of [history,speedHistory]) {
-      if (link.textContent!==detailText) link.textContent=detailText;
+      const caption=link===history && prefs.localStats && uiLocale==='en'?tr('查看明细 ›'):detailText;
+      if (link.textContent!==caption) link.textContent=caption;
       link.setAttribute('aria-description',prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比'));
     }
     gear.hidden=!center;

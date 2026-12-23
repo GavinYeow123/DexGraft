@@ -590,6 +590,18 @@ function resetDock() {
 }
 function placePopup(popup) {
 	if (popup===panel && center?.opened()) return center.place();
+	if (popup===notice && !panel.hidden && !center?.opened()) {
+		const z=popup.currentCSSZoom||1,b=panel.getBoundingClientRect();
+		const w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
+		popup.style.maxWidth=Math.min(310,(w-16)/z)+'px';
+		popup.style.maxHeight=Math.min(190,(h-16)/z)+'px';
+		const pw=popup.offsetWidth*z,ph=popup.offsetHeight*z;
+		const x=b.left>=pw+16?b.left-pw-8:b.right+pw+16<=w?b.right+8:8;
+		const y=b.top>=ph+16?b.top-ph-8:b.bottom+ph+16<=h?b.bottom+8:8;
+		popup.style.left=x/z+'px';
+		popup.style.top=y/z+'px';
+		return;
+	}
 	if (popup===notice && center?.opened()) {
 		const zoom=popup.currentCSSZoom||1;
 		popup.style.maxWidth=Math.min(420,(document.documentElement.clientWidth-24)/zoom)+'px';
@@ -892,7 +904,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	const inPlace=hub && open && panel.matches(':popover-open');
 	if (!hub) center?.reset();
 	hideHover();
-	clearNotice();
+	if (!open || !noticeNavigation) clearNotice();
 	if (!inPlace && panel.matches(':popover-open')) panel.hidePopover();
 	const pane=!hub && kind==='settings' && open && nativePane(host.parentElement);
 	if (hub || kind==='composer' || pane) panel.setAttribute('popover','manual');
@@ -967,6 +979,7 @@ back.onclick=()=>{
 function cycleDialogFocus(e) {
 	const stops=[...panel.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex]')]
 		.filter(el=>el.tabIndex>=0 && !el.matches(':disabled') && visible(el) && el.checkVisibility());
+	if (notice.matches(':popover-open')) stops.push(...unique(notice,'button:enabled'));
 	const current=root.activeElement;
 	// Preserve native Tab behavior inside the dialog, including date fields.
 	if (stops.includes(current) && current!==(e.shiftKey?stops[0]:stops.at(-1))) return;
@@ -1083,6 +1096,10 @@ function escape(e) {
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
 	if (e.key!=='Escape' || e.isComposing || shortcutOrigin && (!e.isTrusted || e.defaultPrevented || hostModal())) return;
+	const item=e.composedPath().find(node=>noticeTimers.has(node));
+	if (item && e.isTrusted && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey) {
+		e.preventDefault();e.stopPropagation();releaseNotice(item,true);return;
+	}
 	if (panel.hidden) {
 		if (!e.isTrusted || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
 		if (hovered || sideTarget) { hideHover(); clearSide(); }
@@ -1189,14 +1206,14 @@ function countdown(at) {
 	return Math.floor(minutes/1440)+tr(' 天 ')+Math.floor(minutes%1440/60)+tr(' 小时后重置');
 }
 const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60+tr(' 小时'):n+tr(' 分钟');
-const notice=element(root,'div',canCompact?'pt-notices':'quota-notice');
+const notice=element(root,'div','pt-notices');
 notice.setAttribute('popover','manual');
 notice.setAttribute('role','status');
 const budgetNotice=element(notice,'div','dg-budget-notice');
 const turnNotice=element(notice,'div','dg-turn-notice');
 const copyNotice=element(notice,'div','dg-copy-notice');
 const updateNotice=element(notice,'div','dg-update-notice');
-const quotaNotice=canCompact?element(notice,'div','quota-notice'):notice;
+const quotaNotice=element(notice,'div','quota-notice');
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
@@ -1246,45 +1263,158 @@ const design=typeof createPanelUI==='function' && typeof createContextUI==='func
 const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null;
 const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
 const noticeTimers=new Map();
-let liveNotice,liveTimer;
+let liveNotice,noticeNavigation=false,nextReset=Infinity;
 function showLiveFeedback(message,ok) {
 	if (host.isConnected && notice.showPopover) return showNotice(updateNotice,message,ok?'info':'warn');
-	// A sidebar-only window detaches the panel host as soon as it closes.
+	// This window has only the sidebar, so its regular shadow host is detached.
 	if (!center?.button() || !notice.showPopover) return;
-	liveNotice?.remove();
-	clearTimeout(liveTimer);
-	liveNotice=element(document.body,'div',null,message);
+	if (liveNotice) releaseNotice(liveNotice);
+	liveNotice=element(document.body,'div');
 	liveNotice.setAttribute('role','status');
-	liveNotice.dataset.tone=ok?'info':'warn';
 	liveNotice.setAttribute('popover','manual');
 	liveNotice.style.cssText='inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:10px 14px;border:1px solid GrayText;border-radius:10px;color-scheme:light dark;background:Canvas;color:CanvasText;font:13px system-ui;pointer-events:none';
-	liveNotice.showPopover();
-	liveTimer=setTimeout(()=>liveNotice.remove(),6500);
+	showNotice(liveNotice,message,ok?'info':'warn');
 }
-let nextReset=Infinity;
-function releaseNotice(node) {
-	clearTimeout(noticeTimers.get(node));
+function releaseNotice(node,restore=false) {
+	const state=noticeTimers.get(node);
+	if (!state) return;
 	noticeTimers.delete(node);
-	node.textContent='';
+	clearTimeout(state.timer);
+	state.stop.abort();
+	const focused=restore && node.matches(':focus-within');
+	node.replaceChildren();
 	delete node.dataset.tone;
-	if (!notice.matches(':popover-open')) return;
-	if (!noticeTimers.size) notice.hidePopover();
-	else placePopup(notice);
+	if (node===liveNotice) { liveNotice.remove();liveNotice=null; }
+	else if (notice.matches(':popover-open')) {
+		if (!notice.querySelector('[data-tone]')) notice.hidePopover();
+		else placePopup(notice);
+	}
+	if (focused && alive && !document.hidden && !hostModal()) {
+		const next=notice.querySelector('.pt-notice-close') || (!panel.hidden?panel:visible(target)?target:center?.button());
+		next?.focus({preventScroll:true});
+	}
 }
 function clearNotice() {
-	clearTimeout(liveTimer);
-	liveNotice?.remove();
 	if (notice.matches(':popover-open')) notice.hidePopover();
 	for (const node of noticeTimers.keys()) releaseNotice(node);
 }
+function noticePage(node) {
+	if (node===budgetNotice) return 'home';
+	if (node===quotaNotice) return 'quota';
+	if (node===turnNotice) return 'speed';
+	if (node.classList.contains('compaction-notice')) return 'overview';
+}
+function openNoticePage(node,open) {
+	const binding=epoch,thread=id;
+	releaseNotice(node);
+	const here=locate();
+	if (binding!==epoch || here.id!==thread || here.editor!==editorNode || !active() || document.hidden || hostModal()) return false;
+	noticeNavigation=true;
+	try { open(); } finally { noticeNavigation=false; }
+	// A newly opened popover sits above earlier popovers. Keep unrelated
+	// messages usable without recreating their buttons or resetting deadlines.
+	if (notice.matches(':popover-open') && !panel.hidden) {
+		notice.hidePopover();
+		notice.showPopover();
+		placePopup(notice);
+	}
+	return true;
+}
+function visitNotice(node,state) {
+	if (!active() || options.blocked || !center || editing || command || hostModal() || center.menuOpen() ||
+		design.privacy?.request() || design.limits?.request() || design.updates?.request() ||
+		desk?.request()?.manual || panel.querySelector('.dg-draft-bar[data-dirty],.pt-preview:not([hidden])')) return;
+	const dest=state.page;
+	if (dest==='home') {
+		// Budget alerts belong to the visible overview. Do not trigger a rescan.
+		if (!prefs.budgetEnabled || !prefs.localStats || panel.dataset.hub!=='home') return;
+		releaseNotice(node,true);
+		panel.querySelector('.hub-budget')?.scrollIntoView({block:'nearest'});
+		return;
+	}
+	const here=locate();
+	if (!id || here.kind!=='composer' || here.id!==id || here.editor!==editorNode || !host.isConnected) return;
+	if (dest==='quota') {
+		if (!prefs.quota || !(prefs.lowAlert || prefs.resetAlert || prefs.paceAlert)) return;
+		if (!openNoticePage(node,()=>center.open('quota'))) return;
+		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus({preventScroll:true});
+		return;
+	}
+	const speed=dest==='speed';
+	if (!here.hasContent || !composerHasContent || !(speed?prefs.speed && prefs.turnDoneAlert:
+		prefs.compactAlert && (prefs.context || prefs.compaction))) return;
+	const button=speed && !speedButton.hidden?speedButton:entry;
+	if (!visible(button) || button.matches(':disabled,[aria-disabled=true],[aria-busy=true]') ||
+		!button.checkVisibility({opacityProperty:true})) return;
+	if (openNoticePage(node,()=>{
+		target=button;view=dest;
+		showPanel(true,false);
+	})) panel.focus({preventScroll:true});
+}
 function showNotice(node,text,tone='warn') {
-	design?.theme();
-	clearTimeout(noticeTimers.get(node));
+	if (document.hidden || !alive || !node.isConnected) return;
+	const detached=node===liveNotice;
+	if (!detached) design?.theme();
+	const prior=noticeTimers.get(node);
+	const focused=node.matches(':focus-within');
+	const closeFocused=node.querySelector('.pt-notice-close')?.matches(':focus');
+	if (prior) {clearTimeout(prior.timer);prior.stop.abort();}
+	const state={page:noticePage(node),remaining:6500,hover:!!prior?.hover,focus:false,stop:new AbortController()};
+	noticeTimers.set(node,state);
+	const binding=epoch,thread=id;
+	const listen=(el,event,handler)=>el.addEventListener(event,handler,{signal:state.stop.signal});
+	const current=()=>noticeTimers.get(node)===state && node.isConnected;
+	function timing(){
+		const now=performance.now();
+		if (state.timer!=null) {
+			clearTimeout(state.timer);
+			state.remaining=Math.max(0,state.remaining-(now-state.start));
+			state.timer=null;
+		}
+		if (!current() || state.hover || state.focus) return;
+		state.start=now;
+		state.timer=setTimeout(()=>{if(current())releaseNotice(node);},state.remaining);
+	}
 	node.dataset.tone=tone;
-	node.textContent=text;
-	if (!notice.matches(':popover-open')) notice.showPopover();
-	placePopup(notice);
-	noticeTimers.set(node,setTimeout(()=>releaseNotice(node),6500));
+	node.replaceChildren();
+	const interactive=!!(state.page && center);
+	const body=element(node,interactive?'button':'span','pt-notice-body',text);
+	const close=element(node,'button','pt-notice-close');
+	close.setAttribute('aria-label',tr('关闭此提醒'));
+	close.setAttribute('aria-description',text);
+	if (interactive) {
+		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
+		body.setAttribute('aria-description',tr`打开${label}`);
+	}
+	if (detached) {
+		body.style.pointerEvents='auto';
+		close.style.cssText='pointer-events:auto;cursor:pointer;background:Canvas;color:CanvasText;border:0;margin-inline-start:8px;font:18px system-ui';
+		close.textContent='×';
+	}
+	for (const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick'])
+		listen(node,type,e=>e.stopPropagation());
+	for (const type of ['pointerenter','pointerleave','focusin','focusout']) listen(node,type,e=>{
+		if (type==='focusout' && node.contains(e.relatedTarget)) return;
+		if (type.startsWith('pointer')) state.hover=type==='pointerenter';
+		else state.focus=type==='focusin';
+		timing();
+	});
+	const allowed=(e,b)=>e.isTrusted && alive && !document.hidden && current() && !api.closing() &&
+		b.isConnected && visible(b) && !b.matches(':disabled,[aria-disabled=true],[aria-busy=true]') &&
+		b.checkVisibility({opacityProperty:true,visibilityProperty:true});
+	listen(close,'click',e=>{
+		e.stopPropagation();
+		if (allowed(e,close)) releaseNotice(node,true);
+	});
+	if (interactive) listen(body,'click',e=>{
+		e.stopPropagation();
+		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state);
+	});
+	const popup=detached?node:notice;
+	if (!popup.matches(':popover-open')) popup.showPopover();
+	if (!detached) placePopup(notice);
+	if (focused) (interactive&&!closeFocused?body:close).focus({preventScroll:true});
+	timing();
 }
 function quotaReminders(group,window,label,messages,conflict) {
 	const reset=Date.parse(window.resetsAt);
@@ -1747,7 +1877,7 @@ const api={
 	requestReport:(g,e,t,d)=>g===generation && e===epoch && design?.requests?.deliver(t,d),
 	releaseReport:(...args)=>design?.updates?.deliver(...args),
 	liveFeedback(expected,ok){
-		if (!alive || expected!==generation || !panel.hidden) return false;
+		if (!alive || document.hidden || expected!==generation || !panel.hidden) return false;
 		showLiveFeedback(ok?tr`DexGraft 已更新至 v${options.productVersion}`:
 			tr('暂时无法应用更新，将在下次增强启动时重试。'),ok);
 		return true;

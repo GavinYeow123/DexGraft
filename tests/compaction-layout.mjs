@@ -240,6 +240,59 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert(await visible('.compaction-notice'));
   ok('custom threshold can be enabled, alerts once per crossing and thread, missing reports and hot reload never re-arm');
 
+  const reminder='.compaction-notice button.pt-notice-body';
+  assert(await visible(reminder));
+  const beforeOpen=await state();
+  await page(q(reminder)+'.click()');
+  assert(!await visible('.panel') && await visible(reminder),'synthetic reminder activation is ignored');
+  for (const guard of ['aria-busy','aria-disabled']) {
+    await page(q(reminder)+'.setAttribute("'+guard+'","true")');
+    await click(reminder);
+    assert(!await visible('.panel') && await visible(reminder),guard);
+    await page(q(reminder)+'.removeAttribute("'+guard+'")');
+  }
+  assert(await widget.liveFeedback(true));
+  const message=await text('.dg-update-notice');
+  assert.match(message,/已更新至/);
+  await page(q(reminder)+'.focus()');
+  assert(await focused(reminder));
+  await key('Enter',13);
+  assert(await visible('.pt-ctx-main') && await focused('.panel'));
+  assert(!await visible('.compaction-notice'));
+  assert(await visible('.dg-update-notice'),'context navigation must preserve an unrelated update receipt');
+  assert.equal(await text('.dg-update-notice'),message);
+  const opened=await state();
+  assert.equal(opened.dirty,beforeOpen.dirty);
+  assert.deepEqual(opened.settings,beforeOpen.settings);
+  assert(!opened.action && !opened.quotaRequest && !opened.privacy && !opened.release && !opened.requests);
+  await key('Escape',27);
+  assert(!await visible('.panel') && await focused('.entry'));
+  ok('trusted reminder opens only context and Escape returns focus to its live entry');
+
+  // The native surface can switch during capture, before the observer sees it.
+  // A later pulse could hide a transient, stale popover, so watch the open itself.
+  await push(54);
+  await push(61);
+  await page(`(()=>{
+    window.ptOldReminder=${q(reminder)};
+    window.ptStaleOpen=false;
+    window.ptObserveOpen=e=>{if (e.newState==='open') window.ptStaleOpen=true;};
+    ${q('.panel')}.addEventListener('beforetoggle',ptObserveOpen);
+    ptOldReminder.addEventListener('click',()=>{
+      ${app}.querySelector('.well').dataset.aboveComposerConversationId=${JSON.stringify(b)};
+    },{capture:true,once:true});
+  })()`);
+  await click(reminder);
+  assert.equal((await state()).id,b);
+  await setId(a);
+  assert.equal((await state()).id,a);
+  assert(await page('!ptOldReminder.isConnected && !ptStaleOpen'));
+  await page(q('.panel')+'.removeEventListener("beforetoggle",ptObserveOpen);'+
+    'delete window.ptObserveOpen;delete window.ptOldReminder;delete window.ptStaleOpen');
+  await push(61);
+  assert(!await visible('.compaction-notice') && !await visible('.panel'));
+  ok('a trusted click cannot follow a recycled thread, even before the binding observer runs');
+
   await click('.entry');
   await click.settings();
   await toggle('compaction');

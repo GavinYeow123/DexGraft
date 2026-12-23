@@ -460,8 +460,25 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     await page(draft+'.removeAttribute("data-dirty")');
     assert(!(await widget.pulse()).panelOpen,'fold only the update panel');
     assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false');
+    await widget.evaluate('Object.defineProperty(document,"hidden",{configurable:true,value:true})');
+    try {
+      for(const ok of [false,true])assert.equal(await widget.liveFeedback(ok),false);
+      assert(!await page('!!document.querySelector("body > [popover][role=status]")'));
+    } finally { await widget.evaluate('delete document.hidden'); }
     assert(await widget.liveFeedback(false));
     assert(await page('document.body.innerText.includes("下次增强启动时重试")'));
+    const dismiss='document.querySelector("body > [popover][role=status] .pt-notice-close")';
+    assert(await page(`(()=>{
+      const b=${dismiss},style=getComputedStyle(b.parentElement);
+      b.click();b.focus();
+      return document.activeElement===b && style.color!==style.backgroundColor &&
+        b.parentElement.matches(':popover-open') && b.ariaLabel==='关闭此提醒';
+    })()`));
+    for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+      {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert(!await page('!!'+dismiss));
+    assert(await page('document.activeElement==='+selector));
+    assert.equal(await request(),null);
   } finally {
     await widget.evaluate(`(Date.now=${clock},delete ${clock},true)`);
   }

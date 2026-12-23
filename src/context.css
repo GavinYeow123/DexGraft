@@ -81,7 +81,19 @@
 .panel .pt-ctx-foot button {color:var(--blue);background:none;border:none;font-size:13px;padding:5px 6px;line-height:1.45}
 .panel .pt-ctx-foot .pt-copy-compact-quiet {color:var(--sub);font-size:12px}
 .panel .pt-ctx-foot .pt-ctx-history {flex:1;min-width:7em;overflow-wrap:anywhere;white-space:normal}
-.panel .pt-ctx-foot .pt-ctx-settings {color:var(--sub);display:flex;align-items:center}
+.panel .pt-ctx-foot .pt-ctx-settings {color:var(--sub);display:flex;align-items:center;gap:4px}
+.pt-ctx-settings span {display:none}
+:host([lang=en]) .panel .pt-ctx-foot .pt-ctx-history {min-width:6.6em;font-size:12px;padding-inline:2px}
+:host([lang=en]) .panel .pt-ctx-foot .pt-copy-btn {padding-inline:3px}
+:host([lang=en]) .pt-ctx-foot .pt-copy-btn svg {display:none}
+@container (max-width:320px) {
+  .pt-ctx-foot:has(.pt-copy-compact-quiet:not([hidden])):has(.pt-ctx-history:not([hidden])):has(.pt-copy-btn:not([hidden])) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  .panel .pt-ctx-foot button {justify-content:center;text-align:center;min-width:0;padding-inline:3px}
+  .pt-ctx-settings span {display:inline}
+  .pt-ctx-foot .pt-brief-result {grid-column:1/-1}
+}
 .pt-ctx-main > .hint {padding:0 13px}
 .ctx-agents {padding:var(--ctx-pad) 13px 0;font-size:var(--ctx-font)}
 .ctx-agents-head,.ctx-line,.ctx-child-info,.ctx-child-usage {display:flex;gap:6px;align-items:center;min-width:0}

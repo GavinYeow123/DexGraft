@@ -11,6 +11,39 @@ const settingsPages={
   thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
 };
 
+// Run in this fixture's isolated widget world. Advance only its timeout clock,
+// leaving native input, layout, paint and the browser process on real time.
+function installNoticeClock() {
+  const schedule=setTimeout,cancel=clearTimeout,timers=new Map();
+  let now=100,serial=0;
+  performance.now=()=>now;
+  globalThis.setTimeout=(fn,ms=0,...args)=>{
+    timers.set(--serial,{at:now+ms,run:()=>fn(...args)});
+    return serial;
+  };
+  globalThis.clearTimeout=id=>{if (!timers.delete(id)) cancel(id);};
+  globalThis.ptNoticeClock={
+    tick(ms) {
+      const end=now+ms;
+      for (;;) {
+        const first=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+        if (!first || first[1].at>end) break;
+        timers.delete(first[0]);
+        now=first[1].at;
+        first[1].run();
+      }
+      now=end;
+    },
+    restore() {
+      globalThis.setTimeout=schedule;
+      globalThis.clearTimeout=cancel;
+      delete performance.now;
+      delete globalThis.ptNoticeClock;
+    }
+  };
+  return true;
+}
+
 function panelState(root,button,section) {
   const box=root.querySelector('.panel'), style=getComputedStyle(box);
   const visible=sel=>!!root.querySelector(sel)?.checkVisibility({visibilityProperty:true});
@@ -38,9 +71,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const r=b.getBoundingClientRect();
     return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
   })`);
-  const key=async (key,code)=>{
+  const key=async (key,code,modifiers=0)=>{
     for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
-      {type,key,code:key,windowsVirtualKeyCode:code,...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
+      {type,key,code:key,modifiers,windowsVirtualKeyCode:code,...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const isFocused=selector=>page(root+'.activeElement==='+q(selector));
   const visible=selector=>page('!!'+q(selector)+'?.checkVisibility()');
@@ -638,6 +671,101 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await page(well+'.style.removeProperty("background")');
     assert(await widget.liveFeedback(false));
     assert(await page(receipt+'.dataset.tone==="warn" && '+alert+'.checkVisibility()'));
+    const body='.compaction-notice button.pt-notice-body';
+    const close='.compaction-notice button.pt-notice-close';
+    const dismissUpdate='.dg-update-notice button.pt-notice-close';
+    assert(await visible(body) && await visible(close) && await visible(dismissUpdate));
+    assert.equal(await page(receipt+'.querySelectorAll("button").length'),1);
+    assert.equal(await page(receipt+'.textContent'),await page(q('.dg-update-notice .pt-notice-body')+'.textContent'));
+    assert.match(await page(q(close)+'.ariaLabel'),/关闭/);
+    assert(await page(`(()=>{
+      const bar=${bar},box=bar.getBoundingClientRect();
+      return getComputedStyle(bar).pointerEvents==='none' &&
+        document.elementFromPoint(box.left+3,box.top+3)!==${root}.host;
+    })()`),'the non-interactive margin must pass native hit tests');
+    assert((await controlHits()).every(Boolean));
+    await page(q(dismissUpdate)+'.click()');
+    assert(await visible(dismissUpdate),'a synthetic close cannot dismiss the receipt');
+    await page('window.ptHostClicks=0;window.ptObserveClick=()=>window.ptHostClicks++;'+
+      'window.addEventListener("click",ptObserveClick)');
+    await click('.dg-update-notice span.pt-notice-body');
+    assert(await visible(dismissUpdate) && !await visible('.panel'));
+    assert(!(await widget.pulse()).release);
+    await click(dismissUpdate);
+    assert(!await visible('.dg-update-notice') && await visible(body) && await isFocused(close));
+    await click(close);
+    assert(!await visible('.pt-notices') && !await visible('.panel'));
+    assert.equal(await page('window.removeEventListener("click",ptObserveClick);ptHostClicks'),0,
+      'neither the receipt nor its dismissal may activate the host');
+    await page('delete window.ptHostClicks;delete window.ptObserveClick');
+    ok('notification controls are individually dismissible, leaving the host toolbar and margins available');
+    const moveTo=point=>conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+    await moveTo({x:2,y:2});
+    await focusModel();
+    assert(await widget.evaluate('('+installNoticeClock.toString()+')()'));
+    try {
+      const tick=ms=>widget.evaluate('ptNoticeClock.tick('+ms+')');
+      assert(await sampleAt(42) && await sampleAt(65));
+      await tick(1000);
+      assert(await widget.liveFeedback(true));
+      await tick(1500);
+      await moveTo(await page(`(()=>{const r=${q(body)}.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`));
+      assert(await page(q(body)+'.matches(":hover")'));
+      await tick(4999);
+      assert(await visible(body) && await visible(dismissUpdate));
+      await tick(1);
+      assert(await visible(body) && !await visible(dismissUpdate),'only the unpaused receipt expires at 6500 ms');
+      await tick(6500);
+      assert(await visible(body),'hover alone keeps this reminder alive');
+      await page(q(body)+'.focus()');
+      await moveTo({x:2,y:2});
+      await key('Tab',9);
+      assert(await isFocused(close));
+      await tick(6500);
+      assert(await isFocused(close) && await visible(body),'keyboard focus still pauses after pointer exit');
+      await focusModel();
+      await tick(3999);
+      assert(await visible(body));
+      await tick(1);
+      assert(!await visible('.pt-notices') && !await visible(body),'resume the remaining 4000 ms, without restarting');
+      ok('concurrent notifications keep exact independent deadlines through overlapping hover and keyboard focus');
+    } finally {
+      await widget.evaluate('ptNoticeClock.restore()');
+    }
+    assert(await widget.evaluate(`(()=>{
+      globalThis.ptReceiptWrites=[];
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        writeText:async text=>ptReceiptWrites.push(text)
+      }});
+      return Object.hasOwn(navigator,'clipboard');
+    })()`));
+    try {
+      await page(rail+'.focus()');
+      await key('F10',121,8);
+      await click('[data-page=compact]','document.querySelector("[data-dg-rail-menu]").shadowRoot');
+      assert.equal(await page(q('.dg-copy-notice')+'.textContent'),'已复制');
+      await click('.dg-copy-notice span.pt-notice-body');
+      assert(!await visible('.panel'));
+      await click('.dg-copy-notice button.pt-notice-close');
+      assert.deepEqual(await widget.evaluate('ptReceiptWrites'),['/compact'],'receipt interaction never repeats a copy');
+    } finally {
+      await widget.evaluate('delete navigator.clipboard,delete globalThis.ptReceiptWrites');
+    }
+    await click.settings();
+    await click('[data-module=privacy]');
+    await click('.dg-p-history');
+    await click('.dg-p-apply');
+    const pendingPrivacy=await widget.pulse();
+    assert.equal(pendingPrivacy.privacy.value.history,false);
+    assert(await sampleAt(42) && await sampleAt(65));
+    await click(body);
+    assert(await visible('.dg-privacy') && await visible(body));
+    assert.deepEqual((await widget.pulse()).privacy,pendingPrivacy.privacy);
+    const {ticket,value}=pendingPrivacy.privacy;
+    assert(await widget.privacyReport({...value,reviewed:true},first.generation,ticket,'saved'));
+    assert(!await visible(body) && !await visible('.pt-notices'));
+    assert(!await sampleAt(67),'late data cannot restore a reminder from before permission revocation');
+    ok('copy receipts are inert and outstanding privacy actions block navigation until stale reminders are removed');
     assert(await widget.remove());
     await page(well+'.style.color='+JSON.stringify(resetColor));
     ok('first dark reminder, per-message warning and independent live update feedback');

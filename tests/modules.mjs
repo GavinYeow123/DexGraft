@@ -12,9 +12,20 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const text=selector=>page(q(selector)+'.textContent');
   const visible=selector=>page(q(selector)+'.checkVisibility()');
   const status=()=>widget.pulse();
-  const key=async (key,code)=>{
+  const key=async (key,code,modifiers=0)=>{
     for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
-      {type,key,code:key,windowsVirtualKeyCode:code,...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
+      {type,key,code:key,modifiers,windowsVirtualKeyCode:code,...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
+  };
+  const focused=selector=>page(root+'.activeElement==='+q(selector));
+  const navigateReminder=async(selector,destination)=>{
+    const before=await status();
+    await click(selector+' button.pt-notice-body');
+    assert(await visible(destination) && !await visible(selector),selector+' opens '+destination);
+    const next=await status();
+    assert.deepEqual(next.settings,before.settings);
+    assert.equal(next.dirty,before.dirty);
+    assert(!next.action && !next.privacy && !next.release && !next.requests && !next.quotaRequest?.manual);
+    return next;
   };
   const choose=async (name,toLast=true)=>{
     await page(q('select[name="'+name+'"]')+'.focus()');
@@ -474,6 +485,10 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.quota-notice'),/剩余 7%/);
   assert.deepEqual(await nativeHits(),Array(6).fill(true));
   assert.equal(await page(q('#pt-quota')),null);
+  const quotaNavigation=await navigateReminder('.quota-notice','.hub-quota[aria-pressed=true]');
+  assert.equal(quotaNavigation.quotaRequest.manual,0);
+  assert(!quotaNavigation.overview && await focused('.panel'));
+  await click('.hub-dismiss');
   await click.openHub();
   await click('.hub-quota');
   assert(await visible('.limits') && !await visible('.pt-step-cache'));
@@ -583,6 +598,29 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await timing('running',8);await timing('completed',8,138000);
     assert.match(await text('.dg-turn-notice'),/2 分 18 秒/);
     assert.equal(await widget.evaluate('testAudio.closed'),4);
+    const turn='.dg-turn-notice button.pt-notice-body';
+    const close='.dg-turn-notice button.pt-notice-close';
+    await page(q('.panel')+'.focus()');
+    await key('Tab',9,8);
+    assert(await focused(close));
+    await key('Tab',9,8);
+    assert(await focused(turn));
+    await key('Enter',13);
+    assert(await visible('.hub-settings[aria-pressed=true]') && await focused(turn),'do not leave an active editor');
+    await key('Tab',9);
+    assert(await focused(close));
+    await key('Escape',27);
+    assert(!await visible('.dg-turn-notice') && await focused('.panel') && await visible(ux('turnDoneAlert')));
+    await click('.hub-dismiss');
+    await timing('running',9);await timing('completed',9,140000);
+    const speed=await navigateReminder('.dg-turn-notice','.pt-velocity');
+    assert.equal(speed.timingTicket,0,'opening speed must not request additional timing data');
+    assert(!speed.overview && await focused('.panel') && await visible('#pt-speed[aria-expanded=true]'));
+    assert.equal(await widget.evaluate('testAudio.closed'),4);
+    await key('Escape',27);
+    assert(await focused('#pt-speed'));
+    await click.openHub();
+    ok('Hub Tab reaches turn reminders, editing blocks navigation and Escape dismisses only the focused item');
     ok('offline preview and bound turn reminders respect trust, opt-in, duration, status, sound, deduplication and cleanup');
   } finally {await widget.evaluate('globalThis.AudioContext=testAudio.saved,delete globalThis.testAudio');}
 
@@ -612,6 +650,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await report(20);
   assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'bad');
   assert.match(await text('.dg-budget-notice'),/预算上限 \$20/);
+  const beforeBudget=await status();
+  const budgetNavigation=await navigateReminder('.dg-budget-notice','.hub-home[aria-pressed=true]');
+  assert.deepEqual(budgetNavigation.overview,beforeBudget.overview,'do not rescan a visible budget');
+  assert(await visible('.hub-budget') && await focused('.panel'));
+  ok('quota, turn and budget reminders only navigate without sending manual requests or changing settings');
   await click('.hub-settings');
   await click('.hub-home');
   await report(30);

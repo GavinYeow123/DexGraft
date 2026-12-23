@@ -593,13 +593,15 @@ function reasoningShare(hero,r,live) {
   bar.setAttribute('aria-hidden','true');
   element(bar,'span').style.width=percent+'%';
 }
+function clockRunning(t,now=Date.now()){
+  return t?.status==='running' && t.startMs>0 && now>=t.startMs &&
+    now<t.liveUntilMs && now-lastBeat<=ttl;
+}
 // Only text nodes tick. Do not resample throughput or rebuild a focused chart.
 function speedClock(hero,t,{current,historical}={}){
   if(!t?.turns)return;
   const box=element(hero,'div','pt-clock');
-  const running=()=>t.status==='running' && t.startMs>0 && Date.now()>=t.startMs &&
-    Date.now()<t.liveUntilMs && Date.now()-lastBeat<=ttl;
-  const live=running(),waiting=t.status==='running' && !live;
+  const live=clockRunning(t),waiting=t.status==='running' && !live;
   const status={interrupted:tr('上轮中断'),failed:tr('上轮失败')};
   const turn=!historical && (live || t.turnMs!=null)?speedRow(box,live?tr('本轮已运行'):status[t.status]||tr('上轮耗时'),''):null;
   const partial=waiting || t.partial || t.valid+Number(live)<t.turns;
@@ -608,15 +610,21 @@ function speedClock(hero,t,{current,historical}={}){
   if(total)total.setAttribute('aria-description',total.title);
   function tick(){
     if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
-    if(live && !running()){speedKey='';drawSpeed();scheduleLayout();return;}
-    const elapsedMs=live?Date.now()-t.startMs:0;
+    const now=Date.now();
+    if(live && !clockRunning(t,now)){speedKey='';drawSpeed();scheduleLayout();return;}
+    const elapsedMs=live?now-t.startMs:0;
     if(turn)turn.lastChild.textContent=runtimeText(live?elapsedMs:t.turnMs);
     if(total)total.lastChild.textContent=(partial?tr('已记录')+' ':'')+
       runtimeText(live?(t.totalMs??0)+elapsedMs:t.closedMs??t.totalMs);
-    if(live && !document.hidden)clockTick=setTimeout(tick,1000-elapsedMs%1000);
+    if(live && !document.hidden)clockTick=setTimeout(tick,Math.min(1000-elapsedMs%1000,t.liveUntilMs-now));
   }
   if(live){
     box.classList.add('running');
+    box.renew=next=>{
+      const earlier=next.liveUntilMs<t.liveUntilMs;
+      t=next;
+      if(earlier && !document.hidden){clearTimeout(clockTick);tick();}
+    };
     document.addEventListener('visibilitychange',clockVisible);
   }
   const notes=[waiting?tr('状态待更新'):'',
@@ -641,6 +649,7 @@ function historyCheck(parent,state){
     verified:tr('已核对历史耗时'),unavailable:tr('历史核对不可用，沿用本机记录')}[state];
   if(state!=='available')return element(parent,'p','hint',label);
   const b=element(parent,'button','pt-speed-switch',label);
+  b.disabled=!!timingRequest;
   b.setAttribute('aria-description',tr('通过本机 CLI 核对本会话历史耗时'));
   b.onclick=e=>{
     if(!e.isTrusted || !b.isConnected || timingRequest || !visible(b))return;
@@ -655,10 +664,21 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   const changes=data?.changes?.length?data.changeCount:0;
   const delta=data?.changes?.at(-1)?.delta?.hitPct;
   const cost=speedPrice();
-  const signature=JSON.stringify([speed,prefs.speedMode,epoch,id,th?.total,th?.input,th?.cached,th?.output,
+  // The lease can change without a new measurement. Check live/waiting
+  // against the mounted clock so a deadline crossed during rendering counts.
+  const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
+  const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
+  const signature=JSON.stringify([measured,prefs.speedMode,epoch,id,th?.total,th?.input,th?.cached,th?.output,
     prefs.usage,prefs.localStats,prefs.currency,cost,value?.pricing?.fx,changes,delta,
     value?.childCount,value?.childTicket,value?.children]);
-  if(signature===speedKey)return;
+  if(signature===speedKey){
+    if(!leased)return;
+    const clock=speedDetails.querySelector('.pt-clock.running');
+    if(!!clock===clockRunning(t)){
+      clock?.renew(t);
+      return;
+    }
+  }
   stopClock();
   const chart=speedDetails.querySelector('.pt-spark-card');
   const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;

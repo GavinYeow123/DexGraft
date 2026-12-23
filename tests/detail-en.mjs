@@ -210,6 +210,23 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(model,{...direct,paired:true,context:data.context});
     await check('turn scope and compact action',/Turn total[\s\S]*Copy \/compact/);
     assert.equal(await page(q('.pt-copy-compact-quiet')+'.ariaDescription'),'Copies the command without sending it or replacing your draft.');
+    const actionRows=()=>page(`(()=>{
+      const bar=${q('.pt-ctx-foot')},buttons=[...bar.querySelectorAll('button')];
+      const rows=new Map();
+      for(const b of buttons){
+        const r=b.getBoundingClientRect(),s=getComputedStyle(b);
+        if (!b.checkVisibility() || parseFloat(s.fontSize)<12 || b.scrollWidth>b.clientWidth+1 ||
+            r.height/parseFloat(s.lineHeight)>2.05) return null;
+        const y=Math.round(r.y+r.height/2);
+        rows.set(y,(rows.get(y)||0)+1);
+      }
+      return [...rows.values()];
+    })()`);
+    assert.deepEqual(await actionRows(),[4],'no orphaned gear or wrapped label in the full context popover');
+    await resize(390,1.25);
+    assert.deepEqual(await actionRows(),[2,2],'compact controls use two complete rows at high zoom');
+    assert(await page(q('.pt-ctx-settings span')+'.checkVisibility()'));
+    await resize(1100);
     await paint(model,direct);
     await click('.ctx-switch [data-scope=thread]');
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Session total');

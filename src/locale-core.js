@@ -282,6 +282,8 @@ function coreMessages() {
     "缓存命中 ": "Cache hit rate ",
     "本地统计": "Local statistics",
     "当前会话": "Current session",
+    "关闭此提醒": "Dismiss this notification",
+    "打开{0}": "Open {0}",
     "账号额度": "Account quota",
     "查看额度详情": "View quota details",
     "等待速度数据": "Waiting for speed data",

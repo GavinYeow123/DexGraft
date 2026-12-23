@@ -248,7 +248,7 @@ function createCenter() {
     const restore=compareOrigin===epoch;
     const source=compactSource?.epoch===epoch?compactSource.button:null;
     showPanel(true,false);
-    const link=restore?panel.querySelector(view==='speed'?'.pt-speed-switch':'.pt-cache-compare'):source;
+    const link=restore?panel.querySelector(view==='speed'?'.pt-speed-switch[data-point=switch]':'.pt-cache-compare'):source;
     (link?.checkVisibility?.()?link:configure.checkVisibility()?configure:panel).focus({preventScroll:!restore});
   }
   function escape(e) {

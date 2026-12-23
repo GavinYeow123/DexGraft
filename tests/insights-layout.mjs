@@ -350,8 +350,9 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const now=Date.now(),longClock={...timing,startMs:now-7200000,liveUntilMs:now+60000};
   const points=Array.from({length:12},(_,i)=>({...current,at:new Date(now-(11-i)*600000).toISOString(),
     output:(i+1)*12000,durationMs:(i+1)*600000,rate:20,responses:i+1}));
-  const heartbeat=ms=>push({...s,speed:{...s.speed,current:points.at(-1),points},
-    timing:{...longClock,liveUntilMs:longClock.liveUntilMs+ms}});
+  const longSession=liveUntilMs=>({...s,speed:{...s.speed,current:points.at(-1),points},
+    timing:{...longClock,liveUntilMs}});
+  const heartbeat=ms=>push(longSession(longClock.liveUntilMs+ms));
   await heartbeat(0);
   await click('.pt-speed-history > summary');
   await page(`(()=>{
@@ -370,10 +371,46 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.deepEqual(await retained(),[true,true,true,true]);
   await heartbeat(1000);
   await heartbeat(2000);
+  assert.deepEqual(await retained(),[true,true,true,true]);
   assert(await page(q('.turn-chart button')+'.matches(":focus")'));
   assert.match(await page(q('.pt-speed-note')+'.innerText'),/第 1 次响应/);
   assert(await page(q('.pt-speed-history')+'.open && speedBeat.panel.scrollTop===speedBeat.scroll'));
-  ok('long turn clock and chart focus across renewed timing, retained nodes '+(await retained()).join('/'));
+  const hoverPoint=await page(`(()=>{
+    const target=speedBeat.chart.querySelector('button:nth-of-type(6)');
+    target.scrollIntoView({block:'nearest',behavior:'instant'});
+    const r=target.getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  })()`);
+  await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...hoverPoint});
+  await delay(70);
+  const reading=()=>page(q('.pt-speed-note')+'.innerText');
+  const selected=await reading();
+  assert.match(selected,/第 6 次响应/);
+  const tickBefore=await page('speedBeat.clock.innerText');
+  await push(longSession(Date.now()+800));
+  await heartbeat(3000);
+  await delay(1100);
+  assert.deepEqual(await retained(),[true,true,true,true]);
+  assert.notEqual(await page('speedBeat.clock.innerText'),tickBefore);
+  assert.equal(await reading(),selected);
+  assert(await page(q('.turn-chart button')+'.matches(":focus")'));
+  await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:10});
+  // Even an earlier replacement deadline is authoritative. A stale epoch
+  // must not extend it. Wait for expiry without sending another update.
+  await push(longSession(Date.now()+600));
+  const stale=await widget.pulse();
+  assert.equal(await widget.update(stale.id,longSession(now+90000),stale.settings,stale.epoch-1),false);
+  await delay(1100);
+  assert.equal(await page(q('.pt-clock.running')+'===null'),true);
+  assert.doesNotMatch(await content(),/本轮已运行/);
+  assert.match(await content(),/已记录[\s\S]*44 分 58 秒[\s\S]*状态待更新/);
+  const stoppedClock=await page('speedBeat.clock.innerText');
+  await heartbeat(4000);
+  assert(await page(q('.pt-clock.running')+'?.isConnected'));
+  await push(longSession(Date.now()-1));
+  assert.equal(await page(q('.pt-clock.running')+'===null'),true);
+  assert.equal(await page('speedBeat.clock.innerText'),stoppedClock);
+  ok('long turns preserve mounted chart, focus, hover, scroll and folds on renewal and honor shorter or expired timing');
   await page('delete globalThis.speedBeat');
   await click('.pt-speed-history > summary');
   const last={...s,speed:{...s.speed,current:null,points:[]},childCount:2,
@@ -612,8 +649,9 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await label(),live);
   assert(await page(q(button('dynamic'))+'.matches("[aria-pressed=true]")'));
   const source=sampleLog(ids[0]), full=source.view();
-  await push(full);
-  const link='.pt-speed-switch', box='[data-panel=compare]';
+  await push({...full,timingCheck:'available'});
+  const link='.pt-speed-switch[data-point=switch]', box='[data-panel=compare]';
+  assert(await page(q('.pt-speed-history .pt-speed-switch')+'!==null'));
   assert.match(await page(q(link)+'.innerText'),new RegExp('模型与档位切换 · '+full.modelCache.changeCount+' 次'));
   assert.match(await page(q(link)+'.innerText'),/个百分点/);
   await page(q(link)+'.click()');
@@ -623,7 +661,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(stats && !stats.model && !stats.effort);
   assert(await page(q('.hub-stats')+'.matches("[aria-pressed=true]")'));
   assert(await page(q(box)+'.open && '+q(box+' summary')+'.matches(":focus")'));
-  await push(source.view(stats));
+  await push({...source.view(stats),timingCheck:'available'});
   await delay(600);
   assert(await page(`(()=>{
     const r=${q(box+' summary')}.getBoundingClientRect();
@@ -647,4 +685,51 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await click('.entry');
   ok('speed and cache drop open the latest full-session comparison, even when collapsed, and restore focus');
   ok('three modes and missing-history fallback after repeated switches');
+  // Renew while a user-initiated check is busy and the child summary is
+  // expanded. Only the check and the expanded summary may keep their tickets.
+  const busy=ms=>({...longSession(Date.now()+ms),childCount:1,timingCheck:'available'});
+  await push(busy(60000));
+  await click('#pt-speed');
+  await click('.pt-speed-history > summary');
+  const verify='.pt-speed-history button.pt-speed-switch';
+  await click(verify);
+  await click('.pt-speed-agents > summary');
+  await delay(60);
+  const active=await widget.pulse();
+  assert(active.timingTicket>0 && active.contextTicket>0 && active.speedChildren);
+  await push(busy(70000));
+  assert(await page(q(verify)+'.disabled'));
+  const renewed=await widget.pulse();
+  assert.equal(renewed.timingTicket,active.timingTicket);
+  assert.equal(renewed.contextTicket,active.contextTicket);
+  await push({...busy(80000),childCount:2});
+  assert(await page(q(verify)+'.disabled'));
+  assert.equal((await widget.pulse()).timingTicket,active.timingTicket);
+  await click('.pt-speed-agents > summary');
+  await delay(60);
+  assert.equal((await widget.pulse()).contextTicket,0);
+  const switchTo=id=>page('document.querySelector("#pt-layout .well").dataset.aboveComposerConversationId='+JSON.stringify(id));
+  await switchTo(ids[1]);
+  assert.equal((await widget.pulse()).timingTicket,0);
+  assert(await page(q('.speed-details')+'.childElementCount===0'));
+  await switchTo(ids[0]);
+  assert.equal(await widget.update(active.id,busy(90000),active.settings,active.epoch),false);
+  assert.equal(await label(),'—');
+  await push(busy(60000));
+  await click('#pt-speed');
+  assert(await page(q('.pt-clock.running')+'?.isConnected'));
+  const beforeOff=await widget.pulse();
+  await click.settings();
+  await click('[data-module=common]');
+  await click('[name=speed]');
+  const off=await widget.pulse();
+  assert(!off.settings.speed && !off.timingTicket && !off.speedChildren);
+  assert(await page(q('.speed-details')+'.childElementCount===0'));
+  assert.equal(await widget.update(beforeOff.id,busy(90000),beforeOff.settings,beforeOff.epoch),false);
+  await click('[name=speed]');
+  await click.reopen('#pt-speed');
+  assert.equal(await label(),'—');
+  assert.equal(await page(q('.pt-clock')+'===null'),true);
+  await click('#pt-speed');
+  ok('renewals keep pending timing checks disabled and cannot revive a collapsed, rebound or disabled reader');
 }
