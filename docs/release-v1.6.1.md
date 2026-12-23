@@ -15,3 +15,14 @@
 - If activation is deferred, save your edits and select **Retry now** to reapply the same verified download. The page shows a diagnostic code. A changed target requires a fresh check.
 - Setup and portable users on v1.6.0 can use the signed incremental update. If the old page has stalled, save work, fully quit Codex and its tray process, launch through DexGraft and check again. An existing background process may retain its previous handoff logic until the next launch.
 - Cold-start recovery remains available. Windows executables are not Authenticode signed. Online updates verify the release signature and file digests.
+
+DexGraft 1.6.1 · Adapter 0.21.1 · Native 0.15.0.23
+
+## 下载 · Downloads
+
+- [安装版 · Setup](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.1/DexGraft-1.6.1-Setup-x64.exe)
+- [便携版 · Portable](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.1/DexGraft-1.6.1-Portable-x64.zip)
+- [源码 · Source](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.1/DexGraft-1.6.1-Source.zip)
+- [SHA-256](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.1/SHA256SUMS.txt)
+- [安装与回退 · Guide](https://github.com/GavinYeow123/DexGraft/blob/v1.6.1/native/START-HERE.txt)
+- [隐私 · Privacy](https://github.com/GavinYeow123/DexGraft/blob/v1.6.1/PRIVACY.md)
