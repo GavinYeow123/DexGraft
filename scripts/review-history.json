@@ -202,27 +202,36 @@
     "baseHash": "9de1095d2268cd303ad56cee56300db6d8ff16d68ed2c47fea4cd56443d65629"
   },
   {
-    "id": "online153",
-    "parameter": "Online153Zip",
+    "id": "stable153",
+    "parameter": "Stable153Zip",
     "version": "v1.5.3",
     "adapter": "0.20.3",
     "native": "0.15.0.22",
     "archiveSha256": "c922b9a49faeb1e63ac52670164ec41d42e11746c9e0fdcc47c7efad9aa56acf",
     "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
     "online": true,
-    "onlineOnly": true,
     "baseHash": "4e7ae34053b464a370f58d2fadeadc64acaf32bc7a3fc6cc21dc1f2e27bf2e3f"
   },
   {
-    "id": "online154",
-    "parameter": "Online154Zip",
+    "id": "stable154",
+    "parameter": "Stable154Zip",
     "version": "v1.5.4",
     "adapter": "0.20.4",
     "native": "0.15.0.22",
     "archiveSha256": "4a995782baef81030e7a3130a10c1b7ac6f348d606bbfb26372806679074ed94",
     "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
     "online": true,
-    "onlineOnly": true,
     "baseHash": "6a3bf28baa5efb45177849ce96f9ba7cac005b9292f80804bf9c33d8a7c23193"
+  },
+  {
+    "id": "stable155",
+    "parameter": "Stable155Zip",
+    "version": "v1.5.5",
+    "adapter": "0.20.5",
+    "native": "0.15.0.22",
+    "archiveSha256": "6e200a087e3bd04fb812853f893a4a3d79f3a0220edf002f53775dc7eeb35984",
+    "verifierSha256": "cc84d4575d1440bc4633f1cfbbecaff2f88f53b9ae71c27dc3a0ef8699f2936c",
+    "online": true,
+    "baseHash": "8b5b9972d872b550bd9ef45fd129629b7c39f6372a27c709c4d8c7f726b3eefb"
   }
 ]
