@@ -266,8 +266,10 @@ const categories=element(settings,'div','categories');
 const categoryHelp=element(settings,'p','hint');
 categories.hidden=categoryHelp.hidden=!modern;
 const safety=element(settings,'div','safety');
-const compatibility=element(safety,'p','hint');
-const diagnosis=element(safety,'p','hint');
+const diagnostics=element(safety,'details','pt-diagnostics');
+element(diagnostics,'summary',null,tr('版本与诊断'));
+const compatibility=element(diagnostics,'p','hint');
+const diagnosis=element(diagnostics,'p','hint');
 const refresh=element(safety,'button','pt-reload',tr('热重载'));
 const remove=element(safety,'button','pt-remove',tr('移除组件'));
 const safeButton=element(safety,'button','safe',tr('进入安全模式'));
@@ -295,12 +297,12 @@ const optionGroups={
 };
 const groupFields=key=>optionGroups[key].flatMap(([,names])=>names);
 const modules={
-	common:[tr('功能'),groupFields('common'),tr('开关保存在本机。')],
-	display:[tr('显示'),groupFields('display'),tr('圆环颜色只表示占用程度。弹出提示请在「提醒」中设置。')],
-	alerts:[tr('提醒'),groupFields('alerts'),tr('提醒只在当前窗口短暂显示。占用提醒不会触发自动压缩。')],
+	common:[tr('功能'),groupFields('common'),''],
+	display:[tr('显示'),groupFields('display'),''],
+	alerts:[tr('提醒'),groupFields('alerts'),tr('仅在本窗口短暂显示，不会触发自动压缩。')],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
-	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，切换到具体进度时自动让位。')]}:{}),
-	config:[tr('维护'),[],tr('导入和导出仅包含偏好设置，不含用量或会话内容。')]
+	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,tr('仅替换「正在思考」，保留实际进度。')]}:{}),
+	config:[tr('维护'),[],tr('仅导入或导出偏好，不含用量和会话正文。导出含自定义词、预算与月费，复制后剪贴板可能留存。')]
 };
 if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('隐私与数据'),[],''];
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
@@ -765,7 +767,7 @@ for (const key of Object.keys(groups)) if (controls.has(key))
 	element(resetSelect,'option',null,controls.get(key).previousElementSibling.textContent).value=key;
 compatibility.textContent=(options.productVersion?'DexGraft v'+options.productVersion+' · ':'')+tr('适配器')+' v'+options.version+
 	' · '+(options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation;
-preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):tr('设置保存在本机');
+preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):'';
 reset.disabled=!!options.blocked;
 function syncControls() {
 	const [,fields,help]=modules[category];
@@ -774,6 +776,7 @@ function syncControls() {
 	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
 	categoryHelp.textContent=help+(category==='alerts' && missing.length?
 		tr('如需更多提醒，请先在「功能」开启')+missing.join(tr('或'))+tr('。'):'');
+	categoryHelp.hidden=!modern || !categoryHelp.textContent;
 	design?.section();
 	transfer.hidden=!modern || category!=='config';
 	restore.hidden=modern && category!=='config';
@@ -1313,9 +1316,9 @@ function drawSpeed() {
 	if(shown>0)gauge.style.setProperty('--pt-needle',(Math.max(-200,Math.min(20,-90+55*Math.log2(shown/50))))+'deg');
 	else gauge.style.removeProperty('--pt-needle');
 	if(estimate){
-		lines.unshift(tr('可见输出估速')+' '+caption,visibleRateNote);
-		speedPreview=lines.slice(0,main?3:2).join('\n');
-	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,caption,lines}):lines.join('\n');
+		lines.unshift(tr('可见输出估速 · 近 3 秒')+' · '+caption,visibleRateNote);
+		speedPreview=[lines[0],main?lines[2]:''].filter(Boolean).join('\n');
+	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
 	if(reason){lines.push(reason);speedPreview+='\n'+reason;}
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(typeof showSpeedAge==='function')showSpeedAge();
@@ -1436,11 +1439,11 @@ function draw() {
 	modelUI?.render(showModels);
 	hint.title=hint.textContent='';
 	if (ctx) {
-		if (!value.paired) hint.textContent=tr('上次上报的上下文与最新用量尚未配对。');
+		if (!value.paired) hint.textContent=tr('快照 · 待配对');
 		else if (ctx.quality==='last-only') hint.textContent=tr('最近响应相符，累计值有差异。');
 		else hint.title=tr('上次上报后的输入尚未计入。');
 	}
-	if (prefs.usage && value?.asOf && (!ctx || !value.paired)) hint.textContent+=tr(' 用量更新于 ')+clock(value.asOf);
+	if (prefs.usage && value?.asOf && (!ctx || !value.paired)) hint.textContent=[hint.textContent,tr(' 用量更新于 ').trimStart()+clock(value.asOf)].filter(Boolean).join(' · ');
 	hint.hidden=!hint.textContent || !overview;
 	design?.render(overview,ctx,model,title);
 	center?.render();

@@ -1,5 +1,5 @@
 // Only timestamped observations in the selected window enter time-based views.
-function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status}) {
+function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,windowTitle,status,help,openHelp=[]}) {
   const day=86400000,now=Date.now(),end=Date.parse(resetsAt);
   const span=Number.isSafeInteger(minutes)&&minutes>0&&Number.isSafeInteger(minutes*60000)?minutes*60000:0;
   const start=end-span,weekly=minutes===10080;
@@ -21,6 +21,12 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
   navigateButtons(tabs,tr('查看剩余变化'));
   const select=shortWindow?null:element(head,'select','pt-qc-select');
   if(status) head.append(status);
+  function explain(heading,key,label,text) {
+    const {button}=infoDisclosure(heading,box,label,text,
+      {buttonClass:'pt-qc-'+key+'-help',open:openHelp.includes(key),title:label});
+    button.dataset.helpKey=key;
+  }
+  if(status&&help) explain(status,'scope',tr('额度统计说明'),help);
   function switchTo(key,selector) {
     if(key===mode) return;
     const scope=parent.closest('.panel')||parent;
@@ -238,7 +244,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
         if(rows.length) cycles.set(reset,rows);
       }
       if(!cycles.size) return empty(tr('暂无可对比的历史周期'),tr('需要同一额度窗口更早周期的本机记录。'));
-      element(box,'p','pt-qc-note',tr('按重置时间排列。历史仅含部分观测，缺少上次重置时按窗口长度推算起点。'));
+      element(box,'p','pt-qc-note',tr('按重置时间排序。历史仅含部分观测，缺少上次重置时按周期推算起点。'));
       interval((expired?tr('已过期'):tr('本周期'))+' · '+stamp(resetsAt),current,end,start,end);
       const ends=[...cycles.keys()].sort((a,b)=>b-a);
       for(const [i,reset] of ends.entries()) {
@@ -250,7 +256,8 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
       return;
     }
     if(!current.length) return empty(tr('本周期暂无带时间的上报'),tr('收到观测记录后可按天查看。'));
-    element(box,'p','pt-qc-note',tr('按本地日期比较当天首末观测。跨日间隔不计入，缺测不按零消耗计算。'));
+    const note=element(box,'p','pt-qc-note',tr('仅本周期')+' · '+tr('不计跨日间隔，缺测不按零消耗计算。'));
+    explain(note,'daily',tr('每日消耗计算方法'),tr('按本地日期比较当天首末观测。'));
     const days=new Map();
     const midnight=t=>new Date(t).setHours(0,0,0,0);
     const next=t=>{const d=new Date(t);return d.setDate(d.getDate()+1);};
@@ -263,5 +270,5 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     for(const [t,rows] of days) interval(md(t),rows,end,Math.max(start,t),Math.min(end,next(t)));
   }
   if(mode==='daily'||mode==='compare') breakdown();else trend();
-  if(limited) element(box,'p','pt-qc-note',tr('仅展示本机部分观测，未记录的变化无法确认。'));
+  if(limited) element(box,'p','pt-qc-note',tr('仅有部分观测，缺测期间变化未知。'));
 }

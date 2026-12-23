@@ -63,7 +63,17 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await page(root('.pt-release-adapterLatest')+'.parentElement.hidden'));
   await click('.pt-release-technical summary');
   assert((await page(root('.safety .hint')+'.textContent')).startsWith('DexGraft v'+PRODUCT_VERSION+' · 适配器 v'+VERSION+' · '));
-  assert(await send({status:'current',latest:'0.1.0'}));
+  assert(await send({status:'current',latest:'0.1.0',checkedAt:'2026-12-14T06:10:00Z',publishedAt:'2026-12-13T06:10:00Z'}));
+  assert.match(await page(root('.pt-release-stamp')+'.innerText'),/^上次检查.*2026/);
+  assert.doesNotMatch(await label(),/发布于/);
+  assert.match(await page(root('.pt-release-foot')+'.innerText'),/GitHub.*签名.*文件.*本机.*不随偏好导出/);
+  assert.match(await page(root('#pt-help-release-autoCheck')+'.innerText'),/本页.*渠道.*12 小时/);
+  assert.match(await page(root('#pt-help-release-autoUpdate')+'.innerText'),/检查.*下载.*同一主版本.*自动安装/);
+  assert.match(await page(root('#pt-help-release-autoDownload')+'.innerText'),/下载.*验证.*确认.*安装/);
+  await click('.pt-release-notes summary');
+  assert.match(await label(),/发布于.*2026/);
+  await click('.pt-release-notes summary');
+  assert.equal(await request(),null);
   assert.match(await label(),/当前渠道没有更高版本/);
   assert(await send({status:'idle'}));
   assert(!await page(root('.pt-release-check')+'.disabled'));
@@ -85,7 +95,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await send({status:'stale',checkedAt:new Date(now-86400000).toISOString(),failedAt:new Date(now).toISOString(),
     retryAt:new Date(now+1800000).toISOString()});
   assert.match(await label(),/上次检查失败/);
-  assert.match(await label(),/自动重试/);
+  assert.match(await page(root('.pt-release-stamp')+'.innerText'),/检查失败.*显示.*的结果.*最早.*自动重试/);
+  await send({status:'stale',autoCheck:false,failedAt:new Date(now).toISOString(),retryAt:new Date(now+1800000).toISOString()});
+  assert.match(await label(),/检查失败/);
+  assert.doesNotMatch(await label(),/自动重试|显示.*的结果/);
   assert.doesNotMatch(await label(),/已是最新版本/);
   for(const last of ['BOOT_FAILED','UNCONFIRMED_BOOT','BOOT_REVERTED']){
     await send({...advertised,notify:false,last,held:latest});
@@ -109,12 +122,14 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.match(await label(),/便携版/);
   assert.match(await label(),/完整更新包/);
   assert(!await page(root('.pt-release-kind')+'.parentElement.hidden'));
-  assert.match(await label(),/发布于/);
+  assert.doesNotMatch(await label(),/发布于/);
+  assert(await page(root('.pt-release-stamp')+'.hidden'));
   assert(await send(report));
   assert.match(await label(),/适配器增量包/);
   assert.equal(await page(root('.pt-release-latest')+'.textContent'),'v'+report.latest);
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),1);
   await click('.pt-release-notes summary');
+  assert.match(await label(),/发布于.*2026/);
   assert.match(await label(),/<em>only text<\/em>/);
   assert.equal(await page(root('.pt-release-notes em')),null);
   assert.equal(await page(root('.pt-release-notes h3')+'.textContent'),'Test');
@@ -179,6 +194,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(await request(),null);
   await click('.pt-release-rollback');
   assert.doesNotMatch(await label(),/趣味思考偏好/);
+  assert.match(await label(),/回退会保留已写入 Codex 的对话设置/);
   assert.equal(await request(),null);
   await click('.pt-release-yes');
   const restore=await request();
@@ -195,6 +211,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(repeated.action,'rollback');
   assert(await send({...ready,pending:report.previous},repeated.ticket));
   assert.match(await label(),/完全退出客户端和托盘/);
+  assert.match(await label(),/不会取消已安排的安装或回退/);
   assert(await page(root('.pt-release-cancelInstall')+'.hidden'));
   assert.equal(await page(selector+'.querySelectorAll("[data-pt-release-dot]").length'),0);
   assert(await send(ready));
@@ -215,6 +232,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(cancel.value,undefined);
   const blockedCancel={...ready,status:'error',error:'MANAGER_BUSY',pending:latest,installed:latest,cancellable:true};
   assert(await send(blockedCancel,cancel.ticket));
+  assert.match(await page(root('.pt-release-message')+'.innerText'),/MANAGER_BUSY.*不会取消已安排的安装或回退/);
   await click('.pt-release-retry');
   const again=await request();
   assert.equal(again.action,'cancelInstall');

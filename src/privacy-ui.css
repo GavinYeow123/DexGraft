@@ -7,7 +7,8 @@
 }
 .dg-p-head,.dg-p-line,.dg-p-actions {display:flex;align-items:center;gap:14px;justify-content:space-between}
 .dg-p-head,.dg-p-actions {flex-wrap:wrap;gap:8px}
-.dg-p-heading {font-size:17px;font-weight:620;letter-spacing:-.25px}
+.dg-p-head label {font-size:13.5px;font-weight:600}
+.dg-privacy .dg-cache-info {margin-inline-start:4px;vertical-align:middle}
 .dg-privacy .dg-intro,.dg-privacy .dg-addon,.dg-privacy .dg-port {font-size:12.5px;margin:7px 0;color:var(--sub);line-height:1.55}
 .dg-privacy .dg-port {
   padding:9px 12px;margin:12px 0 5px;border-radius:7px;color:var(--text);
@@ -36,5 +37,4 @@
 @container (max-width:470px) {
   .dg-p-line {gap:8px}
   .dg-p-line:has(select) {align-items:flex-start;flex-direction:column}
-  .dg-p-heading {font-size:15px}
 }

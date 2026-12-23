@@ -48,7 +48,7 @@ function thinkingOptions() {
     field.addEventListener(type,e=>e.stopPropagation());
   controls.set(field.name,field);
   field.placeholder=tr('每行一句，留空使用内置词库');
-  const help=element(row,'small','pt-control-help',tr('最多 32 行，每行 48 个字符，共 600 个字符。偏好导出会包含这些词。'));
+  const help=element(row,'small','pt-control-help',tr('每行最多 48 字符。导出包含自定义词。'));
   help.id='pt-thinking-help';
   const feedback=element(row,'div','dg-word-feedback');
   const counter=element(feedback,'span','dg-word-counter');

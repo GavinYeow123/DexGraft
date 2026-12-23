@@ -3,32 +3,23 @@
 function createContextUI(pop,icon) {
   const head=element(pop,'div','pt-pop-head');
   const title=element(head,'span','pt-pop-title',tr('上下文窗口'));
-  const badge=element(head,'button','ctx-estimate','ⓘ');
-  badge.title=tr('查看分类估算方法');
-  badge.setAttribute('aria-label',badge.title);
-  const tag=element(head,'span','pt-pop-sub');
   const tabs=element(pop,'div','pt-ctx-tabs');
   const main=element(pop,'section','pt-ctx-main');
   const log=content.querySelector('.pt-compression');
   if (log) pop.append(log);
   const agents=element(pop,'section','ctx-agents');
-  const help=element(main,'p','ctx-explain',tr('窗口占用来自最近一次上报。分类按消息、指令和工具内容的长度估算，占比按已使用量计算。会话总计包含历次响应。缓存命中不会释放上下文。'));
-  help.hidden=true;
-  help.id='pt-ctx-help';
-  badge.setAttribute('aria-controls',help.id);
-  badge.setAttribute('aria-expanded','false');
-  badge.onclick=()=>{
-    help.hidden=!help.hidden;
-    badge.setAttribute('aria-expanded',String(!help.hidden));
-    placePopup(panel);
-  };
+  const {button:badge,close:resetHelp}=infoDisclosure(head,main,tr('查看分类估算方法'),
+    tr('占用取最近上报，分类按消息、指令和工具的长度估算，占比以已用量为准。会话总计包含历次响应。缓存复用不会释放上下文。'),
+    {buttonClass:'ctx-estimate',noteClass:'ctx-explain',title:tr('查看分类估算方法')});
+  const tag=element(head,'span','pt-pop-sub');
   const blank=element(main,'div','pt-empty');
   const noData=element(blank,'strong'), why=element(blank,'span');
   const pending=element(main,'p','ctx-pending',tr('压缩已完成，等待新的上下文用量。'));
   const hero=element(main,'div','pt-ctx-hero');
   const usedLine=element(hero,'div','pt-ctx-used');
   usedLine.append(summary);
-  element(usedLine,'span','pt-ctx-used-lbl',tr('已使用'));
+  usedLine.setAttribute('role','group');
+  usedLine.setAttribute('aria-label',tr('已使用'));
   const ratio=element(hero,'span','pt-ctx-ratio');
   const spare=element(hero,'div','pt-ctx-spare');
   spare.append(remaining);
@@ -52,6 +43,7 @@ function createContextUI(pop,icon) {
   }
   for (const button of [copy,quiet]) {
     button.title=tr('只复制命令，不会发送或替换草稿。');
+    button.setAttribute('aria-description',button.title);
     icon(button,'copy').classList.add('pt-command-copy');
     icon(button,'check',true).classList.add('pt-command-check');
     element(button,'span',null,commandLabel).setAttribute('role','status');
@@ -93,6 +85,8 @@ function createContextUI(pop,icon) {
     modeButtons.set(key,b);
   }
   const cacheBadge=element(cache,'div','pt-cache-badge');
+  const conclusion=element(cacheBadge,'span');
+  const cacheChange=infoDisclosure(cacheBadge,cache,tr('缓存变化说明'),'',{noteClass:'pt-cache-change'});
   const compare=element(cache,'button','pt-cache-compare',tr('查看模型切换对比 ›'));
   compare.onclick=e=>{if (e.isTrusted) center.openModelCache();};
   const cacheBar=element(cache,'div','pt-step-cache-bar');
@@ -199,7 +193,8 @@ function createContextUI(pop,icon) {
     if (top) extra.push(top.name+' '+pct(top.n,ctx.tokens));
     if (Number.isFinite(hit)) extra.push(tr('本次缓存命中 ')+contextPercent(hit));
     if (!top && ctx.at) extra.push(tr('上报 ')+clock(ctx.at));
-    if (!value.paired) extra.push(tr('快照'));
+    if (!value.paired) extra.push(tr('快照 · 待配对'));
+    else if (ctx.quality==='last-only') extra.push(tr('最近响应相符，累计值有差异。'));
     return [info.join(' · '),extra.join(' · ')].filter(Boolean).join('\n');
   }
   function highlight(k) {
@@ -239,9 +234,9 @@ function createContextUI(pop,icon) {
     delta.textContent=delta.hidden?'':tr`较上次 ${(ctx.delta>0?'+':'')+fmt(ctx.delta)}`;
     delta.title=delta.hidden?'':tr('与上一次配对响应相比，当前窗口占用的 Token 变化。');
     if(!delta.hidden)ratio.title+=' · '+delta.textContent;
-    ratio.textContent=short(used)+' / '+short(cap)+(value.paired?'':tr(' · 快照'));
+    ratio.textContent=short(used)+' / '+short(cap);
     spare.hidden=remaining.hidden=!(cap>0);
-    remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest)+' ('+pct(rest,cap)+')';
+    remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest);
     remaining.title=cap>0?tokenCount(rest):'';
     hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
     const alert=high && value.paired, secondary=!high && value.paired;
@@ -340,12 +335,19 @@ function createContextUI(pop,icon) {
       element(col,'i').style.height=100*r.total/peak+'%';
     });
   }
+  function clearChange(){
+    cacheBadge.hidden=true;
+    cacheBadge.title=conclusion.textContent='';
+    cacheChange.close();
+    cacheChange.setText('');
+  }
   function renderCache(show,high) {
     cache.hidden=!show;
     compare.hidden=true;
     if (!show) {
       hitFill.style.width=newFill.style.width='';
-      for (const el of [reused.amount,reused.pct,fresh.amount,fresh.pct,output,total,cacheBadge]) el.title=el.textContent='';
+      clearChange();
+      for (const el of [reused.amount,reused.pct,fresh.amount,fresh.pct,output,total]) el.title=el.textContent='';
       renderRecent(null);
       return;
     }
@@ -371,22 +373,25 @@ function createContextUI(pop,icon) {
     renderRecent(frame==='thread'?value.recentResponses:null);
     const change=value.cacheDrop??value.cacheGrowth;
     cacheBadge.hidden=high || frame!=='last' || !change;
-    if (cacheBadge.hidden) cacheBadge.title=cacheBadge.textContent='';
+    if (cacheBadge.hidden) clearChange();
     else {
       const {prevCached:a,cached:b,prevHitPct,hitPct,nonCached}=change;
       const known=Number.isSafeInteger(a) && Number.isSafeInteger(b);
       cacheBadge.dataset.neutral=String(!known || b>=a);
       const label=!known?tr('最近命中率下降'):b>=a?tr('输入增加，复用量')+(b===a?tr('持平'):tr('上升')):
         b===0?tr('本次未命中缓存'):tr('缓存复用量骤降');
-      cacheBadge.textContent=label+' · '+contextPercent(prevHitPct)+' → '+contextPercent(hitPct);
+      const rateLabel=known?tr`命中率 ${contextPercent(prevHitPct)} → ${contextPercent(hitPct)}`:contextPercent(prevHitPct)+' → '+contextPercent(hitPct);
+      conclusion.textContent=label+' · '+rateLabel;
+      const notes=[];
       if (value.cacheDrop) {
         compare.hidden=!(center && prefs.modelCache && value.modelCache?.changes?.length);
         const ctx=prefs.context && value.paired && value.context, top=ctx && breakdown(ctx)[0];
-        element(cacheBadge,'span',null,tr('可检查模型切换、上下文改写或较长间隔'));
-        if (top) element(cacheBadge,'span',null,top.name+' '+pct(top.n,ctx.tokens)+tr(' · 换任务时可新开会话'));
+        notes.push(tr('可检查模型切换、上下文改写或较长间隔'));
+        if (top) notes.push(top.name+' '+pct(top.n,ctx.tokens)+tr(' · 换任务时可新开会话'));
       }
       cacheBadge.title=tr('最近两次响应命中率 ')+prevHitPct+'% → '+hitPct+'%'+
         (known?tr(' · 缓存读取 ')+fmt(a)+' → '+tokenCount(b):'')+tr(' · 未缓存 ')+tokenCount(nonCached);
+      cacheChange.setText([cacheBadge.title,...notes].join('\n'));
     }
   }
   const rowKeys=new WeakMap();
@@ -400,13 +405,20 @@ function createContextUI(pop,icon) {
     const prior=new Map([...agents.querySelectorAll('[data-slot]')].map(el=>[el.dataset.slot,el]));
     const existing=!data.pending && !data.locked && agents.querySelector('.ctx-list');
     if (!existing) agents.replaceChildren();
-    const header=agents.querySelector('.ctx-agents-head')||element(agents,'div','ctx-agents-head');
-    header.replaceChildren();
-    const icon=element(header,'span','ctx-bot');
-    icon.setAttribute('aria-hidden','true');
-    element(header,'span',null,tr('子智能体上下文'));
-    if (data.rows.length) element(header,'b',null,String(data.rows.length));
-    header.title=tr('各子智能体独立统计，累计用量不并入主窗口。状态为最近一次记录。');
+    let header=agents.querySelector('.ctx-agents-head');
+    if (!header) {
+      header=element(agents,'div','ctx-agents-head');
+      element(header,'span','ctx-bot').setAttribute('aria-hidden','true');
+      element(header,'span',null,tr('直接子智能体'));
+      element(header,'b');
+      if (!data.locked && !data.pending) infoDisclosure(header,agents,tr('子智能体核实规则'),
+        tr('各子智能体独立统计，累计用量不并入主窗口。状态为最近一次记录。')+'\n'+
+        tr('最多检查 12 个，运行中优先，跳过无法核实的记录。'));
+    }
+    const count=header.querySelector('b');
+    count.hidden=!data.rows.length;
+    count.textContent=data.rows.length?String(data.rows.length):'';
+    header.querySelector('.ctx-running')?.remove();
     const running=data.rows.filter(r=>r.state==='started').length;
     if (running) element(header,'span','ctx-state ctx-running',tr`${fmt(running)} 个运行中`).dataset.state='started';
     const note=agents.querySelector('.ctx-agent-note')||element(agents,'p','hint ctx-agent-note');
@@ -422,7 +434,8 @@ function createContextUI(pop,icon) {
       element(agents,'div','ctx-agent-loading').setAttribute('aria-hidden','true');
       return;
     }
-    const message=!data.rows.length && !data.omitted?tr('尚无直接子智能体记录。各级用量可在会话明细中查看。'):tr('仅直接子智能体');
+    const message=!data.rows.length && !data.omitted?tr('尚无直接子智能体记录。'):'';
+    note.hidden=!message;
     if (note.textContent!==message) note.textContent=message;
     const list=existing||element(agents,'div','ctx-list');
     const states={started:tr('运行中'),completed:tr('已完成'),aborted:tr('已中止'),failed:tr('失败')};
@@ -498,9 +511,9 @@ function createContextUI(pop,icon) {
       list.querySelector('[data-slot="'+focused+'"] summary')?.focus({preventScroll:true});
     const omitted=agents.querySelector('.ctx-omitted')||element(agents,'p','hint ctx-omitted');
     omitted.hidden=!data.omitted;
-    omitted.textContent=data.omitted?tr`另有 ${fmt(data.omitted)} 个未显示。最多检查 12 个，运行中优先，跳过无法核实的记录。`:'';
+    omitted.textContent=data.omitted?tr`未显示 ${fmt(data.omitted)} 个`:'';
     if (prefs.localStats && center && !agents.querySelector('.pt-agent-details')) {
-      const link=element(agents,'button','pt-agent-details',tr('查看各级子智能体明细 ›'));
+      const link=element(agents,'button','pt-agent-details',tr('各级明细 ›'));
       link.onclick=e=>{
         if (!e.isTrusted || !agentAccess()) return;
         center.open('stats');
@@ -526,8 +539,8 @@ function createContextUI(pop,icon) {
       b.textContent=name;
       b.removeAttribute('data-running');
     }
-    help.hidden=agents.hidden=pop.hidden=true;
-    badge.setAttribute('aria-expanded','false');
+    agents.hidden=pop.hidden=true;
+    resetHelp();
   }
   function render(show,ctx,model) {
     if (!show) {if (!pop.hidden) clear();return;}
@@ -551,17 +564,17 @@ function createContextUI(pop,icon) {
     blank.hidden=!!ctx || waiting || !prefs.context && (usage || only);
     if (!prefs.context && !prefs.usage && !only) {
       noData.textContent=tr('上下文与用量已关闭');
-      why.textContent=tr('可在设置中启用上下文、用量或其他面板。');
+      why.textContent=tr('在功能设置中开启上下文或用量。');
     } else if (!blank.hidden) {
       noData.textContent=!prefs.enabled?tr('已关闭'):!id?(session.sessionState==='waiting'?tr('等待会话创建'):tr('会话未识别')):
-        !prefs.context?tr('等待用量数据'):!value?tr('暂无数据'):tr('上下文不可用');
-      why.textContent=!prefs.enabled?tr('在「设置」的「功能」中重新启用统计。'):
-        !id?tr('识别到当前本地会话后显示数据。'):tr('等待当前会话的下一次用量上报。');
+        !prefs.context?tr('等待用量数据'):tr('等待上下文上报');
+      why.textContent=!prefs.enabled?tr('在「设置」的「功能」中重新启用统计。'):'';
     }
+    why.hidden=!why.textContent;
     hero.hidden=viz.hidden=!ctx;
     if (ctx) renderParts(ctx);
     else clearParts();
-    if (badge.hidden) {help.hidden=true;badge.setAttribute('aria-expanded','false');}
+    if (badge.hidden) resetHelp();
     renderCache(usage && freshUsage,!action.hidden);
   }
   return {render,clear,scope,preview,openAgents,quiet,resetCopy};

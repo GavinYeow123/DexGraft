@@ -10,6 +10,7 @@ function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteC
   note.id='pt-info-'+(++infoSequence);
   button.setAttribute('aria-label',label);
   button.setAttribute('aria-controls',note.id);
+  const followText=!!title && title===text;
   if (title) button.title=title;
   function show(expanded) {
     button.setAttribute('aria-expanded',String(expanded));
@@ -31,7 +32,13 @@ function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteC
     e.stopPropagation();
     toggle();
   };
-  return {button,note};
+  function setText(next) {
+    if (text===next) return;
+    text=next;
+    if (followText) button.title=text;
+    if (!note.hidden) note.textContent=text;
+  }
+  return {button,note,setText,close:()=>show(false)};
 }
 function dismissInfo(e) {
   if (!e.isTrusted || !e.composedPath().includes(host) || !panel.contains(root.activeElement)) return false;
@@ -83,7 +90,7 @@ function createCompaction() {
     gap:tr('采样中断，无法比较')
   };
 
-  function describe(box,event,index) {
+  function describe(box,event,index,showTimes) {
     box.replaceChildren();
     const title=element(box,'div','heading');
     element(title,'strong',null,tr`第 ${fmt(index)} 次 · ${mode(event.kind)}`);
@@ -93,7 +100,6 @@ function createCompaction() {
       const col=element(samples,'div');
       element(col,'span',null,label);
       element(col,'strong',null,short(report?.tokens));
-      element(col,'small',null,clock(report?.at));
       if (report) col.title=tokenCount(report.tokens)+tr` · 窗口 ${tokenCount(report.capacity)}`+' · '+when(report.at);
     }
     const {delta}=event, before=event.before?.tokens;
@@ -111,13 +117,14 @@ function createCompaction() {
     const cause=reasons[event.reason];
     const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
     const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
-    const note=[since,cause || quality].filter(Boolean).join(' · ');
+    showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since].filter(Boolean).join(' · '));
+    const note=[cause,quality].filter(Boolean).join(' · ');
     if (note) element(box,'p','compaction-explanation',note);
   }
 
   // Follow the latest report until the user explicitly picks a historical point.
   let pinnedKey;
-  function chart(events,count) {
+  function chart(events,count,showTimes) {
     const plot=element(pane,'div','compaction-graph');
     plot.setAttribute('role','group');
     plot.setAttribute('aria-label',tr('Token · 按时间排列'));
@@ -149,7 +156,7 @@ function createCompaction() {
     function preview(i) {
       if (shown===i) return;
       shown=i;
-      describe(info,events[i],first+i);
+      describe(info,events[i],first+i,showTimes);
     }
     function select(i) {
       pinned=i;
@@ -234,16 +241,18 @@ function createCompaction() {
     pane.replaceChildren();
     if (!available) return;
     const title=element(pane,'div','heading');
-    if (!design) element(title,'strong',null,tr('压缩记录'));
-    else if (events.length) element(title,'span',null,tr('Token · 按时间排列'));
+    if (events.length) element(title,design?'span':'strong',null,tr('压缩前后变化'));
+    else if (!design) element(title,'strong',null,tr('压缩记录'));
     else if (data?.uncertain) element(title,'span',null,tr('有待确认的记录'));
-    if (data && (data.uncertain || data.ignored || data.markers)) {
+    let showTimes;
+    if (data && (events.length || data.uncertain || data.ignored || data.markers)) {
       const text=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
         tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'),
         tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`].filter(Boolean).join('\n');
-      infoDisclosure(title,pane,tr('采样说明'),text,{open,buttonClass:'pt-compaction-audit',noteClass:'compaction-help'});
+      const audit=infoDisclosure(title,pane,tr('采样说明'),text,{open,buttonClass:'pt-compaction-audit',noteClass:'compaction-help'});
+      showTimes=times=>audit.setText(text+'\n'+times);
     }
-    if (events.length) chart(events,data.count);
+    if (events.length) chart(events,data.count,showTimes);
     else element(pane,'p','hint',!id?tr('尚未识别本地会话。'):!data?tr('等待本会话统计。'):data.uncertain?
       tr('已有压缩标志，证据不足以确认次数。'):tr('当前会话暂无已确认的压缩记录。'));
     if (focus) {

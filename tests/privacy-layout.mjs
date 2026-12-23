@@ -201,6 +201,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       const input=${q(selector)},help=${panel}.getElementById(input.getAttribute('aria-describedby'));
       return [input.getAttribute('aria-label'),help?.checkVisibility() && help.textContent];
     })()`);
+    assert(!await visible('.save-state'));
     assert.deepEqual(await description('[name=enabled]'),['启用统计','关闭后停止读取数据，保留当前设置和侧栏入口。']);
     const tree=(await conn.send('Accessibility.getFullAXTree')).nodes;
     assert(tree.some(n=>n.role.value==='switch' && n.name?.value==='启用统计' && n.description?.value.includes('关闭后停止读取数据')));
@@ -219,16 +220,51 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-module=privacy]');
     assert(await visible('.dg-p-apply'));
     assert(await page(q('.dg-p-apply')+'.disabled'));
-    assert.match(await page(q('.dg-p-result')+'.innerText'),/已生效/);
+    assert(!await visible('.dg-p-result'));
+    assert.equal(await page(q('.dg-p-result')+'.textContent'),'');
+    assert.equal(await page(q('.pt-module-title')+'.innerText'),'隐私与数据');
+    assert.equal(await page(q('.dg-p-head label')+'.innerText'),'界面语言');
+    assert(await page(q('.dg-p-head label')+'.control==='+q('.dg-language')));
+    assert.match(await page(q('.dg-intro')+'.innerText'),/新装.*默认.*当前会话.*日志.*正文.*功能.*导入.*重置/);
+    assert.match((await description('.dg-p-history'))[1],/归档.*多个账号/);
+    assert.match((await description('.dg-p-retention'))[1],/默认.*7 天/);
+    assert.match((await description('.dg-p-pricing'))[1],/按需.*OpenAI.*欧洲央行.*不.*会话.*本地价格/);
+    assert.match(await page(q('.dg-privacy')+'.innerText'),/手动刷新额度.*软件更新.*单独联网/);
+    assert.match((await description('.dg-p-clear'))[1],/清除缓存.*保留原会话/);
+    const cacheInfo='.dg-cache-info',cacheNote='.dg-cache-note';
+    assert(await visible(cacheInfo));
+    assert.equal(await page(q(cacheInfo)+'.closest("label")'),null);
+    assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-controls")'),await page(q(cacheNote)+'.id'));
+    assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-label")'),'缓存清理说明');
+    await page(q(cacheInfo)+'.click()');
+    assert(!await visible(cacheNote));
+    for(const [key,code,num,text] of [['Enter','Enter',13,'\r'],[' ','Space',32,' ']]){
+      await page(q(cacheInfo)+'.focus()');
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key,code,windowsVirtualKeyCode:num,...(type==='keyDown'?{text}:{})});
+      assert(await visible(cacheNote));
+      assert.match(await page(q(cacheNote)+'.innerText'),/首次保存.*过期.*下次启动.*重建/);
+      assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-expanded")'),'true');
+      await change(cacheInfo,'Escape',27);
+      assert(!await visible(cacheNote));
+      assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-expanded")'),'false');
+      assert(await page(panel+'.activeElement==='+q(cacheInfo)));
+      assert.equal((await w.pulse()).privacy,null);
+    }
     assert(!await visible('.dg-p-discard'));
     assert(await page(q('.dg-privacy')+'.offsetWidth==='+q('.dg-privacy')+'.parentElement.clientWidth - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineStart) - parseFloat(getComputedStyle('+q('.dg-privacy')+'.parentElement).paddingInlineEnd)'));
-    for(const name of ['paceAlert','quotaHistory','agentLive'])
-      assert(await page(q('#pt-help-'+name)+'.textContent.length>10'));
+    for(const [name,meaning] of [['paceAlert',/本周.*重置前.*耗尽/],['quotaHistory',/本机.*多账号/],
+      ['agentLive',/包含子智能体.*Token 与缓存/]]){
+      const input='[name='+name+']';
+      assert.equal(await page(q(input)+'.getAttribute("aria-describedby")'),'pt-help-'+name);
+      assert.match(await page(q('#pt-help-'+name)+'.textContent'),meaning);
+    }
+    assert(tree.some(n=>n.role.value==='switch' && n.description?.value.includes('切换前后')));
     assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
     assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
     for(const name of ['content','history','pricing'])
       assert.equal(await page(q('.dg-p-'+name)+'.checked'),true);
-    assert.match(await page(q('.dg-port')+'.textContent'),/调试端口/);
+    assert.match(await page(q('.dg-port')+'.innerText'),/调试端口.*本机程序.*读取或控制页面.*暂停统计.*完全退出客户端和托盘/);
     assert(await visible('.hub-tabs'));
     assert(await visible('.pt-rail'));
     await new Promise(resolve=>setTimeout(resolve,260));
@@ -255,7 +291,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.dg-p-content');
     assert(await visible('.dg-draft'));
     await click('[data-module=common]');
-    assert.match(await page(q('.dg-draft')+'.innerText'),/未保存/);
+    assert.match(await page(q('.dg-draft')+'.innerText'),/隐私.*尚未保存，关闭将放弃/);
     assert.equal((await w.pulse()).privacy,null);
     await click('.hub-home');
     assert(await visible('.dg-draft'));
@@ -267,7 +303,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.dg-p-history');
     await change('.dg-language','End',35);
     assert(await visible('[data-module=privacy].dg-unsaved'));
-    assert.match(await page(q('.dg-draft')+'.innerText'),/Unsaved/);
+    assert.match(await page(q('.dg-draft')+'.innerText'),/Unsaved.*privacy.*Closing.*discards/);
     await page(q('.dg-p-discard')+'.click()');
     assert(await visible('.dg-draft'));
     await click('.dg-p-discard');
@@ -304,11 +340,24 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await search('动态估速');
     assert(await visible('[name=speedMode]'));
     assert(await visible('[data-module=privacy]'));
+    await search('first save');
+    assert(await visible('.dg-p-line[data-match=true] .dg-p-retention'));
+    await search('首次保存');
+    assert(await visible('.dg-p-line[data-match=true] .dg-p-retention'));
+    await search('48 字符');
+    assert(await visible('#pt-thinking-help'));
+    assert(await visible('[name=thinkingCustom]'));
+    await search('config.toml');
+    assert(await visible('.dg-limits'));
+    assert.equal((await w.pulse()).limits,null);
     await search('并发');
     assert(await visible('.dg-limits'));
     assert.equal((await w.pulse()).limits,null);
     assert.match(await page(q('#dg-read-context')+'.innerText'),/尚未上报/);
     assert.equal(await page(q('.dg-limit-context')+'.placeholder'),'尚未读取');
+    assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/编辑 Codex 用户配置.*config\.toml.*清空.*保存.*移除.*覆盖.*项目.*模型/);
+    assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/快填只改草稿/);
+    assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/不含主智能体.*可能增加用量/);
     assert.equal(await page(q('.dg-limit-read')+'.textContent'),'读取 Codex 配置');
     assert(await page(q('.dg-limit-agents')+'.disabled'));
     await click('.pt-search-clear');
@@ -347,7 +396,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     const draft=await w.pulse();
     assert.equal(draft.privacy,null);
     assert(draft.active && draft.id && !draft.overview && !draft.release);
-    assert.match(await page(q('.dg-p-heading')+'.textContent'),/Data access/);
+    assert.equal(await page(q('.dg-p-head label')+'.innerText'),'Interface language');
+    assert.match(await page(q('.dg-intro')+'.innerText'),/default.*current.*log.*message text/i);
+    assert.match(await page(q('.dg-port')+'.innerText'),/local.*port.*local programs.*control.*pausing.*quit.*tray/i);
+    assert.match(await page(q('.dg-privacy')+'.innerText'),/clearing.*keeps.*original sessions/i);
+    assert.equal(await page(q(cacheInfo)+'.getAttribute("aria-label")'),'Cache cleanup details');
+    await click(cacheInfo);
+    assert.match(await page(q(cacheNote)+'.innerText'),/first save.*next start.*rebuild/i);
+    await change(cacheInfo,'Escape',27);
     assert.equal(await page(panel+'.host.lang'),'zh-CN');
     if(process.argv.includes('--capture')){
       await page("document.body.classList.add('dark')");
@@ -443,14 +499,28 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     ok('English overview, daily bars and selected values preserve zero, one, plural and compact millions');
     const overview=currentOverview({responses:[{at,model:'gpt-6.3-astra',usage},{at,model:'unknown-model',usage}]},time,bundled.threshold);
     assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
-    assert.match(await page(q('.hub-price-card')+'.innerText'),/1 \/ 2 responses.*Partial/i);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/Priced 1\/2[\s\S]*Token coverage 50%/);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/Missing model or price.*1 excluded/);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/API estimate[\s\S]*Actual charges may differ[\s\S]*Cache difference [¥$]/);
+    await click('[data-opt=scope-info]');
+    assert.match(await page(q('.hub-note')+'.innerText'),/Only responses attributable[\s\S]*Monday[\s\S]*UTC[\s\S]*Includes cached input/);
+    await english('English usage definitions and calendar rules');
+    await click('[data-opt=scope-info]');
     assert.equal((await w.pulse()).settings.currency,start.settings.currency);
     assert.match(await page(q('.hub-price-card')+'.innerText'),start.settings.currency==='USD'?/\$0\.30/:/¥2\.11/);
     assert.match(await page(q('.hub-model .hub-sub')+'.textContent'),/response/i);
     await english('English overview and filters');
+    const priorPrice={...priceOverview(overview,{...bundled,fx:7,priceError:true}),limited:true,stale:true,skipped:2};
+    assert(await w.overview(request.ticket,priorPrice,(await w.pulse()).epoch));
+    assert.match(await page(q('.hub-partial')+'.innerText'),/Refresh failed.*previous results.*Partial data.*Skipped 2/);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/Update failed.*previous data/);
+    await english('English stale price and skipped records');
+    assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
+    assert.equal(await page(q('.hub-partial')),null);
     await click('[data-opt=prices]');
     await english('English price details');
     assert.match(await page(q('.hub-prices')+'.innerText'),/Online updates off/);
+    assert.match(await page(q('.hub-prices')+'.innerText'),/Write charges stay the same[\s\S]*long rate[\s\S]*tool fees/);
     assert.match(await page(q('.hub-usage[data-view=daily] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*height/i);
     await shot('en-overview');
     const month=currentOverview({responses:[{at,model:'test',usage}]},time,bundled.threshold,{period:'30'});
@@ -517,6 +587,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('[data-opt=distribution-projects]')),null);
     assert.equal(await page(q('.hub-card:nth-child(3) .hub-delta-badge')+'.textContent'),'+80pp');
     assert.equal(await page(q('.hub-comparison tbody')+'.rows.length'),6);
+    await click('[data-opt=compare-info]');
+    assert.match(await page(q('.hub-comparison')+'.innerText'),/Both periods use the same filters and prices/);
+    await english('English comparison rules');
+    await click('[data-opt=compare-info]');
     assert(await page('[...'+q('.hub-comparison tbody')+'.rows].every(r=>r.cells.length===4)'));
     assert.match(await page(q('.hub-comparison')+'.innerText'),/Current[\s\S]*Previous[\s\S]*\+80 pp/);
     assert.equal(await page(q('.hub-comparison [data-metric=total] td:nth-child(3)')+'.innerText'),'101');
@@ -553,7 +627,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       assert(await w.requestReport(generation,epoch,fresh.ticket,{rows:[
         {at,model:'demo',input:44,output:10,total:54,fingerprint:'fp_1234abcd'}]}));
       await click('.rq-row');
-      assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
+      assert.match(await page(q('.dg-requests > .rq-note')+'.innerText'),/Usage records.*cannot verify the actual model/i);
+      assert.match(await page(q('.rq-detail')+'.innerText'),/fingerprint cannot verify model identity/i);
+      assert.doesNotMatch(await page(q('.rq-detail')+'.innerText'),/system_fingerprint/);
+      await click('.rq-detail .pt-info');
+      assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint.*backend configuration/);
       assert.equal(await page(panel+'.querySelectorAll(".rq-cache,.rq-cost").length'),0);
       assert(await visible('.rq-evidence'));
       await english('English request history with a reported fingerprint');
@@ -564,6 +642,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       await click('[data-module='+key+']');
       if(key==='common') assert.deepEqual(await description('[name=enabled]'),['Enable statistics',
         'When off, pauses data access. Preferences and the sidebar entry are kept.']);
+      if(key==='config'){
+        assert.match(await page(q('.pt-options')+'.innerText'),/custom phrases.*budget.*clipboard/i);
+        await click('.pt-diagnostics > summary');
+        assert(await visible('.pt-diagnostics .hint'));
+        await click('.pt-diagnostics > summary');
+      }
       if(key==='updates'){
         const r=(await w.pulse()).release;
         assert.equal(await page(q('.pt-release-title strong')+'.textContent'),'DexGraft v'+PRODUCT_VERSION);
@@ -572,6 +656,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert((await page(q('.safety .hint')+'.textContent')).startsWith('DexGraft v'+PRODUCT_VERSION+' · Adapter v'+VERSION+' · '));
         assert(await w.releaseReport({status:'error',error:'UPDATE_NATIVE_REQUIRED'},w.generation,r.ticket));
         assert.match(await page(q('.pt-releases')+'.innerText'),/installer/i);
+        assert.match(await page(q('.pt-release-foot')+'.innerText'),/GitHub.*signatures.*files.*local.*exports/i);
+        assert.match((await description('.pt-release-autoCheck'))[1],/page.*channel.*12 hours/i);
+        assert.match((await description('.pt-release-autoUpdate'))[1],/check.*download.*install.*same major/i);
+      }
+      if(key==='thinking'){
+        await click('.pt-advanced:not([hidden]) summary');
+        assert.equal(await page(q('#pt-thinking-help')+'.innerText'),'48 characters per line. Exports include custom phrases.');
+        assert.equal(await page(q('.dg-word-restore')+'.textContent'),'Restore saved phrases');
       }
       if(key==='chats'){
         const g=w.generation, request=(await w.pulse()).limits;
@@ -589,6 +681,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         };
         assert.equal(await page(q(context)+'.value'),'150000');
         assert.equal(await page(q(agents)+'.placeholder'),'No user value');
+        assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/config\.toml.*clear.*save.*override.*project.*model/i);
+        assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/presets.*draft only/i);
+        assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/excludes.*primary agent.*increase usage/i);
         assert(await w.update(detail.id,{...snapshot,context:{tokens:3000,capacity:90000,percent:3.33,at}},detail.settings,detail.epoch));
         assert.match(await page(q('#dg-read-context')+'.innerText'),/150,000.*128,000.*Overridden.*90,000/);
         assert.doesNotMatch(await page(q('.dg-limits')+'.innerText'),/PRIVATE/);
@@ -678,6 +773,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await page('document.documentElement.lang='+JSON.stringify(clientLocale));
     ok('English settings, maintenance, import preview, native incompatibility and accessible controls');
     await click('[data-module=common]');
+    await search('调试端口');
+    assert(await visible('.dg-port[data-match=true]'));
+    await search('48 characters');
+    assert(await visible('#pt-thinking-help'));
+    assert(await visible('[name=thinkingCustom]'));
     await search('Dynamic estimate');
     assert(await visible('[name=speedMode]'));
     await search('ring diameter');
@@ -698,7 +798,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.dg-limit-context')+'.value'),'500000');
     assert.equal(await page(q('.dg-limit-agents')+'.value'),'10');
     assert.match(await page(q('#dg-read-context')+'.innerText'),/210,000/);
-    assert.match(await page(q('.dg-limits')+'.innerText'),/Unsaved chat settings/);
+    assert.match(await page(q('.dg-limits')+'.innerText'),/Unsaved chat settings.*Closing.*discards.*draft/);
     await english('reconciled values and pending draft on a narrow screen');
     await checkBar('.dg-limit-actions');
     // Exercise the timeout with a controlled timer in this isolated world.
@@ -790,7 +890,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!paused.active && !paused.id && !paused.overview && !paused.privacy);
     assert(!await visible('.panel'));
     await click('.entry');
-    assert.match(await page(q('.dg-intro')+'.textContent'),/找不到隐私设置文件/);
+    assert.match(await page(q('.dg-intro')+'.innerText'),/统计已暂停.*找不到隐私设置文件.*当前会话.*日志.*正文/);
     assert(await visible('.pt-rail'));
     assert(!await visible('.hub-tabs'));
     await click('.dg-p-apply');
@@ -810,6 +910,22 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await page(q('.dg-p-apply')+'.disabled'));
     assert(await page(q('.dg-p-history')+'.disabled'));
     ok('missing privacy file pauses reading and permits manual recovery, damaged file blocks changes');
+    await w.remove();
+    w.config={...saved,privacy:initial};
+    await w.mount();
+    await click.settings();
+    await click('[data-module=privacy]');
+    await click('.dg-p-history');
+    await click('.dg-p-apply');
+    const restricted=(await w.pulse()).privacy;
+    assert.deepEqual(restricted.value,{language:'zh-CN',history:false,retention:'memory',content:true,pricing:true});
+    assert(await w.privacyReport({...restricted.value,reviewed:true},w.generation,restricted.ticket,'cleanup-failed'));
+    assert(await visible('.dg-p-result.dg-error'));
+    assert.match(await page(q('.dg-p-result')+'.innerText'),/已保存.*清理未完成.*权限.*重试/);
+    assert(!await page(q('.dg-p-history')+'.checked'));
+    assert(await page(q('.dg-p-apply')+'.disabled'));
+    assert.equal((await w.pulse()).privacy,null);
+    ok('privacy keeps access and port notices visible, keyboard cache details and partial cleanup failures distinct');
   } finally {
     await w.remove();
     await page('document.getElementById("pt-test-rail")?.remove()');

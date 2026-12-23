@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {sampleLog} from './insights-layout.mjs';
-import {delay} from '../src/bridge.mjs';
+import {delay,readAssets} from '../src/bridge.mjs';
 import {summarize} from '../src/local-stats.mjs';
 import {currentOverview} from '../src/overview.mjs';
 import {priceOverview} from '../src/cost.mjs';
@@ -70,6 +70,20 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
       await widget.pulse();
     }
   }
+  async function help(selector,pattern) {
+    const button=selector+' .pt-info';
+    await page(q(button)+'.focus()');
+    const target='#'+await get(button,'getAttribute("aria-controls")');
+    assert.equal(await get(button,'getAttribute("aria-expanded")'),'false');
+    assert(await get(target,'hidden'));
+    await key('Enter',13);
+    assert.equal(await get(button,'getAttribute("aria-expanded")'),'true');
+    assert.equal(await get(button,'getAttribute("aria-describedby")'),target.slice(1));
+    assert(await get(target,'checkVisibility()'));
+    assert.match(await get(target),pattern);
+    await key('Escape',27);
+    assert(await get(target,'hidden') && await focused(button));
+  }
   async function checkPreviewKeys() {
     assert(await focused('.pt-cancel'));
     await key('Tab',9);
@@ -106,6 +120,22 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.match(await readout(),/命中/);
   assert.doesNotMatch(await readout(),/private-|response_id/);
   assert.equal(await page(q('.pt-trend')+'.childElementCount'),18);
+  assert.match(await get('.pt-history'),/近 18 期 · 峰值/);
+  const variants=(partial,missing)=>({view(query) {
+    const snapshot=l.view(query),s=snapshot.localStats;
+    const periods=s.periods.map((x,i)=>({...x,partial:partial && i===0,
+      ...(!missing || i!==1?{}:{covered:false,output:null})}));
+    return {...snapshot,localStats:{...s,periods}};
+  }});
+  for(const [partial,missing] of [[false,false],[true,false],[false,true],[true,true]]) {
+    await push(variants(partial,missing));
+    const legend=await get('.pt-history');
+    assert.equal(legend.includes('斜纹'),partial);
+    assert.equal(legend.includes('虚线'),missing);
+    assert.equal(await page(q('.pt-trend')+'.querySelectorAll("i.partial").length'),Number(partial));
+    assert.equal(await page(q('.pt-trend')+'.querySelectorAll("i.missing").length'),Number(missing));
+  }
+  await push();
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:18,y:16});
   await delay(60);await fit();await snap('statistics-060');
   ok('P1 current session daily chart, full count and split model speeds on real parsed records');
@@ -126,6 +156,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.match(await get('.pt-summary'),/4720\.45万.*5782\.80万/);
   assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'57,828,000 Token');
   assert.match(await get('.pt-summary .hub-saving'),/缓存估算价差/);
+  assert.match(await get('.pt-stats-cost','innerText'),/非实际账单/);
   const originalCurrency=(await widget.pulse()).settings.currency;
   assert(['USD','CNY'].includes(originalCurrency));
   const cur=code=>'.pt-summary [data-opt="currency-'+code+'"]';
@@ -197,6 +228,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(await get('.hub-stats','getAttribute("aria-pressed")'),'true');
   assert(await page(q('.model-cache-tab')+'===null'));
   await expand('.pt-filter-menu');
+  await help('.pt-filter-menu',/最近记录目录.*本机时区.*周一/);
   let filtered=await choose('model');
   assert.equal(filtered.query.model,'gpt-alpha');assert.equal(filtered.total.count,4);
   assert.equal(filtered.total.compactions,null);assert(filtered.total.rate>0);
@@ -213,6 +245,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.match(await readout(),/Token 合计/);
   assert.match(await readout(),/缓存写入/);
   assert.match(await readout(),/可比输入加权/);
+  const columns=()=>page('getComputedStyle('+q('.pt-stat-info dl')+').gridTemplateColumns.split(" ").length');
+  assert.equal(await columns(),2);
+  assert.doesNotMatch(await get('.pt-stat-info'),/会话排除 0|未归属轮 0|省略早期周期 0/);
   ok('single stats navigation keeps applied filters and clear visible when collapsed, details cover filtered usage and attribution');
   await download('json');
   const frozen=await preview();
@@ -220,6 +255,11 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(JSON.parse(frozen).统计[0].响应数,2);
   assert.doesNotMatch(frozen,/private-|usage|response_id|thread_id|cwd|windows/);
   assert.match(await readout(),/中文字段/);
+  assert.match(await readout(),/仅含统计，不含对话正文/);
+  assert.match(await readout(),/快照已固定/);
+  assert.doesNotMatch(await readout(),/空值表示/);
+  await help('.pt-preview',/空值表示.*缺测.*关闭.*归属/);
+  assert.equal(await preview(),frozen);
   await snap('preview-060');
   const newer=sampleLog(a);
   newer.apply({type:'compacted',timestamp:'2026-12-12T05:00:00Z',payload:{compaction_response_id:'private-response-15'}});
@@ -263,6 +303,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await choose('model','End');
   const empty=await push();
   assert.equal(empty.total.count,0);
+  assert.match(await get('.pt-range'),/无匹配记录/);
+  assert(await get('.pt-clear','checkVisibility()'));
   await download('json');
   assert.equal(JSON.parse(await preview()).统计[0].响应数,0);
   await click('.pt-cancel');await click('.pt-clear');
@@ -290,6 +332,18 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     return {...snapshot,localStats,pricing:{fx:7,detailPrimary:{count:18,priced:18,usd:1},
       detailAgents:[cost,cost],detailDescendants:{count:2,priced:2,usd:.5}}};
   }});
+  const gaps={view(query){
+    const snapshot=l.view(query),localStats={...snapshot.localStats,conflicts:1,excluded:2,unplaced:3,
+      unassigned:4,omitted:5,groupsOmitted:6,optionsOmitted:7};
+    return {...snapshot,localStats};
+  }};
+  await push(gaps);
+  const omitted=/会话排除 2.*冲突 1.*缺时间 3.*未归属轮 4.*早期周期 5.*分布行 6.*筛选项 7.*截短/;
+  assert.match(await get('.pt-range','innerText'),omitted);
+  await download('csv');
+  assert.match(await readout(),omitted);
+  await fit();
+  await click('.pt-cancel');
   await push(agents('pending'));
   assert.equal(await page(q('.pt-export-menu')+'===null'),true);
   assert.match(await readout(),/正在核对子智能体/);
@@ -298,6 +352,12 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.match(await readout(),/记录不完整/);
   await expand('.pt-agent-usage');await fit();
   assert.match(await readout(),/子智能体 2/);
+  assert.match(await readout(),/各级子智能体/);
+  assert.match(await readout(),/整轮速度和压缩仅统计本会话/);
+  await help('.pt-agent-usage',/序号仅用于本次汇总/);
+  await expand('.pt-stat-info');
+  assert.equal(await columns(),1);
+  await fit();
   assert.doesNotMatch(await readout(),/private-/);
   await download('json');
   const split=JSON.parse(await preview());
@@ -352,6 +412,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   for(const type of ['models','projects']) {
     await click('[data-opt=distribution-'+type+']');
     const entries=await readSeries();
+    assert.doesNotMatch(await get('.hub-distribution'),/选择模型查看趋势|导出使用编号/);
     assert.equal(entries.length,7);
     assert.equal(new Set(entries.map(r=>r.color)).size,6);
     assert(entries.every((r,i)=>r.linked && r.token==='var(--cat-'+(i%6+1)+')'));
@@ -363,6 +424,15 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.deepEqual(reordered,entries.toReversed());
     await click('[data-opt=share-total]');
   }
+  await expand('.pt-export-menu');
+  assert.match(await get('.pt-export-scope','innerText'),/仅含本期.*匿名编号/);
+  await click('.pt-json');
+  assert.match(await get('.pt-preview','innerText'),/可能含多账号[\s\S]*仅含本期.*匿名编号/);
+  const projects=JSON.parse(await preview()).统计.filter(r=>r.类别==='项目分布');
+  assert.equal(projects.length,7);
+  assert.equal(projects[0].项目,'项目 1');
+  assert.doesNotMatch(await preview(),/Sample [0-9]/);
+  await click('.pt-cancel');
   await click('[data-opt=distribution-models]');
   ok('seven model and project identities keep their palette, linked labels and keyboard highlight when cost reverses the order');
   const send=async (time,count)=>{
@@ -382,6 +452,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   const cardsY=await get('.hub-cards','getBoundingClientRect().top');
   await expand('.pt-export-menu');
   assert.equal(await get('.hub-cards','getBoundingClientRect().top'),cardsY);
+  assert.match(await get('.pt-export-menu'),/JSON.*CSV.*仅含本期/);
+  assert.doesNotMatch(await get('.pt-export-menu'),/匿名编号/);
   await send(now+1000,1);
   assert(await get('.pt-export-menu','open'));
   await click('.pt-json');
@@ -389,6 +461,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await checkPreviewKeys();
   assert.equal(await get('.hub-overview','checkVisibility()'),false);
   assert.equal(report.模型筛选,'alpha');
+  assert.match(await get('.pt-preview'),/仅含本期/);
   assert.equal(report['区间终点（UTC，不含）'],new Date(now+1001).toISOString());
   assert.doesNotMatch(raw,/beta|private-|thread_id|message/);
   assert.equal(report.统计[0].响应数,1);
@@ -488,6 +561,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     const json=await confirmDownload('json',english);
     assert.equal(JSON.parse(json).Statistics[0].Responses,18);
     assert.match(await readout(),/English fields/);
+    assert.match(await readout(),/Statistics only, no chat text/);
+    await help('.pt-preview',/Blank values.*missing data.*disabled metrics/);
     await click('.pt-cancel');
     const csv=await confirmDownload('csv',english);
     assert.match(csv,/^\ufeff"Category","Period start"/);
@@ -502,4 +577,27 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await widget.evaluate('globalThis.exportProbe?.restore()');
     widget.config=saved;
   }
+  // Only the legacy directory sample counts intentionally excluded children
+  // inside the aggregate exclusion field. Keep the exported raw total intact.
+  const assets=await readAssets(), capability='const extended=options.overviewRanges===true;';
+  assert.equal(assets.file.split(capability).length,2);
+  for(const legacy of [true,false]){
+    const file=legacy?assets.file.replace(capability,'const extended=false;'):assets.file;
+    assert(await widget.mount({...assets,file}));
+    await push();await click.openHub();
+    const state=await widget.pulse();
+    assert.equal(state.overview.scope,'device');
+    const summary=currentOverview({responses:series,files:2,skipped:3,childrenSkipped:2,limited:true},now,bundled.threshold);
+    assert(await widget.overview(state.overview.ticket,priceOverview(summary,{...bundled,rates,fx:7}),state.epoch));
+    const count=legacy?1:3;
+    assert((await get('.hub-partial')).includes('跳过 '+count+' 项'));
+    await expand('.pt-export-menu');
+    await click('.pt-json');
+    assert((await get('.pt-preview','innerText')).includes('已跳过 '+count+' 项'));
+    assert.equal((await get('.pt-preview','innerText')).includes('已排除 2 份子智能体日志'),legacy);
+    assert.equal(JSON.parse(await preview()).已排除数,3);
+    await click('.pt-cancel');
+    assert(await widget.remove());
+  }
+  ok('legacy excluded children and modern unverified children keep distinct skip counts in the overview and frozen preview');
 }

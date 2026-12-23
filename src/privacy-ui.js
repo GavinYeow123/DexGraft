@@ -29,26 +29,27 @@ function createPrivacyUI(body,filter) {
   reminder.setAttribute('role','status');
   box.hidden=reminder.hidden=true;
   const dict={
-    scope:['统计范围与语言','Data access and language'],
-    info:['统计会读取当前会话的本机日志，原始记录可能含正文。可在「功能」关闭「启用统计」。导入或重置普通偏好不会改变以下设置。','Statistics use the current session log on this device, which may contain message text. Turn off statistics under Features to stop reading logs. Importing or resetting preferences leaves these settings unchanged.'],
+    info:['新装默认开启统计，读取当前会话的本机日志，可能含正文。可在「功能」关闭统计。导入或重置偏好不影响隐私设置。','New installs enable statistics by default. They read the current session log, which may contain message text. Turn off in Features. Importing or resetting preferences keeps privacy settings.'],
     paused:['统计已暂停','Statistics paused'],
     missing:['找不到隐私设置文件。请检查 .runtime/privacy.json，或保存以下设置以恢复统计。','The privacy settings file is missing. Check .runtime/privacy.json or save these settings to resume statistics.'],
-    port:['增强模式会开放本机调试端口。请仅在可信设备使用，完全退出客户端和托盘才能关闭端口。','Enhanced mode opens a local debugging port. Use a trusted device and quit the app and tray process completely to close the port.'],
+    port:['仅在可信设备使用增强模式。开放的调试端口可让本机程序读取或控制页面。暂停统计不保证关闭端口，请完全退出客户端和托盘。','Use enhanced mode only on trusted devices. It opens a local debugging port. Other local programs may read or control the page. Pausing statistics may leave the port open. Quit the app and tray process completely.'],
     content:['分析上下文构成','Analyze context composition'],
-    contentInfo:['在内存中分析文本构成，动态估速时统计可见回复的文字增量。','Inspect text in memory for context estimates and count visible reply growth for dynamic speed.'],
+    contentInfo:['在内存中分析文本，动态估速统计可见回复的文字增量。','Analyzes text in memory. Dynamic speed counts growth in visible replies.'],
     history:['允许跨会话读取','Allow cross-session access'],
-    historyInfo:['本机概览、子智能体、侧栏和额度历史可能遍历当前及归档日志，结果可能混合多个账号。','Device totals, subagents, sidebar hints and quota history may scan active and archived sessions across accounts.'],
+    historyInfo:['本机概览、子智能体、侧栏和额度历史可扫描当前及归档日志，可能混合多个账号。','Overview, subagents, sidebar and quota history may scan active and archived logs across multiple accounts.'],
     retention:['概览缓存','Overview cache'],
-    time:['按快照首次保存时间计。过期后在运行中或下次启动时清理。重新查询可从源日志重建。','Counted from the first save. Expired snapshots are removed while running or on next start. Opening the overview can rebuild them from source logs.'],
+    retentionInfo:['新装默认在本机保留 7 天。','New installs keep snapshots locally for 7 days by default.'],
+    cache:['清除缓存会保留原会话。','Clearing the cache keeps original sessions.'],
+    details:['缓存清理说明','Cache cleanup details'],
+    time:['从快照首次保存起算。过期后在运行中或下次启动时清理。重新查看概览可从源日志重建。','Retention starts at first save. Expired snapshots are removed while running or on next start. Reopening Overview can rebuild them from logs.'],
     memory:['仅内存','Memory only'],
-    remove:['改为仅内存后保存，会清除磁盘上的概览缓存，保留原会话。','Switching to memory only and saving clears the overview cache on disk. Original sessions are kept.'],
+    remove:['保存为仅内存会清除磁盘上的概览缓存，保留原会话。','Saving memory-only mode clears the disk cache and keeps original sessions.'],
     price:['允许联网更新单价与汇率','Allow online prices and exchange rates'],
-    priceInfo:['查看概览时按需访问 OpenAI 和欧洲央行，不附带会话。关闭后仍可用本地价格。','The overview can request OpenAI and ECB data without sending chat details. Local prices remain available offline.'],
+    priceInfo:['概览按需访问 OpenAI 和欧洲央行，不发送会话。关闭后仍可用本地价格。','Overview queries OpenAI and the ECB as needed without sending chat data. Local prices remain available when off.'],
     priceOff:['还需在「显示」中开启联网更新。','Also turn on price updates under Display.'],
-    separate:['保存选择后，界面语言才会生效。手动刷新额度与软件更新单独管理。','Save your choices to apply the language across DexGraft. Manual quota refresh and software updates have separate controls.'],
+    separate:['保存后应用语言。手动刷新额度和软件更新单独联网。','Save to apply the language. Manual quota refresh and software updates use separate network access.'],
     apply:['保存选择','Save choices'],
-    dirty:['隐私选择尚未保存。点击「保存选择」后生效，关闭面板将放弃更改。','Unsaved changes. Select Save choices to apply. Closing the panel discards your changes.'],
-    applied:['当前选择已生效。','Current choices are in effect.'],
+    dirty:['隐私选择尚未保存，关闭将放弃。','Unsaved privacy changes. Closing the panel discards them.'],
     discard:['还原更改','Discard changes'],
     clear:['清除概览缓存','Clear overview cache'],
     saving:['正在处理…','Working…'],
@@ -68,11 +69,13 @@ function createPrivacyUI(body,filter) {
     return node;
   }
   const header=element(box,'div','dg-p-head');
-  const heading=element(header,'strong','dg-p-heading');
+  const languageLabel=label(header,'label',null,'language');
   const language=element(header,'select','dg-language');
+  languageLabel.htmlFor=language.id='dg-language';
+  languageLabel.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
   for(const [id,text] of [['zh-CN','简体中文'],['en','English']])element(language,'option',null,text).value=id;
   const intro=element(box,'p','dg-intro');
-  label(box,'p','dg-port','port');
+  const port=label(box,'p','dg-port','port');
   const entries=new Map();
   const draft={};
   // Preserve the chosen duration in this draft. Only the submitted policy
@@ -105,22 +108,29 @@ function createPrivacyUI(body,filter) {
     };
     entries.set(name,{key,input,desc});
   }
-  label(box,'p','dg-addon','separate');
+  const separate=label(box,'p','dg-addon','separate');
+  // Keep the cache action and its consequences visible even when search filters the retention field.
+  const cache=element(box,'div','dg-addon');
+  const consequence=label(cache,'span',null,'cache');
+  consequence.id='dg-clear-effect';
+  const help=infoDisclosure(cache,cache,t('details'),t('time'),{buttonClass:'dg-cache-info',noteClass:'dg-cache-note',title:''});
   const footer=element(box,'div','dg-p-actions dg-draft-bar');
   const save=element(footer,'button','dg-p-apply');
   const discard=element(footer,'button','dg-p-discard');
   const clear=element(footer,'button','dg-p-clear');
+  clear.setAttribute('aria-describedby',consequence.id);
   const note=element(box,'div','dg-p-result');
   note.setAttribute('role','status');
   const copyPolicy=()=>{
     lang=policy.language;
     for(const name of entries.keys()) draft[name]=policy[name];
   };
-  // Search the labels of the active UI language, even before the page first opens.
-  const topics=new Map([[header,[t('language'),language.textContent]],[clear,[t('clear')]],[save,[t('apply')]]]);
+  // Index both languages before opening the page, independently of the draft.
+  const topics=new Map([[header,[...dict.language,language.textContent]],[intro,dict.info],[port,[...dict.port,'CDP']],
+    [separate,dict.separate],[clear,[...dict.clear,...dict.cache,...dict.details]],[save,dict.apply]]);
   for(const [name,{key,input}] of entries) {
-    const terms=name==='retention'?[t('memory'),t('time')]:[t(key+'Info')];
-    topics.set(input.parentElement,[t(key),...terms]);
+    const terms=name==='retention'?[...dict.memory,...dict.time,...dict.remove]:[];
+    topics.set(input.parentElement,[...dict[key],...dict[key+'Info'],...terms]);
   }
   function markDraft(changed) {
     reminder.hidden=!changed;
@@ -133,8 +143,9 @@ function createPrivacyUI(body,filter) {
     box.lang=lang;
     language.value=lang;language.disabled=!!pending || !!policy.blocked;
     language.setAttribute('aria-label',t('language'));
-    heading.textContent=t(policy.reviewed?'scope':'paused');
-    intro.textContent=t(policy.reviewed?'info':policy.blocked?'blocked':'missing');
+    intro.textContent=(policy.reviewed?'':t('paused')+' · '+t(policy.blocked?'blocked':'missing')+' ')+t('info');
+    help.button.setAttribute('aria-label',t('details'));
+    help.setText(t('time'));
     for(const [el,key] of texts)el.textContent=t(key);
     for(const [name,{key,input,desc}] of entries) {
       input.parentElement.toggleAttribute('data-unsaved',selected(name)!==policy[name]);
@@ -144,7 +155,7 @@ function createPrivacyUI(body,filter) {
         for(const opt of input.options) opt.textContent=opt.value==='memory'?t('memory'):
           opt.value+(lang==='en'?(opt.value==='1'?' day':' days'):' 天');
         input.value=selected(name);
-        desc.textContent=t(selected(name)==='memory'?'remove':'time');
+        desc.textContent=t(selected(name)==='memory'?'remove':'retentionInfo');
       } else {
         input.checked=draft[name];
         desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');
@@ -161,7 +172,8 @@ function createPrivacyUI(body,filter) {
     clear.disabled=!!pending;
     save.textContent=t('apply');
     clear.textContent=t('clear');
-    note.textContent=pending?t('saving'):feedback?t(feedback):!changed && policy.reviewed?t('applied'):'';
+    note.textContent=pending?t('saving'):feedback?t(feedback):'';
+    note.hidden=!note.textContent;
     note.classList.toggle('dg-error',feedback.includes('failed'));
     if (!box.hidden) filter();
   }

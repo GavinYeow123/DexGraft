@@ -22,7 +22,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     return {x:r.left+${left?'1':'r.width/2'},y:r.top+r.height/2};
   })()`);
   const key=async(key,windowsVirtualKeyCode)=>{
-    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode,
+    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode,
       ...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const seen=Date.now()-120000,hour=3600000,iso=h=>new Date(seen+h*hour).toISOString();
@@ -51,13 +51,23 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click('.hub-quota');
     const req=await current();
     assert(req?.local&&req.manual===0);
+    assert(await update([]));
+    assert.match(await text('.pt-qd-empty'),/等待会话上报/);
+    assert.equal((await current()).manual,0);
+    assert(await update([g]));
     const send=(r,t=req.ticket,e=epoch)=>widget.quotaReport(t,r,e);
     assert(await visible('.panel[data-hub=quota] .pt-qd-card'));
     assert.equal(await count('.pt-qd-card'),1);
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qd-meter i')+'.style.left'),'50%');
-    assert.match(await text('.pt-qd-card'),/每天可用约\s*17\.7 个百分点/);
-    assert.match(await text('.pt-qd-forecast'),/仅有一次观测，暂不预测/);
+    assert.equal(await text('.pt-qd-budget'),'日均可用约 17.7 个百分点');
+    assert.equal(await text('.pt-qd-reason'),'样本不足 · 仅 1 次观测');
+    assert.equal(await text('.pt-qd-link'),'本周期本机 Token 用量 ›');
+    assert.equal(await count('.pt-qd-foot .pt-qd-small'),0);
+    assert.match(await text('.pt-qd-cli'),/联网.*CLI 默认账号可能与会话不同/);
+    assert.equal(await page(q('.pt-qd-refresh')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-cli')+'.id'));
+    assert.equal(await text('.pt-qd-links .pt-qd-small'),'浏览器账号可能不同');
+    assert(await visible('.pt-qd-cli')&&await visible('.pt-qd-links .pt-qd-small'));
     const chosen=()=>page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode');
     assert.equal(await chosen(),'cycle');
     assert.doesNotMatch(await text('.pt-qd-forecast'),/预计/);
@@ -69,7 +79,29 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
     assert(await visible('.pt-qc-pace'));
     assert.match(await text('.pt-qc-note'),/部分观测/);
-    assert.match(await text('.pt-qc-meta'),/缺测/);
+    assert.match(await text('.pt-qc-meta'),/间隔超过 6 小时处缺测/);
+    assert.match(await text('.pt-qd-scope'),/本机.*可能含多账号/);
+    assert.equal(await text('.pt-qd-reason'),'可比样本不足');
+    const help=async(selector,pattern)=>{
+      const button=q(selector),id=await page(button+'.getAttribute("aria-controls")');
+      assert(id && await count('#'+id)===1 && await page(button+'.getAttribute("aria-label")'));
+      assert(!await visible('#'+id));
+      await page(button+'.focus()');
+      await key('Enter',13);
+      assert.equal(await page(button+'.getAttribute("aria-expanded")'),'true');
+      assert(await visible('#'+id));
+      assert.match(await text('#'+id),pattern);
+      await key('Escape',27);
+      assert(!await visible('#'+id));
+      assert.equal(await page(button+'.getAttribute("aria-expanded")'),'false');
+      assert(await page(root+'.activeElement==='+button));
+      await key(' ',32);
+      assert(await visible('#'+id));
+      await key(' ',32);
+      assert(!await visible('#'+id));
+      assert.equal((await current()).manual,0,'opening help never refreshes the CLI');
+    };
+    await help('.pt-qd-scope .pt-info',/限制类型、套餐、周期和重置时刻.*关闭本机历史/);
     await move(await point('.pt-qc-plot',true));
     assert.match(await text('.pt-qc-read'),/剩余 88%/);
     await move({x:1,y:1});
@@ -92,13 +124,25 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode'),'day');
     ok('quota mode arrows wrap, Home and End move focus, and Enter activates with focus restored');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'3');
+    assert.match(await text('.pt-qc-meta'),/仅本周期/);
     await mode('cycle');
+    assert.doesNotMatch(await text('.pt-qc-meta'),/仅本周期/);
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
     await mode('daily');
     assert(await count('.pt-qc-interval')>=3);
+    assert.match(await text('.pt-qc-note'),/仅本周期.*跨日.*缺测不按零/);
+    assert.doesNotMatch(await text('.pt-qc-note'),/首末/);
+    await help('.pt-qc-daily-help',/本地日期.*首末观测/);
+    await key('Enter',13);
+    assert(await send({...local,data:{...local.data,files:3}}));
+    assert(await page(root+'.activeElement==='+q('.pt-qc-daily-help[aria-expanded=true]')));
+    assert.match(await text('.pt-info-note:not([hidden])'),/首末观测/);
     await mode('compare');
+    assert.equal(await count('.pt-qc-daily-help,.pt-qd-chart .pt-info[aria-expanded=true]'),0);
+    assert.doesNotMatch(await text('.pt-qc-wrap'),/仅本周期/);
     assert.equal(await count('.pt-qc-interval'),3);
-    assert.match(await text('.pt-qc-wrap'),/推算|部分观测/);
+    assert.match(await text('.pt-qc-note'),/历史.*部分观测.*推算/);
+    assert.match(await text('.pt-qc-wrap'),/起点推算/);
     await click('button.pt-qc-interval:last-of-type');
     assert.match(await text('.pt-qc-detail:not([hidden]) .pt-qc-read'),/剩余 20%/);
     assert(await send({kind:'local',data:{...local.data,series:[
@@ -130,6 +174,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await simulateReminder();
     await click('.pt-qd-bell');
     assert(await visible('.pt-qd-preferences'));
+    assert.match(await text('.pt-qd-preferences'),/当前会话.*同周期查询.*本窗口每类每周期一次/);
     await simulateReminder();
     assert.equal(await cardOffset(),offset,'opening the reminder popover must not move the cards');
     await key('Escape',27);
@@ -175,6 +220,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await text('.pt-qd-number strong'),'96%');
     assert.equal(await count('#pt-quota,.quota-glyph'),0,'account data stays in the quota panel');
     assert.equal(await count('.pt-qd-source-tab'),2);
+    assert.equal(await text('.pt-qd-conflict .pt-qd-small'),'CLI 与会话周期或套餐不同，分开展示');
     assert(!await visible('.pt-qc-wrap'));
     assert(!await visible('.pt-qd-link'));
     assert(!await send(local));
@@ -209,10 +255,21 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await update([{...fresh,blocked:true}]));
     assert.doesNotMatch(await text('.pt-qd-forecast'),/预计/,'blocked quota forbids a forecast');
     assert(await update([fresh]));
-    assert.match(await text('.pt-qd-forecast'),/预计仅够用/);
-    assert.match(await text('.pt-qd-advice'),/日均消耗 ≤ 6\.3%.*当前速率的 22%/);
-    assert.match(await text('.pt-qd-forecast'),/6 小时.*7 个百分点/);
+    assert.match(await text('.pt-qd-forecast strong[data-fast]'),/^预计仅够用 \d+ 小时/);
+    assert.equal(await text('.pt-qd-budget'),'建议日均 ≤ 6.3 个百分点');
+    assert.equal(await text('.pt-qd-advice'),'约为当前速率的 22%');
+    assert.equal(await text('.pt-qd-recent'),'近 6 小时减少 7 个百分点');
+    assert.equal(await count('.pt-qd-forecast > .pt-qd-legend'),2);
     assert.match(await text('.quota-notice'),/预计提前/);
+    for(const [history,expected] of [[[87,81,78],'近 6 小时回升 9 个百分点'],[[71,83,78],'近 6 小时读数有波动']]){
+      assert(await update([{...fresh,windows:[{...fast,history}]}]));
+      assert.equal(await text('.pt-qd-recent'),expected);
+      assert.equal(await count('.pt-qd-forecast strong,.pt-qd-advice'),0);
+    }
+    assert(await update([{...g,at:iso(-1)}]));
+    assert.equal(await text('.pt-qd-badge'),'快照较早');
+    assert(await visible('.pt-qd-stale')&&!await visible('.pt-qd-forecast'));
+    assert.equal((await current()).manual,0);
     await mode('day');
     const expired={...w,resetsAt:iso(-1),history:undefined};
     assert(await update([{...g,at:iso(-2),windows:[expired]}]));
@@ -277,6 +334,10 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     const short={name:'primary',minutes:300,resetsAt:iso(2),usedPct:78,remainingPct:22,
       history:[60,78],observed:[iso(-1),iso(0)]};
     const pair={...g,windows:[short,{...w,history:undefined}]};
+    const gap={...short,observed:[iso(-1.1),iso(0)]};
+    assert(await update([{...g,windows:[gap]}]));
+    assert.match(await text('.pt-qc-meta'),/间隔超过 1 小时处缺测/);
+    assert.equal(await count('.pt-qc-plot polyline'),0);
     assert(await update([pair]));
     assert(await send({kind:'local',data:{series:[]}},(await current()).ticket));
     assert.equal(await count('.pt-qd-card'),2);
@@ -311,11 +372,12 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert(pressed.every(c=>c.overflow<=1 && c.meter[2]>0));
         assert.equal(await page(q('.pt-qd-card[aria-pressed=true]')+'.getAttribute("aria-controls")'),'pt-qd-trend');
         assert.match(await page('getComputedStyle('+q('.pt-qd-card[aria-pressed=true]')+').boxShadow'),/inset/);
-        assert(await page(`(()=>{
-          const label=${q('.pt-qd-selected')}.getBoundingClientRect(),card=${q('.pt-qd-card[aria-pressed=true]')};
-          return label.width>0 && label.bottom<=card.querySelector('strong').getBoundingClientRect().top &&
-            label.top>=${q('.pt-qd-top')}.getBoundingClientRect().bottom;
-        })()`),width+'px: selection label clears title and tools');
+        assert.equal(await count('.pt-qd-selected'),0);
+        assert.equal(await count('.pt-qd-card[aria-pressed=true]'),1);
+        assert.equal(await count('.pt-qd-card[aria-pressed=false]'),1);
+        assert(await page(q('.pt-qd-card:first-child strong')+'.getBoundingClientRect().top>='+
+          q('.pt-qd-top')+'.getBoundingClientRect().bottom'),width+'px: selected title clears the tools');
+        assert.match(await text('#pt-qd-trend .pt-qc-head'),/5 小时额度 · 剩余变化/);
         await click('.pt-qd-card:last-child');
         assert.deepEqual(await geometry(),normal);
       }
@@ -344,11 +406,13 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     });
     await mode('hour');
     assert.equal(await chosen(),'hour');
+    assert.match(await text('.pt-qc-meta'),/仅本周期/);
     await page(q('.pt-qd-card:last-child')+'.focus()');
     await key('Enter',13);
     assert.match(await text('.pt-qd-card[aria-pressed=true]'),/周额度/);
-    assert.equal(await text('.pt-qd-card[aria-pressed=true] .pt-qd-selected'),'趋势查看中');
-    assert.equal(await count('.pt-qd-selected'),1);
+    assert.equal(await count('.pt-qd-card[aria-pressed=true][aria-controls=pt-qd-trend]'),1);
+    assert.equal(await count('.pt-qd-selected'),0);
+    assert.doesNotMatch(await text('.pt-qd-grid'),/趋势查看中/);
     assert.match(await text('.pt-qc-head'),/周额度.*剩余变化/);
     assert.equal(await chosen(),'cycle');
     for(const tab of ['day','cycle']) {
@@ -386,11 +450,13 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     ok('only aligned windows update the cards and alerts, and expiry retains the session view');
 
     assert(await update([]));
+    assert.match(await text('.pt-qd-source'),/CLI 默认账号/,'the preceding live result can still be shown without a session report');
     await query(live);
     assert.equal(await text('.pt-qd-number strong'),'54%');
     assert.equal(await count('.pt-qd-source-tab'),0);
     assert(!await visible('.pt-qd-link'));
     assert(!await visible('.pt-qc-wrap'));
+    assert.match(await text('.limits'),/等待会话上报/);
     ok('a live result without a local cycle shows a single source and no inferred local history');
 
     assert(await update([g]));
@@ -424,6 +490,22 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       await switchTo(id);
     }
     ok('a composer epoch change clears the account cache even for identical quota windows');
+    await widget.remove();
+    widget.config={...saved,settings,privacy:{...saved.privacy,history:false,retention:'memory'}};
+    assert(await widget.mount());
+    const restricted=await widget.pulse();
+    assert(await widget.update(id,{...main,windows:[g]},settings,restricted.epoch));
+    await click.openHub();
+    await click('.hub-quota');
+    assert.equal((await current()).local,false);
+    assert.equal((await current()).manual,0);
+    assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
+    assert.doesNotMatch(await text('.pt-qd-scope'),/多账号/);
+    assert.equal(await text('.pt-qd-link'),'本周期当前会话 Token 用量 ›');
+    await click('.pt-qd-link');
+    const sessionOnly=(await widget.pulse()).overview;
+    assert.deepEqual([sessionOnly.period,sessionOnly.scope],['cycle','thread']);
+    ok('with history off the cycle link names and opens only this session without a device scan');
   } finally {
     widget.config=saved;
     await widget.remove();

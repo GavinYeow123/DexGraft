@@ -57,7 +57,9 @@
 .pt-ctx-pop button[data-copied] > .pt-command-copy {display:none}
 .panel .pt-ctx-pop :is(.pt-copy-compact,.pt-copy-compact-quiet)[data-copied=true] {color:var(--ok);background:var(--ok-bg)}
 .panel .pt-copy-compact {font-size:12px;padding:3px 6px;background:var(--bg);color:var(--blue);white-space:nowrap}
-.pt-cache-badge span {display:block}
+.pt-cache-badge {display:flex;align-items:center;justify-content:space-between;gap:4px}
+.pt-cache-badge .pt-info {flex:none;color:inherit}
+.pt-cache-change {overflow-wrap:anywhere}
 .pt-ctx-hero[data-level=critical] + .pt-ctx-viz .pt-ctx-action {background:var(--error-bg);color:var(--error)}
 .pt-step-cache {border-top:1px solid var(--line);padding:var(--ctx-pad) 13px;gap:5px}
 .pt-cache-head {flex-wrap:wrap}

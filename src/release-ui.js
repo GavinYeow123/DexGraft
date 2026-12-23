@@ -12,9 +12,9 @@ function createReleaseUI(body) {
   const actions=new Map();
   const controls=new Map();
   const policy=[
-    ['autoCheck',tr('自动检查更新'),tr('打开此页时检查，后台通常每 12 小时检查一次。')],
-    ['autoUpdate',tr('自动更新'),tr('同时开启自动检查和下载。同一主版本的更新会自动安装。')],
-    ['autoDownload',tr('自动下载更新'),tr('下载并验证更新包，安装前由你确认。')]
+    ['autoCheck',tr('自动检查更新'),tr('增强启动、打开本页或切换渠道时检查，后台通常每 12 小时一次。')],
+    ['autoUpdate',tr('自动更新'),tr('自动检查、下载并验证，同一主版本内自动安装。')],
+    ['autoDownload',tr('自动下载更新'),tr('下载并验证，确认后安装。')]
   ];
   const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
     !box.hidden && box.checkVisibility() && !document.hidden;
@@ -79,6 +79,7 @@ function createReleaseUI(body) {
   button(confirmation,'no',tr('取消'),dismiss);
   const notes=element(box,'details','pt-release-notes');
   const summary=element(notes,'summary',null,tr('更新日志'));
+  const publishedDate=element(notes,'p','hint');
   const description=element(notes,'div');
   const technical=element(box,'details','pt-release-technical');
   element(technical,'summary',null,tr('适配器详情'));
@@ -109,7 +110,7 @@ function createReleaseUI(body) {
     controls.set(key,control);
     return control;
   }
-  const channel=row('channel',tr('更新渠道'),tr('切换渠道会清除待安装的下载包，不会自动降级。'));
+  const channel=row('channel',tr('更新渠道'),tr('切换会清除待安装的下载包，不会自动降级。'));
   element(channel,'option',null,tr('稳定版 Stable')).value='stable';
   element(channel,'option',null,tr('测试版 Beta')).value='beta';
   topics.get(channel.parentElement).push(channel.textContent);
@@ -117,7 +118,8 @@ function createReleaseUI(body) {
   const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
   receipt.hidden=true;
   receipt.setAttribute('role','status');
-  element(box,'div','pt-release-foot',tr('更新来自 GitHub，安装前校验签名和文件。更新设置仅存本机，不随偏好导出。'));
+  const source=element(box,'div','pt-release-foot',tr('更新来自 GitHub，安装前验证签名和文件。更新设置仅存本机，不随偏好导出。'));
+  topics.set(source,[source.textContent]);
   const target=action=>action==='rollback'?info.previous:action==='install'?info.downloaded:
     action==='cancelInstall'?info.pending:info.latest;
   function cancel() {
@@ -261,7 +263,7 @@ function createReleaseUI(body) {
     }
     if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
       explanation=tr('上次更新验证或切换失败，已保留原版本。');
-    if (waiting && !busy && !error) explanation+=' '+tr('更改更新选项不会取消已安排的安装或回退。');
+    if (waiting && !busy) explanation+=' '+tr('更改更新选项不会取消已安排的安装或回退。');
     if(expired && !busy && !waiting) explanation=tr('确认已超时，请重新选择操作。')+(error?' '+explanation:'');
     message.hidden=!explanation;
     message.textContent=explanation;
@@ -285,8 +287,8 @@ function createReleaseUI(body) {
       if(info.autoCheck&&retryTime>Date.now())stamps.textContent+=' · '+tr`最早 ${time(retryTime)} 自动重试`;
     }
     const published=Date.parse(info.publishedAt);
-    if (info.latest && Number.isFinite(published))
-      stamps.textContent+='  ·  '+tr`发布于 ${new Date(published).toLocaleDateString(uiLocale)}`;
+    publishedDate.hidden=!info.latest || !Number.isFinite(published);
+    publishedDate.textContent=publishedDate.hidden?'':tr`发布于 ${new Date(published).toLocaleDateString(uiLocale)}`;
     progress.hidden=!stillDownloading;
     if (stillDownloading && info.total>0) {
       progress.max=info.total;
@@ -294,9 +296,9 @@ function createReleaseUI(body) {
       stamps.textContent=tr('已下载 ')+Math.floor(progress.value/info.total*100)+'% · '+
         (progress.value/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB';
     } else progress.removeAttribute('value');
-    stamps.hidden=![mark,failureTime,published].some(Number.isFinite) && !(stillDownloading && info.total>0);
-    notes.hidden=!info.notes;
-    summary.textContent=(info.latest?'v'+info.latest+' ':'')+tr('更新日志');
+    stamps.hidden=![mark,failureTime].some(Number.isFinite) && !(stillDownloading && info.total>0);
+    notes.hidden=!info.notes && publishedDate.hidden;
+    summary.textContent=(info.latest?'v'+info.latest+' ':'')+(info.notes?tr('更新日志'):tr('发布信息'));
     renderNotes(info.notes||'');
     download.hidden=!canDownload || info.downloaded===info.latest;
     install.hidden=!info.downloaded || !!info.pending;

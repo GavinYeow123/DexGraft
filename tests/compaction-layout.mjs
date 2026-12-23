@@ -63,7 +63,8 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     assert(!await visible(selector),selector);
   }
   assert.equal(await page(q('.pt-compact-pill')+'.getAttribute("aria-selected")'),'true');
-  assert.doesNotMatch(await page(q('.compaction-details')+'.innerText'),/原始标志|未确认|忽略|前后上报已配对/);
+  assert.doesNotMatch(await page(q('.compaction-details')+'.innerText'),/原始标志|未确认|忽略|前后上报已配对|距上次/);
+  assert.match(await page(q('.compaction-details')+'.innerText'),/压缩前后变化/);
   assert.match(await page(q('.pt-compaction-audit')+'.title'),/已确认 8 次[\s\S]*原始标志 17 条.*未确认 9 条/);
   await click('.pt-compaction-audit');
   assert(await visible('.compaction-help'));
@@ -114,7 +115,10 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert(await focused('.pt-compaction-audit'));
   assert.equal((await state()).dirty,beforeHelp.dirty);
   ok('trusted Enter/Space toggle inline sampling details, updates preserve expansion and focus, Escape restores the trigger first');
-  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%.*12 分 30 秒/);
+  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%/);
+  await click('.pt-compaction-audit');
+  assert.match(await text('.compaction-help'),/压缩前 .*\d\d:\d\d:\d\d.*压缩后 .*\d\d:\d\d:\d\d.*距上次 12 分 30 秒/);
+  await click('.pt-compaction-audit');
   assert.match(await page(q('.compaction-samples div')+'.title'),/96,000 Token.*100,000 Token/);
   assert.equal(await page(q('.compaction-samples .freed')+'.title'),'-54,000 Token');
   assert.match(await text('.compaction-axis'),/#1#8/);
@@ -156,6 +160,10 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await click(dot(1));
   assert.match(await text('.compaction-info'),/手动.*释放3\.50万/);
   assert.doesNotMatch(await text('.compaction-info'),/距上次 —|前后上报已配对/);
+  await click('.pt-compaction-audit');
+  assert.doesNotMatch(await text('.compaction-help'),/距上次/);
+  assert.equal(await page(audit+'.title'),await text('.compaction-help'));
+  await click('.pt-compaction-audit');
   await key('Escape',27);
   assert(!await visible('.panel'));
   assert.equal(await page(root+'.activeElement?.id'),'pt-context-ring');
@@ -343,6 +351,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
       await expand();
       await click('.pt-compaction-audit');
       await checkHelp(true,'Sampling details');
+      assert.match(await text('.compaction-details'),/Change after compaction/);
       assert(!await page(q('.panel')+'.classList.contains("dark")'));
       assert.match(await text('.compaction-help'),/Confirmed 8[\s\S]*may include new input[\s\S]*data is missing[\s\S]*Markers 17.*Unconfirmed 9.*Ignored 0/);
       if (!modern) {

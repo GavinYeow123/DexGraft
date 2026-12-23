@@ -62,7 +62,11 @@ function createStats() {
     element(box,'summary',null,label).dataset.focus=cls;
     return box;
   }
-  function filters(d,ready) {
+  function help(box,key,label,text,opened) {
+    const {button}=infoDisclosure(box,box,label,text,{buttonClass:key,open:opened.has(key)});
+    button.dataset.focus=key;
+  }
+  function filters(d,ready,opened) {
     const top=element(pane,'div','heading pt-toolbar');
     const tabs=element(top,'div','pt-grain');
     navigateButtons(tabs,tr('统计时段'));
@@ -98,7 +102,7 @@ function createStats() {
     input('model',tr('请求模型'),choices(d?.models,query.model));
     input('effort',tr('同轮档位'),choices(d?.efforts,query.effort));
     input('project',tr('工作目录'),Object.entries(dirs));
-    info(fm,tr('目录只表示与最近记录目录的关系。按本机时区分组，每周从周一开始。'));
+    help(fm,'pt-filter-info',tr('筛选说明'),tr('目录只表示与最近记录目录的关系。按本机时区分组，每周从周一开始。'),opened);
     if (chipSpecs.length) {
       const bar=element(pane,'div','pt-chips');
       for (const [field,label] of chipSpecs) {
@@ -107,7 +111,7 @@ function createStats() {
       }
     }
   }
-  function totals(d) {
+  function totals(d,opened) {
     const t=d.total, cards=element(pane,'div','pt-summary hub-cards');
     const card=(key,label,number,caption,raw,extra)=>{
       const box=element(cards,'article','hub-card');
@@ -128,15 +132,16 @@ function createStats() {
       const top=element(box,'div','hub-label',tr('API 估算'));
       center?.currency(top);
       element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
-      element(box,'div','hub-copy',c.priced?priceCoverage(c)+(c.priced<c.count?tr(' · 部分'):''):tr('暂无可计价响应'));
+      element(box,'div','hub-copy',c.priced?
+        priceCoverage(c)+(c.priced<c.count?tr(' · 部分'):'')+' · '+tr('非实际账单'):tr('暂无可计价响应'));
       const saved=priceText(c.cacheDeltaUSD,p);
       if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
-        element(box,'div','hub-copy hub-saving',tr`缓存估算价差 ${saved}`).title=tr('仅对比已计价响应的同档普通输入价，写入费用不变。');
+        element(box,'div','hub-copy hub-saving',tr`缓存估算价差 ${saved}`);
       box.title=tr('仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。');
     }
     if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
     const share=t.total && d.descendants.total!=null?tr(' · 占 ')+pct(d.descendants.total*100/t.total):'';
-    const split=section(pane,'pt-fold pt-agent-usage',tr`子智能体 · ${fmt(d.agentCount)} 个`);
+    const split=section(pane,'pt-fold pt-agent-usage',tr`各级子智能体 · ${fmt(d.agentCount)} 个`);
     element(split.firstChild,'span',null,tokenCount(d.descendants.total,short)+share).title=tokenCount(d.descendants.total);
     function part(box,name,x,cost) {
       const line=element(box,'div','pt-api-cost');
@@ -148,32 +153,47 @@ function createStats() {
     }
     part(split,tr('本会话'),d.primary,p?.detailPrimary);
     part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
-    info(split,tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'));
+    help(split,'pt-agent-info',tr('子智能体编号说明'),tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'),opened);
     if (agentAccess() && prefs.context) button(split,'pt-agent-windows',tr('查看直接子智能体窗口 ›'),openAgentWindows);
     const list=element(split,'div','pt-periods');
     for (const [i,x] of d.agents.entries()) part(list,tr`子智能体 ${i+1}`,x,p?.detailAgents?.[i]);
     if (d.agentCount>d.agents.length)
-      info(split,tr`另有 ${fmt(d.agentCount-d.agents.length)} 个未逐项列出，已计入合计。`);
+      info(split,tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`);
   }
   function diagnostics(d) {
     const t=d.total;
     const line=section(pane,'pt-stat-info',tr('统计明细与样本说明'));
-    info(line,tr`Token 合计 ${fmt(t.total)} · 缓存写入 ${fmt(t.write)}`);
-    info(line,tr`缓存 ${fmt(t.cached)} / 可比输入 ${fmt(t.base)} · 未缓存 ${fmt(t.nonCached)} · 已确认压缩 ${fmt(t.compactions)}`);
-    info(line,tr`缺缓存 ${fmt(t.missing)} 条 · 零输入 ${fmt(t.zero)} 条 · 模型未知 ${fmt(t.unknownModel)} 条 · 档位未知 ${fmt(t.unknownEffort)} 条`);
-    if (t.samples!=null) info(line,tr('有效整轮 ')+fmt(t.samples)+(t.model?' · '+t.model+tr(' 加权 ')+rate(t.rate)+tr(' tok/s · 峰值 ')+rate(t.peak):''));
+    const grid=element(line,'dl','pt-stat-pairs');
+    const pair=(name,text)=>{
+      const item=element(grid,'div');
+      element(item,'dt',null,name);
+      element(item,'dd',null,text);
+    };
+    pair(tr('Token 合计'),fmt(t.total));
+    pair(tr('缓存写入'),fmt(t.write));
+    pair(tr('缓存读取'),fmt(t.cached));
+    pair(tr('可比输入'),fmt(t.base));
+    pair(tr('未缓存输入'),fmt(t.nonCached));
+    pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
+      prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭'));
+    if (t.missing) pair(tr('缺缓存'),fmt(t.missing));
+    if (t.zero) pair(tr('零输入'),fmt(t.zero));
+    if (t.unknownModel) pair(tr('模型未知'),fmt(t.unknownModel));
+    if (t.unknownEffort) pair(tr('档位未知'),fmt(t.unknownEffort));
+    pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
+    if (t.samples && t.model) {
+      pair(tr`${t.model} 加权均速`,rate(t.rate)+' tok/s');
+      pair(tr('单轮峰值'),rate(t.peak)+' tok/s');
+    }
     if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
-    if (t.compactions==null || t.samples==null) info(line,
-      [t.compactions==null?(prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭')):'',!prefs.speed?tr('速度已关闭'):''].filter(Boolean).join(' · '));
     info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
     info(line,tr('只累加筛选范围内能归属的普通响应，可能与概览的会话累计快照不同。'));
     info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
-    if (d.descendants) info(line,tr('整轮速度、压缩与下列排除项仅指本会话。子智能体目录无法核实时归入未知目录。'));
-    info(line,gaps(d));
+    if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
   }
   function trend(d) {
     const list=d.periods;
-    if (!list.length) {info(pane,tr('范围内没有可归属样本。可清空筛选或导出空汇总。'));return;}
+    if (!list.length) return;
     const start=Math.max(0,list.length-36);
     const slice=list.slice(start);
     function describe(x,format=short) {
@@ -185,7 +205,11 @@ function createStats() {
       const peak=Math.max(...slice.map(x=>x.output||0));
       const header=element(pane,'div','heading pt-history');
       element(header,'strong',null,tr`输出趋势 · 按${units[d.grain]}`);
-      info(header,tr`最近 ${slice.length} 期 · 峰值 ${short(peak)} · 斜纹为当期进行中 · 虚线为未覆盖`).title=tokenCount(peak);
+      const legend=[tr`近 ${slice.length} 期 · 峰值 ${short(peak)}`];
+      if (slice.some(x=>x.partial && x.output!=null)) legend.push(tr('斜纹为未完整周期'));
+      if (slice.some(x=>x.output==null)) legend.push(slice.some(x=>x.covered && x.output==null)?
+        tr('虚线为输出缺测或未覆盖'):tr('虚线为未覆盖'));
+      info(header,legend.join(' · ')).title=tokenCount(peak);
       const chart=element(pane,'div','pt-spark pt-trend');
       navigateButtons(chart,header.firstChild.textContent);
       const axis=element(pane,'div','pt-trend-axis');
@@ -255,6 +279,7 @@ function createStats() {
     for(const g of d.groups) row([(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),fmt(g.count),short(g.output),
       pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],g);
   }
+  const includesAgents=d=>d.agentStatus==='ready' || d.agentStatus==='partial';
   function coverage(d) {
     const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
       pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体，可在概览开启'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
@@ -262,18 +287,28 @@ function createStats() {
       (scope?' · '+scope:'');
   }
   function gaps(d) {
-    return tr`会话排除 ${fmt(d.excluded)}（冲突 ${fmt(d.conflicts)}） · 缺时间 ${fmt(d.unplaced)} · 未归属轮 ${fmt(d.unassigned)} · 省略早期周期 ${fmt(d.omitted)} / 分布 ${fmt(d.groupsOmitted)}`+
-      (d.optionsOmitted?tr(' / 选项 ')+fmt(d.optionsOmitted):'');
+    const notes=[];
+    if (d.excluded) notes.push(tr`会话排除 ${fmt(d.excluded)}`);
+    if (d.conflicts) notes.push(tr`其中冲突 ${fmt(d.conflicts)}`);
+    if (d.unplaced) notes.push(tr`缺时间 ${fmt(d.unplaced)}`);
+    if (d.unassigned) notes.push(tr`未归属轮 ${fmt(d.unassigned)}`);
+    if (d.omitted) notes.push(tr`省略早期周期 ${fmt(d.omitted)}`);
+    if (d.groupsOmitted) notes.push(tr`省略分布行 ${fmt(d.groupsOmitted)}`);
+    if (d.optionsOmitted) notes.push(tr`省略筛选项 ${fmt(d.optionsOmitted)}`);
+    if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('显示范围已截短，合计仍覆盖全部匹配样本。'));
+    return notes.join(' · ');
   }
   function openPreview(format,d) {
     if (!visible() || d!==shown || d.agentStatus==='pending') return;
     const pricing=value?.pricing,t=d.total,q=d.query,initialKey=key();
     const notes=[
-      coverage(d)+tr(' · 按')+units[d.grain]+tr(' · 快照已固定'),
-      [q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')].map(v=>v==='?'?tr('未知'):v).join(' · '),
+      [coverage(d)+tr(' · 按')+units[d.grain],q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')]
+        .map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),
       tr`${fmt(t.count)} 条响应 · 可比 ${fmt(t.comparable)} · 整轮 ${fmt(t.samples)} · 输出 ${fmt(t.output)}`,
-      gaps(d)
-    ];
+      gaps(d),
+      includesAgents(d) && tr('整轮速度和压缩仅统计本会话'),
+      d.agentCount>d.agents?.length && tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`
+    ].filter(Boolean);
     pane.replaceChildren();
     exporter.open(pane,{format,name:d.grain+'-'+d.today,canRead:()=>visible() && initialKey===key(),
       encode:translate=>makeExport(d,format,pricing,translate),notes,label:tr('返回统计'),
@@ -297,27 +332,30 @@ function createStats() {
       prefs.currency,policy.history,p?.fx,p?.detail,p?.detailPrimary,p?.detailDescendants,p?.detailAgents]);
     if (signature===last) return;
     const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
-    const opened=new Set([...pane.querySelectorAll('details[open]')].map(e=>e.className));
+    const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
     pane.replaceChildren();
     last=signature;
     shown=match?d:null;
     if (d) menu={models:d.models,efforts:d.efforts,zone:d.zone};
-    filters(menu,match && !d.invalid && d.agentStatus!=='pending'?d:null);
+    filters(menu,match && !d.invalid && d.agentStatus!=='pending'?d:null,opened);
     if (!match) info(pane,id?tr('正在汇总当前会话…'):tr('等待本地会话'));
     else if (d.invalid) info(pane,tr('请检查日期，起日不能晚于止日。'));
     else {
       const bar=element(pane,'div','pt-range');
       info(bar,coverage(d));
       if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total,short)} · 整轮速度和压缩仅统计本会话`).title=tokenCount(d.total.total);
-      if (d.omitted || d.groupsOmitted || d.optionsOmitted) {
-        info(bar,tr('显示范围已截短，合计仍覆盖全部匹配样本。')+gaps(d));
+      else if (includesAgents(d)) info(bar,tr('整轮速度和压缩仅统计本会话'));
+      const noAgents=!d.agentCount && includesAgents(d);
+      const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('当前筛选下暂无可核实的子智能体响应。'):'';
+      const status=[empty,gaps(d)].filter(Boolean).join(' · ');
+      if (status) {
+        const line=info(bar,status);
+        if (noAgents) {
+          line.classList.add('pt-agent-empty');
+          line.tabIndex=-1;
+        }
       }
-      totals(d);
-      if (!d.agentCount && ['partial','ready'].includes(d.agentStatus)) {
-        const empty=info(pane,tr('当前筛选下暂无可核实的子智能体响应。'));
-        empty.classList.add('pt-agent-empty');
-        empty.tabIndex=-1;
-      }
+      totals(d,opened);
       if (d.agentStatus==='off') button(bar,'pt-agent-permission',policy.history?tr('打开功能设置'):tr('前往隐私设置 ›'),openAgentSettings);
       trend(d);
       diagnostics(d);
@@ -417,10 +455,11 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
       b.setAttribute('aria-pressed',String(key===k));
     }
   }
-  const hint=!cost?project?tr('项目名仅在本机显示，导出使用编号。'):tr('选择模型查看趋势'):!t.priced?tr('暂无可计价响应'):
+  const hint=!cost?'':!t.priced?tr('暂无可计价响应'):
     !base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
   const partial=groups.some(g=>g.priced>0 && g.priced<g.count);
-  element(block,'div','hub-copy',hint+(pricing && partial?tr(' · * 仅部分计价'):''));
+  const notes=[hint,pricing && partial && tr('* 仅部分计价')].filter(Boolean);
+  if(notes.length) element(block,'div','hub-copy',notes.join(' · '));
   const stripe=base>0?element(block,'div','hub-stripe'):null;
   const tooltip=element(block,'div','hub-tooltip');
   tooltip.hidden=true;

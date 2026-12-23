@@ -237,6 +237,10 @@
 .hub-model[aria-pressed=true] {box-shadow:inset 3px 0 var(--blue)}
 .hub-model strong {min-width:9%;text-align:right}
 .hub-note {margin:15px 0 22px}
+.hub-overview .pt-info-note {line-height:1.6;overflow-wrap:anywhere}
+.hub-overview .pt-info {vertical-align:middle}
+.hub-legend:not(:has(> :not([hidden]))) {display:none}
+.hub-status>.hub-link {display:block;margin:6px auto 0}
 .panel[data-hub] .hub-agents {display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;min-height:34px}
 .hub-agent-split {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;
  margin-top:12px;background:var(--muted);padding:12px 16px;border-radius:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

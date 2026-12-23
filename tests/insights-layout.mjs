@@ -106,8 +106,13 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const slower=parseFloat(await label());
   assert(slower>=10 && slower<90,slower);
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/可见输出估速[\s\S]*近 3 秒/);
+  assert.doesNotMatch(await page(q('#pt-speed')+'.dataset.hint'),/文字增量估算/);
   assert.match(await content(),/可见输出估速[\s\S]*tok\/s/);
   assert.doesNotMatch(await content(),/等待速度数据|生成文字|IGNORE_THIS_TEXT/);
+  await click('.pt-visible-rate .pt-info');
+  assert.match(await content(),/文字增量估算，不含隐藏推理和工具/);
+  await click('.pt-visible-rate .pt-info');
+  assert.doesNotMatch(await content(),/文字增量估算/);
   const latest={at:new Date().toISOString(),model:'test',output:500,durationMs:20000,rate:25};
   await push({speed:{latest},timing});
   const sameRate=()=>page(q('.speed-label')+'.textContent==='+q('.pt-speed-value')+'.textContent');
@@ -274,7 +279,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮估算 [\d.]+ tok\/s · gpt-beta[\s\S]+上轮均速 [\d.]+ tok\/s · 上轮首 Token 1\.02 秒/);
   assert(await page(q('.pt-speed-switch')+'===null'));
   await click('.pt-speed-help');
-  assert.match(await content(),/轮级均速[\s\S]*耗时含思考、工具和等待/);
+  assert.match(await content(),/轮级均速[\s\S]*耗时含思考、工具和等待[\s\S]*文字增量估算/);
+  assert.equal(await page(q('.pt-speed-help')+'.ariaExpanded'),'true');
   await click('.pt-speed-help');
   assert.doesNotMatch(await content(),/耗时含思考、工具和等待/);
   await page(q(button('history'))+'.click()');
@@ -453,7 +459,17 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(ticket>0 && speedChildren);
   const children=(rows,childTicket=ticket)=>push({...last,childTicket,speedChildren:true,children:{rows,omitted:2-rows.length}});
   await children([usage]);
-  assert.match(await content(),/已核实 1 \/ 2/);
+  assert.match(await content(),/直接子智能体[\s\S]*已核实 1\/2[\s\S]*已核实 Token[\s\S]*120/);
+  assert.doesNotMatch(await content(),/最多检查 12 个|子智能体缓存命中|子智能体 API 估算/);
+  await click('.pt-children-sum .pt-info');
+  assert.match(await content(),/仅计已核实的小计。最多检查 12 个，运行中优先。/);
+  await children([{...usage,total:140}]);
+  assert.match(await content(),/仅计已核实的小计[\s\S]*已核实 Token[\s\S]*140/);
+  assert(await page(q('.pt-children-sum .pt-info')+'.matches(":focus[aria-expanded=true]")'));
+  assert.equal((await widget.pulse()).contextTicket,ticket);
+  await keyChart('Escape',27);
+  assert(await page(q('.pt-children-sum .pt-info')+'.matches(":focus[aria-expanded=false]")'));
+  assert.equal((await widget.pulse()).contextTicket,ticket);
   assert.doesNotMatch(await content(),/含子智能体总计/);
   await children([usage,partial]);
   const sum=()=>page(q('.pt-children-sum')+'.innerText');
@@ -512,7 +528,14 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   ok('same-model history, gaps and accessible foldout independent of model analysis');
   await push({...s,insights:{...s.insights,history:{...s.insights.history,count:0,rate:null,points:[]}}});
   assert.equal(await label(),live);
-  assert.match(await content(),/样本不足/);
+  assert.match(await content(),/历史不足 · 显示本轮估算/);
+  await push({...s,speed:{...s.speed,current:null},insights:{...s.insights,
+    history:{...s.insights.history,count:0,rate:null,points:[]}},timingCheck:'available'});
+  assert.match(await content(),/历史不足 · 显示上轮均速/);
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/历史不足 · 显示上轮均速/);
+  if(!await page(q('.pt-speed-history')+'.open'))await click('.pt-speed-history > summary');
+  assert.equal(await page(q('.pt-speed-history .pt-speed-switch')+'.innerText'),'用 CLI 核对耗时');
+  assert.match(await page(q('.pt-speed-history .pt-speed-switch')+'.ariaDescription'),/本机 CLI 核对本会话历史耗时/);
   await mode(2,'last');
   assert.match(await label(),/^\d+\.\d tok\/s$/);
   assert(!await page(q('.turn-chart')+'!==null'));

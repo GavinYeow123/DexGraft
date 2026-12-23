@@ -34,11 +34,12 @@ function createChatLimits(body) {
   const tab=categories.querySelector('[data-module=chats]');
   const box=element(body,'div','dg-limits');
   box.hidden=true;
-  element(box,'p','hint',tr('编辑 Codex 用户级 config.toml。清空并保存可移除用户值。项目或模型限制仍可能生效。'));
-  const fields=[],topics=new Map();
+  const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。项目或模型限制仍可能生效。'));
+  const fields=[],topics=new Map([[intro,[intro.textContent]]]);
   const scenes=element(box,'div','dg-limit-scenes');
-  const sceneTitle=tr('场景快填只更新草稿，核对后再保存。');
+  const sceneTitle=tr('场景快填只改草稿');
   element(scenes,'span','hint',sceneTitle);
+  topics.set(scenes,[sceneTitle]);
   const sceneBar=element(scenes,'div','dg-limit-presets');
   navigateButtons(sceneBar,sceneTitle);
   for (const [title,context,agents] of [
@@ -90,9 +91,9 @@ function createChatLimits(body) {
     topics.set(row,[title,help,key]);
     fields.push({key,input,note,bar,conversion,row});
   }
-  field('context',tr('上下文窗口上限（Token）'),tr('请按模型支持的大小设置。这里不会改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
-  field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('对话达到此阈值时，Codex 会尝试压缩上下文。'),[180000,230000,340000]);
-  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高上限可能增加用量。'),[4,6,8,12]);
+  field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
+  field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
+  field('agents',tr('每个对话的子智能体并发上限'),tr('只计同时打开的子智能体，不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
   const actions=element(box,'div','dg-limit-actions dg-draft-bar');
   const status=element(actions,'p','hint');
   status.setAttribute('role','status');
@@ -158,7 +159,7 @@ function createChatLimits(body) {
     save.disabled=read.disabled || !data || !valid || !dirty;
     const notice=options.blocked || !policy.reviewed?tr('请先在「隐私与数据」确认设置，并检查本机偏好文件。'):
       pending?feedback:!valid && data?tr('请输入正整数或留空。'):dirty && data?
-      tr('对话设置尚未保存。请核对用户值和草稿，关闭面板会放弃草稿。'):feedback;
+      tr('对话设置尚未保存，关闭将放弃草稿。'):feedback;
     if(status.textContent!==notice)status.textContent=notice;
   }
   function start(e,action) {
@@ -384,7 +385,8 @@ function createPanelUI() {
   const context=createContextUI(ctxPop,icon);
   const foot=element(ctxPop,'div','pt-ctx-foot');
   foot.append(context.quiet);
-  const history=element(foot,'button','pt-ctx-history',tr('当前会话明细与导出 ›'));
+  const history=element(foot,'button','pt-ctx-history',tr('会话明细 ›'));
+  history.setAttribute('aria-description',tr('查看当前会话的全部统计，单独筛选或导出'));
   history.onclick=e=>{if (e.isTrusted) center.open('stats');};
   const gear=element(foot,'button','pt-ctx-settings');
   gear.title=tr('DexGraft 设置');
@@ -420,12 +422,24 @@ function createPanelUI() {
     changed();
   };
   body.append(categoryHelp);
+  // Descriptions must exist before we build the search index.
+  const hints=typeof settingHints==='function'?settingHints():null;
   const cards=new Map();
   let advanced;
   for (const [title,names,fold] of Object.values(optionGroups).flat()) {
     const group=element(body,fold?'details':'section',fold?'pt-option-group pt-advanced':'pt-option-group');
     if (fold) advanced=group;
     element(group,fold?'summary':'h3','pt-option-group-title',title);
+    const hidden=names.filter(name=>hints?.folded.has(name) && controls.has(name));
+    if (!fold && hidden.length && typeof infoDisclosure==='function') {
+      const lines=hidden.map(name=>{
+        const control=controls.get(name);
+        const help=root.getElementById('pt-help-'+name);
+        help.hidden=true;
+        return control.getAttribute('aria-label')+' · '+help.textContent;
+      });
+      infoDisclosure(group,group,tr`${title}说明`,lines.join('\n'),{title:''});
+    }
     const rows=element(group,'div','pt-option-list');
     for (const name of names) cards.set(name,{rows,title});
   }
@@ -457,14 +471,15 @@ function createPanelUI() {
       name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
     const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
     optionNames.set(name,names);
-    itemText.set(name,[rowEl.firstElementChild?.textContent,card?.title,extraTerms,...names].join(' ').toLowerCase());
+    itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
+      card?.title,extraTerms,hints?.terms[name],...names].join(' ').toLowerCase());
   }
   body.append(transfer,restore,safety);
   const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
   const limits=modules.chats?createChatLimits(body):null;
   const requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
   const updates=modules.updates?createReleaseUI(body):null;
-  const empty=element(layout,'div','pt-no-results',tr('没有匹配的设置，请换个关键词。'));
+  const empty=element(layout,'div','pt-no-results',tr('未找到设置'));
   empty.setAttribute('role','status');
   const index=new Map();
   for (const key of Object.keys(modules)) {
@@ -621,6 +636,7 @@ function createPanelUI() {
     limits?.reset(keepDraft);
     requests?.reset();
     updates?.reset();privacy?.reset(keepDraft);
+    diagnostics.open=false;
     context.clear();
     previous=sectionKey='';
     panel.scrollTop=0; field.value=''; clearBtn.hidden=true; advanced.open=false;

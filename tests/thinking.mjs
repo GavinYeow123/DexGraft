@@ -213,6 +213,9 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await choose(language,'zh');
     await click('.pt-advanced:not([hidden]) summary');
     const field=control('[name=thinkingCustom]'),counter=control('.dg-word-counter');
+    assert.equal(await page(field+'.getAttribute("aria-describedby")'),'pt-thinking-help dg-word-count');
+    assert.equal(await page(control('#pt-thinking-help')+'.innerText'),'每行最多 48 字符。导出包含自定义词。');
+    assert.match(await page(counter+'.innerText'),/0 \/ 32 行 · 0 \/ 600 字符/);
     const before=await widget.pulse();
     for (const [text,error] of [[Array(33).fill('行').join('\n'),/超过 32 行/],
       [('字'.repeat(48)+'\n').repeat(12)+'字'.repeat(13),/超过 600 字符/],
@@ -229,6 +232,7 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
       const after=await widget.pulse();
       assert.equal(after.dirty,before.dirty);
       assert.equal(after.settings.thinkingCustom,before.settings.thinkingCustom);
+      assert.equal(await page(control('.dg-word-restore')+'.innerText'),'还原已保存');
       await page(control('.dg-word-restore')+'.click()');
       assert.equal(await page(field+'.value'),text);
     }

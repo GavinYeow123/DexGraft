@@ -92,12 +92,18 @@ function createModelCache() {
       const line=row(name,fmt(x),fmt(y),signed(d),key==='output'||!d?null:favorable>0?'ok':'alert');
       if(key==='nonCached') line.className='mc-emphasis';
     }
-    const turn=s=>prefs.speed && !c.sameTurn && !s.mixed && s.turnRate>0?s.turnRate:null;
-    const before=turn(b),after=turn(a);
-    row(tr('轮级均速 (tok/s)'),rate(before),rate(after),signed(diff(before,after),n=>decimal(n,1)));
-    if(before==null || after==null) note(box,!prefs.speed?tr('速度已关闭'):
-      c.sameTurn?tr('同轮内切换，无法拆分前后轮级均速。'):
-      b.mixed || a.mixed?tr('多模型轮次的均速无法归属到单个模型。'):tr('缺少可核实的整轮输出或完成耗时，均速留空。'));
+    if (prefs.speed) {
+      const turn=s=>!c.sameTurn && !s.mixed && s.turnRate>0?s.turnRate:null;
+      const before=turn(b),after=turn(a);
+      const speed=row(tr('轮级均速 (tok/s)'),rate(before),rate(after),signed(diff(before,after),n=>decimal(n,1)));
+      if (before==null || after==null) {
+        const reason=s=>c.sameTurn?tr('同轮内切换，无法拆分前后轮级均速。'):
+          s.mixed?tr('多模型轮次的均速无法归属到单个模型。'):tr('缺少可核实的整轮输出或完成耗时，均速留空。');
+        const help=(index,text)=>infoDisclosure(speed.cells[index],box,tr('轮级均速缺测原因'),text);
+        if (before==null) help(1,reason(b));
+        if (after==null && (before!=null || reason(b)!==reason(a))) help(2,reason(a));
+      }
+    }
 
     const extra=section(box,'metrics',tr('输入与上下文 · 口径说明'));
     const more=table(extra,tr('输入与上下文 · 口径说明'));
@@ -108,25 +114,24 @@ function createModelCache() {
     more(tr('上报上下文'),fmt(b.context?.tokens),fmt(a.context?.tokens),signed(c.contextDelta)).className='mc-border';
     more(tr('窗口容量'),fmt(b.context?.capacity),fmt(a.context?.capacity),'—');
     more(tr('上报时间'),clock(b.context?.at),clock(a.context?.at),'—');
-    if (scope!=='usage') note(extra,tr('累计取各次响应当时的快照，包含该范围内其他请求。上下文始终取单次配对上报。'));
-    note(extra,tr('档位取同轮设置。推理已含在输出内。前后差异不能单独证明切换的影响。'));
-    if (prefs.speed) note(extra,tr('均速按所在整轮的输出和总耗时计算，含思考、工具和等待。无法据此推断单次请求的流式速度。'));
+    note(extra,[
+      scope!=='usage' && tr('累计快照含其他请求，上下文仍取单次配对上报。'),
+      tr('档位取同轮设置，输出含推理。差异不能单独证明切换的影响。'),
+      prefs.speed && tr('均速按整轮输出和耗时计算，含思考、工具和等待，无法推断单次请求的流式速度。')
+    ].filter(Boolean).join(' '));
+    return extra;
   }
 
   function diagnose(box,c) {
     const {before:b,after:a}=c;
     const first=b[scope],last=a[scope];
     const x=hit(first),y=hit(last),change=diff(x,y),color=tone(change,y===0);
-    const uncached=diff(first?.nonCached,last?.nonCached);
     const line=element(box,'div','mc-diff');
     const status=change==null?tr('命中率不可比'):change<0 && y===0?tr('命中率降至零'):color==='error'?tr('命中率大幅下降'):
       change>0?tr('命中率上升'):change<0?tr('命中率下降'):tr('命中率持平');
     const badge=element(line,'strong',null,status+(change?' '+points(change):''));
     badge.dataset.tone=color;
     badge.title=tr`命中率变化 ${points(change,2)}`;
-    const cached=change==null?tr('缺少可比的缓存数据'):tr`命中率 ${percent(x)} → ${percent(y)}`;
-    const input=uncached==null?tr('未缓存输入缺测'):tr`未缓存输入 ${signed(uncached,short)}`;
-    element(line,'span',null,tr`切至 ${label(a)} 后，${scopes[scope]}${cached}，${input}。`);
     const flags=element(box,'div','mc-flags');
     element(flags,'span',null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
     const flag=text=>element(flags,'span','mc-warning',text);
@@ -145,10 +150,10 @@ function createModelCache() {
     const cards=element(box,'div','mc-cards');
     sampleCard(cards,b,tr('切换前'));
     sampleCard(cards,a,tr('切换后'),color);
-    details(box,c,change,color);
+    const metrics=details(box,c,change,color);
     const evidence=s=>s.source?(s.source==='turn'?tr('轮次'):tr('会话'))+' '+clock(s.settingAt)+' · '+
       (s.settingModel||unknown)+' / '+(s.settingEffort||unknown):tr('设置未知');
-    note(box,tr`设置依据 · ${list.map(evidence).join(' → ')}`);
+    note(metrics,tr`设置依据 · ${list.map(evidence).join(' → ')}`);
   }
   function createComparison() {
     const box=section(pane,'compare','');
@@ -224,7 +229,8 @@ function createModelCache() {
   }
 
   function settingsPage(pane,data) {
-    note(pane,tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录。相同设置连续出现时保留首次时间。`);
+    const header=element(pane,'div','mc-note',tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录`);
+    infoDisclosure(header,pane,tr('设置记录说明'),tr('相同设置连续出现时保留首次时间。只匹配本条设置至下次变化间的请求模型。单次响应没有独立的思考档位。'));
     if (!data.settings.length) note(pane,tr('未读到带时间的设置记录。'));
     for (const r of data.settings.slice().reverse()) {
       const item=element(pane,'div','mc-log');
@@ -235,7 +241,6 @@ function createModelCache() {
       element(item,'span',null,tr`${source}设置 ${when(r.at)}`);
       element(item,'span',null,r.observedAt?tr`同模型首次请求 ${when(r.observedAt)}`:tr('未观测到同模型请求'));
     }
-    note(pane,tr('只匹配本条设置至下次变化之间的请求模型。逐响应记录没有独立的思考档位字段。'));
   }
   function paintSettings(data) {
     const log=settingsLog;
@@ -338,7 +343,9 @@ function createRequestHistory(parent,refresh) {
   const status=element(box,'div','rq-status');
   status.setAttribute('role','status');
   const routes=element(box,'div','rq-routes');
-  const note=element(box,'div','rq-note',tr('仅显示有用量记录的响应。请求模型取自用量记录，无法据此确认服务端实际使用的模型。'));
+  const note=element(box,'div','rq-note',tr('用量记录 · 无法确认实际模型'));
+  infoDisclosure(note,note,tr('用量记录说明'),tr('仅显示有用量记录的响应。请求模型取自用量记录，无法据此确认服务端实际使用的模型。')+
+    ' '+tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
   const filters=element(box,'div','rq-filters');
   const caption=element(filters,'span','rq-count');
   caption.setAttribute('aria-live','polite');
@@ -372,6 +379,13 @@ function createRequestHistory(parent,refresh) {
   }
   const models=picker('rq-model',tr('请求模型'),v=>{model=v;});
   const match=picker('rq-evidence',tr('按模型信息筛选'),v=>{evidence=v;});
+  const clearFilter=button(filters,'rq-clear',tr('清空筛选'),()=>{
+    if (!state?.report || !filters.checkVisibility()) return;
+    model=evidence='';
+    page=0;
+    list();
+    (models.hidden?match:models).focus({preventScroll:true});
+  });
   const cost=r=>priceText(r.usd,state.report.pricing);
 
   // Use all pages for the selected model. Filtering by evidence itself must
@@ -425,10 +439,23 @@ function createRequestHistory(parent,refresh) {
     field(tr('其中推理'),fmt(r.reasoning));
     field(tr('Token 合计'),fmt(r.total));
     field(tr('API 估算'),cost(r));
-    if(r.fingerprint) element(detail,'div','rq-note',tr('system_fingerprint 反映后端配置，不能验证模型身份。'));
-    if(r.route) element(detail,'div','rq-note',tr('本轮有 model/rerouted 通知。一轮可包含多个请求，无法确认具体哪条请求改道。'));
-    else if(checks.server(r) || checks.configured(r))
-      element(detail,'div','rq-note',tr('不同名称可能来自模型别名或版本快照，单凭名称无法确认改道。'));
+    const warnings=[],rules=[];
+    if(r.fingerprint) {
+      warnings.push(tr('指纹不能验证模型身份'));
+      rules.push(tr('system_fingerprint 反映后端配置，不能验证模型身份。'));
+    }
+    if(checks.server(r) || checks.configured(r)) {
+      warnings.push(tr('名称不同不能证明改道'));
+      rules.push(tr('不同名称可能来自模型别名或版本快照，单凭名称无法确认改道。'));
+    }
+    if(r.route) {
+      warnings.push(tr('轮次通知无法对应到单个请求'));
+      rules.push(tr('本轮有 model/rerouted 通知。一轮可包含多个请求，无法确认具体哪条请求改道。'));
+    }
+    if(warnings.length) {
+      const caption=element(detail,'div','rq-note',warnings.join(' · '));
+      infoDisclosure(caption,detail,tr('模型证据说明'),rules.join('\n'));
+    }
   }
   function record(r,{identity,cache:showCache,cost:showCost}) {
     const b=button(table,'rq-row rq-grid','',row=>toggle(row,r));
@@ -470,6 +497,7 @@ function createRequestHistory(parent,refresh) {
     const rows=state?.report?.rows||[];
     const selected=model?rows.filter(r=>r.model===model):rows;
     evidenceOptions(selected);
+    clearFilter.hidden=!model && !evidence;
     const filtered=evidence?selected.filter(checks[evidence]):selected;
     const pages=Math.ceil(filtered.length/size);
     page=Math.min(page,Math.max(0,pages-1));
@@ -479,7 +507,7 @@ function createRequestHistory(parent,refresh) {
     next.disabled=page+1>=pages;
     pageText.textContent=pages?(page+1)+' / '+pages:'';
     if(!filtered.length) {
-      element(table,'div','pt-empty',tr('没有匹配的请求，请调整筛选条件。'));
+      element(table,'div','pt-empty',tr('无匹配记录'));
       return;
     }
     const columns={identity:filtered.some(r=>r.model || r.server || r.agent || r.route || r.fingerprint),
@@ -524,7 +552,8 @@ function createRequestHistory(parent,refresh) {
       if(report.rows && report.total>report.rows.length) messages.push(tr`仅展示最近 ${fmt(report.rows.length)} 条，共 ${fmt(report.total)} 条`);
       if(report.limited || report.skipped) messages.push(tr('记录不完整'));
       if(report.skipped) messages.push(tr`已跳过 ${fmt(report.skipped)} 项`);
-      if(report.at && !busy) messages.push(tr`更新于 ${when(report.at)}`);
+      if(report.at) messages.push(tr`更新于 ${when(report.at,date)} ${when(report.at)}`);
+      if(busy && report.rows?.length) messages.push(tr('正在显示上次结果'));
     }
     if(enabled && scope==='device' && canDevice) messages.push(tr('本机统计 · 可能含多个账号'));
     if(enabled && scope==='thread' && canThread && !canDevice) messages.push(tr('仅当前会话 · 跨会话读取已关闭'));
@@ -532,10 +561,9 @@ function createRequestHistory(parent,refresh) {
     routes.replaceChildren();
     if(allowed && scope==='thread' && report?.routes?.length) {
       element(routes,'strong',null,tr('当前会话改道通知'));
+      element(routes,'div','rq-note',tr('仅当前绑定期间 · 按轮记录，无法对应到单个请求。无通知也不能排除改道。'));
       for(const r of report.routes)
         element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
-      element(routes,'div','rq-note',tr('通知按轮次记录，无法对应到单个请求。'));
-      element(routes,'div','rq-note',tr('改道通知仅在绑定当前会话期间可见。未收到通知也不能排除改道。'));
     }
     note.hidden=!allowed;
     filters.hidden=!visible || !report.rows?.length;

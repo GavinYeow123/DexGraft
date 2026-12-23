@@ -175,7 +175,12 @@ function createRailEntry(openCenter,shortcuts) {
       el.append(svg,text);
       el.setAttribute('role','menuitem');
       el.setAttribute('aria-disabled',String(!!reason));
-      if (reason) text.append(Object.assign(document.createElement('small'),{textContent:reason}));
+      if (reason) {
+        const [status,details]=Array.isArray(reason)?reason:[reason,reason];
+        text.append(Object.assign(document.createElement('small'),{textContent:status}));
+        el.setAttribute('aria-description',details);
+        el.title=details;
+      } else if (page==='compact') el.setAttribute('aria-description',tr('只复制命令，不会发送或替换草稿。'));
       el.onclick=e=>{
         if (!valid(e) || reason || menu?.host!==host || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
             locateMore()?.group!==mountedGroup) return;

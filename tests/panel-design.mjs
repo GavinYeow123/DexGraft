@@ -84,6 +84,12 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await page(q('[data-module="display"]')+'.getAttribute("aria-pressed")==="true"'));
     assert(await page(q('[name="ringSize"]')+'.checkVisibility()'));
     assert.deepEqual((await groups()).map(([name])=>name),['上下文圆环']);
+    for (const term of ['模型切换','cache reuse','Alt+Shift+S','同周期记录','effort','actual usage']) {
+      await type(term);
+      assert(await visible('.option[data-match=true]'),term);
+      assert.equal((await widget.pulse()).limits,null);
+      assert(!(await widget.pulse()).release);
+    }
     await type('热重载');
     assert.deepEqual(await modules(),['config']);
     assert(await visible('.pt-reload'));
@@ -97,6 +103,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.deepEqual(await groups(),[['高级','position']]);
     await type('xyzxyz');
     assert(await page(q('.pt-no-results')+'?.checkVisibility()'));
+    assert.equal(await page(q('.pt-no-results')+'.innerText'),'未找到设置');
     assert.deepEqual(await modules(),[]);
     await type('');
     assert.deepEqual(await modules(),all);
@@ -209,6 +216,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await check('.hub-home','.hub-grid');
           const cards=()=>page('[...'+root+'.querySelectorAll(".hub-number")].map(n=>n.textContent)');
           assert.deepEqual(await cards(),['3','530','80%']);
+          assert.doesNotMatch(await read('.hub-cards'),/已排除重复上报|含缓存输入|可比输入|输入覆盖/);
+          assert.match(await read('.hub-range'),/2 天有记录/);
           assert.equal(await page(root+'.querySelectorAll(".hub-usage[data-view=daily] .hub-grid button.hub-cell").length'),7);
           assert(await visible('.hub-mix'));
           assert.equal(await selected(),'2026-12-13');
@@ -245,7 +254,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             await snap('overview-week');
             assert.deepEqual(await page(`[...${root}.querySelectorAll('.hub-parts [data-value]')].map(n=>n.style.getPropertyValue('--part'))`),
             ['var(--data-cached)','var(--data-uncached)','var(--data-unknown)','var(--data-output)']);
-          await pick('mix-by','ArrowDown',40,'model');
+            assert.doesNotMatch(await read('.hub-parts'),/缓存状态未知/);
+            assert.doesNotMatch(await read('.hub-range'),/天有记录/);
+            assert.doesNotMatch(await read('.hub-price-card'),/已计价|Token 覆盖/);
+            await pick('mix-by','ArrowDown',40,'model');
             await page(q('.panel')+'.scrollTop=0');
             await snap('overview-daily');
             await pick('mix-by','Home',36,'agent');
@@ -254,9 +266,20 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           overview.byProject=overview.rows.map((row,i)=>({...row,activeCount:1,projectId:'p'+(i+1)}));
           const apply=()=>widget.overview(first.overview.ticket,overview,first.epoch);
           assert(await apply());
-          assert.match(await read('.hub-time'),/活跃主对话 2/);
+          assert.match(await read('.hub-time'),/更新.*本机 · 可能含多账号.*活跃主对话 2/);
+          const help='[data-opt=scope-info]';
+          assert.equal(await page(q(help)+'.getAttribute("aria-expanded")'),'false');
+          await page(q(help)+'.focus()');
+          await key('Enter',13);
+          assert.match(await read('.hub-note'),/扫描 38 个主对话[\s\S]*周一[\s\S]*UTC[\s\S]*含缓存输入[\s\S]*可比输入 60/);
+          assert.equal(await page(q(help)+'.getAttribute("aria-describedby")'),await page(q(help)+'.getAttribute("aria-controls")'));
+          await key('Escape',27);
+          assert(await isFocused(help) && await visible('.hub-overview'));
+          assert.equal(await page(q(help)+'.getAttribute("aria-expanded")'),'false');
           assert.match(await read('.hub-cards'),/2 个主对话 · 2 个模型/);
           assert.equal(await visible('.hub-y-axis'),width===1180);
+          assert.equal(await visible('.hub-peak'),width!==1180);
+          assert.equal(await read(width===1180?'.hub-y-axis span':'.hub-peak'),width===1180?'80':'峰值 2');
           await click('[data-opt=distribution-projects]');
           await check(null,'.hub-distribution');
           assert.match(await read('.hub-distribution'),/示例工程[\s\S]*未命名项目 #2/);
@@ -269,7 +292,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
           assert.match(await read('.hub-cards'),/输入覆盖 60%/);
           assert.match(await read('.hub-cards'),/Token 覆盖 64%/);
-          assert.match(await read('.hub-cards'),/缓存估算价差/);
+          assert.match(await read('.hub-price-card'),/API 估算[\s\S]*非实际账单[\s\S]*缓存价差 [¥$]/);
+          assert.match(await read('.hub-price-card'),/已计价 2\/3/);
           await click('[data-opt=model-alpha]');
           assert.match(await read('.hub-time'),/活跃主对话 1/);
           assert.doesNotMatch(await read('.hub-cards'),/输入覆盖|Token 覆盖/);
@@ -278,6 +302,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await pick('mix-day','Home',36,'');
           assert(await visible('.hub-grid') && await visible('.hub-mix'));
           assert.match(await read('.hub-heat-detail .hub-value'),/125\s*Token/);
+          assert.match(await read('.hub-parts'),/缓存状态未知 40/);
           assert.match(await read('.hub-mix'),/64%[\s\S]*36%/);
           assert.deepEqual(await page('[...'+root+'.querySelectorAll(".hub-parts [data-value]")].map(n=>+n.dataset.value)'),[54,6,40,25]);
           assert.deepEqual(await page(`[...${root}.querySelectorAll('.hub-parts [data-value]')].map(n=>n.style.getPropertyValue('--part'))`),
@@ -478,7 +503,32 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         }
         await check(selector,field);
         assert(await visible('.pt-module-title'));
+        if(module==='config') {
+          assert.match(await page(q('.pt-options')+'.innerText'),/不含用量和会话正文.*自定义词.*预算.*剪贴板/);
+          assert(!await visible('.pt-diagnostics .hint'));
+          await click('.pt-diagnostics > summary');
+          assert.match(await page(q('.pt-diagnostics')+'.innerText'),/DexGraft v[\s\S]*适配器 v[\s\S]*检测到 \d+ 次会话切换/);
+          await click('.pt-diagnostics > summary');
+        }
         if(module==='common') {
+          const saving=!!(await widget.pulse()).dirty;
+          assert.equal(await visible('.save-state'),saving,await page(q('.save-state')+'.textContent'));
+          if(saving) assert.equal(await page(q('.save-state')+'.textContent'),'正在保存…');
+          const button='section.pt-option-group:has([name=speed]) > .pt-info';
+          assert(await visible(button));
+          assert(!await visible('#pt-help-speed'));
+          const original=await widget.pulse();
+          await page(q(button)+'.click()');
+          assert.equal(await page(q(button)+'.getAttribute("aria-expanded")'),'false');
+          await page(q(button)+'.focus()');
+          await key('Enter',13);
+          assert.match(await page(q('section.pt-option-group:has([name=speed]) > .pt-info-note')+'.innerText'),/可见输出[\s\S]*均速/);
+          await key('Escape',27);
+          assert(await isFocused(button));
+          assert.equal(await page(q(button)+'.getAttribute("aria-expanded")'),'false');
+          const next=await widget.pulse();
+          assert.deepEqual(next.settings,original.settings);
+          assert.equal(next.dirty,original.dirty);
           assert.deepEqual(await groups(),[
             ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],
             ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
@@ -755,6 +805,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q(delta)+'.textContent'),'较上次 +8,420');
     assert.match(await page(q(delta)+'.title'),/占用/);
     assert(!await visible('.ctx-explain'));
+    assert.equal(await page(q('.pt-ctx-used')+'.innerText'),'42%');
+    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'4.20万 / 10.00万');
+    assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
+    assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
+    assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'会话明细 ›');
     await snap('context-delta');
     for(const [n,paired,quality,expected] of [[0,true,'paired','较上次 0'],[-84,true,'paired','较上次 -84'],
       [8420,false,'paired',''],[8420,true,'last-only',''],[null,true,'paired','']]){
@@ -762,6 +817,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await widget.update(id,{...enriched,paired,context},settings,before.epoch));
       assert.equal(await visible(delta),!!expected);
       assert.equal(await page(q(delta)+'.textContent'),expected);
+      const status=await page(q('.pt-ctx-main')+'.innerText');
+      if(!paired)assert.match(status,/快照 · 待配对.*用量更新于 \d\d:\d\d/);
+      else assert.doesNotMatch(status,/快照|待配对/);
+      assert.equal(status.includes('最近响应相符，累计值有差异。'),paired && quality==='last-only');
     }
     assert(await widget.update(id,enriched,settings,before.epoch));
     ok('paired context changes display their sign, retain exact zero and hide when the pairing breaks');
@@ -898,6 +957,12 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click(partsTab);
     assert.match(await badgeText(),/缓存复用量骤降.*90% → 10%/);
     assert(await visible('.pt-cache-badge[data-neutral="false"]'));
+    assert.match(await badgeText(),/命中率 90% → 10%/);
+    assert.doesNotMatch(await badgeText(),/可检查|换任务时/);
+    await click('.pt-cache-badge .pt-info');
+    assert.match(await page(q('.pt-cache-change')+'.innerText'),/9,000 → 1,000 Token[\s\S]*可检查模型切换[\s\S]*对话消息/);
+    await key('Escape',27);
+    assert(await isFocused('.pt-cache-badge .pt-info') && !await visible('.pt-cache-change'));
     await click('.ctx-switch [data-scope=thread]');
     assert(!await visible('.pt-cache-badge'));
     await click('.ctx-switch [data-scope=last]');
@@ -942,6 +1007,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible(secondary+' svg'));
       assert(await visible(secondary+' .pt-command-copy') && !await visible(secondary+' .pt-command-check'));
       assert.match(await page(q(secondary)+'.title'),/不会发送或替换草稿/);
+      assert.match(await page(q(secondary)+'.ariaDescription'),/只复制命令，不会发送或替换草稿/);
       await page(q(secondary)+'.click()');
       assert.equal(await widget.evaluate('ptCopy.length'),0);
       await widget.evaluate(`(()=>{globalThis.restoreWrite=navigator.clipboard.writeText;
@@ -1018,6 +1084,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     ok('cache dilution, reduced reads and zero are distinct, child details stay on the correct row and distinguish exact zero from a lower bound');
     await click('.ctx-estimate');
     assert(await visible('.ctx-explain'));
+    assert.match(await page(q('.ctx-explain')+'.innerText'),/缓存复用不会释放上下文/);
     await click('summary[data-seg=messages]');
     assert(await visible('.ctx-group > div'));
     await page(q('summary[data-seg=messages]')+'.focus()');
@@ -1026,6 +1093,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const revised={...enriched,composition:{...enriched.composition,user:7100,assistant:8900}};
     assert(await widget.update(id,revised,settings,before.epoch));
     assert(await visible('.ctx-group > div') && await isFocused('summary[data-seg=messages]'));
+    await key('Escape',27);
+    assert(await isFocused('.ctx-estimate') && !await visible('.ctx-explain'));
+    assert((await widget.pulse()).contextTicket);
     await key('Escape',27);
     assert(!(await widget.pulse()).contextTicket);
     await click('.entry');
@@ -1041,6 +1111,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       name:'code-reviewer.'+i,slot:i+1,state:['failed','started','aborted','completed'][i%4]})),omitted:1}});
     assert.equal(await page(q('.ctx-list')+'.clientHeight==='+q('.ctx-list')+'.scrollHeight'),true);
     assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中止[\s\S]*已完成/);
+    assert.match(await page(q('.ctx-agents-head')+'.innerText'),/直接子智能体/);
+    assert.equal(await page(q('.ctx-omitted')+'.innerText'),'未显示 1 个');
+    assert.equal(await page(q('.pt-agent-details')+'.innerText'),'各级明细 ›');
+    assert(!await visible('.ctx-agent-note'));
+    await click('.ctx-agents-head .pt-info');
+    assert.match(await page(q('.ctx-agents .pt-info-note')+'.innerText'),/最多检查 12 个.*运行中优先.*无法核实/);
+    await key('Escape',27);
+    assert(await isFocused('.ctx-agents-head .pt-info'));
     await click('.pt-agent-details');
     const details=await widget.pulse();
     assert(details.statsQuery && !details.contextTicket);
@@ -1076,6 +1154,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const p=await widget.pulse();
     await click('.entry');
     assert(await page(q('.pt-empty')+'.checkVisibility()'));
+    assert.equal(await page(q('.pt-empty')+'.innerText'),'等待上下文上报');
     assert(await widget.update(id,sample,restricted,p.epoch));
     assert.deepEqual(await amounts(),['42%']);
     assert(!await visible('.pt-step-cache'));
@@ -1128,7 +1207,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       widget.config={...saved,settings:{...off,sidebar}};
       await widget.mount();
       await click('.entry');
-      assert.match(await page(q('.pt-empty')+'.innerText'),/可在设置中启用/);
+      assert.match(await page(q('.pt-empty')+'.innerText'),/上下文与用量已关闭\s*在功能设置中开启上下文或用量/);
       assert.deepEqual(await amounts(),[]);
       await click.settings();
       assert(await page(q('[name=context]')+'.checkVisibility()'));

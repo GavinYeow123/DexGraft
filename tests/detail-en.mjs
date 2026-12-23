@@ -96,7 +96,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const e=modelExample(A),model=new Ledger(A,{localStats:true,modelCache:true});
     for(const row of (e.first+e.second+e.third+e.fourth).trim().split('\n'))model.ingest(row);
     await paint(model);
-    for(const section of ['compare','settings']){
+    for(const section of ['compare','settings','metrics']){
       const selector='.mc-section[data-panel='+section+']';
       if(!await page(q(selector)+'.open'))await click(selector+' summary');
     }
@@ -128,21 +128,46 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const p=await w.pulse();
     const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
     assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
-    await check('quota',/Daily budget ≈ 17\.7 percentage points/);
+    await check('quota',/≈ 17\.7 pp per day/);
+    assert.match(await page(q('.pt-qd-cli')+'.innerText'),/online.*default CLI account.*session/i);
+    assert.match(await page(q('.pt-qd-scope')+'.innerText'),/multiple accounts/i);
+    assert.match(await page(q('.pt-qd-links .pt-qd-small')+'.innerText'),/browser account may differ/i);
+    assert.equal(await page(q('.pt-qd-link')+'.innerText'),'Device token usage this cycle ›');
+    await click('.pt-qd-scope .pt-info');
+    await check('quota history scope',/limit type, plan, cycle and reset time/);
+    await click('.pt-qd-scope .pt-info');
     for(const mode of ['day','cycle','daily','compare']){
       const tab='.pt-qc-tab[data-mode='+mode+']';
       await click(tab);
       assert.equal(await page(q(tab)+'.getAttribute("aria-pressed")'),'true');
       await check('quota '+mode,/Remaining/);
+      if(mode==='daily'){
+        assert.match(await page(q('.pt-qc-note')+'.innerText'),/Missing usage stays unknown/);
+        await click('.pt-qc-daily-help');
+        await check('daily quota method',/first and last samples of each local day/);
+      }
     }
     await click('.pt-qd-bell');
     await check('quota reminders',/Weekly quota/);
     await resize(390,1.25);
-    await check('narrow quota and reminders',/Daily budget/);
+    await check('narrow quota and reminders',/≈ 17\.7 pp per day/);
     await click('.pt-qd-refresh');
     const {manual}=(await w.pulse()).quotaRequest;
     assert(await send({kind:'online',manual,error:'QUOTA_TIMEOUT'}));
     await check('quota error',/timed out/);
+    await paint(detail,{windows:[{...group,at:iso(-1)}]});
+    await check('stale quota',/Old snapshot/);
+    const fast={...win,usedPct:78,remainingPct:22,history:[71,74,78],observed:[iso(-6),iso(-3),iso(0)]};
+    await paint(detail,{windows:[{...group,windows:[fast]}]});
+    await check('fast weekly use',/Aim for ≤ 6\.3 pp per day/);
+    assert.equal(await page(q('.pt-qd-recent')+'.innerText'),'Down 7 pp over 6 h');
+    assert.equal(await page(q('.pt-qd-advice')+'.innerText'),'About 22% of current pace');
+    assert.equal((await w.pulse()).quotaRequest.manual,0);
+    await click('.pt-qd-refresh');
+    const refresh=(await w.pulse()).quotaRequest.manual;
+    assert(refresh>manual&&await send({kind:'online',manual:refresh,groups:[{...group,plan:'pro'}]}));
+    await check('quota source conflict',/CLI and session cycles or plans differ/);
+    assert(!await page(q('.pt-qd-chart')+'?.checkVisibility()'));
 
     await resize(1100);
     await click('.hub-dismiss');
@@ -167,6 +192,11 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.equal(await page(q('.pt-cr-total .pt-cr-lbl')+'.textContent'),'Latest total');
     await click('.ctx-switch [data-scope=turn]');
     assert.equal(await page(q('.pt-copy-compact-quiet')+'.checkVisibility()'),false);
+    await paint(model,{...direct,paired:false,context:data.context});
+    await check('unpaired snapshot',/Snapshot · Awaiting match/);
+    await paint(model,{...direct,paired:true,context:{...data.context,quality:'last-only'}});
+    await check('matching response with conflicting totals',/Latest response matches, but totals differ/);
+    assert.doesNotMatch(await page(q('.pt-ctx-main')+'.innerText'),/Snapshot|Awaiting match/);
     await paint(model,{...direct,paired:true,context:data.context});
     await check('turn scope and compact action',/Turn total[\s\S]*Copy \/compact/);
     await paint(model,direct);
@@ -176,7 +206,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.match(await page(q('.pt-cr-total .pt-cr-pct')+'.title'),/^[\d,]+ tokens$/);
     assert.equal(await page(q('.ctx-child-usage > span:last-child')+'.title'),'12,000 / 48,000 tokens');
     await click('.ctx-summary');
-    await check('subagent context and lower-bound tool count',/Tool calls ≥ 3/);
+    await check('subagent context and lower-bound tool count',/Direct subagents[\s\S]*Tool calls ≥ 3[\s\S]*All levels ›/);
+    await click('.ctx-agents-head .pt-info');
+    await check('subagent scope and verification',/Up to 12[\s\S]*unverified/i);
+    await click('.ctx-agents-head .pt-info');
     await click('.pt-compact-pill');
     await check('compaction',/compaction/i);
     await resize(390,1.25);

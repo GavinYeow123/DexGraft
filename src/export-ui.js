@@ -193,6 +193,7 @@ function exportMenu(parent,open,brief) {
       open(format);
     });
   }
+  if(brief) element(options,'div','pt-small pt-export-scope');
   if(brief)previewButton(options,'pt-markdown',tr('复制 Markdown 简报'),button=>{
     if(!button.checkVisibility() || document.hidden || !menu.open)return;
     menu.open=false;
@@ -261,6 +262,8 @@ function createExporter() {
       field.focus();field.select();
       return;
     }
+    const scope=element(box,'div','pt-download',tr('仅含统计，不含对话正文'));
+    infoDisclosure(scope,box,tr('导出空值说明'),tr('空值表示缺测、未覆盖、开关关闭或无法归属。省略行不影响合计。'));
     const schema=element(box,'div','pt-toolbar');
     const count=element(schema,'span','pt-small');
     const toggle=previewButton(schema,'pt-export-language','',()=>{
@@ -296,6 +299,7 @@ function createExporter() {
       status.textContent=tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。');
     });
     const status=element(box,'p','pt-download');
+    status.setAttribute('role','status');
     let data,original;
     function show(lang) {
       original=lang===uiLocale;
@@ -306,7 +310,7 @@ function createExporter() {
       count.title=data.fields.join(tr('、'));
       toggle.textContent=original?tr('切换为英文字段'):tr('恢复界面语言');
       copy.textContent=tr('复制内容');
-      status.textContent=tr('只导出白名单汇总。空值表示缺测、关闭或无法归属。');
+      status.textContent='';
       field.value=data.text;
     }
     show(uiLocale);
@@ -330,6 +334,10 @@ function createOverviewExport(home) {
   }
   panel.addEventListener('pointerdown',outside,true);
   panel.addEventListener('focusin',outside,true);
+  function fileScope(d) {
+    return d.source==='device' && d.projectGroups?.length?
+      tr('JSON 和 CSV 仅含本期。项目使用匿名编号。'):tr('JSON 和 CSV 仅含本期。');
+  }
   async function open(format,menu) {
     reconcile();
     if (!current || exporter.opened() || document.hidden || panel.hidden || !home.checkVisibility()) return;
@@ -360,10 +368,12 @@ function createOverviewExport(home) {
       }
       return;
     }
-    const scope=d.source==='device'?tr('所有对话'):tr('当前本地会话');
-    const notes=[scope+' · '+d.first+' — '+d.last+' · '+d.zone+tr(' · 快照已固定'),
-      [d.model||tr('全部模型'),d.effort||tr('全部档位'),d.agents?tr('包含子智能体'):tr('不含子智能体')]
-        .map(v=>v==='?'?tr('未知'):v).join(' · ')];
+    const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
+    const notes=[[scope,d.first+' — '+d.last,d.zone,d.model||tr('全部模型'),d.effort||tr('全部档位'),
+      d.agents?tr('包含子智能体'):tr('不含子智能体')].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
+    if (d.exclusions?.children) notes.push(tr('已排除 ')+fmt(d.exclusions.children)+tr(' 份子智能体日志。'));
+    const skipped=d.exclusions?.skipped??d.report.skipped;
+    if (skipped) notes.push(tr`已跳过 ${fmt(skipped)} 项`);
     if (d.report.limited) notes.push(tr('仅部分数据'));
     if (d.report.stale) notes.push(tr('刷新失败，显示上次结果'));
     exporter.open(panel,{format,name:'overview-'+d.first+'-'+d.last,canRead,
@@ -378,8 +388,10 @@ function createOverviewExport(home) {
       return;
     }
     current={data:d,epoch,agents:!!(policy.history && prefs.includeAgents)};
+    const menu=prior||exportMenu(filters,open,menu=>open('markdown',menu));
+    const note=menu.querySelector('.pt-export-scope'),text=fileScope(d);
+    if (note.textContent!==text) note.textContent=text;
     if (!prior) {
-      const menu=exportMenu(filters,open,menu=>open('markdown',menu));
       filters.insertBefore(menu,filters.querySelector('.hub-custom,.hub-time,.hub-upgrade'));
     }
   }

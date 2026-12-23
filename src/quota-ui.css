@@ -9,6 +9,7 @@
 .pt-qd-source strong {font-size:15px}
 .pt-qd-tools,.pt-qd-option,.pt-qd-low {gap:7px}
 .pt-qd-tools {margin-left:auto}
+.pt-qd-cli {font-size:12px;color:var(--sub)}
 .pt-qd-small,.pt-qd-meta,.pt-qd-forecast,.pt-qd-number,.pt-qd-updated,.pt-qd-stale {font-size:12px;color:var(--sub)}
 .pt-qd-updated,.pt-qd-scope {border-radius:12px;padding:3px 9px;background:var(--soft)}
 .pt-qd-updated[data-live] {color:var(--ok);background:var(--ok-bg)}
@@ -51,7 +52,6 @@
 }
 .panel[data-hub=quota] .pt-qd-card[aria-pressed=false]:hover {background:var(--muted);border-color:var(--blue)}
 .panel[data-hub=quota] .pt-qd-card[aria-pressed=true] {
-  position:relative;
   border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent),0 3px 12px color-mix(in srgb,var(--accent) 15%,transparent);
   background:linear-gradient(135deg,color-mix(in srgb,var(--wash) 45%,var(--bg)),var(--bg) 85%)
 }
@@ -59,11 +59,6 @@
   .panel[data-hub=quota] .pt-qd-card[aria-pressed=true] {border-color:Highlight}
 }
 .panel[data-hub=quota] .pt-qd-card:focus-visible {outline-offset:4px}
-/* Keep the selection label out of the wrapping row, including at 320px. */
-.pt-qd-selected {
-  position:absolute;inset-inline-end:16px;top:-8px;padding:1px 8px;pointer-events:none;
-  background:var(--wash);border-radius:99px;font-size:12px;line-height:16px;font-weight:600;color:var(--blue)
-}
 .pt-qd-advice {font-size:12px;color:var(--alert);overflow-wrap:anywhere}
 .pt-qd-label {gap:4px 8px;min-height:23px}
 .pt-qd-label strong {font-size:15px;letter-spacing:.1px}
@@ -88,14 +83,8 @@
 .pt-qd-empty {display:grid;gap:7px;min-height:218px;text-align:center;justify-content:center;align-content:center;border:1px solid var(--line);padding:22px;border-radius:14px;color:var(--sub);font-size:13px}
 .pt-qd-empty strong {font-size:17px;color:var(--text)}
 .pt-qd-chart {min-width:0;padding-top:2px}
-.pt-qd-scope {position:relative;justify-self:end;font-size:12px}
-.pt-qd-scope[tabindex] {cursor:help}
-.pt-qd-info {
-  display:none;position:absolute;right:0;top:calc(100% + 5px);z-index:3;width:min(300px,90cqi);
-  padding:9px 12px;border:1px solid var(--edge);border-radius:12px;box-shadow:0 4px 16px #0002;
-  color:var(--text);background:var(--bg);line-height:1.55
-}
-.pt-qd-scope:is(:hover,:focus) .pt-qd-info {display:block}
+.pt-qd-scope {justify-self:end;font-size:12px}
+.pt-qd-chart .pt-info {vertical-align:middle}
 .pt-qd-foot {border-top:1px solid var(--line);padding:11px 0 0}
 .panel[data-hub=quota] .pt-qd-link {color:var(--blue);background:var(--wash);border-radius:18px;padding:6px 14px;font-size:13px}
 @container(max-width:700px) {
@@ -108,5 +97,6 @@
  .panel[data-hub=quota] .pt-qd-card {padding:13px;gap:10px}
  .panel[data-hub=quota] .pt-qd-number strong {font-size:31px}
  .pt-qd-source {flex-basis:100%}
+ .pt-qd-cli {flex-basis:100%}
  .panel[data-hub=quota] .pt-qd-tools button {padding-inline:8px}
 }

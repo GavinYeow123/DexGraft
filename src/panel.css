@@ -301,7 +301,6 @@
 .mc-diff,.mc-flags { display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px }
 .mc-diff { margin:0;line-height:1.55 }
 .mc-diff strong { color:var(--tone);background:var(--fill);border-radius:8px;padding:4px 9px }
-.mc-diff span { flex:1 1 310px }
 .mc-flags { margin:6px 0 9px;padding:0;color:var(--sub);font-size:12px;background:none }
 .mc-warning { padding:2px 7px;color:var(--alert);background:var(--alert-bg);border-radius:8px }
 .mc-table { margin-top:9px }
@@ -327,6 +326,7 @@
  padding:5px;background:var(--bg);border:1px solid var(--edge);border-radius:12px;box-shadow:0 8px 24px #0002
 }
 .panel .pt-export-menu .pt-toolbar button {white-space:nowrap;text-align:left;background:transparent;font-size:12.5px;padding:7px 11px}
+.pt-export-scope { padding:0 11px 4px;white-space:normal;max-width:200px;overflow-wrap:anywhere }
 .panel .pt-export-menu .pt-toolbar button:hover {background:var(--wash);color:var(--blue)}
 .panel[data-hub=home]:has(> .pt-preview) .hub-overview {display:none}
 .panel[data-hub=home] > .pt-preview {max-width:var(--max);margin-inline:auto;padding:12px var(--gutter);box-sizing:border-box}
@@ -347,6 +347,11 @@
 .pt-filters span { color:var(--sub);opacity:1;font-size:12px }
 .pt-range { margin:0 0 8px }
 .pt-summary { margin-bottom:12px }
+.pt-stat-pairs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 24px;margin:0 0 8px;font-size:13px }
+.pt-stat-pairs > div { display:flex;justify-content:space-between;gap:8px;align-items:baseline;overflow-wrap:anywhere }
+.pt-stat-pairs dt { color:var(--sub) }
+.pt-stat-pairs dd { margin:0;text-align:right;font-variant-numeric:tabular-nums }
+@container(max-width:560px) { .pt-stat-pairs {grid-template-columns:minmax(0,1fr)} }
 .pt-summary .hub-card .hub-copy,.panel .pt-summary .hub-price-card .hub-number { max-width:none }
 .pt-stats .pt-trend { height:82px }
 .pt-history { margin:10px 0 4px;padding-top:8px;border-top:1px solid var(--line) }
@@ -495,6 +500,12 @@
 .panel .pt-options > .hint { margin:2px 0 9px }
 .pt-option-group:not(:has(.option:not([hidden]))) { display:none }
 .pt-option-group { margin:8px 0 5px }
+.pt-option-group:has(> .pt-info) h3 { display:inline-block }
+.pt-option-group > .pt-info { vertical-align:middle;margin:-2px 0 4px 4px }
+.pt-option-group > .pt-info-note { margin:0 0 8px;padding:7px 10px;background:var(--soft);border-radius:8px }
+.save-state:empty { display:none }
+.pt-diagnostics { flex-basis:100%;min-width:0;overflow-wrap:anywhere }
+.pt-diagnostics > summary { color:var(--blue);cursor:pointer;font-size:13px }
 .panel .pt-option-group-title { margin:0 0 6px;font-size:12px;font-weight:600;color:var(--sub) }
 .pt-option-list:has(.option:not([hidden])) { border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg) }
 .option { font-size:13.5px;padding:9px 12px;gap:8px;min-height:40px;margin:0;border:0;font-weight:400 }
