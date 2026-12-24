@@ -2501,6 +2501,7 @@ async function checkLoop(widget,snap) {
   const src=join(lab,'src'), run=join(lab,'.runtime'), logs=join(lab,'sessions','2026','12','12');
   for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
   for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','timing.mjs','rollout.mjs','compaction.mjs',
+    'keke-assets.mjs','update-package.mjs','version-store.mjs',
     'sidebar.mjs','settings.mjs','widget.js','widget.css','thinking.js','thinking-words.js','agent-status.js','keke-player.mjs','keke-art.mjs','keke-skin.mjs','keke-success.mjs','keke-failure.mjs','keke-ext.mjs','keke-host.mjs','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','agent-overview.js','center.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
     await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
   }
