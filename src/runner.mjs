@@ -4,7 +4,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {deliveryPlates} from './keke-assets.mjs';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
 import {scanOverview,currentOverview,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
@@ -972,6 +971,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     }
     if (partner && !stopRequested() && Array.isArray(p.keke?.plates) && p.keke.plates.length>0) {
       // One unavailable optional plate must not block every later pose.
+      const {deliveryPlates}=await import('./keke-assets.mjs');
       const name=p.keke.plates.find(key=>deliveryPlates.includes(key)&&(plateRetry.get(key)||0)<=Date.now());
       if (name) {
         if (await widget.companionPlate(p,name).catch(()=>false)) plateRetry.delete(name);

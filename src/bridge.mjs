@@ -1,7 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
-import {deliveryPlates,originalPlates,extraPlate,readPlateModule} from './keke-assets.mjs';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
@@ -314,13 +313,14 @@ export function releaseNotes(raw,language) {
 
 // These assets are separate from the startup widget and share neither its
 // budget nor a global name. Reconstruct the reviewed S05 script only on demand.
-const deferredPlates=new Set(deliveryPlates);
 export async function companionPlate(name) {
-  if (!deferredPlates.has(name)) throw Error('KEKE_ASSETS');
+  const {deliveryPlates,readPlateModule}=await import('./keke-assets.mjs');
+  if (!deliveryPlates.includes(name)) throw Error('KEKE_ASSETS');
   const [raw]=await readGroup(['keke-'+name+'.mjs'],2400000);
   return readPlateModule(name,Buffer.from(raw)).toString('base64');
 }
 export async function companionSource({deferPlates=false}={}) {
+  const {deliveryPlates,originalPlates,extraPlate}=await import('./keke-assets.mjs');
   const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],240*1024);
   const names=deferPlates?['art','skin']:['art','skin','success','failure','ext'];
   const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),deferPlates?3400000:6400000);
@@ -467,7 +467,7 @@ export class IsolatedWidget {
   }
   async companionPlate(p,name) {
     if (this.config.blocked || !this.mountedPrivacy?.reviewed || p.generation!==this.generation ||
-        !p.settings?.enabled || !p.settings.keke || !deferredPlates.has(name)) return false;
+        !p.settings?.enabled || !p.settings.keke || !(await import('./keke-assets.mjs')).deliveryPlates.includes(name)) return false;
     const data=await companionPlate(name);
     return await this.evaluate(api+'?.companionPlate?.('+p.generation+','+JSON.stringify(name)+','+JSON.stringify(data)+')')===true;
   }
