@@ -2545,6 +2545,14 @@ async function checkLoop(widget,snap) {
     assert.equal(await page(panel+'.querySelector(".label").textContent'),expected.label);
     assert.equal(await page(panel+'.querySelector(".speed-label").textContent'),expected===usageA?'50.0 tok/s':'100.0 tok/s');
     await clickControl('.entry');
+    // The cache values are available before the popover finishes moving.
+    // Wait for the actual entrance, then hit-test the buttons as usual.
+    const opened=await conn.send('Runtime.evaluate',{expression:`(async()=>{
+      const panelNode=${panel}.querySelector('.panel');
+      await Promise.all(panelNode.getAnimations().filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished));
+      return panelNode.matches(':popover-open') && panelNode.checkVisibility({opacityProperty:true,visibilityProperty:true});
+    })()`,awaitPromise:true,returnByValue:true,timeout:1800});
+    assert.equal(opened.result?.value,true,'Usage popover is open and visible');
     await checkCacheCard(expected.factor);
     await clickControl('.ctx-switch [data-scope=thread]');
     await checkCacheCard(3*expected.factor);
