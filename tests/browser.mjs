@@ -3045,7 +3045,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.equal(JSON.parse(ux).turnDoneAlert,false);
   assert.deepEqual(await readFile(join(run,'settings.json')),legacyBytes);
   assert(await page('(()=>{const p='+panel+'.querySelector(".prefs");return p.scrollWidth-p.clientWidth<=1&&'+
-    'p.querySelectorAll("[name]").length===38&&p.querySelectorAll("[data-ux]").length===8})()'));
+    'p.querySelectorAll("[name]").length===39&&p.querySelectorAll("[data-ux]").length===8})()'));
   await close();
   await clickControl('.entry');
   await hoverRow(58);

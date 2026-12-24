@@ -27,6 +27,18 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "online": true,
       "onlineOnly": true,
       "baseHash": "372a5cdac578bc23bf651a3ddabe491aa7a7182cb895a089c4a9fa0fd38d33f9"
+    },
+    {
+      "id": "online170",
+      "parameter": "Online170Zip",
+      "version": "v1.7.0",
+      "adapter": "0.22.0",
+      "native": "0.15.0.24",
+      "archiveSha256": "e7f5593db18a3d784cdd064b050ac39458f73cc3d627874e3e2f3e2621d994ad",
+      "verifierSha256": "4b1a9ba2b5c8dd5fe1823177ebf6a8b253006c9d837b9973ad02ebefc368e3bf",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "072a7f467780edabd0a1164775ea3d2b231f732f0124094099f696bf18f1e08d"
     }
   ]);
   assert.deepEqual(native.slice(19),[

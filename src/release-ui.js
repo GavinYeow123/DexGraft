@@ -202,9 +202,10 @@ function createReleaseUI(body,showDiagnostics) {
     if (restore && /^(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|$)/.test(to) &&
         options.uxKeys?.some(k=>prefs[k]!==options.defaults[k]))
       prompt.textContent+=' '+tr('旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。');
-    if (restore && /^(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|$)/.test(to) &&
-        (prefs.keke===false || prefs.kekeReduced===true))
-      prompt.textContent+=' '+tr('旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画，等候保存后再恢复旧版。');
+    if (restore && (/^(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|$)/.test(to) &&
+        (prefs.keke===false || prefs.kekeReduced===true || (prefs.kekeSize && prefs.kekeSize!=='standard')) ||
+        /^1\.7\.0(?:-|$)/.test(to) && prefs.kekeSize && prefs.kekeSize!=='standard'))
+      prompt.textContent+=' '+tr('旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画并将可可尺寸恢复标准，等候保存后再恢复旧版。');
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
     confirm.focus({preventScroll:true});

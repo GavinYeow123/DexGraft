@@ -32,7 +32,7 @@ body:
   attributes:
     label: Version tried / 使用版本
     description: If you have tried DexGraft, enter the product version. 如已试用，请填写产品版本号。
-    placeholder: v1.7.0
+    placeholder: v1.7.1
   validations:
     required: false
 - type: checkboxes
