@@ -31,9 +31,14 @@ export async function checkKeke({widget,page,ok}) {
       assert(await page('!window.Keke5 && getComputedStyle(document.querySelector("[data-dg-keke]")).pointerEvents==="none"'));
       const current=await widget.pulse();
       assert(!current.keke.load);
-      assert(await widget.companion(current,{turn:2,mode:'type'},false));
+      assert(await widget.companion(current,{turn:2,mode:'edit'},false));
+      const runPulse=await widget.pulse();
+      assert(await widget.companion(runPulse,{turn:2,mode:'run'},false));
       const burstPulse=await widget.pulse();
-      assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:true},false));
+      assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:'edit'},false));
+      await page(`document.documentElement.dataset.theme='dark'`);
+      await delay(80);
+      await page(`document.documentElement.dataset.theme='light'`);
       await page(`(()=>{
         const ed=document.querySelector('[contenteditable]');
         const r=ed.getBoundingClientRect();

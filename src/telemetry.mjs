@@ -495,13 +495,13 @@ class TurnSpeeds {
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
 // A projection for the primary tail only. Child tracking, cumulative counts
 // and speed/error summaries cannot establish current activity or an outcome.
-const workItems=new Map([['CommandExecution','type'],['FileChange','type'],['AgentMessage','type'],
+const workItems=new Map([['CommandExecution','run'],['FileChange','edit'],['AgentMessage','type'],
   ['McpToolCall','wait'],['DynamicToolCall','wait'],['WebSearch','read']]);
-const beginEvents=new Map([['exec_command_begin','type'],['patch_apply_begin','type'],
+const beginEvents=new Map([['exec_command_begin','run'],['patch_apply_begin','edit'],
   ['mcp_tool_call_begin','wait'],['web_search_begin','read']]);
 const endEvents=new Set(['exec_command_end','patch_apply_end','mcp_tool_call_end','web_search_end']);
-const responseCalls=new Set(['function_call','custom_tool_call','local_shell_call']);
 const responseOutputs=new Set(['function_call_output','custom_tool_call_output','local_shell_call_output']);
+const isTypingMode=m=>m==='edit' || m==='run' || m==='type';
 function normalizeItemType(name) {
   if (typeof name!=='string' || !name) return '';
   const camel=name.replace(/_([a-z])/gi,(_,c)=>c.toUpperCase());
@@ -513,7 +513,7 @@ function itemDigest(prefix,key) {
 class CompanionTurn {
   serial=0;
   items=new Map();
-  typedInBatch=false;
+  batchTypeMode=null;
   batchSpecificType=false;
   start(p,ms) {
     if (!ms || !safeKey(p.turn_id) || p.turn_id===this.id || ms<this.at) return;
@@ -522,18 +522,18 @@ class CompanionTurn {
     this.at=ms;
     this.mode='think';
     this.items.clear();
-    this.typedInBatch=false;
+    this.batchTypeMode=null;
     this.batchSpecificType=false;
     this.closed=false;
   }
   activeMode() {
-    let best=null;
+    let typing=null, best=null;
     for (const mode of this.items.values()) {
-      if (mode==='type') return 'type';
-      if (mode==='wait') best='wait';
+      if (isTypingMode(mode)) typing=mode;
+      else if (mode==='wait') best='wait';
       else if (mode==='read' && !best) best='read';
     }
-    return best;
+    return typing??best;
   }
   openWork(prefix,key,mode,ms,generic=false) {
     if (typeof key!=='string' || !key || key.length>512) return;
@@ -544,15 +544,15 @@ class CompanionTurn {
       if (generic) return;
       if (prior!==mode) {
         this.items.set(id,mode);
-        if (prior==='type' && mode!=='type' && !this.batchSpecificType && this.activeMode()!=='type')
-          this.typedInBatch=false;
+        if (isTypingMode(prior) && !isTypingMode(mode) && !this.batchSpecificType && !isTypingMode(this.activeMode()))
+          this.batchTypeMode=null;
       }
     } else {
       if (this.items.size>=512) return;
       this.items.set(id,mode);
     }
-    if (mode==='type') {
-      this.typedInBatch=true;
+    if (isTypingMode(mode)) {
+      this.batchTypeMode=mode;
       if (!generic) this.batchSpecificType=true;
     }
     this.mode=this.activeMode()??mode;
@@ -587,7 +587,7 @@ class CompanionTurn {
     if (hadOpen) this.mode=this.activeMode()??'read';
   }
   ackBatch() {
-    this.typedInBatch=false;
+    this.batchTypeMode=null;
     this.batchSpecificType=false;
   }
   observe(p,ms,thread) {
@@ -611,7 +611,7 @@ class CompanionTurn {
     if (p.type==='error') {
       if (p.turn_id!==this.id) return;
       this.items.clear();
-      this.typedInBatch=false;
+      this.batchTypeMode=null;
       this.batchSpecificType=false;
       this.mode='think';
       this.at=ms;
@@ -655,14 +655,16 @@ class CompanionTurn {
       return;
     }
     const key=p.call_id??p.id;
-    if (responseCalls.has(p.type)) return this.openWork('call',key,'type',ms,p.type==='function_call');
+    if (p.type==='custom_tool_call') return this.openWork('call',key,'edit',ms,false);
+    if (p.type==='local_shell_call') return this.openWork('call',key,'run',ms,false);
+    if (p.type==='function_call') return this.openWork('call',key,'run',ms,true);
     if (responseOutputs.has(p.type)) return this.closeWork('call',key,ms);
   }
   finish(mode,ms) {
     this.closed=true;
     this.mode=mode;
     this.items.clear();
-    this.typedInBatch=false;
+    this.batchTypeMode=null;
     this.batchSpecificType=false;
     this.at=ms;
   }
@@ -1091,9 +1093,9 @@ export class Ledger {
   companionDelivery(reset=false) {
     const view=this.companionView();
     if (!view) return null;
-    const burst=!reset && !!this.partner?.typedInBatch && !this.partner.closed &&
-      (view.mode==='read' || view.mode==='think');
-    return burst?{...view,burst:true}:view;
+    const bm=!reset && !this.partner?.closed && (view.mode==='read' || view.mode==='think')
+      ? this.partner.batchTypeMode : null;
+    return bm?{...view,burst:bm==='type'?true:bm}:view;
   }
   ackCompanion() {
     this.partner?.ackBatch();

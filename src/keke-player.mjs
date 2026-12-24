@@ -710,7 +710,7 @@ function paintFace(p,extra,gx,gy){
 
 ;
 // S02. Each score has an unbounded local clock. Replaying a request is explicit.
-const modes={think:1,work:2,type:2,read:2,wait:2,question:3,approval:3};
+const modes={think:1,work:2,type:2,edit:2,run:2,read:2,wait:2,question:3,approval:3};
 const beat2=(t,a,b,c,d)=>bend(t,a,b)-bend(t,c,d);
 const cycle2=(t,n)=>t-n*floor(t/n);
 function continuous(id,seed){
@@ -732,6 +732,18 @@ function continuous(id,seed){
    phraseKeys[1].map((k,i)=>[k,.22+i*.135+(i>8?.82:0)+(i>16?.48:0)+(i===22?.34:0)+.016*sin(4*i)]),
    phraseKeys[2].map((k,i)=>[k,.26+i*.155+(i>4?.42:0)+(i>10?.48:0)+(i>16?.38:0)+.018*sin(6*i)]),
    phraseKeys[3].map((k,i)=>[k,.20+i*.132+(i>14?.54:0)+(i>22?.34:0)+.015*sin(3*i)])
+ ];
+ // Crisp short micro-edit bursts for code editing (both ends at rest).
+ const editHits=[
+   [[1,.24],[5,.34],[2,.44],[4,.55],[1,.66],[2,1.28],[6,1.39],[3,1.50],[5,1.62],[0,2.56],[4,2.67],[2,2.78],[5,2.89],[1,3.01],[3,3.78],[6,3.89],[2,4.00],[4,4.11],[5,4.23]],
+   [[2,.26],[4,.37],[1,.48],[5,.60],[0,1.40],[5,1.51],[2,1.62],[6,1.74],[1,2.62],[4,2.73],[3,2.84],[5,2.95],[2,3.07],[0,3.92],[6,4.03],[2,4.15],[4,4.27]],
+   [[0,.22],[5,.33],[1,.44],[6,.55],[2,.66],[4,.77],[2,1.52],[5,1.63],[1,1.74],[4,1.86],[3,2.86],[6,2.97],[2,3.08],[5,3.20],[1,3.31],[0,4.08],[4,4.19],[2,4.31]]
+ ];
+ // Fast command typing + emphatic Enter strike followed by output scan.
+ const runPhrases=[
+   {enter:2.04,hits:[[0,.20],[4,.30],[1,.40],[5,.49],[2,.59],[6,.69],[1,.79],[4,.89],[3,.99],[5,1.09],[2,1.19],[6,1.29],[0,1.39],[4,1.49],[2,1.59],[5,1.69],[1,1.79]]},
+   {enter:1.88,hits:[[1,.18],[5,.28],[2,.38],[6,.47],[0,.57],[4,.67],[2,.77],[5,.87],[1,.97],[6,1.07],[3,1.17],[4,1.27],[2,1.37],[5,1.47],[0,1.58]]},
+   {enter:2.18,hits:[[2,.22],[6,.32],[1,.42],[4,.51],[0,.61],[5,.71],[2,.81],[6,.91],[3,1.01],[4,1.11],[1,1.21],[5,1.31],[2,1.41],[6,1.51],[0,1.61],[4,1.71],[2,1.82],[5,1.92]]}
  ];
  const thinkCycle=new Map();
  function cycleProfile(c){
@@ -778,6 +790,55 @@ function continuous(id,seed){
  fingers[1]=beat2(u,3.22,3.48,3.53,3.82)+pr.tapExtra*env*.65*beat2(u,10.42,10.65,10.74,11.02);
  }else if(kind===2){
  const u=cycle2(t,16),j=cycle2(t,5.2),cy=floor(t/5.2);
+ if(id==='edit'){
+   mode='edit';ready=1;reading=0;hover=0;
+   const ev=(cy+(seed%3))%editHits.length;
+   for(const [k,at] of editHits[ev]){
+     const s=j-at;
+     if(s<-.12||s>.20)continue;
+     const down=beat2(s,-.058,.006,.042,.145);
+     fingers[k]+=down-.28*beat2(s,-.115,-.072,-.058,-.024);
+     recoil+=down*.82;
+   }
+   const microScan=.5+.5*sin(j*tau/2.6);
+   const check=beat2(j,1.92,2.10,2.48,2.66)+.7*beat2(j,3.24,3.40,3.68,3.84);
+   gx=-.60+.16*microScan+.18*check;
+   gy=.48+.08*check-.05*microScan;
+   nod=.52*beat2(j,2.02,2.28,2.38,2.74);
+   inhale+=recoil*.85;shift+=-5+3*sin(j*tau/5.2);
+   yaw+=-.022+.014*microScan;roll+=-.018+.012*nod+.01*sin(j*tau/5.2);
+   pitch+=-.024-.022*nod;chinY+=5+8*nod+recoil*1.45;
+ }else if(id==='run'){
+   mode='run';
+   const rv=(cy+(seed%3))%runPhrases.length,rp=runPhrases[rv],ea=rp.enter;
+   hover=.72*beat2(j,ea+.22,ea+.56,4.38,4.86);
+   reading=.78*beat2(j,ea+.26,ea+.64,4.34,4.82);
+   ready=1-.65*beat2(j,ea+.24,ea+.52,4.46,4.88);
+   for(const [k,at] of rp.hits){
+     const s=j-at;
+     if(s<-.11||s>.18)continue;
+     const down=beat2(s,-.055,.006,.038,.138);
+     fingers[k]+=down-.3*beat2(s,-.105,-.068,-.055,-.022);
+     recoil+=down*.9;
+   }
+   // Distinct Enter key strike on right edge keys (5 & 6).
+   const es=j-ea;
+   const enterHit=es>-.14&&es<.28?beat2(es,-.065,.008,.065,.22):0;
+   if(enterHit>0){
+     fingers[6]+=enterHit*1.42-.32*beat2(es,-.13,-.075,-.06,-.02);
+     fingers[5]+=enterHit*.52;
+     recoil+=enterHit*1.35;
+   }
+   const scan=cycle2(t+.21,1.48),row=bend(scan,.10,1.18)-bend(scan,1.24,1.40);
+   gx=-.64+reading*(row*.82-.12)+.18*hover;
+   gy=.44-.48*reading-.38*hover+.10*row;
+   nod=.58*beat2(es,-.02,.08,.14,.36)+.42*beat2(j,ea+1.05,ea+1.38,ea+1.52,ea+1.92)*reading;
+   inhale+=9*reading+13*hover+recoil;shift+=-8*reading+9*hover;
+   yaw+=-.022*reading+.052*hover+.024*row*reading;
+   roll+=-.028*reading+.042*hover+.016*nod;
+   pitch+=.048*reading+.062*hover-.032*nod-.028*enterHit;
+   chinX+=5*hover;chinY+=9*enterHit+8*nod-12*reading-11*hover+recoil*1.65;
+ }else{
  mode=id==='work'?(u<5?'type':u<9.5?'read':u<13?'wait':'type'):id;
  reading=id==='work'?beat2(u,4.88,5.44,9.13,9.98):+(id==='read');
  hover=id==='work'?beat2(u,9.13,9.98,12.42,12.98):+(id==='wait');
@@ -806,6 +867,7 @@ function continuous(id,seed){
  yaw+=-.033*reading+.071*hover+.024*row*reading+([0,.018,-.02,.015][variant]*pEnv*ready);
  roll+=-.04*reading+.053*hover+.018*nod+([0,.014,-.016,.012][variant]*pEnv*ready);
  pitch+=.039*reading+.092*hover-.044*nod;chinX+=6*hover;chinY+=13*nod-16*hover-8*reading+recoil*1.84;
+ }
  }else{
  const n=notices.read(t-11.9),age=t-(n?n.at+11.9:11.9);
  const reminder=beat2(age,0,.44,.57,1.43);
@@ -909,13 +971,23 @@ function activeEye(k,i,p,gx,gy,extra){
  stroke('M-13 -3 l13 -14','#140917',4);
  pop();pop()
 }
-let featureCanvas;
+let featureCanvas,darkTheme=false;
 function activePaint(p,extra,gx,gy){
  const k=p.kind;throatShade(p);
  C=featureCanvas;// Clear the full surface. Repeated translucent paint on the last three rows
  // previously cut a horizontal line through the chin on long playback.
  C.clearRect(300,410,660,434);
  for(let i=0;i<2;i++)activeEye(k,i,p,gx,gy,extra);
+ if(k===2&&darkTheme&&(p.mode==='type'||p.mode==='edit'||p.mode==='run'||p.mode==='read')){
+   // Subtle cyan-blue ambient screen reflection along bangs & lower cheeks in dark mode only.
+   const base=p.mode==='read'?.76:1;
+   const breath=p.physical===false?.74:.64+.36*(.5+.5*sin(p.t*1.85)+.14*unit(p.recoil));
+   const a=base*breath;
+   glow(555,792,92,40,'rgba(110,224,255,'+(.13*a).toFixed(4)+')','rgba(84,196,255,0)');
+   glow(756,772,96,38,'rgba(104,218,255,'+(.10*a).toFixed(4)+')','rgba(84,196,255,0)');
+   glow(575,616,118,46,'rgba(128,232,255,'+(.11*a).toFixed(4)+')','rgba(90,202,255,0)');
+   glow(742,588,108,42,'rgba(120,226,255,'+(.09*a).toFixed(4)+')','rgba(90,202,255,0)');
+ }
  if(k===3){
  let v=p.speak;
  glow(653,748,101,76,'#ffdece','#ffdece00');
@@ -1896,7 +1968,7 @@ let physics=true;
 // A new selection needs a strictly newer generation, even on A -> B -> A.
 (function(root){
 'use strict'
-const work=['type','read','wait','work'], asking=['approval','question'];
+const work=['type','edit','run','read','wait','work'], asking=['approval','question'];
 const end={success:2.6,failure:2.8};
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const nat=x=>Number.isSafeInteger(x)&&x>=0;
@@ -2440,7 +2512,8 @@ function warm(key){
  return true
 }
 function setCompact(v){syncPromptLayers(!!v)}
-return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,flatShow,styleFor,sameBody})
+function setDark(v){darkTheme=!!v}
+return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,flatShow,styleFor,sameBody})
 
 }
 const attached=new WeakMap()
@@ -2465,7 +2538,8 @@ function mount(anchor,options={}){
  const api=create(view),show=api.createShow(743,true),desk=api.Offline.createDesk(show.cue)
  api.setCompact?.(side<=88)
  const media=win.matchMedia('(prefers-reduced-motion: reduce)')
- let preference=options.reduced??null,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
+ let preference=options.reduced??null,dark=!!options.dark,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
+ api.setDark?.(dark)
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
  let direction=null,tx=0,ty=0,fw=0
  const warmOrder=['think','work','raise','success','failure']
@@ -2527,7 +2601,7 @@ function mount(anchor,options={}){
        api.cover(v.effect||api.styleFor(prev,v.id));shield=true;shown=true
      }else if(!v.closed&&!start&&(dirty||shield||prev!==v.id)){
        const key=v.id
-       const sample=({daily:.4,think:1.52,type:.78,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14})[key]??.8
+       const sample=({daily:.4,think:1.52,type:.78,edit:.86,run:2.16,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14})[key]??.8
        api.flatShow(v.actor.frame(sample),{physical:false})
        prev=key;shield=false;dirty=false;shown=true
      }
@@ -2620,11 +2694,12 @@ function mount(anchor,options={}){
      return true
    },
    reduce(value=null){preference=value===null?null:!!value;restart()},
+   theme(value=false){const next=!!value;if(dark===next)return;dark=next;api.setDark?.(dark);dirty=true;request()},
    pause(value=true){paused=value;if(paused)cancelWarm();else if(loaded)scheduleWarm(160);restart()},
    close(value=true){
      closed=value;if(closed)cancelWarm();else if(loaded)scheduleWarm(160);view.style.display=value||lost?'none':'block';restart()
    },
-   status(){return {time,frames,pose,drawnAt,side,compact:side<=88,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
+   status(){return {time,frames,pose,drawnAt,side,compact:side<=88,dark,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
    destroy(){
      if(dead)return
      dead=true;cancel();cancelWarm();resize.disconnect();intersection.disconnect()

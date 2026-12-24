@@ -9,16 +9,27 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   anchor.style.cssText='position:relative;height:0;pointer-events:none';
   layer.attachShadow({mode:'open'}).append(anchor);
   document.body.append(layer);
-  let player,dead=false,paused=false,low=reduced;
+  let player,dead=false,paused=false,low=reduced,isDark=false;
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode;
-  let holdTimer=0,holdUntil=0;
+  let holdTimer=0,holdUntil=0,holdMode='type';
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
   let pat=null,patCoolUntil=0;
   const MIN_TYPE_MS=850,GAZE_THROTTLE_MS=32,GAZE_IDLE_MS=2200,WAKE_COOLDOWN_MS=1500;
   const PAT_COOLDOWN_MS=6000,PAT_STROKE_GAP_MS=700,PAT_MAX_MS=2200,PAT_MIN_MS=160;
+  const isTyping=m=>m==='type' || m==='edit' || m==='run';
   const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
   const rootEl=document.documentElement;
   const win=typeof window!=='undefined'?window:null;
+  function detectDark() {
+    const theme=rootEl?.dataset?.theme;
+    if (theme==='dark') return true;
+    if (theme==='light') return false;
+    if (rootEl?.classList?.contains('dark') || document.body?.classList?.contains('dark')) return true;
+    if (typeof getComputedStyle!=='function') return false;
+    const color=getComputedStyle(surface)?.color || getComputedStyle(document.body)?.color;
+    const rgb=color?.match(/\d+/g)?.slice(0,3).map(Number);
+    return rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
+  }
   function clearHold() {
     if (holdTimer && hasTimers) clearTimeout(holdTimer);
     holdTimer=0;
@@ -174,6 +185,11 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     put('top',snap(rect.top));
     put('width',Math.round(width)+'px');
     put('visibility',hide?'hidden':'visible');
+    const nextDark=detectDark();
+    if (nextDark!==isDark) {
+      isDark=nextDark;
+      player?.theme?.(isDark);
+    }
     if (paused!==hide) {
       paused=hide;
       if (hide) { clearHold(); clearPointer(); }
@@ -217,9 +233,10 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       if (mode==='think') send('think');
       return;
     }
-    if (mode==='type') {
-      if (last!=='type') {
-        send('type');
+    if (isTyping(mode)) {
+      holdMode=mode;
+      if (last!==mode) {
+        send(mode);
         if (hasTimers) holdUntil=Date.now()+MIN_TYPE_MS;
       }
       if (holdTimer && hasTimers) { clearTimeout(holdTimer); holdTimer=0; }
@@ -227,7 +244,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     }
     const now=Date.now();
     if ((mode==='read' || mode==='think') && holdUntil>now && !paused && !document.hidden && hasTimers) {
-      if (last!=='type') send('type');
+      if (last!==holdMode) send(holdMode);
       if (!holdTimer) scheduleHold(holdUntil-now);
       return;
     }
@@ -249,9 +266,12 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (mode==='daily') { clearHold(); return; }
     if (!closed && !['success','failure','stop'].includes(mode)) {
       armed=true;
-      if (!reset && data.burst===true && (mode==='read' || mode==='think') &&
-          !waiting && !paused && !document.hidden && hasTimers)
+      const burstKind=data.burst==='edit' || data.burst==='run' ? data.burst : data.burst===true ? 'type' : null;
+      if (!reset && burstKind && (mode==='read' || mode==='think') &&
+          !waiting && !paused && !document.hidden && hasTimers) {
+        holdMode=burstKind;
         holdUntil=Math.max(holdUntil,Date.now()+MIN_TYPE_MS);
+      }
     }
     sync(low);
   }
@@ -266,7 +286,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   try {
     place();
-    player=kit.mount(anchor,{reduced:low,onUnavailable:unavailable});
+    player=kit.mount(anchor,{reduced:low,dark:isDark,onUnavailable:unavailable});
     bindListeners();
     if (paused) player.pause();
     player.ready.then(ok=>{if (!dead && !ok) unavailable();});

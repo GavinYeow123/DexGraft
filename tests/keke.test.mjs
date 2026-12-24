@@ -38,7 +38,7 @@ test('main tail only, no text or activity from permission settings, totals or ch
     ['item_started',{thread_id:id,item:{type:'SubAgentActivity',id:'x'}}],
     ['thread_settings_applied',{approval_policy:'never'}]])
     assert.deepEqual(event(type,extra),{turn:1,mode:'think'});
-  for(const [type,mode] of [['FileChange','type'],['WebSearch','read'],['McpToolCall','wait']]){
+  for(const [type,mode] of [['FileChange','edit'],['CommandExecution','run'],['AgentMessage','type'],['WebSearch','read'],['McpToolCall','wait']]){
     const item={type,id:type,arguments:'PRIVATE',output:'PRIVATE'};
     assert.deepEqual(event('item_started',{thread_id:id,item}),{turn:1,mode});
     assert.deepEqual(event('item_completed',{thread_id:id,item:{...item,id:'other'}}),{turn:1,mode});
@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'b6dda832ae5325eaaf56ac35551659ea102325ae47e1a840a8b5e448fb9de32f');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'4fe23bc10379375472a15eb0552a94c7ed37fd104615bb069c8df61eef692f33');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -104,8 +104,16 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(await w.companion(p,state));
   assert(!expression.includes('PRIVATE'));
   assert(expression.includes('{"turn":2,"mode":"read"}'));
+  assert(await w.companion(p,{turn:2,mode:'edit'}));
+  assert(expression.includes('{"turn":2,"mode":"edit"}'));
+  assert(await w.companion(p,{turn:2,mode:'run'}));
+  assert(expression.includes('{"turn":2,"mode":"run"}'));
   assert(await w.companion(p,{turn:2,mode:'read',burst:true}));
   assert(expression.includes('{"turn":2,"mode":"read","burst":true}'));
+  assert(await w.companion(p,{turn:2,mode:'read',burst:'edit'}));
+  assert(expression.includes('{"turn":2,"mode":"read","burst":"edit"}'));
+  assert(await w.companion(p,{turn:2,mode:'read',burst:'run'}));
+  assert(expression.includes('{"turn":2,"mode":"read","burst":"run"}'));
   assert(await w.companion(p,{turn:2,mode:'read',burst:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
   assert(expression.includes('{"turn":2,"mode":"read"}'));
@@ -117,6 +125,7 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(expression.includes(',null,{"turn":0,"mode":"daily"},'));
   assert(!await w.companion(blank,{turn:1,mode:'think'}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',burst:true}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',burst:'run'}));
   assert(!await w.companion({...p,id:'bad-id'},{turn:0,mode:'daily'}));
 });
 
@@ -131,23 +140,25 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think'});
 
   // Paired response_item function_call & >64KB output (unscoped within bound main turn).
-  assert.deepEqual(row('response_item',{type:'function_call',call_id:'call-1',arguments:'PRIVATE'}),{turn:1,mode:'type'});
-  assert.deepEqual(row('response_item',{type:'reasoning',summary:'PRIVATE'}),{turn:1,mode:'type'});
-  assert.deepEqual(event('agent_reasoning',{text:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'call-1',arguments:'PRIVATE'}),{turn:1,mode:'run'});
+  assert.deepEqual(row('response_item',{type:'reasoning',summary:'PRIVATE'}),{turn:1,mode:'run'});
+  assert.deepEqual(event('agent_reasoning',{text:'PRIVATE'}),{turn:1,mode:'run'});
   assert.deepEqual(row('response_item',{type:'function_call_output',call_id:'call-1',output:'x'.repeat(70000)}),{turn:1,mode:'read'});
   // Replaying an already completed call_id cannot reopen typing.
   assert.deepEqual(row('response_item',{type:'function_call',call_id:'call-1',arguments:'PRIVATE'}),{turn:1,mode:'read'});
   // Reasoning returns to think once no work items remain open.
   assert.deepEqual(row('response_item',{type:'reasoning'}),{turn:1,mode:'think'});
-  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think',burst:true});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think',burst:'run'});
   assert.deepEqual(l.companionDelivery(true),{turn:1,mode:'think'});
   l.ackCompanion();
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think'});
 
-  // custom_tool_call and local_shell_call pairs.
-  assert.deepEqual(row('response_item',{type:'custom_tool_call',call_id:'patch-1',turn_id:'a',input:'PRIVATE'}),{turn:1,mode:'type'});
+  // custom_tool_call -> edit, local_shell_call -> run.
+  assert.deepEqual(row('response_item',{type:'custom_tool_call',call_id:'patch-1',turn_id:'a',input:'PRIVATE'}),{turn:1,mode:'edit'});
   assert.deepEqual(row('response_item',{type:'custom_tool_call_output',call_id:'patch-1',turn_id:'a',output:'ok'}),{turn:1,mode:'read'});
-  assert.deepEqual(row('response_item',{type:'local_shell_call',call_id:'sh-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'read',burst:'edit'});
+  l.ackCompanion();
+  assert.deepEqual(row('response_item',{type:'local_shell_call',call_id:'sh-1'}),{turn:1,mode:'run'});
   assert.deepEqual(row('response_item',{type:'local_shell_call_output',call_id:'sh-1'}),{turn:1,mode:'read'});
 
   // Foreign thread/turn and conflicting turn_id are rejected.
@@ -161,23 +172,25 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
   l.ackCompanion();
 
-  // Direct event_msg lifecycle pairs and MCP refinement of a generic function_call.
-  assert.deepEqual(event('exec_command_begin',{call_id:'ex-1',command:'PRIVATE'}),{turn:1,mode:'type'});
+  // Direct event_msg lifecycle pairs and MCP/patch refinement of a generic function_call.
+  assert.deepEqual(event('exec_command_begin',{call_id:'ex-1',command:'PRIVATE'}),{turn:1,mode:'run'});
   assert.deepEqual(event('exec_command_end',{call_id:'ex-1'}),{turn:1,mode:'read'});
   l.ackCompanion();
-  assert.deepEqual(row('response_item',{type:'function_call',call_id:'mcp-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'mcp-1'}),{turn:1,mode:'run'});
   assert.deepEqual(event('mcp_tool_call_begin',{call_id:'mcp-1'}),{turn:1,mode:'wait'});
   assert.deepEqual(event('mcp_tool_call_end',{call_id:'mcp-1'}),{turn:1,mode:'read'});
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'read'});
-  assert.deepEqual(event('patch_apply_begin',{call_id:'pa-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(event('patch_apply_begin',{call_id:'pa-1'}),{turn:1,mode:'edit'});
   assert.deepEqual(event('patch_apply_end',{call_id:'pa-1'}),{turn:1,mode:'read'});
   assert.deepEqual(event('web_search_begin',{call_id:'ws-1'}),{turn:1,mode:'read'});
   assert.deepEqual(event('web_search_end',{call_id:'ws-1'}),{turn:1,mode:'read'});
 
-  // Overlapping concurrent items: command + MCP tool, plus Reasoning non-clobbering.
-  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'type'});
-  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'type'});
-  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'Reasoning',id:'r2'}}),{turn:1,mode:'type'});
+  // Overlapping concurrent items: command + file edit + MCP tool, plus Reasoning non-clobbering.
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'run'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'run'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'FileChange',id:'fc-a'}}),{turn:1,mode:'edit'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'Reasoning',id:'r2'}}),{turn:1,mode:'edit'});
+  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'FileChange',id:'fc-a'}}),{turn:1,mode:'run'});
   assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'wait'});
   assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'read'});
 
@@ -187,7 +200,7 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(row('event_msg',{type:'item_started',thread_id:id,item:{type:'CommandExecution',id:'unscoped-2'}}),{turn:1,mode:'think'});
 
   // Oversized (>1 MiB) unreadable function_call_output clears dangling open call cleanly.
-  assert.deepEqual(row('response_item',{type:'function_call',call_id:'huge-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'huge-1'}),{turn:1,mode:'run'});
   l.unreadable('{"timestamp":"2026-12-24T00:01:00.000Z","type":"response_item","payload":{"type":"function_call_output"', 'response_item');
   assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
 
@@ -249,12 +262,52 @@ test('host shows brief typing beat for short/same-batch commands and immediately
   request=null;
   host.sync();
 
+  // Live edit/run bursts preserve their specific keyboard sub-mode during hold.
+  events.length=0;
+  host.report({turn:2,mode:'read',burst:'edit'},false);
+  assert.deepEqual(events.map(e=>e.kind),['edit']);
+  advance(900);
+  assert.deepEqual(events.map(e=>e.kind),['edit','read']);
+  events.length=0;
+  host.report({turn:2,mode:'run'},false);
+  advance(200);
+  host.report({turn:2,mode:'read'},false);
+  assert.deepEqual(events.map(e=>e.kind),['run']);
+  advance(700);
+  assert.deepEqual(events.map(e=>e.kind),['run','read']);
+
   // Terminal immediately preempts an active typing hold.
   events.length=0;
-  host.report({turn:3,mode:'read',burst:true},false);
+  host.report({turn:3,mode:'read',burst:'run'},false);
   host.report({turn:3,mode:'success'},false);
-  assert.deepEqual(events.map(e=>e.kind),['select','type','success']);
+  assert.deepEqual(events.map(e=>e.kind),['select','run','success']);
   assert.equal(timers.filter(t=>t.live).length,0);
+  host.destroy();
+});
+
+test('host syncs dark theme state to player for dark-only screen reflection',()=>{
+  const themes=[],mounted=[];
+  const rootEl={dataset:{theme:'light'},classList:{contains:()=>false},addEventListener(){},removeEventListener(){}};
+  const doc={
+    createElement:()=>({isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}}),
+    body:{append(){},classList:{contains:()=>false}},hidden:false,documentElement:rootEl,
+    addEventListener(){},removeEventListener(){}
+  };
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const player={send(){},theme:v=>themes.push(v),ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}};
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},innerWidth:800,innerHeight:600};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:(_,opts)=>{mounted.push(opts.dark);return player;}},
+    {surface,scope:{querySelectorAll:()=>[]},editor:{closest:()=>surface,addEventListener(){},removeEventListener(){}},visible:()=>true,reduced:false}
+  );
+  assert.deepEqual(mounted,[false]);
+  assert.deepEqual(themes,[]);
+  rootEl.dataset.theme='dark';
+  host.sync(false);
+  assert.deepEqual(themes,[true]);
+  rootEl.dataset.theme='light';
+  host.sync(false);
+  assert.deepEqual(themes,[true,false]);
   host.destroy();
 });
 
