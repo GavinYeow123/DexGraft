@@ -34,6 +34,17 @@ export async function checkKeke({widget,page,ok}) {
       assert(await widget.companion(current,{turn:2,mode:'type'},false));
       const burstPulse=await widget.pulse();
       assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:true},false));
+      await page(`(()=>{
+        const ed=document.querySelector('[contenteditable]');
+        const r=ed.getBoundingClientRect();
+        document.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+20,clientY:r.top+10}));
+        ed.focus();
+        ed.dispatchEvent(new CompositionEvent('compositionstart',{data:'可'}));
+        ed.textContent='可可测试';
+        ed.dispatchEvent(new InputEvent('input',{bubbles:true,data:'可可测试'}));
+        ed.dispatchEvent(new CompositionEvent('compositionend',{data:'可可测试'}));
+      })()`);
+      assert.equal(await page('document.querySelector("[contenteditable]").textContent'),'可可测试');
       assert.equal(await count(),1);
     } else assert.equal(await count(),0);
     const old=await widget.pulse();

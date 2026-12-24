@@ -12,12 +12,72 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   let player,dead=false,paused=false,low=reduced;
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode;
   let holdTimer=0,holdUntil=0;
-  const MIN_TYPE_MS=850;
+  let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
+  const MIN_TYPE_MS=850,GAZE_THROTTLE_MS=32,GAZE_IDLE_MS=2200,WAKE_COOLDOWN_MS=1500;
   const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
+  const rootEl=document.documentElement;
+  const win=typeof window!=='undefined'?window:null;
   function clearHold() {
     if (holdTimer && hasTimers) clearTimeout(holdTimer);
     holdTimer=0;
     holdUntil=0;
+  }
+  function clearGaze() {
+    if (gazeTimer && hasTimers) clearTimeout(gazeTimer);
+    gazeTimer=0;
+    if (following) {
+      following=false;
+      player?.follow?.(null);
+    }
+  }
+  function canFollow() {
+    return !dead && !paused && !document.hidden && !low && !waiting &&
+      (!last || last==='select' || last==='daily' || last==='stop' ||
+        last==='think' || last==='read' || last==='wait');
+  }
+  function onPointerMove(e) {
+    if (!player?.follow || !anchorBox || !canFollow()) { clearGaze(); return; }
+    const now=Date.now();
+    if (now-lastMove<GAZE_THROTTLE_MS) return;
+    lastMove=now;
+    const {cx,cy,side}=anchorBox;
+    const dx=e.clientX-cx, dy=e.clientY-cy;
+    const dist=Math.hypot(dx,dy);
+    const radius=Math.max(260,side*3.4);
+    if (!(dist<=radius)) { clearGaze(); return; }
+    const fade=dist<=radius*.7?1:Math.max(0,(radius-dist)/(radius*.3));
+    const nx=Math.max(-.82,Math.min(.82,Math.tanh(dx/(side*1.45))))*fade;
+    const ny=Math.max(-.68,Math.min(.68,Math.tanh(dy/(side*1.45))))*fade;
+    following=true;
+    player.follow(nx,ny);
+    if (gazeTimer && hasTimers) clearTimeout(gazeTimer);
+    gazeTimer=hasTimers?setTimeout(clearGaze,GAZE_IDLE_MS):0;
+  }
+  function onComposeActivity() {
+    if (dead || paused || document.hidden || low || !player?.wake) return;
+    if (waiting || (mode && mode!=='daily' && !closed)) return;
+    const now=Date.now();
+    if (now-lastWake<WAKE_COOLDOWN_MS) return;
+    lastWake=now;
+    player.wake();
+  }
+  function bindListeners() {
+    if (listenersBound) return;
+    listenersBound=true;
+    document.addEventListener?.('pointermove',onPointerMove,{passive:true});
+    rootEl?.addEventListener?.('pointerleave',clearGaze,{passive:true});
+    win?.addEventListener?.('blur',clearGaze,{passive:true});
+    editor.addEventListener?.('focusin',onComposeActivity,{passive:true});
+    editor.addEventListener?.('input',onComposeActivity,{passive:true});
+  }
+  function unbindListeners() {
+    if (!listenersBound) return;
+    listenersBound=false;
+    document.removeEventListener?.('pointermove',onPointerMove);
+    rootEl?.removeEventListener?.('pointerleave',clearGaze);
+    win?.removeEventListener?.('blur',clearGaze);
+    editor.removeEventListener?.('focusin',onComposeActivity);
+    editor.removeEventListener?.('input',onComposeActivity);
   }
   function scheduleHold(ms) {
     if (holdTimer && hasTimers) clearTimeout(holdTimer);
@@ -54,6 +114,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     const width=rect.width/z, side=Math.max(80,Math.min(104,Math.round(width*.24)));
     const hide=width<96 || rect.top<side*.92*z || rect.top>innerHeight ||
       rect.right>innerWidth+1 || rect.right<(side+12)*z;
+    anchorBox={cx:rect.right-(12+side*.5)*z,cy:rect.top-side*.42*z,side:side*z};
     const style=layer.style;
     const put=(key,value)=>{if (style[key]!==value) style[key]=value;};
     put('left',Math.round(rect.left/z)+'px');
@@ -62,19 +123,20 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     put('visibility',hide?'hidden':'visible');
     if (paused!==hide) {
       paused=hide;
-      if (hide) clearHold();
+      if (hide) { clearHold(); clearGaze(); }
       player?.pause(hide);
     }
   }
   function send(kind,extra={}) {
     player.send({session:'main',turn:String(turn),epoch,seq:++seq,kind,...extra});
     last=kind;
+    if (!canFollow()) clearGaze();
   }
   function sync(nextReduced) {
     if (dead) return;
     place();
     if (dead) return;
-    if (low!==nextReduced) { low=nextReduced; player.reduce(low); }
+    if (low!==nextReduced) { low=nextReduced; if (low) clearGaze(); player.reduce(low); }
     if (closed || turn==null || !turn) return;
     const request=prompt();
     const terminal=['success','failure','stop'].includes(mode);
@@ -143,15 +205,18 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (dead) return;
     dead=true;
     clearHold();
+    clearGaze();
+    unbindListeners();
     layer.remove();
     player?.destroy();
   }
   try {
     place();
     player=kit.mount(anchor,{reduced:low,onUnavailable:unavailable});
+    bindListeners();
     if (paused) player.pause();
     player.ready.then(ok=>{if (!dead && !ok) unavailable();});
-    return {sync,report,destroy,freeze(){clearHold();armed=false;},status:()=>player.status()};
+    return {sync,report,destroy,freeze(){clearHold();clearGaze();armed=false;},status:()=>player.status()};
   } catch (error) {
     destroy();
     throw error;

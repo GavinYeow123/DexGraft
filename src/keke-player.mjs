@@ -1907,9 +1907,9 @@ function costume(key){
 function prepare(frame,blink,gaze,settings){
  const {model,pose,hair}=frame,suit=wardrobe.get(model)||costume(model);
  const saved=rigState(),p={...pose,physical:settings.physical??physics};
- const g=gaze.slice(),x=settings.x,y=settings.y||0;
- if(x!=null){
-   g[0]=mix(g[0],x,.84);g[1]=mix(g[1],y,.8);p.yaw+=x*.055;p.pitch-=y*.037;
+ const g=gaze.slice(),x=settings.x,y=settings.y||0,w=settings.w??1;
+ if(x!=null&&w>1e-4){
+   g[0]=mix(g[0],x,.84*w);g[1]=mix(g[1],y,.8*w);p.yaw+=x*.055*w;p.pitch-=y*.037*w;
    if(p.kind===1)braceCheek(p)
  }
  const d=p.physical?hair:hair.map(()=>[0,0,0]);
@@ -2343,7 +2343,7 @@ function mount(anchor,options={}){
  const media=win.matchMedia('(prefers-reduced-motion: reduce)')
  let preference=options.reduced??null,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
- let direction=null,tx=0,ty=0
+ let direction=null,tx=0,ty=0,fw=0
  const reduced=()=>preference??media.matches
  const running=()=>loaded&&!closed&&!paused&&visible&&!doc.hidden&&!dead&&!lost&&anchor.isConnected
  function cancel(){
@@ -2368,8 +2368,12 @@ function mount(anchor,options={}){
    advance(now)
    const state=desk.tick(time),v=show.inspect(time),low=reduced()
    const blend=1-Math.exp(-elapsed*9)
+   const asleep=v.id==='daily'&&(v.actor.clip.rest?.(v.local)?.sink??0)>.3
+   const wantFollow=!!direction&&!asleep&&!v.effect&&!v.joining
    if(direction){tx+=(direction.x-tx)*blend;ty+=(direction.y-ty)*blend}
-   const opts={live:true,x:direction?tx:null,y:ty}
+   fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
+   if(fw<1e-3&&!wantFollow)fw=0
+   const opts={live:true,x:fw>0?tx:null,y:ty,w:fw}
    const start=v.effect&&v.age<5
    const cross=v.id!==prev&&!api.sameBody(prev,v.id)
    let shown=false
@@ -2441,6 +2445,18 @@ function mount(anchor,options={}){
  const controller={
    ready,send,api,
    follow(x,y){direction=Number.isFinite(x)&&Number.isFinite(y)?{x:Math.max(-1,Math.min(1,x)),y:Math.max(-1,Math.min(1,y))}:null},
+   wake(){
+     if(dead||closed||lost||reduced())return false
+     if(running())advance(win.performance.now())
+     const v=show.inspect(time)
+     if(v.id!=='daily'||v.effect||v.joining)return false
+     const r=v.actor.clip.rest?.(v.local)
+     if(!r||!(r.sink>.05||r.age>30))return false
+     v.actor.input(v.local)
+     dirty=true
+     request()
+     return true
+   },
    reduce(value=null){preference=value===null?null:!!value;restart()},
    pause(value=true){paused=value;restart()},
    close(value=true){

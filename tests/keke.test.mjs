@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'354d1021022708cf62c6be4225227746bbf75adacaef9ac08c5cc59a6cb1f05e');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'8342f32db436ac9294d8da4060f593c23272c5f2dac054b5cc1d5f1d4b30c9e3');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -249,6 +249,106 @@ test('host shows brief typing beat for short/same-batch commands and immediately
   assert.deepEqual(events.map(e=>e.kind),['select','type','success']);
   assert.equal(timers.filter(t=>t.live).length,0);
   host.destroy();
+});
+
+test('host wires passive gaze follow and idle wake without reading drafts or leaking listeners',()=>{
+  const events=[],follows=[],timers=[];
+  let wakes=0,now=20000,nextId=1;
+  const makeBus=()=>{
+    const map=new Map();
+    return {
+      map,
+      addEventListener(type,fn){if(!map.has(type))map.set(type,new Set());map.get(type).add(fn);},
+      removeEventListener(type,fn){map.get(type)?.delete(fn);},
+      emit(type,e={}){for(const fn of [...(map.get(type)??[])])fn(e);},
+      count(){return [...map.values()].reduce((n,s)=>n+s.size,0);}
+    };
+  };
+  const docBus=makeBus(),rootBus=makeBus(),winBus=makeBus(),editorBus=makeBus();
+  const layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const editor={
+    closest:()=>surface,
+    addEventListener:editorBus.addEventListener,
+    removeEventListener:editorBus.removeEventListener,
+    get textContent(){throw Error('must not read draft text');},
+    get innerText(){throw Error('must not read draft text');}
+  };
+  const player={
+    send:e=>events.push(e),
+    follow:(x,y)=>follows.push(x===null?null:[Number(x.toFixed(3)),Number(y.toFixed(3))]),
+    wake:()=>{wakes++;return true;},
+    ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}
+  };
+  const setTimer=(fn,ms)=>{const id=nextId++;timers.push({id,at:now+ms,fn,live:true});return id;};
+  const clearTimer=id=>{const t=timers.find(x=>x.id===id);if(t)t.live=false;};
+  const advance=ms=>{now+=ms;for(const t of timers)if(t.live&&t.at<=now){t.live=false;t.fn();}};
+  const FakeDate=class extends Date { static now(){return now;} };
+  const doc={
+    createElement:()=>layer,body:{append(){}},hidden:false,
+    documentElement:rootBus,
+    addEventListener:docBus.addEventListener,removeEventListener:docBus.removeEventListener
+  };
+  const context={document:doc,window:winBus,innerWidth:800,innerHeight:600,
+    setTimeout:setTimer,clearTimeout:clearTimer,Date:FakeDate};
+  const scope={querySelectorAll:()=>[]};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:()=>player},{surface,scope,editor,visible:()=>true,reduced:false}
+  );
+  assert.equal(docBus.count()+rootBus.count()+winBus.count()+editorBus.count(),5);
+
+  // Near composer pointer move triggers bounded follow; idle releases after 2.2s.
+  docBus.emit('pointermove',{clientX:320,clientY:420});
+  assert.equal(follows.length,1);
+  assert(Array.isArray(follows[0]) && follows[0][0]<0 && follows[0][1]>0);
+  assert(Math.abs(follows[0][0])<=0.82 && Math.abs(follows[0][1])<=0.68);
+  // Throttled within 32ms
+  advance(10);
+  docBus.emit('pointermove',{clientX:330,clientY:420});
+  assert.equal(follows.length,1);
+  // Auto-release after idle
+  advance(2300);
+  assert.equal(follows.at(-1),null);
+
+  // Far away pointer does not activate follow.
+  advance(50);
+  docBus.emit('pointermove',{clientX:10,clientY:10});
+  assert.equal(follows.at(-1),null);
+
+  // Active typing suppresses gaze follow immediately; think allows follow again.
+  advance(50);
+  docBus.emit('pointermove',{clientX:360,clientY:410});
+  assert(Array.isArray(follows.at(-1)));
+  host.report({turn:1,mode:'type'},false);
+  assert.equal(follows.at(-1),null);
+  advance(50);
+  docBus.emit('pointermove',{clientX:360,clientY:410});
+  assert.equal(follows.at(-1),null);
+
+  // Idle wake fires on focusin/input in daily or after turn closes, with cooldown, never during active turn.
+  editorBus.emit('focusin');
+  assert.equal(wakes,0);
+  host.report({turn:1,mode:'stop'},false);
+  editorBus.emit('focusin');
+  assert.equal(wakes,1);
+  editorBus.emit('input');
+  assert.equal(wakes,1); // 1.5s cooldown
+  advance(1600);
+  editorBus.emit('input');
+  assert.equal(wakes,2);
+
+  // Reduced motion suppresses both gaze and wake.
+  host.sync(true);
+  advance(1600);
+  docBus.emit('pointermove',{clientX:360,clientY:410});
+  editorBus.emit('focusin');
+  assert.equal(follows.at(-1),null);
+  assert.equal(wakes,2);
+
+  // Destroy cleans up every listener and pending timer.
+  host.destroy();
+  assert.equal(docBus.count()+rootBus.count()+winBus.count()+editorBus.count(),0);
+  assert.equal(timers.filter(t=>t.live).length,0);
 });
 
 test('host never replays history or an interrupted outcome and keeps prompts ahead of work',t=>{
