@@ -10,7 +10,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   layer.attachShadow({mode:'open'}).append(anchor);
   document.body.append(layer);
   let player,dead=false,paused=false,low=reduced,isDark=false;
-  let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode;
+  let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode,heavy=false;
   let holdTimer=0,holdUntil=0,holdMode='type';
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
   let pat=null,patCoolUntil=0;
@@ -220,7 +220,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (terminal) {
       clearHold();
       if (armed && !waiting && mode!=='stop' && !document.hidden && !paused)
-        send(mode,{terminal:true});
+        send(mode,{terminal:true,heavy});
       else send('stop');
       closed=true;
       return;
@@ -260,9 +260,10 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       seq=0;
       send('select');
       waiting=null;
-      closed=armed=false;
+      closed=armed=heavy=false;
     }
     mode=data.mode;
+    heavy=data.heavy===true && (mode==='success' || mode==='failure');
     if (mode==='daily') { clearHold(); return; }
     if (!closed && !['success','failure','stop'].includes(mode)) {
       armed=true;
@@ -274,6 +275,10 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       }
     }
     sync(low);
+    if (!reset && data.compact===true && !closed && !waiting && !paused && !document.hidden && !low &&
+        !['daily','success','failure','stop'].includes(mode)) {
+      player?.compact?.();
+    }
   }
   function destroy() {
     if (dead) return;

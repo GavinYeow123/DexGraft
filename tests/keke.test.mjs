@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'4fe23bc10379375472a15eb0552a94c7ed37fd104615bb069c8df61eef692f33');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'c096fe2391a56a1d87032f57e59782f21f7906fd777369aa8c4da3ce1d14a34c');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -117,15 +117,31 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(await w.companion(p,{turn:2,mode:'read',burst:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
   assert(expression.includes('{"turn":2,"mode":"read"}'));
+  assert(await w.companion(p,{turn:2,mode:'success',heavy:true}));
+  assert(expression.includes('{"turn":2,"mode":"success","heavy":true}'));
+  assert(await w.companion(p,{turn:2,mode:'think',heavy:true}));
+  assert(expression.includes('{"turn":2,"mode":"think"}'));
+  assert(await w.companion(p,{turn:2,mode:'success',heavy:'PRIVATE'}));
+  assert(!expression.includes('PRIVATE'));
+  assert(expression.includes('{"turn":2,"mode":"success"}'));
+  assert(await w.companion(p,{turn:2,mode:'run',compact:true}));
+  assert(expression.includes('{"turn":2,"mode":"run","compact":true}'));
+  assert(await w.companion(p,{turn:2,mode:'success',compact:true}));
+  assert(expression.includes('{"turn":2,"mode":"success"}'));
+  assert(await w.companion(p,{turn:2,mode:'think',compact:'PRIVATE'}));
+  assert(!expression.includes('PRIVATE'));
+  assert(expression.includes('{"turn":2,"mode":"think"}'));
   assert(await w.companion(p,{turn:'PRIVATE',mode:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
-  // Blank/new Codex main composer (id: null) admits idle daily only, rejecting active/burst states.
+  // Blank/new Codex main composer (id: null) admits idle daily only, rejecting active/burst/heavy/compact states.
   const blank={...p,id:null};
   assert(await w.companion(blank,{turn:0,mode:'daily'}));
   assert(expression.includes(',null,{"turn":0,"mode":"daily"},'));
   assert(!await w.companion(blank,{turn:1,mode:'think'}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',burst:true}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',burst:'run'}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',heavy:true}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',compact:true}));
   assert(!await w.companion({...p,id:'bad-id'},{turn:0,mode:'daily'}));
 });
 
@@ -204,10 +220,60 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   l.unreadable('{"timestamp":"2026-12-24T00:01:00.000Z","type":"response_item","payload":{"type":"function_call_output"', 'response_item');
   assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
 
-  // Terminal clears active state and never emits burst.
-  assert.deepEqual(event('task_complete'),{turn:1,mode:'success'});
+  // Terminal clears active state and never emits burst; multi-step turn sets heavy:true.
+  assert.deepEqual(event('task_complete'),{turn:1,mode:'success',heavy:true});
   assert.equal(l.companionActive(),false);
-  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success'});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success',heavy:true});
+});
+
+test('turn weight marks multi-step or >=30s terminals as heavy and compaction emits non-blocking live beat',()=>{
+  const l=new Ledger(id,{companion:true,speed:false});
+  let ms=1770000000000;
+  const ingest=(type,payload,delta=100)=>{
+    ms+=delta;
+    l.ingest(JSON.stringify({timestamp:new Date(ms).toISOString(),type,payload}));
+    return l.companionDelivery(false);
+  };
+  ingest('session_meta',{id});
+  // Turn 1: short Q&A (0 work steps, <30s) -> light success (no heavy flag).
+  assert.deepEqual(ingest('event_msg',{type:'task_started',turn_id:'t1'}),{turn:1,mode:'think'});
+  assert.deepEqual(ingest('event_msg',{type:'task_complete',turn_id:'t1'},2000),{turn:1,mode:'success'});
+
+  // Turn 2: long turn (>=30s) -> heavy success.
+  assert.deepEqual(ingest('event_msg',{type:'task_started',turn_id:'t2'},500),{turn:2,mode:'think'});
+  assert.deepEqual(ingest('event_msg',{type:'task_complete',turn_id:'t2'},31000),{turn:2,mode:'success',heavy:true});
+
+  // Turn 3: long failed turn -> heavy failure.
+  assert.deepEqual(ingest('event_msg',{type:'turn_started',turn_id:'t3'},500),{turn:3,mode:'think'});
+  assert.deepEqual(ingest('event_msg',{type:'turn_complete',turn_id:'t3',status:'failed'},32000),{turn:3,mode:'failure',heavy:true});
+
+  // Turn 4: interrupted long turn stays neutral stop (no heavy flag).
+  assert.deepEqual(ingest('event_msg',{type:'turn_started',turn_id:'t4'},500),{turn:4,mode:'think'});
+  assert.deepEqual(ingest('event_msg',{type:'turn_aborted',turn_id:'t4'},35000),{turn:4,mode:'stop'});
+
+  // Turn 5: fast multi-step (>=3 distinct work steps) + non-blocking compaction beat.
+  assert.deepEqual(ingest('event_msg',{type:'task_started',turn_id:'t5'},500),{turn:5,mode:'think'});
+  assert.deepEqual(ingest('event_msg',{type:'exec_command_begin',turn_id:'t5',call_id:'c1'},200),{turn:5,mode:'run'});
+  // Compaction during active command keeps mode:'run' and adds compact:true on live delivery only.
+  assert.deepEqual(ingest('event_msg',{type:'item_completed',thread_id:id,turn_id:'t5',item:{type:'ContextCompaction',id:'cmp-1'}},300),
+    {turn:5,mode:'run',compact:true});
+  assert.deepEqual(l.companionDelivery(true),{turn:5,mode:'run'});
+  l.ackCompanion();
+  assert.deepEqual(l.companionDelivery(false),{turn:5,mode:'run'});
+  // Back-to-back compacted checkpoint within 2.5s is deduplicated; foreign thread/turn ignored.
+  assert.deepEqual(ingest('compacted',{turn_id:'t5',compaction_response_id:'r-1'},400),{turn:5,mode:'run'});
+  assert.deepEqual(ingest('event_msg',{type:'item_completed',thread_id:foreign,turn_id:'t5',item:{type:'ContextCompaction',id:'cmp-f'}},3000),{turn:5,mode:'run'});
+  // Subsequent real compacted checkpoint after cooldown triggers compact:true again.
+  assert.deepEqual(ingest('compacted',{turn_id:'t5',compaction_response_id:'r-2'},3000),{turn:5,mode:'run',compact:true});
+  l.ackCompanion();
+  ingest('event_msg',{type:'exec_command_end',turn_id:'t5',call_id:'c1'},200);
+  ingest('event_msg',{type:'patch_apply_begin',turn_id:'t5',call_id:'c2'},200);
+  ingest('event_msg',{type:'patch_apply_end',turn_id:'t5',call_id:'c2'},200);
+  ingest('event_msg',{type:'web_search_begin',turn_id:'t5',call_id:'c3'},200);
+  ingest('event_msg',{type:'web_search_end',turn_id:'t5',call_id:'c3'},200);
+  assert.deepEqual(ingest('event_msg',{type:'task_complete',turn_id:'t5'},200),{turn:5,mode:'success',heavy:true});
+  // Compaction after turn closed never emits compact:true.
+  assert.deepEqual(ingest('compacted',{turn_id:'t5',compaction_response_id:'r-3'},4000),{turn:5,mode:'success',heavy:true});
 });
 
 test('host shows brief typing beat for short/same-batch commands and immediately yields to prompts and terminals',()=>{
@@ -308,6 +374,53 @@ test('host syncs dark theme state to player for dark-only screen reflection',()=
   rootEl.dataset.theme='light';
   host.sync(false);
   assert.deepEqual(themes,[true,false]);
+  host.destroy();
+});
+
+test('host forwards heavy terminal gradient and non-blocking compaction micro-beat',()=>{
+  const events=[];
+  let compacts=0,request=null;
+  const layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const scope={querySelectorAll:q=>q.startsWith('[data-turn') || !request?[]:
+    [{closest:()=>null,matches:()=>false,hasAttribute:()=>request==='approval'}]};
+  const player={
+    send:e=>events.push(e),
+    compact:()=>{compacts++;return true;},
+    ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}
+  };
+  const doc={createElement:()=>layer,body:{append(){}},hidden:false,
+    documentElement:{addEventListener(){},removeEventListener(){}},
+    addEventListener(){},removeEventListener(){}};
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},innerWidth:800,innerHeight:600};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:()=>player},{surface,scope,editor:{closest:()=>surface,addEventListener(){},removeEventListener(){}},visible:()=>true,reduced:false}
+  );
+  // Compaction during reset never fires; live compaction during active run fires without changing mode.
+  host.report({turn:1,mode:'run',compact:true},true);
+  assert.equal(compacts,0);
+  host.report({turn:1,mode:'run',compact:true},false);
+  assert.equal(compacts,1);
+  assert.equal(events.at(-1).kind,'run');
+  // Approval waiting suppresses compaction beat; reduced motion suppresses it too.
+  request='approval';
+  host.report({turn:1,mode:'run',compact:true},false);
+  assert.equal(compacts,1);
+  request=null;
+  host.sync(true);
+  host.report({turn:1,mode:'think',compact:true},false);
+  assert.equal(compacts,1);
+  host.sync(false);
+  // Heavy success vs light failure pass boolean heavy flag on terminal event.
+  host.report({turn:1,mode:'success',heavy:true},false);
+  assert.equal(events.at(-1).kind,'success');
+  assert.equal(events.at(-1).terminal,true);
+  assert.equal(events.at(-1).heavy,true);
+  host.report({turn:2,mode:'think'},false);
+  host.report({turn:2,mode:'failure'},false);
+  assert.equal(events.at(-1).kind,'failure');
+  assert.equal(events.at(-1).terminal,true);
+  assert.equal(events.at(-1).heavy,false);
   host.destroy();
 });
 

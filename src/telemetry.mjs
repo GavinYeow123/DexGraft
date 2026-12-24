@@ -515,11 +515,21 @@ class CompanionTurn {
   items=new Map();
   batchTypeMode=null;
   batchSpecificType=false;
+  startedAt=0;
+  workSteps=0;
+  heavy=false;
+  compactedInBatch=false;
+  lastCompactedAt=0;
   start(p,ms) {
     if (!ms || !safeKey(p.turn_id) || p.turn_id===this.id || ms<this.at) return;
     this.id=p.turn_id;
     this.serial++;
     this.at=ms;
+    this.startedAt=ms;
+    this.workSteps=0;
+    this.heavy=false;
+    this.compactedInBatch=false;
+    this.lastCompactedAt=0;
     this.mode='think';
     this.items.clear();
     this.batchTypeMode=null;
@@ -550,6 +560,7 @@ class CompanionTurn {
     } else {
       if (this.items.size>=512) return;
       this.items.set(id,mode);
+      this.workSteps++;
     }
     if (isTypingMode(mode)) {
       this.batchTypeMode=mode;
@@ -586,9 +597,16 @@ class CompanionTurn {
     }
     if (hadOpen) this.mode=this.activeMode()??'read';
   }
+  observeCompaction(ms) {
+    if (!this.id || this.closed || !ms || ms<this.at) return;
+    if (this.lastCompactedAt && ms-this.lastCompactedAt<2500) return;
+    this.lastCompactedAt=ms;
+    this.compactedInBatch=true;
+  }
   ackBatch() {
     this.batchTypeMode=null;
     this.batchSpecificType=false;
+    this.compactedInBatch=false;
   }
   observe(p,ms,thread) {
     if (!this.id || this.closed || !ms || ms<this.at) return;
@@ -663,9 +681,12 @@ class CompanionTurn {
   finish(mode,ms) {
     this.closed=true;
     this.mode=mode;
+    this.heavy=(mode==='success' || mode==='failure') &&
+      (this.workSteps>=3 || (this.startedAt>0 && ms-this.startedAt>=30000));
     this.items.clear();
     this.batchTypeMode=null;
     this.batchSpecificType=false;
+    this.compactedInBatch=false;
     this.at=ms;
   }
 }
@@ -907,7 +928,8 @@ export class Ledger {
       this.audit[checkpoint?'checkpoints':completion?'completedItems':'legacyCompactions']++;
       const stale=older(at,this.contextAt) || older(at,this.record?.at) || older(at,this.turnAt) ||
         older(at,this.boundaryAt) || this.pastTurns.has(p.turn_id);
-      const when=precise(row.timestamp,at)!=null?at:null;
+      const compactMs=precise(row.timestamp,at);
+      const when=compactMs!=null?at:null;
       const before=this.compactions.count;
       const accepted=this.compactions.boundary(checkpoint,p,when,stale);
       if (accepted || stale && (!when || !older(when,this.cacheBefore?.at??this.cacheAnchor?.at))) this.cacheSample();
@@ -915,6 +937,11 @@ export class Ledger {
       if (checkpoint && this.facts?.checkpoints.has(p.compaction_response_id))
         this.speeds?.checkpoint(p.compaction_response_id);
       if (!accepted) return;
+      if (compactMs!=null && !stale && this.companionActive() &&
+          (p.thread_id==null || p.thread_id===this.id) &&
+          (p.turn_id==null || p.turn_id===this.partner.id)) {
+        this.partner.observeCompaction(compactMs);
+      }
       this.clearContext(when);
       return;
     }
@@ -1088,14 +1115,20 @@ export class Ledger {
     const run=this.partner;
     if (!run || this.inherited || this.child) return null;
     if (!run.id || this.turnId!==run.id) return {turn:0,mode:'daily'};
-    return {turn:run.serial,mode:run.mode};
+    return {turn:run.serial,mode:run.mode,...(run.heavy?{heavy:true}:{})};
   }
   companionDelivery(reset=false) {
     const view=this.companionView();
     if (!view) return null;
-    const bm=!reset && !this.partner?.closed && (view.mode==='read' || view.mode==='think')
-      ? this.partner.batchTypeMode : null;
-    return bm?{...view,burst:bm==='type'?true:bm}:view;
+    const run=this.partner;
+    const bm=!reset && !run?.closed && (view.mode==='read' || view.mode==='think')
+      ? run.batchTypeMode : null;
+    const compact=!reset && !run?.closed && !!run?.compactedInBatch;
+    return {
+      ...view,
+      ...(bm?{burst:bm==='type'?true:bm}:{}),
+      ...(compact?{compact:true}:{})
+    };
   }
   ackCompanion() {
     this.partner?.ackBatch();

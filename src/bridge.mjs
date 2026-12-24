@@ -430,16 +430,18 @@ export class IsolatedWidget {
   async companion(p,state,reset) {
     const {ticket,seq,load}=p.keke??{};
     const validId=typeof p.id==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.id);
-    const emptyDaily=p.id===null && state?.turn===0 && state.mode==='daily' && !state.burst;
+    const emptyDaily=p.id===null && state?.turn===0 && state.mode==='daily' && !state.burst && !state.heavy && !state.compact;
     if (this.config.blocked || !this.mountedPrivacy?.reviewed || p.generation!==this.generation ||
         !p.settings?.enabled || !p.settings.keke || !p.composerMounted ||
         (!validId && !emptyDaily) || p.kind!=='composer' ||
         ![p.epoch,ticket,seq].every(n=>Number.isSafeInteger(n) && n>0)) return false;
     const args=[p.generation,p.epoch,ticket,seq,reset===true,JSON.stringify(validId?p.id:null)];
     const burst=state?.burst==='edit' || state?.burst==='run' ? state.burst : state?.burst===true ? true : null;
+    const heavy=state?.heavy===true && (state.mode==='success' || state.mode==='failure');
+    const compact=state?.compact===true && !['daily','success','failure','stop'].includes(state.mode);
     const data=state && counter(state.turn)!=null &&
       ['daily','think','type','edit','run','read','wait','success','failure','stop'].includes(state.mode)
-      ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{})}:null;
+      ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{}),...(heavy?{heavy:true}:{}),...(compact?{compact:true}:{})}:null;
     const factory=data && load===true?await companionSource():'null';
     return await this.evaluate(api+'?.companion?.('+args.join(',')+','+JSON.stringify(data)+','+factory+')');
   }

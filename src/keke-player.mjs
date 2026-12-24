@@ -284,8 +284,8 @@ function dynamics(t){
  return interpolate(hairCache[j],hairCache[j+1],n-j)
 }
 // Seekable spring simulation. Use the same integration step for export and interactive playback.
-function createPlayer(id='demo',seed=73,stable=false){
- const clip=clips.get(id)?.(seed);
+function createPlayer(id='demo',seed=73,stable=false,meta=null){
+ const clip=clips.get(id)?.(seed,meta);
  if(!clip)throw Error('Unknown clip '+id);
  let last=-Infinity,all,a,b;
  const sample=t=>{const p=body(clip.sample,t);return clip.solve?clip.solve(p,clip.sample(t)):p};
@@ -1531,7 +1531,7 @@ const plates=['__KEKE_success__','__KEKE_failure__'].map(uri=>Object.assign(new 
 Object.assign(modes,{success:4,failure:5});
 const mounts={success:{cx:620,base:1216,scale:.919},failure:{cx:627,base:1234,scale:.916}};
 function mountPoint(id,x,y){const m=mounts[id];return [611+(x-m.cx)*m.scale,1172+(y-m.base)*m.scale]}
-function finishScore(id){
+function finishScore(id,heavy=null){
  const win=id==='success',duration=win?2.6:2.8;
  function sample(time){
  const t=min(duration,max(0,time)),c=(...q)=>curve(t,...q),b=(...q)=>beat2(t,...q);
@@ -1540,32 +1540,38 @@ function finishScore(id){
  if(win){
  // Read, dip, drive from the shoulder, flick the wrist after the arm reaches its apex.
  const pop=b(.17,.52,.56,.92),dip=b(0,.16,.18,.37),float=b(.82,1.23,1.36,1.8);
- wake=.64*pop;smile=c(0,.08,.23,.31,.54,1,1.42,.97,2.47,.66);
- inhale=6*lungs+21*pop-10*dip+8*float;
- shift=c(0,-12,.17,-19,.61,24,1,9,1.43,16,2.6,-4);
- chinX=shift*.8;chinY=c(0,22,.16,39,.53,-14,.89,8,1.3,-3,1.81,11,2.6,18);
- roll=c(0,.133,.16,.155,.62,-.046,1,.027,1.52,-.026,2.6,.057);
+ const sustain=heavy===true?b(.95,1.35,2.22,2.56):0;
+ const lightTail=heavy===false?bend(t,1.55,2.45):0;
+ wake=.64*pop+.12*sustain;
+ smile=unit(c(0,.08,.23,.31,.54,1,1.42,.97,2.47,.66)+.24*sustain-.16*lightTail);
+ inhale=6*lungs+21*pop-10*dip+8*float+6*sustain-3*lightTail;
+ shift=c(0,-12,.17,-19,.61,24,1,9,1.43,16,2.6,-4)+4*sustain;
+ chinX=shift*.8;chinY=c(0,22,.16,39,.53,-14,.89,8,1.3,-3,1.81,11,2.6,18)-6*sustain+4*lightTail;
+ roll=c(0,.133,.16,.155,.62,-.046,1,.027,1.52,-.026,2.6,.057)-.018*sustain;
  yaw=c(0,-.081,.24,-.071,.59,.04,1,.021,1.53,-.012,2.6,.018);
- pitch=c(0,-.052,.17,-.084,.56,.048,.91,.006,1.35,.03,2.6,-.014);
- arm=c(0,1.12,.15,1.18,.59,-.148,.85,.036,1.24,-.06,1.64,.035,2.6,.26);
- wrist=c(0,.19,.21,.26,.47,.18,.695,-.105,.91,.075,1.2,-.064,1.5,.044,2.6,.08);
- gaze=[c(0,-.58,.07,-.57,.235,.1,.92,.04,1.17,-.18,1.53,.08,2.6,.03),c(0,.61,.19,-.16,.9,-.09,1.61,.16,2.6,.06)];
+ pitch=c(0,-.052,.17,-.084,.56,.048,.91,.006,1.35,.03,2.6,-.014)+.018*sustain;
+ arm=c(0,1.12,.15,1.18,.59,-.148,.85,.036,1.24,-.06,1.64,.035,2.6,.26)-.08*sustain+.11*lightTail;
+ wrist=c(0,.19,.21,.26,.47,.18,.695,-.105,.91,.075,1.2,-.064,1.5,.044,2.6,.08)-.035*sustain;
+ gaze=[mix(c(0,-.58,.07,-.57,.235,.1,.92,.04,1.17,-.18,1.53,.08,2.6,.03),.05,.45*sustain),
+   mix(c(0,.61,.19,-.16,.9,-.09,1.61,.16,2.6,.06),-.04,.55*sustain)];
  lids=[0,1].map(i=>max(wink(t,.105+.008*i,.077,.015,.116),wink(t,i?1.72:.902,i?.086:.144,i?.03:.333,i?.14:.188),wink(t,1.72,.086,.03,.14)));
- mouth=c(0,.02,.25,.16,.565,1,.91,.83,1.22,.98,1.72,.57,2.45,.055);
+ mouth=unit(c(0,.02,.25,.16,.565,1,.91,.83,1.22,.98,1.72,.57,2.45,.055)+.28*sustain-.16*lightTail);
  grip=b(.07,.33,.46,.84);stage=t<.29?'蓄力':t<.9?'比耶':t<1.65?'眨眼':'收势';
  }else{
  const shock=b(.06,.29,.42,.9),hesitate=b(.61,.92,1.09,1.35);
- sag=c(0,0,1.04,0,1.84,1,2.14,.87,2.8,.94);
- wake=shock;inhale=4*lungs+22*shock+6*hesitate-23*sag;
- shift=c(0,-9,.31,5,.55,1,.83,7,1.22,2,1.88,-11,2.8,-6);
- chinX=shift*1.05;chinY=17-39*shock-10*hesitate+76*sag+3*lungs;
- roll=c(0,-.022,.29,.015,.53,-.012,.96,.029,1.22,.012,1.92,-.067,2.8,-.041);
+ const empathy=heavy===true?b(1.18,1.62,2.35,2.75):0;
+ const brisk=heavy===false?bend(t,1.95,2.75):0;
+ sag=unit(c(0,0,1.04,0,1.84,1,2.14,.87,2.8,.94)+.14*empathy-.14*brisk);
+ wake=shock;inhale=4*lungs+22*shock+6*hesitate-23*sag-7*empathy;
+ shift=c(0,-9,.31,5,.55,1,.83,7,1.22,2,1.88,-11,2.8,-6)-4*empathy;
+ chinX=shift*1.05;chinY=17-39*shock-10*hesitate+76*sag+3*lungs+8*empathy-6*brisk;
+ roll=c(0,-.022,.29,.015,.53,-.012,.96,.029,1.22,.012,1.92,-.067,2.8,-.041)-.022*empathy;
  yaw=c(0,-.057,.27,.013,.78,.009,.96,.049,1.28,.022,1.93,-.046,2.8,-.027);
- pitch=-.042+.087*shock+.035*hesitate-.142*sag;
+ pitch=-.042+.087*shock+.035*hesitate-.142*sag-.024*empathy;
  gaze=[c(0,-.52,.07,-.52,.17,.06,.6,.03,.75,.53,.97,.48,1.125,-.25,2.8,-.18),c(0,.51,.18,-.16,.65,-.09,.79,.12,1.12,.92,1.8,.98,2.8,.82)];
- lids=[0,1].map(i=>max(c(0,.16,.2,0,.96,0,1.32,.36,1.72,1,2.09,1,2.62,.54),wink(t,.484+i*.01,.061,.018,.097)));
+ lids=[0,1].map(i=>max(unit(c(0,.16,.2,0,.96,0,1.32,.36,1.72,1,2.09,1,2.62,.54)+.24*empathy-.12*brisk),wink(t,.484+i*.01,.061,.018,.097)));
  mouth=c(0,0,.085,.1,.28,1,.51,.84,.82,.52,1.12,.39,1.48,.016,2.8,0);
- grip=b(.1,.36,1,1.65)+.38*sag;stage=t<.65?'错愕':t<1.16?'冒汗':t<2.1?'低头':'收势';
+ grip=b(.1,.36,1,1.65)+.38*sag+.12*empathy;stage=t<.65?'错愕':t<1.16?'冒汗':t<2.1?'低头':'收势';
  }
  return {t,kind:modes[id],mode:id,stage,shift,inhale,roll,yaw,pitch,chinX,chinY,arm,wrist,gaze,lids,mouth,smile,wake,sag,grip,lungs,
  press:grip*3,tap:0,glance:0,sink:0,peek:0,stretch:0,settle:0}
@@ -1585,7 +1591,7 @@ function shortArm(p,x,y){
  const [dx,dy]=vec(x-277,y-1132,p.arm);
  return [277+dx,1132+dy]
 }
-for(const id of Object.keys(mounts))register(id,()=>finishScore(id));
+for(const id of Object.keys(mounts))register(id,(_seed,meta)=>finishScore(id,meta?.heavy??null));
 
 ;
 // S03-R2. The hood rides the clavicles. The shirt slips beneath its inked hem.
@@ -1974,9 +1980,9 @@ const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const nat=x=>Number.isSafeInteger(x)&&x>=0;
 function createDesk(change=()=>{}){
  let epoch=-1,session,turn,seq=-1,now=0,closed=true,request=null,mode='daily',pending=null,reason='idle';
- function set(next,at,why,force=false){
+ function set(next,at,why,force=false,meta=null){
    pending=null;reason=why;
-   if(force||next!==mode){mode=next;change(next,at,why)}
+   if(force||next!==mode){mode=next;if(meta)change(next,at,why,meta);else change(next,at,why)}
  }
  function plan(next,delay,why){
    if(mode===next)return set(next,now,why);
@@ -2012,7 +2018,7 @@ function createDesk(change=()=>{}){
      request=null;set(work.includes(e.activity)?e.activity:'read',t,'resume');return true
    }
    if((k==='success'||k==='failure')&&e.terminal===true){
-     closed=true;set(k,t,k);return true
+     closed=true;set(k,t,k,false,typeof e.heavy==='boolean'?{heavy:e.heavy}:null);return true
    }
    if(work.includes(k))plan(k,.115,'work');
    else if(k==='think')plan('think',work.includes(mode)?1.45:.21,'think');
@@ -2083,10 +2089,18 @@ function prepare(frame,blink,gaze,settings){
    g[0]=mix(g[0],x,.84*w);g[1]=mix(g[1],y,.8*w);p.yaw+=x*.055*w;p.pitch-=y*.037*w;
    if(p.kind===1)braceCheek(p)
  }
+ const cb=settings.compactBreath||0;
+ if(cb>1e-4){
+   p.inhale=(p.inhale||0)+11*cb;
+   p.sternum=(p.sternum||0)+7*cb;
+   p.pitch=(p.pitch||0)+.022*cb;
+   p.chinY=(p.chinY||0)-5*cb;
+   if(p.kind===1)braceCheek(p)
+ }
  const d=p.physical?hair:hair.map(()=>[0,0,0]);
  collecting=true;restoreRig(suit.state);
  try{
-   const extraBlink=max(blink,settings.blink||0);
+   const extraBlink=max(blink,settings.blink||0,settings.compactBlink||0);
    let skipFace=false;
    if(settings.live&&suit.key==='rest'){
      const fk=[round(p.lids[0]*250),round(p.lids[1]*250),round(extraBlink*250),round(g[0]*160),round(g[1]*160),
@@ -2155,7 +2169,7 @@ function inPose(A,B,t){
  return {model:B.model,pose:p,hair:interpolate(A.hair,B.hair,h)}
 }
 function createShow(seed=743,stream=false){
- const make=id=>createPlayer(id,seed,true);
+ const make=(id,meta)=>createPlayer(id,seed,true,meta);
  const idle={at:0,b:make('daily'),origin:0},list=[];
  const active=t=>lastBefore(list,t)||idle;
  function inspect(t){
@@ -2172,17 +2186,17 @@ function createShow(seed=743,stream=false){
    if(!n.prior||t>=n.at+n.blend)return b;
    return inPose(take(n.prior,t),b,(t-n.at)/n.blend)
  }
- function cue(id,at,reason='manual'){
+ function cue(id,at,reason='manual',meta=null){
    if(!clips.has(id)||!Number.isFinite(at)||at<0)throw Error('Invalid offline cue');
    while(list.length&&list.at(-1).at>at)list.pop();
    const old=list.at(-1)||idle;
    if(old.effect&&at<=old.at+gateOut/60){
      // Keep the already visible particles. The last accepted event owns the reveal.
-     if(id!==old.b.id)old.b=make(id);
+     if(id!==old.b.id)old.b=make(id,meta);
      schedule(old);return
    }
    if(old.b.id===id&&reason!=='replay'){schedule(old);return}
-   const b=make(id);
+   const b=make(id,meta);
    if(sameBody(old.b.id,id)){
      list.push({at,b,origin:old.origin,prior:old,blend:modes[id]===3?.225:.18,
        trail:old.effect?old:old.trail});
@@ -2541,7 +2555,8 @@ function mount(anchor,options={}){
  let preference=options.reduced??null,dark=!!options.dark,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
  api.setDark?.(dark)
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
- let direction=null,tx=0,ty=0,fw=0
+ let direction=null,tx=0,ty=0,fw=0,compactAt=-Infinity
+ const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'
  const warmOrder=['think','work','raise','success','failure']
  let warmIdx=0,warmTimer=0
  const reduced=()=>preference??media.matches
@@ -2590,6 +2605,14 @@ function mount(anchor,options={}){
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
    if(fw<1e-3&&!wantFollow)fw=0
    const opts={live:true,x:fw>0?tx:null,y:ty,w:fw}
+   if(!low&&!v.effect&&activeBeat(v.id)){
+     const ct=time-compactAt
+     if(ct>=0&&ct<1.15){
+       const cPulse=(x,a,b,c,d)=>{const u0=Math.max(0,Math.min(1,(x-a)/(b-a))),u1=Math.max(0,Math.min(1,(x-c)/(d-c)));return u0*u0*(3-2*u0)-u1*u1*(3-2*u1)}
+       opts.compactBlink=Math.max(cPulse(ct,.03,.11,.14,.25),cPulse(ct,.31,.38,.41,.52)*.82)
+       opts.compactBreath=cPulse(ct,.02,.34,.48,1.12)
+     }
+   }
    const start=v.effect&&v.age<5
    const cross=v.id!==prev&&!api.sameBody(prev,v.id)
    let shown=false
@@ -2689,6 +2712,16 @@ function mount(anchor,options={}){
      const r=v.actor.clip.rest?.(v.local)
      if(r&&r.sink>.08)return false
      if(!v.actor.pet?.(v.local))return false
+     dirty=true
+     request()
+     return true
+   },
+   compact(){
+     if(dead||closed||lost||paused||doc.hidden||reduced())return false
+     if(running())advance(win.performance.now())
+     const v=show.inspect(time)
+     if(v.effect||!activeBeat(v.id)||time-compactAt<2)return false
+     compactAt=time
      dirty=true
      request()
      return true

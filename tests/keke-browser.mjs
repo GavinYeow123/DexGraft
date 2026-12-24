@@ -33,7 +33,7 @@ export async function checkKeke({widget,page,ok}) {
       assert(!current.keke.load);
       assert(await widget.companion(current,{turn:2,mode:'edit'},false));
       const runPulse=await widget.pulse();
-      assert(await widget.companion(runPulse,{turn:2,mode:'run'},false));
+      assert(await widget.companion(runPulse,{turn:2,mode:'run',compact:true},false));
       const burstPulse=await widget.pulse();
       assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:'edit'},false));
       await page(`document.documentElement.dataset.theme='dark'`);
