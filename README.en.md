@@ -22,13 +22,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.2/DexGraft-1.6.2-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.2/DexGraft-1.6.2-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
-  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.2/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.7.0/DexGraft-1.7.0-Setup-x64.exe"><strong>Download Setup · EXE</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.7.0/DexGraft-1.7.0-Portable-x64.zip"><strong>Download portable · ZIP</strong></a>　·　
+  <a href="https://github.com/GavinYeow123/DexGraft/releases/download/v1.7.0/SHA256SUMS.txt">SHA-256</a>　·　
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.2">v1.6.2</a> · <a href="docs/release-v1.6.2.md#english">What’s new</a> · The gallery shows v1.6.0 with synthetic data.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.7.0">v1.7.0</a> · <a href="docs/release-v1.7.0.md#english">What’s new</a> · The gallery shows v1.6.0 with synthetic data.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">
@@ -38,6 +38,8 @@
     </picture>
   </a>
 </p>
+
+**Keke** rests on the upper-right edge of the main Codex composer after a conversation has messages. She types while working and raises her hand when she needs your attention. She is on by default. Disable her or reduce motion under **Settings → Features**.
 
 ## Feature guide
 
@@ -68,7 +70,7 @@
 
 ## Download and get started
 
-[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.6.2) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.6.2/DexGraft-1.6.2-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
+[Release notes](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.7.0) · [Matching source ZIP](https://github.com/GavinYeow123/DexGraft/releases/download/v1.7.0/DexGraft-1.7.0-Source.zip) · [Installation and recovery](native/START-HERE.txt) · [Privacy](PRIVACY.md#privacy-and-local-data)
 
 1. Use a standard Windows x64 account with the Microsoft Store OpenAI.Codex package, Windows PowerShell and .NET Framework 4.x. DexGraft checks the app’s identity. Both editions include Node.js.
 2. In the download folder, run the command below. For portable use, substitute the ZIP filename. Compare the result with the matching SHA-256 entry above. Finish your work and fully quit Codex, including the tray process. Review the local debugging port and data access notes below before your first enhanced launch.
@@ -76,16 +78,16 @@
 4. The initial language follows your system. Adjust **Features**, **Display** and **Alerts** in Settings. Use **Privacy & data** to change language, access or cache retention and save your choices.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.6.2-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DexGraft-1.7.0-Setup-x64.exe
 ```
 
 ## Updating DexGraft
 
-**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.6.2 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. By default, DexGraft checks roughly every 12 hours in the background. With automatic checks enabled, opening **About & updates** or changing channels also checks for updates, subject to the retry delay after a failed check. You can still check manually with automatic checks off. Automatic download and installation start off disabled.
+**Starting with beta.3**, both editions can check for updates in **Settings → About & updates**. Fresh v1.7.0 installations default to Stable, which accepts final releases only. Upgrades retain your saved channel and update preferences. Switching channels keeps your current version. By default, DexGraft checks roughly every 12 hours in the background. With automatic checks enabled, opening **About & updates** or changing channels also checks for updates, subject to the retry delay after a failed check. You can still check manually with automatic checks off. Automatic download and installation start off disabled.
 
-DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update, components or a full package for your edition. Upgrades from v1.6.1 or v1.6.0 include native components. Starting with v1.6.1, save your settings and select **Retry now** in About & Updates after a deferred handoff. On v1.6.1, v1.6.0, v1.5.5, v1.5.4 or v1.5.3, the updater can verify signed components and reuse the existing runtime. **Upgrades to v1.6.2 from v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual full-package update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
+DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. It selects a compatible adapter update, components or a full package for your edition. On v1.6.2, use **About & updates** for a signed adapter update in either edition. Native files stay in place. Upgrades from v1.6.1 or v1.6.0 include native components. Starting with v1.6.1, save your settings and select **Retry now** in About & Updates after a deferred handoff. On v1.6.1, v1.6.0, v1.5.5, v1.5.4 or v1.5.3, the updater can verify signed components and reuse the existing runtime. **Upgrades to v1.7.0 from v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 or public beta.5 use the full package for your edition.** For a manual full-package update, choose **Install on next launch** in your current version. Finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.
 
-**Getting future updates after installing v1.6.2**
+**Getting future updates after installing v1.7.0**
 
 - **Check for a new release.** When the **Update** badge appears to the right of DexGraft in the sidebar, click DexGraft to open **About & updates** directly.
 - **Choose how to update.** Where supported, choose **Manual**, **Check only**, **Auto-download** or **Update automatically**. Downloads are verified. Automatic installation stays within one major version. Resuming a paused download leaves automatic installation off. Scheduled installations and rollbacks stay in place. Before switching starts, use **Cancel installation** to keep the verified download without installing. Canceling or rolling back pauses automatic installation of that release. You can retry manually. Rollbacks and active switches cannot be canceled.
@@ -96,18 +98,18 @@ DexGraft verifies the Ed25519 manifest signature, file size and SHA-256 digest. 
 <details>
 <summary>Manual migration, compatibility and rollback</summary>
 
-Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.6.2 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1, v1.5.0, v1.5.1, v1.5.2, v1.5.3, v1.5.4, v1.5.5, v1.6.0 and v1.6.1. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
+Beta.2 and earlier builds need one manual upgrade. Close Codex, the tray process and Maintenance. The v1.7.0 installer supports in-place upgrades from original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1, v1.5.0, v1.5.1, v1.5.2, v1.5.3, v1.5.4, v1.5.5, v1.6.0 and v1.6.1. It keeps general preferences, shortcuts and safe mode. Upgrades from v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0 and these betas also retain saved privacy and update choices and eligible unexpired snapshots. R1 upgrades reset caches and update preferences and apply the new privacy defaults.
 
 For a manual portable upgrade, export general preferences from **Settings → Maintenance** and restore managed shortcuts first. Extract the new copy into a fresh folder, launch it and import the preferences. Review privacy and update options separately. Keep the original folder intact.
 
-Export general preferences before rollback. You can keep v1.5 preferences when returning to v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1 or v1.5.0. **Before rolling back to v1.4.1 or earlier**, restore these defaults and wait for the save. Maintenance tools in those versions cannot manage `.runtime/ux-options.json`. Setup v1.6.2 blocks downgrades to them while that file remains. Rolling back or uninstalling keeps chat settings saved to Codex.
+Export general preferences before rollback. Under Settings → Features, turn Keke on and Reduce Keke motion off, then wait for the save. Earlier versions may pause statistics if they find custom Keke preferences. You can keep v1.5 preferences when returning to v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1 or v1.5.0. **Before rolling back to v1.4.1 or earlier**, restore these defaults and wait for the save. Maintenance tools in those versions cannot manage `.runtime/ux-options.json`. Setup v1.7.0 blocks downgrades to them while that file remains. Rolling back or uninstalling keeps chat settings saved to Codex.
 
 - Under **Features**, disable in-page shortcuts and enable context usage on sidebar hover.
 - Under **Display**, choose Classic blue and clear the monthly fee.
 - Under **Alerts**, set the budget period to daily and clear the amount before turning budget alerts off. Set the minimum duration to 60 seconds and enable the chime before turning long-turn alerts off.
 - For v1.1.0 or earlier, also turn **Live subagent status** back on. For v1.0.0 or earlier, reset **Playful thinking** too. Wait for the changes to save.
 
-To return to one of those versions through v1.6.2 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. In Maintenance, **Start normally** skips enhancements for this launch. When uninstalling, **Yes** keeps general preferences and removes caches and privacy choices. **No** also clears add-on settings. **Cancel** leaves everything in place. Chat settings written to Codex are retained. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
+To return to one of those versions through v1.7.0 Setup, select its original portable ZIP. Restore English Start menu shortcuts first. This downgrade keeps general preferences and shortcuts, clears privacy settings, caches and update options, and enables safe mode. In Maintenance, **Start normally** skips enhancements for this launch. When uninstalling, **Yes** keeps general preferences and removes caches and privacy choices. **No** also clears add-on settings. **Cancel** leaves everything in place. Chat settings written to Codex are retained. If interrupted, keep all folders, records and locks. Reopen the same installer and follow its verification prompts. See [START-HERE.txt](native/START-HERE.txt).
 
 </details>
 
@@ -124,7 +126,7 @@ Open **Codex Powertools** or the portable `Launcher.exe`. If prompted to retry, 
 
 | Topic | What to know |
 | --- | --- |
-| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.6.2 uses native file version 0.15.0.24 and adapter 0.21.2. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
+| Scope and versions | DexGraft is an independent third-party project, unaffiliated with and not endorsed by OpenAI. It targets the Windows desktop package above. DexGraft v1.7.0 uses native file version 0.15.0.24 and adapter 0.22.0. The Windows uninstall entry and `installed.flag` retain 0.15.0 for compatibility. The executables have no Authenticode signature. Check file integrity and keep system protections enabled. |
 | Debugging and exit | Use a trusted device. Other local software may read or control the page through the debugging port. Even after pausing stats or enabling safe mode, fully quit the client and tray process to close the port. Use Maintenance to restore shortcuts or uninstall. Restore managed shortcuts before removing a portable copy. |
 | Default access | New installs enable stats, cross-session access, context analysis and on-demand price and exchange-rate updates. Local logs can include text and mix accounts sharing a directory. Overview snapshots omit conversation text and default to 7 days. Memory only, 1 day and 30 days are available. Manual quota checks and software updates have separate network access. |
 | Context and agents | The latest report supplies the total. Category shares estimate used space. The parent window counts messages it receives from agents. Independent usage requires both cross-session access and **Include subagents**. Context shows up to 12 direct windows. Speed receives authorized numeric totals only. Overview, session details and exports can include verified anonymous figures at every depth. |

@@ -429,8 +429,8 @@ partial class Center {
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.5.0")&&c.Text.Contains("ZIP")),"v1.5.0 downgrade target");
      if(transition=="current")Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("v1.4.0")&&c.Text.Contains("v1.3.1")&&c.Text.Contains("v1.3.0")&&c.Text.Contains("v1.2.0")&&c.Text.Contains("v1.1.0")&&c.Text.Contains("beta.3")&&c.Text.Contains("beta.5")&&Regex.IsMatch(c.Text,@"v1\.0\.0(?!-)")&&c.Text.Contains("ZIP")),"downgrade target");
      if(!setup&&transition==""){
-       ShowState(new Data{{"active","0.21.2"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.6.0"},{"adapter","0.21.2"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
-       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.6.0"&&!info.Text.Contains("0.21.2")&&copy.AccessibleDescription.Contains("0.21.2"),"product versions distinct from adapter diagnostics");
+       ShowState(new Data{{"active","0.22.0"},{"distribution","portable"},{"current","__PRODUCT__"},{"pending","1.6.0"},{"adapter","0.22.0"},{"node","24.19.0"},{"managed",64},{"missing",64},{"safe",true},{"reuse",true},{"login",true},{"changed",1}});
+       Require(stats[4].Text=="__PRODUCT__"&&stats[5].Text=="1.6.0"&&!info.Text.Contains("0.22.0")&&copy.AccessibleDescription.Contains("0.22.0"),"product versions distinct from adapter diagnostics");
        Require(StatusColor(0)==soft&&StatusColor(1)==caution,"unverified and safe mode");
        ValidateView();
        ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});

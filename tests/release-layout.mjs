@@ -456,6 +456,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal((await widget.pulse()).settings.playfulThinking,true);
   ok('rollback to 1.0.0 warns about the saved thinking opt-out without changing it');
   await click('[data-module=common]');
+  await click('[name=keke]');
   await click('[name=agentLive]');
   const disabled=(await widget.pulse()).settings;
   assert(!disabled.agentLive && disabled.includeAgents && disabled.usage);
@@ -463,6 +464,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({status:'idle',previous:'1.1.0'},(await request()).ticket,1001));
   await click('.pt-release-rollback');
   assert.match(await label(),/子智能体实时状态/);
+  assert.match(await label(),/可可减少动画/);
   await click('.pt-release-no');
   assert(await send({status:'idle',previous:'1.2.0'},0,1002));
   await click('.pt-release-rollback');
@@ -475,6 +477,8 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('[data-module=common]');
   await click('[name=agentLive]');
   assert((await widget.pulse()).settings.agentLive);
+  assert.equal((await widget.pulse()).settings.keke,false);
+  await click('[name=keke]');
   ok('independent status toggle preserves subagent access and warns about older preference readers');
   await click('[data-module=display]');
   await page(root('[name=accentTheme] + [role=radiogroup] [aria-checked=true]')+'.focus()');

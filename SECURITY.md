@@ -10,7 +10,7 @@ DexGraft 是独立第三方 Windows x64 工具。请先阅读 [隐私说明](PRI
 
 已发布的 beta.2 及更早版本没有在线更新源，首次升级请从 [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases) 获取完整安装器或便携 ZIP，核对 SHA-256 并保留系统防护。首次下载时，对照同页校验值只能检查文件完整性。
 
-v1.6.2 内置发布仓库和 Ed25519 公钥。在线更新校验 `dexgraft-release.json` 的签名，并按清单核对产品、目标版本、包名、大小和 SHA-256。该签名仅用于 DexGraft 的更新验证。缺少签名或验证失败时不要绕过检查，也不要直接运行暂存文件。请记录版本与错误代码，按下方方式报告异常。
+v1.7.0 内置发布仓库和 Ed25519 公钥。在线更新校验 `dexgraft-release.json` 的签名，并按清单核对产品、目标版本、包名、大小和 SHA-256。该签名仅用于 DexGraft 的更新验证。缺少签名或验证失败时不要绕过检查，也不要直接运行暂存文件。请记录版本与错误代码，按下方方式报告异常。
 
 ### 非公开报告
 
@@ -28,7 +28,7 @@ DexGraft is an independent third-party Windows x64 tool. Read the [privacy notic
 
 Public beta.2 and earlier builds have no online update source. For the first manual upgrade, get the full installer or portable ZIP from [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases), compare SHA-256 and keep system protections on. A checksum on the same release page checks file integrity only.
 
-DexGraft v1.6.2 pins the release repository and an Ed25519 public key. The updater verifies the signature on `dexgraft-release.json` and checks the product, target version, package name, size and SHA-256. This signature applies only to the DexGraft update mechanism. If a signature is missing or verification fails, keep checks enabled and leave staged files unopened. Record the version and error code and report any concern privately.
+DexGraft v1.7.0 pins the release repository and an Ed25519 public key. The updater verifies the signature on `dexgraft-release.json` and checks the product, target version, package name, size and SHA-256. This signature applies only to the DexGraft update mechanism. If a signature is missing or verification fails, keep checks enabled and leave staged files unopened. Record the version and error code and report any concern privately.
 
 ### Private reporting
 

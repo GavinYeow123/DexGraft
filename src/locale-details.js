@@ -496,6 +496,7 @@ function detailMessages() {
     "恢复至": "Restore",
     "安装": "Install",
     "确认恢复": "Confirm restore",
+    "旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画，等候保存后再恢复旧版。": "Older versions cannot read custom Keke preferences. In Features, turn Keke on and Reduce Keke motion off. Wait for the save before restoring.",
     "旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。": "The older version cannot read Thinking preferences. Export your preferences and reset Thinking before rolling back.",
     "确认安装": "Confirm install",
     "此版本需要新的安装器，原安装保持不变。": "This version needs a new installer. Your current installation is unchanged.",

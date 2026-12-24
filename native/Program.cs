@@ -16,7 +16,7 @@ using Data = System.Collections.Generic.Dictionary<string,object>;
 [assembly: AssemblyVersion("0.15.0.0")]
 #if DEXGRAFT_REVIEW
 [assembly: AssemblyFileVersion("0.15.0.24")]
-[assembly: AssemblyInformationalVersion("1.6.2+base.0.21.2")]
+[assembly: AssemblyInformationalVersion("1.7.0+base.0.22.0")]
 #else
 [assembly: AssemblyFileVersion("0.15.0.1")]
 #endif
@@ -30,7 +30,7 @@ static partial class App {
  // full updates replace the program tree without changing either marker.
  internal const string Version="0.15.0";
 #if DEXGRAFT_REVIEW
- internal static string Revision { get {return T("v1.6.2   ·   正式版","v1.6.2   ·   Stable");} }
+ internal static string Revision { get {return T("v1.7.0   ·   正式版","v1.7.0   ·   Stable");} }
 #else
  internal const string Revision="R1";
 #endif
