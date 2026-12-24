@@ -850,7 +850,9 @@ function continuous(id,seed){
  const u=cycle2(t,16),j=cycle2(t,5.2),cy=floor(t/5.2);
  if(id==='edit'){
    mode='edit';ready=1;reading=0;hover=0;
-   const ev=(cy+(seed%3))%editHits.length;
+   // The hair solver samples several seconds before frame zero. JS remainder
+   // would give a negative phrase index for some seeds during that pre-roll.
+   const ev=cycle2(cy+seed,editHits.length);
    for(const [k,at] of editHits[ev]){
      const s=j-at;
      if(s<-.12||s>.20)continue;
@@ -868,7 +870,7 @@ function continuous(id,seed){
    pitch+=-.024-.022*nod;chinY+=5+8*nod+recoil*1.45;
  }else if(id==='run'){
    mode='run';
-   const rv=(cy+(seed%3))%runPhrases.length,rp=runPhrases[rv],ea=rp.enter;
+   const rv=cycle2(cy+seed,runPhrases.length),rp=runPhrases[rv],ea=rp.enter;
    hover=.72*beat2(j,ea+.22,ea+.56,4.38,4.86);
    reading=.78*beat2(j,ea+.26,ea+.64,4.34,4.82);
    ready=1-.65*beat2(j,ea+.24,ea+.52,4.46,4.88);

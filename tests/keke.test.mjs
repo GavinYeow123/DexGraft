@@ -93,7 +93,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'695e95a9ca0932dc3ee977e817175132880196dfa30b7bb173b3097f6841cbaa');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'b7e9f12f487585a004780d965e12a6a7a97cdf1cdf04855bfcc621d4c758bd96');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
@@ -283,6 +283,26 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(event('task_complete'),{turn:1,mode:'success',heavy:true});
   assert.equal(l.companionActive(),false);
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success',heavy:true});
+});
+
+test('every keyboard variation survives negative-time spring warmup and enters a finite first frame',async()=>{
+  const source=await readFile(new URL('../src/keke-player.mjs',import.meta.url),'utf8');
+  // Exercise the real samplers up to model registration. No DOM or drawing context required.
+  const start=source.indexOf('function create(canvas5)');
+  const stop=source.indexOf('// Each eye has independent canthi',start);
+  assert(start>0 && stop>start);
+  const canvas={getContext:()=>null};
+  const make=new Script('('+source.slice(start,stop)+'return createPlayer;})(canvas)').runInNewContext({
+    canvas,Image:class {},document:{createElement:()=>({getContext:()=>null})}
+  });
+  for(const key of ['run','edit','type'])for(const seed of [743,840,937]){
+    const player=make(key,seed,true);
+    for(const t of [-10.5,-5.21,-4,-.001,0,5.2]){
+      const p=player.sample(t);
+      assert([...p.fingers,...p.gaze,p.chinX,p.chinY].every(Number.isFinite));
+    }
+    assert(player.frame(0).hair.flat().every(Number.isFinite));
+  }
 });
 
 test('finish tail is cancellable and keeps explicit grades until the reveal',async()=>{
