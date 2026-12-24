@@ -90,7 +90,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'6113b636de4ff01c65a19c53710260cc5d5a852c9ce3d22c74441ad895bc56d0');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'e562ec924c03d5dabe22fd94c1d20f454b32e3bf7d78b8bcd48ec9a527b53309');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -137,9 +137,16 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(await w.companion(p,{turn:2,mode:'think',compact:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
   assert(expression.includes('{"turn":2,"mode":"think"}'));
+  assert(await w.companion(p,{turn:2,mode:'read',pressure:'warn',agents:1}));
+  assert(expression.includes('{"turn":2,"mode":"read","pressure":"warn","agents":1}'));
+  assert(await w.companion(p,{turn:2,mode:'think',pressure:'critical',agents:2}));
+  assert(expression.includes('{"turn":2,"mode":"think","pressure":"critical","agents":2}'));
+  assert(await w.companion(p,{turn:2,mode:'read',pressure:'PRIVATE',agents:99}));
+  assert(!expression.includes('PRIVATE'));
+  assert(expression.includes('{"turn":2,"mode":"read"}'));
   assert(await w.companion(p,{turn:'PRIVATE',mode:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
-  // Blank/new Codex main composer (id: null) admits idle daily only, rejecting active/burst/heavy/compact states.
+  // Blank/new Codex main composer (id: null) admits idle daily only, rejecting active/burst/heavy/compact/pressure/agents states.
   const blank={...p,id:null};
   assert(await w.companion(blank,{turn:0,mode:'daily'}));
   assert(expression.includes(',null,{"turn":0,"mode":"daily"},'));
@@ -148,6 +155,8 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(!await w.companion(blank,{turn:0,mode:'daily',burst:'run'}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',heavy:true}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',compact:true}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',pressure:'critical'}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',agents:1}));
   assert(!await w.companion({...p,id:'bad-id'},{turn:0,mode:'daily'}));
 });
 
@@ -663,4 +672,145 @@ test('host never replays history or an interrupted outcome and keeps prompts ahe
     'select','think','failure','select','type','stop','select','wait','success']);
   assert.equal(events.filter(e=>e.terminal===true).length,2);
   assert(events.every((e,i)=>!i || e.epoch>events[i-1].epoch || e.seq>events[i-1].seq));
+});
+
+test('host park and rebind reuse live player while resetting session state cleanly',()=>{
+  const events=[],pauses=[],pressures=[],agents=[],moods=[];
+  let resets=0,destroys=0,connected=false;
+  const layer={
+    get isConnected(){return connected;},
+    style:{},setAttribute(){},
+    remove(){connected=false;},
+    attachShadow(){return {append(){}};}
+  };
+  const makeSurface=left=>({isConnected:true,getBoundingClientRect:()=>({width:400,left,right:left+400,top:300}),contains:()=>true});
+  const makeEditor=surf=>({closest:()=>surf,addEventListener(){},removeEventListener(){}});
+  const s1=makeSurface(40), s2=makeSurface(80);
+  const player={
+    send:e=>events.push(e),
+    pause:v=>pauses.push(v),
+    reset:()=>resets++,
+    pressure:v=>pressures.push(v),
+    agents:v=>agents.push(v),
+    mood:(k,sec)=>moods.push([k,sec]),
+    circadian(){},
+    ready:Promise.resolve(true),
+    destroy:()=>destroys++,
+    reduce(){}
+  };
+  const doc={
+    createElement:()=>layer,
+    body:{append(){connected=true;},classList:{contains:()=>false}},
+    documentElement:{dataset:{theme:'light'},classList:{contains:()=>false},addEventListener(){},removeEventListener(){}},
+    hidden:false,addEventListener(){},removeEventListener(){}
+  };
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},innerWidth:900,innerHeight:600};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:()=>player},
+    {surface:s1,scope:{querySelectorAll:()=>[]},editor:makeEditor(s1),visible:()=>true,reduced:false}
+  );
+  assert.equal(connected,true);
+  host.report({turn:1,mode:'think',pressure:'critical',agents:2},false);
+  assert.equal(pressures.at(-1),'critical');
+  assert.equal(agents.at(-1),2);
+  host.park();
+  assert.equal(connected,false);
+  assert.equal(destroys,0);
+  assert.equal(resets,1);
+  assert.equal(pauses.at(-1),true);
+  assert(host.rebind({surface:s2,editor:makeEditor(s2),scope:{querySelectorAll:()=>[]},reduced:false,size:'standard'}));
+  assert.equal(connected,true);
+  assert.equal(destroys,0);
+  assert.equal(pauses.at(-1),false);
+  host.report({turn:1,mode:'read'},true);
+  assert.equal(events.at(-1).kind,'read');
+  host.destroy();
+  assert.equal(destroys,1);
+});
+
+test('host forwards circadian sleepiness, heavy background catch-up, streaks, pressure, agents and consecutive pats',()=>{
+  const events=[],circ=[],catchups=[],moods=[],pats=[],pressures=[],agents=[];
+  let now=new Date(2026,11,24,23,30,0).getTime();
+  const docListeners=new Map();
+  const layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const player={
+    send:e=>events.push(e),
+    circadian:(n,s)=>circ.push([n,Math.round(s)]),
+    catchup:k=>(catchups.push(k),true),
+    mood:(k,sec)=>moods.push([k,sec]),
+    pressure:v=>pressures.push(v),
+    agents:v=>agents.push(v),
+    pet:o=>(pats.push(o),true),
+    wake:()=>true,
+    ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}
+  };
+  const doc={
+    createElement:()=>layer,
+    body:{append(){},classList:{contains:()=>false}},
+    documentElement:{dataset:{theme:'dark'},classList:{contains:()=>false},addEventListener(){},removeEventListener(){}},
+    hidden:false,
+    addEventListener(type,fn){docListeners.set(type,fn);},
+    removeEventListener(type){docListeners.delete(type);}
+  };
+  const FakeDate=class extends Date {
+    constructor(...args){super(...(args.length?args:[now]));}
+    static now(){return now;}
+  };
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},innerWidth:900,innerHeight:600,Date:FakeDate};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:()=>player},
+    {surface,scope:{querySelectorAll:()=>[]},editor:{closest:()=>surface,addEventListener(){},removeEventListener(){}},visible:()=>true,reduced:false}
+  );
+  // Late-night circadian detection (23:30) and idle growth.
+  assert.equal(circ.at(-1)[0],true);
+  now+=90000;
+  host.sync(false);
+  assert.equal(circ.at(-1)[0],true);
+  assert.equal(circ.at(-1)[1],90);
+
+  // Pressure & subagent swarm forwarding.
+  host.report({turn:1,mode:'read',pressure:'critical',agents:2},false);
+  assert.deepEqual(pressures,['critical']);
+  assert.deepEqual(agents,[2]);
+
+  // 2 consecutive failures -> focus mood; subsequent normal success upgraded to heavy:true!
+  host.report({turn:1,mode:'failure'},false);
+  host.report({turn:2,mode:'think'},false);
+  host.report({turn:2,mode:'failure'},false);
+  assert.deepEqual(moods.at(-1),['focus',0]);
+  host.report({turn:3,mode:'edit'},false);
+  host.report({turn:3,mode:'success'},false);
+  assert.equal(events.at(-1).kind,'success');
+  assert.equal(events.at(-1).heavy,true);
+
+  // 2nd consecutive success triggers cheer afterglow (14s).
+  host.report({turn:4,mode:'run'},false);
+  host.report({turn:4,mode:'success'},false);
+  assert.deepEqual(moods.at(-1),['cheer',14]);
+
+  // Background heavy turn catch-up when returning to visible window within 120s.
+  host.report({turn:5,mode:'think'},false);
+  doc.hidden=true;
+  host.freeze();
+  now+=35000;
+  doc.hidden=false;
+  host.freeze();
+  host.report({turn:5,mode:'success',heavy:true},false);
+  assert.equal(events.at(-1).kind,'stop');
+  assert.deepEqual(catchups,['success']);
+
+  // Consecutive head-pat passes consecutive:true on second rub after cooldown.
+  const move=docListeners.get('pointermove');
+  const rub=()=>{
+    for (const x of [418,458,418,458,418]) { now+=45; move({clientX:x,clientY:355}); }
+  };
+  rub();
+  assert.equal(pats.length,1);
+  assert.equal(pats[0].consecutive,false);
+  now+=7000;
+  rub();
+  assert.equal(pats.length,2);
+  assert.equal(pats[1].consecutive,true);
+  host.destroy();
 });

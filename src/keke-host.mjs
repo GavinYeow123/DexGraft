@@ -10,25 +10,39 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   layer.attachShadow({mode:'open'}).append(anchor);
   document.body.append(layer);
   const SIZE_CAPS={small:88,standard:104,large:128};
-  let player,dead=false,paused=false,low=reduced,isDark=false;
+  let player,dead=false,parked=false,paused=false,low=reduced,isDark=false;
   let sizeTier=Object.hasOwn(SIZE_CAPS,size)?size:'standard';
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode,heavy=false;
   let holdTimer=0,holdUntil=0,holdMode='type';
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
-  let pat=null,patCoolUntil=0;
+  let pat=null,patCoolUntil=0,lastPatSuccessAt=0;
+  let lastActivityAt=Date.now(),isNight=false,pressureTier='normal',agentsTier=0;
+  let winStreak=0,failStreak=0,hiddenTurn=null,pendingCatchup=null;
+  let curSurface=surface,curEditor=editor,curScope=scope,curVisible=visible,curUnavailable=unavailable;
+  const resolveFooter=()=>curEditor.closest('[data-thread-scroll-footer]') || curEditor.closest('[data-codex-composer-root]') || curSurface;
+  let footer=resolveFooter();
   const MIN_TYPE_MS=850,GAZE_THROTTLE_MS=32,GAZE_IDLE_MS=2200,WAKE_COOLDOWN_MS=1500;
-  const PAT_COOLDOWN_MS=6000,PAT_STROKE_GAP_MS=700,PAT_MAX_MS=2200,PAT_MIN_MS=160;
+  const PAT_COOLDOWN_MS=6000,PAT_STROKE_GAP_MS=700,PAT_MAX_MS=2200,PAT_MIN_MS=160,PAT_NUZZLE_WINDOW_MS=28000;
+  const CATCHUP_WINDOW_MS=120000;
   const isTyping=m=>m==='type' || m==='edit' || m==='run';
   const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
   const rootEl=document.documentElement;
   const win=typeof window!=='undefined'?window:null;
+  function detectNight() {
+    try { const h=new Date().getHours(); return h>=23 || h<5; } catch { return false; }
+  }
+  function pushCircadian() {
+    isNight=detectNight();
+    const idleSec=Math.max(0,(Date.now()-lastActivityAt)/1000);
+    player?.circadian?.(isNight,idleSec);
+  }
   function detectDark() {
     const theme=rootEl?.dataset?.theme;
     if (theme==='dark') return true;
     if (theme==='light') return false;
     if (rootEl?.classList?.contains('dark') || document.body?.classList?.contains('dark')) return true;
     if (typeof getComputedStyle!=='function') return false;
-    const color=getComputedStyle(surface)?.color || getComputedStyle(document.body)?.color;
+    const color=getComputedStyle(curSurface)?.color || getComputedStyle(document.body)?.color;
     const rgb=color?.match(/\d+/g)?.slice(0,3).map(Number);
     return rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
   }
@@ -89,8 +103,15 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     pat.ax=x;
     pat.flips++;
     if (pat.flips>=3 && now-pat.start>=PAT_MIN_MS) {
+      const dir=pat.dir || 1;
+      const consecutive=lastPatSuccessAt>0 && now-lastPatSuccessAt<=PAT_NUZZLE_WINDOW_MS;
       clearPat();
-      if (player.pet()) patCoolUntil=now+PAT_COOLDOWN_MS;
+      if (player.pet({consecutive,dir})) {
+        patCoolUntil=now+PAT_COOLDOWN_MS;
+        lastPatSuccessAt=now;
+        lastActivityAt=now;
+        pushCircadian();
+      }
     }
   }
   function onPointerMove(e) {
@@ -121,6 +142,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (dead || paused || document.hidden || low || !player?.wake) return;
     if (waiting || (mode && mode!=='daily' && !closed)) return;
     const now=Date.now();
+    lastActivityAt=now;
+    pushCircadian();
     if (now-lastWake<WAKE_COOLDOWN_MS) return;
     lastWake=now;
     player.wake();
@@ -131,8 +154,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     document.addEventListener?.('pointermove',onPointerMove,{passive:true});
     rootEl?.addEventListener?.('pointerleave',clearPointer,{passive:true});
     win?.addEventListener?.('blur',clearPointer,{passive:true});
-    editor.addEventListener?.('focusin',onComposeActivity,{passive:true});
-    editor.addEventListener?.('input',onComposeActivity,{passive:true});
+    curEditor.addEventListener?.('focusin',onComposeActivity,{passive:true});
+    curEditor.addEventListener?.('input',onComposeActivity,{passive:true});
   }
   function unbindListeners() {
     if (!listenersBound) return;
@@ -140,8 +163,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     document.removeEventListener?.('pointermove',onPointerMove);
     rootEl?.removeEventListener?.('pointerleave',clearPointer);
     win?.removeEventListener?.('blur',clearPointer);
-    editor.removeEventListener?.('focusin',onComposeActivity);
-    editor.removeEventListener?.('input',onComposeActivity);
+    curEditor.removeEventListener?.('focusin',onComposeActivity);
+    curEditor.removeEventListener?.('input',onComposeActivity);
   }
   function scheduleHold(ms) {
     if (holdTimer && hasTimers) clearTimeout(holdTimer);
@@ -149,23 +172,22 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (!hasTimers || ms<=0) { holdUntil=0; return; }
     holdTimer=setTimeout(()=>{
       holdTimer=0;
-      if (!dead && !closed && !paused && !document.hidden) sync(low);
+      if (!dead && !parked && !closed && !paused && !document.hidden) sync(low);
     },ms);
   }
-  const footer=editor.closest('[data-thread-scroll-footer]') || editor.closest('[data-codex-composer-root]') || surface;
   const skip=excluded+',[contenteditable],[data-message-id],pre,code,[data-completed-response-item],'+
     '[data-activity-outgoing],[data-closing=true],[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]';
   function prompt() {
     // Never infer a request from a permission picker, historical message,
     // auto-resolution label, or a portal shared with another conversation.
-    const nodes=scope.querySelectorAll('[data-codex-approval-surface],[data-request-input-dismiss]');
+    const nodes=curScope.querySelectorAll('[data-codex-approval-surface],[data-request-input-dismiss]');
     if (!nodes.length) return;
-    const current=Array.from(scope.querySelectorAll('[data-turn-key],[data-turn-transcript]'))
-      .reverse().find(el=>!el.closest(skip) && visible(el));
+    const current=Array.from(curScope.querySelectorAll('[data-turn-key],[data-turn-transcript]'))
+      .reverse().find(el=>!el.closest(skip) && curVisible(el));
     const row=current?.closest('[data-turn-key]') || current;
     let found;
     for (const el of nodes) {
-      if (el.closest(skip) || !visible(el) || el.matches(':disabled,[aria-disabled=true]') ||
+      if (el.closest(skip) || !curVisible(el) || el.matches(':disabled,[aria-disabled=true]') ||
           !footer?.contains(el) && !row?.contains(el)) continue;
       if (el.hasAttribute('data-codex-approval-surface')) return 'approval';
       found='question';
@@ -173,8 +195,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     return found;
   }
   function place() {
-    if (!layer.isConnected || !surface.isConnected) return unavailable();
-    const rect=surface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
+    if (parked) return;
+    if (!layer.isConnected || !curSurface.isConnected) return curUnavailable();
+    const rect=curSurface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
     const d=Math.max(1,typeof devicePixelRatio==='number'?devicePixelRatio:1);
     const snap=v=>(Math.round(v*d)/(d*z))+'px';
     const cap=SIZE_CAPS[sizeTier]||104;
@@ -194,6 +217,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       isDark=nextDark;
       player?.theme?.(isDark);
     }
+    pushCircadian();
     if (paused!==hide) {
       paused=hide;
       if (hide) { clearHold(); clearPointer(); }
@@ -207,7 +231,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (!canPat()) clearPat();
   }
   function sync(nextReduced,nextSize) {
-    if (dead) return;
+    if (dead || parked) return;
     if (nextSize!==undefined) {
       const resolved=Object.hasOwn(SIZE_CAPS,nextSize)?nextSize:'standard';
       if (resolved!==sizeTier) {
@@ -217,7 +241,16 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     }
     place();
     if (dead) return;
-    if (low!==nextReduced) { low=nextReduced; if (low) clearPointer(); player.reduce(low); }
+    if (low!==nextReduced) { low=nextReduced; if (low) { clearPointer(); pendingCatchup=null; } player.reduce(low); }
+    if (pendingCatchup && !document.hidden && !paused && !low && !waiting) {
+      const c=pendingCatchup;
+      pendingCatchup=null;
+      if (c.turn===turn && Date.now()-c.at<=CATCHUP_WINDOW_MS) {
+        lastActivityAt=Date.now();
+        pushCircadian();
+        player?.catchup?.(c.kind);
+      }
+    }
     if (closed || turn==null || !turn) return;
     const request=prompt();
     const terminal=['success','failure','stop'].includes(mode);
@@ -230,9 +263,41 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     }
     if (terminal) {
       clearHold();
-      if (armed && !waiting && mode!=='stop' && !document.hidden && !paused)
-        send(mode,{terminal:true,heavy});
-      else send('stop');
+      const liveVisible=armed && !waiting && mode!=='stop' && !document.hidden && !paused;
+      if (liveVisible) {
+        let boostedHeavy=heavy;
+        if (mode==='success') {
+          if (failStreak>=2) boostedHeavy=true;
+          winStreak++; failStreak=0;
+          player?.mood?.(winStreak>=2?'cheer':'neutral',winStreak>=2?14:0);
+        } else if (mode==='failure') {
+          failStreak++; winStreak=0;
+          player?.mood?.(failStreak>=2?'focus':'neutral',0);
+        }
+        lastActivityAt=Date.now();
+        pushCircadian();
+        send(mode,{terminal:true,heavy:boostedHeavy});
+      } else {
+        if (heavy && (mode==='success' || mode==='failure') && !waiting &&
+            hiddenTurn && hiddenTurn.turn===turn && Date.now()-hiddenTurn.at<=CATCHUP_WINDOW_MS) {
+          if (mode==='success') { winStreak++; failStreak=0; }
+          else { failStreak++; winStreak=0; }
+          if (!document.hidden && !paused && !low) {
+            lastActivityAt=Date.now();
+            pushCircadian();
+            send('stop');
+            player?.catchup?.(mode);
+            hiddenTurn=null;
+            closed=true;
+            return;
+          }
+          pendingCatchup={kind:mode,turn,at:Date.now()};
+        } else if (mode==='stop') {
+          player?.mood?.('neutral',0);
+        }
+        send('stop');
+      }
+      hiddenTurn=null;
       closed=true;
       return;
     }
@@ -264,6 +329,10 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   function report(data,reset) {
     if (dead || !reset && data.turn && data.turn<turn) return;
+    if (reset) {
+      winStreak=0; failStreak=0; hiddenTurn=null; pendingCatchup=null;
+      player?.mood?.('neutral',0);
+    }
     if (reset || data.turn!==turn) {
       clearHold();
       turn=data.turn;
@@ -272,12 +341,19 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       send('select');
       waiting=null;
       closed=armed=heavy=false;
+      hiddenTurn=null;
+      pendingCatchup=null;
     }
+    const nextPressure=data.pressure==='warn' || data.pressure==='critical'?data.pressure:'normal';
+    if (nextPressure!==pressureTier) { pressureTier=nextPressure; player?.pressure?.(pressureTier); }
+    const nextAgents=data.agents===1 || data.agents===2?data.agents:0;
+    if (nextAgents!==agentsTier) { agentsTier=nextAgents; player?.agents?.(agentsTier); }
     mode=data.mode;
     heavy=data.heavy===true && (mode==='success' || mode==='failure');
     if (mode==='daily') { clearHold(); return; }
     if (!closed && !['success','failure','stop'].includes(mode)) {
       armed=true;
+      lastActivityAt=Date.now();
       const burstKind=data.burst==='edit' || data.burst==='run' ? data.burst : data.burst===true ? 'type' : null;
       if (!reset && burstKind && (mode==='read' || mode==='think') &&
           !waiting && !paused && !document.hidden && hasTimers) {
@@ -291,9 +367,60 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       player?.compact?.();
     }
   }
+  function park() {
+    if (dead || parked) return;
+    parked=true;
+    clearHold();
+    clearPointer();
+    unbindListeners();
+    anchorBox=null;
+    turn=undefined; last=undefined; waiting=null; mode=undefined;
+    closed=false; armed=false; heavy=false;
+    winStreak=0; failStreak=0; hiddenTurn=null; pendingCatchup=null;
+    lastPatSuccessAt=0; pressureTier='normal'; agentsTier=0;
+    paused=true;
+    player?.pause?.(true);
+    player?.reset?.();
+    layer.remove();
+  }
+  function rebind(next) {
+    if (dead) return false;
+    unbindListeners();
+    clearHold();
+    clearPointer();
+    curSurface=next.surface;
+    curEditor=next.editor;
+    curScope=next.scope;
+    if (next.visible) curVisible=next.visible;
+    if (next.unavailable) curUnavailable=next.unavailable;
+    footer=resolveFooter();
+    turn=undefined; last=undefined; waiting=null; mode=undefined;
+    closed=false; armed=false; heavy=false;
+    winStreak=0; failStreak=0; hiddenTurn=null; pendingCatchup=null;
+    lastPatSuccessAt=0; pressureTier='normal'; agentsTier=0;
+    lastActivityAt=Date.now();
+    epoch++; seq=0;
+    parked=false;
+    if (!layer.isConnected) document.body.append(layer);
+    if (next.size!==undefined) {
+      const resolved=Object.hasOwn(SIZE_CAPS,next.size)?next.size:'standard';
+      if (resolved!==sizeTier) { sizeTier=resolved; player?.size?.(sizeTier); }
+    }
+    if (next.reduced!==undefined && low!==next.reduced) {
+      low=next.reduced;
+      player?.reduce?.(low);
+    }
+    paused=false;
+    place();
+    if (dead) return false;
+    bindListeners();
+    player?.pause?.(paused);
+    return true;
+  }
   function destroy() {
     if (dead) return;
     dead=true;
+    parked=false;
     clearHold();
     clearPointer();
     unbindListeners();
@@ -302,11 +429,22 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   try {
     place();
-    player=kit.mount(anchor,{reduced:low,dark:isDark,size:sizeTier,onUnavailable:unavailable});
+    player=kit.mount(anchor,{reduced:low,dark:isDark,night:isNight,size:sizeTier,onUnavailable:()=>curUnavailable()});
+    pushCircadian();
     bindListeners();
     if (paused) player.pause();
-    player.ready.then(ok=>{if (!dead && !ok) unavailable();});
-    return {sync,report,destroy,freeze(){clearHold();clearPointer();armed=false;},status:()=>player.status()};
+    player.ready.then(ok=>{if (!dead && !ok) curUnavailable();});
+    return {
+      sync,report,park,rebind,destroy,
+      freeze(){
+        if (document.hidden && armed && !closed && !waiting && turn)
+          hiddenTurn={turn,at:Date.now()};
+        else if (!document.hidden && hiddenTurn && Date.now()-hiddenTurn.at>CATCHUP_WINDOW_MS)
+          hiddenTurn=null;
+        clearHold();clearPointer();armed=false;
+      },
+      status:()=>player.status()
+    };
   } catch (error) {
     destroy();
     throw error;

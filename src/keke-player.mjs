@@ -302,7 +302,8 @@ function createPlayer(id='demo',seed=73,stable=false,meta=null){
  }
  return {id,seed,clip,sample,frame(t){if(clip.once)t=max(0,min(t,clip.duration));return {model:clip.model||"rest",pose:sample(t),hair:hair(t)}},
  input(t){clip.input?.(t);last=-Infinity},
- pet(t){return clip.pat?.(t)===true},
+ pet(t,opts){return clip.pat?.(t,opts)===true},
+ sleep(night,idleSec){clip.setSleep?.(night,idleSec)},
  draw(t,options){return drawFrame(this.frame(t),options)}}
 }
 
@@ -370,25 +371,37 @@ function idleSource(seed){
  const sigh=randomTrack(seed^451,15,35,r=>({amount:.43+.57*r()}));
  const micro=randomTrack(seed^3,.95,2.4,r=>({x:r()*.18-.09,y:r()*.13-.065}));
  const inputs=[],pats=[];
+ const sleepy={live:false,night:false,idleSec:0};
+ function setSleep(night,idleSec=0){
+ sleepy.live=true;sleepy.night=!!night;sleepy.idleSec=max(0,Number(idleSec)||0);
+ }
  function rest(t){
  const last=lastBefore(inputs,t);
- const age=t-(last?.at||0),r=random32((seed^1271)+Math.round((last?.at||0)*1e3));
- const nod=122+r()*57,nap=243+95*r();
+ const rawAge=t-(last?.at||0),r=random32((seed^1271)+Math.round((last?.at||0)*1e3));
+ const age=sleepy.live?max(rawAge,sleepy.idleSec):rawAge;
+ const nod=sleepy.live?(sleepy.night?78+r()*42:165+r()*65):(122+r()*57);
+ const nap=sleepy.live?(sleepy.night?155+r()*65:300+r()*110):(243+95*r());
  const down=bend(age,nod,nod+3.2)-bend(age,nod+5,nod+7.4);
  const sleep=bend(age,nap,nap+5);
- return {age,nod,nap,sink:max(sleep,down),sleep}
+ const drowsy=sleepy.live?(sleepy.night?bend(age,28,130)*.11:bend(age,110,240)*.055):0;
+ return {age:rawAge,idleAge:age,nod,nap,sink:max(sleep,down),sleep,drowsy}
  }
- function input(at){
+ function input(at,soft=false){
  while(inputs.length&&inputs.at(-1).at>at)inputs.pop();
  const r=rest(at),last=inputs.at(-1);
  if(last&&at-last.at<2.4&&last.power>0)return;
- inputs.push({at,power:r.sink})
+ sleepy.idleSec=0;
+ inputs.push({at,power:soft?r.sink*.55:r.sink})
  }
- function pat(at){
+ function pat(at,opts={}){
  while(pats.length&&pats.at(-1).at>at)pats.pop();
  const r=rest(at),last=pats.at(-1);
- if(r.sink>.08||(last&&at-last.at<1.5))return false;
- pats.push({at,dir:pats.length%2?-1:1});
+ if(last&&at-last.at<1.5)return false;
+ const dozing=r.sink>.08;
+ const dir=opts?.dir===1||opts?.dir===-1?opts.dir:(pats.length%2?-1:1);
+ const nuzzle=!dozing&&opts?.consecutive===true;
+ pats.push({at,dir,sleepy:dozing,nuzzle,sink:r.sink});
+ if(dozing)input(at+.52,true);
  return true
  }
  function patting(t){
@@ -399,18 +412,22 @@ function idleSource(seed){
  const r=rest(t),b=blink.read(t),e=eyes.read(t),h=tilt.read(t),m=grin.read(t),c=curl.read(t),s=sigh.read(t),q=micro.read(t);
  const pulse=(x,a,b,c,d)=>bend(x,a,b)-bend(x,c,d);
  const age=r.age,hit=lastBefore(inputs,t),power=hit?.power||0;
- const sink=r.sink+power*(1-bend(age,.04,.65));
+ const ph=pats.length?lastBefore(pats,t):null,pt=ph?t-ph.at:-1;
+ const isSleepyPat=!!ph?.sleepy;
+ const isNuzzle=!!ph?.nuzzle;
+ const patSink=isSleepyPat&&pt>=0&&pt<.6?(ph.sink||0)*(1-bend(pt,.38,.6)):0;
+ const sink=max(patSink,r.sink+power*(1-bend(age,.04,.65)));
  const wake=power*pulse(age,.08,.62,.69,1.88),settle=power*pulse(age,.71,1.16,1.17,1.91);
  const free=1-S(sink*1.32),awake=free*(1-wake);
- const ph=pats.length?lastBefore(pats,t):null,pt=ph?t-ph.at:-1;
- const patEnv=pt>=0&&pt<1.65?pulse(pt,0,.24,1.02,1.55)*awake:0;
- const patWave=pt>=0&&pt<1.3?sin(pt*14.5)*pulse(pt,.02,.15,.55,1.18)*awake:0;
+ const patEnv=pt>=0&&pt<1.65?pulse(pt,0,.24,1.02,1.55)*(isSleepyPat?1:awake):0;
+ const patWave=pt>=0&&pt<1.3?sin(pt*(isSleepyPat?11.5:14.5))*pulse(pt,.02,.15,.55,1.18)*(isSleepyPat?.75:awake):0;
  const patDir=ph?ph.dir:1;
+ const nuzzleAmt=isNuzzle?patEnv:0;
  const gt=t-e?.at,turn=e?e.turn*pulse(gt,.18,1.09,2.34,3.93)*awake:0;
  const follow=turn*(e?.to[0]||0);
- const roll=(h?h.angle*pulse(t-h.at,0,.93,h.length-.97,h.length)*awake:0)+patDir*.076*patEnv+.028*patWave;
+ const roll=(h?h.angle*pulse(t-h.at,0,.93,h.length-.97,h.length)*awake:0)+patDir*(isNuzzle?.112:isSleepyPat?.054:.076)*patEnv+.028*patWave;
  const baseSmile=m?m.amount*pulse(t-m.at,0,.64,m.length-.7,m.length)*awake:0;
- const smile=patEnv>0?min(1,baseSmile+.88*patEnv):baseSmile;
+ const smile=patEnv>0?min(1,baseSmile+(isNuzzle?1:isSleepyPat?.42:.88)*patEnv):baseSmile;
  const stretch=s?s.amount*pulse(t-s.at,0,1.31,1.63,3.41)*awake:0;
  const fingers=[0,.046,.096,.156].map(lag=>{
  const x=t-c?.at-lag;
@@ -418,21 +435,21 @@ function idleSource(seed){
  });
  const phase=1.417*t+.38*sin(.45*t)+.41*sin(.19*t)-.62+(seed%17)*.26;
  const lungs=sin(phase)+.201*sin(phase*2+.97)+.071*sin(.88*t);
- const heave=8.3*lungs+12*stretch+6*turn+4*smile-14*sink+34*wake+5.5*patEnv;
+ const heave=8.3*lungs+12*stretch+6*turn+4*smile-14*sink+34*wake+(isSleepyPat?3.5:5.5)*patEnv;
  const shift=6*sin(t*.77)+3.5*sin(t*.31)+20*follow+156*roll-22*sink+21*wake;
  const gaze=e?e.to.map((v,i)=>mix(e.from[i],v,bend(gt,0,.148))+(q?[q.x,q.y][i]*pulse(t-q.at,0,.09,.43,.59):0)):[-.34,.51];
  const bt=(t-b?.at)/b?.width;
- const patBlink=patEnv>0?wink(pt,.04,.07,.06,.16)*awake:0;
+ const patBlink=!isSleepyPat&&patEnv>0?wink(pt,.04,.07,.06,.16)*awake:0;
  const lids=[-.005,.005].map(o=>{
  const k=bt+o,close=b?max(wink(k,0,.073,.022,.146),b.repeat?wink(k,.28,.074,.018,.144):0):0;
- return mix(.066+.046*sin(.85*t)+.126*smile+.082*stretch-.127*wake+.22*patEnv,1,max(close*awake,S((sink-.08)/.72),hit&&!power?wink(age,0,.062,.018,.15):0,patBlink))
+ return mix(.066+.046*sin(.85*t)+.126*smile+.082*stretch-.127*wake+(isNuzzle?.36:isSleepyPat?.14:.22)*patEnv+(r.drowsy||0),1,max(close*awake,S((sink-.08)/.72),hit&&!power?wink(age,0,.062,.018,.15):0,patBlink))
  });
  return {t,lungs,inhale:heave,shift,roll:roll+.058*follow+.013*sin(phase-.58)-.088*sink+.116*wake-.041*settle,
  yaw:.072*follow+.012*sin(.73*t)+.068*sink-.071*wake,pitch:.015*sin(phase-.24)+.027*turn+.024*stretch-.057*sink+.106*wake-.02*settle+.024*patEnv,
- press:8*sink-2.7*lungs-3*turn-7*wake+2.2*patEnv,chinX:.83*shift-5*sink+patDir*6*patEnv+2.5*patWave,chinY:-.57*heave+2.2*sin(phase-.41)+7*sink-47*wake+7*settle-4*turn+4.2*patWave-2.5*patEnv,
- tap:fingers[0],fingers,glance:turn,sink,wake,settle,smile,stretch,peek:0,lids,gaze:[mix(gaze[0],.12,wake),mix(gaze[1],-.47,wake)],state:wake>.05?'醒来':r.sleep>.84?'熟睡':sink>.08?'打盹':'清醒',age}
+ press:8*sink-2.7*lungs-3*turn-7*wake+2.2*patEnv,chinX:.83*shift-5*sink+patDir*(isNuzzle?9:6)*patEnv+2.5*patWave,chinY:-.57*heave+2.2*sin(phase-.41)+7*sink-47*wake+7*settle-4*turn+4.2*patWave-2.5*patEnv,
+ tap:fingers[0],fingers,glance:turn,sink,wake,settle,smile,stretch,peek:0,nuzzle:nuzzleAmt,lids,gaze:[mix(gaze[0],.12,wake),mix(gaze[1],-.47,wake)],state:wake>.05?'醒来':r.sleep>.84?'熟睡':sink>.08?'打盹':'清醒',age}
  }
- return {sample,input,pat,patting,rest,tracks:{blink,eyes,tilt,grin,curl,sigh,micro}}
+ return {sample,input,pat,patting,rest,setSleep,tracks:{blink,eyes,tilt,grin,curl,sigh,micro}}
 }
 
 ;
@@ -679,7 +696,7 @@ function paintFace(p,extra,gx,gy){
  save(608,740,-.371);
  for(let s of [-1,1]){
  let ex=s*170,ey=82-p.smile*5-p.weight*3;
- glow(ex,ey,93,48,'rgba(255,121,102,'+(.31+.18*p.smile+.05*p.weight)+')','#ff855800');
+ glow(ex,ey,93,48,'rgba(255,121,102,'+(.31+.18*p.smile+.05*p.weight+.20*(p.nuzzle||0))+')','#ff855800');
  for(let j=0;j<4;j++){let xx=ex+j*12-16;stroke('M'+xx+' '+(ey+6)+' l9 '+(-12-6*sin(j)),'#ee7f608c',3.8)}
  }
  let noseX=-4+p.yaw*19;
@@ -705,6 +722,16 @@ function paintFace(p,extra,gx,gy){
  stroke(top,grad(-48,0,56,0,'#421726','#c6614e','#ffcfaf','#a84631','#471527'),5-2*o);
  save();C.globalAlpha=1-o;
  oval(rt-1,ry,4.8,5.7,'#491121');oval(-edge+1,0,4.2,4,'#68242b');pop();pop();
+ if(p.pressure>.02&&p.lids[0]<.82&&p.lids[1]<.82){
+   const pa=min(1,p.pressure)*(.82+.18*sin(p.t*2.4));
+   save(214,-118,.18,pa,pa);
+   C.globalAlpha=.84*pa;
+   const drop='M0 -24 C7 -9 16 4 15 15 C14 31 -14 31 -15 15 C-16 4 -7 -9 0 -24Z';
+   fill(drop,grad(0,-22,0,28,'#eefbff','#8ad9ff','#5ca8ea'));
+   stroke(drop,'#2b4372aa',3.2);
+   oval(-4,8,3.2,5.6,'#ffffffcc',-.2);
+   pop()
+ }
  pop();
 }
 
@@ -872,6 +899,8 @@ function continuous(id,seed){
  const n=notices.read(t-11.9),age=t-(n?n.at+11.9:11.9);
  const reminder=beat2(age,0,.44,.57,1.43);
  const up=bend(t,.14,.72),settle=bend(t,1.44,2.47);
+ const qTilt=ask?bend(t,.22,.95):0;
+ const aHold=!ask?bend(t,.2,.7):0;
  raised=up-.30*settle+.09*beat2(t,.59,.75,.8,1.07)+.235*reminder;
  signal=beat2(t,.3,.59,1.16,1.95)+.66*reminder;
  wave=(ask?.19:.102)*sin((t-.47)*10.8)*beat2(t,.34,.7,1.09,1.78)+.071*reminder;
@@ -879,12 +908,12 @@ function continuous(id,seed){
  const tilt=beat2(t,.18,.91,1.57,2.89);
  wake=.68*beat2(t,.13,.53,.88,1.38);glance=.45*reminder;
  const peek=beat2(cycle2(t,9.56),4.26,4.43,5.08,5.31);
- gx=.18-.72*peek-.5*beat2(t,0,.05,.11,.31);gy=.32+.48*peek-.49*signal;
+ gx=.18-.72*peek-.5*beat2(t,0,.05,.11,.31)+.08*aHold;gy=.32+.48*peek-.49*signal-.11*qTilt;
  inhale+=12*signal-9*peek;shift+=12*tilt-5*reminder;
- roll+=(ask?.082:-.037)*tilt+.038*reminder-.034*peek;
- yaw+=.042*tilt-.034*peek;pitch+=.04*signal-.037*peek;
- chinY=-16*tilt+6*peek-9*reminder;chinX=5*tilt;
- smile=ask?.09:.34;
+ roll+=(ask?.105:-.028)*tilt+.052*qTilt+.038*reminder-.034*peek;
+ yaw+=.042*tilt-.034*peek+(ask?-.018*qTilt:0);pitch+=.04*signal-.037*peek+(!ask?.028*reminder:0);
+ chinY=-16*tilt+6*peek-9*reminder-(ask?3.5*sin(t*2.1)*qTilt:0)-(!ask?6*reminder:0);chinX=5*tilt+(ask?5*qTilt:0);
+ smile=ask?.12:.34;
  }
  const e=blink.read(t),m=saccade.read(t);
  if(m){let r=beat2(t-m.at,0,.12,.67,1.09);gx+=m.x*r;gy+=m.y*r}
@@ -893,7 +922,8 @@ function continuous(id,seed){
  const auto=max(wink(x,0,.082,.023,.143),e?.pair?wink(x,.272,.066,.018,.123):0);
  return max(auto,kind===3?wink(t,1.94,.11,.04,.18):0)
  });
- return {t,kind,mode,ask,lungs,inhale,shift,press,roll,yaw,pitch,
+ const nudge=kind===3&&!ask&&t>=11.5?beat2(t-((notices.read(t-11.9)?.at??0)+11.9),0,.44,.57,1.43):0;
+ return {t,kind,mode,ask,lungs,inhale,shift,press,roll,yaw,pitch,nudge,
  chinX:chinX+shift*.85,chinY:chinY-inhale*.71,tap:0,glance,sink:0,wake,smile,peek:0,stretch:0,settle:0,
  gaze:[gx+.039*sin(t*4.1),gy+.03*sin(t*3.71)],lids,fingers,idea,loadFace:load,raised,signal,wave,speak,reading,hover,recoil,ready}
  }
@@ -971,7 +1001,7 @@ function activeEye(k,i,p,gx,gy,extra){
  stroke('M-13 -3 l13 -14','#140917',4);
  pop();pop()
 }
-let featureCanvas,darkTheme=false;
+let featureCanvas,darkTheme=false,nightMode=false;
 function activePaint(p,extra,gx,gy){
  const k=p.kind;throatShade(p);
  C=featureCanvas;// Clear the full surface. Repeated translucent paint on the last three rows
@@ -980,13 +1010,27 @@ function activePaint(p,extra,gx,gy){
  for(let i=0;i<2;i++)activeEye(k,i,p,gx,gy,extra);
  if(k===2&&darkTheme&&(p.mode==='type'||p.mode==='edit'||p.mode==='run'||p.mode==='read')){
    // Subtle cyan-blue ambient screen reflection along bangs & lower cheeks in dark mode only.
-   const base=p.mode==='read'?.76:1;
+   const base=(p.mode==='read'?.76:1)*(nightMode?.82:1);
    const breath=p.physical===false?.74:.64+.36*(.5+.5*sin(p.t*1.85)+.14*unit(p.recoil));
    const a=base*breath;
-   glow(555,792,92,40,'rgba(110,224,255,'+(.13*a).toFixed(4)+')','rgba(84,196,255,0)');
-   glow(756,772,96,38,'rgba(104,218,255,'+(.10*a).toFixed(4)+')','rgba(84,196,255,0)');
-   glow(575,616,118,46,'rgba(128,232,255,'+(.11*a).toFixed(4)+')','rgba(90,202,255,0)');
-   glow(742,588,108,42,'rgba(120,226,255,'+(.09*a).toFixed(4)+')','rgba(90,202,255,0)');
+   const c1=nightMode?'rgba(126,204,242,':'rgba(110,224,255,';
+   const c2=nightMode?'rgba(146,196,246,':'rgba(104,218,255,';
+   const c3=nightMode?'rgba(136,210,246,':'rgba(128,232,255,';
+   const c4=nightMode?'rgba(144,202,244,':'rgba(120,226,255,';
+   glow(555,792,92,40,c1+(.13*a).toFixed(4)+')','rgba(84,196,255,0)');
+   glow(756,772,96,38,c2+(.10*a).toFixed(4)+')','rgba(84,196,255,0)');
+   glow(575,616,118,46,c3+(.11*a).toFixed(4)+')','rgba(90,202,255,0)');
+   glow(742,588,108,42,c4+(.09*a).toFixed(4)+')','rgba(90,202,255,0)');
+ }
+ if((k===1||k===2)&&p.pressure>.02&&p.lids[0]<.82&&p.lids[1]<.82){
+   const pa=min(1,p.pressure)*(.82+.18*sin(p.t*2.4));
+   save(k===1?828:860,k===1?498:560,.16,pa,pa);
+   C.globalAlpha=.82*pa;
+   const drop='M0 -21 C6 -8 14 4 13 14 C12 28 -12 28 -13 14 C-14 4 -6 -8 0 -21Z';
+   fill(drop,grad(0,-20,0,25,'#eefbff','#8ad9ff','#5ca8ea'));
+   stroke(drop,'#2b4372aa',3);
+   oval(-3.5,7,2.8,5,'#ffffffcc',-.2);
+   pop()
  }
  if(k===3){
  let v=p.speak;
@@ -2097,6 +2141,48 @@ function prepare(frame,blink,gaze,settings){
    p.chinY=(p.chinY||0)-5*cb;
    if(p.kind===1)braceCheek(p)
  }
+ if(settings.swarmScan&&!(x!=null&&w>.15)){
+   const sw=settings.swarmScan;
+   g[0]=max(-.85,min(.85,g[0]+sw));
+   p.yaw=(p.yaw||0)+sw*.048;
+   if(p.kind===1)braceCheek(p)
+ }
+ if(settings.pressureScale>1){
+   p.inhale=(p.inhale||0)*settings.pressureScale;
+   p.sternum=(p.sternum||0)*settings.pressureScale;
+ }
+ if(settings.pressureLean){
+   p.pitch=(p.pitch||0)-.018*settings.pressureLean;
+   p.chinY=(p.chinY||0)+4.5*settings.pressureLean;
+   if(p.kind===1)braceCheek(p)
+ }
+ if(settings.pressureDrop)p.pressure=settings.pressureDrop;
+ if(settings.cheer>1e-4){
+   p.smile=min(1,(p.smile||0)+.22*settings.cheer);
+   p.inhale=(p.inhale||0)+3.5*sin(p.t*3.2)*settings.cheer;
+   p.roll=(p.roll||0)+.018*sin(p.t*2.4)*settings.cheer;
+ }
+ if(settings.focus>1e-4){
+   p.pitch=(p.pitch||0)-.016*settings.focus;
+   p.lids=p.lids.map(v=>min(1,v+.055*settings.focus));
+   if(p.kind===1)braceCheek(p)
+ }
+ if(settings.catchupBounce>1e-4){
+   const b=settings.catchupBounce;
+   p.smile=min(1,(p.smile||0)+.82*b);
+   p.inhale=(p.inhale||0)+18*b;
+   p.chinY=(p.chinY||0)-16*b;
+   p.pitch=(p.pitch||0)+.04*b;
+   p.roll=(p.roll||0)+.05*sin(b*PI)*b;
+ }
+ if(settings.catchupSigh>1e-4){
+   const s=settings.catchupSigh;
+   p.inhale=(p.inhale||0)-10*s;
+   p.chinY=(p.chinY||0)+12*s;
+   p.pitch=(p.pitch||0)-.038*s;
+   p.roll=(p.roll||0)-.045*s;
+   p.lids=p.lids.map(v=>min(1,v+.26*s));
+ }
  const d=p.physical?hair:hair.map(()=>[0,0,0]);
  collecting=true;restoreRig(suit.state);
  try{
@@ -2105,7 +2191,8 @@ function prepare(frame,blink,gaze,settings){
    if(settings.live&&suit.key==='rest'){
      const fk=[round(p.lids[0]*250),round(p.lids[1]*250),round(extraBlink*250),round(g[0]*160),round(g[1]*160),
        round((p.smile||0)*200),round((p.wake||0)*200),round((p.sink||0)*200),round((p.weight||0)*50),
-       round((p.glance||0)*200),round((p.yaw||0)*250),p.lids[0]>.98&&p.lids[1]>.98?0:round(p.t*12)].join(',');
+       round((p.glance||0)*200),round((p.yaw||0)*250),round((p.pressure||0)*100),round((p.nuzzle||0)*100),
+       p.lids[0]>.98&&p.lids[1]>.98?0:round(p.t*12)].join(',');
      if(suit.faceKey===fk)skipFace=true;
      else suit.faceKey=fk;
    }else suit.faceKey=null;
@@ -2243,7 +2330,10 @@ function createShow(seed=743,stream=false){
      list.splice(0,i);n.prior=n.trail=n.afterglow=n.source=null;
    }
  }
- return {cue,inspect,draw,mark,events:()=>list.map(n=>({at:n.at,to:n.b.id,effect:n.effect||null}))}
+ function reset(at=0){
+   list.length=0;idle.at=at;idle.origin=at;idle.b=make('daily');shown=-Infinity
+ }
+ return {cue,inspect,draw,mark,reset,events:()=>list.map(n=>({at:n.at,to:n.b.id,effect:n.effect||null}))}
 }
 function perform(name){
  let show,feed,state,t0;
@@ -2315,6 +2405,66 @@ function drawStars(age,k,covered){
    gl.blendFunc(gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);
    gl.drawArrays(gl.TRIANGLES,0,3)
  }
+ gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(mode,0);
+ gl.drawArrays(gl.TRIANGLES,0,3);gl.useProgram(program)
+}
+function drawAccent(ac){
+ if(!ac)return;
+ if(!starGL)setupStar();
+ const {prog,tex,paper,q,vao,gate,mode}=starGL;
+ const side=view.width<=360?540:1080;
+ if(paper.width!==side){paper.width=paper.height=side;q.scale(side/1080,side/1080)}
+ q.clearRect(0,0,1080,1080);
+ q.save();q.translate(540,556);q.lineCap=q.lineJoin='round';
+ const sw=compactPrompt?1.26:1;
+ const star=(x,y,r,c0,c1,ang=0,alpha=1)=>{
+   if(r<2||alpha<=.02)return;
+   q.save();q.globalAlpha=alpha;q.translate(x,y);q.rotate(ang);q.scale(r/100,r/100);
+   const p=new Path2D('M0 -100 C12 -34 25 -12 80 0 C25 12 12 34 0 100 C-12 34 -25 12 -80 0 C-25 -12 -12 -34 0 -100Z');
+   q.strokeStyle='#ffffffdd';q.lineWidth=14*sw;q.stroke(p);
+   q.strokeStyle='#2d305e';q.lineWidth=7*sw;q.stroke(p);
+   const g=q.createLinearGradient(0,-80,0,80);g.addColorStop(0,c0);g.addColorStop(1,c1);
+   q.fillStyle=g;q.fill(p);
+   q.restore()
+ };
+ if(ac.swarm>0){
+   const t=ac.t||0;
+   for(let j=0;j<ac.swarm;j++){
+     const a=t*(j?1.45:1.1)+j*2.5;
+     const pulse=.68+.32*sin(t*3.1+j*1.7);
+     const rx=j?54:38,ry=j?22:18;
+     star(-290+cos(a)*rx,-275+sin(a)*ry,(j?42:54)*pulse,j?'#fff8c4':'#f0ffff',j?'#ffb648':'#56d2ff',a*.35,.88*pulse)
+   }
+ }
+ if(ac.nudge>.02){
+   const n=ac.nudge;
+   star(-215,-145,68*n,'#fff9cb','#ff9e36',n*.4,.95*n);
+   star(-145,-215,38*n,'#fffef0','#ffd055',-n*.5,.85*n)
+ }
+ if(ac.catchup){
+   const {kind,p}=ac.catchup;
+   const env=beat2(p,0,.2,.72,1);
+   if(kind==='success'){
+     star(210,-250-35*p,74*env,'#fffbc9','#ffaa33',.2+p*.5,env);
+     star(285,-170-25*p,46*env,'#f4ffff','#62e4ff',-.3-p*.4,env*.9);
+     star(140,-300-20*p,36*env,'#fff4cf','#ff8c66',.5*p,env*.85)
+   }else{
+     q.save();q.globalAlpha=env*.92;q.translate(235,-215+52*p);q.scale(.58*env,.58*env);
+     const d=new Path2D('M0 -110 C22 -64 74 -4 68 38 C62 115 -62 115 -68 38 C-74 -4 -22 -64 0 -110Z');
+     q.strokeStyle='#ffffffcc';q.lineWidth=18*sw;q.stroke(d);
+     q.strokeStyle='#2b3f74';q.lineWidth=10*sw;q.stroke(d);
+     const g=q.createLinearGradient(0,-100,0,100);g.addColorStop(0,'#e8fbff');g.addColorStop(1,'#6884e6');
+     q.fillStyle=g;q.fill(d);
+     q.restore()
+   }
+ }
+ q.restore();
+ gl.useProgram(prog);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+ if(starGL.side!==side){
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paper);starGL.side=side
+ }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,paper);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.uniform1f(gate,0);
  gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(mode,0);
  gl.drawArrays(gl.TRIANGLES,0,3);gl.useProgram(program)
 }
@@ -2527,7 +2677,8 @@ function warm(key){
 }
 function setCompact(v){syncPromptLayers(!!v)}
 function setDark(v){darkTheme=!!v}
-return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,flatShow,styleFor,sameBody})
+function setNight(v){nightMode=!!v}
+return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,setNight,drawAccent,flatShow,styleFor,sameBody})
 
 }
 const attached=new WeakMap()
@@ -2555,13 +2706,15 @@ function mount(anchor,options={}){
  view.width=view.height=backing()
  view.style.width=view.style.height=side+'px'
  anchor.append(view)
- const api=create(view),show=api.createShow(743,true),desk=api.Offline.createDesk(show.cue)
+ const api=create(view),show=api.createShow(743,true)
+ let desk=api.Offline.createDesk(show.cue)
  api.setCompact?.(side<=88)
  const media=win.matchMedia('(prefers-reduced-motion: reduce)')
- let preference=options.reduced??null,dark=!!options.dark,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
- api.setDark?.(dark)
+ let preference=options.reduced??null,dark=!!options.dark,night=!!options.night,visible=true,closed=false,dead=false,loaded=false,platesReady=false,paused=false,lost=false
+ api.setDark?.(dark);api.setNight?.(night)
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
  let direction=null,tx=0,ty=0,fw=0,compactAt=-Infinity
+ let pressureTier='normal',swarmTier=0,moodKind='neutral',moodUntil=0,catchupFx=null
  const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'
  const warmOrder=['think','work','raise','success','failure']
  let warmIdx=0,warmTimer=0
@@ -2572,12 +2725,16 @@ function mount(anchor,options={}){
  }
  function scheduleWarm(delay=135){
    if(warmTimer||warmIdx>=warmOrder.length||dead||closed||lost||paused||doc.hidden||!loaded)return
+   const peek=warmOrder[warmIdx]
+   if((peek==='success'||peek==='failure')&&!platesReady)return
    warmTimer=win.setTimeout(()=>{
      warmTimer=0
      if(dead||closed||lost||paused||doc.hidden||!loaded||!anchor.isConnected)return
      const v=show.inspect(time)
      if(v.effect||v.joining){scheduleWarm(180);return}
-     const key=warmOrder[warmIdx++]
+     const key=warmOrder[warmIdx]
+     if((key==='success'||key==='failure')&&!platesReady)return
+     warmIdx++
      try{api.warm?.(key)}catch{}
      if(warmIdx<warmOrder.length)scheduleWarm(135)
    },delay)
@@ -2611,12 +2768,42 @@ function mount(anchor,options={}){
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
    if(fw<1e-3&&!wantFollow)fw=0
    const opts={live:true,x:fw>0?tx:null,y:ty,w:fw}
-   if(!low&&!v.effect&&activeBeat(v.id)){
-     const ct=time-compactAt
-     if(ct>=0&&ct<1.15){
-       const cPulse=(x,a,b,c,d)=>{const u0=Math.max(0,Math.min(1,(x-a)/(b-a))),u1=Math.max(0,Math.min(1,(x-c)/(d-c)));return u0*u0*(3-2*u0)-u1*u1*(3-2*u1)}
-       opts.compactBlink=Math.max(cPulse(ct,.03,.11,.14,.25),cPulse(ct,.31,.38,.41,.52)*.82)
-       opts.compactBreath=cPulse(ct,.02,.34,.48,1.12)
+   let accent=null
+   if(!low&&!v.effect){
+     if(activeBeat(v.id)){
+       const ct=time-compactAt
+       if(ct>=0&&ct<1.15){
+         const cPulse=(x,a,b,c,d)=>{const u0=Math.max(0,Math.min(1,(x-a)/(b-a))),u1=Math.max(0,Math.min(1,(x-c)/(d-c)));return u0*u0*(3-2*u0)-u1*u1*(3-2*u1)}
+         opts.compactBlink=Math.max(cPulse(ct,.03,.11,.14,.25),cPulse(ct,.31,.38,.41,.52)*.82)
+         opts.compactBreath=cPulse(ct,.02,.34,.48,1.12)
+       }
+     }
+     if(v.id==='daily'||v.id==='think'||v.id==='read'){
+       if(pressureTier==='warn')opts.pressureScale=1.07
+       else if(pressureTier==='critical'){
+         opts.pressureScale=1.18
+         const cyc=time%9.5
+         opts.pressureLean=cyc<2.2?Math.sin((cyc/2.2)*Math.PI):0
+         opts.pressureDrop=1
+       }
+     }
+     if(swarmTier>0&&(v.id==='read'||v.id==='think'||v.id==='wait')){
+       opts.swarmScan=Math.sin(time*(swarmTier>1?1.55:1.15))*(swarmTier>1?.46:.32)
+       accent={...(accent||{}),swarm:swarmTier,t:time}
+     }
+     if(moodKind==='cheer'&&v.id==='daily'&&time<moodUntil){
+       opts.cheer=Math.min(1,(moodUntil-time)/2)
+     }else if(moodKind==='focus'&&(v.id==='think'||v.id==='type'||v.id==='edit'||v.id==='run')){
+       opts.focus=1
+     }
+     if(catchupFx){
+       const cp=(time-catchupFx.at)/1.25
+       if(v.id==='daily'&&cp>=0&&cp<1){
+         const env=Math.sin(cp*Math.PI)
+         if(catchupFx.kind==='success')opts.catchupBounce=env
+         else opts.catchupSigh=env
+         accent={...(accent||{}),catchup:{kind:catchupFx.kind,p:cp},t:time}
+       }else catchupFx=null
      }
    }
    const start=v.effect&&v.age<5
@@ -2642,6 +2829,8 @@ function mount(anchor,options={}){
        shield=true
      }else{
        const p=show.draw(time,opts)
+       if(!p.veil&&p.nudge>.02)accent={...(accent||{}),nudge:p.nudge,t:time}
+       if(!p.veil&&accent)api.drawAccent?.(accent)
        shown=true;shield=!!p.veil
        if(!shield)prev=v.id
      }
@@ -2661,7 +2850,8 @@ function mount(anchor,options={}){
      const waking=r&&r.age<2.1
      const sleeping=r&&r.sleep>.8
      const patting=!!v.actor.clip.patting?.(v.local)
-     const gap=patting?16:fw>.01||waking?24:sleeping?64:38
+     const catching=!!catchupFx
+     const gap=patting||catching?16:fw>.01||waking?24:sleeping?64:38
      timer=win.setTimeout(request,gap)
    }else request()
  }
@@ -2688,16 +2878,69 @@ function mount(anchor,options={}){
  view.addEventListener('webglcontextlost',failure)
  resize.observe(anchor);intersection.observe(view)
  media.addEventListener('change',system);doc.addEventListener('visibilitychange',visibility)
- const ready=api.ready.then(active=>{
-   if(dead||!active)return false
+ api.first.then(active=>{
+   if(dead||!active||loaded)return
    loaded=true
    if(options.auto!==false)restart();else paused=true
+   if(!paused&&!closed&&!doc.hidden)scheduleWarm(120)
+ },err=>{if(!dead)failure()})
+ const ready=api.ready.then(active=>{
+   if(dead||!active)return false
+   platesReady=true
+   if(!loaded){
+     loaded=true
+     if(options.auto!==false)restart();else paused=true
+   }
    if(!paused&&!closed&&!doc.hidden)scheduleWarm(120)
    return true
  },err=>{if(!dead)failure();return false})
  const controller={
    ready,send,api,
+   reset(){
+     if(dead||lost)return
+     if(running())advance(win.performance.now())
+     show.reset(time)
+     desk=api.Offline.createDesk(show.cue)
+     prev='daily';shield=false;pose='daily'
+     direction=null;tx=0;ty=0;fw=0;compactAt=-Infinity
+     pressureTier='normal';swarmTier=0;moodKind='neutral';moodUntil=0;catchupFx=null
+     dirty=true
+     request()
+   },
    follow(x,y){direction=Number.isFinite(x)&&Number.isFinite(y)?{x:Math.max(-1,Math.min(1,x)),y:Math.max(-1,Math.min(1,y))}:null},
+   circadian(nextNight,idleSec=0){
+     const n=!!nextNight
+     if(night!==n){night=n;api.setNight?.(night);dirty=true}
+     const v=show.inspect(time)
+     if(v.id==='daily')v.actor.sleep?.(night,idleSec)
+   },
+   pressure(tier='normal'){
+     const next=tier==='warn'||tier==='critical'?tier:'normal'
+     if(pressureTier===next)return
+     pressureTier=next;dirty=true;request()
+   },
+   agents(tier=0){
+     const next=tier===1||tier===2?tier:0
+     if(swarmTier===next)return
+     swarmTier=next;dirty=true;request()
+   },
+   mood(kind='neutral',sec=0){
+     const next=kind==='cheer'||kind==='focus'?kind:'neutral'
+     if(running())advance(win.performance.now())
+     moodKind=next
+     moodUntil=next==='cheer'?time+Math.max(1,Number(sec)||14):0
+     dirty=true;request()
+   },
+   catchup(kind){
+     if(dead||closed||lost||paused||doc.hidden||reduced())return false
+     if(kind!=='success'&&kind!=='failure')return false
+     if(running())advance(win.performance.now())
+     const v=show.inspect(time)
+     if(v.id!=='daily'||v.effect||v.joining)return false
+     catchupFx={kind,at:time}
+     dirty=true;request()
+     return true
+   },
    wake(){
      if(dead||closed||lost||reduced())return false
      if(running())advance(win.performance.now())
@@ -2710,14 +2953,12 @@ function mount(anchor,options={}){
      request()
      return true
    },
-   pet(){
+   pet(opts){
      if(dead||closed||lost||paused||doc.hidden||reduced())return false
      if(running())advance(win.performance.now())
      const v=show.inspect(time)
      if(v.id!=='daily'||v.effect||v.joining)return false
-     const r=v.actor.clip.rest?.(v.local)
-     if(r&&r.sink>.08)return false
-     if(!v.actor.pet?.(v.local))return false
+     if(!v.actor.pet?.(v.local,opts))return false
      dirty=true
      request()
      return true

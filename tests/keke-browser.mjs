@@ -33,9 +33,9 @@ export async function checkKeke({widget,page,ok}) {
       assert(!current.keke.load);
       assert(await widget.companion(current,{turn:2,mode:'edit'},false));
       const runPulse=await widget.pulse();
-      assert(await widget.companion(runPulse,{turn:2,mode:'run',compact:true},false));
+      assert(await widget.companion(runPulse,{turn:2,mode:'run',compact:true,pressure:'critical',agents:2},false));
       const burstPulse=await widget.pulse();
-      assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:'edit'},false));
+      assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:'edit',pressure:'warn',agents:1},false));
       await page(`document.documentElement.dataset.theme='dark'`);
       await delay(80);
       await page(`document.documentElement.dataset.theme='light'`);
@@ -119,6 +119,7 @@ export async function checkKeke({widget,page,ok}) {
           document.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*f,clientY:y}));
       })()`);
       assert.equal(await page('getComputedStyle(document.querySelector("[data-dg-keke]").shadowRoot.querySelector("canvas")).pointerEvents'),'none');
+      await page('window.__kekeCanvas=document.querySelector("[data-dg-keke]").shadowRoot.querySelector("canvas")');
     } else assert.equal(await count(),0);
     const old=await widget.pulse();
     await page(`{const n=document.querySelector("section"),a=n.dataset.aboveComposerConversationId;
@@ -137,11 +138,17 @@ export async function checkKeke({widget,page,ok}) {
     await page('document.querySelector("section").removeAttribute("data-above-composer-conversation-id");document.querySelector("form").setAttribute("data-composer-placement","home")');
     const blank=await widget.pulse();
     assert(blank.keke && blank.id===null);
+    if (gl) assert.equal(blank.keke.load,false);
+    assert(blank.keke.mount===true);
     assert(!await widget.companion(blank,{turn:1,mode:'think'},true));
     assert(await widget.companion(blank,{turn:0,mode:'daily'},true));
-    await delay(300);
-    if (gl) assert.equal(await count(),1);
-    else assert.equal(await count(),0);
+    await delay(120);
+    if (gl) {
+      assert.equal(await count(),1);
+      // Instant session-switch rebind reuses the exact same parked Keke WebGL2 canvas without 5MB reload.
+      assert(await page('document.querySelector("[data-dg-keke]").shadowRoot.querySelector("canvas")===window.__kekeCanvas'));
+      await page('delete window.__kekeCanvas');
+    } else assert.equal(await count(),0);
     // Unmarked plain composer and unsupported remote session still exclude Keke.
     await page('document.querySelector("section").setAttribute("data-above-composer-conversation-id","remote:bad")');
     assert(!(await widget.pulse()).keke);

@@ -889,12 +889,19 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
-      const partnerPending=partner && ((snapshot && p.keke.load && !!tail.ledger.companionView()) ||
-        (!snapshot && !tail && lastError==='NO_LOG' && p.keke.load) || partnerRetry);
+      const ctxPct=settings.context && Number.isFinite(snapshot?.context?.percent)?snapshot.context.percent:null;
+      const partnerPressure=ctxPct!=null?(ctxPct>=settings.critical?'critical':ctxPct>=settings.warn?'warn':null):null;
+      const activeAgents=settings.includeAgents && privacy.history && settings.usage && settings.agentLive &&
+        Array.isArray(snapshot?.liveRows)?snapshot.liveRows.filter(r=>r && (r.state==='started' || r.state==='waiting')).length:0;
+      const partnerAgents=activeAgents>=2?2:activeAgents===1?1:0;
+      const needPartner=!!(p.keke?.load || p.keke?.mount);
+      const earlyPartner=!!(!snapshot && tail && !tail.caughtUp && tail.ledger.bound && !tail.ledger.child && !tail.ledger.inherited);
+      const partnerPending=partner && ((snapshot && needPartner && !!tail.ledger.companionView()) ||
+        (earlyPartner && needPartner) || (!snapshot && !tail && lastError==='NO_LOG' && needPartner) || partnerRetry);
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
-        snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0]):'empty';
+        snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData) || partnerPending) {
         let detailAnalysis;
@@ -911,9 +918,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         if (partner) {
           // A lost log, child header or incomplete tail revokes the mount.
           // Before a new conversation writes its first rollout file (NO_LOG),
-          // keep idle Keke on the composer instead of hiding her.
+          // or while catching up on a verified main rollout, keep idle Keke mounted.
           const reset=lastLedger!==tail?.ledger;
-          const state=snapshot?tail.ledger.companionDelivery(reset):(!tail && lastError==='NO_LOG'?{turn:0,mode:'daily'}:null);
+          const baseState=snapshot?tail.ledger.companionDelivery(reset):
+            ((earlyPartner || (!tail && lastError==='NO_LOG'))?{turn:0,mode:'daily'}:null);
+          const state=baseState?{...baseState,...(partnerPressure?{pressure:partnerPressure}:{}),
+            ...(partnerAgents?{agents:partnerAgents}:{})}:null;
           const ok=await widget.companion(p,state,reset).catch(()=>false);
           if (ok) {
             if (snapshot) tail?.ledger.ackCompanion();
@@ -949,7 +959,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     } else if (partner) {
       // Show idle Keke on a blank/new Codex main composer without reading any log.
       const idleKey=current+'/'+p.keke.ticket;
-      if (p.keke.load || partnerRetry || lastIdlePartner!==idleKey) {
+      if (p.keke.load || p.keke.mount || partnerRetry || lastIdlePartner!==idleKey) {
         const ok=await widget.companion(p,{turn:0,mode:'daily'},true).catch(()=>false);
         if (ok) { lastIdlePartner=idleKey; partnerRetry=false; }
         else partnerRetry=true;

@@ -1822,11 +1822,23 @@ function scheduleLayout(e) {
 }
 // Match every asynchronous delivery to the still-active editor, content
 // and activation. A -> B -> A invalidates the original ticket too.
-let companion=null,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
+let companion=null,companionFactory=null,partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
+function parkCompanion() {
+	document.removeEventListener('visibilitychange',companionVisibility);
+	partnerSurface=null;
+	partnerFailure=false;
+	partnerTicket++;
+	if (companion && !partnerParked) {
+		partnerParked=true;
+		try { companion.park?.(); } catch { clearCompanion(); }
+	}
+}
 function clearCompanion() {
 	const old=companion;
 	document.removeEventListener('visibilitychange',companionVisibility);
 	companion=null;
+	companionFactory=null;
+	partnerParked=false;
 	partnerSurface=null;
 	partnerFailure=false;
 	partnerTicket++;
@@ -1846,18 +1858,30 @@ function partnerUnavailable(ticket) {
 	partnerFailure=true;
 }
 function bindCompanion(next) {
+	const enabled=active() && prefs.keke && !options.blocked;
+	if (!enabled) {
+		if (companion || companionFactory || partnerSurface) clearCompanion();
+		partnerEpoch=epoch;
+		return;
+	}
 	const validSession=session.sessionState==='identified' || session.sessionState==='waiting';
-	const supported=active() && prefs.keke && !options.blocked && !chatGPT &&
-		kind==='composer' && validSession && !!next.editor && !!next.anchor &&
+	const supported=!chatGPT && kind==='composer' && validSession && !!next.editor && !!next.anchor &&
 		markedComposer(next.editor) &&
 		!next.editor.closest('[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]');
 	const surface=supported?(observedSurface || composerSurface(next.editor,next.anchor)):null;
 	if (partnerEpoch!==epoch || partnerSurface!==surface) {
-		clearCompanion();
+		if (companion) parkCompanion();
+		else {
+			document.removeEventListener('visibilitychange',companionVisibility);
+			partnerSurface=null;
+			partnerFailure=false;
+			partnerTicket++;
+		}
 		partnerEpoch=epoch;
 		partnerSurface=surface;
+		if (surface) notifyRunner();
 	}
-	if (companion) {
+	if (companion && !partnerParked) {
 		try { companion.sync(prefs.kekeReduced?true:null,prefs.kekeSize||'standard'); }
 		catch { partnerUnavailable(partnerTicket); }
 	}
@@ -1893,6 +1917,7 @@ function reconcile() {
 			if (id) seen.last=id;
 			showPanel(false);
 			draw();
+			notifyRunner();
 		} else if (contentChanged) draw();
 		syncThinking();
 		if (!next.anchor) {
@@ -1930,7 +1955,8 @@ function reconcile() {
 function schedule() {
 	if (!alive || pending) return;
 	pending=true;
-	timer=setTimeout(()=>{pending=false;reconcile();},60);
+	const fast=!editorNode?.isConnected || (partnerSurface && !partnerSurface.isConnected);
+	timer=setTimeout(()=>{pending=false;reconcile();},fast?16:60);
 }
 const api={
 	dispose, preferences:exportPrefs, revision:()=>revision, dirty:()=>dirty,epoch:()=>epoch,
@@ -1972,7 +1998,7 @@ const api={
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
-				{ticket:partnerTicket,seq:++partnerSeq,load:!companion}:null,
+				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked}:null,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
@@ -1990,17 +2016,29 @@ const api={
 			expected!==(id || null) || g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
 		partnerSeq++;
 		if (!data) {
-			if (companion) { clearCompanion(); reconcile(); }
+			if (companion && !partnerParked) { parkCompanion(); reconcile(); }
 			return false;
 		}
 		try {
-			if (!companion) {
-				if (!factory) return false;
-				const surface=partnerSurface;
+			if (factory) companionFactory=factory;
+			const surface=partnerSurface;
+			const onUnavail=()=>{if (companion && !partnerParked && partnerSurface===surface) partnerUnavailable(partnerTicket);};
+			if (companion && partnerParked) {
+				if (!companion.rebind({surface,editor:editorNode,scope:conversationScope(editorNode),
+					visible,reduced:prefs.kekeReduced?true:null,size:prefs.kekeSize||'standard',unavailable:onUnavail})) {
+					partnerUnavailable(t);
+					return false;
+				}
+				partnerParked=false;
 				document.addEventListener('visibilitychange',companionVisibility);
-				companion=factory({surface,editor:editorNode,scope:conversationScope(editorNode),
+			} else if (!companion) {
+				const ctor=factory || companionFactory;
+				if (!ctor) return false;
+				document.addEventListener('visibilitychange',companionVisibility);
+				companion=ctor({surface,editor:editorNode,scope:conversationScope(editorNode),
 					excluded:excludedConversation,visible,reduced:prefs.kekeReduced?true:null,size:prefs.kekeSize||'standard',
-					unavailable:()=>{if (companion && partnerSurface===surface) partnerUnavailable(partnerTicket);}});
+					unavailable:onUnavail});
+				partnerParked=false;
 			}
 			companion.report(data,reset);
 			return true;
