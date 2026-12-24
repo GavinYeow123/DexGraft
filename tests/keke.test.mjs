@@ -93,7 +93,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'b7e9f12f487585a004780d965e12a6a7a97cdf1cdf04855bfcc621d4c758bd96');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'81f8081bd30c4c10dc9c800d0c5c51ff915aa58d4c5756e2cf38302877fb4264');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
@@ -285,6 +285,39 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success',heavy:true});
 });
 
+test('six soft gestures stay on the original rig, settle and never displace a limb',async()=>{
+  const source=await readFile(new URL('../src/keke-player.mjs',import.meta.url),'utf8');
+  const section=(from,to)=>{
+    const a=source.indexOf(from),b=source.indexOf(to,a+1);
+    assert(a>=0&&b>a);
+    return source.slice(a,b);
+  };
+  const score=new Script([
+    section('const {sin,cos,PI','const vec='),
+    section('const bend=','function curve('),
+    section('function wink(','function cue(p,side)'),
+    section('const bell=(t,a,b,c,d)','function prepare('),
+    'expressions'
+  ].join('\n')).runInNewContext({});
+  assert.doesNotMatch(source,/reachLayer|pointTo\(part|p\.(?:reach|spin|duck|slip|peekX)\b/);
+  for(const motion of ['look','circle','tuft','shy','doze','glint']){
+    let peak=0;
+    for(let frame=0;frame<=240;frame++){
+      const t=frame/60,search=motion==='glint';
+      const p={roll:0,pitch:0,chinX:0,chinY:0,magY:0,smile:0,lids:[0,0]},g=[0,0];
+      score(p,g,search?'search':'rest',{age:t,motion,elapsed:t,hello:-1,done:-1,light:-1,variant:0});
+      assert.equal(p.chinX,0);
+      assert.equal(p.magY,0);
+      assert(Math.abs(p.roll)<=.024 && Math.abs(p.pitch)<=.013 && Math.abs(p.chinY)<=5);
+      assert(g.every(v=>Math.abs(v)<=.6)&&p.lids.every(v=>v>=0&&v<=1));
+      const effect={look:p.roll,circle:Math.abs(g[0]),tuft:Math.abs(p.comb),shy:-p.roll,doze:p.chinY,glint:p.glint}[motion];
+      peak=Math.max(peak,effect);
+      if(frame===0||frame===240)assert(Math.abs(effect)<.02);
+    }
+    assert(peak>=({look:.02,circle:.5,tuft:.5,shy:.02,doze:5,glint:1})[motion],motion);
+  }
+});
+
 test('every keyboard variation survives negative-time spring warmup and enters a finite first frame',async()=>{
   const source=await readFile(new URL('../src/keke-player.mjs',import.meta.url),'utf8');
   // Exercise the real samplers up to model registration. No DOM or drawing context required.
@@ -295,6 +328,12 @@ test('every keyboard variation survives negative-time spring warmup and enters a
   const make=new Script('('+source.slice(start,stop)+'return createPlayer;})(canvas)').runInNewContext({
     canvas,Image:class {},document:{createElement:()=>({getContext:()=>null})}
   });
+  // A brief live doze only animates the eyes. Deep sleep still sinks onto the sleeves.
+  const idle=make('daily',743,true);
+  idle.sleep(false,0);
+  const {nod,nap}=idle.clip.rest(0);
+  assert.equal(idle.clip.rest(nod+4).sink,0);
+  assert.equal(idle.clip.rest(nap+6).sink,1);
   for(const key of ['run','edit','type'])for(const seed of [743,840,937]){
     const player=make(key,seed,true);
     for(const t of [-10.5,-5.21,-4,-.001,0,5.2]){
