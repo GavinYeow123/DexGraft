@@ -25,7 +25,7 @@ const tag='v'+PRODUCT_VERSION;
 const prefix='DexGraft-'+PRODUCT_VERSION;
 const old='0.0.1';
 
-// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.4.1, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.6.0, 1.6.1, 1.6.2, 1.7.0 and 1.7.1 ZIPs in that order.
+// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.4.1, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.6.0, 1.6.1, 1.6.2, 1.7.0, 1.7.1 and 1.7.2 ZIPs in that order.
 // A dash requests a synthetic predecessor for just the omitted ZIP.
 const history=JSON.parse(await readFile(new URL('../scripts/review-history.json',import.meta.url),'utf8'));
 const predecessors=history.filter(row=>row.online).map(row=>({
@@ -51,7 +51,8 @@ assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
  ['1.6.1','0.15.0.23','0.21.1'],
  ['1.6.2','0.15.0.24','0.21.2'],
  ['1.7.0','0.15.0.24','0.22.0'],
- ['1.7.1','0.15.0.24','0.22.1']
+ ['1.7.1','0.15.0.24','0.22.1'],
+ ['1.7.2','0.15.0.24','0.22.2']
 ]);
 async function checkUpgrade(form,release,assets,prior,zip){
  const home=join(dir,prior.version+'-'+form),runtime=join(home,'.runtime');
@@ -189,7 +190,7 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(status.channel,preferred);
  assert.equal(status.notify,false,'restored version must not schedule its own replacement again');
  assert.equal(status.ignored===PRODUCT_VERSION||status.held===PRODUCT_VERSION,true);
- if(prior.version==='1.4.1'||prior.version==='1.5.0'||prior.version==='1.5.1'||prior.version==='1.5.2'||prior.version==='1.5.3'||prior.version==='1.5.4'||prior.version==='1.5.5'||prior.version==='1.6.0'||prior.version==='1.6.1'||prior.version==='1.6.2'||prior.version==='1.7.0'||prior.version==='1.7.1'){
+ if(prior.version==='1.4.1'||prior.version==='1.5.0'||prior.version==='1.5.1'||prior.version==='1.5.2'||prior.version==='1.5.3'||prior.version==='1.5.4'||prior.version==='1.5.5'||prior.version==='1.6.0'||prior.version==='1.6.1'||prior.version==='1.6.2'||prior.version==='1.7.0'||prior.version==='1.7.1'||prior.version==='1.7.2'){
    assert.equal(status.held,PRODUCT_VERSION,'v'+prior.version+' reads the rollback hold from current.json');
    assert.equal(status.ignored,'','a rollback hold must leave the ignore preference unchanged');
  }
