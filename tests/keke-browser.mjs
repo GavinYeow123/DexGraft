@@ -31,13 +31,17 @@ export async function checkKeke({widget,page,ok}) {
       assert(await page('!window.Keke5 && getComputedStyle(document.querySelector("[data-dg-keke]")).pointerEvents==="none"'));
       const current=await widget.pulse();
       assert(!current.keke.load);
-      assert.deepEqual(current.keke.plates,['success','failure']);
+      assert.deepEqual(current.keke.plates,['success','failure','ext']);
       assert(await widget.companionPlate(current,'success'));
-      assert.deepEqual((await widget.pulse()).keke.plates,['failure']);
+      assert.deepEqual((await widget.pulse()).keke.plates,['failure','ext']);
       assert(await widget.companionPlate(current,'failure'));
+      assert.deepEqual((await widget.pulse()).keke.plates,['ext']);
+      assert(await widget.companionPlate(current,'ext'));
       assert.deepEqual((await widget.pulse()).keke.plates,[]);
       const hydrated=await widget.pulse();
-      assert(await widget.companion(hydrated,{turn:2,mode:'edit'},false));
+      assert(await widget.companion(hydrated,{turn:2,mode:'search'},false));
+      const editPulse=await widget.pulse();
+      assert(await widget.companion(editPulse,{turn:2,mode:'edit'},false));
       const runPulse=await widget.pulse();
       assert(await widget.companion(runPulse,{turn:2,mode:'run',compact:true,pressure:'critical',agents:2},false));
       const burstPulse=await widget.pulse();
@@ -98,6 +102,7 @@ export async function checkKeke({widget,page,ok}) {
       assert(await widget.companion(rp,{turn:5,mode:'think'},true));
       assert(await widget.companionPlate(rp,'success'));
       assert(await widget.companionPlate(rp,'failure'));
+      assert(await widget.companionPlate(rp,'ext'));
       await delay(350);
       await page(`document.querySelector('[data-codex-composer-root]').style.width=''`);
       // Narrow 80px composer keeps pointer-events:none and compact readability without breaking layout.

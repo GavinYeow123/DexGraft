@@ -1822,7 +1822,7 @@ function scheduleLayout(e) {
 }
 // Match every asynchronous delivery to the still-active editor, content
 // and activation. A -> B -> A invalidates the original ticket too.
-let companion=null,companionFactory=null,companionPlates={success:false,failure:false},partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
+let companion=null,companionFactory=null,companionPlates={success:false,failure:false,ext:false},partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
 function parkCompanion() {
 	document.removeEventListener('visibilitychange',companionVisibility);
 	partnerSurface=null;
@@ -1838,7 +1838,7 @@ function clearCompanion() {
 	document.removeEventListener('visibilitychange',companionVisibility);
 	companion=null;
 	companionFactory=null;
-	companionPlates={success:false,failure:false};
+	companionPlates={success:false,failure:false,ext:false};
 	partnerParked=false;
 	partnerSurface=null;
 	partnerFailure=false;
@@ -2000,7 +2000,7 @@ const api={
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
 				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked,
-					plates:companionFactory?['success','failure'].filter(k=>!companionPlates[k]):[]}:null,
+					plates:companionFactory?['success','failure','ext'].filter(k=>!companionPlates[k]):[]}:null,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
@@ -2048,7 +2048,7 @@ const api={
 	},
 	companionPlate(g,name,data) {
 		if (!alive || api.closing() || g!==generation || !companionFactory ||
-			(name!=='success' && name!=='failure') || typeof data!=='string' || !data) return false;
+			(name!=='success' && name!=='failure' && name!=='ext') || typeof data!=='string' || !data) return false;
 		if (companionPlates[name]) return true;
 		try {
 			if (companionFactory.hydrate?.(name,data)===true) {

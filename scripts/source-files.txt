@@ -102,6 +102,7 @@ src/full-update.mjs
 src/insights-ui.js
 src/insights.mjs
 src/keke-art.mjs
+src/keke-ext.mjs
 src/keke-failure.mjs
 src/keke-host.mjs
 src/keke-player.mjs

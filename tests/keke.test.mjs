@@ -38,7 +38,7 @@ test('main tail only, no text or activity from permission settings, totals or ch
     ['item_started',{thread_id:id,item:{type:'SubAgentActivity',id:'x'}}],
     ['thread_settings_applied',{approval_policy:'never'}]])
     assert.deepEqual(event(type,extra),{turn:1,mode:'think'});
-  for(const [type,mode] of [['FileChange','edit'],['CommandExecution','run'],['AgentMessage','type'],['WebSearch','read'],['McpToolCall','wait']]){
+  for(const [type,mode] of [['FileChange','edit'],['CommandExecution','run'],['AgentMessage','type'],['WebSearch','search'],['McpToolCall','search']]){
     const item={type,id:type,arguments:'PRIVATE',output:'PRIVATE'};
     assert.deepEqual(event('item_started',{thread_id:id,item}),{turn:1,mode});
     assert.deepEqual(event('item_completed',{thread_id:id,item:{...item,id:'other'}}),{turn:1,mode});
@@ -90,16 +90,17 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'eb205721e9f68e29fe365bf0785c81e44fb7871ca23cbfd7187d8ee0ec0f260c');
-  // Deferred bootstrap omits outcome plates (~44% lighter first-frame payload) and hydrates them separately.
+  assert.equal(createHash('sha256').update(player).digest('hex'),'3b1d0a2dfcf26790525366328afe968f4ca60729476adfa57968bb3b8b0d4869');
+  // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
   assert(boot.length<src.length*0.62);
   assert(!boot.includes('__KEKE_'));
   const winPlate=await companionPlate('success');
   const failPlate=await companionPlate('failure');
-  assert(winPlate.startsWith('UklGR') && failPlate.startsWith('UklGR'));
-  assert(!boot.includes(winPlate) && !boot.includes(failPlate));
+  const extPlate=await companionPlate('ext');
+  assert(winPlate.startsWith('UklGR') && failPlate.startsWith('UklGR') && extPlate.startsWith('UklGR'));
+  assert(!boot.includes(winPlate) && !boot.includes(failPlate) && !boot.includes(extPlate));
   await assert.rejects(()=>companionPlate('art'),/KEKE_ASSETS/);
   await assert.rejects(()=>companionPlate('PRIVATE'),/KEKE_ASSETS/);
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
@@ -125,6 +126,8 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(expression.includes('{"turn":2,"mode":"edit"}'));
   assert(await w.companion(p,{turn:2,mode:'run'}));
   assert(expression.includes('{"turn":2,"mode":"run"}'));
+  assert(await w.companion(p,{turn:2,mode:'search'}));
+  assert(expression.includes('{"turn":2,"mode":"search"}'));
   assert(await w.companion(p,{turn:2,mode:'read',burst:true}));
   assert(expression.includes('{"turn":2,"mode":"read","burst":true}'));
   assert(await w.companion(p,{turn:2,mode:'read',burst:'edit'}));
@@ -228,12 +231,12 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(event('exec_command_end',{call_id:'ex-1'}),{turn:1,mode:'read'});
   l.ackCompanion();
   assert.deepEqual(row('response_item',{type:'function_call',call_id:'mcp-1'}),{turn:1,mode:'run'});
-  assert.deepEqual(event('mcp_tool_call_begin',{call_id:'mcp-1'}),{turn:1,mode:'wait'});
+  assert.deepEqual(event('mcp_tool_call_begin',{call_id:'mcp-1'}),{turn:1,mode:'search'});
   assert.deepEqual(event('mcp_tool_call_end',{call_id:'mcp-1'}),{turn:1,mode:'read'});
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'read'});
   assert.deepEqual(event('patch_apply_begin',{call_id:'pa-1'}),{turn:1,mode:'edit'});
   assert.deepEqual(event('patch_apply_end',{call_id:'pa-1'}),{turn:1,mode:'read'});
-  assert.deepEqual(event('web_search_begin',{call_id:'ws-1'}),{turn:1,mode:'read'});
+  assert.deepEqual(event('web_search_begin',{call_id:'ws-1'}),{turn:1,mode:'search'});
   assert.deepEqual(event('web_search_end',{call_id:'ws-1'}),{turn:1,mode:'read'});
 
   // Overlapping concurrent items: command + file edit + MCP tool, plus Reasoning non-clobbering.
@@ -242,7 +245,7 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(event('item_started',{thread_id:id,item:{type:'FileChange',id:'fc-a'}}),{turn:1,mode:'edit'});
   assert.deepEqual(event('item_started',{thread_id:id,item:{type:'Reasoning',id:'r2'}}),{turn:1,mode:'edit'});
   assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'FileChange',id:'fc-a'}}),{turn:1,mode:'run'});
-  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'wait'});
+  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'search'});
   assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'read'});
 
   // Unscoped item_started remains conservative (requires thread_id and turn_id).
@@ -803,10 +806,12 @@ test('host forwards circadian sleepiness, heavy background catch-up, streaks, pr
   host.report({turn:3,mode:'success'},false);
   assert.equal(events.at(-1).kind,'success');
   assert.equal(events.at(-1).heavy,true);
+  assert.equal(events.at(-1).comeback,true);
 
-  // 2nd consecutive success triggers cheer afterglow (14s).
+  // 2nd consecutive normal success triggers cheer afterglow (14s) without comeback cheer_max.
   host.report({turn:4,mode:'run'},false);
   host.report({turn:4,mode:'success'},false);
+  assert.equal(events.at(-1).comeback,undefined);
   assert.deepEqual(moods.at(-1),['cheer',14]);
 
   // Background heavy turn catch-up when returning to visible window within 120s.

@@ -1,4 +1,4 @@
-// S05 player. The bridge fills lossless WebP slots (outcome plates may be hydrated lazily).
+// S05 player. The bridge fills lossless WebP slots (outcome & ext plates may be hydrated lazily).
 export default function player(globalThis) {
 (function(root){
 "use strict";
@@ -65,7 +65,7 @@ function initGL(){
 }
 // Retain the original lattice. Empty texture cells are omitted with a
 // 2 texel guard on each side for bilinear sampling. Dynamic plates stay full.
-const dynamic5=new Set(['face','expression','cast','features','nape'])
+const dynamic5=new Set(['face','expression','cast','features','nape','extFace','extNeck'])
 function coverage5(ctx,w,h,nx,ny){
  const rgba=ctx.getImageData(0,0,w,h).data,used=new Uint8Array(nx*ny)
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
@@ -113,7 +113,7 @@ function strand(arr,i,w){
  const ww=unit(w)*3,j=min(2,floor(ww));return mix(j?arr[i][j-1]:0,arr[i][j],ww-j)
 }
 function localSkin(part,p,hair,adjust){
- const projected=['portrait','features','crown','expression'].includes(part.name)
+ const projected=['portrait','features','crown','expression','extFace'].includes(part.name)
  return skin(part,p,hair,adjust,!projected)
 }
 function skin(part,p,hair,adjust,local=false){
@@ -1586,8 +1586,8 @@ for(const [i,key] of ['think','work','raise'].entries()){
 
 ;
 // Local time only. These are poses, not outcome detection or cross-clip transitions.
-const plateKeys=['success','failure'];
-const plateRaw=['__KEKE_success__','__KEKE_failure__'];
+const plateKeys=['success','failure','ext'];
+const plateRaw=['__KEKE_success__','__KEKE_failure__','__KEKE_ext__'];
 const plateState={};
 const plates=plateKeys.map((key,i)=>{
  const img=new Image(),uri=plateRaw[i]||(typeof sharedPlates==='object'&&sharedPlates[key])||'';
@@ -2024,6 +2024,416 @@ function shortBind(part,p,hair){
 }
 for(const id of Object.keys(mounts))registerModel(id,{assemble:()=>assembleShort(id),paint:paintShort,deform:shortBind});
 
+;
+// S05 Extension Plate (keke-ext.png · 1254x620, 2x1 cells of 620x620 + 14px gap).
+// Active models: search (Left 0,0), cheer_max (Right 634,0).
+// Uses the exact S03/S05 multi-layer throat architecture from paint-short.js (extLining -> extNeck -> extSprite -> extFace)
+// so both poses share success.png's sturdy chibi neck width, dynamic chin cast shadow, and ZERO pixel-patch seams.
+Object.assign(modes,{search:8,cheer_max:9});
+
+const extQuads={
+ search:[0,0],
+ cheer_max:[634,0]
+};
+
+const extTufts={
+ search:[458,200],
+ cheer_max:[460,200]
+};
+
+// Pixel-exact throat cutout windows, jaw lines, V-collar rims, and wide paintThroat necks (1240x1240 space).
+const extThroat={
+ search:{
+   mid:662,
+   jaw:'M470 778 C512 826 576 847 638 847 C704 847 766 806 802 742',
+   vRim:'M576 894 Q618 938 662 986 Q706 938 748 894',
+   // Clean throat opening strictly below chin & hair tips, down to V-collar rim
+   hole:'M574 894 L578 854 Q598 844 638 847 Q684 847 716 838 L730 854 L748 870 L750 894 Q706 938 662 986 Q618 938 574 894 Z',
+   // Full 168px-wide sturdy chibi neck matching success's paintThroat (66-68px @ 512px)
+   neck:'M578 756 C582 822 582 868 572 894 L662 998 L752 894 C742 868 742 822 746 756 Z',
+   collarLine:'M600 916 Q632 912 652 928 M674 928 Q696 912 726 916',
+   castY:896
+ },
+ cheer_max:{
+   mid:676,
+   jaw:'M480 786 C520 826 588 844 654 844 C720 844 786 802 818 742',
+   vRim:'M592 898 Q634 942 676 986 Q718 942 760 896',
+   hole:'M590 898 L594 844 Q620 844 654 844 Q704 844 742 826 L750 848 L762 864 L762 896 Q718 942 676 986 Q634 942 590 898 Z',
+   // Full 168px-wide sturdy chibi neck matching success's paintThroat (66-68px @ 512px)
+   neck:'M592 756 C596 822 596 868 586 896 L676 998 L766 896 C756 868 756 822 760 756 Z',
+   collarLine:'M614 918 Q646 914 666 930 M688 930 Q710 914 740 918',
+   castY:898
+ }
+};
+
+// Eye sockets in 1240x1240 coordinates:
+// [upper bezier (x0,y0,cx1,cy1,cx2,cy2,x1,y1), lower ctrl (lx1,ly1,lx2,ly2), iris (ix,iy,rot,sx,sy), lashCoverPath]
+const extSockets={
+ search:[
+   [[394,630,424,576,506,574,538,624],[416,704,524,698],[488,646,-.10,1.00,1.02],
+    'M378 628 Q420 558 520 562 Q546 592 540 664 Q514 706 434 704 Q386 688 378 628Z'],
+   [[670,594,698,538,782,532,814,574],[684,668,796,654],[728,600,-.10,1.00,1.02],
+    'M662 584 Q696 516 792 516 Q836 540 830 608 Q806 664 712 668 Q666 646 662 584Z']
+ ],
+ cheer_max:[
+   [[408,630,438,572,524,570,556,620],[428,706,542,696],[510,644,-.12,1.00,1.02],
+    'M364 628 Q420 544 538 552 Q568 588 562 666 Q534 708 450 706 Q380 690 364 628Z'],
+   [[682,592,708,534,792,528,828,572],[698,670,810,654],[744,598,-.12,1.00,1.02],
+    'M674 582 Q706 502 812 502 Q882 526 854 608 Q820 666 724 670 Q678 646 674 582Z']
+ ]
+};
+
+// Strict interior circular lens clips for search (radius 94 vs rim radius 101): never touches glasses rims.
+const searchLens=[[474,646,94],[742,594,94]];
+
+let extFaceCtx,extNeckCtx,extMaskCache;
+
+function extImg(){return plates[2]}
+function drawExtQuad(id){
+ const [sx,sy]=extQuads[id];
+ C.drawImage(extImg(),sx,sy,620,620,0,0,1240,1240);
+}
+
+// Pre-bake soft-feathered eye-socket masks (same architecture as src/eye-plates.js).
+function buildExtSocketMasks(id){
+ const list=extSockets[id];if(!list)return null;
+ const prev=C;
+ const masks=list.map(([top,,[ix,iy],cover],i)=>{
+   const [x,y,,,,,u,v]=top;
+   const left=ix-150,topY=iy-130,mw=300,mh=260;
+   const plate=surf(mw,mh),mask=surf(mw,mh);
+   C=plate.getContext('2d',{willReadFrequently:true});C.translate(-left,-topY);C.lineCap='round';C.lineJoin='round';
+   C.fillStyle=grad(ix,iy-64,ix,iy+64,'#fee3db','#fee0d7','#fcc6b8');
+   C.fillRect(left,topY,mw,mh);
+   if(id!=='search'){
+     if(i===0){
+       const hx=x-2;
+       fill('M'+(hx-80)+' '+(y-100)+' H'+hx+' Q'+(hx-8)+' '+y+' '+(hx+14)+' '+(y+75)+' H'+(hx-80)+'Z',
+         grad(hx-60,y-50,hx+10,y+40,'#ece7f7','#dfd9ee','#f2eefb'));
+       stroke('M'+hx+' '+(y-62)+' Q'+(hx-6)+' '+y+' '+(hx+12)+' '+(y+68),'#16122c',5.0);
+     }else{
+       const hx=u+10;
+       fill('M'+hx+' '+(v-95)+' H'+(hx+85)+' V'+(v+85)+' H'+(hx-6)+' Q'+(hx+10)+' '+(v+10)+' '+hx+' '+(v-95)+'Z',
+         grad(hx-10,v-50,hx+65,v+40,'#e9e4f5','#f2eefb','#ded7ed'));
+       stroke('M'+hx+' '+(v-56)+' Q'+(hx+10)+' '+(v+12)+' '+(hx-8)+' '+(v+76),'#16122c',5.0);
+     }
+   }
+   const dst=C;C=mask.getContext('2d',{willReadFrequently:true});C.translate(-left,-topY);
+   C.filter='blur(5px)';C.lineJoin='round';
+   stroke(cover,'white',8);fill(cover,'white');
+   C.filter='none';fill(cover,'white');
+   C=dst;C.globalCompositeOperation='destination-in';C.drawImage(mask,left,topY);
+   mask.width=0;
+   return {plate,left,topY};
+ });
+ C=prev;
+ return masks;
+}
+
+function assembleExt(id){
+ const th=extThroat[id];
+
+ // 1. Dark-navy hood lining backing strictly behind the throat opening (zero transparent gap behind wide neck!)
+ layer('extLining',[510,790,320,210],()=>{
+   fill('M530 816 H810 V980 H530 Z',grad(th.mid,816,th.mid,980,'#0d112e','#181f47','#111535'));
+ },20);
+
+ // 2. Dynamic success-grade wide vector neck (paintExtThroat), rendered BEHIND extSprite's chin & V-collar!
+ const neck=layer('extNeck',[520,730,300,290],()=>{extNeckCtx=C},14);
+ neck.dynamic=true;
+
+ // 3. Main continuous high-res artwork mesh with ONLY the clean throat window cut out so extNeck shows cleanly
+ //    BEHIND the original chin, side hair tips, and cyan V-collar rim (real 3D layer occlusion, zero pixel seams!)
+ layer('extSprite',[20,0,1200,1200],()=>{
+   drawExtQuad(id);
+   save();C.globalCompositeOperation='destination-out';fill(th.hole,'#000');pop();
+   // Clean anti-aliased chin contour & V-collar rim strokes right along the occlusion borders (same as paint-short.js!)
+   stroke(th.jaw,'#130d1a',8.5);
+   stroke(th.vRim,'#0e102a',9.0);
+ },13);
+
+ // 4. Dynamic facial layer (lens-clipped eyes for search, feathered socket eyes for cheer_max)
+ extMaskCache=buildExtSocketMasks(id);
+ const face=layer('extFace',[330,490,550,350],()=>{extFaceCtx=C},12);
+ face.dynamic=true;
+
+ // 5. Golden celebration stars for cheer_max
+ if(id==='cheer_max'){
+   for(let j=0;j<3;j++)layer('extStar'+j,[-82,-82,164,164],()=>{
+     const d='M0 -69 Q8 -10 56 0 Q9 10 0 69 Q-9 11 -56 0 Q-9 -10 0 -69Z';
+     stroke(d,'#fff3ba',17);stroke(d,'#a1491b',10);
+     fill(d,grad(0,-61,0,57,'#fff799','#ffce38','#ff9416'));
+     fill('M0 -43 Q2 -4 27 -1 Q2 1 0 32 Q-1 2 -27 -1 Q-2 -5 0 -43Z','#fffae4')
+   },15);
+ }
+}
+
+// Identical craft to src/paint-short.js paintThroat(p): wide anti-aliased vector neck + dynamic chin cast shadow!
+function paintExtThroat(p){
+ const th=extThroat[p.mode];if(!th||!extNeckCtx)return;
+ const prev=C;
+ C=extNeckCtx;C.clearRect(520,730,300,290);
+ const mid=th.mid,d=th.neck;
+ stroke(d,'#130e1a',11);
+ fill(d,grad(mid-95,840,mid+80,985,'#dc8b78','#ffd1ba','#ffdec8','#ffe0ca'));
+ clip(d);
+ glow(mid,955,96,72,'#fff5ddb8','#fff1de00');
+ stroke(th.collarLine,'#c2544844',3.8);
+ // Dynamic curved chin cast shadow following head chinY & roll!
+ const up=p.chinY-(p.leftY+p.rightY)*.25;
+ save(mid,th.castY+.65*up,p.roll*.65);
+ fill('M-140 -220 H140 V-38 Q0 38 -140 -38 Z',grad(0,-78,0,14,'#8f3731','#cc685c','#efa48a'));
+ glow(0,6,140,22,'#f6ab8da6','#f9a58300');
+ pop();
+ pop();
+ C=prev;
+}
+
+function drawExtEye(id,i,p,extra,gx,gy){
+ const side=i?1:-1;
+ const [top,lower,[ix,iy,rot,sx,sy]]=extSockets[id][i];
+ const [x,y,,,,,u,v]=top;
+ const q=max(p.lids[i],extra),open=1-q;
+ const cheerClose=id==='cheer_max';
+ const scale=1-.035*p.wake+.02*p.smile;
+ const shut=cheerClose
+   ?[x+4,y+30,x+40,y+4,u-40,v+2,u-4,v+26]
+   :[x+2,y+24,x+40,y+44,u-40,v+40,u-2,v+18];
+
+ const [l,h,m,n,o,k,a,b]=top.map((e,j)=>mix(e,shut[j],q));
+ const [c,d,e,f]=lower.map((z,j)=>mix(z,shut[j+2],q));
+ const line='M'+[l,h]+' C'+[m,n,o,k,a,b];
+ const socket=line+' C'+[e,f,c,d,l,h]+'Z';
+
+ save();
+ if(id==='search'){
+   const [lx,ly,lr]=searchLens[i];
+   const lens=new Path2D();lens.arc(lx,ly,lr,0,tau);
+   C.clip(lens);
+ }
+
+ if(q>.005&&extMaskCache){
+   const m0=extMaskCache[i];
+   save();
+   C.globalAlpha=bend(q,0,.18);
+   C.drawImage(m0.plate,m0.left,m0.topY);
+   pop();
+ }
+
+ // Note: clip() in engine.js already calls C.save(), paired with a single pop().
+ if(open>.08){
+   clip(socket);
+   fill(socket,grad(ix,iy-48,ix,iy+44,'#cbb8c6','#fff6f1','#fffbf8'));
+   save(ix,iy,rot,sx*scale,sy*scale);
+   iris(side,gx*(id==='search'?16:13),gy*(id==='search'?10:8),p.t,p);
+   pop();
+   stroke(line,'#4b2b4228',20);
+   pop();
+ }
+
+ if(cheerClose&&open<.15){
+   const midW=14-2*open;
+   fill(line+' C'+[o,k-midW,m,n-midW,l,h]+'Z','#170b18');
+   stroke(line,'#140a16',6.0);
+ }else{
+   const w=11+14*open;
+   const lash=line+' C'+[o,k-w*(i?1.25:.72),m,n-w*(i?.72:1.25),l,h]+'Z';
+   fill(lash,grad(l,h,a,b,'#2a0e18','#080610','#261019'));
+   stroke(line,'#140a16',6.5);
+ }
+ pop();
+}
+
+function paintExt(p,extra,gx,gy){
+ const id=p.mode;
+ paintExtThroat(p);
+ C=extFaceCtx;C.clearRect(330,490,550,350);
+ for(let i=0;i<2;i++)drawExtEye(id,i,p,extra,gx,gy);
+ if(id==='search'&&darkTheme){
+   const a=(nightMode?.78:1)*(.68+.32*sin(p.t*2.1));
+   glow(452,704,70,30,'rgba(110,224,255,'+(.10*a).toFixed(4)+')','rgba(84,196,255,0)');
+   glow(756,668,66,28,'rgba(110,224,255,'+(.08*a).toFixed(4)+')','rgba(84,196,255,0)');
+ }
+}
+
+function deformExtHead(id,x,y,a,p,hair){
+ const [tx,ty]=extTufts[id];
+ const cy=cos(p.yaw),sy=sin(p.yaw),cp=cos(p.pitch),sp=sin(p.pitch),cr=cos(p.roll),sr=sin(p.roll);
+ const {u,l,w}=a;
+ const side=bend(abs(x-612),195,355),hem=bend(y,400,875);
+ const far=bend(abs(x-612),330,490),lr=bend(x,520,705);
+ const lock=mix(strand(hair,4,w),strand(hair,5,w),lr);
+ const tips=mix(strand(hair,2,w),strand(hair,6,w),lr);
+ const swing=side*hem*mix(lock,tips,far);
+ const bang=bend(y,235,530)*(1-bend(y,515,650))*(1-side)*mix(strand(hair,0,w),strand(hair,1,w),lr);
+ const root=bend(ty-y,10,165)*(1-bend(abs(x-tx),155,270));
+ const curl=strand(hair,7,root)*root;
+ const hairW=id==='search'
+   ?(1-bend(y,465,505)*(1-bend(y,740,780))*bend(x,345,380)*(1-bend(x,835,870)))*(1-(1-bend(x,325,390))*bend(y,460,590))
+   :1;
+ const dx=(1.02*swing+.68*bang+1.08*curl)*hairW;
+ const dy=(swing*u*.32+curl*((x-tx)*.003-.095)+.14*bang)*hairW;
+
+ const qx=x+dx-611,qy=y+dy-958,depth=a.z-118;
+ const rx=qx*cy+depth*sy,rz=-qx*sy+depth*cy;
+ const ry=qy*cp-rz*sp;
+ const Z=(qy*sp+rz*cp-depth)*.68;
+ const X=611+p.chinX+rx*cr-ry*sr;
+ const Y=958+p.chinY+rx*sr+ry*cr+5*bend(480-y,0,410);
+ const L=1-.14*p.yaw*u-.14*p.pitch*l+.0025*p.lungs;
+ return [X,Y,Z,L];
+}
+
+function bindExt(part,p,hair){
+ const id=p.mode,n=part.name,t=p.t;
+ localSkin(part,p,hair,(a)=>{
+   const {x,y,u}=a;
+
+   if(n==='extFace')return deformExtHead(id,x,y,a,p,hair);
+
+   const deskLift=1-bend(y,1010,1172);
+   const swayGain=id==='cheer_max'?.88:.45;
+   const liftGain=id==='cheer_max'?.78:.38;
+   let bx=x+p.sway*swayGain*deskLift+u*p.sternum*.22*deskLift;
+   let by=y+(-p.inhale*liftGain+p.leftY*.16)*deskLift;
+   let bz=0,bl=1+.0014*p.sternum*deskLift;
+
+   if(n==='extLining'||n==='extNeck'){
+     // Match drape.js clothVertex('nape'): bottom tracks collar, top tracks chin smoothly!
+     const h=n==='extNeck'?(1-bend(y,756,920))*.55:0;
+     return [bx+(p.chinX-p.sway*swayGain)*h,by+(p.chinY+p.inhale*liftGain)*h,0,bl];
+   }
+
+   if(n==='extSprite'){
+     let hw=id==='cheer_max'?bend(970-y,0,175):bend(920-y,0,150);
+     if(id==='search'){
+       const magXMask=1-bend(x,340,370),magTop=bend(y,460,610);
+       hw*=(1-magXMask*magTop);
+     }else if(id==='cheer_max'){
+       const inFistL=(1-bend(x,345,485))*bend(y,690,850);
+       const inFistR=bend(x,785,925)*bend(y,690,850);
+       hw*=(1-max(inFistL,inFistR)*.85);
+     }
+     const [hx,hy,hz,hl]=deformExtHead(id,x,y,a,p,hair);
+
+     if(id==='search'){
+       const inMag=(1-bend(x,340,370))*bend(y,460,610)*(1-bend(y,1065,1172));
+       if(inMag>.001){
+         const rx0=mix(bx,x+p.sway*.30,inMag);
+         const ry0=mix(by,y-p.inhale*.26,inMag);
+         const ang=(p.magAngle||0)*inMag;
+         const [mx,my]=planar(rx0,ry0,316,1045,ang,1,1);
+         bx=mx+(p.magX||0)*inMag;
+         by=my+(p.magY||0)*inMag;
+         bl+=.016*inMag*bend(850-y,0,220);
+       }
+     }else if(id==='cheer_max'){
+       const pump=p.armPump||0,sw=p.armSwing||0;
+       const inL=(1-bend(x,345,495))*bend(y,690,850)*(1-bend(y,1055,1172));
+       const inR=bend(x,775,925)*bend(y,690,850)*(1-bend(y,1055,1172));
+       if(inL>.001){
+         const [ax,ay]=planar(bx,by,275,1135,-sw*inL,1+.008*pump*inL,1+.016*pump*inL);
+         bx=ax-4*pump*inL;by=ay-18*pump*inL;bl+=.016*pump*inL;
+       }else if(inR>.001){
+         const [ax,ay]=planar(bx,by,990,1135,sw*inR,1+.008*pump*inR,1+.016*pump*inR);
+         bx=ax+4*pump*inR;by=ay-18*pump*inR;bl+=.016*pump*inR;
+       }
+     }
+     return [mix(bx,hx,hw),mix(by,hy,hw),mix(bz,hz,hw),mix(bl,hl,hw)];
+   }
+
+   // Golden celebration stars for cheer_max
+   const j=Number(n.at(-1));
+   const [sx,sy,at,size]=[[146,530,.36,.88],[1088,430,.54,.94],[216,320,.82,.68]][j];
+   const age=t-at,amp=.002+size*curve(age,0,0,.20,1.18,.38,.86,.62,1.02,.92,0);
+   const [a0,b0]=vec(x*amp,y*amp,age*1.48-.38);
+   return [sx+a0+(j===1?34:-24)*bend(age,0,.85),sy+b0-112*bend(age,0,.98),0,1];
+ });
+}
+
+function extScore(id,seed){
+ const kind=modes[id];
+ const blink=randomTrack(seed^521,2.8,5.8,r=>({pair:r()<.20}));
+ const saccade=randomTrack(seed^173,1.2,3.4,r=>({x:(r()-.5)*.26,y:(r()-.5)*.16}));
+ const once=id==='cheer_max',duration=once?2.8:T;
+
+ function sample(time){
+   const t=once?min(duration,max(0,time)):time;
+   const b=(...q)=>beat2(t,...q),c=(...q)=>curve(t,...q);
+   const lungs=sin(t*tau/4.4);
+   let inhale=7*lungs,shift=0,roll=0,yaw=0,pitch=0,chinX=0,chinY=0;
+   let wake=0,smile=0,gx=0,gy=0,lids=[0,0],magAngle=0,magX=0,magY=0,armPump=0,armSwing=0;
+
+   if(id==='search'){
+     const u=cycle2(t,6.4);
+     const scanL=beat2(u,.35,1.15,2.55,3.35);
+     const scanR=beat2(u,3.45,4.25,5.35,6.15);
+     const inspect=beat2(u,1.25,1.75,2.35,2.85)+.85*beat2(u,4.35,4.85,5.25,5.75);
+     magAngle=-.026*scanL+.024*scanR+.008*sin(t*3.2)*inspect;
+     magX=-3*scanL+3*scanR;
+     magY=6*scanL-5*scanR-3*inspect+1.5*sin(t*2.4);
+     gx=-.56*scanL+.50*scanR+.06*sin(t*2.6);
+     gy=.12+.14*inspect-.08*scanR;
+     const e=blink.read(t),m=saccade.read(t);
+     if(m){const r=beat2(t-m.at,0,.12,.58,.96);gx+=m.x*.6*r;gy+=m.y*.5*r}
+     inhale=6.5*lungs+7*inspect;
+     shift=-6*scanL+5*scanR;
+     yaw=-.038*scanL+.035*scanR;
+     roll=-.028*scanL+.025*scanR;
+     pitch=-.015-.024*inspect;
+     chinX=shift*.62;chinY=10+6*inspect-inhale*.44;
+     wake=.20*inspect;
+     lids=[0,1].map(i=>{
+       const x=t-(e?.at??-40)+i*.009;
+       return max(wink(x,0,.076,.02,.13),e?.pair?wink(x,.26,.06,.016,.115):0);
+     });
+   }else{
+     const dip=b(0,.16,.18,.34);
+     const pump1=b(.16,.46,.78,1.18);
+     const pump2=b(1.04,1.34,1.62,2.04);
+     const sustain=b(1.80,2.10,2.45,2.78);
+     armPump=unit(-.22*dip+1.0*pump1+.82*pump2+.32*sustain);
+     armSwing=.058*pump1+.042*pump2+.02*sin(t*6.2)*(pump1+pump2)*.5;
+     wake=.62*pump1+.38*pump2;
+     smile=unit(c(0,.35,.22,.65,.46,1,1.85,1,2.8,.80));
+     inhale=5*lungs-8*dip+16*pump1+12*pump2+5*sustain;
+     shift=c(0,-3,.18,-5,.54,7,1.15,3,1.50,6,2.25,1,2.8,0);
+     chinX=shift*.78;
+     chinY=14+7*dip-8*pump1-6*pump2-2*sustain;
+     roll=c(0,.018,.18,.028,.54,-.030,1.18,-.010,1.52,-.024,2.25,.008,2.8,0);
+     yaw=c(0,-.014,.54,.022,1.35,.010,2.15,.014,2.8,0);
+     pitch=c(0,-.022,.18,-.040,.54,.042,1.18,.018,1.52,.036,2.8,.006);
+     gx=c(0,0,.52,.06,1.35,-.06,2.0,.03,2.8,0);
+     gy=c(0,.10,.52,-.12,1.45,-.08,2.8,-.02);
+     lids=[0,1].map(i=>max(wink(t,.11+.008*i,.07,.015,.11),wink(t,1.72,.08,.035,.14)));
+   }
+
+   return {t,kind,mode:id,lungs,inhale,shift,press:0,roll,yaw,pitch,
+     chinX,chinY,tap:0,glance:0,sink:0,wake,smile,peek:0,stretch:0,settle:0,
+     gaze:[gx,gy],lids,mouth:0,magAngle,magX,magY,armPump,armSwing};
+ }
+
+ function solve(p,r){
+   p.chinY=mix(p.chinY,r.chinY,.85);
+   p.bones={
+     neck:[612+p.chinX,872+p.chinY],
+     chest:[612+p.sway,990-p.sternum],
+     shoulderL:[360+p.sway,920+p.leftY],
+     shoulderR:[864+p.sway,920+p.rightY],
+     elbowL:[268,1140],elbowR:[968,1140],
+     wrist:[480,1040],wristR:[760,1040]
+   };
+   return p;
+ }
+
+ return {sample,solve,model:id,once,duration};
+}
+
+for(const id of Object.keys(extQuads)){
+ registerModel(id,{assemble:()=>assembleExt(id),paint:paintExt,deform:bindExt});
+ register(id,seed=>extScore(id,seed));
+}
+
 ;let modelKey;
 registerModel('rest',{assemble:build,paint:paintFace,deform:skin});
 function drawFrame({model,pose,hair},{x=null,y=0,blink=0,physical=physics}={}){
@@ -2047,8 +2457,8 @@ let physics=true;
 // A new selection needs a strictly newer generation, even on A -> B -> A.
 (function(root){
 'use strict'
-const work=['type','edit','run','read','wait','work'], asking=['approval','question'];
-const end={success:2.6,failure:2.8};
+const work=['type','edit','run','read','wait','work','search'], asking=['approval','question'];
+const end={success:2.6,failure:2.8,cheer_max:2.8};
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const nat=x=>Number.isSafeInteger(x)&&x>=0;
 function createDesk(change=()=>{}){
@@ -2090,8 +2500,9 @@ function createDesk(change=()=>{}){
      if(!request)return false;
      request=null;set(work.includes(e.activity)?e.activity:'read',t,'resume');return true
    }
-   if((k==='success'||k==='failure')&&e.terminal===true){
-     closed=true;set(k,t,k,false,typeof e.heavy==='boolean'?{heavy:e.heavy}:null);return true
+   if((k==='success'||k==='failure'||k==='cheer_max')&&e.terminal===true){
+     const target=k==='success'&&e.comeback===true?'cheer_max':k;
+     closed=true;set(target,t,target,false,typeof e.heavy==='boolean'?{heavy:e.heavy}:null);return true
    }
    if(work.includes(k))plan(k,.115,'work');
    else if(k==='think')plan('think',work.includes(mode)?1.45:.21,'think');
@@ -2139,8 +2550,8 @@ const Offline=scope5.Offline;
 // six poses still use skin(), with collection before the final buffer upload.
 let collecting=false,assembling=false;
 const wardrobe=new Map();
-function rigState(){return {facePart,texCtx,featureCanvas,jawCanvas,socketMaps,shortContext,neckContext}}
-function restoreRig(r){({facePart,texCtx,featureCanvas,jawCanvas,socketMaps,shortContext,neckContext}=r)}
+function rigState(){return {facePart,texCtx,featureCanvas,jawCanvas,socketMaps,shortContext,neckContext,extFaceCtx,extNeckCtx,extMaskCache}}
+function restoreRig(r){({facePart,texCtx,featureCanvas,jawCanvas,socketMaps,shortContext,neckContext,extFaceCtx,extNeckCtx,extMaskCache}=r)}
 function costume(key){
  const saved=rigState(),live=parts.splice(0);
  const rig=models.get(key);
@@ -2264,8 +2675,9 @@ const gateIn=5,gateOut=7,swapAt=6,openAt=14,endAt=21;
 const stampNames={glow:'灵感点亮',orbit:'回旋星轨',comet:'蓝色流光',resume:'双箭头回扫',paper:'琥珀便笺',ask:'提问气泡',win:'金星绽放',drop:'水滴落下',rest:'羽毛轻落'};
 function styleFor(source,target){
  if(target==='think')return modes[source]===2?'orbit':'glow';
+ if(target==='search')return 'comet';
  if(modes[target]===2)return modes[source]===3?'resume':'comet';
- return {approval:'paper',question:'ask',success:'win',failure:'drop',daily:'rest',demo:'rest'}[target]||'glow'
+ return {approval:'paper',question:'ask',success:'win',cheer_max:'win',failure:'drop',daily:'rest',demo:'rest'}[target]||'glow'
 }
 function starGate(age){return age<gateIn?bend(age,.3,gateIn):1-bend(age,gateOut,openAt)}
 function sameBody(a,b){return modes[a]===modes[b]&&(modes[b]===2||modes[b]===3)}
@@ -2786,7 +3198,8 @@ const first=Promise.all([art.decode(),under.decode()]).then(()=>{
  return true
 })
 const ready=Promise.all([first,...plateKeys.map(k=>plateState[k].promise||Promise.resolve(true))]).then(()=>!disposed)
-function hasPlate(key){return !plateState[key]||plateState[key].ready}
+const extModels=new Set(['search','cheer_max'])
+function hasPlate(key){const p=extModels.has(key)?'ext':key;return !plateState[p]||plateState[p].ready}
 function hydratePlate(key,data){
  const st=plateState[key]
  if(!st||disposed)return Promise.resolve(false)
@@ -2835,7 +3248,7 @@ return Object.freeze({view,ready,first,hasPlate,hydratePlate,register,registerMo
 }
 const attached=new WeakMap(),sharedPlates={},liveControllers=new Set()
 function hydrate(key,data){
- if((key!=='success'&&key!=='failure')||typeof data!=='string'||!data)return false
+ if((key!=='success'&&key!=='failure'&&key!=='ext')||typeof data!=='string'||!data)return false
  sharedPlates[key]=data
  for(const c of liveControllers)c.hydrate?.(key,data)
  return true
@@ -2871,6 +3284,10 @@ function mount(anchor,options={}){
      if(!reduced())catchupFx={kind:next,at:Math.max(time,at)+(prev==='daily'?0:.24)}
      return
    }
+   if((next==='search'||next==='cheer_max')&&!api.hasPlate?.(next)){
+     show.cue(next==='search'?'read':api.hasPlate?.('success')?'success':'daily',at,why,meta)
+     return
+   }
    show.cue(next,at,why,meta)
  }
  let desk=api.Offline.createDesk(cueSafe)
@@ -2882,8 +3299,8 @@ function mount(anchor,options={}){
  let direction=null,tx=0,ty=0,fw=0,compactAt=-Infinity
  let pressureTier='normal',swarmTier=0,moodKind='neutral',moodUntil=0,catchupFx=null
  let lt=[1,1,1],lr=[0,0,0],ld=[0,1]
- const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'
- const warmOrder=['think','work','raise','success','failure']
+ const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'||id==='search'
+ const warmOrder=['think','work','raise','success','failure','search','cheer_max']
  const warmed=new Set()
  let warmTimer=0
  const reduced=()=>preference??media.matches
@@ -2938,7 +3355,7 @@ function mount(anchor,options={}){
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
    if(fw<1e-3&&!wantFollow)fw=0
    // Smooth WebGL2 ambient lighting & circadian color grading across all poses.
-   const working=v.id==='type'||v.id==='edit'||v.id==='run'||v.id==='read'
+   const working=v.id==='type'||v.id==='edit'||v.id==='run'||v.id==='read'||v.id==='search'
    let tt=[1,1,1],tr=[0,0,0],td=[0,1]
    if(dark&&working){
      const wp=low?.78:.72+.28*(.5+.5*Math.sin(time*1.9))
@@ -3006,7 +3423,7 @@ function mount(anchor,options={}){
        api.cover(v.effect||api.styleFor(prev,v.id));shield=true;shown=true
      }else if(!v.closed&&!start&&(dirty||shield||prev!==v.id)){
        const key=v.id
-       const sample=({daily:.4,think:1.52,type:.78,edit:.86,run:2.16,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14})[key]??.8
+       const sample=({daily:.4,think:1.52,type:.78,edit:.86,run:2.16,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14,search:1.6,cheer_max:.54})[key]??.8
        api.flatShow(v.actor.frame(sample),{physical:false})
        prev=key;shield=false;dirty=false;shown=true
      }
@@ -3176,7 +3593,7 @@ function mount(anchor,options={}){
    close(value=true){
      closed=value;if(closed)cancelWarm();else if(loaded)scheduleWarm(160);view.style.display=value||lost?'none':'block';restart()
    },
-   status(){return {time,frames,pose,drawnAt,side,size:sizeTier,compact:side<=88,dark,night,plates:{success:api.hasPlate?.('success')!==false,failure:api.hasPlate?.('failure')!==false},visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
+   status(){return {time,frames,pose,drawnAt,side,size:sizeTier,compact:side<=88,dark,night,plates:{success:api.hasPlate?.('success')!==false,failure:api.hasPlate?.('failure')!==false,ext:api.hasPlate?.('ext')!==false},visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
    destroy(){
      if(dead)return
      dead=true;liveControllers.delete(controller);cancel();cancelWarm();resize.disconnect();intersection.disconnect()
@@ -3185,7 +3602,7 @@ function mount(anchor,options={}){
    }
  }
  attached.set(anchor,controller);liveControllers.add(controller)
- for(const k of ['success','failure'])if(sharedPlates[k]&&!api.hasPlate?.(k))controller.hydrate(k,sharedPlates[k])
+ for(const k of ['success','failure','ext'])if(sharedPlates[k]&&!api.hasPlate?.(k))controller.hydrate(k,sharedPlates[k])
  return controller
 }
 

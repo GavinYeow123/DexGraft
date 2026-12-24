@@ -69,7 +69,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   function canFollow() {
     return !dead && !paused && !document.hidden && !low && !waiting &&
       (!last || last==='select' || last==='daily' || last==='stop' ||
-        last==='think' || last==='read' || last==='wait');
+        last==='think' || last==='read' || last==='search' || last==='wait');
   }
   function canPat() {
     return !dead && !paused && !document.hidden && !low && !waiting &&
@@ -265,9 +265,10 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       clearHold();
       const liveVisible=armed && !waiting && mode!=='stop' && !document.hidden && !paused;
       if (liveVisible) {
-        let boostedHeavy=heavy;
+        let boostedHeavy=heavy, comeback=false;
         if (mode==='success') {
           if (failStreak>=2) boostedHeavy=true;
+          if (boostedHeavy || failStreak>0) comeback=true;
           winStreak++; failStreak=0;
           player?.mood?.(winStreak>=2?'cheer':'neutral',winStreak>=2?14:0);
         } else if (mode==='failure') {
@@ -276,7 +277,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
         }
         lastActivityAt=Date.now();
         pushCircadian();
-        send(mode,{terminal:true,heavy:boostedHeavy});
+        send(mode,{terminal:true,heavy:boostedHeavy,...(comeback?{comeback:true}:{})});
       } else {
         if (heavy && (mode==='success' || mode==='failure') && !waiting &&
             hiddenTurn && hiddenTurn.turn===turn && Date.now()-hiddenTurn.at<=CATCHUP_WINDOW_MS) {

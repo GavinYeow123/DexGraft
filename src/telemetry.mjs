@@ -496,9 +496,9 @@ class TurnSpeeds {
 // A projection for the primary tail only. Child tracking, cumulative counts
 // and speed/error summaries cannot establish current activity or an outcome.
 const workItems=new Map([['CommandExecution','run'],['FileChange','edit'],['AgentMessage','type'],
-  ['McpToolCall','wait'],['DynamicToolCall','wait'],['WebSearch','read']]);
+  ['McpToolCall','search'],['DynamicToolCall','wait'],['WebSearch','search']]);
 const beginEvents=new Map([['exec_command_begin','run'],['patch_apply_begin','edit'],
-  ['mcp_tool_call_begin','wait'],['web_search_begin','read']]);
+  ['mcp_tool_call_begin','search'],['web_search_begin','search']]);
 const endEvents=new Set(['exec_command_end','patch_apply_end','mcp_tool_call_end','web_search_end']);
 const responseOutputs=new Set(['function_call_output','custom_tool_call_output','local_shell_call_output']);
 const isTypingMode=m=>m==='edit' || m==='run' || m==='type';
@@ -540,7 +540,8 @@ class CompanionTurn {
     let typing=null, best=null;
     for (const mode of this.items.values()) {
       if (isTypingMode(mode)) typing=mode;
-      else if (mode==='wait') best='wait';
+      else if (mode==='search') best='search';
+      else if (mode==='wait' && best!=='search') best='wait';
       else if (mode==='read' && !best) best='read';
     }
     return typing??best;

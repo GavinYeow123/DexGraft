@@ -313,7 +313,7 @@ export function releaseNotes(raw,language) {
 
 // These assets are separate from the startup widget and share neither its
 // budget nor a global name. Reconstruct the reviewed S05 script only on demand.
-const deferredPlates=new Set(['success','failure']);
+const deferredPlates=new Set(['success','failure','ext']);
 export async function companionPlate(name) {
   if (!deferredPlates.has(name)) throw Error('KEKE_ASSETS');
   const [raw]=await readGroup(['keke-'+name+'.mjs'],2400000);
@@ -323,8 +323,8 @@ export async function companionPlate(name) {
 }
 export async function companionSource({deferPlates=false}={}) {
   const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],240*1024);
-  const names=deferPlates?['art','skin']:['art','skin','success','failure'];
-  const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),deferPlates?3400000:5400000);
+  const names=deferPlates?['art','skin']:['art','skin','success','failure','ext'];
+  const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),deferPlates?3400000:6400000);
   let code=player;
   for (const [i,name] of names.entries()) {
     const data=/^export default "(UklGR[A-Za-z0-9+/=]+)";\s*$/.exec(plates[i]);
@@ -457,7 +457,7 @@ export class IsolatedWidget {
     const pressure=state?.pressure==='warn' || state?.pressure==='critical' ? state.pressure : null;
     const agents=state?.agents===1 || state?.agents===2 ? state.agents : 0;
     const data=state && counter(state.turn)!=null &&
-      ['daily','think','type','edit','run','read','wait','success','failure','stop'].includes(state.mode)
+      ['daily','think','type','edit','run','read','search','wait','success','failure','stop'].includes(state.mode)
       ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{}),...(heavy?{heavy:true}:{}),...(compact?{compact:true}:{}),
         ...(pressure?{pressure}:{}),...(agents?{agents}:{})}:null;
     const factory=data && load===true?await companionSource({deferPlates:true}):'null';
