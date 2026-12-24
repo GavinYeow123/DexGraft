@@ -50,6 +50,7 @@ docs/release-v1.7.0.md
 docs/release-v1.7.1.md
 docs/release-v1.7.2.md
 docs/release-v1.7.3.md
+docs/release-v1.7.4.md
 docs/roadmap.en.md
 docs/roadmap.zh-CN.md
 docs/showcase.en.md

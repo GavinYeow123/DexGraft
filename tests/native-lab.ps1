@@ -544,7 +544,7 @@ static partial class App {
   string script=Path.Combine(Target,"versions",n==153?"0.20.3":n==154?"0.20.4":n==155?"0.20.5":n==160?"0.21.0":n==161?"0.21.1":n==152?"0.20.2":n==151?"0.20.1":n==150?"0.20.0":n==141?"0.19.1":n==140?"0.19.0":n==131?"0.18.1":n==130?"0.18.0":n==120?"0.17.0":n==110?"0.16.0":"0.15.0","src","runner.mjs");
   // Development builds may share an adapter number with the last release.
   // Match the actual program bytes in that case, in addition to both tree pins.
-  string currentScript=Path.Combine(Target,@"versions\0.22.3\src\runner.mjs");
+  string currentScript=Path.Combine(Target,@"versions\0.22.4\src\runner.mjs");
   string currentHash=Hash(currentScript);
   if(n==110||n==120||n==130||n==131||n==140||n==141||n==150||n==151||n==152||n==153||n==154||n==155||n==160||n==161){
     string prefix="{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\",";
@@ -614,7 +614,7 @@ static partial class App {
     string flag=Path.Combine(Target,"installed.flag");
     Check(File.ReadAllText(flag)=="0.15.0"&&File.Exists(script)&&
       (Same(script,currentScript)?Hash(script)!=currentHash:!File.Exists(currentScript)),prior+"_IDENTITY");
-    MockStore.Entry.SetValue("DisplayVersion",n==153?"0.22.3":n==154?"0.22.3":n==155?"0.22.3":n==160?"0.22.3":n==161?"0.22.3":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
+    MockStore.Entry.SetValue("DisplayVersion",n==153?"0.22.4":n==154?"0.22.4":n==155?"0.22.4":n==160?"0.22.4":n==161?"0.22.4":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
     Expect(()=>SwitchInstall(null),"INSTALL_CONFLICT");
     MockStore.Entry.SetValue("DisplayVersion",Version);
     foreach(string blocked in new[]{"boot.pid","updates.lock",@".runtime\active.lock"}){
