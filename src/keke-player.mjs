@@ -1,4 +1,4 @@
-// S05 player. The bridge fills four lossless WebP slots before isolated evaluation.
+// S05 player. The bridge fills lossless WebP slots (outcome plates may be hydrated lazily).
 export default function player(globalThis) {
 (function(root){
 "use strict";
@@ -11,7 +11,8 @@ const {sin,cos,PI,exp,pow,sqrt,abs,round,floor,min,max}=Math,T=14,tau=2*PI,unit=
 const vec=(x,y,r)=>[x*cos(r)-y*sin(r),x*sin(r)+y*cos(r)];
 function surf(w,h=w){return Object.assign(document.createElement('canvas'),{width:w,height:h})}
 const view=canvas5,gl=view.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:true,preserveDrawingBuffer:true});
-const parts=[],film=surf(1080),f=film.getContext('2d',{willReadFrequently:true});let texCtx,facePart,program;
+const parts=[],film=surf(1080),f=film.getContext('2d',{willReadFrequently:true});let texCtx,facePart,program,uTintLoc,uRimLoc,uRimDirLoc;
+let tintU=[1,1,1],rimU=[0,0,0],rimDirU=[0,1];
 const resize=w=>{view.width=film.width=w;view.height=film.height=w;return w};
 let C;
 function path(d){return typeof d==='string'?new Path2D(d):d}
@@ -32,19 +33,33 @@ function initGL(){
  layout(location=0) in vec3 p;
  layout(location=1) in vec2 uv;
  layout(location=2) in float light;
- out vec2 v;out float k;
+ out vec2 v;out float k;out vec2 sp;
  void main(){
  float d=1.-p.z/6100.;
  vec2 q=(p.xy-vec2(611.,626.))/655.;
- gl_Position=vec4(q.x,-q.y,0.,d);v=uv;k=light;}`],
+ gl_Position=vec4(q.x,-q.y,0.,d);v=uv;k=light;sp=q;}`],
  [gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
- in vec2 v;in float k;uniform sampler2D tex;out vec4 color;
- void main(){vec4 s=texture(tex,v,-1.15);color=vec4(s.rgb*k,s.a);}`]]){
+ in vec2 v;in float k;in vec2 sp;uniform sampler2D tex;
+ uniform vec3 uTint;uniform vec3 uRim;uniform vec2 uRimDir;
+ out vec4 color;
+ void main(){
+ vec4 s=texture(tex,v,-1.15);
+ vec3 rgb=s.rgb*k*uTint;
+ float rimAmt=clamp(dot(sp,uRimDir)*0.62+0.40,0.0,1.0);
+ float lum=dot(s.rgb,vec3(0.299,0.587,0.114));
+ float hi=smoothstep(0.08*s.a,0.72*s.a,lum);
+ rgb+=uRim*(rimAmt*(0.35+0.65*hi))*s.a;
+ color=vec4(min(rgb,vec3(s.a)),s.a);}`]]){
  const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh)
  }
- gl.linkProgram(program);gl.useProgram(program);gl.enable(gl.BLEND);
+ gl.linkProgram(program);gl.useProgram(program);
+ uTintLoc=gl.getUniformLocation(program,'uTint');
+ uRimLoc=gl.getUniformLocation(program,'uRim');
+ uRimDirLoc=gl.getUniformLocation(program,'uRimDir');
+ gl.uniform3fv(uTintLoc,tintU);gl.uniform3fv(uRimLoc,rimU);gl.uniform2fv(uRimDirLoc,rimDirU);
+ gl.enable(gl.BLEND);
  gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
  gl.clearColor(0,0,0,0)
 }
@@ -1571,7 +1586,21 @@ for(const [i,key] of ['think','work','raise'].entries()){
 
 ;
 // Local time only. These are poses, not outcome detection or cross-clip transitions.
-const plates=['__KEKE_success__','__KEKE_failure__'].map(uri=>Object.assign(new Image(),{src:'data:image/webp;base64,'+uri}));
+const plateKeys=['success','failure'];
+const plateRaw=['__KEKE_success__','__KEKE_failure__'];
+const plateState={};
+const plates=plateKeys.map((key,i)=>{
+ const img=new Image(),uri=plateRaw[i]||(typeof sharedPlates==='object'&&sharedPlates[key])||'';
+ const st={img,ready:false,promise:null,load(data){
+   if(st.promise||!data)return st.promise;
+   img.src='data:image/webp;base64,'+data;
+   st.promise=img.decode().then(()=>{st.ready=true;return true},()=>false);
+   return st.promise;
+ }};
+ plateState[key]=st;
+ if(uri)st.load(uri);
+ return img;
+});
 Object.assign(modes,{success:4,failure:5});
 const mounts={success:{cx:620,base:1216,scale:.919},failure:{cx:627,base:1234,scale:.916}};
 function mountPoint(id,x,y){const m=mounts[id];return [611+(x-m.cx)*m.scale,1172+(y-m.base)*m.scale]}
@@ -2219,6 +2248,7 @@ function uploadPart(part){
 }
 function stageStart(){
  gl.activeTexture(gl.TEXTURE0);gl.useProgram(program);
+ if(uTintLoc){gl.uniform3fv(uTintLoc,tintU);gl.uniform3fv(uRimLoc,rimU);gl.uniform2fv(uRimDirLoc,rimDirU)}
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,view.width,view.height);gl.clear(gl.COLOR_BUFFER_BIT)
 }
 function flatShow(frame,settings){
@@ -2408,65 +2438,174 @@ function drawStars(age,k,covered){
  gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(mode,0);
  gl.drawArrays(gl.TRIANGLES,0,3);gl.useProgram(program)
 }
-function drawAccent(ac){
- if(!ac)return;
- if(!starGL)setupStar();
- const {prog,tex,paper,q,vao,gate,mode}=starGL;
- const side=view.width<=360?540:1080;
- if(paper.width!==side){paper.width=paper.height=side;q.scale(side/1080,side/1080)}
- q.clearRect(0,0,1080,1080);
- q.save();q.translate(540,556);q.lineCap=q.lineJoin='round';
- const sw=compactPrompt?1.26:1;
- const star=(x,y,r,c0,c1,ang=0,alpha=1)=>{
-   if(r<2||alpha<=.02)return;
-   q.save();q.globalAlpha=alpha;q.translate(x,y);q.rotate(ang);q.scale(r/100,r/100);
+let accentGL;
+function bakeAccentAtlas(compact){
+ const atlas=surf(512,256),q=atlas.getContext('2d',{willReadFrequently:true});
+ q.lineCap=q.lineJoin='round';
+ const sw=compact?1.26:1;
+ const cell=(col,row,fn)=>{
+   q.save();q.translate(col*128+64,row*128+64);q.scale(.56,.56);fn();q.restore()
+ };
+ const drawStar=(c0,c1)=>{
    const p=new Path2D('M0 -100 C12 -34 25 -12 80 0 C25 12 12 34 0 100 C-12 34 -25 12 -80 0 C-25 -12 -12 -34 0 -100Z');
    q.strokeStyle='#ffffffdd';q.lineWidth=14*sw;q.stroke(p);
    q.strokeStyle='#2d305e';q.lineWidth=7*sw;q.stroke(p);
    const g=q.createLinearGradient(0,-80,0,80);g.addColorStop(0,c0);g.addColorStop(1,c1);
-   q.fillStyle=g;q.fill(p);
-   q.restore()
+   q.fillStyle=g;q.fill(p)
  };
+ cell(0,0,()=>drawStar('#f0ffff','#56d2ff'));
+ cell(1,0,()=>drawStar('#fff9cb','#ff9e36'));
+ cell(2,0,()=>drawStar('#fff4cf','#ff8c66'));
+ cell(3,0,()=>{
+   const d=new Path2D('M0 -102 C20 -58 68 -4 63 36 C57 104 -57 104 -63 36 C-68 -4 -20 -58 0 -102Z');
+   q.strokeStyle='#ffffffcc';q.lineWidth=16*sw;q.stroke(d);
+   q.strokeStyle='#2b3f74';q.lineWidth=9*sw;q.stroke(d);
+   const g=q.createLinearGradient(0,-95,0,95);g.addColorStop(0,'#e8fbff');g.addColorStop(1,'#6884e6');
+   q.fillStyle=g;q.fill(d)
+ });
+ // Cell 4: soft lavender Z for sleeping Zzz drift.
+ cell(0,1,()=>{
+   const z=new Path2D('M-60 -62 H60 L-56 62 H62');
+   q.strokeStyle='#ffffffe0';q.lineWidth=42*sw;q.stroke(z);
+   q.strokeStyle='#2d305e';q.lineWidth=30*sw;q.stroke(z);
+   const g=q.createLinearGradient(0,-66,0,66);g.addColorStop(0,'#faf6ff');g.addColorStop(1,'#a7a9ff');
+   q.strokeStyle=g;q.lineWidth=19*sw;q.stroke(z)
+ });
+ // Cell 5: crisp cyan-ice inward crescent arc for compaction release.
+ cell(1,1,()=>{
+   const arc=new Path2D('M-76 -18 Q0 -62 76 -18 Q0 -34 -76 -18Z');
+   q.strokeStyle='#ffffffdd';q.lineWidth=12*sw;q.stroke(arc);
+   q.strokeStyle='#244b8e';q.lineWidth=6*sw;q.stroke(arc);
+   const g=q.createLinearGradient(-76,-40,76,-15);g.addColorStop(0,'#7ce2ff');g.addColorStop(.5,'#f4ffff');g.addColorStop(1,'#56b8ff');
+   q.fillStyle=g;q.fill(arc)
+ });
+ // Cell 6: tiny warm rose-peach heart glint for consecutive nuzzle.
+ cell(2,1,()=>{
+   const h=new Path2D('M0 78 C-56 36 -86 -8 -74 -46 C-62 -82 -20 -82 0 -46 C20 -82 62 -82 74 -46 C86 -8 56 36 0 78Z');
+   q.strokeStyle='#ffffffde';q.lineWidth=14*sw;q.stroke(h);
+   q.strokeStyle='#4e274d';q.lineWidth=7*sw;q.stroke(h);
+   const g=q.createLinearGradient(0,-74,0,76);g.addColorStop(0,'#fff0f5');g.addColorStop(1,'#ff87a6');
+   q.fillStyle=g;q.fill(h)
+ });
+ return atlas
+}
+function setupAccent(){
+ const prog=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,`#version 300 es
+ layout(location=0) in vec2 pos;
+ layout(location=1) in vec2 uv;
+ layout(location=2) in float alpha;
+ out vec2 v;out float a;
+ void main(){gl_Position=vec4(pos,0.,1.);v=uv;a=alpha;}`],
+ [gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ in vec2 v;in float a;uniform sampler2D atlas;out vec4 outC;
+ void main(){outC=texture(atlas,v)*a;}`]]){
+   const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
+   if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+   gl.attachShader(prog,sh)
+ }
+ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+ const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
+ const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ const verts=new Float32Array(24*6*5);
+ gl.bufferData(gl.ARRAY_BUFFER,verts.byteLength,gl.DYNAMIC_DRAW);
+ gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
+ gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,20,8);
+ gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,1,gl.FLOAT,false,20,16);
+ accentGL={prog,tex,vao,buf,verts,compact:null};
+ uploadAccentAtlas(compactPrompt)
+}
+function uploadAccentAtlas(compact){
+ const atlas=bakeAccentAtlas(compact);
+ gl.bindTexture(gl.TEXTURE_2D,accentGL.tex);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ atlas.width=0;
+ accentGL.compact=compact
+}
+function drawAccent(ac){
+ if(!ac)return;
+ if(!accentGL)setupAccent();
+ else if(accentGL.compact!==compactPrompt)uploadAccentAtlas(compactPrompt);
+ const {prog,tex,vao,buf,verts}=accentGL;
+ let count=0;
+ const push=(cellId,x,y,r,ang=0,alpha=1)=>{
+   if(r<2||alpha<=.02||count>=24)return;
+   const col=cellId&3,row=cellId>>2;
+   const u0=(col*128+2)/512,u1=((col+1)*128-2)/512;
+   const v0=(row*128+2)/256,v1=((row+1)*128-2)/256;
+   const hr=r*(62/56),ca=cos(ang),sa=sin(ang);
+   const corners=[[-hr,-hr,u0,v0],[hr,-hr,u1,v0],[hr,hr,u1,v1],[-hr,hr,u0,v1]];
+   const tx=i=>(x+corners[i][0]*ca-corners[i][1]*sa)/540;
+   const ty=i=>-(16+y+corners[i][0]*sa+corners[i][1]*ca)/540;
+   const idx=[0,1,2,0,2,3];
+   let o=count*30;
+   for(let j=0;j<6;j++){
+     const c=idx[j];
+     verts[o++]=tx(c);verts[o++]=ty(c);verts[o++]=corners[c][2];verts[o++]=corners[c][3];verts[o++]=alpha
+   }
+   count++
+ };
+ const t=ac.t||0;
  if(ac.swarm>0){
-   const t=ac.t||0;
    for(let j=0;j<ac.swarm;j++){
      const a=t*(j?1.45:1.1)+j*2.5;
      const pulse=.68+.32*sin(t*3.1+j*1.7);
      const rx=j?54:38,ry=j?22:18;
-     star(-290+cos(a)*rx,-275+sin(a)*ry,(j?42:54)*pulse,j?'#fff8c4':'#f0ffff',j?'#ffb648':'#56d2ff',a*.35,.88*pulse)
+     push(j?1:0,-290+cos(a)*rx,-275+sin(a)*ry,(j?42:54)*pulse,a*.35,.88*pulse)
    }
  }
  if(ac.nudge>.02){
    const n=ac.nudge;
-   star(-215,-145,68*n,'#fff9cb','#ff9e36',n*.4,.95*n);
-   star(-145,-215,38*n,'#fffef0','#ffd055',-n*.5,.85*n)
+   push(1,-215,-145,68*n,n*.4,.95*n);
+   push(1,-145,-215,38*n,-n*.5,.85*n)
  }
  if(ac.catchup){
    const {kind,p}=ac.catchup;
    const env=beat2(p,0,.2,.72,1);
    if(kind==='success'){
-     star(210,-250-35*p,74*env,'#fffbc9','#ffaa33',.2+p*.5,env);
-     star(285,-170-25*p,46*env,'#f4ffff','#62e4ff',-.3-p*.4,env*.9);
-     star(140,-300-20*p,36*env,'#fff4cf','#ff8c66',.5*p,env*.85)
+     push(1,210,-250-35*p,74*env,.2+p*.5,env);
+     push(0,285,-170-25*p,46*env,-.3-p*.4,env*.9);
+     push(2,140,-300-20*p,36*env,.5*p,env*.85)
    }else{
-     q.save();q.globalAlpha=env*.92;q.translate(235,-215+52*p);q.scale(.58*env,.58*env);
-     const d=new Path2D('M0 -110 C22 -64 74 -4 68 38 C62 115 -62 115 -68 38 C-74 -4 -22 -64 0 -110Z');
-     q.strokeStyle='#ffffffcc';q.lineWidth=18*sw;q.stroke(d);
-     q.strokeStyle='#2b3f74';q.lineWidth=10*sw;q.stroke(d);
-     const g=q.createLinearGradient(0,-100,0,100);g.addColorStop(0,'#e8fbff');g.addColorStop(1,'#6884e6');
-     q.fillStyle=g;q.fill(d);
-     q.restore()
+     push(3,235,-215+52*p,62*env,0,env*.92)
    }
  }
- q.restore();
+ if(ac.sleep>.02){
+   for(let j=0;j<2;j++){
+     const ph=((t*.24)+j*.5)%1;
+     const env=beat2(ph,0,.2,.72,1)*ac.sleep;
+     const x=188+ph*96+sin(ph*tau+j)*14;
+     const y=-185-ph*165;
+     const r=(32+24*ph)*(j?.86:1);
+     push(4,x,y,r,-.12+.14*sin(ph*PI+j),.84*env)
+   }
+ }
+ if(ac.compact!=null){
+   const cp=ac.compact,env=beat2(cp,0,.18,.68,1);
+   const rad=mix(305,158,S(cp));
+   for(let j=0;j<3;j++){
+     const a=-PI/2+j*(tau/3)+cp*.45;
+     push(5,cos(a)*rad,sin(a)*rad-28,92*(.78+.22*(1-cp)),a+PI/2,.88*env)
+   }
+ }
+ if(ac.nuzzle>.15){
+   const nz=min(1,(ac.nuzzle-.15)/.85);
+   push(6,225,-165-28*nz,42*nz,.15*sin(t*5),.88*nz);
+   push(1,165,-235-18*nz,28*nz,-.3*nz,.78*nz)
+ }
+ if(!count)return;
  gl.useProgram(prog);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
- if(starGL.side!==side){
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paper);starGL.side=side
- }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,paper);
- gl.generateMipmap(gl.TEXTURE_2D);
- gl.uniform1f(gate,0);
- gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(mode,0);
- gl.drawArrays(gl.TRIANGLES,0,3);gl.useProgram(program)
+ gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ gl.bufferSubData(gl.ARRAY_BUFFER,0,verts.subarray(0,count*30));
+ gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ gl.drawArrays(gl.TRIANGLES,0,count*6);
+ gl.useProgram(program)
 }
 
 
@@ -2646,7 +2785,13 @@ const first=Promise.all([art.decode(),under.decode()]).then(()=>{
  flatShow(createPlayer('daily',743,true).frame(0),{})
  return true
 })
-const ready=Promise.all([first,...plates.map(a=>a.decode())]).then(()=>!disposed)
+const ready=Promise.all([first,...plateKeys.map(k=>plateState[k].promise||Promise.resolve(true))]).then(()=>!disposed)
+function hasPlate(key){return !plateState[key]||plateState[key].ready}
+function hydratePlate(key,data){
+ const st=plateState[key]
+ if(!st||disposed)return Promise.resolve(false)
+ return st.load(data)||Promise.resolve(st.ready)
+}
 function dispose(){
  if(disposed)return
  disposed=true
@@ -2659,7 +2804,9 @@ function dispose(){
  }
  wardrobe.clear();hairCache.length=0
  if(starGL){gl.deleteTexture(starGL.tex);gl.deleteVertexArray(starGL.vao);gl.deleteProgram(starGL.prog);starGL.paper.width=0}
+ if(accentGL){gl.deleteTexture(accentGL.tex);gl.deleteBuffer(accentGL.buf);gl.deleteVertexArray(accentGL.vao);gl.deleteProgram(accentGL.prog);accentGL=null}
  if(program)gl.deleteProgram(program)
+ uTintLoc=uRimLoc=uRimDirLoc=null
  if(gl)gl.getExtension('WEBGL_lose_context')?.loseContext()
  for(const a of [art,under,...plates])a.removeAttribute('src')
 }
@@ -2671,17 +2818,28 @@ function mesh(){
 }
 function cover(key){stageStart();drawStars(6,key,true)}
 function warm(key){
- if(disposed||!gl||!models.has(key)||wardrobe.has(key))return false
+ if(disposed||!gl||!models.has(key)||wardrobe.has(key)||!hasPlate(key))return false
  costume(key)
  return true
 }
 function setCompact(v){syncPromptLayers(!!v)}
 function setDark(v){darkTheme=!!v}
 function setNight(v){nightMode=!!v}
-return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,setNight,drawAccent,flatShow,styleFor,sameBody})
+function setLight(tint,rim,dir){
+ if(tint){tintU[0]=tint[0];tintU[1]=tint[1];tintU[2]=tint[2]}
+ if(rim){rimU[0]=rim[0];rimU[1]=rim[1];rimU[2]=rim[2]}
+ if(dir){rimDirU[0]=dir[0];rimDirU[1]=dir[1]}
+}
+return Object.freeze({view,ready,first,hasPlate,hydratePlate,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,setNight,setLight,drawAccent,flatShow,styleFor,sameBody})
 
 }
-const attached=new WeakMap()
+const attached=new WeakMap(),sharedPlates={},liveControllers=new Set()
+function hydrate(key,data){
+ if((key!=='success'&&key!=='failure')||typeof data!=='string'||!data)return false
+ sharedPlates[key]=data
+ for(const c of liveControllers)c.hydrate?.(key,data)
+ return true
+}
 function mount(anchor,options={}){
  if(!anchor||attached.has(anchor))throw Error('Expected an unmounted composer')
  const doc=anchor.ownerDocument,win=doc.defaultView
@@ -2707,36 +2865,47 @@ function mount(anchor,options={}){
  view.style.width=view.style.height=side+'px'
  anchor.append(view)
  const api=create(view),show=api.createShow(743,true)
- let desk=api.Offline.createDesk(show.cue)
+ const cueSafe=(next,at,why,meta)=>{
+   if((next==='success'||next==='failure')&&!api.hasPlate?.(next)){
+     show.cue('daily',at,why)
+     if(!reduced())catchupFx={kind:next,at:Math.max(time,at)+(prev==='daily'?0:.24)}
+     return
+   }
+   show.cue(next,at,why,meta)
+ }
+ let desk=api.Offline.createDesk(cueSafe)
  api.setCompact?.(side<=88)
  const media=win.matchMedia('(prefers-reduced-motion: reduce)')
- let preference=options.reduced??null,dark=!!options.dark,night=!!options.night,visible=true,closed=false,dead=false,loaded=false,platesReady=false,paused=false,lost=false
+ let preference=options.reduced??null,dark=!!options.dark,night=!!options.night,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
  api.setDark?.(dark);api.setNight?.(night)
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
  let direction=null,tx=0,ty=0,fw=0,compactAt=-Infinity
  let pressureTier='normal',swarmTier=0,moodKind='neutral',moodUntil=0,catchupFx=null
+ let lt=[1,1,1],lr=[0,0,0],ld=[0,1]
  const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'
  const warmOrder=['think','work','raise','success','failure']
- let warmIdx=0,warmTimer=0
+ const warmed=new Set()
+ let warmTimer=0
  const reduced=()=>preference??media.matches
  const running=()=>loaded&&!closed&&!paused&&visible&&!doc.hidden&&!dead&&!lost&&anchor.isConnected
  function cancelWarm(){
    win.clearTimeout(warmTimer);warmTimer=0
  }
+ function nextWarm(){
+   return warmOrder.find(k=>!warmed.has(k)&&api.hasPlate?.(k)!==false)||null
+ }
  function scheduleWarm(delay=135){
-   if(warmTimer||warmIdx>=warmOrder.length||dead||closed||lost||paused||doc.hidden||!loaded)return
-   const peek=warmOrder[warmIdx]
-   if((peek==='success'||peek==='failure')&&!platesReady)return
+   if(warmTimer||dead||closed||lost||paused||doc.hidden||!loaded||!nextWarm())return
    warmTimer=win.setTimeout(()=>{
      warmTimer=0
      if(dead||closed||lost||paused||doc.hidden||!loaded||!anchor.isConnected)return
      const v=show.inspect(time)
      if(v.effect||v.joining){scheduleWarm(180);return}
-     const key=warmOrder[warmIdx]
-     if((key==='success'||key==='failure')&&!platesReady)return
-     warmIdx++
+     const key=nextWarm()
+     if(!key)return
+     warmed.add(key)
      try{api.warm?.(key)}catch{}
-     if(warmIdx<warmOrder.length)scheduleWarm(135)
+     if(nextWarm())scheduleWarm(135)
    },delay)
  }
  function cancel(){
@@ -2762,21 +2931,39 @@ function mount(anchor,options={}){
    advance(now)
    const state=desk.tick(time),v=show.inspect(time),low=reduced()
    const blend=1-Math.exp(-elapsed*9)
-   const asleep=v.id==='daily'&&(v.actor.clip.rest?.(v.local)?.sink??0)>.3
+   const restInfo=v.id==='daily'?v.actor.clip.rest?.(v.local):null
+   const asleep=(restInfo?.sink??0)>.3
    const wantFollow=!!direction&&!asleep&&!v.effect&&!v.joining
    if(direction){tx+=(direction.x-tx)*blend;ty+=(direction.y-ty)*blend}
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
    if(fw<1e-3&&!wantFollow)fw=0
+   // Smooth WebGL2 ambient lighting & circadian color grading across all poses.
+   const working=v.id==='type'||v.id==='edit'||v.id==='run'||v.id==='read'
+   let tt=[1,1,1],tr=[0,0,0],td=[0,1]
+   if(dark&&working){
+     const wp=low?.78:.72+.28*(.5+.5*Math.sin(time*1.9))
+     if(night){tt=[.975,.982,1.012];tr=[.022*wp,.056*wp,.088*wp];td=[-.55,.84]}
+     else{tt=[.96,.988,1.028];tr=[.018*wp,.068*wp,.105*wp];td=[-.55,.84]}
+   }else if(night){
+     const dim=asleep?.72:1
+     if(dark){tt=[1.028,.984,.922];tr=[.062*dim,.038*dim,.012*dim];td=[.46,-.89]}
+     else{tt=[1.016,.992,.958];tr=[.036*dim,.022*dim,.007*dim];td=[.46,-.89]}
+   }else if(dark){
+     tt=[.988,.992,1.008];tr=[.014,.022,.034];td=[0,.95]
+   }
+   const lb=low||frames===0?1:1-Math.exp(-elapsed*5.5)
+   for(let j=0;j<3;j++){lt[j]+=(tt[j]-lt[j])*lb;lr[j]+=(tr[j]-lr[j])*lb}
+   ld[0]+=(td[0]-ld[0])*lb;ld[1]+=(td[1]-ld[1])*lb
+   api.setLight?.(lt,lr,ld)
    const opts={live:true,x:fw>0?tx:null,y:ty,w:fw}
    let accent=null
    if(!low&&!v.effect){
-     if(activeBeat(v.id)){
-       const ct=time-compactAt
-       if(ct>=0&&ct<1.15){
-         const cPulse=(x,a,b,c,d)=>{const u0=Math.max(0,Math.min(1,(x-a)/(b-a))),u1=Math.max(0,Math.min(1,(x-c)/(d-c)));return u0*u0*(3-2*u0)-u1*u1*(3-2*u1)}
-         opts.compactBlink=Math.max(cPulse(ct,.03,.11,.14,.25),cPulse(ct,.31,.38,.41,.52)*.82)
-         opts.compactBreath=cPulse(ct,.02,.34,.48,1.12)
-       }
+     const ct=time-compactAt
+     if(activeBeat(v.id)&&ct>=0&&ct<1.15){
+       const cPulse=(x,a,b,c,d)=>{const u0=Math.max(0,Math.min(1,(x-a)/(b-a))),u1=Math.max(0,Math.min(1,(x-c)/(d-c)));return u0*u0*(3-2*u0)-u1*u1*(3-2*u1)}
+       opts.compactBlink=Math.max(cPulse(ct,.03,.11,.14,.25),cPulse(ct,.31,.38,.41,.52)*.82)
+       opts.compactBreath=cPulse(ct,.02,.34,.48,1.12)
+       if(ct<.95)accent={...(accent||{}),compact:ct/.95,t:time}
      }
      if(v.id==='daily'||v.id==='think'||v.id==='read'){
        if(pressureTier==='warn')opts.pressureScale=1.07
@@ -2784,7 +2971,7 @@ function mount(anchor,options={}){
          opts.pressureScale=1.18
          const cyc=time%9.5
          opts.pressureLean=cyc<2.2?Math.sin((cyc/2.2)*Math.PI):0
-         opts.pressureDrop=1
+         if(!(ct>=.2&&ct<5))opts.pressureDrop=1
        }
      }
      if(swarmTier>0&&(v.id==='read'||v.id==='think'||v.id==='wait')){
@@ -2803,7 +2990,9 @@ function mount(anchor,options={}){
          if(catchupFx.kind==='success')opts.catchupBounce=env
          else opts.catchupSigh=env
          accent={...(accent||{}),catchup:{kind:catchupFx.kind,p:cp},t:time}
-       }else catchupFx=null
+       }else if(cp>=1||(!v.effect&&v.id!=='daily'))catchupFx=null
+     }else if(v.id==='daily'&&!v.joining&&restInfo&&restInfo.sleep>.72&&!v.actor.clip.patting?.(v.local)){
+       accent={...(accent||{}),sleep:Math.min(1,(restInfo.sleep-.72)/.28),t:time}
      }
    }
    const start=v.effect&&v.age<5
@@ -2830,6 +3019,7 @@ function mount(anchor,options={}){
      }else{
        const p=show.draw(time,opts)
        if(!p.veil&&p.nudge>.02)accent={...(accent||{}),nudge:p.nudge,t:time}
+       if(!p.veil&&p.nuzzle>.15)accent={...(accent||{}),nuzzle:p.nuzzle,t:time}
        if(!p.veil&&accent)api.drawAccent?.(accent)
        shown=true;shield=!!p.veil
        if(!shield)prev=v.id
@@ -2851,7 +3041,7 @@ function mount(anchor,options={}){
      const sleeping=r&&r.sleep>.8
      const patting=!!v.actor.clip.patting?.(v.local)
      const catching=!!catchupFx
-     const gap=patting||catching?16:fw>.01||waking?24:sleeping?64:38
+     const gap=patting||catching?16:fw>.01||waking?24:sleeping?50:38
      timer=win.setTimeout(request,gap)
    }else request()
  }
@@ -2886,7 +3076,6 @@ function mount(anchor,options={}){
  },err=>{if(!dead)failure()})
  const ready=api.ready.then(active=>{
    if(dead||!active)return false
-   platesReady=true
    if(!loaded){
      loaded=true
      if(options.auto!==false)restart();else paused=true
@@ -2896,11 +3085,18 @@ function mount(anchor,options={}){
  },err=>{if(!dead)failure();return false})
  const controller={
    ready,send,api,
+   hydrate(key,data){
+     if(dead||lost)return false
+     api.hydratePlate?.(key,data)?.then(ok=>{
+       if(ok&&!dead&&!closed&&!lost&&!paused&&!doc.hidden&&loaded)scheduleWarm(90)
+     })
+     return true
+   },
    reset(){
      if(dead||lost)return
      if(running())advance(win.performance.now())
      show.reset(time)
-     desk=api.Offline.createDesk(show.cue)
+     desk=api.Offline.createDesk(cueSafe)
      prev='daily';shield=false;pose='daily'
      direction=null;tx=0;ty=0;fw=0;compactAt=-Infinity
      pressureTier='normal';swarmTier=0;moodKind='neutral';moodUntil=0;catchupFx=null
@@ -2980,19 +3176,20 @@ function mount(anchor,options={}){
    close(value=true){
      closed=value;if(closed)cancelWarm();else if(loaded)scheduleWarm(160);view.style.display=value||lost?'none':'block';restart()
    },
-   status(){return {time,frames,pose,drawnAt,side,size:sizeTier,compact:side<=88,dark,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
+   status(){return {time,frames,pose,drawnAt,side,size:sizeTier,compact:side<=88,dark,night,plates:{success:api.hasPlate?.('success')!==false,failure:api.hasPlate?.('failure')!==false},visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
    destroy(){
      if(dead)return
-     dead=true;cancel();cancelWarm();resize.disconnect();intersection.disconnect()
+     dead=true;liveControllers.delete(controller);cancel();cancelWarm();resize.disconnect();intersection.disconnect()
      media.removeEventListener('change',system);doc.removeEventListener('visibilitychange',visibility)
      view.removeEventListener('webglcontextlost',failure);view.remove();api.dispose();attached.delete(anchor)
    }
  }
- attached.set(anchor,controller)
+ attached.set(anchor,controller);liveControllers.add(controller)
+ for(const k of ['success','failure'])if(sharedPlates[k]&&!api.hasPlate?.(k))controller.hydrate(k,sharedPlates[k])
  return controller
 }
 
-root.Keke5=Object.freeze({create,mount});
+root.Keke5=Object.freeze({create,mount,hydrate});
 })(globalThis);
 return globalThis.Keke5;
 }

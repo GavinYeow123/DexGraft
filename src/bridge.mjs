@@ -313,10 +313,18 @@ export function releaseNotes(raw,language) {
 
 // These assets are separate from the startup widget and share neither its
 // budget nor a global name. Reconstruct the reviewed S05 script only on demand.
-export async function companionSource() {
-  const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],180*1024);
-  const names=['art','skin','success','failure'];
-  const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),5200000);
+const deferredPlates=new Set(['success','failure']);
+export async function companionPlate(name) {
+  if (!deferredPlates.has(name)) throw Error('KEKE_ASSETS');
+  const [raw]=await readGroup(['keke-'+name+'.mjs'],2400000);
+  const data=/^export default "(UklGR[A-Za-z0-9+/=]+)";\s*$/.exec(raw);
+  if (!data) throw Error('KEKE_ASSETS');
+  return data[1];
+}
+export async function companionSource({deferPlates=false}={}) {
+  const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],240*1024);
+  const names=deferPlates?['art','skin']:['art','skin','success','failure'];
+  const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),deferPlates?3400000:5400000);
   let code=player;
   for (const [i,name] of names.entries()) {
     const data=/^export default "(UklGR[A-Za-z0-9+/=]+)";\s*$/.exec(plates[i]);
@@ -324,8 +332,15 @@ export async function companionSource() {
     if (!data || code.split(slot).length!==2) throw Error('KEKE_ASSETS');
     code=code.replace(slot,()=>data[1]);
   }
+  if (deferPlates) {
+    for (const name of deferredPlates) {
+      const slot='__KEKE_'+name+'__';
+      if (code.split(slot).length!==2) throw Error('KEKE_ASSETS');
+      code=code.replace(slot,'');
+    }
+  }
   const fn=s=>s.slice(s.indexOf('export default function')+'export default '.length);
-  return 'env=>('+fn(host)+')(('+fn(code)+')({}),env)';
+  return '(()=>{const kit=('+fn(code)+')({});const run=env=>('+fn(host)+')(kit,env);run.hydrate=kit.hydrate;return run;})()';
 }
 
 export class IsolatedWidget {
@@ -445,8 +460,14 @@ export class IsolatedWidget {
       ['daily','think','type','edit','run','read','wait','success','failure','stop'].includes(state.mode)
       ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{}),...(heavy?{heavy:true}:{}),...(compact?{compact:true}:{}),
         ...(pressure?{pressure}:{}),...(agents?{agents}:{})}:null;
-    const factory=data && load===true?await companionSource():'null';
+    const factory=data && load===true?await companionSource({deferPlates:true}):'null';
     return await this.evaluate(api+'?.companion?.('+args.join(',')+','+JSON.stringify(data)+','+factory+')');
+  }
+  async companionPlate(p,name) {
+    if (this.config.blocked || !this.mountedPrivacy?.reviewed || p.generation!==this.generation ||
+        !p.settings?.enabled || !p.settings.keke || !deferredPlates.has(name)) return false;
+    const data=await companionPlate(name);
+    return await this.evaluate(api+'?.companionPlate?.('+p.generation+','+JSON.stringify(name)+','+JSON.stringify(data)+')')===true;
   }
   async update(id,snapshot,settings=defaults,epoch=null) {
     // Only data for enabled modules crosses into the isolated renderer.

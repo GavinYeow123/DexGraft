@@ -8,7 +8,7 @@ import {Script} from 'node:vm';
 import {gzipSync} from 'node:zlib';
 import {Ledger} from '../src/telemetry.mjs';
 import {defaults,saveSettings,readSettings,checkedSettings} from '../src/settings.mjs';
-import {companionSource,IsolatedWidget,readWidget} from '../src/bridge.mjs';
+import {companionSource,companionPlate,IsolatedWidget,readWidget} from '../src/bridge.mjs';
 import {unpackEntries,maxPackage} from '../src/update-package.mjs';
 import createCompanion from '../src/keke-host.mjs';
 import {VERSION} from '../src/settings.mjs';
@@ -90,7 +90,18 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'e562ec924c03d5dabe22fd94c1d20f454b32e3bf7d78b8bcd48ec9a527b53309');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'eb205721e9f68e29fe365bf0785c81e44fb7871ca23cbfd7187d8ee0ec0f260c');
+  // Deferred bootstrap omits outcome plates (~44% lighter first-frame payload) and hydrates them separately.
+  const boot=await companionSource({deferPlates:true});
+  new Script(boot);
+  assert(boot.length<src.length*0.62);
+  assert(!boot.includes('__KEKE_'));
+  const winPlate=await companionPlate('success');
+  const failPlate=await companionPlate('failure');
+  assert(winPlate.startsWith('UklGR') && failPlate.startsWith('UklGR'));
+  assert(!boot.includes(winPlate) && !boot.includes(failPlate));
+  await assert.rejects(()=>companionPlate('art'),/KEKE_ASSETS/);
+  await assert.rejects(()=>companionPlate('PRIVATE'),/KEKE_ASSETS/);
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -158,6 +169,15 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(!await w.companion(blank,{turn:0,mode:'daily',pressure:'critical'}));
   assert(!await w.companion(blank,{turn:0,mode:'daily',agents:1}));
   assert(!await w.companion({...p,id:'bad-id'},{turn:0,mode:'daily'}));
+  // Deferred outcome plate hydration checks policy, generation and allowlisted names.
+  assert(await w.companionPlate(p,'success'));
+  assert(expression.includes('companionPlate?.(1,"success","UklGR'));
+  assert(await w.companionPlate(p,'failure'));
+  assert(expression.includes('companionPlate?.(1,"failure","UklGR'));
+  assert(!await w.companionPlate({...p,generation:0},'success'));
+  assert(!await w.companionPlate(p,'art'));
+  assert(!await w.companionPlate(p,'PRIVATE'));
+  assert(!expression.includes('PRIVATE'));
 });
 
 test('response_item tool pairs, event_msg tool lifecycles, concurrency and reasoning priority',()=>{

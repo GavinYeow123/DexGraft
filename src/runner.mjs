@@ -968,6 +968,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       lastIdlePartner='';
       partnerRetry=false;
     }
+    if (partner && !stopRequested() && Array.isArray(p.keke?.plates) && p.keke.plates.length>0) {
+      await widget.companionPlate(p,p.keke.plates[0]).catch(()=>false);
+    }
     if (stopRequested()) return;
     // A renderer round trip can outlive the primary read's grant.
     if ((!id || sentPrimary) && (req || readSide || p.quotaRequest) && !await validateGrants()) continue;
