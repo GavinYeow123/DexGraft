@@ -17,11 +17,12 @@ test('local release evidence rejects a missing step, missing history, drift and 
    assert.throws(()=>check(doc));
  }
 });
-test('public readback requires exact URLs, metadata, digest format and all twelve assets',()=>{
+test('public readback requires exact URLs, metadata, digest format, all legacy and split assets',()=>{
  const prefix='DexGraft-'+PRODUCT_VERSION,tag='v'+PRODUCT_VERSION;
  const names=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
    'dexgraft-release.json','dexgraft-release.sig','powertools-'+VERSION+'-win-x64.ptgz',
-   'powertools-manifest.json','powertools-manifest.sig','DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt'];
+   'powertools-manifest.json','powertools-manifest.sig','DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt',
+   prefix+'-Code.ptgz',...['success','failure','ext'].map(id=>prefix+'-Keke-'+id+'.webp')];
  const metadata={tag_name:tag,prerelease:tag.includes('-'),draft:false,body:'test',assets:names.map(name=>({
    name,state:'uploaded',browser_download_url:'https://github.com/GavinYeow123/DexGraft/releases/download/'+tag+'/'+name,
    size:1,digest:'sha256:'+'e'.repeat(64)}))};

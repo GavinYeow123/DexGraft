@@ -12,6 +12,7 @@ const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/
 // UI changes do not need parser tests just because their labels mention a feature.
 const routes=[
   [/^src\/keke-.*\.mjs$|^tests\/keke-browser\.mjs$/,'keke','binding settings panel'],
+  [/^src\/keke-(?:assets|success|failure|ext|extra-[a-z0-9]+)\.mjs$/,'publish product-release review-run'],
   [/^docs\/brand\//,'build-icons'],
   [/^src\/(?:tasks-ui|sessions-ui|agent-overview)\./,'','settings'],
   [/^src\/locale.*\.js$|^tests\/detail-en\.mjs$/,'','english'],

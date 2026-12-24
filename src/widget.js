@@ -144,8 +144,21 @@ function locate() {
 	const boxes=footer+','+composer+',[data-composer],[data-testid="composer"]';
 	const candidates=editors.filter(e=>!e.closest('[data-chatgpt-composer]') && e.getBoundingClientRect().width && e.getBoundingClientRect().height &&
 		(e.closest(boxes) || e.closest('form') && (e.closest(pin) || e.id==='prompt-textarea')));
-	if (candidates.length!==1) return {};
-	const editor=candidates[0], anchor=editor.closest(boxes+',form');
+	// A request card may supply its own textarea next to the real editor.
+	// Only discard the card input when a separate marked main composer exists.
+	const requestCard='[class~="@container/request-card"],[data-request-input-card]';
+	const main=candidates.filter(e=>!e.closest(requestCard));
+	const editor=main.length===1 && markedComposer(main[0]) && candidates.every(e=>{
+		if (e===main[0]) return true;
+		const card=e.closest(requestCard), foot=main[0].closest(footer);
+		const owner=e.closest(composer);
+		return card && foot && card.closest(footer)===foot && conversationScope(e)===conversationScope(main[0]) &&
+			(!owner || owner===main[0].closest(composer)) && !card.querySelector(pin) &&
+			!card.contains(main[0]) && !card.closest('[data-agent-thread-id],[data-subagent],[data-subagent-thread-id]') &&
+			visible(card.querySelector('[data-request-input-dismiss]'));
+	})?main[0]:candidates.length===1?candidates[0]:null;
+	if (!editor) return {};
+	const anchor=editor.closest(boxes+',form');
 	if (anchor.isContentEditable) return {};
 	const owner=editor.closest(composer), foot=editor.closest(footer);
 	const local=foot || owner || anchor;
@@ -2000,7 +2013,7 @@ const api={
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
 				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked,
-					plates:companionFactory?['success','failure','ext'].filter(k=>!companionPlates[k]):[]}:null,
+					plates:companionFactory?companionFactory.plates.filter(k=>!companionPlates[k]):[]}:null,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
@@ -2048,7 +2061,7 @@ const api={
 	},
 	companionPlate(g,name,data) {
 		if (!alive || api.closing() || g!==generation || !companionFactory ||
-			(name!=='success' && name!=='failure' && name!=='ext') || typeof data!=='string' || !data) return false;
+			!companionFactory.plates.includes(name) || typeof data!=='string' || !data) return false;
 		if (companionPlates[name]) return true;
 		try {
 			if (companionFactory.hydrate?.(name,data)===true) {
@@ -2127,7 +2140,7 @@ try {
 			if (turnMarkers.includes(attr) || node.matches(turnSelector) &&
 				(!composerHasContent || !node.hasChildNodes() || ['hidden','style','class','inert','aria-hidden'].includes(attr))) later=true;
 			if (companion && (attr==='data-codex-approval-surface' || attr==='data-request-input-dismiss' ||
-				node.matches('[data-codex-approval-surface],[data-request-input-dismiss]') ||
+				node.matches('[data-codex-approval-surface],[data-request-input-dismiss],[class~="@container/request-card"],[data-request-input-card],.composer-question-open') ||
 				!attr && [...e.addedNodes,...e.removedNodes].some(n=>n.nodeType===1 &&
 					(n.matches('[data-codex-approval-surface],[data-request-input-dismiss]') ||
 					 n.querySelector('[data-codex-approval-surface],[data-request-input-dismiss]'))))) later=true;

@@ -5,14 +5,16 @@ import {mkdtemp,rm,readdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Script} from 'node:vm';
-import {gzipSync} from 'node:zlib';
+import {gzipSync,gunzipSync} from 'node:zlib';
 import {Ledger} from '../src/telemetry.mjs';
 import {projectLine} from '../src/rollout.mjs';
 import {defaults,saveSettings,readSettings,checkedSettings} from '../src/settings.mjs';
 import {companionSource,companionPlate,IsolatedWidget,readWidget} from '../src/bridge.mjs';
 import {unpackEntries,maxPackage} from '../src/update-package.mjs';
 import createCompanion from '../src/keke-host.mjs';
-import {VERSION} from '../src/settings.mjs';
+import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
+import {originalPlates,extraPlate,deliveryPlates,plateFile,plateName,coreName} from '../src/keke-assets.mjs';
+import {splitKeke,artDescriptor} from '../scripts/publish.mjs';
 import {releaseDocuments} from '../scripts/distribution-docs.mjs';
 import {fileURLToPath} from 'node:url';
 
@@ -93,7 +95,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'81f8081bd30c4c10dc9c800d0c5c51ff915aa58d4c5756e2cf38302877fb4264');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'a7f58c7c8582facff44557e397099675cb2554bb75b722fb5c71a9b89586c0e3');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
@@ -108,7 +110,13 @@ test('exact S05 player and lossless plates, outside startup and within update li
   await assert.rejects(()=>companionPlate('PRIVATE'),/KEKE_ASSETS/);
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
-  for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
+  for(const file of await readdir(base)){
+    if(file.startsWith('keke-')&&file.endsWith('.mjs')&&extraPlate(file.slice(5,-4))){
+      assert(deliveryPlates.includes(file.slice(5,-4)));
+      continue;
+    }
+    entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
+  }
   assert.equal(unpackEntries(entries,VERSION).size,entries.length);
   assert(gzipSync(JSON.stringify(entries)).length<maxPackage);
   // Reproduce the release package including its generated notices, without signing.
@@ -121,8 +129,21 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const code=used('player','host'),initial=used('art','skin'),all=initial+used('success','failure','ext');
   assert(code<=240*1024 && initial<=3400000 && all<=6400000);
   assert(Buffer.byteLength(raw)<=16*1024*1024 && zip.length<=maxPackage);
-  console.log('Keke headroom (UTF-16 units for scripts/plates, bytes for adapter)',
-    {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length});
+  const split=await splitKeke(zip),index=artDescriptor(split);
+  const core=split.get(coreName(PRODUCT_VERSION));
+  const slim=unpackEntries(JSON.parse(gunzipSync(core)),VERSION);
+  assert.equal(slim.size,unpacked.size-originalPlates.length);
+  for(const key of deliveryPlates){
+    assert(!slim.has('src/'+plateFile(key)));
+    assert.equal(split.get(plateName(PRODUCT_VERSION,key)).toString('base64'),await companionPlate(key));
+  }
+  for(const [key,data] of slim)assert(data.equals(unpacked.get(key)));
+  const factory=new Script(boot).runInNewContext({});
+  assert.deepEqual([...factory.plates],deliveryPlates);
+  assert.equal(factory.hydrate('extra-unknown','UklGR'),false);
+  console.log('Keke sizes and headroom (UTF-16 units for scripts/plates, bytes for updates)',
+    {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length,
+      legacyBytes:zip.length,coreBytes:core.length,imageBytes:index.plates.reduce((n,a)=>n+a.bytes,0)});
 });
 test('bridge forwards enum and ordinal only, checks generation and policy',async()=>{
   const w=new IsolatedWidget({});

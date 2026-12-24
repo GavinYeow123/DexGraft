@@ -87,7 +87,11 @@ test('both full packages and the adapter are bound to one product manifest and p
   await rm(sourceZip);
   await createSourceArchive(sourceZip);
   const assets=await assemble(params,publicKey);
-  equal(assets.size,12);
+  equal(assets.size,16);
+  const split=assets.get(prefix+'-Code.ptgz');
+  equal(split.length<assets.get(packageName(VERSION)).length*.65,true);
+  for(const id of ['success','failure','ext'])
+    equal(assets.get(prefix+'-Keke-'+id+'.webp').toString('ascii',8,16),'WEBPVP8L');
   equal(assets.get(prefix+'-Runtime.bin').equals(node),true);
   equal(assets.get(prefix+'-Native.bin').includes(Buffer.from('nodePK')),false);
   const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);

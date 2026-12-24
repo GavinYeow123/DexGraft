@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {gzipSync} from 'node:zlib';
 import {releaseDocuments} from './distribution-docs.mjs';
+import {extraPlate} from '../src/keke-assets.mjs';
 import {digest,manifestName,signatureName,packageName,parseVersion,plainDir,packageProduct,maxPackage,
   unpackEntries,validName,requireUpdate,installable} from '../src/update-package.mjs';
 
@@ -22,8 +23,11 @@ export async function buildRelease({root,version,privateKey,notes='',repo='Gavin
   for (const file of (await readdir(src)).sort()) {
     const name='src/'+file,path=join(src,file);
     const st=await lstat(path);
-    size+=st.size;
     requireUpdate(validName(name)&&st.isFile()&&st.nlink===1&&!st.isSymbolicLink(),'PATH');
+    // Freeze the old reader's five original plates. Later optional artwork
+    // travels only via the signed product's resource index and full bundles.
+    if(file.startsWith('keke-')&&file.endsWith('.mjs')&&extraPlate(file.slice(5,-4)))continue;
+    size+=st.size;
     requireUpdate(size<=10*1024*1024,'LIMIT');
     rows.push([name,(await readFile(path)).toString('base64')]);
   }

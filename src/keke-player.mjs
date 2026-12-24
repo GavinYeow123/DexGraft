@@ -1594,7 +1594,7 @@ for(const [i,key] of ['think','work','raise'].entries()){
 
 ;
 // Local time only. These are poses, not outcome detection or cross-clip transitions.
-const plateKeys=['success','failure','ext'];
+const plateKeys=availablePlates;
 const plateRaw=['__KEKE_success__','__KEKE_failure__','__KEKE_ext__'];
 const plateState={};
 const plates=plateKeys.map((key,i)=>{
@@ -3382,9 +3382,12 @@ function setLight(tint,rim,dir){
 return Object.freeze({view,ready,first,hasPlate,hydratePlate,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,setNight,setLight,drawAccent,flatShow,styleFor,sameBody})
 
 }
+// Additional art stays outside the five legacy inline slots. The isolated
+// factory accepts only names supplied by the installed adapter.
+const availablePlates=Object.freeze(['success','failure','ext',...(root.extraPlates||[])])
 const attached=new WeakMap(),sharedPlates={},liveControllers=new Set()
 function hydrate(key,data){
- if((key!=='success'&&key!=='failure'&&key!=='ext')||typeof data!=='string'||!data)return false
+ if(!availablePlates.includes(key)||typeof data!=='string'||!data)return false
  sharedPlates[key]=data
  for(const c of liveControllers)c.hydrate?.(key,data)
  return true
@@ -3830,11 +3833,11 @@ function mount(anchor,options={}){
    }
  }
  attached.set(anchor,controller);liveControllers.add(controller)
- for(const k of ['success','failure','ext'])if(sharedPlates[k]&&!api.hasPlate?.(k))controller.hydrate(k,sharedPlates[k])
+ for(const k of availablePlates)if(sharedPlates[k]&&!api.hasPlate?.(k))controller.hydrate(k,sharedPlates[k])
  return controller
 }
 
-root.Keke5=Object.freeze({create,mount,hydrate});
+root.Keke5=Object.freeze({create,mount,hydrate,availablePlates});
 })(globalThis);
 return globalThis.Keke5;
 }

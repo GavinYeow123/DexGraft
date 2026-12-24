@@ -189,6 +189,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     curEditor.addEventListener?.('input',onComposeActivity,{passive:true});
   }
   function unbindListeners() {
+    trackCard(null);
     if (!listenersBound) return;
     listenersBound=false;
     document.removeEventListener?.('pointermove',onPointerMove);
@@ -208,41 +209,87 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   const skip=excluded+',[contenteditable],[data-message-id],pre,code,[data-completed-response-item],'+
     '[data-activity-outgoing],[data-closing=true],[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]';
+  const cardSelector='[class~="@container/request-card"],[data-request-input-card]';
+  let card=null,cardFrame=0;
+  function trackCard(next) {
+    if (card===next) return;
+    if (cardFrame) win.cancelAnimationFrame(cardFrame);
+    card=next;
+    cardFrame=0;
+    if (!card || !win?.requestAnimationFrame) return;
+    // Position can animate without a resize (including side panel width changes).
+    // Read only the verified card, never the entire transcript, during this interval.
+    let previous;
+    function followCard() {
+      cardFrame=0;
+      if (!card || parked || dead) return;
+      if (!card.isConnected || !curVisible(card) || card.closest(skip)) {
+        trackCard(null);sync(low);return;
+      }
+      const r=card.getBoundingClientRect();
+      if (!previous || r.top!==previous.top || r.right!==previous.right || r.width!==previous.width) {
+        previous=r;place();
+      }
+      if (card && !parked && !dead) cardFrame=win.requestAnimationFrame(followCard);
+    }
+    cardFrame=win.requestAnimationFrame(followCard);
+  }
   function prompt() {
     // Never infer a request from a permission picker, historical message,
     // auto-resolution label, or a portal shared with another conversation.
-    const nodes=curScope.querySelectorAll('[data-codex-approval-surface],[data-request-input-dismiss]');
+    const nodes=curScope.querySelectorAll('[data-codex-approval-surface],[data-request-input-dismiss],.composer-question-open');
     if (!nodes.length) return;
     const current=Array.from(curScope.querySelectorAll('[data-turn-key],[data-turn-transcript]'))
       .reverse().find(el=>!el.closest(skip) && curVisible(el));
     const row=current?.closest('[data-turn-key]') || current;
     let found;
     for (const el of nodes) {
-      if (el.closest(skip) || !curVisible(el) || el.matches(':disabled,[aria-disabled=true]') ||
-          !footer?.contains(el) && !row?.contains(el)) continue;
-      if (el.hasAttribute('data-codex-approval-surface')) return 'approval';
-      found='question';
+      if (el.closest(skip) || !curVisible(el) || el.matches(':disabled,[aria-disabled=true]')) continue;
+      if (el.matches('.composer-question-open')) {
+        if (el.contains(curEditor) && !found) found={kind:'question',box:el};
+        continue;
+      }
+      const open=el.closest('.composer-question-open');
+      const attached=open?.contains(curEditor);
+      if (!footer?.contains(el) && !row?.contains(el) && !attached) continue;
+      if (el.hasAttribute('data-codex-approval-surface')) return {kind:'approval',box:attached?open:null};
+      // The marker is a small dismiss button. Anchor to the actual request
+      // panel or its expanded composer, never to the button or a transcript.
+      const panel=el.closest(cardSelector);
+      const box=panel && curVisible(panel)&&!panel.closest(skip)?panel:attached?open:null;
+      if (!found || box) found={kind:'question',box};
     }
     return found;
   }
   function place() {
     if (parked) return;
     if (!layer.isConnected || !curSurface.isConnected) return curUnavailable();
-    const rect=curSurface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
+    const input=curSurface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
+    const q=card?.getBoundingClientRect();
+    const raised=q && q.width>=96*z && q.height>0 && q.top<=input.top+1 &&
+      q.right>input.left && q.left<input.right;
+    const rect=raised?q:input;
     const d=Math.max(1,typeof devicePixelRatio==='number'?devicePixelRatio:1);
     const snap=v=>(Math.round(v*d)/(d*z))+'px';
     const cap=SIZE_CAPS[sizeTier]||104;
     const ratio=sizeTier==='large'?.28:.24;
     const width=rect.width/z, side=Math.max(80,Math.min(cap,Math.round(width*ratio)));
-    const hide=width<96 || rect.top<side*.92*z || rect.top>innerHeight ||
+    const scale=raised?Math.min(1,Math.max(0,rect.top-2)/(side*.92*z)):1;
+    const hide=width<96 || (raised?scale<.45:rect.top<side*.92*z) || rect.top>innerHeight ||
       rect.right>innerWidth+1 || rect.right<(side+12)*z;
-    anchorBox={cx:rect.right-(12+side*.5)*z,cy:rect.top-side*.42*z,side:side*z};
+    const transform=scale<1?'scale('+scale+')':'';
+    if (anchor.style.transform!==transform) {
+      anchor.style.transformOrigin='right bottom';
+      anchor.style.transform=transform;
+    }
+    anchorBox={cx:rect.right-(12+side*.5)*z*scale,cy:rect.top-side*.42*z*scale,side:side*z*scale};
     const style=layer.style;
     const put=(key,value)=>{if (style[key]!==value) style[key]=value;};
     put('left',snap(rect.left));
     put('top',snap(rect.top));
     put('width',Math.round(width)+'px');
     put('visibility',hide?'hidden':'visible');
+    put('zIndex',raised?'1000':'11');
     const nextDark=detectDark();
     if (nextDark!==isDark) {
       isDark=nextDark;
@@ -270,6 +317,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
         player?.size?.(sizeTier);
       }
     }
+    const activePrompt=prompt();
+    trackCard(activePrompt?.box??null);
     place();
     if (dead) return;
     if (low!==nextReduced) { low=nextReduced; if (low) { clearPointer(); pendingCatchup=null; } player.reduce(low); }
@@ -283,7 +332,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       }
     }
     if (closed || turn==null || !turn) return;
-    const request=prompt();
+    const request=activePrompt?.kind;
     const terminal=['success','failure','stop'].includes(mode);
     if (request) {
       clearHold();

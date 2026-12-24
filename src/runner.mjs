@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {deliveryPlates} from './keke-assets.mjs';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
 import {scanOverview,currentOverview,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
@@ -571,6 +572,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   signal.addEventListener('abort',()=>job?.stop.abort(),{once:true});
   let tail=null, selected=null, lastDTO='', retryAt=0, lastReport='', lastPaired=null;
   let lastRows='', binding, lastError, misses=0, lastLedger, partnerRetry=false, lastIdlePartner='';
+  const plateRetry=new Map();
   report.pairedSwitches=0;
   // A verified same-frame document reload reuses this session report.
   let noAnchorAt=Date.now(),hadAnchor=report.composerSeen===true || report.sidebarMounted===true || report.settingsSeen===true;
@@ -969,7 +971,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       partnerRetry=false;
     }
     if (partner && !stopRequested() && Array.isArray(p.keke?.plates) && p.keke.plates.length>0) {
-      await widget.companionPlate(p,p.keke.plates[0]).catch(()=>false);
+      // One unavailable optional plate must not block every later pose.
+      const name=p.keke.plates.find(key=>deliveryPlates.includes(key)&&(plateRetry.get(key)||0)<=Date.now());
+      if (name) {
+        if (await widget.companionPlate(p,name).catch(()=>false)) plateRetry.delete(name);
+        else plateRetry.set(name,Date.now()+5000);
+      }
     }
     if (stopRequested()) return;
     // A renderer round trip can outlive the primary read's grant.

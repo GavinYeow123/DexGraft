@@ -86,7 +86,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  // executable, launcher, host probe, or shortcut handler runs in this test.
  const {perform}=await import(pathToFileURL(join(src,'lifecycle.mjs')));
  const {applyFull:upgrade}=await import(pathToFileURL(join(src,'full-update.mjs')));
- const hasParts=(await import(pathToFileURL(join(src,'product-release.mjs')))).componentProtocol===1;
+ const reader=await import(pathToFileURL(join(src,'product-release.mjs')));
+ const hasParts=reader.componentProtocol===1;
  // Keep the original EXE/ZIP fixtures and exercise both modern package paths.
  if(!zip&&!prior.components)release={...release,assets:release.assets.filter(a=>!a.name.endsWith('.bin'))};
  const requests=[],invalid=Buffer.from(assets.get('dexgraft-release.sig'));
@@ -112,7 +113,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  corrupt=false;
  const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
  const components=hasParts&&!delta&&prior.native!==NATIVE_BASE&&(zip||prior.components);
- const packageName=delta?deltaName(VERSION):components?prefix+'-Native.bin':prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
+ const split=delta&&reader.kekeProtocol===1;
+ const packageName=delta?(split?prefix+'-Code.ptgz':deltaName(VERSION)):components?prefix+'-Native.bin':prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
  const binaries=['Launcher.exe','Maintenance.exe','runtime/node.exe','bootstrap/controller.mjs','powertools.json'];
  const nativeFiles=()=>Promise.all(binaries.map(name=>fileDigest(join(home,name))));
  const original=delta?await nativeFiles():null;
@@ -138,6 +140,10 @@ async function checkUpgrade(form,release,assets,prior,zip){
      assert.ok(!requests.some(url=>/\.(exe|zip|ptgz)$/.test(url)));
      assert.ok(!requests.some(url=>url.endsWith('-Runtime.bin')));
    }
+   if(split){
+     assert(!requests.some(url=>url.endsWith('/'+deltaName(VERSION))),'no compatibility payload on a split update');
+     assert(!requests.some(url=>url.endsWith('.webp')),'identical local art must be reused');
+   }
    if(delta)assert.ok(!requests.some(url=>/\.(exe|zip)$/.test(url)));
    else assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
  }
@@ -151,6 +157,11 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,NATIVE_BASE);
  const trial=await selectBoot(home,await readState(home));
  assert.equal(trial.active,VERSION);
+ for(const key of ['success','failure','ext']){
+   const file='keke-'+key+'.mjs';
+   assert.equal(await fileDigest(join(home,'versions',VERSION,'src',file),2400000),
+     await fileDigest(join(build,'portable','versions',VERSION,'src',file),2400000));
+ }
  if(delta){
    assert.equal(trial.trial,VERSION);
    assert.equal(trial.previous,prior.adapter);

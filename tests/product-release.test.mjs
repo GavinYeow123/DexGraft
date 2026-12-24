@@ -15,6 +15,99 @@ import {readPayload,payloadPath} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
 import {deflateRawSync} from 'node:zlib';
 import {fixture,privateKey,publicKey,target,adapter} from './signed-product.mjs';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {attachArt,checkArtIndex,coreName,originalPlates,plateFile,plateName,readPlateModule,checkPlate} from '../src/keke-assets.mjs';
+import {finishBoot} from '../src/version-store.mjs';
+
+async function splitFixture(t,form,change=false){
+ const f=await fixture(t);
+ if(form==='setup')await writeFile(join(f.home,'installed.flag'),'test');
+ const manifest=JSON.parse(f.assets.get('dexgraft-release.json'));
+ const rows=JSON.parse(gunzipSync(f.assets.get(manifest.incremental.name)));
+ const files=new Map(rows);
+ const add=(name,data)=>{
+   f.assets.set(name,data);
+   return {name,bytes:data.length,sha256:digest(data)};
+ };
+ const plates=originalPlates.map(id=>{
+   const key='src/'+plateFile(id);
+   const image=readPlateModule(id,Buffer.from(files.get(key),'base64'));
+   files.delete(key);
+   return {id,...add(plateName(target,id),image)};
+ });
+ if(change){
+   // Two different reviewed lossless images share the same canvas size.
+   const next=f.assets.get(plateName(target,'failure'));
+   Object.assign(plates[0],add(plates[0].name,next));
+ }
+ const core=add(coreName(target),gzipSync(JSON.stringify([...files]),{level:9}));
+ manifest.keke={schema:1,core,plates};
+ const raw=Buffer.from(JSON.stringify(manifest));
+ add('dexgraft-release.json',raw);
+ add('dexgraft-release.sig',sign(null,raw,privateKey));
+ f.r.assets=[...f.assets].map(([name,data])=>({name,state:'uploaded',size:data.length}));
+ return {...f,index:manifest.keke};
+}
+
+for(const form of ['setup','portable'])for(const change of [false,true])
+ test('split '+form+' fetches code and only changed art, then rolls back offline (change='+change+')',async t=>{
+   const {home,calls,act,index,assets}=await splitFixture(t,form,change);
+   const original=await readState(home);
+   const info=await act('download',target);
+   assert.equal(info.downloaded,target,info.error);
+   assert.equal(info.distribution,form);
+   assert.deepEqual(calls.filter(x=>/\.(ptgz|webp|zip|exe)$/.test(x)).map(x=>x.split('/').pop()),
+     [index.core.name,...(change?[index.plates[0].name]:[])]);
+   const next=await readState(home);
+   const tree=await verified(home,next,adapter);
+   for(const {id,name} of index.plates){
+     const data=await readFile(join(tree,'src',plateFile(id)));
+     assert(readPlateModule(id,data).equals(assets.get(name)));
+   }
+   const fetched=calls.length;
+   await act('install',undefined,target);
+   assert.equal((await selectBoot(home,await readState(home))).active,adapter);
+   await finishBoot(home,adapter);
+   await act('rollback',undefined,PRODUCT_VERSION);
+   const back=await selectBoot(home,await readState(home));
+   assert.equal(back.active,VERSION);
+   assert.equal(back.hashes[VERSION],original.hashes[VERSION]);
+   await verified(home,back,VERSION);
+   assert.equal(calls.length,fetched);
+ });
+
+test('corrupt, missing or duplicate split assets leave the active version untouched',async t=>{
+ const {home,index,act,assets,r}=await splitFixture(t,'portable',true);
+ const before=await readState(home);
+ for(const key of [index.core.name,index.plates[0].name]){
+   const image=assets.get(key),copy=Buffer.from(image);
+   copy[15]^=1;assets.set(key,copy);
+   assert.equal((await act('download',target)).error,'UPDATE_DIGEST');
+   assets.set(key,image);
+   const row=r.assets.find(a=>a.name===key);
+   r.assets.push(row);
+   assert.equal((await act('download',target)).error,'UPDATE_ASSET');
+   r.assets=r.assets.filter(a=>a.name!==key);
+   assert.equal((await act('download',target)).error,'UPDATE_ASSET');
+   r.assets.push(row);
+   assert.deepEqual(await readState(home),before);
+ }
+ const indexError=edit=>{
+   const x=structuredClone(index);edit(x);
+   assert.throws(()=>checkArtIndex(x,target),/UPDATE_MANIFEST/);
+ };
+ indexError(x=>x.plates.pop());
+ indexError(x=>x.plates.push(x.plates[0]));
+ indexError(x=>x.plates[0].id='../settings');
+ indexError(x=>x.plates[0].name='untrusted.webp');
+ indexError(x=>x.plates[0].bytes=2400000);
+ const data=Buffer.from(assets.get(index.plates[0].name));
+ data.writeUInt32LE(0x1fffffff,21);
+ assert.throws(()=>checkPlate('success',data),/UPDATE_LIMIT/);
+ const src=join(home,'versions',VERSION);
+ await assert.rejects(attachArt(src,new Map([['success',assets.get(index.plates[0].name)]])),{code:'EEXIST'});
+ await verified(home,before,VERSION);
+});
 
 test('full download publishes only a complete payload, short lengths and ZIP tails are typed update errors',async t=>{
  const {act,home}=await fixture(t,{full:true});

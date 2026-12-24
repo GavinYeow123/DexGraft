@@ -5,7 +5,7 @@ import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promise
 import {basename,dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {realpath} from 'node:fs/promises';
-import {crc32,gunzipSync,inflateRawSync} from 'node:zlib';
+import {crc32,gunzipSync,gzipSync,inflateRawSync} from 'node:zlib';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
 import {buildRelease} from './sign-release.mjs';
@@ -14,6 +14,7 @@ import {VERSION,PRODUCT_VERSION,NATIVE_BASE,HANDOFF_PROTOCOL} from '../src/setti
 import {RELEASE} from '../src/release-source.mjs';
 import {maxFull,signedProduct} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
+import {coreName,plateName,plateFile,deliveryPlates,originalPlates,readPlateModule,artLimit,checkArtIndex} from '../src/keke-assets.mjs';
 import {compareVersions,digest,installable,manifestName,maxPackage,packageName,parseVersion,
   plainDir,publicKeyOf,signatureName,unpackEntries,verifyManifest} from '../src/update-package.mjs';
 
@@ -26,7 +27,8 @@ const nativeAsset=prefix+'-Native.bin',runtimeAsset=prefix+'-Runtime.bin';
 const increment=packageName(adapter),notice='DexGraft-'+adapter+'-Notices.txt';
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig',checksums='SHA256SUMS.txt';
 const limits=new Map([[nativeAsset,24*1024*1024],[runtimeAsset,maxFull],[setup,maxFull],[portable,maxFull],[source,maxFull],[manifest,4096],[signature,64],
-  [increment,maxPackage],[manifestName,4096],[signatureName,64],[notice,4*1024*1024],[checksums,4096]]);
+  [increment,maxPackage],[manifestName,4096],[signatureName,64],[notice,4*1024*1024],[checksums,4096],
+  [coreName(version),maxPackage],...deliveryPlates.map(id=>[plateName(version,id),artLimit])]);
 const requireBuild=(ok,code)=>{if(!ok)throw Error('PUBLISH_'+code);};
 const row=(name,bytes)=>({name,bytes:bytes.length,sha256:digest(bytes)});
 const sums=assets=>Buffer.from([...assets.keys()].filter(k=>k!==checksums).sort()
@@ -170,10 +172,36 @@ export function splitProgram(zip){
   return {runtime,parts,components:{core:row(nativeAsset,parts),runtime:row(runtimeAsset,runtime),
     offset:start,method,nodeBytes:size,nodeHash:digest(node),imageHash}};
 }
+// The legacy ptgz remains byte-compatible for installed readers. The new
+// code archive is a projection of the same reviewed rows with no art copies.
+export async function splitKeke(incrementBytes){
+  const entries=JSON.parse(gunzipSync(incrementBytes,{maxOutputLength:16*1024*1024}));
+  const files=unpackEntries(entries,adapter),assets=new Map();
+  for(const id of deliveryPlates){
+    const name='src/'+plateFile(id);
+    const data=await sourceFile(name);
+    if(originalPlates.includes(id))requireBuild(files.get(name)?.equals(data),'KEKE_SOURCE');
+    else requireBuild(!files.has(name),'KEKE_SOURCE');
+    assets.set(plateName(version,id),readPlateModule(id,data));
+    files.delete(name);
+  }
+  const code=gzipSync(JSON.stringify(entries.filter(([name])=>files.has(name))),{level:9});
+  requireBuild(code.length<=maxPackage,'KEKE_CORE');
+  assets.set(coreName(version),code);
+  return assets;
+}
+
+export function artDescriptor(assets){
+  const index={schema:1,core:row(coreName(version),assets.get(coreName(version))),
+    plates:deliveryPlates.map(id=>({id,...row(plateName(version,id),assets.get(plateName(version,id)))}))};
+  checkArtIndex(index,version);
+  return index;
+}
+
 function descriptor(assets,hash,components) {
   return {schema:1,product,version,adapter,native,baseHash:hash,handoff:HANDOFF_PROTOCOL,components,
     setup:row(setup,assets.get(setup)),portable:row(portable,assets.get(portable)),
-    incremental:row(increment,assets.get(increment))};
+    incremental:row(increment,assets.get(increment)),keke:artDescriptor(assets)};
 }
 
 export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEASE.publicKey) {
@@ -187,6 +215,7 @@ export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEAS
   const archive=await file(sourceZip,limits.get(source));
   await verifySourceZip(archive);
   const {assets}=await buildRelease({root,version:adapter,privateKey:key,repo});
+  for(const [name,data] of await splitKeke(assets.get(increment)))assets.set(name,data);
   for(const name of [setup,portable])assets.set(name,await file(join(build,name),limits.get(name)));
   assets.set(source,archive);
   const {parts,runtime,components}=splitProgram(assets.get(portable));
@@ -217,6 +246,8 @@ export async function verifyAssets(assets,tag,publicKey=RELEASE.publicKey) {
   requireBuild(offset>0&&exe.subarray(offset,offset+zip.length).equals(zip),'BUNDLE');
   const delta=verifyManifest(assets.get(manifestName),assets.get(signatureName),key,adapter,native);
   requireBuild(delta.sha256===digest(assets.get(increment))&&delta.bytes===assets.get(increment).length,'ADAPTER');
+  for(const [name,data] of await splitKeke(assets.get(increment)))
+    requireBuild(data.equals(assets.get(name)),'KEKE_PARITY');
   requireBuild(assets.get(notice).equals((await releaseDocuments(root)).notice),'NOTICES');
   requireBuild(assets.get(checksums).equals(sums(assets)),'CHECKSUMS');
   await verifySourceZip(assets.get(source));
@@ -241,6 +272,11 @@ export async function verifyDelivery(assets) {
   const notices='src/distribution-notices.mjs';
   requireBuild(files.get(notices)?.equals((await releaseDocuments(root)).comments),'NOTICES');
   files.delete(notices);
+  for(const id of deliveryPlates){
+    const name='src/'+plateFile(id),data=await sourceFile(name);
+    requireBuild(readPlateModule(id,data).equals(assets.get(plateName(version,id))),'KEKE_PARITY');
+    if(!originalPlates.includes(id))files.set(name,data);
+  }
   const stage=await mkdtemp(join(await realpath(tmpdir()),'dg-publish-check-'));
   try {
     await extractProgram(stage,{zip:assets.get(portable),m});

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
+import {deliveryPlates,originalPlates,extraPlate,readPlateModule} from './keke-assets.mjs';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
@@ -313,13 +314,11 @@ export function releaseNotes(raw,language) {
 
 // These assets are separate from the startup widget and share neither its
 // budget nor a global name. Reconstruct the reviewed S05 script only on demand.
-const deferredPlates=new Set(['success','failure','ext']);
+const deferredPlates=new Set(deliveryPlates);
 export async function companionPlate(name) {
   if (!deferredPlates.has(name)) throw Error('KEKE_ASSETS');
   const [raw]=await readGroup(['keke-'+name+'.mjs'],2400000);
-  const data=/^export default "(UklGR[A-Za-z0-9+/=]+)";\s*$/.exec(raw);
-  if (!data) throw Error('KEKE_ASSETS');
-  return data[1];
+  return readPlateModule(name,Buffer.from(raw)).toString('base64');
 }
 export async function companionSource({deferPlates=false}={}) {
   const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],240*1024);
@@ -333,14 +332,16 @@ export async function companionSource({deferPlates=false}={}) {
     code=code.replace(slot,()=>data[1]);
   }
   if (deferPlates) {
-    for (const name of deferredPlates) {
+    for (const name of originalPlates) {
       const slot='__KEKE_'+name+'__';
       if (code.split(slot).length!==2) throw Error('KEKE_ASSETS');
       code=code.replace(slot,'');
     }
   }
   const fn=s=>s.slice(s.indexOf('export default function')+'export default '.length);
-  return '(()=>{const kit=('+fn(code)+')({});const run=env=>('+fn(host)+')(kit,env);run.hydrate=kit.hydrate;return run;})()';
+  const extras=deliveryPlates.filter(extraPlate);
+  return '(()=>{const kit=('+fn(code)+')({extraPlates:'+JSON.stringify(extras)+'});const run=env=>('+fn(host)+
+    ')(kit,env);run.hydrate=kit.hydrate;run.plates=kit.availablePlates;return run;})()';
 }
 
 export class IsolatedWidget {

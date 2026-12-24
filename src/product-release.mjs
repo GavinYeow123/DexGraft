@@ -9,6 +9,7 @@ import {Readable} from 'node:stream';
 import {fileDigest,skipMissing} from './version-store.mjs';
 
 export const componentProtocol=1;
+export const kekeProtocol=1;
 export const maxFull=180*1024*1024;
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig';
 const hash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -54,6 +55,10 @@ export async function describeProduct(release,source){
   const m=signedProduct(raw,sig,source.publicKey,version);
   // The native ABI must change whenever a boot, host, runtime or installer change is required.
   const kind=m.native===NATIVE_BASE&&compareVersions(m.adapter,VERSION)>0?'adapter':'full';
+  // Recovery workers use only the full-image path and keep their existing
+  // embedded module set. Resolve the optional resource reader on adapters only.
+  if(kind==='adapter'&&m.keke!==undefined)
+    (await import('./keke-assets.mjs')).checkArtIndex(m.keke,version);
   return {raw,sig,m,kind,adapterLatest:m.adapter};
 }
 export function declaredProduct(text){
@@ -110,10 +115,20 @@ export async function downloadProduct(home,release,source,desc,onProgress){
   const form=await distribution(home);
   const a=kind==='adapter'?m.incremental:m[form];
   if(kind==='adapter'){
-    const data=await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes);
-    requireUpdate(data.length===a.bytes&&digest(data)===a.sha256,'DIGEST');
-    const stage=await stagePackage(home,{...a,version:m.adapter,product:nativeProduct},data);
+    let art,images,data,code=a;
+    if(m.keke!==undefined){
+      art=await import('./keke-assets.mjs');
+      art.checkArtIndex(m.keke,m.version);
+      code=m.keke.core;
+      const get=(item,progress)=>getAsset(release,source,item.name,item.bytes,progress,item.bytes);
+      ({core:data,images}=await art.collectArt(home,m.keke,get,onProgress));
+    }else{
+      data=await getAsset(release,source,a.name,a.bytes,onProgress,a.bytes);
+    }
+    requireUpdate(data.length===code.bytes&&digest(data)===code.sha256,'DIGEST');
+    const stage=await stagePackage(home,{...code,version:m.adapter,product:nativeProduct},data);
     try{
+      if(art)await art.attachArt(stage,images);
       requireUpdate(declaredProduct(await readFile(join(stage,'src','settings.mjs'),'utf8'))===m.version,'VERSION');
       return {stage,adapter:m.adapter};
     }catch(e){await discardStage(home,stage).catch(()=>{});throw e}

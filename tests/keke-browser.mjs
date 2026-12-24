@@ -121,6 +121,44 @@ export async function checkKeke({widget,page,ok}) {
       assert.equal(narrow.hpe,'none');
       await page(`document.querySelector('[data-codex-composer-root]').style.width=''`);
       await delay(120);
+      // The native request card has a dismiss button and a separate freeform
+      // input. It can animate above a stationary editor without resizing it.
+      await page(`(()=>{
+        const form=document.querySelector('[data-codex-composer-root]');
+        window.__beforeCard=document.querySelector('[data-dg-keke]').getBoundingClientRect().top;
+        form.parentElement.classList.add('composer-question-open');
+        const box=document.createElement('div');
+        box.id='askCard';box.className='@container/request-card';
+        box.style.cssText='position:fixed;top:124px;left:40px;width:360px;height:150px;z-index:50;background:white';
+        box.innerHTML='<div style="height:55px"></div><textarea></textarea><button data-request-input-dismiss>Skip</button>';
+        form.before(box);
+      })()`);
+      await delay(250);
+      const cardAligned=()=>page(`(()=>{
+        const h=document.querySelector('[data-dg-keke]'),b=document.querySelector('#askCard');
+        if(!h||!b)return false;
+        const r=b.getBoundingClientRect(),a=h.getBoundingClientRect(),c=h.shadowRoot.querySelector('canvas').getBoundingClientRect();
+        return Math.abs(a.top-r.top)<1.2&&Math.abs(a.right-r.right)<1.2&&c.top>=-1&&c.top<r.top&&
+          c.bottom-r.top<=c.height*.08+1.1&&getComputedStyle(h).visibility==='visible'&&getComputedStyle(h).pointerEvents==='none';
+      })()`);
+      assert(await cardAligned(),'Keke must move to the request card instead of the dismiss button');
+      assert.equal((await widget.pulse()).id,rp.id);
+      await page(`document.querySelector('#askCard').style.transform='translate(16px,-52px)'`);
+      await delay(180);
+      assert(await cardAligned(),'follow the moving question and fit limited vertical space');
+      await page(`document.querySelector('#askCard').remove();document.querySelector('section').classList.remove('composer-question-open')`);
+      await delay(200);
+      assert(await page(`Math.abs(document.querySelector('[data-dg-keke]').getBoundingClientRect().top-window.__beforeCard)<1.2`));
+      // History and side-chat prompts cannot drag the main companion away.
+      await page(`(()=>{
+        const node=document.createElement('div');
+        node.id='otherCard';node.dataset.workSideChat='';
+        node.innerHTML='<div class="@container/request-card" style="position:fixed;top:100px;width:350px"><button data-request-input-dismiss>Skip</button></div>';
+        document.querySelector('section').prepend(node);
+      })()`);
+      await delay(200);
+      assert(await page(`Math.abs(document.querySelector('[data-dg-keke]').getBoundingClientRect().top-window.__beforeCard)<1.2`));
+      await page('document.querySelector("#otherCard").remove();delete window.__beforeCard');
       // Idle head-pat passive pointermove never intercepts clicks or errors.
       const dailyPulse=await widget.pulse();
       assert(await widget.companion(dailyPulse,{turn:2,mode:'stop'},false));
