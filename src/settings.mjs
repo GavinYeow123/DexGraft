@@ -29,12 +29,14 @@ const quotaDefaults={paceAlert:true,quotaHistory:true};
 const thinkingDefaults={playfulThinking:true,thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
 const thinkingKeys=Object.keys(thinkingDefaults);
 export const hasThinkingOptions=s=>thinkingKeys.some(k=>s[k]!==thinkingDefaults[k]);
+const companionDefaults={keke:true,kekeReduced:false};
+const companionKeys=Object.keys(companionDefaults);
 const uxDefaults={
   accentTheme:'blue',hotkeys:false,budgetEnabled:false,budgetPeriod:'day',budgetAmount:'',subFee:'',
   turnDoneAlert:false,turnDoneMinSec:'60',turnDoneSound:true,sidebarContext:true
 };
 export const uxKeys=Object.freeze(Object.keys(uxDefaults));
-export const hasUxOptions=s=>uxKeys.some(k=>s[k]!==uxDefaults[k]);
+export const hasUxOptions=s=>uxKeys.some(k=>s[k]!==uxDefaults[k]) || companionKeys.some(k=>s[k]!==companionDefaults[k]);
 // Shared with the isolated import preview. Keep currency amounts as decimal text.
 export function validAmount(key,value) {
   return value==='' || typeof value==='string' && /^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/.test(value) &&
@@ -42,7 +44,7 @@ export function validAmount(key,value) {
 }
 const systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
 const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',priceUpdates:true};
-export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults,...uxDefaults});
+export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults,...uxDefaults,...companionDefaults});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
 const previousDefaults={...defaults,quota:false,sidebar:false,
@@ -148,7 +150,7 @@ function parseBase(raw) {
   if (raw===null) return {...defaults};
   const saved=uniqueJSON(raw);
   if (saved?.version!==1 || Object.keys(saved).some(k=>k!=='version' && k!=='settings' && !Object.hasOwn(groups,k)) ||
-      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...uxKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
+      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...uxKeys,...companionKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
         .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
   if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
   let settings=validateSettings(saved.settings,previousDefaults);
@@ -210,7 +212,8 @@ function parseSlot(raw,kind) {
       Object.entries(schema).every(([key,test])=>Object.hasOwn(value,key) && test(value[key])) &&
       (typeof value.baseSha256==='string' && /^[a-f0-9]{64}$/.test(value.baseSha256) ||
         previous && value.baseSha256===null) &&
-      Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) || kind==='agents' && k==='agentLive' ||
+      Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) ||
+        kind==='ux' && companionKeys.includes(k) && boolean(value[k]) || kind==='agents' && k==='agentLive' ||
         !previous && (k==='version' || k==='previous'));
   }
   if (slot?.version!==1 || !valid(slot,false) ||
@@ -257,7 +260,7 @@ async function load(dir) {
   const playful=match(parseSlot(thinking,'thinking'));
   if (playful) for (const key of thinkingKeys) settings[key]=playful[key];
   const custom=match(parseSlot(ux,'ux'));
-  if (custom) for (const key of uxKeys) settings[key]=custom[key];
+  if (custom) for (const key of [...uxKeys,...companionKeys]) settings[key]=custom[key]??defaults[key];
   const primary=settings.modelCache;
   settings.modelCache=pairedModel?.modelCache ?? (primary && (models?.modelCache ?? !own));
   settings.localStats=pairedStats?.localStats ?? ((primary || settings.modelCache) && (stats?.localStats ?? !own));
@@ -278,7 +281,7 @@ export async function saveSettings(dir,values) {
   const settings=checkedSettings(values);
   const old=await load(dir).catch(()=>{throw Error('SETTINGS_BLOCKED');});
   // Older renderers can omit newer options on an unrelated save.
-  for (const key of [...Object.keys(priceDefaults),...thinkingKeys,...uxKeys,'agentLive']) {
+  for (const key of [...Object.keys(priceDefaults),...thinkingKeys,...uxKeys,...companionKeys,'agentLive']) {
     if (!Object.hasOwn(values,key)) settings[key]=old.settings[key];
   }
   const data={};
@@ -294,7 +297,7 @@ export async function saveSettings(dir,values) {
   const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
     retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
     {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents,...(!s.agentLive?{agentLive:false}:{})},
-    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]])),Object.fromEntries(uxKeys.map(k=>[k,s[k]]))];
+    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]])),Object.fromEntries([...uxKeys,...companionKeys.filter(k=>s[k]!==defaults[k])].map(k=>[k,s[k]]))];
   const prior=parts(old.settings), next=parts(settings);
   const slots=next.map((part,i)=>({version:1,baseSha256,...part,
     previous:{baseSha256:old.baseSha256,...prior[i]}}));

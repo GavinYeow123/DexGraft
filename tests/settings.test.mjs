@@ -516,7 +516,7 @@ test('no implicit disk writes, defaults and versioned partial settings',async t=
   const initial=await readSettings(dir);
   assert.deepEqual(initial.settings,defaults);
   for (const [name,value] of Object.entries(defaults)) {
-    if (typeof value==='boolean') assert.equal(value,!['sidebarState','hotkeys','budgetEnabled','turnDoneAlert'].includes(name),name);
+    if (typeof value==='boolean') assert.equal(value,!['sidebarState','hotkeys','budgetEnabled','turnDoneAlert','kekeReduced'].includes(name),name);
   }
   assert.deepEqual(await readdir(dir),[]);
   await writeFile(file,'{"version":1,"settings":{"usage":false,"position":"left"}}');
@@ -578,7 +578,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
 test('old sidebar percentage preference is accepted and dropped, main context stays on',async t=>{
   const {dir,file}=await fixture(t);
   const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,agentLive,...older}=defaults;
-  for(const key of [...Object.keys(thinkingOptions),...uxKeys])delete older[key];
+  for(const key of [...Object.keys(thinkingOptions),...uxKeys,'keke','kekeReduced'])delete older[key];
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);
   assert.deepEqual(result.settings,{...defaults,paceAlert:false,sidebar:true});

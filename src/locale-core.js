@@ -2,6 +2,8 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "会话搭档可可": "Keke companion",
+    "可可减少动画": "Reduce Keke motion",
     "本机": "Device",
     "7 天": "7 days",
     "30 天": "30 days",

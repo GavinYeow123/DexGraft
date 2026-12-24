@@ -11,6 +11,7 @@ const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/
 // Each match contributes unit files, browser groups and/or native checks.
 // UI changes do not need parser tests just because their labels mention a feature.
 const routes=[
+  [/^src\/keke-.*\.mjs$|^tests\/keke-browser\.mjs$/,'keke','binding settings panel'],
   [/^docs\/brand\//,'build-icons'],
   [/^src\/(?:tasks-ui|sessions-ui|agent-overview)\./,'','settings'],
   [/^src\/locale.*\.js$|^tests\/detail-en\.mjs$/,'','english'],

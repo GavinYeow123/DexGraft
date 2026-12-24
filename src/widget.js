@@ -280,7 +280,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
-		[tr('总开关'),['enabled','hotkeys']],
+		[tr('总开关'),['enabled','hotkeys','keke','kekeReduced']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
 		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar','sidebarContext']]
@@ -312,7 +312,7 @@ const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode turnDoneAlert turnDoneMinSec turnDoneSound',
 	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents budgetEnabled budgetPeriod budgetAmount subFee',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',
+	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',keke:'keke kekeReduced',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
@@ -780,6 +780,10 @@ if ('budgetEnabled' in options.defaults) {
 }
 option('enabled',tr('启用统计'));
 if ('hotkeys' in options.defaults) option('hotkeys',tr('页面内快捷键'));
+if ('keke' in options.defaults) {
+	option('keke',tr('会话搭档可可'));
+	option('kekeReduced',tr('可可减少动画'));
+}
 const syncWords=canThink?thinkingOptions():null;
 if (options.choices.accentTheme)
 	option('accentTheme',tr('强调色'),{blue:tr('经典蓝'),violet:tr('DexGraft 靛紫')});
@@ -857,6 +861,7 @@ function syncControls() {
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
+			(name==='kekeReduced' && !prefs.keke) ||
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
 			(name==='speedMode' && !prefs.speed) ||
@@ -870,7 +875,7 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys');
+const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys' && k!=='kekeReduced');
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
@@ -1207,6 +1212,7 @@ function requestRemoval(action) {
 function dispose() {
 	if (!alive) return;
 	alive=false;
+	clearCompanion();
 	forgetShortcut();
 	clearAgentStatus();
 	thinking?.dispose();
@@ -1812,6 +1818,45 @@ function scheduleLayout(e) {
 		reconcile();
 	});
 }
+// Match every asynchronous delivery to the still-active editor, content
+// and activation. A -> B -> A invalidates the original ticket too.
+let companion=null,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
+function clearCompanion() {
+	const old=companion;
+	document.removeEventListener('visibilitychange',companionVisibility);
+	companion=null;
+	partnerSurface=null;
+	partnerFailure=false;
+	partnerTicket++;
+	try { old?.destroy(); } catch {}
+}
+function companionVisibility() {
+	if (!partnerSurface) return;
+	partnerTicket++;
+	companion?.freeze();
+	if (!document.hidden) { reconcile(); notifyRunner(); }
+}
+function partnerUnavailable(ticket) {
+	if (ticket!==partnerTicket) return;
+	const failed=partnerSurface;
+	clearCompanion();
+	partnerSurface=failed;
+	partnerFailure=true;
+}
+function bindCompanion(next) {
+	const supported=active() && prefs.keke && !options.blocked && id && composerHasContent &&
+		kind==='composer' && !next.editor.closest('[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]');
+	const surface=supported?observedSurface:null;
+	if (partnerEpoch!==epoch || partnerSurface!==surface) {
+		clearCompanion();
+		partnerEpoch=epoch;
+		partnerSurface=surface;
+	}
+	if (companion) {
+		try { companion.sync(prefs.kekeReduced?true:null); }
+		catch { partnerUnavailable(partnerTicket); }
+	}
+}
 function reconcile() {
 	if (!alive || command==='remove' || command==='safe') return;
 	try {
@@ -1845,6 +1890,7 @@ function reconcile() {
 			draw();
 		} else if (contentChanged) draw();
 		syncThinking();
+		if (!composerHasContent) bindCompanion(next);
 		if (!next.anchor) {
 			resetDock(); clearSide();
 			if (center?.opened()) { design?.theme(); center.place(); }
@@ -1866,6 +1912,7 @@ function reconcile() {
 			if (center?.opened()) center.place();
 		} else {
 			placeComposer(next);
+			bindCompanion(next);
 		}
 		if (host.isConnected && visible(host)) seen[kind]=true;
 		design?.requests?.bind();
@@ -1917,6 +1964,8 @@ const api={
 			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
+			keke:partnerSurface && !partnerFailure && !document.hidden?
+				{ticket:partnerTicket,seq:++partnerSeq,load:!companion}:null,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
@@ -1927,6 +1976,28 @@ const api={
 			mounted,standby,panelOpen:!panel.hidden || !!center?.opened() || !!center?.menuOpen?.(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};
+	},
+	companion(g,e,t,n,reset,expected,data,factory) {
+		reconcile();
+		if (!alive || api.closing() || !partnerSurface || partnerFailure || document.hidden ||
+			expected!==id || g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
+		partnerSeq++;
+		if (!data) {
+			if (companion) { clearCompanion(); reconcile(); }
+			return false;
+		}
+		try {
+			if (!companion) {
+				if (!factory) return false;
+				const surface=partnerSurface;
+				document.addEventListener('visibilitychange',companionVisibility);
+				companion=factory({surface,editor:editorNode,scope:conversationScope(editorNode),
+					excluded:excludedConversation,visible,reduced:prefs.kekeReduced?true:null,
+					unavailable:()=>{if (companion && partnerSurface===surface) partnerUnavailable(partnerTicket);}});
+			}
+			companion.report(data,reset);
+			return true;
+		} catch { partnerUnavailable(t); return false; }
 	},
 	privacyReport:(...args)=>design?.privacy?.deliver(...args),
 	chatLimitsActive:(g,t)=>g===generation && design?.limits?.active(t),
@@ -1996,6 +2067,11 @@ try {
 			if (attr===pinKey || attr===sideKey || editorNode && !editorNode.isConnected) return reconcile();
 			if (turnMarkers.includes(attr) || node.matches(turnSelector) &&
 				(!composerHasContent || !node.hasChildNodes() || ['hidden','style','class','inert','aria-hidden'].includes(attr))) later=true;
+			if (companion && (attr==='data-codex-approval-surface' || attr==='data-request-input-dismiss' ||
+				node.matches('[data-codex-approval-surface],[data-request-input-dismiss]') ||
+				!attr && [...e.addedNodes,...e.removedNodes].some(n=>n.nodeType===1 &&
+					(n.matches('[data-codex-approval-surface],[data-request-input-dismiss]') ||
+					 n.querySelector('[data-codex-approval-surface],[data-request-input-dismiss]'))))) later=true;
 			if (node===host || node.closest('[data-message-id],[data-turn-key]') && !node.contains(editorNode)) continue;
 			// A picker can move without changing dimensions. Re-measure the new
 			// toolbar before paint instead of waiting for the next data pulse.
@@ -2013,7 +2089,7 @@ try {
 		if (later) schedule();
 	});
 	observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,
-		attributeFilter:[pinKey,sideKey,...pickerAttrs,...turnMarkers,'data-app-shell-active-page','data-tab-id','data-app-shell-tab-panel-controller',
+		attributeFilter:[pinKey,sideKey,...pickerAttrs,...turnMarkers,'data-codex-approval-surface','data-request-input-dismiss','data-subagent','data-agent-thread-id','data-subagent-thread-id','data-app-shell-active-page','data-tab-id','data-app-shell-tab-panel-controller',
 			'data-work-side-chat','data-floating-chat-surface','data-chatgpt-composer','data-chatgpt-conversation-turn','data-dot-composer',
 			'data-composer-placement','data-codex-composer','data-request-input-activity-root',
 			'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',

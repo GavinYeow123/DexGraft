@@ -16,6 +16,8 @@
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
+会话搭档可可默认开启，可在「设置 → 功能」关闭或减少动画。它复用已获准读取的当前主会话状态，检查输入框和等待控件的位置与可见性。动画只接收临时编号和动作状态，不保存正文、不联网、不发声，不批准或回复。没有可核实的主会话时隐藏。
+
 页面内快捷键默认关闭。启用后，从已识别的 Codex 主对话输入框打开面板时，组件会在当前页面临时记录焦点和选区，并检查草稿是否变化。普通文本框仅在面板打开期间暂存原值以便比对，富文本输入框则监听编辑变动。恢复选区不会重写或发送草稿，这些信息不写入偏好、缓存或导出文件。
 
 ## 首次使用和权限
@@ -83,7 +85,7 @@
 | `.runtime/privacy.json` | 本副本的隐私设置、概览缓存期限和界面语言。普通偏好的导入、导出与卸载保留均不包含此文件。 |
 | `.runtime/privacy.initialized` | 空文件，标记本副本已初始化。若它与隐私设置文件同时被删除，下次增强启动会应用新安装的默认隐私设置。 |
 | `.runtime` 内的偏好 JSON | 统计开关、显示和提醒选项、价格与额度选项、概览时段及子智能体选择等。部分文件包含上一版偏好和校验摘要。 |
-| `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。回到 v1.6.1、v1.6.0、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1 或 v1.5.0 可保留该文件。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。这些旧版维护工具不识别该文件，文件仍在时 v1.6.2 安装器会阻止降级到这些版本。 |
+| `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。可可的开关和减少动画偏好也使用此文件。回退到不含可可的版本前，请先恢复可可默认设置并等待保存，否则旧版可能暂停统计。恢复后回到 v1.6.1、v1.6.0、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1 或 v1.5.0 可保留该文件。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。这些旧版维护工具不识别该文件，文件仍在时 v1.6.2 安装器会阻止降级到这些版本。 |
 | `.runtime/overview-cache.json` | 默认按需写入，保留 7 天。包含每次响应的时间、模型、推理档位、各类 Token 计数和完整性标记，及以 SHA-256 摘要表示的会话关联、父子关系和文件状态。掌握原会话标识的人可能重新关联这些数据，时间和用量也能反映工作规律。 |
 | `.runtime/price-book.json`、`.runtime/price-fx.json` | 价格、汇率和获取时间等。 |
 | `.runtime/status.json`、运行锁及模式标记 | 最近运行状态、时间、版本、进程号、连接及挂载情况、统计功能使用标记、切换次数、价格来源或错误代码等。 |
@@ -140,6 +142,8 @@ DexGraft checks the local app package, processes, port and page identity. Its is
 
 Both editions check locally for an update restart for up to 30 seconds after a connected desktop exits. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
 
+Keke is on by default. Turn it off or reduce motion under Settings → Features. It reuses the authorized main conversation state and checks composer and prompt visibility. The animation receives temporary numbers and activity states only. It stores no message text, makes no network requests, plays no sound and cannot approve or answer. It stays hidden without a verified main conversation.
+
 In-page shortcuts are off by default. When you use one in a verified main Codex composer, DexGraft temporarily tracks focus and selection on the page and checks whether the draft changed. For a plain text area, it keeps the original value in memory while the panel is open. For rich text, it watches for edits. Restoring the selection never rewrites or sends the draft. This information stays out of preferences, caches and exports.
 
 ### Control access
@@ -190,7 +194,7 @@ Automatic updates have been available since v1.2.0 and are off by default. Enabl
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 
-The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget, monthly fee reference, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. A rollback to v1.5.0 can retain this file. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Maintenance tools in those versions cannot handle the file. Setup v1.6.2 blocks downgrades to them while the file remains.
+The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget, monthly fee reference, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. Keke preferences also use this file. Reset Keke to its defaults and wait for the save before rolling back to a version without Keke, or the older version may pause statistics. After this reset, a rollback to v1.5.0 can retain this file. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Maintenance tools in those versions cannot handle the file. Setup v1.6.2 blocks downgrades to them while the file remains.
 
 The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
 

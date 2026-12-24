@@ -721,6 +721,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const pendingPrice=feed.pending,priceRetry=feed.retryAt(settings.currency);
     const valuation=priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
     const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
+    const partner=active && settings.keke && p.keke && p.composerMounted && p.kind==='composer' &&
+      !widget.config?.blocked && !p.overviewHidden && !p.action && !p.privacy && typeof widget.companion==='function';
     const id=active && showPrimary && uuid.test(p.id)?p.id:null;
     const requestDetails=settings.localStats && settings.usage;
     const requests=active && requestDetails && !p.overview && !p.statsQuery && p.mounted && p.panelOpen &&
@@ -759,7 +761,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
-    if (id!==selected || binding!==current || tail && (tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
+    if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
       tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current;
       sidebar.clear();
@@ -796,7 +798,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
           // Walking a large session tree can outlive a grant. Recheck before
           // opening the selected file, including after a composer rebind.
           if (!await validateGrants()) continue;
-          tail=new Tail(path,id,{details,childRefs,requests:requestDetails,compaction:settings.compaction,
+          tail=new Tail(path,id,{companion:settings.keke,details,childRefs,requests:requestDetails,compaction:settings.compaction,
             modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed});
         }
         if (tail) {
@@ -888,7 +890,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
-        snapshot.speedChildren,snapshot.children]):'empty';
+        snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData)) {
         let detailAnalysis;
@@ -901,6 +903,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
           binding=null;
           await delay(100);
           continue;
+        }
+        if (partner) {
+          // A lost log, child header or incomplete tail revokes the mount.
+          // Optional art failures must not break the primary statistics loop.
+          const state=snapshot?tail.ledger.companionView():null;
+          await widget.companion(p,state,lastLedger!==tail?.ledger).catch(()=>{});
         }
         sentPrimary=true;
         lastDTO=key;

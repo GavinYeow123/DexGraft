@@ -98,6 +98,12 @@ src/export-ui.js
 src/full-update.mjs
 src/insights-ui.js
 src/insights.mjs
+src/keke-art.mjs
+src/keke-failure.mjs
+src/keke-host.mjs
+src/keke-player.mjs
+src/keke-skin.mjs
+src/keke-success.mjs
 src/lifecycle.mjs
 src/live-update.mjs
 src/local-stats.mjs
@@ -171,6 +177,8 @@ tests/fixture.html
 tests/impact.test.mjs
 tests/insights-layout.mjs
 tests/insights.cases.mjs
+tests/keke-browser.mjs
+tests/keke.test.mjs
 tests/launcher-survival.test.mjs
 tests/layout-fixture.html
 tests/layout.mjs

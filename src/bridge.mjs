@@ -311,6 +311,23 @@ export function releaseNotes(raw,language) {
     .replace(/https?:\/\/[^\s<>"']+/gi,'').trim();
 }
 
+// These assets are separate from the startup widget and share neither its
+// budget nor a global name. Reconstruct the reviewed S05 script only on demand.
+export async function companionSource() {
+  const [player,host]=await readGroup(['keke-player.mjs','keke-host.mjs'],180*1024);
+  const names=['art','skin','success','failure'];
+  const plates=await readGroup(names.map(n=>'keke-'+n+'.mjs'),5200000);
+  let code=player;
+  for (const [i,name] of names.entries()) {
+    const data=/^export default "(UklGR[A-Za-z0-9+/=]+)";\s*$/.exec(plates[i]);
+    const slot='__KEKE_'+name+'__';
+    if (!data || code.split(slot).length!==2) throw Error('KEKE_ASSETS');
+    code=code.replace(slot,()=>data[1]);
+  }
+  const fn=s=>s.slice(s.indexOf('export default function')+'export default '.length);
+  return 'env=>('+fn(host)+')(('+fn(code)+')({}),env)';
+}
+
 export class IsolatedWidget {
   constructor(connection,config={settings:defaults}) {
     this.cdp=connection;
@@ -409,6 +426,19 @@ export class IsolatedWidget {
       contextId:this.context,awaitPromise:true,returnByValue:true,silent:true,allowUnsafeEvalBlockedByCSP:false
     }).then(reply=>reply?.result?.value===true?true:idle,()=>idle);
     return Promise.race([idle,wake]);
+  }
+  async companion(p,state,reset) {
+    const {ticket,seq,load}=p.keke??{};
+    if (this.config.blocked || !this.mountedPrivacy?.reviewed || p.generation!==this.generation ||
+        !p.settings?.enabled || !p.settings.keke || !p.composerMounted ||
+        typeof p.id!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.id) || p.kind!=='composer' ||
+        ![p.epoch,ticket,seq].every(n=>Number.isSafeInteger(n) && n>0)) return false;
+    const args=[p.generation,p.epoch,ticket,seq,reset===true,JSON.stringify(p.id)];
+    const data=state && counter(state.turn)!=null &&
+      ['daily','think','type','read','wait','success','failure','stop'].includes(state.mode)
+      ?{turn:state.turn,mode:state.mode}:null;
+    const factory=data && load===true?await companionSource():'null';
+    return await this.evaluate(api+'?.companion?.('+args.join(',')+','+JSON.stringify(data)+','+factory+')');
   }
   async update(id,snapshot,settings=defaults,epoch=null) {
     // Only data for enabled modules crosses into the isolated renderer.

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {delay} from '../src/bridge.mjs';
+import {optedIn} from './privacy-fixture.mjs';
+
+// Real isolated world, synthetic main editor. Never access a desktop target.
+export async function checkKeke({widget,page,ok}) {
+  const count=()=>page('document.querySelectorAll("[data-dg-keke]").length');
+  const original=widget.config;
+  await widget.remove();
+  const originalMarkup=await page('document.body.innerHTML');
+  widget.config={...original,privacy:optedIn};
+  try {
+    await page(`document.body.innerHTML='<main data-request-input-activity-root><article data-turn-key="live" style="height:190px">Fixture</article><section data-thread-scroll-footer data-above-composer-conversation-id="local:11111111-1111-4111-8111-111111111111"><form data-codex-composer-root><div contenteditable="true" role="textbox"></div><button type="button" data-approval-mode>Mode</button></form></section></main>'`);
+    await widget.mount();
+    const p=await widget.pulse();
+    assert(p.keke?.load && p.settings.keke);
+    assert.equal(await count(),0);
+    assert(!await widget.companion(p,null,true));
+    assert.equal(await count(),0);
+    const history={turn:1,mode:'success'};
+    const before=await widget.pulse();
+    const next=await widget.pulse();
+    assert(!await widget.companion(before,history,true));
+    assert(!await widget.companion({...next,id:next.id.replaceAll('1','2')},history,true));
+    assert(await widget.companion(next,history,true));
+    assert(!await widget.companion(next,history,false));
+    const gl=await page('!!document.createElement("canvas").getContext("webgl2")');
+    await delay(900);
+    if (gl) {
+      assert.equal(await count(),1);
+      assert(await page('!window.Keke5 && getComputedStyle(document.querySelector("[data-dg-keke]")).pointerEvents==="none"'));
+      const current=await widget.pulse();
+      assert(!current.keke.load);
+      assert(await widget.companion(current,{turn:2,mode:'type'},false));
+      assert.equal(await count(),1);
+    } else assert.equal(await count(),0);
+    const old=await widget.pulse();
+    await page(`{const n=document.querySelector("section"),a=n.dataset.aboveComposerConversationId;
+      n.dataset.aboveComposerConversationId=a.replaceAll('1','2'); n.dataset.aboveComposerConversationId=a;}`);
+    assert(!await widget.companion(old,history,false));
+    assert.equal(await count(),0);
+    for (const key of ['data-subagent','data-agent-thread-id','data-work-side-chat','data-chatgpt-composer']) {
+      await page('document.querySelector("main").setAttribute("'+key+'","")');
+      assert(!(await widget.pulse()).keke);
+      await page('document.querySelector("main").removeAttribute("'+key+'")');
+    }
+    await page('document.querySelector("article").remove()');
+    assert(!(await widget.pulse()).keke);
+    assert.equal(await count(),0);
+    ok('Keke identity, empty/child/side/ChatGPT exclusion, replay, lazy mount and cleanup, WebGL2='+gl);
+  } finally {
+    await widget.remove();
+    widget.config=original;
+    await page('document.body.innerHTML='+JSON.stringify(originalMarkup));
+  }
+}

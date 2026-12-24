@@ -294,13 +294,23 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');
   }
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),36);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),38);
   assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
   assert(await visible('[name=quotaHistory]'));
   assert(await visible('[name=includeAgents]'));
   assert.equal((await status()).settings.includeAgents,true);
   assert(await visible('[name=agentLive]'));
   assert.equal((await status()).settings.agentLive,true);
+  assert(await visible('[name=keke]') && await visible('[name=kekeReduced]'));
+  assert.equal((await status()).settings.keke,true);
+  await toggle('kekeReduced');
+  assert.equal((await status()).settings.kekeReduced,true);
+  await toggle('keke');
+  assert.equal((await status()).settings.keke,false);
+  assert(await page(q('[name=kekeReduced]')+'.disabled'));
+  await toggle('keke');
+  await toggle('kekeReduced');
+  assert.equal((await status()).settings.kekeReduced,false);
   const initialEpoch=(await status()).epoch;
   assert.equal((await status()).settings.hotkeys,false);
   assert(await visible('[name=hotkeys]'));

@@ -493,11 +493,70 @@ class TurnSpeeds {
 
 // Totals are replacements. Never add a token_count to a token_usage_record.
 // No conversation text, request arguments, account IDs or per-user paths in the UI DTO.
+// A projection for the primary tail only. Child tracking, cumulative counts
+// and speed/error summaries cannot establish current activity or an outcome.
+const workItems=new Map([['CommandExecution','type'],['FileChange','type'],['AgentMessage','type'],
+  ['McpToolCall','wait'],['DynamicToolCall','wait'],['WebSearch','read'],['Reasoning','think']]);
+class CompanionTurn {
+  serial=0;
+  start(p,ms) {
+    if (!ms || !safeKey(p.turn_id) || p.turn_id===this.id || ms<this.at) return;
+    this.id=p.turn_id;
+    this.serial++;
+    this.at=ms;
+    this.mode='think';
+    this.item=null;
+    this.closed=false;
+  }
+  observe(p,ms,thread) {
+    if (!this.id || this.closed || !ms || ms<this.at) return;
+    if (p.type==='turn_aborted' && p.turn_id==null) return this.finish('stop',ms);
+    if (p.turn_id!==this.id) return;
+    if (p.type==='turn_aborted') return this.finish('stop',ms);
+    if (p.type==='task_complete' || p.type==='turn_complete') {
+      const yes=['completed','succeeded','success'].includes(p.status);
+      const no=p.status==='failed' || p.status==='failure';
+      // A canonical completion is explicit. Reject contradictory metadata,
+      // cancellation, unknown statuses and bare errors.
+      if (p.success!=null && typeof p.success!=='boolean' || p.status!=null && !yes && !no)
+        return this.finish('stop',ms);
+      if (no || p.success===false) return this.finish(yes || p.success===true?'stop':'failure',ms);
+      return this.finish(p.error!=null?'stop':'success',ms);
+    }
+    if (p.type==='error') {
+      this.item=null;
+      this.mode='think';
+      this.at=ms;
+      return;
+    }
+    if (p.thread_id!==thread || !safeKey(p.item?.id)) return;
+    const name=p.item.type;
+    if (typeof name!=='string') return;
+    const mode=workItems.get(name.charAt(0).toUpperCase()+name.slice(1));
+    if (!mode) return;
+    if (p.type==='item_started') {
+      this.item=p.item.id;
+      this.mode=mode;
+    } else if (p.type==='item_completed' && this.item===p.item.id) {
+      this.item=null;
+      this.mode='read';
+    } else return;
+    this.at=ms;
+  }
+  finish(mode,ms) {
+    this.closed=true;
+    this.mode=mode;
+    this.item=null;
+    this.at=ms;
+  }
+}
+
 export class Ledger {
-  constructor(id,{metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.observeLegacy=observeLegacy;
+    this.companion=companion && !metadataOnly && !live;
     this.liveOnly=liveOnly;
     if (live || liveOnly) this.live=new ChildRun();
     if (liveOnly) metadataOnly=true;
@@ -556,12 +615,17 @@ export class Ledger {
         return;
       }
       if (typeof p.id!=='string' || p.id.toLowerCase()!==this.id) throw Error('THREAD_MISMATCH');
-      if (this.bound) return;
+      if (this.bound) {
+        if (p.source?.subagent || p.parent_thread_id!=null) this.partner=null;
+        return;
+      }
       this.bound=true;
       this.parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
       this.inherited=!!this.parent;
       this.project=!this.metadataOnly && typeof p.cwd==='string'?p.cwd:null;
       this.child=!!p.source?.subagent;
+      if (this.companion && !this.child && p.parent_thread_id==null)
+        this.partner=new CompanionTurn();
       if (!this.child) this.captureProject?.(this.project);
       const spawn=p.source?.subagent?.thread_spawn?.parent_thread_id;
       this.spawnDeclared=spawn!=null;
@@ -595,6 +659,8 @@ export class Ledger {
       if (this.liveOnly) return;
     }
     if (this.inherited && row.type!=='token_usage_record') return;
+    if (this.partner && row.type==='event_msg' && p.type!=='token_count')
+      this.partner.observe(p,precise(row.timestamp,at),this.id);
     if (this.timing && row.type==='event_msg' && p.thread_id===this.id &&
         (p.type==='item_started' || p.type==='item_completed')) this.timing.tool(p);
     if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
@@ -738,6 +804,7 @@ export class Ledger {
     if (p.type==='task_started' || p.type==='turn_started') {
       this.timing?.start(p.turn_id,startMs(p,row.timestamp,at));
       if (this.speeds?.closed(p.turn_id) || !this.setTurn(p.turn_id,at) || older(at,this.stateAt)) return;
+      this.partner?.start(p,startMs(p,row.timestamp,at));
       this.speeds?.start(p,row.timestamp,at);
       this.state='started';
       this.stateAt=at;
@@ -842,6 +909,8 @@ export class Ledger {
           /"item"\s*:\s*\{\s*"type"\s*:\s*"Extension"/.test(prefix))) this.observeLegacy(null);
     }
     this.audit.ignoredLines++;
+    if (this.partner?.id && !this.partner.closed && (!type || type==='event_msg' || type==='turn_context'))
+      this.partner.finish('stop',this.partner.at);
     if (!this.bound || this.inherited || this.metadataOnly) return;
     if (type==='token_usage_record') this.usageGap();
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
@@ -888,6 +957,12 @@ export class Ledger {
     this.state=null;
     this.stateAt=null;
     return true;
+  }
+  companionView() {
+    const run=this.partner;
+    if (!run || this.inherited || this.child) return null;
+    if (!run.id || this.turnId!==run.id) return {turn:0,mode:'daily'};
+    return {turn:run.serial,mode:run.mode};
   }
   mergeTimingHistory(threadId,rows) {
     if (!this.timing || this.parent || this.child || threadId!==this.id) return false;
@@ -952,7 +1027,7 @@ export class Ledger {
       if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
           !this.live && event==='item_completed' || this.liveOnly && event==='thread_settings_applied')) return;
       const timedItem=(event==='item_started' || event==='item_completed') &&
-        (this.live || this.timing && /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line));
+        (this.live || this.partner || this.timing && /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line));
       if (event==='item_started' && !timedItem) return;
       if (event==='item_completed' && !timedItem && !line.includes('"ContextCompaction"') &&
           !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
