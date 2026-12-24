@@ -111,6 +111,13 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(expression.includes('{"turn":2,"mode":"read"}'));
   assert(await w.companion(p,{turn:'PRIVATE',mode:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
+  // Blank/new Codex main composer (id: null) admits idle daily only, rejecting active/burst states.
+  const blank={...p,id:null};
+  assert(await w.companion(blank,{turn:0,mode:'daily'}));
+  assert(expression.includes(',null,{"turn":0,"mode":"daily"},'));
+  assert(!await w.companion(blank,{turn:1,mode:'think'}));
+  assert(!await w.companion(blank,{turn:0,mode:'daily',burst:true}));
+  assert(!await w.companion({...p,id:'bad-id'},{turn:0,mode:'daily'}));
 });
 
 test('response_item tool pairs, event_msg tool lifecycles, concurrency and reasoning priority',()=>{

@@ -455,6 +455,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     lastRows=lastDTO=lastOverview='';
     lastAnalysis=lastLedger=undefined;
     partnerRetry=false;
+    lastIdlePartner='';
     loaded=undefined;
     await Promise.all([old?.pending,closeGrant && grants.close()]);
   };
@@ -569,7 +570,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   let book=feed.current, priceRevision=0, refreshKey='', network;
   signal.addEventListener('abort',()=>job?.stop.abort(),{once:true});
   let tail=null, selected=null, lastDTO='', retryAt=0, lastReport='', lastPaired=null;
-  let lastRows='', binding, lastError, misses=0, lastLedger, partnerRetry=false;
+  let lastRows='', binding, lastError, misses=0, lastLedger, partnerRetry=false, lastIdlePartner='';
   report.pairedSwitches=0;
   // A verified same-frame document reload reuses this session report.
   let noAnchorAt=Date.now(),hadAnchor=report.composerSeen===true || report.sidebarMounted===true || report.settingsSeen===true;
@@ -764,7 +765,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
-      tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false;
+      tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false; lastIdlePartner='';
       sidebar.clear();
     }
     Object.assign(report,sessionStatus(p));
@@ -888,7 +889,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
-      const partnerPending=partner && snapshot && (p.keke.load && !!tail.ledger.companionView() || partnerRetry);
+      const partnerPending=partner && ((snapshot && p.keke.load && !!tail.ledger.companionView()) ||
+        (!snapshot && !tail && lastError==='NO_LOG' && p.keke.load) || partnerRetry);
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
@@ -908,12 +910,13 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         }
         if (partner) {
           // A lost log, child header or incomplete tail revokes the mount.
-          // Optional art failures must not break the primary statistics loop.
+          // Before a new conversation writes its first rollout file (NO_LOG),
+          // keep idle Keke on the composer instead of hiding her.
           const reset=lastLedger!==tail?.ledger;
-          const state=snapshot?tail.ledger.companionDelivery(reset):null;
+          const state=snapshot?tail.ledger.companionDelivery(reset):(!tail && lastError==='NO_LOG'?{turn:0,mode:'daily'}:null);
           const ok=await widget.companion(p,state,reset).catch(()=>false);
           if (ok) {
-            tail?.ledger.ackCompanion();
+            if (snapshot) tail?.ledger.ackCompanion();
             partnerRetry=false;
           } else partnerRetry=!!state;
         } else partnerRetry=false;
@@ -943,6 +946,17 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       report.statsLoaded=!!(snapshot && (snapshot.context || snapshot.last || snapshot.thread || snapshot.speed?.latest ||
         snapshot.speed?.current || snapshot.localStats?.total.count || snapshot.compaction?.markers || snapshot.modelCache?.responses ||
         snapshot.modelCache?.settings.length || snapshot.windows?.length));
+    } else if (partner) {
+      // Show idle Keke on a blank/new Codex main composer without reading any log.
+      const idleKey=current+'/'+p.keke.ticket;
+      if (p.keke.load || partnerRetry || lastIdlePartner!==idleKey) {
+        const ok=await widget.companion(p,{turn:0,mode:'daily'},true).catch(()=>false);
+        if (ok) { lastIdlePartner=idleKey; partnerRetry=false; }
+        else partnerRetry=true;
+      }
+    } else {
+      lastIdlePartner='';
+      partnerRetry=false;
     }
     if (stopRequested()) return;
     // A renderer round trip can outlive the primary read's grant.

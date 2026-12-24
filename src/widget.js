@@ -1844,9 +1844,12 @@ function partnerUnavailable(ticket) {
 	partnerFailure=true;
 }
 function bindCompanion(next) {
-	const supported=active() && prefs.keke && !options.blocked && id && composerHasContent &&
-		kind==='composer' && !next.editor.closest('[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]');
-	const surface=supported?observedSurface:null;
+	const validSession=session.sessionState==='identified' || session.sessionState==='waiting';
+	const supported=active() && prefs.keke && !options.blocked && !chatGPT &&
+		kind==='composer' && validSession && !!next.editor && !!next.anchor &&
+		markedComposer(next.editor) &&
+		!next.editor.closest('[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]');
+	const surface=supported?(observedSurface || composerSurface(next.editor,next.anchor)):null;
 	if (partnerEpoch!==epoch || partnerSurface!==surface) {
 		clearCompanion();
 		partnerEpoch=epoch;
@@ -1890,9 +1893,8 @@ function reconcile() {
 			draw();
 		} else if (contentChanged) draw();
 		syncThinking();
-		if (!composerHasContent) bindCompanion(next);
 		if (!next.anchor) {
-			resetDock(); clearSide();
+			resetDock(); clearSide(); bindCompanion(next);
 			if (center?.opened()) { design?.theme(); center.place(); }
 			else host.remove();
 			return;
@@ -1903,6 +1905,7 @@ function reconcile() {
 			if (panel.matches(':popover-open')) placeNative(nativePane(next.anchor));
 			if (host.parentNode!==next.anchor) { next.anchor.append(host); mounts++; }
 			clearSide();
+			bindCompanion(next);
 		} else if (!composerHasContent) {
 			// Keep the sidebar panel and session binding alive with zero layout footprint.
 			resetDock();
@@ -1910,6 +1913,8 @@ function reconcile() {
 			if (!panel.hidden && !center?.opened()) showPanel(false);
 			if (host.parentNode!==next.anchor) { next.anchor.append(host); mounts++; }
 			if (center?.opened()) center.place();
+			bindCompanion(next);
+			if (partnerSurface) resize.observe(partnerSurface);
 		} else {
 			placeComposer(next);
 			bindCompanion(next);
@@ -1980,7 +1985,7 @@ const api={
 	companion(g,e,t,n,reset,expected,data,factory) {
 		reconcile();
 		if (!alive || api.closing() || !partnerSurface || partnerFailure || document.hidden ||
-			expected!==id || g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
+			expected!==(id || null) || g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
 		partnerSeq++;
 		if (!data) {
 			if (companion) { clearCompanion(); reconcile(); }

@@ -64,9 +64,25 @@ export async function checkKeke({widget,page,ok}) {
       await page('document.querySelector("main").removeAttribute("'+key+'")');
     }
     await page('document.querySelector("article").remove()');
+    const empty=await widget.pulse();
+    assert(empty.keke && !empty.hasData);
+    // Blank new conversation (Home / no UUID yet) keeps idle Keke available, admitting daily only.
+    await page('document.querySelector("section").removeAttribute("data-above-composer-conversation-id");document.querySelector("form").setAttribute("data-composer-placement","home")');
+    const blank=await widget.pulse();
+    assert(blank.keke && blank.id===null);
+    assert(!await widget.companion(blank,{turn:1,mode:'think'},true));
+    assert(await widget.companion(blank,{turn:0,mode:'daily'},true));
+    await delay(300);
+    if (gl) assert.equal(await count(),1);
+    else assert.equal(await count(),0);
+    // Unmarked plain composer and unsupported remote session still exclude Keke.
+    await page('document.querySelector("section").setAttribute("data-above-composer-conversation-id","remote:bad")');
     assert(!(await widget.pulse()).keke);
     assert.equal(await count(),0);
-    ok('Keke identity, empty/child/side/ChatGPT exclusion, replay, lazy mount and cleanup, WebGL2='+gl);
+    await page('document.querySelector("section").removeAttribute("data-above-composer-conversation-id");document.querySelector("form").removeAttribute("data-codex-composer-root")');
+    assert(!(await widget.pulse()).keke);
+    assert.equal(await count(),0);
+    ok('Keke identity, blank-composer idle, child/side/ChatGPT/unmarked exclusion, replay, lazy mount and cleanup, WebGL2='+gl);
   } finally {
     await widget.remove();
     widget.config=original;

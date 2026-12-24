@@ -16,7 +16,7 @@
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
-会话搭档可可默认开启，可在「设置 → 功能」关闭或减少动画。它复用已获准读取的当前主会话状态，检查输入框和等待控件的位置与可见性。动画只接收临时编号和动作状态，不保存正文、不联网、不发声，不批准或回复。没有可核实的主会话时隐藏。
+会话搭档可可默认开启，可在「设置 → 功能」关闭或减少动画。她在空白新建及进行中的 Codex 主对话输入框右上沿显示，空白阶段仅展示本地待机动作且不读取日志；有消息后复用已获准读取的当前主会话状态，检查输入框和等待控件的位置与可见性。动画只接收临时编号和动作状态，不保存正文、不联网、不发声，不批准或回复。ChatGPT、侧聊、子智能体及未核实页面中隐藏。
 
 页面内快捷键默认关闭。启用后，从已识别的 Codex 主对话输入框打开面板时，组件会在当前页面临时记录焦点和选区，并检查草稿是否变化。普通文本框仅在面板打开期间暂存原值以便比对，富文本输入框则监听编辑变动。恢复选区不会重写或发送草稿，这些信息不写入偏好、缓存或导出文件。
 
@@ -142,7 +142,7 @@ DexGraft checks the local app package, processes, port and page identity. Its is
 
 Both editions check locally for an update restart for up to 30 seconds after a connected desktop exits. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
 
-Keke is on by default. Turn it off or reduce motion under Settings → Features. It reuses the authorized main conversation state and checks composer and prompt visibility. The animation receives temporary numbers and activity states only. It stores no message text, makes no network requests, plays no sound and cannot approve or answer. It stays hidden without a verified main conversation.
+Keke is on by default. Turn it off or reduce motion under Settings → Features. She appears on the top-right edge of both blank new and active main Codex composers, staying in local idle without reading logs before a conversation starts, and otherwise reuses the authorized main conversation state and checks composer and prompt visibility. The animation receives temporary numbers and activity states only. It stores no message text, makes no network requests, plays no sound and cannot approve or answer. She stays hidden on ChatGPT, side chats, subagents and unverified pages.
 
 In-page shortcuts are off by default. When you use one in a verified main Codex composer, DexGraft temporarily tracks focus and selection on the page and checks whether the draft changed. For a plain text area, it keeps the original value in memory while the panel is open. For rich text, it watches for edits. Restoring the selection never rewrites or sends the draft. This information stays out of preferences, caches and exports.
 
