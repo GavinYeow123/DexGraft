@@ -11,6 +11,23 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   document.body.append(layer);
   let player,dead=false,paused=false,low=reduced;
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode;
+  let holdTimer=0,holdUntil=0;
+  const MIN_TYPE_MS=850;
+  const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
+  function clearHold() {
+    if (holdTimer && hasTimers) clearTimeout(holdTimer);
+    holdTimer=0;
+    holdUntil=0;
+  }
+  function scheduleHold(ms) {
+    if (holdTimer && hasTimers) clearTimeout(holdTimer);
+    holdTimer=0;
+    if (!hasTimers || ms<=0) { holdUntil=0; return; }
+    holdTimer=setTimeout(()=>{
+      holdTimer=0;
+      if (!dead && !closed && !paused && !document.hidden) sync(low);
+    },ms);
+  }
   const footer=editor.closest('[data-thread-scroll-footer]') || editor.closest('[data-codex-composer-root]') || surface;
   const skip=excluded+',[contenteditable],[data-message-id],pre,code,[data-completed-response-item],'+
     '[data-activity-outgoing],[data-closing=true],[data-subagent],[data-agent-thread-id],[data-subagent-thread-id]';
@@ -45,6 +62,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     put('visibility',hide?'hidden':'visible');
     if (paused!==hide) {
       paused=hide;
+      if (hide) clearHold();
       player?.pause(hide);
     }
   }
@@ -61,12 +79,14 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     const request=prompt();
     const terminal=['success','failure','stop'].includes(mode);
     if (request) {
+      clearHold();
       if (waiting!==request) send(request);
       waiting=request;
       if (terminal) armed=false;
       return;
     }
     if (terminal) {
+      clearHold();
       if (armed && !waiting && mode!=='stop' && !document.hidden && !paused)
         send(mode,{terminal:true});
       else send('stop');
@@ -74,15 +94,34 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       return;
     }
     if (waiting) {
+      clearHold();
       send('resume',{activity:mode==='think'?'read':mode});
       waiting=null;
       last=mode;
       if (mode==='think') send('think');
-    } else if (mode!==last) send(mode);
+      return;
+    }
+    if (mode==='type') {
+      if (last!=='type') {
+        send('type');
+        if (hasTimers) holdUntil=Date.now()+MIN_TYPE_MS;
+      }
+      if (holdTimer && hasTimers) { clearTimeout(holdTimer); holdTimer=0; }
+      return;
+    }
+    const now=Date.now();
+    if ((mode==='read' || mode==='think') && holdUntil>now && !paused && !document.hidden && hasTimers) {
+      if (last!=='type') send('type');
+      if (!holdTimer) scheduleHold(holdUntil-now);
+      return;
+    }
+    clearHold();
+    if (mode!==last) send(mode);
   }
   function report(data,reset) {
     if (dead || !reset && data.turn && data.turn<turn) return;
     if (reset || data.turn!==turn) {
+      clearHold();
       turn=data.turn;
       epoch++;
       seq=0;
@@ -91,13 +130,19 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       closed=armed=false;
     }
     mode=data.mode;
-    if (mode==='daily') return;
-    if (!closed && !['success','failure','stop'].includes(mode)) armed=true;
+    if (mode==='daily') { clearHold(); return; }
+    if (!closed && !['success','failure','stop'].includes(mode)) {
+      armed=true;
+      if (!reset && data.burst===true && (mode==='read' || mode==='think') &&
+          !waiting && !paused && !document.hidden && hasTimers)
+        holdUntil=Math.max(holdUntil,Date.now()+MIN_TYPE_MS);
+    }
     sync(low);
   }
   function destroy() {
     if (dead) return;
     dead=true;
+    clearHold();
     layer.remove();
     player?.destroy();
   }
@@ -106,7 +151,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     player=kit.mount(anchor,{reduced:low,onUnavailable:unavailable});
     if (paused) player.pause();
     player.ready.then(ok=>{if (!dead && !ok) unavailable();});
-    return {sync,report,destroy,freeze(){armed=false;},status:()=>player.status()};
+    return {sync,report,destroy,freeze(){clearHold();armed=false;},status:()=>player.status()};
   } catch (error) {
     destroy();
     throw error;

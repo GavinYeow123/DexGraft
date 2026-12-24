@@ -496,24 +496,109 @@ class TurnSpeeds {
 // A projection for the primary tail only. Child tracking, cumulative counts
 // and speed/error summaries cannot establish current activity or an outcome.
 const workItems=new Map([['CommandExecution','type'],['FileChange','type'],['AgentMessage','type'],
-  ['McpToolCall','wait'],['DynamicToolCall','wait'],['WebSearch','read'],['Reasoning','think']]);
+  ['McpToolCall','wait'],['DynamicToolCall','wait'],['WebSearch','read']]);
+const beginEvents=new Map([['exec_command_begin','type'],['patch_apply_begin','type'],
+  ['mcp_tool_call_begin','wait'],['web_search_begin','read']]);
+const endEvents=new Set(['exec_command_end','patch_apply_end','mcp_tool_call_end','web_search_end']);
+const responseCalls=new Set(['function_call','custom_tool_call','local_shell_call']);
+const responseOutputs=new Set(['function_call_output','custom_tool_call_output','local_shell_call_output']);
+function normalizeItemType(name) {
+  if (typeof name!=='string' || !name) return '';
+  const camel=name.replace(/_([a-z])/gi,(_,c)=>c.toUpperCase());
+  return camel.charAt(0).toUpperCase()+camel.slice(1);
+}
+function itemDigest(prefix,key) {
+  return prefix+':'+createHash('sha256').update(key).digest('base64url');
+}
 class CompanionTurn {
   serial=0;
+  items=new Map();
+  typedInBatch=false;
+  batchSpecificType=false;
   start(p,ms) {
     if (!ms || !safeKey(p.turn_id) || p.turn_id===this.id || ms<this.at) return;
     this.id=p.turn_id;
     this.serial++;
     this.at=ms;
     this.mode='think';
-    this.item=null;
+    this.items.clear();
+    this.typedInBatch=false;
+    this.batchSpecificType=false;
     this.closed=false;
+  }
+  activeMode() {
+    let best=null;
+    for (const mode of this.items.values()) {
+      if (mode==='type') return 'type';
+      if (mode==='wait') best='wait';
+      else if (mode==='read' && !best) best='read';
+    }
+    return best;
+  }
+  openWork(prefix,key,mode,ms,generic=false) {
+    if (typeof key!=='string' || !key || key.length>512) return;
+    const id=itemDigest(prefix,key);
+    if (this.items.has(id)) {
+      const prior=this.items.get(id);
+      if (prior===null) return;
+      if (generic) return;
+      if (prior!==mode) {
+        this.items.set(id,mode);
+        if (prior==='type' && mode!=='type' && !this.batchSpecificType && this.activeMode()!=='type')
+          this.typedInBatch=false;
+      }
+    } else {
+      if (this.items.size>=512) return;
+      this.items.set(id,mode);
+    }
+    if (mode==='type') {
+      this.typedInBatch=true;
+      if (!generic) this.batchSpecificType=true;
+    }
+    this.mode=this.activeMode()??mode;
+    this.at=ms;
+  }
+  closeWork(prefix,key,ms) {
+    if (typeof key!=='string' || !key || key.length>512) return;
+    const id=itemDigest(prefix,key);
+    const prior=this.items.get(id);
+    if (prior===null) return;
+    if (prior===undefined) {
+      if (this.items.size<512) this.items.set(id,null);
+      return;
+    }
+    this.items.set(id,null);
+    this.mode=this.activeMode()??'read';
+    this.at=ms;
+  }
+  observeReasoning(ms) {
+    if (this.activeMode()) return;
+    this.mode='think';
+    this.at=ms;
+  }
+  clearCalls() {
+    let hadOpen=false;
+    for (const [k,v] of this.items) {
+      if (v!==null && k.startsWith('call:')) {
+        this.items.set(k,null);
+        hadOpen=true;
+      }
+    }
+    if (hadOpen) this.mode=this.activeMode()??'read';
+  }
+  ackBatch() {
+    this.typedInBatch=false;
+    this.batchSpecificType=false;
   }
   observe(p,ms,thread) {
     if (!this.id || this.closed || !ms || ms<this.at) return;
     if (p.type==='turn_aborted' && p.turn_id==null) return this.finish('stop',ms);
-    if (p.turn_id!==this.id) return;
-    if (p.type==='turn_aborted') return this.finish('stop',ms);
+    if (p.type==='turn_aborted') {
+      if (p.turn_id===this.id) return this.finish('stop',ms);
+      return;
+    }
     if (p.type==='task_complete' || p.type==='turn_complete') {
+      if (p.turn_id!==this.id) return;
       const yes=['completed','succeeded','success'].includes(p.status);
       const no=p.status==='failed' || p.status==='failure';
       // A canonical completion is explicit. Reject contradictory metadata,
@@ -524,29 +609,61 @@ class CompanionTurn {
       return this.finish(p.error!=null?'stop':'success',ms);
     }
     if (p.type==='error') {
-      this.item=null;
+      if (p.turn_id!==this.id) return;
+      this.items.clear();
+      this.typedInBatch=false;
+      this.batchSpecificType=false;
       this.mode='think';
       this.at=ms;
       return;
     }
-    if (p.thread_id!==thread || !safeKey(p.item?.id)) return;
-    const name=p.item.type;
-    if (typeof name!=='string') return;
-    const mode=workItems.get(name.charAt(0).toUpperCase()+name.slice(1));
+    if (p.type==='agent_reasoning') {
+      if (p.turn_id!=null && p.turn_id!==this.id) return;
+      return this.observeReasoning(ms);
+    }
+    const beginMode=beginEvents.get(p.type);
+    if (beginMode) {
+      if (p.turn_id!=null && p.turn_id!==this.id) return;
+      if (!safeKey(p.call_id)) return;
+      return this.openWork('call',p.call_id,beginMode,ms);
+    }
+    if (endEvents.has(p.type)) {
+      if (p.turn_id!=null && p.turn_id!==this.id) return;
+      if (!safeKey(p.call_id)) return;
+      return this.closeWork('call',p.call_id,ms);
+    }
+    if (p.turn_id!==this.id || p.thread_id!==thread || !safeKey(p.item?.id)) return;
+    const norm=normalizeItemType(p.item.type);
+    if (norm==='Reasoning') {
+      if (p.type==='item_started') this.observeReasoning(ms);
+      return;
+    }
+    const mode=workItems.get(norm);
     if (!mode) return;
-    if (p.type==='item_started') {
-      this.item=p.item.id;
-      this.mode=mode;
-    } else if (p.type==='item_completed' && this.item===p.item.id) {
-      this.item=null;
-      this.mode='read';
-    } else return;
-    this.at=ms;
+    if (p.type==='item_started') this.openWork('item',p.item.id,mode,ms);
+    else if (p.type==='item_completed') this.closeWork('item',p.item.id,ms);
+  }
+  observeResponse(p,turnId,ms) {
+    if (!this.id || this.closed || !ms || ms<this.at) return;
+    if (turnId!=null && turnId!==this.id) return;
+    if (p.type==='reasoning') return this.observeReasoning(ms);
+    if (p.type==='web_search_call') {
+      if (!this.activeMode()) {
+        this.mode='read';
+        this.at=ms;
+      }
+      return;
+    }
+    const key=p.call_id??p.id;
+    if (responseCalls.has(p.type)) return this.openWork('call',key,'type',ms,p.type==='function_call');
+    if (responseOutputs.has(p.type)) return this.closeWork('call',key,ms);
   }
   finish(mode,ms) {
     this.closed=true;
     this.mode=mode;
-    this.item=null;
+    this.items.clear();
+    this.typedInBatch=false;
+    this.batchSpecificType=false;
     this.at=ms;
   }
 }
@@ -674,9 +791,12 @@ export class Ledger {
       if (this.composition && p.weights && (!p.turn_id || !row.turn_id || row.turn_id===p.turn_id) &&
           (!this.turnId || !(p.turn_id??row.turn_id) || (p.turn_id??row.turn_id)===this.turnId) &&
           !older(at,this.boundaryAt) && !older(at,this.record?.at)) this.composition.observe(p.weights);
+      const conflict=row.turn_id!=null && p.turn_id!=null && row.turn_id!==p.turn_id;
+      if (this.partner && !conflict && this.turnId===this.partner.id)
+        this.partner.observeResponse(p,p.turn_id??row.turn_id,precise(row.timestamp,at));
       if (this.metadataOnly || !this.modules.speed || !toolKinds.has(p.type)) return;
       this.audit.toolItems++;
-      if (row.turn_id!=null && p.turn_id!=null && row.turn_id!==p.turn_id) return this.speeds.toolGap();
+      if (conflict) return this.speeds.toolGap();
       this.speeds.tool({type:p.type,turn_id:p.turn_id??row.turn_id,call_id:p.call_id,id:p.id},row.timestamp,at);
       return;
     }
@@ -911,6 +1031,10 @@ export class Ledger {
     this.audit.ignoredLines++;
     if (this.partner?.id && !this.partner.closed && (!type || type==='event_msg' || type==='turn_context'))
       this.partner.finish('stop',this.partner.at);
+    if (this.partner?.id && !this.partner.closed && type==='response_item') {
+      const kind=payloadKind(head);
+      if (!kind || responseOutputs.has(kind)) this.partner.clearCalls();
+    }
     if (!this.bound || this.inherited || this.metadataOnly) return;
     if (type==='token_usage_record') this.usageGap();
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
@@ -964,6 +1088,20 @@ export class Ledger {
     if (!run.id || this.turnId!==run.id) return {turn:0,mode:'daily'};
     return {turn:run.serial,mode:run.mode};
   }
+  companionDelivery(reset=false) {
+    const view=this.companionView();
+    if (!view) return null;
+    const burst=!reset && !!this.partner?.typedInBatch && !this.partner.closed &&
+      (view.mode==='read' || view.mode==='think');
+    return burst?{...view,burst:true}:view;
+  }
+  ackCompanion() {
+    this.partner?.ackBatch();
+  }
+  companionActive() {
+    const run=this.partner;
+    return !!(run && !this.inherited && !this.child && run.id && !run.closed && this.turnId===run.id);
+  }
   mergeTimingHistory(threadId,rows) {
     if (!this.timing || this.parent || this.child || threadId!==this.id) return false;
     return this.timing.merge(rows,threadId);
@@ -1010,19 +1148,22 @@ export class Ledger {
     const type=envelopeType(line);
     if (bytes>1048576 && type!=='compacted') return this.unreadable(head,type);
     if (type==='response_item') {
-      if (!this.bound || this.inherited || this.metadataOnly || !(this.modules.speed || this.composition)) return;
+      if (!this.bound || this.inherited || this.metadataOnly || !(this.modules.speed || this.composition || this.partner)) return;
       let kind=payloadKind(head);
-      if (!kind && this.composition && line.length>65536) {
+      if (!kind && (this.composition || this.partner) && line.length>65536) {
         try {kind=projectLine(line,type).payload.type;} catch {return this.unreadable(head,type);}
       }
       const incoming=this.composition && /^(?:message|agent_message|additional_tools|custom_tool_call_output|function_call_output)$/.test(kind);
-      if (!incoming && kind && (!this.modules.speed || !toolKinds.has(kind))) return;
-      if (!incoming && line.length>65536) return this.unreadable(head,type);
+      const partnerSafe=this.partner && (responseOutputs.has(kind) || kind==='reasoning');
+      const partnerWork=this.partner && (toolKinds.has(kind) || kind==='local_shell_call');
+      if (!incoming && !partnerSafe && kind && !(this.modules.speed && toolKinds.has(kind)) && !partnerWork) return;
+      if (!incoming && !partnerSafe && line.length>65536) return this.unreadable(head,type);
     } else if (!['session_meta','event_msg','token_usage_record','compacted','turn_context'].includes(type)) return;
     if ((this.liveOnly && type==='turn_context') || (this.metadataOnly && type==='compacted')) return;
     if (type==='event_msg') {
       const event=payloadKind(head);
       if (event && !(this.live && event==='task_error') &&
+          !(this.partner && (beginEvents.has(event) || endEvents.has(event) || event==='agent_reasoning')) &&
           !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
       if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
           !this.live && event==='item_completed' || this.liveOnly && event==='thread_settings_applied')) return;

@@ -454,6 +454,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     tail=selected=binding=null;
     lastRows=lastDTO=lastOverview='';
     lastAnalysis=lastLedger=undefined;
+    partnerRetry=false;
     loaded=undefined;
     await Promise.all([old?.pending,closeGrant && grants.close()]);
   };
@@ -568,7 +569,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   let book=feed.current, priceRevision=0, refreshKey='', network;
   signal.addEventListener('abort',()=>job?.stop.abort(),{once:true});
   let tail=null, selected=null, lastDTO='', retryAt=0, lastReport='', lastPaired=null;
-  let lastRows='', binding, lastError, misses=0, lastLedger;
+  let lastRows='', binding, lastError, misses=0, lastLedger, partnerRetry=false;
   report.pairedSwitches=0;
   // A verified same-frame document reload reuses this session report.
   let noAnchorAt=Date.now(),hadAnchor=report.composerSeen===true || report.sidebarMounted===true || report.settingsSeen===true;
@@ -763,7 +764,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
-      tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current;
+      tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false;
       sidebar.clear();
     }
     Object.assign(report,sessionStatus(p));
@@ -887,12 +888,13 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
+      const partnerPending=partner && snapshot && (p.keke.load && !!tail.ledger.companionView() || partnerRetry);
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
         snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0]):'empty';
       if (stopRequested()) return;
-      if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData)) {
+      if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData) || partnerPending) {
         let detailAnalysis;
         if (snapshot && detail && tail.ledger.analysis) {
           const a=tail.ledger.analysis;
@@ -907,9 +909,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
         if (partner) {
           // A lost log, child header or incomplete tail revokes the mount.
           // Optional art failures must not break the primary statistics loop.
-          const state=snapshot?tail.ledger.companionView():null;
-          await widget.companion(p,state,lastLedger!==tail?.ledger).catch(()=>{});
-        }
+          const reset=lastLedger!==tail?.ledger;
+          const state=snapshot?tail.ledger.companionDelivery(reset):null;
+          const ok=await widget.companion(p,state,reset).catch(()=>false);
+          if (ok) {
+            tail?.ledger.ackCompanion();
+            partnerRetry=false;
+          } else partnerRetry=!!state;
+        } else partnerRetry=false;
         sentPrimary=true;
         lastDTO=key;
         lastLedger=tail?.ledger;
@@ -1003,7 +1010,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     const next=JSON.stringify(report);
     if (lastReport!==next) { await save(report); lastReport=next; }
     // Yield between large chunks without waiting a full idle poll each time.
-    const timeout=tail && !tail.caughtUp ? 100 : 900;
+    const activePartner=partner && tail?.caughtUp && tail.ledger.companionActive();
+    const timeout=tail && !tail.caughtUp ? 100 : activePartner ? 300 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
     await Promise.race([idle,weekly.job?.pending,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
   }

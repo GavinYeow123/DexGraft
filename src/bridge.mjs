@@ -436,7 +436,7 @@ export class IsolatedWidget {
     const args=[p.generation,p.epoch,ticket,seq,reset===true,JSON.stringify(p.id)];
     const data=state && counter(state.turn)!=null &&
       ['daily','think','type','read','wait','success','failure','stop'].includes(state.mode)
-      ?{turn:state.turn,mode:state.mode}:null;
+      ?{turn:state.turn,mode:state.mode,...(state.burst===true?{burst:true}:{})}:null;
     const factory=data && load===true?await companionSource():'null';
     return await this.evaluate(api+'?.companion?.('+args.join(',')+','+JSON.stringify(data)+','+factory+')');
   }

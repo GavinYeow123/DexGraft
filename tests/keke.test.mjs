@@ -104,8 +104,151 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(await w.companion(p,state));
   assert(!expression.includes('PRIVATE'));
   assert(expression.includes('{"turn":2,"mode":"read"}'));
+  assert(await w.companion(p,{turn:2,mode:'read',burst:true}));
+  assert(expression.includes('{"turn":2,"mode":"read","burst":true}'));
+  assert(await w.companion(p,{turn:2,mode:'read',burst:'PRIVATE'}));
+  assert(!expression.includes('PRIVATE'));
+  assert(expression.includes('{"turn":2,"mode":"read"}'));
   assert(await w.companion(p,{turn:'PRIVATE',mode:'PRIVATE'}));
   assert(!expression.includes('PRIVATE'));
+});
+
+test('response_item tool pairs, event_msg tool lifecycles, concurrency and reasoning priority',()=>{
+  const {l,row,event}=fixture({},{speed:false,details:false});
+  assert.deepEqual(event('task_started'),{turn:1,mode:'think'});
+  assert.equal(l.companionActive(),true);
+  // Pure reasoning never triggers typing or read.
+  assert.deepEqual(row('response_item',{type:'reasoning',encrypted_content:'PRIVATE'.repeat(12000)}),{turn:1,mode:'think'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'Reasoning',id:'r1'}}),{turn:1,mode:'think'});
+  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'Reasoning',id:'r1'}}),{turn:1,mode:'think'});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think'});
+
+  // Paired response_item function_call & >64KB output (unscoped within bound main turn).
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'call-1',arguments:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'reasoning',summary:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(event('agent_reasoning',{text:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'function_call_output',call_id:'call-1',output:'x'.repeat(70000)}),{turn:1,mode:'read'});
+  // Replaying an already completed call_id cannot reopen typing.
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'call-1',arguments:'PRIVATE'}),{turn:1,mode:'read'});
+  // Reasoning returns to think once no work items remain open.
+  assert.deepEqual(row('response_item',{type:'reasoning'}),{turn:1,mode:'think'});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think',burst:true});
+  assert.deepEqual(l.companionDelivery(true),{turn:1,mode:'think'});
+  l.ackCompanion();
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'think'});
+
+  // custom_tool_call and local_shell_call pairs.
+  assert.deepEqual(row('response_item',{type:'custom_tool_call',call_id:'patch-1',turn_id:'a',input:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'custom_tool_call_output',call_id:'patch-1',turn_id:'a',output:'ok'}),{turn:1,mode:'read'});
+  assert.deepEqual(row('response_item',{type:'local_shell_call',call_id:'sh-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(row('response_item',{type:'local_shell_call_output',call_id:'sh-1'}),{turn:1,mode:'read'});
+
+  // Foreign thread/turn and conflicting turn_id are rejected.
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'bad-1',thread_id:foreign}),{turn:1,mode:'read'});
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'bad-2',turn_id:'other'}),{turn:1,mode:'read'});
+  l.ingest(JSON.stringify({timestamp:new Date(1770000010000).toISOString(),type:'response_item',
+    thread_id:foreign,payload:{type:'function_call',call_id:'bad-3'}}));
+  assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
+  l.ingest(JSON.stringify({timestamp:new Date(1770000011000).toISOString(),type:'response_item',
+    turn_id:'other',payload:{type:'function_call',call_id:'bad-4',turn_id:'a'}}));
+  assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
+  l.ackCompanion();
+
+  // Direct event_msg lifecycle pairs and MCP refinement of a generic function_call.
+  assert.deepEqual(event('exec_command_begin',{call_id:'ex-1',command:'PRIVATE'}),{turn:1,mode:'type'});
+  assert.deepEqual(event('exec_command_end',{call_id:'ex-1'}),{turn:1,mode:'read'});
+  l.ackCompanion();
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'mcp-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(event('mcp_tool_call_begin',{call_id:'mcp-1'}),{turn:1,mode:'wait'});
+  assert.deepEqual(event('mcp_tool_call_end',{call_id:'mcp-1'}),{turn:1,mode:'read'});
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'read'});
+  assert.deepEqual(event('patch_apply_begin',{call_id:'pa-1'}),{turn:1,mode:'type'});
+  assert.deepEqual(event('patch_apply_end',{call_id:'pa-1'}),{turn:1,mode:'read'});
+  assert.deepEqual(event('web_search_begin',{call_id:'ws-1'}),{turn:1,mode:'read'});
+  assert.deepEqual(event('web_search_end',{call_id:'ws-1'}),{turn:1,mode:'read'});
+
+  // Overlapping concurrent items: command + MCP tool, plus Reasoning non-clobbering.
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'type'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'type'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'Reasoning',id:'r2'}}),{turn:1,mode:'type'});
+  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'command_execution',id:'cmd-a'}}),{turn:1,mode:'wait'});
+  assert.deepEqual(event('item_completed',{thread_id:id,item:{type:'McpToolCall',id:'mcp-a'}}),{turn:1,mode:'read'});
+
+  // Unscoped item_started remains conservative (requires thread_id and turn_id).
+  assert.deepEqual(event('agent_reasoning'),{turn:1,mode:'think'});
+  assert.deepEqual(event('item_started',{item:{type:'CommandExecution',id:'unscoped-1'}}),{turn:1,mode:'think'});
+  assert.deepEqual(row('event_msg',{type:'item_started',thread_id:id,item:{type:'CommandExecution',id:'unscoped-2'}}),{turn:1,mode:'think'});
+
+  // Oversized (>1 MiB) unreadable function_call_output clears dangling open call cleanly.
+  assert.deepEqual(row('response_item',{type:'function_call',call_id:'huge-1'}),{turn:1,mode:'type'});
+  l.unreadable('{"timestamp":"2026-12-24T00:01:00.000Z","type":"response_item","payload":{"type":"function_call_output"', 'response_item');
+  assert.deepEqual(l.companionView(),{turn:1,mode:'read'});
+
+  // Terminal clears active state and never emits burst.
+  assert.deepEqual(event('task_complete'),{turn:1,mode:'success'});
+  assert.equal(l.companionActive(),false);
+  assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success'});
+});
+
+test('host shows brief typing beat for short/same-batch commands and immediately yields to prompts and terminals',()=>{
+  const events=[],timers=[],layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:30,right:430,top:300}),contains:()=>true};
+  const player={send:e=>events.push(e),ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}};
+  let request=null,now=10000,nextId=1;
+  const scope={querySelectorAll:q=>q.startsWith('[data-turn') || !request?[]:
+    [{closest:()=>null,matches:()=>false,hasAttribute:()=>request==='approval'}]};
+  const env={surface,scope,editor:{closest:()=>surface},visible:()=>true};
+  const setTimer=(fn,ms)=>{const id=nextId++;timers.push({id,at:now+ms,fn,live:true});return id;};
+  const clearTimer=id=>{const t=timers.find(x=>x.id===id);if (t) t.live=false;};
+  const advance=ms=>{
+    now+=ms;
+    for (const t of timers) if (t.live && t.at<=now) { t.live=false; t.fn(); }
+  };
+  const FakeDate=class extends Date { static now(){return now;} };
+  const context={document:{createElement:()=>layer,body:{append(){}},hidden:false},innerWidth:640,innerHeight:480,
+    setTimeout:setTimer,clearTimeout:clearTimer,Date:FakeDate};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)({mount:()=>player},env);
+
+  // Reset delivery with burst never replays old typing.
+  host.report({turn:1,mode:'read',burst:true},true);
+  assert.deepEqual(events.map(e=>e.kind),['select','read']);
+
+  // Live same-batch short command burst enters type and settles to read after hold.
+  events.length=0;
+  host.report({turn:2,mode:'think'},false);
+  host.report({turn:2,mode:'read',burst:true},false);
+  assert.deepEqual(events.map(e=>e.kind),['select','think','type']);
+  advance(500);
+  assert.deepEqual(events.map(e=>e.kind),['select','think','type']);
+  advance(400);
+  assert.deepEqual(events.map(e=>e.kind),['select','think','type','read']);
+
+  // Brief live type followed 200ms later by read holds type until minimum visible window, then blends to read.
+  events.length=0;
+  host.report({turn:2,mode:'type'},false);
+  advance(200);
+  host.report({turn:2,mode:'read'},false);
+  assert.deepEqual(events.map(e=>e.kind),['type']);
+  advance(700);
+  assert.deepEqual(events.map(e=>e.kind),['type','read']);
+
+  // Approval immediately preempts an active typing hold.
+  events.length=0;
+  host.report({turn:2,mode:'think',burst:true},false);
+  assert.deepEqual(events.map(e=>e.kind),['type']);
+  request='approval';
+  host.sync();
+  assert.deepEqual(events.map(e=>e.kind),['type','approval']);
+  request=null;
+  host.sync();
+
+  // Terminal immediately preempts an active typing hold.
+  events.length=0;
+  host.report({turn:3,mode:'read',burst:true},false);
+  host.report({turn:3,mode:'success'},false);
+  assert.deepEqual(events.map(e=>e.kind),['select','type','success']);
+  assert.equal(timers.filter(t=>t.live).length,0);
+  host.destroy();
 });
 
 test('host never replays history or an interrupted outcome and keeps prompts ahead of work',t=>{

@@ -32,6 +32,8 @@ export async function checkKeke({widget,page,ok}) {
       const current=await widget.pulse();
       assert(!current.keke.load);
       assert(await widget.companion(current,{turn:2,mode:'type'},false));
+      const burstPulse=await widget.pulse();
+      assert(await widget.companion(burstPulse,{turn:2,mode:'read',burst:true},false));
       assert.equal(await count(),1);
     } else assert.equal(await count(),0);
     const old=await widget.pulse();
