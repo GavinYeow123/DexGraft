@@ -13,7 +13,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode;
   let holdTimer=0,holdUntil=0;
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
+  let pat=null,patCoolUntil=0;
   const MIN_TYPE_MS=850,GAZE_THROTTLE_MS=32,GAZE_IDLE_MS=2200,WAKE_COOLDOWN_MS=1500;
+  const PAT_COOLDOWN_MS=6000,PAT_STROKE_GAP_MS=700,PAT_MAX_MS=2200,PAT_MIN_MS=160;
   const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
   const rootEl=document.documentElement;
   const win=typeof window!=='undefined'?window:null;
@@ -21,6 +23,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (holdTimer && hasTimers) clearTimeout(holdTimer);
     holdTimer=0;
     holdUntil=0;
+  }
+  function clearPat() {
+    pat=null;
   }
   function clearGaze() {
     if (gazeTimer && hasTimers) clearTimeout(gazeTimer);
@@ -30,16 +35,62 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       player?.follow?.(null);
     }
   }
+  function clearPointer() {
+    clearGaze();
+    clearPat();
+  }
   function canFollow() {
     return !dead && !paused && !document.hidden && !low && !waiting &&
       (!last || last==='select' || last==='daily' || last==='stop' ||
         last==='think' || last==='read' || last==='wait');
   }
+  function canPat() {
+    return !dead && !paused && !document.hidden && !low && !waiting &&
+      (!last || last==='select' || last==='daily' || last==='stop' || closed);
+  }
+  function trackPat(x,y,now) {
+    if (!player?.pet || !anchorBox || !canPat() || now<patCoolUntil) { clearPat(); return; }
+    const {cx,cy,side}=anchorBox;
+    const dx=x-cx, dy=y-cy;
+    // Head crown & ahoge region above the composer edge; canvas stays pointer-events:none.
+    if (Math.abs(dx)>side*.44 || dy<-side*.48 || dy>side*.04) { clearPat(); return; }
+    const minStep=Math.max(6,side*.075);
+    if (!pat || now-pat.t>PAT_STROKE_GAP_MS || now-pat.start>PAT_MAX_MS) {
+      pat={ax:x,lx:x,ly:y,t:now,start:now,dir:0,flips:0};
+      return;
+    }
+    const dt=Math.max(1,now-pat.t);
+    const stepX=x-pat.lx, stepY=y-pat.ly;
+    pat.lx=x; pat.ly=y; pat.t=now;
+    if (Math.abs(stepX)/dt>2.6 || Math.abs(stepX)>side*.9) { clearPat(); return; }
+    if (Math.abs(stepY)>Math.abs(stepX)*2.2+8) return;
+    const delta=x-pat.ax;
+    if (Math.abs(delta)<minStep) return;
+    const dir=delta>0?1:-1;
+    if (pat.dir===0 || dir===pat.dir) {
+      pat.dir=dir;
+      pat.ax=x;
+      return;
+    }
+    pat.dir=dir;
+    pat.ax=x;
+    pat.flips++;
+    if (pat.flips>=3 && now-pat.start>=PAT_MIN_MS) {
+      clearPat();
+      if (player.pet()) patCoolUntil=now+PAT_COOLDOWN_MS;
+    }
+  }
   function onPointerMove(e) {
-    if (!player?.follow || !anchorBox || !canFollow()) { clearGaze(); return; }
+    if (!anchorBox) { clearPointer(); return; }
+    const allowFollow=!!player?.follow && canFollow();
+    const allowPat=!!player?.pet && canPat();
+    if (!allowFollow && !allowPat) { clearPointer(); return; }
     const now=Date.now();
     if (now-lastMove<GAZE_THROTTLE_MS) return;
     lastMove=now;
+    if (allowPat) trackPat(e.clientX,e.clientY,now);
+    else clearPat();
+    if (!allowFollow) { clearGaze(); return; }
     const {cx,cy,side}=anchorBox;
     const dx=e.clientX-cx, dy=e.clientY-cy;
     const dist=Math.hypot(dx,dy);
@@ -65,8 +116,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (listenersBound) return;
     listenersBound=true;
     document.addEventListener?.('pointermove',onPointerMove,{passive:true});
-    rootEl?.addEventListener?.('pointerleave',clearGaze,{passive:true});
-    win?.addEventListener?.('blur',clearGaze,{passive:true});
+    rootEl?.addEventListener?.('pointerleave',clearPointer,{passive:true});
+    win?.addEventListener?.('blur',clearPointer,{passive:true});
     editor.addEventListener?.('focusin',onComposeActivity,{passive:true});
     editor.addEventListener?.('input',onComposeActivity,{passive:true});
   }
@@ -74,8 +125,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (!listenersBound) return;
     listenersBound=false;
     document.removeEventListener?.('pointermove',onPointerMove);
-    rootEl?.removeEventListener?.('pointerleave',clearGaze);
-    win?.removeEventListener?.('blur',clearGaze);
+    rootEl?.removeEventListener?.('pointerleave',clearPointer);
+    win?.removeEventListener?.('blur',clearPointer);
     editor.removeEventListener?.('focusin',onComposeActivity);
     editor.removeEventListener?.('input',onComposeActivity);
   }
@@ -125,7 +176,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     put('visibility',hide?'hidden':'visible');
     if (paused!==hide) {
       paused=hide;
-      if (hide) { clearHold(); clearGaze(); }
+      if (hide) { clearHold(); clearPointer(); }
       player?.pause(hide);
     }
   }
@@ -133,12 +184,13 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     player.send({session:'main',turn:String(turn),epoch,seq:++seq,kind,...extra});
     last=kind;
     if (!canFollow()) clearGaze();
+    if (!canPat()) clearPat();
   }
   function sync(nextReduced) {
     if (dead) return;
     place();
     if (dead) return;
-    if (low!==nextReduced) { low=nextReduced; if (low) clearGaze(); player.reduce(low); }
+    if (low!==nextReduced) { low=nextReduced; if (low) clearPointer(); player.reduce(low); }
     if (closed || turn==null || !turn) return;
     const request=prompt();
     const terminal=['success','failure','stop'].includes(mode);
@@ -207,7 +259,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (dead) return;
     dead=true;
     clearHold();
-    clearGaze();
+    clearPointer();
     unbindListeners();
     layer.remove();
     player?.destroy();
@@ -218,7 +270,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     bindListeners();
     if (paused) player.pause();
     player.ready.then(ok=>{if (!dead && !ok) unavailable();});
-    return {sync,report,destroy,freeze(){clearHold();clearGaze();armed=false;},status:()=>player.status()};
+    return {sync,report,destroy,freeze(){clearHold();clearPointer();armed=false;},status:()=>player.status()};
   } catch (error) {
     destroy();
     throw error;

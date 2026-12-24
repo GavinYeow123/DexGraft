@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'546de9f5cb9baec7a13f3733592df4ab45a2e7f30582d665a35811e702c63779');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'b6dda832ae5325eaaf56ac35551659ea102325ae47e1a840a8b5e448fb9de32f');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -359,6 +359,78 @@ test('host wires passive gaze follow and idle wake without reading drafts or lea
   host.destroy();
   assert.equal(docBus.count()+rootBus.count()+winBus.count()+editorBus.count(),0);
   assert.equal(timers.filter(t=>t.live).length,0);
+});
+
+test('host detects gentle head-pat rubs in idle with cooldown and rejects pass-through or busy states',()=>{
+  const docListeners=new Map();
+  let now=50000,pets=0,petAccept=true,request=null;
+  const doc={
+    createElement:()=>({isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}}),
+    body:{append(){}},hidden:false,
+    documentElement:{addEventListener(){},removeEventListener(){}},
+    addEventListener(type,fn){docListeners.set(type,fn);},
+    removeEventListener(type){docListeners.delete(type);}
+  };
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const editor={closest:()=>surface,addEventListener(){},removeEventListener(){}};
+  const scope={querySelectorAll:q=>q.startsWith('[data-turn') || !request?[]:
+    [{closest:()=>null,matches:()=>false,hasAttribute:()=>request==='approval'}]};
+  const player={
+    send(){},follow(){},
+    pet:()=>{if (!petAccept) return false; pets++; return true;},
+    ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}
+  };
+  const FakeDate=class extends Date { static now(){return now;} };
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},devicePixelRatio:1,
+    innerWidth:800,innerHeight:600,setTimeout:()=>1,clearTimeout(){},Date:FakeDate};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:()=>player},{surface,scope,editor,visible:()=>true,reduced:false}
+  );
+  const move=(x,y,dt=60)=>{now+=dt;docListeners.get('pointermove')?.({clientX:x,clientY:y});};
+  // side=96, cx=440, cy=359.68 -> head crown y around 330.
+  const rub=(y=330,step=60)=>{
+    move(420,y,step);move(446,y,step);move(420,y,step);move(446,y,step);move(420,y,step);
+  };
+  // Rubbing outside head zone never triggers pat.
+  rub(420,60);
+  assert.equal(pets,0);
+  // Fast pass-through across head never triggers pat.
+  move(404,330,60);move(478,330,35);move(404,330,35);move(478,330,35);
+  assert.equal(pets,0);
+  // Gentle back-and-forth rub triggers once in daily idle.
+  now+=800;
+  rub(330,60);
+  assert.equal(pets,1);
+  // Suppressed during 6s cooldown.
+  now+=2000;
+  rub(330,60);
+  assert.equal(pets,1);
+  // Allowed again after cooldown expires; rejected pet() (e.g. asleep) does not consume cooldown.
+  now+=4200;
+  petAccept=false;
+  rub(330,60);
+  assert.equal(pets,1);
+  petAccept=true;
+  now+=800;
+  rub(330,60);
+  assert.equal(pets,2);
+  // Busy working, approval waiting, and reduced motion all suppress head-pat.
+  now+=7000;
+  host.report({turn:1,mode:'type'},false);
+  rub(330,60);
+  assert.equal(pets,2);
+  request='approval';
+  host.sync(false);
+  now+=800;
+  rub(330,60);
+  assert.equal(pets,2);
+  request=null;
+  host.report({turn:1,mode:'stop'},false);
+  host.sync(true);
+  now+=800;
+  rub(330,60);
+  assert.equal(pets,2);
+  host.destroy();
 });
 
 test('host never replays history or an interrupted outcome and keeps prompts ahead of work',t=>{

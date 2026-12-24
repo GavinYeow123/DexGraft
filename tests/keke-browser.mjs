@@ -52,6 +52,33 @@ export async function checkKeke({widget,page,ok}) {
       assert.match(canvasMetrics.tf,/^translateY\(\d+(?:\.\d+)?px\)$/);
       assert(canvasMetrics.w>=canvasMetrics.css && canvasMetrics.w<=canvasMetrics.css*3);
       assert.equal(await count(),1);
+      // Narrow 80px composer keeps pointer-events:none and compact readability without breaking layout.
+      await page(`(()=>{
+        const form=document.querySelector('[data-codex-composer-root]');
+        form.style.width='300px';
+      })()`);
+      await delay(150);
+      const narrow=await page(`(()=>{
+        const host=document.querySelector('[data-dg-keke]');
+        const c=host.shadowRoot.querySelector('canvas');
+        return {css:parseInt(c.style.width,10),pe:getComputedStyle(c).pointerEvents,hpe:getComputedStyle(host).pointerEvents};
+      })()`);
+      assert.equal(narrow.css,80);
+      assert.equal(narrow.pe,'none');
+      assert.equal(narrow.hpe,'none');
+      await page(`document.querySelector('[data-codex-composer-root]').style.width=''`);
+      await delay(120);
+      // Idle head-pat passive pointermove never intercepts clicks or errors.
+      const dailyPulse=await widget.pulse();
+      assert(await widget.companion(dailyPulse,{turn:2,mode:'stop'},false));
+      await page(`(()=>{
+        const c=document.querySelector('[data-dg-keke]').shadowRoot.querySelector('canvas');
+        const r=c.getBoundingClientRect();
+        const y=r.top+r.height*.26;
+        for (const f of [.32,.66,.32,.66,.32])
+          document.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*f,clientY:y}));
+      })()`);
+      assert.equal(await page('getComputedStyle(document.querySelector("[data-dg-keke]").shadowRoot.querySelector("canvas")).pointerEvents'),'none');
     } else assert.equal(await count(),0);
     const old=await widget.pulse();
     await page(`{const n=document.querySelector("section"),a=n.dataset.aboveComposerConversationId;
