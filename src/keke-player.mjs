@@ -2537,11 +2537,17 @@ function mount(anchor,options={}){
  const view=doc.createElement('canvas')
  if(options.id)view.id=options.id
  view.setAttribute('aria-hidden','true')
- const width=()=>Math.max(80,Math.min(104,Math.round(anchor.clientWidth*.24)))
+ const sizeCaps={small:88,standard:104,large:128}
+ let sizeTier=Object.hasOwn(sizeCaps,options.size)?options.size:'standard'
+ const width=()=>{
+   const cap=sizeCaps[sizeTier]||104
+   const ratio=sizeTier==='large'?.28:.24
+   return Math.max(80,Math.min(cap,Math.round(anchor.clientWidth*ratio)))
+ }
  const dpr=()=>Math.max(1,Number(win.devicePixelRatio)||1)
  const scale=()=>{const z=Number(anchor.currentCSSZoom)||1;return Math.min(3,Math.max(1,dpr()*z))}
  let side=width()
- // Exact 2x physical supersampling (capped at 3x CSS side): 208@1x, 260@1.25x, 312@2x.
+ // Exact 2x physical supersampling (capped at 3x CSS side): 208@1x..312@2x (standard), 256@1x..384@1.5x+ (large).
  const backing=()=>Math.max(80,Math.min(side*3,Math.round(side*scale()*2)))
  const offsetY=(s=side)=>{const d=dpr();return Math.round(s*.08*d)/d+'px'}
  Object.assign(view.style,{position:'absolute',pointerEvents:'none',userSelect:'none',zIndex:'1',
@@ -2728,11 +2734,12 @@ function mount(anchor,options={}){
    },
    reduce(value=null){preference=value===null?null:!!value;restart()},
    theme(value=false){const next=!!value;if(dark===next)return;dark=next;api.setDark?.(dark);dirty=true;request()},
+   size(tier='standard'){const next=Object.hasOwn(sizeCaps,tier)?tier:'standard';if(sizeTier===next)return;sizeTier=next;layout()},
    pause(value=true){paused=value;if(paused)cancelWarm();else if(loaded)scheduleWarm(160);restart()},
    close(value=true){
      closed=value;if(closed)cancelWarm();else if(loaded)scheduleWarm(160);view.style.display=value||lost?'none':'block';restart()
    },
-   status(){return {time,frames,pose,drawnAt,side,compact:side<=88,dark,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
+   status(){return {time,frames,pose,drawnAt,side,size:sizeTier,compact:side<=88,dark,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
    destroy(){
      if(dead)return
      dead=true;cancel();cancelWarm();resize.disconnect();intersection.disconnect()

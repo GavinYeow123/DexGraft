@@ -70,13 +70,19 @@ test('optional settings preserve defaults, explicit opt out and legacy renderer 
   t.after(()=>rm(dir,{recursive:true,force:true}));
   assert.equal(defaults.keke,true);
   assert.equal(defaults.kekeReduced,false);
+  assert.equal(defaults.kekeSize,'standard');
   for(const key of ['keke','kekeReduced']) assert.throws(()=>checkedSettings({[key]:1}));
-  await saveSettings(dir,{...defaults,keke:false,kekeReduced:true});
+  for(const bad of [1,'huge','medium',null]) assert.throws(()=>checkedSettings({kekeSize:bad}));
+  await saveSettings(dir,{...defaults,keke:false,kekeReduced:true,kekeSize:'large'});
+  assert.equal(JSON.parse(await readFile(join(dir,'ux-options.json'),'utf8')).kekeSize,'large');
   const prior={...defaults,position:'left'};
   delete prior.keke;
   delete prior.kekeReduced;
+  delete prior.kekeSize;
   await saveSettings(dir,prior);
-  assert.deepEqual((await readSettings(dir)).settings,{...prior,keke:false,kekeReduced:true});
+  assert.deepEqual((await readSettings(dir)).settings,{...prior,keke:false,kekeReduced:true,kekeSize:'large'});
+  await saveSettings(dir,{...defaults,kekeSize:'small'});
+  assert.equal((await readSettings(dir)).settings.kekeSize,'small');
   await saveSettings(dir,defaults);
   assert(!(await readdir(dir)).includes('ux-options.json'));
 });
@@ -84,7 +90,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'c096fe2391a56a1d87032f57e59782f21f7906fd777369aa8c4da3ce1d14a34c');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'6113b636de4ff01c65a19c53710260cc5d5a852c9ce3d22c74441ad895bc56d0');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -374,6 +380,29 @@ test('host syncs dark theme state to player for dark-only screen reflection',()=
   rootEl.dataset.theme='light';
   host.sync(false);
   assert.deepEqual(themes,[true,false]);
+  host.destroy();
+});
+
+test('host forwards kekeSize tier changes and falls back safely to standard',()=>{
+  const mounted=[],sizes=[];
+  const doc={
+    createElement:()=>({isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}}),
+    body:{append(){},classList:{contains:()=>false}},hidden:false,
+    documentElement:{dataset:{theme:'light'},classList:{contains:()=>false},addEventListener(){},removeEventListener(){}},
+    addEventListener(){},removeEventListener(){}
+  };
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:520,left:40,right:560,top:400}),contains:()=>true};
+  const player={send(){},size:v=>sizes.push(v),ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}};
+  const context={document:doc,window:{addEventListener(){},removeEventListener(){}},innerWidth:800,innerHeight:600};
+  const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
+    {mount:(_,opts)=>{mounted.push(opts.size);return player;}},
+    {surface,scope:{querySelectorAll:()=>[]},editor:{closest:()=>surface,addEventListener(){},removeEventListener(){}},visible:()=>true,reduced:false,size:'large'}
+  );
+  assert.deepEqual(mounted,['large']);
+  host.sync(false,'small');
+  host.sync(false,'small');
+  host.sync(false,'unknown');
+  assert.deepEqual(sizes,['small','standard']);
   host.destroy();
 });
 

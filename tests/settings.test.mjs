@@ -578,7 +578,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
 test('old sidebar percentage preference is accepted and dropped, main context stays on',async t=>{
   const {dir,file}=await fixture(t);
   const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,agentLive,...older}=defaults;
-  for(const key of [...Object.keys(thinkingOptions),...uxKeys,'keke','kekeReduced'])delete older[key];
+  for(const key of [...Object.keys(thinkingOptions),...uxKeys,'keke','kekeReduced','kekeSize'])delete older[key];
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);
   assert.deepEqual(result.settings,{...defaults,paceAlert:false,sidebar:true});

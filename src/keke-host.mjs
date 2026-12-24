@@ -1,6 +1,6 @@
 // Evaluated only in the verified isolated world. The player sees local ordinal
 // IDs and enums. No text, tool parameters, raw thread IDs or command channel.
-export default function createCompanion(kit,{surface,editor,scope,excluded,visible,unavailable,reduced}) {
+export default function createCompanion(kit,{surface,editor,scope,excluded,visible,unavailable,reduced,size='standard'}) {
   const layer=document.createElement('div');
   layer.setAttribute('data-dg-keke','');
   layer.setAttribute('aria-hidden','true');
@@ -9,7 +9,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   anchor.style.cssText='position:relative;height:0;pointer-events:none';
   layer.attachShadow({mode:'open'}).append(anchor);
   document.body.append(layer);
+  const SIZE_CAPS={small:88,standard:104,large:128};
   let player,dead=false,paused=false,low=reduced,isDark=false;
+  let sizeTier=Object.hasOwn(SIZE_CAPS,size)?size:'standard';
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode,heavy=false;
   let holdTimer=0,holdUntil=0,holdMode='type';
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
@@ -175,7 +177,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     const rect=surface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
     const d=Math.max(1,typeof devicePixelRatio==='number'?devicePixelRatio:1);
     const snap=v=>(Math.round(v*d)/(d*z))+'px';
-    const width=rect.width/z, side=Math.max(80,Math.min(104,Math.round(width*.24)));
+    const cap=SIZE_CAPS[sizeTier]||104;
+    const ratio=sizeTier==='large'?.28:.24;
+    const width=rect.width/z, side=Math.max(80,Math.min(cap,Math.round(width*ratio)));
     const hide=width<96 || rect.top<side*.92*z || rect.top>innerHeight ||
       rect.right>innerWidth+1 || rect.right<(side+12)*z;
     anchorBox={cx:rect.right-(12+side*.5)*z,cy:rect.top-side*.42*z,side:side*z};
@@ -202,8 +206,15 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (!canFollow()) clearGaze();
     if (!canPat()) clearPat();
   }
-  function sync(nextReduced) {
+  function sync(nextReduced,nextSize) {
     if (dead) return;
+    if (nextSize!==undefined) {
+      const resolved=Object.hasOwn(SIZE_CAPS,nextSize)?nextSize:'standard';
+      if (resolved!==sizeTier) {
+        sizeTier=resolved;
+        player?.size?.(sizeTier);
+      }
+    }
     place();
     if (dead) return;
     if (low!==nextReduced) { low=nextReduced; if (low) clearPointer(); player.reduce(low); }
@@ -291,7 +302,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   try {
     place();
-    player=kit.mount(anchor,{reduced:low,dark:isDark,onUnavailable:unavailable});
+    player=kit.mount(anchor,{reduced:low,dark:isDark,size:sizeTier,onUnavailable:unavailable});
     bindListeners();
     if (paused) player.pause();
     player.ready.then(ok=>{if (!dead && !ok) unavailable();});

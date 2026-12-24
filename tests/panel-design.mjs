@@ -699,7 +699,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(next.settings,original.settings);
           assert.equal(next.dirty,original.dirty);
           assert.deepEqual(await groups(),[
-            ['总开关','enabled','hotkeys','keke','kekeReduced'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['总开关','enabled','hotkeys','keke','kekeReduced','kekeSize'],['核心监控','context','usage','compaction','speed','modelCache'],
             ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
           ]);
           assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));

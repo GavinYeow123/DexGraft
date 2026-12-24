@@ -280,7 +280,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
-		[tr('总开关'),['enabled','hotkeys','keke','kekeReduced']],
+		[tr('总开关'),['enabled','hotkeys','keke','kekeReduced','kekeSize']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
 		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar','sidebarContext']]
@@ -312,7 +312,7 @@ const groups={
 	context:'context ringSize palette warn critical style position',
 	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode turnDoneAlert turnDoneMinSec turnDoneSound',
 	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents budgetEnabled budgetPeriod budgetAmount subFee',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',keke:'keke kekeReduced',
+	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',keke:'keke kekeReduced kekeSize',
 	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
 };
 let category='common';
@@ -783,6 +783,8 @@ if ('hotkeys' in options.defaults) option('hotkeys',tr('页面内快捷键'));
 if ('keke' in options.defaults) {
 	option('keke',tr('会话搭档可可'));
 	option('kekeReduced',tr('可可减少动画'));
+	if (options.choices.kekeSize)
+		option('kekeSize',tr('可可尺寸'),{small:tr('小'),standard:tr('标准'),large:tr('大')});
 }
 const syncWords=canThink?thinkingOptions():null;
 if (options.choices.accentTheme)
@@ -861,7 +863,7 @@ function syncControls() {
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
-			(name==='kekeReduced' && !prefs.keke) ||
+			((name==='kekeReduced' || name==='kekeSize') && !prefs.keke) ||
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
 			(name==='speedMode' && !prefs.speed) ||
@@ -875,7 +877,7 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys' && k!=='kekeReduced');
+const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys' && k!=='kekeReduced' && k!=='kekeSize');
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
@@ -1856,7 +1858,7 @@ function bindCompanion(next) {
 		partnerSurface=surface;
 	}
 	if (companion) {
-		try { companion.sync(prefs.kekeReduced?true:null); }
+		try { companion.sync(prefs.kekeReduced?true:null,prefs.kekeSize||'standard'); }
 		catch { partnerUnavailable(partnerTicket); }
 	}
 }
@@ -1997,7 +1999,7 @@ const api={
 				const surface=partnerSurface;
 				document.addEventListener('visibilitychange',companionVisibility);
 				companion=factory({surface,editor:editorNode,scope:conversationScope(editorNode),
-					excluded:excludedConversation,visible,reduced:prefs.kekeReduced?true:null,
+					excluded:excludedConversation,visible,reduced:prefs.kekeReduced?true:null,size:prefs.kekeSize||'standard',
 					unavailable:()=>{if (companion && partnerSurface===surface) partnerUnavailable(partnerTicket);}});
 			}
 			companion.report(data,reset);

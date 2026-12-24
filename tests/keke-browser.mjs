@@ -57,6 +57,41 @@ export async function checkKeke({widget,page,ok}) {
       assert.match(canvasMetrics.tf,/^translateY\(\d+(?:\.\d+)?px\)$/);
       assert(canvasMetrics.w>=canvasMetrics.css && canvasMetrics.w<=canvasMetrics.css*3);
       assert.equal(await count(),1);
+      // Size tier large scales up to 128px with 2x physical supersampling (capped at 3x), small caps at 88px.
+      await page(`document.querySelector('[data-codex-composer-root]').style.width='560px'`);
+      await widget.remove();
+      widget.config={...original,privacy:optedIn,settings:{...original.settings,kekeSize:'large'}};
+      await widget.mount();
+      const lp=await widget.pulse();
+      assert.equal(lp.settings.kekeSize,'large');
+      assert(await widget.companion(lp,{turn:3,mode:'think'},true));
+      await delay(350);
+      const largeMetrics=await page(`(()=>{
+        const c=document.querySelector('[data-dg-keke]').shadowRoot.querySelector('canvas');
+        return {w:c.width,css:parseInt(c.style.width,10),pe:getComputedStyle(c).pointerEvents};
+      })()`);
+      assert.equal(largeMetrics.css,128);
+      assert(largeMetrics.w>=largeMetrics.css*2 && largeMetrics.w<=largeMetrics.css*3);
+      assert.equal(largeMetrics.pe,'none');
+      await widget.remove();
+      widget.config={...original,privacy:optedIn,settings:{...original.settings,kekeSize:'small'}};
+      await widget.mount();
+      const sp=await widget.pulse();
+      assert(await widget.companion(sp,{turn:4,mode:'think'},true));
+      await delay(350);
+      const smallMetrics=await page(`(()=>{
+        const c=document.querySelector('[data-dg-keke]').shadowRoot.querySelector('canvas');
+        return {css:parseInt(c.style.width,10),pe:getComputedStyle(c).pointerEvents};
+      })()`);
+      assert.equal(smallMetrics.css,88);
+      assert.equal(smallMetrics.pe,'none');
+      await widget.remove();
+      widget.config={...original,privacy:optedIn};
+      await widget.mount();
+      const rp=await widget.pulse();
+      assert(await widget.companion(rp,{turn:5,mode:'think'},true));
+      await delay(350);
+      await page(`document.querySelector('[data-codex-composer-root]').style.width=''`);
       // Narrow 80px composer keeps pointer-events:none and compact readability without breaking layout.
       await page(`(()=>{
         const form=document.querySelector('[data-codex-composer-root]');

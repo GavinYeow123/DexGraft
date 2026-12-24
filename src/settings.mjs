@@ -29,7 +29,7 @@ const quotaDefaults={paceAlert:true,quotaHistory:true};
 const thinkingDefaults={playfulThinking:true,thinkingLanguage:'auto',thinkingInterval:'4',thinkingMode:'append',thinkingCustom:''};
 const thinkingKeys=Object.keys(thinkingDefaults);
 export const hasThinkingOptions=s=>thinkingKeys.some(k=>s[k]!==thinkingDefaults[k]);
-const companionDefaults={keke:true,kekeReduced:false};
+const companionDefaults={keke:true,kekeReduced:false,kekeSize:'standard'};
 const companionKeys=Object.keys(companionDefaults);
 const uxDefaults={
   accentTheme:'blue',hotkeys:false,budgetEnabled:false,budgetPeriod:'day',budgetAmount:'',subFee:'',
@@ -56,6 +56,7 @@ export const choices = {
   // Only rolling and calendar presets survive closing the overview.
   overviewPeriod:['today','yesterday','24h','3','7','week','month','30'],
   accentTheme:['blue','violet'],budgetPeriod:['day','week','month'],turnDoneMinSec:['30','60','120','300'],
+  kekeSize:['small','standard','large'],
   thinkingLanguage:['auto','zh','en'],
   thinkingInterval:Array.from({length:14},(_,i)=>String(i+2)),
   thinkingMode:['append','replace'],
@@ -213,7 +214,7 @@ function parseSlot(raw,kind) {
       (typeof value.baseSha256==='string' && /^[a-f0-9]{64}$/.test(value.baseSha256) ||
         previous && value.baseSha256===null) &&
       Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) ||
-        kind==='ux' && companionKeys.includes(k) && boolean(value[k]) || kind==='agents' && k==='agentLive' ||
+        kind==='ux' && companionKeys.includes(k) && (choices[k]?choices[k].includes(value[k]):boolean(value[k])) || kind==='agents' && k==='agentLive' ||
         !previous && (k==='version' || k==='previous'));
   }
   if (slot?.version!==1 || !valid(slot,false) ||

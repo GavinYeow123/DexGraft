@@ -4,6 +4,9 @@ function coreMessages() {
   return {
     "会话搭档可可": "Keke companion",
     "可可减少动画": "Reduce Keke motion",
+    "可可尺寸": "Keke size",
+    "小": "Small",
+    "大": "Large",
     "本机": "Device",
     "7 天": "7 days",
     "30 天": "30 days",
@@ -641,7 +644,8 @@ function settingHints() {
       compactAlert:'实际占用提醒 自动压缩 context alert actual usage compaction',
       lowAlert:'低额度 阈值 low quota threshold',resetAlert:'重置提醒 reset alert',
       paceAlert:'周额度 用量节奏 耗尽 weekly quota pace',
-      budgetEnabled:'预算费用 budget alert',turnDoneAlert:'长轮次结束 long turn alerts'
+      budgetEnabled:'预算费用 budget alert',turnDoneAlert:'长轮次结束 long turn alerts',
+      kekeSize:'可可 尺寸 大小 keke size small standard large'
     }
   };
 }
