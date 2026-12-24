@@ -10,7 +10,7 @@ art.src="data:image/webp;base64,__KEKE_art__";under.src="data:image/webp;base64,
 const {sin,cos,PI,exp,pow,sqrt,abs,round,floor,min,max}=Math,T=14,tau=2*PI,unit=x=>max(0,min(1,x)),S=x=>unit(x)**2*(3-2*unit(x)),mix=(x,y,a)=>x+(y-x)*a;
 const vec=(x,y,r)=>[x*cos(r)-y*sin(r),x*sin(r)+y*cos(r)];
 function surf(w,h=w){return Object.assign(document.createElement('canvas'),{width:w,height:h})}
-const view=canvas5,gl=view.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:true});
+const view=canvas5,gl=view.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:true,preserveDrawingBuffer:true});
 const parts=[],film=surf(1080),f=film.getContext('2d',{willReadFrequently:true});let texCtx,facePart,program;
 const resize=w=>{view.width=film.width=w;view.height=film.height=w;return w};
 let C;
@@ -40,7 +40,7 @@ function initGL(){
  [gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
  in vec2 v;in float k;uniform sampler2D tex;out vec4 color;
- void main(){vec4 s=texture(tex,v);color=vec4(s.rgb*k,s.a);}`]]){
+ void main(){vec4 s=texture(tex,v,-1.15);color=vec4(s.rgb*k,s.a);}`]]){
  const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh)
  }
@@ -65,9 +65,10 @@ function layer(name,box,fn,step=23){
  const [x,y,w,h]=box,im=surf(w,h);C=im.getContext('2d',{willReadFrequently:true});C.lineCap='round';C.lineJoin='round';C.translate(-x,-y);C.imageSmoothingQuality='high';fn();
  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
  for(let p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+ gl.generateMipmap(gl.TEXTURE_2D);
  const va=gl.createVertexArray();gl.bindVertexArray(va);
  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,[3,2,1][i],gl.FLOAT,false,24,[0,12,20][i])}
  const nx=Math.ceil(w/step),ny=Math.ceil(h/step),N=(nx+1)*(ny+1),v=new Float32Array(6*N),ind=[],rest=[];
@@ -1968,7 +1969,8 @@ function prepare(frame,blink,gaze,settings){
      if(!part.fixed)suit.rig.deform(part,p,d);
      if((part===facePart&&!skipFace)||part.dynamic){
        gl.bindTexture(gl.TEXTURE_2D,part.tex);
-       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,part.im)
+       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,part.im);
+       gl.generateMipmap(gl.TEXTURE_2D)
      }
    }
  }finally{collecting=false;restoreRig(saved)}
@@ -2144,7 +2146,8 @@ function setupStar(){
  }
  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
- for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
  const paper=surf(1080);
  starGL={prog,tex,paper,q:paper.getContext('2d',{willReadFrequently:true}),vao:gl.createVertexArray(),gate:gl.getUniformLocation(prog,'gate'),mode:gl.getUniformLocation(prog,'mode')}
@@ -2160,6 +2163,7 @@ function drawStars(age,k,covered){
  if(starGL.side!==side){
    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paper);starGL.side=side
  }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,paper);
+ gl.generateMipmap(gl.TEXTURE_2D);
  gl.uniform1f(gate,starGate(age));
  if(!covered&&age<openAt){
    gl.uniform1i(mode,k==='comet'?(age<gateIn?2:4):k==='resume'?(age<gateIn?4:2):k==='win'?1:3);
@@ -2385,11 +2389,16 @@ function mount(anchor,options={}){
  const view=doc.createElement('canvas')
  if(options.id)view.id=options.id
  view.setAttribute('aria-hidden','true')
- Object.assign(view.style,{position:'absolute',pointerEvents:'none',userSelect:'none',zIndex:'1',
-   right:'12px',bottom:'100%',transform:'translateY(8%)',background:'transparent',display:'block'})
  const width=()=>Math.max(80,Math.min(104,Math.round(anchor.clientWidth*.24)))
+ const dpr=()=>Math.max(1,Number(win.devicePixelRatio)||1)
+ const scale=()=>{const z=Number(anchor.currentCSSZoom)||1;return Math.min(3,Math.max(1,dpr()*z))}
  let side=width()
- view.width=view.height=side*3
+ // Exact 2x physical supersampling (capped at 3x CSS side): 208@1x, 260@1.25x, 312@2x.
+ const backing=()=>Math.max(80,Math.min(side*3,Math.round(side*scale()*2)))
+ const offsetY=(s=side)=>{const d=dpr();return Math.round(s*.08*d)/d+'px'}
+ Object.assign(view.style,{position:'absolute',pointerEvents:'none',userSelect:'none',zIndex:'1',
+   right:'12px',bottom:'100%',transform:'translateY('+offsetY(side)+')',background:'transparent',display:'block'})
+ view.width=view.height=backing()
  view.style.width=view.style.height=side+'px'
  anchor.append(view)
  const api=create(view),show=api.createShow(743,true),desk=api.Offline.createDesk(show.cue)
@@ -2433,7 +2442,8 @@ function mount(anchor,options={}){
  function frame(){
    handle=0
    if(!running()){last=null;return}
-   if(view.width!==side*3){api.resize(side*3);dirty=true}
+   const target=backing()
+   if(view.width!==target){api.resize(target);view.style.transform='translateY('+offsetY()+')';dirty=true}
    const now=win.performance.now(),elapsed=last===null?0:Math.max(0,(now-last)/1000)
    advance(now)
    const state=desk.tick(time),v=show.inspect(time),low=reduced()
@@ -2498,8 +2508,9 @@ function mount(anchor,options={}){
  }
  function layout(){
    const next=width()
-   if(side===next)return
-   side=next;view.style.width=view.style.height=side+'px'
+   const shift='translateY('+offsetY(next)+')'
+   if(side===next&&view.style.transform===shift)return
+   side=next;view.style.width=view.style.height=side+'px';view.style.transform=shift
    restart()
  }
  const resize=new win.ResizeObserver(layout),intersection=new win.IntersectionObserver(entries=>{

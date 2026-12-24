@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'98382c971afa75eed0667b7c10c605805ca3d9ef1b1f591577e346c423d01017');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'546de9f5cb9baec7a13f3733592df4ab45a2e7f30582d665a35811e702c63779');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
@@ -266,7 +266,7 @@ test('host wires passive gaze follow and idle wake without reading drafts or lea
   };
   const docBus=makeBus(),rootBus=makeBus(),winBus=makeBus(),editorBus=makeBus();
   const layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
-  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100,right:500,top:400}),contains:()=>true};
+  const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:100.3,right:500.3,top:400.4}),contains:()=>true};
   const editor={
     closest:()=>surface,
     addEventListener:editorBus.addEventListener,
@@ -289,12 +289,15 @@ test('host wires passive gaze follow and idle wake without reading drafts or lea
     documentElement:rootBus,
     addEventListener:docBus.addEventListener,removeEventListener:docBus.removeEventListener
   };
-  const context={document:doc,window:winBus,innerWidth:800,innerHeight:600,
+  const context={document:doc,window:winBus,devicePixelRatio:1.25,innerWidth:800,innerHeight:600,
     setTimeout:setTimer,clearTimeout:clearTimer,Date:FakeDate};
   const scope={querySelectorAll:()=>[]};
   const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)(
     {mount:()=>player},{surface,scope,editor,visible:()=>true,reduced:false}
   );
+  // At DPR 1.25, left/top snap to exact physical device pixels (0.8px grid).
+  assert.equal(layer.style.left,'100px');
+  assert.equal(layer.style.top,'400.8px');
   assert.equal(docBus.count()+rootBus.count()+winBus.count()+editorBus.count(),5);
 
   // Near composer pointer move triggers bounded follow; idle releases after 2.2s.

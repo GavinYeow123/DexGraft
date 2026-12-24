@@ -45,6 +45,12 @@ export async function checkKeke({widget,page,ok}) {
         ed.dispatchEvent(new CompositionEvent('compositionend',{data:'可可测试'}));
       })()`);
       assert.equal(await page('document.querySelector("[contenteditable]").textContent'),'可可测试');
+      const canvasMetrics=await page(`(()=>{
+        const c=document.querySelector('[data-dg-keke]').shadowRoot.querySelector('canvas');
+        return {w:c.width,css:parseInt(c.style.width,10),tf:c.style.transform,dpr:window.devicePixelRatio};
+      })()`);
+      assert.match(canvasMetrics.tf,/^translateY\(\d+(?:\.\d+)?px\)$/);
+      assert(canvasMetrics.w>=canvasMetrics.css && canvasMetrics.w<=canvasMetrics.css*3);
       assert.equal(await count(),1);
     } else assert.equal(await count(),0);
     const old=await widget.pulse();

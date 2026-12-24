@@ -111,14 +111,16 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   function place() {
     if (!layer.isConnected || !surface.isConnected) return unavailable();
     const rect=surface.getBoundingClientRect(), z=layer.currentCSSZoom || 1;
+    const d=Math.max(1,typeof devicePixelRatio==='number'?devicePixelRatio:1);
+    const snap=v=>(Math.round(v*d)/(d*z))+'px';
     const width=rect.width/z, side=Math.max(80,Math.min(104,Math.round(width*.24)));
     const hide=width<96 || rect.top<side*.92*z || rect.top>innerHeight ||
       rect.right>innerWidth+1 || rect.right<(side+12)*z;
     anchorBox={cx:rect.right-(12+side*.5)*z,cy:rect.top-side*.42*z,side:side*z};
     const style=layer.style;
     const put=(key,value)=>{if (style[key]!==value) style[key]=value;};
-    put('left',Math.round(rect.left/z)+'px');
-    put('top',Math.round(rect.top/z)+'px');
+    put('left',snap(rect.left));
+    put('top',snap(rect.top));
     put('width',Math.round(width)+'px');
     put('visibility',hide?'hidden':'visible');
     if (paused!==hide) {
