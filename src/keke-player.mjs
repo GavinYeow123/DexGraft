@@ -701,6 +701,37 @@ function continuous(id,seed){
  const notices=randomTrack(seed^24,17,26,()=>({}));
  const keys=[0,4,1,6,2,5,1,4,3,6,2,4,0,5,2,6,1,4,2,5,1,6,2,4,3,5,2,6];
  const hits=keys.map((k,i)=>[k,.22+i*.145+(i>8?.39:0)+(i>19?.26:0)+.019*sin(5*i)]);
+ // Varied 5.2s typing phrases for sustained coding turns (both ends at rest).
+ const phraseKeys=[
+   keys,
+   [1,5,2,6,0,4,2,5,3,6,1,4,2,5,0,6,2,4,1,5,3,6,4],
+   [2,6,1,5,0,4,3,6,2,5,1,4,0,6,2,5,3,4,1,6,2,5],
+   [0,5,1,4,2,6,3,5,1,4,0,6,2,5,3,4,1,6,2,5,0,4,3,6,1,5]
+ ];
+ const phraseHits=[
+   hits,
+   phraseKeys[1].map((k,i)=>[k,.22+i*.135+(i>8?.82:0)+(i>16?.48:0)+(i===22?.34:0)+.016*sin(4*i)]),
+   phraseKeys[2].map((k,i)=>[k,.26+i*.155+(i>4?.42:0)+(i>10?.48:0)+(i>16?.38:0)+.018*sin(6*i)]),
+   phraseKeys[3].map((k,i)=>[k,.20+i*.132+(i>14?.54:0)+(i>22?.34:0)+.015*sin(3*i)])
+ ];
+ const thinkCycle=new Map();
+ function cycleProfile(c){
+   if(c<=0)return {dir:1,bulb:1,calm:0,gxBias:0,gyBias:0,tapExtra:0,tiltScale:1};
+   if(!thinkCycle.has(c)){
+     const r=random32((seed^719)+c*97);
+     const deep=c>=2?min(1,(c-1)*.45):0;
+     thinkCycle.set(c,{
+       dir:r()<.45?-1:1,
+       bulb:r()<(deep?.42:.68)?(.55+.45*r()):0,
+       calm:deep*.35+.15*r(),
+       gxBias:(r()-.5)*.38,
+       gyBias:(r()-.5)*.22,
+       tapExtra:r()<.6?(.55+.4*r()):0,
+       tiltScale:.78+.34*r()
+     });
+   }
+   return thinkCycle.get(c);
+ }
  function sample(t){
  const a=t*tau/4.38,b=t*tau/7.62;
  const lungs=sin(a+.2*sin(.61*b))+.21*sin(2*a+.3);
@@ -709,30 +740,34 @@ function continuous(id,seed){
  let fingers=Array(7).fill(0),idea=0,load=0,raised=0,signal=0,wave=0,speak=0,recoil=0;
  let mode=id,ready=0,reading=0,hover=0;
  if(kind===1){
- const u=cycle2(t,12.8);
- const consider=beat2(u,.3,1.5,2.45,3.47),find=beat2(u,3.45,4.13,5.94,7.25),
+ const u=cycle2(t,12.8),cy=floor(t/12.8),pr=cycleProfile(cy);
+ const env=cy>0?beat2(u,.35,1.25,11.35,12.45):0;
+ const dir=mix(1,pr.dir,env),tScale=mix(1,pr.tiltScale,env),bulbMix=mix(1,pr.bulb,env),calm=pr.calm*env;
+ const consider=beat2(u,.3,1.5,2.45,3.47),find=beat2(u,3.45,4.13,5.94,7.25)*(1-.35*calm),
  ponder=beat2(u,7.62,8.91,10.18,11.89);
- idea=beat2(u,3.23,3.64,6.06,6.89)+.44*beat2(u,9.32,9.99,10.94,11.58);
- glance=find;wake=.56*beat2(u,3.24,3.63,3.75,4.57);
- gx=curve(u,0,0,.11,0,.28,-.83,2.71,-.73,2.9,.42,3.17,.44,3.3,-.85,4.56,-.72,4.77,.22,7.34,.21,7.49,.8,9.62,.76,9.82,-.21,12.8,0);
- gy=-.67*consider-.91*beat2(u,3.12,3.29,4.58,4.79)+.62*ponder+.08;
- load=.55+.39*consider-.52*find+.36*ponder;
- inhale+=13*find-7*ponder;shift+=-12*consider+12*find+13*ponder;
- roll+=-.065*consider+.024*find+.064*ponder;
- yaw+=-.059*consider-.066*find+.06*ponder;pitch+=.041*consider+.047*find-.043*ponder;
- chinX=-4*consider+6*find;chinY=8*load-19*find;press=7*load;
- smile=.63*beat2(u,4.01,4.64,5.7,6.64);
- fingers[0]=beat2(u,1.32,1.58,1.65,1.89)+.73*beat2(u,8.36,8.67,8.84,9.11);
- fingers[1]=beat2(u,3.22,3.48,3.53,3.82);
+ idea=(beat2(u,3.23,3.64,6.06,6.89)+.44*beat2(u,9.32,9.99,10.94,11.58))*bulbMix;
+ glance=find;wake=.56*beat2(u,3.24,3.63,3.75,4.57)*(.35+.65*bulbMix);
+ gx=curve(u,0,0,.11,0,.28,-.83,2.71,-.73,2.9,.42,3.17,.44,3.3,-.85,4.56,-.72,4.77,.22,7.34,.21,7.49,.8,9.62,.76,9.82,-.21,12.8,0)*dir+pr.gxBias*env;
+ gy=-.67*consider-.91*beat2(u,3.12,3.29,4.58,4.79)+.62*ponder+.08+pr.gyBias*env;
+ load=.55+.39*consider-.52*find+.36*ponder+.14*calm;
+ inhale+=13*find-7*ponder;shift+=(-12*consider+12*find+13*ponder)*dir*tScale;
+ roll+=(-0.065*consider+.024*find+.064*ponder)*dir*tScale;
+ yaw+=(-0.059*consider-.066*find+.06*ponder)*dir*tScale;pitch+=(.041*consider+.047*find-.043*ponder)*tScale;
+ chinX=(-4*consider+6*find)*dir*tScale;chinY=8*load-19*find;press=7*load;
+ smile=.63*beat2(u,4.01,4.64,5.7,6.64)*(.4+.6*bulbMix);
+ fingers[0]=beat2(u,1.32,1.58,1.65,1.89)+.73*beat2(u,8.36,8.67,8.84,9.11)+pr.tapExtra*env*beat2(u,5.15,5.38,5.48,5.74);
+ fingers[1]=beat2(u,3.22,3.48,3.53,3.82)+pr.tapExtra*env*.65*beat2(u,10.42,10.65,10.74,11.02);
  }else if(kind===2){
- const u=cycle2(t,16),j=cycle2(t,5.2);
+ const u=cycle2(t,16),j=cycle2(t,5.2),cy=floor(t/5.2);
  mode=id==='work'?(u<5?'type':u<9.5?'read':u<13?'wait':'type'):id;
  reading=id==='work'?beat2(u,4.88,5.44,9.13,9.98):+(id==='read');
  hover=id==='work'?beat2(u,9.13,9.98,12.42,12.98):+(id==='wait');
  ready=id==='work'?1-beat2(u,4.91,5.15,12.65,13):+(id==='type');
  // Finite strokes and left/right recovery. Both ends of the work phrase are at rest.
  const local=id==='work'?(u>=13?u-13:u):j;
- if(ready>0)for(const [k,at] of hits){
+ const variant=id==='type'&&cy>0?(1+((cy-1+(seed%3))%3)):0;
+ const activeHits=phraseHits[variant];
+ if(ready>0)for(const [k,at] of activeHits){
  if(id==='work'&&u>=13&&at>2.78)continue;
  let s=local-at;
  if(s<-.14||s>.23)continue;
@@ -741,12 +776,16 @@ function continuous(id,seed){
  recoil+=down*.95;
  }
  const scan=cycle2(t+.27,1.68),row=bend(scan,.12,1.35)-bend(scan,1.42,1.57);
- const check=beat2(j,1.74,1.91,2.23,2.38);
- gx=-.66+reading*(row*.84-.19)+.54*check*ready+.23*hover;
+ const checkStart=[1.74,1.62,2.45,3.52][variant],checkEnd=[2.38,2.42,2.98,4.08][variant];
+ const check=variant?beat2(j,checkStart,checkStart+.17,checkEnd-.15,checkEnd):beat2(j,1.74,1.91,2.23,2.38);
+ const pEnv=variant>0?beat2(j,.28,.75,4.35,4.92):0;
+ const glanceX=[0,.14,-.12,.1][variant]*pEnv;
+ gx=-.66+reading*(row*.84-.19)+.54*check*ready+.23*hover+glanceX*ready;
  gy=.46+.27*ready*check-.52*hover-.45*reading+.14*row;
- nod=beat2(j,1.89,2.21,2.29,2.76)*ready+.64*beat2(j,3.6,3.99,4.2,4.64)*reading;
- inhale+=10*reading+18*hover+recoil;shift+=-13*reading+11*hover;
- yaw+=-.033*reading+.071*hover+.024*row*reading;roll+=-.04*reading+.053*hover+.018*nod;
+ nod=(variant?beat2(j,checkStart+.15,checkStart+.45,checkStart+.55,checkStart+.98):beat2(j,1.89,2.21,2.29,2.76))*ready+.64*beat2(j,3.6,3.99,4.2,4.64)*reading;
+ inhale+=10*reading+18*hover+recoil;shift+=-13*reading+11*hover+([0,5,-6,4][variant]*pEnv*ready);
+ yaw+=-.033*reading+.071*hover+.024*row*reading+([0,.018,-.02,.015][variant]*pEnv*ready);
+ roll+=-.04*reading+.053*hover+.018*nod+([0,.014,-.016,.012][variant]*pEnv*ready);
  pitch+=.039*reading+.092*hover-.044*nod;chinX+=6*hover;chinY+=13*nod-16*hover-8*reading+recoil*1.84;
  }else{
  const n=notices.read(t-11.9),age=t-(n?n.at+11.9:11.9);
@@ -1915,10 +1954,19 @@ function prepare(frame,blink,gaze,settings){
  const d=p.physical?hair:hair.map(()=>[0,0,0]);
  collecting=true;restoreRig(suit.state);
  try{
-   suit.rig.paint(p,max(blink,settings.blink||0),...g);
+   const extraBlink=max(blink,settings.blink||0);
+   let skipFace=false;
+   if(settings.live&&suit.key==='rest'){
+     const fk=[round(p.lids[0]*250),round(p.lids[1]*250),round(extraBlink*250),round(g[0]*160),round(g[1]*160),
+       round((p.smile||0)*200),round((p.wake||0)*200),round((p.sink||0)*200),round((p.weight||0)*50),
+       round((p.glance||0)*200),round((p.yaw||0)*250),p.lids[0]>.98&&p.lids[1]>.98?0:round(p.t*12)].join(',');
+     if(suit.faceKey===fk)skipFace=true;
+     else suit.faceKey=fk;
+   }else suit.faceKey=null;
+   if(!skipFace)suit.rig.paint(p,extraBlink,...g);
    for(const part of suit.parts){
      if(!part.fixed)suit.rig.deform(part,p,d);
-     if(part===facePart||part.dynamic){
+     if((part===facePart&&!skipFace)||part.dynamic){
        gl.bindTexture(gl.TEXTURE_2D,part.tex);
        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,part.im)
      }
@@ -2322,7 +2370,12 @@ function mesh(){
  }))}))
 }
 function cover(key){stageStart();drawStars(6,key,true)}
-return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,flatShow,styleFor,sameBody})
+function warm(key){
+ if(disposed||!gl||!models.has(key)||wardrobe.has(key))return false
+ costume(key)
+ return true
+}
+return Object.freeze({view,ready,first,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,flatShow,styleFor,sameBody})
 
 }
 const attached=new WeakMap()
@@ -2344,8 +2397,25 @@ function mount(anchor,options={}){
  let preference=options.reduced??null,visible=true,closed=false,dead=false,loaded=false,paused=false,lost=false
  let time=0,last=null,handle=0,timer=0,frames=0,prev='daily',shield=false,dirty=true,drawnAt=-1,pose='daily'
  let direction=null,tx=0,ty=0,fw=0
+ const warmOrder=['think','work','raise','success','failure']
+ let warmIdx=0,warmTimer=0
  const reduced=()=>preference??media.matches
  const running=()=>loaded&&!closed&&!paused&&visible&&!doc.hidden&&!dead&&!lost&&anchor.isConnected
+ function cancelWarm(){
+   win.clearTimeout(warmTimer);warmTimer=0
+ }
+ function scheduleWarm(delay=135){
+   if(warmTimer||warmIdx>=warmOrder.length||dead||closed||lost||paused||doc.hidden||!loaded)return
+   warmTimer=win.setTimeout(()=>{
+     warmTimer=0
+     if(dead||closed||lost||paused||doc.hidden||!loaded||!anchor.isConnected)return
+     const v=show.inspect(time)
+     if(v.effect||v.joining){scheduleWarm(180);return}
+     const key=warmOrder[warmIdx++]
+     try{api.warm?.(key)}catch{}
+     if(warmIdx<warmOrder.length)scheduleWarm(135)
+   },delay)
+ }
  function cancel(){
    win.cancelAnimationFrame(handle);win.clearTimeout(timer);handle=timer=0
  }
@@ -2411,8 +2481,12 @@ function mount(anchor,options={}){
      for(const e of show.events())if(e.at>time)next=Math.min(next,e.at)
      if(Number.isFinite(next))timer=win.setTimeout(request,Math.max(1,(next-time)*1000))
    }else if(!low&&!v.effect&&!shield&&!v.joining&&v.id==='daily'){
-     // Cap idle drawing while keeping the pose clock in seconds.
-     timer=win.setTimeout(request,24)
+     // Adaptive idle pacing: crisp when following/waking, relaxed when calm, lighter when sleeping.
+     const r=v.actor.clip.rest?.(v.local)
+     const waking=r&&r.age<2.1
+     const sleeping=r&&r.sleep>.8
+     const gap=fw>.01||waking?24:sleeping?64:38
+     timer=win.setTimeout(request,gap)
    }else request()
  }
  function send(event){
@@ -2440,6 +2514,7 @@ function mount(anchor,options={}){
    if(dead||!active)return false
    loaded=true
    if(options.auto!==false)restart();else paused=true
+   if(!paused&&!closed&&!doc.hidden)scheduleWarm(120)
    return true
  },err=>{if(!dead)failure();return false})
  const controller={
@@ -2458,14 +2533,14 @@ function mount(anchor,options={}){
      return true
    },
    reduce(value=null){preference=value===null?null:!!value;restart()},
-   pause(value=true){paused=value;restart()},
+   pause(value=true){paused=value;if(paused)cancelWarm();else if(loaded)scheduleWarm(160);restart()},
    close(value=true){
-     closed=value;view.style.display=value||lost?'none':'block';restart()
+     closed=value;if(closed)cancelWarm();else if(loaded)scheduleWarm(160);view.style.display=value||lost?'none':'block';restart()
    },
    status(){return {time,frames,pose,drawnAt,side,visible,closed,dead,paused,lost,running:running(),reduced:reduced(),state:desk.tick(time)}},
    destroy(){
      if(dead)return
-     dead=true;cancel();resize.disconnect();intersection.disconnect()
+     dead=true;cancel();cancelWarm();resize.disconnect();intersection.disconnect()
      media.removeEventListener('change',system);doc.removeEventListener('visibilitychange',visibility)
      view.removeEventListener('webglcontextlost',failure);view.remove();api.dispose();attached.delete(anchor)
    }

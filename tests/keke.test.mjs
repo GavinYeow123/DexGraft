@@ -84,7 +84,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'8342f32db436ac9294d8da4060f593c23272c5f2dac054b5cc1d5f1d4b30c9e3');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'98382c971afa75eed0667b7c10c605805ca3d9ef1b1f591577e346c423d01017');
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
   const base=new URL('../src/',import.meta.url), entries=[];
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
