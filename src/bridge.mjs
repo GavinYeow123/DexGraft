@@ -453,13 +453,14 @@ export class IsolatedWidget {
     const args=[p.generation,p.epoch,ticket,seq,reset===true,JSON.stringify(validId?p.id:null)];
     const burst=state?.burst==='edit' || state?.burst==='run' ? state.burst : state?.burst===true ? true : null;
     const heavy=state?.heavy===true && (state.mode==='success' || state.mode==='failure');
+    const finish=state?.mode==='success' && [1,3,4].includes(state.finish)?state.finish:0;
     const compact=state?.compact===true && !['daily','success','failure','stop'].includes(state.mode);
     const pressure=state?.pressure==='warn' || state?.pressure==='critical' ? state.pressure : null;
     const agents=state?.agents===1 || state?.agents===2 ? state.agents : 0;
     const data=state && counter(state.turn)!=null &&
       ['daily','think','type','edit','run','read','search','wait','success','failure','stop'].includes(state.mode)
       ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{}),...(heavy?{heavy:true}:{}),...(compact?{compact:true}:{}),
-        ...(pressure?{pressure}:{}),...(agents?{agents}:{})}:null;
+        ...(pressure?{pressure}:{}),...(agents?{agents}:{}),...(finish?{finish}:{})}:null;
     const factory=data && load===true?await companionSource({deferPlates:true}):'null';
     return await this.evaluate(api+'?.companion?.('+args.join(',')+','+JSON.stringify(data)+','+factory+')');
   }

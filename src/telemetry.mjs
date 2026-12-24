@@ -644,7 +644,8 @@ class CompanionTurn {
     if (beginMode) {
       if (p.turn_id!=null && p.turn_id!==this.id) return;
       if (!safeKey(p.call_id)) return;
-      return this.openWork('call',p.call_id,beginMode,ms);
+      const mode=p.type==='mcp_tool_call_begin'?(p.invocation?.motion??p.motion??beginMode):beginMode;
+      return this.openWork('call',p.call_id,mode,ms);
     }
     if (endEvents.has(p.type)) {
       if (p.turn_id!=null && p.turn_id!==this.id) return;
@@ -657,7 +658,7 @@ class CompanionTurn {
       if (p.type==='item_started') this.observeReasoning(ms);
       return;
     }
-    const mode=workItems.get(norm);
+    const mode=norm==='McpToolCall'?(p.item.motion??'search'):workItems.get(norm);
     if (!mode) return;
     if (p.type==='item_started') this.openWork('item',p.item.id,mode,ms);
     else if (p.type==='item_completed') this.closeWork('item',p.item.id,ms);
@@ -676,7 +677,7 @@ class CompanionTurn {
     const key=p.call_id??p.id;
     if (p.type==='custom_tool_call') return this.openWork('call',key,'edit',ms,false);
     if (p.type==='local_shell_call') return this.openWork('call',key,'run',ms,false);
-    if (p.type==='function_call') return this.openWork('call',key,'run',ms,true);
+    if (p.type==='function_call') return this.openWork('call',key,p.motion??'run',ms,true);
     if (responseOutputs.has(p.type)) return this.closeWork('call',key,ms);
   }
   finish(mode,ms) {
@@ -1125,8 +1126,14 @@ export class Ledger {
     const bm=!reset && !run?.closed && (view.mode==='read' || view.mode==='think')
       ? run.batchTypeMode : null;
     const compact=!reset && !run?.closed && !!run?.compactedInBatch;
+    // Keep heavy for catch-up and failure empathy. Only send an ordinal for unusual wins.
+    const elapsed=run.at-run.startedAt;
+    const finish=view.mode!=='success'||reset?0:
+      elapsed>=480000?4:elapsed>=120000||run.workSteps>=16?3:
+      elapsed<12000&&run.workSteps<=1?1:0;
     return {
       ...view,
+      ...(finish?{finish}:{}),
       ...(bm?{burst:bm==='type'?true:bm}:{}),
       ...(compact?{compact:true}:{})
     };
@@ -1210,7 +1217,7 @@ export class Ledger {
           !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
     }
     let row;
-    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly,this.facts?.requestDetails); }
+    try { row=projectLine(line,type,this.metadataOnly,!!this.composition,!!this.childRefs,this.liveOnly,this.facts?.requestDetails,!!this.partner); }
     catch { this.unreadable(head,type); return; }
     this.observeLegacy?.(row);
     this.apply(row);

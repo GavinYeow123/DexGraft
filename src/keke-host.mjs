@@ -15,7 +15,12 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   let turn,epoch=0,seq=0,armed=false,closed=false,last,waiting,mode,heavy=false;
   let holdTimer=0,holdUntil=0,holdMode='type';
   let gazeTimer=0,lastMove=0,lastWake=0,following=false,anchorBox=null,listenersBound=false;
-  let pat=null,patCoolUntil=0,lastPatSuccessAt=0;
+  let pat=null,patCoolUntil=0,lastPatSuccessAt=0,patCount=0;
+  let orbit=null,dizzyUntil=0,finish=0,cheerUntil=0;
+  function resetPlay() {
+    clearPointer();
+    patCount=lastPatSuccessAt=patCoolUntil=dizzyUntil=cheerUntil=finish=0;
+  }
   let lastActivityAt=Date.now(),isNight=false,pressureTier='normal',agentsTier=0;
   let winStreak=0,failStreak=0,hiddenTurn=null,pendingCatchup=null;
   let curSurface=surface,curEditor=editor,curScope=scope,curVisible=visible,curUnavailable=unavailable;
@@ -55,6 +60,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     pat=null;
   }
   function clearGaze() {
+    orbit=null;
     if (gazeTimer && hasTimers) clearTimeout(gazeTimer);
     gazeTimer=0;
     if (following) {
@@ -68,7 +74,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   }
   function canFollow() {
     return !dead && !paused && !document.hidden && !low && !waiting &&
-      (!last || last==='select' || last==='daily' || last==='stop' ||
+      (closed || !last || last==='select' || last==='daily' || last==='stop' ||
         last==='think' || last==='read' || last==='search' || last==='wait');
   }
   function canPat() {
@@ -106,7 +112,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       const dir=pat.dir || 1;
       const consecutive=lastPatSuccessAt>0 && now-lastPatSuccessAt<=PAT_NUZZLE_WINDOW_MS;
       clearPat();
-      if (player.pet({consecutive,dir})) {
+      const count=consecutive?patCount+1:1;
+      if (player.pet({consecutive,dir,...(count>=3?{hide:true}:{})})) {
+        patCount=count>=3?0:count;
         patCoolUntil=now+PAT_COOLDOWN_MS;
         lastPatSuccessAt=now;
         lastActivityAt=now;
@@ -114,7 +122,27 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       }
     }
   }
+  // Signed angular travel rejects back-and-forth strokes. No pointer history is retained.
+  function circle(x,y,now) {
+    const r=Math.hypot(x,y);
+    if (now<dizzyUntil || r<.5 || r>1.45 || !player?.dizzy) { orbit=null; return; }
+    const angle=Math.atan2(y,x);
+    const delta=angle-(orbit?.angle??angle);
+    const step=Math.atan2(Math.sin(delta),Math.cos(delta));
+    if (!orbit || now-orbit.at>320 || now-orbit.start>5200 || Math.abs(step)>1.45) {
+      orbit={angle,start:now,at:now,arc:0};
+      return;
+    }
+    orbit.arc+=step;
+    orbit.angle=angle;
+    orbit.at=now;
+    if (Math.abs(orbit.arc)>=Math.PI*3.85 && now-orbit.start>=680) {
+      if (player.dizzy(Math.sign(orbit.arc))) dizzyUntil=now+15000;
+      orbit=null;
+    }
+  }
   function onPointerMove(e) {
+    if (e.buttons || e.pointerType==='touch') { clearPointer(); return; }
     if (!anchorBox) { clearPointer(); return; }
     const allowFollow=!!player?.follow && canFollow();
     const allowPat=!!player?.pet && canPat();
@@ -133,10 +161,13 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     const fade=dist<=radius*.7?1:Math.max(0,(radius-dist)/(radius*.3));
     const nx=Math.max(-.82,Math.min(.82,Math.tanh(dx/(side*1.45))))*fade;
     const ny=Math.max(-.68,Math.min(.68,Math.tanh(dy/(side*1.45))))*fade;
+    const near=canPat() && dist<=side*.42;
+    if (canPat()) circle(dx/side,dy/side,now);
+    else orbit=null;
     following=true;
-    player.follow(nx,ny);
+    player.follow(nx,ny,canPat()?dist/side:null);
     if (gazeTimer && hasTimers) clearTimeout(gazeTimer);
-    gazeTimer=hasTimers?setTimeout(clearGaze,GAZE_IDLE_MS):0;
+    gazeTimer=hasTimers?setTimeout(clearGaze,near?10500:GAZE_IDLE_MS):0;
   }
   function onComposeActivity() {
     if (dead || paused || document.hidden || low || !player?.wake) return;
@@ -265,10 +296,14 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       clearHold();
       const liveVisible=armed && !waiting && mode!=='stop' && !document.hidden && !paused;
       if (liveVisible) {
-        let boostedHeavy=heavy, comeback=false;
+        let boostedHeavy=heavy, comeback=false, grade=finish||2;
         if (mode==='success') {
           if (failStreak>=2) boostedHeavy=true;
-          if (boostedHeavy || failStreak>0) comeback=true;
+          if (failStreak>0) grade=failStreak>=2?4:Math.max(grade,3);
+          if (grade>=3) {
+            if (Date.now()<cheerUntil) grade=2;
+            else { comeback=true; cheerUntil=Date.now()+45000; }
+          }
           winStreak++; failStreak=0;
           player?.mood?.(winStreak>=2?'cheer':'neutral',winStreak>=2?14:0);
         } else if (mode==='failure') {
@@ -277,7 +312,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
         }
         lastActivityAt=Date.now();
         pushCircadian();
-        send(mode,{terminal:true,heavy:boostedHeavy,...(comeback?{comeback:true}:{})});
+        send(mode,{terminal:true,heavy:boostedHeavy,...(comeback?{comeback:true}:{}),
+          ...(mode==='success'?{finish:grade}:{})});
       } else {
         if (heavy && (mode==='success' || mode==='failure') && !waiting &&
             hiddenTurn && hiddenTurn.turn===turn && Date.now()-hiddenTurn.at<=CATCHUP_WINDOW_MS) {
@@ -331,6 +367,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   function report(data,reset) {
     if (dead || !reset && data.turn && data.turn<turn) return;
     if (reset) {
+      resetPlay();
       winStreak=0; failStreak=0; hiddenTurn=null; pendingCatchup=null;
       player?.mood?.('neutral',0);
     }
@@ -339,7 +376,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       turn=data.turn;
       epoch++;
       seq=0;
-      send('select');
+      const live=!reset && data.turn>0 && !paused && !document.hidden &&
+        !['daily','success','failure','stop'].includes(data.mode);
+      send('select',live?{live:true}:{});
       waiting=null;
       closed=armed=heavy=false;
       hiddenTurn=null;
@@ -350,6 +389,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     const nextAgents=data.agents===1 || data.agents===2?data.agents:0;
     if (nextAgents!==agentsTier) { agentsTier=nextAgents; player?.agents?.(agentsTier); }
     mode=data.mode;
+    finish=mode==='success' && [1,3,4].includes(data.finish)?data.finish:0;
     heavy=data.heavy===true && (mode==='success' || mode==='failure');
     if (mode==='daily') { clearHold(); return; }
     if (!closed && !['success','failure','stop'].includes(mode)) {
@@ -372,7 +412,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (dead || parked) return;
     parked=true;
     clearHold();
-    clearPointer();
+    resetPlay();
     unbindListeners();
     anchorBox=null;
     turn=undefined; last=undefined; waiting=null; mode=undefined;
@@ -388,7 +428,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (dead) return false;
     unbindListeners();
     clearHold();
-    clearPointer();
+    resetPlay();
     curSurface=next.surface;
     curEditor=next.editor;
     curScope=next.scope;

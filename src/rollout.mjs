@@ -55,6 +55,19 @@ const detailed={
   event_msg:{...schemas.event_msg,item:fields('type','id','agent_thread_id','agent_path','model','reasoning_effort','kind')},
   response_item:{...schemas.response_item,role:'role',content:'blocks',tools:'definitions',output:'output'}
 };
+// Classify only the declared tool identifier. Never inspect arguments, commands or results.
+function toolMotion(name) {
+  const tool=name.split('__').at(-1);
+  if (/^(?:read|get|list|open|fetch|describe|view|inspect|lookup|query|show|load|batch_read)(?:_|$)/i.test(tool)) return 'read';
+  if (/^(?:edit|write|update|append|patch|apply_patch|create|insert|replace|save|set|delete|remove|move|rename)(?:_|$)/i.test(tool)) return 'edit';
+  if (/^(?:run|execute|exec|test|build|compile|exec_command)(?:_|$)/i.test(tool)) return 'run';
+  if (/^(?:wait|poll|sleep)(?:_|$)/i.test(tool)) return 'wait';
+  if (/^(?:search|find|grep|graph_search|web_search)(?:_|$)/i.test(tool)) return 'search';
+}
+const motionSchemas=[schemas,detailed].map(s=>({
+  response_item:{...s.response_item,name:'motion'},
+  event_msg:{...s.event_msg,tool:'motion',invocation:{tool:'motion'},item:{...s.event_msg.item,tool:'motion'}}
+}));
 const prefixes=[
   ['<environment_context>','environment'],['<skills_instructions>','skills'],['<skill>','skills'],
   ['<permissions instructions>','rules'],['<user_instructions>','rules'],['# AGENTS.md instructions','rules'],
@@ -86,13 +99,14 @@ export function envelopeType(line) {
   if (!/"(?:session_meta|turn_context|token_usage_record|event_msg|response_item|compacted)"/.test(line)) return null;
   try {return projectLine(line,typeOnly);} catch {return null;}
 }
-export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details,liveOnly=false,requests=false) {
+export function projectLine(line,type,metadataOnly=false,details=false,childRefs=details,liveOnly=false,requests=false,companion=false) {
   // Child discovery needs only the activity event. Never enable message or
   // tool-output measurement when the context breakdown is disabled.
   const expanded=type==='event_msg'?childRefs:details;
-  const payload=metadataOnly==='weekly' && type==='session_meta'?scopedHeader:
+  const motion=companion&&!metadataOnly&&!liveOnly?motionSchemas[expanded?1:0][type]:null;
+  const payload=motion|| (metadataOnly==='weekly' && type==='session_meta'?scopedHeader:
     requests===true && type==='token_usage_record' && !liveOnly && !metadataOnly
-    ?requestRecord:(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type];
+    ?requestRecord:(liveOnly?liveChild:metadataOnly?metadata:expanded?detailed:schemas)[type]);
   if (!payload && type!==typeOnly) return null;
   let pos=0;
   const invalid=()=>{throw Error('INVALID_ROW');};
@@ -145,6 +159,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
       if (end-start<=48) return JSON.parse(line.slice(start-1,end+1));
       return;
     }
+    if (spec==='motion') return end-start<=192?toolMotion(line.slice(start,end)):undefined;
     if (spec==='mcp') return line.startsWith('mcp__',start);
     if (spec==='role' || spec==='blockType') {
       const allowed=spec==='role'?['user','developer','system']:['text','input_text'];
@@ -220,7 +235,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
           if (selected===definition && item) add(totals,item.name?'mcp':'tools',measure(from,pos));
           if (selected===block && item?.type && item.text)
             add(totals,spec==='output'?'results':item.text.key,item.text.n);
-        } else if (selected) out[key]=item;
+        } else if (selected) out[selected==='motion'?'motion':key]=item;
         if (next()!==',') break;
         pos++;
       }
@@ -237,7 +252,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     ? {type:true,timestamp:true,thread_id:true,turn_id:true,payload}
     : {type:true,timestamp:true,payload},0);
   if (next()!==undefined || row?.type!==type || !row.payload) invalid();
-  if (payload===detailed.response_item) {
+  if (payload===detailed.response_item || payload===motionSchemas[1].response_item) {
     const {role,content,tools,output,...ids}=row.payload;
     row.payload=Object.assign(Object.create(null),ids,{weights:weights({type:ids.type,role,content,tools,output})});
   }

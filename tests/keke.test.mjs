@@ -7,11 +7,14 @@ import {tmpdir} from 'node:os';
 import {Script} from 'node:vm';
 import {gzipSync} from 'node:zlib';
 import {Ledger} from '../src/telemetry.mjs';
+import {projectLine} from '../src/rollout.mjs';
 import {defaults,saveSettings,readSettings,checkedSettings} from '../src/settings.mjs';
 import {companionSource,companionPlate,IsolatedWidget,readWidget} from '../src/bridge.mjs';
 import {unpackEntries,maxPackage} from '../src/update-package.mjs';
 import createCompanion from '../src/keke-host.mjs';
 import {VERSION} from '../src/settings.mjs';
+import {releaseDocuments} from '../scripts/distribution-docs.mjs';
+import {fileURLToPath} from 'node:url';
 
 const id='11111111-1111-4111-8111-111111111111',foreign=id.replaceAll('1','2');
 function fixture(header={},options={}) {
@@ -90,7 +93,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'3b1d0a2dfcf26790525366328afe968f4ca60729476adfa57968bb3b8b0d4869');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'695e95a9ca0932dc3ee977e817175132880196dfa30b7bb173b3097f6841cbaa');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
@@ -108,6 +111,18 @@ test('exact S05 player and lossless plates, outside startup and within update li
   for(const file of await readdir(base)) entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
   assert.equal(unpackEntries(entries,VERSION).size,entries.length);
   assert(gzipSync(JSON.stringify(entries)).length<maxPackage);
+  // Reproduce the release package including its generated notices, without signing.
+  const {comments}=await releaseDocuments(fileURLToPath(new URL('../',import.meta.url)));
+  entries.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  entries.push(['src/distribution-notices.mjs',comments.toString('base64')]);
+  const unpacked=unpackEntries(entries,VERSION);
+  const raw=JSON.stringify(entries),zip=gzipSync(raw,{level:9});
+  const used=(...keys)=>keys.reduce((n,k)=>n+unpacked.get('src/keke-'+k+'.mjs').toString().length,0);
+  const code=used('player','host'),initial=used('art','skin'),all=initial+used('success','failure','ext');
+  assert(code<=240*1024 && initial<=3400000 && all<=6400000);
+  assert(Buffer.byteLength(raw)<=16*1024*1024 && zip.length<=maxPackage);
+  console.log('Keke headroom (UTF-16 units for scripts/plates, bytes for adapter)',
+    {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length});
 });
 test('bridge forwards enum and ordinal only, checks generation and policy',async()=>{
   const w=new IsolatedWidget({});
@@ -139,6 +154,12 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(expression.includes('{"turn":2,"mode":"read"}'));
   assert(await w.companion(p,{turn:2,mode:'success',heavy:true}));
   assert(expression.includes('{"turn":2,"mode":"success","heavy":true}'));
+  assert(await w.companion(p,{turn:2,mode:'success',finish:4}));
+  assert(expression.includes('{"turn":2,"mode":"success","finish":4}'));
+  for(const x of [{mode:'success',finish:'PRIVATE'},{mode:'read',finish:4},{mode:'success',finish:99}]){
+    assert(await w.companion(p,{turn:2,...x}));
+    assert(!expression.includes('finish')&&!expression.includes('PRIVATE'));
+  }
   assert(await w.companion(p,{turn:2,mode:'think',heavy:true}));
   assert(expression.includes('{"turn":2,"mode":"think"}'));
   assert(await w.companion(p,{turn:2,mode:'success',heavy:'PRIVATE'}));
@@ -264,6 +285,74 @@ test('response_item tool pairs, event_msg tool lifecycles, concurrency and reaso
   assert.deepEqual(l.companionDelivery(false),{turn:1,mode:'success',heavy:true});
 });
 
+test('finish tail is cancellable and keeps explicit grades until the reveal',async()=>{
+  const source=await readFile(new URL('../src/keke-player.mjs',import.meta.url),'utf8');
+  const start=source.indexOf('(function(root){',source.indexOf('// Offline only.'));
+  const end=source.indexOf('const Offline=scope5.Offline;',start);
+  assert(start>0 && end>start);
+  const api=new Script('const scope5={};'+source.slice(start,end)+';scope5.Offline').runInNewContext();
+  const cues=[],desk=api.createDesk((...a)=>cues.push(a));
+  const send=(epoch,kind,t,more={})=>desk.send({session:'main',turn:String(epoch),epoch,kind,seq:Math.round(t*100),...more},t);
+  for(const epoch of [1,3]){
+    const t=epoch*2;
+    assert(send(epoch,'select',t));
+    assert(send(epoch,'edit',t+.1));
+    assert(send(epoch,'success',t+.4,{terminal:true,heavy:true,comeback:true,settle:true,finish:4}));
+    assert.equal(desk.tick(t+.6).mode,'edit');
+    if(epoch===1){
+      assert(send(2,'select',t+.61));
+      assert(send(2,'approval',t+.62));
+      assert.equal(desk.tick(t+1).mode,'approval');
+    }
+  }
+  assert.equal(desk.tick(7).mode,'cheer_max');
+  assert.equal(cues.filter(c=>c[0]==='cheer_max').length,1);
+  assert.equal(cues.at(-1)[3].finish,4);
+});
+
+test('motion projection is bounded, opt-in and never returns the original identifier or arguments',()=>{
+  const row=name=>JSON.stringify({type:'response_item',payload:{type:'function_call',name,arguments:'PRIVATE'}});
+  const line=row('mcp__PRIVATE__read_file');
+  assert.equal(projectLine(line,'response_item').payload.motion,undefined);
+  for(const detailed of [false,true]){
+    const project=line=>projectLine(line,'response_item',false,detailed,false,false,false,true);
+    assert.equal(project(line).payload.motion,'read');
+    assert(!JSON.stringify(project(line)).includes('PRIVATE'));
+    assert.equal(project(row('read_'+'x'.repeat(200))).payload.motion,undefined);
+  }
+});
+
+test('tool identifiers alone select motions, and only activity enums leave the ledger',()=>{
+  const {l,row,event}=fixture();
+  event('task_started');
+  for(const [tool,mode] of [['read_file','read'],['get_page','read'],['search_code','search'],
+    ['edit_page','edit'],['exec_command','run'],['wait_agent','wait'],['mystery','search']]){
+    const call_id='c-'+tool;
+    const invocation={tool,arguments:{name:'edit_PRIVATE'}};
+    assert.deepEqual(event('mcp_tool_call_begin',{call_id,invocation}),{turn:1,mode});
+    assert.deepEqual(event('mcp_tool_call_end',{call_id}),{turn:1,mode:'read'});
+  }
+  assert.deepEqual(row('response_item',{type:'function_call',name:'mcp__local__read_file',call_id:'file',arguments:'PRIVATE'}),{turn:1,mode:'read'});
+  assert.deepEqual(event('item_started',{thread_id:id,item:{type:'McpToolCall',id:'item',tool:'append_page'}}),{turn:1,mode:'edit'});
+  assert(!JSON.stringify(l.companionDelivery()).includes('PRIVATE'));
+});
+
+test('success grade boundaries do not affect legacy heavy, failure or replay',()=>{
+  for(const [elapsed,finish] of [[11900,1],[12000,undefined],[119900,undefined],[120000,3],[479900,3],[480000,4]]){
+    const {l,event}=fixture();
+    event('task_started',{},2);
+    event('task_complete',{},2+elapsed/100);
+    assert.equal(l.companionDelivery().finish,finish);
+    assert.equal(l.companionDelivery(true).finish,undefined);
+    assert.equal(!!l.companionView().heavy,elapsed>=30000);
+  }
+  const {l,event}=fixture();
+  event('task_started');
+  for(let i=0;i<16;i++)event('exec_command_begin',{call_id:'step'+i});
+  event('task_complete');
+  assert.equal(l.companionDelivery().finish,3);
+});
+
 test('turn weight marks multi-step or >=30s terminals as heavy and compaction emits non-blocking live beat',()=>{
   const l=new Ledger(id,{companion:true,speed:false});
   let ms=1770000000000;
@@ -275,7 +364,8 @@ test('turn weight marks multi-step or >=30s terminals as heavy and compaction em
   ingest('session_meta',{id});
   // Turn 1: short Q&A (0 work steps, <30s) -> light success (no heavy flag).
   assert.deepEqual(ingest('event_msg',{type:'task_started',turn_id:'t1'}),{turn:1,mode:'think'});
-  assert.deepEqual(ingest('event_msg',{type:'task_complete',turn_id:'t1'},2000),{turn:1,mode:'success'});
+  assert.deepEqual(ingest('event_msg',{type:'task_complete',turn_id:'t1'},2000),{turn:1,mode:'success',finish:1});
+  assert.deepEqual(l.companionView(),{turn:1,mode:'success'});
 
   // Turn 2: long turn (>=30s) -> heavy success.
   assert.deepEqual(ingest('event_msg',{type:'task_started',turn_id:'t2'},500),{turn:2,mode:'think'});
@@ -752,7 +842,7 @@ test('host park and rebind reuse live player while resetting session state clean
 });
 
 test('host forwards circadian sleepiness, heavy background catch-up, streaks, pressure, agents and consecutive pats',()=>{
-  const events=[],circ=[],catchups=[],moods=[],pats=[],pressures=[],agents=[];
+  const events=[],circ=[],catchups=[],moods=[],pats=[],pressures=[],agents=[],spins=[];
   let now=new Date(2026,11,24,23,30,0).getTime();
   const docListeners=new Map();
   const layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
@@ -765,6 +855,7 @@ test('host forwards circadian sleepiness, heavy background catch-up, streaks, pr
     pressure:v=>pressures.push(v),
     agents:v=>agents.push(v),
     pet:o=>(pats.push(o),true),
+    follow(){},dizzy:d=>(spins.push(d),true),
     wake:()=>true,
     ready:Promise.resolve(true),destroy(){},reduce(){},pause(){}
   };
@@ -807,6 +898,7 @@ test('host forwards circadian sleepiness, heavy background catch-up, streaks, pr
   assert.equal(events.at(-1).kind,'success');
   assert.equal(events.at(-1).heavy,true);
   assert.equal(events.at(-1).comeback,true);
+  assert.equal(events.at(-1).finish,4);
 
   // 2nd consecutive normal success triggers cheer afterglow (14s) without comeback cheer_max.
   host.report({turn:4,mode:'run'},false);
@@ -837,5 +929,30 @@ test('host forwards circadian sleepiness, heavy background catch-up, streaks, pr
   rub();
   assert.equal(pats.length,2);
   assert.equal(pats[1].consecutive,true);
+  now+=7000;rub();
+  assert.equal(pats[2].hide,true);
+  const circle=(count,buttons=0)=>{
+    for(let i=0;i<=count*24;i++){
+      const a=i*Math.PI/12;
+      now+=52;move({clientX:440+70*Math.cos(a),clientY:359.68+70*Math.sin(a),buttons});
+    }
+  };
+  circle(2,1);circle(1);
+  assert.equal(spins.length,0);
+  now+=700;circle(2);circle(2);
+  assert.deepEqual(spins,[1]);
+  now+=16000;
+  host.report({turn:6,mode:'think'},false);
+  assert.equal(events.at(-2).live,true);
+  circle(2);
+  assert.deepEqual(spins,[1]);
+  host.report({turn:6,mode:'success',finish:3,heavy:true},false);
+  assert.equal(events.at(-1).finish,3);
+  host.report({turn:7,mode:'think'},false);
+  host.report({turn:7,mode:'success',finish:4,heavy:true},false);
+  assert.equal(events.at(-1).finish,2);
+  assert.equal(events.at(-1).comeback,undefined);
+  host.sync(true);circle(2);
+  assert.deepEqual(spins,[1]);
   host.destroy();
 });
