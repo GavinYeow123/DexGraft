@@ -22,12 +22,12 @@ test('public readback requires exact URLs, metadata, digest format, all legacy a
  const names=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
    'dexgraft-release.json','dexgraft-release.sig','powertools-'+VERSION+'-win-x64.ptgz',
    'powertools-manifest.json','powertools-manifest.sig','DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt',
-   prefix+'-Code.ptgz',...['success','failure','ext'].map(id=>prefix+'-Keke-'+id+'.webp')];
+   prefix+'-Code.ptgz',...['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list'].map(id=>prefix+'-Keke-'+id+'.webp')];
  const metadata={tag_name:tag,prerelease:tag.includes('-'),draft:false,body:'test',assets:names.map(name=>({
    name,state:'uploaded',browser_download_url:'https://github.com/GavinYeow123/DexGraft/releases/download/'+tag+'/'+name,
    size:1,digest:'sha256:'+'e'.repeat(64)}))};
  validateRemote(metadata,'test');
- for(const edit of [m=>m.draft=true,m=>m.body='different',m=>m.assets.pop(),m=>m.assets[0].browser_download_url+='?x',
+ for(const edit of [m=>m.draft=true,m=>m.body='different',m=>m.assets.pop(),m=>m.assets.splice(15,1),m=>m.assets[0].browser_download_url+='?x',
    m=>m.assets[0].size=0,m=>m.assets[0].digest='',m=>m.assets[2].state='started']){
    const candidate=structuredClone(metadata);
    edit(candidate);
