@@ -26,6 +26,7 @@ bootstrap/controller.mjs
 docs/brand/app-icon.svg
 docs/brand/logo-dark.svg
 docs/brand/logo-light.svg
+docs/keke-animation.md
 docs/online-release.md
 docs/pipeline.md
 docs/release-v1.0.0-beta.3.md
