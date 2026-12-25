@@ -95,12 +95,27 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'a7f58c7c8582facff44557e397099675cb2554bb75b722fb5c71a9b89586c0e3');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'9f78c5211097005f597cf7c500d65c4edb1db6e9c34bdbb5a389e75ee1e1813e');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
   assert(boot.length<src.length*0.62);
   assert(!boot.includes('__KEKE_'));
+  assert.deepEqual(deliveryPlates,['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list']);
+  for(const key of deliveryPlates.filter(extraPlate)){
+    const encoded=await companionPlate(key);
+    assert(!src.includes(encoded)&&!boot.includes(encoded),'no study atlas on the initial or legacy path');
+    const image=Buffer.from(encoded,'base64');
+    assert.equal(createHash('sha256').update(image).digest('hex'),{
+      'extra-list':'1b26df4386e934901734ff3b54d3fc75fd31049c10bc88eb39c02431a43746bb',
+      'extra-notes':'629286eb7cf33a1a8234957f9dcb787a130ad74e60ccfb084146343a196f1965',
+      'extra-read':'63770af0d88a5bc58e4a206ccb82e39575edb9d11af9294e5e6fd58a844918f0',
+      'extra-sip':'d4e882183c4d108ce23dfdcb1916f0fad5844426ae6820e55fc726a9436a6e3c'
+    }[key]);
+    const header=image.readUInt32LE(21);
+    assert.equal((header&16383)+1,1280);
+    assert.equal(((header>>>14)&16383)+1,{'extra-read':1190,'extra-notes':980,'extra-sip':640,'extra-list':980}[key]);
+  }
   const winPlate=await companionPlate('success');
   const failPlate=await companionPlate('failure');
   const extPlate=await companionPlate('ext');
@@ -141,6 +156,8 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const factory=new Script(boot).runInNewContext({});
   assert.deepEqual([...factory.plates],deliveryPlates);
   assert.equal(factory.hydrate('extra-unknown','UklGR'),false);
+  for(const key of deliveryPlates.filter(extraPlate))assert(!unpacked.has('src/'+plateFile(key)));
+  assert(index.plates.length<=12 && index.plates.reduce((n,p)=>n+p.bytes,0)<=12*1024*1024);
   console.log('Keke sizes and headroom (UTF-16 units for scripts/plates, bytes for updates)',
     {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length,
       legacyBytes:zip.length,coreBytes:core.length,imageBytes:index.plates.reduce((n,a)=>n+a.bytes,0)});
@@ -162,6 +179,12 @@ test('bridge forwards enum and ordinal only, checks generation and policy',async
   assert(expression.includes('{"turn":2,"mode":"edit"}'));
   assert(await w.companion(p,{turn:2,mode:'run'}));
   assert(expression.includes('{"turn":2,"mode":"run"}'));
+  for(const mode of ['notes','check']){
+    assert(await w.companion(p,{turn:2,mode,text:'PRIVATE'}));
+    assert(expression.includes(JSON.stringify({turn:2,mode}))&&!expression.includes('PRIVATE'));
+    assert(await w.companion(p,{turn:2,mode:'read',burst:mode}));
+    assert(expression.includes(JSON.stringify({turn:2,mode:'read',burst:mode})));
+  }
   assert(await w.companion(p,{turn:2,mode:'search'}));
   assert(expression.includes('{"turn":2,"mode":"search"}'));
   assert(await w.companion(p,{turn:2,mode:'read',burst:true}));
@@ -406,7 +429,9 @@ test('tool identifiers alone select motions, and only activity enums leave the l
   const {l,row,event}=fixture();
   event('task_started');
   for(const [tool,mode] of [['read_file','read'],['get_page','read'],['search_code','search'],
-    ['edit_page','edit'],['exec_command','run'],['wait_agent','wait'],['mystery','search']]){
+    ['edit_page','edit'],['exec_command','run'],['wait_agent','wait'],['mystery','search'],
+    ['update_plan','notes'],['take_notes','notes'],['test_build','check'],['review_code','check'],
+    ['checklist_unknown','search'],['verify','check'],['mcp__private__validate_config','check']]){
     const call_id='c-'+tool;
     const invocation={tool,arguments:{name:'edit_PRIVATE'}};
     assert.deepEqual(event('mcp_tool_call_begin',{call_id,invocation}),{turn:1,mode});
@@ -415,6 +440,20 @@ test('tool identifiers alone select motions, and only activity enums leave the l
   assert.deepEqual(row('response_item',{type:'function_call',name:'mcp__local__read_file',call_id:'file',arguments:'PRIVATE'}),{turn:1,mode:'read'});
   assert.deepEqual(event('item_started',{thread_id:id,item:{type:'McpToolCall',id:'item',tool:'append_page'}}),{turn:1,mode:'edit'});
   assert(!JSON.stringify(l.companionDelivery()).includes('PRIVATE'));
+});
+
+test('short plan and verification gestures use the live batch only',()=>{
+  for(const [name,burst] of [['update_plan','notes'],['mcp__PRIVATE__run_tests','check']]){
+    const {l,event,row}=fixture();
+    event('task_started');
+    row('response_item',{type:'function_call',name,call_id:'1',arguments:'PRIVATE'});
+    assert.deepEqual(l.companionView(),{turn:1,mode:burst});
+    row('response_item',{type:'function_call_output',call_id:'1',output:'PRIVATE'});
+    assert.deepEqual(l.companionDelivery(),{turn:1,mode:'read',burst});
+    assert.deepEqual(l.companionDelivery(true),{turn:1,mode:'read'});
+    l.ackCompanion();
+    assert.deepEqual(l.companionDelivery(),{turn:1,mode:'read'});
+  }
 });
 
 test('success grade boundaries do not affect legacy heavy, failure or replay',()=>{
@@ -549,6 +588,19 @@ test('host shows brief typing beat for short/same-batch commands and immediately
   assert.deepEqual(events.map(e=>e.kind),['run']);
   advance(700);
   assert.deepEqual(events.map(e=>e.kind),['run','read']);
+
+  // A plan/check may start and finish inside one poll. The corresponding
+  // short gesture must yield immediately when the user is needed.
+  for(const [burst,hold] of [['notes',2200],['check',2700]]){
+    events.length=0;
+    host.report({turn:2,mode:'read',burst},false);
+    advance(hold-20);
+    assert.deepEqual(events.map(e=>e.kind),[burst]);
+    request='question';host.sync();
+    assert.equal(events.at(-1).kind,'question');
+    request=null;host.sync();advance(100);
+    assert.equal(events.at(-1).kind,'resume');
+  }
 
   // Terminal immediately preempts an active typing hold.
   events.length=0;

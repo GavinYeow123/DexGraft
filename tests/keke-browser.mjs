@@ -38,6 +38,35 @@ export async function checkKeke({widget,page,ok}) {
       assert.deepEqual((await widget.pulse()).keke.plates,['ext']);
       assert(await widget.companionPlate(current,'ext'));
       assert.deepEqual((await widget.pulse()).keke.plates,[]);
+      // Optional artwork is requested only by its active pose. Never wait
+      // for the network, show an old gesture on a delayed decode or deliver
+      // more than one new atlas per pulse.
+      for(const [mode,key] of [['notes','notes'],['check','list'],['wait','sip'],['read','read']]){
+        const pulse=await widget.pulse();
+        assert(await widget.companion(pulse,{turn:2,mode},false));
+        let wanted;
+        for(let n=0;n<55;n++){
+          await delay(55);
+          wanted=await widget.pulse();
+          if(wanted.keke?.plates?.length)break;
+        }
+        const name='extra-'+key;
+        assert.deepEqual(wanted.keke?.plates,[name]);
+        assert(await widget.companionPlate(wanted,name));
+        assert.deepEqual((await widget.pulse()).keke.plates,[]);
+        // Allow wait/read dwell and the existing star transition to finish.
+        await delay(mode==='wait'?2200:mode==='read'?1050:680);
+        const pixels=await page(`(()=>{
+          const canvas=document.querySelector('[data-dg-keke]').shadowRoot.querySelector('canvas');
+          const gl=canvas.getContext('webgl2'),w=canvas.width,rgba=new Uint8Array(w*w*4);
+          gl.readPixels(0,0,w,w,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+          let ink=0;
+          for(let i=3;i<rgba.length;i+=4)if(rgba[i]>127)ink++;
+          return {err:gl.getError(),ink:ink/(w*w)};
+        })()`);
+        assert.equal(pixels.err,0);
+        assert(pixels.ink>.15&&pixels.ink<.85,mode);
+      }
       const hydrated=await widget.pulse();
       assert(await widget.companion(hydrated,{turn:2,mode:'search'},false));
       const editPulse=await widget.pulse();

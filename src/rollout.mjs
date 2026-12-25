@@ -58,6 +58,8 @@ const detailed={
 // Classify only the declared tool identifier. Never inspect arguments, commands or results.
 function toolMotion(name) {
   const tool=name.split('__').at(-1);
+  if (/^(?:(?:update|create|write|record|save)_(?:plan|notes?)|take_notes?|plan)$/i.test(tool)) return 'notes';
+  if (/^(?:check|verify|validate|review|test|lint|run_tests?)(?:_|$)/i.test(tool)) return 'check';
   if (/^(?:read|get|list|open|fetch|describe|view|inspect|lookup|query|show|load|batch_read)(?:_|$)/i.test(tool)) return 'read';
   if (/^(?:edit|write|update|append|patch|apply_patch|create|insert|replace|save|set|delete|remove|move|rename)(?:_|$)/i.test(tool)) return 'edit';
   if (/^(?:run|execute|exec|test|build|compile|exec_command)(?:_|$)/i.test(tool)) return 'run';

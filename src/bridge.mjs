@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
@@ -339,7 +339,13 @@ export async function companionSource({deferPlates=false}={}) {
     }
   }
   const fn=s=>s.slice(s.indexOf('export default function')+'export default '.length);
-  const extras=deliveryPlates.filter(extraPlate);
+  // A legacy adapter update has no extra images. Never repeatedly request
+  // a missing file or load the image contents during composer bootstrap.
+  const extras=(await Promise.all(deliveryPlates.filter(extraPlate).map(async name=>{
+    const file=new URL('./keke-'+name+'.mjs',import.meta.url);
+    const st=await lstat(file).catch(()=>null);
+    return st?.isFile()&&st.nlink===1&&st.size>0&&st.size<=2400000?name:null;
+  }))).filter(Boolean);
   return '(()=>{const kit=('+fn(code)+')({extraPlates:'+JSON.stringify(extras)+'});const run=env=>('+fn(host)+
     ')(kit,env);run.hydrate=kit.hydrate;run.plates=kit.availablePlates;return run;})()';
 }
@@ -452,14 +458,14 @@ export class IsolatedWidget {
         (!validId && !emptyDaily) || p.kind!=='composer' ||
         ![p.epoch,ticket,seq].every(n=>Number.isSafeInteger(n) && n>0)) return false;
     const args=[p.generation,p.epoch,ticket,seq,reset===true,JSON.stringify(validId?p.id:null)];
-    const burst=state?.burst==='edit' || state?.burst==='run' ? state.burst : state?.burst===true ? true : null;
+    const burst=['edit','run','notes','check'].includes(state?.burst) ? state.burst : state?.burst===true ? true : null;
     const heavy=state?.heavy===true && (state.mode==='success' || state.mode==='failure');
     const finish=state?.mode==='success' && [1,3,4].includes(state.finish)?state.finish:0;
     const compact=state?.compact===true && !['daily','success','failure','stop'].includes(state.mode);
     const pressure=state?.pressure==='warn' || state?.pressure==='critical' ? state.pressure : null;
     const agents=state?.agents===1 || state?.agents===2 ? state.agents : 0;
     const data=state && counter(state.turn)!=null &&
-      ['daily','think','type','edit','run','read','search','wait','success','failure','stop'].includes(state.mode)
+      ['daily','think','type','edit','run','read','search','wait','notes','check','success','failure','stop'].includes(state.mode)
       ?{turn:state.turn,mode:state.mode,...(burst?{burst}:{}),...(heavy?{heavy:true}:{}),...(compact?{compact:true}:{}),
         ...(pressure?{pressure}:{}),...(agents?{agents}:{}),...(finish?{finish}:{})}:null;
     const factory=data && load===true?await companionSource({deferPlates:true}):'null';

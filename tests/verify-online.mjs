@@ -16,6 +16,7 @@ import {initialize,readState,writeState,treeHash,selectBoot,finishBoot,locked,fi
 import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
 import {digest,packageName as deltaName,compareVersions} from '../src/update-package.mjs';
 import {payloadPath} from '../src/product-release.mjs';
+import {deliveryPlates,originalPlates,plateFile,plateName} from '../src/keke-assets.mjs';
 
 const build=resolve(process.argv[2]);
 const {execute}=await import(pathToFileURL(join(build,'portable','bootstrap','controller.mjs')));
@@ -115,6 +116,12 @@ async function checkUpgrade(form,release,assets,prior,zip){
  const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
  const components=hasParts&&!delta&&prior.native!==NATIVE_BASE&&(zip||prior.components);
  const split=delta&&reader.kekeProtocol===1;
+ const missingArt=[];
+ if(split)for(const id of deliveryPlates){
+   const local=await readFile(join(src,plateFile(id))).catch(e=>{if(e.code!=='ENOENT')throw e});
+   if(!local?.equals(await readFile(join(build,'portable','versions',VERSION,'src',plateFile(id)))))
+     missingArt.push(plateName(PRODUCT_VERSION,id));
+ }
  const packageName=delta?(split?prefix+'-Code.ptgz':deltaName(VERSION)):components?prefix+'-Native.bin':prefix+(form==='setup'?'-Setup-x64.exe':'-Portable-x64.zip');
  const binaries=['Launcher.exe','Maintenance.exe','runtime/node.exe','bootstrap/controller.mjs','powertools.json'];
  const nativeFiles=()=>Promise.all(binaries.map(name=>fileDigest(join(home,name))));
@@ -136,14 +143,17 @@ async function checkUpgrade(form,release,assets,prior,zip){
    assert.equal(checked.kind,delta?'adapter':'full');
    assert.equal(checked.adapterLatest,VERSION);
    assert.equal((await act('download',PRODUCT_VERSION)).downloaded,PRODUCT_VERSION);
-   assert.equal(requests.at(-1),'https://github.com/fixture/only/releases/download/'+tag+'/'+packageName);
+   const baseURL='https://github.com/fixture/only/releases/download/'+tag+'/';
+   assert.equal(requests.at(-1),baseURL+(missingArt.at(-1)??packageName));
    if(components){
      assert.ok(!requests.some(url=>/\.(exe|zip|ptgz)$/.test(url)));
      assert.ok(!requests.some(url=>url.endsWith('-Runtime.bin')));
    }
    if(split){
      assert(!requests.some(url=>url.endsWith('/'+deltaName(VERSION))),'no compatibility payload on a split update');
-     assert(!requests.some(url=>url.endsWith('.webp')),'identical local art must be reused');
+     assert.deepEqual(requests.filter(url=>/\.(ptgz|webp)$/.test(url)),
+       [packageName,...missingArt].map(name=>baseURL+name),'fetch the code and exactly the missing or changed artwork');
+     if(!missingArt.length)assert(!requests.some(url=>url.endsWith('.webp')),'identical local art must be reused');
    }
    if(delta)assert.ok(!requests.some(url=>/\.(exe|zip)$/.test(url)));
    else assert.ok(!requests.some(url=>url.endsWith('.ptgz')));
@@ -158,7 +168,7 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,NATIVE_BASE);
  const trial=await selectBoot(home,await readState(home));
  assert.equal(trial.active,VERSION);
- for(const key of ['success','failure','ext']){
+ for(const key of split||!delta?deliveryPlates:originalPlates){
    const file='keke-'+key+'.mjs';
    assert.equal(await fileDigest(join(home,'versions',VERSION,'src',file),2400000),
      await fileDigest(join(build,'portable','versions',VERSION,'src',file),2400000));

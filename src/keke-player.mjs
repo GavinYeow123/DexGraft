@@ -1595,6 +1595,7 @@ for(const [i,key] of ['think','work','raise'].entries()){
 ;
 // Local time only. These are poses, not outcome detection or cross-clip transitions.
 const plateKeys=availablePlates;
+let studyRig,studyFailed=false;
 const plateRaw=['__KEKE_success__','__KEKE_failure__','__KEKE_ext__'];
 const plateState={};
 const plates=plateKeys.map((key,i)=>{
@@ -1602,7 +1603,11 @@ const plates=plateKeys.map((key,i)=>{
  const st={img,ready:false,promise:null,load(data){
    if(st.promise||!data)return st.promise;
    img.src='data:image/webp;base64,'+data;
-   st.promise=img.decode().then(()=>{st.ready=true;return true},()=>false);
+   st.promise=img.decode().then(()=>{
+     const k=studyIds.indexOf(key);
+     if(k>=0&&(img.naturalWidth!==1280||img.naturalHeight!==[1190,980,640,980][k]))return false;
+     st.ready=true;return true
+   },()=>false);
    return st.promise;
  }};
  plateState[key]=st;
@@ -2475,7 +2480,7 @@ let physics=true;
 // A new selection needs a strictly newer generation, even on A -> B -> A.
 (function(root){
 'use strict'
-const work=['type','edit','run','read','wait','work','search'], asking=['approval','question'];
+const work=['type','edit','run','read','wait','work','search','notes','check'], asking=['approval','question'];
 const end={success:2.6,failure:2.8,cheer_max:2.8};
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const nat=x=>Number.isSafeInteger(x)&&x>=0;
@@ -2780,7 +2785,22 @@ function stageStart(){
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,view.width,view.height);gl.clear(gl.COLOR_BUFFER_BIT)
 }
 function flatShow(frame,settings){
- stageStart();const s=prepare(frame,0,frame.pose.gaze,settings);
+ stageStart();
+ if(frame.study!=null){
+   const st=plateState[studyIds[frame.study]];
+   if(!studyFailed&&st?.ready){
+     try{
+       studyRig??=createStudyRig(gl,surf);
+       studyRig.paint(frame.study,st.img,frame.time,tintU,settings.compactBlink);
+       return frame.pose
+     }catch{
+       // Optional art must never take down the base companion.
+       studyFailed=true;studyRig?.dispose();studyRig=null;stageStart()
+     }finally{gl.bindVertexArray(null);gl.useProgram(program)}
+   }
+   frame=frame.fallback()
+ }
+ const s=prepare(frame,0,frame.pose.gaze,settings);
  // Keep the prop inside the composer edge during handoff.
  const clip=s.p.stow;
  if(clip){
@@ -2799,7 +2819,7 @@ const gateIn=5,gateOut=7,swapAt=6,openAt=14,endAt=21;
 const stampNames={glow:'灵感点亮',orbit:'回旋星轨',comet:'蓝色流光',resume:'双箭头回扫',paper:'琥珀便笺',ask:'提问气泡',win:'金星绽放',drop:'水滴落下',rest:'羽毛轻落'};
 function styleFor(source,target){
  if(target==='think')return modes[source]===2?'orbit':'glow';
- if(target==='search')return 'comet';
+ if(target==='search'||studyClips.includes(target))return 'comet';
  if(modes[target]===2)return modes[source]===3?'resume':'comet';
  return {approval:'paper',question:'ask',success:'win',cheer_max:'win',failure:'drop',daily:'rest',demo:'rest'}[target]||'glow'
 }
@@ -2823,7 +2843,15 @@ function inPose(A,B,t){
 }
 function createShow(seed=743,stream=false){
  let takeNumber=0;
- const make=(id,meta)=>createPlayer(id,stream?seed+97*takeNumber++:seed,true,meta);
+ const make=(id,meta)=>{
+   const study=studyClips.indexOf(id);
+   if(study<0)return createPlayer(id,stream?seed+97*takeNumber++:seed,true,meta);
+   let fallback;
+   return {id,clip:{},frame(time){
+     return {study,time,pose:{kind:10+study,t:time},
+       fallback:()=> (fallback??=createPlayer(studyFallback[study],seed,true)).frame(time)}
+   }}
+ };
  const idle={at:0,b:make('daily'),origin:0},list=[];
  const active=t=>lastBefore(list,t)||idle;
  function inspect(t){
@@ -2841,7 +2869,7 @@ function createShow(seed=743,stream=false){
    return inPose(take(n.prior,t),b,(t-n.at)/n.blend)
  }
  function cue(id,at,reason='manual',meta=null){
-   if(!clips.has(id)||!Number.isFinite(at)||at<0)throw Error('Invalid offline cue');
+   if((!clips.has(id)&&!studyClips.includes(id))||!Number.isFinite(at)||at<0)throw Error('Invalid offline cue');
    while(list.length&&list.at(-1).at>at)list.pop();
    const old=list.at(-1)||idle;
    if(old.effect&&at<=old.at+gateOut/60){
@@ -3335,7 +3363,9 @@ const first=Promise.all([art.decode(),under.decode()]).then(()=>{
 })
 const ready=Promise.all([first,...plateKeys.map(k=>plateState[k].promise||Promise.resolve(true))]).then(()=>!disposed)
 const extModels=new Set(['search','cheer_max'])
-function hasPlate(key){const p=extModels.has(key)?'ext':key;return !plateState[p]||plateState[p].ready}
+function hasPlate(key){
+ if(studyIds.includes(key))return !studyFailed&&!!plateState[key]?.ready;
+ const p=extModels.has(key)?'ext':key;return !plateState[p]||plateState[p].ready}
 function hydratePlate(key,data){
  const st=plateState[key]
  if(!st||disposed)return Promise.resolve(false)
@@ -3351,6 +3381,7 @@ function dispose(){
    }
    group.length=0
  }
+ studyRig?.dispose();studyRig=null;
  wardrobe.clear();hairCache.length=0
  if(starGL){gl.deleteTexture(starGL.tex);gl.deleteVertexArray(starGL.vao);gl.deleteProgram(starGL.prog);starGL.paper.width=0}
  if(accentGL){gl.deleteTexture(accentGL.tex);gl.deleteBuffer(accentGL.buf);gl.deleteVertexArray(accentGL.vao);gl.deleteProgram(accentGL.prog);accentGL=null}
@@ -3382,9 +3413,344 @@ function setLight(tint,rim,dir){
 return Object.freeze({view,ready,first,hasPlate,hydratePlate,register,registerModel,createPlayer,createShow,perform,models,body,layer,skin,paintFace,drawFrame,resize,Offline,mesh,dispose,cover,warm,setCompact,setDark,setNight,setLight,drawAccent,flatShow,styleFor,sameBody})
 
 }
+// Work poses. One shared program/VAO and one reusable texture per live composer.
+// The optional atlases contain the approved open eyes, lid phases and separate
+// forearms. Do not regenerate pupils or infer progress from the check marks.
+function createStudyRig(gl,surf){
+const {sin,cos,PI,pow,exp,min,max}=Math, TAU=PI*2, D=10;
+const clamp=x=>min(1,max(0,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),rise=(t,a,b)=>smooth((t-a)/(b-a));
+const mix=(a,b,x)=>a+(b-a)*x,beat=(t,a,b,c,d)=>rise(t,a,b)-rise(t,c,d);
+function trace(t,points) {
+ for(let i=2;i<points.length;i+=2) if(t<=points[i])return mix(points[i-1],points[i+1],rise(t,points[i-2],points[i]));
+ return points.at(-1)
+}
+function pose(time){
+ let t=(time%D+D)%D,q=TAU*t/D,second=t>5.2,
+ u=second?(t-7.67)/1.21:t-2.45,
+ lift=beat(u,-.34,.18,.23,.78), release=beat(u,.10,.40,.45,.91),
+ turn=rise(u,.06,1.06), settling=beat(u,.71,1.0,1.01,1.35);
+ // Follow a line with the head. No independent iris offset.
+ let gaze=trace(t,[0,-.50,.22,-.5,1.45,.41,1.78,-.43,2.64,.54,2.82,.56,3.45,-.56,3.76,-.54,4.98,.42,5.30,-.48,5.58,-.47,6.95,.4,7.21,.05,7.94,.57,8.13,.54,8.83,-.55,9.52,.07,9.88,-.5,10,-.5]);
+ let blink=0;for(let at of [1.49,3.48,5.02,7.01,9.56])blink=max(blink,beat(t,at,at+.073,at+.108,at+.231));
+ let focus=beat(u,.12,.46,.61,1.03), dip=beat(u,.69,1.08,1.11,1.68),breathe=sin(2*q-.65)+.19*sin(4*q+.1);
+ let roll=.037*sin(2*q+.1)+.020*sin(q-1.2)+.048*focus-.020*dip;
+ let pitch=.022*cos(3*q)-.053*focus+.037*dip+.012*blink;
+ let yaw=.017*sin(3*q-1.2)+.010*sin(5*q-.2)+.037*beat(u,-.40,.13,.21,.58)-.027*focus+.027*gaze;
+ let hair=sin(4*q-1)*.043+.084*beat(u,.21,.54,.63,.93)-.087*beat(u,.75,1.04,1.07,1.42)+.024*sin(7*q);
+ return {t,u,q,gaze,blink,lift,release,turn,settling,focus,dip,breathe,pitch,yaw,roll,hair};
+}
+function ramp(c,x1,y1,x2,y2,...colors){let g=c.createLinearGradient(x1,y1,x2,y2);colors.forEach((s,i)=>g.addColorStop(i/(colors.length-1),s));return g}
+// Poses from the four hand drawings. Wrist is carried by the projected forearm,
+// fingers are attached to a separate palm pivot. The book never follows the hand.
+function arm(p){
+ const u=p.u;
+ const reach=beat(u,-.77,-.095,.69,1.51);
+ const pinch=beat(u,-.14,.008,.205,.386);
+ const pull=beat(u,-.036,.274,.308,.664);
+ const free=beat(u,.238,.449,.56,.874);
+ const atCorner=beat(u,-.24,-.08,.63,.83);
+
+ const drift=sin(PI*reach);
+ const x=883+reach*14+drift*17-55*pull+15*free-8*atCorner;
+ const y=1151-170*reach-57*pull-34*free+5*sin(PI*reach);
+ const roll=(-.75*rise(reach,0,.68)+.71*rise(reach,.65,1)-.075*pull+.10*free);
+ const kind=reach<.36?0:reach<.846?1:2;
+ const anchors=[[883,1151,0],[878,1023,-.71],[889,961,-.04]];
+ const [bx,by,natural]=anchors[kind];
+ const a=roll-natural,cs=cos(a),sn=sin(a);
+ const pt=(X,Y)=>[x+(X-bx)*cs-(Y-by)*sn,y+(X-bx)*sn+(Y-by)*cs];
+ const tip=pt(822,960);
+ return {u,x,y,bx,by,a,reach,kind,pinch,free,tip,pull,pt}
+}
+
+// Ruled page surface. Arc length along each section is conserved by integrating the tangent.
+// The outer edge trails the gutter and has a different phase at the far corner.
+function leaf(c,p,tip){
+ const {turn:f,u}=p;if(u<-.31||u>1.34)return;
+ const contact=rise(u,-.06,.015)*(1-rise(u,.224,.405));
+ const intensity=sin(f*PI),alpha=beat(u,-.06,.036,.96,1.12);
+ const near=[],far=[],N=52;
+ for(let k=0;k<2;k++){
+  const line=k?far:near;
+  let x=595,y=1055+11*k,z=0;
+  line.push([x,y]);
+  for(let i=1;i<=N;i++){
+   const s=(i-.5)/N;
+   const base=.95*exp(-4*s)+.116;
+   const theta=base+(PI-2*base)*f+intensity*((s-.38)*1.18+.26-.59*k)+.14*intensity*sin(TAU*s+f*4);
+   const ds=(250-14*k-10*intensity)/N;
+   x+=cos(theta)*ds;y-=sin(theta)*ds;z+=sin(theta)*ds*(k?.16:.075)*intensity;
+   line.push([x,y+z+2.8*sin(PI*s)*p.settling])
+  }
+  const dx=tip[0]-line[N][0],dy=tip[1]-line[N][1];
+  for(let i=0;i<=N;i++){
+   const s=i/N;
+   line[i][0]+=dx*contact*pow(s,2.6);
+   line[i][1]+=dy*contact*pow(s,k?5:2.8)+k*14*contact*sin(PI*s);
+   let seat=rise(u,.78,1.035);
+   let settleY=1065-86*(1-pow(1-s,3))+k*12-7*beat(u,.96,1.05,1.06,1.18)*s*s;
+   line[i][1]=mix(line[i][1],settleY,seat)+k*26*beat(u,.68,.82,.94,1.045)*s;
+  }
+ }
+ // The trailing corner bends toward the paper block on landing.
+ const tail=rise(u,.64,.81);
+ for(let i=0;i<=N;i++){
+   let s=i/N,thickness=12+23*beat(u,.57,.74,.88,1.01);
+   far[i][0]=mix(far[i][0],near[i][0]+s*26,tail);
+   far[i][1]=mix(far[i][1],near[i][1]+thickness*(.44+.56*s),tail);
+ }
+ c.save();c.lineJoin='round';c.lineCap='round';c.globalAlpha=alpha;
+ c.clip(new Path2D('M250 950 L340 966 C409 971 553 972 596 1065 Q616 984 852 976 L920 968 V710 H220Z'));
+ let q=new Path2D();
+ near.forEach(([x,y],i)=>i?q.lineTo(x,y):q.moveTo(x,y));
+ for(let i=N;i>=0;i--)q.lineTo(...far[i]);q.closePath();
+ let col=ramp(c,590,1060,mix(790,415,f),1063-max(93,220*intensity),'#c2a288','#eddbc6','#fff7e6','#fff2dc');
+ c.shadowColor='rgba(42,20,42,.23)';c.shadowBlur=9;c.shadowOffsetY=7;
+ c.fillStyle=col;c.fill(q);c.shadowColor='transparent';c.strokeStyle='#100e1b';c.lineWidth=5.4;c.stroke(q);
+ c.clip(q);c.globalAlpha*=.68;
+ c.fillStyle=ramp(c,595,1030,583,921,'#fff2de00','#fff9eec0');c.fillRect(225,680,740,410);
+ c.restore()
+}
+const lines=[[.55,2.27,432,1149,114,3.2],[2.74,4.67,420,1170,143,3.7],[5.77,7.68,393,1192,169,4.2]];
+const checks=[[1.26,2.10,902,876],[3.60,4.38,880,970],[5.92,6.82,852,1068]];
+function atMark(mode,i,s){
+ if(mode===1){
+   let [,,x,y,w,b]=lines[i],f=s*PI*b;
+   return [x+w*s+1.9*sin(f*2),y+3.6*sin(f*2)+1.4*sin(f*4+.4)-2.8*sin(s*PI)]
+ }
+ let [,,x,y]=checks[i],a=min(1,s/.34),b=max(0,(s-.34)/.66);
+ return [x+14*a+41*b,y+16*a-45*b];
+}
+function strokeTime(t,start,end,kind){
+ const v=clamp((t-start)/(end-start));
+ if(kind===3)return v<.34?.34*smooth(v/.34):.34+.66*smooth((v-.34)/.66);
+ return v+.016*sin(8*PI*v)+.012*sin(4*PI*v)
+}
+function pen(c,t,kind){
+ let list=kind===1?lines:checks,home=kind===1?[437,1097]:[786,971];
+ let pos=home,on=false,turn=0;
+ c.save();c.lineCap='round';c.lineJoin='round';
+ for(let i=0;i<3;i++){
+   let [a,b]=list[i],k=strokeTime(t,a,b,kind),P=atMark(kind,i,k);
+   if(k>0){
+    c.globalAlpha=1-rise(t,8.9,9.58);
+    c.beginPath();for(let j=0;j<100*k;j++)c.lineTo(...atMark(kind,i,j/100));c.lineTo(...P);
+    if(kind===3){c.strokeStyle='#fffbec';c.lineWidth=22;c.stroke();c.lineWidth=14;c.strokeStyle='#46ae18'}
+    else{c.strokeStyle='#346dcc';c.lineWidth=5}
+    c.stroke()
+   }
+   if(t>=a&&t<=b){pos=P;on=true;turn=.03*sin(k*PI*7);continue}
+   let from=i===0?0:list[i-1][1];
+   if(t>=from&&t<a&&!on){
+     const last=i?atMark(kind,i-1,1):home;
+     let v=(t-from)/(a-from),h=smooth(v),jump=sin(PI*v);
+     pos=[mix(last[0],P[0],h)-(kind===3?85:0)*jump,mix(last[1],P[1],h)-jump*(kind===3?23:i===2?69:29)];turn=-.105*jump;
+   }
+ }
+ c.restore();
+ if(t>list[2][1]){
+   const v=rise(t,list[2][1],8.87),last=atMark(kind,2,1),j=sin(PI*v);
+   pos=[mix(last[0],home[0],v)-j*(kind===1?4:66),mix(last[1],home[1],v)-j*(kind===1?26:36)];
+   turn=-j*.09
+ }
+ // Solve the prop transform about the contact point. Its projection cannot slide on the sheet.
+ const a=kind===1?-.0012*(pos[0]-490)+turn:.0017*(pos[1]-888)+turn*.55;
+ return {pos,a,anchor:kind===1?[490,1184]:[910,889]}
+}
+function extraFrame(c,kind,time){
+ const t=((time%10)+10)%10,q=t*PI/5;
+ const sip=beat(t,1.06,2.02,3.35,4.4)+beat(t,5.76,6.89,7.85,8.78);
+ const lean=beat(t,2.04,2.46,2.93,3.33)+beat(t,6.82,7.22,7.52,7.96);
+ const swallow=beat(t,2.53,2.69,2.72,2.98)+beat(t,7.33,7.52,7.57,7.84);
+ let blink=0;
+ for(let at of kind===1?[.19,2.41,5.02,7.89,9.31]:[.64,2.54,4.92,7.22,9.26])blink=max(blink,beat(t,at,at+.076,at+.111,at+.231));
+ if(kind===2)blink=0;
+ const nod=kind===3?beat(t,2.12,2.3,2.34,2.58)+beat(t,4.4,4.56,4.61,4.92)+beat(t,6.97,7.25,7.33,7.72):0;
+ const relax=kind===1?beat(t,4.67,5.09,5.38,5.77)+beat(t,7.68,8.48,9.48,10):kind===2?lean:beat(t,7.1,7.9,9.2,10);
+ const p={q,t,blink,breathe:sin(2*q-.5)+.17*sin(4*q+.1),yaw:.026*sin(2*q+.2),pitch:.012*cos(4*q)+.043*nod-.038*relax,
+  roll:.027*sin(2*q)+.014*sin(q)+.024*relax,hair:.052*sin(4*q-.8)-.05*nod,dip:1.35*nod+.76*swallow,focus:1.35*relax};
+
+ if(kind===2){
+  p.roll*=1-.86*sip;p.yaw*=1-sip;
+  p.dip+=.28*sin(3*q);
+
+  p.move=[lean*.19,0,102*(1-sip)-11*lean+3.3*swallow-4*p.breathe-.6,swallow];p.pivot=[627,848];
+ }else{
+  const r=pen(c,t,kind);p.move=[r.a,r.pos[0]-r.anchor[0],r.pos[1]-r.anchor[1],r.on?0:1];p.pivot=r.anchor;
+  if(kind===1){p.yaw+=.00029*(r.pos[0]-472);p.dip+=.43*beat(t,.44,.58,4.68,4.89)+.4*beat(t,5.65,5.85,7.69,7.89);}
+  else {p.pitch+=.00013*(r.pos[1]-976);}
+ }
+ return p
+}
+
+ const side=448,src=surf(side),c=src.getContext('2d');
+ c.scale(side/1254,side/1254);
+ const prog=gl.createProgram();
+ function shader(type,str){
+  const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\n'+str);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);gl.deleteProgram(prog);throw Error('STUDY_SHADER')}gl.attachShader(prog,s);gl.deleteShader(s)
+ }
+ shader(gl.VERTEX_SHADER,`
+ precision highp float;
+ layout(location=0) in vec2 xy;
+ uniform vec4 spin,anim,life,base;uniform int task;uniform bool armLayer;out vec2 world;
+ out vec2 uv;out float light;
+ void main(){
+ float x=xy.x,y=xy.y;
+ uv=xy/1254.;
+ float pitch=spin.x,yaw=spin.y,roll=spin.z,hair=spin.w;
+ float breathe=anim.x,nod=anim.y,focus=anim.z,q=anim.w;
+ float neck=1.-smoothstep(867.,973.,y);
+ float cheeks=1.-smoothstep(780.,904.,y);
+ float weight=mix(neck,cheeks,smoothstep(175.,401.,abs(x-627.)));
+ if(task==3)weight*=1.-smoothstep(805.,864.,x)*smoothstep(692.,787.,y);
+ if(task==1)weight=mix(weight,1.-smoothstep(923.,1013.,y),1.-smoothstep(185.,285.,abs(x-621.)));
+ float tuft=(1.-smoothstep(65.,225.,y))*(1.-smoothstep(335.,505.,x))*(1.-smoothstep(91.,245.,y)) + (1.-smoothstep(40.,131.,y))*smoothstep(316.,473.,x);
+ float flick=sin(3.*q-.6)*.026+hair;
+ vec2 a=xy-vec2(615.,849.);
+ float depth=232.*sqrt(max(0.,1.-pow(min(1.,length((xy-vec2(609.,574.))/vec2(510.,496.))),2.)));
+ float fringe=smoothstep(285.,492.,abs(x-612.))*smoothstep(273.,720.,y);
+ a+=vec2((211.-y)*flick,(x-395.)*flick)*min(tuft,1.);
+ a+=fringe*vec2(12.*sin(q*4.-y*.006)+74.*hair,6.*sin(q*4.+x*.01));
+ float X=a.x*cos(yaw)+depth*sin(yaw);
+ float Z=depth*cos(yaw)-a.x*sin(yaw);
+ float Y=a.y*cos(pitch)+Z*sin(pitch);
+ Z=Z*cos(pitch)-a.y*sin(pitch);
+ vec2 b=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*vec2(X,Y);
+ b*=5400./(5400.-(Z-depth));
+ vec2 pt=xy+weight*(b-(xy-vec2(615.,849.))+vec2(4.6*sin(2.*q),7.*nod-8.*focus));
+ float lungs=(1.-smoothstep(867.,986.,y));
+ pt.y-=6.5*breathe*lungs;
+ pt.x+=smoothstep(300.,470.,abs(x-635.))*sign(x-635.)*breathe*3.*(1.-weight)*(1.-smoothstep(935.,1155.,y));
+ if(task==3&&x>820.&&y>730.)pt=mix(pt,xy,smoothstep(820.,860.,x)*smoothstep(730.,764.,y));
+ if(armLayer&&task>0){
+   vec2 rel=xy-base.xy;
+   if(task==2){
+     // Grip in front of the mouth. Pitch about the mug rim and project its cylindrical face.
+     float edge=abs(x-627.),elbow=smoothstep(207.,472.,edge);
+     float depthM=sqrt(max(0.,1.-pow(min(1.,edge/119.),2.)))*77.;
+     float tilt=life.x;
+     float newZ=sin(tilt)*rel.y+depthM*(cos(tilt)-1.);
+     vec2 place=vec2(rel.x,rel.y*cos(tilt)-depthM*sin(tilt))*3100./(3100.-newZ);
+     pt=mix(base.xy+place+life.yz,xy,elbow);
+     // Project sleeves to their supported low pose. Monotone weight prevents foldover.
+     float wrist=1.-smoothstep(207.,466.,edge);
+     float lower=clamp((y-1068.)/163.,0.,1.)*smoothstep(91.,138.,edge);
+     pt.y=min(1234.,mix(pt.y,y,lower));
+     pt.x+=sign(x-627.)*life.y*.13*lower*wrist;
+   }else{
+     vec2 pin=base.xy+life.yz;
+     mat2 r=mat2(cos(life.x),sin(life.x),-sin(life.x),cos(life.x));
+     vec2 dest=pin+r*rel;
+     vec2 pivot=task==1?vec2(126.,1145.):vec2(373.,1188.);
+     vec2 hand=task==1?vec2(341.,1092.):vec2(677.,958.);
+     vec2 srcRay=hand-pivot,newRay=pin+r*(hand-base.xy)-pivot;
+     vec2 dir=normalize(srcRay),v=normalize(newRay),b=xy-pivot;
+     float d=dot(dir,b);
+     vec2 sleeve=pivot+v*d*length(newRay)/length(srcRay)+vec2(-v.y,v.x)*dot(b,vec2(-dir.y,dir.x));
+     float w=task==1?1.-smoothstep(172.,291.,x):1.-smoothstep(457.,611.,x);
+     if(task==1)w*=smoothstep(896.,1009.,y);
+     pt=mix(dest,sleeve,w);
+     float support=task==1?1.-smoothstep(103.,279.,x):1.-smoothstep(375.,590.,x);
+     pt=mix(pt,xy,support*smoothstep(1030.,1209.,y));if(task==3)pt.y=mix(pt.y,y,smoothstep(1117.,1225.,y));
+   }
+   weight=0.;
+ }else if(armLayer){
+   vec2 rel=xy-base.xy;
+   if(base.z>.5){
+     // Forearm aimed from the tracked wrist to an anchored elbow, shortened by projection.
+     vec2 target=vec2(1094.,1179.),wrist=life.yz;
+     vec2 axis=normalize(vec2(205.,218.));
+     vec2 direction=normalize(target-wrist);
+     float d=dot(rel,axis),r=dot(rel,vec2(-axis.y,axis.x));
+     float compression=length(target-wrist)/length(vec2(205.,218.));
+     vec2 finalPos=wrist+direction*d*compression+vec2(-direction.y,direction.x)*r;
+     float e=smoothstep(126.,337.,d);
+     pt=mix(finalPos,xy,e);
+
+     pt.y=min(pt.y,1242.-.05*max(0.,abs(pt.x-1014.)-111.));
+   }else{
+     pt=base.xy+life.yz+mat2(cos(life.x),sin(life.x),-sin(life.x),cos(life.x))*rel;
+   }
+   weight=0.;
+ }
+ world=pt;
+ light=1.+weight*(.04*yaw+.015*pitch);
+ float halfSide=task==1?697.:task==2?689.:693.;
+ float baseY=task==1?1253.:task==2?1239.:task==3?1242.:1249.;
+ gl_Position=vec4((pt.x-627.)/halfSide,(baseY-halfSide*.84-pt.y)/halfSide,0.,1.);
+ }`);
+ shader(gl.FRAGMENT_SHADER,`precision highp float;
+ in vec2 uv;in float light;uniform vec3 tint;uniform sampler2D tex;out vec4 color;in vec2 world;uniform bool armLayer;uniform vec4 base;
+ void main(){color=texture(tex,uv);color.rgb=min(color.rgb*light*tint,vec3(color.a));
+ if(armLayer && base.z>.5 && world.y>973.){
+   float edge=world.y<1015.?858.+1.14*(world.y-973.):905.-(world.y-1015.)*.15;
+   color*=mix(1.,smoothstep(edge-2.,edge+1.5,world.x),smoothstep(974.,980.,world.y));
+ }}`);
+ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS)){gl.deleteProgram(prog);throw Error('STUDY_LINK')}
+ gl.useProgram(prog);const vao=gl.createVertexArray();gl.bindVertexArray(vao);let b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+ const N=80,vs=[],idx=[];for(let y=0;y<=N;y++)for(let x=0;x<=N;x++){
+   vs.push(1254*x/N,1254*y/N);let i=y*(N+1)+x;
+   if(x<N&&y<N)idx.push(i,i+1,i+N+1,i+1,i+N+2,i+N+1)
+ }
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vs),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+ const indices=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+ const bodyTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,bodyTex);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+ for(let f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,f,gl.LINEAR);
+ for(let f of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,f,gl.CLAMP_TO_EDGE);
+ let s=gl.getUniformLocation(prog,'spin'),a=gl.getUniformLocation(prog,'anim');
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,side,side,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ const task=gl.getUniformLocation(prog,'task'),tint=gl.getUniformLocation(prog,'tint');
+ const pass=gl.getUniformLocation(prog,'armLayer'),life=gl.getUniformLocation(prog,'life');
+ const base=gl.getUniformLocation(prog,'base');
+
+ function clear(){c.clearRect(0,0,1254,1254)}
+ function draw(layer,x,y,armAngle=0,dx=0,dy=0,reach=0){
+   gl.uniform1i(pass,layer?1:0);
+   gl.uniform4f(base,x,y,layer===2?1:0,0);
+   gl.uniform4f(life,armAngle,dx,dy,reach);
+   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,src);
+   gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0)
+ }
+ function paint(kind,img,time,lighting,compactBlink){
+   gl.useProgram(prog);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,bodyTex);
+   gl.uniform1i(task,kind);gl.uniform3fv(tint,lighting);
+   clear();c.drawImage(img,0,0,627,627,0,0,1254,1254);
+   const p=kind?extraFrame(c,kind,time):pose(time);
+   const lid=Math.round(8*max(p.blink,compactBlink||0))-1;
+   if(lid>=0&&kind!==2){
+     c.clearRect(278,532,640,332);
+     c.drawImage(img,lid%4*320,640+Math.floor(lid/4)*170,320,166,278,532,640,332)
+   }
+   const r=kind?null:arm(p);
+   if(r)leaf(c,p,r.tip);
+   gl.uniform4f(s,p.pitch,p.yaw,p.roll,p.hair);gl.uniform4f(a,p.breathe,p.dip,p.focus,p.q);
+   draw(0,0,0);
+   clear();c.drawImage(img,640,0,627,627,0,0,1254,1254);
+   if(!r)draw(1,...p.pivot,...p.move);
+   else{
+     draw(2,889,961,0,r.x,r.y,r.reach);
+     clear();
+     const grip=r.kind===2?2+Math.round(r.pinch*7):r.kind;
+     c.drawImage(img,grip*128,980,124,205,760,844,248,410);
+     draw(1,r.bx,r.by,r.a,r.x-r.bx,r.y-r.by,r.reach)
+   }
+ }
+ function dispose(){
+   gl.deleteBuffer(b);gl.deleteBuffer(indices);gl.deleteVertexArray(vao);
+   gl.deleteTexture(bodyTex);gl.deleteProgram(prog);src.width=0
+ }
+ return {paint,dispose}
+}
 // Additional art stays outside the five legacy inline slots. The isolated
 // factory accepts only names supplied by the installed adapter.
 const availablePlates=Object.freeze(['success','failure','ext',...(root.extraPlates||[])])
+const studyIds=['extra-read','extra-notes','extra-sip','extra-list']
+const studyClips=['book','journal','sip','checklist']
+const studyFallback=['read','edit','wait','run']
+// The host reports intent, never a command or result. Short edits stay on
+// the keyboard. User questions and approvals never enter the waiting clip.
+const studyModes=new Map([['read',[0,.52]],['notes',[1,0]],['edit',[1,2.1]],['wait',[2,1.6]],['check',[3,0]]])
 const attached=new WeakMap(),sharedPlates={},liveControllers=new Set()
 function hydrate(key,data){
  if(!availablePlates.includes(key)||typeof data!=='string'||!data)return false
@@ -3461,7 +3827,22 @@ function mount(anchor,options={}){
      done:since(b.done),light:since(b.light),variant:b.variant,drift:15*Math.tanh(b.drift/15)}
    return accent
  }
+ let study=null
  const cueSafe=(next,at,why,meta)=>{
+   const choice=studyModes.get(next)
+   study=null
+   if(choice){
+     const [kind,delay]=choice,key=studyIds[kind]
+     const fallback=next==='check'||next==='notes'?studyFallback[kind]:next
+     if(availablePlates.includes(key)){
+       study={key,kind,mode:next,at:at+delay,shown:false}
+       if(!delay&&api.hasPlate(key)){
+         study.shown=true
+         return show.cue(studyClips[kind],at,why)
+       }
+     }
+     return show.cue(fallback,at,why)
+   }
    if(next==='success'&&meta?.finish===1&&!reduced()){
      show.cue('daily',at,why)
      play.light=at+.24
@@ -3488,7 +3869,7 @@ function mount(anchor,options={}){
  let direction=null,tx=0,ty=0,fw=0,compactAt=-Infinity
  let pressureTier='normal',swarmTier=0,moodKind='neutral',moodUntil=0,catchupFx=null
  let lt=[1,1,1],lr=[0,0,0],ld=[0,1]
- const activeBeat=id=>id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'||id==='search'
+ const activeBeat=id=>studyClips.includes(id)||id==='think'||id==='type'||id==='edit'||id==='run'||id==='read'||id==='wait'||id==='search'
  const warmOrder=['think','work','raise','success','failure','search','cheer_max']
  const warmed=new Set()
  let warmTimer=0
@@ -3535,7 +3916,14 @@ function mount(anchor,options={}){
    if(view.width!==target){api.resize(target);view.style.transform='translateY('+offsetY()+')';dirty=true}
    const now=win.performance.now(),elapsed=last===null?0:Math.max(0,(now-last)/1000)
    advance(now)
-   const state=desk.tick(time),v=show.inspect(time),low=reduced()
+   const state=desk.tick(time),low=reduced()
+   // Revalidate on the delivery clock. A late decode may fill the cache,
+   // but cannot cue a previous turn or win against a pending change.
+   if(study&&!study.shown&&!state.closed&&!state.request&&!state.pending&&
+      state.mode===study.mode&&time>=study.at&&api.hasPlate(study.key)){
+     study.shown=true;show.cue(studyClips[study.kind],time,'study');dirty=true
+   }
+   const v=show.inspect(time)
    const blend=1-Math.exp(-elapsed*9)
    const restInfo=v.id==='daily'?v.actor.clip.rest?.(v.local):null
    const asleep=(restInfo?.sink??0)>.3
@@ -3544,7 +3932,7 @@ function mount(anchor,options={}){
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
    if(fw<1e-3&&!wantFollow)fw=0
    // Smooth WebGL2 ambient lighting & circadian color grading across all poses.
-   const working=v.id==='type'||v.id==='edit'||v.id==='run'||v.id==='read'||v.id==='search'
+   const working=studyClips.includes(v.id)||v.id==='type'||v.id==='edit'||v.id==='run'||v.id==='read'||v.id==='search'
    let tt=[1,1,1],tr=[0,0,0],td=[0,1]
    if(dark&&working){
      const wp=low?.78:.72+.28*(.5+.5*Math.sin(time*1.9))
@@ -3613,7 +4001,7 @@ function mount(anchor,options={}){
        api.cover(v.effect||api.styleFor(prev,v.id));shield=true;shown=true
      }else if(!v.closed&&!start&&(dirty||shield||prev!==v.id)){
        const key=v.id
-       const sample=({daily:.4,think:1.52,type:.78,edit:.86,run:2.16,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14,search:1.6,cheer_max:.54})[key]??.8
+       const sample=({book:.7,journal:1.83,sip:.2,checklist:.49,daily:.4,think:1.52,type:.78,edit:.86,run:2.16,read:2.4,wait:2,work:.78,approval:.82,question:.82,success:.91,failure:1.14,search:1.6,cheer_max:.54})[key]??.8
        api.flatShow(v.actor.frame(sample),{physical:false})
        prev=key;shield=false;dirty=false;shown=true
      }
@@ -3641,6 +4029,10 @@ function mount(anchor,options={}){
      if(options.heartbeat?.())next=Math.min(next,time+.04)
      for(const e of show.events())if(e.at>time)next=Math.min(next,e.at)
      if(Number.isFinite(next))timer=win.setTimeout(request,Math.max(1,(next-time)*1000))
+   }else if(!low&&!v.effect&&!shield&&studyClips.includes(v.id)){
+     // Retain immediate requests on incoming events. Limit repeated canvas
+     // uploads during sustained work, including high-refresh displays.
+     timer=win.setTimeout(request,16)
    }else if(!low&&!v.effect&&!shield&&!v.joining&&v.id==='daily'){
      // Adaptive idle pacing: crisp when following/waking, relaxed when calm, lighter when sleeping.
      const r=v.actor.clip.rest?.(v.local)
@@ -3661,6 +4053,7 @@ function mount(anchor,options={}){
      dirty=true
      disengage()
      if(event.kind==='select'){
+       study=null
        play.done=play.light=play.finale=null
        play.hello=active&&event.live?time:null
      }else if(event.kind==='success'&&active){
@@ -3705,10 +4098,17 @@ function mount(anchor,options={}){
  },err=>{if(!dead)failure();return false})
  const controller={
    ready,send,api,
+   neededPlate(){
+     return study&&!study.shown&&running()&&!reduced()&&!api.hasPlate(study.key)&&
+       (study.mode!=='edit'||time>=study.at-.5)?study.key:null
+   },
    hydrate(key,data){
      if(dead||lost)return false
      api.hydratePlate?.(key,data)?.then(ok=>{
-       if(ok&&!dead&&!closed&&!lost&&!paused&&!doc.hidden&&loaded)scheduleWarm(90)
+       if(ok&&!dead&&!closed&&!lost&&!paused&&!doc.hidden&&loaded){
+         if(study?.key===key)request()
+         scheduleWarm(90)
+       }
      })
      return true
    },
@@ -3716,6 +4116,7 @@ function mount(anchor,options={}){
      if(dead||lost)return
      if(running())advance(win.performance.now())
      show.reset(time)
+     study=null
      desk=api.Offline.createDesk(cueSafe)
      prev='daily';shield=false;pose='daily'
      direction=null;tx=0;ty=0;fw=0;compactAt=-Infinity;play=fresh()

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {Script} from 'node:vm';
 import {cp,readFile,readdir,mkdir,mkdtemp,writeFile,rm,unlink} from 'node:fs/promises';
 import {buildRelease} from '../scripts/sign-release.mjs';
 import {copyDocuments} from '../scripts/distribution-docs.mjs';
@@ -103,6 +104,13 @@ test('full tree, real Ed25519: reject corrupt package, stage while running, swit
   await confirmBoot(f.runtime,VERSION);
   assert.equal((await f.read()).trial,one);
   assert.equal((await f.confirm(one)).previous,VERSION);
+  // A legacy adapter carries the five original plates only. Its new player
+  // still boots and must not request non-existent files on every poll.
+  const legacy=join(f.versions,one,'src');
+  const bridge=await import(pathToFileURL(join(legacy,'bridge.mjs')));
+  assert(!(await readdir(legacy)).some(name=>name.startsWith('keke-extra-')));
+  const factory=new Script(await bridge.companionSource({deferPlates:true})).runInNewContext({});
+  assert.deepEqual([...factory.plates],['success','failure','ext']);
   const undo=await f.act('rollback');
   assert.equal(undo.current,one);
   assert.equal(undo.pending,VERSION);

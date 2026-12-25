@@ -2013,7 +2013,8 @@ const api={
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
 				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked,
-					plates:companionFactory?companionFactory.plates.filter(k=>!companionPlates[k]):[]}:null,
+					plates:companionFactory?companionFactory.plates.filter(k=>!companionPlates[k] &&
+						(!k.startsWith('extra-') || k===companion?.neededPlate?.())):[]}:null,
 			liveTicket:syncAgentStatus(),
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,

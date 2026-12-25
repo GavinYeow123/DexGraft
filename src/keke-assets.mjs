@@ -9,7 +9,9 @@ import {digest,maxPackage,plainDir,requireUpdate} from './update-package.mjs';
 export const originalPlates=Object.freeze(['success','failure','ext']);
 // Register additional independent images as extra-<id>. Old clients can
 // still stage any safe extra id without knowing its rendering semantics.
-export const deliveryPlates=Object.freeze([...originalPlates]);
+// Baked 627px layers, blink strips and (reading only) hand poses.
+export const studyHeights=Object.freeze({'extra-read':1190,'extra-notes':980,'extra-sip':640,'extra-list':980});
+export const deliveryPlates=Object.freeze([...originalPlates,...Object.keys(studyHeights)]);
 export const artLimit=1799985; // 2,400,000 ASCII characters including the data module wrapper
 export const coreName=version=>'DexGraft-'+version+'-Code.ptgz';
 export const plateName=(version,id)=>'DexGraft-'+version+'-Keke-'+id+'.webp';
@@ -29,6 +31,7 @@ export function checkPlate(id,image){
   requireUpdate(size>=6&&20+size+(size%2)===image.length&&header>>>29===0&&
     width<=2048&&height<=2048&&width*height<=2097152,'LIMIT');
   if(originalPlates.includes(id))requireUpdate(width===1254&&height===(id==='ext'?620:1254),'ARCHIVE');
+  if(Object.hasOwn(studyHeights,id))requireUpdate(width===1280&&height===studyHeights[id],'ARCHIVE');
   return image;
 }
 

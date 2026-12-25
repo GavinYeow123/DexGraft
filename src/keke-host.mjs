@@ -29,7 +29,8 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
   const MIN_TYPE_MS=850,GAZE_THROTTLE_MS=32,GAZE_IDLE_MS=2200,WAKE_COOLDOWN_MS=1500;
   const PAT_COOLDOWN_MS=6000,PAT_STROKE_GAP_MS=700,PAT_MAX_MS=2200,PAT_MIN_MS=160,PAT_NUZZLE_WINDOW_MS=28000;
   const CATCHUP_WINDOW_MS=120000;
-  const isTyping=m=>m==='type' || m==='edit' || m==='run';
+  const isTyping=m=>['type','edit','run','notes','check'].includes(m);
+  const holdLength=m=>m==='check'?2700:m==='notes'?2200:MIN_TYPE_MS;
   const hasTimers=typeof setTimeout==='function' && typeof clearTimeout==='function';
   const rootEl=document.documentElement;
   const win=typeof window!=='undefined'?window:null;
@@ -399,7 +400,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       holdMode=mode;
       if (last!==mode) {
         send(mode);
-        if (hasTimers) holdUntil=Date.now()+MIN_TYPE_MS;
+        if (hasTimers) holdUntil=Date.now()+holdLength(mode);
       }
       if (holdTimer && hasTimers) { clearTimeout(holdTimer); holdTimer=0; }
       return;
@@ -444,11 +445,11 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     if (!closed && !['success','failure','stop'].includes(mode)) {
       armed=true;
       lastActivityAt=Date.now();
-      const burstKind=data.burst==='edit' || data.burst==='run' ? data.burst : data.burst===true ? 'type' : null;
+      const burstKind=['edit','run','notes','check'].includes(data.burst) ? data.burst : data.burst===true ? 'type' : null;
       if (!reset && burstKind && (mode==='read' || mode==='think') &&
           !waiting && !paused && !document.hidden && hasTimers) {
         holdMode=burstKind;
-        holdUntil=Math.max(holdUntil,Date.now()+MIN_TYPE_MS);
+        holdUntil=Math.max(holdUntil,Date.now()+holdLength(burstKind));
       }
     }
     sync(low);
@@ -533,6 +534,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
           hiddenTurn=null;
         clearHold();clearPointer();armed=false;
       },
+      neededPlate:()=>!dead&&!parked&&!paused&&!waiting&&!closed?player.neededPlate?.():null,
       status:()=>player.status()
     };
   } catch (error) {

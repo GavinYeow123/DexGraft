@@ -501,7 +501,7 @@ const beginEvents=new Map([['exec_command_begin','run'],['patch_apply_begin','ed
   ['mcp_tool_call_begin','search'],['web_search_begin','search']]);
 const endEvents=new Set(['exec_command_end','patch_apply_end','mcp_tool_call_end','web_search_end']);
 const responseOutputs=new Set(['function_call_output','custom_tool_call_output','local_shell_call_output']);
-const isTypingMode=m=>m==='edit' || m==='run' || m==='type';
+const isTypingMode=m=>m==='edit' || m==='run' || m==='type' || m==='notes' || m==='check';
 function normalizeItemType(name) {
   if (typeof name!=='string' || !name) return '';
   const camel=name.replace(/_([a-z])/gi,(_,c)=>c.toUpperCase());
