@@ -3,7 +3,9 @@ import {delay} from '../src/bridge.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 
 // Real isolated world, synthetic main editor. Never access a desktop target.
-export async function checkKeke({widget,page,ok}) {
+export async function checkKeke({widget,page,ok,conn}) {
+  const motion=value=>conn.send('Emulation.setEmulatedMedia',{features:value?
+    [{name:'prefers-reduced-motion',value}]:[]});
   const count=()=>page('document.querySelectorAll("[data-dg-keke]").length');
   const original=widget.config;
   await widget.remove();
@@ -38,6 +40,16 @@ export async function checkKeke({widget,page,ok}) {
       assert.deepEqual((await widget.pulse()).keke.plates,['ext']);
       assert(await widget.companionPlate(current,'ext'));
       assert.deepEqual((await widget.pulse()).keke.plates,[]);
+      // Some Windows hosts default to reduced motion. Exercise both settings
+      // on this synthetic tab and restore the host preference on exit.
+      await motion('reduce');
+      assert.equal(await page("matchMedia('(prefers-reduced-motion: reduce)').matches"),true);
+      const reduced=await widget.pulse();
+      assert(await widget.companion(reduced,{turn:2,mode:'notes'},false));
+      await delay(550);
+      assert.deepEqual((await widget.pulse()).keke.plates,[],'reduced motion must skip new art');
+      await motion('no-preference');
+      assert.equal(await page("matchMedia('(prefers-reduced-motion: reduce)').matches"),false);
       // Optional artwork is requested only by its active pose. Never wait
       // for the network, show an old gesture on a delayed decode or deliver
       // more than one new atlas per pulse.
@@ -241,6 +253,7 @@ export async function checkKeke({widget,page,ok}) {
     assert.equal(await count(),0);
     ok('Keke identity, blank-composer idle, child/side/ChatGPT/unmarked exclusion, replay, lazy mount and cleanup, WebGL2='+gl);
   } finally {
+    await motion(null);
     await widget.remove();
     widget.config=original;
     await page('document.body.innerHTML='+JSON.stringify(originalMarkup));

@@ -1937,7 +1937,7 @@ try {
     await checkRailCenter(w);
   } else if (group==='binding') {
     begin('binding');
-    await checkBinding({dir,widget:w,page,click:clickControl,ok});
+    await checkBinding({dir,widget:w,page,click:clickControl,ok,conn});
   } else if (group==='watch') {
     begin('watch');
     await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
@@ -1949,7 +1949,7 @@ try {
   begin('smoke','light');
   await smoke(false);
   begin('binding','binding');
-  await checkBinding({dir,widget:w,page,click:clickControl,ok});
+  await checkBinding({dir,widget:w,page,click:clickControl,ok,conn});
   begin('lifecycle');
   await w.mount();
   const p=await w.pulse();
