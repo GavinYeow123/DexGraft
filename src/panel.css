@@ -701,6 +701,54 @@ button.pt-notice-body::after { content:' ›';color:var(--blue) }
 /* Completed-turn details stay below the existing speed chart. */
 .pt-turn-usage{min-height:1.5em;margin-top:3px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .pt-velocity .pt-speed-age{margin:-5px 0 10px;font-size:12px;color:var(--sub);overflow-wrap:anywhere}
+
+/* Keep the compact speed view and the full, dual-axis session view independent. */
+.panel select.dg-speed-select{field-sizing:content;padding:2px 4px;height:27px;border:0;font-size:12px;color:var(--sub);cursor:pointer}
+.panel select.dg-speed-select:hover{background:var(--soft);color:var(--text)}
+.dg-rate-block{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:10px}
+.dg-rate-block .pt-speed-top{grid-area:1/1;min-height:23px;font-size:12px}
+.dg-rate-block .pt-speed-top>span:first-child{max-width:100%;overflow:visible;white-space:normal}
+.dg-rate-block .pt-speed-lead{display:contents}
+.dg-rate-block .pt-speed-value{grid-area:2/1;color:var(--text)}
+.dg-rate-block .pt-speed-compare{grid-area:1/2/3/3;margin-left:6px;max-width:140px;text-align:right;overflow-wrap:anywhere}
+.dg-rate-block .pt-speed-compare .pt-kv-row{justify-content:flex-end;gap:2px 6px;font-size:12px}
+.dg-rate-block .pt-kv-row strong{color:var(--sub);font-size:12px;margin:0}
+.dg-faster{color:var(--ok)}.dg-slower{color:var(--alert)}
+.dg-rate-block .pt-visible-rate{grid-area:1/1/3/2;font-size:12px;margin:0}
+.dg-rate-block:has(.pt-visible-rate:not([hidden])){grid-template-columns:1.15fr 1fr}
+.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-top{grid-area:1/2;justify-content:flex-end}
+.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-value{grid-area:2/2;text-align:right}
+.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-compare{display:none}
+.dg-speed-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:9px 0;border-block:1px solid var(--line);margin-bottom:6px}
+.pt-velocity .dg-speed-grid .pt-kv-row{display:grid;gap:3px;justify-content:center;font-size:12px;padding-inline:4px;align-items:start}
+.dg-speed-grid .pt-kv-row:first-child{justify-content:start;padding-left:0}
+.dg-speed-grid .pt-kv-row+.pt-kv-row{border-left:1px solid var(--line)}
+.dg-speed-grid .pt-kv-row strong{font-size:14px;margin:0;text-align:left}
+.dg-speed-grid small{font-size:12px;color:var(--sub);font-weight:400}
+.dg-turn-status{display:flex;justify-content:space-between;align-items:center;gap:3px 8px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.dg-turn-status:not(:empty){margin-bottom:6px}
+.dg-turn-status .pt-speed-age{color:var(--alert);margin:0}
+[data-compact=true] .pt-velocity .pt-spark-card{border:0;border-radius:0;background:none;margin:0;padding:7px 0 8px}
+.panel .pt-spark-head button{font-size:12px;min-height:24px;padding:2px 7px}
+[data-compact=true] .pt-spark-legend{margin-top:7px;font-size:12px}
+[data-compact=true] .pt-spark-legend .pt-mean{transform:none;background:none;padding:0}
+[data-compact=true] .pt-spark-legend span:before{display:none}
+[data-compact=true] .pt-spark-card .pt-speed-plot{grid-template-columns:auto minmax(0,1fr);height:84px}
+[data-compact=true] .pt-speed-axis{color:var(--sub);text-align:left}
+[data-compact=true] .pt-spark-card .pt-speed-note{margin:0;padding-top:3px;border:0}
+[data-compact=true] .pt-speed-note>span:first-child{display:flex;align-items:center;gap:3px 6px;justify-content:space-between;flex-wrap:wrap}
+[data-compact=true] .pt-speed-note>span:first-child>span{color:var(--sub);font-weight:400}
+[data-compact=true] .pt-spark-card:not([data-pinned]) :is(.pt-speed-note>span+span,.pt-turn-usage){display:none}
+.pt-spark-card[data-pinned] .pt-cursor{outline:1px solid var(--text);outline-offset:2px}
+[data-compact=true] .pt-velocity .pt-fold{margin:0;padding:0}
+[data-compact=true] .pt-velocity .pt-fold>summary{min-height:34px;padding:5px 0;font-size:13px}
+[data-compact=true] .pt-velocity>.pt-speed-switch{min-height:32px;padding:4px 0;font-size:12px;flex-wrap:wrap}
+@container (max-width:305px){
+ .dg-rate-block .pt-speed-compare{max-width:108px}
+ .dg-rate-block .pt-visible-rate .pt-speed-value{font-size:28px}
+ .pt-velocity .dg-speed-grid .pt-kv-row strong{font-size:13px}
+ .panel .pt-spark-head button{padding-inline:4px}
+}
 .option:has(.dg-segments) {cursor:default}
 .panel .option:has(.dg-segments)>span {min-width:min(100%,120px);overflow-wrap:anywhere}
 .dg-segments {display:flex;gap:2px;margin-left:auto;max-width:100%;background:var(--soft);padding:3px;border-radius:10px}

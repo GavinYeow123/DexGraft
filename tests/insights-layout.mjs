@@ -34,6 +34,10 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   };
   const label=()=>page(q('.speed-label')+'.textContent');
   const content=()=>page(q('.speed-details')+'.innerText');
+  const sendKey=async(key,code)=>{
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+      {type,key,code:key,windowsVirtualKeyCode:code,...(key==='Enter'&&type==='keyDown'?{text:'\r'}:{})});
+  };
   const mode=async(index,name)=>{
     await click.settings();
     await click('[data-module="display"]');
@@ -164,6 +168,9 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const closed={...timing,status:'completed',firstTokenMs:2400,turnMs:48200,turnToolMs:31000,toolMs:150000};
   const breakdown=(patch={},r={})=>push({speed:{latest:{...latest,reasoning:392,...r}},timing:{...closed,...patch}});
   await breakdown();
+  assert(await page(q('.dg-speed-grid')+'.checkVisibility()'));
+  assert(!await page(q('.pt-reasoning-bar')+'.checkVisibility()'));
+  await click('.pt-speed-history > summary');
   assert.match(await content(),/上轮推理 78\.4%[\s\S]*392 \/ 500/);
   assert.deepEqual(await page(`[...${q('.pt-time-breakdown')}.children].map(b=>b.title.split('\\n')[0])`),
     ['首 Token · 2,400 毫秒 · 5%','工具 · 31,000 毫秒 · 64.3%','其余 · 14,800 毫秒 · 30.7%']);
@@ -244,6 +251,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     assert.equal(await page(q('.pt-time-breakdown')),null);
   }
   ok('turn breakdown excludes cumulative time and overlaps, with reliable reasoning shares and no overflow through 276px');
+  await click('.pt-speed-history > summary');
   await push();
   const demo={...s.speed.current,at:new Date().toISOString(),output:6106,durationMs:192000,rate:6106/192,toolCalls:2};
   await push({...s,speed:{...s.speed,current:demo,points:[demo]},timing:{...timing,startMs:Date.now()-192000,averageFirstTokenMs:6600,
@@ -268,13 +276,13 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   }
   assert.equal(await page(q('.measure-text')+'.textContent'),live);
   assert.equal(await page(q('#pt-speed')+'.classList.contains("estimating")'),true);
-  assert.match(await content(),/本轮估算/);
+  assert.match(await content(),/本轮累计估速/);
   assert.doesNotMatch(await content(),/缺少同响应计时|最近请求|不区分模型/);
   assert.equal(await page(q('[name=speedMode]')+'.options.length'),3);
   assert.equal(await page(q('[name=speedMode] [value=request]')+'===null'),true);
   assert.match(await page(q('#pt-speed')+'.getAttribute("aria-label")'),/本轮动态均速/);
   ok('speed shows a plain number with the estimate in the preview, no unavailable request mode, screen reader retains definition');
-  const button=key=>'.pt-speed-modes [value="'+key+'"]';
+  const select=q('.dg-speed-select');
   assert.doesNotMatch(await content(),/轮级均速|流式起止时间/);
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮估算 [\d.]+ tok\/s · gpt-beta[\s\S]+上轮均速 [\d.]+ tok\/s · 上轮首 Token 1\.02 秒/);
   assert(await page(q('.pt-speed-switch')+'===null'));
@@ -283,26 +291,29 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await page(q('.pt-speed-help')+'.ariaExpanded'),'true');
   await click('.pt-speed-help');
   assert.doesNotMatch(await content(),/耗时含思考、工具和等待/);
-  await page(q(button('history'))+'.click()');
+  await page(select+'.value="history";'+select+'.dispatchEvent(new Event("change"))');
   const initial=await widget.pulse();
   assert.equal(initial.settings.speedMode,'dynamic');
-  await click(button('history'));
+  assert.equal(await page(select+'.value'),'dynamic');
+  await page(select+'.focus()');
+  await sendKey('ArrowDown',40);
   assert.equal(await page(q('[name=speedMode]')+'.value'),'history');
   assert.equal(await label(),s.insights.history.rate.toFixed(1)+' tok/s');
   assert.equal((await widget.pulse()).epoch,initial.epoch);
   assert((await widget.pulse()).dirty>initial.dirty);
   for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
   assert.equal((await widget.pulse()).settings.speedMode,'last');
-  assert(await page(q(button('last'))+'.matches(":focus[aria-pressed=true]")'));
+  assert(await page(select+'.matches(":focus") && '+select+'.value==="last"'));
   assert.equal(await label(),s.speed.latest.rate.toFixed(1)+' tok/s');
-  await click(button('dynamic'));
+  await sendKey('Home',36);
   assert.equal(await label(),live);
   ok('speed modes require trusted input, update Settings, retain epoch and explain the whole-turn clock');
   const aged=ms=>push({...s,speed:{...s.speed,current:{...s.speed.current,at:new Date(Date.now()-ms).toISOString()}}});
   await aged(93000);
   assert(await page(q('#pt-speed')+'.classList.contains("stale")'));
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/等待新的用量上报/);
-  assert.doesNotMatch(await content(),/上次用量上报于/);
+  assert.match(await content(),/等待更新 · 上次用量上报于/);
+  assert(await page(q('.pt-speed-age')+'.checkVisibility() && !'+q('.pt-speed-history')+'.open'));
   assert.match(await page(q('.pt-speed-age')+'.textContent'),/上次用量上报于 1 分/);
   assert.doesNotMatch(await content(),/卡死|断流|重试/);
   await aged(1000);
@@ -313,37 +324,45 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await push({...s,speed:{...s.speed,current:null,points:[]}});
   assert.match(await label(),/^\d+\.\d tok\/s$/);
   assert.match(await content(),/上一轮/);
-  assert.equal((await content()).split(await label()).length,2);
+  assert.equal(await page(q('.dg-rate-block')+'.querySelectorAll(".pt-speed-value").length'),1);
+  assert.equal(await page(q('.dg-rate-block .pt-speed-value')+'.innerText'),await label());
+  assert.equal(await page(q('.pt-speed-note strong')+'.innerText'),await label());
   assert.equal(await page(q('.pt-time-detail')),null);
   assert.match(await content(),/首 Token 延迟/);
   assert.equal(await page(q('.pt-sample-chart')+'.querySelectorAll("button").length'),12);
-  assert(await page(q('.pt-rate-line')+'!==null && '+q('.pt-cache-line')+'!==null'));
+  assert(await page(q('.pt-rate-line')+'!==null && '+q('.pt-cache-line')+'===null'));
   assert(await page(`(()=>{
     const svg=${q('.pt-sample-chart svg')},lines=svg.querySelectorAll('line,path[stroke]');
-    return svg.querySelectorAll('line').length===2 && lines.length>=4 &&
+    return svg.querySelectorAll('line').length===1 && lines.length>=5 &&
       [...lines].every(node=>getComputedStyle(node).vectorEffect==='non-scaling-stroke');
   })()`));
   const ticks=()=>page('[...'+q('.pt-spark-card')+'.querySelectorAll(".pt-speed-axis span")].map(t=>t.textContent)');
   const peak=Math.max(...s.insights.trend.slice(-12).map(p=>p.rate));
-  assert.deepEqual(await ticks(),['90','0','100%','0%']);
+  assert.deepEqual(await ticks(),['90','0']);
   assert(await page(`(()=>{
     const box=${q('.pt-sample-chart')},plot=box.getBoundingClientRect();
-    const left=box.previousElementSibling,right=box.nextElementSibling;
+    const left=box.previousElementSibling;
     const mean=${q('.pt-mean')}.getBoundingClientRect();
     const y=t=>(t.getBoundingClientRect().top-plot.top+t.getBoundingClientRect().height/2)/plot.height;
-    return left.getBoundingClientRect().right<=plot.left && right.getBoundingClientRect().left>=plot.right &&
-      mean.left>=plot.right && mean.top>=right.firstChild.getBoundingClientRect().bottom &&
-      mean.bottom<=right.lastChild.getBoundingClientRect().top &&
-      [left,right].every(axis=>axis.checkVisibility() && Math.abs(y(axis.firstChild)-8/72)<.01 &&
-        Math.abs(y(axis.lastChild)-64/72)<.01) && plot.width>100 &&
+    return left.getBoundingClientRect().right<=plot.left && mean.bottom<=plot.top &&
+      [left].every(axis=>axis.checkVisibility() && Math.abs(y(axis.firstChild)-8/72)<.02 &&
+        Math.abs(y(axis.lastChild)-64/72)<.02) && plot.width>100 &&
       Math.abs(Number(box.querySelector('.pt-rate-line').getAttribute('d').split(' ')[1])-(64-56*${peak}/90))<1e-6 &&
       [...box.querySelectorAll('.pt-cursor')].every(dot=>dot.offsetWidth===dot.offsetHeight && dot.offsetHeight>0);
   })()`));
+  await click('.dg-trend-metric [value=cache]');
+  assert.deepEqual(await ticks(),['100%','0%']);
+  assert(await page(q('.pt-rate-line')+'===null && '+q('.pt-cache-line')+'!==null'));
+  const good=s.insights.trend.slice(-12).filter(p=>p.cached!=null && p.input>0);
+  const total=k=>good.reduce((n,p)=>n+p[k],0);
+  assert.equal(await page(q('.pt-mean')+'.textContent'),'图内均值 '+Number((100*total('cached')/total('input')).toFixed(1))+'%');
+  await click('.dg-trend-metric [value=rate]');
   const firstLive={...s.speed.current,at:s.speed.latest.at,rate:20,output:20,durationMs:1000,cached:null};
   const current={...s.speed.current,responses:2};
   await push({...s,speed:{...s.speed,current,points:[firstLive,current]}});
   assert.deepEqual(await ticks(),['200','0']);
-  assert.equal(await page(q('.pt-mean')+'.textContent'),'均 '+current.rate.toFixed(1));
+  assert.equal(await page(q('.pt-mean')+'.textContent'),'累计 '+current.rate.toFixed(1));
+  assert(!await page(q('.dg-trend-metric')+'.checkVisibility()'));
   assert(!await page(q('.pt-cache-line')+'!==null'));
   ok('rounded trend axes align with the true peak and zero, and a single cache sample adds no second axis');
   // A live report can renew the clock without changing any chart measurement.
@@ -435,7 +454,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const aligned=()=>page(`(()=>{
     const row=${q('.pt-wait')},a=row.firstChild.getBoundingClientRect(),b=row.lastChild.getBoundingClientRect();
     return row.scrollWidth<=row.clientWidth && a.right<=b.left && Math.abs(a.top-b.top)<2 &&
-      a.height<23 && b.height<23 && ${q('.panel')}.getBoundingClientRect().width<=320;
+      a.height<23 && b.height<23 && ${q('.panel')}.getBoundingClientRect().width<=Math.min(356,innerWidth-16);
   })()`);
   assert(await aligned());
   const slow=s.insights.trend.slice(-12).map(p=>p.rate?{...p,firstTokenMs:1152}:p);
@@ -483,17 +502,17 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(await page(q('.pt-sample-chart .missing')+'.checkVisibility()'));
   assert.equal((await ticks())[0],'85');
   const mean=series.slice(0,24).reduce((n,p)=>n+(p.output||0),0)*1000/22050;
-  assert.equal(await page(q('.pt-mean')+'.textContent'),'均 '+mean.toFixed(1));
+  assert.equal(await page(q('.pt-mean')+'.textContent'),'图内均值 '+mean.toFixed(1));
   const spike=q('.pt-sample-chart button[title]');
   assert.match(await page(spike+'.getAttribute("aria-label")'),/超出图表上限 · 4000\.0 tok\/s/);
   const read=()=>page(q('.pt-spark-card .pt-speed-note')+'.textContent');
-  const fixed=()=>page(q('.pt-spark-head')+'.textContent+'+q('.pt-spark-legend')+'.textContent');
+  const fixed=()=>page(q('.pt-spark-head')+'.textContent+'+q('.pt-spark-legend span:first-child')+'.textContent');
   const headings=await fixed();
   const point=await page(`(()=>{const r=${spike}.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
   await delay(70);
   const hovered=await read();
-  assert.match(hovered,/↑ 4000\.0 · 缓存 58\.0%/);
+  assert.match(hovered,/↑ 4000\.0 tok\/s缓存 58\.0%/);
   assert.match(await page(q('.pt-turn-usage')+'.textContent'),usd?/\$16\.00/:/¥112\.00/);
   await page(q('.pt-sample-chart')+'.dataset.kept="yes"');
   await chart(series.slice(0,24),{childCount:1});
@@ -505,15 +524,38 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await fixed(),headings);
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:10});
   await delay(70);
-  assert.match(await read(),/54\.0 · 缓存 62\.0%/);
+  assert.match(await read(),/54\.0 tok\/s缓存 62\.0%/);
   await page(spike+'.focus()');
   await keyChart('Home',36);
-  assert.match(await read(),/31\.0 · 缓存 50\.5%/);
+  assert.match(await read(),/31\.0 tok\/s缓存 50\.5%/);
   await keyChart('End',35);
-  assert.match(await read(),/54\.0 · 缓存 62\.0%/);
+  assert.match(await read(),/54\.0 tok\/s缓存 62\.0%/);
+  await keyChart('Home',36);
+  assert.equal(await page(`[...${q('.pt-sample-chart')}.querySelectorAll('button')].filter(b=>b.tabIndex===0).length`),1);
+  await keyChart('Tab',9);
+  assert(await page(q('.pt-speed-history summary')+'.matches(":focus")'));
+  await click('.pt-sample-chart button');
+  await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:10});
+  const locked=await read();
+  assert.match(locked,/31\.0 tok\/s缓存 50\.5%/);
+  assert(await page(q('.pt-turn-usage')+'.checkVisibility()'));
+  await click('.dg-trend-metric [value=cache]');
+  assert.equal(await read(),locked);
+  assert(await page(q('.pt-sample-chart button')+'.ariaPressed==="true"'));
+  await click('.dg-trend-metric [value=rate]');
+  await page(first+'.focus()');
+  await sendKey('Enter',13);
+  assert(await page(first+'.ariaPressed==="false"'));
+  await sendKey('Enter',13);
+  assert(await page(first+'.ariaPressed==="true"'));
+  await keyChart('ArrowRight',39);
+  assert.match(await read(),/32\.0 tok\/s缓存 51\.0%/);
+  await snap('speed-compact-pinned');
   await click('.pt-speed-range [value="12"]');
   assert.equal(await countPoints(),12);
-  ok('dual-axis trend preserves hover, accessible ranges, raw spike values, weighted mean, charges and gaps across heartbeats');
+  assert(!await page(q('.pt-spark-card')+'.hasAttribute("data-pinned")'));
+  await snap('speed-compact-history');
+  ok('compact speed and cache trends share one tab stop, pinned points, raw peaks, weighted means, charges and gaps across heartbeats');
   await push(last);
   assert.match(await page(q('.pt-speed-history')+'.textContent'),usd?/\$2\.00/:/¥14\.00/);
   assert.equal((await widget.pulse()).contextTicket,0);
@@ -647,7 +689,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(!await page(q('.turn-chart')+'!==null'));
   await mode(0,'dynamic');
   assert.equal(await label(),live);
-  assert(await page(q(button('dynamic'))+'.matches("[aria-pressed=true]")'));
+  assert.equal(await page(select+'.value'),'dynamic');
   const source=sampleLog(ids[0]), full=source.view();
   await push({...full,timingCheck:'available'});
   const link='.pt-speed-switch[data-point=switch]', box='[data-panel=compare]';
@@ -856,6 +898,21 @@ async function checkHubMotion({widget,conn,page,click,ok,resize,q,ids}) {
       assert.equal(await page(panel+'.classList.contains("dark")'),en);
       for(const part of parts)assert(await visible(part),part);
       assert.equal(await page(panel+'.querySelectorAll(".turn-chart button").length'),3);
+      assert(await page(`(()=>{
+        const plot=${q('.turn-chart')},box=plot.getBoundingClientRect();
+        const left=plot.previousElementSibling,right=plot.nextElementSibling;
+        const mean=${q('.pt-mean')}.getBoundingClientRect();
+        const relative=t=>(t.getBoundingClientRect().top-box.top+t.getBoundingClientRect().height/2)/box.height;
+        const svg=plot.querySelector('svg');
+        return !!svg.querySelector('.pt-rate-line') && !!svg.querySelector('.pt-cache-line') &&
+          svg.querySelectorAll('line').length===2 &&
+          [...svg.querySelectorAll('line,path[stroke]')].every(el=>getComputedStyle(el).vectorEffect==='non-scaling-stroke') &&
+          left.getBoundingClientRect().right<=box.left && right.getBoundingClientRect().left>=box.right &&
+          mean.left>=box.right && mean.top>=right.firstChild.getBoundingClientRect().bottom &&
+          mean.bottom<=right.lastChild.getBoundingClientRect().top &&
+          [left,right].every(axis=>axis.checkVisibility() && Math.abs(relative(axis.firstChild)-8/72)<.01 &&
+            Math.abs(relative(axis.lastChild)-64/72)<.01) && box.width>100;
+      })()`),'full session preserves both speed and cache axes and the weighted average gutter');
       assert.equal(await page(q('.pt-sample-chart')),null,'the current turn is not a history series');
       assert.deepEqual(await page('[".speed-details",".pt-compression"].map(s=>'+panel+'.querySelectorAll(s).length)'),[1,1]);
       assert.match(await text('.pt-speed-value'),/20\.0 tok\/s/);
