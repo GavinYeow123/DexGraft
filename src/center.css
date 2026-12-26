@@ -329,6 +329,8 @@
 .panel[data-hub] .pt-rail .categories {display:flex;flex-flow:column nowrap;align-items:stretch;gap:4px;min-width:0}
 .panel[data-hub] .pt-rail .categories button {justify-content:flex-start;text-align:left;white-space:normal;min-height:32px;overflow-wrap:anywhere}
 .panel[data-hub] .pt-options {min-width:0}
+.pt-options-head {flex-wrap:wrap}
+.panel .dg-undo-reset {background:var(--wash);color:var(--blue);font-size:13px}
 .panel .option:has(> :disabled) {background:var(--surface)}
 .pt-permission-group {display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--sub);font-size:13px;margin:6px 0}
 .panel .pt-permission-group button {color:var(--blue);background:var(--wash);font-size:13px}

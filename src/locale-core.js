@@ -2,6 +2,8 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "撤销恢复": "Undo reset",
+    "恢复匹配的 {0} 项": "Reset matches ({0})",
     "会话搭档可可": "Keke companion",
     "可可减少动画": "Reduce Keke motion",
     "可可尺寸": "Keke size",
