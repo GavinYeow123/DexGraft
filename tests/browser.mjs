@@ -258,6 +258,7 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.equal(request.includeAgents,true);
   assert(await send(request));
   assert.equal(await text('.hub-number'),'3');
+  assert.equal(await text('.hub-filters .hub-global'),'全局');
   assert.match(await text('.hub-agent-main'),/10\.00万 Token.*25%.*¥7\.00/);
   assert.match(await text('.hub-agent-child'),/子智能体 · 1 个.*30\.00万 Token.*75%.*¥1\.40（部分）/);
   assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".hub-agent-split strong")].map(n=>n.title)'),
@@ -386,7 +387,9 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.equal(await page(query(box+' table')+'.checkVisibility()'),false);
   assert.match(await text('.hub-shift'),/alpha.*\+100,000/);
   const previous=()=>page('[...'+panel+'.querySelectorAll(".hub-card .hub-previous")].map(x=>x.innerText)');
-  assert.deepEqual(await previous(),['上期 1','上期 100,000','上期 50%','上期 ¥5.88']);
+  assert.deepEqual(await previous(),['上期 1','上期 10.00万','上期 50%','上期 ¥5.88']);
+  assert.equal(await text('.hub-card:nth-child(2) .hub-number'),'20.00万');
+  assert.equal(await page(query('.hub-card:nth-child(2) .hub-previous')+'.title'),'100,000');
   await clickControl('.hub-compare-details > summary');
   assert.equal(await page(details+'.open'),true);
   assert.equal(await page(query(box+' table')+'.checkVisibility()'),true);
@@ -418,6 +421,8 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.deepEqual((await widget.pulse()).overview,req);
   ok('top three model shifts filter both periods without another scan, retain focus and reject synthetic activation');
   assert(await send(req,[sample(1,100,25,0),past]));
+  assert.equal(await text('.hub-card:nth-child(2) .hub-number'),'100');
+  assert.equal(await text('.hub-card:nth-child(2) .hub-previous'),'上期 100,000');
   assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'warn');
   assert(await send(req));
   assert.match(await text(box),/alpha.*\+100,000/);
@@ -454,7 +459,8 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.deepEqual(await values('usd'),['¥9.24','¥5.88','+57.1%']);
   assert(await send(req,[current,past,sample(8,500,null,200,'old-only','low')]));
   assert.equal(await page(details+'.open'),true);
-  assert.deepEqual(await previous(),['上期 2','上期 100,700']);
+  assert.deepEqual(await previous(),['上期 2','上期 10.07万']);
+  assert.equal(await page(query('.hub-card:nth-child(2) .hub-previous')+'.title'),'100,700');
   assert.match((await values('rate'))[1],/输入覆盖/);
   assert.match((await values('usd'))[1],/1 \/ 2/);
   for(const k of ['rate','usd','cacheDeltaUSD'])assert.equal((await values(k))[2],'—');
@@ -679,7 +685,15 @@ async function checkHeatMap(widget,{overview,epoch}) {
     spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width*.5}));
     const shown=read.checkVisibility() && /^\\d{4}-\\d{2}/.test(read.textContent);
     spark.dispatchEvent(new PointerEvent('pointerleave'));
-    return shown && !read.checkVisibility();
+    const hidden=!read.checkVisibility();
+    spark.focus({preventScroll:true});
+    const focused=read.textContent;
+    spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width}));
+    const preview=read.textContent;
+    spark.dispatchEvent(new PointerEvent('pointerleave'));
+    const restored=read.checkVisibility() && read.textContent===focused && focused!==preview;
+    spark.blur();
+    return shown && hidden && restored && !read.checkVisibility();
   })()`));
   assert(await widget.overview(overview.ticket,{...rates,rows:rates.rows.slice(0,1)},epoch));
   assert(await page(`(()=>{

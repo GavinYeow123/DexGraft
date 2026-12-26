@@ -371,8 +371,11 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert.match(await text(),/30 分钟/);
   assert.deepEqual(await rates(),['10.0%','0.0%']);
   assert.deepEqual(await rates('title'),['10.00%','0.00%']);
-  assert.deepEqual(await colors(),[['error',error],['neutral',sub],['error',error]]);
-  assert.match(await get('.mc-diff'),/命中率降至零/);
+  assert.deepEqual(await colors(),[['neutral',sub],['neutral',sub],['neutral',sub]]);
+  assert.match(await get('.mc-diff'),/可比性有限.*命中率降至零/);
+  assert.match(await get('.mc-diff strong','title'),/−10\.00 个百分点/);
+  assert.equal(await get(core+' tr:first-child td:last-child','dataset.tone'),'neutral');
+  ok('confounded switches keep the measured change but do not imply the new model caused it');
   await select('change',changes.at(-1));
   assert.deepEqual(await rates(),['90.0%','10.0%']);
   assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','40.0','60.0','+20.0']);

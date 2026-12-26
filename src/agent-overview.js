@@ -3,7 +3,9 @@ function createAgentOverview(load,showDetails) {
   function toggle(filters) {
     const label=element(filters,'label','hub-agents',tr('包含子智能体'));
     label.title=tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。');
+    element(label,'span','hub-global',tr('全局'));
     const box=element(label,'input');
+    box.setAttribute('aria-description',label.title);
     box.type='checkbox';
     box.setAttribute('role','switch');
     box.dataset.opt='agents';

@@ -842,7 +842,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   const data={at,total:239,skipped:3,limited:true,pricing:{fx:7},rows:Array.from({length:201},(_,i)=>({
     at:stamp(i),model:name(i),configured:name(i),effort:'high',agent:i%2===1,
     input:10*(i+1),cached:i*5,output:11,reasoning:0,total:10*(i+1)+11,usd:i+1,
-    server:i===199?'reply-omega':null,fingerprint:i%3===1?'fp_'+(0xabc000+i).toString(16):null
+    server:i===199?'reply-omega':i===0?name(i):null,fingerprint:i%3===1?'fp_'+(0xabc000+i).toString(16):null
   }))};
   const refresh=async data=>{
     await click('.rq-refresh');
@@ -861,6 +861,13 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     assert.match(await text('.rq-status'),/最近 200 条.*239 条.*跳过 3 项/);
     assert.match(await text('.rq-count'),/200 \/ 200/);
     assert.deepEqual(await rows(),data.rows.slice(0,12).map(r=>r.model));
+    assert.equal(await page(q('.rq-row .rq-return')),null);
+    await click('.rq-row');
+    assert.match(await text('.rq-detail'),/请求模型request-000返回模型request-000/);
+    await click('.rq-row');
+    assert.equal(await page('getComputedStyle('+q('.rq-head')+').position'),'sticky');
+    await page(q('.rq-row:last-child')+'.scrollIntoView({block:"start"})');
+    assert(await page('Math.abs('+q('.rq-head')+'.getBoundingClientRect().top-'+q('.hub-head')+'.getBoundingClientRect().bottom)<2'));
     await activate('.rq-next');
     assert(await focused('.rq-row'));
     assert.deepEqual(await rows(),data.rows.slice(12,24).map(r=>r.model));
@@ -1145,6 +1152,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await choose('.rq-sort','cost');
     await click('.rq-row');
     assert.equal(await text(expanded+' strong'),name(199));
+    assert.equal(await text(expanded+' .rq-return'),'↳ reply-omega');
     const nodes=['.panel','.dg-request-panel','.dg-requests','.rq-toolbar','.rq-filters','.rq-price','.rq-find',
       '.rq-order','.rq-list','.rq-row','.rq-detail','.rq-share','.rq-pager'];
     const controls=[search,agents,'.rq-model','.rq-evidence','.rq-size','.rq-sort','.rq-direction',

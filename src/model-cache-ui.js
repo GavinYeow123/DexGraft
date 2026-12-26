@@ -147,10 +147,17 @@ function createModelCache() {
     if (list.some(s=>s.context?.quality==='last-only')) flag(tr('仅最近响应吻合'));
     if (list.some(s=>s[scope]?.cached==null)) flag(tr('缓存或用量缺报'));
     if (list.some(s=>s[scope]?.input===0)) flag(tr('输入为零'));
+    const limited=flags.childElementCount>1;
+    if(limited){
+      const caution=element(line,'span','mc-warning',tr('可比性有限'));
+      caution.title=tr('不同条件下的命中率变化不能归因于模型切换。');
+      line.prepend(caution);
+      badge.dataset.tone='neutral';
+    }
     const cards=element(box,'div','mc-cards');
     sampleCard(cards,b,tr('切换前'));
-    sampleCard(cards,a,tr('切换后'),color);
-    const metrics=details(box,c,change,color);
+    sampleCard(cards,a,tr('切换后'),badge.dataset.tone);
+    const metrics=details(box,c,change,badge.dataset.tone);
     const evidence=s=>s.source?(s.source==='turn'?tr('轮次'):tr('会话'))+' '+clock(s.settingAt)+' · '+
       (s.settingModel||unknown)+' / '+(s.settingEffort||unknown):tr('设置未知');
     note(metrics,tr`设置依据 · ${list.map(evidence).join(' → ')}`);
@@ -532,7 +539,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
       const info=element(b,'span','rq-identity');
       const name=r.model||tr('模型未知');
       element(info,'strong',null,name).title=name;
-      if(r.server) element(info,'small','rq-return','↳ '+r.server).title=r.server;
+      if(r.server && r.server!==r.model) element(info,'small','rq-return','↳ '+r.server).title=r.server;
       const flags=element(info,'span','rq-flags');
       if(r.agent) element(flags,'small',null,tr('子智能体'));
       for(const [key,test] of Object.entries(checks))

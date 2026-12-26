@@ -24,7 +24,13 @@ function createStats() {
     return b;
   };
   const key=()=>generation+'/'+epoch+'/'+id;
-  let jump;
+  let jump,pinnedPeriod,unpin;
+  function dismissTrend(e){
+    if(!visible() || !pinnedPeriod || !unpin || e.altKey || e.ctrlKey || e.metaKey ||
+        !e.composedPath().includes(pane.querySelector('.pt-trend')))return false;
+    unpin();
+    return true;
+  }
   function openAgents() {
     if (!visible()) return;
     jump=key();
@@ -47,12 +53,14 @@ function createStats() {
   }
   function reset() {
     close();
+    pinnedPeriod=unpin=null;
     query=initial();
     serial++;
     menu=shown=last=null;
     pane.replaceChildren();
   }
   function update(changes) {
+    pinnedPeriod=unpin=null;
     query={...query,...changes};
     close();
     serial++;
@@ -222,7 +230,24 @@ function createStats() {
       element(axis,'span',null,slice[0].period);
       element(axis,'span',null,slice.at(-1).period+(slice.at(-1).partial?tr('（当期）'):''));
       const tooltip=info(pane,'');
-      const restore=()=>{tooltip.textContent=describe(list.at(-1));};
+      chart.setAttribute('aria-description',tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。'));
+      const selected=()=>slice.find(x=>x.period===pinnedPeriod);
+      if(!selected())pinnedPeriod=null;
+      function preview(point){
+        const x=point||selected()||list.at(-1);
+        tooltip.textContent=(pinnedPeriod===x.period?tr('固定时段')+' · ':'')+describe(x);
+      }
+      const focusPoint=()=>slice.find(x=>x.period===root.activeElement?.dataset.focus);
+      function sync(){
+        const chosen=focusPoint()||selected()||list.at(-1);
+        slice.forEach((x,i)=>{
+          const b=chart.children[i];
+          b.tabIndex=x===chosen?0:-1;
+          b.setAttribute('aria-pressed',String(x.period===pinnedPeriod));
+        });
+        preview(chosen);
+      }
+      unpin=()=>{pinnedPeriod=null;sync();};
       for (const x of slice) {
         const b=element(chart,'button');
         b.dataset.focus=x.period;
@@ -234,11 +259,22 @@ function createStats() {
           bar.style.height=(x.output===0?2:Math.max(5,x.output*100/peak))+'%';
           if (x.partial) bar.className='partial';
         }
-        b.onfocus=b.onpointerenter=b.onclick=()=>{tooltip.textContent=describe(x);};
-        b.onblur=b.onpointerleave=restore;
+        b.onfocus=()=>{
+          for(const n of chart.children)n.tabIndex=n===b?0:-1;
+          preview(x);
+        };
+        b.onpointerenter=()=>preview(x);
+        b.onpointerleave=()=>preview(focusPoint());
+        b.onblur=sync;
+        b.onclick=e=>{
+          if(!e.isTrusted || !chart.isConnected)return;
+          pinnedPeriod=pinnedPeriod===x.period?null:x.period;
+          sync();
+        };
       }
-      restore();
+      sync();
     }
+    else pinnedPeriod=null;
     if (list.length>1) {
       const periods=section(pane,'pt-periods',tr`逐期明细 · ${fmt(list.length)} 期`);
       periods.ontoggle=()=>{
@@ -319,7 +355,7 @@ function createStats() {
       includesAgents(d) && tr('整轮速度和压缩仅统计本会话'),
       d.agentCount>d.agents?.length && tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`
     ].filter(Boolean);
-    exporter.open(pane,{format,menu:trigger,direct,name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
+    exporter.open(pane,{format,menu:trigger,direct,scopeLabel:d.child?tr('当前子会话'):tr('当前会话'),name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
       prepare:box=>{pane.replaceChildren(box);draw();},notes,label:tr('返回统计'),
       encode:t=>format==='markdown'?makeSessionBrief(d,t,prefs.currency,pricing):makeExport(d,format,pricing,t),
       restore:()=>{last=null;draw();(pane.querySelector('.pt-export-menu > summary')||panel).focus();}});
@@ -329,7 +365,7 @@ function createStats() {
     tab.setAttribute('aria-pressed',String(view==='stats'));
     if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
     pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
-    if (pane.hidden) {jump=null;close();last=shown=null;pane.replaceChildren();return;}
+    if (pane.hidden) {pinnedPeriod=unpin=jump=null;close();last=shown=null;pane.replaceChildren();return;}
     if (exporter.opened()) return;
     const d=value?.localStats;
     const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
@@ -342,6 +378,7 @@ function createStats() {
     if (signature===last) return;
     const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
     const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
+    unpin=null;
     pane.replaceChildren();
     last=signature;
     shown=match?d:null;
@@ -376,9 +413,10 @@ function createStats() {
   }
   tab.onclick=()=>{view='stats';draw();};
   function invalidateScope(){
+    pinnedPeriod=unpin=null;
     close();serial++;last=shown=null;
   }
-  return {render,reset,close,dispose,openAgents,invalidateScope,query:()=>visible()?{...query,serial}:null};
+  return {render,reset,close,dispose,openAgents,invalidateScope,dismissTrend,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.
