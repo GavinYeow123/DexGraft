@@ -519,13 +519,37 @@ function createPanelUI() {
   const moduleTitle=element(optionsHead,'strong','pt-module-title');
   const secReset=element(optionsHead,'button','pt-sec-reset',tr('恢复本组'));
   secReset.hidden=true; icon(secReset,'refresh');
+  const undo=element(optionsHead,'button','dg-undo-reset',tr('撤销恢复'));
+  undo.hidden=true;
+  let restoreGroup;
+  function resetKeys(){
+    const query=field.value.trim().toLowerCase();
+    const keys=modules[category][1].filter(k=>Object.hasOwn(options.defaults,k) &&
+      (!query || controls.get(k)?.parentElement.checkVisibility() &&
+        (modules[category][0].toLowerCase().includes(query) || itemText.get(k)?.includes(query))));
+    if(keys.includes('sidebar'))keys.push('sidebarModel');
+    return keys;
+  }
+  const canReset=e=>e.isTrusted && alive && !options.blocked && editing && category!=='config' &&
+    !document.hidden && !hostModal() && e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true});
   secReset.onclick=e=>{
-    if (!e.isTrusted || options.blocked || category==='config' || !secReset.checkVisibility() || document.hidden) return;
-    const defs=defaultsForReset();
-    for (const k of modules[category][1]) if (Object.hasOwn(defs,k)) prefs[k]=defs[k];
-    if(category==='common') prefs.sidebarModel=defs.sidebarModel;
-    if(category==='thinking') syncWords?.(true);
+    if(!canReset(e))return;
+    const defs=defaultsForReset(), keys=resetKeys().filter(k=>prefs[k]!==defs[k]);
+    if(!keys.length)return;
+    const previous=Object.fromEntries(keys.map(k=>[k,prefs[k]]));
+    for(const k of keys)prefs[k]=defs[k];
+    if(keys.includes('thinkingCustom'))syncWords?.(true);
     changed();
+    restoreGroup={previous,revision};
+    undo.hidden=false;
+    undo.focus({preventScroll:true});
+  };
+  undo.onclick=e=>{
+    if(!canReset(e) || restoreGroup?.revision!==revision)return;
+    Object.assign(prefs,restoreGroup.previous);
+    if(Object.hasOwn(restoreGroup.previous,'thinkingCustom'))syncWords?.(true);
+    changed();
+    queueMicrotask(()=>secReset.focus({preventScroll:true}));
   };
   body.append(categoryHelp);
   const permission=element(body,'div','pt-permission-group');
@@ -666,8 +690,11 @@ function createPanelUI() {
   function updateSectionReset() {
     if (category==='config' || options.blocked) { secReset.hidden=true; return; }
     const defs=defaultsForReset();
-    secReset.hidden=!modules[category][1].some(k=>Object.hasOwn(defs,k) && prefs[k]!==defs[k]);
+    const keys=resetKeys();
+    secReset.hidden=!keys.some(k=>prefs[k]!==defs[k]);
+    secReset.lastChild.textContent=field.value.trim()?tr`恢复匹配的 ${keys.filter(k=>controls.has(k)).length} 项`:tr('恢复本组');
   }
+  body.addEventListener('toggle',updateSectionReset,true);
   const filter=()=>{
     const query=field.value.trim().toLowerCase();
     let best,rank=Infinity;
@@ -762,6 +789,8 @@ function createPanelUI() {
 
   let previous='', sectionKey='';
   function section() {
+    restoreGroup=null;
+    undo.hidden=true;
     playful?.section();
     preferenceStatus.hidden=['privacy','updates','chats'].includes(category);
     limits?.section();
@@ -809,6 +838,8 @@ function createPanelUI() {
     queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
   }
   function resetDesign(keepDraft) {
+    restoreGroup=null;
+    undo.hidden=true;
     resetBrief();
     playful?.stop();
     limits?.reset(keepDraft);
