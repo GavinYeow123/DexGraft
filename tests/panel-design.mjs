@@ -1279,7 +1279,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'4.20万 / 10.00万');
     assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
     assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
-    assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'会话明细 ›');
+    assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'用量明细 ›');
     await snap('context-delta');
     for(const [n,paired,quality,expected] of [[0,true,'paired','较上次 0'],[-84,true,'paired','较上次 -84'],
       [8420,false,'paired',''],[8420,true,'last-only',''],[null,true,'paired','']]){

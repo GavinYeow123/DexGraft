@@ -224,10 +224,11 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       }
       return [...rows.values()];
     })()`);
-    assert.deepEqual(await actionRows(),[4],'no orphaned gear or wrapped label in the full context popover');
+    assert.deepEqual(await actionRows(),[3],'three single-line actions with the settings control in the header');
     await resize(390,1.25);
-    assert.deepEqual(await actionRows(),[2,2],'compact controls use two complete rows at high zoom');
-    assert(await page(q('.pt-ctx-settings span')+'.checkVisibility()'));
+    assert.deepEqual(await actionRows(),[3],'all three footer actions fit at high zoom');
+    assert(await page(q('.dg-pop-top .pt-ctx-settings')+'.checkVisibility()'));
+    assert.equal(await page(q('.pt-ctx-settings')+'.ariaLabel'),'DexGraft settings');
     await resize(1100);
     await paint(model,direct);
     await click('.ctx-switch [data-scope=thread]');

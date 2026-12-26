@@ -55,7 +55,36 @@
 .panel[popover] { width:648px }
 .panel[popover][data-page=settings] { width:580px }
 .panel[popover][data-compact=true] { width:340px;border-radius:12px;scrollbar-gutter:auto;box-shadow:0 3px 10px rgba(15,23,42,.07),0 12px 32px rgba(15,23,42,.15) }
-.panel[popover][data-compact=true][data-page=speed] { width:320px }
+.panel[popover][data-compact=true]:is([data-page=speed],[data-page=overview]) {
+  width:356px;border-radius:16px;scroll-padding-block:50px;scrollbar-width:thin
+}
+.panel[data-compact=true] .dg-pop-top {
+  background:var(--bg);display:flex;align-items:center;gap:7px;line-height:1.5;padding:7px 14px;
+  border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5
+}
+.dg-pop-top>.pt-icon{width:18px;height:18px;color:var(--blue)}
+.pt-ctx-pop .dg-pop-top>.pt-icon{color:var(--cat-2)}
+.dg-pop-top .pt-pop-title{font-size:14px;color:var(--text);font-weight:620;white-space:nowrap}
+.dg-pop-speed-mode{margin-left:auto;min-width:0;max-width:40%}
+.dg-pop-top .pt-pop-sub{min-width:0;max-width:44%}
+.panel .dg-pop-top button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;color:var(--sub);padding:0}
+.panel .dg-pop-top:has(.dg-ctx-back:not([hidden]))>.pt-icon{display:none}
+.panel[data-compact=true] :is(.pt-ctx-foot,.pt-speed-foot) {
+  position:sticky;bottom:0;z-index:4;background:var(--bg);padding:5px 10px
+}
+.panel[data-compact=true]:is([data-page=overview],[data-page=speed]) .content{padding-bottom:0}
+.panel[data-compact=true] .pt-speed-foot button{min-height:30px;flex:none}
+.panel .pt-speed-foot .pt-speed-details-link{justify-content:flex-start;font-size:13px}
+.dg-speed-failure{display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--alert-bg);color:var(--alert);padding:4px 12px;font-size:12px}
+.dg-speed-failure button{flex:none}
+@container(max-width:310px){
+  .panel[data-compact=true] .dg-pop-top{padding-inline:8px;gap:4px}
+  .dg-pop-top .pt-pop-title{font-size:13px}
+  .panel[data-compact=true] :is(.pt-ctx-foot,.pt-speed-foot){padding-inline:6px}
+}
+@media(max-height:250px){
+  .panel[data-compact=true] .dg-pop-top{position:static}
+}
 .panel[popover][data-compact=true][data-page=quota] { width:296px }
 .panel.dark[popover] { box-shadow:0 4px 14px rgba(0,0,0,.28),0 20px 52px rgba(0,0,0,.52) }
 .panel.dark[popover][data-compact=true] { box-shadow:0 3px 10px rgba(0,0,0,.32),0 12px 32px rgba(0,0,0,.54) }

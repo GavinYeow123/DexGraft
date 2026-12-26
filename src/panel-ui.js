@@ -408,7 +408,9 @@ function createPanelUI() {
     check:'M4 12l5 5L20 6',
     copy:'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
     stats:'M5 20v-7m7 7V5m7 15v-11',
-    speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6'
+    compact:'M3 3l7 7M4 10h6V4m11 17-7-7m6 0h-6v6',
+    context:'M20.3 8.4A9 9 0 1 1 12 3v9h9M16 2.8a10.5 10.5 0 0 1 5.3 5.1',
+    speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6M10.5 15a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'
   };
   function icon(parent,key,append=false) {
     const svg=document.createElementNS(ns,'svg');
@@ -476,28 +478,60 @@ function createPanelUI() {
   const ctxPop=element(content,'div','pt-ctx-pop');
   top.after(ctxPop);
   const context=createContextUI(ctxPop,icon);
+  const ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
+  ctxHead.classList.add('dg-pop-top');
+  icon(ctxHead,'context');
   const foot=element(ctxPop,'div','pt-ctx-foot');
+  const history=element(foot,'button','pt-ctx-history');
   foot.append(context.quiet);
-  const history=element(foot,'button','pt-ctx-history',tr('会话明细 ›'));
-  history.setAttribute('aria-description',tr('查看当前会话的全部统计，单独筛选或导出'));
+  const speedHead=element(content,'div','dg-pop-top');
+  speedDetails.before(speedHead);
+  icon(speedHead,'speed');
+  const returnCtx=element(speedHead,'button','dg-ctx-back');
+  returnCtx.title=tr('返回上下文');
+  returnCtx.setAttribute('aria-label',returnCtx.title);
+  icon(returnCtx,'back');
+  returnCtx.onclick=e=>{
+    if(!e.isTrusted || view!=='speed' || !speedButton.hidden || overviewTab.hidden ||
+      !currentPanelAction(returnCtx))return;
+    target=entry;view='overview';draw();panel.focus({preventScroll:true});
+  };
+  element(speedHead,'strong','pt-pop-title',tr('输出速度'));
+  element(speedHead,'span','dg-pop-speed-mode');
+  const speedModel=element(speedHead,'span','pt-pop-sub dg-pop-speed-model');
+  const failed=element(content,'div','dg-speed-failure');
+  speedHead.after(failed);
+  element(failed,'span',null,tr('仅在本窗口生效，保存失败')).setAttribute('role','status');
+  const retry=element(failed,'button',null,tr('重试'));
+  retry.onclick=e=>{if(e.isTrusted && view==='speed' && currentPanelAction(retry))retryPreferences(e);};
+  function speedSaveState(failedSave){
+    failed.hidden=!failedSave || speedHead.hidden;
+  }
   const speedFoot=element(content,'div','pt-speed-foot');
   speedDetails.after(speedFoot);
-  const speedHistory=element(speedFoot,'button','pt-speed-details-link');
-  const speedGear=element(speedFoot,'button','pt-speed-settings',tr('设置'));
-  icon(speedGear,'gear');
-  const hasDetails=()=>!!center && active() && !!id && (prefs.localStats || prefs.modelCache);
+  const speedHistory=element(speedFoot,'button','pt-speed-details-link',tr('速度详情 ›'));
+  const speedGear=element(speedHead,'button','pt-speed-settings');
+  const gear=element(ctxHead,'button','pt-ctx-settings');
+  for(const b of [gear,speedGear]){
+    icon(b,'sliders');
+    b.title=tr('DexGraft 设置');
+    b.setAttribute('aria-label',b.title);
+    b.onclick=e=>{
+      if(!e.isTrusted || !alive || document.hidden || hostModal() || api.closing() || editing || panel.hidden ||
+        !center || center.opened() || !visible(b) || !b.checkVisibility({opacityProperty:true}))return;
+      center.open('settings',false,b);
+      showCategory('display',b===gear?'ringSize':'speedMode');
+    };
+  }
+  const isLog=()=>context.tab?.()==='log';
+  const hasDetails=()=>!!center && active() && !!id && (prefs.localStats || prefs.modelCache || isLog() && prefs.compaction);
   history.onclick=speedHistory.onclick=e=>{
-    if(e.isTrusted && hasDetails() && currentPanelAction(e.currentTarget)) center.open('stats',false,e.currentTarget);
-  };
-  const gear=element(foot,'button','pt-ctx-settings');
-  gear.title=tr('DexGraft 设置');
-  gear.setAttribute('aria-label',gear.title);
-  icon(gear,'gear');
-  element(gear,'span',null,tr('设置'));
-  gear.onclick=speedGear.onclick=e=>{
-    if(e.isTrusted && alive && !document.hidden && !hostModal() && !api.closing() && !editing && !panel.hidden &&
-      !center?.opened() && visible(e.currentTarget) && e.currentTarget.checkVisibility({opacityProperty:true}))
-      center?.open('settings',false,e.currentTarget);
+    const b=e.currentTarget,speed=b===speedHistory;
+    if(!e.isTrusted || !center || center.opened() || !currentPanelAction(b) ||
+        (speed?view!=='speed'||!prefs.speed:view!=='overview'||!hasDetails()))return;
+    const log=!speed && isLog() && prefs.compaction;
+    center.open('stats',false,b,speed||log?'motion':'');
+    if(speed||log)center.focusMotion(log);
   };
 
   settingsHeader.querySelector('strong').remove();
@@ -778,6 +812,7 @@ function createPanelUI() {
   });
 
   function syncMenuButtons(compact) {
+    returnCtx.hidden=!compact || view!=='speed' || !speedButton.hidden || overviewTab.hidden;
     const quotaMenu=compact && view==='quota';
     quotaDetail.hidden=!quotaMenu;
     if (quotaMenu) {
@@ -877,7 +912,8 @@ function createPanelUI() {
     if (panel.hidden) {
       context.clear();
       resetBrief();
-      ctxPop.hidden=popFoot.hidden=speedFoot.hidden=true;
+      ctxPop.hidden=popFoot.hidden=speedFoot.hidden=speedHead.hidden=failed.hidden=true;
+      speedModel.title=speedModel.textContent='';
       meta.textContent='';
       meta.removeAttribute('title');
       return;
@@ -891,11 +927,14 @@ function createPanelUI() {
     if (previous!==key) { resetBrief(); panel.scrollTop=0; previous=key; }
     if (!back.querySelector('svg')) icon(back,kind==='settings'?'close':'back');
     const speedMenu=compact && view==='speed' && !center?.opened();
+    speedHead.hidden=!speedMenu;
+    if(!speedMenu) speedModel.title=speedModel.textContent='';
+    speedSaveState(saveFailed);
     speedFoot.hidden=!speedMenu || !center;
     const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
     if (copyBtn.parentElement!==destination) {
       resetBrief();
-      const before=destination===foot?gear:destination===speedFoot?speedGear:close;
+      const before=destination===heading?close:null;
       destination.insertBefore(copyBtn,before);
       destination.insertBefore(briefResult,before);
     }
@@ -910,18 +949,18 @@ function createPanelUI() {
     meta.title=meta.textContent;
     syncMenuButtons(compact);
     context.render(overview && !editing && !center?.opened(),ctx,model);
-    history.hidden=speedHistory.hidden=!hasDetails();
-    const detailText=prefs.localStats?tr('会话明细 ›'):tr('模型对比');
-    for (const link of [history,speedHistory]) {
-      const caption=link===history && prefs.localStats && uiLocale==='en'?tr('查看明细 ›'):detailText;
-      if (link.textContent!==caption) link.textContent=caption;
-      link.setAttribute('aria-description',prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比'));
-    }
-    gear.hidden=!center;
-    foot.hidden=gear.hidden && history.hidden && context.quiet.hidden && copyBtn.hidden;
+    history.hidden=!hasDetails();
+    speedHistory.hidden=!speedMenu || !center || !active() || !id || !prefs.speed;
+    const caption=isLog()?tr('压缩详情 ›'):!prefs.localStats?tr('模型对比'):
+      uiLocale==='en'?tr('查看明细 ›'):tr('用量明细 ›');
+    if(history.textContent!==caption) history.textContent=caption;
+    history.setAttribute('aria-description',isLog()?tr('打开压缩与速度'):
+      prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比'));
+    gear.hidden=speedGear.hidden=!center;
+    foot.hidden=history.hidden && context.quiet.hidden && copyBtn.hidden;
 
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {showCategory,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {showCategory,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

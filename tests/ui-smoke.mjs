@@ -84,11 +84,14 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
       assert(await page(q('.pt-velocity')+'.checkVisibility()'));
       await click(history);
       assert.equal(await page(q('.panel')+'.dataset.hub'),'stats');
+      assert(await page(q('.hub-motion .speed-details')+'.matches(":focus")'));
+      assert.equal((await widget.pulse()).statsQuery,null);
       await click('.hub-return');
       assert(await page(q('.pt-velocity')+'.checkVisibility()'));
       assert(await page(q(history)+'.matches(":focus")'));
       await click(gear);
       assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
+      assert(await page(q('[name=speedMode]')+'.matches(":focus")'));
       await click('.hub-return');
       assert(await page(q('.pt-velocity')+'.checkVisibility()'));
       assert(await page(q(gear)+'.matches(":focus")'));

@@ -635,7 +635,7 @@ function placePopup(popup) {
 	const zoom=popup.currentCSSZoom || 1, above=rect.top-16, below=height-rect.bottom-16;
 	const up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below;
 	const compact=popup===panel && panel.dataset.compact==='true';
-	const maxW=popup===hover?310:compact?(view==='quota'?296:view==='speed'?320:340):design?656:604;
+	const maxW=popup===hover?310:compact?(view==='quota'?296:356):design?656:604;
 	popup.style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
 	const maxH=popup===panel && design?784:popup===panel && !editing && view==='stats'?720:
 		popup===panel && !editing && view==='speed'?680:540;
@@ -1040,7 +1040,10 @@ for (const button of triggers) {
 	button.onpointerleave=button.onblur=hideHover;
 }
 for (const [tab,name] of [[overviewTab,'overview'],[speedTab,'speed'],[quotaTab,'quota']]) {
-	tab.onclick=()=>{view=name; draw();};
+	tab.onclick=()=>{
+		view=name; draw();
+		if(tab.hidden || !tab.checkVisibility())panel.focus({preventScroll:true});
+	};
 }
 configure.onclick=()=>{ if (center) return center.open('settings'); showPanel(true,true); (kbd?back:panel).focus(); };
 back.onclick=()=>{
