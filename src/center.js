@@ -279,7 +279,7 @@ function createCenter() {
     if(!categories.querySelector('.dg-unsaved'))return false;
     requestedExit=action;
     leave.hidden=false;
-    stay.focus({preventScroll:true});
+    stay.focus();
     return true;
   }
   const home=element(panel,'section','hub-overview');
@@ -490,7 +490,10 @@ function createCenter() {
     if(!policy.reviewed) next='settings';
     // A pending privacy change can reset the reader and its scope.
     if(next==='requests' && design.privacy?.request()) return;
-    if (page===next) {panel.scrollTop=0;return;}
+    if (page===next) {
+      if(page==='stats' && mode)chooseMode(mode);
+      panel.scrollTop=0;return;
+    }
     if (page==='home') {
       indexTicket=0;
       homeScroll=panel.scrollTop;
@@ -1845,7 +1848,7 @@ function createCenter() {
     openDay:date=>openDay(date,true),
     notify:()=>wake?.(true),
     forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
-    cover,guardShortcut:()=>protectDraft(finishClose),
+    cover,protectDraft,
     shortcut(next){
       if (page==='home' && next==='home') { close(); return panel.hidden; }
       if (opened()) origin='rail';

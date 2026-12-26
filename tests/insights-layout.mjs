@@ -308,6 +308,17 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await label(),s.speed.latest.rate.toFixed(1)+' tok/s');
   await sendKey('Home',36);
   assert.equal(await label(),live);
+  const changedMode=await widget.pulse(),retry='.dg-speed-failure button';
+  await widget.settingsSaved(changedMode.dirty,false);
+  assert(await page(q(retry)+'.checkVisibility()'));
+  await page(q(retry)+'.click()');
+  assert.equal((await widget.pulse()).dirty,0);
+  await click(retry);
+  const retried=await widget.pulse();
+  assert(retried.dirty>changedMode.dirty);
+  assert.deepEqual(retried.settings,changedMode.settings);
+  await widget.settingsSaved(retried.dirty,true);
+  assert(!await page(q(retry)+'.checkVisibility()'));
   ok('speed modes require trusted input, update Settings, retain epoch and explain the whole-turn clock');
   const aged=ms=>push({...s,speed:{...s.speed,current:{...s.speed.current,at:new Date(Date.now()-ms).toISOString()}}});
   await aged(93000);
@@ -715,6 +726,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await push({...full,timingCheck:'available'});
   const link='.pt-speed-switch[data-point=switch]', box='[data-panel=compare]';
   assert(await page(q('.pt-speed-history .pt-speed-switch')+'!==null'));
+  if(!await page(q(link)+'.checkVisibility()'))await click('.pt-speed-history > summary');
+  assert(await page(q(link)+'.checkVisibility()'));
   assert.match(await page(q(link)+'.innerText'),new RegExp('模型与档位切换 · '+full.modelCache.changeCount+' 次'));
   assert.match(await page(q(link)+'.innerText'),/个百分点/);
   await page(q(link)+'.click()');

@@ -409,6 +409,17 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     await key('Escape',27);
     assert(!await visible('.panel') && await focused('#pt-speed'));
     ok('a compaction reminder remains actionable without the ring, usage details or model analysis');
+    await widget.remove();
+    widget.config={...widget.config,settings:{...widget.config.settings,localStats:true}};
+    await widget.mount();
+    await push(50);
+    await click.openHub();await click('.hub-stats');
+    assert(await visible('[data-opt=session-usage][aria-pressed=true]'));
+    await push(90);
+    await click(reminder);
+    assert(await visible('.hub-motion .pt-compression') && await focused('.pt-compression'));
+    assert.equal((await state()).statsQuery,null);
+    await key('Escape',27);
     for(const modern of [true,false]) {
       assert(await widget.remove());
       await resize(modern?320:1080,750);

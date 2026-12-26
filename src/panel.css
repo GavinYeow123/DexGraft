@@ -741,7 +741,11 @@ button.pt-notice-body::after { content:' ›';color:var(--blue) }
 [data-compact=true] .pt-spark-legend span:before{display:none}
 [data-compact=true] .pt-spark-card .pt-speed-plot{grid-template-columns:auto minmax(0,1fr);height:84px}
 [data-compact=true] .pt-speed-axis{color:var(--sub);text-align:left}
-[data-compact=true] .pt-spark-card .pt-speed-note{margin:0;padding-top:3px;border:0}
+[data-compact=true] .pt-spark-card .pt-speed-note{margin:0;padding-top:3px;border:0;grid-template-columns:minmax(0,1fr)}
+[data-compact=true] .pt-velocity{padding-top:10px}
+[data-compact=true] .pt-speed-note>span:first-child strong{color:var(--text)}
+[data-compact=true] .pt-speed-history .pt-speed-switch{flex-wrap:wrap}
+.panel[data-hub=stats] .hub-motion>:focus{outline-offset:-2px}
 [data-compact=true] .pt-speed-note>span:first-child{display:flex;align-items:center;gap:3px 6px;justify-content:space-between;flex-wrap:wrap}
 [data-compact=true] .pt-speed-note>span:first-child>span{color:var(--sub);font-weight:400}
 [data-compact=true] .pt-spark-card:not([data-pinned]) :is(.pt-speed-note>span+span,.pt-turn-usage){display:none}

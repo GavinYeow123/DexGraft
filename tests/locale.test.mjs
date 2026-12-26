@@ -79,6 +79,15 @@ test('catalogues are unambiguous, complete for static labels and preserve ordere
     }
   }
 });
+test('the privacy language preview always has a complete bilingual pair',()=>{
+  const entries=runInNewContext(files.join('\n')+'\nprivacyMessages()');
+  assert(Object.keys(entries).length>20);
+  for(const [k,pair] of Object.entries(entries)){
+    assert.equal(pair.length,2,k);
+    assert(pair.every(s=>typeof s==='string' && s.trim()),k);
+    assert.doesNotMatch(pair[1],/[\u3400-\u9fff]/,k);
+  }
+});
 test('unsupported language and missing entries fall back to the authored source, data remains literal',()=>{
   const en=scope.translator('en'),zh=scope.translator('zh-CN');
   assert.equal(en('账号额度'),'Account quota');

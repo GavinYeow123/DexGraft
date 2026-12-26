@@ -948,6 +948,7 @@ function createPanelUI() {
     });
   }
   function resetDesign(keepDraft) {
+    speedModel.title=speedModel.textContent='';
     restoreGroup=null;
     undo.hidden=true;
     resetBrief();

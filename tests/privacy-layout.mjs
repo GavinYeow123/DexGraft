@@ -328,6 +328,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await visible('.dg-draft'));
     await click('.hub-dismiss');
     assert(await visible('.hub-leave') && await visible('.dg-draft'));
+    await page('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+    assert(await visible('.hub-leave') && await visible('.dg-draft'));
     await page(q('.hub-discard')+'.click()');
     assert(await visible('.hub-leave'),'a synthetic event cannot discard unsaved privacy edits');
     await click('.hub-stay');
@@ -791,7 +793,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('#pt-help-speedMode button');
         assert(await visible('.dg-p-content'));
         assert(!await page(q('.dg-p-content')+'.checked'));
+        await change('.dg-language','Home',36);
+        await click('.dg-p-apply');
+        assert.match(await page(q('.dg-p-result')+'.innerText'),/先保存或放弃对话草稿/);
         assert.equal((await w.pulse()).privacy,null);
+        await click('.dg-p-discard');
         await click('[data-module=chats]');
         assert.equal(await page(q(agents)+'.value'),'16');
         assert.equal((await w.pulse()).limits,null);

@@ -100,8 +100,7 @@
 .panel .pt-ctx-foot button {color:var(--blue);background:none;border:none;font-size:13px;padding:5px 6px;line-height:1.45;min-height:30px}
 .panel .pt-ctx-foot .pt-copy-compact-quiet {color:var(--sub);font-size:12px}
 .panel .pt-ctx-foot .pt-ctx-history {margin-right:auto;overflow-wrap:anywhere;white-space:normal;text-align:left}
-.pt-ctx-settings span {display:none}
-:host([lang=en]) .panel .pt-ctx-foot button {font-size:12px;padding-inline:3px}
+:host([lang=en]) .panel .pt-ctx-foot button {font-size:12px;padding-inline:3px;line-height:1.55}
 :host([lang=en]) .pt-ctx-foot .pt-copy-btn svg {display:none}
 @container (max-width:320px) {
   .pt-ctx-foot {padding-inline:5px}

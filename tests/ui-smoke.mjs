@@ -74,6 +74,10 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
         assert.equal(await page(q('.pt-brief-result')+'.innerText'),'无法访问剪贴板');
         assert.equal(await page(editor+'.textContent'),draft);
       } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.copyLog');}
+      await click('.pt-ctx-settings');
+      assert(await page(q('[name=ringSize]')+'.matches(":focus")'));
+      await click('.hub-return');
+      assert(await page(q('.pt-ctx-settings')+'.matches(":focus")'));
       await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-speed-foot');
       const history='.pt-speed-details-link',gear='.pt-speed-settings';
       assert(await page(q(history)+'.checkVisibility() && '+q(gear)+'.checkVisibility()'));

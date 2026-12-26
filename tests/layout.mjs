@@ -440,6 +440,14 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await clickControl('.speed-tab');
     assert(await page(q('.speed-details')+'.checkVisibility()'));
     assert(await page(q('.turn-chart')+'.checkVisibility()'));
+    await page(model+'.style.marginLeft="115px"');
+    await widget.pulse();
+    assert.equal(await page(q('#pt-speed')+'.ariaExpanded'),'true');
+    assert.equal(await page(q('.entry')+'.ariaExpanded'),'false');
+    await page(model+'.style.marginLeft="40px"');
+    await widget.pulse();
+    assert.equal(await page(q('.entry')+'.ariaExpanded'),'true');
+    assert(await page(q('.dg-ctx-back')+'.checkVisibility()'));
     await widget.update(ids[0],main,settings);
     assert.equal(await page(q('.turn-chart')+'===null'),true);
     assert.equal((await inspectSpeed()).label,'30.0 tok/s');

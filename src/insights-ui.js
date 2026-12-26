@@ -844,7 +844,8 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
     element(hero,'p','pt-empty',!id?tr('等待识别当前会话'):fallback?tr('同模型历史暂无合格样本。'):tr('等待速度数据'));
     historyCheck(hero,speed?.check);
   }
-  speedSwitch(hero,changes,delta);
+  const history=compact && Math.abs(delta??0)<20 && hero.querySelector('.pt-speed-history');
+  speedSwitch(history||hero,changes,delta);
   if(focused){
     const keep=[...speedDetails.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focused);
     (keep||panel).focus({preventScroll:true});
