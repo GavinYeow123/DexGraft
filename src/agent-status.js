@@ -279,9 +279,9 @@ function createAgentStatus(onLost) {
       button{display:flex;align-items:center;width:100%;gap:8px;min-height:30px;padding:3px 7px;
         box-sizing:border-box;text-align:start;background:none;color:inherit;border:0;
         border-radius:8px;font:inherit;user-select:none;cursor:pointer}
-      button:hover{background:var(--color-surface-secondary,color-mix(in srgb,currentColor 7%,transparent))}
+      button:not([aria-disabled=true]):hover{background:var(--color-surface-secondary,color-mix(in srgb,currentColor 7%,transparent))}
       button:focus-visible{outline:2px solid var(--color-ring,#438bea);outline-offset:-1px}
-      .toggle{min-height:25px;gap:6px;color:var(--color-text-secondary,inherit);font-weight:500}
+      .toggle{min-height:26px;gap:6px;color:var(--color-text-secondary,inherit);font-weight:550}
       .toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
         border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
       .toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
@@ -291,7 +291,9 @@ function createAgentStatus(onLost) {
       button[aria-busy=true]{cursor:progress}
       .omissions button{display:inline-block;min-height:23px;padding:1px 5px;width:auto;text-decoration:underline}
       .count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
-      .count{font-weight:400;color:var(--color-text-tertiary,inherit)}
+      .count{min-width:1.4em;line-height:1.4;text-align:center;border-radius:6px;padding-inline:3px;
+        box-sizing:border-box;background:color-mix(in srgb,currentColor 7%,transparent)}
+      [data-group=running] .count{background:color-mix(in srgb,#10b981 14%,transparent)}
       .face,.avatar{width:18px;height:18px;flex:none;border-radius:50%}
       .face{position:relative}
       :where([data-state]:not([data-state=unknown])) .face::after{
@@ -302,15 +304,20 @@ function createAgentStatus(onLost) {
       [data-state=waiting] .face::after{background:#f59e0b}
       [data-state=aborted] .face::after{background:transparent;border:1.5px solid #f59e0b}
       @keyframes breathe{50%{opacity:.54}}
-      @media(prefers-reduced-motion:no-preference){[data-state=started] .face::after{animation:breathe 2s infinite ease-in-out}}
+      @media(prefers-reduced-motion:no-preference){
+        [data-state=started] .face::after{animation:breathe 2s infinite ease-in-out}
+        .toggle::before{transition:transform 140ms ease}
+        button{transition:background-color 120ms ease}
+      }
       .face{display:grid;place-items:center;background:color-mix(in srgb,currentColor 8%,transparent)}
-      .face:empty::before,.face.missing::before{content:attr(data-initial)}
+      .face:empty::before,.face.missing::before{content:attr(data-initial);font-weight:550}
       .identity{display:flex;align-items:center;min-width:0;flex:1;gap:4px}
       .name{font-size:var(--text-sm,13px)}
       .name,.state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .state,.index,time{color:var(--color-text-secondary,inherit)}
+      .state,.index,time{color:var(--color-text-secondary,color-mix(in srgb,currentColor 74%,Canvas))}
       .state{max-width:40%}
-      [data-state=failed] .state{color:var(--color-text-danger,#c64c4c)}
+      [data-state=failed] .state{color:var(--color-text-danger,light-dark(#be123c,#fb7185))}
+      [data-state=started] time{font-weight:550;color:inherit}
       time{min-width:5ch;text-align:end;direction:ltr;white-space:nowrap}
       time[data-estimated]::before{content:'≈';margin-inline-end:1px}
       @container(max-width:260px){
@@ -431,10 +438,12 @@ function createAgentStatus(onLost) {
     if (row.approximate) node.title=tr('根据主会话通知估算用时');
     button.title=name;
     if (valid(row.slot)) button.dataset.slot=String(row.slot);
-    describe(button,unique(row)?'':noAgent);
+    const matched=unique(row);
+    describe(button,matched?'':noAgent);
+    if (!matched) button.title+=' · '+noAgent;
     button.onclick=e=>{if (e.isTrusted) open(button,row);};
     const pending=flight?.row;
-    if (pending && unique(row) && pending.slot===row.slot && pending.avatar===row.avatar && displayName(pending)===name) {
+    if (pending && matched && pending.slot===row.slot && pending.avatar===row.avatar && displayName(pending)===name) {
       flight.button=button;
       button.ariaBusy='true';
     }

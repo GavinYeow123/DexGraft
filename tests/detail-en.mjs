@@ -183,6 +183,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400}},
       timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
     await check('narrow timing and reasoning',/Last turn breakdown[\s\S]*Reasoning 25\.0%/);
+    const baselines=await page(`[...${q('.dg-speed-grid')}.querySelectorAll('.pt-kv-row strong')]
+      .map(el=>el.getBoundingClientRect().bottom)`);
+    assert.equal(baselines.length,3);
+    assert(Math.max(...baselines)-Math.min(...baselines)<2,'speed values align when the first caption wraps');
     const speedKey=async(key,windowsVirtualKeyCode)=>{
       await page(q('.dg-speed-select')+'.focus()');
       for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});
@@ -251,6 +255,12 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('compaction',/compaction/i);
     await resize(390,1.25);
     await check('narrow compaction',/compaction/i);
+    assert(await page(`(()=>{
+      const tab=${q('.pt-ctx-tabs [data-tab=parts]')};
+      const range=document.createRange();
+      range.selectNodeContents(tab);
+      return tab.checkVisibility() && range.getClientRects().length===1 && tab.scrollWidth<=tab.clientWidth+1;
+    })()`),'Breakdown stays on one line at high zoom');
     await click.settings();
     await click('[data-module=alerts]');
     await check('budget and turn alerts',/Estimated cost budget alert[\s\S]*Preview chime/);

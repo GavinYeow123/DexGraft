@@ -71,6 +71,10 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
 }
 .row { justify-content: flex-end; min-height: 28px; margin-block: 3px; gap: 2px }
 .row button { -webkit-app-region: no-drag; pointer-events: auto }
+section:not(.settings) > .row button[aria-expanded=true] {
+  color:var(--blue);background:var(--wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 16%,transparent)
+}
+section:not(.settings) > .row button:focus-visible {outline-offset:-2px}
 .speed-button {
   border-radius: 8px;
   display: inline-flex;
@@ -117,8 +121,13 @@ button:disabled, .option:has(:disabled) { opacity: .5; cursor: default }
   transform-origin: left center;
   transform: translate(-1px,0) rotate(var(--pt-needle,-46deg));
 }
+.gauge::before {
+  content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;
+  border-radius:50%;background:currentColor;transform:translate(-50%,-25%)
+}
 @media (prefers-reduced-motion:no-preference) {
   .gauge::after { transition:transform .3s ease-out }
+  .row button {transition:background-color 120ms ease}
 }
 .pt-visible-rate { color:var(--sub);font-size:13px;margin-bottom:8px }
 .pt-visible-rate strong { display:block;color:var(--blue);font-variant-numeric:tabular-nums;margin-top:4px }

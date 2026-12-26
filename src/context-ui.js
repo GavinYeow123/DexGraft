@@ -80,6 +80,24 @@ function createContextUI(pop,icon) {
   const rows=element(viz,'div','pt-ctx-rows');
   rows.setAttribute('role','group');
   rows.setAttribute('aria-label',tr('占用构成'));
+  // Move between categories in their displayed rank order. Tab and native
+  // summary activation still work, including when only a single row exists.
+  rows.addEventListener('keydown',e=>{
+    if (!e.isTrusted || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const row=e.target;
+    if (row!==root.activeElement || !row.matches('.pt-ctx-row')) return;
+    const items=[...rows.querySelectorAll('summary,.pt-ctx-row[tabindex]')];
+    const i=items.indexOf(row);
+    if (i<0) return;
+    const move={ArrowUp:i-1,ArrowDown:i+1,Home:0,End:items.length-1}[e.key];
+    if (Number.isInteger(move)) items[move]?.focus();
+    else if (row.matches('summary') && (e.key==='ArrowLeft' || e.key==='ArrowRight')) {
+      row.parentElement.open=e.key==='ArrowRight';
+      scheduleLayout();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
   meter.classList.add('pt-sr-meter');
   viz.append(meter);
   const cache=element(main,'section','pt-step-cache');
@@ -331,7 +349,7 @@ function createContextUI(pop,icon) {
       row.dataset.seg=key;
       const square=element(row,'span','pt-ctx-sw');
       if (tone) square.style.background=tone;
-      element(row,'span','pt-ctx-rlbl',name);
+      element(row,'span','pt-ctx-rlbl',name).title=name;
       const tokens=element(row,'span','pt-ctx-rtok',fmt(n));
       tokens.title=tokenCount(n);
       element(row,'span','pt-ctx-rpct',pct(n,used));
