@@ -2968,6 +2968,18 @@ async function checkLoop(widget,snap) {
       '<aside id="test-side" style="position:fixed;left:4px;top:6px;width:180px;height:30px" data-app-action-sidebar-thread-id="'+B+'">会话 B</aside>')+')');
     await input('sidebar');
     assert.deepEqual((await widget.pulse()).sideIds,[]);
+    // The modal owns this position until it closes. A covered thread must
+    // never trigger a metadata read, even after the sidebar's hover delay.
+    const shade=panel+'.querySelector(".dg-shade")';
+    assert(await page(shade+'.matches(":popover-open")'));
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:12});
+    await delay(260);
+    assert(await page(panel+'.elementFromPoint(5,12)==='+shade));
+    assert.deepEqual((await widget.pulse()).sideIds,[]);
+    assert(!await page(panel+'.querySelector(".side-tip").matches(":popover-open")'));
+    await clickControl('.hub-dismiss');
+    assert(!await page(shade+'.matches(":popover-open")'));
+    assert(await page('document.elementFromPoint(5,12)===document.getElementById("test-side")'));
     await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:12});
     await until(()=>page(panel+'.querySelector(".side-tip").matches(":popover-open")'));
     await until(()=>page('!!'+panel+'.querySelector(".side-tip-model")'));
