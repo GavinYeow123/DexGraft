@@ -10,6 +10,21 @@ static partial class App {
  internal static bool English;
  internal static string T(string zh,string en){return English?en:zh;}
 
+ // The settings writer emits companion keys only for non-default choices.
+ // An old reader rejects unknown keys even in an interrupted previous slot.
+ // Only inspect this bounded file after the user requests an older version.
+ internal static bool HasKekeOption(string home,bool sizeOnly){
+   if(!HasUxOptions(home))return false; // Checks ancestors, runtime and leaf.
+   string path=Path.Combine(home,".runtime","ux-options.json");
+   using(var file=File.OpenRead(path)){
+     if(file.Length>8192)throw new Exception("IMPORT_INVALID");
+     using(var reader=new StreamReader(file,new UTF8Encoding(false,true),false)){
+       var raw=reader.ReadToEnd();
+       return raw.Contains("\"kekeSize\"")||!sizeOnly&&(raw.Contains("\"keke\"")||raw.Contains("\"kekeReduced\""));
+     }
+   }
+ }
+
  internal static bool ReadEnglish(string home){
    try{
      string folder=Path.Combine(home,".runtime"),file=Path.Combine(folder,"privacy.json");
