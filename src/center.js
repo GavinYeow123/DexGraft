@@ -278,11 +278,13 @@ function createCenter() {
     item.dataset.opt='session-'+key;
   }
   const agentOption=element(sessionRow,'label','hub-agents',tr('包含子智能体'));
+  element(agentOption,'span','hub-global',tr('全局'));
   const include=element(agentOption,'input');
   include.type='checkbox';
   include.dataset.opt='session-agents';
   include.setAttribute('role','switch');
-  include.setAttribute('aria-description',tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。'));
+  agentOption.title=tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。');
+  include.setAttribute('aria-description',agentOption.title);
   const canInclude=()=>sessionView('usage') && policy.history && !!agents && !options.blocked &&
     !content.querySelector('.pt-preview');
   agentOption.addEventListener('click',e=>{
@@ -377,6 +379,7 @@ function createCenter() {
   }
   function escape(e) {
     if(dismissExport(e)) {e.stopPropagation();e.preventDefault();return;}
+    if(e.isTrusted && localUI?.dismissTrend?.(e)){e.stopPropagation();e.preventDefault();return;}
     if(filtersOpen && page==='home' && e.isTrusted) {
       const toggle=home.querySelector('[data-opt=toggle-filters]');
       if(toggle?.checkVisibility() && e.composedPath().some(n=>n===toggle || n.id==='hub-secondary')){
@@ -692,9 +695,16 @@ function createCenter() {
   const coveragePercent=n=>n>=99.95?'<100%':percentage(n);
   const sum=overviewSum;
   // A fresh report may arrive while the export preview hides the overview.
-  // Observe only the stable section and don't retain removed cards or rows.
-  const sparks=new WeakMap(),sparkSize=new ResizeObserver(drawSparks);
+  // Observe the two permanent containers, never individual rows or cards.
+  // The request table follows header wraps and font/zoom changes.
+  const sparks=new WeakMap(),sparkSize=new ResizeObserver(entries=>{
+    for(const {target} of entries){
+      if(target===home)drawSparks();
+      else if(!dock.hidden)panel.style.setProperty('--hub-header',dock.offsetHeight+'px');
+    }
+  });
   sparkSize.observe(home);
+  sparkSize.observe(dock);
   function drawSparks(){
     for(const wrap of home.querySelectorAll('.hub-spark'))sparks.get(wrap)?.(wrap.clientWidth);
   }
@@ -721,7 +731,7 @@ function createCenter() {
     const read=element(parent.closest('.hub-card').querySelector('.hub-label'),'span','hub-spark-value');
     read.setAttribute('aria-hidden','true');
     const marker=element(wrap,'span','hub-spark-marker');
-    let index;
+    let index,focusedIndex;
     function seek(i){
       index=Math.max(0,Math.min(vals.length-1,i));
       const v=vals[index],{t,k}=points[index];
@@ -739,11 +749,16 @@ function createCenter() {
     };
     wrap.onkeydown=e=>{
       if(!e.isTrusted || e.isComposing || e.ctrlKey || e.altKey || e.metaKey)return;
-      const next={Home:0,End:vals.length-1,ArrowRight:index+1,ArrowLeft:index-1,ArrowUp:index+1,ArrowDown:index-1}[e.key];
-      if(Number.isInteger(next)){e.preventDefault();seek(next);}
+      const at=focusedIndex??index;
+      const next={Home:0,End:vals.length-1,ArrowRight:at+1,ArrowLeft:at-1,ArrowUp:at+1,ArrowDown:at-1}[e.key];
+      if(Number.isInteger(next)){e.preventDefault();seek(next);focusedIndex=index;}
     };
-    wrap.onfocus=()=>seek(index);
-    wrap.onblur=wrap.onpointerleave=wrap.onpointercancel=()=>{read.hidden=marker.hidden=true;};
+    wrap.onfocus=()=>{focusedIndex=index;seek(index);};
+    wrap.onblur=()=>{focusedIndex=null;read.hidden=marker.hidden=true;};
+    wrap.onpointerleave=wrap.onpointercancel=()=>{
+      if(focusedIndex!=null)seek(focusedIndex);
+      else read.hidden=marker.hidden=true;
+    };
     seek(vals.length-1);
     read.hidden=marker.hidden=true;
     const s=svg(wrap,'svg',{viewBox:'0 0 250 36',preserveAspectRatio:'none','aria-hidden':'true'});
@@ -842,6 +857,13 @@ function createCenter() {
     showNotice(budgetNotice,tr`估算费用已达到预算上限 ${cap}`+(partial?tr(' · 部分'):''));
   }
   function cards(parent,t,buckets,ms,activeCount,changes) {
+    // If compact units differ, keep exact counts together rather than mixing scales.
+    const priorTotal=changes?.priorTotal;
+    let total=short(t.total),priorText=short(priorTotal);
+    if(priorTotal!=null && ((total.match(/[KMB万亿]$/)?.[0]!==priorText.match(/[KMB万亿]$/)?.[0]) ||
+        total===priorText && priorTotal!==t.total)) {
+      total=fmt(t.total);priorText=fmt(priorTotal);
+    }
     function headline(card,key,text) {
       const line=element(card,'div','hub-value-row');
       const main=element(line,'strong','hub-number',text);
@@ -851,7 +873,7 @@ function createCenter() {
         const badge=element(line,'span','hub-delta-badge',(n>0?'+':'')+n+(key==='rate'?'pp':'%'));
         deltaStyle(badge,key,n);
       }
-      if(prior)element(card,'div','hub-copy hub-previous',tr('上期')+' '+prior);
+      if(prior)element(card,'div','hub-copy hub-previous',tr('上期')+' '+(key==='total'?priorText:prior)).title=prior;
       return main;
     }
     const models=ms.size-Number(ms.has('?'));
@@ -860,7 +882,7 @@ function createCenter() {
     const line=element(parent,'div','hub-cards');
     for (const [key,title,main,sub] of [
       ['count',tr('响应次数'),fmt(t.count),activity],
-      ['total',tr('累计 Token'),short(t.total),short(t.input)+tr(' 输入 / ')+short(t.output)+tr(' 输出')],
+      ['total',tr('累计 Token'),total,short(t.input)+tr(' 输入 / ')+short(t.output)+tr(' 输出')],
       ['rate',tr('缓存命中率'),percentage(t.rate),t.base?tr`已复用 ${tokenCount(t.cached,short)}`:tr('暂无可比输入')]
     ]) {
       const card=element(line,'article','hub-card');
@@ -1585,7 +1607,7 @@ function createCenter() {
     }
     if(!partial && !missing && incomplete)element(box,'div','hub-copy',tr('覆盖不足的指标不计算变化。'));
     box.append(details);
-    if(!partial && !missing)return {deltas,priorValues};
+    if(!partial && !missing)return {deltas,priorValues,priorTotal:previous.total};
   }
   function paint(delivery=false,newScan=false){
     clearTimeout(priceTimer);

@@ -75,7 +75,9 @@
 .panel .hub-compare:hover,.panel .hub-compare[aria-expanded=true] {background:var(--wash)}
 .hub-overview .hub-comparison {margin:-8px 0 14px;background:var(--nav);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .hub-compare-range {font-size:12px;color:var(--sub)}
-.hub-previous,.hub-compare-raw {font-variant-numeric:tabular-nums}
+.hub-previous,.hub-compare-raw {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hub-global {font-size:12px;line-height:1.5;color:var(--sub);background:var(--soft);border-radius:5px;padding-inline:5px;white-space:nowrap}
+.hub-agents {max-width:100%;overflow-wrap:anywhere}
 .hub-compare-details > summary {min-height:24px}
 .hub-comparison table {table-layout:fixed;width:100%;border-collapse:collapse;font-size:13px;margin:7px 0}
 .hub-comparison :is(th,td) {border:0;padding:6px 3px;text-align:right;vertical-align:top}
@@ -341,7 +343,17 @@
 .pt-control-help {display:block;user-select:text;font-size:12px;font-weight:400;color:var(--sub);margin-top:3px;line-height:1.4}
 .panel[data-hub] .option select {max-width:52%}
 .panel[data-hub] .save-state {text-align:left;margin:0 auto 0 0;min-width:0}
-.panel[data-hub] .pt-preview textarea {height:min(250px,32vh)}
+.panel[data-hub] .pt-preview textarea {height:clamp(180px,100dvh - 390px,635px)}
+.panel[data-hub] .pt-export-actions {
+ position:sticky;bottom:0;z-index:1;padding:8px 0;border-top:1px solid var(--line);background:var(--bg)
+}
+.panel .pt-export-actions .pt-small {overflow-wrap:anywhere;margin:0 6px 0 0}
+@container(max-width:560px) {
+ .panel .pt-export-actions .pt-small {flex-basis:100%}
+}
+@media(max-height:460px) {
+ .panel[data-hub] .pt-export-actions {position:static}
+}
 @container (max-width:685px) {
  .hub-inner {gap:6px;flex-wrap:wrap;padding-block:10px}
  .hub-inner>.hub-tabs {order:4;flex:1 0 100%;justify-content:space-around}
@@ -513,7 +525,8 @@
 .hub-parts-bar {grid-column:1/-1;display:flex}
 .hub-parts>span:before {content:"";display:inline-block;width:7px;height:7px;background:var(--part);margin-right:5px;border-radius:2px}
 @container(max-width:600px) {
- .hub-heat-layout {grid-template-columns:minmax(0,1fr);gap:13px}
+ .hub-heat-layout {grid-template-columns:minmax(0,1fr);gap:8px}
+ .panel .hub-heat-detail .hub-link {padding:4px 8px;border-radius:7px;background:var(--wash);font-size:12px}
  .hub-usage[data-view=calendar] .hub-plot {width:100%;max-width:534px;justify-self:center}
  .hub-heat-detail {border-left:0;border-top:1px solid var(--line);padding:10px 0 0}
  .panel[data-hub] .hub-usage .hub-tabs {flex:1 1 235px;max-width:320px}

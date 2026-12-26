@@ -318,7 +318,7 @@ function createExporter() {
     close();
     for(const url of downloads.keys()) release(url);
   }
-  async function open(parent,{format,name,canRead,encode,notes,label,restore,menu,direct,current,prepare}) {
+  async function open(parent,{format,name,scopeLabel,canRead,encode,notes,label,restore,menu,direct,current,prepare}) {
     close();
     const start=epoch,request=ticket;
     const valid=()=>{
@@ -371,7 +371,8 @@ function createExporter() {
     const field=element(box,'textarea');
     field.readOnly=true;
     field.setAttribute('aria-label',tr('汇总导出内容'));
-    const row=element(box,'div','pt-toolbar');
+    const row=element(box,'div','pt-toolbar pt-export-actions');
+    const summary=element(row,'span','pt-small');
     const cancel=previewButton(row,'pt-cancel',label,back);
     const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
       if (!allowed()) return;
@@ -402,6 +403,7 @@ function createExporter() {
       const translate=original?tr:translator(lang);
       data=original?frozen:encode(translate);
       title.textContent=tr`${format.toUpperCase()} 导出预览 · ${fmt(data.rows)} 行（含合计）`;
+      summary.textContent=tr`${scopeLabel} · ${fmt(data.rows)} 行`;
       count.textContent=translate('中文字段 · ')+data.fields.length;
       count.title=data.fields.join(tr('、'));
       toggle.textContent=original?tr('切换为英文字段'):tr('恢复界面语言');
@@ -453,7 +455,7 @@ function createOverviewExport(home) {
     if (skipped) notes.push(tr`已跳过 ${fmt(skipped)} 项`);
     if (d.report.limited) notes.push(tr('仅部分数据'));
     if (d.report.stale) notes.push(tr('刷新失败，显示上次结果'));
-    exporter.open(panel,{format,menu,direct,name:'overview-'+d.first+'-'+d.last,canRead,current:()=>request===current,
+    exporter.open(panel,{format,menu,direct,scopeLabel:scope,name:'overview-'+d.first+'-'+d.last,canRead,current:()=>request===current,
       encode:t=>format==='markdown'?makeOverviewBrief(d,t,prefs.currency):makeOverviewExport(d,format,t),notes,label:tr('返回总览'),
       restore});
   }
