@@ -39,6 +39,36 @@ test('Setup and the migration controller share the same bounded optional UX slot
   assert(change.includes('Stable160Files="9307a7e073590d33175ff4eac1d82492c90ce1df3958034080954926e2e422cc"')&&change.includes('Stable160Exe="d1f2d87f1dba22f4800781d0ba9b6a5caf1f44df0a4b3a081b4b9eee6c262e1d"'));
   assert(change.includes('Stable161Archive="1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5"')&&lab.includes('1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5'));
   assert(change.includes('Stable161Files="06a6c79917b9f2a6c6d7fbe6c68ecec2c513a7f5ab811765995b2daadcdf5d0c"')&&change.includes('Stable161Exe="697d4ccbfe5d9fa5fd575c383c79e4d8e89387a9cea6baaeea00eca06c5699ee"'));
+  // Independent digests from the original portable ZIPs, their ordinal file
+  // inventories and the identical Launcher.exe / Maintenance.exe pair.
+  for(const [version,archiveHash,filesHash,exeHash] of [
+    [162,'29eb2a8ce500c52bfd08b2d859ed36bf18d7ed25640ccaf420301a3f4100e5fd',
+     'd58dd95d928fc5ed79c5dfdfb299956589ed983a45fe7d616f9eef0f89944bfe',
+     '9e83f8c70cc4bff8cbdcbdb038de63e9ef993b9df212b9951882a706744df20a'],
+    [170,'e7f5593db18a3d784cdd064b050ac39458f73cc3d627874e3e2f3e2621d994ad',
+     '368393e28bf3eebfaba2cf871c76ceca9b3613365f741da58a6ac403acff761b',
+     '7db8d67078af64bd461309f4291d78c2648c0f1a4f816bc9373acf2aa30fa87c'],
+    [171,'75aaf45658c52af12bf1e6760c81dfd9214316526204f136392fcfddfad5e8c7',
+     '3e575dee3ec98bbad43426b074f28c18214ed7ea4583c2f8c917babbabcffa5e',
+     '0bc05047ca07e006cd3f3f7b330d824615bd3c1e9c212ece63b5b278a6ec318a'],
+    [172,'aa24ef038b69def295d115b5f3fd33ee73d567a74481a992a96f3dd0572a0c3a',
+     '34f41864fb25ff7ae1956858c89076b036472abe2264a87e43b4c07e3fcc9738',
+     '27a244fda54ae11e15dfb454fb69e9097dfc73c2c4ceff446b860618386c6465'],
+    [173,'77e7739d1a35cd89170d89570036685b9c11ab6da61aea6a09974b267024f681',
+     '163bacd109174c21e45a87e109e59e96de2033145cf135b70455f67e364588f5',
+     '074c658ec3b7a64eb709bf54e4617baeff906106717a922f2f8a1af6a25cdcf7'],
+    [174,'dfffded588dfcb9cad1e3c6285815abac72f17323ab8f1589d9c0283601ffbba',
+     '5fa60fce30292bff808ce52f223661db75f9ff0cca0800caf708de4f9166bf78',
+     'bc704f4d97eb00ca0e5a033391b3bcaeb62dc0156024b899b401a9aafc75d8e5'],
+    [175,'989704389a2f2b45b820f9048afc66090d4579292a55fc39680703d61f1a290c',
+     '3fbae52ac06721c6cf60af05e2739a98296cc339d568c81623cf4c9b6418eef5',
+     '00a621385cece868e85409249829c858a8cef5164a5225f3f2f3c2195c1b4f21']
+  ]){
+    const id='Stable'+version;
+    assert(change.includes(id+'Archive="'+archiveHash+'"')&&lab.includes(archiveHash),id+' archive');
+    assert(change.includes(id+'Files="'+filesHash+'"')&&change.includes(id+'Exe="'+exeHash+'"'),id+' tree and executable');
+    assert(lab.includes('[string]$'+id+'Zip')&&lab.includes('"'+id+'.zip"'),id+' native fixture');
+  }
   const stable152='f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d';
   assert(change.includes('Stable152Archive="'+stable152+'"')&&lab.includes(stable152));
   assert(change.includes('Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338"'));
