@@ -155,7 +155,7 @@ static partial class App {
  }
  static void ValidatePair(SwitchRecord tx){
    RequireSwitch(ProgramHash(tx.Old)==tx.OldPackage&&ProgramHash(tx.New)==tx.NewPackage);
-   // v1.5.0 through v1.5.5 support the optional UX slot among these predecessors.
+   // The optional UX slot first shipped with v1.5.0.
    // A resumed downgrade must obey the same precondition as a fresh one.
    if(tx.Down&&!tx.SupportsUx)RequireSwitch(!tx.Old.Concat(tx.New).Any(row=>row.StartsWith(".runtime/ux-options.json ",StringComparison.Ordinal)));
    RequireSwitch(LinkRows(tx.Old).SequenceEqual(LinkRows(tx.New))&&tx.New.Any(s=>s.StartsWith("backups/links/state.json ")));
@@ -196,9 +196,11 @@ static partial class App {
 
  sealed class SwitchRecord {
    internal readonly bool Down;
-   internal readonly string Prior;
+   readonly Predecessor release;
+   internal string Prior {get{return release.Mode;}}
+   internal int Stable {get{return release.Stable;}}
    bool IsDexGraft {get{return Prior!="upgrade";}}
-   internal bool SupportsUx {get{return Prior=="stable150"||Prior=="stable151"||Prior=="stable152"||Prior=="stable153"||Prior=="stable154"||Prior=="stable155"||Prior=="stable160"||Prior=="stable161";}}
+   internal bool SupportsUx {get{return Stable>=150;}}
    internal bool KeepPrivacy {get{return !Down&&IsDexGraft;}}
    internal string Id,OriginalLease,ReplacementLease,JournalStamp;
    internal int Pid;
@@ -207,37 +209,22 @@ static partial class App {
    // All DexGraft releases share registration details with the public betas.
    // Keep the predecessor explicit in both records even after either move.
    string Direction {get{return (Down?"down":"up")+(IsDexGraft?"-"+Prior:"");}}
-   string PriorPackage {get{return Prior=="stable153"?Stable153Files:Prior=="stable154"?Stable154Files:Prior=="stable155"?Stable155Files:Prior=="stable160"?Stable160Files:Prior=="stable161"?Stable161Files:Prior=="stable152"?Stable152Files:Prior=="stable151"?Stable151Files:Prior=="stable150"?Stable150Files:Prior=="stable141"?Stable141Files:Prior=="stable140"?Stable140Files:Prior=="stable131"?Stable131Files:Prior=="stable130"?Stable130Files:Prior=="stable120"?Stable120Files:Prior=="stable110"?Stable110Files:Prior=="stable100"?Stable100Files:Prior=="beta5"?Beta5Files:Prior=="beta3"?Beta3Files:Prior=="beta2"?Beta2Files:Prior=="beta1"?Beta1Files:IsDexGraft?BetaFiles:R1Files;}}
+   string PriorPackage {get{return release.Files;}}
    internal string Before {get{return Down||IsDexGraft?CurrentName:PriorName;}}
    internal string After {get{return Down&&!IsDexGraft?PriorName:CurrentName;}}
    internal string OldPackage {get{return Down?CurrentPackage.Value:PriorPackage;}}
    internal string NewPackage {get{return Down?PriorPackage:CurrentPackage.Value;}}
    internal string Holder {get{return "switch-"+Id;}}
-   internal string Stage {get{return Target+(!Down?"-new-":(Prior=="stable100"||Prior=="stable110"||Prior=="stable120"||Prior=="stable130"||Prior=="stable131"||Prior=="stable140"||Prior=="stable141"||Prior=="stable150"||Prior=="stable151"||Prior=="stable152"||Prior=="stable153"||Prior=="stable154"||Prior=="stable155"||Prior=="stable160"||Prior=="stable161")?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
+   internal string Stage {get{return Target+(!Down?"-new-":Stable>0?"-stable-":IsDexGraft?"-beta-":"-r1-")+Id;}}
    internal SwitchRecord(bool down,string prior){
-     RequireSwitch(prior=="upgrade"||prior=="beta"||prior=="beta1"||prior=="beta2"||prior=="beta3"||prior=="beta5"||prior=="stable100"||prior=="stable110"||prior=="stable120"||prior=="stable130"||prior=="stable131"||prior=="stable140"||prior=="stable141"||prior=="stable150"||prior=="stable151"||prior=="stable152"||prior=="stable153"||prior=="stable154"||prior=="stable155"||prior=="stable160"||prior=="stable161");
-     Id=Guid.NewGuid().ToString();Down=down;Prior=prior;Pid=Process.GetCurrentProcess().Id;
+     release=Predecessors.SingleOrDefault(p=>p.Mode==prior);
+     RequireSwitch(release!=null);
+     Id=Guid.NewGuid().ToString();Down=down;Pid=Process.GetCurrentProcess().Id;
    }
+   // Only R1 uses a bare direction. All named modes must round-trip
+   // exactly, including case and the up/down prefix.
    SwitchRecord(string direction):this(direction.StartsWith("down",StringComparison.Ordinal),
-     direction.EndsWith("-stable153",StringComparison.Ordinal)?"stable153":
-     direction.EndsWith("-stable154",StringComparison.Ordinal)?"stable154":
-     direction.EndsWith("-stable155",StringComparison.Ordinal)?"stable155":
-     direction.EndsWith("-stable160",StringComparison.Ordinal)?"stable160":
-     direction.EndsWith("-stable161",StringComparison.Ordinal)?"stable161":
-     direction.EndsWith("-stable152",StringComparison.Ordinal)?"stable152":
-     direction.EndsWith("-stable151",StringComparison.Ordinal)?"stable151":
-     direction.EndsWith("-stable150",StringComparison.Ordinal)?"stable150":
-     direction.EndsWith("-stable141",StringComparison.Ordinal)?"stable141":
-     direction.EndsWith("-stable140",StringComparison.Ordinal)?"stable140":
-     direction.EndsWith("-stable131",StringComparison.Ordinal)?"stable131":
-     direction.EndsWith("-stable130",StringComparison.Ordinal)?"stable130":
-     direction.EndsWith("-stable120",StringComparison.Ordinal)?"stable120":
-     direction.EndsWith("-stable110",StringComparison.Ordinal)?"stable110":
-     direction.EndsWith("-stable100",StringComparison.Ordinal)?"stable100":
-     direction.EndsWith("-beta5",StringComparison.Ordinal)?"beta5":
-     direction.EndsWith("-beta3",StringComparison.Ordinal)?"beta3":
-     direction.EndsWith("-beta2",StringComparison.Ordinal)?"beta2":
-     direction.EndsWith("-beta1",StringComparison.Ordinal)?"beta1":direction.EndsWith("-beta",StringComparison.Ordinal)?"beta":"upgrade"){
+     direction=="up"||direction=="down"?"upgrade":direction.Substring(direction.IndexOf('-')+1)){
      RequireSwitch(direction==Direction);
    }
    internal string Temp(bool original){return Target+(original?"-a-":"-b-")+Id;}
@@ -408,7 +395,10 @@ static partial class App {
    RequireSwitch(name==tx.Before||(!staged&&name==tx.After));
    VerifySide(tx,original,true,!moved,false);
    VerifySide(tx,next,false,!moved,false);
-   if(resuming)CheckEnvironment(original);
+   if(resuming){
+     CheckEnvironment(original);
+     if(tx.Down&&tx.SupportsUx&&tx.Stable<=170)RequireSwitch(!HasKekeOption(next,tx.Stable==170));
+   }
    tx.Check(Pending);
    tx.Reserve(original,true);Boundary("reserved-one");
    tx.Reserve(next,false);Boundary("reserved");

@@ -53,6 +53,27 @@ static partial class App {
  const string Stable161Archive="1b235d4cfa9200b20cd04d00c3c8229392c47edb63e306ba7205d3412cd80ac5";
  const string Stable161Files="06a6c79917b9f2a6c6d7fbe6c68ecec2c513a7f5ab811765995b2daadcdf5d0c";
  const string Stable161Exe="697d4ccbfe5d9fa5fd575c383c79e4d8e89387a9cea6baaeea00eca06c5699ee";
+ const string Stable162Archive="29eb2a8ce500c52bfd08b2d859ed36bf18d7ed25640ccaf420301a3f4100e5fd";
+ const string Stable162Files="d58dd95d928fc5ed79c5dfdfb299956589ed983a45fe7d616f9eef0f89944bfe";
+ const string Stable162Exe="9e83f8c70cc4bff8cbdcbdb038de63e9ef993b9df212b9951882a706744df20a";
+ const string Stable170Archive="e7f5593db18a3d784cdd064b050ac39458f73cc3d627874e3e2f3e2621d994ad";
+ const string Stable170Files="368393e28bf3eebfaba2cf871c76ceca9b3613365f741da58a6ac403acff761b";
+ const string Stable170Exe="7db8d67078af64bd461309f4291d78c2648c0f1a4f816bc9373acf2aa30fa87c";
+ const string Stable171Archive="75aaf45658c52af12bf1e6760c81dfd9214316526204f136392fcfddfad5e8c7";
+ const string Stable171Files="3e575dee3ec98bbad43426b074f28c18214ed7ea4583c2f8c917babbabcffa5e";
+ const string Stable171Exe="0bc05047ca07e006cd3f3f7b330d824615bd3c1e9c212ece63b5b278a6ec318a";
+ const string Stable172Archive="aa24ef038b69def295d115b5f3fd33ee73d567a74481a992a96f3dd0572a0c3a";
+ const string Stable172Files="34f41864fb25ff7ae1956858c89076b036472abe2264a87e43b4c07e3fcc9738";
+ const string Stable172Exe="27a244fda54ae11e15dfb454fb69e9097dfc73c2c4ceff446b860618386c6465";
+ const string Stable173Archive="77e7739d1a35cd89170d89570036685b9c11ab6da61aea6a09974b267024f681";
+ const string Stable173Files="163bacd109174c21e45a87e109e59e96de2033145cf135b70455f67e364588f5";
+ const string Stable173Exe="074c658ec3b7a64eb709bf54e4617baeff906106717a922f2f8a1af6a25cdcf7";
+ const string Stable174Archive="dfffded588dfcb9cad1e3c6285815abac72f17323ab8f1589d9c0283601ffbba";
+ const string Stable174Files="5fa60fce30292bff808ce52f223661db75f9ff0cca0800caf708de4f9166bf78";
+ const string Stable174Exe="bc704f4d97eb00ca0e5a033391b3bcaeb62dc0156024b899b401a9aafc75d8e5";
+ const string Stable175Archive="989704389a2f2b45b820f9048afc66090d4579292a55fc39680703d61f1a290c";
+ const string Stable175Files="3fbae52ac06721c6cf60af05e2739a98296cc339d568c81623cf4c9b6418eef5";
+ const string Stable175Exe="00a621385cece868e85409249829c858a8cef5164a5225f3f2f3c2195c1b4f21";
  const string Stable152Archive="f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d";
  const string Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338";
  const string Stable152Exe="e41cde6f97d14559830a2ca1d639cd329a07312250fca3a9514e44e540a9369f";
@@ -80,6 +101,46 @@ static partial class App {
  const string PriorName="Codex Powertools",CurrentName="DexGraft";
  static string Recovery {get{return Target+"-switch-recovery-v1";}}
 
+ // Installation, downgrade and recovery must use the same allowlist.
+ // Stable is a capability level on a pinned record, never parsed from input.
+ sealed class Predecessor {
+   internal readonly string Mode,Archive,Files,Exe;
+   internal readonly int Stable;
+   internal Predecessor(string mode,int stable,string archive,string files,string exe){
+     Mode=mode;Stable=stable;Archive=archive;Files=files;Exe=exe;
+   }
+ }
+ static readonly Predecessor[] Predecessors={
+   new Predecessor("upgrade",0,R1Archive,R1Files,R1Exe),
+   new Predecessor("beta",0,BetaArchive,BetaFiles,BetaExe),
+   new Predecessor("beta1",0,Beta1Archive,Beta1Files,Beta1Exe),
+   new Predecessor("beta2",0,Beta2Archive,Beta2Files,Beta2Exe),
+   new Predecessor("beta3",0,Beta3Archive,Beta3Files,Beta3Exe),
+   new Predecessor("beta5",0,Beta5Archive,Beta5Files,Beta5Exe),
+   new Predecessor("stable100",100,Stable100Archive,Stable100Files,Stable100Exe),
+   new Predecessor("stable110",110,Stable110Archive,Stable110Files,Stable110Exe),
+   new Predecessor("stable120",120,Stable120Archive,Stable120Files,Stable120Exe),
+   new Predecessor("stable130",130,Stable130Archive,Stable130Files,Stable130Exe),
+   new Predecessor("stable131",131,Stable131Archive,Stable131Files,Stable131Exe),
+   new Predecessor("stable140",140,Stable140Archive,Stable140Files,Stable140Exe),
+   new Predecessor("stable141",141,Stable141Archive,Stable141Files,Stable141Exe),
+   new Predecessor("stable150",150,Stable150Archive,Stable150Files,Stable150Exe),
+   new Predecessor("stable151",151,Stable151Archive,Stable151Files,Stable151Exe),
+   new Predecessor("stable152",152,Stable152Archive,Stable152Files,Stable152Exe),
+   new Predecessor("stable153",153,Stable153Archive,Stable153Files,Stable153Exe),
+   new Predecessor("stable154",154,Stable154Archive,Stable154Files,Stable154Exe),
+   new Predecessor("stable155",155,Stable155Archive,Stable155Files,Stable155Exe),
+   new Predecessor("stable160",160,Stable160Archive,Stable160Files,Stable160Exe),
+   new Predecessor("stable161",161,Stable161Archive,Stable161Files,Stable161Exe),
+   new Predecessor("stable162",162,Stable162Archive,Stable162Files,Stable162Exe),
+   new Predecessor("stable170",170,Stable170Archive,Stable170Files,Stable170Exe),
+   new Predecessor("stable171",171,Stable171Archive,Stable171Files,Stable171Exe),
+   new Predecessor("stable172",172,Stable172Archive,Stable172Files,Stable172Exe),
+   new Predecessor("stable173",173,Stable173Archive,Stable173Files,Stable173Exe),
+   new Predecessor("stable174",174,Stable174Archive,Stable174Files,Stable174Exe),
+   new Predecessor("stable175",175,Stable175Archive,Stable175Files,Stable175Exe),
+ };
+
  internal static string ExistingSetup(){
    Guard(Target);
    if(SwitchPending())return "recover";
@@ -97,27 +158,8 @@ static partial class App {
    Plain(exe);Plain(launch);
    var hash=Hash(exe);
    if(hash!=Hash(launch))throw new Exception("PREVIEW_CONFLICT");
-   if(hash==R1Exe)return "upgrade";
-   if(hash==BetaExe)return "beta";
-   if(hash==Beta1Exe)return "beta1";
-   if(hash==Beta2Exe)return "beta2";
-   if(hash==Beta3Exe)return "beta3";
-   if(hash==Beta5Exe)return "beta5";
-   if(hash==Stable100Exe)return "stable100";
-   if(hash==Stable110Exe)return "stable110";
-   if(hash==Stable153Exe)return "stable153";
-   if(hash==Stable154Exe)return "stable154";
-   if(hash==Stable155Exe)return "stable155";
-   if(hash==Stable160Exe)return "stable160";
-   if(hash==Stable161Exe)return "stable161";
-   if(hash==Stable152Exe)return "stable152";
-   if(hash==Stable151Exe)return "stable151";
-   if(hash==Stable150Exe)return "stable150";
-   if(hash==Stable141Exe)return "stable141";
-   if(hash==Stable140Exe)return "stable140";
-   if(hash==Stable131Exe)return "stable131";
-   if(hash==Stable130Exe)return "stable130";
-   if(hash==Stable120Exe)return "stable120";
+   var prior=Predecessors.SingleOrDefault(p=>p.Exe==hash);
+   if(prior!=null)return prior.Mode;
    if(hash==Build.MaintenanceHash)return "current";
    throw new Exception("PREVIEW_CONFLICT");
  }
@@ -318,15 +360,16 @@ static partial class App {
      try{
        string mode=ExistingSetup();
        bool down=priorZip!=null;
-       if(down?mode!="current":mode!="upgrade"&&mode!="beta"&&mode!="beta1"&&mode!="beta2"&&mode!="beta3"&&mode!="beta5"&&mode!="stable100"&&mode!="stable110"&&mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155"&&mode!="stable160"&&mode!="stable161")throw new Exception("PREVIEW_CONFLICT");
+       if(down?mode!="current":!Predecessors.Any(p=>p.Mode==mode))throw new Exception("PREVIEW_CONFLICT");
        string archive=null;
        if(down){
          priorZip=Path.GetFullPath(priorZip);
          Guard(Path.GetDirectoryName(priorZip));Plain(priorZip);
          if(new FileInfo(priorZip).Length>180*1024*1024)throw new Exception("INTEGRITY");
          archive=Hash(priorZip);
-         if(archive!=R1Archive&&archive!=BetaArchive&&archive!=Beta1Archive&&archive!=Beta2Archive&&archive!=Beta3Archive&&archive!=Beta5Archive&&archive!=Stable100Archive&&archive!=Stable110Archive&&archive!=Stable120Archive&&archive!=Stable130Archive&&archive!=Stable131Archive&&archive!=Stable140Archive&&archive!=Stable141Archive&&archive!=Stable150Archive&&archive!=Stable151Archive&&archive!=Stable152Archive&&archive!=Stable153Archive&&archive!=Stable154Archive&&archive!=Stable155Archive&&archive!=Stable160Archive&&archive!=Stable161Archive)throw new Exception("INTEGRITY");
-         mode=archive==Stable153Archive?"stable153":archive==Stable154Archive?"stable154":archive==Stable155Archive?"stable155":archive==Stable160Archive?"stable160":archive==Stable161Archive?"stable161":archive==Stable152Archive?"stable152":archive==Stable151Archive?"stable151":archive==Stable150Archive?"stable150":archive==Stable141Archive?"stable141":archive==Stable140Archive?"stable140":archive==Stable131Archive?"stable131":archive==Stable130Archive?"stable130":archive==Stable120Archive?"stable120":archive==Stable110Archive?"stable110":archive==Stable100Archive?"stable100":archive==Beta5Archive?"beta5":archive==Beta3Archive?"beta3":archive==Beta2Archive?"beta2":archive==Beta1Archive?"beta1":archive==BetaArchive?"beta":"upgrade";
+         var prior=Predecessors.SingleOrDefault(p=>p.Archive==archive);
+         if(prior==null)throw new Exception("INTEGRITY");
+         mode=prior.Mode;
        }
        var tx=new SwitchRecord(down,mode);
        tx.PinSource();
@@ -334,7 +377,7 @@ static partial class App {
        string work=Target+"-new-"+tx.Id;
        if(Present(work)||Present(tx.Stage)||Present(tx.Temp(true))||Present(tx.Temp(false)))throw new Exception("INSTALL_CONFLICT");
        CheckSwitchTree(Target,null,tx.OldPackage,true);
-       bool supportsThinking=mode=="stable110"||mode=="stable120"||mode=="stable130"||mode=="stable131"||mode=="stable140"||mode=="stable141"||mode=="stable150"||mode=="stable151"||mode=="stable152"||mode=="stable153"||mode=="stable154"||mode=="stable155"||mode=="stable160"||mode=="stable161";
+       bool supportsThinking=tx.Stable>=110;
        if(HasUxOptions(Target)&&down&&!tx.SupportsUx)throw new Exception("UX_DOWNGRADE");
        if(down&&!supportsThinking&&HasThinkingOptions(Target))throw new Exception("THINKING_DOWNGRADE");
        CheckEnvironment(Target,tx.Down);
@@ -368,7 +411,10 @@ static partial class App {
            if(tx.Down){
              if(ux&&!tx.SupportsUx)throw new Exception("UX_DOWNGRADE");
              if(thinking&&!supportsThinking)throw new Exception("THINKING_DOWNGRADE");
-             if(mode!="stable120"&&mode!="stable130"&&mode!="stable131"&&mode!="stable140"&&mode!="stable141"&&mode!="stable150"&&mode!="stable151"&&mode!="stable152"&&mode!="stable153"&&mode!="stable154"&&mode!="stable155"&&mode!="stable160"&&mode!="stable161"&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
+             if(tx.Stable<120&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
+             // Check the output of this build's pinned preference writer.
+             // v1.7.0 understands Keke's toggles but not the size field.
+             if(ux&&tx.Stable<=170&&HasKekeOption(work,tx.Stable==170))throw new Exception("KEKE_DOWNGRADE");
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
              next.Preferences(false,thinking,ux);
