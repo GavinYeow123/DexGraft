@@ -944,50 +944,6 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
   speedAgents(hero,speedChildrenOpen,showRules);
 }
 
-// Render interactive multi-segment Context bar + hover-linked rows (real Codex tokens only).
-function renderContextSegments(ctxBar,ctxRows,ctx,value,prevSig) {
-  const cap=ctx?.capacity || 0, used=ctx?.tokens || 0, free=Math.max(0,cap-used);
-  const lastU=value?.last;
-  const c=Number.isSafeInteger(lastU?.cached)?lastU.cached:0;
-  const nc=Number.isSafeInteger(lastU?.nonCached)?lastU.nonCached:0;
-  const o=Number.isSafeInteger(lastU?.output)?lastU.output:0;
-  const sum=c+nc+o, segs=[];
-  if (cap>0) {
-    if (sum>0 && sum<=used && value?.paired) {
-      if (c>0) segs.push({k:'cached',lbl:tr('已缓存输入'),tok:c,color:'var(--data-cached)'});
-      if (nc>0) segs.push({k:'new',lbl:tr('新增输入'),tok:nc,color:'var(--data-uncached)'});
-      if (o>0) segs.push({k:'out',lbl:tr('输出（含推理）'),tok:o,color:'var(--data-output)'});
-      if (used-sum>0) segs.push({k:'other',lbl:tr('其他已占'),tok:used-sum,color:'var(--data-unknown)'});
-    } else if (used>0) {
-      segs.push({k:'used',lbl:tr('已占上下文'),tok:used,color:ringTone(occupancy(ctx)||0)});
-    }
-    if (free>0 || !segs.length) segs.push({k:'free',lbl:tr('剩余可用'),tok:free,color:'var(--seg-free)',free:true});
-  }
-  const sig=JSON.stringify([cap,segs.map(s=>[s.k,s.tok,s.color])]);
-  if (sig===prevSig) return sig;
-  ctxBar.replaceChildren(); ctxRows.replaceChildren();
-  if (!segs.length) return sig;
-  ctxBar.setAttribute('aria-label',tr('上下文占用 ')+(ctx.percent ?? 0)+'%');
-  for (const s of segs) {
-    const pct=cap>0?s.tok/cap*100:0;
-    const barSeg=element(ctxBar,'span','pt-ctx-seg');
-    barSeg.dataset.seg=s.k;
-    if (s.free) barSeg.dataset.free='true';
-    barSeg.style.width=Math.max(pct>0?1.2:0,pct).toFixed(2)+'%';
-    barSeg.style.background=s.color;
-    barSeg.title=s.lbl+tr('：')+tokenCount(s.tok)+' ('+pct.toFixed(1)+'%)';
-    const row=element(ctxRows,'div','pt-ctx-row');
-    row.dataset.seg=s.k;
-    const sw=element(row,'span','pt-ctx-sw');
-    sw.style.background=s.color;
-    if (s.free) sw.dataset.free='true';
-    element(row,'span','pt-ctx-rlbl',s.lbl);
-    element(row,'span','pt-ctx-rtok',fmt(s.tok));
-    element(row,'span','pt-ctx-rpct',pct.toFixed(1)+'%');
-  }
-  return sig;
-}
-
 function compactQuotaWindow(box,g,w,caption,conflict){
   const summary=desk?.summary?.(g,w,conflict);
   const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;
