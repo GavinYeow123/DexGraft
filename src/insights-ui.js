@@ -775,11 +775,21 @@ function historyCheck(parent,state){
     notifyRunner();
   };
 }
+// Never retain chart nodes, child reads or clock leases across a Hub visit.
+let speedResume;
+function rememberSpeed(open,hub){
+  if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
+  else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
+    const {series,limit,useCache,pin}=speedDetails.querySelector('.pt-spark-card')||{};
+    speedResume={epoch,mode:prefs.speedMode,series,limit,useCache,pin,scroll:panel.scrollTop,
+      expanded:speedDetails.querySelector('.pt-speed-history')?.open};
+  }
+}
 function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   const compact=view==='speed';
   const header=compact && panel.querySelector('.dg-pop-speed-model');
   if(header){
-    const model=speedModelName(main?.model)||value?.model||tr('模型未知');
+    const model=speedModelName(speedButton.hasAttribute('data-sampling')?live?.model||value?.model:main?.model||value?.model)||tr('模型未知');
     if(model!==header.textContent)header.title=header.textContent=model;
   }
   const th=prefs.usage?value?.thread:null;
@@ -803,9 +813,11 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
     }
   }
   stopClock();
-  const chart=speedDetails.querySelector('.pt-spark-card');
+  const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
+  if(compact)speedResume=null;
+  const chart=back||speedDetails.querySelector('.pt-spark-card');
   const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
-  const expanded=speedDetails.querySelector('.pt-speed-history')?.open;
+  const expanded=back?.expanded??speedDetails.querySelector('.pt-speed-history')?.open;
   const explain=speedDetails.querySelector('.pt-speed-help[aria-expanded=true]');
   const showRules=speedChildrenOpen && !!speedDetails.querySelector('.pt-speed-agents[open] [data-point=verified][aria-expanded=true]');
   const scroll=panel.scrollTop;
@@ -838,6 +850,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
     (keep||panel).focus({preventScroll:true});
   }
   panel.scrollTop=scroll;
+  if(back)queueMicrotask(()=>{if(hero.isConnected && !panel.hidden && epoch===back.epoch)panel.scrollTop=back.scroll;});
 }
 function speedMetrics(hero,r,t,live,historical){
   const grid=element(hero,'div','dg-speed-grid');

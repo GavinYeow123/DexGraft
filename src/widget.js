@@ -970,6 +970,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if (open && !showSettings && !hub && view==='overview' || speedChildrenOpen || value?.childTicket) notifyRunner();
 	speedChildrenOpen=false;
 	closeTiming();
+	if(typeof rememberSpeed==='function')rememberSpeed(open,hub);
 	speedKey='';
 	speedDetails.replaceChildren();
 	if (value?.childTicket) delete value.children;
