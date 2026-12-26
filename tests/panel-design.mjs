@@ -562,7 +562,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(colors,dark?
             ['rgb(52, 211, 153)','rgb(52, 211, 153)','rgb(245, 158, 11)','rgb(245, 158, 11)']:
             ['rgb(15, 118, 110)','rgb(15, 118, 110)','rgb(217, 119, 6)','rgb(217, 119, 6)']);
-          assert.deepEqual(await page(`['.pt-ctx-tabs','.ctx-switch'].map(s=>getComputedStyle(${root}.querySelector(s)).borderRadius)`),['8px','8px']);
+          assert.deepEqual(await page(`['.pt-ctx-tabs','.ctx-switch'].map(s=>getComputedStyle(${root}.querySelector(s)).borderRadius)`),['0px','8px']);
+          assert(await page(q('.pt-ctx-main')+'.nextElementSibling.matches(".pt-ctx-tabs")'));
+          assert(await visible('.pt-ctx-tabs[role=group]') && !await visible('.pt-ctx-tabs [data-tab=parts]'));
           await click('.pt-compact-pill');
           await check(null,'.compaction-details');
           assert(!await visible('.pt-ctx-viz') && !await visible('.pt-step-cache'));
@@ -1216,9 +1218,17 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         contextCosts:{last:{cost:{count:1,priced:1,usd:.12}}}}};
       assert(await widget.update(id,quoted,config,p.epoch));
       await click('.entry');
+      assert.equal(await page(q('.ctx-cache-toggle')+'.ariaExpanded'),'false');
+      assert(!await visible('.pt-cache-rows'));
+      assert.equal(await page(q('.ctx-cache-toggle strong')+'.textContent'),hit);
+      assert.equal(await page(q('.ctx-cache-base')+'.textContent'),scope==='thread'?'148,320 / 206,000':
+        scope==='turn'?'— / 82,400':'0 / 41,200');
+      await click('.ctx-cache-toggle');
+      assert(await visible('.pt-cache-rows') && await visible('.ctx-cache-toggle[aria-expanded=true]'));
       assert.deepEqual(await amounts(),['42%',amount,hit]);
       assert(await selected(scope==='all'?'last':scope));
       assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),config.compactAlert?'85%':settings.warn+'%');
+      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒':settings.warn+'% 预警');
       assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
       assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
@@ -1251,6 +1261,9 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(!await visible('.ctx-recent') && !await visible('.pt-api-cost'));
       await click('.ctx-switch [data-scope=last]');
       assert.deepEqual(await amounts(),['42%','4.20万','0%']);
+      await click('.ctx-cache-toggle');
+      assert(!await visible('.pt-cache-rows') && await visible('.ctx-cache-toggle[aria-expanded=false]'));
+      assert.equal(await page(q('.ctx-cache-base')+'.innerText'),'0 / 41,200');
       assert.equal((await widget.pulse()).settings.scope,scope);
       await key('Escape',27);
       assert(await isFocused('.entry'));
@@ -1276,11 +1289,32 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await page(q(delta)+'.title'),/占用/);
     assert(!await visible('.ctx-explain'));
     assert.equal(await page(q('.pt-ctx-used')+'.innerText'),'42%');
-    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'4.20万 / 10.00万');
+    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'42,000 / 100,000 Token');
+    assert.equal(await page(q('.ctx-legend span')+'.innerText'),'估算 · 占已用量');
     assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
     assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
     assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'会话明细 ›');
     await snap('context-delta');
+    await click('.ctx-switch [data-scope=thread]');
+    await click('.ctx-cache-toggle');
+    await click('summary[data-seg=tools]');
+    await click('.pt-ctx-history');
+    await click('.hub-return');
+    assert(await selected('thread') && await visible('.pt-cache-rows'));
+    assert(await visible('.ctx-group[data-group=tools][open]') && await isFocused('.pt-ctx-history'));
+    await click('summary[data-seg=tools]');
+    await click('.ctx-cache-toggle');
+    await click('.ctx-switch [data-scope=last]');
+    ok('returning from session details restores the same composer scope, disclosures and focus');
+    await widget.update(id,{...sample,context:{...sample.context,tokens:64200,percent:64.2}},settings,before.epoch);
+    assert.equal(await page(q('.context-summary')+'.innerText'),'64.2%');
+    assert.equal(await page(q('.pt-ctx-seg[data-seg=used]')+'.style.width'),'64.2%');
+    assert.match(await page(q('.pt-ctx-seg[data-seg=used]')+'.title'),/64\.2%$/);
+    assert(!await visible('.pt-ctx-rows') && !await page(q('.pt-ctx-rows')+'.children.length'));
+    assert.equal(await page(q('.ctx-legend span')+'.innerText'),'暂无可靠的分类明细');
+    await widget.update(id,sample,settings,before.epoch);
+    assert.equal(await page(q('.ctx-legend span')+'.innerText'),'上报 · 占已用量');
+    assert.equal(await page(q('.pt-ctx-row[data-seg=input] .pt-ctx-rtok')+'.innerText'),'41,200');
     for(const [n,paired,quality,expected] of [[0,true,'paired','较上次 0'],[-84,true,'paired','较上次 -84'],
       [8420,false,'paired',''],[8420,true,'last-only',''],[null,true,'paired','']]){
       const context={...enriched.context,delta:n,quality};
@@ -1397,14 +1431,17 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await linked('reasoning');
     assert(await widget.update(id,enriched,settings,before.epoch));
     ok('one context bar links to ranked numbers by pointer and keyboard, preserving focus after reordering');
-    for(const selected of [partsTab,'.ctx-switch [aria-pressed=true]']) {
+    const steadySelection=async selected=>{
       const initial=await inspectButton(selected);
       await hoverButton(selected);
       assert.deepEqual(await inspectButton(selected),initial,selected+' must retain selection on hover');
-    }
-    await page(q(partsTab)+'.focus()');
-    await key('ArrowRight',39);
+    };
+    await steadySelection('.ctx-switch [aria-pressed=true]');
+    await page(q(agentTab)+'.focus()');
+    assert(await isFocused(agentTab) && await visible('.pt-ctx-main'));
+    await key('Enter',13);
     assert(await isFocused(agentTab) && await visible(agentTab+'[aria-selected=true]'));
+    await steadySelection(agentTab);
     assert(await visible('.ctx-agents') && !await visible('.pt-step-cache'));
     assert.equal(await page(q('.ctx-child .ctx-state')+'.innerText'),'运行中');
     assert.equal(await page(q('.ctx-running')+'.innerText'),'1 个运行中');
@@ -1418,7 +1455,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await page(q('.ctx-list')+'.scrollWidth<='+q('.ctx-list')+'.clientWidth+1'));
     assert.equal(await page('getComputedStyle('+q('.ctx-list')+').maxHeight'),'none');
     await key('ArrowLeft',37);
-    assert(await isFocused(partsTab) && await visible('.pt-ctx-viz'));
+    assert(await isFocused(agentTab) && await visible('.pt-ctx-viz'));
+    assert(!await visible(partsTab) && await visible('.pt-ctx-tabs[role=group]'));
     const pair={at:'2026-12-12T12:00:00Z',prevHitPct:90,hitPct:36,prevCached:9000,cached:9000,nonCached:16000,intervalMs:30000};
     const detailed={...enriched,cacheGrowth:pair,cacheDrop:null,children:{omitted:0,rows:[
       {...enriched.children.rows[0],slot:1,partial:false,responses:5,toolCalls:0},
@@ -1430,6 +1468,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await badgeText(),/^输入增加，复用量持平/);
     assert(await visible('.pt-cache-badge[data-neutral="true"]'));
     await key('End',35);
+    await key('Enter',13);
     assert(await visible('.ctx-agents'));
     assert(!await visible('.ctx-calls'));
     const [arrow,reserved]=await childLayout('details');
@@ -1563,7 +1602,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await page(editor+'.textContent='+JSON.stringify(old));
     }
     ok('compact copies a fixed command on a trusted click only, preserves drafts and handles clipboard denial');
-    assert(!await visible('.pt-cache-badge'));
+    assert(await visible('.pt-cache-badge[data-quiet]') && await visible('.pt-ctx-action'));
+    assert.match(await badgeText(),/^命中率 90% → 36%/);
+    assert.equal(await page('getComputedStyle('+q('.pt-cache-badge')+').backgroundColor'),'rgba(0, 0, 0, 0)');
+    assert(await update({context:high,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000},modelCache:sampleLog(id).view().modelCache}));
+    assert(await visible('.pt-ctx-action') && await visible('.pt-cache-compare'));
+    assert.match(await badgeText(),/^命中率 90% → 10%/);
+    await click('.pt-cache-badge .pt-info');
+    assert.match(await page(q('.pt-cache-change')+'.innerText'),/缓存复用量骤降/);
+    await key('Escape',27);
     assert(await update({paired:false,context:high,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000}}));
     assert(!await visible('.pt-ctx-action') && await visible('.pt-cache-badge'));
     assert(!await visible('.pt-copy-compact-quiet'));
@@ -1574,6 +1621,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q('.context-remaining')+'.textContent'),'已超窗口上限');
     assert(!await visible('.pt-ctx-seg[data-seg=free]'));
     assert(await update({last:{input:100000,cached:1,nonCached:99999,hitPct:0,output:50,total:100050}}));
+    assert.equal(await page(q('.ctx-cache-toggle strong')+'.innerText'),'<0.1%');
+    await click('.ctx-cache-toggle');
     assert.equal((await amounts())[2],'<0.1%');
     const checkpoint={count:1,events:[{at:main.asOf,after:null,reason:'waiting'}]};
     assert(await update({context:null,compaction:checkpoint,paired:false}));
