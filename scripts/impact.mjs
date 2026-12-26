@@ -51,6 +51,7 @@ const routes=[
   [/^\.gitattributes$/,'source-check'],
   [/^tests\/(?:run|profiles)\.|^Test(?:-UI)?\.cmd$/,'profiles impact'],
   [/^tests\/(?:browser|ui-smoke|fixture)\./,'','quick'],
+  [/^tests\/browser\.mjs$/,'','watch'],
   [/^tests\/layout[.-]/,'','panel'],
   [/^tests\/binding\./,'','binding'],
   [/^tests\/shortcuts-lab\./,'shortcuts'],

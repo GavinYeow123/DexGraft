@@ -2541,6 +2541,25 @@ async function checkSplitAgentSummary(widget) {
     })()`);
   }
 }
+// The base rename can be observed before the side files and the renderer's
+// matching receipt. Poll the UI while a write is in flight. Keep the independent
+// on-disk assertions below, without holding open the controller's targets.
+async function savedPreference(widget,until,name,expected) {
+  const state=await widget.pulse();
+  const label='watch '+name+'='+expected;
+  assert.equal(state.settings[name],expected,label+' did not reach the renderer');
+  const receipt=()=>page(panel+'.querySelector(".save-state").textContent');
+  await until(async()=>{
+    const status=await receipt();
+    assert.notEqual(status,'仅在本窗口生效，保存失败',label+' rejected by the writer');
+    return status==='已保存到本机';
+  },label+' waiting for the save receipt');
+  const saved=await widget.pulse();
+  assert.equal(saved.generation,state.generation,label+' renderer changed during the save');
+  assert.equal(saved.dirty,0,label+' still pending');
+  assert.equal(saved.settings[name],expected,label+' changed during the save');
+}
+
 // Exercise the shipping controller in a copy under the disposable profile, with
 // artificial rollouts. This never calls the activation code or the live adapter.
 async function checkLoop(widget,snap) {
@@ -2585,9 +2604,9 @@ async function checkLoop(widget,snap) {
   const {watch}=await import(pathToFileURL(file).href);
   const act=mode=>promisify(execFile)(process.execPath,[file,mode],{windowsHide:true,timeout:15000});
   const report={switches:0,reloads:0};
-  const until=async check=>{
+  const until=async (check,description='')=>{
     for(let k=0;k<60;k++){if(await check()) return; await delay(100);}
-    throw Error('LOOP_TIMEOUT');
+    throw Error('LOOP_TIMEOUT '+description);
   };
   const shown=async n=>(await page(panel+'.querySelector(".label").textContent')).includes(n+'%');
   const point=id=>page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+id+'")');
@@ -2771,9 +2790,13 @@ async function checkLoop(widget,snap) {
     const changeMode=async (key,code,mode)=>{
       await clickControl.settings();
       await clickControl('[data-module="display"]');
-      await page(panel+'.querySelector("[name=speedMode]").focus()');
+      const control=panel+'.querySelector("[name=speedMode]")';
+      await page(control+'.focus()');
+      assert(await page(control+'.matches(":focus:enabled") && '+control+'.checkVisibility()'),'speed mode focused');
       for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
-      await until(async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).speedOptions.speedMode===mode);
+      assert.equal(await page(control+'.value'),mode,'speed mode keyboard selection');
+      await savedPreference(widget,until,'speedMode',mode);
+      assert.equal(JSON.parse(await readFile(join(run,'settings.json'),'utf8')).speedOptions.speedMode,mode,'speed mode on disk');
       await clickControl.reopen('#pt-speed');
     };
     await changeMode('End',35,'last');
@@ -2864,7 +2887,8 @@ async function checkLoop(widget,snap) {
     await input('compactAlert');
     assert((await widget.pulse()).settings.compactAlert,'compaction preference reached renderer');
     const savedCompaction=async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).compactionOptions;
-    await until(async()=> (await savedCompaction()).compactAlert);
+    await savedPreference(widget,until,'compactAlert',true);
+    assert.equal((await savedCompaction()).compactAlert,true);
     await clickControl.reopen();
     await until(async()=> (await details()).includes(released));
     assert(await page(panel+'.querySelector(".compaction-details").checkVisibility()'));
@@ -3055,11 +3079,13 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert(initial.quota && initial.sidebar);
   await toggle('quota');
   await toggle('sidebar');
-  await until(async()=>existsSync(join(run,'settings.json')) && !(await read()).sidebar);
+  await savedPreference(widget,until,'sidebar',false);
+  assert(existsSync(join(run,'settings.json')) && !(await read()).sidebar);
   assert(!(await read()).quota);
   await toggle('quota');
   await toggle('sidebar');
-  await until(async()=>existsSync(join(run,'settings.json')) && (await read()).sidebar);
+  await savedPreference(widget,until,'sidebar',true);
+  assert(existsSync(join(run,'settings.json')) && (await read()).sidebar);
   assert((await read()).quota);
   assert(!JSON.stringify(await read()).includes(A));
   await snap('settings');
@@ -3101,7 +3127,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   const legacyBytes=await readFile(join(run,'settings.json'));
   assert(!existsSync(uxPath));
   await clickControl('[data-ux=sidebarContext]');
-  await until(async()=>!(await readSettings(run)).settings.sidebarContext);
+  await savedPreference(widget,until,'sidebarContext',false);
+  assert(!(await readSettings(run)).settings.sidebarContext);
   const ux=await readFile(uxPath);
   assert(ux.length<=8192);
   assert.equal(JSON.parse(ux).sidebarContext,false);
@@ -3119,7 +3146,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await until(async()=>!await page(tooltip+'.matches(":popover-open")'));
   await preferences();
   await toggle('sidebar');
-  await until(async()=>!(await read()).sidebar);
+  await savedPreference(widget,until,'sidebar',false);
+  assert(!(await read()).sidebar);
   assert.deepEqual((await widget.pulse()).sideIds,[]);
   assert(!await page(tooltip+'.matches(":popover-open")'));
   await page('document.getElementById("list").remove()');
@@ -3135,7 +3163,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   const hidden=await widget.pulse();
   assert.equal(hidden.id,null);
   assert(!hidden.active && hidden.sideIds.length===0);
-  await until(async()=>JSON.parse(await readFile(join(run,'settings.json'),'utf8')).extras.speed===false);
+  await savedPreference(widget,until,'speed',false);
+  assert.equal(JSON.parse(await readFile(join(run,'settings.json'),'utf8')).extras.speed,false);
   assert.equal((await readSettings(run)).settings.speed,false);
   ok('speed-only delivery, then persistent independent disable and zero active readers');
   await toggle('modelCache');
@@ -3146,7 +3175,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await toggle('speed');
   await toggle('sidebar');
   await clickControl('[data-ux=sidebarContext]');
-  await until(async()=>!existsSync(join(run,'ux-options.json')));
+  await savedPreference(widget,until,'sidebarContext',true);
+  assert(!existsSync(join(run,'ux-options.json')));
   assert.equal((await readSettings(run)).settings.sidebarContext,true);
   ok('isolated settings keep optional UX separate from legacy files and remove it on reset');
   ok('metadata-only hover, legacy meter retired, native rows intact and recycled id cleared');
@@ -3165,7 +3195,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   };
   await focusScope();
   await key('End',35);
-  await until(async()=>(await read()).scope==='thread');
+  await savedPreference(widget,until,'scope','thread');
+  assert.equal((await read()).scope,'thread','scope on disk');
   await close();
   await until(()=>shown(50));
   await until(()=>page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
@@ -3174,7 +3205,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await preferences();
   await focusScope();
   await key('ArrowUp',38);
-  await until(async()=>(await read()).scope==='turn');
+  await savedPreference(widget,until,'scope','turn');
+  assert.equal((await read()).scope,'turn','scope on disk');
   await close();
   await until(()=>page(panel+'.querySelector(".pt-step-cache").checkVisibility()'));
   await checkCacheCard(2);
@@ -3188,7 +3220,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await clickControl('.pt-reset-all');
   await clickControl('.pt-reset-all');
   await clickControl('[data-module=common]');
-  await until(async()=>(await read()).scope==='all');
+  await savedPreference(widget,until,'scope','all');
+  assert.equal((await read()).scope,'all','scope on disk');
   ok('keyboard settings, selected scope, Escape and high-density narrow viewport');
 
   await toggle('context');
@@ -3202,13 +3235,15 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await checkEmptyCache();
   await preferences();
   await toggle('enabled');
-  await until(async()=>!(await read()).enabled);
+  await savedPreference(widget,until,'enabled',false);
+  assert(!(await read()).enabled);
   assert.equal(await page(title),'DexGraft · 已关闭');
   await clickControl('[data-module=config]');
   await clickControl('.pt-reset-all');
   await clickControl('.pt-reset-all');
   await clickControl('[data-module=common]');
-  await until(async()=>(await read()).quota && (await read()).enabled);
+  await savedPreference(widget,until,'enabled',true);
+  assert((await read()).quota && (await read()).enabled);
   assert((await read()).sidebar);
   await close();
   await until(()=>shown(50));

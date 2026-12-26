@@ -40,6 +40,7 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
     });
   }
   assert.deepEqual(classify(['tests/modules.mjs']).ui,['settings']);
+  assert.deepEqual(classify(['tests/browser.mjs']).ui,['quick','watch']);
   assert.deepEqual(classify(['src/unknown.css']).unmapped,['src/unknown.css']);
   assert.deepEqual(classify(['src/unknown.css']).ui,['quick']);
   assert.deepEqual(classify(['src/unknown.mjs']).units,['source-check.test.mjs']);
