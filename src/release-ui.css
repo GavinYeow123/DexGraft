@@ -1,37 +1,59 @@
-.pt-releases {display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.pt-releases {container:pt-release / inline-size;display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;padding-top:10px}
+.pt-release-overview {
+ display:grid;min-width:0;gap:12px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;
+ background:linear-gradient(115deg,var(--surface),var(--bg) 90%)
+}
+.pt-release-overview:has(.pt-release-status[data-state=new]) {
+ background:linear-gradient(115deg,var(--wash),var(--bg) 86%);
+ border-color:color-mix(in srgb,var(--accent) 17%,var(--line))
+}
 .pt-releases[hidden],.pt-releases [hidden] {display:none!important}
 .panel .pt-releases :is(button,input,select) {font-size:13px}
 .panel .pt-releases button {border-radius:8px;padding:6px 12px;line-height:1.5;background:var(--soft);white-space:normal}
 .pt-release-head,.pt-release-title,.pt-release-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .pt-release-head {justify-content:space-between}
 .panel .pt-release-title .pt-info {background:transparent;padding:0;font-size:15px}
-.panel .pt-release-title strong {font-size:17px;letter-spacing:-.35px}
+.panel .pt-release-title strong {font-size:19px;letter-spacing:-.4px}
 .pt-release-status {
  padding:3px 9px;color:var(--sub);background:var(--soft);border-radius:18px;font-size:12px;line-height:1.45
 }
-.pt-release-status[data-state=new] {color:var(--blue);background:var(--wash)}
+.pt-release-status[data-state=new] {color:var(--blue);background:var(--bg)}
+.pt-release-status::before {
+ content:"";display:inline-block;vertical-align:2px;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px
+}
+.pt-release-status[data-state=busy]::before {
+ vertical-align:-1px;width:9px;height:9px;border:1.5px solid currentColor;border-inline-end-color:transparent;background:none
+}
 .pt-release-status[data-state=error] {color:var(--error);background:var(--error-bg)}
 .pt-release-status[data-state=ok] {color:var(--ok);background:var(--ok-bg)}
-.pt-policy {display:grid;gap:8px;padding:12px;min-width:0}
-.pt-policy .hub-tabs {display:flex;flex-wrap:wrap}
-.panel .pt-policy .hub-tabs button {flex:auto;white-space:normal;overflow-wrap:anywhere}
+.pt-policy {display:grid;gap:10px;padding:14px;min-width:0;border-top:1px solid var(--line)}
+.panel .pt-policy .hub-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
+.panel .pt-releases .pt-policy .hub-tabs button {white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding:7px}
+.panel .pt-policy .hub-tabs button[aria-pressed=false] {background:transparent}
+.panel .pt-policy .hub-tabs button[aria-pressed=false]:enabled:hover {background:var(--hover)}
 .pt-policy .hint {white-space:pre-line;line-height:1.65}
 .panel :is(.pt-release-diagnostics,.pt-release-resume) {color:var(--blue);background:var(--wash);justify-self:start}
 @media(prefers-reduced-motion:no-preference){
+ .pt-release-status[data-state=busy]::before {animation:pt-release-spin .85s linear infinite}
+ @keyframes pt-release-spin {to{transform:rotate(360deg)}}
+ .pt-releases summary::after {transition:transform .14s ease}
  .pt-release-receipt:not([hidden]) {animation:pt-saved 2.5s ease-in forwards}
  @keyframes pt-saved {0%,85%{opacity:1}100%{opacity:0}}
 }
-.pt-release-versions {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:11px}
-.pt-release-versions>div {padding:12px 14px}
-.pt-release-versions>div+div {border-left:1px solid var(--line)}
+.pt-release-versions {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:3px 0}
+.pt-release-versions>div {padding-inline:0 12px}
+.pt-release-versions>div+div {border-left:1px solid var(--edge);padding-inline-start:16px}
+.pt-release-versions>div:last-child {padding-inline-end:0}
+.pt-release-overview:has(.pt-release-status[data-state=new]) .pt-release-latest {color:var(--blue)}
+.pt-release-tools {border-top:1px solid var(--line);padding-top:12px}
 .pt-release-stamp,.pt-release-foot,.pt-release-versions span {font-size:12px;color:var(--sub);line-height:1.6}
 .pt-release-versions strong {display:block;font-size:15px;line-height:1.5;margin-top:2px}
 .pt-release-message {color:var(--sub);font-size:13px}
-.pt-release-message.error {color:var(--error)}
+.pt-release-message.error {color:var(--error);background:var(--error-bg);padding:9px 12px;border-radius:8px}
 .pt-release-progress {width:100%;height:8px;accent-color:var(--blue)}
 .pt-release-progress:not([hidden])+.pt-release-stamp {margin-top:-7px}
 .pt-release-notes,.pt-release-technical,.pt-release-confirmation {border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}
-.pt-release-confirmation {background:var(--wash)}
+.pt-release-confirmation {background:var(--bg);border-color:var(--edge)}
 .pt-release-countdown {display:inline-block;color:var(--sub);font-variant-numeric:tabular-nums;margin:0 12px 6px 0}
 .pt-release-retry {justify-self:start}
 .panel .prefs .pt-releases button[data-primary] {background:var(--action);color:var(--on-action)}
@@ -46,7 +68,18 @@
 .pt-release-notes ul {padding-inline-start:20px;list-style:disc}
 .panel .pt-release-confirmation p {margin:0 0 10px;color:var(--text);font-size:13px}
 .pt-release-confirmation button+button {margin-left:6px}
-.pt-releases summary {font-weight:550;cursor:pointer;color:var(--text)}
+.pt-releases summary {
+ display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;
+ font-weight:550;cursor:pointer;color:var(--text);margin:-10px -13px;padding:12px 14px;border-radius:10px
+}
+.pt-releases summary::after {
+ content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+ margin-inline-end:3px;transform:rotate(45deg)
+}
+.pt-releases details[open]>summary {margin-bottom:6px;color:var(--blue)}
+.pt-releases details[open]>summary::after {transform:rotate(225deg)}
+.pt-releases summary:hover {background:var(--surface)}
+.pt-releases summary:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
 .pt-release-technical .pt-release-versions {border:none;margin-top:10px}
 .pt-release-technical .pt-release-versions>div {padding-block:0}
 .pt-release-technical .pt-release-versions>div:first-child {padding-inline-start:0}
@@ -54,16 +87,25 @@
 .pt-has-release::after {
  display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:var(--error);border-radius:50%;margin-inline-start:4px
 }
-@container (max-width:440px) {
- .pt-release-versions>div {padding:8px}
+@container pt-release (max-width:550px) {
+ .panel .pt-policy .hub-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pt-release-overview {padding:12px}
+ .pt-release-versions>div {padding-inline-end:8px}
+ .pt-release-versions>div+div {padding-inline-start:10px}
  .pt-release-versions strong {font-size:13px}
  .pt-releases .option {padding-inline:9px}
+ .pt-policy {padding:12px 9px}
 }
-@container (max-width:315px) {
- .pt-release-versions {display:block;padding:0 10px}
- .pt-release-versions>div {display:flex;gap:8px;justify-content:space-between;align-items:center;padding-inline:0}
+@container pt-release (max-width:364px) {
+ .pt-release-versions {display:block;padding:0}
+ .pt-release-versions>div {display:flex;gap:8px;justify-content:space-between;align-items:center;padding:6px 0}
  .pt-release-versions span {flex:none}
- .pt-release-versions>div+div {border:0;border-top:1px solid var(--line)}
- .pt-release-technical .pt-release-versions {padding:0;row-gap:5px}
- .pt-release-technical .pt-release-versions>div+div {border-top:0}
+ .pt-release-versions>div+div {padding-inline-start:0;border:0;border-top:1px solid var(--line)}
+ .pt-release-versions strong {margin-top:0;text-align:right}
+ .pt-release-tools>* {flex:1 1 auto}
+ .pt-release-tools>[data-primary] {flex-basis:100%}
+}
+@container (max-width:365px) {
+ .pt-release-technical .pt-release-versions {display:flex;flex-direction:column;gap:5px}
+ .pt-release-technical .pt-release-versions>div {display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;padding-inline:0;border:0}
 }

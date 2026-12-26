@@ -189,6 +189,8 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.match(await label(),/无需重启 Codex/);
   assert.match(await page(root('.pt-release-countdown')+'.textContent'),/剩余 \d+ 秒/);
   assert.deepEqual(await primary(),['pt-release-yes']);
+  assert(await page(panel+'.activeElement==='+root('.pt-release-no')),'repeated Enter must not confirm installation');
+  assert.equal(await page(root('.pt-release-no')+'.getAttribute("aria-describedby")'),await page(root('.pt-release-confirmation p')+'.id'));
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   assert(await page(root('.pt-release-confirmation')+'.hidden'));
@@ -214,6 +216,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.pt-release-no');
   assert.equal(await request(),null);
   await click('.pt-release-rollback');
+  assert(await page(panel+'.activeElement==='+root('.pt-release-no')),'rollback requires an explicit confirmation');
   assert.doesNotMatch(await label(),/趣味思考偏好/);
   assert.match(await label(),/回退会保留已写入 Codex 的对话设置/);
   assert.equal(await request(),null);
@@ -363,6 +366,18 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert.equal(await request(),null);
   }
   assert(await send({...supported,autoCheck:false,autoDownload:true,autoInstall:true}));
+  const policyLayout=await page(`(()=>{
+    const box=${root('.pt-releases')},bar=box.querySelector('.pt-policy .hub-tabs');
+    const saved=box.style.width;
+    try {
+      return [350,600].map(width=>{
+        box.style.width=width+'px';
+        const buttons=[...bar.children].map(b=>b.getBoundingClientRect());
+        return [new Set(buttons.map(b=>b.top)).size,Math.max(...buttons.map(b=>b.width))-Math.min(...buttons.map(b=>b.width))<1];
+      });
+    } finally {box.style.width=saved;}
+  })()`);
+  assert.deepEqual(policyLayout,[[2,true],[1,true]],'policy options stay balanced in narrow and wide panels');
   await page(root('.pt-release-policy-install')+'.click()');
   assert.equal(await request(),null);
   await click('.pt-release-resume');

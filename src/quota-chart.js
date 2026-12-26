@@ -118,7 +118,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     if(pace) element(legend,'span','pt-qc-pace',weekly?tr('周匀速参考'):tr('匀速参考'));
     if(mode==='day'||mode==='hour') element(legend,'span',null,tr('仅本周期'));
     // A single report has a position and a pace reference, but no observed slope.
-    const marker={r:4.6,fill:ink,stroke:'var(--bg)','stroke-width':1.8};
+    const marker={r:5,fill:ink,stroke:'var(--bg)','stroke-width':2};
     if(n===1) {
       chart.dataset.single='true';
       read.textContent=reading(first);
@@ -152,25 +152,41 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
       for(const p of run.length<=32?run:[a,b])svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
     }
     const guide=svg(art,'line',{y1:0,y2:'100%',stroke:ink,opacity:.48,'stroke-dasharray':'3 3'});
+    const halo=svg(art,'circle',{r:9,fill:ink,opacity:.15});
     const dot=svg(art,'circle',marker);
+    const tip=element(chart,'span','pt-qc-tip');
+    tip.setAttribute('aria-hidden','true');
     const control=element(chart,'input','pt-qc-slider');
     control.type='range';control.min='1';control.max=String(n);
     control.setAttribute('aria-label',tr('逐次查看剩余额度'));
-    let active=-1;
+    let active=-1,chosen=n-1;
     function show(i) {
       if(active===i) return;
       active=i;
       const p=rows[i],pos=x(p.t)+'%';
       read.textContent=reading(p);
       control.value=String(i+1);
-      control.dataset.sample=String(p.t);
       control.setAttribute('aria-valuetext',read.textContent+(pace?tr('，匀速参考 ')+pct(expected(p.t)):''));
       guide.setAttribute('x1',pos);guide.setAttribute('x2',pos);
-      dot.setAttribute('cx',pos);dot.setAttribute('cy',y(p.v)+'%');
+      for(const node of [dot,halo]){
+        node.setAttribute('cx',pos);node.setAttribute('cy',y(p.v)+'%');
+      }
+      tip.style.setProperty('--x',pos);
+      tip.style.top=y(p.v)+'%';
+      tip.toggleAttribute('data-below',y(p.v)<50);
+      tip.textContent=pct(p.v);
     }
     // Keep keyboard steps ordinal. Pointer coordinates need a nearest-time lookup.
-    control.oninput=()=>show(Number(control.value)-1);
-    control.restorePoint=v=>{const i=rows.findIndex(r=>String(r.t)===v);if(i>=0)show(i);};
+    // Hover previews a sample. Leaving restores the keyboard or touch choice
+    // while the slider has focus, then the latest reading on blur.
+    function choose(i){
+      chosen=i;
+      control.dataset.sample=String(rows[i].t);
+      show(i);
+    }
+    control.oninput=()=>choose(Number(control.value)-1);
+    control.restorePoint=v=>{const i=rows.findIndex(r=>String(r.t)===v);if(i>=0)choose(i);};
+    control.onblur=()=>choose(n-1);
     function inspect(e) {
       const r=chart.getBoundingClientRect();
       if(!r.width) return;
@@ -180,12 +196,20 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
         const k=(a+b)>>1;
         if(rows[k].t<t) a=k+1;else b=k;
       }
-      show(a>0&&t-rows[a-1].t<rows[a].t-t?a-1:a);
+      const i=a>0&&t-rows[a-1].t<rows[a].t-t?a-1:a;
+      if(e.type==='pointerdown'||e.buttons===1&&control.matches(':focus'))choose(i);
+      else show(i);
     }
     chart.onpointermove=inspect;
-    chart.onpointerdown=e=>{control.focus({preventScroll:true});inspect(e);};
-    chart.onpointerleave=()=>show(n-1);
-    show(n-1);
+    chart.onpointerdown=e=>{
+      if(e.button!==0)return;
+      // Do not let the chart's follow-up mousedown blur the focus proxy.
+      e.preventDefault();
+      control.focus({preventScroll:true});
+      inspect(e);
+    };
+    chart.onpointerleave=()=>show(chosen);
+    choose(n-1);
   }
   function trend() {
     if(!span||!Number.isFinite(end))return empty(tr('无法确认周期范围'),tr('等待包含窗口时长和重置时间的上报。'));
@@ -230,6 +254,8 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     button.dataset.period=String(windowStart);
     change.classList.add('pt-qc-expand');
     const detail=element(box,'div','pt-qc-detail');
+    detail.id='pt-qc-detail-'+windowStart;
+    button.setAttribute('aria-controls',detail.id);
     function expand(open) {
       detail.hidden=!open;
       button.setAttribute('aria-expanded',String(open));

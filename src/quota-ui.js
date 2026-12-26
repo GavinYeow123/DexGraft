@@ -314,7 +314,7 @@ function createQuotaDesk(){
     const {w,g,at,expired}=item,rem=w.remainingPct;
     const reset=Date.parse(w.resetsAt),seen=Date.parse(at);
     const {blocked,pace,recent,status,tint}=summary(g,w,conflict);
-    const box=selectable?button(parent,'card',null,()=>chooseWindow(item)):tag(parent,'card',null,'article');
+    const box=selectable?button(parent,'card',null,()=>{if(!pressed)chooseWindow(item);}):tag(parent,'card',null,'article');
     if(selectable){
       box.setAttribute('aria-pressed',String(pressed));
       box.setAttribute('aria-controls','pt-qd-trend');
@@ -487,7 +487,10 @@ function createQuotaDesk(){
       const list=dropdown?[item]:entries.filter(x=>x.g===g);
       if(groups.length>1&&!dropdown)tag(fragment,'group',desc(g),'strong');
       const grid=tag(fragment,'grid',null,'div');
-      if(list.length>1)grid.dataset.pair='true';
+      if(list.length>1){
+        grid.dataset.pair='true';
+        if(!remote)navigateButtons(grid,tr('查看哪个额度窗口'));
+      }
       for(const e of list)card(grid,e,{distinguish:list.some(x=>x!==e&&x.w.minutes===e.w.minutes),
         selectable:!remote&&!dropdown,pressed:e===item,mixed,conflict:state.conflict});
     }
