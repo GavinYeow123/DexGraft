@@ -15,7 +15,7 @@ function Resolve-DexGraftHistory {
     $rows=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'review-history.json') -Raw | ConvertFrom-Json
     # Match the independent native lab and the online predecessor order. Losing
     # a row must not make an incomplete matrix appear complete.
-    $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip Previous13Zip Previous14Zip Previous15Zip Previous16Zip Previous17Zip Previous18Zip Previous19Zip Previous20Zip Previous21Zip Stable153Zip Stable154Zip Stable155Zip Stable160Zip Stable161Zip'
+    $expected='R1Zip PreviousZip Previous4Zip Previous5Zip Previous6Zip Previous7Zip Previous8Zip Previous9Zip Previous11Zip Previous12Zip Previous13Zip Previous14Zip Previous15Zip Previous16Zip Previous17Zip Previous18Zip Previous19Zip Previous20Zip Previous21Zip Stable153Zip Stable154Zip Stable155Zip Stable160Zip Stable161Zip Stable162Zip Stable170Zip Stable171Zip Stable172Zip Stable173Zip Stable174Zip Stable175Zip'
     # Online-only predecessors still require the original ZIP, verifier and
     # upgrade/rollback checks, without adding a C# installer switch.
     $nativeRows=@($rows | Where-Object { $_.onlineOnly -ne $true })
@@ -27,8 +27,8 @@ function Resolve-DexGraftHistory {
         }
     }
     if(($nativeRows.parameter -join ' ') -cne $expected -or
-       ($nativeRows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151 stable152 stable153 stable154 stable155 stable160 stable161' -or
-       (($nativeRows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151 stable152 stable153 stable154 stable155 stable160 stable161'){
+       ($nativeRows.id -join ' ') -cne 'r1 preview preview4 preview5 beta beta1 beta2 beta3 beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151 stable152 stable153 stable154 stable155 stable160 stable161 stable162 stable170 stable171 stable172 stable173 stable174 stable175' -or
+       (($nativeRows | Where-Object online).id -join ' ') -cne 'beta5 stable100 stable110 stable120 stable130 stable131 stable140 stable141 stable150 stable151 stable152 stable153 stable154 stable155 stable160 stable161 stable162 stable170 stable171 stable172 stable173 stable174 stable175'){
         throw 'Unexpected historical review matrix.'
     }
     $cache=@{}
