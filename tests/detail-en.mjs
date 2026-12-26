@@ -134,7 +134,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.match(await page(q('.pt-qd-cli')+'.innerText'),/online.*default CLI account.*session/i);
     assert.match(await page(q('.pt-qd-scope')+'.innerText'),/multiple accounts/i);
     assert.match(await page(q('.pt-qd-links .pt-qd-small')+'.innerText'),/browser account may differ/i);
-    assert.equal(await page(q('.pt-qd-link')+'.innerText'),'Device token usage this cycle ›');
+    assert.equal(await page(q('.pt-qd-link')+'.innerText'),'Weekly quota usage · Device ›');
     await click('.pt-qd-scope .pt-info');
     await check('quota history scope',/limit type, plan, cycle and reset time/);
     await click('.pt-qd-scope .pt-info');

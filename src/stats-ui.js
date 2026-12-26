@@ -266,7 +266,7 @@ function createStats() {
       if (group) {
         r.className='pt-breakdown-row';
         const mVal=group.model||'?', eVal=group.effort||'?';
-        const activeRow=query.model===mVal && (!query.effort || query.effort===eVal);
+        const activeRow=query.model===mVal && query.effort===eVal;
         if (activeRow) r.dataset.active='true';
         r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
         r.setAttribute('aria-pressed',String(activeRow));

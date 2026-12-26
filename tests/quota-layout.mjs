@@ -66,7 +66,11 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await page(q('.pt-qd-meter i')+'.style.left'),'50%');
     assert.equal(await text('.pt-qd-budget'),'日均可用约 17.7 个百分点');
     assert.equal(await text('.pt-qd-reason'),'样本不足 · 仅 1 次观测');
-    assert.equal(await text('.pt-qd-link'),'本周期本机 Token 用量 ›');
+    assert.equal(await text('.pt-qd-link'),'查看周额度周期用量 · 本机 ›');
+    const time=at=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+    const weeklyRange='周额度周期 '+time(iso(-84))+' – '+time(w.resetsAt);
+    assert.equal(await text('.pt-qd-cycle'),weeklyRange);
+    assert.equal(await page(q('.pt-qd-link')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-cycle')+'.id'));
     assert.equal(await count('.pt-qd-foot .pt-qd-small'),0);
     assert.match(await text('.pt-qd-cli'),/联网.*CLI 默认账号可能与会话不同/);
     assert.equal(await page(q('.pt-qd-refresh')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-cli')+'.id'));
@@ -415,6 +419,9 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click('.pt-qd-card:first-child');
     assert.match(await text('.pt-qd-card[aria-pressed=true]'),/5 小时/);
     assert.match(await text('.pt-qc-head'),/5 小时额度 · 剩余变化/);
+    assert.equal(await text('.pt-qd-link'),'查看周额度周期用量 · 本机 ›');
+    assert.equal(await text('.pt-qd-cycle'),weeklyRange,'shorter card must not relabel the weekly action');
+    ok('the five-hour selection keeps an explicit weekly link with the matching reset interval');
     assert.deepEqual(await page(`[...${root}.querySelectorAll('.pt-qc-tab')].map(b=>b.dataset.mode)`),['cycle','hour']);
     assert.equal(await chosen(),'cycle');
     assert(await page(`getComputedStyle(${q('.pt-qd-meter div')}).backgroundColor===
@@ -529,7 +536,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal((await current()).manual,0);
     assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
     assert.doesNotMatch(await text('.pt-qd-scope'),/多账号/);
-    assert.equal(await text('.pt-qd-link'),'本周期当前会话 Token 用量 ›');
+    assert.equal(await text('.pt-qd-link'),'查看周额度周期用量 · 当前会话 ›');
     await click('.pt-qd-link');
     const sessionOnly=(await widget.pulse()).overview;
     assert.deepEqual([sessionOnly.period,sessionOnly.scope],['cycle','thread']);

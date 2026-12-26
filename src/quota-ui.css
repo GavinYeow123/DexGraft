@@ -86,7 +86,8 @@
 .pt-qd-scope {justify-self:end;font-size:12px}
 .pt-qd-chart .pt-info {vertical-align:middle}
 .pt-qd-foot {border-top:1px solid var(--line);padding:11px 0 0}
-.panel[data-hub=quota] .pt-qd-link {color:var(--blue);background:var(--wash);border-radius:18px;padding:6px 14px;font-size:13px}
+.pt-qd-cycle {color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+.panel[data-hub=quota] .pt-qd-link {white-space:normal;max-width:100%;color:var(--blue);background:var(--wash);border-radius:18px;padding:6px 14px;font-size:13px}
 @container(max-width:700px) {
  .pt-qd-grid[data-pair] {grid-template-columns:minmax(0,1fr)}
  .pt-qd-source {flex:1 1 190px}

@@ -964,6 +964,9 @@ function createCenter() {
   function currency(parent) {
     const box=element(parent,'div','hub-tabs hub-currency');
     navigateButtons(box,tr('API 估算币种'));
+    const hint=prefs.budgetAmount || prefs.subFee?
+      element(parent,'span','hub-copy hub-currency-hint',tr`全局币种 ${prefs.currency}`+' · '+tr('切换币种不换算预算或月费。')):null;
+    if(hint)hint.id='hub-currency-'+page;
     for (const [key,label] of [['CNY',tr('人民币')],['USD',tr('美元')]]) {
       const b=btn(box,'',key,()=>{
         if(prefs.currency===key||options.blocked||!options.choices.currency?.includes(key)) return;
@@ -971,6 +974,7 @@ function createCenter() {
       });
       b.dataset.focus=b.dataset.opt='currency-'+key;b.disabled=!!options.blocked;
       b.title=label;b.setAttribute('aria-label',label);
+      if(hint)b.setAttribute('aria-describedby',hint.id);
       b.setAttribute('aria-pressed',String(key===prefs.currency));
     }
   }

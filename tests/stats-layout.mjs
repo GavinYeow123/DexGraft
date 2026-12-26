@@ -233,6 +233,18 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   let filtered=await choose('model');
   assert.equal(filtered.query.model,'gpt-alpha');assert.equal(filtered.total.count,4);
   assert.equal(filtered.total.compactions,null);assert(filtered.total.rate>0);
+  assert.equal(filtered.query.effort,'');
+  assert.equal(await get(choice,'ariaPressed'),'false');
+  await click(choice);
+  const precise=await push();
+  assert.equal(precise.query.model,'gpt-alpha');
+  assert.equal(precise.query.effort,'high');
+  assert.equal(await get(choice,'ariaPressed'),'true');
+  await click(choice);
+  assert.equal((await push()).query.model,'');
+  filtered=await choose('model');
+  assert.equal(filtered.query.model,'gpt-alpha');
+  ok('a model-only filter narrows to the chosen effort before an exact match can clear it');
   filtered=await choose('effort');assert.equal(filtered.query.effort,'high');
   filtered=await choose('project');assert.equal(filtered.query.project,'current');
   assert.equal(filtered.total.count,2);
