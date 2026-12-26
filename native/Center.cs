@@ -13,6 +13,98 @@ class Center:Form {
  Color ink,soft,accent,line,paper,surface,brand,caution,amber,danger,dangerFill,dangerLine,warningLine;
  Color ok,hover,primaryHover,dangerHover;
  enum ActionTone { Normal, Soft, Primary, Caution, Danger }
+ // Bounds, stroke and corner radius are in device pixels. Callers clear
+ // the outside before painting so the rectangular background cannot bleed.
+ static void Tile(Graphics g,Rectangle box,int radius,int stroke,Color fill,Color edge){
+   float inset=(stroke-1)/2f;
+   float x=box.Left+inset,y=box.Top+inset,right=box.Right-1-inset,bottom=box.Bottom-1-inset;
+   int diameter=2*radius;
+   using(var path=new GraphicsPath())
+   using(var brush=new SolidBrush(fill))
+   using(var pen=new Pen(edge,stroke)){
+     path.AddArc(x,y,diameter,diameter,180,90);
+     path.AddArc(right-diameter,y,diameter,diameter,270,90);
+     path.AddArc(right-diameter,bottom-diameter,diameter,diameter,0,90);
+     path.AddArc(x,bottom-diameter,diameter,diameter,90,90);
+     path.CloseFigure();
+     g.SmoothingMode=SmoothingMode.AntiAlias;
+     g.FillPath(brush,path);
+     g.DrawPath(pen,path);
+   }
+ }
+ // Keep the framework button's activation, accessibility and tab behavior.
+ sealed class ActionButton:Button {
+   readonly Center owner;
+   bool over,space;
+   internal bool? Expanded;
+   internal ActionButton(Center view){owner=view;DoubleBuffered=true;}
+   protected override void OnMouseEnter(EventArgs e){over=true;base.OnMouseEnter(e);Invalidate();}
+   protected override void OnMouseLeave(EventArgs e){over=false;base.OnMouseLeave(e);Invalidate();}
+   protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Space)space=true;base.OnKeyDown(e);Invalidate();}
+   protected override void OnKeyUp(KeyEventArgs e){if(e.KeyCode==Keys.Space)space=false;base.OnKeyUp(e);Invalidate();}
+   protected override void OnLostFocus(EventArgs e){space=false;base.OnLostFocus(e);Invalidate();}
+   protected override void OnPaint(PaintEventArgs e){
+     if(SystemInformation.HighContrast){base.OnPaint(e);return;}
+     var g=e.Graphics;
+     var stroke=Math.Max(1,owner.D(1));
+     bool primary=BackColor==owner.accent;
+     bool pressed=space||(over&&Capture&&(MouseButtons&MouseButtons.Left)!=0);
+     Color fill=!Enabled?owner.paper:pressed?FlatAppearance.MouseDownBackColor:over?FlatAppearance.MouseOverBackColor:BackColor;
+     Color text=Enabled?ForeColor:owner.soft;
+     Color edge=!Enabled?owner.line:Focused&&!primary?owner.brand:FlatAppearance.BorderColor;
+     g.Clear(owner.surface);
+     Tile(g,ClientRectangle,owner.D(7),stroke,fill,edge);
+     if(Focused&&Enabled){
+       int inset=owner.D(3);
+       Tile(g,Rectangle.Inflate(ClientRectangle,-inset,-inset),owner.D(4),stroke,fill,primary?Color.White:owner.brand);
+     }
+     var area=ClientRectangle;
+     if(Expanded.HasValue){
+       int x=Width-owner.D(15),mid=Height/2,dy=owner.D(2)*(Expanded.Value?-1:1);
+       using(var pen=new Pen(text,1.5f*owner.zoom)){
+         pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
+         g.DrawLines(pen,new[]{new Point(x-owner.D(4),mid-dy),new Point(x,mid+dy),new Point(x+owner.D(4),mid-dy)});
+       }
+       area.Width-=owner.D(17);
+     }
+     if(pressed&&Enabled)area.Y+=stroke;
+     TextRenderer.DrawText(g,Text,Font,area,text,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|
+       TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+   }
+ }
+ sealed class OptionCheck:CheckBox {
+   readonly Center owner;
+   internal OptionCheck(Center view){owner=view;DoubleBuffered=true;}
+   protected override void OnPaint(PaintEventArgs e){
+     if(SystemInformation.HighContrast){base.OnPaint(e);return;}
+     var g=e.Graphics;
+     int size=owner.D(16),top=(Height-size)/2;
+     var box=new Rectangle(owner.D(3),top,size,size);
+     g.Clear(owner.surface);
+     Color edge=!Enabled?owner.line:Checked?owner.accent:owner.soft;
+     if(Focused){
+       var ring=Rectangle.Inflate(box,owner.D(3),owner.D(3));
+       Tile(g,ring,owner.D(6),Math.Max(1,owner.D(1)),owner.surface,owner.brand);
+     }
+     Tile(g,box,owner.D(4),Math.Max(1,owner.D(1)),Checked?edge:owner.surface,edge);
+     if(Checked){
+       using(var pen=new Pen(Enabled?Color.White:owner.soft,1.8f*owner.zoom)){
+         pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
+         g.DrawLines(pen,new[]{new Point(owner.D(7),top+owner.D(8)),new Point(owner.D(10),top+owner.D(11)),
+           new Point(owner.D(15),top+owner.D(5))});
+       }
+     }
+     var area=new Rectangle(owner.D(24),0,Width-owner.D(24),Height);
+     TextRenderer.DrawText(g,Text,Font,area,Enabled?ForeColor:owner.soft,TextFormatFlags.NoPrefix|
+       TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+   }
+ }
+ void Disclosure(Button button,bool open,string name){
+   ((ActionButton)button).Expanded=open;
+   button.Text=name;
+   button.AccessibleDescription=open?App.T("按 Esc 收起","Press Esc to collapse"):null;
+   button.Invalidate();
+ }
  void Style(Button b,ActionTone tone){
    b.Tag=tone;
    bool primary=tone==ActionTone.Primary,warn=tone==ActionTone.Caution,delete=tone==ActionTone.Danger;
@@ -21,6 +113,9 @@ class Center:Form {
    b.BackColor=primary?accent:delete?dangerFill:tone==ActionTone.Soft?paper:surface;
    b.FlatAppearance.BorderColor=primary?accent:warn?warningLine:delete?dangerLine:line;
    b.FlatAppearance.MouseOverBackColor=primary?primaryHover:warn?amber:delete?dangerHover:hover;
+   Color over=b.FlatAppearance.MouseOverBackColor;
+   b.FlatAppearance.MouseDownBackColor=Color.FromArgb(over.R*94/100,over.G*94/100,over.B*94/100);
+   b.Invalidate();
  }
  bool dark;
  IEnumerable<Control> ViewControls(){
@@ -40,17 +135,17 @@ class Center:Form {
    };
    ink=tone(ink,0x121722,0xf1f4fa);
    soft=tone(soft,0x4d586e,0xbfc9da);
-   accent=tone(accent,0x245bc1,0x3167c9);
+   accent=tone(accent,0x4941b9,0x6055c8);
    brand=tone(brand,0x5146b8,0xa89eff);
    ok=tone(ok,0x187451,0x5cdda8);
-   hover=tone(hover,0xe8edfb,0x313c52);
-   primaryHover=tone(primaryHover,0x184cae,0x386dc9);
+   hover=tone(hover,0xececff,0x363950);
+   primaryHover=tone(primaryHover,0x39319c,0x685cca);
    dangerHover=tone(dangerHover,0xfbe2e5,0x502333);
    surface=tone(surface,0xffffff,0x171b23);
-   paper=tone(paper,0xf5f7fb,0x202737);
-   line=tone(line,0xd5dae9,0x4b5669);
+   paper=tone(paper,0xf6f7fc,0x212634);
+   line=tone(line,0xd9ddeb,0x424c60);
    caution=tone(caution,0x713f12,0xfbbf24);
-   amber=tone(amber,0xfff4d5,0x362810);
+   amber=tone(amber,0xfff8eb,0x31291f);
    danger=tone(danger,0x962630,0xffa9ad);
    dangerFill=tone(dangerFill,0xfff3f4,0x391d27);
    dangerLine=tone(dangerLine,0xe5b5b8,0xa85868);
@@ -82,8 +177,9 @@ class Center:Form {
  Button versionsToggle;
  bool versionsOpen;
 #endif
- Button customize;
- Control[] setupOptions,setupIntro;
+ Button customize,browse;
+ Control[] setupOptions;
+ Panel setupIntro;
  Label optionSummary;
  bool expanded,scanned;
  TextBox old;
@@ -134,14 +230,14 @@ class Center:Form {
    return At(new Label{Text=text,Font=F(size,bold),ForeColor=color??ink,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,BackColor=Color.Transparent},x,y,w,h,parent);
  }
  Button B(string name,int x,int y,int w,Action run,bool primary=false,int height=36){
-   var b=At(new Button{Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false},x,y,w,height);
+   var b=At(new ActionButton(this){Text=name,UseMnemonic=false,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false},x,y,w,height);
    b.TabIndex=inputs.Count;
    Style(b,primary?ActionTone.Primary:ActionTone.Normal);
    b.Click+=delegate{if(!busy&&!preview)try{run();}catch(Exception e){App.Error(e);}};
    inputs.Add(b);return b;
  }
  CheckBox C(string name,int x,int y,int w,bool value){
-   var c=At(new CheckBox{Text=name,Checked=value,ForeColor=ink,Font=F(10,false),Cursor=Cursors.Hand},x,y,w,30);
+   var c=At(new OptionCheck(this){Text=name,Checked=value,ForeColor=ink,Font=F(10,false),Cursor=Cursors.Hand},x,y,w,30);
    c.TabIndex=inputs.Count;inputs.Add(c);return c;
  }
  void Rule(int y){At(new Panel{BackColor=line},30,y,644,1);}
@@ -223,8 +319,21 @@ class Center:Form {
                         Math.Max(work.Top,Math.Min(origin.Y,work.Bottom-Height)));
    }finally{changingDpi=false;ResumeLayout(true);}
  }
+ void FocusControl(Control target){
+   ActiveControl=target;target.Focus();
+ }
  protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
-   if(keyData==Keys.Escape&&!busy){if(removalOpen)ShowRemoval(false);else Close();return true;}
+   if(keyData==Keys.Escape&&!busy){
+     if(removalOpen)ShowRemoval(false);
+     else if(setup&&!installed&&expanded){ShowOptions(false);FocusControl(customize);}
+     else if(managing){ShowShortcuts(false);FocusControl(manage);}
+     else if(detailsOpen){ShowDiagnostics(false);FocusControl(diagnosticToggle);}
+#if SETUP && DEXGRAFT_REVIEW
+     else if(versionsOpen){ShowVersions(false);FocusControl(versionsToggle);}
+#endif
+     else Close();
+     return true;
+   }
    if(keyData==(Keys.Control|Keys.L)){if(!busy&&language.Enabled)SwitchLanguage();return true;}
    return base.ProcessCmdKey(ref msg,keyData);
  }
@@ -255,7 +364,25 @@ class Center:Form {
  Label Warning(string text,int y,int h){
    var note=L(text,30,y,644,h,9,false,caution);
    note.BackColor=amber;
-   note.TextAlign=ContentAlignment.MiddleCenter;
+   note.Paint+=delegate(object sender,PaintEventArgs e){
+     if(SystemInformation.HighContrast)return;
+     var g=e.Graphics;
+     g.Clear(surface);
+     Tile(g,note.ClientRectangle,D(7),Math.Max(1,D(1)),amber,amber);
+     var mid=note.Height/2;
+     using(var pen=new Pen(caution,1.4f*zoom))
+     using(var brush=new SolidBrush(caution)){
+       g.DrawEllipse(pen,D(12),mid-D(7),D(14),D(14));
+       pen.StartCap=pen.EndCap=LineCap.Round;
+       g.DrawLine(pen,D(19),mid-D(4),D(19),mid);
+       g.FillEllipse(brush,D(18),mid+D(2),D(2),D(2));
+     }
+     var box=new Rectangle(D(36),0,note.Width-D(46),note.Height);
+     var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak;
+     int height=TextRenderer.MeasureText(g,note.Text,note.Font,box.Size,flags).Height;
+     box.Y=Math.Max(0,(box.Height-height)/2);
+     TextRenderer.DrawText(g,note.Text,note.Font,box,caution,flags);
+   };
    note.AccessibleRole=AccessibleRole.Alert;
    return note;
  }
@@ -353,7 +480,7 @@ class Center:Form {
    versionsOpen=show;
    supportedVersions.Visible=show;
    versionHint.Visible=!show;
-   versionsToggle.Text=show?App.T("收起版本列表","Hide versions"):App.T("查看支持的版本","Supported versions");
+   Disclosure(versionsToggle,show,show?App.T("收起版本列表","Hide versions"):App.T("查看支持的版本","Supported versions"));
  }
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
@@ -438,16 +565,44 @@ class Center:Form {
    },!down);
  }
 #endif
+ // The same launch instructions apply before and after installation.
+ Panel LaunchGuide(bool done){
+   int top=done?119:140;
+   var guide=At(new Panel{BackColor=paper,TabStop=false,AccessibleRole=AccessibleRole.Grouping,
+     AccessibleName=App.T("首次启动","First launch")},30,top,644,done?121:147);
+   guide.Paint+=delegate(object sender,PaintEventArgs e){
+     var g=e.Graphics;
+     g.Clear(surface);
+     int stroke=Math.Max(1,D(1));
+     Tile(g,guide.ClientRectangle,D(10),stroke,paper,line);
+     // A small desktop preview pairs the shortcut name with the actual icon.
+     var screen=new Rectangle(D(526),D(done?26:16),D(96),D(63));
+     Tile(g,screen,D(5),stroke,surface,line);
+     using(var pen=new Pen(line,stroke)){
+       int n=screen.Bottom+D(7);
+       g.DrawLine(pen,D(574),screen.Bottom,D(574),n);
+       g.DrawLine(pen,D(558),n,D(590),n);
+     }
+     g.DrawIcon(appIcon,new Rectangle(D(558),screen.Top+D(15),D(32),D(32)));
+   };
+   L(App.T("启动 DexGraft（桌面入口 Codex Powertools）","Start DexGraft with the Codex Powertools shortcut"),
+     15,12,500,30,11,true,ink,guide);
+   var note=L(done?App.T("请先完成任务，并从托盘完全退出 Codex。\n点击下方启动按钮，或打开桌面或开始菜单中的 Codex Powertools。",
+     "Finish your work and quit Codex from the tray first.\nLaunch below or open Codex Powertools from the desktop or Start."):
+     App.T("首次启动前，请从托盘完全退出 Codex。","Before the first launch, quit Codex from the tray."),
+     15,47,500,done?66:38,9.5f,false,ink,guide);
+   note.TextAlign=ContentAlignment.TopLeft;
+   if(!done){
+     At(new Panel{BackColor=line},18,92,608,1,guide);
+     optionSummary=L("",15,95,614,48,9.5f,false,soft,guide);
+   }
+   return guide;
+ }
  void SetupView(){
    SetupNotice();
    info.Text=App.T("仅为当前 Windows 用户安装。","Installs for the current Windows user.");
-   setupIntro=new Control[]{
-     L(App.T("启动 DexGraft（桌面入口 Codex Powertools）","Start DexGraft with the Codex Powertools shortcut"),30,147,644,32,11,true),
-     L(App.T("首次启动前，请从托盘完全退出 Codex。",
-             "Before the first launch, quit Codex from the tray."),30,182,644,55,10),
-     optionSummary=L("",30,241,644,55,9.5f,false,soft)
-   };
-   customize=B("",30,458,180,()=>ShowOptions(!expanded));
+   setupIntro=LaunchGuide(false);
+   customize=B("",30,458,180,delegate{ShowOptions(!expanded);if(expanded)FocusControl(reuse);});
    reuse=C(App.T("备份并沿用 ChatGPT 或 Codex 桌面图标","Back up and reuse ChatGPT or Codex desktop shortcuts"),30,134,645,false);
    login=C(App.T("登录 Windows 后自动启动增强版","Start enhancements at Windows sign-in"),30,165,330,false);
    start=C(App.T("安装后启动增强版","Start after installation"),380,165,275,false);
@@ -455,18 +610,29 @@ class Center:Form {
    // Only look for the old shortcut when the user actually asks to import.
    import.Click+=delegate{
      if(import.Checked&&!scanned&&old.Text==""){scanned=true;Detect();}
-     else progress.Text="";
+     else SetupLocation();
    };
-   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.FixedSingle,BackColor=paper,ForeColor=ink},30,245,527,30);
+   var folder=At(new Panel{BackColor=paper,TabIndex=inputs.Count},30,239,527,36);
+   var caption=L("",9,0,120,36,9,false,soft,folder);
+   old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),
+     ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.None,BackColor=paper,ForeColor=ink},132,9,384,20,folder);
+   folder.Paint+=delegate(object sender,PaintEventArgs e){
+     e.Graphics.Clear(surface);
+     Tile(e.Graphics,folder.ClientRectangle,D(7),Math.Max(1,D(1)),paper,old.Focused?brand:line);
+   };
+   old.GotFocus+=delegate{folder.Invalidate();};
+   old.LostFocus+=delegate{folder.Invalidate();};
+   string empty=App.T("未选择旧版目录","No folder chosen");
+   caption.Text=empty;
+   old.TextChanged+=delegate{caption.Text=old.Text==""?empty:App.T("旧版目录","Source folder");};
    inputs.Add(old);
-   var browse=B(App.T("选择旧目录","Browse"),566,239,108,delegate{
+   browse=B(App.T("选择旧目录","Browse"),566,239,108,delegate{
      using(var box=new FolderBrowserDialog{Description=App.T("请选择包含 .runtime 的旧版 Codex Powertools 文件夹","Choose the old Codex Powertools folder containing .runtime"),ShowNewFolderButton=false}){
-       if(box.ShowDialog(this)==DialogResult.OK){old.Text=box.SelectedPath;import.Checked=true;progress.Text="";}
+       if(box.ShowDialog(this)==DialogResult.OK){old.Text=box.SelectedPath;import.Checked=true;SetupLocation();}
      }
    });
-   setupOptions=new Control[]{reuse,login,start,import,old,browse};
+   setupOptions=new Control[]{reuse,login,start,import,folder,old,browse};
    ShowOptions(expanded);
-   Rule(301);
    L(App.T("数据与设备安全","Data and device security"),30,310,644,25,10,true,brand);
    L(App.T("默认读取本机日志，可能含正文和多个账号的记录。概览缓存保留 7 天。\n按需联网更新单价和汇率。可在「隐私与数据」关闭。",
            "By default, logs may include chat text and multiple accounts. Cache duration is 7 days.\nOnline prices and exchange rates are on. Manage access in Privacy & data."),30,338,644,49,9.5f);
@@ -474,13 +640,16 @@ class Center:Form {
            "The local debug port lets other apps read or control the page.\nQuit Codex and its tray process to close the port."),390,55);
    B(App.T("取消","Cancel"),405,458,110,Close);
    install=B(App.T("立即安装","Install now"),525,458,149,StartInstall,true);
+   SetupLocation();
+ }
+ void SetupLocation(){
    progress.Text=App.T("程序位置     %LOCALAPPDATA%\\CodexPowertools","Location     %LOCALAPPDATA%\\CodexPowertools");
  }
  void ShowOptions(bool show){
    expanded=show;
-   customize.Text=show?App.T("收起选项","Hide options"):App.T("自定义安装","Customize");
+   Disclosure(customize,show,show?App.T("收起选项","Hide options"):App.T("自定义安装","Customize"));
    foreach(var c in setupOptions)c.Visible=show;
-   foreach(var c in setupIntro)c.Visible=!show;
+   setupIntro.Visible=!show;
    var chosen=new List<string>();
    if(reuse.Checked)chosen.Add(App.T("沿用桌面图标","Reuse icons"));
    if(login.Checked)chosen.Add(App.T("登录时启动","Start at sign-in"));
@@ -499,7 +668,12 @@ class Center:Form {
    },d=>{old.Text=d.Get("legacy");progress.Text=old.Text!=""?App.T("已找到旧版。","Previous version found."):App.T("未找到旧版，请选择旧版程序目录。","Previous version not found. Browse to the previous installation folder.");});
  }
  void StartInstall(){
-   if(import.Checked&&old.Text==""){ShowOptions(true);progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");return;}
+   if(import.Checked&&old.Text==""){
+     ShowOptions(true);
+     progress.Text=App.T("请先选择旧版程序目录。","Choose the previous installation folder first.");
+     FocusControl(browse);
+     return;
+   }
    bool use=reuse.Checked,auto=login.Checked,launch=start.Checked;string legacy=import.Checked?old.Text:"";
    Run(App.T("正在检查官方客户端、安装运行环境和配置入口","Checking the desktop app, installing the runtime and setting up shortcuts"),()=>App.Install(use,auto,legacy),d=>CompleteInstall(d,launch));
  }
@@ -510,7 +684,7 @@ class Center:Form {
    try{
      ClearView();
      reuse=login=import=start=null;
-     install=customize=null;old=null;setupIntro=setupOptions=null;optionSummary=null;
+     install=customize=browse=null;old=null;setupIntro=null;setupOptions=null;optionSummary=null;
      DrawView();
    }finally{ResumeLayout(true);}
    launchNow.Focus();
@@ -535,10 +709,7 @@ class Center:Form {
  void FinishView(){
    headline.Text=App.T("安装完成","Installation complete");
    info.Text=App.T("已为当前 Windows 用户安装 DexGraft。","DexGraft is installed for this Windows user.");
-   L(App.T("启动 DexGraft（桌面入口 Codex Powertools）","Start DexGraft with the Codex Powertools shortcut"),30,135,644,33,11,true);
-   L(App.T("请先完成任务，并从托盘完全退出 Codex。\n点击下方启动按钮，或在桌面、开始菜单中打开 Codex Powertools。",
-           "Finish your work and quit Codex from the tray first.\nUse the launch button below or open Codex Powertools from the desktop or Start."),30,176,644,61).TextAlign=ContentAlignment.TopLeft;
-   Rule(246);
+   LaunchGuide(true);
    L(App.T("管理增强功能","Manage enhancements"),30,262,644,28,11,true,brand);
    L(App.T("隐私与数据  ·  日志、缓存与联网\n维护中心  ·  更新、快捷方式与安全模式","Privacy & data  ·  Logs, cache and online access\nMaintenance  ·  Updates, shortcuts and safe mode"),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
    Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via the debug port. Quit the app and tray process to close it."),369,60);
@@ -570,26 +741,8 @@ class Center:Form {
      var g=e.Graphics;
      var state=g.Save();
      try{
-       int stroke=Math.Max(1,D(1)),diameter=2*D(9);
-       float insetPx=(stroke-1)/2f;
-       float right=card.ClientSize.Width-1-insetPx,bottom=card.ClientSize.Height-1-insetPx;
-       using(var path=new GraphicsPath())
-       using(var outside=new SolidBrush(surface))
-       using(var fill=new SolidBrush(paper))
-       using(var pen=new Pen(line,stroke)){
-         path.AddArc(insetPx,insetPx,diameter,diameter,180,90);
-         path.AddArc(right-diameter,insetPx,diameter,diameter,270,90);
-         path.AddArc(right-diameter,bottom-diameter,diameter,diameter,0,90);
-         path.AddArc(insetPx,bottom-diameter,diameter,diameter,90,90);
-         path.CloseFigure();
-         // Clear the whole panel before antialiasing the rounded path. Otherwise
-         // the native panel color bleeds through at the four outside corners.
-         g.SmoothingMode=SmoothingMode.None;
-         g.FillRectangle(outside,card.ClientRectangle);
-         g.SmoothingMode=SmoothingMode.AntiAlias;
-         g.FillPath(fill,path);
-         g.DrawPath(pen,path);
-       }
+       g.Clear(surface);
+       Tile(g,card.ClientRectangle,D(9),Math.Max(1,D(1)),paper,line);
        if(index<2)using(var brush=new SolidBrush(StatusColor(index)))g.FillEllipse(brush,D(10),D(11),D(8),D(8));
      }finally{g.Restore(state);}
    };
@@ -603,7 +756,7 @@ class Center:Form {
  }
  void ShowShortcuts(bool show){
    managing=show;
-   manage.Text=show?App.T("收起入口","Hide shortcuts"):App.T("管理入口","Manage shortcuts");
+   Disclosure(manage,show,show?App.T("收起入口","Hide shortcuts"):App.T("管理入口","Manage shortcuts"));
    foreach(var c in new Control[]{reuse,login,apply,restore})c.Visible=show;
    ShowDiagnostics(detailsOpen);
    shortcutHelp.Text=show?
@@ -619,7 +772,7 @@ class Center:Form {
  void ShowDiagnostics(bool show){
    detailsOpen=show;
    diagnosticToggle.Visible=!managing;
-   diagnosticToggle.Text=show?App.T("收起诊断","Hide details"):App.T("诊断详情","View details");
+   Disclosure(diagnosticToggle,show,show?App.T("收起诊断","Hide details"):App.T("诊断详情","View details"));
    diagnosticSummary.Visible=!managing;
    diagnosticSummary.Text=show?diagnosticText:
      App.T("查看适配器与运行环境版本、错误码。","View adapter and runtime versions and error codes.");
@@ -645,8 +798,8 @@ class Center:Form {
    string[] names={App.T("官方客户端","Desktop app"),App.T("后台连接","Connection"),App.T("挂载区域","Attached to"),App.T("启动入口","Shortcuts"),App.T("当前 DexGraft","Current DexGraft"),App.T("待启用版本","Queued version")};
    for(int i=0;i<names.Length;i++)StatusCard(i,names[i]);
    L(App.T("更新与诊断","Updates & info"),30,267,143,36,10,true);
-   var refresh=B(App.T("重新检测","Refresh"),183,267,145,()=>RefreshState());
-   copy=B(App.T("复制诊断","Copy diagnostics"),336,267,158,delegate{
+   var refresh=B(App.T("重新检测","Refresh"),183,267,136,()=>RefreshState());
+   copy=B(App.T("复制诊断","Copy diagnostics"),327,267,167,delegate{
      if(report.Get("diagnostics")==""){progress.Text=App.T("暂无诊断，请重新检测。","No diagnostics yet. Refresh first.");return;}
      Clipboard.SetText(report.Get("diagnostics"));
      progress.Text=App.T("已复制诊断信息。\n",
@@ -654,8 +807,8 @@ class Center:Form {
    });
    updates=B(App.T("检查更新","Check for updates"),502,267,172,Check,true);
    L(App.T("启动与入口","Startup"),30,311,143,36,10,true);
-   var plain=B(App.T("普通启动","Start normally"),183,311,145,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
-   manage=B("",336,311,158,()=>ShowShortcuts(!managing));
+   var plain=B(App.T("普通启动","Start normally"),183,311,136,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
+   manage=B("",327,311,167,delegate{ShowShortcuts(!managing);if(managing)FocusControl(reuse);});
    fix=B(App.T("修复启动","Repair startup"),502,311,172,delegate{
      if(report.Yes("updateRestart"))Run(App.T("正在重新检测","Checking again"),()=>App.Call(App.Here,"retry"),d=>{if(d.Yes("handedOff"))Close();else RefreshState();});
      else Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts"));
@@ -670,8 +823,8 @@ class Center:Form {
    ShowShortcuts(managing);
    Rule(411);
    L(App.T("安全与恢复","Safety & recovery"),30,421,143,36,10,true,caution);
-   guard=B(App.T("安全模式","Safe mode"),183,421,145,Safe);
-   undo=B(App.T("回退上一版","Roll back"),336,421,158,Rollback);
+   guard=B(App.T("安全模式","Safe mode"),183,421,136,Safe);
+   undo=B(App.T("回退上一版","Roll back"),327,421,167,Rollback);
    del=B(App.T("卸载与恢复","Uninstall"),502,421,172,Uninstall);
    Style(guard,ActionTone.Caution);Style(undo,ActionTone.Caution);Style(del,ActionTone.Danger);
    Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via CDP. Quit the app and tray process to close it."),465,31);
@@ -844,8 +997,7 @@ class Center:Form {
        reuse.Checked=savedReuse;login.Checked=savedLogin;
      }
    }finally{ResumeLayout(true);}
-   ActiveControl=open?cancelRemoval:del;
-   ActiveControl.Focus();
+   FocusControl(open?cancelRemoval:del);
  }
  void RemovalView(){
    headline.Text=App.T("卸载 DexGraft","Uninstall DexGraft");

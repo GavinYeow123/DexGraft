@@ -206,19 +206,30 @@ partial class Center {
      updates.Text==App.T("检查更新","Check for updates"),"one primary action for this status");
    Require(Controls.OfType<Button>().Count(b=>b.BackColor==paper)==4&&(primary==fix?updates:fix).BackColor==paper,"four soft actions");
  }
+ static double Light(Color c){
+   Func<byte,double> channel=value=>value<=10?value/3294.6:Math.Pow((value/255d+.055)/1.055,2.4);
+   return .2126*channel(c.R)+.7152*channel(c.G)+.0722*channel(c.B)+.05;
+ }
+ static bool Legible(Color a,Color b){
+   double ratio=Light(a)/Light(b);
+   return Math.Max(ratio,1/ratio)>=4.5;
+ }
  void ValidateView(){
-   var labels=Controls.OfType<Label>().Select(c=>c.Text).ToArray();
+   var labels=ViewControls().OfType<Label>().Select(c=>c.Text).ToArray();
    Require(labels.Any(s=>s.Contains("v__PRODUCT__ ")&&s.Contains(App.T("正式版","Stable"))),"stable revision");
    Require(labels.Any(s=>s.Contains(App.T("无 Windows 签名","No Windows signature"))&&s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates")))==
      (setup&&!installed&&transition!="recover"&&transition!="online"),"installer notice before decisions only");
    Require(language.Left>D(540)&&language.Top<D(20)&&language.Visible,"top right language control");
    var warnings=Controls.OfType<Label>().Where(c=>c.AccessibleRole==AccessibleRole.Alert).ToArray();
    Require(warnings.Length>0&&warnings.All(c=>c.ForeColor==caution&&c.BackColor==amber),"warning contrast");
+   Require(Legible(soft,paper)&&Legible(caution,amber)&&Legible(brand,surface),"legible hints, alerts and headings");
    Require(App.TestDark==dark&&surface==BackColor&&dark==(BackColor.GetBrightness()<.5f),"system theme");
    Require(Controls.OfType<Label>().Single(c=>c.Text=="DexGraft").ForeColor==brand&&
      (brand.ToArgb()&0xffffff)==(dark?0xa89eff:0x5146b8),"indigo brand");
    foreach(var b in Controls.OfType<Button>()){
      var flat=b.FlatAppearance;
+     Require(Legible(b.ForeColor,b.BackColor)&&Legible(b.ForeColor,flat.MouseOverBackColor)&&
+       Legible(b.ForeColor,flat.MouseDownBackColor),"button contrast at rest, hover and press "+b.Text);
      bool warning=b==undo||b==guard;
      bool dangerAction=b==del||b==purgeRemoval;
      if(b.BackColor==paper)Require(!setup&&transition==""&&b.ForeColor==ink&&
@@ -250,7 +261,11 @@ partial class Center {
      Require(guard.ForeColor==caution&&undo.ForeColor==caution&&del.ForeColor==danger,"recovery emphasis");
    }
    if(import!=null){
-     Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.All(c=>c.Visible!=expanded),"show only the selected setup view");
+     Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.Visible!=expanded&&
+       setupIntro.Controls.Cast<Control>().All(c=>c.Visible!=expanded),"show only the selected setup view");
+     Require(((ActionButton)customize).Expanded==expanded,"install disclosure follows state");
+     Require(old.ReadOnly&&old.Parent.Controls.OfType<Label>().Single().Text==(old.Text==""?
+       App.T("未选择旧版目录","No folder chosen"):App.T("旧版目录","Source folder")),"folder hint never becomes a path");
      Require(install.Visible&&customize.Visible&&install.Enabled&&customize.Enabled,"install always available");
    }
    if(setup&&transition=="")Require(labels.Any(s=>s.Contains("DexGraft")&&s.Contains("Codex Powertools")),"installer names the product and its shortcut together");
@@ -268,8 +283,10 @@ partial class Center {
      }
      if(c is TextBox||c.Text=="")continue;
      if(App.English&&c!=language)Require(!Regex.IsMatch(c.Text,@"[\u3400-\u9fff]"),"untranslated: "+c.Text);
-     int width=c.Width-(c is CheckBox?D(24):c is Button?D(10):0);
+     bool disclosure=c==versionsToggle||c==manage||c==customize||c==diagnosticToggle;
+     int width=c.Width-(c.AccessibleRole==AccessibleRole.Alert?D(46):c is CheckBox?D(24):disclosure?D(34):c is Button?D(10):0);
      var flags=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+     if(c is Button||c is CheckBox)flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
      Size used=TextRenderer.MeasureText(c.Text,c.Font,new Size(width,10000),flags);
      Require(used.Width<=width&&used.Height<=c.Height,"clipped: "+c.Text+" "+used+" in "+c.Size);
    }
@@ -300,7 +317,9 @@ partial class Center {
      Require(info.Text.Contains(App.T("重新检测","Refresh"))&&diagnosticSummary.Text.Contains("ATTACH_FAILED"),"failure guidance and code");
      Require(stats[3].Text=="—"&&stats[1].Text==App.T("挂载失败","Attach failed")&&!progress.Text.Contains("ATTACH_FAILED"),"missing counts and actionable failure state");
      ValidateView();
-     ShowShortcuts(true);
+     preview=false;
+     try{manage.PerformClick();}finally{preview=true;}
+     Require(managing&&ActiveControl==reuse&&((ActionButton)manage).Expanded==true,"focus first shortcut option");
      Require(!diagnosticToggle.Visible&&!diagnosticSummary.Visible&&apply.Visible,"shortcut controls replace details");
      reuse.Checked=true;login.Checked=true;
      ShowRemoval(true);
@@ -320,9 +339,10 @@ partial class Center {
      }finally{preview=true;}
      ShowRemoval(true);
      Require(ProcessCmdKey(ref msg,Keys.Escape)&&!removalOpen&&removalRequest==null&&reuse.Checked&&login.Checked,"Escape returns without changes");
-     ShowShortcuts(false);
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&!managing&&ActiveControl==manage&&reuse.Checked&&login.Checked,"Escape returns to shortcuts with draft intact");
      Require(diagnosticToggle.Visible&&diagnosticSummary.Visible,"restore diagnostic view");
-     ShowDiagnostics(false);
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&!detailsOpen&&ActiveControl==diagnosticToggle&&
+       ((ActionButton)diagnosticToggle).Expanded==false,"second Escape collapses restored diagnostic details");
      Require(!diagnosticSummary.Text.Contains("ATTACH_FAILED"),"collapsed details do not repeat the error code");
    }
    if(App.English)SwitchLanguage();
@@ -404,7 +424,7 @@ partial class Center {
        !String.IsNullOrEmpty(FirstFace("__missing_DexGraft_family__")),"missing system face fallback");
      var first=view.F(10,false);
      for(int i=0;i<8;i++)view.SwitchLanguage();
-     Require(view.fonts.Count<16&&ReferenceEquals(first,view.F(10,false))&&view.layoutSteps.Count==view.Controls.Count,"bounded resources after redraw");
+     Require(view.fonts.Count<16&&ReferenceEquals(first,view.F(10,false))&&view.layoutSteps.Count==view.ViewControls().Count(),"bounded resources after redraw");
      view.ShowOptions(true);view.reuse.Checked=true;view.old.Text="X:\\mock";
      view.ActiveControl=view.old;
      var controls=view.Controls.Cast<Control>().ToArray();
@@ -455,27 +475,43 @@ partial class Center {
    Require(Released(last),"window releases fonts on disposal");
  }
  void TestSwitch(){
+   var msg=new Message();
    if(transition=="current"){
      Require(versionsToggle.Visible&&!supportedVersions.Visible&&versionHint.Visible&&versionHint.Text.Contains("可可"),"version list initially collapsed");
      ShowVersions(true);
      Require(supportedVersions.Visible&&!versionHint.Visible&&supportedVersions.Text.Contains("v1.6.1"),"all supported ZIP targets available");
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&!versionsOpen&&versionHint.Visible&&ActiveControl==versionsToggle,"Escape restores downgrade advice");
+     ShowVersions(true);
    }
    if(import!=null){
      Require(!expanded&&!scanned&&!reuse.Checked&&!login.Checked&&!start.Checked&&!import.Checked,"one-click install");
      Require(install.Enabled&&install.Text=="立即安装"&&customize.Text=="自定义安装","install actions");
+     if(!SystemInformation.HighContrast){
+       using(var bmp=new Bitmap(install.Width,install.Height)){
+         install.DrawToBitmap(bmp,install.ClientRectangle);
+         Require(bmp.GetPixel(0,0).ToArgb()==surface.ToArgb()&&bmp.GetPixel(D(10),D(10)).ToArgb()==accent.ToArgb(),"painted install action");
+       }
+       using(var bmp=new Bitmap(setupIntro.Width,setupIntro.Height)){
+         setupIntro.DrawToBitmap(bmp,setupIntro.ClientRectangle);
+         Require(bmp.GetPixel(0,0).ToArgb()==surface.ToArgb()&&bmp.GetPixel(D(8),D(10)).ToArgb()==paper.ToArgb()&&
+           bmp.GetPixel(D(534),D(27)).ToArgb()==surface.ToArgb(),"launch guide and desktop illustration");
+       }
+     }
      Require(setupOptions.OfType<CheckBox>().Count()==4&&setupOptions.Contains(old),"all optional choices grouped");
      Require(Controls.OfType<Label>().Any(c=>c.Text.Contains("7 天")&&c.Text.Contains("联网")),"defaults disclosed");
      ValidateView();
-     ShowOptions(true);
+     preview=false;
+     try{customize.PerformClick();}finally{preview=true;}
+     Require(ActiveControl==reuse,"focus first install choice");
      Require(expanded&&!scanned&&customize.Text=="收起选项","customize without probing");
      import.Checked=true;
-     ShowOptions(false);
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&!expanded&&import.Checked&&ActiveControl==customize,"Escape closes options and preserves import choice");
      StartInstall();
      Require(expanded&&!scanned&&progress.Text.Contains("选择旧版"),"missing source reopens options");
+     Require(ActiveControl==browse,"missing source moves focus to Browse without opening a directory");
    }
    if(reuse!=null){reuse.Checked=true;login.Checked=true;}
    if(import!=null){import.Checked=true;start.Checked=true;old.Text="X:\\Lab folder\\"+new string('a',150);}
-   var msg=new Message();
    busy=true;
    Require(ProcessCmdKey(ref msg,Keys.Control|Keys.L)&&!App.English,"busy language changed");
    busy=false;
