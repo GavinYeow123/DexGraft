@@ -1,7 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-# Exercise both directions with the original public betas, v1.0.0, v1.1.0, v1.2.0, v1.3.0, v1.3.1, v1.4.0, v1.4.1 and v1.5.0.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip)
+# Exercise both directions with the original public betas and stable releases through v1.8.0.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip,[string]$Stable180Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -166,7 +166,12 @@ if ($Stable175Zip) {
     if ((Get-FileHash -LiteralPath $Stable175Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable175Hash -or $hash -eq $stable175Hash) {throw 'Expected distinct v1.7.5 and current archives.'}
     Copy-Item -LiteralPath $Stable175Zip -Destination (Join-Path $lab 'Stable175.zip')
 }
-if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip -or $Previous15Zip -or $Previous16Zip -or $Previous17Zip -or $Previous18Zip -or $Previous19Zip -or $Previous20Zip -or $Previous21Zip -or $Stable153Zip -or $Stable154Zip -or $Stable155Zip -or $Stable160Zip -or $Stable161Zip -or $Stable162Zip -or $Stable170Zip -or $Stable171Zip -or $Stable172Zip -or $Stable173Zip -or $Stable174Zip -or $Stable175Zip) {
+if ($Stable180Zip) {
+    $stable180Hash='c51a68b9f003dec8f2b57de2ff922c83bf70b4083b6cff25fc30c022a4cfefb6'
+    if ((Get-FileHash -LiteralPath $Stable180Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable180Hash -or $hash -eq $stable180Hash) {throw 'Expected distinct v1.8.0 and current archives.'}
+    Copy-Item -LiteralPath $Stable180Zip -Destination (Join-Path $lab 'Stable180.zip')
+}
+if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip -or $Previous15Zip -or $Previous16Zip -or $Previous17Zip -or $Previous18Zip -or $Previous19Zip -or $Previous20Zip -or $Previous21Zip -or $Stable153Zip -or $Stable154Zip -or $Stable155Zip -or $Stable160Zip -or $Stable161Zip -or $Stable162Zip -or $Stable170Zip -or $Stable171Zip -or $Stable172Zip -or $Stable173Zip -or $Stable174Zip -or $Stable175Zip -or $Stable180Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -596,6 +601,7 @@ static partial class App {
    case 173: files=Stable173Files;archive=Stable173Archive;adapter="0.22.3";break;
    case 174: files=Stable174Files;archive=Stable174Archive;adapter="0.22.4";break;
    case 175: files=Stable175Files;archive=Stable175Archive;adapter="0.22.5";break;
+   case 180: files=Stable180Files;archive=Stable180Archive;adapter="0.23.0";break;
    default:throw new Exception("LAB_UNKNOWN_VERSION");
   }
   bool stable=n>=100,thinkingSupported=n>=110,liveSupported=n>=120,uxSupported=n>=150;
@@ -615,7 +621,7 @@ static partial class App {
   string script=Path.Combine(Target,"versions",adapter,"src","runner.mjs");
   // Development builds may share an adapter number with the last release.
   // Match the actual program bytes in that case, in addition to both tree pins.
-  string currentScript=Path.Combine(Target,@"versions\0.23.0\src\runner.mjs");
+  string currentScript=Path.Combine(Target,@"versions\0.23.1\src\runner.mjs");
   string currentHash=Hash(currentScript);
   if(thinkingSupported){
     string prefix="{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\",";
@@ -695,7 +701,7 @@ static partial class App {
     string flag=Path.Combine(Target,"installed.flag");
     Check(File.ReadAllText(flag)=="0.15.0"&&File.Exists(script)&&
       (Same(script,currentScript)?Hash(script)!=currentHash:!File.Exists(currentScript)),prior+"_IDENTITY");
-    MockStore.Entry.SetValue("DisplayVersion",n>=153?"0.23.0":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
+    MockStore.Entry.SetValue("DisplayVersion",n>=153?"0.23.1":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
     Expect(()=>SwitchInstall(null),"INSTALL_CONFLICT");
     MockStore.Entry.SetValue("DisplayVersion",Version);
     foreach(string blocked in new[]{"boot.pid","updates.lock",@".runtime\active.lock"}){
@@ -793,7 +799,7 @@ static partial class App {
   MenuLanguage="zh-CN";
   CheckEnvironment(Target);
   Expect(()=>CheckEnvironment(Target,true),"LINK_DOWNGRADE_LANGUAGE");
-  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip","Stable130.zip","Stable131.zip","Stable140.zip","Stable141.zip","Stable150.zip","Stable151.zip","Stable152.zip","Stable153.zip","Stable154.zip","Stable155.zip","Stable160.zip","Stable161.zip","Stable162.zip","Stable170.zip","Stable171.zip","Stable172.zip","Stable173.zip","Stable174.zip","Stable175.zip"}){
+  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip","Stable130.zip","Stable131.zip","Stable140.zip","Stable141.zip","Stable150.zip","Stable151.zip","Stable152.zip","Stable153.zip","Stable154.zip","Stable155.zip","Stable160.zip","Stable161.zip","Stable162.zip","Stable170.zip","Stable171.zip","Stable172.zip","Stable173.zip","Stable174.zip","Stable175.zip","Stable180.zip"}){
    string zip=Path.Combine(Root,name);
    if(File.Exists(zip))Expect(()=>SwitchInstall(zip),"LINK_DOWNGRADE_LANGUAGE");
   }
@@ -822,7 +828,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
-  foreach(int n in new[]{175,174,173,172,171,170,162,161,160,155,154,153,152,151,150,141,0,1,2,3,5,100,110,120,130,131,140})PublicSwitch(orig,prefs,privacy,n);
+  foreach(int n in new[]{180,175,174,173,172,171,170,162,161,160,155,154,153,152,151,150,141,0,1,2,3,5,100,110,120,130,131,140})PublicSwitch(orig,prefs,privacy,n);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");
