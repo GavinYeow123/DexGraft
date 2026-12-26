@@ -74,6 +74,9 @@ static partial class App {
  const string Stable175Archive="989704389a2f2b45b820f9048afc66090d4579292a55fc39680703d61f1a290c";
  const string Stable175Files="3fbae52ac06721c6cf60af05e2739a98296cc339d568c81623cf4c9b6418eef5";
  const string Stable175Exe="00a621385cece868e85409249829c858a8cef5164a5225f3f2f3c2195c1b4f21";
+ const string Stable180Archive="c51a68b9f003dec8f2b57de2ff922c83bf70b4083b6cff25fc30c022a4cfefb6";
+ const string Stable180Files="7762de7613853916e10e0545ce36d1e0d2f1d5bede22b294f4c1dcc6d1a3bce8";
+ const string Stable180Exe="3330cfddfbe7edca909c0795d572228d5712df61e25e0a6fa9d54fd59d7b18e4";
  const string Stable152Archive="f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d";
  const string Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338";
  const string Stable152Exe="e41cde6f97d14559830a2ca1d639cd329a07312250fca3a9514e44e540a9369f";
@@ -139,6 +142,7 @@ static partial class App {
    new Predecessor("stable173",173,Stable173Archive,Stable173Files,Stable173Exe),
    new Predecessor("stable174",174,Stable174Archive,Stable174Files,Stable174Exe),
    new Predecessor("stable175",175,Stable175Archive,Stable175Files,Stable175Exe),
+   new Predecessor("stable180",180,Stable180Archive,Stable180Files,Stable180Exe),
  };
 
  internal static string ExistingSetup(){
