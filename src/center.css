@@ -16,7 +16,12 @@
 .panel[data-hub].dark[popover] {
  box-shadow:0 1px 4px #0004,0 24px 96px #0007;
 }
+.dg-shade[popover]{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;padding:0;margin:0;border:0;pointer-events:auto;-webkit-app-region:no-drag;background:transparent}
 .panel[data-hub]::backdrop {background:rgba(22,31,49,.26);backdrop-filter:blur(5px);pointer-events:none}
+.hub-leave{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 16px;color:var(--alert);background:var(--alert-bg);font-size:13px}
+.hub-leave span{margin-inline-end:auto}
+.hub-leave button{color:var(--text);border:1px solid var(--edge);background:var(--bg)}
+.hub-leave button:last-child{color:var(--error)}
 .panel[data-hub].dark::backdrop {background:#05060a83}
 .panel[data-hub] :is(.hub-inner,.hub-overview),.panel[data-hub] > :is(.prefs,.content,.dg-request-panel) {
  width:100%;max-width:var(--max);margin-inline:auto;padding-inline:var(--gutter);box-sizing:border-box

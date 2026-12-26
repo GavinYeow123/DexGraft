@@ -235,7 +235,53 @@ function createCenter() {
     pages.get('settings').classList.toggle('pt-has-release',show);
   }
   const refresh=btn(inner,'hub-circle hub-refresh',tr('重新读取概览'),()=>load(false,true,true),'refresh');
-  btn(inner,'hub-circle hub-dismiss',tr('关闭 DexGraft (Esc)'),close,'close');
+  const dismiss=btn(inner,'hub-circle hub-dismiss',tr('关闭 DexGraft (Esc)'),close,'close');
+  // Popover ::backdrop is not a reliable hit target. Keep a real top-layer
+  // surface behind the Hub through pointerup, including a drag off the panel.
+  const shade=element(root,'div','dg-shade');
+  shade.setAttribute('popover','manual');
+  shade.setAttribute('aria-hidden','true');
+  for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','contextmenu']){
+    shade.addEventListener(type,e=>{
+      e.preventDefault();
+      e.stopPropagation();
+      if(type==='click' && e.isTrusted && opened() && !hostModal())close();
+    });
+  }
+  function cover(){
+    if(!opened() || shade.matches(':popover-open'))return;
+    if(panel.matches(':popover-open'))panel.hidePopover();
+    shade.showPopover();
+  }
+  const leave=element(dock,'div','hub-leave');
+  leave.hidden=true;
+  leave.setAttribute('role','alert');
+  element(leave,'span',null,tr('关闭将放弃尚未保存的设置。'));
+  const stay=btn(leave,'hub-stay',tr('继续编辑'),()=>{
+    const tab=categories.querySelector('.dg-unsaved');
+    clearLeave();
+    if(!tab)return;
+    switchTo('settings');
+    design.showCategory(tab.dataset.module);
+  });
+  let requestedExit;
+  btn(leave,'hub-discard',tr('放弃草稿'),()=>{
+    if(leave.hidden || !requestedExit || document.hidden || hostModal())return;
+    const action=requestedExit;
+    clearLeave();
+    action();
+  });
+  function clearLeave(){
+    requestedExit=null;
+    leave.hidden=true;
+  }
+  function protectDraft(action){
+    if(!categories.querySelector('.dg-unsaved'))return false;
+    requestedExit=action;
+    leave.hidden=false;
+    stay.focus({preventScroll:true});
+    return true;
+  }
   const home=element(panel,'section','hub-overview');
   home.hidden=true;
   const exports=createOverviewExport(home);
@@ -335,6 +381,14 @@ function createCenter() {
     include.disabled=!canInclude();
     include.checked=!!prefs.includeAgents;
   }
+  function focusMotion(log){
+    if(!sessionView('motion'))return;
+    const part=log?compression:speedDetails;
+    if(!part || part.hidden)return;
+    part.tabIndex=-1;
+    part.focus({preventScroll:true});
+    part.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   function motionVisible(){
     return sessionView('motion') && !document.hidden && !options.blocked && !design.privacy?.request() &&
       host.isConnected && motion.checkVisibility() && !motion.hidden && panel.dataset.hub==='stats';
@@ -347,6 +401,8 @@ function createCenter() {
     draw();notifyRunner();
   }
   function reset() {
+    clearLeave();
+    if(shade.matches(':popover-open'))shade.hidePopover();
     if (!page) return;
     dropProject();
     modelMetric='total';mixBy='agent';indexTicket=0;comparing=filtersOpen=false;
@@ -363,11 +419,15 @@ function createCenter() {
     rail.button()?.setAttribute('aria-expanded','false');
     if (host.hasAttribute('data-pt-detached')) {host.remove();host.removeAttribute('data-pt-detached');}
   }
+  const finishClose=()=>closePanel(returnTarget() || triggers.find(visible));
   function close() {
-    closePanel(returnTarget() || triggers.find(visible));
+    if(!protectDraft(finishClose))finishClose();
   }
   function goBack() {
     if (origin==='rail'||kind!=='composer') return close();
+    if(!protectDraft(restoreCompact))restoreCompact();
+  }
+  function restoreCompact() {
     view=previous;
     const restore=compareOrigin===epoch;
     const source=compactSource?.epoch===epoch?compactSource.button:null;
@@ -376,7 +436,9 @@ function createCenter() {
     (link?.checkVisibility?.()?link:configure.checkVisibility()?configure:panel).focus({preventScroll:!restore});
   }
   function escape(e) {
+    if(!leave.hidden){clearLeave();dismiss.focus();e.stopPropagation();e.preventDefault();return;}
     if(dismissExport(e)) {e.stopPropagation();e.preventDefault();return;}
+    if(e.isTrusted && localUI?.dismissTrend?.(e)){e.stopPropagation();e.preventDefault();return;}
     if(filtersOpen && page==='home' && e.isTrusted) {
       const toggle=home.querySelector('[data-opt=toggle-filters]');
       if(toggle?.checkVisibility() && e.composedPath().some(n=>n===toggle || n.id==='hub-secondary')){
@@ -436,6 +498,7 @@ function createCenter() {
       requested=0;report=undefined;home.replaceChildren();
       wake?.(true);
     }
+    clearLeave();
     page=next;
     sessionMode=next==='stats'?(mode||firstMode()):'';
     view=next==='stats'||next==='quota'?next:'overview';
@@ -525,6 +588,7 @@ function createCenter() {
       if (statsTab.lastChild?.nodeType===3) statsTab.lastChild.textContent=label;
     }
     if(!page) return;
+    if(!leave.hidden && !categories.querySelector('.dg-unsaved'))clearLeave();
     const showRequests=requestsEnabled();
     if (design.requests) pages.get('requests').hidden=!showRequests;
     if (page==='requests' && !showRequests) return switchTo('settings');
@@ -1755,7 +1819,8 @@ function createCenter() {
     },
     openDay:date=>openDay(date,true),
     notify:()=>wake?.(true),
-    forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,
+    forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
+    cover,guardShortcut:()=>protectDraft(finishClose),
     shortcut(next){
       if (page==='home' && next==='home') { close(); return panel.hidden; }
       if (opened()) origin='rail';
@@ -1764,6 +1829,6 @@ function createCenter() {
     },
     fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
     menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,
-    dispose(){document.removeEventListener('visibilitychange',visibility);sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
+    dispose(){shade.remove();document.removeEventListener('visibilitychange',visibility);sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
 

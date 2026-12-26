@@ -692,6 +692,18 @@ function createPanelUI() {
     panel.scrollTop=0;
     if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
   };
+  function showCategory(key,control){
+    if (!editing || !modules[key] || panel.hidden || !policy.reviewed) return;
+    field.value='';
+    category=key;
+    filter();
+    const node=control && controls.get(control);
+    const focus=node?.hidden?node.parentElement.querySelector('[aria-checked=true]'):node;
+    const tab=categories.querySelector('[data-module="'+key+'"]');
+    const chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
+    chosen?.focus({preventScroll:true});
+    chosen?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  }
   field.addEventListener('input',filter);
   field.addEventListener('keydown',e=>{
     if (e.key==='Escape' && field.value && !e.isComposing) {
@@ -880,5 +892,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {showCategory,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

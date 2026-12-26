@@ -395,6 +395,20 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     await page(well+'.style.color="#23252b"');
     await page(app+'.style.setProperty("--rail","0px")');
     await page(side+'.style.visibility="hidden"');
+    assert(await widget.remove());
+    widget.config={...config,settings:{...config.settings,context:false,speed:true,compaction:true,
+      compactAlert:true,compactAt:'85',localStats:false,modelCache:false}};
+    await widget.mount();
+    await push(50);
+    await push(90);
+    assert(!await visible('.entry') && await visible('#pt-speed') && await visible(reminder));
+    assert.equal(await page(q(reminder)+'.ariaDescription'),'打开压缩与速度');
+    await click(reminder);
+    assert(await visible('.hub-motion .pt-compression') && await focused('.pt-compression'));
+    assert(!await visible(reminder) && !(await state()).dirty);
+    await key('Escape',27);
+    assert(!await visible('.panel') && await focused('#pt-speed'));
+    ok('a compaction reminder remains actionable without the ring, usage details or model analysis');
     for(const modern of [true,false]) {
       assert(await widget.remove());
       await resize(modern?320:1080,750);

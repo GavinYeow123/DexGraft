@@ -587,6 +587,13 @@ function coreMessages() {
     "剩余 {0} 秒": "{0}s remaining",
     "确认已超时，请重新选择操作。": "Confirmation timed out. Select the action again.",
     "v{0} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。": "No signed manifest could be verified for v{0}. Download the installer from GitHub Releases or wait for a signed release.",
+    "关闭将放弃尚未保存的设置。": "Closing discards unsaved settings.",
+    "继续编辑": "Keep editing",
+    "速度详情 ›": "Speed details ›",
+    "压缩详情 ›": "Compaction details ›",
+    "用量明细 ›": "Usage details ›",
+    "返回上下文": "Back to context",
+    "打开压缩与速度": "Open compaction and speed",
     "DexGraft，有新版本": "DexGraft, update available"
   };
 }

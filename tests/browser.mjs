@@ -1822,9 +1822,24 @@ async function checkRailCenter(widget) {
       ok('all conversations default, wake-up, cached preview, rolling and calendar periods, custom dates, responsive heatmap, stale reports and manual refresh');
     }
 
-    for(const type of ['mousePressed','mouseReleased'])
-      await conn.send('Input.dispatchMouseEvent',{type,x:3,y:3,button:'left',clickCount:1});
-    await check(null,'real outside pointerdown dismisses panel');
+    await page(`(()=>{
+      const b=document.createElement('button');
+      b.id='under-hub';b.style='position:fixed;left:0;top:0;width:12px;height:12px;z-index:9999';
+      window.ptUnderlyingEvents=[];
+      for(const t of ['pointerdown','click'])b.addEventListener(t,()=>ptUnderlyingEvents.push(t));
+      document.body.append(b);
+    })()`);
+    try {
+      const tap=async()=>{
+        for(const type of ['mousePressed','mouseReleased'])
+          await conn.send('Input.dispatchMouseEvent',{type,x:3,y:3,button:'left',clickCount:1});
+      };
+      await tap();
+      await check(null,'the first real backdrop click dismisses the modal');
+      assert.deepEqual(await page('window.ptUnderlyingEvents'),[],'no host action through backdrop');
+      await tap();
+      assert.deepEqual(await page('window.ptUnderlyingEvents'),['pointerdown','click']);
+    } finally {await page('document.querySelector("#under-hub").remove();delete window.ptUnderlyingEvents');}
     ok('sidebar panel survives redirected composer focus on quota, settings and dropdown, Escape and outside close with draft intact');
     if(group!=='light') {
       await widget.remove();
@@ -2319,6 +2334,8 @@ async function checkAgentSummary(widget) {
       assert.match(await page(liveNode(finished+' img.avatar')+'.getAttribute("src")'),/fbade9c51600\.svg$/);
       const estimate=await page('[...'+liveRoot+'.querySelectorAll("time")].find(t=>t.textContent==="00:17").title');
       assert.match(estimate,en?/estimat/i:/估算/);
+      assert.deepEqual(await page(`[...${liveRoot}.querySelectorAll('time[data-estimated]')].map(t=>
+        [t.textContent,getComputedStyle(t,'::before').content])`),[['00:17','"≈"']]);
       const clock=()=>page(liveNode(running+' time')+'.textContent');
       const initial=await clock();
       await page(fixtureHost+'.style.width="175px"');

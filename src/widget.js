@@ -515,12 +515,14 @@ function fitButtons(space) {
 	entry.hidden=hasSpeed && !prefs.context;
 	let used=entry.hidden?0:28;
 	const readoutWidth=used && percentLabel.textContent?measurePercent.offsetWidth+5:0;
-	percentLabel.hidden=!readoutWidth || used+readoutWidth>space;
+	// Reserve both actions before adding either label. More room must never hide an action.
+	const second=used?30:28;
+	speedButton.hidden=!hasSpeed || space<used+second;
+	percentLabel.hidden=!readoutWidth || used+readoutWidth+(speedButton.hidden?0:second)>space;
 	if (!percentLabel.hidden) used+=readoutWidth;
 	entry.style.setProperty('--pt-entry-width',used+'px');
-	speedButton.hidden=!hasSpeed || space<used+(used?30:28);
 	if (!speedButton.hidden) {
-		used+=used?30:28;
+		used+=second;
 		const extra=measureText.offsetWidth+4;
 		speedButton.classList.toggle('compact',used+extra>space);
 		if (used+extra<=space) used+=extra;
@@ -590,6 +592,7 @@ function placeComposer(next) {
 		wrap.style.width=Math.max(0,(right-left)/scale)+'px';
 	}
 	if (!panel.hidden) {
+		center?.cover();
 		if (panel.hasAttribute('popover') && !panel.matches(':popover-open')) panel.showPopover();
 		placePopup(panel);
 	}
@@ -998,7 +1001,8 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 		if (hub || kind==='composer' || pane) {
 			const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
 			if (!design) panel.classList.toggle('dark',rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400);
-			if (!inPlace) panel.showPopover();
+			if (hub) center.cover();
+			if (!panel.matches(':popover-open')) panel.showPopover();
 			if (pane) placeNative(pane);
 			else placePopup(panel);
 		}
@@ -1021,7 +1025,7 @@ for (const [i,button] of triggers.entries()) {
 			target=button;
 			return center.open('settings');
 		}
-		const open=panel.hidden || target!==button;
+		const open=panel.hidden || target!==button || button===entry && view==='speed' && speedButton.hidden && !overviewTab.hidden;
 		if (!open && shortcutOrigin) return closePanel(button);
 		target=button; view=['overview','speed'][i];
 		showPanel(open,kind==='settings' || !prefs.enabled);
@@ -1136,6 +1140,9 @@ function pageShortcut(e) {
 	if (popup && (!id || !here.hasContent || !composerHasContent || !visible(anchor) ||
 		!anchor.checkVisibility({opacityProperty:true}) || anchor.disabled ||
 		anchor.getAttribute('aria-disabled')==='true' || key==='S' && speedTab.hidden)) return;
+	if (popup && center.opened() && center.guardShortcut()) {
+		e.preventDefault();e.stopPropagation();return;
+	}
 	if (fromEditor) rememberComposer(editorNode);
 	let handled;
 	if (!popup) handled=center.shortcut(key==='G'?'home':'quota');
@@ -1174,6 +1181,7 @@ function escape(e) {
 		if (hovered || sideTarget) { hideHover(); clearSide(); }
 		return;
 	}
+	if (typeof dismissSpeedPoint==='function' && dismissSpeedPoint(e)) { e.preventDefault();e.stopPropagation();return; }
 	if (typeof dismissInfo==='function' && dismissInfo(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (desk?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
@@ -1416,6 +1424,14 @@ function visitNotice(node,state) {
 	const speed=dest==='speed';
 	if (!here.hasContent || !composerHasContent || !(speed?prefs.speed && prefs.turnDoneAlert:
 		prefs.compactAlert && (prefs.context || prefs.compaction))) return;
+	// The context ring can be disabled independently of compaction alerts.
+	if (!speed && entry.hidden && prefs.compaction && !speedButton.hidden) {
+		if (!visible(speedButton) || !speedButton.checkVisibility({opacityProperty:true}) ||
+			speedButton.matches(':disabled,[aria-disabled=true],[aria-busy=true]')) return;
+		if (openNoticePage(node,()=>{target=speedButton;view='speed';center.open('stats',false,null,'motion');}))
+			center.focusMotion(true);
+		return;
+	}
 	const button=speed && !speedButton.hidden?speedButton:entry;
 	if (!visible(button) || button.matches(':disabled,[aria-disabled=true],[aria-busy=true]') ||
 		!button.checkVisibility({opacityProperty:true})) return;
@@ -1457,7 +1473,8 @@ function showNotice(node,text,tone='warn') {
 	close.setAttribute('aria-description',text);
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
-		body.setAttribute('aria-description',tr`打开${label}`);
+		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
+			tr('打开压缩与速度'):tr`打开${label}`);
 	}
 	if (detached) {
 		body.style.pointerEvents='auto';

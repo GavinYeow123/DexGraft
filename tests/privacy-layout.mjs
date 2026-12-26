@@ -297,6 +297,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal((await w.pulse()).privacy,null);
     await click('.hub-home');
     assert(await visible('.dg-draft'));
+    await click('.hub-dismiss');
+    assert(await visible('.hub-leave') && await visible('.dg-draft'));
+    await page(q('.hub-discard')+'.click()');
+    assert(await visible('.hub-leave'),'a synthetic event cannot discard unsaved privacy edits');
+    await click('.hub-stay');
+    assert(await visible('.dg-p-content') && !await visible('.hub-leave'));
+    assert.equal((await w.pulse()).privacy,null);
     await click('.hub-settings');
     await click('[data-module=privacy]');
     assert.equal(await page(q('.dg-p-content')+'.checked'),false);

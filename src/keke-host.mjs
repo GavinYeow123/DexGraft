@@ -143,7 +143,9 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
     }
   }
   function onPointerMove(e) {
-    if (e.buttons || e.pointerType==='touch') { clearPointer(); return; }
+    if (e.buttons || e.pointerType==='touch' || e.target?.closest?.('[data-pt-stage-one],[data-dg-agent-status]')) {
+      clearPointer(); return;
+    }
     if (!anchorBox) { clearPointer(); return; }
     const allowFollow=!!player?.follow && canFollow();
     const allowPat=!!player?.pet && canPat();

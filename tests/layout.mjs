@@ -425,7 +425,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     await page(app+'.querySelector(".well").style.zoom="1.1"');
     await resize(1120,820,2);
     const model=app+'.querySelector(".model")';
-    for (const [gap,visible,reading] of [[110,true,'42%'],[78,false,'42%'],[40,false,null]]) {
+    for (const [gap,visible,reading] of [[110,true,'42%'],[78,true,null],[40,false,null]]) {
       await page(model+'.style.marginLeft="'+gap+'px"');
       await widget.pulse();
       const rect=await inspectSpeed();
@@ -445,6 +445,19 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     assert.equal((await inspectSpeed()).label,'30.0 tok/s');
     ok('dynamic readings remain accessible when folded into the ring and clear on completion');
     await clickControl('.entry');
+    assert(await page(q('.pt-ctx-pop')+'.checkVisibility()'),'one click returns to context in a folded toolbar');
+    await clickControl('.entry');
+    assert(await page(q('.panel')+'.hidden'));
+    let lastRank=-1;
+    for(const gap of [40,56,64,70,78,86,90,100,115,152,190]){
+      await page(model+'.style.marginLeft="'+gap+'px"');
+      await widget.pulse();
+      const speed=await inspectSpeed(),slot=await measure();
+      const rank=Number(speed.visible)*2+Number(!!slot.percent)+Number(speed.visible&&!speed.compact);
+      assert(rank>=lastRank && slot.clear && slot.inside,'growing toolbar must retain both actions at '+gap);
+      lastRank=rank;
+    }
+    assert.equal(lastRank,4);
     await page(model+'.style.marginLeft="auto"');
     await widget.pulse();
     assert(!(await inspectSpeed()).compact && (await inspectSpeed()).visible);

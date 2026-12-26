@@ -311,7 +311,8 @@ function createAgentStatus(onLost) {
       .state,.index,time{color:var(--color-text-secondary,inherit)}
       .state{max-width:40%}
       [data-state=failed] .state{color:var(--color-text-danger,#c64c4c)}
-      time{min-width:5ch;text-align:end;direction:ltr}
+      time{min-width:5ch;text-align:end;direction:ltr;white-space:nowrap}
+      time[data-estimated]::before{content:'≈';margin-inline-end:1px}
       @container(max-width:260px){
         section{margin-inline:6px}
         .agent{display:grid;grid-template-columns:18px minmax(0,1fr) max-content;gap:0 6px}
@@ -388,6 +389,7 @@ function createAgentStatus(onLost) {
     for (const {node,row,list} of clocks) {
       if (list.hidden) continue;
       const active=live(row), end=active?now:row.endedAt;
+      node.toggleAttribute('data-estimated',!!row.approximate && valid(row.startedAt) && valid(end) && end>=row.startedAt && end<=now);
       if (!valid(row.startedAt) || !valid(end) || end<row.startedAt || end>now) {
         if (node.textContent!=='—') node.textContent='—';
         node.removeAttribute('datetime');
