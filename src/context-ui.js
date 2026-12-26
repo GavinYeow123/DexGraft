@@ -1,32 +1,38 @@
 // Segment widths use the window capacity. Ranked shares use occupied tokens.
 // Cache reuse has its own denominator (input in the selected scope).
 function createContextUI(pop,icon) {
-  const head=element(pop,'div','pt-pop-head');
+  const head=element(pop,'div','pt-pop-head dg-pop-top');
   const title=element(head,'span','pt-pop-title',tr('上下文窗口'));
-  const tabs=element(pop,'div','pt-ctx-tabs');
   const main=element(pop,'section','pt-ctx-main');
+  // Main view ends in the shortcuts. Other tabs replace it below the same controls.
+  const tabs=element(pop,'div','pt-ctx-tabs');
   const log=content.querySelector('.pt-compression');
   if (log) pop.append(log);
   const agents=element(pop,'section','ctx-agents');
-  const {button:badge,close:resetHelp}=infoDisclosure(head,main,tr('查看分类估算方法'),
-    tr('占用取最近上报，分类按消息、指令和工具的长度估算，占比以已用量为准。会话总计包含历次响应。缓存复用不会释放上下文。'),
-    {buttonClass:'ctx-estimate',noteClass:'ctx-explain',title:tr('查看分类估算方法')});
   const tag=element(head,'span','pt-pop-sub');
   const blank=element(main,'div','pt-empty');
   const noData=element(blank,'strong'), why=element(blank,'span');
   const pending=element(main,'p','ctx-pending',tr('压缩已完成，等待新的上下文用量。'));
   const hero=element(main,'div','pt-ctx-hero');
-  const usedLine=element(hero,'div','pt-ctx-used');
+  const lead=element(hero,'div','ctx-lead');
+  const caption=element(lead,'div','ctx-caption',tr('已用比例'));
+  const {button:badge,close:resetHelp}=infoDisclosure(caption,main,tr('查看分类估算方法'),
+    tr('占用取最近上报，分类按消息、指令和工具的长度估算，占比以已用量为准。会话总计包含历次响应。缓存复用不会释放上下文。'),
+    {buttonClass:'ctx-estimate',noteClass:'ctx-explain',title:tr('查看分类估算方法')});
+  const usedLine=element(lead,'div','pt-ctx-used');
   usedLine.append(summary);
   usedLine.setAttribute('role','group');
   usedLine.setAttribute('aria-label',tr('已使用'));
-  const ratio=element(hero,'span','pt-ctx-ratio');
   const spare=element(hero,'div','pt-ctx-spare');
   spare.append(remaining);
   const delta=element(spare,'span','pt-ctx-delta');
+  main.append(hint);
   const viz=element(main,'div','pt-ctx-viz');
   const bar=element(viz,'div','pt-ctx-bar');
   bar.setAttribute('role','img');
+  const scale=element(viz,'div','ctx-scale');
+  const ratio=element(scale,'span','pt-ctx-ratio');
+  const thresholdLabel=element(scale,'span','ctx-limit');
   const action=element(viz,'div','pt-ctx-action');
   const warning=element(action,'strong');
   const copy=element(action,'button','pt-copy-compact');
@@ -68,6 +74,9 @@ function createContextUI(pop,icon) {
       resetTimer=setTimeout(resetCopy,1800);
     };
   }
+  const legend=element(viz,'div','ctx-legend');
+  const legendTitle=element(legend,'strong',null,tr('已用构成'));
+  const basis=element(legend,'span');
   const rows=element(viz,'div','pt-ctx-rows');
   rows.setAttribute('role','group');
   rows.setAttribute('aria-label',tr('占用构成'));
@@ -75,7 +84,7 @@ function createContextUI(pop,icon) {
   viz.append(meter);
   const cache=element(main,'section','pt-step-cache');
   const cacheHead=element(cache,'div','pt-cache-head');
-  const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('缓存与消耗'));
+  const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('输入缓存命中率'));
   cacheTitle.title=tr('缓存命中率按所选范围的输入 Token 计算。缓存复用不会释放上下文。');
   const modes=element(cacheHead,'div','ctx-switch');
   navigateButtons(modes,tr('用量范围'));
@@ -88,14 +97,30 @@ function createContextUI(pop,icon) {
     b.onclick=e=>{if (e.isTrusted && selected!==key) {selected=key;draw();}};
     modeButtons.set(key,b);
   }
+  const expand=element(cache,'button','ctx-cache-toggle');
+  expand.title=tr('缓存与消耗');
+  const rate=element(expand,'strong');
+  const cacheBar=element(expand,'span','pt-step-cache-bar');
+  const hitFill=element(cacheBar,'span','pt-sc-hit'), newFill=element(cacheBar,'span','pt-sc-new');
+  const base=element(expand,'span','ctx-cache-base');
+  const cacheRows=element(cache,'div','pt-cache-rows');
+  cacheRows.id='pt-cache-detail';
+  expand.setAttribute('aria-controls',cacheRows.id);
+  function expandCache(open) {
+    cacheRows.hidden=!open;
+    expand.setAttribute('aria-expanded',String(open));
+  }
+  expandCache(false);
+  expand.onclick=e=>{
+    if (!e.isTrusted || !expand.checkVisibility() || panel.hidden) return;
+    expandCache(cacheRows.hidden);
+    scheduleLayout();
+  };
   const cacheBadge=element(cache,'div','pt-cache-badge');
   const conclusion=element(cacheBadge,'span');
   const cacheChange=infoDisclosure(cacheBadge,cache,tr('缓存变化说明'),'',{noteClass:'pt-cache-change'});
   const compare=element(cache,'button','pt-cache-compare',tr('查看模型切换对比 ›'));
   compare.onclick=e=>{if (e.isTrusted) center.openModelCache();};
-  const cacheBar=element(cache,'div','pt-step-cache-bar');
-  const hitFill=element(cacheBar,'span','pt-sc-hit'), newFill=element(cacheBar,'span','pt-sc-new');
-  const cacheRows=element(cache,'div','pt-cache-rows');
   function cacheRow(key,name) {
     const line=element(cacheRows,'div','pt-cache-row');
     element(line,'span','pt-dot '+key);
@@ -107,36 +132,41 @@ function createContextUI(pop,icon) {
   const totalLabel=element(totalRow,'span','pt-cr-lbl');
   const output=element(totalRow,'span','pt-cr-tok');
   const total=element(totalRow,'strong','pt-cr-pct');
-  const recent=element(cache,'div','ctx-recent');
-  main.append(hint);
+  const recent=element(cacheRows,'div','ctx-recent');
 
   const views=new Map();
   navigateButtons(tabs,tr('上下文窗口'));
   tabs.setAttribute('role','tablist');
   for (const [key,section,name] of [['parts',main,tr('构成')],['log',log,tr('压缩')],['agents',agents,tr('子智能体')]]) {
     if (!section) continue;
-    const b=element(tabs,'button',key==='log'?'pt-compact-pill':null,name);
+    const b=element(tabs,'button',key==='log'?'pt-compact-pill':null);
     b.dataset.tab=key;
     b.id='pt-tab-'+key;
     section.id='pt-view-'+key;
-    b.setAttribute('role','tab');
     b.setAttribute('aria-controls',section.id);
-    views.set(key,{b,section,name});
-    // navigateButtons transfers focus for arrows, Home and End.
-    b.onfocus=b.onclick=e=>{
+    const label=key==='log'?element(b,'span',null,name):b;
+    if (key==='log') icon(b,'compact');
+    else label.textContent=name;
+    views.set(key,{b,section,name,label});
+    // The bottom shortcuts are normal buttons. Once inside, arrows switch
+    // tabs and Home returns to the composition and its initiating shortcut.
+    b.onclick=e=>{
       if (!e.isTrusted || current===key) return;
+      const origin=views.get(current).b;
       current=key;
       panel.scrollTop=0;
       draw();
+      if (key==='parts' && !origin.hidden) origin.focus({preventScroll:true});
     };
+    b.onfocus=e=>{if (current!=='parts') b.onclick(e);};
   }
   function renderTabs(only,children) {
     const c=prefs.compaction && value?.compaction;
-    for (const [key,{b,name}] of views) {
+    for (const [key,{b,name,label}] of views) {
       if (key==='parts') b.hidden=only;
       if (key==='log') {
         b.hidden=!only && !(c && (c.count || c.uncertain || c.events?.length));
-        b.textContent=name+(c?.count?' '+fmt(c.count):c?.uncertain?' ?':'');
+        label.textContent=name+(c?.count?' '+fmt(c.count):c?.uncertain?' ?':'');
         b.title=c?.uncertain?tr('有待确认的记录'):tr('压缩记录');
       }
       if (key==='agents') {
@@ -149,12 +179,21 @@ function createContextUI(pop,icon) {
     const restore=prev.b.hidden && (prev.b===root.activeElement || prev.section.contains(root.activeElement));
     if (prev.b.hidden) current=only?'log':'parts';
     tabs.hidden=[...views.values()].filter(v=>!v.b.hidden).length<2;
+    const links=current==='parts';
+    tabs.setAttribute('role',links?'group':'tablist');
+    if (links) views.get('parts').b.hidden=true;
     for (const [key,{b,section}] of views) {
       const on=current===key;
-      b.setAttribute('aria-selected',String(on));
-      b.tabIndex=on?0:-1;
+      if (links) {
+        b.removeAttribute('role');
+        b.removeAttribute('aria-selected');
+      } else {
+        b.setAttribute('role','tab');
+        b.setAttribute('aria-selected',String(on));
+      }
+      b.tabIndex=links || on?0:-1;
       section.hidden=!on;
-      if (tabs.hidden) {
+      if (tabs.hidden || links) {
         section.removeAttribute('role');
         section.removeAttribute('aria-labelledby');
       } else {
@@ -162,7 +201,7 @@ function createContextUI(pop,icon) {
         section.setAttribute('aria-labelledby',b.id);
       }
     }
-    if (restore) (tabs.hidden?panel:views.get(current).b).focus({preventScroll:true});
+    if (restore) (tabs.hidden||links?panel:views.get(current).b).focus({preventScroll:true});
   }
   const pct=(n,d)=>Number.isSafeInteger(n) && d>0?contextPercent(100*n/d):'—';
   const hitRate=u=>u?.input>0 && u.cached!=null?100*u.cached/u.input:u?.hitPct;
@@ -218,7 +257,7 @@ function createContextUI(pop,icon) {
     delete hero.dataset.level;
     delete viz.dataset.hover;
     resetCopy();
-    for (const el of [ratio,summary,remaining,delta]) {
+    for (const el of [ratio,summary,remaining,delta,thresholdLabel,basis]) {
       el.removeAttribute('title');
       el.textContent='';
     }
@@ -229,16 +268,22 @@ function createContextUI(pop,icon) {
     const used=ctx.tokens, cap=ctx.capacity, percent=occupancy(ctx), rest=Math.max(0,cap-used);
     const parts=breakdown(ctx);
     const estimated=parts.length>0;
-    badge.hidden=!estimated || current!=='parts';
+    badge.hidden=current!=='parts';
+    if (hint.hidden && ctx.at && value?.speed?.timing?.status==='running' && Date.now()-Date.parse(ctx.at)>=90000) {
+      hint.textContent=tr`上报于 ${clock(ctx.at)}，新输入可能尚未计入。`;
+      hint.hidden=false;
+    }
     const threshold=Number(prefs.compactAlert?prefs.compactAt:prefs.warn);
     const high=cap>0 && (percent>=Number(prefs.warn) || percent>=threshold);
-    summary.textContent=contextPercent(percent);
+    const reading=contextPercent(percent);
+    summary.textContent=reading.replace(/%$/,'');
+    if (reading.endsWith('%')) element(summary,'small',null,'%');
     summary.title=ratio.title=(Number.isFinite(percent)?percent.toFixed(2)+'% · ':'')+fmt(used)+' / '+tokenCount(cap);
     delta.hidden=!(cap>0 && value.paired && (!ctx.quality || ctx.quality==='paired') && Number.isSafeInteger(ctx.delta));
     delta.textContent=delta.hidden?'':tr`较上次 ${(ctx.delta>0?'+':'')+fmt(ctx.delta)}`;
     delta.title=delta.hidden?'':tr('与上一次配对响应相比，当前窗口占用的 Token 变化。');
     if(!delta.hidden)ratio.title+=' · '+delta.textContent;
-    ratio.textContent=short(used)+' / '+short(cap);
+    ratio.textContent=fmt(used)+' / '+tokenCount(cap);
     spare.hidden=remaining.hidden=!(cap>0);
     remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest);
     remaining.title=cap>0?tokenCount(rest):'';
@@ -256,7 +301,8 @@ function createContextUI(pop,icon) {
     }
     if (!estimated) {
       const u=prefs.usage && value.paired?value.last:null;
-      if (u?.input+u?.output===used && u.input>=0 && u.output>=0) {
+      if (Number.isSafeInteger(u?.input) && Number.isSafeInteger(u?.output) &&
+        u.input+u.output===used && (u.reasoning??0)<=u.output) {
         if (u.input) parts.push({key:'input',name:tr('输入'),n:u.input});
         const reasoning=u.reasoning??0;
         if (u.output>reasoning) parts.push({key:'output',name:u.reasoning==null?tr('输出（含推理）'):tr('输出'),n:u.output-reasoning});
@@ -265,7 +311,7 @@ function createContextUI(pop,icon) {
       } else parts.push({key:'used',name:tr('已占上下文'),n:used});
     }
     if (cap>used) parts.push({key:'free',name:tr('剩余空间'),n:rest});
-    const signature=JSON.stringify([cap,used,parts,threshold,prefs.compactAlert]);
+    const signature=JSON.stringify([cap,used,parts,threshold,prefs.compactAlert,prefs.usage]);
     if (last===signature) return;
     last=signature;
     const opened=new Set([...rows.querySelectorAll('details[open]')].map(el=>el.dataset.group));
@@ -274,19 +320,26 @@ function createContextUI(pop,icon) {
     rows.replaceChildren();
     bar.hidden=!(cap>0);
     bar.setAttribute('aria-label',tr`上下文窗口，已使用 ${pct(used,cap)}`);
+    const detailed=parts.some(p=>p.key!=='used' && p.key!=='free');
+    rows.hidden=legendTitle.hidden=!detailed;
+    legend.hidden=!prefs.usage;
+    basis.textContent=!detailed?tr('暂无可靠的分类明细'):estimated?tr('估算 · 占已用量'):tr('上报 · 占已用量');
+    thresholdLabel.hidden=!(cap>0 && threshold>0 && threshold<=100);
+    thresholdLabel.textContent=thresholdLabel.hidden?'':prefs.compactAlert?tr`${threshold}% 提醒`:tr`${threshold}% 预警`;
     function createRow(parent,tag,name,n,key,tone) {
       const row=element(parent,tag,'pt-ctx-row');
       row.dataset.seg=key;
       const square=element(row,'span','pt-ctx-sw');
       if (tone) square.style.background=tone;
       element(row,'span','pt-ctx-rlbl',name);
-      amount(element(row,'span','pt-ctx-rtok'),n);
+      const tokens=element(row,'span','pt-ctx-rtok',fmt(n));
+      tokens.title=tokenCount(n);
       element(row,'span','pt-ctx-rpct',pct(n,used));
       return row;
     }
     for (const {key,name,n,items} of parts) {
       const tone='var(--ctx-'+key+',var(--accent))';
-      const tip=[name+' · '+tokenCount(n)+' · '+pct(n,key==='free'?cap:used),
+      const tip=[name+' · '+tokenCount(n)+' · '+pct(n,key==='free'||key==='used'?cap:used),
         ...(items||[]).map(([label,v])=>label+' · '+tokenCount(v))].join('\n');
       if (cap>0 && n>0) {
         const seg=element(bar,'span','pt-ctx-seg');
@@ -295,7 +348,7 @@ function createContextUI(pop,icon) {
         seg.style.background=tone;
         seg.title=tip;
       }
-      if (key==='free') continue;
+      if (key==='free' || key==='used') continue;
       if (items?.length>1) {
         const more=element(rows,'details','ctx-group');
         more.dataset.group=key;
@@ -310,10 +363,10 @@ function createContextUI(pop,icon) {
         row.setAttribute('aria-label',tip);
       }
     }
-    if (cap>0 && threshold>0 && threshold<100) {
+    if (!thresholdLabel.hidden) {
       const mark=element(bar,'span','pt-ctx-mark');
       mark.style.left=threshold+'%';
-      mark.title=(prefs.compactAlert?tr('自定义提醒 '):tr('自定义预警 '))+threshold+'%';
+      thresholdLabel.title=mark.title=(prefs.compactAlert?tr('自定义提醒 '):tr('自定义预警 '))+threshold+'%';
       bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' · '+mark.title);
     }
     if (focus) {
@@ -351,6 +404,9 @@ function createContextUI(pop,icon) {
     compare.hidden=true;
     if (!show) {
       hitFill.style.width=newFill.style.width='';
+      expandCache(false);
+      rate.textContent=base.textContent='';
+      expand.removeAttribute('aria-label');
       clearChange();
       for (const el of [reused.amount,reused.pct,fresh.amount,fresh.pct,output,total]) el.title=el.textContent='';
       renderRecent(null);
@@ -361,6 +417,9 @@ function createContextUI(pop,icon) {
       b.disabled=!value[key] && frame!==key;
       b.setAttribute('aria-pressed',String(frame===key));
     }
+    rate.textContent=contextPercent(hit);
+    base.textContent=fmt(u?.cached)+' / '+fmt(u?.input);
+    expand.setAttribute('aria-label',cacheTitle.textContent+' '+rate.textContent+' · '+base.textContent+' · '+expand.title);
     cacheBar.hidden=!(u?.input>0 && Number.isFinite(hit));
     if (cacheBar.hidden) hitFill.style.width=newFill.style.width='';
     else {
@@ -377,7 +436,7 @@ function createContextUI(pop,icon) {
     amount(total,u?.total);
     renderRecent(frame==='thread'?value.recentResponses:null);
     const change=value.cacheDrop??value.cacheGrowth;
-    cacheBadge.hidden=high || frame!=='last' || !change;
+    cacheBadge.hidden=frame!=='last' || !change;
     if (cacheBadge.hidden) clearChange();
     else {
       const {prevCached:a,cached:b,prevHitPct,hitPct,nonCached}=change;
@@ -386,7 +445,9 @@ function createContextUI(pop,icon) {
       const label=!known?tr('最近命中率下降'):b>=a?tr('输入增加，复用量')+(b===a?tr('持平'):tr('上升')):
         b===0?tr('本次未命中缓存'):tr('缓存复用量骤降');
       const rateLabel=known?tr`命中率 ${contextPercent(prevHitPct)} → ${contextPercent(hitPct)}`:contextPercent(prevHitPct)+' → '+contextPercent(hitPct);
-      conclusion.textContent=label+' · '+rateLabel;
+      // One prominent warning at a time. Keep the change and comparison reachable.
+      cacheBadge.toggleAttribute('data-quiet',high);
+      conclusion.textContent=high?rateLabel:label+' · '+rateLabel;
       const notes=[];
       if (value.cacheDrop) {
         compare.hidden=!(center && prefs.modelCache && value.modelCache?.changes?.length);
@@ -396,7 +457,7 @@ function createContextUI(pop,icon) {
       }
       cacheBadge.title=tr('最近两次响应命中率 ')+prevHitPct+'% → '+hitPct+'%'+
         (known?tr(' · 缓存读取 ')+fmt(a)+' → '+tokenCount(b):'')+tr(' · 未缓存 ')+tokenCount(nonCached);
-      cacheChange.setText([cacheBadge.title,...notes].join('\n'));
+      cacheChange.setText([high?label:'',cacheBadge.title,...notes].filter(Boolean).join('\n'));
     }
   }
   const rowKeys=new WeakMap();
@@ -527,21 +588,30 @@ function createContextUI(pop,icon) {
     }
   }
   function openAgents() {
+    resume=null;
     current='agents';
     draw();
     views.get('agents').b.focus({preventScroll:true});
     panel.scrollTop=0;
     placePopup(panel);
   }
+  // Only keep UI choices on a round trip through this session's Hub. Never
+  // keep numbers, agent identities or a copy receipt after the panel closes.
+  let resume;
   function clear() {
+    if (panel.hidden || !active() || !id) resume=null;
+    else if (!pop.hidden && center?.opened()) resume={
+      epoch,id,selected,current,defaultScope:prefs.scope,expanded:!cacheRows.hidden,scroll:panel.scrollTop,
+      groups:[...rows.querySelectorAll('details[open]')].map(el=>el.dataset.group)
+    };
     childSig=selected='';
     current='parts';
     clearParts();
     agents.replaceChildren();
     renderCache(false);
     tag.title=tag.textContent='';
-    for (const {b,name} of views.values()) {
-      b.textContent=name;
+    for (const {b,name,label} of views.values()) {
+      label.textContent=name;
       b.removeAttribute('data-running');
     }
     agents.hidden=pop.hidden=true;
@@ -549,6 +619,13 @@ function createContextUI(pop,icon) {
   }
   function render(show,ctx,model) {
     if (!show) {if (!pop.hidden) clear();return;}
+    const back=resume && resume.epoch===epoch && resume.id===id?resume:null;
+    resume=null;
+    if (back) {
+      current=back.current==='agents' && !agentAccess()?'parts':back.current;
+      if (back.defaultScope===prefs.scope && prefs.usage) selected=back.selected;
+      expandCache(back.expanded);
+    }
     pop.hidden=false;
     const usage=prefs.usage && !!value;
     const hasUsage=usage && !!(value.last || value.turn || value.thread);
@@ -583,6 +660,13 @@ function createContextUI(pop,icon) {
     else clearParts();
     if (badge.hidden) resetHelp();
     renderCache(hasUsage && freshUsage,!action.hidden);
+    if (back) {
+      for (const group of rows.querySelectorAll('details')) group.open=back.groups.includes(group.dataset.group);
+      queueMicrotask(()=>{
+        if (alive && !pop.hidden && !panel.hidden && epoch===back.epoch && id===back.id && !center?.opened())
+          panel.scrollTop=back.scroll;
+      });
+    }
   }
-  return {render,clear,scope,preview,openAgents,quiet,resetCopy};
+  return {render,clear,scope,preview,openAgents,quiet,resetCopy,head,tab:()=>current};
 }

@@ -99,6 +99,8 @@ async function checkNoStatusFooter() {
 }
 
 async function checkCacheCard(factor) {
+  if(await page(panel+'.querySelector(".pt-cache-rows").hidden')) await clickControl('.ctx-cache-toggle');
+  assert(await page(panel+'.querySelector(".ctx-cache-toggle").ariaExpanded==="true"'));
   const titles=await page(`[...${panel}.querySelectorAll(".pt-cache-row .pt-cr-tok,.pt-cr-total .pt-cr-pct")]
     .filter(cell=>cell.checkVisibility()).map(cell=>cell.title)`);
   assert.deepEqual(titles,[9000,3000,500,12500].map(n=>(n*factor).toLocaleString('zh-CN')+' Token'));
