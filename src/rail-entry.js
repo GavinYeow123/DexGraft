@@ -131,20 +131,21 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
     const shadow=host.attachShadow({mode:'open'});
     const skin=new CSSStyleSheet();
     skin.replaceSync(`
-      [role=menu]{--bg:#fff;--text:#14171f;--sub:#5f6776;--edge:#d5dbe6;--hover:#e7ebf2;
+      [role=menu]{--bg:#fff;--text:#14171f;--sub:#5f6776;--edge:#d5dbe6;--hover:#eef4ff;--focus:#1d5bd6;
         box-sizing:border-box;padding:5px;border-radius:12px;color:var(--text);background:var(--bg);
         border:1px solid var(--edge);box-shadow:0 10px 30px #0f172a20,0 2px 6px #0f172a0d;
         font:13px/1.45 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
-      [role=menu][data-dark]{--bg:#22252c;--text:#f3f4f6;--sub:#9ea6b4;--edge:#3d4352;--hover:#323743;
+      [role=menu][data-dark]{--bg:#22252c;--text:#f3f4f6;--sub:#9ea6b4;--edge:#3d4352;--hover:#1d2d47;--focus:#7ab0ff;
         box-shadow:0 10px 30px #0007,0 2px 6px #0003}
       button{display:flex;gap:9px;align-items:flex-start;text-align:start;padding:7px 10px;color:inherit;background:none;
         border:0;width:100%;border-radius:8px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
-      svg{flex:none;margin-top:2px}
+      svg{flex:none;margin-top:1px;width:16px;height:16px;color:var(--sub)}
       button[aria-disabled=true]{color:var(--sub);cursor:default}
       button[aria-disabled=false]:hover,button:focus-visible{background:var(--hover)}
-      button:focus-visible{outline:2px solid Highlight;outline-offset:-2px}
-      small{display:block;font-size:12px;margin-top:2px;opacity:.78}
-      [role=separator]{margin:4px 6px;border-top:1px solid var(--edge)}
+      button[aria-disabled=false]:is(:hover,:focus-visible) svg{color:var(--focus)}
+      button:focus-visible{outline:1.5px solid var(--focus);outline-offset:-2px}
+      small{display:block;font-size:12px;margin-top:2px}
+      [role=separator]{margin:4px 10px;border-top:1px solid var(--edge)}
       @media(prefers-reduced-motion:no-preference){button{transition:background-color .12s ease}}
     `);
     shadow.adoptedStyleSheets=[skin];
