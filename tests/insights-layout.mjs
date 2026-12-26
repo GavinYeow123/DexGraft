@@ -551,6 +551,11 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await keyChart('ArrowRight',39);
   assert.match(await read(),/32\.0 tok\/s缓存 51\.0%/);
   await snap('speed-compact-pinned');
+  await keyChart('Escape',27);
+  assert(!await page(q('.pt-spark-card')+'.hasAttribute("data-pinned")'));
+  assert(await page(q('.panel')+'.matches(":popover-open")'));
+  await sendKey('Enter',13);
+  assert(await page(q('.pt-spark-card')+'.hasAttribute("data-pinned")'));
   await click('.pt-speed-range [value="12"]');
   assert.equal(await countPoints(),12);
   assert(!await page(q('.pt-spark-card')+'.hasAttribute("data-pinned")'));
