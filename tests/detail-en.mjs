@@ -183,13 +183,17 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400}},
       timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
     await check('narrow timing and reasoning',/Last turn breakdown[\s\S]*Reasoning 25\.0%/);
-    await click('.pt-speed-modes [value=history]');
+    const speedKey=async(key,windowsVirtualKeyCode)=>{
+      await page(q('.dg-speed-select')+'.focus()');
+      for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});
+    };
+    await speedKey('ArrowDown',40);
     await check('narrow same-model history',/Weighted · Full turn[\s\S]*Samples · 12/);
     assert.doesNotMatch(await page(q('.speed-details')+'.innerText'),/Last turn (?:average|TTFT|breakdown|· Reasoning|tool calls)/);
     assert.match(await page(q('#pt-speed')+'.dataset.hint'),/Weighted · Full turn/);
     await paint(detail,{insights:{...detail.view().insights,history:{count:0,points:[]}}});
     await check('limited speed history',/Limited history · Showing this turn’s estimate/);
-    await click('.pt-speed-modes [value=dynamic]');
+    await speedKey('Home',36);
 
     await resize(1100);
     await click('.entry');

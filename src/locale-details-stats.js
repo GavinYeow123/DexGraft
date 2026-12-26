@@ -1,6 +1,23 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "图表指标": "Chart metric",
+    "已完成轮次": "Full turns",
+    "累计 ": "Overall ",
+    "图内均值 ": "Chart mean ",
+    "速度显示模式 · 同步到输入框": "Speed mode · Also changes the composer",
+    "等待更新": "Awaiting update",
+    "累计输出": "Total output",
+    "累计耗时": "Total time",
+    "上报响应": "Reports",
+    "上报输出": "Reported output",
+    "上报时耗时": "Time at report",
+    "上轮输出": "Last output",
+    "本轮累计估速": "Current turn estimate",
+    "快 ": "Faster by ",
+    "慢 ": "Slower by ",
+    "耗时与推理": "Time & reasoning",
+    "推理占输出 ": "Reasoning ",
     "按命中率排序，占比按 Token 计算。": "Sorted by hit rate. Shares use tokens.",
     "全部项目": "All projects",
     "项目筛选": "Project filter",
