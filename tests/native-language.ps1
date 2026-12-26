@@ -30,6 +30,9 @@ $center=$center.Replace('Screen.FromRectangle(suggested).WorkingArea','TestArea'
 $center=$center.Replace('m.Msg==WM_DPICHANGED&&TopLevel','m.Msg==WM_DPICHANGED&&SimulateMove')
 $center=$center.Replace('if(TopLevel)FitWindow','if(SimulateMove)FitWindow')
 $center=$center -replace '(?s) void Detect\(\)\{.+?\n \}\r?\n void StartInstall',' void Detect(){throw new Exception("NO_PROBE");} void StartInstall'
+# Capture the requested scope instead of running the uninstall worker.
+$center=$center -replace '(?s) void SubmitRemoval\(bool purge\)\{.+?\n \}\r?\n void Uninstall',' void SubmitRemoval(bool purge){removalRequest=purge;} void Uninstall'
+if ($center.Contains('App.Remove(')) {throw 'Unexpected uninstall worker'}
 if ($center -match 'Process\.Start|ProcessStartInfo|GetTempPath|Graphics.FromHwnd|CreateGraphics|DllImport|Screen\.From') {throw 'Live boundary detected'}
 [IO.File]::WriteAllText((Join-Path $lab 'Center.cs'),$center,[Text.UTF8Encoding]::new($true))
 # Exercise only pure argument and message formatting from the real launcher.
@@ -94,6 +97,7 @@ static partial class App {
 partial class Center {
  static float TestScale;
  static int checks;
+ bool? removalRequest;
  static void Require(bool condition,string reason){
    checks++;if(!condition)throw new Exception("Scale "+TestScale+" "+reason);
  }
@@ -109,8 +113,7 @@ partial class Center {
      App.English=en;
      var removal=UninstallPrompt();
      Require(removal.Contains("Codex")&&removal.Contains(App.T("删除缓存和隐私选择","delete caches and privacy choices"))&&
-       removal.Contains(App.T("清除全部插件设置","remove all add-on settings"))&&
-       removal.Contains(App.T("不作更改","without changes")),"uninstall choices");
+       removal.Contains(App.T("默认隐私设置","privacy defaults"))&&removal.Contains(App.T("手动导出","manual exports")),"uninstall consequences");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.24")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
@@ -140,6 +143,10 @@ partial class Center {
      Require(RollbackPrompt("1.0.0").Contains(warning)&&!RollbackPrompt("1.2.0").Contains(agentWarning),"combined and compatible rollback prompts");
      Require(!RollbackPrompt("1.2.0").Contains(warning),"v1.2.0 supports thinking and live subagent options");
      Require(!RollbackPrompt("1.4.1").Contains("v1.5"),"default preferences need no extra warning");
+     // Synthetic writer output in this run's dedicated LanguageLab only.
+     string folder=Directory.CreateDirectory(Path.Combine(App.Here,".runtime")).FullName;
+     string ux=Path.Combine(folder,"ux-options.json");
+     File.WriteAllText(ux,"{\"hotkeys\":true}");
      App.TestUx=true;
      foreach(string phrase in new[]{App.T("导出普通偏好","Export preferences"),App.T("订阅费","subscription fee"),App.T("侧栏上下文","sidebar context")}){
        Require(RollbackPrompt("1.4.1").Contains(phrase)&&App.Explain("UX_DOWNGRADE").Contains(phrase),"UX downgrade instructions");
@@ -147,6 +154,20 @@ partial class Center {
      foreach(string previous in new[]{"1.0.0-beta.5","1.0.0","1.2.0","1.3.1","1.4.0","1.4.1"})
        Require(RollbackPrompt(previous).Contains("v1.5"),"older build cannot manage new preferences");
      Require(!RollbackPrompt("1.4.2").Contains("v1.5")&&!RollbackPrompt("1.5.0").Contains("v1.5"),"compatible build");
+     string keke=App.T("可可","Keke");
+     Require(!RollbackPrompt("1.6.1").Contains(keke),"other preferences do not trigger the Keke warning");
+     foreach(string choice in new[]{"\"keke\":false","\"kekeReduced\":true","\"kekeSize\":\"large\"","\"previous\":{\"kekeSize\":\"small\"}"}){
+       File.WriteAllText(ux,"{"+choice+"}");
+       foreach(string previous in new[]{"0.15.0","1.0.0-beta.5","1.4.1","1.5.5","1.6.1"}){
+         string text=RollbackPrompt(previous);
+         Require(text.Contains(keke)&&text.Contains(App.T("统计可能暂停","pause statistics"))&&text.Contains(App.T("关闭可可减少动画","turn off Reduce Keke motion")),"older adapter rejects Keke preferences");
+         Require(text.Contains("v1.5")== (previous=="0.15.0"||previous=="1.0.0-beta.5"||previous=="1.4.1"),"preserve existing UX advice");
+       }
+       Require(RollbackPrompt("1.7.0").Contains(keke)==choice.Contains("kekeSize"),"1.7.0 only needs the size warning");
+       Require(!RollbackPrompt("1.7.0").Contains(App.T("减少动画","Reduce Keke motion"))&&!RollbackPrompt("1.7.1").Contains(keke),"later adapters already understand those choices");
+     }
+     File.WriteAllText(ux,new string('a',8193));
+     try{RollbackPrompt("1.6.1");throw new Exception("oversize UX file accepted");}catch(Exception e){Require(e.Message=="IMPORT_INVALID","bounded preference file");}
      App.TestUx=false;
      App.TestAgents=App.TestThinking=false;
      foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","UX_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
@@ -198,11 +219,12 @@ partial class Center {
    foreach(var b in Controls.OfType<Button>()){
      var flat=b.FlatAppearance;
      bool warning=b==undo||b==guard;
+     bool dangerAction=b==del||b==purgeRemoval;
      if(b.BackColor==paper)Require(!setup&&transition==""&&b.ForeColor==ink&&
        (b==fix||b==updates||b.Text==App.T("重新检测","Refresh")||b.Text==App.T("复制诊断","Copy diagnostics")||b.Text==App.T("普通启动","Start normally")),"soft maintenance action");
      else Require(b.BackColor==accent?b.ForeColor==Color.White:b.BackColor==surface||b.BackColor==dangerFill,"buttons follow theme");
-     Require(flat.MouseOverBackColor==(b==del?dangerHover:warning?amber:b.BackColor==accent?primaryHover:hover)&&
-       flat.BorderColor==(b==del?dangerLine:warning?warningLine:b.BackColor==accent?accent:line),"hover and border follow theme");
+     Require(flat.MouseOverBackColor==(dangerAction?dangerHover:warning?amber:b.BackColor==accent?primaryHover:hover)&&
+       flat.BorderColor==(dangerAction?dangerLine:warning?warningLine:b.BackColor==accent?accent:line),"hover and border follow theme");
    }
    if(transition=="online"){
      Require(warnings.Length==1&&warnings.Any(c=>c.Text.Contains(App.T("托盘","tray"))),"online warning");
@@ -212,7 +234,14 @@ partial class Center {
    Require(Controls.OfType<Label>().Where(c=>c.Text.StartsWith("Windows x64")).All(c=>c.Right<language.Left),"header collision");
    if(transition=="recover")
      Require(Controls.OfType<Label>().Count(c=>c.Text.Contains("\n")&&c.TextAlign==ContentAlignment.TopLeft)==2,"recovery alignment");
-   if(!setup&&transition==""){
+   if(removalOpen){
+     Require(labels.Contains(App.T("清除全部插件设置","Remove all add-on settings"))&&
+       progress.Text.Contains(App.T("不作更改","without changes"))&&progress.Text.Contains("Esc"),"explicit purge and cancel effects");
+     Require(Controls.OfType<Button>().Count()==4&&keepRemoval.Text==App.T("保留普通偏好并卸载","Uninstall and keep preferences")&&
+       purgeRemoval.Text==App.T("清除插件设置并卸载","Uninstall and delete settings")&&
+       cancelRemoval.Text==App.T("取消并返回","Cancel and return"),"explicit removal controls");
+     Require(purgeRemoval.ForeColor==danger&&keepRemoval.ForeColor==ink&&cancelRemoval.TabIndex<keepRemoval.TabIndex,"destructive action separate, cancel first");
+   }else if(!setup&&transition==""){
      ValidateCards();
      Require(labels.Any(s=>s.Contains("GitHub")&&s.Contains(App.T("发布签名","signed updates")))&&
        warnings.Any(c=>c.Text.Contains(App.T("调试端口","CDP"))),"update and startup risks");
@@ -223,6 +252,7 @@ partial class Center {
      Require(setupOptions.All(c=>c.Visible==expanded)&&setupIntro.All(c=>c.Visible!=expanded),"show only the selected setup view");
      Require(install.Visible&&customize.Visible&&install.Enabled&&customize.Enabled,"install always available");
    }
+   if(setup&&transition=="")Require(labels.Any(s=>s.Contains("DexGraft")&&s.Contains("Codex Powertools")),"installer names the product and its shortcut together");
    // Showing a Form creates a native HWND that can be clipped by the
    // desktop even when TopLevel is false. The parent panel is our virtual
    // display. Compare every actual control against its full design surface.
@@ -244,6 +274,59 @@ partial class Center {
    }
  }
  static bool SimulateMove;
+ void TestMaintenanceFlows(){
+   var msg=new Message();
+   foreach(bool en in new[]{false,true}){
+     if(App.English!=en)SwitchLanguage();
+     int questions=0;
+     string queued=null;
+     var same=new Data{{"downloaded","2.0.0"},{"latest","2.0.0"},{"available",true}};
+     Func<string,bool> decline=s=>{questions++;Require(s.Contains("2.0.0"),"named downloaded release");return false;};
+     Action<string> installVersion=v=>queued=v;
+     Require(!OfferDownloaded(new Data(),decline,installVersion)&&questions==0,"no download means no offer");
+     Require(OfferDownloaded(same,decline,installVersion)&&questions==1&&queued==null&&progress.Text.Contains("2.0.0"),"decline same release once");
+     same["latest"]="2.0.1";
+     Require(!OfferDownloaded(same,decline,installVersion)&&questions==2&&queued==null,"newer candidate remains available");
+     Require(OfferDownloaded(same,s=>true,installVersion)&&queued=="2.0.0","accept only the named download");
+     ShowState(new Data{{"capable",true},{"connected",true},{"active","__ADAPTER__"},{"current","__PRODUCT__"},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"managed",4},{"missing",0},{"node","24.19.0"},{"distribution","portable"},{"downloaded","2.0.0"}});
+     Require(info.Text.Contains(App.T("已连接","Connected"))&&info.Text.Contains("2.0.0"),"connection status and downloaded release");
+     ShowDiagnostics(true);
+     Require(diagnosticToggle.Visible&&diagnosticSummary.Visible&&diagnosticSummary.Text.Contains("__ADAPTER__"),"expanded diagnostic versions");
+     ValidateView();
+     ShowState(new Data{{"capable",true},{"connected",true},{"productUnavailable",true}});
+     Require(info.ForeColor==caution&&info.Text.Contains(App.T("重新检测","Refresh"))&&stats[0].Text=="—","missing versions do not look healthy");
+     ShowState(new Data{{"hostError","WINDOWS_CHECK"},{"failed","ATTACH_FAILED"}});
+     Require(info.Text.Contains(App.T("重新检测","Refresh"))&&diagnosticSummary.Text.Contains("ATTACH_FAILED"),"failure guidance and code");
+     Require(stats[3].Text=="—"&&stats[1].Text==App.T("挂载失败","Attach failed")&&!progress.Text.Contains("ATTACH_FAILED"),"missing counts and actionable failure state");
+     ValidateView();
+     ShowShortcuts(true);
+     Require(!diagnosticToggle.Visible&&!diagnosticSummary.Visible&&apply.Visible,"shortcut controls replace details");
+     reuse.Checked=true;login.Checked=true;
+     ShowRemoval(true);
+     Require(removalOpen&&ActiveControl==cancelRemoval&&removalRequest==null,"cancel initially selected");
+     ValidateView();
+     SwitchLanguage();ValidateView();SwitchLanguage();
+     Require(removalOpen&&removalRequest==null,"changing language never chooses removal");
+     preview=false;
+     try{
+       busy=true;purgeRemoval.PerformClick();busy=false;
+       Require(removalRequest==null,"busy view cannot purge preferences");
+       keepRemoval.PerformClick();Require(removalRequest==false,"keep preferences");
+       purgeRemoval.PerformClick();Require(removalRequest==true,"purge preferences");
+       removalRequest=null;
+       cancelRemoval.PerformClick();
+       Require(!removalOpen&&removalRequest==null&&reuse.Checked&&login.Checked&&managing,"cancel restores the shortcut draft");
+     }finally{preview=true;}
+     ShowRemoval(true);
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&!removalOpen&&removalRequest==null&&reuse.Checked&&login.Checked,"Escape returns without changes");
+     ShowShortcuts(false);
+     Require(diagnosticToggle.Visible&&diagnosticSummary.Visible,"restore diagnostic view");
+     ShowDiagnostics(false);
+     Require(!diagnosticSummary.Text.Contains("ATTACH_FAILED"),"collapsed details do not repeat the error code");
+   }
+   if(App.English)SwitchLanguage();
+   ShowState(new Data{{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"active","__ADAPTER__"},{"current","__PRODUCT__"},{"node","24.19.0"},{"managed",4},{"missing",0}});
+ }
  void TestCardChanges(){
    Require(stats[4].Text=="__PRODUCT__"&&copy.AccessibleDescription.Contains("__ADAPTER__"),"preview uses build versions");
    Require(!managing&&!apply.Visible&&shortcutHelp.Text.Contains("不加载增强"),"normal startup without enhancements");
@@ -251,6 +334,7 @@ partial class Center {
    Require(apply.Visible&&restore.Visible&&reuse.Visible&&login.Visible&&shortcutHelp.Text.Contains("Codex Powertools"),"shortcut management");
    ValidateView();
    ShowShortcuts(false);
+   TestMaintenanceFlows();
    var first=ViewControls().ToArray();
    var bounds=first.Select(c=>c.Bounds).ToArray();
    bool original=dark;
@@ -370,6 +454,11 @@ partial class Center {
    Require(Released(last),"window releases fonts on disposal");
  }
  void TestSwitch(){
+   if(transition=="current"){
+     Require(versionsToggle.Visible&&!supportedVersions.Visible&&versionHint.Visible&&versionHint.Text.Contains("可可"),"version list initially collapsed");
+     ShowVersions(true);
+     Require(supportedVersions.Visible&&!versionHint.Visible&&supportedVersions.Text.Contains("v1.6.1"),"all supported ZIP targets available");
+   }
    if(import!=null){
      Require(!expanded&&!scanned&&!reuse.Checked&&!login.Checked&&!start.Checked&&!import.Checked,"one-click install");
      Require(install.Enabled&&install.Text=="立即安装"&&customize.Text=="自定义安装","install actions");
@@ -393,6 +482,7 @@ partial class Center {
    foreach(bool en in new[]{true,false}){
      Require(ProcessCmdKey(ref msg,Keys.Control|Keys.L)&&App.English==en,"Ctrl+L");
      Require(!language.IsDisposed&&language.AccessibleName.Contains("Ctrl+L"),"language button");
+     if(transition=="current")Require(versionsOpen&&supportedVersions.Visible&&Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains(App.T("跨账号","across accounts"))),"retain expanded versions and R1 privacy note");
      Require(reuse==null||(reuse.Checked&&login.Checked),"shortcut choices");
      Require(import==null||(import.Checked&&start.Checked&&old.Text.EndsWith(new string('a',150))),"import choices");
      ValidateView();

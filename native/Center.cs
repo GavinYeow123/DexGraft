@@ -73,8 +73,15 @@ class Center:Form {
  Label info,progress,headline;
  CheckBox reuse,login,import,start;
  Button install,restore,fix,apply,undo,guard,del,updates,manage,copy;
- Label shortcutHelp;
- bool managing;
+ Label shortcutHelp,diagnosticSummary;
+ string diagnosticText="";
+ Button diagnosticToggle,cancelRemoval,keepRemoval,purgeRemoval;
+ bool managing,detailsOpen,removalOpen,savedReuse,savedLogin;
+#if SETUP && DEXGRAFT_REVIEW
+ Label supportedVersions,versionHint;
+ Button versionsToggle;
+ bool versionsOpen;
+#endif
  Button customize;
  Control[] setupOptions,setupIntro;
  Label optionSummary;
@@ -217,7 +224,7 @@ class Center:Form {
    }finally{changingDpi=false;ResumeLayout(true);}
  }
  protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
-   if(keyData==Keys.Escape&&!busy){Close();return true;}
+   if(keyData==Keys.Escape&&!busy){if(removalOpen)ShowRemoval(false);else Close();return true;}
    if(keyData==(Keys.Control|Keys.L)){if(!busy&&language.Enabled)SwitchLanguage();return true;}
    return base.ProcessCmdKey(ref msg,keyData);
  }
@@ -235,7 +242,7 @@ class Center:Form {
      App.English=!App.English;
      ClearView();
      DrawView();
-     if(!setup&&transition==""&&report.Count>0)ShowState(report);
+     if(!setup&&!removalOpen&&transition==""&&report.Count>0)ShowState(report);
      if(reuse!=null&&!reuse.IsDisposed){reuse.Checked=used;login.Checked=auto;}
      if(import!=null&&!import.IsDisposed){import.Checked=migrate;start.Checked=launch;old.Text=path;ShowOptions(expanded);}
      language.Focus();
@@ -269,6 +276,7 @@ class Center:Form {
    info=L("",30,83,646,22,9.5f,false,soft);info.AutoEllipsis=true;
    progress=L("",30,500,644,43,9.5f,false,soft);progress.AccessibleRole=AccessibleRole.StatusBar;progress.AutoEllipsis=true;
    if(transition=="online"){OnlineView();return;}
+   if(removalOpen){RemovalView();return;}
 #if SETUP && DEXGRAFT_REVIEW
    if(transition!=""){SwitchView();return;}
 #endif
@@ -291,15 +299,15 @@ class Center:Form {
  bool Ask(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
  void OnlineView(){
    headline.Text=App.T("在线更新中断","Online update interrupted");
-   info.Text=App.T("已暂停启动和其他维护操作。","Startup and maintenance are paused.");
+   info.Text=App.T("安装尚未完成，启动和其他维护操作已暂停。","Installation paused. Startup and maintenance are unavailable.");
    L(App.T("1   结束任务并退出","1   Finish your work and quit"),30,117,644,30,11,true);
    Warning(App.T("请从托盘完全退出 Codex，并关闭其他维护窗口。",
      "Quit Codex from the tray and close other maintenance windows."),151,40);
-   L(App.T("2   核验并恢复原程序","2   Verify and restore the previous program"),30,207,644,30,11,true);
+   L(App.T("2   核验备份，恢复更新前的版本","2   Verify backups and restore the previous version"),30,207,644,30,11,true,brand);
    L(App.T("恢复更新前的版本，保留设置、历史、快捷方式和更新安排。",
      "Restore the previous version and keep settings, history, shortcuts and queued updates."),30,252,644,66,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(328);
-   L(App.T("如果无法完成核验","If verification fails"),30,345,644,30,11,true,caution);
+   L(App.T("如果核验失败，请保留恢复资料","If verification fails, keep the recovery files"),30,345,644,30,11,true,caution);
    L(App.T("请保留程序目录、备份、锁和更新记录。不要合并、删除或覆盖安装。\n已排期的更新可能在下次完全启动时重试。",
      "Keep all folders, backups, locks and update records. Do not merge or reinstall.\nA queued update may be retried at the next full start."),30,380,644,70,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
@@ -316,11 +324,11 @@ class Center:Form {
    headline.Text=App.T("继续中断的版本切换","Resume an interrupted switch");
    info.Text=App.T("1   结束任务，完全退出客户端、托盘和维护中心。","1   Finish tasks, then quit the app, its tray icon and Maintenance.");
    Warning(App.T("请使用发起本次切换的完整安装器。","Use the same full installer that started this switch."),110,30);
-   L(App.T("2   核验并继续切换","2   Verify and resume the switch"),30,143,644,32,11,true);
+   L(App.T("2   核验记录，继续上次的切换","2   Verify records and resume the switch"),30,143,644,32,11,true,brand);
    L(App.T("核验通过后，继续上次切换或完成回退清理。\n客户端将保持关闭。",
      "After verification, setup resumes the switch or finishes rollback cleanup.\nThe app stays closed."),30,180,644,64,9.5f).TextAlign=ContentAlignment.TopLeft;
    Rule(250);
-   L(App.T("数据和安全模式","Data and safe mode"),30,267,644,32,11,true,caution);
+   L(App.T("保留项与安全模式","What stays and when safe mode applies"),30,267,644,32,11,true,caution);
    L(App.T("保留普通偏好和入口。从 DexGraft 升级还保留隐私设置、更新选项和有效缓存。\n回退会重置这三项并开启安全模式。\n核验失败请保留目录、记录和锁，勿合并、删除或重装。",
      "Preferences and shortcuts stay. DexGraft upgrades also keep privacy settings,\nupdate options and valid caches. Downgrades reset these three and enable safe mode.\nIf verification fails, keep folders, records and locks. Do not merge, delete or reinstall."),30,304,644,115,9.5f).TextAlign=ContentAlignment.TopLeft;
    B(App.T("取消","Cancel"),30,458,110,Close);
@@ -340,6 +348,12 @@ class Center:Form {
    },true);
    progress.Text=App.T("回退至 R1 后，解除安全模式可能跨账号读取日志并联网更新价格。",
      "In R1, leaving safe mode may read logs across accounts and fetch prices online.");
+ }
+ void ShowVersions(bool show){
+   versionsOpen=show;
+   supportedVersions.Visible=show;
+   versionHint.Visible=!show;
+   versionsToggle.Text=show?App.T("收起版本列表","Hide versions"):App.T("查看支持的版本","Supported versions");
  }
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
@@ -369,20 +383,28 @@ class Center:Form {
                    "1   Finish tasks and quit the app, its tray icon and Maintenance.");
    SetupNotice();
    L(down?App.T("2   请选择受支持的原版便携 ZIP","2   Choose a supported original portable ZIP"):
-          App.T("2   核对保留项并升级","2   Review what stays and upgrade"),30,142,640,30,11,true);
+          App.T("2   核对保留项并升级","2   Review what stays and upgrade"),30,142,down?439:640,30,11,true);
    L(App.T("保留普通偏好、快捷方式、备份和卸载入口。",
-           "Keeps general preferences, shortcuts, backups and the uninstall entry."),30,178,644,54,9.5f,false,ink);
-   Rule(250);
-   L(App.T("隐私与数据","Privacy and data"),30,267,640,30,11,true,brand);
+           "Keeps general preferences, shortcuts, backups and the uninstall entry."),30,176,644,28,9.5f);
+   if(down)versionsToggle=B("",478,141,196,()=>ShowVersions(!versionsOpen),false,32);
+   else L(App.T("目标版本    ","Target    ")+App.Revision,30,208,644,32,10,true,brand);
+   Rule(down?275:250);
+   L(App.T("隐私与数据","Privacy and data"),30,down?282:267,640,30,11,true,brand);
    Warning(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
                 "Downgrades reset privacy, caches and update options, and start in safe mode."):
      transition=="upgrade"?App.T("R1 没有独立的隐私设置。升级会重置缓存和软件更新选项。",
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
-                 "Upgrades keep privacy and update settings and eligible overview caches."),302,38);
-   L(down?App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0 或 v1.6.1。\nR1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-                "Use ZIP for v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1. Leaving safe mode in R1 can read logs across\naccounts and fetch online prices. R1 has no privacy controls."):
-          App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
+                 "Upgrades keep privacy and update settings and eligible overview caches."),down?318:302,38);
+   if(down){
+     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0 或 v1.6.1。",
+               "Use ZIP for v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,205,644,65,9,false,soft);
+     versionHint=L(App.T("回退前请先导出普通偏好，恢复可可默认设置并等待保存。\n如果只想修复当前安装，请打开维护中心。",
+          "Export preferences, reset Keke to defaults and wait for the save before rolling back.\nFor repairs to this version, open Maintenance."),30,205,644,65,9.5f,false,soft);
+     L(App.T("R1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
+             "R1 has no privacy controls. Leaving safe mode can read logs across accounts and fetch prices online."),30,366,644,60,9.5f,false,caution);
+     ShowVersions(versionsOpen);
+   }else L(App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
                 "Defaults include cross-session statistics, a 7-day cache and online price and currency updates.\nEnhanced mode opens a debug port that lets local apps read or control the page."),
      30,344,644,103,9.5f,false,ink);
    B(App.T("取消","Cancel"),30,458,110,Close);
@@ -398,8 +420,9 @@ class Center:Form {
          zip=dialog.FileName;
        }
      }
-     if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
-                  App.T("确认升级到正式版？未关闭的更新选项将生效。","Upgrade to the stable release? Enabled update preferences will take effect.")))return;
+     // All supported original ZIP versions predate Keke.
+     if(!Ask(down?KekeWarning(App.Target,false)+App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
+                  App.T("确认升级至 ","Upgrade to ")+App.Revision+App.T("？下次启动时按原设置检查更新。","? Existing update choices will apply on next start.")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
        MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
          App.T("升级完成。如需退出安全模式，请完全退出客户端后打开维护中心。","Upgrade complete. To leave safe mode, quit the app and open Maintenance."),Text);
@@ -412,7 +435,7 @@ class Center:Form {
    SetupNotice();
    info.Text=App.T("仅为当前 Windows 用户安装。","Installs for the current Windows user.");
    setupIntro=new Control[]{
-     L(App.T("从桌面打开 Codex Powertools 启用增强","Open Codex Powertools on your desktop to start"),30,147,644,32,11,true),
+     L(App.T("启动 DexGraft（桌面入口 Codex Powertools）","Start DexGraft with the Codex Powertools shortcut"),30,147,644,32,11,true),
      L(App.T("首次启动前，请从托盘完全退出 Codex。",
              "Before the first launch, quit Codex from the tray."),30,182,644,55,10),
      optionSummary=L("",30,241,644,55,9.5f,false,soft)
@@ -505,10 +528,11 @@ class Center:Form {
  void FinishView(){
    headline.Text=App.T("安装完成","Installation complete");
    info.Text=App.T("已为当前 Windows 用户安装 DexGraft。","DexGraft is installed for this Windows user.");
-   L(App.T("从桌面或开始菜单打开 Codex Powertools","Open Codex Powertools from the desktop or Start menu"),30,155,644,33,11,true);
-   L(App.T("请先完成任务，并从托盘完全退出 Codex。","Finish your work and quit Codex from the tray first."),30,192,644,48).TextAlign=ContentAlignment.TopLeft;
+   L(App.T("启动 DexGraft（桌面入口 Codex Powertools）","Start DexGraft with the Codex Powertools shortcut"),30,135,644,33,11,true);
+   L(App.T("请先完成任务，并从托盘完全退出 Codex。\n点击下方启动按钮，或在桌面、开始菜单中打开 Codex Powertools。",
+           "Finish your work and quit Codex from the tray first.\nUse the launch button below or open Codex Powertools from the desktop or Start."),30,176,644,61).TextAlign=ContentAlignment.TopLeft;
    Rule(246);
-   L(App.T("管理增强功能","Manage enhancements"),30,262,644,28,11,true);
+   L(App.T("管理增强功能","Manage enhancements"),30,262,644,28,11,true,brand);
    L(App.T("隐私与数据  ·  日志、缓存与联网\n维护中心  ·  更新、快捷方式与安全模式","Privacy & data  ·  Logs, cache and online access\nMaintenance  ·  Updates, shortcuts and safe mode"),30,296,644,62,9.5f).TextAlign=ContentAlignment.TopLeft;
    Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via the debug port. Quit the app and tray process to close it."),369,60);
    B(App.T("维护与更新","Maintenance"),30,458,154,delegate{OpenInstalled("Maintenance.exe");});
@@ -574,6 +598,7 @@ class Center:Form {
    managing=show;
    manage.Text=show?App.T("收起入口","Hide shortcuts"):App.T("管理入口","Manage shortcuts");
    foreach(var c in new Control[]{reuse,login,apply,restore})c.Visible=show;
+   ShowDiagnostics(detailsOpen);
    shortcutHelp.Text=show?
      App.T("这些图标将启动 Codex Powertools。请核对任务栏固定图标。",
            "These shortcuts open Codex Powertools. Check your pinned taskbar icons."):
@@ -581,7 +606,30 @@ class Center:Form {
            "Normal startup skips enhancements. Quit the app and tray process first.");
  }
  string Diagnostics(){
-   return App.T("适配器  ","Adapter  ")+report.Get("active")+"    ·    Node.js "+report.Get("node");
+   string adapter=report.Get("active"),node=report.Get("node");
+   return App.T("适配器  ","Adapter  ")+(adapter==""?"—":adapter)+"    ·    Node.js "+(node==""?"—":node);
+ }
+ void ShowDiagnostics(bool show){
+   detailsOpen=show;
+   diagnosticToggle.Visible=!managing;
+   diagnosticToggle.Text=show?App.T("收起诊断","Hide details"):App.T("诊断详情","View details");
+   diagnosticSummary.Visible=!managing;
+   diagnosticSummary.Text=show?diagnosticText:
+     App.T("查看适配器与运行环境版本、错误码。","View adapter and runtime versions and error codes.");
+   diagnosticSummary.AccessibleName=diagnosticSummary.Text;
+ }
+ string StateHint(Data d,bool promote,bool changed){
+   if(d.Get("lockError")!="")return App.T("运行锁异常，请保留现场并查看诊断","Lock error. Keep files and check diagnostics.");
+   if(d.Get("hostError")!="")return App.T("客户端检测失败，请重新检测","App check failed. Try Refresh.");
+   if(changed)return App.T("入口已修改，请核对备份","Shortcuts changed. Check backups.");
+   if(promote)return d.Yes("updateRestart")?App.T("更新后已断开，请恢复增强","Disconnected after update. Reconnect."):
+     App.T("启动异常，请先修复启动","Startup issue. Use Repair startup.");
+   if(StatusColor(1)==danger||d.Get("linksError")!="")return App.T("检测到异常，请查看诊断详情","Check the diagnostic details.");
+   if(d.Yes("productUnavailable"))return App.T("未能获取版本，请重新检测","Product status unavailable. Try Refresh.");
+   if(d.Yes("safe"))return App.T("安全模式已开启，增强已暂停","Safe mode. Enhancements paused.");
+   if(d.Yes("connected"))return App.T("已连接，可继续使用","Connected and ready");
+   if(d.Yes("running"))return App.T("未确认连接，请重新检测","Unconfirmed. Try Refresh.");
+   return App.T("尚未运行，从增强入口启动","Start with Codex Powertools.");
  }
  void ToolsView(){
    info.Text=App.T("正在检查…","Checking…");
@@ -606,9 +654,12 @@ class Center:Form {
      else Do("repair",App.T("检查启动文件与入口","Checking startup files and shortcuts"));
    });
    foreach(var button in new[]{refresh,fix,copy,plain})Style(button,ActionTone.Soft);
-   shortcutHelp=L("",30,348,644,24,9,false,soft);
+   shortcutHelp=L("",30,348,644,21,9,false,soft);
    reuse=C(App.T("沿用原桌面图标","Reuse desktop icons"),30,375,178,false);login=C(App.T("登录时启动","Start at sign-in"),216,375,160,false);
    apply=B(App.T("保存入口","Save shortcuts"),398,373,126,SaveLinks,false,32);restore=B(App.T("还原原图标","Restore icons"),534,373,140,RestoreLinks,false,32);
+   diagnosticToggle=B("",30,374,143,()=>ShowDiagnostics(!detailsOpen),false,30);
+   diagnosticSummary=L("",183,369,491,41,8.5f,false,soft);
+   diagnosticSummary.AutoEllipsis=true;
    ShowShortcuts(managing);
    Rule(411);
    L(App.T("安全与恢复","Safety & recovery"),30,421,143,36,10,true,caution);
@@ -650,10 +701,12 @@ class Center:Form {
      return;
    }
    report=d;reuse.Checked=d.Yes("reuse");login.Checked=d.Yes("login");
-   stats[0].Text=d.Get("hostError")!=""?App.T("检测失败","Check failed"):d.Yes("capable")?d.Get("hostVersion"):App.T("未确认兼容","Unverified");
+   stats[0].Text=d.Get("hostError")!=""?App.T("检测失败","Check failed"):d.Yes("capable")?
+     (d.Get("hostVersion")==""?"—":d.Get("hostVersion")):App.T("未确认兼容","Unverified");
    stats[1].Text=d.Get("lockError")!=""?App.T("运行锁异常","Check locks"):d.Yes("stale")?App.T("有残留运行锁","Stale lock"):
      d.Yes("safe")?App.T("安全模式","Safe mode"):d.Yes("updateRestart")?App.T("更新后未连接","Update disconnected"):
-     d.Yes("connected")?App.T("已验证连接","Verified"):d.Yes("running")?App.T("未确认挂载","Unconfirmed"):App.T("未运行","Stopped");
+     d.Yes("connected")?App.T("已验证连接","Verified"):d.Get("failed")!=""?App.T("挂载失败","Attach failed"):
+     d.Yes("running")?App.T("未确认挂载","Unconfirmed"):App.T("未运行","Stopped");
    stats[0].Parent.Invalidate();stats[1].Parent.Invalidate();
    fix.Text=d.Yes("updateRestart")?App.T("恢复增强","Reconnect"):App.T("修复启动","Repair startup");
    bool changed=d.Get("changed")!=""&&d.Get("changed")!="0";
@@ -666,13 +719,16 @@ class Center:Form {
    Style(fix,promote?ActionTone.Primary:ActionTone.Soft);
    Style(updates,promote?ActionTone.Soft:ActionTone.Primary);
    stats[2].Text=d.Yes("composer")?(d.Yes("sidebar")?App.T("输入框和侧栏","Composer + sidebar"):App.T("仅输入框","Composer only")):d.Yes("sidebar")?App.T("仅侧栏","Sidebar only"):App.T("未挂载","Detached");
-   stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
+   stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):
+     d.Get("managed")==""||d.Get("missing")==""?"—":d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
    stats[4].Text=d.Get("current")==""?"—":d.Get("current");stats[5].Text=d.Get("pending")!=""?d.Get("pending"):App.T("无","None");
    undo.Text=d.Yes("cancellable")?App.T("取消本次安装","Cancel install"):App.T("回退上一版","Roll back");
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
-   var codes=new[]{"hostError","linksError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK");
+   var codes=new[]{"hostError","linksError","lockError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK").Distinct().ToArray();
    copy.AccessibleDescription=Diagnostics();
-   progress.Text=codes.Any()?String.Join("  ·  ",codes):App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
+   diagnosticText=Diagnostics()+(codes.Any()?"\n"+String.Join("  ·  ",codes):"");
+   ShowDiagnostics(detailsOpen);
+   progress.Text=codes.Any()?App.T("请先重新检测。如果问题仍然存在，可复制诊断信息。","Try Refresh. If the issue persists, copy diagnostics."):App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
      "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
    if(d.Get("last")=="INSTALL_CANCELLED"&&codes.Count()==1)
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
@@ -682,9 +738,11 @@ class Center:Form {
    if(changed)progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
    if(d.Yes("stale")&&canRepair)progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");
-   info.Text=(d.Get("distribution")=="portable"?App.T("便携版","Portable"):d.Get("distribution")=="setup"?App.T("安装版","Installed"):"DexGraft")+
-     App.T("      已下载  ","      Downloaded  ")+(d.Get("downloaded")==""?App.T("无","None"):d.Get("downloaded"));
-   if(d.Yes("productUnavailable"))info.Text=App.T("暂时无法读取产品版本，请重新检测。","Product status unavailable. Refresh to try again.");
+   info.ForeColor=StatusColor(1)==danger||d.Get("hostError")!=""||d.Get("linksError")!=""?danger:
+     promote||changed||d.Yes("safe")||d.Yes("productUnavailable")?caution:d.Yes("connected")?ok:soft;
+   string distribution=d.Get("distribution")=="portable"?App.T("便携版","Portable"):d.Get("distribution")=="setup"?App.T("安装版","Installed"):"";
+   info.Text=StateHint(d,promote,changed)+(distribution==""?"":"    ·    "+distribution)+
+     (d.Get("downloaded")==""?"":App.T("    ·    已下载  ","    ·    Downloaded  ")+d.Get("downloaded"));
  }
  void Do(string cmd,string note,params string[] args){
    Run(note,()=>App.Call(App.Here,cmd,args),d=>RefreshState());
@@ -695,6 +753,13 @@ class Center:Form {
  }
  void RestoreLinks(){if(Ask(App.T("恢复原图标，同时移除增强版桌面、开始菜单和登录启动入口？","Restore original icons and remove the enhanced desktop, Start menu and sign-in shortcuts?")))Do("restore",App.T("正在恢复快捷方式","Restoring shortcuts"));}
  void Safe(){if(report.Yes("safe"))Do("enable",App.T("正在解除安全模式","Leaving safe mode"));else if(Ask(App.T("停止增强并切换到普通启动？已打开的调试端口需完全退出官方客户端才关闭。","Stop enhancements and use normal startup? Fully quit the app to close any open debugging port.")))Do("safe",App.T("正在请求移除增强组件","Requesting removal of enhancements"));}
+ static string KekeWarning(string home,bool sizeOnly){
+   if(!App.HasKekeOption(home,sizeOnly))return "";
+   return sizeOnly?App.T("旧版不支持可可尺寸设置，统计可能暂停。请在「功能」将可可尺寸恢复标准，等待保存后再回退。\n\n",
+     "This version cannot read Keke size and may pause statistics. In Features, set Keke size to Standard and wait for the save before rolling back.\n\n"):
+     App.T("旧版不支持可可偏好，统计可能暂停。请在「功能」开启可可、关闭可可减少动画并将尺寸恢复标准，等待保存后再回退。\n\n",
+     "This version cannot read Keke preferences and may pause statistics. In Features, enable Keke, turn off Reduce Keke motion, set size to Standard and wait for the save before rolling back.\n\n");
+ }
  static string RollbackPrompt(string v){
    string warning="";
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.0\.0(?:-beta(?:\.[1235])?)?\z")&&App.HasThinkingOptions(App.Here))
@@ -706,6 +771,8 @@ class Center:Form {
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|\z)")&&App.HasUxOptions(App.Here))
      warning+=App.T("旧版维护工具不识别新版偏好文件。建议先导出普通偏好，再将 v1.5 新增的外观、快捷键、预算、订阅费、提醒和侧栏上下文偏好恢复默认，等待保存完成后再回退。\n\n",
        "The older maintenance tool cannot manage the new preferences file. Export preferences, then reset v1.5 appearance, shortcuts, budgets, subscription fee, alerts and sidebar context to their defaults and wait for them to save before rolling back.\n\n");
+   if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|\z)"))warning+=KekeWarning(App.Here,false);
+   else if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.7\.0(?:-|\z)"))warning+=KekeWarning(App.Here,true);
    return warning+App.T("已写入 Codex 的对话设置将保留。\n\n","Chat settings saved to Codex will be kept.\n\n")+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
  void Rollback(){
@@ -726,10 +793,23 @@ class Center:Form {
    text=System.Text.RegularExpressions.Regex.Replace(text,@"(?im)^#{1,3}[ \t]+|https?://[^\s<>]+|\*\*|[\x00-\x09\x0b-\x1f\x7f\u202A-\u202E\u2066-\u2069]","").Trim();
    return text.Length>440?text.Substring(0,Char.IsHighSurrogate(text[439])?439:440)+"…":text;
  }
+ // A decision about a verified package also settles any download offer
+ // for the same release. A newer candidate still has its own decision.
+ bool OfferDownloaded(Data d,Func<string,bool> ask,Action<string> installVersion){
+   string ready=d.Get("downloaded");
+   if(ready=="")return false;
+   if(ask(App.T("启用已下载的 ","Enable downloaded version ")+ready+App.T("？下次完全启动时生效。"," on the next full restart?"))){
+     installVersion(ready);
+     return true;
+   }
+   if(d.Get("latest")!=ready)return false;
+   progress.Text=App.T("已保留下载包，未安排安装。","Download kept. No installation scheduled.")+"  "+ready;
+   return true;
+ }
  void Check(){
    Run(App.T("正在检查版本","Checking version"),()=>App.Call(App.Here,"check"),d=>{
      if(d.Get("pending")!=""){progress.Text=App.T("已排入下次启动  ","Queued for the next start  ")+d.Get("pending");return;}
-     if(d.Get("downloaded")!=""&&Ask(App.T("启用已下载的 ","Enable downloaded version ")+d.Get("downloaded")+App.T("？下次完全启动时生效。"," on the next full restart?"))){Do("install",App.T("正在校验更新","Verifying update"),d.Get("downloaded"));return;}
+     if(OfferDownloaded(d,Ask,v=>Do("install",App.T("正在校验更新","Verifying update"),v)))return;
      if(d.Get("status")=="unconfigured"){progress.Text=App.T("尚未配置正式发布仓库和公钥，本次未联网。","No release repository or public key is configured. No network request was made.");return;}
      if(!d.Yes("available")){progress.Text=d.Get("status")=="no-release"?App.T("此渠道尚未发布版本。","No releases on this channel yet."):App.T("当前已是最新版本。","You are up to date.");return;}
      if(d.Yes("manualOnly")){progress.Text=App.T("此版本缺少签名清单，请在官方 GitHub 发布页手动获取。","This version lacks a signed manifest. Use the official GitHub Releases page.");return;}
@@ -741,16 +821,50 @@ class Center:Form {
    });
  }
  static string UninstallPrompt(){
-   return App.T("卸载会移除程序并还原入口。已写入 Codex 的对话设置将保留。\n是否保留普通偏好？\n\n是    保留普通偏好，删除缓存和隐私选择\n否    同时清除全部插件设置\n取消    不作更改，返回维护中心",
-     "Uninstall removes the program and restores shortcuts. Chat settings saved to Codex stay in place.\nKeep general preferences?\n\nYes    Keep preferences and delete caches and privacy choices\nNo    Also remove all add-on settings\nCancel    Return to Maintenance without changes");
+   return App.T("两种卸载方式都会还原入口、删除缓存和隐私选择。重装后将重新应用默认隐私设置。\n已写入 Codex 的对话设置、原始会话与手动导出文件均会保留。",
+     "Both choices restore shortcuts and delete caches and privacy choices. Reinstalling restores privacy defaults.\nYour Codex chat settings, original sessions and manual exports stay in place.");
+ }
+ void ShowRemoval(bool open){
+   if(busy||setup||transition!=""||removalOpen==open)return;
+   if(open){savedReuse=reuse.Checked;savedLogin=login.Checked;reuse=login=null;}
+   removalOpen=open;
+   SuspendLayout();
+   try{
+     ClearView();
+     DrawView();
+     if(!open){
+       if(report.Count>0)ShowState(report);
+       reuse.Checked=savedReuse;login.Checked=savedLogin;
+     }
+   }finally{ResumeLayout(true);}
+   ActiveControl=open?cancelRemoval:del;
+   ActiveControl.Focus();
+ }
+ void RemovalView(){
+   headline.Text=App.T("卸载 DexGraft","Uninstall DexGraft");
+   info.Text=App.T("请先完全退出客户端和托盘，再选择要保留的设置。","Quit the app and tray process first, then choose what to keep.");
+   Warning(UninstallPrompt(),116,86);
+   cancelRemoval=B(App.T("取消并返回","Cancel and return"),30,458,196,()=>ShowRemoval(false));
+   L(App.T("保留普通偏好","Keep general preferences"),30,223,365,32,11,true);
+   L(App.T("重装时可以继续使用现有偏好。","Keep your preferences for a later reinstall."),30,256,365,47,9.5f,false,soft).TextAlign=ContentAlignment.TopLeft;
+   keepRemoval=B(App.T("保留普通偏好并卸载","Uninstall and keep preferences"),402,238,272,()=>SubmitRemoval(false),false,44);
+   Rule(311);
+   L(App.T("清除全部插件设置","Remove all add-on settings"),30,323,365,32,11,true,danger);
+   L(App.T("同时删除普通偏好，包括自定义词和预算。","Also delete preferences, custom phrases and budgets."),30,356,365,58,9.5f,false,soft).TextAlign=ContentAlignment.TopLeft;
+   purgeRemoval=B(App.T("清除插件设置并卸载","Uninstall and delete settings"),402,338,272,()=>SubmitRemoval(true),false,44);
+   Style(purgeRemoval,ActionTone.Danger);
+   Rule(436);
+   progress.Text=App.T("按 Esc 返回维护中心，不作更改。","Press Esc to return to Maintenance without changes.");
+ }
+ void SubmitRemoval(bool purge){
+   if(!removalOpen||busy||preview)return;
+   Run(App.T("检查退出状态并恢复入口","Checking for active tasks and restoring shortcuts"),delegate{App.Remove(purge);return new Data();},d=>Close());
  }
  void Uninstall(){
    if(!App.Same(App.Here,App.Target)||!File.Exists(Path.Combine(App.Here,"installed.flag"))){
      if(Ask(App.T("这是便携副本。还原由此副本创建的入口吗？完全退出后可自行移除解压目录。","This is a portable copy. Restore its shortcuts? Once fully closed, its folder can be removed.")))Do("restore",App.T("正在还原入口","Restoring shortcuts"));return;
    }
-   var answer=MessageBox.Show(this,UninstallPrompt(),Text,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
-   if(answer!=DialogResult.Yes&&answer!=DialogResult.No)return;
-   Run(App.T("检查退出状态并恢复入口","Checking for active tasks and restoring shortcuts"),delegate{App.Remove(answer==DialogResult.No);return new Data();},d=>Close());
+   ShowRemoval(true);
  }
 }
 }
