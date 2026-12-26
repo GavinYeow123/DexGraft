@@ -358,7 +358,14 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable153"?
+   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable162"?
+     App.T("从 v1.6.2 升级","Upgrade from v1.6.2"):transition=="stable170"?
+     App.T("从 v1.7.0 升级","Upgrade from v1.7.0"):transition=="stable171"?
+     App.T("从 v1.7.1 升级","Upgrade from v1.7.1"):transition=="stable172"?
+     App.T("从 v1.7.2 升级","Upgrade from v1.7.2"):transition=="stable173"?
+     App.T("从 v1.7.3 升级","Upgrade from v1.7.3"):transition=="stable174"?
+     App.T("从 v1.7.4 升级","Upgrade from v1.7.4"):transition=="stable175"?
+     App.T("从 v1.7.5 升级","Upgrade from v1.7.5"):transition=="stable153"?
      App.T("从 v1.5.3 升级","Upgrade from v1.5.3"):transition=="stable154"?
      App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable160"?
      App.T("从 v1.6.0 升级","Upgrade from v1.6.0"):transition=="stable161"?
@@ -388,21 +395,21 @@ class Center:Form {
            "Keeps general preferences, shortcuts, backups and the uninstall entry."),30,176,644,28,9.5f);
    if(down)versionsToggle=B("",478,141,196,()=>ShowVersions(!versionsOpen),false,32);
    else L(App.T("目标版本    ","Target    ")+App.Revision,30,208,644,32,10,true,brand);
-   Rule(down?275:250);
-   L(App.T("隐私与数据","Privacy and data"),30,down?282:267,640,30,11,true,brand);
+   Rule(down?297:250);
+   L(App.T("隐私与数据","Privacy and data"),30,down?304:267,640,30,11,true,brand);
    Warning(down?App.T("回退会清除隐私设置，重置缓存和软件更新选项，并开启安全模式。",
                 "Downgrades reset privacy, caches and update options, and start in safe mode."):
      transition=="upgrade"?App.T("R1 没有独立的隐私设置。升级会重置缓存和软件更新选项。",
                  "R1 has no separate privacy settings. Caches and update options will reset."):
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
-                 "Upgrades keep privacy and update settings and eligible overview caches."),down?318:302,38);
+                 "Upgrades keep privacy and update settings and eligible overview caches."),down?340:302,38);
    if(down){
-     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0 或 v1.6.1。",
-               "Use ZIP for v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,205,644,65,9,false,soft);
-     versionHint=L(App.T("回退前请先导出普通偏好，恢复可可默认设置并等待保存。\n如果只想修复当前安装，请打开维护中心。",
-          "Export preferences, reset Keke to defaults and wait for the save before rolling back.\nFor repairs to this version, open Maintenance."),30,205,644,65,9.5f,false,soft);
+     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4 或 v1.7.5。",
+               "Use ZIP for v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.2,\nv1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
+     versionHint=L(App.T("回退前请导出普通偏好。v1.7.0 需将可可尺寸改为标准，v1.6.2 或更早版本需恢复可可默认设置。\n修复当前版本请打开维护中心。",
+          "Export preferences first. Set Keke size to Standard for v1.7.0. Reset all Keke options for v1.6.2 or earlier.\nFor repairs, open Maintenance."),30,205,644,65,9.5f,false,soft);
      L(App.T("R1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
-             "R1 has no privacy controls. Leaving safe mode can read logs across accounts and fetch prices online."),30,366,644,60,9.5f,false,caution);
+             "R1 has no privacy controls. Leaving safe mode can read logs across accounts and fetch prices online."),30,388,644,60,9.5f,false,caution);
      ShowVersions(versionsOpen);
    }else L(App.T("未设置时，默认开启跨会话统计、7 天概览缓存和按需联网更新单价与汇率。\n增强启动会开放本机调试端口，其他本机程序可能读取或控制页面。",
                 "Defaults include cross-session statistics, a 7-day cache and online price and currency updates.\nEnhanced mode opens a debug port that lets local apps read or control the page."),
@@ -420,8 +427,8 @@ class Center:Form {
          zip=dialog.FileName;
        }
      }
-     // All supported original ZIP versions predate Keke.
-     if(!Ask(down?KekeWarning(App.Target,false)+App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
+     // SwitchInstall checks preferences against the verified archive, not its filename.
+     if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
                   App.T("确认升级至 ","Upgrade to ")+App.Revision+App.T("？下次启动时按原设置检查更新。","? Existing update choices will apply on next start.")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
        MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
