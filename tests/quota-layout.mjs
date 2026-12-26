@@ -130,8 +130,21 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await page(q('.pt-qc-slider')+'.focus()');
     await key('Home',36);
     assert.match(await text('.pt-qc-read'),/剩余 88%/);
+    await move(await point('.pt-qc-plot'));
+    assert.equal(await text('.pt-qc-tip'),'62%');
+    await move({x:1,y:1});
+    assert.match(await text('.pt-qc-read'),/剩余 88%/,'a transient pointer preview must restore the keyboard selection');
+    assert.equal(await text('.pt-qc-tip'),'88%');
     await key('End',35);
     assert.match(await text('.pt-qc-read'),/剩余 62%/);
+    const leftSample=await point('.pt-qc-plot',true);
+    for(const type of ['mousePressed','mouseReleased'])await conn.send('Input.dispatchMouseEvent',
+      {type,...leftSample,button:'left',clickCount:1});
+    await move({x:1,y:1});
+    assert(await page(root+'.activeElement==='+q('.pt-qc-slider')));
+    assert.equal(await text('.pt-qc-tip'),'88%','a clicked observation survives pointer exit');
+    await page(q('.pt-qc-slider')+'.blur()');
+    assert.equal(await text('.pt-qc-tip'),'62%','leaving the chart returns to the latest reading');
     const mode=m=>click('.pt-qc-tab[data-mode='+m+']');
     await page(q('.pt-qc-tab[data-mode=cycle]')+'.focus()');
     for(const [name,code,expected] of [['ArrowLeft',37,'compare'],['ArrowRight',39,'cycle'],
@@ -146,6 +159,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     ok('quota mode arrows wrap, Home and End move focus, and Enter activates with focus restored');
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'3');
     assert.match(await text('.pt-qc-meta'),/仅本周期/);
+    await click('.pt-qd-card[aria-pressed=true]');
+    assert.equal(await chosen(),'day','reselecting the default window keeps its range');
     await mode('cycle');
     assert.doesNotMatch(await text('.pt-qc-meta'),/仅本周期/);
     assert.equal(await page(q('.pt-qc-slider')+'.max'),'5');
@@ -372,6 +387,11 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await send({kind:'local',data:{series:[]}},(await current()).ticket));
     assert.equal(await count('.pt-qd-card'),2);
     assert.equal(await count('.pt-qd-choose'),0);
+    await page(q('.pt-qd-card:last-child')+'.focus()');
+    await key('ArrowLeft',37);
+    assert(await page(root+'.activeElement==='+q('.pt-qd-card:first-child[aria-pressed=false]')));
+    await key('End',35);
+    assert(await page(root+'.activeElement==='+q('.pt-qd-card:last-child[aria-pressed=true]')));
     const geometry=()=>page(`(()=>{
       const root=${root},grid=root.querySelector('.pt-qd-grid'),origin=grid.getBoundingClientRect();
       const position=el=>{

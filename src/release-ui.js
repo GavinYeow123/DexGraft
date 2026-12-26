@@ -3,7 +3,8 @@
 function createReleaseUI(body,showDiagnostics) {
   const box=element(body,'div','pt-releases');
   box.hidden=true;
-  const header=element(box,'div','pt-release-head');
+  const overview=element(box,'div','pt-release-overview');
+  const header=element(overview,'div','pt-release-head');
   const identity=element(header,'div','pt-release-title');
   element(identity,'strong',null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
   const status=element(identity,'span','pt-release-status');
@@ -37,14 +38,14 @@ function createReleaseUI(body,showDiagnostics) {
     element(cell,'span',null,title);
     return element(cell,'strong','pt-release-'+key);
   }
-  const versions=element(box,'div','pt-release-versions');
+  const versions=element(overview,'div','pt-release-versions');
   const distribution=field(versions,'distribution',tr('本机安装'));
   const latest=field(versions,'latest',tr('最新版本'));
   const kind=field(versions,'kind',tr('更新方式'));
-  const queue=element(box,'div','pt-release-queue');
+  const queue=element(overview,'div','pt-release-queue');
   const downloaded=field(queue,'downloaded',tr('已下载版本'));
   const queued=field(queue,'queued',tr('待启用版本'));
-  const message=element(box,'div','pt-release-message');
+  const message=element(overview,'div','pt-release-message');
   message.setAttribute('role','status');
   // Never redirect a failed operation to a different version.
   function retryAction() {
@@ -54,15 +55,15 @@ function createReleaseUI(body,showDiagnostics) {
     if (failed.version && target(key)===failed.version && actions.has(key) && !actions.get(key).hidden) return key;
     return 'status';
   }
-  const retry=button(box,'retry',tr('重试'),()=>{
+  const retry=button(overview,'retry',tr('重试'),()=>{
     const key=retryAction();
     if (key==='install' || key==='rollback') return requestConfirm(key);
     send(key,controls.has(key)?failed.value:undefined);
   });
-  const progress=element(box,'progress','pt-release-progress');
+  const progress=element(overview,'progress','pt-release-progress');
   progress.setAttribute('aria-label',tr('更新包下载进度'));
-  const stamps=element(box,'div','pt-release-stamp');
-  const bar=element(box,'div','pt-release-tools');
+  const stamps=element(overview,'div','pt-release-stamp');
+  const bar=element(overview,'div','pt-release-tools');
   const download=button(bar,'download',tr('下载更新'),()=>send('download'));
   const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
   const later=button(bar,'later',tr('24 小时后提醒'),()=>send('later'));
@@ -70,8 +71,9 @@ function createReleaseUI(body,showDiagnostics) {
   const reapply=button(bar,'retryLive',tr('重新应用'),()=>send('retryLive'));
   const unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall'));
   const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
-  const confirmation=element(box,'div','pt-release-confirmation');
+  const confirmation=element(overview,'div','pt-release-confirmation');
   const prompt=element(confirmation,'p');
+  prompt.id='pt-release-prompt';
   const countdown=element(confirmation,'span','pt-release-countdown');
   const confirm=button(confirmation,'yes',tr('确认'),()=>{
     if (!ask || ask.to!==target(ask.action) || !ask.to) {cancel();paint();return;}
@@ -80,7 +82,8 @@ function createReleaseUI(body,showDiagnostics) {
     cancel();
     send(action);
   });
-  button(confirmation,'no',tr('取消'),dismiss);
+  const decline=button(confirmation,'no',tr('取消'),dismiss);
+  for(const b of [confirm,decline])b.setAttribute('aria-describedby',prompt.id);
   const notes=element(box,'details','pt-release-notes');
   const summary=element(notes,'summary',null,tr('更新日志'));
   const publishedDate=element(notes,'p','hint');
@@ -157,7 +160,7 @@ function createReleaseUI(body,showDiagnostics) {
   receipt.hidden=true;
   receipt.setAttribute('role','status');
   const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。');
-  const about=infoDisclosure(identity,box,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
+  const about=infoDisclosure(identity,overview,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
   header.after(about.note);
   topics.get(check).push(source);
   const target=action=>action==='rollback'?info.previous:action==='install'?info.downloaded:
@@ -211,7 +214,8 @@ function createReleaseUI(body,showDiagnostics) {
       prompt.textContent+=' '+tr('旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画并将可可尺寸恢复标准，等候保存后再恢复旧版。');
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
-    confirm.focus({preventScroll:true});
+    // Repeated Enter on the launcher must never authorize an installation.
+    decline.focus({preventScroll:true});
     confirmation.scrollIntoView({block:'nearest'});
   }
   function send(action,value) {
@@ -302,7 +306,8 @@ function createReleaseUI(body,showDiagnostics) {
     } else if (info.status==='no-release') label=tr('当前渠道暂无发布');
     else if (info.status==='current') label=info.latest && info.latest!==info.current?tr('当前渠道没有更高版本'):tr('已是最新版本');
     status.textContent=label;
-    status.dataset.state=error || info.failedAt&&!busy&&!waiting&&!ready?'error':!configured?'muted':waiting || ready?'ok':canDownload?'new':'muted';
+    status.dataset.state=busy?'busy':error || info.failedAt&&!waiting&&!ready?'error':!configured?'muted':
+      waiting || ready || info.status==='current'&&info.latest===info.current?'ok':canDownload?'new':'muted';
     if(!busy&&!error&&!waiting&&!info.downloaded&&['BOOT_REVERTED','UNCONFIRMED_BOOT','BOOT_FAILED'].includes(info.last))
       explanation=info.last==='BOOT_FAILED'?tr('更新版本启动失败，已恢复上一版。'):tr('上次更新启动未确认，已恢复上一版。');
     if(!busy&&!error&&!waiting&&info.held&&info.held===(ready?info.downloaded:info.latest)){

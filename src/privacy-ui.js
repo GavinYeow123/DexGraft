@@ -45,6 +45,13 @@ function createPrivacyUI(body,filter) {
   for(const [id,text] of [['zh-CN','简体中文'],['en','English']])element(language,'option',null,text).value=id;
   const intro=element(box,'p','dg-intro');
   const port=label(box,'p','dg-port','port');
+  const choices=element(box,'div','dg-p-choices');
+  const glyphs={
+    content:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4',
+    history:'M3 5v5h5M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2',
+    retention:'M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+    pricing:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3q-8 9 0 18q8-9 0-18'
+  };
   const entries=new Map();
   const draft={};
   // Preserve the chosen duration in this draft. Only the submitted policy
@@ -54,7 +61,13 @@ function createPrivacyUI(body,filter) {
     !box.hidden && !document.hidden && box.checkVisibility();
   const trusted=(e,node)=>e.isTrusted && !pending && !node.disabled && visible() && node.checkVisibility();
   for(const [name,key] of [['content','content'],['history','history'],['retention','retention'],['pricing','price']]) {
-    const row=element(box,'label','dg-p-line');
+    const row=element(choices,'label','dg-p-line');
+    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg');
+    icon.setAttribute('viewBox','0 0 24 24');
+    icon.setAttribute('aria-hidden','true');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d',glyphs[name]);
+    icon.append(path);row.append(icon);
     const labels=element(row,'span');
     label(labels,'strong',null,key);
     const desc=element(labels,'span','dg-p-explain');
@@ -79,7 +92,7 @@ function createPrivacyUI(body,filter) {
   }
   const separate=label(box,'p','dg-addon','separate');
   // Keep the cache action and its consequences visible even when search filters the retention field.
-  const cache=element(box,'div','dg-addon dg-cache-line');
+  const cache=element(choices,'div','dg-addon dg-cache-line');
   entries.get('retention').input.parentElement.after(cache);
   const consequence=label(cache,'span',null,'cache');
   consequence.id='dg-clear-effect';
@@ -111,6 +124,7 @@ function createPrivacyUI(body,filter) {
   }
   function paint() {
     box.lang=lang;
+    header.toggleAttribute('data-unsaved',lang!==policy.language);
     language.value=lang;language.disabled=!!pending || !!policy.blocked;
     language.setAttribute('aria-label',t('language'));
     intro.textContent=(policy.reviewed?'':t('paused')+' · '+t(policy.blocked?'blocked':'missing')+' ')+t('info');

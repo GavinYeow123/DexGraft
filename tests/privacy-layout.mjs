@@ -438,6 +438,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(draft.privacy,null);
     assert(draft.active && draft.id && !draft.overview && !draft.release);
     assert.equal(await page(q('.dg-p-head label')+'.innerText'),'Interface language');
+    assert(await page(q('.dg-p-head')+'.hasAttribute("data-unsaved")'));
+    assert(await page(q('.dg-language')+'.closest(".dg-privacy").lang==="en"'));
     assert.match(await page(q('.dg-intro')+'.innerText'),/default.*current.*log.*message text/i);
     assert.match(await page(q('.dg-port')+'.innerText'),/local.*port.*local programs.*control.*quit.*tray.*close/i);
     assert.match(await page(q('.dg-privacy')+'.innerText'),/clearing.*keeps.*original sessions/i);
