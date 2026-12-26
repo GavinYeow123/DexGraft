@@ -402,6 +402,7 @@
  padding:0;flex:none;line-height:1.6;min-height:28px}
 .panel .hub-price-link:hover {text-decoration:underline}
 .hub-currency,.hub-model-cost {flex:none}
+.hub-label .hub-currency-hint {flex-basis:100%;overflow-wrap:anywhere;color:var(--alert);line-height:1.4}
 .hub-model-cost {min-width:11%;text-align:right;font-variant-numeric:tabular-nums}
 .hub-model .hub-name {overflow-wrap:anywhere;min-width:0}
 .hub-distribution>.hub-copy {margin-top:5px}

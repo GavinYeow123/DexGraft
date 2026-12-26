@@ -522,7 +522,14 @@ function createQuotaDesk(){
         const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt));
         const unique=sameQuotaCycle(cycles);
         const foot=tag(fragment,'foot',null,'div');
-        if(unique)button(foot,'link',policy.history?tr('本周期本机 Token 用量 ›'):tr('本周期当前会话 Token 用量 ›'),()=>center.cycle());
+        if(unique){
+          // Overview uses the latest common start, even when the chart shows a shorter limit.
+          const reset=Math.max(...cycles);
+          const link=button(foot,'link',policy.history?tr('查看周额度周期用量 · 本机 ›'):tr('查看周额度周期用量 · 当前会话 ›'),()=>center.cycle());
+          const range=tag(foot,'cycle',tr`周额度周期 ${stamp(reset-10080*60000)} – ${stamp(reset)}`);
+          range.id='pt-qd-cycle';
+          link.setAttribute('aria-describedby',range.id);
+        }
         else tag(foot,'small',cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
       }
     }

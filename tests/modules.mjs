@@ -709,7 +709,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.hub-budget'),/20\.0%.*部分/);
   assert.match(await text('.hub-sub-fee'),/0\.4 倍.*部分/);
   await report(4,1,1,null);
+  assert(await visible('.hub-currency-hint'));
+  assert.match(await text('.hub-currency-hint'),/全局币种 USD.*不换算预算或月费/);
+  assert.equal(await page(q('[data-opt=currency-CNY]')+'.getAttribute("aria-describedby")'),await page(q('.hub-currency-hint')+'.id'));
   await click('[data-opt=currency-CNY]');
+  assert.match(await text('.hub-currency-hint'),/全局币种 CNY.*不换算预算或月费/);
   assert.deepEqual(await kpis(),['1','12','0%','—']);
   assert.equal(await page(q('.hub-budget,.hub-sub-fee')),null);
   assert.equal(await page(q('.hub-budget-strip')),null);
