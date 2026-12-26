@@ -34,6 +34,7 @@ function coreMessages() {
     "版本与诊断": "Versions and diagnostics",
     "{0}说明": "{0} details",
     "请求记录": "Request history",
+    "请求": "Requests",
     "上下文与额度": "Context and quota",
     "费用预算": "Cost budget",
     "长轮次": "Long turns",

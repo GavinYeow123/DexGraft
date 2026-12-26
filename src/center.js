@@ -188,6 +188,11 @@ function createCenter() {
   const inner=element(dock,'div','hub-inner');
   const paths={
     brand:'M3 6h5m4 0h9M3 12h12m4 0h2M3 18h7m4 0h7M8 4v4m7 2v4m-5 2v4',
+    home:'M4 20v-7m8 7V4m8 16V9',
+    requests:'M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6q0-2 2-2ZM8 9h8M8 13h8M8 17h4',
+    stats:'M5 18H3V7q0-3 3-3h12q3 0 3 3v8q0 3-3 3h-7l-5 3v-3ZM8 9h8m-8 4h5',
+    quota:'M4 18a10 10 0 1 1 16 0ZM12 14l5-6M10.5 15a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
+    settings:'M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M12 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
     close:'M6 6l12 12M6 18 18 6',refresh:'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6',
     count:'M3 15h11l-5 5M21 9H10l5-5',total:'M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5',
     rate:'M5 17 19 7M9 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M19 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
@@ -218,8 +223,20 @@ function createCenter() {
   const names={home:tr('概览'),...(design.requests?{requests:tr('请求记录')}:{}),
     stats:tr('当前会话'),quota:tr('账号额度'),settings:tr('设置')};
   const pages=new Map();
-  for (const [key,name] of Object.entries(names))
-    pages.set(key,btn(tabs,'hub-'+key,name,()=>switchTo(key,true)));
+  function labelPage(b,name,shortName) {
+    b.firstChild.textContent=name;
+    b.querySelector('.hub-abbr').dataset.short=shortName;
+    b.setAttribute('aria-label',name);
+  }
+  const condensed={requests:tr('请求'),stats:tr('会话'),quota:tr('额度')};
+  for (const [key,name] of Object.entries(names)) {
+    const b=btn(tabs,'hub-'+key,null,()=>switchTo(key,true));
+    element(b,'span');
+    element(b,'span','hub-abbr').setAttribute('aria-hidden','true');
+    labelPage(b,name,condensed[key]||name);
+    icon(b,key);
+    pages.set(key,b);
+  }
   const detail=pages.get('stats');
   function railHints() {
     return !prefs.hotkeys || !active() || options.blocked?'':[
@@ -450,7 +467,10 @@ function createCenter() {
       }
     }
     if (e.composedPath().includes(search) && search.value) return;
-    if (page==='requests' && e.isTrusted && e.composedPath().some(n=>n?.matches?.('input.rq-search') && n.value)) return;
+    if (page==='requests' && e.isTrusted) {
+      if(e.composedPath().some(n=>n?.matches?.('input.rq-search') && n.value))return;
+      if(design.requests?.dismiss(e)){e.stopPropagation();e.preventDefault();return;}
+    }
     e.stopPropagation();e.preventDefault();close();
   }
   function place() {
@@ -603,7 +623,10 @@ function createCenter() {
     // The existing model-only view still owns this slot if stats are off.
     detail.hidden=!enabled || !firstMode();
     const name=prefs.localStats||!prefs.modelCache?tr('当前会话'):tr('模型对比');
-    if(names.stats!==name) detail.textContent=names.stats=name;
+    if(names.stats!==name) {
+      names.stats=name;
+      labelPage(detail,name,name===tr('当前会话')?condensed.stats:tr('模型'));
+    }
     detail.title=prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):name;
     pages.get('quota').hidden=!enabled || !prefs.quota;
     for(const [key,b] of pages) b.setAttribute('aria-pressed',String(page===key));
@@ -774,7 +797,19 @@ function createCenter() {
   function drawSparks(){
     for(const wrap of home.querySelectorAll('.hub-spark'))sparks.get(wrap)?.(wrap.clientWidth);
   }
-  function chart(parent,points,key,title,rate) {
+  // Every chart in one report has the same time axis. Keep keyboard position
+  // independent from a temporary pointer preview, even across adjacent cards.
+  function chartCursor() {
+    const readers=[];
+    let pinned,displayed;
+    const show=i=>{
+      if(displayed===i)return;
+      displayed=i;
+      for(const read of readers)read(i);
+    };
+    return {readers,show,pin(i){pinned=i;show(i);},restore(){show(pinned);}};
+  }
+  function chart(parent,points,cursor,key,title,rate) {
     const vals=points.map(p=>p.t.count?p.t[key]:null), samples=vals.filter(Number.isFinite);
     if(!samples.length) return;
     const peak=Math.max(...samples);
@@ -794,41 +829,58 @@ function createCenter() {
     wrap.setAttribute('aria-valuemax',String(vals.length));
     // Only drawing is sampled. Pointer and keyboard use the original slots,
     // including gaps, real zeros and partial prices.
-    const read=element(parent.closest('.hub-card').querySelector('.hub-label'),'span','hub-spark-value');
+    const card=parent.closest('.hub-card');
+    const read=element(card.querySelector('.hub-label'),'span','hub-spark-value');
     read.setAttribute('aria-hidden','true');
+    const time=element(read,'span','hub-spark-time');
+    const stamp=element(time,'span');
+    element(time,'span','hub-spark-sep',' · ');
+    const amount=element(read,'span','hub-spark-amount');
     const marker=element(wrap,'span','hub-spark-marker');
     let index,focusedIndex;
     function seek(i){
+      if(i==null){read.hidden=marker.hidden=true;return;}
       index=Math.max(0,Math.min(vals.length-1,i));
       const v=vals[index],{t,k}=points[index];
       const label=!t.count?tr('当前筛选下无记录'):!Number.isFinite(v)?'—':
         key==='rate'?percentage(v):key==='usd'?priceText(v,report.pricing,true)+(t.priced<t.count?tr(' · 部分'):''):fmt(v);
-      read.textContent=k+' · '+label;
+      stamp.textContent=k;
+      amount.textContent=label;
+      amount.toggleAttribute('data-long',label.length>12);
       wrap.setAttribute('aria-valuenow',String(index+1));
       wrap.setAttribute('aria-valuetext',read.textContent);
       marker.style.left=(vals.length===1?50:index*100/(vals.length-1))+'%';
+      marker.toggleAttribute('data-point',Number.isFinite(v));
+      if(Number.isFinite(v))marker.style.setProperty('--at',y(v)/.36+'%');
       read.hidden=marker.hidden=false;
     }
-    wrap.onpointermove=e=>{
+    cursor.readers.push(seek);
+    function inspect(e) {
       const rect=wrap.getBoundingClientRect();
-      if(rect.width)seek(Math.round((e.clientX-rect.left)/rect.width*(vals.length-1)));
+      if(rect.width)cursor.show(Math.round((e.clientX-rect.left)/rect.width*(vals.length-1)));
+    }
+    wrap.onpointermove=inspect;
+    wrap.onpointerdown=e=>{
+      if(e.button!==0 || !e.isTrusted)return;
+      inspect(e);
+      if(wrap.matches(':focus')){focusedIndex=index;cursor.pin(index);}
     };
     wrap.onkeydown=e=>{
       if(!e.isTrusted || e.isComposing || e.ctrlKey || e.altKey || e.metaKey)return;
       const at=focusedIndex??index;
       const next={Home:0,End:vals.length-1,ArrowRight:at+1,ArrowLeft:at-1,ArrowUp:at+1,ArrowDown:at-1}[e.key];
-      if(Number.isInteger(next)){e.preventDefault();seek(next);focusedIndex=index;}
+      if(Number.isInteger(next)){e.preventDefault();cursor.pin(next);focusedIndex=index;}
     };
-    wrap.onfocus=()=>{focusedIndex=index;seek(index);};
-    wrap.onblur=()=>{focusedIndex=null;read.hidden=marker.hidden=true;};
-    wrap.onpointerleave=wrap.onpointercancel=()=>{
-      if(focusedIndex!=null)seek(focusedIndex);
-      else read.hidden=marker.hidden=true;
-    };
+    wrap.onfocus=()=>{focusedIndex=index;cursor.pin(index);};
+    wrap.onblur=()=>{focusedIndex=null;cursor.pin();};
+    wrap.onpointerleave=wrap.onpointercancel=cursor.restore;
+    const y=v=>34-(v-lo)/(hi-lo)*31;
     seek(vals.length-1);
     read.hidden=marker.hidden=true;
     const s=svg(wrap,'svg',{viewBox:'0 0 250 36',preserveAspectRatio:'none','aria-hidden':'true'});
-    const y=v=>34-(v-lo)/(hi-lo)*31;
+    const gradient=svg(svg(s,'defs',{}),'linearGradient',{id:'hub-fill-'+key,x2:0,y2:1});
+    svg(gradient,'stop',{offset:0,'stop-color':'currentColor','stop-opacity':.23});
+    svg(gradient,'stop',{offset:1,'stop-color':'currentColor','stop-opacity':.015});
     if(key==='rate' && samples.length>1 && Number.isFinite(rate)) {
       // The card's rate weights each interval by its comparable input.
       const mean=y(rate);
@@ -848,7 +900,7 @@ function createCenter() {
           const [x,y]=batch[i-1],[u,v]=batch[i],s=(u-x)*.4;
           path+=' C'+(x+s)+' '+y+' '+(u-s)+' '+v+' '+u+' '+v;
         }
-        svg(s,'path',{d:path+' V36 H'+batch[0][0]+' Z',fill:'currentColor',opacity:'.08'});
+        svg(s,'path',{d:path+' V36 H'+batch[0][0]+' Z',fill:'url(#hub-fill-'+key+')'});
         svg(s,'path',{d:path,fill:'none',stroke:'currentColor','stroke-width':1.5,'vector-effect':'non-scaling-stroke'});
       }
       batch=[];
@@ -945,7 +997,7 @@ function createCenter() {
     const models=ms.size-Number(ms.has('?'));
     const activity=Number.isSafeInteger(activeCount)?
       tr`${fmt(activeCount)} 个主对话 · ${fmt(models)} 个模型`:models+tr(' 个已识别模型');
-    const line=element(parent,'div','hub-cards');
+    const line=element(parent,'div','hub-cards'),cursor=chartCursor();
     for (const [key,title,main,sub] of [
       ['count',tr('响应次数'),fmt(t.count),activity],
       ['total',tr('累计 Token'),total,short(t.input)+tr(' 输入 / ')+short(t.output)+tr(' 输出')],
@@ -958,7 +1010,7 @@ function createCenter() {
       element(card,'div','hub-copy',sub);
       if(key==='rate' && t.cacheCoverage!=null && t.cacheCoverage<100)
         element(card,'div','hub-copy hub-coverage',tr`输入覆盖 ${coveragePercent(t.cacheCoverage)}`);
-      chart(card,buckets,key,title,t.rate);
+      chart(card,buckets,cursor,key,title,t.rate);
     }
     if (report.pricing) {
       line.classList.add('hub-with-cost');
@@ -979,7 +1031,7 @@ function createCenter() {
         element(card,'div','hub-copy hub-saving',tr`缓存价差 ${saving}`);
       const footer=element(card,'div','hub-price-footer');
       togglePrices(footer);
-      chart(footer,buckets,'usd',tr('API 估算'));
+      chart(footer,buckets,cursor,'usd',tr('API 估算'));
       renderBudget(parent,t);
       if (pricesOpen) priceDetails(parent,t,ms);
     }
@@ -1005,7 +1057,8 @@ function createCenter() {
   const hasFx=p=>Number.isFinite(p.fx) && p.fx>0;
   function togglePrices(parent) {
     const label=pricesOpen?tr('收起单价与明细'):tr('单价与明细');
-    const b=btn(parent,'hub-price-link',label+(pricesOpen?'  ▴':'  ▾'),()=>{pricesOpen=!pricesOpen;paint();});
+    const b=btn(parent,'hub-price-link',tr('单价与明细')+(pricesOpen?'  ▴':'  ▾'),()=>{pricesOpen=!pricesOpen;paint();});
+    b.setAttribute('aria-label',label);
     b.dataset.opt='prices';b.setAttribute('aria-expanded',String(pricesOpen));
     b.title=tr('按 OpenAI API 标准单价估算，与订阅账单分开。');
   }

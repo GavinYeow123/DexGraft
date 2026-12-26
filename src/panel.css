@@ -345,6 +345,22 @@
 .mc-table :is(th,td) { padding:5px 9px;border-bottom:1px solid var(--line) }
 .mc-table tbody tr { font-size:13px;background:transparent }
 .mc-table thead th { padding-block:6px;font-weight:500;color:var(--sub);font-size:12px }
+.panel[data-hub=stats] .mc-card {
+  background:var(--bg);padding:14px;border-radius:14px;box-shadow:var(--lift)
+}
+.panel[data-hub=stats] .mc-rate {font-size:26px}
+.panel[data-hub=stats] .mc-table {border:1px solid var(--line);border-radius:12px;border-spacing:0;border-collapse:separate;overflow:hidden;background:var(--bg)}
+.panel[data-hub=stats] .mc-table tbody tr:last-child td {border-bottom:0}
+.panel[data-hub=stats] .mc-table tbody tr:hover {background:var(--wash)}
+.panel[data-hub=stats] :is(.mc-section,.pt-stat-info,.pt-periods)>summary {
+  font-size:13px;padding-block:11px;cursor:pointer
+}
+.panel[data-hub=stats] :is(.mc-section,.pt-stat-info,.pt-periods)>summary:hover {color:var(--blue)}
+.panel[data-hub=stats] .pt-trend button:not([aria-pressed=true],:focus-visible,:hover) i:not(.missing,.partial) {
+  background:linear-gradient(var(--plot),color-mix(in srgb,var(--plot) 65%,var(--wash)))
+}
+.panel[data-hub=stats] .pt-trend button[aria-pressed=true] i:not(.missing,.partial) {background:var(--blue)}
+.panel[data-hub=stats] .pt-breakdown {box-shadow:var(--lift)}
 .mc-log { padding-block:9px }
 .mc-log > span { max-width:calc(100% - 10px);opacity:1;color:var(--sub) }
 .mc-log strong { font-size:13.5px;color:var(--text) }
@@ -354,7 +370,8 @@
 .pt-stats .pt-toolbar button,.panel :is(.module-reset,.transfer button,.safety button) { font-size:12.5px;background:var(--soft) }
 .pt-export-menu { margin-left:auto;position:relative;order:2 }
 .pt-export-menu > summary,.pt-filter-menu > summary { display:inline-flex;align-items:center;gap:5px;list-style:none;border-radius:8px;background:var(--soft);font-size:12.5px;font-weight:500 }
-.pt-export-menu > summary { padding:5px 11px;border:1px solid var(--line);color:var(--text) }
+.pt-export-menu > summary { padding:5px 11px;border:1px solid var(--edge);color:var(--text);background:var(--bg) }
+.pt-export-menu > summary:hover,.pt-filter-menu > summary:hover {background:var(--wash);color:var(--blue)}
 .pt-filter-menu > summary { padding:4px 10px;color:var(--sub) }
 :is(.pt-export-menu,.pt-filter-menu) > summary::-webkit-details-marker { display:none }
 :is(.pt-export-menu,.pt-filter-menu) > summary::after { content:"";width:5px;height:5px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg) }
@@ -458,7 +475,35 @@
 /* Request history has to fit both the settings column and the wider hub. */
 .dg-requests {container-type:inline-size;min-width:0;margin-top:10px;overflow-wrap:anywhere}
 .rq-toolbar,.rq-scopes,.rq-find,.rq-order,.rq-price,.rq-share,.rq-pager {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
-.rq-toolbar {justify-content:space-between}
+.rq-toolbar>.rq-scopes {margin-inline-end:auto}
+.panel .rq-toolbar .rq-refresh {background:var(--bg)}
+.rq-toolbar .pt-info {flex:none}
+.panel .rq-toolbar .rq-refresh:hover:enabled {background:var(--wash);color:var(--blue)}
+.panel .dg-request-panel .dg-requests {margin:0}
+.panel .rq-list {background:var(--bg);box-shadow:var(--lift)}
+.panel .rq-head .rq-column {
+ display:inline-flex;align-items:center;gap:5px;background:none;padding:3px 0;border-radius:4px;
+ font:inherit;line-height:inherit;text-align:inherit
+}
+.panel .rq-head .rq-column:is(:hover,:focus-visible,[data-direction]) {color:var(--blue)}
+.rq-column::after {
+ content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+ transform:translateY(-1px) rotate(45deg);flex:none;opacity:.55
+}
+.rq-column[data-direction]::after {opacity:1}
+.rq-column[data-direction=asc]::after {transform:translateY(1px) rotate(225deg)}
+.panel .rq-row:is(:hover,:focus-visible) {background:var(--wash)}
+.rq-row .rq-time {font-weight:550}
+.rq-row .rq-time small {font-weight:400}
+@container(min-width:840px) {
+ .dg-requests .rq-filters {grid-template-columns:minmax(180px,max-content) minmax(0,1fr);align-items:center;column-gap:18px}
+ .rq-filters .rq-price {max-width:285px;flex-wrap:nowrap}
+ .rq-filters .rq-price>span {flex:1 1 auto}
+ .rq-filters .rq-order,.rq-filters .rq-price[hidden]+.rq-find {grid-column:1/-1}
+}
+@media(prefers-reduced-motion:no-preference) {
+ .rq-row::after {transition:transform .14s ease}
+}
 .rq-scopes {padding:2px;gap:2px;background:var(--nav);border:1px solid var(--line);border-radius:12px}
 .panel .rq-scopes button {flex:auto;padding:4px 10px;color:var(--sub)}
 .panel .rq-scopes button[aria-pressed=true] {background:var(--selected);box-shadow:var(--selected-shadow);color:var(--blue)}
@@ -490,7 +535,13 @@
 .rq-head,.panel .rq-row {width:100%;text-align:right;padding:var(--pt-sp,9px) 30px var(--pt-sp,9px) 12px}
 .rq-no-identity :where(.rq-grid) {grid-template-columns:minmax(74px,1.5fr) repeat(var(--rq-metrics),minmax(0,1fr))}
 .rq-grid>span:first-child,.rq-list:not(.rq-no-identity) .rq-grid>span:nth-child(2) {text-align:left;min-width:0}
-.rq-head {background:var(--nav);font-weight:550}
+.rq-head {background:var(--soft);font-weight:550}
+.panel .rq-list .rq-head {padding-block:6px}
+.rq-detail .rq-share {padding-top:12px}
+.rq-detail .rq-share .rq-copy {background:var(--bg)}
+.rq-detail dd {font-variant-numeric:tabular-nums}
+.panel .rq-pager button:enabled {background:var(--bg)}
+.panel .rq-pager button:enabled:hover,.rq-detail .rq-share .rq-copy:enabled:hover {background:var(--wash);color:var(--blue)}
 @media(min-height:441px) {
  .panel[data-hub=requests] .rq-head {position:sticky;top:var(--hub-header,66px);z-index:2;
   box-shadow:0 1px var(--line)}
@@ -527,6 +578,10 @@
   .rq-row [data-label]::before {content:attr(data-label);display:block;font-size:12px;color:var(--sub)}
   .rq-row::after {top:20px}
   .rq-detail dl {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:380px) {
+  .rq-toolbar {gap:4px}
+  .panel .rq-toolbar :is(.rq-scopes button,.rq-refresh) {padding-inline:5px;font-size:12px}
 }
 @container(max-width:310px) {
   .panel .rq-row {grid-template-columns:repeat(2,minmax(0,1fr))}

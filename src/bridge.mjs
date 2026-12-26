@@ -99,6 +99,7 @@ const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js'];
 // Budget raw UTF-16 code units before parsing. Each group shares its allowance
 // across modules in the same group, regardless of the split into files.
+// Keep the combined ceiling at 864 Ki code units, including Windows newlines.
 async function readGroup(names,limit) {
   const parts=await Promise.all(names.map(asset));
   if (parts.reduce((total,s)=>total+s.length,0)>limit) throw Error('WIDGET_SIZE');
@@ -107,13 +108,13 @@ async function readGroup(names,limit) {
 }
 export async function readWidget() {
   // Keep an independent ceiling for translation catalogues as the UI grows.
-  const locales=await readGroup(localeAssets,128*1024);
+  const locales=await readGroup(localeAssets,96*1024);
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
     quotaUI,quotaChart,thinking,words,agentStatus]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
     'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js'
-  ],576*1024);
+  ],588*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
@@ -137,7 +138,7 @@ export async function readWidget() {
 export async function readAssets() {
   const [file,[css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]]=await Promise.all([
     readWidget(),readGroup(['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
-      'quota-ui.css','quota-chart.css'],160*1024)
+      'quota-ui.css','quota-chart.css'],180*1024)
   ]);
   return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
 }

@@ -71,10 +71,16 @@ const page=async expr=>(await conn.send('Runtime.evaluate',{expression:expr,retu
 // A DOM click() can trigger a hidden button. Hit-test the visible control, then
 // dispatch a pointer click to this verified fixture tab only.
 async function clickControl(selector,shadow=panel) {
-  // Allow popover relayout after a previous action and scroll before the hit test.
-  await conn.send('Runtime.evaluate',{expression:'new Promise(resolve=>{'+shadow+
-    '.querySelector('+JSON.stringify(selector)+')?.scrollIntoView({block:"center",behavior:"instant"});'+
-    'requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))})',awaitPromise:true});
+  // A newly opened popover can still be transparent after two frames on a
+  // busy machine. Wait only for its entrance, never for a looping chart.
+  const ready=await conn.send('Runtime.evaluate',{expression:`(async()=>{
+    const button=${shadow}.querySelector(${JSON.stringify(selector)});
+    button?.scrollIntoView({block:'center',behavior:'instant'});
+    const animations=button?.closest('.panel')?.getAnimations()||[];
+    await Promise.all(animations.filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished));
+    return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))));
+  })()`,awaitPromise:true,returnByValue:true,timeout:2000});
+  assert.equal(ready.result?.value,true,'Control entrance did not finish: '+selector);
   const point=await page(`(()=>{
     const root=${shadow};
     const button=root.querySelector(${JSON.stringify(selector)});
@@ -683,7 +689,10 @@ async function checkHeatMap(widget,{overview,epoch}) {
     const spark=${panel}.querySelector('.hub-card .hub-spark'),rect=spark.getBoundingClientRect();
     const read=spark.parentElement.querySelector('.hub-spark-value');
     spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width*.5}));
-    const shown=read.checkVisibility() && /^\\d{4}-\\d{2}/.test(read.textContent);
+    const readings=[...spark.closest('.hub-cards').querySelectorAll('.hub-spark-value')];
+    const synced=()=>readings.length>=3 && readings.every(el=>el.checkVisibility() &&
+      el.textContent.split(' · ')[0]===read.textContent.split(' · ')[0]);
+    const shown=read.checkVisibility() && /^\\d{4}-\\d{2}/.test(read.textContent) && synced();
     spark.dispatchEvent(new PointerEvent('pointerleave'));
     const hidden=!read.checkVisibility();
     spark.focus({preventScroll:true});
@@ -691,9 +700,14 @@ async function checkHeatMap(widget,{overview,epoch}) {
     spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width}));
     const preview=read.textContent;
     spark.dispatchEvent(new PointerEvent('pointerleave'));
-    const restored=read.checkVisibility() && read.textContent===focused && focused!==preview;
+    const restored=read.checkVisibility() && read.textContent===focused && focused!==preview && synced();
+    const peer=spark.closest('.hub-cards').querySelector('[data-opt=spark-rate]');
+    peer.dispatchEvent(new PointerEvent('pointermove',{clientX:peer.getBoundingClientRect().left}));
+    const other=synced() && read.textContent!==focused;
+    peer.dispatchEvent(new PointerEvent('pointerleave'));
+    const returned=synced() && read.textContent===focused;
     spark.blur();
-    return shown && hidden && restored && !read.checkVisibility();
+    return shown && hidden && restored && other && returned && readings.every(el=>!el.checkVisibility());
   })()`));
   assert(await widget.overview(overview.ticket,{...rates,rows:rates.rows.slice(0,1)},epoch));
   assert(await page(`(()=>{

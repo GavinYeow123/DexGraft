@@ -354,6 +354,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
   }
   const thread=button(scopes,'rq-thread',tr('当前会话'),()=>refresh('thread'));
   const device=button(scopes,'rq-device',tr('本机对话'),()=>refresh('device'));
+  navigateButtons(scopes,tr('请求记录'));
   const reload=button(toolbar,'rq-refresh',tr('刷新'),()=>{if(state) refresh(state.scope);});
   const status=element(box,'div','rq-status');
   status.setAttribute('role','status');
@@ -469,6 +470,29 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     match.value=evidence;
   }
 
+  function focusRow(row) {
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
+  box.addEventListener('keydown',e=>{
+    if(!e.isTrusted || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing ||
+        !allowed() || !state?.report) return;
+    const row=e.target.closest('.rq-row');
+    if(!row && !(e.target===search && (e.key==='Enter'||e.key==='ArrowDown')))return;
+    const rows=[...table.querySelectorAll('.rq-row')];
+    const at=rows.indexOf(row);
+    const next=!row?rows[0]:({ArrowDown:rows[at+1],ArrowUp:rows[at-1],Home:rows[0],End:rows.at(-1)})[e.key];
+    if(!next)return;
+    e.preventDefault();e.stopPropagation();
+    focusRow(next);
+  });
+  function dismiss(e) {
+    if(!opened || !e.isTrusted || !allowed() || !e.composedPath().some(n=>n===opened || n===opened.nextElementSibling))return false;
+    const row=opened;
+    toggle(row);
+    focusRow(row);
+    return true;
+  }
   function move(step) {
     page+=step;
     list();
@@ -593,6 +617,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     models.value=model;
     const rows=state.report.rows;
     const focus=root.activeElement,inside=table.contains(focus);
+    const headerFocus=inside && focus.dataset.sort;
     const keep=resolve(opened,prior,rows);
     const restore=inside && resolve(focus.closest('.rq-row')||opened,prior,rows);
     const info=!!table.querySelector('.pt-info[aria-expanded=true]');
@@ -629,8 +654,24 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     table.classList.toggle('rq-no-identity',!columns.identity);
     table.style.setProperty('--rq-metrics',String(2+Number(columns.cache)+Number(columns.cost)));
     const header=element(table,'div','rq-head rq-grid');
-    for(const label of [tr('记录时间'),columns.identity && tr('请求模型'),tr('输入'),columns.cache && tr('缓存读取'),tr('输出'),columns.cost && tr('API 估算')].filter(Boolean))
-      element(header,'span',null,label);
+    // Only expose direct sorting where the visible metric is the sort key.
+    // Cache hit rate remains separate from the cached token count.
+    for(const [label,key] of [[tr('记录时间'),'time'],[columns.identity && tr('请求模型')],[tr('输入'),'input'],
+      [columns.cache && tr('缓存读取')],[tr('输出')],[columns.cost && tr('API 估算'),'cost']]) {
+      if(!label)continue;
+      const cell=element(header,'span',null,key?null:label);
+      if(!key)continue;
+      const b=button(cell,'rq-column',label,()=>{
+        desc=sort===key?!desc:true;
+        sort=key;
+        firstPage();
+        table.scrollIntoView({block:'start',behavior:'instant'});
+      });
+      b.dataset.sort=key;
+      if(sort===key)b.dataset.direction=direction.dataset.direction;
+      b.title=tr('排序方式')+' · '+label;
+      b.setAttribute('aria-label',b.title+(sort===key?' · '+(desc?tr('降序'):tr('升序')):''));
+    }
     let target;
     for(const r of filtered.slice(page*size,page*size+size)) {
       const b=record(r,columns);
@@ -640,7 +681,10 @@ function createRequestHistory(parent,refresh,copy,allowed) {
         target=child && r===keep?b.nextElementSibling.querySelector(child):b;
       }
     }
-    if(inside) (target||search).focus({preventScroll:true});
+    if(inside) {
+      const column=headerFocus && [...header.querySelectorAll('button')].find(b=>b.dataset.sort===headerFocus && b.checkVisibility());
+      (column||target||search).focus({preventScroll:true});
+    }
   }
   function empty() {
     resetFilters();
@@ -742,5 +786,5 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     }
     list(previous?.rows);
   }
-  return {render,clear};
+  return {render,clear,dismiss};
 }

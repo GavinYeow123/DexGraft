@@ -188,6 +188,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await page(q('[data-module="display"]')+'.getAttribute("aria-pressed")==="true"'));
     assert(await page(q('[name="ringSize"]')+'.checkVisibility()'));
     assert.deepEqual((await groups()).map(([name])=>name),['上下文圆环']);
+    const before=(await widget.pulse()).settings;
+    await key('ArrowDown',40);
+    assert(await isFocused('[data-module=display]'));
+    await page(q(field)+'.focus()');
+    await key('Enter',13);
+    assert(await isFocused('[name=ringSize]'),'Enter locates the first matching control');
+    assert.deepEqual((await widget.pulse()).settings,before,'finding a control never edits preferences');
+    await page(q(field)+'.focus()');
     for (const term of ['模型切换','cache reuse','Alt+Shift+S','同周期记录','effort','actual usage']) {
       await type(term);
       assert(await visible('.option[data-match=true]'),term);

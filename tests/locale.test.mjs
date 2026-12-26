@@ -148,9 +148,11 @@ test('each missing or duplicated archival slot is rejected before assembly',asyn
 });
 test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
   const {dir,local,totals}=await crlfAssets(t);
-  for(const [ext,cap,large,other] of [
-    ['js',576*1024,'widget.js','center.js'],['locale',128*1024,'locale-core.js','locale.js'],['css',160*1024,'panel.css','widget.css']
-  ]){
+  const limits=[
+    ['js',588*1024,'widget.js','center.js'],['locale',96*1024,'locale-core.js','locale.js'],['css',180*1024,'panel.css','widget.css']
+  ];
+  assert.equal(limits.reduce((sum,[,cap])=>sum+cap,0),864*1024,'combined renderer budget');
+  for(const [ext,cap,large,other] of limits){
     const room=cap-totals[ext],target=join(dir,other);
     assert(room>=0,ext);
     await appendFile(join(dir,large),' '.repeat(room));

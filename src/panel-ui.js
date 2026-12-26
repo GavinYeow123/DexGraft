@@ -409,12 +409,16 @@ function createRequestPanel() {
     events=[];
     reset();
   }
-  return {bind,request,deliver,open,reset,dispose};
+  return {bind,request,deliver,open,reset,dispose,dismiss:view.dismiss};
 }
 function createPanelUI() {
   const ns='http://www.w3.org/2000/svg';
   const icons={
     sliders:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2M12 3v6M7 9v6m8 0v6',
+    common:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+    chats:'M4 18V6q0-2 2-2h12q2 0 2 2v9q0 2-2 2h-8l-6 4ZM8 9h8m-8 4h5',
+    privacy:'M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8.5 11.5l2.5 2.6 4.5-5',
+    updates:'M20 9a8 8 0 1 0 0 6M20 4v5h-5M12 16V8m-3 3 3-3 3 3',
     gear:'M9.6 3 10 2h4l.7 2.4 2 .9 2.3-1 2.4 3.6-1.7 2.1v3.8l1.7 2.3-2.4 3.5-2.3-.9-2 .9L14 22h-4l-.7-2.4-2-.9-2.3.9-2.4-3.5 1.7-2.3V10L2.6 7.9 5 4.3l2.3 1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
     config:'m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',
     display:'M3 4h18v13H3zM12 17v3M8 20h8',
@@ -820,6 +824,19 @@ function createPanelUI() {
   }
   field.addEventListener('input',filter);
   field.addEventListener('keydown',e=>{
+    if (e.isTrusted && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && field.value.trim()) {
+      // Navigate the filtered list without toggling preferences or opening
+      // external actions. Enter lands on the first enabled matching control.
+      const tab=categories.querySelector('button[aria-pressed=true]:not([hidden])');
+      const target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?
+        [...body.querySelectorAll('[data-match=true]')].flatMap(row=>[row,...row.querySelectorAll('input,select,textarea,button')])
+          .find(el=>el.matches('input,select,textarea,button') && !el.disabled && el.checkVisibility())||tab:null;
+      if(target){
+        e.preventDefault();
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
+    }
     if (e.key==='Escape' && field.value && !e.isComposing) {
       e.preventDefault(); e.stopPropagation(); field.value=''; filter(); return;
     }
@@ -861,7 +878,12 @@ function createPanelUI() {
     if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
     const tag=e.target?.tagName;
     if (tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT') return;
-    if (editing && e.key==='/') { e.preventDefault(); field.focus(); field.select(); }
+    if (e.key!=='/' || !e.isTrusted) return;
+    const input=editing?field:panel.dataset.hub==='requests'?panel.querySelector('.rq-search'):null;
+    if(input?.checkVisibility()) {
+      e.preventDefault();e.stopPropagation();
+      input.focus();input.select();
+    }
   });
 
   function syncMenuButtons(compact) {
