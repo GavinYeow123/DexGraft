@@ -1606,6 +1606,7 @@ const plates=plateKeys.map((key,i)=>{
    st.promise=img.decode().then(()=>{
      const k=studyIds.indexOf(key);
      if(k>=0&&(img.naturalWidth!==1280||img.naturalHeight!==[1190,980,640,980][k]))return false;
+     if(restKeys.includes(key)&&(img.naturalWidth!==1280||img.naturalHeight!==1536))return false;
      st.ready=true;return true
    },()=>false);
    return st.promise;
@@ -2784,8 +2785,117 @@ function stageStart(){
  if(uTintLoc){gl.uniform3fv(uTintLoc,tintU);gl.uniform3fv(uRimLoc,rimU);gl.uniform2fv(uRimDirLoc,rimDirU)}
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,view.width,view.height);gl.clear(gl.COLOR_BUFFER_BIT)
 }
+// Daily art reuses the main shader, lighting and composer baseline. Each
+// 1280x1536 lossless plate has 1152 artwork rows and 384 opaque lookup
+// rows. A 30 Hz sample is 1024 RGB texels: mask/lids/variant, projected
+// material points (12 bits/axis, half a model unit), then a format tag.
+// Only the active plate needs GPU storage. No texture upload on breathing.
+let restRig
+function makeRestRig(){
+ const shapes=[
+  [[0,0,627,627,24,24],[640,0,290,245,20,17]],
+  [[640,260,365,151,8,4],[640,0,627,250,24,10],[0,0,627,502,26,23]],
+  [[640,188,627,154,9,3],[0,0,627,627,25,25],[640,0,586,176,18,6],[640,360,105,65,10,6],[760,360,105,65,10,6]]
+ ]
+ const vao=gl.createVertexArray(),buf=gl.createBuffer(),index=gl.createBuffer(),tex=gl.createTexture()
+ const v=new Float32Array(1024*6),tri=new Uint16Array(1024*6)
+ const tmp=surf(1280,384),ctx=tmp.getContext('2d',{willReadFrequently:true})
+ let active,track,lastLid,lastLip
+ gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf)
+ for(let i=0;i<3;i++){
+   gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,[3,2,1][i],gl.FLOAT,false,24,[0,12,20][i])
+ }
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index)
+ gl.bindTexture(gl.TEXTURE_2D,tex)
+ for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE)
+ for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR)
+ function patch(im,x,y,w,h,u,z){
+   ctx.clearRect(0,0,w,h);ctx.drawImage(im,x,y,w,h,0,0,w,h)
+   gl.texSubImage2D(gl.TEXTURE_2D,0,u,z,w,h,gl.RGBA,gl.UNSIGNED_BYTE,tmp)
+ }
+ function paint(im,k,t,age,waking){
+   gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bindTexture(gl.TEXTURE_2D,tex)
+   if(active!==im){
+     ctx.drawImage(im,0,-1152)
+     track=ctx.getImageData(0,0,1280,384).data
+     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im)
+     lastLid=lastLip=-1;active=im
+   }
+   const sample=sec=>min(restSeconds[k]*30-1,floor((sec%restSeconds[k])*30+1e-6))*4096
+   const start=sample(t),wake=waking>0&&waking<.42?sample(9.14+waking):0
+   const atlasFrame=wake||start
+   const mask=track[start],lid=track[atlasFrame+1],extra=track[start+2],lip=extra>>2
+   const valid=k===0?mask===3:k===1?mask===7:[2,7,10,18,26,27].includes(mask)
+   if(!valid||lid>11||track[start+4092]!==75||track[start+4093]!==68||track[start+4094]!==k+1||
+      (k===0?lip>24:k===2?extra!==0&&extra!==27:extra!==0))throw Error('BAD_POSE')
+   if(lid!==lastLid){
+     if(k===2)patch(im,lid%3*380,635+floor(lid/3)*129,370,124,127,390)
+     else if(k===1)patch(im,lid%4*308,632+floor(lid/4)*141,300,135,130,321)
+     else patch(im,lid%4*309,632+floor(lid/4)*118,301,112,155,279)
+     lastLid=lid;lastLip=-1
+   }
+   if(!k&&lip!==lastLip){
+     patch(im,lip<8?640+lip*69:(lip-8)*69,lip<8?509:1000,64,91,277,365)
+     lastLip=lip
+   }
+   const tap=age>=0&&age<1.2?sin(age*16)*exp(-3*age)*bend(age,0,.06):0
+   let cursor=start+4,n=0,length=0
+   for(const [i,[x,y,w,h,m,r]] of shapes[k].entries()){
+     const visible=mask&(1<<i),arm=!k&&i===1,cell=extra%4
+     for(let j=0;j<=r;j++)for(let a=0;a<=m;a++,cursor+=4){
+       if(!visible)continue
+       const packed=track[cursor+2]
+       let X=(track[cursor]+(packed>>4)*256)*.5-1024
+       let Y=(track[cursor+1]+(packed%16)*256)*.5-1152
+       if(wake){
+         const at=wake+cursor-start,joint=track[at+2],a=bend(waking,0,.42)
+         X=mix(X,(track[at]+(joint>>4)*256)*.5-1024,a)
+         Y=mix(Y,(track[at+1]+(joint%16)*256)*.5-1152,a)
+       }
+       if(i===1&&k===2){X+=tap*41*(1-bend(j/r,.06,.34));Y+=tap*8}
+       if(i===2&&k===1){X+=tap*8*(1-j/r);Y+=tap*12*(1-j/r)}
+       v.set([611+X*655/520,1176.2+Y*655/520,0,
+         (x+(arm?cell%2*300:0)+w*a/m)/1280,(y+(arm?floor(cell/2)*252:0)+h*j/r)/1536,1],6*n)
+       if(j<r&&a<m){
+         tri.set([n,n+1,n+m+2,n,n+m+2,n+m+1],length);length+=6
+       }
+       n++
+     }
+   }
+   gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW)
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,tri,gl.DYNAMIC_DRAW)
+   // Only the grip may pass in front of the rim. The face and sleeves
+   // stay behind it, even if a hand and the face are visible together.
+   const draw=(offset,end,depth)=>{
+     const y=round(view.height*(.08-depth/1040))
+     gl.scissor(0,y,view.width,view.height-y)
+     gl.drawElements(gl.TRIANGLES,end-offset,gl.UNSIGNED_SHORT,offset*2)
+   }
+   gl.enable(gl.SCISSOR_TEST)
+   const palms=k===2?((mask&8?1:0)+(mask&16?1:0))*360:0
+   draw(0,length-palms,k===0?8:0)
+   if(palms)draw(length-palms,length,extra)
+ }
+ return {paint,dispose(){
+   gl.deleteTexture(tex);gl.deleteBuffer(buf);gl.deleteBuffer(index);gl.deleteVertexArray(vao);tmp.width=0
+ }}
+}
 function flatShow(frame,settings){
  stageStart();
+ if(frame.rest!=null){
+   const k=frame.rest,st=plateState[restKeys[k]]
+   if(st?.ready){
+     try{
+       restRig??=makeRestRig()
+       restRig.paint(st.img,k,frame.time,frame.touch,frame.waking)
+       return frame.pose
+     }catch{
+       st.ready=false;restRig?.dispose();restRig=null
+     }finally{gl.disable(gl.SCISSOR_TEST);gl.bindVertexArray(null);gl.useProgram(program)}
+     stageStart()
+   }
+   frame=frame.fallback()
+ }
  if(frame.study!=null){
    const st=plateState[studyIds[frame.study]];
    if(!studyFailed&&st?.ready){
@@ -2819,6 +2929,7 @@ const gateIn=5,gateOut=7,swapAt=6,openAt=14,endAt=21;
 const stampNames={glow:'灵感点亮',orbit:'回旋星轨',comet:'蓝色流光',resume:'双箭头回扫',paper:'琥珀便笺',ask:'提问气泡',win:'金星绽放',drop:'水滴落下',rest:'羽毛轻落'};
 function styleFor(source,target){
  if(target==='think')return modes[source]===2?'orbit':'glow';
+ if(restNames.includes(target))return 'rest';
  if(target==='search'||studyClips.includes(target))return 'comet';
  if(modes[target]===2)return modes[source]===3?'resume':'comet';
  return {approval:'paper',question:'ask',success:'win',cheer_max:'win',failure:'drop',daily:'rest',demo:'rest'}[target]||'glow'
@@ -2844,6 +2955,23 @@ function inPose(A,B,t){
 function createShow(seed=743,stream=false){
  let takeNumber=0;
  const make=(id,meta)=>{
+   const rest=restNames.indexOf(id)
+   if(rest>=0){
+     let fallback
+     return {id,clip:{once:rest!==1,duration:restSeconds[rest]},frame(local){
+       let t=local,waking=0
+       if(rest===1&&stream){
+         // Play the dream once. Only the last half breath moves back
+         // and forth until input; ease into the wake track from that pose.
+         const end=9.12
+         if(local>=end)t=7.32+abs((local-end)%3.6-1.8)
+         waking=max(0,local-(this.rise??Infinity))
+         if(waking>=.42)t=min(11.96,9.14+waking)
+       }
+       return {rest,time:t,waking,touch:local-(this.touch??-10),pose:{kind:14+rest,t},
+         fallback:()=> (fallback??=createPlayer('daily',seed,true)).frame(local)}
+     }}
+   }
    const study=studyClips.indexOf(id);
    if(study<0)return createPlayer(id,stream?seed+97*takeNumber++:seed,true,meta);
    let fallback;
@@ -2869,7 +2997,7 @@ function createShow(seed=743,stream=false){
    return inPose(take(n.prior,t),b,(t-n.at)/n.blend)
  }
  function cue(id,at,reason='manual',meta=null){
-   if((!clips.has(id)&&!studyClips.includes(id))||!Number.isFinite(at)||at<0)throw Error('Invalid offline cue');
+   if((!clips.has(id)&&!studyClips.includes(id)&&!restNames.includes(id))||!Number.isFinite(at)||at<0)throw Error('Invalid offline cue');
    while(list.length&&list.at(-1).at>at)list.pop();
    const old=list.at(-1)||idle;
    if(old.effect&&at<=old.at+gateOut/60){
@@ -3364,6 +3492,7 @@ const first=Promise.all([art.decode(),under.decode()]).then(()=>{
 const ready=Promise.all([first,...plateKeys.map(k=>plateState[k].promise||Promise.resolve(true))]).then(()=>!disposed)
 const extModels=new Set(['search','cheer_max'])
 function hasPlate(key){
+ if(restKeys.includes(key))return !!plateState[key]?.ready
  if(studyIds.includes(key))return !studyFailed&&!!plateState[key]?.ready;
  const p=extModels.has(key)?'ext':key;return !plateState[p]||plateState[p].ready}
 function hydratePlate(key,data){
@@ -3381,6 +3510,7 @@ function dispose(){
    }
    group.length=0
  }
+ restRig?.dispose();restRig=null;
  studyRig?.dispose();studyRig=null;
  wardrobe.clear();hairCache.length=0
  if(starGL){gl.deleteTexture(starGL.tex);gl.deleteVertexArray(starGL.vao);gl.deleteProgram(starGL.prog);starGL.paper.width=0}
@@ -3745,6 +3875,8 @@ function extraFrame(c,kind,time){
 // Additional art stays outside the five legacy inline slots. The isolated
 // factory accepts only names supplied by the installed adapter.
 const availablePlates=Object.freeze(['success','failure','ext',...(root.extraPlates||[])])
+const restNames=['yawn','sleep','peek'],restSeconds=[8,12,16]
+const restKeys=restNames.map(name=>'extra-'+name)
 const studyIds=['extra-read','extra-notes','extra-sip','extra-list']
 const studyClips=['book','journal','sip','checklist']
 const studyFallback=['read','edit','wait','run']
@@ -3803,7 +3935,7 @@ function mount(anchor,options={}){
      if(r.idleAge<40)b.combed=false
      if(!free&&b.motion?.name==='look')b.motion=null
      if(free&&!b.motion&&!catchupFx&&(b.light==null||since(b.light)>1.35)){
-       if(!b.dozed&&r.idleAge>=r.nod&&r.idleAge<r.nod+6){
+       if(!yawned&&!b.dozed&&r.idleAge>=r.nod&&r.idleAge<r.nod+6){
          b.dozed=true;gesture('doze')
        }else if(!b.combed&&r.idleAge>45+b.variant*13&&r.idleAge<75){
          b.combed=true;gesture('tuft')
@@ -3827,8 +3959,50 @@ function mount(anchor,options={}){
      done:since(b.done),light:since(b.light),variant:b.variant,drift:15*Math.tanh(b.drift/15)}
    return accent
  }
+ // Keep ambient cues off the task ledger. An image may be late or absent.
+ // Recheck the live actor and all task gates on every visible frame.
+ let blocked=false,wanted=null,resting=false,yawned=false,peekAt=-Infinity,cool=0
+ function clearRest(){
+   wanted=null;peekAt=-Infinity
+   if(resting){show.cue('daily',time);resting=false}
+ }
+ function restTick(state,low){
+   const v=show.inspect(time)
+   wanted=null
+   if(low||blocked||state.request||state.pending||(!state.closed&&state.mode!=='daily')||study||catchupFx)return
+   if(v.effect||v.joining)return
+   if(restNames.includes(v.id)){
+     if(!api.hasPlate('extra-'+v.id))clearRest()
+     return
+   }
+   if(v.id!=='daily')return
+   resting=false
+   const r=v.actor.clip.rest(v.local)
+   const hiding=time<peekAt+6
+   const k=hiding?2:r.idleAge>=r.nap?1:!yawned&&r.idleAge>=r.nod?0:-1
+   if(k<0||!availablePlates.includes(restKeys[k]))return
+   const key=restKeys[k]
+   if(!api.hasPlate(key)){wanted=key;return}
+   if((hiding&&time<peekAt)||v.actor.clip.patting(v.local))return
+   if(k===0)yawned=true
+   if(k===2){peekAt=-Infinity;cool=time+90}
+   disengage()
+   resting=true
+   show.cue(restNames[k],time,'rest')
+ }
+ function rouse(pat){
+   const v=show.inspect(time)
+   if(v.id!=='sleep'||v.local<2.3){clearRest();return}
+   if(v.actor.rise!=null)return
+   const delay=pat ? .55 : 0
+   if(pat)v.actor.touch=v.local
+   v.actor.rise=v.local+delay
+   show.cue('daily',time+delay+2.86,'wake')
+   dirty=true;request()
+ }
  let study=null
  const cueSafe=(next,at,why,meta)=>{
+   wanted=null;peekAt=-Infinity;resting=false
    const choice=studyModes.get(next)
    study=null
    if(choice){
@@ -3923,10 +4097,11 @@ function mount(anchor,options={}){
       state.mode===study.mode&&time>=study.at&&api.hasPlate(study.key)){
      study.shown=true;show.cue(studyClips[study.kind],time,'study');dirty=true
    }
+   restTick(state,low)
    const v=show.inspect(time)
    const blend=1-Math.exp(-elapsed*9)
    const restInfo=v.id==='daily'?v.actor.clip.rest?.(v.local):null
-   const asleep=(restInfo?.sink??0)>.3
+   const asleep=v.id==='sleep'||(restInfo?.sink??0)>.3
    const wantFollow=!!direction&&!asleep&&!v.effect&&!v.joining
    if(direction){tx+=(direction.x-tx)*blend;ty+=(direction.y-ty)*blend}
    fw+=((wantFollow?1:0)-fw)*(1-Math.exp(-elapsed*7.5))
@@ -4029,6 +4204,8 @@ function mount(anchor,options={}){
      if(options.heartbeat?.())next=Math.min(next,time+.04)
      for(const e of show.events())if(e.at>time)next=Math.min(next,e.at)
      if(Number.isFinite(next))timer=win.setTimeout(request,Math.max(1,(next-time)*1000))
+   }else if(!low&&!v.effect&&!shield&&restNames.includes(v.id)){
+     timer=win.setTimeout(request,v.id==='sleep'&&v.local>2.4&&v.actor.rise==null?37:18)
    }else if(!low&&!v.effect&&!shield&&studyClips.includes(v.id)){
      // Retain immediate requests on incoming events. Limit repeated canvas
      // uploads during sustained work, including high-refresh displays.
@@ -4052,6 +4229,10 @@ function mount(anchor,options={}){
    if(accepted){
      dirty=true
      disengage()
+     wanted=null;peekAt=-Infinity
+     if(event.kind==='select'||event.kind==='stop'){
+       clearRest();yawned=false
+     }
      if(event.kind==='select'){
        study=null
        play.done=play.light=play.finale=null
@@ -4075,7 +4256,7 @@ function mount(anchor,options={}){
  const resize=new win.ResizeObserver(layout),intersection=new win.IntersectionObserver(entries=>{
    visible=entries.at(-1).isIntersecting;restart()
  })
- const system=()=>{play=fresh();direction=null;fw=tx=ty=0;restart()}
+ const system=()=>{clearRest();play=fresh();direction=null;fw=tx=ty=0;restart()}
  const visibility=()=>{if(doc.hidden){disengage();direction=null}restart()}
  function failure(){lost=true;cancel();view.hidden=true;view.style.display='none';options.onUnavailable?.()}
  view.addEventListener('webglcontextlost',failure)
@@ -4098,7 +4279,14 @@ function mount(anchor,options={}){
  },err=>{if(!dead)failure();return false})
  const controller={
    ready,send,api,
+   blockRest(value){
+     if(blocked===value)return
+     blocked=value
+     if(value)clearRest()
+     request()
+   },
    neededPlate(){
+     if(wanted&&running()&&!reduced()&&!sharedPlates[wanted])return wanted
      return study&&!study.shown&&running()&&!reduced()&&!api.hasPlate(study.key)&&
        (study.mode!=='edit'||time>=study.at-.5)?study.key:null
    },
@@ -4106,7 +4294,7 @@ function mount(anchor,options={}){
      if(dead||lost)return false
      api.hydratePlate?.(key,data)?.then(ok=>{
        if(ok&&!dead&&!closed&&!lost&&!paused&&!doc.hidden&&loaded){
-         if(study?.key===key)request()
+         if(study?.key===key||wanted===key)request()
          scheduleWarm(90)
        }
      })
@@ -4115,6 +4303,7 @@ function mount(anchor,options={}){
    reset(){
      if(dead||lost)return
      if(running())advance(win.performance.now())
+     wanted=null;blocked=resting=yawned=false;peekAt=-Infinity;cool=0
      show.reset(time)
      study=null
      desk=api.Offline.createDesk(cueSafe)
@@ -4131,6 +4320,11 @@ function mount(anchor,options={}){
        return
      }
      const near=distance!=null&&distance<=.42
+     if(near&&!play.near&&!blocked){
+       const v=show.inspect(time)
+       if((v.id==='sleep'||v.id==='peek'&&v.local>5.85&&v.local<12.3)&&
+          v.local-(v.actor.touch??-10)>1.6)v.actor.touch=v.local
+     }
      if(near&&!play.near&&!play.motion){
        const v=show.inspect(time)
        if(v.id==='daily'&&!v.effect&&!v.joining&&!v.actor.clip.patting(v.local)&&
@@ -4176,6 +4370,7 @@ function mount(anchor,options={}){
      if(running())advance(win.performance.now())
      const v=show.inspect(time)
      if(v.id!=='daily'||v.effect||v.joining)return false
+     wanted=null;peekAt=-Infinity
      catchupFx={kind,at:time}
      dirty=true;request()
      return true
@@ -4184,9 +4379,13 @@ function mount(anchor,options={}){
      if(dead||closed||lost||reduced())return false
      if(running())advance(win.performance.now())
      const v=show.inspect(time)
+     if(resting||restNames.includes(v.id)){
+       rouse(false);disengage();yawned=false;request();return true
+     }
      if(v.id!=='daily'||v.effect||v.joining)return false
      const r=v.actor.clip.rest?.(v.local)
      disengage()
+     yawned=false;wanted=null;peekAt=-Infinity
      if(!r||!(r.sink>.05||r.age>30))return false
      v.actor.input(v.local)
      dirty=true
@@ -4197,11 +4396,18 @@ function mount(anchor,options={}){
      if(dead||closed||lost||paused||doc.hidden||reduced())return false
      if(running())advance(win.performance.now())
      const v=show.inspect(time)
+     if(blocked)return false
+     if(v.id==='sleep'){rouse(true);yawned=false;return true}
      if(v.id!=='daily'||v.effect||v.joining)return false
+     wanted=null;yawned=false
      if(!v.actor.pet?.(v.local,opts))return false
      disengage()
      if(v.actor.clip.rest(v.local).sink<.08){
-       if(opts?.hide)gesture('shy',1.7)
+       v.actor.input(v.local)
+       if(opts?.hide){
+         gesture('shy',1.7)
+         if(time>=cool)peekAt=time+5.35
+       }
        else if(!opts?.consecutive)gesture('tuft',1.7)
      }
      dirty=true

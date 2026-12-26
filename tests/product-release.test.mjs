@@ -19,8 +19,10 @@ import {gunzipSync,gzipSync} from 'node:zlib';
 import {attachArt,checkArtIndex,coreName,originalPlates,deliveryPlates,extraPlate,plateFile,plateName,readPlateModule,checkPlate} from '../src/keke-assets.mjs';
 import {finishBoot} from '../src/version-store.mjs';
 
-async function splitFixture(t,form,change=false,legacyArt=false){
- const f=await fixture(t,{legacyArt});
+const study=['extra-read','extra-notes','extra-sip','extra-list'];
+const daily=['extra-yawn','extra-sleep','extra-peek'];
+async function splitFixture(t,form,change=false,{legacyArt=false,omitArt=[],extras=deliveryPlates.filter(extraPlate)}={}){
+ const f=await fixture(t,{legacyArt,omitArt});
  if(form==='setup')await writeFile(join(f.home,'installed.flag'),'test');
  const manifest=JSON.parse(f.assets.get('dexgraft-release.json'));
  const rows=JSON.parse(gunzipSync(f.assets.get(manifest.incremental.name)));
@@ -40,7 +42,7 @@ async function splitFixture(t,form,change=false,legacyArt=false){
    const next=f.assets.get(plateName(target,'failure'));
    Object.assign(plates[0],add(plates[0].name,next));
  }
- for(const id of deliveryPlates.filter(extraPlate)){
+ for(const id of extras){
    assert(!files.has('src/'+plateFile(id)));
    const image=readPlateModule(id,await readFile(new URL('../src/'+plateFile(id),import.meta.url)));
    plates.push({id,...add(plateName(target,id),image)});
@@ -81,17 +83,26 @@ for(const form of ['setup','portable'])for(const change of [false,true])
    assert.equal(calls.length,fetched);
  });
 
-for(const form of ['setup','portable'])test('upgrade from five plates fetches only the four new poses and preserves offline rollback: '+form,async t=>{
- const {home,calls,act,index,assets}=await splitFixture(t,form,false,true);
+for(const form of ['setup','portable'])for(const {label,installed,options,missing} of [
+ // Retain the previous signed five-to-nine-image upgrade as an independent fixture.
+ {label:'five to study',installed:[],options:{legacyArt:true,extras:study},missing:study},
+ {label:'five to study and daily',installed:[],options:{legacyArt:true},missing:[...study,...daily]},
+ {label:'study to daily',installed:study,options:{omitArt:daily},missing:daily}
+])test('split '+form+' fetches only missing poses and preserves offline rollback: '+label,async t=>{
+ const {home,calls,act,index,assets}=await splitFixture(t,form,false,options);
  const before=await readState(home);
+ const previous=join(home,'versions',VERSION,'src');
+ const localExtras=async()=>(await readdir(previous)).filter(n=>n.startsWith('keke-extra-')).sort();
+ assert.deepEqual(await localExtras(),installed.map(plateFile).sort());
  const extras=index.plates.filter(p=>extraPlate(p.id));
- assert.equal(extras.length,4);
+ assert.deepEqual(extras.map(p=>p.id),[...installed,...missing]);
  const result=await act('download',target);
  assert.equal(result.downloaded,target,result.error);
+ assert.equal(result.distribution,form);
  assert.deepEqual(calls.filter(u=>/\.(ptgz|webp|zip|exe)$/.test(u)).map(u=>u.split('/').pop()),
-   [index.core.name,...extras.map(e=>e.name)]);
+   [index.core.name,...missing.map(id=>plateName(target,id))]);
  const tree=await verified(home,await readState(home),adapter);
- for(const {id,name} of extras){
+ for(const {id,name} of index.plates){
    const data=await readFile(join(tree,'src',plateFile(id)));
    assert(readPlateModule(id,data).equals(assets.get(name)));
  }
@@ -104,13 +115,14 @@ for(const form of ['setup','portable'])test('upgrade from five plates fetches on
  assert.equal(back.active,VERSION);
  assert.equal(back.hashes[VERSION],before.hashes[VERSION]);
  await verified(home,back,VERSION);
+ assert.deepEqual(await localExtras(),installed.map(plateFile).sort());
  assert.equal(calls.length,count);
 });
 
 test('corrupt, missing or duplicate split assets leave the active version untouched',async t=>{
- const {home,index,act,assets,r}=await splitFixture(t,'portable',true);
+ const {home,index,act,assets,r}=await splitFixture(t,'portable',true,{omitArt:['extra-peek']});
  const before=await readState(home);
- for(const key of [index.core.name,index.plates[0].name]){
+ for(const key of [index.core.name,index.plates[0].name,plateName(target,'extra-peek')]){
    const image=assets.get(key),copy=Buffer.from(image);
    copy[15]^=1;assets.set(key,copy);
    assert.equal((await act('download',target)).error,'UPDATE_DIGEST');

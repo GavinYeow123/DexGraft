@@ -319,6 +319,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       }
     }
     const activePrompt=prompt();
+    player?.blockRest?.(!!activePrompt);
     trackCard(activePrompt?.box??null);
     place();
     if (dead) return;
@@ -343,6 +344,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       return;
     }
     if (terminal) {
+      lastActivityAt=Date.now();
       clearHold();
       const liveVisible=armed && !waiting && mode!=='stop' && !document.hidden && !paused;
       if (liveVisible) {
@@ -422,6 +424,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
       player?.mood?.('neutral',0);
     }
     if (reset || data.turn!==turn) {
+      lastActivityAt=Date.now();
       clearHold();
       turn=data.turn;
       epoch++;
@@ -534,7 +537,7 @@ export default function createCompanion(kit,{surface,editor,scope,excluded,visib
           hiddenTurn=null;
         clearHold();clearPointer();armed=false;
       },
-      neededPlate:()=>!dead&&!parked&&!paused&&!waiting&&!closed?player.neededPlate?.():null,
+      neededPlate:()=>!dead&&!parked&&!paused&&!waiting?player.neededPlate?.():null,
       status:()=>player.status()
     };
   } catch (error) {

@@ -111,6 +111,9 @@ test('full tree, real Ed25519: reject corrupt package, stage while running, swit
   assert(!(await readdir(legacy)).some(name=>name.startsWith('keke-extra-')));
   const factory=new Script(await bridge.companionSource({deferPlates:true})).runInNewContext({});
   assert.deepEqual([...factory.plates],['success','failure','ext']);
+  for(const id of ['extra-yawn','extra-sleep','extra-peek']){
+    assert.equal(factory.hydrate(id,'UklGR'),false);
+  }
   const undo=await f.act('rollback');
   assert.equal(undo.current,one);
   assert.equal(undo.pending,VERSION);

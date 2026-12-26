@@ -13,7 +13,7 @@ import {companionSource,companionPlate,IsolatedWidget,readWidget} from '../src/b
 import {unpackEntries,maxPackage} from '../src/update-package.mjs';
 import createCompanion from '../src/keke-host.mjs';
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
-import {originalPlates,extraPlate,deliveryPlates,plateFile,plateName,coreName} from '../src/keke-assets.mjs';
+import {originalPlates,extraPlate,deliveryPlates,plateFile,plateName,coreName,checkPlate,dailyHeights} from '../src/keke-assets.mjs';
 import {splitKeke,artDescriptor} from '../scripts/publish.mjs';
 import {releaseDocuments} from '../scripts/distribution-docs.mjs';
 import {fileURLToPath} from 'node:url';
@@ -95,26 +95,31 @@ test('exact S05 player and lossless plates, outside startup and within update li
   const src=await companionSource();
   new Script(src);
   const player=src.slice(src.indexOf('(function(root){'),src.indexOf('\nreturn globalThis.Keke5;'));
-  assert.equal(createHash('sha256').update(player).digest('hex'),'9f78c5211097005f597cf7c500d65c4edb1db6e9c34bdbb5a389e75ee1e1813e');
+  assert.equal(createHash('sha256').update(player).digest('hex'),'f928437289d1a80b36dbef5b76cc5a057e913466d84153c1d7cb227cf6b039bd');
   // Deferred bootstrap omits outcome & ext plates (~50% lighter first-frame payload) and hydrates them separately.
   const boot=await companionSource({deferPlates:true});
   new Script(boot);
   assert(boot.length<src.length*0.62);
   assert(!boot.includes('__KEKE_'));
-  assert.deepEqual(deliveryPlates,['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list']);
+  assert.deepEqual(deliveryPlates,['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list',
+    'extra-yawn','extra-sleep','extra-peek']);
+  assert.deepEqual(dailyHeights,{'extra-yawn':1536,'extra-sleep':1536,'extra-peek':1536});
   for(const key of deliveryPlates.filter(extraPlate)){
     const encoded=await companionPlate(key);
-    assert(!src.includes(encoded)&&!boot.includes(encoded),'no study atlas on the initial or legacy path');
+    assert(!src.includes(encoded)&&!boot.includes(encoded),'no extra atlas on the initial or legacy path');
     const image=Buffer.from(encoded,'base64');
     assert.equal(createHash('sha256').update(image).digest('hex'),{
       'extra-list':'1b26df4386e934901734ff3b54d3fc75fd31049c10bc88eb39c02431a43746bb',
       'extra-notes':'629286eb7cf33a1a8234957f9dcb787a130ad74e60ccfb084146343a196f1965',
       'extra-read':'63770af0d88a5bc58e4a206ccb82e39575edb9d11af9294e5e6fd58a844918f0',
-      'extra-sip':'d4e882183c4d108ce23dfdcb1916f0fad5844426ae6820e55fc726a9436a6e3c'
+      'extra-sip':'d4e882183c4d108ce23dfdcb1916f0fad5844426ae6820e55fc726a9436a6e3c',
+      'extra-yawn':'1037f0da7f2410ed813ec1149ca53f69f433d68f5fc7fd9f8e83ff898d901450',
+      'extra-sleep':'5788a9f21fcbf6c6468dc6a07736422ba4820203da75d9bfbc67c06ecd719d55',
+      'extra-peek':'f4fd3828e80c9a3f52785b5d507b25277ada874e3a308e8e4973bcdc0bafd8c5'
     }[key]);
     const header=image.readUInt32LE(21);
     assert.equal((header&16383)+1,1280);
-    assert.equal(((header>>>14)&16383)+1,{'extra-read':1190,'extra-notes':980,'extra-sip':640,'extra-list':980}[key]);
+    assert.equal(((header>>>14)&16383)+1,{'extra-read':1190,'extra-notes':980,'extra-sip':640,'extra-list':980,...dailyHeights}[key]);
   }
   const winPlate=await companionPlate('success');
   const failPlate=await companionPlate('failure');
@@ -145,6 +150,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   assert(code<=240*1024 && initial<=3400000 && all<=6400000);
   assert(Buffer.byteLength(raw)<=16*1024*1024 && zip.length<=maxPackage);
   const split=await splitKeke(zip),index=artDescriptor(split);
+  assert.deepEqual(index.plates.map(p=>p.id),deliveryPlates);
   const core=split.get(coreName(PRODUCT_VERSION));
   const slim=unpackEntries(JSON.parse(gunzipSync(core)),VERSION);
   assert.equal(slim.size,unpacked.size-originalPlates.length);
@@ -161,6 +167,18 @@ test('exact S05 player and lossless plates, outside startup and within update li
   console.log('Keke sizes and headroom (UTF-16 units for scripts/plates, bytes for updates)',
     {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length,
       legacyBytes:zip.length,coreBytes:core.length,imageBytes:index.plates.reduce((n,a)=>n+a.bytes,0)});
+});
+test('daily atlases reject either wrong dimension even within the generic WebP budget',async()=>{
+  for(const id of ['extra-yawn','extra-sleep','extra-peek']){
+    const image=Buffer.from(await companionPlate(id),'base64');
+    const header=image.readUInt32LE(21);
+    for(const delta of [1,1<<14]){
+      const resized=Buffer.from(image);
+      resized.writeUInt32LE(header-delta,21);
+      assert.throws(()=>checkPlate(id,resized),/UPDATE_ARCHIVE/);
+    }
+    assert.throws(()=>checkPlate('extra-read',image),/UPDATE_ARCHIVE/);
+  }
 });
 test('bridge forwards enum and ordinal only, checks generation and policy',async()=>{
   const w=new IsolatedWidget({});
@@ -885,7 +903,8 @@ test('host detects gentle head-pat rubs in idle with cooldown and rejects pass-t
 test('host never replays history or an interrupted outcome and keeps prompts ahead of work',t=>{
   const events=[],layer={isConnected:true,style:{},setAttribute(){},remove(){},attachShadow(){return {append(){}}}};
   const surface={isConnected:true,getBoundingClientRect:()=>({width:400,left:30,right:430,top:300}),contains:()=>true};
-  const player={send:e=>events.push(e),ready:Promise.resolve(true),destroy(){},reduce(){}};
+  let blocked=false;
+  const player={send:e=>events.push(e),blockRest:v=>{blocked=v;},neededPlate:()=>blocked?null:'extra-sleep',ready:Promise.resolve(true),destroy(){},reduce(){}};
   let request;
   const scope={querySelectorAll:q=>q.startsWith('[data-turn') || !request?[]:
     [{closest:()=>null,matches:()=>false,hasAttribute:()=>request==='approval'}]};
@@ -894,7 +913,21 @@ test('host never replays history or an interrupted outcome and keeps prompts ahe
   const host=new Script('('+createCompanion.toString()+')').runInNewContext(context)({mount:()=>player},env);
   t.after(()=>host.destroy());
   const step=(turn,mode)=>host.report({turn,mode});
+  // A prompt may reach the DOM before a turn, or after a terminal.
+  request='question';
+  host.sync();
+  assert.equal(blocked,true);
+  assert.equal(host.neededPlate(),null);
+  request=null;
   step(1,'success');
+  assert.equal(host.neededPlate(),'extra-sleep');
+  request='approval';
+  host.sync();
+  assert.equal(blocked,true);
+  assert.equal(host.neededPlate(),null);
+  request=null;
+  host.sync();
+  assert.equal(blocked,false);
   step(2,'type');
   request='approval';
   host.sync();

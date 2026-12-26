@@ -33,6 +33,12 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
   assert.deepEqual(classify(['tests/profiles.mjs']).units,['impact.test.mjs','profiles.test.mjs']);
   assert.deepEqual(classify(['.github/workflows/ci.yml']).units,['ci-evidence.test.mjs','impact.test.mjs']);
   assert.deepEqual(classify(['scripts/source-files.txt']).units,['build.test.mjs','source-check.test.mjs']);
+  for(const id of ['extra-yawn','extra-sleep','extra-peek']){
+    assert.deepEqual(classify(['src/keke-'+id+'.mjs']),{
+      units:['keke.test.mjs','product-release.test.mjs','publish.test.mjs','review-run.test.mjs','upgrade-flow.test.mjs'],
+      ui:['binding','panel','settings'],native:[],unmapped:[]
+    });
+  }
   assert.deepEqual(classify(['tests/modules.mjs']).ui,['settings']);
   assert.deepEqual(classify(['src/unknown.css']).unmapped,['src/unknown.css']);
   assert.deepEqual(classify(['src/unknown.css']).ui,['quick']);

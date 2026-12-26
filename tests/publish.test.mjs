@@ -87,14 +87,21 @@ test('both full packages and the adapter are bound to one product manifest and p
   await rm(sourceZip);
   await createSourceArchive(sourceZip);
   const assets=await assemble(params,publicKey);
-  equal(assets.size,20);
+  equal(assets.size,23);
   const split=assets.get(prefix+'-Code.ptgz');
   equal(split.length<assets.get(packageName(VERSION)).length*.65,true);
-  for(const id of ['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list'])
+  const plates=['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list','extra-yawn','extra-sleep','extra-peek'];
+  for(const id of plates)
     equal(assets.get(prefix+'-Keke-'+id+'.webp').toString('ascii',8,16),'WEBPVP8L');
   equal(assets.get(prefix+'-Runtime.bin').equals(node),true);
   equal(assets.get(prefix+'-Native.bin').includes(Buffer.from('nodePK')),false);
   const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
+  deepEqual(m.keke.plates.map(p=>p.id),plates);
+  for(const row of m.keke.plates){
+    const image=assets.get(prefix+'-Keke-'+row.id+'.webp');
+    equal(row.bytes,image.length);
+    equal(row.sha256,digest(image));
+  }
   equal(m.native,NATIVE_BASE);
   equal(m.handoff,1);
   equal(m.components.nodeHash,digest(node));

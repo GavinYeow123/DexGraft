@@ -109,8 +109,11 @@ src/keke-assets.mjs
 src/keke-ext.mjs
 src/keke-extra-list.mjs
 src/keke-extra-notes.mjs
+src/keke-extra-peek.mjs
 src/keke-extra-read.mjs
 src/keke-extra-sip.mjs
+src/keke-extra-sleep.mjs
+src/keke-extra-yawn.mjs
 src/keke-failure.mjs
 src/keke-host.mjs
 src/keke-player.mjs

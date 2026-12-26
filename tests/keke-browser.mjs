@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {delay} from '../src/bridge.mjs';
+import {companionPlate,companionSource,delay} from '../src/bridge.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 
 // Real isolated world, synthetic main editor. Never access a desktop target.
@@ -251,11 +251,139 @@ export async function checkKeke({widget,page,ok,conn}) {
     await page('document.querySelector("section").removeAttribute("data-above-composer-conversation-id");document.querySelector("form").removeAttribute("data-codex-composer-root")');
     assert(!(await widget.pulse()).keke);
     assert.equal(await count(),0);
+    if (gl) await checkRestPlates(page);
     ok('Keke identity, blank-composer idle, child/side/ChatGPT/unmarked exclusion, replay, lazy mount and cleanup, WebGL2='+gl);
   } finally {
     await motion(null);
     await widget.remove();
     widget.config=original;
     await page('document.body.innerHTML='+JSON.stringify(originalMarkup));
+  }
+}
+
+async function checkRestPlates(page) {
+  // Use the production player with its injected base art, without the desktop host.
+  const src=await companionSource({deferPlates:true});
+  const prefix='(()=>{const kit=(',end=src.indexOf(')({extraPlates:');
+  assert(src.startsWith(prefix)&&end>prefix.length);
+  const factory=src.slice(prefix.length,end);
+  try {
+    await page('window.__kekeRest={plates:{}};true');
+    for (const key of ['extra-yawn','extra-sleep','extra-peek']) {
+      const data=await companionPlate(key);
+      assert(data&&await page(`!!(window.__kekeRest.plates["${key}"]=${JSON.stringify(data)})`));
+    }
+    // page() returns by value without awaiting promises. Poll a small result,
+    // keeping image decode and animation frames outside the CDP command timeout.
+    assert(await page(`(test=>{(${exerciseRestPlayer})(${factory},test.plates)
+      .then(()=>test.done=true,e=>test.done=String(e));return true})(window.__kekeRest)`));
+    let result;
+    for (let i=0;i<400&&result==null;i++) {
+      await delay(50);
+      result=await page('window.__kekeRest.done');
+    }
+    assert.equal(result,true,'Keke ambient clips: '+(result??'timeout'));
+  } finally {
+    await page('delete window.__kekeRest');
+  }
+}
+
+// Only this synthetic composer's playback clock is virtual. Keep real WebGL,
+// requestAnimationFrame, image decoding and the outer page clock intact.
+async function exerciseRestPlayer(factory,plates) {
+  const frame=document.createElement('iframe');
+  frame.style.cssText='position:fixed;top:0;left:0;width:540px;height:180px;border:0;pointer-events:none';
+  document.body.append(frame);
+  const doc=frame.contentDocument,anchor=doc.createElement('div');
+  anchor.style.cssText='position:absolute;left:8px;top:142px;width:510px';
+  doc.body.append(anchor);
+  let now=0,c,kit;
+  frame.contentWindow.performance.now=()=>now;
+  const check=(ok,label)=>{if(!ok)throw Error(label+' at '+now+'ms: '+JSON.stringify(c.status()))};
+  async function until(test,label) {
+    const deadline=performance.now()+4000;
+    while (!test()) {
+      check(!c.status().lost&&performance.now()<deadline,label);
+      await new Promise(resolve=>setTimeout(resolve,15));
+    }
+  }
+  async function tick(ms=0) {
+    const before=c.status().frames;
+    now+=ms;
+    await until(()=>c.status().frames>before,'no new frame');
+  }
+  async function shown(id,ms=800) {
+    await tick(ms);
+    await until(()=>c.status().pose===id,'expected '+id);
+    check(c.neededPlate()===null,'stale request after '+id);
+    if (plates['extra-'+id]) {
+      const gl=c.api.view.getContext('webgl2');
+      const {width,height}=gl.canvas,pixels=new Uint8Array(width*height*4);
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let ink=0;
+      for(let i=3;i<pixels.length;i+=4)if(pixels[i]>100)ink++;
+      check(c.api.hasPlate('extra-'+id)&&gl.getError()===gl.NO_ERROR&&ink>width*height*.05,'render '+id);
+    }
+  }
+  const send=kind=>check(c.send({kind,session:'main',turn:'1',epoch:1,seq:1}),'send '+kind);
+  async function idle() {
+    c.reset();send('select');c.circadian(false,0);
+    await shown('daily');
+  }
+  async function mount(extraPlates) {
+    kit=factory({extraPlates});
+    c=kit.mount(anchor,{reduced:false});
+    check(await c.ready,'mount');
+    await tick();
+    await idle();
+  }
+  async function need(key) {
+    await tick();
+    check(c.neededPlate()===key&&!c.api.hasPlate(key),'lazy request '+key);
+  }
+  async function deliver(key,data=plates[key],valid=true) {
+    check(kit.hydrate(key,data),'deliver '+key);
+    // Await the decoder already started by hydrate, without giving it a second payload.
+    check(await c.api.hydratePlate(key,'')===valid&&c.api.hasPlate(key)===valid,'decode '+key);
+    await tick();
+  }
+  function destroy() {
+    c.destroy();
+    check(c.status().dead&&!anchor.firstChild&&!c.neededPlate(),'destroy');
+  }
+  try {
+    // A partial installation and a valid WebP of the wrong dimensions both retain daily.
+    await mount(['extra-yawn']);
+    c.circadian(true,240);await shown('daily');
+    await idle();
+    c.circadian(true,125);await need('extra-yawn');
+    await deliver('extra-yawn',doc.createElement('canvas').toDataURL('image/webp').split(',')[1],false);
+    await shown('daily');
+    destroy();
+
+    // Each factory owns a separate cache, including failed deliveries.
+    await mount(Object.keys(plates));
+    c.reduce(true);c.circadian(true,240);await tick();
+    check(c.status().reduced&&!c.neededPlate()&&!c.pet({hide:true})&&c.status().pose==='daily','reduced motion');
+    c.reduce(false);await idle();
+    c.circadian(true,125);await need('extra-yawn');
+    send('question');await deliver('extra-yawn');await shown('question');
+    await idle();
+    c.circadian(true,125);await tick();await shown('yawn');
+    await shown('daily',9000);
+    c.circadian(true,125);await tick();await shown('daily'); // One yawn per idle spell.
+    c.circadian(true,240);await need('extra-sleep');
+    await deliver('extra-sleep');await shown('sleep');
+    send('approval');await shown('approval');
+
+    await idle();
+    check(c.pet({hide:true}),'pet');
+    await need('extra-peek');await deliver('extra-peek');
+    await shown('daily',1100);await shown('daily',4100); // Pat, then shy through 5.35s.
+    await tick(300);await shown('peek');
+    send('type');await shown('type');
+    destroy();
+  } finally {
+    c?.destroy();frame.remove();
   }
 }
