@@ -1478,8 +1478,10 @@ function visitNotice(node,state) {
 	if (!speed && entry.hidden && prefs.compaction && !speedButton.hidden) {
 		if (!visible(speedButton) || !speedButton.checkVisibility({opacityProperty:true}) ||
 			speedButton.matches(':disabled,[aria-disabled=true],[aria-busy=true]')) return;
-		if (openNoticePage(node,()=>{target=speedButton;view='speed';center.open('stats',false,null,'motion');}))
-			center.focusMotion(true);
+		if (openNoticePage(node,()=>{
+			if(!center.opened()){target=speedButton;view='speed';}
+			center.open('stats',false,null,'motion');
+		})) center.focusMotion(true);
 		return;
 	}
 	const button=speed && !speedButton.hidden?speedButton:entry;
