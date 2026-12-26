@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.7.5](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.7.5) is the stable Windows x64 release** with Setup and portable editions. Users of v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.2, v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0, v1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, public beta.3 and public beta.5 can upgrade through the updater. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.8.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.0) is the stable Windows x64 release** with Setup and portable editions. Updates from v1.5.3 through v1.7.5 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,14 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.8.0 · Popovers and settings
+
+[Release notes](release-v1.8.0.md) · Inspect individual points in speed trends, expand context details and return to your selection. Settings previews the composer and supports undoable resets of search matches. Maintenance explains status, diagnostics and uninstall options.
+
+## v1.7.5 · Keke companion
+
+[Release notes](release-v1.7.5.md) · Added reading, note-taking, drink and checklist poses, plus yawns, naps and peekaboo.
 
 ## v1.6.0 · Interface and workflows
 
