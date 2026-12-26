@@ -275,6 +275,29 @@ element(settingsHeader,'strong',null,tr('DexGraft 设置'));
 const back=element(settingsHeader,'button','configure',tr('返回'));
 const controls=new Map();
 const preferenceStatus=element(settings,'p','save-state');
+const retrySave=element(settingsHeader,'button','dg-retry-save',tr('重试'));
+retrySave.hidden=true;
+retrySave.onclick=retryPreferences;
+let savedTimer;
+function preferenceReceipt() {
+	retrySave.hidden=!saveFailed;
+	preferenceStatus.hidden=!saveFailed && ['privacy','updates','chats'].includes(category);
+	design?.speedSaveState?.(saveFailed);
+}
+function requestPreferenceSave() {
+	clearTimeout(savedTimer);
+	dirty=++revision;
+	saveFailed=false;
+	preferenceStatus.textContent=tr('正在保存…');
+	preferenceReceipt();
+}
+function retryPreferences(e) {
+	if(!e.isTrusted || !alive || !saveFailed || dirty || command || options.blocked || panel.hidden ||
+		document.hidden || hostModal() || !panel.contains(e.currentTarget) || e.currentTarget.disabled ||
+		!e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+	requestPreferenceSave();
+	notifyRunner();
+}
 preferenceStatus.setAttribute('role','status');
 const categories=element(settings,'div','categories');
 const categoryHelp=element(settings,'p','hint');
@@ -348,7 +371,7 @@ for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup'
 }
 const exportButton=element(transfer,'button','export',tr('导出 JSON'));
 const importButton=element(transfer,'button','import',tr('检查导入'));
-const preview=element(transfer,'p','hint');
+const preview=element(transfer,'div','hint');
 preview.setAttribute('role','status');
 let pendingImport=null;
 const retired=['quotaIcon','tasks','taskDone','taskFailed','taskApproval'];
@@ -382,7 +405,7 @@ exportButton.onclick=e=>{
 importButton.onclick=e=>{
 	if (!e.isTrusted || document.hidden || !importButton.checkVisibility() || !modern || options.blocked || typeof parseImport!=='function') return;
 	try {
-		const {next,migrated,resetCount}=parseImport(jsonBox.value);
+		const {next,migrated,resetCount,resetKeys=[]}=parseImport(jsonBox.value);
 		if (pendingImport===JSON.stringify(next)) {
 			prefs=next;
 			syncWords?.(true);
@@ -393,13 +416,28 @@ importButton.onclick=e=>{
 		}
 		pendingImport=JSON.stringify(next);
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
-		const label=k=>controls.get(k)?.previousElementSibling.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),
+		const label=k=>controls.get(k)?.getAttribute('aria-label') || controls.get(k)?.previousElementSibling.firstChild?.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),
 			hotkeys:tr('页面内快捷键'),budgetEnabled:tr('预算提醒'),budgetPeriod:tr('预算周期'),budgetAmount:tr('预算金额'),
 			subFee:tr('月订阅费'),turnDoneAlert:tr('长轮次提醒'),turnDoneMinSec:tr('提醒时长下限（秒）'),
 			turnDoneSound:tr('提醒音'),sidebarContext:tr('侧栏上下文摘要')})[k] || k;
 		preview.textContent=(migrated?tr('最近请求模式将改为动态估速。'):'')+(resetCount?tr`缺少的 ${resetCount} 项将按默认规则重置。`:'')+
-			(changes.length?tr('将更改 ')+changes.length+tr(' 项 · ')+changes.map(k=>
-			label(k)+' → '+(k==='thinkingCustom'?tr('自定义词库'):next[k]===true?tr('开'):next[k]===false?tr('关'):next[k])).join(tr('、')):tr('与当前偏好相同。'));
+			(changes.length?tr`将更改 ${changes.length} 项`:tr('与当前偏好相同。'));
+		if(changes.length){
+			const table=element(preview,'table','dg-import');
+			const columns=element(table,'tr');
+			for(const text of [tr('偏好项'),tr('原值'),tr('新值')]) element(columns,'th',null,text).scope='col';
+			for(const k of changes){
+				const row=element(table,'tr');
+				const name=element(row,'th',null,label(k));
+				name.scope='row';
+				if(resetKeys.includes(k))element(name,'small',null,tr('未提供，按默认规则重置'));
+				for(const v of [prefs[k],next[k]]){
+					const opt=Array.from(controls.get(k)?.options||[]).find(o=>o.value===v);
+					element(row,'td',null,typeof v==='boolean'?(v?tr('开'):tr('关')):k==='thinkingCustom'?
+						tr`${v.length} 字符`:opt?.textContent||v||'—');
+				}
+			}
+		}
 		importButton.textContent=tr('确认导入');
 	} catch {
 		discardImport();
@@ -922,9 +960,8 @@ function changed() {
 		clearNotice();
 		clearSide();
 	}
-	dirty=++revision;
+	requestPreferenceSave();
 	design?.requests?.bind();
-	preferenceStatus.textContent=tr('正在保存…');
 	syncThinking();
 	syncControls();
 	draw();
@@ -1236,6 +1273,7 @@ function requestRemoval(action) {
 	};
 }
 function dispose() {
+	clearTimeout(savedTimer);
 	if (!alive) return;
 	alive=false;
 	clearCompanion();
@@ -2009,6 +2047,8 @@ const api={
 		dirty=0;
 		saveFailed=!ok;
 		preferenceStatus.textContent=ok?tr('已保存到本机'):tr('仅在本窗口生效，保存失败');
+		preferenceReceipt();
+		if(ok)savedTimer=setTimeout(()=>{preferenceStatus.textContent='';},2500);
 	},
 	pulse(){
 		lastBeat=Date.now();

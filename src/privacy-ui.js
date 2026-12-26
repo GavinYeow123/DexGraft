@@ -165,9 +165,11 @@ function createPrivacyUI(body,filter) {
         desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');
       }
     }
-    const changed=lang!==policy.language || [...entries.keys()].some(name=>selected(name)!==policy[name]);
     reminder.lang=lang;
-    reminder.textContent=t('dirty');
+    const changes=[...(lang!==policy.language?[t('language')]:[])];
+    for(const [name,{key}] of entries)if(selected(name)!==policy[name])changes.push(t(key));
+    const changed=changes.length>0;
+    reminder.textContent=[t('dirty'),...changes].join(' · ');
     markDraft(changed && pending?.action!=='save');
     save.disabled=!!pending || !!policy.blocked || (!changed && policy.reviewed);
     discard.textContent=t('discard');

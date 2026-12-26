@@ -288,6 +288,35 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     }
     assert(await visible('.save-state'));
     assert.match(await page(q('.save-state')+'.textContent'),/已保存到本机/);
+    await click('[name=sidebar]');
+    const failed=await w.pulse();
+    await w.settingsSaved(failed.dirty,false);
+    await page(q('.panel')+'.scrollTop=10000');
+    assert(await visible('.dg-retry-save'));
+    assert(await page(`(()=>{
+      const b=${q('.dg-retry-save')}, r=b.getBoundingClientRect(), search=${q('.pt-search')}.getBoundingClientRect();
+      const x=r.x+r.width/2, y=r.y+r.height/2;
+      return b.contains(${panel}.elementFromPoint(x,y)) && (${q('.categories')}.scrollWidth>${q('.categories')}.clientWidth || search.top>=r.bottom);
+    })()`),'failure retry is reachable after scrolling, clear of settings search');
+    assert.match(await page(q('.save-state')+'.innerText'),/保存失败/);
+    await click('[data-module=privacy]');
+    assert(await visible('.save-state') && await visible('.dg-retry-save'));
+    await page(q('.dg-retry-save')+'.click()');
+    assert.equal((await w.pulse()).dirty,0);
+    await click('.dg-retry-save');
+    const retried=await w.pulse();
+    assert(retried.dirty>failed.dirty);
+    assert.equal(retried.privacy,null);
+    assert.deepEqual(retried.settings,failed.settings);
+    assert(!await visible('.dg-retry-save'));
+    await w.settingsSaved(failed.dirty,true);
+    assert.equal((await w.pulse()).dirty,retried.dirty);
+    await w.settingsSaved(retried.dirty,true);
+    assert(!await visible('.save-state'));
+    await click('[data-module=common]');
+    await click('[name=sidebar]');
+    await w.settingsSaved((await w.pulse()).dirty,true);
+    ok('failed preference save stays visible across tabs and a trusted retry preserves privacy and rejects stale receipts');
     await click('[data-module=privacy]');
     assert(!await visible('.save-state'));
     await click('.dg-p-content');
@@ -749,12 +778,15 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('.dg-limit-discard');
         assert.equal(await page(q(context)+'.value'),'150000');
         await type(agents,'16');
+        assert.match(await page(q('#dg-read-agents')+'.innerText'),/Saved Unset.*Draft 16/);
         assert(await visible('#pt-help-limit-agents'));
         assert.match(await page(q('#pt-help-limit-agents')+'.innerText'),/excludes.*primary agent.*increase usage/i);
         await checkBar('.dg-limit-actions');
         assert.match(await page(q('#dg-read-agents')+'.innerText'),/up to 12/);
         await click('[data-module=display]');
         assert(await visible('[data-module=chats].dg-unsaved'));
+        assert(await visible('.dg-chat-draft'));
+        assert.match(await page(q('.dg-chat-draft')+'.innerText'),/Unsaved chat settings.*subagent/i);
         assert.match(await page(q('#pt-help-speedMode')+'.innerText'),/Analyze context composition/);
         await click('#pt-help-speedMode button');
         assert(await visible('.dg-p-content'));
@@ -764,6 +796,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.equal(await page(q(agents)+'.value'),'16');
         assert.equal((await w.pulse()).limits,null);
         await click('.dg-limit-discard');
+        assert(!await visible('.dg-chat-draft'));
         assert.equal(await page(q(agents)+'.value'),'');
         assert(await page(q(save)+'.disabled'));
         for(const invalid of ['0','-1','1.2','1e4','9007199254740992']){
@@ -935,6 +968,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-module=display]');
     await click('.dg-language-link');
     assert(await page(q('.dg-language')+'.matches(":focus")'));
+    await search('first save');
+    await click('.pt-search-clear');
+    assert(await page(`(()=>{
+      const tab=${q('[data-module=privacy]')}.getBoundingClientRect(),nav=${q('.categories')}.getBoundingClientRect();
+      return tab.left>=nav.left-1 && tab.right<=nav.right+1;
+    })()`),'selected settings tab stays visible after clearing a narrow search');
     assert.equal((await w.pulse()).privacy,null);
     await shot('en-narrow');
     await change('.dg-language','Home',36);

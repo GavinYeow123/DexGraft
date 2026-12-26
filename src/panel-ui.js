@@ -116,6 +116,11 @@ function createChatLimits(body) {
     if(value && !conflict.hidden && data?.supportsCompactLimit)fill(e,{compactLimit:value});
   };
   const actions=element(box,'div','dg-limit-actions dg-draft-bar');
+  const reminder=element(panel,'div','dg-chat-draft');
+  panel.insertBefore(reminder,content);
+  reminder.setAttribute('role','status');
+  reminder.hidden=true;
+  const remind=()=>{reminder.hidden=!box.hidden || !Object.keys(edits).length;};
   const status=element(actions,'p','hint');
   status.setAttribute('role','status');
   const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
@@ -135,6 +140,9 @@ function createChatLimits(body) {
     message=feedback;
     const dirty=Object.keys(edits).length>0;
     tab.classList.toggle('dg-unsaved',dirty);
+    reminder.textContent=dirty?tr('对话设置尚未保存，关闭将放弃草稿。')+' '+fields.filter(f=>Object.hasOwn(edits,f.key))
+      .map(f=>f.input.getAttribute('aria-label')).join(tr('、')):'';
+    remind();
     actions.toggleAttribute('data-dirty',dirty);
     read.disabled=!!pending || !!options.blocked || !policy.reviewed;
     read.textContent=data || message?tr('重新读取'):tr('读取 Codex 配置');
@@ -176,7 +184,11 @@ function createChatLimits(body) {
       if (data) {
         const user=data[key],effective=key==='context'?data.resolvedContext:
           key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents;
-        labels.push(tr`用户值 ${user==null?tr('未设置'):fmt(user)}`);
+        const saved=user==null?tr('未设置'):fmt(user);
+        const draft=text?ok?fmt(Number(text)):tr('输入无效'):tr('移除用户值');
+        const edited=Object.hasOwn(edits,key);
+        labels.push(edited?tr`已保存 ${saved} → 草稿 ${draft}`:tr`用户值 ${saved}`);
+        note.toggleAttribute('data-edited',edited);
         if(effective!=null && effective!==user) labels.push(tr`解析值 ${fmt(effective)}`);
         if (effective!=null && user!=null && effective!==user) labels.push(tr('已被其他设置覆盖'));
         if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
@@ -186,7 +198,13 @@ function createChatLimits(body) {
         if(lastReport) labels.push(lastReport);
       } else if (key==='agents' && (Number(text)>12 || data?.resolvedAgents>12)) labels.push(tr('实时摘要最多展示 12 个直接子任务'));
       const line=labels.join(' · ');
-      if (line!==note.textContent) note.textContent=line;
+      if (line!==note.textContent) {
+        if(key==='context' && lastReport) {
+          labels.pop();
+          note.textContent=labels.length?labels.join(' · ')+' · ':'';
+          element(note,'span','dg-reported',lastReport);
+        } else note.textContent=line;
+      }
     }
     save.disabled=read.disabled || !data || !valid || !dirty;
     const notice=options.blocked || !policy.reviewed?tr('请先在「隐私与数据」确认设置，并检查本机偏好文件。'):
@@ -242,6 +260,7 @@ function createChatLimits(body) {
       data=null;edits={};
       paint('');
     }
+    remind();
   }
   reset();
   return {topics,reset,section(){
@@ -536,7 +555,7 @@ function createPanelUI() {
 
   settingsHeader.querySelector('strong').remove();
   brand(settingsHeader,tr('DexGraft 设置'));
-  settingsHeader.insertBefore(preferenceStatus,back);
+  settingsHeader.insertBefore(preferenceStatus,retrySave);
   const layout=element(settings,'div','pt-preferences');
   const rail=element(layout,'div','pt-rail');
   const search=element(rail,'label','pt-search');
@@ -548,6 +567,7 @@ function createPanelUI() {
   clearBtn.setAttribute('aria-label',tr('清除搜索')); clearBtn.hidden=true;
   clearBtn.onclick=e=>{ e.preventDefault(); field.value=''; filter(); field.focus(); };
   rail.append(categories);
+  const auto=element(rail,'span','dg-autosave',tr('普通偏好会自动保存'));
   const body=element(layout,'div','pt-options');
   const optionsHead=element(body,'div','pt-options-head');
   const moduleTitle=element(optionsHead,'strong','pt-module-title');
@@ -574,14 +594,14 @@ function createPanelUI() {
     for(const k of keys)prefs[k]=defs[k];
     if(keys.includes('thinkingCustom'))syncWords?.(true);
     changed();
-    restoreGroup={previous,revision};
+    restoreGroup=previous;
     undo.hidden=false;
     undo.focus({preventScroll:true});
   };
   undo.onclick=e=>{
-    if(!canReset(e) || restoreGroup?.revision!==revision)return;
-    Object.assign(prefs,restoreGroup.previous);
-    if(Object.hasOwn(restoreGroup.previous,'thinkingCustom'))syncWords?.(true);
+    if(!canReset(e) || !restoreGroup)return;
+    Object.assign(prefs,restoreGroup);
+    if(Object.hasOwn(restoreGroup,'thinkingCustom'))syncWords?.(true);
     changed();
     queueMicrotask(()=>secReset.focus({preventScroll:true}));
   };
@@ -617,6 +637,39 @@ function createPanelUI() {
   };
   // Descriptions must exist before we build the search index.
   const hints=typeof settingHints==='function'?settingHints():null;
+  const demo=element(body,'div','dg-demo');
+  function previewDisplay(){
+    demo.hidden=!['display','alerts'].includes(category);
+    if(demo.hidden)return;
+    demo.replaceChildren();
+    if(category==='display'){
+      const line=element(demo,'div','dg-example');
+      element(line,'span',null,tr('输入框预览'));
+      if(prefs.enabled && prefs.context){
+        const ring=element(line,'i');
+        ring.style.width=ring.style.height=prefs.ringSize+'px';
+        ring.style.color=ringTone(64.2);
+        if(prefs.indicatorTone==='muted' && Number(prefs.warn)>64.2)ring.style.filter='grayscale(1)';
+        element(line,'strong',null,'64.2%');
+      }
+      if(prefs.enabled && prefs.speed){
+        icon(line,'speed');
+        element(line,'strong',null,'46.8 tok/s');
+        const label=Array.from(controls.get('speedMode')?.options||[]).find(o=>o.value===prefs.speedMode);
+        if(label)element(line,'span',null,label.textContent);
+      }
+      if(!prefs.enabled || !prefs.speed && !prefs.context)element(line,'span',null,tr('已关闭'));
+    }
+    if(prefs.context || prefs.compaction){
+      const levels=element(demo,'div','dg-levels');
+      if(prefs.context)for(const [name,label] of [['warn',tr('预警颜色起点')],['critical',tr('高占用颜色起点')]]){
+        const item=element(levels,'span',null,label+' '+prefs[name]+'%');
+        item.style.borderColor=ringTone(Number(prefs[name]));
+      }
+      element(levels,'span',null,tr('上下文占用提醒')+' '+(prefs.compactAlert?prefs.compactAt+'%':tr('已关闭')));
+      if(modules.chats)element(demo,'div',null,tr('自动压缩阈值在「对话」中单独设置。'));
+    }
+  }
   const cards=new Map();
   let advanced;
   for (const [title,names,fold] of Object.values(optionGroups).flat()) {
@@ -839,7 +892,8 @@ function createPanelUI() {
     restoreGroup=null;
     undo.hidden=true;
     playful?.section();
-    preferenceStatus.hidden=['privacy','updates','chats'].includes(category);
+    preferenceReceipt();
+    auto.hidden=!['common','display','alerts','thinking'].includes(category);
     limits?.section();
     updates?.section();privacy?.section();
     const modeHint=body.querySelector('#pt-help-speedMode');
@@ -880,9 +934,18 @@ function createPanelUI() {
     }
     moduleTitle.textContent=modules[category][0];
     advanced.hidden=category!=='display' || !(controls.has('position') || controls.has('scope'));
+    previewDisplay();
     if (sectionKey!==category) panel.scrollTop=0;
     sectionKey=category;
-    queueMicrotask(()=>{ applyItemFilter(); updateSectionReset(); });
+    queueMicrotask(()=>{
+      applyItemFilter(); updateSectionReset();
+      if(categories.scrollWidth<=categories.clientWidth)return;
+      const b=categories.querySelector('[aria-pressed=true]');
+      if(!b?.checkVisibility())return;
+      const r=b.getBoundingClientRect(),c=categories.getBoundingClientRect();
+      if(r.left<c.left || r.right>c.right)
+        categories.scrollLeft=b.offsetLeft-categories.offsetLeft-(categories.clientWidth-b.offsetWidth)/2;
+    });
   }
   function resetDesign(keepDraft) {
     restoreGroup=null;

@@ -163,16 +163,20 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert(await send({...report,busy:'auto',received:51,total:100}));
   assert.match(await label(),/51%/);
   assert.doesNotMatch(await label(),/正在检查/);
+  const primary=()=>page('[...'+root('.pt-releases')+'.querySelectorAll("[data-primary]")].map(b=>b.className)');
   const ready={...report,status:'downloaded',downloaded:report.latest};
   assert(await send({...report,status:'error',error:'NETWORK'},save.ticket));
   await click('.pt-release-retry');
   const retry=await request();
   assert.equal(retry.action,'download');
   assert(await send(ready,retry.ticket));
+  assert.deepEqual(await primary(),['pt-release-install']);
+  assert.equal(await page(root('.pt-release-downloaded')+'.innerText'),'v'+ready.latest);
   assert(await send({...ready,latest:nextMinor(latest)}));
   assert.match(await label(),/有新版本/);
   assert.match(await label(),/仍可安装/);
   assert.equal(await page(root('.pt-release-status')+'.dataset.state'),'new');
+  assert.deepEqual(await primary(),['pt-release-download']);
   assert(!await page(root('.pt-release-download')+'.hidden'));
   assert(await send({...ready,notify:false}));
   assert.match(await label(),/提醒已暂停/);
@@ -184,6 +188,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.pt-release-install');
   assert.match(await label(),/无需重启 Codex/);
   assert.match(await page(root('.pt-release-countdown')+'.textContent'),/剩余 \d+ 秒/);
+  assert.deepEqual(await primary(),['pt-release-yes']);
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   assert(await page(root('.pt-release-confirmation')+'.hidden'));

@@ -414,6 +414,9 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   await snap('context-settings-030');
   const beforeSearch=(await status()).settings;
+  assert.equal(await page(q('.dg-example i')+'.getBoundingClientRect().width'),20);
+  assert.equal(await text('.dg-levels'),'预警颜色起点 '+beforeSearch.warn+'%高占用颜色起点 '+beforeSearch.critical+'%上下文占用提醒 '+beforeSearch.compactAt+'%');
+  assert.match(await text('.dg-example'),/64.2%.*46.8 tok.s/);
   assert.equal(beforeSearch.ringSize,'20');
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'圆环直径'});
@@ -490,6 +493,10 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.transfer .hint'),/将更改/);
   assert.match(await text('.transfer .hint'),/最近请求模式将改为动态估速/);
   assert.match(await text('.transfer .hint'),/缺少的 [1-9]\d* 项将按默认规则重置/);
+  assert.deepEqual(await page('[...'+q('.dg-import tr')+'.children].map(c=>c.innerText)'),['偏好项','原值','新值']);
+  assert.match(await text('.dg-import small'),/默认规则重置/);
+  assert.doesNotMatch(await text('.dg-import'),/动态模式优先估算|需跨会话读取/);
+  assert.equal(await page(q('.dg-import')+'.scrollWidth<='+q('.dg-import')+'.clientWidth+1'),true);
   await click('.import');
   const migrated=(await status()).settings;
   assert(!Object.hasOwn(migrated,'quotaIcon') && migrated.quota && !migrated.speed && !('sidebarMeter' in migrated));

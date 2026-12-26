@@ -246,6 +246,7 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await conn.send('Input.insertText',{text:'正在收养一个黑洞'});
     assert.equal(await page(field+'.hasAttribute("aria-invalid")'),false);
     assert.match(await page(counter+'.textContent'),/1 \/ 32 行 · 8 \/ 600 字符/);
+    assert.match(await page(control('.dg-bank-summary')+'.innerText'),/追加后 65 条.*仅自定义 1 条.*离开编辑框时保存/);
     ok('Thinking retains invalid phrases on blur and sync, rejects synthetic restore and accepts a correction');
     await choose('[name=thinkingMode]','replace');
     assert.equal((await widget.pulse()).settings.thinkingCustom,'正在收养一个黑洞');
