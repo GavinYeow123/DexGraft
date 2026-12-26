@@ -492,7 +492,8 @@ class Center:Form {
      App.T("从 v1.7.2 升级","Upgrade from v1.7.2"):transition=="stable173"?
      App.T("从 v1.7.3 升级","Upgrade from v1.7.3"):transition=="stable174"?
      App.T("从 v1.7.4 升级","Upgrade from v1.7.4"):transition=="stable175"?
-     App.T("从 v1.7.5 升级","Upgrade from v1.7.5"):transition=="stable153"?
+     App.T("从 v1.7.5 升级","Upgrade from v1.7.5"):transition=="stable180"?
+     App.T("从 v1.8.0 升级","Upgrade from v1.8.0"):transition=="stable153"?
      App.T("从 v1.5.3 升级","Upgrade from v1.5.3"):transition=="stable154"?
      App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable160"?
      App.T("从 v1.6.0 升级","Upgrade from v1.6.0"):transition=="stable161"?
@@ -531,8 +532,8 @@ class Center:Form {
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),down?340:302,38);
    if(down){
-     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4 或 v1.7.5。",
-               "Use ZIP for v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.2,\nv1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
+     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4、v1.7.5 或 v1.8.0。",
+               "Use ZIP for v1.8.0, v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.2,\nv1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
      versionHint=L(App.T("回退前请导出普通偏好。v1.7.0 需将可可尺寸改为标准，v1.6.2 或更早版本需恢复可可默认设置。\n修复当前版本请打开维护中心。",
           "Export preferences first. Set Keke size to Standard for v1.7.0. Reset all Keke options for v1.6.2 or earlier.\nFor repairs, open Maintenance."),30,205,644,65,9.5f,false,soft);
      L(App.T("R1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",

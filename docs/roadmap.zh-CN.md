@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.8.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.3 至 v1.7.5 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.8.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.1) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.3 至 v1.8.0 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.8.1 · 用量联动与键盘导航
+
+[发行说明](release-v1.8.1.md) · 概览的四项指标同步选点。请求记录支持表头排序与键盘选行，设置搜索可直接定位控件。改进了窄窗、额度图表和 Windows 安装、维护窗口。
 
 ## v1.8.0 · 统计浮窗与设置
 

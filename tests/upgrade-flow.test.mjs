@@ -263,8 +263,8 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   const manifest=assets.get(manifestName),signature=assets.get(signatureName);
   const accepted=verifyManifest(manifest,signature,key.publicKey,one,NATIVE_BASE);
   assert.equal(accepted.product,nativeProduct);
-  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.25');
-  for(const patch of [19,20,21,22,23,24])
+  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.26');
+  for(const patch of [19,20,21,22,23,24,25])
     assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.'+patch),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.18'),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.17'),/UPDATE_NATIVE_REQUIRED/);
@@ -280,7 +280,7 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   assert.notEqual(accepted.product,product);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one),/UPDATE_NATIVE_REQUIRED/);
   const before=await f.read();
-  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','0.15.0.10','0.15.0.11','0.15.0.12','0.15.0.13','0.15.0.14','0.15.0.15','0.15.0.16','0.15.0.17','0.15.0.18','0.15.0.19','0.15.0.20','0.15.0.21','0.15.0.22','0.15.0.23','0.15.0.24','99.0.0.0',null]){
+  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','0.15.0.10','0.15.0.11','0.15.0.12','0.15.0.13','0.15.0.14','0.15.0.15','0.15.0.16','0.15.0.17','0.15.0.18','0.15.0.19','0.15.0.20','0.15.0.21','0.15.0.22','0.15.0.23','0.15.0.24','0.15.0.25','99.0.0.0',null]){
     await writeFile(file,JSON.stringify({...mark,native}));
     assert.equal((await f.act('download')).error,'UPDATE_NATIVE_REQUIRED');
     assert.deepEqual(await f.read(),before);

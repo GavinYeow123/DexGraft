@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.8.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.0) is the stable Windows x64 release** with Setup and portable editions. Updates from v1.5.3 through v1.7.5 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.8.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.1) is the stable Windows x64 release** with Setup and portable editions. Updates from v1.5.3 through v1.8.0 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.8.1 · Linked readings and keyboard navigation
+
+[Release notes](release-v1.8.1.md) · Compare four metrics at one instant. Sort request history by column and navigate rows by keyboard. Find settings directly and use the refined quota charts, compact views, Windows Setup and Maintenance.
 
 ## v1.8.0 · Popovers and settings
 
