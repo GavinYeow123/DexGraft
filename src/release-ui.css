@@ -34,6 +34,13 @@
 .pt-release-confirmation {background:var(--wash)}
 .pt-release-countdown {display:inline-block;color:var(--sub);font-variant-numeric:tabular-nums;margin:0 12px 6px 0}
 .pt-release-retry {justify-self:start}
+.panel .prefs .pt-releases button[data-primary] {background:var(--action);color:var(--on-action)}
+.panel .prefs .pt-releases button[data-primary]:enabled:hover {background:color-mix(in srgb,var(--action) 90%,var(--text))}
+.panel .prefs .pt-releases button:is(.pt-release-check,.pt-release-download,.pt-release-install):not([data-primary]):enabled {background:var(--soft);color:var(--text);font-weight:500}
+.pt-release-queue {font-size:13px;display:grid;gap:6px}
+.pt-release-queue>div {display:flex;gap:10px;justify-content:space-between;color:var(--sub)}
+.pt-release-queue strong {color:var(--text);text-align:end}
+
 .pt-release-notes :is(h3,h4,p,ul) {margin:4px 0;font-size:13px}
 .pt-release-notes :is(h3,h4) {margin-top:10px;color:var(--text)}
 .pt-release-notes ul {padding-inline-start:20px;list-style:disc}

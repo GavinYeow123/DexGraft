@@ -2,6 +2,22 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "将更改 {0} 项": "Changes ({0})",
+    "偏好项": "Preference",
+    "原值": "Current value",
+    "新值": "New value",
+    "未提供，按默认规则重置": "Missing · reset by import defaults",
+    "{0} 字符": "{0} characters",
+    "输入无效": "Invalid entry",
+    "已保存 {0} → 草稿 {1}": "Saved {0} → Draft {1}",
+    "输入框预览": "Composer preview",
+    "自动压缩阈值在「对话」中单独设置。": "Set the auto-compaction threshold separately in Chat settings.",
+    "修正后，离开编辑框时保存。": "Correct the errors and leave the field to save.",
+    "离开编辑框时保存。留空恢复内置词库。": "Leave the editor to save. An empty list restores built-in phrases.",
+    "追加后 {0} 条 · 仅自定义 {1} 条。离开编辑框时保存。": "Append · {0} phrases. Custom only · {1} phrases. Leave the editor to save.",
+    "已下载版本": "Downloaded",
+    "待启用版本": "Queued",
+    "普通偏好会自动保存": "Preferences save automatically",
     "撤销恢复": "Undo reset",
     "恢复匹配的 {0} 项": "Reset matches ({0})",
     "会话搭档可可": "Keke companion",

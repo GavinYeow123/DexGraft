@@ -336,6 +336,43 @@
  .panel[data-hub] .pt-rail .categories button {flex:none;white-space:nowrap;min-height:30px;padding-inline:9px}
 }
 .panel[data-hub] .pt-search input {min-width:0}
+@container(min-width:641px){
+ .panel[data-hub] .pt-preferences .pt-rail {position:sticky;top:78px;max-height:calc(100vh - 160px);overflow:auto;scrollbar-width:thin}
+ .panel[data-hub] .prefs:has(.dg-retry-save:not([hidden])) .pt-rail {top:128px}
+ .panel[data-hub] .pt-rail .categories {min-height:0;overflow-y:auto;scrollbar-width:thin}
+}
+.panel .prefs>.pt-head:has(.dg-retry-save:not([hidden])) {
+ position:sticky;top:0;order:-1;z-index:7;background:var(--error-bg);border-radius:9px;padding:6px 10px;margin:0 0 8px;flex-wrap:wrap
+}
+.panel[data-hub] .prefs>.pt-head:has(.dg-retry-save:not([hidden])) {top:73px}
+@container(max-width:685px){
+ .panel[data-hub] .prefs>.pt-head:has(.dg-retry-save:not([hidden])),.panel[data-hub] .pt-preferences .pt-rail {top:104px}
+ .panel[data-hub] .prefs:has(.dg-retry-save:not([hidden])) .pt-rail {top:154px}
+}
+@media(max-height:440px){
+ .panel[data-hub] .prefs>.pt-head:has(.dg-retry-save:not([hidden])),.panel[data-hub] .pt-preferences .pt-rail {top:0}
+ .panel[data-hub] .prefs:has(.dg-retry-save:not([hidden])) .pt-rail {top:50px}
+}
+.panel .dg-retry-save,.panel .save-state:has(+.dg-retry-save:not([hidden])) {color:var(--error)}
+.panel .dg-retry-save {font-size:13px;background:var(--bg);padding:4px 9px}
+.dg-autosave,.dg-bank-summary,.dg-demo {font-size:12px;line-height:1.55;color:var(--sub)}
+.dg-demo {display:grid;gap:5px;border:1px solid var(--line);border-radius:12px;padding:var(--pt-sp,8px) 12px;background:var(--surface);margin-block:6px}
+.dg-demo:empty {display:none}
+.dg-example,.dg-levels {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dg-example {padding:6px 10px;border:1px solid var(--line);border-radius:18px;background:var(--bg)}
+.dg-example i {border-radius:50%;background:conic-gradient(currentColor 64.2%,var(--edge) 0);mask:radial-gradient(closest-side,transparent 65%,black 70%)}
+.dg-example strong {font-size:13px;font-weight:550;color:var(--text)}
+.dg-example svg {width:16px;height:16px;color:var(--blue)}
+.dg-levels span {border-inline-start:3px solid var(--edge);padding-inline:6px}
+.dg-limit-values[data-edited] {color:var(--blue)}
+.dg-reported {display:inline-block;color:var(--sub)}
+.panel .dg-chat-draft {margin:0 auto 8px;color:var(--alert);background:var(--alert-bg);font-size:13px;border-radius:8px;max-width:var(--max);padding:8px 14px}
+.dg-import {margin-block:8px;table-layout:fixed;border-collapse:collapse;width:100%;text-align:start;overflow-wrap:anywhere}
+.dg-import :is(th,td) {text-align:start;padding:6px 8px;border-bottom:1px solid var(--line)}
+.dg-import tr:first-child {background:var(--soft)}
+.dg-import td:last-child {color:var(--text);font-weight:600}
+.dg-import small {display:block;font-size:12px;color:var(--alert)}
+
 .panel[data-hub] .pt-options {display:flex;flex-direction:column}
 .panel[data-hub] .option {font-size:var(--pt-type,14px);min-height:0;padding:var(--pt-sp,8px) 13px;font-weight:450;background:var(--bg);gap:10px}
 .panel[data-hub] .option:hover {background:var(--nav)}

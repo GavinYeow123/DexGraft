@@ -50,6 +50,8 @@ function thinkingOptions() {
   field.placeholder=tr('每行一句，留空使用内置词库');
   const help=element(row,'small','pt-control-help',tr('每行最多 48 字符'));
   help.id='pt-thinking-help';
+  const modes=element(row,'div','dg-bank-summary');
+  modes.setAttribute('aria-live','polite');
   const feedback=element(row,'div','dg-word-feedback');
   const counter=element(feedback,'span','dg-word-counter');
   counter.id='dg-word-count';
@@ -63,6 +65,11 @@ function thinkingOptions() {
     else field.removeAttribute('aria-invalid');
     counter.textContent=error?summary+' · '+error:summary;
     restore.hidden=!draft || !error;
+    modes.textContent=error?tr('修正后，离开编辑框时保存。'):!field.value.trim()?tr('离开编辑框时保存。留空恢复内置词库。'):
+      tr`追加后 ${count('append')} 条 · 仅自定义 ${count('replace')} 条。离开编辑框时保存。`;
+    function count(thinkingMode){
+      return thinkingPool({thinkingMode,thinkingCustom:field.value},thinkingLocale()).length;
+    }
     return !error;
   }
   function sync(discard=false) {
@@ -92,6 +99,10 @@ function thinkingOptions() {
   return sync;
 }
 
+function thinkingLocale(){
+  if(prefs.thinkingLanguage!=='auto')return prefs.thinkingLanguage;
+  return /^zh/i.test(document.documentElement.lang||uiLocale)?'zh':'en';
+}
 function thinkingPreview(parent) {
   const preview=element(parent,'div','dg-thinking-preview');
   element(preview,'span',null,tr('效果预览'));
@@ -116,9 +127,7 @@ function thinkingPreview(parent) {
   function section() {
     stop();
     if (category!=='thinking')return;
-    const locale=document.documentElement.lang||uiLocale;
-    const lang=prefs.thinkingLanguage==='auto'?(/^zh/i.test(locale)?'zh':'en'):prefs.thinkingLanguage;
-    const pool=thinkingPool(prefs,lang);
+    const pool=thinkingPool(prefs,thinkingLocale());
     drawNext=thinkingDeck(pool);
     next.disabled=pool.length<2;
     preview.hidden=details.hidden=false;

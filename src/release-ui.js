@@ -41,6 +41,9 @@ function createReleaseUI(body,showDiagnostics) {
   const distribution=field(versions,'distribution',tr('本机安装'));
   const latest=field(versions,'latest',tr('最新版本'));
   const kind=field(versions,'kind',tr('更新方式'));
+  const queue=element(box,'div','pt-release-queue');
+  const downloaded=field(queue,'downloaded',tr('已下载版本'));
+  const queued=field(queue,'queued',tr('待启用版本'));
   const message=element(box,'div','pt-release-message');
   message.setAttribute('role','status');
   // Never redirect a failed operation to a different version.
@@ -318,6 +321,11 @@ function createReleaseUI(body,showDiagnostics) {
     kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
       info.nativePending && info.downloaded===info.latest?tr('后台组件更新'):info.kind==='full'?tr('完整更新包'):'—';
     kind.parentElement.hidden=kind.textContent==='—';
+    for(const [field,v] of [[downloaded,info.downloaded],[queued,waiting]]){
+      field.textContent=v?'v'+v:'';
+      field.parentElement.hidden=!v;
+    }
+    queue.hidden=!info.downloaded && !waiting;
     adapterDetails();
     const mark=Date.parse(info.checkedAt),failureTime=Date.parse(info.failedAt),retryTime=Date.parse(info.retryAt);
     stamps.textContent=tr`上次检查  ${Number.isFinite(mark)?new Date(mark).toLocaleString(uiLocale,{hour12:false}):tr('暂无记录')}`;
@@ -390,6 +398,9 @@ function createReleaseUI(body,showDiagnostics) {
     const repeat=retry.hidden?'':retryAction();
     retry.textContent=repeat==='status'?tr('重新读取状态'):repeat==='check'?tr('重试检查'):tr('重试');
     check.hidden=repeat==='check';
+    const primary=[confirm,retry,reapply,download,install,check].find(b=>!b.hidden &&
+      !b.disabled && !b.parentElement.hidden);
+    for(const b of actions.values())b.toggleAttribute('data-primary',b===primary);
   }
   function adapterDetails(){
     for(const [k,v] of values){

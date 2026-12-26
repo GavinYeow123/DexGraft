@@ -525,7 +525,7 @@ function parseImport(text) {
 	if (extra && Object.hasOwn(data.speedOptions||{},'speedMode') && !['dynamic','last'].includes(data.speedOptions.speedMode)) throw Error();
 	if (extra && !Object.hasOwn(fields,'localStats') && !['context','usage','quota','speed','compaction','modelCache'].some(k=>next[k])) next.localStats=false;
 	if (!next.sidebarModel) next.sidebar=false;
-	const resetCount=Object.keys(next).filter(k=>!Object.hasOwn(fields,k) && next[k]!==prefs[k] &&
-		!retired.includes(k) && k!=='sidebarMeter' && k!=='sidebarState').length;
-	return {next,resetCount,migrated:data.settings.speedMode==='request'};
+	const resetKeys=Object.keys(next).filter(k=>!Object.hasOwn(fields,k) && next[k]!==prefs[k] &&
+		!retired.includes(k) && k!=='sidebarMeter' && k!=='sidebarState');
+	return {next,resetKeys,resetCount:resetKeys.length,migrated:data.settings.speedMode==='request'};
 }
