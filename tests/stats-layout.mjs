@@ -124,7 +124,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(d.total.count,18);
   assert.equal(d.total.samples,16);
   assert.equal(d.total.compactions,2);
-  assert.match(await readout(),/唯一响应/);
+  assert.match(await get('.pt-summary'),/Token 合计12\.63万输入 11\.52万 · 输出 1\.11万响应次数18有效整轮 16/);
+  assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'唯一响应 18');
+  assert.match(await get('.pt-summary'),/可比 18 \/ 18 · 未缓存 3\.97万/);
   assert.match(await readout(),/命中/);
   assert.doesNotMatch(await readout(),/private-|response_id/);
   assert.equal(await page(q('.pt-trend')+'.childElementCount'),18);
@@ -155,14 +157,16 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal((await widget.pulse()).statsQuery.grain,'day');
   const priced=(usd,count=18)=>({view(query) {
     const snapshot=l.view(query),t=snapshot.localStats.total;
-    return {...snapshot,localStats:{...snapshot.localStats,total:{...t,input:47204509,output:57828000}},
+    return {...snapshot,localStats:{...snapshot.localStats,total:{...t,total:105032509,input:47204509,output:57828000}},
       pricing:{fx:7,detail:{count,priced:count,usd,cacheDeltaUSD:.5}}};
   }});
   await push(priced(1));
   assert.equal(await get('.pt-summary.hub-cards','childElementCount'),4);
   assert.equal(await get('.pt-summary','getBoundingClientRect().height'),await get('.pt-summary .hub-card','getBoundingClientRect().height'));
   assert.match(await get('.pt-summary'),/4720\.45万.*5782\.80万/);
-  assert.equal(await get('.pt-summary > :nth-child(2) .hub-number','title'),'57,828,000 Token');
+  assert.equal(await get('.pt-summary .hub-number','title'),'105,032,509 Token');
+  assert.equal(await get('.pt-summary .hub-copy','title'),'输入 47,204,509 Token · 输出 57,828,000 Token');
+  assert.match(await get('.pt-stats-cost'),/已计价 18 \/ 18 次/);
   assert.match(await get('.pt-summary .hub-saving'),/缓存价差/);
   assert.doesNotMatch(await get('.pt-stats-cost','innerText'),/非实际账单/);
   assert.match(await get('.pt-stats-cost','title'),/筛选范围.*非实际账单/);
@@ -214,6 +218,36 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await push();
   ok('session cards share the overview style, compact counts retain precise titles, unchanged delivery preserves nodes, quotes follow currency and coverage');
   const choice='.pt-breakdown > button';
+  const byGroup={view(query){
+    const snapshot=l.view(query);
+    return {...snapshot,pricing:{fx:7,detail:{count:18,priced:17,usd:4},
+      detailGroups:[{count:14,priced:14,usd:1},{count:4,priced:3,usd:3}]}};
+  }};
+  await push(byGroup);
+  const order=async(k,n,field)=>{
+    await page(q('.pt-order')+'.focus()');await key(k,n);
+    assert.equal(await get('.pt-order','value'),field);
+    assert(await focused('.pt-order'));
+  };
+  const cell=i=>get(choice+' span:nth-child('+i+')');
+  assert.equal(await cell(1),'gpt-beta / max');
+  assert.equal(await cell(3),'79.5%');
+  await order('ArrowDown',40,'output');
+  assert.equal(await cell(3),'83.0%');
+  await order('ArrowDown',40,'hitPct');
+  assert.equal(await cell(3),'79.5%');
+  await order('ArrowDown',40,'usd');
+  assert.equal(await cell(1),'gpt-alpha / high');
+  assert.equal(await cell(2),originalCurrency==='USD'?'$3.00 *':'¥21.00 *');
+  assert.equal(await cell(3),'75.0%');
+  assert.match(await readout(),/仅部分计价.*按已计价小计计算占比/);
+  await click('.pt-detail-toggle');
+  assert.match(await get(choice+' .pt-group-info'),/未缓存输入 8,702 · 单轮峰值 57\.7 tok\/s.*已计价 3 \/ 4 次/);
+  assert.equal((await widget.pulse()).statsQuery.model,'');
+  await click('.pt-detail-toggle');await order('Home',36,'total');
+  await push();
+  assert.equal(await page(q('.pt-order option[value=usd]')+'===null'),true);
+  ok('model sorting uses matching denominators, associates quotes before sort and never applies a model filter');
   assert.equal(await page(q('.pt-breakdown')+'.querySelectorAll("button").length'),d.groups.length);
   const periods='details.pt-periods';
   await expand(periods);
@@ -529,7 +563,22 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(split.子智能体数,2);
   assert.equal(split.统计.at(-1)['API 估算（USD）'],.25);
   assert.doesNotMatch(await preview(),/private-/);
-  await click('.pt-cancel');await push();
+  await click('.pt-cancel');
+  assert.match(await get('.pt-summary'),/主会话整轮 16/);
+  const agentSelector=q('.pt-stats .hub-agents');
+  await page(agentSelector+'.focus()');await key('End',35);
+  const scoped=await push(agents('ready'));
+  assert.equal(scoped.query.role,'agent');
+  assert.equal(scoped.total.count,2);
+  await click('.pt-detail-toggle');await fit();
+  assert.doesNotMatch(await get('.pt-summary'),/整轮/);
+  assert.doesNotMatch(await get('.pt-stat-info'),/整轮|压缩|速度已关闭/);
+  assert.doesNotMatch(await get('.pt-breakdown'),/tok\/s|整轮|单轮峰值/);
+  assert(await page(q('.pt-breakdown')+'.scrollWidth<='+q('.pt-breakdown')+'.clientWidth+1'));
+  await click('.pt-detail-toggle');
+  await page(agentSelector+'.focus()');await key('Home',36);
+  assert.equal((await push(agents('ready'))).query.role,undefined);
+  await push();
   ok('agent details at 110% zoom hide pending exports and retain anonymous, priced subtotals for partial data');
   await page(app+'.style.removeProperty("--rail")');
   await page(app+'.querySelector("aside").style.removeProperty("visibility")');

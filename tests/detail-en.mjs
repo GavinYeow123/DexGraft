@@ -60,7 +60,8 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await click.openHub();
     await click('.hub-stats');
     await paint();
-    await check('session stats',/Unique responses/);
+    await check('session stats',/Total tokens[\s\S]*Responses[\s\S]*Valid full turns/);
+    assert.equal(await page(q('.pt-summary > :nth-child(2) .hub-number')+'.title'),'Unique responses 18');
     assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-breakdown > div > b")].map(el=>el.textContent).filter(t=>/^(Response|Full turn)/.test(t))'),
       ['Responses','Full turns']);
     await click('.pt-stat-info summary');
@@ -75,7 +76,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('narrow export',/English fields/);
     assert.equal(await page(q('.pt-preview textarea')+'.value'),raw);
     await click('.pt-cancel');
-    await check('narrow stats',/Unique responses/);
+    await click('.pt-detail-toggle');
+    await check('narrow stats',/Token share[\s\S]*Uncached input[\s\S]*Peak turn/);
+    assert(await page(q('.pt-breakdown')+'.scrollWidth<='+q('.pt-breakdown')+'.clientWidth+1'));
     await page(q('.pt-breakdown > button')+'.focus()');
     for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
       type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})

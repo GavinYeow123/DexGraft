@@ -16,6 +16,7 @@ function createStats() {
 	const pct=n=>n==null?'—':n.toFixed(1)+'%';
 	let query=initial(),serial=0,binding,last=null,shown=null,menu=null;
 	const exporter=createExporter();
+	let modelOrder='total',modelDetails=false;
 	function dispose() {
 		exporter.dispose();
 		reset();
@@ -60,6 +61,7 @@ function createStats() {
 	}
 	function reset() {
 		close();
+		modelOrder='total';modelDetails=false;
 		pinnedPeriod=unpin=null;
 		query=initial();transfer='';
 		serial++;
@@ -151,18 +153,21 @@ function createStats() {
 			element(box,'strong','hub-number',number).title=raw;
 			element(box,'div','hub-copy',caption).title=extra;
 		};
-		card('count',tr('唯一响应'),fmt(t.count),tr('输入 ')+short(t.input),fmt(t.count),tr('输入 ')+tokenCount(t.input));
-		card('total',tr('输出 Token'),short(t.output),tr('其中推理 ')+short(t.reasoning),
-			tokenCount(t.output),tr('其中推理 ')+tokenCount(t.reasoning));
-		card('rate',tr('缓存命中率'),pct(t.hitPct),tr('可比 ')+fmt(t.comparable)+' / '+fmt(t.count),
-			t.hitPct==null?'—':t.hitPct.toFixed(2)+'%',tr('可比输入 ')+tokenCount(t.base));
+		const usage=(x,f)=>tr('输入 ')+f(x.input)+tr(' · 输出 ')+f(x.output);
+		card('total',tr('Token 合计'),short(t.total),usage(t,short),tokenCount(t.total),usage(t,tokenCount));
+		const turns=prefs.speed && d.query.role!=='agent';
+		const samples=d.agentCount?tr('主会话整轮'):tr('有效整轮');
+		card('count',tr('响应次数'),fmt(t.count),turns?samples+' '+fmt(t.samples):tr('其中推理 ')+short(t.reasoning),
+			tr('唯一响应')+' '+fmt(t.count),tr('其中推理 ')+tokenCount(t.reasoning));
+		card('rate',tr('缓存命中率'),pct(t.hitPct),tr('可比 ')+fmt(t.comparable)+' / '+fmt(t.count)+tr(' · 未缓存 ')+short(t.nonCached),
+			t.hitPct==null?'—':t.hitPct.toFixed(2)+'%',tr('可比输入 ')+tokenCount(t.base)+tr(' · 未缓存 ')+tokenCount(t.nonCached));
 		const p=value?.pricing, c=p?.detail;
 		if(c && c.count===t.count && typeof priceText==='function') {
 			cards.classList.add('hub-with-cost');
 			const box=summaryCard(cards,null,tr('API 估算'),' hub-price-card pt-stats-cost');
-			element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
-			if(!c.priced || c.priced<c.count)
-				element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
+			const usd=c.priced?c.usd:null;
+			element(box,'strong','hub-number',priceText(usd,p)).title=priceText(usd,p,true);
+			element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
 			const saved=priceText(c.cacheDeltaUSD,p);
 			if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
 				element(box,'div','hub-copy hub-saving',tr`缓存价差 ${saved}`);
@@ -177,11 +182,13 @@ function createStats() {
 			const priced=cost?.count===x.count && cost.count>0 && typeof priceText==='function';
 			element(line,'span',null,name+' · '+tr`${fmt(x.count)} 条响应`);
 			element(line,'strong',null,tokenCount(x.total,short)+(priced?' · '+priceText(cost.usd,p):'')).title=tokenCount(x.total);
-			const usage=format=>tr('输入 ')+format(x.input)+tr(' · 输出 ')+format(x.output)+tr(' · 命中 ')+pct(x.hitPct);
-			info(box,usage(short)+(priced && cost.priced<cost.count?' · '+priceCoverage(cost):'')).title=usage(fmt);
+			const hit=tr(' · 命中 ')+pct(x.hitPct);
+			info(box,usage(x,short)+hit+(priced && cost.priced<cost.count?' · '+priceCoverage(cost):'')).title=usage(x,fmt)+hit;
 		}
-		part(split,tr('本会话'),d.primary,p?.detailPrimary);
-		part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
+		if(d.query.role!=='agent'){
+			part(split,tr('本会话'),d.primary,p?.detailPrimary);
+			part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
+		}
 		help(split,'pt-agent-info',tr('子智能体编号说明'),tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'),opened);
 		if (agentAccess() && prefs.context) button(split,'pt-agent-windows',tr('查看直接子智能体窗口 ›'),openAgentWindows);
 		const list=element(split,'div','pt-periods');
@@ -199,24 +206,26 @@ function createStats() {
 			element(item,'dd',null,text);
 		};
 		pair(tr('Token 合计'),fmt(t.total));
+		pair(tr('其中推理'),fmt(t.reasoning));
 		pair(tr('缓存写入'),fmt(t.write));
 		pair(tr('缓存读取'),fmt(t.cached));
 		pair(tr('可比输入'),fmt(t.base));
 		pair(tr('未缓存输入'),fmt(t.nonCached));
-		pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
+		const own=d.query.role!=='agent';
+		if(own)pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
 			prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭'));
 		if (t.missing) pair(tr('缺缓存'),fmt(t.missing));
 		if (t.zero) pair(tr('零输入'),fmt(t.zero));
 		if (t.unknownModel) pair(tr('模型未知'),fmt(t.unknownModel));
 		if (t.unknownEffort) pair(tr('档位未知'),fmt(t.unknownEffort));
-		pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
-		if (t.samples && t.model) {
+		if(own)pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
+		if (own && t.samples && t.model) {
 			pair(tr`${t.model} 加权均速`,rate(t.rate)+' tok/s');
 			pair(tr('单轮峰值'),rate(t.peak)+' tok/s');
 		}
-		if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
+		if (own && t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
 		info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
-		info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
+		if(own)info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
 		if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
 	}
 	function trend(d) {
@@ -298,42 +307,79 @@ function createStats() {
 				if (periods.isConnected && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 			};
 		}
-		if (!d.groups.length) return;
-		const breakdown=element(pane,'div','pt-breakdown');
-		navigateButtons(breakdown,tr('模型 / 档位'));
-		const headers=[tr('模型 / 档位'),uiLocale==='en'?tr('响应数'):tr('响应'),tr('输出'),tr('命中率'),
-			...(prefs.speed?[uiLocale==='en'?tr('整轮样本数'):tr('整轮'),'tok/s']:[])];
-		const row=(items,group=null)=>{
-			const r=element(breakdown,group?'button':'div');
-			for(const [idx,v] of items.entries()) {
-				const cell=element(r,group?'span':'b',null,v);
-				if (idx===2 && group) cell.title=tokenCount(group.output);
-				if (idx===3 && group?.hitPct!=null) {
-					if (group.hitPct>=75) cell.className='pt-hit-high';
-					else if (group.hitPct<40) cell.className='pt-hit-low';
+		models(d);
+	}
+	function models(d){
+		const p=value?.pricing,c=p?.detail,t=d.total;
+		const child=d.query.role==='agent',speed=prefs.speed && !child;
+		const quotes=c?.count===t.count && typeof priceText==='function' && p.detailGroups;
+		// Pair quotes before sorting to preserve export order.
+		const rows=d.groups.map((g,i)=>{
+			const cost=quotes?.[i],q=cost?.count===g.count?cost:null;
+			return {...g,total:g.input!=null && g.output!=null?g.input+g.output:null,q,
+				usd:q?.priced && priceText(q.usd,p)!=='—'?q.usd:null};
+		}).filter(g=>!child || g.count);
+		if(!rows.length)return;
+		const head=element(pane,'div','heading pt-models');
+		element(head,'strong',null,tr('模型用量'));
+		info(head,tr('点击行筛选，再点清除'));
+		const order=element(element(head,'label',null,tr('排序方式')),'select','pt-order');
+		order.dataset.focus='pt-order';
+		const byCost=rows.some(g=>g.usd!=null);
+		const names={total:tr('Token 合计'),output:tr('输出'),hitPct:tr('命中率'),usd:tr('API 估算')};
+		for(const [k,name] of Object.entries(names))
+			if(k!=='usd'||byCost)element(order,'option',null,name).value=k;
+		const details=button(head,'pt-detail-toggle',tr('行详情'),()=>paint(!modelDetails));
+		const table=element(pane,'div','pt-breakdown');
+		const note=info(pane,tr('* 仅部分计价')+tr(' · 按已计价小计计算占比'));
+		navigateButtons(table,tr('模型 / 档位'));
+		table.classList.toggle('pt-no-speed',!speed);
+		order.onchange=e=>paint(modelDetails,e.isTrusted && order.value || modelOrder);
+		function paint(expand=modelDetails,sort=modelOrder){
+			if(!head.isConnected)return;
+			modelOrder=sort;modelDetails=expand;
+			details.ariaPressed=String(expand);
+			const k=order.value=sort==='usd'&&!byCost?'total':sort;
+			const money=k==='usd',share=k==='hitPct'?'total':k,base=money?c.usd:t[share];
+			note.hidden=!money || c.priced===c.count;
+			const headers=[tr('模型 / 档位'),money?names.usd:names.total,
+				money?tr('费用占比'):k==='output'?tr('输出占比'):tr('Token 占比'),
+				uiLocale==='en'?tr('响应数'):tr('响应'),names.output,names.hitPct,
+				...(speed?[uiLocale==='en'?tr('整轮样本数'):tr('整轮'),'tok/s']:[])];
+			table.replaceChildren();
+			const title=element(table,'div');
+			for(const text of headers)element(title,'b',null,text);
+			for(const g of rows.toSorted((a,b)=>(b[k]??-1)-(a[k]??-1))){
+				const model=g.model||'?',effort=g.effort||'?';
+				const active=query.model===model && query.effort===effort;
+				const r=button(table,'pt-breakdown-row','',b=>{
+					if(b.isConnected)update(active?{model:'',effort:''}:{model,effort});
+				});
+				const amount=money?priceText(g.usd,p)+(g.usd!=null && g.q.priced<g.count?' *':''):short(g.total);
+				const items=[(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),amount,
+					base>0 && g[share]!=null?pct(g[share]*100/base):'—',fmt(g.count),short(g.output),
+					pct(g.hitPct),...(speed?[fmt(g.samples),rate(g.rate)]:[])];
+				const values=items.map((v,i)=>{
+					const cell=element(r,'span',null,v);
+					if(i===1&&!money)cell.title=tokenCount(g.total);
+					if(i===4)cell.title=tokenCount(g.output);
+					if(i===5&&g.hitPct!=null)cell.className=g.hitPct>=75?'pt-hit-high':g.hitPct<40?'pt-hit-low':'';
+					return i?headers[i]+' '+(cell.title||v):v;
+				});
+				if(expand){
+					const extra=[tr('输入 ')+fmt(g.input),tr('未缓存输入')+' '+fmt(g.nonCached),
+						speed && tr('单轮峰值')+' '+rate(g.peak)+' tok/s',
+						g.q && tr('API 估算 · ')+priceText(g.usd,p,true)+' · '+priceCoverage(g.q)].filter(Boolean).join(' · ');
+					element(r,'span','pt-group-info',extra);
+					values.push(extra);
 				}
-			}
-			if (group) {
-				r.className='pt-breakdown-row';
-				const mVal=group.model||'?', eVal=group.effort||'?';
-				const activeRow=query.model===mVal && query.effort===eVal;
-				if (activeRow) r.dataset.active='true';
-				r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
-				r.ariaPressed=String(activeRow);
-				const values=items.map((v,i)=>i?headers[i]+' '+(i===2?tokenCount(group.output):v):v);
+				r.title=active?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
+				r.ariaPressed=String(active);
 				r.ariaLabel=[...values,r.title].join(' · ');
-				r.dataset.focus='model/'+mVal+'/'+eVal;
-				r.onclick=e=>{
-					if (!e.isTrusted) return;
-					if (activeRow) update({model:'',effort:''});
-					else update({model:mVal,effort:eVal});
-				};
+				r.dataset.focus='model/'+model+'/'+effort;
 			}
-		};
-		breakdown.classList.toggle('pt-no-speed',!prefs.speed);
-		row(headers);
-		for(const g of d.groups) row([(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),fmt(g.count),short(g.output),
-			pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],g);
+		}
+		paint();
 	}
 	const includesAgents=d=>d.agentStatus==='ready' || d.agentStatus==='partial';
 	function coverage(d) {
