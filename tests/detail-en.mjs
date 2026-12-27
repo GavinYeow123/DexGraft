@@ -328,6 +328,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('budget and turn alerts',/Estimated cost budget alert[\s\S]*Preview chime/);
     await click('[data-module=display]');
     await check('subscription fee reference',/Monthly subscription fee/);
+    assert.equal(await page(q('.dg-display-language')+'.options[0].textContent'),'Simplified Chinese');
     await click('[data-module=chats]');
     const {generation,limits}=await w.pulse();
     assert.equal(limits.action,'read');

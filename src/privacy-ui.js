@@ -44,7 +44,8 @@ function createPrivacyUI(body,filter,optionsHead) {
 	const picker=div(optionsHead,'dg-language-link'), title=element(picker,'label',null,t('language')),
 		locale=language.cloneNode(true);
 	locale.className=title.htmlFor=locale.id='dg-display-language';
-	const languageItem=[picker,[...dict.language,language.textContent,'中文'].join(' ').toLowerCase(),dict.language.map(s=>s.toLowerCase())];
+	locale.options[0].textContent=tr('简体中文');
+	const languageItem=[picker,[...dict.language,locale.textContent,language.textContent,'中文'].join(' ').toLowerCase(),dict.language.map(s=>s.toLowerCase())];
 	picker.append(locale);
 	const receipt=span(picker,'hint');
 	receipt.role='status';
