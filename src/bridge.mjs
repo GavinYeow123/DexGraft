@@ -643,6 +643,16 @@ export class IsolatedWidget {
             ...(Number.isInteger(avatar) && avatar>=0 && avatar<28?{avatar}:{}),
             startedAt:stampMs(row.startedAt),endedAt:stampMs(row.endedAt),approximate:row.approximate===true};
         });
+        // A preview belongs to one visible, verified row, even for duplicate names.
+        const d=snapshot.liveDetail;
+        if (stampMs(d?.slot) && stampMs(d.visit) && data.liveRows.filter(r=>r.slot===d.slot).length===1) {
+          const model=agentLabel(d.model),lastAt=stampMs(d.lastAt);
+          data.liveDetail={slot:d.slot,visit:d.visit,model,effort:model?agentLabel(d.effort):null,
+            assigned:!!model && d.assigned===true,partial:d.partial===true,total:counter(d.total),
+            lastAt:lastAt && lastAt<=Date.now()?lastAt:null,
+            ...(settings.context && counter(d.tokens)!=null && counter(d.capacity)>0?
+              {tokens:d.tokens,capacity:d.capacity,prior:d.prior===true}:{})};
+        }
       }
       if (settings.usage && (settings.context || settings.speed)) {
         const number=n=>Number.isSafeInteger(n) && n>=0?n:null;

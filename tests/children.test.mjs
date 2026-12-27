@@ -556,6 +556,35 @@ test('native avatar indices stay separate from slot identity and usage rows acro
   assert.deepEqual((await reader.refresh(refs.toReversed())).liveRows,liveRows.toReversed());
 });
 
+test('only one active direct slot can receive bounded subagent preview fields',async()=>{
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+  let data;
+  w.evaluate=s=>{data=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
+  const safe={slot:5,visit:7,model:'gpt-mini',effort:'high',tokens:0,capacity:400,total:0,
+    lastAt:epoch,prior:false,assigned:true,partial:true};
+  const snapshot={liveTicket:4,liveRows:[{slot:5,name:'app'}],liveDetail:{...safe,id:id(5),command:'PRIVATE'}};
+  const send=async(payload={},settings={})=>{
+    await w.update(id(1),{...snapshot,...payload},{...defaults,...settings});
+    return data?.liveDetail;
+  };
+  assert.deepEqual(await send(),safe);
+  assert.doesNotMatch(JSON.stringify(data),/PRIVATE|abababab/);
+  const {tokens,capacity,prior,...bare}=safe;
+  assert.deepEqual(await send({},{context:false}),bare);
+  assert.equal(await send({liveRows:[{slot:5},{slot:5}]}),undefined);
+  assert.equal(await send({liveRows:[{slot:6}]}),undefined);
+  assert.equal(await send({liveRows:[...Array(12).fill({slot:6}),{slot:5}]}),undefined);
+  for(const key of ['slot','visit'])assert.equal(await send({liveDetail:{...safe,[key]:0}}),undefined);
+  assert.deepEqual(await send({liveDetail:{...safe,lastAt:Date.now()+60000,model:'sk_private',capacity:-1,total:1.5}}),
+    {...bare,assigned:false,model:null,effort:null,lastAt:null,total:null});
+  for(const key of ['agentLive','includeAgents','usage','enabled'])assert.equal(await send({},{[key]:false}),undefined);
+  w.config.blocked=true;
+  assert.equal(await send(),undefined);
+  w.config.blocked=false;
+  w.config.privacy.history=false;
+  assert.equal(await send(),undefined);
+});
+
 test('the bridge only passes bounded native avatar indices for an authorized live view',async()=>{
   const widget=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
   let data;

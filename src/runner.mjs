@@ -996,25 +996,46 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
           children={reader,stop,ticket,liveTicket,summary,ledger:tail.ledger,busy:null,result:null};
         }
         const state=children;
+        // Only a slot published by this live subscription can be requested.
+        const slot=liveTicket && Number.isSafeInteger(p.liveSlot) && p.liveSlot>0 &&
+          Number.isSafeInteger(p.liveVisit) && p.liveVisit>0 &&
+          state.result?.liveRows?.some(r=>r.slot===p.liveSlot)?p.liveSlot:0;
+        if (state.preview && (state.preview.slot!==slot || state.preview.visit!==p.liveVisit)) {
+          state.preview.stop.abort();
+          state.preview=null;
+        }
+        const preview=slot?(state.preview??={slot,visit:p.liveVisit,stop:new AbortController()}):null;
         // Once both sides agree that all visible work has ended, a new
         // parent notification (including a follow-up) reopens the reader.
         const settled=!ticket && performance.now()<state.recheck && state.finished?.length===refs.length &&
           refs.every((ref,i)=>ref===state.finished[i]);
-        if (!state.busy && !settled) {
+        if (!state.busy && (!settled || preview && !preview.data)) {
           const revision=priceRevision;
-          state.busy=state.reader.refresh(refs,ticket && settings.localStats?book:null).then(result=>{
-            if (children===state && !state.stop.signal.aborted) {
+          // Keep reads serial. A settled summary can serve one preview
+          // without opening any sibling's log.
+          state.busy=(async()=>{
+            if (!settled) {
+              const result=await state.reader.refresh(refs,ticket && settings.localStats?book:null);
+              if (children!==state || state.stop.signal.aborted) return;
               state.result=result;
               state.revision=revision;
               const wait=ticket?0:liveIdleMs(state.reader.directRefs(refs),result);
               state.finished=wait?refs:null;
               state.recheck=performance.now()+wait;
             }
-          },()=>{state.result={rows:[],omitted:refs.length};}).finally(()=>{state.busy=null;});
+            if (!preview || preview.stop.signal.aborted || !state.result.liveRows?.some(r=>r.slot===slot)) return;
+            const d=await state.reader.detail(slot,preview.stop.signal).catch(()=>null);
+            if (children===state && preview===state.preview && !state.stop.signal.aborted)
+              preview.data={...(d?.slot===slot?d:{}),slot,visit:preview.visit};
+          })().catch(()=>{
+            state.result={rows:[],omitted:refs.length};
+            state.finished=null;
+          }).finally(()=>{state.busy=null;});
         }
-        if (!state.result) firstChildren=state.busy;
+        if (!state.result || preview && !preview.data) firstChildren=state.busy;
         if (liveTicket) {
           snapshot.liveRows=state.result?.liveRows??[];
+          snapshot.liveDetail=preview?.data;
           snapshot.liveCapped=state.result?.capped??0;
           snapshot.liveMissing=(state.result?.omitted??0)-snapshot.liveCapped;
         }
@@ -1050,7 +1071,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const key=snapshot?JSON.stringify([tail.index,tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && p.statsQuery.grain==='day' && Math.floor(Date.now()/900000),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
-        settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
+        settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,snapshot.liveDetail,
         snapshot.childCount,snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData) || partnerPending) {
