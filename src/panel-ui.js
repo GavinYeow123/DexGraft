@@ -546,13 +546,13 @@ function createPanelUI() {
 	const ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
 	ctxHead.classList.add('dg-pop-top');
 	icon(ctxHead,'context');
-	const foot=element(ctxPop,'div','pt-ctx-foot');
-	const history=element(foot,'button','pt-ctx-history');
+	const foot=div(ctxPop,'pt-ctx-foot');
+	const history=btn(foot,'pt-ctx-history');
 	foot.append(context.quiet);
-	const speedHead=element(content,'div','dg-pop-top');
+	const speedHead=div(content,'dg-pop-top');
 	speedDetails.before(speedHead);
 	icon(speedHead,'speed');
-	const returnCtx=element(speedHead,'button','dg-ctx-back');
+	const returnCtx=btn(speedHead,'dg-ctx-back');
 	returnCtx.title=tr('返回上下文');
 	returnCtx.ariaLabel=returnCtx.title;
 	icon(returnCtx,'back');
@@ -1074,7 +1074,7 @@ function createPanelUI() {
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
 			const control=controls.get(key);
-			if(!permission.hidden)control?.setAttribute('aria-description',permission.firstChild.textContent);
+			if(!permission.hidden && control)control.ariaDescription=permission.firstChild.textContent;
 			else control?.removeAttribute('aria-description');
 		}
 		// Hide help visually, keeping search and ARIA intact.
@@ -1155,6 +1155,7 @@ function createPanelUI() {
 		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();
+			copyBtn.lastChild.data=speedMenu?copyBtn.ariaLabel:tr('复制摘要');
 			const before=destination===heading?close:null;
 			destination.insertBefore(copyBtn,before);
 			destination.insertBefore(briefResult,before);

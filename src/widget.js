@@ -1748,19 +1748,17 @@ const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
 const elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒');
 const speedModelName=name=>name && name===options.multiModel?tr('多模型'):name;
 const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
-const speedOutput=p=>tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）'));
-function speedLines(sample) {
-	if (!sample) return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
-	return [tr('上轮均速  ')+rate(sample.rate)+' tok/s',
-		speedOutput(sample),
-		tr('整轮 ')+elapsed(sample.durationMs)+(sample.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(sample.firstTokenMs)),
-		(speedModelName(sample.model) || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
-}
-function currentLines(p) {
-	return [tr('本轮动态均速（估）  ')+rate(p.rate)+' tok/s',
-		speedOutput(p),
-		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
-		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
+const perSec=n=>rate(n)+' tok/s';
+const speedName=name=>speedModelName(name)||tr('模型未知');
+const speedFind=selector=>speedDetails.querySelector(selector);
+function speedLines(p,live) {
+	if(!p)return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
+	const clockText=live?tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'):
+		p.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(p.firstTokenMs);
+	return [(live?tr('本轮动态均速（估）  '):tr('上轮均速  '))+perSec(p.rate),
+		tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
+		(live?tr('计时 '):tr('整轮 '))+elapsed(p.durationMs)+clockText,
+		speedName(p.model)+(live?tr('  ·  截至 '):'  ·  ')+stamp(p.at)+(live?':'+clock(p.at).slice(-2):''),speedNote];
 }
 const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
 const visibleRateNote=tr('按近 3 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
@@ -1769,7 +1767,7 @@ let speedKey,speedPreview='';
 function composerShortcut(button,on,key,description) {
 	const shortcut=prefs.hotkeys && active() && on && center && !options.blocked && kind==='composer' && composerHasContent && id?
 		'Alt+Shift+'+key:'';
-	if (shortcut) button.setAttribute('aria-keyshortcuts',shortcut);
+	if (shortcut) button.ariaKeyShortcuts=shortcut;
 	else button.removeAttribute('aria-keyshortcuts');
 	button.ariaDescription=[description,shortcut].filter(Boolean).join(' · ');
 	return shortcut?'\n'+shortcut:'';
@@ -1794,10 +1792,10 @@ function drawSpeed() {
 	const stopped=dynamic && t && !running && t.status!=='completed';
 	const shown=!pending && !stopped && main?.rate;
 	const duration=dynamic && !shown && t?.status==='completed' && t.turnMs;
-	const caption=shown?rate(shown)+' tok/s':duration?speedTime(duration):'—';
+	const caption=shown?perSec(shown):duration?speedTime(duration):'—';
 	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 3 秒'):tr('可见输出估速 · 近 3 秒');
 	const lines=historical?[tr('同模型历史')+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
-		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
+		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:speedLines(main,live);
 	if(fallback)lines.push(tr('同模型历史暂无合格样本。'));
 	const reason=visibleSpeed?.limited?tr('回复较长，已暂停文字估速。'):'';
 	speedButton.classList.toggle('estimating',!!(ticking||live));
@@ -1808,10 +1806,10 @@ function drawSpeed() {
 		const status=duration?tr('上轮耗时')+' '+caption:ticking?tr('尚无用量上报'):
 			t.status==='failed'?tr('本轮失败'):t.status==='interrupted'?tr('本轮已中断'):tr('状态待更新');
 		lines.splice(0,lines.length,status);
-		if(last && ticking)lines.push(tr('上轮均速')+' '+rate(last.rate)+' tok/s · '+(speedModelName(last.model)||tr('模型未知')));
+		if(last && ticking)lines.push(tr('上轮均速')+' '+perSec(last.rate)+' · '+speedName(last.model));
 		speedPreview=lines.join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
-	const detail=reading?source+' · '+(estimate?'≈':'')+rate(reading)+' tok/s':reason;
+	const detail=reading?source+' · '+(estimate?'≈':'')+perSec(reading):reason;
 	if(detail){speedPreview+='\n'+detail;lines.push(detail);}
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(!ticking || live){
@@ -1834,18 +1832,18 @@ function drawSpeed() {
 		return;
 	}
 	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pending:ticking && !live});
-	const sample=speedDetails.querySelector('.pt-visible-rate');
+	const sample=speedFind('.pt-visible-rate');
 	if(sample){
 		sample.hidden=!reading;
 		sample.lastChild.classList.toggle('pt-speed-value',!!reading);
 		if(reading){
-			sample.firstChild.firstChild.data=source;
+			sample.firstChild.firstChild.data=reply && view==='speed'?tr('最终回复均速'):source;
 			sample.lastChild.firstChild.data=(estimate?'≈':'')+rate(reading);
 		}
-		const note=speedDetails.querySelector('.pt-sample-limit');
+		const note=speedFind('.pt-sample-limit');
 		note.hidden=!reason;
 		if(note.textContent!==reason)note.textContent=reason;
-		const empty=speedDetails.querySelector('.pt-empty');
+		const empty=speedFind('.pt-empty');
 		if(empty)empty.hidden=!!estimate;
 	}
 
@@ -1931,7 +1929,7 @@ function draw() {
 	if (prefs.usage && value?.thread) description.push(tr('会话 ')+tokenCount(value.thread.total)+tr(' · 未缓存 ')+fmt(value.thread.nonCached));
 	const lines=setting?[tr('打开 DexGraft 设置')]:[summary.hidden?title:summary.textContent,model,
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
-	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
+	entry.ariaLabel=!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft';
 	entry.dataset.hint=(ready && ctx && design?design.contextHint(ctx):title)+
 		composerShortcut(entry,prefs.context,'C',lines.join(tr('，')));
 	if (hovered) hover.textContent=hovered.dataset.hint;
@@ -1954,7 +1952,7 @@ function draw() {
 	center?.render();
 	if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 }
-const sideTip=element(root,'div','side-tip');
+const sideTip=div(root,'side-tip');
 sideTip.setAttribute('popover','manual');
 sideTip.setAttribute('role','tooltip');
 let sideTarget=null, sideKeyAtEntry=null, sideTimer=0, sideRow=null;
@@ -1995,17 +1993,17 @@ function renderSideTip() {
 	if (!sideTip.firstChild) {
 		design?.theme();
 		if (!sideRow?.model) {
-			element(sideTip,'span','side-tip-sub',sideRow?tr('暂无本地模型记录'):tr('正在读取模型信息…'));
+			span(sideTip,'side-tip-sub',sideRow?tr('暂无本地模型记录'):tr('正在读取模型信息…'));
 		} else {
-			const line=element(sideTip,'div','side-tip-head');
+			const line=div(sideTip,'side-tip-head');
 			element(line,'strong','side-tip-model',sideRow.model);
-			if (sideRow.effort) element(line,'span','side-tip-effort',sideRow.effort);
+			if (sideRow.effort) span(line,'side-tip-effort',sideRow.effort);
 			if (prefs.context && prefs.sidebarContext!==false) {
-				if (sideRow.running) element(line,'span','side-tip-live',tr('运行中'));
+				if (sideRow.running) span(line,'side-tip-live',tr('运行中'));
 				const {contextPct:p,contextTokens:n,contextCapacity:d}=sideRow;
 				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
-					const row=element(sideTip,'div','side-tip-context');
-					const ring=element(row,'span');
+					const row=div(sideTip,'side-tip-context');
+					const ring=span(row);
 					const raw=100*n/d;
 					ring.style.setProperty('--fill',Math.min(raw,100)+'%');
 					ring.style.background='conic-gradient('+ringTone(raw)+' var(--fill), var(--edge) 0)';
@@ -2013,7 +2011,7 @@ function renderSideTip() {
 					row.title=fmt(n)+' / '+fmt(d);
 				}
 			}
-			element(sideTip,'span','side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
+			span(sideTip,'side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
 		}
 	}
 	if (!sideTip.matches(':popover-open')) sideTip.showPopover();
@@ -2242,7 +2240,7 @@ const api={
 		const hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility();
 		const speedVisible=visiblePanel && view==='speed' || hubSpeed;
 		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
-			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
+			prefs.speed && prefs.usage && !!speedFind('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?

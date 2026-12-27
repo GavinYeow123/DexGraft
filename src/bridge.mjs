@@ -324,11 +324,28 @@ function pricing(p,table=false) {
   }
   return info;
 }
-function projectInsights(d) {
+function projectInsights(d,latest,timing) {
   const h=d.history;
+  const p=h.prior;
+  const positive=v=>Number.isFinite(v) && v>0;
+  const turn=h.basis==='turn' && Number.isSafeInteger(h.count) && h.count>0;
+  const compare=turn && timing?.status==='completed' && !h.crossEffort && slug(h.effort) &&
+    latest?.model && latest.model===h.model && latest.at && latest.at===h.to &&
+    Number.isSafeInteger(p?.count) && p.count>=3 && p.count<h.count && positive(p.rate) && positive(p.median);
   return {...take(d,'unassigned conflicts unplaced excluded'),
     history:{effort:slug(h.effort),crossEffort:h.crossEffort===true,...take(h,'model basis count excluded short outliers output durationMs rate peak from to'),
+      ...(turn && positive(h.median)?{median:h.median}:{}),
+      ...(compare?{prior:amounts(p,'count rate median')}:{}),
       points:h.points.slice(-24).map(p=>take(p,'at rate'))}};
+}
+function projectReply(turn) {
+  const r=turn?.reply;
+  if (!Number.isSafeInteger(r?.output) || r.output<20 || !Number.isSafeInteger(r.durationMs) ||
+      r.durationMs<500 || !Number.isSafeInteger(turn.output) || r.output>turn.output ||
+      !Number.isSafeInteger(turn.durationMs) || r.durationMs>turn.durationMs ||
+      r.output>=500 && r.durationMs<1500 && r.durationMs/turn.durationMs<.06 ||
+      r.rate!==r.output*1000/r.durationMs) return;
+  return amounts(r,'output durationMs rate');
 }
 function projectStats(s,settings) {
   const common='count input cached nonCached output reasoning base comparable hitPct model';
@@ -669,13 +686,11 @@ export class IsolatedWidget {
           ...(p.toolCalls===undefined?{}:{toolCalls:calls(p.toolCalls)})});
         const {latest,current,points}=snapshot.speed;
         data.speed={latest:latest?sample(latest):null};
-        const reply=latest?.reply;
-        if (calls(reply?.output)>=20 && calls(reply.durationMs)>=500 &&
-            reply.output<=calls(latest.output) && reply.durationMs<=calls(latest.durationMs) &&
-            reply.rate===reply.output*1000/reply.durationMs) {
-          data.speed.latest.reply=amounts(reply,'output durationMs rate');
-          if (calls(reply.beforeMs)!=null && reply.beforeMs<=latest.durationMs-reply.durationMs)
-            data.speed.latest.reply.beforeMs=reply.beforeMs;
+        const reply=projectReply(latest);
+        if (reply) {
+          const beforeMs=calls(latest.reply.beforeMs);
+          if (beforeMs!=null && beforeMs<=latest.durationMs-reply.durationMs) reply.beforeMs=beforeMs;
+          data.speed.latest.reply=reply;
         }
         const t=snapshot.timing;
         if (t) {
@@ -683,6 +698,10 @@ export class IsolatedWidget {
             turnToolMs:t.status==='completed' && t.turnToolMs>0 && t.turnToolMs<=t.turnMs?calls(t.turnToolMs):null,
             turnOverlap:t.turnOverlap===true,partial:t.partial===true,partialTools:t.partialTools===true,
             status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
+          const span=latest?.replySpan, message=data.speed.latest?.reply;
+          if (span?.timing===t && message?.beforeMs!=null && message.beforeMs===span.beforeMs &&
+              message.durationMs===span.durationMs && typeof span.overlap==='boolean')
+            data.speed.timing.replyOverlap=span.overlap;
           const binding=snapshot.speed.binding;
           if (settings.speedMode==='dynamic' && !this.config.blocked &&
               t.status==='running' && calls(t.startMs)>0 && calls(t.liveUntilMs)>t.startMs &&
@@ -699,7 +718,7 @@ export class IsolatedWidget {
           data.speed.check=snapshot.timingCheck;
         if (snapshot.insights) {
           const {counts,trend}=snapshot.insights;
-          data.speed.insights=projectInsights(snapshot.insights);
+          data.speed.insights=projectInsights(snapshot.insights,data.speed.latest,data.speed.timing);
           if (counts) data.speed.counts={turns:calls(counts.turns),responses:calls(counts.responses)};
           if (Array.isArray(trend)) data.speed.trend=trend.slice(-24).map(p=>{
             const at=typeof p?.at==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.at) &&
@@ -707,12 +726,13 @@ export class IsolatedWidget {
             const durationMs=calls(p?.durationMs),output=calls(p?.output);
             const valid=at && durationMs && output && p.rate===output*1000/durationMs;
             const first=valid?calls(p.firstTokenMs):null;
+            const answer=valid && projectReply(p);
             const usage=inputs(valid?p:{});
             const priced=settings.localStats && usage.cached!=null && calls(p.responses)>0 &&
               Number.isFinite(p.usd) && p.usd>=0;
             return {at,rate:valid?p.rate:null,durationMs:valid?durationMs:null,output:valid?output:null,
               firstTokenMs:valid && first<=durationMs?first:null,toolCalls:valid?calls(p.toolCalls):null,
-              responses:valid?calls(p.responses):null,...usage,...(priced?{usd:p.usd}:{})};
+              responses:valid?calls(p.responses):null,...usage,...(answer?{reply:answer}:{}),...(priced?{usd:p.usd}:{})};
           });
         }
         if (['dynamic','history'].includes(settings.speedMode) && current && Array.isArray(points)) {
