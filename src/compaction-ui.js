@@ -5,15 +5,15 @@
 let infoSequence=0;
 const infoClosers=new WeakMap();
 function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteClass='',title=text}={}) {
-	const button=element(heading,'button',('pt-info '+buttonClass).trim(),'ⓘ');
+	const button=btn(heading,('pt-info '+buttonClass).trim(),'ⓘ');
 	const note=element(body,'p',('hint pt-info-note '+noteClass).trim());
 	note.id='pt-info-'+(++infoSequence);
-	button.setAttribute('aria-label',label);
+	button.ariaLabel=label;
 	button.setAttribute('aria-controls',note.id);
 	const followText=!!title && title===text;
 	if (title) button.title=title;
 	function show(expanded) {
-		button.setAttribute('aria-expanded',String(expanded));
+		button.ariaExpanded=String(expanded);
 		note.hidden=!expanded;
 		note.textContent=expanded?text:'';
 		if (expanded) button.setAttribute('aria-describedby',note.id);
@@ -51,8 +51,8 @@ function dismissInfo(e) {
 
 function createCompaction() {
 	const section=element(content,'section','pt-compression');
-	const pane=element(section,'div','compaction-details');
-	const alert=element(notice,'div','compaction-notice');
+	const pane=div(section,'compaction-details');
+	const alert=div(notice,'compaction-notice');
 	// A threshold latch, never a sample history. Missing reports cannot re-arm it.
 	const cycles=prior?.compactCycles?.() || new Map();
 	function clear() { releaseNotice(alert); }
@@ -93,19 +93,19 @@ function createCompaction() {
 
 	function describe(box,event,index,showTimes) {
 		box.replaceChildren();
-		const title=element(box,'div','heading');
+		const title=div(box,'heading');
 		element(title,'strong',null,tr`第 ${fmt(index)} 次 · ${mode(event.kind)}`);
-		element(title,'span',null,when(event.at));
-		const samples=element(box,'div','compaction-samples');
+		span(title,null,when(event.at));
+		const samples=div(box,'compaction-samples');
 		for (const [label,report] of [[tr('压缩前'),event.before],[tr('压缩后'),event.after]]) {
-			const col=element(samples,'div');
-			element(col,'span',null,label);
+			const col=div(samples);
+			span(col,null,label);
 			element(col,'strong',null,short(report?.tokens));
 			if (report) col.title=tokenCount(report.tokens)+tr` · 窗口 ${tokenCount(report.capacity)}`+' · '+when(report.at);
 		}
 		const {delta}=event, before=event.before?.tokens;
-		const diff=element(samples,'div',delta<0?'freed':delta>0?'gained':null);
-		element(diff,'span',null,delta<0?tr('净减少'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
+		const diff=div(samples,delta<0?'freed':delta>0?'gained':null);
+		span(diff,null,delta<0?tr('净减少'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
 		element(diff,'strong',null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
 		if (Number.isSafeInteger(delta)) {
 			diff.title=tokenCount(delta,signed);
@@ -125,26 +125,26 @@ function createCompaction() {
 	// Follow the latest report until the user explicitly picks a historical point.
 	let pinnedKey;
 	function chart(events,count,showTimes) {
-		const plot=element(pane,'div','compaction-graph');
-		plot.setAttribute('role','group');
-		plot.setAttribute('aria-label',tr('Token · 按时间排列'));
+		const plot=div(pane,'compaction-graph');
+		plot.role='group';
+		plot.ariaLabel=tr('Token · 按时间排列');
 		const svg=svgElement(plot,'svg',{viewBox:'0 0 300 72',preserveAspectRatio:'none','aria-hidden':true});
 		const values=events.map(e=>e.delta).filter(Number.isSafeInteger);
 		const lo=Math.min(0,...values), hi=Math.max(0,...values);
 		const y=v=>hi===lo?36:8+56*(hi-v)/(hi-lo);
 		for(const v of new Set([lo,0,hi])){
 			svgElement(svg,'path',{d:'M0 '+y(v)+'H300','vector-effect':'non-scaling-stroke'});
-			const tick=element(plot,'span',v?'compaction-tick':'compaction-zero',v?(v>0?'+':'−')+short(Math.abs(v)):'0');
+			const tick=span(plot,v?'compaction-tick':'compaction-zero',v?(v>0?'+':'−')+short(Math.abs(v)):'0');
 			tick.style.top=y(v)/72*100+'%';
 			if(!v && lo && hi && Math.abs(y(0)-36)>12)tick.classList.add('near');
 		}
 		const first=count-events.length+1;
-		const axis=element(pane,'div','compaction-axis');
-		axis.setAttribute('aria-hidden','true');
+		const axis=div(pane,'compaction-axis');
+		axis.ariaHidden='true';
 		axis.style.gridTemplateColumns='repeat('+events.length+',minmax(0,1fr))';
-		element(axis,'span',null,'#'+fmt(first));
-		if (first<count) element(axis,'span',null,'#'+fmt(count)).style.gridColumn='-2';
-		const info=element(pane,'div','compaction-info');
+		span(axis,null,'#'+fmt(first));
+		if (first<count) span(axis,null,'#'+fmt(count)).style.gridColumn='-2';
+		const info=div(pane,'compaction-info');
 		info.setAttribute('aria-live','polite');
 		const buttons=[];
 		let pinned, shown;
@@ -157,7 +157,7 @@ function createCompaction() {
 			pinned=i;
 			for (const [j,b] of buttons.entries()) {
 				b.tabIndex=j===i?0:-1;
-				b.setAttribute('aria-pressed',String(j===i));
+				b.ariaPressed=String(j===i);
 			}
 			preview(i);
 		}
@@ -179,7 +179,7 @@ function createCompaction() {
 		let segment;
 		for (const [i,event] of events.entries()) {
 			const {at,delta}=event, index=first+i;
-			const b=element(plot,'button');
+			const b=btn(plot);
 			buttons.push(b);
 			b.dataset.point=index+'-'+at;
 			const measured=Number.isSafeInteger(delta);
@@ -198,7 +198,7 @@ function createCompaction() {
 			} else {
 				segment=null;
 				b.className='gap';
-				element(b,'span',null,'—');
+				span(b,null,'—');
 			}
 			// Opening a taller tab can place a different point under a stationary
 			// pointer. Keep the newest selected until the pointer actually moves.
@@ -235,10 +235,10 @@ function createCompaction() {
 		previous=next;
 		pane.replaceChildren();
 		if (!available) return;
-		const title=element(pane,'div','heading');
+		const title=div(pane,'heading');
 		if (events.length) element(title,design?'span':'strong',null,tr('压缩前后变化'));
 		else if (!design || motion) element(title,'strong',null,tr('压缩记录'));
-		else if (data?.uncertain) element(title,'span',null,tr('有待确认的记录'));
+		else if (data?.uncertain) span(title,null,tr('有待确认的记录'));
 		let showTimes;
 		if (data && (events.length || data.uncertain || data.ignored || data.markers)) {
 			const text=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
