@@ -52,7 +52,22 @@ const pin='['+pinKey+']', composer='[data-codex-composer-root]', footer='[data-t
 const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
 const short=n=>uiLocale==='en'?compactEnglish(n):!Number.isSafeInteger(n)?'—':
 	n>=1e8?(n/1e8).toFixed(2)+'亿':n>=10000?(n/10000).toFixed(2)+'万':fmt(n);
-const contextPercent=n=>!Number.isFinite(n)?'—':n>0 && n<.05?'<0.1%':Number(n.toFixed(1))+'%';
+const hitRate=u=>u?.input>0 && u.cached!=null?100*u.cached/u.input:u?.hitPct;
+function contextPercent(n,window=false) {
+	if (!Number.isFinite(n)) return '—';
+	const p=Number(n.toFixed(1));
+	if (!p && n>0) return '<0.1%';
+	if (p===100 && n>p) return '>100%';
+	const edge=p===100 || window && (p==prefs.warn || p==prefs.critical || prefs.compactAlert && p==prefs.compactAt);
+	return (edge && n<p?'<':'')+p+'%';
+}
+function contextNote(v) {
+	const c=v.context;
+	return [v.contextConflict?tr('上报冲突'):c && !v.paired?tr('快照 · 待配对'):
+		c?.quality==='last-only' && tr('最近响应相符，累计值有差异。'),
+		c?.basisChanged && tr('推理统计口径变化'),v.invalidTurn && tr('本轮累计待核实'),
+		v.invalidThread && tr('会话累计待核实'),v.historyPartial && tr('仅覆盖部分历史')].filter(Boolean).join(' · ');
+}
 const occupancy=ctx=>ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens)?100*ctx.tokens/ctx.capacity:ctx?.percent;
 // Choose grammatical number from the raw count before localization or abbreviation.
 const tokenUnit=n=>uiLocale==='en'?(Math.abs(n)===1?'token':'tokens'):'Token';
@@ -1872,12 +1887,12 @@ function draw() {
 	drawSpeed();
 	wrap.className=(setting?'settings ':'')+prefs.position;
 	const ctx=prefs.context?value?.context:null;
-	const known=Number.isFinite(ctx?.percent);
+	const pct=occupancy(ctx), known=Number.isFinite(pct), reading=contextPercent(pct,true);
 	ring.hidden=setting;
 	if(!design)meter.hidden=setting || !known || !active() || !overview;
 	const width=known?Math.max(0,Math.min(100,occupancy(ctx))):0;
 	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):
-		ready && known?contextPercent(occupancy(ctx)):'';
+		ready && known?reading:'';
 	if (!percentLabel.textContent) percentLabel.hidden=true;
 	ring.style.setProperty('--fill',width+'%');
 	ring.style.setProperty('--tone',ringTone(width));
@@ -1899,12 +1914,12 @@ function draw() {
 	else if (!ctx) title=tr('上下文不可用');
 	else {
 		const amount=fmt(ctx.tokens)+' / '+fmt(ctx.capacity);
-		title=tr('上报 ')+(known?ctx.percent+'%':'')+(known && prefs.style==='compact'?'':(known?' · ':'')+amount);
+		title=tr('上报 ')+(known?reading:'')+(known && prefs.style==='compact'?'':(known?' · ':'')+amount);
 		if (!value.paired) title+=tr(' · 快照');
 	}
 	label.textContent=title;
 	summary.hidden=!prefs.context || setting || !overview;
-	summary.textContent=ctx?tr('上下文 · ')+(known?ctx.percent+'% · ':'')+fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+(value.paired?'':tr(' · 快照')):title;
+	summary.textContent=ctx?tr('上下文 · ')+(known?reading+' · ':'')+fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+(value.paired?'':tr(' · 快照')):title;
 	remaining.hidden=!ctx || !overview;
 	remaining.textContent=ctx?[
 		tr('剩余 ')+(ctx.capacity?tokenCount(Math.max(0,ctx.capacity-ctx.tokens)):'—'),
@@ -1912,7 +1927,7 @@ function draw() {
 	].filter(Boolean).join('  ·  '):'';
 	const model=[value?.model,value?.effort].filter(Boolean).join(' / ');
 	const stats=[model];
-	if (prefs.usage && value?.thread?.hitPct!=null) stats.push(tr('缓存命中 ')+value.thread.hitPct+'%');
+	if (prefs.usage && hitRate(value?.thread)!=null) stats.push(tr('会话缓存命中 ')+contextPercent(hitRate(value.thread)));
 	if (ctx) stats.push(tr('上报 ')+clock(ctx.at));
 	details.textContent=stats.filter(Boolean).join('  ·  ') || tr('本地统计');
 	if (!overview) details.textContent=view==='speed'?tr('输出速度'):view==='stats'?tr('当前会话'):tr('账号额度');
@@ -1930,12 +1945,8 @@ function draw() {
 	compactUI?.render(showCompaction);
 	localUI?.render(showStats || showModels);
 	modelUI?.render(showModels);
-	hint.title=hint.textContent='';
-	if (ctx) {
-		if (!value.paired) hint.textContent=tr('快照 · 待配对');
-		else if (ctx.quality==='last-only') hint.textContent=tr('最近响应相符，累计值有差异。');
-		else hint.title=tr('上次上报后的输入尚未计入。');
-	}
+	hint.textContent=value?contextNote(value):'';
+	hint.title=ctx && !hint.textContent?tr('上次上报后的输入尚未计入。'):'';
 	if (prefs.usage && value?.asOf && (!ctx || !value.paired)) hint.textContent=[hint.textContent,tr(' 用量更新于 ').trimStart()+clock(value.asOf)].filter(Boolean).join(' · ');
 	hint.hidden=!hint.textContent || !overview;
 	design?.render(overview,ctx,model,title);
@@ -1994,9 +2005,10 @@ function renderSideTip() {
 				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
 					const row=element(sideTip,'div','side-tip-context');
 					const ring=element(row,'span');
-					ring.style.setProperty('--fill',Math.min(p,100)+'%');
-					ring.style.background='conic-gradient('+ringTone(p)+' var(--fill), var(--edge) 0)';
-					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+short(n)+' / '+short(d));
+					const raw=100*n/d;
+					ring.style.setProperty('--fill',Math.min(raw,100)+'%');
+					ring.style.background='conic-gradient('+ringTone(raw)+' var(--fill), var(--edge) 0)';
+					element(row,'span',null,tr('上下文 ')+contextPercent(raw,true)+' · '+short(n)+' / '+short(d));
 					row.title=fmt(n)+' / '+fmt(d);
 				}
 			}

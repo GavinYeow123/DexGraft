@@ -118,6 +118,22 @@ test('child activity and content histograms stay out of secondary and disabled l
   }
 });
 
+test('context diagnostics are boolean, conditional and never cross a disabled module',async()=>{
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+  let row;
+  w.evaluate=async expr=>{row=JSON.parse('['+expr.match(/update\((.*)\)$/s)[1]+']')[1];return true;};
+  const sample={context:{tokens:17,basisChanged:true},composition:{user:17},compositionUncertain:true,
+    children:{rows:[{partial:true,total:20}]},contextConflict:true,invalidTurn:true,invalidThread:true,historyPartial:true};
+  await w.update(id,sample);
+  assert(row.contextConflict && row.context.basisChanged && row.compositionUncertain && row.historyPartial);
+  assert(row.invalidTurn && row.invalidThread && row.children.rows[0].partial);
+  await w.update(id,{...sample,composition:{user:18},invalidThread:'PRIVATE',contextConflict:1});
+  assert(!row.compositionUncertain && !row.invalidThread && !row.contextConflict);
+  await w.update(id,sample,{...defaults,context:false,usage:false,compaction:false});
+  assert(!row.context && !row.contextConflict && !row.compositionUncertain && !row.historyPartial);
+  assert(!row.invalidThread && !row.invalidTurn && !row.children);
+});
+
 test('bridge caps child rows, checks totals, strips non-display fields and gates child pricing and speed',async()=>{
   const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
   let projected;

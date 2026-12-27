@@ -56,7 +56,9 @@
 .pt-ctx-seg:first-child{border-radius:6px 0 0 6px}
 .pt-ctx-seg:nth-last-child(1 of .pt-ctx-seg){border-top-right-radius:6px;border-bottom-right-radius:6px}
 .pt-step-cache-bar>span{height:100%;flex:none;min-width:0}
-.pt-ctx-seg{height:100%;min-width:3px}
+.pt-ctx-seg{height:100%;flex:none;min-width:0}
+.pt-ctx-seg.ctx-lit{position:relative}
+.pt-ctx-seg.ctx-lit::after{content:"";position:absolute;left:50%;transform:translateX(-50%);top:-5px;width:4px;height:4px;border-radius:50%;background:inherit}
 .pt-ctx-mark{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:6px;transform:translateX(-50%);background:var(--alert);box-shadow:0 0 0 1px var(--bg)}
 .pt-ctx-seg,.pt-ctx-row{transition:opacity 140ms ease,background-color 120ms ease}
 .pt-ctx-rows{margin:0 -6px}
@@ -86,7 +88,7 @@
 .pt-ctx-pop button:not([data-copied])>.pt-command-check,
 .pt-ctx-pop button[data-copied]>.pt-command-copy{display:none}
 .panel .pt-ctx-pop :is(.pt-copy-compact,.pt-copy-compact-quiet)[data-copied=true]{color:var(--ok);background:var(--ok-bg)}
-.panel .pt-copy-compact{font-size:12px;padding:3px 6px;background:var(--bg);color:var(--blue);white-space:nowrap}
+.panel .pt-ctx-foot .pt-copy-compact[data-high]:not([data-copied]){color:var(--alert);background:var(--alert-bg)}
 .pt-cache-badge{display:flex;align-items:center;justify-content:space-between;gap:4px}
 .pt-cache-badge .pt-info{flex:none;color:inherit}
 .pt-cache-change{overflow-wrap:anywhere}

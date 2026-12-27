@@ -121,7 +121,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert(await focused('.pt-compaction-audit'));
   assert.equal((await state()).dirty,beforeHelp.dirty);
   ok('trusted Enter/Space toggle inline sampling details, updates preserve expansion and focus, Escape restores the trigger first');
-  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%/);
+  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*净减少5\.40万-56\.3%/);
   await click('.pt-compaction-audit');
   assert.match(await text('.compaction-help'),/压缩前 .*\d\d:\d\d:\d\d.*压缩后 .*\d\d:\d\d:\d\d.*距上次 12 分 30 秒/);
   await click('.pt-compaction-audit');
@@ -145,7 +145,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   const hoverSecond=async()=>move(await page('(()=>{const r='+q(dot(2))+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()'));
   await hoverSecond();
-  assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*含本轮新增输入.*仅最近响应相符/);
+  assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*可能含新增输入.*仅最近响应相符/);
   assert.equal(await page(q(dot(8))+'.getAttribute("aria-pressed")'),'true');
   await click(dot(2));
   await move({x:8,y:8});
@@ -171,7 +171,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     assert.match(await text('.compaction-info'),new RegExp('第 '+i+' 次'));
   }
   await click(dot(1));
-  assert.match(await text('.compaction-info'),/手动.*释放3\.50万/);
+  assert.match(await text('.compaction-info'),/手动.*净减少3\.50万.*可能含新增输入/);
   assert.doesNotMatch(await text('.compaction-info'),/距上次 —|前后上报已配对/);
   await click('.pt-compaction-audit');
   assert.doesNotMatch(await text('.compaction-help'),/距上次/);

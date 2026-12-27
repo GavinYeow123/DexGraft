@@ -37,20 +37,18 @@ function createContextUI(pop,icon) {
 	const thresholdLabel=element(scale,'span','ctx-limit');
 	const action=element(viz,'div','pt-ctx-action');
 	const warning=element(action,'strong');
-	const copy=element(action,'button','pt-copy-compact');
-	const quiet=element(pop,'button','pt-copy-compact-quiet');
+	const quiet=element(pop,'button','pt-copy-compact pt-copy-compact-quiet');
 	const commandLabel=tr('复制 /compact');
-	let attempt=0, resetTimer=0, copying=false, feedback;
+	let attempt=0, resetTimer=0, copying=false;
 	function resetCopy(){
 		attempt++;
 		copying=false;
 		clearTimeout(resetTimer);
-		if (!feedback) return;
-		delete feedback.dataset.copied;
-		feedback.lastChild.textContent=commandLabel;
-		feedback=null;
+		delete quiet.dataset.copied;
+		quiet.lastChild.textContent=commandLabel;
 	}
-	for (const button of [copy,quiet]) {
+	{
+		const button=quiet;
 		button.title=tr('只复制命令，不会发送或替换草稿。');
 		button.setAttribute('aria-description',button.title);
 		icon(button,'copy').classList.add('pt-command-copy');
@@ -70,7 +68,6 @@ function createContextUI(pop,icon) {
 			if (ticket!==attempt) return;
 			copying=false;
 			if (!allowed()) return;
-			feedback=button;
 			if (copied) button.dataset.copied='true';
 			button.lastChild.textContent=copied?tr('已复制'):tr('无法访问剪贴板');
 			resetTimer=setTimeout(resetCopy,1800);
@@ -224,7 +221,6 @@ function createContextUI(pop,icon) {
 		if (restore) (tabs.hidden||links?panel:views.get(current).b).focus({preventScroll:true});
 	}
 	const pct=(n,d)=>Number.isSafeInteger(n) && d>0?contextPercent(100*n/d):'—';
-	const hitRate=u=>u?.input>0 && u.cached!=null?100*u.cached/u.input:u?.hitPct;
 	function amount(el,n,prefix='') {
 		el.textContent=prefix+short(n);
 		el.title=tokenCount(n);
@@ -249,15 +245,15 @@ function createContextUI(pop,icon) {
 	}
 	function preview(ctx) {
 		const percent=occupancy(ctx);
-		const info=[tr('上下文 ')+contextPercent(percent),short(ctx.tokens)+' / '+short(ctx.capacity)];
+		const info=[tr('上下文 ')+contextPercent(percent,true),short(ctx.tokens)+' / '+short(ctx.capacity)];
 		if (ctx.capacity>0) info.push(percent>100?tr('已超窗口上限'):tr('剩余 ')+short(ctx.capacity-ctx.tokens));
 		const top=value.paired && breakdown(ctx)[0], hit=prefs.usage?hitRate(value.last):null;
 		const extra=[];
 		if (top) extra.push(top.name+' '+pct(top.n,ctx.tokens));
 		if (Number.isFinite(hit)) extra.push(tr('本次缓存命中 ')+contextPercent(hit));
 		if (!top && ctx.at) extra.push(tr('上报 ')+clock(ctx.at));
-		if (!value.paired) extra.push(tr('快照 · 待配对'));
-		else if (ctx.quality==='last-only') extra.push(tr('最近响应相符，累计值有差异。'));
+		const note=contextNote(value);
+		if (note) extra.push(note);
 		return [info.join(' · '),extra.join(' · ')].filter(Boolean).join('\n');
 	}
 	function highlight(k) {
@@ -295,10 +291,10 @@ function createContextUI(pop,icon) {
 		}
 		const threshold=Number(prefs.compactAlert?prefs.compactAt:prefs.warn);
 		const high=cap>0 && (percent>=Number(prefs.warn) || percent>=threshold);
-		const reading=contextPercent(percent);
+		const reading=contextPercent(percent,true);
 		summary.textContent=reading.replace(/%$/,'');
 		if (reading.endsWith('%')) element(summary,'small',null,'%');
-		summary.title=ratio.title=(Number.isFinite(percent)?percent.toFixed(2)+'% · ':'')+fmt(used)+' / '+tokenCount(cap);
+		summary.title=ratio.title=(Number.isFinite(percent)?reading+' · ':'')+fmt(used)+' / '+tokenCount(cap);
 		delta.hidden=!(cap>0 && value.paired && (!ctx.quality || ctx.quality==='paired') && Number.isSafeInteger(ctx.delta));
 		delta.textContent=delta.hidden?'':tr`较上次 ${(ctx.delta>0?'+':'')+fmt(ctx.delta)}`;
 		delta.title=delta.hidden?'':tr('与上一次配对响应相比，当前窗口占用的 Token 变化。');
@@ -308,11 +304,10 @@ function createContextUI(pop,icon) {
 		remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest);
 		remaining.title=cap>0?tokenCount(rest):'';
 		hero.dataset.level=percent>=Number(prefs.critical)?'critical':high?'warn':'';
-		const alert=high && value.paired, secondary=!high && value.paired && !options.blocked;
-		if (action.hidden===!!alert || quiet.hidden===!!secondary) resetCopy();
-		action.hidden=!alert;
-		copy.hidden=!!options.blocked;
-		quiet.hidden=!secondary;
+		action.hidden=!(high && value.paired);
+		quiet.hidden=!value.paired || !!options.blocked;
+		if (quiet.hidden) resetCopy();
+		quiet.toggleAttribute('data-high',high);
 		if (!action.hidden) {
 			const top=parts[0];
 			const condition=percent>100?tr('已超窗口上限'):percent>=Number(prefs.critical)?tr('上下文即将满载'):tr('空间偏紧');
@@ -331,7 +326,7 @@ function createContextUI(pop,icon) {
 			} else parts.push({key:'used',name:tr('已占上下文'),n:used});
 		}
 		if (cap>used) parts.push({key:'free',name:tr('剩余空间'),n:rest});
-		const signature=JSON.stringify([cap,used,parts,threshold,prefs.compactAlert,prefs.usage]);
+		const signature=JSON.stringify([cap,used,parts,threshold,prefs.compactAlert,prefs.usage,reading,value.compositionUncertain]);
 		if (last===signature) return;
 		last=signature;
 		const opened=new Set([...rows.querySelectorAll('details[open]')].map(el=>el.dataset.group));
@@ -339,11 +334,12 @@ function createContextUI(pop,icon) {
 		bar.replaceChildren();
 		rows.replaceChildren();
 		bar.hidden=!(cap>0);
-		bar.setAttribute('aria-label',tr`上下文窗口，已使用 ${pct(used,cap)}`);
+		bar.setAttribute('aria-label',tr`上下文窗口，已使用 ${reading}`);
 		const detailed=parts.some(p=>p.key!=='used' && p.key!=='free');
 		rows.hidden=legendTitle.hidden=!detailed;
 		legend.hidden=!prefs.usage;
-		basis.textContent=!detailed?tr('暂无可靠的分类明细'):estimated?tr('估算 · 占已用量'):tr('上报 · 占已用量');
+		basis.textContent=!detailed?tr('暂无可靠的分类明细'):estimated?tr('估算 · 占已用量')+
+			(value.compositionUncertain?' · '+tr('部分来源无法确定'):''):tr('上报 · 占已用量');
 		thresholdLabel.hidden=!(cap>0 && threshold>0 && threshold<=100);
 		thresholdLabel.textContent=thresholdLabel.hidden?'':prefs.compactAlert?tr`${threshold}% 提醒`:tr`${threshold}% 预警`;
 		function createRow(parent,tag,name,n,key,tone) {
@@ -555,7 +551,7 @@ function createContextUI(pop,icon) {
 			if (r.effort) element(line,'span','ctx-effort',r.effort).title=r.effort;
 			model.title=[r.assigned?tr('指派模型，等待响应'):tr('最近响应模型'),r.model,r.effort].filter(Boolean).join(' · ');
 			const known=r.tokens!=null && r.capacity>0;
-			const percent=element(line,'strong','ctx-percent',known?pct(r.tokens,r.capacity):'—');
+			const percent=element(line,'strong','ctx-percent',known?contextPercent(100*r.tokens/r.capacity,true):'—');
 			const usage=element(top,'span','ctx-child-usage');
 			const track=element(usage,'span','ctx-track');
 			if (known) {
@@ -567,7 +563,7 @@ function createContextUI(pop,icon) {
 			const windowText=element(usage,'span',null,r.tokens==null?tr('等待窗口上报'):(r.prior?tr('上次 '):'')+short(r.tokens)+' / '+short(known?r.capacity:null));
 			windowText.title=r.tokens==null?tr('未收到配对的窗口数据'):fmt(r.tokens)+' / '+tokenCount(r.capacity);
 			const info=element(top,'span','ctx-child-info');
-			const total=element(info,'span',null,tr`累计 ${short(r.total)}`);
+			const total=element(info,'span',null,r.partial?tr`已核实 ${short(r.total)}`:tr`累计 ${short(r.total)}`);
 			total.title=tr`可核对的独立响应合计 ${tokenCount(r.total)}`;
 			if (r.input>0 && r.cached!=null && r.cached<=r.input)
 				element(info,'span',null,tr`缓存 ${pct(r.cached,r.input)}`).title=fmt(r.cached)+' / '+tokenCount(r.input);

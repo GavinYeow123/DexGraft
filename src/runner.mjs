@@ -1009,7 +1009,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
-      const ctxPct=settings.context && Number.isFinite(snapshot?.context?.percent)?snapshot.context.percent:null;
+      const window=snapshot?.context;
+      const ctxPct=settings.context && snapshot?.paired && window?.capacity>0 && Number.isSafeInteger(window.tokens)
+        ?100*window.tokens/window.capacity:null;
       const partnerPressure=ctxPct!=null?(ctxPct>=settings.critical?'critical':ctxPct>=settings.warn?'warn':null):null;
       const activeAgents=settings.includeAgents && privacy.history && settings.usage && settings.agentLive &&
         Array.isArray(snapshot?.liveRows)?snapshot.liveRows.filter(r=>r && (r.state==='started' || r.state==='waiting')).length:0;

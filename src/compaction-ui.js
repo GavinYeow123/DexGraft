@@ -81,6 +81,7 @@ function createCompaction() {
 		return [hours&&hours+tr(' 小时'),minutes%60&&minutes%60+tr(' 分'),seconds%60&&seconds%60+tr(' 秒')].filter(Boolean).join(' ');
 	}
 	const reasons={
+		basis:tr('推理统计口径变化'),conflict:tr('上报冲突'),
 		waiting:tr('等待压缩后的首次可靠上报'),
 		'missing-before':tr('缺少可靠的压缩前上报'),
 		'missing-after':tr('缺少可靠的压缩后上报'),
@@ -104,7 +105,7 @@ function createCompaction() {
 		}
 		const {delta}=event, before=event.before?.tokens;
 		const diff=element(samples,'div',delta<0?'freed':delta>0?'gained':null);
-		element(diff,'span',null,delta<0?tr('释放'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
+		element(diff,'span',null,delta<0?tr('净减少'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
 		element(diff,'strong',null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
 		if (Number.isSafeInteger(delta)) {
 			diff.title=tokenCount(delta,signed);
@@ -112,13 +113,12 @@ function createCompaction() {
 				const ratio=-delta*100/before;
 				element(diff,'small',null,(ratio<.05?'':'-')+contextPercent(ratio));
 			}
-			if (delta>0) element(diff,'small',null,tr('含本轮新增输入'));
 		}
 		const cause=reasons[event.reason];
 		const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
 		const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
 		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since].filter(Boolean).join(' · '));
-		const note=[cause,quality].filter(Boolean).join(' · ');
+		const note=[cause,delta!=null && tr('可能含新增输入'),quality].filter(Boolean).join(' · ');
 		if (note) element(box,'p','compaction-explanation',note);
 	}
 

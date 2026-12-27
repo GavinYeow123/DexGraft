@@ -531,6 +531,10 @@ export class IsolatedWidget {
       data={asOf:stamp(asOf),model:slug(model),effort:slug(effort),paired:paired===true};
       if (settings.context) data.context=context?{at:stamp(context.at),...amounts(context,'tokens capacity percent'),
         delta:Number.isSafeInteger(context.delta)?context.delta:null,quality:slug(context.quality)}:null;
+      if (data.context && context.basisChanged===true) data.context.basisChanged=true;
+      if (settings.context && snapshot.contextConflict===true) data.contextConflict=true;
+      if ((settings.context || settings.usage || settings.compaction) && snapshot.historyPartial===true)
+        data.historyPartial=true;
       const policy=this.mountedPrivacy??this.config.privacy;
       const allowed=settings.includeAgents===true && policy?.reviewed===true && policy.history===true;
       if (allowed && settings.usage && settings.agentLive===true && !this.config.blocked &&
@@ -553,7 +557,10 @@ export class IsolatedWidget {
         const number=n=>Number.isSafeInteger(n) && n>=0?n:null;
         if (settings.context && context && snapshot.composition) {
           const parts=Object.fromEntries(partKeys.map(k=>[k,number(snapshot.composition[k])??0]));
-          if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) data.composition=parts;
+          if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) {
+            data.composition=parts;
+            if (snapshot.compositionUncertain===true) data.compositionUncertain=true;
+          }
         }
         if (allowed && settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
         const summary=snapshot.speedChildren===true;
@@ -572,7 +579,8 @@ export class IsolatedWidget {
               if (summary) return {...totals,partial:r.partial!==false,...counters};
               const details=r.partial===false && counters.responses>0 && totals.total!=null
                 ?{...counters,slot:number(r.slot)}:{};
-              return {...totals,...details,name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
+              return {...totals,...details,...(r.partial===true?{partial:true}:{}),
+                name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
                 state:agentState(r.state),
                 tokens:number(r.tokens),capacity:number(r.capacity),prior:r.prior===true,assigned:r.assigned===true,
                 rate:settings.speed && Number.isFinite(r.rate) && r.rate>0?r.rate:null};
@@ -669,6 +677,8 @@ export class IsolatedWidget {
         }
       }
       if (settings.usage) {
+        if (snapshot.invalidTurn===true) data.invalidTurn=true;
+        if (snapshot.invalidThread===true) data.invalidThread=true;
         const usage=u=>u?amounts(u,'input cached write nonCached output reasoning total hitPct'):null;
         Object.assign(data,{last:usage(last),turn:usage(turn),thread:usage(thread),
           recentResponses:list(recentResponses).slice(-12).map(r=>({at:stamp(r?.at),...amounts(r,'input cached total')}))});

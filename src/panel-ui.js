@@ -10,12 +10,13 @@ function currentPanelAction(button,binding=epoch,thread=id) {
 function sessionBrief() {
 	const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
 	const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
-	const hit=th?.hitPct ?? (th?.input>0 && th.cached!=null?100*th.cached/th.input:null);
+	const hit=hitRate(th), note=contextNote(value);
 	const parts=[tr('Codex 会话摘要（')+m+tr('）')];
-	if (ctx && Number.isFinite(ctx.percent)) parts.push(tr('上下文 ')+ctx.percent+'% ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')'+
-		(value.paired?'':' · '+tr('快照 · 待配对')));
+	if (ctx) parts.push(tr('上下文 ')+contextPercent(occupancy(ctx),true)+' ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')'+
+		(ctx.at?' · '+tr('上报 ')+clock(ctx.at):''));
+	if (note) parts.push(note);
 	if (th) parts.push(tr('总 Token ')+fmt(th.total)+tr(' · 输出 ')+fmt(th.output));
-	if (Number.isFinite(hit)) parts.push(tr('缓存命中 ')+Number(hit.toFixed(1))+'%');
+	if (Number.isFinite(hit)) parts.push(tr('会话缓存命中 ')+contextPercent(hit));
 	if (sp?.rate) parts.push((sp===value.speed?.current?tr('本轮估 ≈'):tr('上轮 '))+rate(sp.rate)+' tok/s'+
 		(sp.model && sp.model===value.model?'':' ('+(speedModelName(sp.model)||tr('模型未知'))+')'));
 	return '> '+parts.join(' · ');
