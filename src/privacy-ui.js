@@ -20,7 +20,7 @@ function graftMark(parent,mono=false) {
 
 // Consent lives outside normal preferences. Inspectable DOM values never become
 // grants by themselves. Only trusted edits affect the draft; save needs a click.
-function createPrivacyUI(body,filter) {
+function createPrivacyUI(body,filter,optionsHead) {
 	const box=element(body,'section','dg-privacy');
 	const tab=categories.querySelector('[data-module=privacy]');
 	const reminder=div(panel,'dg-draft');
@@ -30,7 +30,7 @@ function createPrivacyUI(body,filter) {
 	box.hidden=reminder.hidden=true;
 	const dict=privacyMessages();
 	let lang=policy.language, serial=options.resume?.ticket??0, pending=null, feedback=privacyFailure||'';
-	const t=key=>dict[key][lang==='en'?1:0];
+	const t=(key,locale=lang)=>dict[key][locale==='en'?1:0];
 	const texts=[];
 	function label(parent,tag,cls,key) {
 		const node=element(parent,tag,cls);
@@ -43,6 +43,42 @@ function createPrivacyUI(body,filter) {
 	languageLabel.htmlFor=language.id='dg-language';
 	languageLabel.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
 	for(const [id,text] of [['zh-CN','简体中文'],['en','English']])element(language,'option',null,text).value=id;
+	// The Display shortcut commits only the saved grants. Never submit the privacy draft here.
+	const picker=div(optionsHead,'dg-language-link');
+	const title=element(picker,'label',null,t('language'));
+	const locale=language.cloneNode(true);
+	locale.className=title.htmlFor=locale.id='dg-display-language';
+	const languageItem=[picker,[...dict.language,language.textContent,'中文'].join(' ').toLowerCase(),dict.language.map(s=>s.toLowerCase())];
+	picker.append(locale);
+	const receipt=span(picker,'hint');
+	receipt.role='status';
+	receipt.id='dg-language-status';
+	locale.setAttribute('aria-describedby',receipt.id);
+	let direct=false;
+	const otherDraft=()=>amountDrafts.size || controls.get('thinkingCustom')?.ariaInvalid==='true' ||
+		!jsonBox.hidden && jsonBox.value && jsonBox.value!==sharePreferences();
+	const editingDraft=()=>lang!==policy.language || [...entries.keys()].some(k=>selected(k)!==policy[k]) ||
+		categories.querySelector('.dg-unsaved') || otherDraft();
+	function displayLanguage(){
+		const blocked=editingDraft();
+		locale.disabled=!policy.reviewed || !!pending || !!blocked;
+		locale.value=pending?.value?.language||policy.language;
+		receipt.textContent=blocked?t('pendingEdits',uiLocale):
+			pending?t('saving'):direct && feedback?t(feedback):'';
+		receipt.hidden=!receipt.textContent;
+	}
+	body.addEventListener('focusout',e=>{
+		if(category==='display' && e.target.inputMode==='decimal')displayLanguage();
+	});
+	locale.onchange=e=>{
+		const {reviewed,...saved}=policy;
+		if(e.isTrusted && reviewed && !pending && !locale.disabled && !editingDraft() && alive && editing &&
+			!document.hidden && !hostModal() && category==='display' && locale.checkVisibility(fullyVisible) &&
+			locale.value!==saved.language && ['en','zh-CN'].includes(locale.value)){
+			submit('save',{...saved,language:locale.value},true);
+		}
+		displayLanguage();
+	};
 	const intro=element(box,'p','dg-intro');
 	const port=label(box,'p','dg-port','port');
 	const choices=div(box,'dg-p-choices');
@@ -165,7 +201,8 @@ function createPrivacyUI(body,filter) {
 		clear.disabled=!!pending;
 		save.textContent=t('apply');
 		clear.textContent=t('clear');
-		if(feedback==='chatDraft' && !categories.querySelector('[data-module=chats].dg-unsaved'))feedback='';
+		if(feedback==='chatDraft' && !categories.querySelector('[data-module=chats].dg-unsaved') ||
+			feedback==='pendingEdits' && !otherDraft())feedback='';
 		note.textContent=pending?t('saving'):feedback?t(feedback):'';
 		note.hidden=!note.textContent;
 		note.classList.toggle('dg-error',feedback.includes('failed'));
@@ -175,13 +212,11 @@ function createPrivacyUI(body,filter) {
 		if(trusted(e,language)) { lang=language.value==='en'?'en':'zh-CN'; feedback=''; }
 		paint();
 	};
-	function send(e,action) {
-		if(!trusted(e,e.currentTarget)) return;
-		if(action==='save' && lang!==policy.language && categories.querySelector('[data-module=chats].dg-unsaved')){
-			feedback='chatDraft';paint();return;
-		}
+	function submit(action,value,display=false) {
+		direct=display;
+		if(value && value.language!==policy.language)settings.inert=true;
 		pending={action,ticket:++serial};
-		if(action==='save') pending.value={language:lang,...draft,retention:selected('retention')};
+		if(value)pending.value=value;
 		// The reader's saved revision is invalidated on a privacy change or cache clear.
 		design?.limits?.invalidate();
 		paint();
@@ -193,12 +228,20 @@ function createPrivacyUI(body,filter) {
 		paint();
 		language.focus({preventScroll:true});
 	};
-	save.onclick=e=>send(e,'save');
-	clear.onclick=e=>send(e,'clear');
+	save.onclick=e=>{
+		if(!trusted(e,save))return;
+		if(lang!==policy.language){
+			if(categories.querySelector('[data-module=chats].dg-unsaved')){feedback='chatDraft';paint();return;}
+			if(otherDraft()){feedback='pendingEdits';paint();return;}
+		}
+		submit('save',{language:lang,...draft,retention:selected('retention')});
+	};
+	clear.onclick=e=>{if(trusted(e,clear))submit('clear');};
 	function deliver(next,gen,ticket,result) {
 		if(!alive || !pending || gen!==generation || pending.ticket!==ticket)return false;
 		const clearing=pending.action==='clear';
 		pending=null;
+		settings.inert=false;
 		feedback=result;
 		if(result==='failed') { if(!clearing) copyPolicy(); }
 		else {
@@ -213,17 +256,22 @@ function createPrivacyUI(body,filter) {
 			syncControls(); draw(); scheduleLayout();
 		}
 		paint();
-		if(policy.language!==uiLocale && (result==='saved'||result==='cleanup-failed'))
+		if(direct)displayLanguage();
+		if(policy.language!==uiLocale && (result==='saved'||result==='cleanup-failed')){
+			if(direct && category==='display' && !document.hidden && picker.checkVisibility())
+				return center?.fromRail()?'display-rail':'display';
 			return !visible()?'hidden':center?.fromRail()?'rail':'settings';
+		}
 		return true;
 	}
 	function resume({where,result}) {
 		if(where==='hidden'||!center)return;
-		center.open('settings',where==='rail');
-		category='privacy';
+		center.open('settings',where.endsWith('rail'));
+		direct=where.startsWith('display');
+		category=direct?'display':'privacy';
 		feedback=result;
 		syncControls();
-		language.focus({preventScroll:true});
+		queueMicrotask(()=>(direct?locale:language).focus(noScroll));
 		scheduleLayout();
 	}
 	// Keep the reminder visible across Hub pages, but never move consent buttons
@@ -236,6 +284,7 @@ function createPrivacyUI(body,filter) {
 	function section() {
 		box.hidden=category!=='privacy';
 		placeReminder();
+		if(category==='display')displayLanguage();
 		if(!box.hidden) paint();
 	}
 	const failure=()=>['failed','cleanup-failed'].includes(feedback)?feedback:'';
@@ -245,5 +294,5 @@ function createPrivacyUI(body,filter) {
 		placeReminder();
 	}
 	copyPolicy();
-	return {section,reset,deliver,resume,failure,topics,request:()=>pending};
+	return {section,reset,deliver,resume,failure,topics,languageItem,request:()=>pending};
 }

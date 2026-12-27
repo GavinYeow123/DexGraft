@@ -28,7 +28,8 @@
 .dg-limits .option>:not(label,input,.dg-limit-conversion){grid-column:1/-1}
 .panel .dg-limits .option input{width:100%}
 .dg-threshold{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;background:var(--alert-bg);color:var(--alert);font-size:13px}
-.panel :is(.dg-adjust,.dg-language-link){color:var(--blue);background:var(--wash)}
+.panel .dg-adjust{color:var(--blue);background:var(--wash)}
+.dg-language-link{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
 @container(max-width:560px){
  .panel .dg-limits .option{grid-template-columns:minmax(0,1fr) 6em}
  .panel .dg-limits .option>label{grid-column:1/-1}

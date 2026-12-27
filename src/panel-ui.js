@@ -817,13 +817,7 @@ function createPanelUI() {
 			card.title,aliases,extraTerms,hints?.terms[name],...names].join(' ').toLowerCase());
 	}
 	body.append(transfer,safety);
-	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
-	const language=btn(optionsHead,'dg-language-link',tr('界面语言 ›'));
-	language.onclick=e=>{
-		if(!e.isTrusted || !privacy || !language.checkVisibility() || document.hidden || category!=='display')return;
-		field.value='';category='privacy';filter();
-		body.querySelector('.dg-language')?.focus();
-	};
+	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter,optionsHead):null;
 	const limits=modules.chats?createChatLimits(body):null;
 	const requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
 	const updates=modules.updates?createReleaseUI(body,()=>{
@@ -852,6 +846,7 @@ function createPanelUI() {
 					return [el,labels.join(' '),labels];
 				}):
 			fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k),optionNames.get(k),k]);
+		if(key==='display' && privacy && policy.reviewed)items.unshift(privacy.languageItem);
 		const badge=span(button,'pt-match-count');
 		badge.title=tr('匹配的设置');
 		badge.hidden=true;
@@ -891,6 +886,7 @@ function createPanelUI() {
 		const parents=new Set(hits.flatMap(k=>[ownerOf(k),needsSetting[k],
 			...({sidebarContext:['sidebar','context'],agentLive:['usage','includeAgents'],quotaHistory:['quota','localStats']})[k]||[]]));
 		if(!prefs.enabled)parents.add('enabled');
+		if(privacy)privacy.languageItem[0].hidden=category!=='display' || !titleHit && !privacy.languageItem[1].includes(query);
 		for (const [name,control] of controls) {
 			const rowEl=control.parentElement;
 			if (!query || titleHit) { delete rowEl.dataset.match; continue; }
@@ -1146,7 +1142,6 @@ function createPanelUI() {
 			if (needsContent)privacyLink(modeHint,'content');
 		}
 		if(category==='display' && !policy.pricing)privacyLink(body.querySelector('#pt-help-priceUpdates'),'pricing');
-		language.hidden=!privacy || category!=='display';
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
 			const control=controls.get(key);
