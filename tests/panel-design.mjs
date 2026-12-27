@@ -411,7 +411,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             ['var(--data-cached)','var(--data-uncached)','var(--data-unknown)','var(--data-output)']);
             assert.doesNotMatch(await read('.hub-parts'),/缓存状态未知/);
             assert.doesNotMatch(await read('.hub-range'),/天有记录/);
-            assert.doesNotMatch(await read('.hub-price-card'),/已计价|Token 覆盖/);
+            assert.doesNotMatch(await read('.hub-price-card'),/部分计价|已计价|Token 覆盖/);
+            assert.match(await read('.hub-price-card'),/缓存价差 [¥$]/);
             await pick('mix-by','ArrowDown',40,'model');
             await page(q('.panel')+'.scrollTop=0');
             await snap('overview-daily');
@@ -451,8 +452,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await click('[data-opt=distribution-models]');
           assert.deepEqual((await cards()).slice(0,3),['3','125','90%']);
           assert.match(await read('.hub-cards'),/输入覆盖 60%/);
-          assert.match(await read('.hub-price-card'),/API 估算[\s\S]*缓存价差 [¥$][\s\S]*单价与明细/);
-          assert.doesNotMatch(await read('.hub-price-card'),/非实际账单|已计价|Token 覆盖|未计入|单价 \d/);
+          assert.match(await read('.hub-price-card'),/API 估算[\s\S]*部分计价[\s\S]*已计价 2 \/ 3 次[\s\S]*单价与明细/);
+          assert.doesNotMatch(await read('.hub-price-card'),/缓存价差|非实际账单|Token 覆盖|未计入|单价 \d/);
           assert.match(await page(q('.hub-price-card .hub-number')+'.title'),/不代表实际扣费/);
           const heights=()=>page('[...'+root+'.querySelectorAll(".hub-cards .hub-card")].map(n=>n.offsetHeight)');
           const closed=await heights();
@@ -465,6 +466,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await click(prices);
           assert.equal(await page(q(prices)+'.ariaExpanded'),'true');
           assert.match(await read('.hub-prices'),/已计价 2 \/ 3 次.*Token 覆盖 64%/);
+          assert.match(await read('.hub-prices'),/缓存估算价差\s*[¥$]/);
           assert.deepEqual(await heights(),closed,label+' details outside the cards');
           await click(prices);
           await click('[data-opt=model-alpha]');

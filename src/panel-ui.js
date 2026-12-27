@@ -287,7 +287,7 @@ function createChatLimits(body) {
 // can choose a file, start a scan, change preferences or authorize access.
 // Local calendar buckets contain both occurrences of a repeated wall time.
 // Clip to the exact scan boundaries before testing the bounded request batch.
-function peakIntervals(key,report) {
+function peakIntervals(key,report,grain=report.grain) {
 	const day=key.slice(0,10),start=new Date(day+'T00:00'),end=new Date(start);
 	end.setDate(end.getDate()+1);
 	const spans=[];
@@ -297,7 +297,7 @@ function peakIntervals(key,report) {
 	}
 	if(key===day)add(+start,+end);
 	else {
-		const width=report.grain==='quarter'?15:60;
+		const width=grain==='quarter'?15:60;
 		const minute=Number(key.slice(11,13))*60+Number(key.slice(14));
 		for(let t=+start;t<end;t+=60000) {
 			const d=new Date(t);
@@ -314,7 +314,7 @@ function peakRows(data,{windows,model,effort,role,expected,scope}) {
 		(!(scope==='thread'||role) || !!r.agent===(role==='agent')));
 	const truncated=data.total>batch.length;
 	const uncovered=!!(data.limited || data.skipped || truncated && windows.some(w=>w.start<=oldest));
-	return {rows,batch:batch.length,oldest,truncated,uncovered,partial:uncovered||rows.length!==expected};
+	return {rows,batch:batch.length,oldest,truncated,uncovered,partial:uncovered||expected!=null&&rows.length!==expected};
 }
 function createRequestPanel() {
 	const holder=element(panel,'section','dg-request-panel');

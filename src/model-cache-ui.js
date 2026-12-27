@@ -2,7 +2,7 @@
 // current thread, independent of date, model and pricing filters in the summary.
 function createModelCache() {
 	// 0.5.x adapters have model evidence without the separate statistics module.
-	const standalone=typeof createStats!=='function' && element(nav,'button','stats-tab',tr('会话统计'));
+	const standalone=typeof createStats!=='function' && btn(nav,'stats-tab',tr('会话统计'));
 	if (standalone) {
 		nav.insertBefore(standalone,quotaTab);
 		standalone.onclick=e=>{if(e.isTrusted){view='stats';draw();}};
@@ -49,16 +49,16 @@ function createModelCache() {
 	}
 
 	function sampleCard(box,s,title,color='neutral') {
-		const card=element(box,'div','mc-card');
+		const card=div(box,'mc-card');
 		card.dataset.tone=color;
-		const top=element(card,'div','mc-top');
-		element(top,'span',null,title);
-		element(top,'span',null,when(s.at));
-		element(card,'strong','mc-model',label(s));
-		const header=element(card,'div','mc-top'), n=hit(s[scope]);
-		element(header,'strong','mc-rate',percent(n)).title=percent(n,2);
-		element(header,'span',null,tr('缓存命中率'));
-		const track=element(card,'div','mc-track');
+		const top=div(card,'mc-top');
+		span(top,null,title);
+		span(top,null,when(s.at));
+		strong(card,'mc-model',label(s));
+		const header=div(card,'mc-top'), n=hit(s[scope]);
+		strong(header,'mc-rate',percent(n)).title=percent(n,2);
+		span(header,null,tr('缓存命中率'));
+		const track=div(card,'mc-track');
 		track.ariaHidden='true';
 		if (n==null) track.classList.add('mc-missing');
 		else element(track,'i').style.width=Math.min(100,Math.max(0,n))+'%';
@@ -123,15 +123,15 @@ function createModelCache() {
 		const {before:b,after:a}=c;
 		const first=b[scope],last=a[scope];
 		const x=hit(first),y=hit(last),change=diff(x,y),color=tone(change,y===0);
-		const line=element(box,'div','mc-diff');
+		const line=div(box,'mc-diff');
 		const status=change==null?tr('命中率不可比'):change<0 && y===0?tr('命中率降至零'):color==='error'?tr('命中率大幅下降'):
 			change>0?tr('命中率上升'):change<0?tr('命中率下降'):tr('命中率持平');
-		const badge=element(line,'strong',null,status+(change?' '+points(change):''));
+		const badge=strong(line,null,status+(change?' '+points(change):''));
 		badge.dataset.tone=color;
 		badge.title=tr`命中率变化 ${points(change,2)}`;
-		const flags=element(box,'div','mc-flags');
-		element(flags,'span',null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
-		const flag=text=>element(flags,'span','mc-warning',text);
+		const flags=div(box,'mc-flags');
+		span(flags,null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
+		const flag=text=>span(flags,'mc-warning',text);
 		const list=[b,a];
 		if (c.compact) flag(tr('跨压缩或窗口标志'));
 		if (c.capacity) flag(tr('窗口容量变化'));
@@ -146,13 +146,13 @@ function createModelCache() {
 		if (list.some(s=>s[scope]?.input===0)) flag(tr('输入为零'));
 		const cautions=flags.childElementCount-1;
 		if(cautions){
-			const caution=element(line,'span','mc-warning',tr('可比性有限'));
+			const caution=span(line,'mc-warning',tr('可比性有限'));
 			caution.title=tr('不同条件下的命中率变化不能归因于模型切换。');
 			line.prepend(caution);
 			if(cautions>1 || c.compact || c.capacity || c.basis)badge.dataset.tone='neutral';
 			else if(color==='error')badge.dataset.tone='alert';
 		}
-		const cards=element(box,'div','mc-cards');
+		const cards=div(box,'mc-cards');
 		sampleCard(cards,b,tr('切换前'));
 		sampleCard(cards,a,tr('切换后'),badge.dataset.tone);
 		const metrics=details(box,c);
@@ -163,7 +163,7 @@ function createModelCache() {
 	function createComparison() {
 		const box=section(pane,'compare','');
 		pane.prepend(box);
-		const controls=element(box,'div','mc-choices');
+		const controls=div(box,'mc-choices');
 		function picker(key,title) {
 			const select=element(controls,'select');
 			select.dataset.mc=key;
@@ -175,7 +175,7 @@ function createModelCache() {
 		const basis=picker('scope',tr('用量口径'));
 		for(const [key,label] of Object.entries(scopes)) element(basis,'option',null,label).value=key;
 		basis.value=scope;
-		const result=element(box,'div','mc-result');
+		const result=div(box,'mc-result');
 		let entries=[],last,waiting=false,hadSpeed;
 		function paint(data,force=false) {
 			const changes=data.changes;
@@ -234,17 +234,17 @@ function createModelCache() {
 	}
 
 	function settingsPage(pane,data) {
-		const header=element(pane,'div','mc-note',tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录`);
+		const header=div(pane,'mc-note',tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录`);
 		infoDisclosure(header,pane,tr('设置记录说明'),tr('相同设置连续出现时保留首次时间。只匹配本条设置至下次变化间的请求模型。单次响应没有独立的思考档位。'));
 		if (!data.settings.length) note(pane,tr('未读到带时间的设置记录。'));
 		for (const r of data.settings.slice().reverse()) {
-			const item=element(pane,'div','mc-log');
-			const line=element(item,'div','mc-top');
-			element(line,'strong',null,label(r));
-			element(line,'span',null,kinds[r.kind] || tr('首次或信息补充'));
+			const item=div(pane,'mc-log');
+			const line=div(item,'mc-top');
+			strong(line,null,label(r));
+			span(line,null,kinds[r.kind] || tr('首次或信息补充'));
 			const source=(r.source==='turn'?tr('轮次'):tr('会话'))+(r.scoped?'':tr('（归属受限）'));
-			element(item,'span',null,tr`${source}设置 ${when(r.at)}`);
-			element(item,'span',null,r.observedAt?tr`同模型首次请求 ${when(r.observedAt)}`:tr('未观测到同模型请求'));
+			span(item,null,tr`${source}设置 ${when(r.at)}`);
+			span(item,null,r.observedAt?tr`同模型首次请求 ${when(r.observedAt)}`:tr('未观测到同模型请求'));
 		}
 	}
 	function paintSettings(data) {
@@ -307,7 +307,7 @@ function createModelCache() {
 		if(data.settings.length) {
 			if(!settingsLog) {
 				const box=section(pane,'settings',tr('设置记录与诊断 · 整个会话'));
-				settingsLog={box,body:element(box,'div')};
+				settingsLog={box,body:div(box)};
 			}
 			paintSettings(data);
 		} else {
@@ -339,32 +339,32 @@ function createModelCache() {
 // The visible Request history tab owns a single bounded, in-memory snapshot.
 // Never infer a route from a name mismatch or a missing response field.
 function createRequestHistory(parent,refresh,copy,allowed) {
-	const box=element(parent,'div','dg-requests');
-	const toolbar=element(box,'div','rq-toolbar');
-	const scopes=element(toolbar,'div','rq-scopes');
+	const box=div(parent,'dg-requests');
+	const toolbar=div(box,'rq-toolbar');
+	const scopes=div(toolbar,'rq-scopes');
 	const trusted=e=>e.isTrusted && !document.hidden && box.contains(e.currentTarget) &&
 		e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
 		(scopes.contains(e.currentTarget) || allowed());
 	function button(target,cls,text,action) {
-		const b=element(target,'button',cls,text);
+		const b=btn(target,cls,text);
 		b.onclick=e=>{if(trusted(e) && !b.disabled) action(b);};
 		return b;
 	}
 	const thread=button(scopes,'rq-thread',tr('当前会话'),()=>refresh('thread'));
 	const device=button(scopes,'rq-device',tr('本机对话'),()=>refresh('device'));
 	navigateButtons(scopes,tr('请求记录'));
-	const find=element(toolbar,'div','rq-find');
+	const find=div(toolbar,'rq-find');
 	const reload=button(toolbar,'rq-refresh',tr('刷新'),()=>{if(state) refresh(state.scope);});
-	const filters=element(box,'div','rq-filters');
-	const status=element(filters,'div','rq-status');
+	const filters=div(box,'rq-filters');
+	const status=div(filters,'rq-status');
 	status.role='status';
-	const routes=element(box,'div','rq-routes');
+	const routes=div(box,'rq-routes');
 	const help=infoDisclosure(toolbar,box,tr('用量记录说明'),tr('请求模型来自用量记录，不代表服务端实际使用的模型。')+
 		' '+tr('仅记录连接期间收到的改道通知。')+' '+tr('切换报表不更改预算或月费的金额与币种。'));
-	const pricing=element(filters,'div','rq-price');
-	const units=element(pricing,'div','rq-scopes rq-currency');
+	const pricing=div(filters,'rq-price');
+	const units=div(pricing,'rq-scopes rq-currency');
 	navigateButtons(units,tr('API 估算币种'));
-	const hint=element(pricing,'span');
+	const hint=span(pricing);
 	hint.id='rq-price-hint';
 	for(const [key,label] of [['CNY',tr('人民币')],['USD',tr('美元')]]) {
 		const b=button(units,'',key,()=>{
@@ -380,13 +380,13 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		b.ariaLabel=label;
 		b.setAttribute('aria-describedby',hint.id);
 	}
-	const order=element(filters,'div','rq-order');
-	const caption=element(order,'span','rq-count');
+	const order=div(filters,'rq-order');
+	const caption=span(order,'rq-count');
 	caption.setAttribute('aria-live','polite');
-	const pager=element(filters,'div','rq-pager');
-	const table=element(box,'div','rq-list');
+	const pager=div(filters,'rq-pager');
+	const table=div(box,'rq-list');
 	const prev=button(pager,'rq-prev',tr('上一页'),()=>move(-1));
-	const pageText=element(pager,'span');
+	const pageText=span(pager);
 	const next=button(pager,'rq-next',tr('下一页'),()=>move(1));
 	const date=new Intl.DateTimeFormat(uiLocale,{month:'2-digit',day:'2-digit'});
 	const time=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -431,7 +431,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	const only=element(label,'input','rq-agents');
 	only.type='checkbox';
 	only.role='switch';
-	element(label,'span',null,tr('仅子智能体'));
+	span(label,null,tr('仅子智能体'));
 	label.addEventListener('click',e=>{if(!trusted(e)) e.preventDefault();},true);
 	only.onchange=e=>{
 		if(!trusted(e)) {only.checked=agents;return;}
@@ -509,12 +509,12 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		if(hide) return;
 		opened=row;
 		row.ariaExpanded='true';
-		const detail=element(table,'div','rq-detail');
+		const detail=div(table,'rq-detail');
 		row.after(detail);
 		const grid=element(detail,'dl');
 		function field(name,value) {
 			if(value==null || value==='' || value==='—') return;
-			const pair=element(grid,'div');
+			const pair=div(grid);
 			element(pair,'dt',null,name);
 			element(pair,'dd',null,value);
 		}
@@ -545,14 +545,14 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		if(r.route) {
 			rules.push(tr('model/rerouted 通知对应整轮，无法定位单个请求。'));
 		}
-		const share=element(detail,'div','rq-share');
+		const share=div(detail,'rq-share');
 		if(rules.length) infoDisclosure(share,detail,tr('模型证据说明'),rules.join('\n'),{open,title:''});
 		const send=button(share,'rq-copy',tr('复制本条 JSON'),b=>{
 			if(state && !state.busy && opened===row && row.nextElementSibling===detail) copy(r,b);
 		});
 		send.disabled=state.busy;
-		element(share,'span','rq-copy-status').role='status';
-		const warning=element(share,'span',null,tr('单条统计 · UTC · USD · 剪贴板可能留存'));
+		span(share,'rq-copy-status').role='status';
+		const warning=span(share,null,tr('单条统计 · UTC · USD · 剪贴板可能留存'));
 		warning.id='rq-copy-hint';
 		send.setAttribute('aria-describedby',warning.id);
 	}
@@ -560,21 +560,21 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		const b=button(table,'rq-row rq-grid','',row=>toggle(row,r));
 		records.set(b,r);
 		b.ariaExpanded='false';
-		const stamp=element(b,'span','rq-time',when(r.at));
+		const stamp=span(b,'rq-time',when(r.at));
 		element(stamp,'small',null,when(r.at,date));
 		stamp.title=new Date(r.at).toLocaleString(uiLocale);
 		if(identity) {
-			const info=element(b,'span','rq-identity');
+			const info=span(b,'rq-identity');
 			const name=r.model||tr('模型未知');
-			element(info,'strong',null,name).title=name;
+			strong(info,null,name).title=name;
 			if(r.server && r.server!==r.model) element(info,'small','rq-return','↳ '+r.server).title=r.server;
-			const flags=element(info,'span','rq-flags');
+			const flags=span(info,'rq-flags');
 			if(r.agent) element(flags,'small',null,tr('子智能体请求'));
 			for(const [key,test] of Object.entries(checks))
 				if(test(r)) element(flags,'small','rq-'+key+'-flag',labels[key]);
 		}
 		function metric(cls,label,text) {
-			const cell=element(b,'span',cls,text);
+			const cell=span(b,cls,text);
 			cell.dataset.label=label;
 			cell.ariaLabel=label+' '+text;
 			return cell;
@@ -654,7 +654,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		next.disabled=page+1>=pages;
 		pageText.textContent=pages?(page+1)+' / '+pages:'';
 		if(!filtered.length) {
-			element(table,'div','pt-empty',tr('无匹配记录'));
+			div(table,'pt-empty',tr('无匹配记录'));
 			if(inside) search.focus({preventScroll:true});
 			return;
 		}
@@ -662,16 +662,16 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			cache:filtered.some(r=>r.cached!=null),cost:priced};
 		table.classList.toggle('rq-no-identity',!columns.identity);
 		table.style.setProperty('--rq-metrics',String(2+Number(columns.cache)+Number(columns.cost)));
-		const header=element(table,'div','rq-head rq-grid');
+		const header=div(table,'rq-head rq-grid');
 		// Only expose direct sorting where the visible metric is the sort key.
 		// Cache hit rate remains separate from the cached token count.
 		for(let [label,key] of [[tr('记录时间'),'time'],[columns.identity && tr('请求模型')],[tr('输入'),'input'],
 			[columns.cache && tr('缓存读取'),rate?'rate':null],[tr('输出')],[columns.cost && tr('API 估算'),'cost']]) {
 			if(!label)continue;
-			const cell=element(header,'span',null,key?null:label);
+			const cell=span(header,null,key?null:label);
 			if(!key)continue;
 			if(key==='rate') {
-				element(cell,'div',null,label);
+				div(cell,null,label);
 				label=tr('命中率');
 			}
 			const b=button(cell,'rq-column',label,()=>{
@@ -751,7 +751,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		if(peak && permitted){
 			const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
 			for(const w of peak.windows)messages.push(exactRange({report:w,zone},tr,scope==='thread'?tr('当前会话'):tr('本机')));
-			messages.push(peak.model && tr('模型 ')+peak.model,peak.effort && tr('档位 ')+peak.effort,roleName(peak.role,tr),
+			messages.push(peak.across&&tr('已忽略分区和项目筛选'),peak.model && tr('模型 ')+peak.model,peak.effort && tr('档位 ')+peak.effort,roleName(peak.role,tr),
 				peak.mixed && !peak.blocked && tr('当前会话请求不覆盖子智能体'));
 		}
 		messages.push(message);
@@ -785,10 +785,10 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		}
 		routes.replaceChildren();
 		if(visible && scope==='thread' && report.routes?.length) {
-			element(routes,'strong',null,tr('当前会话改道通知'));
-			element(routes,'div','rq-note',tr('本次连接 · 按轮记录'));
+			strong(routes,null,tr('当前会话改道通知'));
+			div(routes,'rq-note',tr('本次连接 · 按轮记录'));
 			for(const r of report.routes)
-				element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
+				div(routes,null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
 		}
 		if(!visible || !report.rows.length) return empty();
 		find.hidden=order.hidden=false;

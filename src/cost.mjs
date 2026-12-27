@@ -95,11 +95,15 @@ export function priceOverview(report,book,pending=false,retryAt=0) {
     ...row,cost:add(empty(),ratesFor(book,row.model),bands||[],row.count)
   }));
   const previous=report.previous && {...report.previous,rows:quoteRows(report.previous.rows)};
+  const distributions=data=>({
+    ...(data.byProject?{byProject:quoteRows(data.byProject)}:{}),
+    ...(data.bySection?{bySection:quoteRows(data.bySection)}:{})
+  });
+  const day=report.dayBreakdown;
   const {priceAt,fxAt,priceIssue,fxIssue}=book;
   const entries=([model,t])=>({model,...t});
-  return {...report,rows,
-    ...(report.byProject?{byProject:quoteRows(report.byProject)}:{}),
-    ...(report.bySection?{bySection:quoteRows(report.bySection)}:{}),
+  return {...report,rows,...distributions(report),
+    ...(day?{dayBreakdown:{...day,rows:quoteRows(day.rows),...distributions(day)}}:{}),
     ...(previous?{previous}:{}),
     pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
       rates:[...rates].map(entries),...(rows.length?{catalog:Object.entries(book.rates).map(entries)}:{})}};

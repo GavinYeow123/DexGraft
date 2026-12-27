@@ -331,6 +331,10 @@ test('current overview allows the selected child, never reads a directory, sanit
   const responses=Array.from({length:1501},(_,n)=>({...r,model:'m'+n}));
   const bounded=currentOverview({responses},now);
   assert.deepEqual([bounded.rows.length,bounded.limited],[1500,true]);
+  const {dayBreakdown,...same}=currentOverview({responses},now,0,{distributionDay:'2026-01-03'});
+  assert.deepEqual(same,bounded);
+  assert(dayBreakdown.limited);
+  assert.deepEqual(dayBreakdown.rows.map(r=>r.model),bounded.rows.map(r=>r.model));
 });
 
 test('invalid counters, unknown dates and overflows cannot corrupt totals or leak values',()=>{
@@ -378,6 +382,24 @@ test('UTC partitions cross the year without changing the actual response-time cu
   await f.log(2,header(2)+response(2,'far',{at:time}),'2026-01-02');
   const data=await readOverview({directory:f.directory,now:time,query:{period:'all'}});
   assert.deepEqual([data.files,data.rows.length,data.rows[0]?.count],[1,1,1]);
+});
+
+test('child dates clip the exact half-open parent window before billing, comparison and grouping',()=>{
+  const clipStart=+new Date(2026,0,1,18,17,21,320),clipEnd=+new Date(2026,0,3,16,4);
+  const query={period:'custom',from:'2026-01-01',to:'2026-01-01',clipStart,clipEnd,compare:true};
+  const next=+new Date(2026,0,2);
+  assert.deepEqual(overviewRange(query,now),{start:clipStart,end:next});
+  assert.deepEqual(overviewRange({...query,from:'2026-01-03',to:'2026-01-03'},now),{start:+new Date(2026,0,3),end:clipEnd});
+  for(const clipStart of ['2026-01-01',clipEnd,NaN,Infinity,clipEnd+1])
+    assert.equal(overviewRange({...query,clipStart},now),null);
+  const responses=[clipStart-1,clipStart,next-1,next].map(at=>({
+    at:new Date(at).toISOString(),model:'alpha',usage:{input:90,output:10,total:100,cached:50,write:0}
+  }));
+  const data=currentOverview({responses},now,128000,query);
+  assert.equal(data.rows.reduce((n,r)=>n+r.total,0),200);
+  assert.equal(data.previous.start,+new Date(2025,11,31,18,17,21,320));
+  assert.equal(data.previous.end,+new Date(2026,0,1));
+  assert.equal(currentOverview({responses},now,128000,{...query,clipStart:undefined}).rows.reduce((n,r)=>n+r.total,0),300);
 });
 
 test('quota cycle requires one active weekly reset within one second, never a calendar-week guess',()=>{
@@ -605,6 +627,49 @@ test('same scoped scan and price book feed both periods without changing current
     assert.equal(clean.limited,false);
     await widget.overview(1,{...rest,previous:{...previous,end:rest.start+1}},9);
     assert(!clean.previous);
+  }
+});
+
+test('selected-day distributions clip the civil date to a rolling window and preserve the original book, filters and periods',async()=>{
+  const day='2026-01-02',start=now-86400000;
+  const item=(at,root,agent)=>({at:new Date(at).toISOString(),root,agent,model:'alpha',effort:'high',
+    usage:{input:100,output:20,total:120,cached:10,write:0}});
+  const data={responses:[item(start-1,'PRIVATE'),item(start,'first'),item(start+1,'first'),
+    item(start+3000,'first','child'),item(now,'second'),item(now+1,'PRIVATE')]};
+  const book={threshold:50,rates:{alpha:{short:{input:1,output:2,cached:.5},long:{input:10,output:20,cached:1}}}};
+  const read=opts=>currentOverview(data,now,book.threshold,{scope:'device',period:'24h',compare:true,...opts});
+  const selected=read({distributionDay:day}),{dayBreakdown:detail,...full}=priceOverview(selected,book);
+  assert.deepEqual(full,priceOverview(read(),book));
+  assert.equal(full.activeCount,2);
+  assert.equal(full.previous.rows[0].count,1);
+  assert.deepEqual([detail.day,detail.activeCount,detail.rows.length],[day,1,2]);
+  assert.equal(detail.rows.reduce((n,r)=>n+r.total,0),360);
+  assert.deepEqual(detail.rows.map(r=>r.cost.long).sort(),[1,2]);
+  for(const r of detail.rows) {
+    assert.deepEqual([r.day,r.activeModel,r.activeEffort,r.activePair],[day,1,1,1]);
+    assert.equal(r.cost.usd,full.rows.find(p=>p.day===day && p.agent===r.agent).cost.usd);
+  }
+  assert(priceOverview(selected,{...book,rates:{}}).dayBreakdown.rows.every(r=>r.cost.usd===null));
+  assert.equal(read({distributionDay:day,role:'agent'}).dayBreakdown.rows[0].count,1);
+  const thread=read({scope:'thread',distributionDay:day,includeAgents:false}).dayBreakdown;
+  assert.deepEqual([thread.activeCount,thread.rows.length,thread.rows[0].count],[1,1,2]);
+  for(const distributionDay of ['2026-01-01','2026-01-04','2025-12-34','../PRIVATE',[],null])
+    assert.deepEqual(read({distributionDay}),read());
+  let clean;
+  const widget=new IsolatedWidget(null);
+  widget.evaluate=expr=>{
+    assert.doesNotMatch(expr,/PRIVATE/);
+    clean=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];
+    return true;
+  };
+  const row={...detail.rows[0],id:'PRIVATE',model:'user-PRIVATE',cost:{usd:1,raw:'PRIVATE'}};
+  await widget.overview(1,{...full,dayBreakdown:{day,raw:'PRIVATE',rows:Array(1501).fill(row)}},1);
+  assert.deepEqual([clean.limited,clean.dayBreakdown.limited,clean.dayBreakdown.rows.length],[false,true,1500]);
+  assert.equal(clean.dayBreakdown.rows[0].model,null);
+  assert.equal(clean.dayBreakdown.rows[0].cost.usd,1);
+  for(const bad of ['2026-01-01','2026-01-04','2025-12-34','PRIVATE']) {
+    await widget.overview(1,{...full,dayBreakdown:{...detail,day:bad}},1);
+    assert(!clean.dayBreakdown);
   }
 });
 
@@ -880,6 +945,12 @@ test('one scan reprojects a mixed time bucket before grouping, comparing and pri
   const choose=name=>({projectSnapshot,projectId:all.projects.find(p=>p.label===name).id});
   const a=choose('Alpha'),b=choose('Beta');
   const book={threshold:150,rates:{alpha:{short:{input:1,output:1},long:{input:2,output:2}}}};
+  const multi=read({period:'7'}),dayQuery=read({period:'7',distributionDay:'2026-01-03'});
+  const {dayBreakdown:daily,...untouched}=priceOverview(dayQuery,book);
+  assert.deepEqual(untouched,priceOverview(multi,book));
+  assert.deepEqual(daily.byProject,priceOverview(all,book).byProject);
+  assert.equal(daily.rows[0].count,2);
+  assert.equal(daily.rows[0].projectId,null,'a mixed hourly bucket cannot be used to infer project shares');
   for(const [selection,total,usd] of [[a,100,.0001],[b,200,.0004]]) {
     const value=read(selection);
     assert.deepEqual(value.projects,all.projects);
@@ -1344,10 +1415,17 @@ test('device sections use the current local index, intersect projects and follow
   assert.equal(alpha.sectionUnknown,undefined);
   const intersection=view(first,{...pick,projectId,projectSnapshot});
   assert.deepEqual([intersection.activeCount,intersection.rows[0].total,intersection.previous.rows[0].total],[1,18,18]);
+  const selected=view(first,{...pick,projectId,projectSnapshot,period:'7',distributionDay:'2026-01-02'});
+  assert.deepEqual(selected.dayBreakdown.byProject.map(r=>[r.projectId,r.total,r.activeCount]),[[projectId,18,1]]);
+  assert.deepEqual(selected.dayBreakdown.bySection.map(r=>[r.sectionId,r.total,r.activePair]),[[sectionId,18,1]]);
   const unassigned=view(first,{sectionSnapshot,sectionId:'s0'});
   assert.equal(unassigned.activeCount,1);
   assert.equal(view(first,{sectionId,sectionSnapshot:projectSnapshot}).sectionId,undefined);
-  const priced=priceOverview(v,{rates:{alpha:{short:{input:1,output:2,cached:1}}}});
+  const priced=priceOverview(view(first,{...pick,distributionDay:'2026-01-03'}),{rates:{alpha:{short:{input:1,output:2,cached:1}}}});
+  assert.deepEqual(priced.dayBreakdown.bySection,priced.bySection);
+  assert.deepEqual(priced.dayBreakdown.byProject,priced.byProject);
+  priced.dayBreakdown.bySection.push({sectionId:'s65',model:'user-PRIVATE',raw:'PRIVATE'});
+  priced.dayBreakdown.byProject.push({projectId:'p65',model:'user-PRIVATE',raw:'PRIVATE'});
   assert.equal(priced.bySection.reduce((n,r)=>n+r.cost.priced,0),2);
   assert.equal(priced.bySection.find(r=>r.model==='alpha').cost.usd,priced.rows.find(r=>r.model==='alpha').cost.usd);
   const widget=new IsolatedWidget(null);
@@ -1358,6 +1436,10 @@ test('device sections use the current local index, intersect projects and follow
     assert.equal(clean.sections.length,4);
     assert.equal(clean.sections.find(s=>s.id==='s0').label,null);
     assert.equal(clean.bySection.length,2);
+    assert.deepEqual(clean.dayBreakdown.bySection.slice(0,2),clean.bySection);
+    assert.deepEqual(clean.dayBreakdown.byProject.slice(0,3),clean.byProject);
+    assert.equal(clean.dayBreakdown.bySection.at(-1).sectionId,null);
+    assert.equal(clean.dayBreakdown.byProject.at(-1).projectId,null);
     return true;
   };
   priced.sections.push({id:'s65',label:'PRIVATE'});

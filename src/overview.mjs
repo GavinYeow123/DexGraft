@@ -56,8 +56,13 @@ export function overviewRange(query={},now=Date.now(),windows) {
             x>'9998-12-31' || dayOf(x+'T00:00:00')!==x) return null;
       }
       if (from>to) [from,to]=[to,from];
-      const start=+new Date(from+'T00:00:00');
-      return start>now?null:{start,end:Math.min(end,midnight(new Date(to+'T00:00:00'),1))};
+      // Drilling from a quota window may only narrow the selected calendar dates.
+      const lower=query.clipStart??-Infinity, upper=query.clipEnd??Infinity;
+      if (lower!==-Infinity && !Number.isSafeInteger(lower) ||
+          upper!==Infinity && !Number.isSafeInteger(upper)) return null;
+      const start=Math.max(lower,+new Date(from+'T00:00:00'));
+      const stop=Math.min(upper,end,midnight(new Date(to+'T00:00:00'),1));
+      return start<stop?{start,end:stop}:null;
     }
     default: return null;
   }
@@ -105,6 +110,19 @@ function accumulate(row,r,threshold) {
 // renew independently: a project disappearing need not clear a section.
 const projectIndexes=new WeakMap(), sectionIndexes=new WeakMap(), sectionMaps=new WeakMap();
 let serial=0;
+// A request scan must displace the device scan. Keep only the bounded
+// digest-to-ordinal maps behind an opaque key, never the old scan, labels,
+// thread assignments or any of the closures that could retain those.
+export function parkProjectIndex(scan) {
+  let handle;
+  for (const indexes of [projectIndexes,sectionIndexes]) {
+    const state=indexes.get(scan);
+    if (!state?.ids.size || indexes===sectionIndexes && !sectionMaps.get(scan)?.current()) continue;
+    indexes.set(handle??={},state);
+    indexes.delete(scan);
+  }
+  return handle;
+}
 function renew(indexes,previous,next,key) {
   const index=indexes.get(previous), nodes=trees.get(next);
   if (!index?.ids.size || !nodes || indexes.has(next)) return;
@@ -214,11 +232,12 @@ function distribution({ids,labels,snapshot,selected,key,kind},threshold) {
   return {identify,add,finish};
 }
 
-function group(analysis,threshold,result,start,end,grain,scope,index,prior=false,role='') {
+function group(analysis,threshold,result,start,end,grain,scope,index,prior=false,role='',pick) {
   const {project,section}=index||{};
   const projects=project && !prior?distribution(project,threshold):null;
   const sections=section && !prior?distribution(section,threshold):null;
   const buckets=new Map(), agents=new Set();
+  const selected=pick && [];
   // Filters change locally in the renderer. Count distinct roots for each
   // possible filter, across *all* time buckets and both primary/agent rows.
   // Only the counts leave this projection, never the temporary sets or keys.
@@ -271,7 +290,7 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     }
     if (!row && buckets.size>=limits.buckets && grain!=='month') {
       result.coarsened=true;
-      return group(analysis,threshold,result,start,end,coarser[grain],scope,index,prior,role);
+      return group(analysis,threshold,result,start,end,coarser[grain],scope,index,prior,role,pick);
     }
     if (!Number.isSafeInteger(total+u.total) || !row && buckets.size>=limits.buckets) {
       result.limited=true;
@@ -292,6 +311,7 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     projects?.add(root,r,row,projectId);
     sections?.add(root,r,row,sectionId);
     accumulate(row,r,threshold);
+    if (pick && time>=pick.start && time<pick.end) selected.push(r);
   }
   projects?.finish(result,buckets);
   sections?.finish(result,buckets);
@@ -305,6 +325,17 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
   result.grain=grain;
   result.rows=[...buckets.values()].sort((a,b)=>a.day.localeCompare(b.day) || a.hour-b.hour ||
     (a.minute||0)-(b.minute||0) || (a.model??'').localeCompare(b.model??'') || (a.effort??'').localeCompare(b.effort??''));
+  if (pick) {
+    // Keep only accepted responses for the pinned date, after filtering and
+    // caps. Reuse the same ordinals even when several projects shared one
+    // timeline bucket. No daily cross-product or second scan is needed.
+    const part=group({responses:selected.reverse()},threshold,{},pick.start,pick.end,'day',scope,index);
+    const detail=result.dayBreakdown={day:pick.day,rows:part.rows,
+      activeCount:Array.isArray(analysis.responses)?part.activeCount:null};
+    for (const key of ['byProject','bySection','projectLimited','sectionLimited'])
+      if (part[key]) detail[key]=part[key];
+    if (result.limited || part.limited) detail.limited=true;
+  }
   return result;
 }
 
@@ -359,7 +390,11 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
     result.previous=group(analysis??{},threshold,coverage({...previous,limited:!!main?.limited}),
       previous.start,previous.end,'month',query.scope,index,true,role);
   }
-  return group(analysis??{},threshold,result,start,end,grain,query.scope,index,false,role);
+  const day=query.distributionDay;
+  const civil=typeof day==='string' && overviewRange({period:'custom',from:day,to:day},now);
+  const pick=civil && civil.start<end && civil.end>start?
+    {day,start:Math.max(start,civil.start),end:Math.min(end,civil.end)}:null;
+  return group(analysis??{},threshold,result,start,end,grain,query.scope,index,false,role,pick);
 }
 
 async function plainDirectory(path) {
