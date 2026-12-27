@@ -169,6 +169,18 @@ test('missing or malformed counters do not suppress a separately identified resp
   }
 });
 
+test('withdrawing a conflicted response hides all scopes and allows a fresh cumulative baseline',()=>{
+  const log=ledger(record(1,9),report(2,9));
+  log.record.conflict=true;
+  const withdrawn=log.view();
+  assert.deepEqual([withdrawn.last,withdrawn.turn,withdrawn.thread],[null,null,null]);
+  log.apply(record(3,2));
+  log.apply(report(4,2));
+  const next=log.view();
+  assert.deepEqual([next.last.total,next.turn.total,next.thread.total],[20,20,20]);
+  assert(!next.invalidTurn && !next.invalidThread);
+});
+
 test('report-only totals are checked without seeding the independent response series',()=>{
   const log=ledger(report(1,7),report(2,6));
   assert.equal(log.view().context.tokens,60);
