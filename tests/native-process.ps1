@@ -40,7 +40,20 @@ if ($Mode -eq 'progress') {
 }
 if ($Mode -eq 'cancel') {
     [Console]::Error.WriteLine('DG_PROGRESS 512 188743680')
-    if ([Console]::ReadLine() -cne 'CANCEL'){exit 7}
+    # Validate the same bounded byte frames as bootstrap/controller.mjs.
+    # ReadLine uses the child console code page, which may corrupt the UTF-8 BOM.
+    $pipe=[Console]::OpenStandardInput()
+    $frame=[Collections.Generic.List[byte]]::new()
+    while($frame.Count -lt 10){
+        $b=$pipe.ReadByte()
+        if($b -lt 0){break}
+        $frame.Add([byte]$b)
+        if($b -eq 10){break}
+    }
+    if([BitConverter]::ToString($frame.ToArray()) -cnotin '43-41-4E-43-45-4C-0A','EF-BB-BF-43-41-4E-43-45-4C-0A'){
+        '{"error":"INVALID_CANCEL_FRAME"}'
+        exit 7
+    }
     '{"error":"UPDATE_CANCELLED"}'
     exit 2
 }
@@ -149,7 +162,7 @@ static class App {
      if(p.ExitCode!=0)throw new Exception(p.StandardError.ReadToEnd());
    }
    Empty();
-   Console.WriteLine("PASS cleanup handshake with and without UTF-8 BOM, retry EOF, wrong signal and changed file.");
+   Console.WriteLine("PASS cancellation and cleanup handshake with and without UTF-8 BOM, retry EOF, wrong signal and changed file.");
  }
  public static int Main(string[] args){
    try{
@@ -166,6 +179,15 @@ static class App {
        CleanupCase(true,"eof",1);
        CleanupCase(false,"wrong",1);
        CleanupCase(true,"changed",3);
+       // This is the isolated, no-window child. Exercise both pipe encodings
+       // here without changing the calling process's console.
+       foreach(bool bom in new[]{false,true}){
+         Console.InputEncoding=new UTF8Encoding(bom);
+         int before=events;
+         Expect("links","cancel",8000,"UPDATE_CANCELLED");Empty();
+         Check(stop.IsCancellationRequested&&events==before+1&&latest==512,"ENCODED_CANCEL_PIPE");
+         stop.Dispose();stop=new CancellationTokenSource();
+       }
        return 0;
      }
      CleanupLab();
