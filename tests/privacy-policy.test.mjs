@@ -387,6 +387,41 @@ test('request history bounds a delayed thread timeline before delivery and ignor
   assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|private-response-|thread_id|response_id/);
 });
 
+test('request estimates project four unrounded amounts or a single reason and preserve zero prices',async()=>{
+  const {recentRequests}=await import('../src/runner.mjs');
+  const {IsolatedWidget}=await import('../src/bridge.mjs');
+  const usage={input:100,cached:40,write:10,output:20,total:120,reasoning:5};
+  const short={input:2,cached:.5,write:4,output:8};
+  const book={rates:{demo:{short},free:{short:{input:0,cached:0,write:0,output:0}}},threshold:100};
+  const records=[{},{model:'free'},{model:'unknown'},{usage:{...usage,cached:null}},{invalidWrite:true}];
+  const responses=records.map((r,i)=>({at:new Date(Date.UTC(2025,0,1,0,0,10-i)).toISOString(),
+    model:'demo',usage,response_id:'PRIVATE',cost:{path:'PRIVATE'},...r}));
+  const report=recentRequests({scope:'device'},{responses},book,true);
+  const split={inputUSD:100/1e6,readUSD:20/1e6,writeUSD:40/1e6,outputUSD:160/1e6};
+  const usd=split.inputUSD+split.readUSD+split.writeUSD+split.outputUSD;
+  const expected=[[usd,split],[0,{inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0}],
+    [null,{missingRate:true}],[null,{missingUsage:true}],[null,{missingUsage:true}]];
+  assert.deepEqual(report.rows.map(r=>[r.usd,r.cost]),expected);
+  assert.doesNotMatch(JSON.stringify(report),/PRIVATE/);
+  const widget=new IsolatedWidget(null);
+  widget.generation=1;
+  let clean;
+  widget.evaluate=expression=>{
+    assert.doesNotMatch(expression,/PRIVATE|response_id/);
+    clean=JSON.parse('['+expression.split('?.requestReport?.(')[1].slice(0,-1)+']')[3];
+    return true;
+  };
+  for(const row of report.rows) row.cost.response_id='PRIVATE';
+  const malformed=[undefined,{...split,readUSD:undefined},{...split,inputUSD:'PRIVATE'},
+    {...split,readUSD:-1},{...split,writeUSD:Infinity},{...split,outputUSD:1}];
+  report.rows.push(...malformed.map(cost=>({...report.rows[0],cost})),
+    {...report.rows[2],cost:{missingUsage:true,missingRate:true}});
+  assert(await widget.requestReport(1,1,1,report));
+  assert.deepEqual(clean.rows.slice(0,records.length).map(r=>[r.usd,r.cost]),expected);
+  assert.deepEqual(clean.rows.slice(records.length).map(r=>r.usd),[...malformed.map(()=>usd),null]);
+  assert(clean.rows.slice(records.length).every(r=>!('cost' in r)));
+});
+
 test('request bridge rejects stale generations, bad counters and fields outside the display allowlist',async()=>{
   const {IsolatedWidget}=await import('../src/bridge.mjs');
   const widget=new IsolatedWidget(null);

@@ -431,9 +431,10 @@ export function recentRequests(req,source,book,includeAgents) {
     // Multiple destinations for a turn cannot be disambiguated by response.
     const routeIndex=i>=0 && events.lastIndexOf(r.turn)===i?i:null;
     const {input,cached,output,reasoning,total}=r.usage;
+    const {usd,inputUSD,readUSD,writeUSD,outputUSD,missingUsage,missingRate}=quote([r],book);
+    const cost=missingUsage?{missingUsage:true}:missingRate?{missingRate:true}:{inputUSD,readUSD,writeUSD,outputUSD};
     return {at:r.at,model:r.model,configured:r.configured,effort:r.effort,usageEffort:r.usageEffort,server:r.server,
-      fingerprint:r.fingerprint,agent:!!r.agent,routeIndex,input,cached,output,reasoning,total,
-      usd:quote([r],book).usd};
+      fingerprint:r.fingerprint,agent:!!r.agent,routeIndex,input,cached,output,reasoning,total,usd,cost};
   });
   const facts=source.facts;
   const limited=device?source.limited:!!(facts?.bad || facts?.conflicts || facts?.unplaced ||

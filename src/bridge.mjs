@@ -306,6 +306,20 @@ const cost=(c,includeDelta=false)=>c?{
   ...amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'),
   ...(includeDelta?{...amounts(c,'cacheDeltaUSD'),pricedTokens:counter(c.pricedTokens)}:{})
 }:null;
+// Older reports have only a USD total. Never fill an unknown split with zeroes.
+function requestPrice(r) {
+  const price=amounts(r,'usd'), c=r.cost;
+  if (!c) return price;
+  if (price.usd===null) {
+    if (c.missingUsage===true && !c.missingRate) price.cost={missingUsage:true};
+    if (c.missingRate===true && !c.missingUsage) price.cost={missingRate:true};
+  } else {
+    const parts=amounts(c,'inputUSD readUSD writeUSD outputUSD');
+    const values=Object.values(parts);
+    if (!values.includes(null) && values.reduce((a,b)=>a+b)===price.usd) price.cost=parts;
+  }
+  return price;
+}
 function pricing(p,table=false) {
   const source=v=>['live','cache','builtin'].includes(v)?v:null;
   const date=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
@@ -826,7 +840,7 @@ export class IsolatedWidget {
         fingerprint:typeof fp==='string' && /^fp_[a-f0-9]{6,16}$/i.test(fp)?fp:null,
         routeIndex:index!=null && index<12?index:null,input,output,total,
         cached:cached!=null && cached<=input?cached:null,reasoning:reasoning!=null && reasoning<=output?reasoning:null,
-        ...amounts(r,'usd')});
+        ...requestPrice(r)});
     }
     // Invalid records count as gaps within this window. Do not backfill
     // from older entries or confuse the 200-record window with data loss.
