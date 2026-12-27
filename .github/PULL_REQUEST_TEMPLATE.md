@@ -19,3 +19,4 @@ If permissions, storage, networking, upgrades or rollback change, explain the im
 
 - [ ] 已检查提交内容和附件，移除真实日志、对话、账号信息、私人路径及密钥。I checked the changes and attachments for logs, chats, account details, private paths and keys.
 - [ ] 已按改动范围核对中英文文案、测试和发行源码清单。I reviewed both languages, tests and the release source inventory where applicable.
+- [ ] 界面改动已说明按需加载边界、首屏变化和旧更新包余量，未为腾空间精简无关模块。For UI changes, I reported deferred work, startup cost and legacy package headroom without trimming unrelated features.

@@ -2,6 +2,22 @@
 
 在仓库根目录运行 `node scripts/render-capacity.mjs`。报告列出每个文件的归属、原始 UTF-16 长度、按 CRLF 计的长度和 UTF-8 字节，另列首屏、每个按需模块、可可独立资源和带发行声明的两个增量包。把上次保存的 JSON 路径作为参数可查看各组差额。固定编号的 CDP 请求用于稳定对比。实际请求用下文的浏览器实验测量。
 
+## 每次新增界面先做基线
+
+在本次独立工作树中，修改前后分别执行下列命令。第二条命令读取第一条生成的基线，报告每组的 `delta` 和 `warnings`。如果已经修改代码，用另一个干净的基线副本生成对照，保留当前改动。
+
+```powershell
+# 修改前
+New-Item -ItemType Directory -Force -Path work | Out-Null
+node scripts/render-capacity.mjs > work/render-before.json
+
+# 修改后
+node scripts/render-capacity.mjs work/render-before.json > work/render-after.json
+.\Dev.cmd plan
+```
+
+比较 `groups.core`、新旧模块、`total` 和 `packages.legacy`，同时查看 Code 包。新入口和共享文案的首屏开销应单列说明。超限时优先处理增长的功能，不压缩无关模块。保留有独立价值的可读性重构，并单独解释其收益。日常选测能检查清单、预算和真实加载行为，是否合理划分模块仍需代码审查。
+
 ## 选择边界
 
 输入框、侧栏、权限确认、会话绑定和轻量读数保留在首屏。第一次打开才需要的表格或图形可以独立交付。代码仍在本地签名包中。启动时检查目录、大小、编码、每份脚本和组合脚本语法，保留预检时的只读代码。首次打开只增加已有连接上的文档复核和隔离世界求值。关闭时丢弃视图、样式和回调，同次挂载内保留可复用的工厂。重新挂载、文档替换和热更新都重新验证资源。
@@ -14,7 +30,7 @@
 2. 文件是一个命名函数表达式，例如 `(function createView({element,tr}) { /* ... */ })`，由宿主传入最小依赖，返回同步绘制函数或带 `dispose()` 的实例。避免在工厂中捕获首份数据。视图有新文案时同步登记中英文，传入 `tr`。CSS 使用原来的层和局部选择器，不引用外部资源。
 3. 在真正可见的入口调用 `useFeature(name,slot,dependencies,valid,redraw)`。首次返回空值，保留专用容器的等待提示。`valid()` 要复核当前页签、票据、权限和容器。`redraw()` 要使旧渲染缓存失效，再用最新数据同步调用同一入口。捕获绘制错误、清理局部节点并调用 `failFeature(name)`。关闭时调用 `releaseFeature(name)`，实例自行停止监听器、计时器并移除自己的 DOM。参考 [额度入口](../src/quota-ui.js) 和 [请求入口](../src/panel-ui.js)。
 4. 模块请求只是展示需求，不能授权数据访问。数据查询仍须走独立的主控授权、投影和过期检查。没有加载能力的旧宿主保留原有轻量内容。不要新增全局宿主 API、远端下载、动态求值或额外服务。
-5. 按字典序更新 [源码清单](../scripts/source-files.txt)，核对 [选测映射](../scripts/impact.mjs) 。绑定和心跳测试副本会从同一清单复制渲染资源。为实际入口补首次打开、重开、关闭中返回、撤权、切会话和失败恢复用例。运行 `Dev.cmd plan` 核查范围。
+5. 按字典序更新 [源码清单](../scripts/source-files.txt)，核对 [选测映射](../scripts/impact.mjs)。绑定和心跳测试副本会从同一清单复制渲染资源。为实际入口补首次打开、重开、关闭中返回、撤权、切会话和失败恢复用例。运行 `Dev.cmd plan` 核查范围。
 
 ## 预算和预警
 
