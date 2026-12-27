@@ -638,6 +638,42 @@ test('completed turn tool time is local, merged and withheld on gaps, failure or
   ]) assert.equal(make(start(0,'t'),...rows).view().timing.turnToolMs,null);
 });
 
+test('reply timing is local to one verified clock and detects overlap before adding durations',async()=>{
+  const key='PRIVATE-turn';
+  const timed=(from,to)=>make(begin,tool(from,key,'x'),
+    event(from,key,'item_started',{thread_id:id,item:{id:'x',type:'CommandExecution'},started_at_ms:ms(from)}),
+    event(to,key,'item_completed',{thread_id:id,item:{id:'x',type:'CommandExecution'},completed_at_ms:ms(to)}),
+    report,answer(),complete);
+  for(const [from,to,overlap] of [[1,7,false],[1,8,true],[7,8,true],[9,10,false]]){
+    const view=timed(from,to).view(), data=await render(view);
+    assert.equal(data.timing.turnToolMs,(to-from)*1000);
+    assert.equal(data.timing.turnOverlap,false);
+    assert.equal(data.timing.replyOverlap,overlap);
+    assert.doesNotMatch(JSON.stringify([view,data]),/PRIVATE|replySpan|SECRET/);
+  }
+  for(const [first,overlap] of [[null,false],[7000,false],[7001,true]]){
+    const view=make(begin,report,answer(),finish(10,key,10000,first)).view();
+    assert.equal((await render(view)).timing.replyOverlap,overlap);
+  }
+  const log=make(begin,report,complete);
+  assert.equal((await render(log.view())).timing.replyOverlap,undefined);
+  log.ingest(answer());
+  const before=log.view();
+  assert.equal((await render(before)).timing.replyOverlap,false);
+  assert.equal(log.mergeTimingHistory(id,[historical(key,0,10000)]),true);
+  const fresh=log.speedView();
+  assert.equal((await render({...before,timing:fresh.timing})).timing.replyOverlap,undefined);
+  assert.equal((await render({...before,...fresh})).timing.replyOverlap,false);
+  assert.equal(log.mergeTimingHistory(id,[historical('unrelated',0,10000)]),true);
+  const different=await render(log.view());
+  assert.equal(different.latest.reply.rate,50);
+  assert.equal(different.timing.replyOverlap,undefined,'equal timestamps and durations do not prove turn identity');
+  const skewed=make(begin,report,answer({started_at_ms:ms(0)-10}),complete);
+  assert.equal((await render(skewed.view())).timing.replyOverlap,undefined);
+  before.speed.latest.reply.beforeMs++;
+  assert.equal((await render(before)).timing.replyOverlap,undefined);
+});
+
 test('history and trend use the same effort and weighted turn clock, identifying fallback when sparse',()=>{
   const log=make();
   for(const [n,effort,output,span] of [[0,'low',2000,1],[5,'high',100,2],[10,'high',200,3]]) {

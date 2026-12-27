@@ -756,12 +756,14 @@ function runtimeText(ms){
 	return (seconds>=3600?fmt(Math.floor(seconds/3600))+tr(' 小时 '):'')+
 		(seconds>=60?Math.floor(seconds/60%60)+tr(' 分 '):'')+seconds%60+tr(' 秒');
 }
-function timeBreakdown(box,t) {
+function timeBreakdown(box,t,reply) {
 	const {turnMs:total,firstTokenMs:first,turnToolMs:tools}=t;
-	if (t.status!=='completed' || !(total>0) || first==null && tools==null) return;
-	const known=(first??0)+(tools??0);
-	if (known>total || t.turnOverlap) {
+	const duration=t.replyOverlap!=null?reply?.durationMs:null;
+	if (t.status!=='completed' || !(total>0) || first==null && tools==null && duration==null) return;
+	const known=(first??0)+(tools??0)+(duration??0);
+	if (known>total || t.turnOverlap || duration && t.replyOverlap) {
 		if (tools!=null) speedRow(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
+		if (duration) speedRow(box,tr('最终回复'),elapsed(duration));
 		element(box,'div','pt-clock-note pt-time-overlap',tr('含并行重叠'));
 		return;
 	}
@@ -773,6 +775,7 @@ function timeBreakdown(box,t) {
 	const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
 	for (const [name,ms,tone,note] of [
 		[tr('首 Token'),first,3],[tr('工具'),tools,2],
+		[tr('最终回复'),duration,4,duration && tr('最终回复前')+' '+elapsed(reply.beforeMs)],
 		[tr('其余'),Math.max(0,total-known),1,rest]
 	]) {
 		if (ms==null) continue;
@@ -852,7 +855,7 @@ function speedClock(hero,t,{current,historical,brief,measured}={}){
 		speedRow(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
 	if(t.firstTokenCount>0 && t.averageFirstTokenMs!=null)
 		speedRow(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
-	if (!historical && !current && !live) timeBreakdown(box,t);
+	if (!historical && !current && !live) timeBreakdown(box,t,same && prefs.speedMode==='dynamic'?measured.reply:null);
 	tick();
 }
 function historyCheck(parent,state){

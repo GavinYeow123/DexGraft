@@ -192,7 +192,7 @@ export class TurnTiming {
       const newest=at!=null && (!latest || at>=latest.at);
       if (newest) {
         const status=t.stateConflict?'unknown':t.status??(range?'completed':'unknown');
-        latest={at,status,start:range?.[0],turnMs:range?range[1]-range[0]:null,firstTokenMs};
+        latest={id,at,status,start:range?.[0],turnMs:range?range[1]-range[0]:null,firstTokenMs};
       }
       if (!range) continue;
       ranges.push(range);
@@ -221,6 +221,8 @@ export class TurnTiming {
     const closedMs=ranges.length?union(ranges):null;
     const partial=!!this.partial || conflict || ranges.length+(running?1:0)<ids.size;
     this.activeId=activeId;
+    this.latestId=live?null:latest?.id;
+    this.span=null;
     return this.cached={
       status:running?'running':live?'unknown':latest?.status??'unknown',
       startMs:live?startMs:latest?.start??null,liveUntilMs:running?live.last+freshness:null,
@@ -235,5 +237,21 @@ export class TurnTiming {
       toolMs:tools.length?union(tools):null,timedTools:tools.length,toolCalls,
       partialTools:partial || partialTools || tools.length!==toolCalls
     };
+  }
+  // Only compare intervals inside the exact same completed turn. The CLI may
+  // have contributed a newer turn, even one with identical timestamps.
+  replySpan(turn,{beforeMs,durationMs}) {
+    const timing=this.cached, row=this.rows.get(turn.id);
+    if (beforeMs==null || turn.id!==this.latestId || !row || row.uncertain ||
+        timing?.status!=='completed' || timing.startMs!==turn.start ||
+        timing.turnMs!==turn.durationMs || row.end!==Date.parse(turn.at)) return;
+    if (this.span?.beforeMs===beforeMs && this.span.durationMs===durationMs) return this.span;
+    const start=turn.start+beforeMs,end=start+durationMs;
+    let overlap=timing.firstTokenMs>beforeMs;
+    // Only intervals that actually participate in the breakdown matter.
+    if (timing.turnToolMs) for (const item of row.tools.values()) {
+      if (item.start<end && item.end>start) { overlap=true; break; }
+    }
+    return this.span={timing,beforeMs,durationMs,overlap};
   }
 }

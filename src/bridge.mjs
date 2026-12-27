@@ -629,6 +629,10 @@ export class IsolatedWidget {
             turnToolMs:t.status==='completed' && t.turnToolMs>0 && t.turnToolMs<=t.turnMs?calls(t.turnToolMs):null,
             turnOverlap:t.turnOverlap===true,partial:t.partial===true,partialTools:t.partialTools===true,
             status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
+          const span=latest?.replySpan, message=data.speed.latest?.reply;
+          if (span?.timing===t && message?.beforeMs!=null && message.beforeMs===span.beforeMs &&
+              message.durationMs===span.durationMs && typeof span.overlap==='boolean')
+            data.speed.timing.replyOverlap=span.overlap;
           const binding=snapshot.speed.binding;
           if (settings.speedMode==='dynamic' && !this.config.blocked &&
               t.status==='running' && calls(t.startMs)>0 && calls(t.liveUntilMs)>t.startMs &&

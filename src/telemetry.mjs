@@ -512,7 +512,7 @@ class TurnSpeeds {
       ? {at,model,output,reasoning,durationMs,firstTokenMs,rate:output*1000/durationMs}
       : null;
   }
-  view(primary) {
+  view(primary,clock) {
     const done=this.ordered().filter(t=>t.ended);
     const samples=done.filter(t=>t.sample).slice(-historySize).map(t=>t.sample);
     let total=0, ms=0, peak=null;
@@ -525,7 +525,11 @@ class TurnSpeeds {
     const latest=done.at(-1);
     const completed=this.withTools(latest?.sample,latest);
     const reply=primary && completed && this.finalReply(latest);
-    if (reply) completed.reply=reply;
+    if (reply) {
+      completed.reply=reply;
+      const span=clock?.replySpan(latest,reply);
+      if (span) Object.defineProperty(completed,'replySpan',{value:span});
+    }
     return {current:this.withTools(points.at(-1),this.active),points,latest:completed,
       samples,average:ms?total*1000/ms:null,peak};
   }
@@ -1206,7 +1210,7 @@ export class Ledger {
   speedView() {
     const active=this.speeds.active, timing=this.timing?.view(active?.id)??null;
     const primary=!this.secondary && !this.live && !this.inherited;
-    const speed=this.speeds.view(primary);
+    const speed=this.speeds.view(primary,this.timing);
     if (primary && active && timing?.status==='running' && active.id===this.turnId && active.start===timing.startMs) {
       // For a local equality check in the isolated renderer only. Neither
       // diagnostic JSON nor historical samples contain the binding.

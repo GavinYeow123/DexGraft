@@ -487,6 +487,36 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     })()`);
     assert(shape[0]<=width && shape[1]<=1 && shape[2],JSON.stringify(shape));
   }
+  const timedReply=async end=>{
+    const log=new Ledger(ids[0]),turn_id='measured',thread_id=ids[0],base=Date.now()-11000;
+    const put=(n,type,payload)=>log.ingest(JSON.stringify({timestamp:new Date(base+n),type,payload}));
+    const event=(n,type,fields={})=>put(n,'event_msg',{thread_id,turn_id,type,...fields});
+    put(0,'session_meta',{id:thread_id});
+    event(0,'task_started');
+    put(2000,'response_item',{type:'function_call',turn_id,call_id:'tool'});
+    const item={type:'CommandExecution',id:'tool'};
+    event(2000,'item_started',{item,started_at_ms:base+2000});
+    event(end,'item_completed',{item,completed_at_ms:base+end});
+    event(9000,'item_completed',{item:{type:'AgentMessage',id:'answer',phase:'final_answer'},
+      content_token_count:100,started_at_ms:base+7000,completed_at_ms:base+9000});
+    const usage={input_tokens:500,output_tokens:250,total_tokens:750};
+    put(9000,'token_usage_record',{thread_id,turn_id,response_id:'one',model:'test',usage,
+      turn_token_usage:usage,thread_token_usage:usage});
+    event(10000,'task_complete',{duration_ms:10000,time_to_first_token_ms:500});
+    await push(log.view());
+  };
+  await timedReply(5000);
+  assert.deepEqual(await page(`[...${q('.pt-time-breakdown')}.children].map(b=>b.title.split('\\n')[0])`),
+    ['首 Token · 500 毫秒 · 5%','工具 · 3,000 毫秒 · 30%','最终回复 · 2,000 毫秒 · 20%','其余 · 4,500 毫秒 · 45%']);
+  assert.match(await page(q('.pt-time-legend span:nth-child(3)')+'.title'),/最终回复前 7 秒/);
+  assert(await page(`(()=>{const box=${q('.panel')},bar=${q('.pt-time-breakdown')};
+    box.style.maxWidth='276px';
+    return box.scrollWidth<=box.clientWidth+1 && new Set([...bar.children].map(e=>getComputedStyle(e).backgroundColor)).size===4;
+  })()`));
+  await timedReply(8000);
+  assert.equal(await page(q('.pt-time-breakdown')),null);
+  assert.match(await page(q('.pt-clock')+'.innerText'),/上轮工具执行\s*6 秒[\s\S]*最终回复\s*2 秒[\s\S]*含并行重叠/);
+  ok('only verified disjoint reply, first-token and tool times reduce the remainder');
   await breakdown({turnToolMs:47000});
   assert.equal(await page(q('.pt-time-breakdown')),null);
   assert.match(await content(),/上轮首 Token 延迟[\s\S]*上轮工具执行[\s\S]*含并行重叠/);
