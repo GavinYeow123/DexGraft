@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,open,readFile,readdir,lstat,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {verifyDelivery,verifyAssets} from './publish.mjs';
-import {digest,compareVersions,packageName,manifestName,signatureName} from '../src/update-package.mjs';
+import {releaseLimits,verifyDelivery,verifyAssets} from './publish.mjs';
+import {digest,compareVersions,packageName} from '../src/update-package.mjs';
+import {bundleLimits} from '../src/adapter-bundles.mjs';
 import {VERSION,NATIVE_BASE,HANDOFF_PROTOCOL,PRODUCT_VERSION as product} from '../src/settings.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {downloadBytes} from '../src/update-network.mjs';
@@ -13,34 +14,42 @@ import {applyFull,extractProgram} from '../src/full-update.mjs';
 import {payloadPath} from '../src/product-release.mjs';
 import {locked,readState,selectBoot,finishBoot,treeHash} from '../src/version-store.mjs';
 import {perform} from '../src/lifecycle.mjs';
-import {coreName,deliveryPlates,plateName} from '../src/keke-assets.mjs';
 
 const tag='v'+product, prefix='DexGraft-'+product;
 const base='https://github.com/'+RELEASE.repo+'/releases/download/'+tag+'/';
-const expected=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
-  'dexgraft-release.json','dexgraft-release.sig',packageName(VERSION),manifestName,signatureName,
-  'DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt',
-  coreName(product),...deliveryPlates.map(id=>plateName(product,id))];
-
-export function validateRemote(meta,notes){
+// Fetch only these three known names until the product signature and signed
+// index bind the complete set of packs. No API-supplied filename reaches disk.
+const initial=new Map([['dexgraft-release.json',4096],['dexgraft-release.sig',64],
+  [packageName(VERSION),bundleLimits.indexBytes]]);
+function metadataRows(meta,notes){
   assert.equal(meta.tag_name,tag);
   assert.equal(meta.draft,false);
   assert.equal(meta.prerelease,tag.includes('-'));
   if(notes)assert.equal(meta.body.replaceAll('\r\n','\n').trim(),notes.replaceAll('\r\n','\n').trim());
-  assert.deepEqual(meta.assets.map(a=>a.name).sort(),expected.toSorted());
+  assert.ok(Array.isArray(meta.assets)&&meta.assets.length<=256);
+  const rows=new Map();
   for(const a of meta.assets){
+    assert.ok(typeof a.name==='string'&&!rows.has(a.name));
     assert.equal(a.browser_download_url,base+a.name);
     assert.equal(a.state,'uploaded');
     assert.match(a.digest,/^sha256:[a-f0-9]{64}$/);
     assert.ok(Number.isSafeInteger(a.size)&&a.size>0&&a.size<=180*1024*1024);
+    rows.set(a.name,a);
   }
+  for(const [name,limit] of initial)assert.ok(rows.get(name)?.size<=limit,name);
+  return rows;
+}
+export function validateRemote(meta,notes,limits){
+  const rows=metadataRows(meta,notes);
+  assert.deepEqual([...rows.keys()].sort(),[...limits.keys()].sort());
+  for(const [name,limit] of limits)assert.ok(rows.get(name).size<=limit,name);
 }
 
 // Exercise the last single-currency release and subsequent split-currency releases,
 // including the adapter-only path. Use freshly extracted, pinned archives.
 export async function legacyMoneyFixture(home,form,version='1.8.1'){
   const adapter=new Map([['1.8.1','0.23.1'],['1.9.0','0.24.0'],['1.10.0','0.25.0'],['1.11.0','0.26.0'],
-    ['1.12.0','0.27.0']]).get(version);
+    ['1.12.0','0.27.0'],['1.12.1','0.27.1']]).get(version);
   if(!adapter)return null;
   const runtime=join(home,'.runtime');
   const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
@@ -61,7 +70,7 @@ export async function legacyMoneyFixture(home,form,version='1.8.1'){
   await legacy.saveSettings(runtime,old);
   await read(legacy,old);
   return {
-    async queued(queue){
+    async queued(queue,components){
       if(legacy.NATIVE_BASE===NATIVE_BASE)return;
       const {bundle}=await readState(home);
       assert.equal(queue.nativeCandidate,HANDOFF_PROTOCOL===1&&product.startsWith('1.'));
@@ -71,9 +80,9 @@ export async function legacyMoneyFixture(home,form,version='1.8.1'){
       try{
         const {bytesRead,buffer}=await file.read(Buffer.alloc(4),0,4,0);
         assert.equal(bytesRead,4);
-        assert.equal(buffer.readUInt32LE()>>>16,1);
+        assert.equal(buffer.readUInt32LE()>>>16,components?1:0);
       }finally{await file.close()}
-      console.log('PASS',version,form,'native component queue, handoff eligible',queue.nativeCandidate);
+      console.log('PASS',version,form,components?'native component queue':'full queue','handoff eligible',queue.nativeCandidate);
     },
     async upgraded(){
       const current=await load(VERSION);
@@ -107,7 +116,7 @@ export async function legacyMoneyFixture(home,form,version='1.8.1'){
   };
 }
 
-async function exercise(dir,form,prior,zip,source){
+async function exercise(dir,form,prior,zip,source,components){
   const home=await mkdtemp(join(dir,'upgrade-')), runtime=join(home,'.runtime');
   const old=prior.version.slice(1);
   assert.equal(digest(zip),prior.archiveSha256);
@@ -134,7 +143,7 @@ async function exercise(dir,form,prior,zip,source){
   assert.equal((await act('download',product)).downloaded,product);
   const queued=await previous({action:'install',source,runtime,expected:product});
   assert.equal(queued.pending,product);
-  await prefs?.queued(queued);
+  await prefs?.queued(queued,components);
   if(delta)assert.equal(queued.hotCandidate,old.split('.')[0]===product.split('.')[0]);
   async function swap(install,version,adapter){
     if(!delta)assert.equal(await locked(home,async()=>install(home,await readState(home),async()=>{},RELEASE.publicKey)),version);
@@ -167,17 +176,24 @@ export async function audit(dir,historyDirectory){
   const notes=await readFile(new URL('../docs/release-'+tag+'.md',import.meta.url),'utf8').catch(e=>{
     if(e.code!=='ENOENT')throw e;
   });
-  validateRemote(meta,notes);
+  const rows=metadataRows(meta,notes);
   if(!meta.prerelease)assert.equal((await metadata('latest')).id,meta.id);
   const dest=join(dir,'public');
   await mkdir(dest);
   const assets=new Map();
-  for(const a of meta.assets){
-    const data=await downloadBytes(base+a.name,{source:RELEASE,asset:true,total:a.size,limit:a.size});
+  async function fetchAsset(name){
+    const a=rows.get(name);
+    const data=await downloadBytes(base+name,{source:RELEASE,asset:true,total:a.size,limit:a.size});
     assert.equal(data.length,a.size);
     assert.equal('sha256:'+digest(data),a.digest);
-    await writeFile(join(dest,a.name),data,{flag:'wx'});
-    assets.set(a.name,data);
+    assets.set(name,data);
+  }
+  for(const name of initial.keys())await fetchAsset(name);
+  const limits=releaseLimits(assets);
+  validateRemote(meta,notes,limits);
+  for(const name of limits.keys()){
+    if(!assets.has(name))await fetchAsset(name);
+    await writeFile(join(dest,name),assets.get(name),{flag:'wx'});
   }
   await verifyAssets(assets,tag);
   await verifyDelivery(assets);
@@ -203,6 +219,6 @@ export async function audit(dir,historyDirectory){
     const path=files.get(p.archiveSha256);
     assert.ok(path,'Missing history '+p.version);
     const zip=await readFile(path);
-    for(const form of ['setup','portable'])await exercise(dir,form,p,zip,p===stable?RELEASE:local);
+    for(const form of ['setup','portable'])await exercise(dir,form,p,zip,p===stable?RELEASE:local,assets.has(prefix+'-Native.bin'));
   }
 }

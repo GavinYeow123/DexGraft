@@ -24,24 +24,34 @@ const moduleBytes=image=>Buffer.from('export default "'+image.toString('base64')
 // Admit only a bounded, single lossless VP8L frame. No animation, metadata,
 // executable content or path supplied by a release is interpreted.
 export function checkPlate(id,image){
-  requireUpdate(validId(id)&&Buffer.isBuffer(image)&&image.length>=26&&image.length<=artLimit&&
+  requireUpdate(validId(id),'ARCHIVE');
+  return checkImage(id,image);
+}
+function checkImage(id,image){
+  requireUpdate(Buffer.isBuffer(image)&&image.length>=26&&image.length<=artLimit&&
     image.toString('hex',0,4)==='52494646'&&image.readUInt32LE(4)===image.length-8&&
     image.toString('hex',8,16)==='574542505650384c'&&image[20]===47,'ARCHIVE');
   const size=image.readUInt32LE(16),header=image.readUInt32LE(21);
   const width=(header&16383)+1,height=((header>>>14)&16383)+1;
   requireUpdate(size>=6&&20+size+(size%2)===image.length&&header>>>29===0&&
     width<=2048&&height<=2048&&width*height<=2097152,'LIMIT');
-  if(originalPlates.includes(id))requireUpdate(width===1254&&height===(id==='ext'?620:1254),'ARCHIVE');
+  if(originalPlates.includes(id)||id==='art'||id==='skin')requireUpdate(width===1254&&height===(id==='ext'?620:1254),'ARCHIVE');
   if(Object.hasOwn(studyHeights,id))requireUpdate(width===1280&&height===studyHeights[id],'ARCHIVE');
   if(Object.hasOwn(dailyHeights,id))requireUpdate(width===1280&&height===dailyHeights[id],'ARCHIVE');
   return image;
 }
 
 export function readPlateModule(id,data){
+  requireUpdate(validId(id),'ARCHIVE');
+  return readImageModule(id,data);
+}
+// The base layers also travel in V2. Keep the V1 plate grammar closed.
+export function readImageModule(id,data){
+  requireUpdate(validId(id)||id==='art'||id==='skin','ARCHIVE');
   requireUpdate(Buffer.isBuffer(data)&&data.length<=2400000,'LIMIT');
   const image=Buffer.from(data.toString('latin1',16,data.length-3),'base64');
   requireUpdate(moduleBytes(image).equals(data),'ARCHIVE');
-  return checkPlate(id,image);
+  return checkImage(id,image);
 }
 
 export function checkArtIndex(index,version){

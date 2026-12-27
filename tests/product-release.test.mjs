@@ -17,12 +17,11 @@ import {extractProgram} from '../src/full-update.mjs';
 import {deflateRawSync} from 'node:zlib';
 import {fixture,privateKey,publicKey,target,adapter} from './signed-product.mjs';
 import {gunzipSync,gzipSync} from 'node:zlib';
-import {attachArt,checkArtIndex,coreName,originalPlates,deliveryPlates,extraPlate,plateFile,plateName,readPlateModule,checkPlate} from '../src/keke-assets.mjs';
+import {attachArt,checkArtIndex,coreName,originalPlates,extraPlate,plateFile,plateName,readPlateModule,checkPlate} from '../src/keke-assets.mjs';
 import {finishBoot} from '../src/version-store.mjs';
+import {study,daily} from './v1-fixture.mjs';
 
-const study=['extra-read','extra-notes','extra-sip','extra-list'];
-const daily=['extra-yawn','extra-sleep','extra-peek'];
-async function splitFixture(t,form,change=false,{legacyArt=false,omitArt=[],extras=deliveryPlates.filter(extraPlate)}={}){
+async function splitFixture(t,form,change=false,{legacyArt=false,omitArt=[],extras=[...study,...daily]}={}){
  const f=await fixture(t,{legacyArt,omitArt});
  if(form==='setup')await writeFile(join(f.home,'installed.flag'),'test');
  const manifest=JSON.parse(f.assets.get('dexgraft-release.json'));
@@ -145,6 +144,15 @@ test('corrupt, missing or duplicate split assets leave the active version untouc
  indexError(x=>x.plates[0].id='../settings');
  indexError(x=>x.plates[0].name='untrusted.webp');
  indexError(x=>x.plates[0].bytes=2400000);
+ // Exercise the installed reader's fixed slot limit independently of V2 art.
+ const edge=structuredClone(index);
+ for(let i=edge.plates.length;i<=12;i++){
+   const id='extra-slot'+i;
+   edge.plates.push({...edge.plates[0],id,name:plateName(target,id),bytes:26});
+   if(edge.plates.length===12)assert.doesNotThrow(()=>checkArtIndex(edge,target));
+ }
+ assert.equal(edge.plates.length,13);
+ assert.throws(()=>checkArtIndex(edge,target),/UPDATE_MANIFEST/);
  const data=Buffer.from(assets.get(index.plates[0].name));
  data.writeUInt32LE(0x1fffffff,21);
  assert.throws(()=>checkPlate('success',data),/UPDATE_LIMIT/);

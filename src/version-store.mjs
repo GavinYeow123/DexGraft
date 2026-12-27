@@ -253,11 +253,13 @@ export async function initialize(home,base,native){
  return state;
 }
 // Called only after a signed release has been validated by the update engine.
-export async function importStage(home,s,stage,v,queue=false){
+export async function importStage(home,s,stage,v,queue=false,expectedTree){
  const top=await folder(join(home,'staging'));
  if(!validVersion(v)||v===s.active||s.trial||s.pending||
      resolve(stage)!==stage||dirname(stage)!==top||!/^update-[\w-]+$/.test(basename(stage)))fail('BAD_STAGE');
  const hash=await treeHash(stage,v);
+ // Do not enrol a substituted stage between network validation and the locked import.
+ if(expectedTree!==undefined && hash!==expectedTree)fail('INTEGRITY');
  if((await readdir(stage)).length!==1)fail('BAD_STAGE');
  const to=join(await folder(join(home,'versions')),v);
  const exists=await lstat(to).catch(skipMissing);
@@ -275,6 +277,8 @@ export async function importStage(home,s,stage,v,queue=false){
    const {rm}=await import('node:fs/promises');
    await rm(stage,{recursive:true});
  }else await rename(stage,to);
+ if(expectedTree!==undefined&&((await readdir(to)).length!==1||await treeHash(to,v)!==expectedTree))
+   fail('INTEGRITY');
  const next={...s,hashes:{...s.hashes,[v]:hash},downloaded:v,pending:queue?v:'',last:''};
  await writeState(home,next);
  Object.assign(s,next);
@@ -300,7 +304,12 @@ export async function selectBoot(home,s){
  }
  if(s.trial)return undoTrial(home,s,'UNCONFIRMED_BOOT');
  if(s.pending){
-   try{await verified(home,s,s.pending)}catch{
+   try{
+     await verified(home,s,s.pending);
+     // A new trial must have a healthy offline rollback target. An explicit
+     // rollback to a verified previous version must remain possible.
+     if(s.pending!==s.previous)await verified(home,s,s.active);
+   }catch{
      s.pending='';s.downloaded='';s.last='UPDATE_CORRUPT';await writeState(home,s);return s;
    }
    s.previous=s.active;s.active=s.pending;s.trial=s.active;

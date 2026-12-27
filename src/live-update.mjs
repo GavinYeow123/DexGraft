@@ -33,6 +33,7 @@ export async function applyLive({adapter,widget,candidate,mine,stopped,verify}) 
             compareVersions(version,adapter.version)<=0 || compareVersions(product,adapter.product)<=0 ||
             product.split('.')[0]!==adapter.product.split('.')[0] ||
             (await json(join(home,'powertools.json'))).native!==adapter.native) fail('STATE_CHANGED');
+        await verified(home,state,state.active);
         const root=await verified(home,state,version);
         let timer;
         try {
@@ -51,6 +52,7 @@ export async function applyLive({adapter,widget,candidate,mine,stopped,verify}) 
         if (replacement.cdp!==widget.cdp || replacement.context!==widget.context ||
             !samePrivacy(widget.config.privacy,replacement.config.privacy)) fail('ACCESS_CHANGED');
         await verified(home,state,version);
+        await verified(home,state,state.active);
         guard();
         replacing=true;
         if (!await replacement.mount(prepared.assets,null,replacement.config.privacy,true)) return null;

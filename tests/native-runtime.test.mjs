@@ -12,6 +12,7 @@ import {fork,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {withOfflineFixture} from './perf-mount.mjs';
 import {optedIn,grantFixture} from './privacy-fixture.mjs';
+import {copyV1Source} from './v1-fixture.mjs';
 import {defaults,PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
 import {initialize,createLease,inspectLease,readState,releaseLease,fileDigest,checkLease,locked,writeState,finishBoot} from '../src/version-store.mjs';
 import {connect,IsolatedWidget,delay} from '../src/bridge.mjs';
@@ -352,7 +353,10 @@ else test('native package reuses or downloads Node, transfers the writer and sur
     for(const root of [next,home]){
       const current=root===next,version=current?VERSION:oldVersion;
       const src=join(root,'versions',version,'src');
-      await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+      // Keep this component-specific path runnable after the release switches
+      // to full images above 24 MiB. Use real readers, both pilot modules and
+      // the five base plates. verify-online covers the entire shipping tree.
+      await copyV1Source(src,{legacyArt:true});
       for(const path of ['bootstrap','licenses','runtime'])await mkdir(join(root,path));
       for(const file of ['Launcher.exe','Maintenance.exe','bootstrap/controller.mjs','bootstrap/version-store.mjs',
         'LICENSE','THIRD_PARTY_NOTICES.md','PRIVACY.md','START-HERE.txt','licenses/Node-LICENSE.txt',
@@ -383,6 +387,9 @@ else test('native package reuses or downloads Node, transfers the writer and sur
       {windowsHide:true,env:{...process.env,LAB_SCRIPT:script,LAB_TREE:next,LAB_ZIP:join(lab,'next.zip')}});
     const zip=await readFile(join(lab,'next.zip'));
     const {parts,runtime:node,components}=splitProgram(zip);
+    assert.equal(components.core.bytes,parts.length);
+    assert(parts.length>0 && parts.length<=24*1024*1024,'exercise the legacy component reader');
+    t.diagnostic('Native component fixture bytes: '+parts.length);
     const row=(name,b)=>({name,bytes:b.length,sha256:digest(b)});
     const prefix='DexGraft-'+PRODUCT_VERSION;
     const m={schema:1,product:'DexGraft/windows-x64',version:PRODUCT_VERSION,adapter:VERSION,native:NATIVE_BASE,

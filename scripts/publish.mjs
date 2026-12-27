@@ -8,14 +8,15 @@ import {realpath} from 'node:fs/promises';
 import {crc32,gunzipSync,gzipSync,inflateRawSync} from 'node:zlib';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
-import {buildRelease} from './sign-release.mjs';
+import {buildBundleRelease} from './sign-release.mjs';
 import {releaseDocuments} from './distribution-docs.mjs';
 import {VERSION,PRODUCT_VERSION,NATIVE_BASE,HANDOFF_PROTOCOL} from '../src/settings.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {maxFull,signedProduct} from '../src/product-release.mjs';
 import {extractProgram} from '../src/full-update.mjs';
-import {coreName,plateName,plateFile,deliveryPlates,originalPlates,readPlateModule,artLimit,checkArtIndex} from '../src/keke-assets.mjs';
-import {compareVersions,digest,installable,manifestName,maxPackage,packageName,parseVersion,
+import {coreName,plateName,plateFile,deliveryPlates,originalPlates,readPlateModule,readImageModule,checkArtIndex} from '../src/keke-assets.mjs';
+import {bundleLimits,parseIndex,unpackAdapter} from '../src/adapter-bundles.mjs';
+import {compareVersions,digest,installable,manifestName,maxPackage,nativeProduct,packageName,parseVersion,
   plainDir,publicKeyOf,signatureName,unpackEntries,verifyManifest} from '../src/update-package.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -26,9 +27,10 @@ const setup=prefix+'-Setup-x64.exe',portable=prefix+'-Portable-x64.zip',source=p
 const nativeAsset=prefix+'-Native.bin',runtimeAsset=prefix+'-Runtime.bin';
 const increment=packageName(adapter),notice='DexGraft-'+adapter+'-Notices.txt';
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig',checksums='SHA256SUMS.txt';
-const limits=new Map([[nativeAsset,24*1024*1024],[runtimeAsset,maxFull],[setup,maxFull],[portable,maxFull],[source,maxFull],[manifest,4096],[signature,64],
-  [increment,maxPackage],[manifestName,4096],[signatureName,64],[notice,4*1024*1024],[checksums,4096],
-  [coreName(version),maxPackage],...deliveryPlates.map(id=>[plateName(version,id),artLimit])]);
+const nativeLimit=24*1024*1024;
+const limits=new Map([[setup,maxFull],[portable,maxFull],[source,maxFull],[manifest,4096],[signature,64],
+  [increment,bundleLimits.indexBytes],[manifestName,4096],[signatureName,64],[notice,4*1024*1024],[checksums,4096]]);
+const expected={version,adapter,native};
 const requireBuild=(ok,code)=>{if(!ok)throw Error('PUBLISH_'+code);};
 const row=(name,bytes)=>({name,bytes:bytes.length,sha256:digest(bytes)});
 const sums=assets=>Buffer.from([...assets.keys()].filter(k=>k!==checksums).sort()
@@ -172,8 +174,8 @@ export function splitProgram(zip){
   return {runtime,parts,components:{core:row(nativeAsset,parts),runtime:row(runtimeAsset,runtime),
     offset:start,method,nodeBytes:size,nodeHash:digest(node),imageHash}};
 }
-// The legacy ptgz remains byte-compatible for installed readers. The new
-// code archive is a projection of the same reviewed rows with no art copies.
+// Historical V1 projection for regression tests. Neither signing nor release
+// verification depends on the size or image count of this old format.
 export async function splitKeke(incrementBytes){
   const entries=JSON.parse(gunzipSync(incrementBytes,{maxOutputLength:16*1024*1024}));
   const files=unpackEntries(entries,adapter),assets=new Map();
@@ -191,9 +193,9 @@ export async function splitKeke(incrementBytes){
   return assets;
 }
 
-export function artDescriptor(assets){
+export function artDescriptor(assets,ids=deliveryPlates){
   const index={schema:1,core:row(coreName(version),assets.get(coreName(version))),
-    plates:deliveryPlates.map(id=>({id,...row(plateName(version,id),assets.get(plateName(version,id)))}))};
+    plates:ids.map(id=>({id,...row(plateName(version,id),assets.get(plateName(version,id)))}))};
   checkArtIndex(index,version);
   return index;
 }
@@ -201,7 +203,39 @@ export function artDescriptor(assets){
 function descriptor(assets,hash,components) {
   return {schema:1,product,version,adapter,native,baseHash:hash,handoff:HANDOFF_PROTOCOL,components,
     setup:row(setup,assets.get(setup)),portable:row(portable,assets.get(portable)),
-    incremental:row(increment,assets.get(increment)),keke:artDescriptor(assets)};
+    incremental:{...row(increment,assets.get(increment)),format:2}};
+}
+
+function checkedAsset(assets,name,max) {
+  const bytes=assets.get(name);
+  requireBuild(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=max,'ASSETS');
+  return bytes;
+}
+
+// These three names are fixed by the reviewed source. Verify them before
+// using any pack name or length from the release, including in remote audits.
+export function releaseLimits(assets,publicKey=RELEASE.publicKey) {
+  const get=name=>checkedAsset(assets,name,limits.get(name));
+  const m=signedProduct(get(manifest),get(signature),publicKey,version);
+  const index=get(increment);
+  requireBuild(m.adapter===adapter&&m.native===native&&m.incremental.format===2&&m.keke===undefined&&
+    m.incremental.bytes===index.length&&m.incremental.sha256===digest(index),'MANIFEST');
+  const result=new Map(limits);
+  if(m.components){
+    result.set(nativeAsset,nativeLimit);
+    result.set(runtimeAsset,maxFull);
+  }
+  for(const pack of parseIndex(index,expected).groups)result.set(pack.name,pack.bytes);
+  requireBuild(result.size<=256,'ASSETS');
+  return result;
+}
+
+// Only a size overflow may remove the pair. Invalid ZIP records, a damaged
+// runtime or an unexpected component set remain fatal.
+function componentPair(zip) {
+  const {runtime,parts,components}=splitProgram(zip);
+  return {runtime,parts,components:parts.length<=nativeLimit?components:undefined,
+    nodeHash:components.nodeHash};
 }
 
 export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEASE.publicKey) {
@@ -214,14 +248,15 @@ export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEAS
   requireBuild(meta.base===adapter&&meta.native===native&&basename(sourceZip)===source,'BUILD');
   const archive=await file(sourceZip,limits.get(source));
   await verifySourceZip(archive);
-  const {assets}=await buildRelease({root,version:adapter,privateKey:key,repo});
-  for(const [name,data] of await splitKeke(assets.get(increment)))assets.set(name,data);
+  const {assets}=await buildBundleRelease({root,version:adapter,productVersion:version,privateKey:key,repo});
   for(const name of [setup,portable])assets.set(name,await file(join(build,name),limits.get(name)));
   assets.set(source,archive);
-  const {parts,runtime,components}=splitProgram(assets.get(portable));
-  requireBuild(components.nodeHash===digest(await file(join(tree,'runtime','node.exe'),maxFull)),'NODE');
-  assets.set(nativeAsset,parts);
-  assets.set(runtimeAsset,runtime);
+  const {parts,runtime,components,nodeHash}=componentPair(assets.get(portable));
+  requireBuild(nodeHash===digest(await file(join(tree,'runtime','node.exe'),maxFull)),'NODE');
+  if(components){
+    assets.set(nativeAsset,parts);
+    assets.set(runtimeAsset,runtime);
+  }
   const bytes=Buffer.from(JSON.stringify(descriptor(assets,await baseHash(tree),components)));
   assets.set(manifest,bytes);
   assets.set(signature,sign(null,bytes,key));
@@ -232,58 +267,67 @@ export async function assemble({build,sourceZip,privateKey,tag},publicKey=RELEAS
 
 export async function verifyAssets(assets,tag,publicKey=RELEASE.publicKey) {
   await checkTag(tag);
-  requireBuild(assets.size===limits.size,'ASSETS');
-  for(const [name,max] of limits) {
-    const b=assets.get(name);
-    requireBuild(Buffer.isBuffer(b)&&b.length>0&&b.length<=max,'ASSETS');
-  }
+  const inventory=releaseLimits(assets,publicKey);
+  requireBuild(assets.size===inventory.size,'ASSETS');
+  for(const [name,max] of inventory)checkedAsset(assets,name,max);
   const data=assets.get(manifest),key=publicKeyOf(publicKey);
-  const {baseHash:hash}=signedProduct(data,assets.get(signature),key,version);
-  const {parts,runtime,components}=splitProgram(assets.get(portable));
-  requireBuild(parts.equals(assets.get(nativeAsset))&&runtime.equals(assets.get(runtimeAsset)),'COMPONENT');
+  const {baseHash:hash}=JSON.parse(data);
+  const {parts,runtime,components}=componentPair(assets.get(portable));
+  requireBuild(components?assets.has(nativeAsset)&&assets.has(runtimeAsset)&&
+    parts.equals(assets.get(nativeAsset))&&runtime.equals(assets.get(runtimeAsset)):
+    !assets.has(nativeAsset)&&!assets.has(runtimeAsset),'COMPONENT');
   requireBuild(data.equals(Buffer.from(JSON.stringify(descriptor(assets,hash,components)))),'MANIFEST');
   const exe=assets.get(setup),zip=assets.get(portable),offset=exe.indexOf(Buffer.from([80,75,3,4]));
   requireBuild(offset>0&&exe.subarray(offset,offset+zip.length).equals(zip),'BUNDLE');
   const delta=verifyManifest(assets.get(manifestName),assets.get(signatureName),key,adapter,native);
-  requireBuild(delta.sha256===digest(assets.get(increment))&&delta.bytes===assets.get(increment).length,'ADAPTER');
-  for(const [name,data] of await splitKeke(assets.get(increment)))
-    requireBuild(data.equals(assets.get(name)),'KEKE_PARITY');
-  requireBuild(assets.get(notice).equals((await releaseDocuments(root)).notice),'NOTICES');
+  const declaration={product:nativeProduct,version:adapter,...row(increment,assets.get(increment)),format:2};
+  requireBuild(delta.format===2&&assets.get(manifestName).equals(Buffer.from(JSON.stringify(declaration))),'ADAPTER');
   requireBuild(assets.get(checksums).equals(sums(assets)),'CHECKSUMS');
+  await verifiedAdapter(assets);
   await verifySourceZip(assets.get(source));
 }
 
 async function readAssets(dir,tag) {
   await plainDir(dir);
-  requireBuild((await readdir(dir)).length===limits.size,'ASSETS');
+  const names=await readdir(dir);
+  requireBuild(names.length>=limits.size&&names.length<=256,'ASSETS');
   const assets=new Map();
-  for(const [name,max] of limits)assets.set(name,await file(join(dir,name),max));
+  for(const name of [manifest,signature,increment])assets.set(name,await file(join(dir,name),limits.get(name)));
+  const inventory=releaseLimits(assets);
+  requireBuild(names.length===inventory.size&&names.every(name=>inventory.has(name)),'ASSETS');
+  for(const [name,max] of inventory)if(!assets.has(name))assets.set(name,await file(join(dir,name),max));
   await verifyAssets(assets,tag);
   await verifyDelivery(assets);
   return assets;
+}
+
+async function verifiedAdapter(assets) {
+  const index=checkedAsset(assets,increment,bundleLimits.indexBytes);
+  const packs=new Map(parseIndex(index,expected).groups.map(({name,bytes})=>[name,checkedAsset(assets,name,bytes)]));
+  const files=unpackAdapter(index,packs,expected);
+  const documents=await releaseDocuments(root),notices='src/distribution-notices.mjs';
+  requireBuild(files.get(notices)?.equals(documents.comments)&&assets.get(notice)?.equals(documents.notice),'NOTICES');
+  const names=(await sourceCatalog()).filter(name=>name.startsWith('src/'));
+  requireBuild(files.size===names.length+1&&!names.includes(notices),'TREE');
+  for(const name of names)requireBuild(files.get(name)?.equals(await sourceFile(name)),'TREE');
+  // Artwork is now part of the verified tree. Keep the independent WebP
+  // structural checks that used to run during the V1 image projection.
+  for(const id of ['art','skin',...deliveryPlates])readImageModule(id,files.get('src/'+plateFile(id)));
+  return files;
 }
 
 // Use the client's own extractor and compare all included adapter files.
 // Never execute a launcher, installer or script from the supplied archive.
 export async function verifyDelivery(assets) {
   const m=JSON.parse(assets.get(manifest));
-  const rows=JSON.parse(gunzipSync(assets.get(increment),{maxOutputLength:16*1024*1024}));
-  const files=unpackEntries(rows,adapter);
-  const notices='src/distribution-notices.mjs';
-  requireBuild(files.get(notices)?.equals((await releaseDocuments(root)).comments),'NOTICES');
-  files.delete(notices);
-  for(const id of deliveryPlates){
-    const name='src/'+plateFile(id),data=await sourceFile(name);
-    requireBuild(readPlateModule(id,data).equals(assets.get(plateName(version,id))),'KEKE_PARITY');
-    if(!originalPlates.includes(id))files.set(name,data);
-  }
+  const files=await verifiedAdapter(assets);
   const stage=await mkdtemp(join(await realpath(tmpdir()),'dg-publish-check-'));
   try {
     await extractProgram(stage,{zip:assets.get(portable),m});
     const tree=join(stage,'versions',adapter);
     requireBuild((await readdir(join(tree,'src'))).length===files.size,'TREE');
     for(const [name,data] of files) {
-      requireBuild(data.equals(await readFile(join(tree,name)))&&data.equals(await readFile(join(root,name))),'TREE');
+      requireBuild(data.equals(await readFile(join(tree,name))),'TREE');
     }
   } finally {
     await rm(stage,{recursive:true,maxRetries:5});
@@ -308,16 +352,35 @@ function github(token) {
   };
 }
 
-export async function publishDraft({tag,sha,assets,request}) {
+// Through v1.12.1 the Beta updater reads the first 100 releases in one
+// bounded response, including the attachment metadata on every release.
+// Measure the real rows, never extrapolate today's asset count to future
+// releases. GitHub may change counters, timestamps and JSON formatting.
+export function betaListingBudget(releases,draft) {
+  const limit=4*1024*1024;
+  const current=releases.filter(row=>!row.draft).slice(0,100);
+  const published={...draft,draft:false};
+  if(published.published_at===null)published.published_at=new Date().toISOString().slice(0,19)+'Z';
+  const next=[published,...current.slice(0,99)];
+  const size=rows=>Buffer.byteLength(JSON.stringify(rows));
+  const bytes=size(next),remaining=limit-bytes;
+  return {currentBytes:size(current),count:next.length,bytes,limit,remaining,
+    warning:remaining<limit/8};
+}
+
+export async function publishDraft({tag,sha,assets,request,log=console}) {
   const beta=(await checkTag(tag))==='beta';
   requireBuild(/^[a-f0-9]{40}$/.test(sha),'COMMIT');
   const verifyTag=async()=>requireBuild((await request('GET','/commits/refs/tags/'+tag)).sha===sha,'TAG_MOVED');
   await verifyTag();
+  const listed=[];
   for(let page=1;;page++) {
     const releases=await request('GET','/releases?per_page=100&page='+page);
     requireBuild(Array.isArray(releases)&&page<=100,'LIST');
     for (const release of releases) {
       requireBuild(release.tag_name!==tag,'EXISTS');
+      // The public list includes prereleases even for a Stable publication.
+      if(!release.draft&&listed.length<100)listed.push(release);
       if (release.draft||(!beta&&release.prerelease)||!release.tag_name?.startsWith('v'))continue;
       const other=release.tag_name.slice(1);
       if(installable(other))requireBuild(compareVersions(version,other)>0,'OLDER');
@@ -343,7 +406,16 @@ export async function publishDraft({tag,sha,assets,request}) {
       requireBuild(remote?.state==='uploaded'&&remote.size===data.length&&remote.digest==='sha256:'+digest(data),'REMOTE_ASSET');
     }
   }
-  verifyRemote(await request('GET',path),true);
+  const uploaded=await request('GET',path);
+  verifyRemote(uploaded,true);
+  const budget=betaListingBudget(listed,uploaded);
+  const history=JSON.parse(await readFile(join(root,'scripts','review-history.json'),'utf8'));
+  const legacy=history.filter(row=>row.online&&compareVersions(row.version.slice(1),'1.12.1')<=0);
+  log.log('Beta list for',legacy.length,'historical updater versions, UTF-8 JSON:',
+    budget.currentBytes,'current,',budget.bytes,'projected for',budget.count,'releases,',budget.remaining,'bytes remaining');
+  if(budget.warning)log.warn('::warning::The 4 MiB Beta list is near or over capacity. '+
+    'Review pack grouping. Published timestamps, counters and GitHub formatting may differ.');
+  requireBuild(budget.bytes<=budget.limit,'BETA_LIST_SIZE');
   await verifyTag();
   await request('PATCH',path,{draft:false,prerelease:beta,make_latest:beta?'false':'true'});
   verifyRemote(await request('GET',path),false);

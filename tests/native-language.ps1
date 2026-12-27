@@ -137,7 +137,7 @@ partial class Center {
      var removal=UninstallPrompt();
      Require(removal.Contains("Codex")&&removal.Contains(App.T("删除缓存和隐私选择","delete caches and privacy choices"))&&
        removal.Contains(App.T("默认隐私设置","privacy defaults"))&&removal.Contains(App.T("手动导出","manual exports")),"uninstall consequences");
-     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.28")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
+     Require(App.Explain("PREVIEW_CONFLICT").Contains("beta.3")&&App.Explain("PREVIEW_CONFLICT").Contains("0.15.0.29")&&App.Explain("PREVIEW_CONFLICT").Contains("beta.5"),"supported native versions");
      Require(Regex.IsMatch(App.Explain("PREVIEW_CONFLICT"),@"v1\.0\.0(?!-)")&&Regex.IsMatch(App.Explain("INTEGRITY"),@"v1\.0\.0(?!-)"),"supported stable predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.1.0")&&App.Explain("INTEGRITY").Contains("v1.1.0"),"supported v1.1.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.2.0")&&App.Explain("INTEGRITY").Contains("v1.2.0"),"supported v1.2.0 predecessor");
@@ -146,7 +146,7 @@ partial class Center {
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.0")&&App.Explain("INTEGRITY").Contains("v1.4.0"),"supported v1.4.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.1")&&App.Explain("INTEGRITY").Contains("v1.4.1"),"supported v1.4.1 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.5.0")&&App.Explain("INTEGRITY").Contains("v1.5.0"),"supported v1.5.0 predecessor");
-     foreach(string v in new[]{"v1.6.2","v1.7.0","v1.7.5","v1.8.0","v1.8.1","v1.9.0"})Require(App.Explain("PREVIEW_CONFLICT").Contains(v)&&App.Explain("INTEGRITY").Contains(v),"supported previous version "+v);
+     foreach(string v in new[]{"v1.6.2","v1.7.0","v1.7.5","v1.8.0","v1.8.1","v1.9.0","v1.10.0","v1.11.0","v1.12.0","v1.12.1"})Require(App.Explain("PREVIEW_CONFLICT").Contains(v)&&App.Explain("INTEGRITY").Contains(v),"supported previous version "+v);
      Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
      var notes=ReleasePreview("## 版本\n[安装](https://example.org/"+new string('a',500)+")\n- **已修复**\n## English\n- **Fixed** [details](https://example.org/)");
      Require(notes.Contains(App.T("已修复","Fixed"))&&!notes.Contains("https")&&!notes.Contains("**")&&!notes.Contains(App.T("Fixed","已修复")),"localized short release preview");
@@ -680,7 +680,7 @@ partial class Center {
      if(transition=="stable154")Require(headline.Text.Contains("v1.5.4"),"upgrade from v1.5.4");
      if(transition=="stable155")Require(headline.Text.Contains("v1.5.5"),"upgrade from v1.5.5");
      if(transition=="stable160")Require(headline.Text.Contains("v1.6.0"),"upgrade from v1.6.0");
-     foreach(string version in new[]{"1.6.2","1.7.0","1.7.1","1.7.2","1.7.3","1.7.4","1.7.5","1.8.0","1.8.1","1.9.0"}){
+     foreach(string version in new[]{"1.6.2","1.7.0","1.7.1","1.7.2","1.7.3","1.7.4","1.7.5","1.8.0","1.8.1","1.9.0","1.10.0","1.11.0","1.12.0","1.12.1"}){
        if(transition=="current")Require(supportedVersions.Text.Contains("v"+version),"ZIP target "+version);
        if(transition=="stable"+version.Replace(".",""))Require(headline.Text.Contains("v"+version),"upgrade from "+version);
      }
@@ -850,7 +850,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.5f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","stable162","stable170","stable171","stable172","stable173","stable174","stable175","stable180","stable181","stable190","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","stable162","stable170","stable171","stable172","stable173","stable174","stable175","stable180","stable181","stable190","stable1100","stable1110","stable1120","stable1121","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {requireReview} from '../scripts/review-run.mjs';
 import {validateRemote} from '../scripts/audit-release.mjs';
 import {PRODUCT_VERSION,VERSION} from '../src/settings.mjs';
+import {bundleName} from '../src/adapter-bundles.mjs';
 
 test('local release evidence rejects a missing step, missing history, drift and failures',()=>{
  const names='preflight full first second delivery online language process worker native-lab notices source-zip rebuild rebuild-delivery'.split(' ');
@@ -17,22 +18,30 @@ test('local release evidence rejects a missing step, missing history, drift and 
    assert.throws(()=>check(doc));
  }
 });
-test('public readback requires exact URLs, metadata, digest format, all legacy and split assets',()=>{
+for(const components of [false,true])test('public readback enforces signed pack inventory, URLs and digests, components='+components,()=>{
  const prefix='DexGraft-'+PRODUCT_VERSION,tag='v'+PRODUCT_VERSION;
- const names=[prefix+'-Native.bin',prefix+'-Runtime.bin',prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
+ const names=[...(components?[prefix+'-Native.bin',prefix+'-Runtime.bin']:[]),
+   prefix+'-Setup-x64.exe',prefix+'-Portable-x64.zip',prefix+'-Source.zip',
    'dexgraft-release.json','dexgraft-release.sig','powertools-'+VERSION+'-win-x64.ptgz',
    'powertools-manifest.json','powertools-manifest.sig','DexGraft-'+VERSION+'-Notices.txt','SHA256SUMS.txt',
-   prefix+'-Code.ptgz',...['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list',
-     'extra-yawn','extra-sleep','extra-peek'].map(id=>prefix+'-Keke-'+id+'.webp')];
+   ...Array.from({length:10},(_,i)=>bundleName(PRODUCT_VERSION,i))];
+ const limits=new Map(names.map(name=>[name,100]));
  const metadata={tag_name:tag,prerelease:tag.includes('-'),draft:false,body:'test',assets:names.map(name=>({
    name,state:'uploaded',browser_download_url:'https://github.com/GavinYeow123/DexGraft/releases/download/'+tag+'/'+name,
    size:1,digest:'sha256:'+'e'.repeat(64)}))};
- validateRemote(metadata,'test');
- for(const edit of [m=>m.draft=true,m=>m.body='different',m=>m.assets.pop(),m=>m.assets.splice(15,1),m=>m.assets.splice(19,1),
+ validateRemote(metadata,'test',limits);
+ for(let i=0;i<names.length;i++){
+   const missing=structuredClone(metadata);
+   missing.assets.splice(i,1);
+   assert.throws(()=>validateRemote(missing,'test',limits));
+ }
+ for(const edit of [m=>m.draft=true,m=>m.body='different',m=>m.assets.push(m.assets[0]),
+   m=>m.assets.at(-1).size=101,m=>m.assets[0]=m.assets[1],
+   m=>m.assets.push({...m.assets[0],name:'other.bin',browser_download_url:m.assets[0].browser_download_url.replace(names[0],'other.bin')}),
    m=>m.assets[0].browser_download_url+='?x',
    m=>m.assets[0].size=0,m=>m.assets[0].digest='',m=>m.assets[2].state='started']){
    const candidate=structuredClone(metadata);
    edit(candidate);
-   assert.throws(()=>validateRemote(candidate,'test'));
+   assert.throws(()=>validateRemote(candidate,'test',limits));
  }
 });

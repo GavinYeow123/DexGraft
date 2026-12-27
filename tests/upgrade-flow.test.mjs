@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {Script} from 'node:vm';
 import {cp,readFile,readdir,mkdir,mkdtemp,writeFile,rm,unlink} from 'node:fs/promises';
 import {buildRelease} from '../scripts/sign-release.mjs';
@@ -12,8 +12,8 @@ import {initialize,locked,selectBoot,readState,verified} from '../src/version-st
 import {perform,confirmBoot} from '../src/lifecycle.mjs';
 import {VERSION,NATIVE_BASE,defaults,readSettings,saveSettings} from '../src/settings.mjs';
 import {packageName} from '../src/update-package.mjs';
+import {copyV1Source} from './v1-fixture.mjs';
 
-const src=fileURLToPath(new URL('../src/',import.meta.url));
 const key=generateKeyPairSync('ed25519');
 const day=86400000;
 const [major,minor]=VERSION.split('.').map(Number);
@@ -24,8 +24,7 @@ async function setup(t) {
   t.after(async()=>{await rm(top,{recursive:true,force:true,maxRetries:3});});
   const home=join(top,'应用 副本'),runtime=join(home,'.runtime'),versions=join(home,'versions');
   await mkdir(runtime,{recursive:true});
-  await mkdir(join(versions,VERSION),{recursive:true});
-  await cp(src,join(versions,VERSION,'src'),{recursive:true});
+  await copyV1Source(join(versions,VERSION,'src'));
   await initialize(home,VERSION,NATIVE_BASE);
   const preferences=join(runtime,'settings.json');
   const sample='{"test":"isolated preference"}';
@@ -109,6 +108,7 @@ test('full tree, real Ed25519: reject corrupt package, stage while running, swit
   const legacy=join(f.versions,one,'src');
   const bridge=await import(pathToFileURL(join(legacy,'bridge.mjs')));
   assert(!(await readdir(legacy)).some(name=>name.startsWith('keke-extra-')));
+  assert.deepEqual([...(await bridge.readAssets()).modules.keys()],['quota-chart','request-history']);
   const factory=new Script(await bridge.companionSource({deferPlates:true})).runInNewContext({});
   assert.deepEqual([...factory.plates],['success','failure','ext']);
   for(const id of ['extra-yawn','extra-sleep','extra-peek']){
@@ -263,8 +263,8 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   const manifest=assets.get(manifestName),signature=assets.get(signatureName);
   const accepted=verifyManifest(manifest,signature,key.publicKey,one,NATIVE_BASE);
   assert.equal(accepted.product,nativeProduct);
-  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.28');
-  for(const patch of [19,20,21,22,23,24,25,26,27])
+  assert.equal(accepted.product,'codex-powertools/windows-x64/app-v1/native-0.15.0.29');
+  for(const patch of [19,20,21,22,23,24,25,26,27,28])
     assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.'+patch),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.18'),/UPDATE_NATIVE_REQUIRED/);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one,'0.15.0.17'),/UPDATE_NATIVE_REQUIRED/);
@@ -280,7 +280,7 @@ test('installer-bound release stops on R1 or an unknown native layer before fetc
   assert.notEqual(accepted.product,product);
   assert.throws(()=>verifyManifest(manifest,signature,key.publicKey,one),/UPDATE_NATIVE_REQUIRED/);
   const before=await f.read();
-  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','0.15.0.10','0.15.0.11','0.15.0.12','0.15.0.13','0.15.0.14','0.15.0.15','0.15.0.16','0.15.0.17','0.15.0.18','0.15.0.19','0.15.0.20','0.15.0.21','0.15.0.22','0.15.0.23','0.15.0.24','0.15.0.25','0.15.0.26','0.15.0.27','99.0.0.0',null]){
+  for(const native of [undefined,'0.15.0.1','0.15.0.2','0.15.0.3','0.15.0.4','0.15.0.5','0.15.0.6','0.15.0.7','0.15.0.8','0.15.0.9','0.15.0.10','0.15.0.11','0.15.0.12','0.15.0.13','0.15.0.14','0.15.0.15','0.15.0.16','0.15.0.17','0.15.0.18','0.15.0.19','0.15.0.20','0.15.0.21','0.15.0.22','0.15.0.23','0.15.0.24','0.15.0.25','0.15.0.26','0.15.0.27','0.15.0.28','99.0.0.0',null]){
     await writeFile(file,JSON.stringify({...mark,native}));
     assert.equal((await f.act('download')).error,'UPDATE_NATIVE_REQUIRED');
     assert.deepEqual(await f.read(),before);

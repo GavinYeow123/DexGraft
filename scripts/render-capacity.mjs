@@ -62,11 +62,13 @@ export async function rendererCapacity(assets,previous) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const [previous,...rest]=process.argv.slice(2);
   if (rest.length) throw Error('Usage: node scripts/render-capacity.mjs [previous-report.json]');
-  const report=await rendererCapacity(await readAssets(),previous && JSON.parse(await readFile(previous,'utf8')));
+  const baseline=previous && JSON.parse(await readFile(previous,'utf8'));
+  const report=await rendererCapacity(await readAssets(),baseline);
   const plates={};
   for (const name of deliveryPlates) plates[name]=(await companionPlate(name)).length;
   report.companion={deferredSourceUnits:(await companionSource({deferPlates:true})).length,base64Units:plates};
   const {packageCapacity}=await import('./package-capacity.mjs');
-  report.packages=await packageCapacity();
+  report.packages=await packageCapacity(undefined,baseline?.packages);
+  report.warnings.push(...report.packages.bundle.warnings);
   console.log(JSON.stringify(report,null,2));
 }

@@ -117,12 +117,32 @@ export async function claimUpdateLease(home,lifecycle) {
 }
 async function latestRelease(source,channel) {
   const stable=channel==='stable';
-  const url='https://api.github.com/repos/'+source.repo+'/releases'+(stable?'/latest':'?per_page=100');
-  let raw;
-  try {raw=await downloadBytes(url,{source,limit:4*1024*1024});}
-  catch(e){if(e.message==='UPDATE_HTTP_404') return null;throw e;}
+  const base='https://api.github.com/repos/'+source.repo+'/releases';
+  const load=async suffix=>{
+    const raw=await downloadBytes(base+suffix,{source,limit:4*1024*1024});
+    try {return JSON.parse(raw);} catch {throw new UpdateError('RESPONSE');}
+  };
   let data;
-  try {data=JSON.parse(raw);} catch {throw new UpdateError('RESPONSE');}
+  try {data=await load(stable?'/latest':'?per_page=100');}
+  catch(e){
+    if(e.message==='UPDATE_HTTP_404')return null;
+    if(stable||e.message!=='UPDATE_LIMIT')throw e;
+    // Rich release listings can outgrow one response. Keep the same newest
+    // 100 releases, the per-response bound and the pinned repository. A bad
+    // or incomplete page is never a reason to install from a partial result.
+    data=[];
+    const seen=new Set();
+    for(let page=1;page<=5;page++){
+      const rows=await load('?per_page=20&page='+page);
+      requireUpdate(Array.isArray(rows)&&rows.length<=20,'RESPONSE');
+      for(const row of rows){
+        requireUpdate(typeof row?.tag_name==='string'&&!seen.has(row.tag_name),'RESPONSE');
+        seen.add(row.tag_name);
+        data.push(row);
+      }
+      if(rows.length<20)break;
+    }
+  }
   requireUpdate(stable?data&&typeof data.tag_name==='string':Array.isArray(data)&&data.length<=100,'RESPONSE');
   let selected=null;
   for (const r of stable?[data]:data) {

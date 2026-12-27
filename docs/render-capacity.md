@@ -1,6 +1,6 @@
 # 渲染容量和按需模块
 
-在仓库根目录运行 `node scripts/render-capacity.mjs`。报告列出每个文件的归属、原始 UTF-16 长度、按 CRLF 计的长度和 UTF-8 字节，另列首屏、每个按需模块、可可独立资源和带发行声明的两个增量包。把上次保存的 JSON 路径作为参数可查看各组差额。固定编号的 CDP 请求用于稳定对比。实际请求用下文的浏览器实验测量。
+在仓库根目录运行 `node scripts/render-capacity.mjs`。报告列出每个文件的归属、原始 UTF-16 长度、按 CRLF 计的长度和 UTF-8 字节，另列首屏、每个按需模块、可可独立资源和带发行声明的 V2 分组和 V1 投影。把上次保存的 JSON 路径作为参数可查看各组差额。固定编号的 CDP 请求用于稳定对比。实际请求用下文的浏览器实验测量。
 
 ## 每次新增界面先做基线
 
@@ -16,7 +16,7 @@ node scripts/render-capacity.mjs work/render-before.json > work/render-after.jso
 .\Dev.cmd plan
 ```
 
-比较 `groups.core`、新旧模块、`total` 和 `packages.legacy`，同时查看 Code 包。新入口和共享文案的首屏开销应单列说明。超限时优先处理增长的功能，不压缩无关模块。保留有独立价值的可读性重构，并单独解释其收益。日常选测能检查清单、预算和真实加载行为，是否合理划分模块仍需代码审查。
+比较 `groups.core`、新旧模块、`total` 和 `packages.bundle`，同时核对旧版投影和整包余量。新入口和共享文案的首屏开销应单列说明。超限时优先处理增长的功能，不压缩无关模块。保留有独立价值的可读性重构，并单独解释其收益。日常选测能检查清单、预算和真实加载行为，是否合理划分模块仍需代码审查。
 
 ## 选择边界
 
@@ -43,7 +43,7 @@ node scripts/render-capacity.mjs work/render-before.json > work/render-after.jso
 
 以上均为项目的资源保护。接收过滤仍为单独的 1,048,576 字符。首屏余量不足 32 Ki、模块不足 16 Ki、总量不足一整个模块或传输余量不足八分之一时报告提醒。审查差额时关注首屏净增超过 8 KiB 的变化。调预算前重新实测，尤其注意中文和 JSON 转义的字节成本。
 
-签名兼容包仍须满足 gzip 8 MiB、JSON 16 MiB、解码内容 10 MiB、单项 Base64 3 Mi 字符和总数 256。代码包、重建版本树、贴图和完整安装包各有自己的限制。传入已验证构建目录和同源 ZIP 运行 `node scripts/package-capacity.mjs <build> <source.zip>`，可补测安装版、便携版、组件、产品清单。使用临时签名密钥，不会发布。详见[更新说明](online-release.md)。
+[V2](adapter-bundles.md) 不再构建全量 V1 包。历史兼容读取器仍只接受 gzip 8 MiB、JSON 16 MiB、解码内容 10 MiB、单项 Base64 3 Mi 字符和总数 256。V2 通过真实分组、重建版本树、贴图和完整安装包各自的限制保护资源。传入已验证构建目录和同源 ZIP 运行 `node scripts/package-capacity.mjs <build> <source.zip>`，可补测安装版、便携版、组件、产品清单。使用临时签名密钥，不会发布。详见[更新说明](online-release.md)。
 
 ## 实测和回归
 

@@ -12,6 +12,10 @@ const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/
 // UI changes do not need parser tests just because their labels mention a feature.
 const benchmark=/^(?:src\/(?:render-assets\.mjs|bridge\.mjs|feature-ui\.js|quota-chart\.|request-history\.)|tests\/perf-(?:render|mount)\.mjs$)/;
 const routes=[
+  [/^tests\/v1-(?:fixture|render)\.mjs$/,'product-release live-update upgrade-flow native-runtime'],
+  [/^src\/(?:adapter-bundles|product-release|update-package|version-store|lifecycle|keke-assets)\.mjs$|^scripts\/(?:sign-release|publish|package-capacity)\.mjs$|^tests\/(?:signed-product|verify-online|verify-release-notices)\.mjs$/,
+    'adapter-bundles bundle-capacity bundle-flow package-capacity product-release publish live-update upgrade-flow store-guard review-run'],
+  [/^src\/adapter-bundles\.mjs$/,'updates native-transfer native-runtime review-history build'],
   [/^src\/(?:feature-ui\.js|render-assets\.mjs)|^scripts\/render-capacity\.mjs$/,'render-assets package-capacity core locale live-update page-reload privacy-boundaries','quick english panel rail watch'],
   [/^src\/request-history\./,'model-cache','quick english settings rail stats watch'],
   [/^scripts\/package-capacity\.mjs$/,'package-capacity publish upgrade-flow'],

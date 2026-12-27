@@ -1,14 +1,15 @@
 // Exercise the real release files with ephemeral signing keys. No host or network access.
-import {generateKeyPairSync} from 'node:crypto';
+import {generateKeyPairSync,sign} from 'node:crypto';
 import {mkdtemp,readFile,writeFile,cp,rm,mkdir,unlink,open,readdir,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {realpath} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {createSourceArchive} from './source-archive.mjs';
 import {assemble} from '../scripts/publish.mjs';
 import {legacyMoneyFixture} from '../scripts/audit-release.mjs';
+import {releaseDocuments} from '../scripts/distribution-docs.mjs';
 import {spawnSync} from 'node:child_process';
 import {applyFull,extractProgram,recoverInterrupted} from '../src/full-update.mjs';
 import {perform as currentAction} from '../src/lifecycle.mjs';
@@ -18,6 +19,7 @@ import {VERSION,PRODUCT_VERSION,NATIVE_BASE} from '../src/settings.mjs';
 import {digest,packageName as deltaName,compareVersions} from '../src/update-package.mjs';
 import {payloadPath} from '../src/product-release.mjs';
 import {deliveryPlates,originalPlates,plateFile,plateName} from '../src/keke-assets.mjs';
+import {parseIndex} from '../src/adapter-bundles.mjs';
 
 const build=resolve(process.argv[2]);
 const {execute}=await import(pathToFileURL(join(build,'portable','bootstrap','controller.mjs')));
@@ -35,6 +37,7 @@ const predecessors=history.filter(row=>row.online).map(row=>({
  archive:row.archiveSha256,baseHash:row.baseHash
 }));
 assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
+ ['1.0.0-beta.3','0.15.0.9','0.15.0'],
  ['1.0.0-beta.5','0.15.0.11','0.15.0'],
  ['1.0.0','0.15.0.12','0.15.0'],
  ['1.1.0','0.15.0.13','0.16.0'],
@@ -63,15 +66,74 @@ assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
  ['1.9.0','0.15.0.27','0.24.0'],
  ['1.10.0','0.15.0.28','0.25.0'],
  ['1.11.0','0.15.0.28','0.26.0'],
- ['1.12.0','0.15.0.28','0.27.0']
+ ['1.12.0','0.15.0.28','0.27.0'],
+ ['1.12.1','0.15.0.28','0.27.1']
 ]);
-async function checkUpgrade(form,release,assets,prior,zip){
- const home=join(dir,prior.version+'-'+form),runtime=join(home,'.runtime');
+// Keep the actual v1.10.0 shell, bootstrap, base marker and old adapter. Only
+// the active adapter and the signed update's generated notice come from v1.12.1.
+async function activateHistoricalAdapter(home,base,prior,zip){
+ const store=await import(pathToFileURL(join(home,'bootstrap','version-store.mjs')));
+ const donor=await mkdtemp(join(dir,'adapter-'));
+ await extractProgram(donor,{zip,m:prior});
+ const staging=join(home,'staging');
+ await mkdir(staging);
+ const stage=await mkdtemp(join(staging,'update-'));
+ await cp(join(donor,'versions',prior.adapter,'src'),join(stage,'src'),{recursive:true});
+ const {comments}=await releaseDocuments(donor);
+ await writeFile(join(stage,'src','distribution-notices.mjs'),comments,{flag:'wx'});
+ // Independently pinned from the signed v1.12.1 Code archive + ten WebPs.
+ const signedTree='af98f215887b1af7c7a7863d9723cb5d16fbe4bf8ab3d41ee150c4699a10f6b7';
+ assert.equal(await store.treeHash(stage,prior.adapter),signedTree);
+ await store.locked(home,async()=>{
+   const s=await store.readState(home);
+   assert.equal(s.active,base.adapter);
+   await store.importStage(home,s,stage,prior.adapter);
+   await store.queueVersion(home,s,'install');
+   const trial=await store.selectBoot(home,s);
+   assert.equal(trial.trial,prior.adapter);
+   assert.equal(trial.previous,base.adapter);
+ });
+ await store.finishBoot(home,prior.adapter);
+ const original=await store.readState(home);
+ const mutable=new Set(['current.json','.runtime','staging','updates.json','online']);
+ async function files(){
+   const hashes=new Map();
+   for(const item of await readdir(home,{recursive:true,withFileTypes:true})){
+     const path=join(item.parentPath,item.name),name=relative(home,path);
+     if(mutable.has(name.split(sep)[0])||item.isDirectory())continue;
+     assert(item.isFile(),name);
+     hashes.set(name,await fileDigest(path));
+   }
+   return hashes;
+ }
+ const before=await files();
+ async function verify(){
+   const s=await store.readState(home);
+   assert.equal(s.active,prior.adapter);
+   assert.equal(s.previous,base.adapter);
+   assert.equal(s.last,'BOOT_OK');
+   assert.equal(s.trial,'');
+   assert.deepEqual(s.hashes,original.hashes);
+   assert.equal(s.hashes[prior.adapter],signedTree);
+   assert.equal(JSON.parse(await readFile(join(home,'powertools.json'))).base,base.adapter);
+   for(const v of [s.active,s.previous])await store.verified(home,s,v);
+   assert.deepEqual(await files(),before,'native image and both adapter trees must survive offline rollback');
+ }
+ await verify();
+ return verify;
+}
+async function checkUpgrade(form,release,assets,prior,zip,suffix='',shell){
+ const home=join(dir,prior.version+'-'+form+suffix),runtime=join(home,'.runtime');
+ const manifest=JSON.parse(assets.get('dexgraft-release.json'));
+ const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
+ const bundled=delta&&manifest.incremental.format===2;
+ const index=bundled?parseIndex(assets.get(deltaName(VERSION)),{version:PRODUCT_VERSION,adapter:VERSION,native:NATIVE_BASE}):null;
+ const changedFeature=prior.changeFeature&&index.groups.find(group=>group.kind==='feature');
  const version=join(home,'versions',prior.adapter),src=join(version,'src');
  const marker=join(home,'powertools.json');
  if(zip){
    await mkdir(home);
-   await extractProgram(home,{zip,m:prior});
+   await extractProgram(home,shell??{zip,m:prior});
  }else{
    // CI has no historical binaries. Model the old adapter directory and its
    // markers as well as the product so a version-folder change is exercised.
@@ -84,12 +146,33 @@ async function checkUpgrade(form,release,assets,prior,zip){
      await writeFile(path,file==='settings.mjs'?text.replace(PRODUCT_VERSION,prior.version)
        .replace("'"+VERSION+"'","'"+prior.adapter+"'"):text);
    }
+   if(prior.changeFeature){
+     assert.ok(changedFeature,'fixture requires a real feature group');
+     const file=join(version,changedFeature.files[0].name);
+     await writeFile(file,'\n',{flag:'a'});
+   }
    await initialize(home,prior.adapter,prior.native);
  }
  await mkdir(runtime);
  const preserved=join(runtime,'privacy.json');
- await writeFile(preserved,'synthetic policy');
+ const privacy=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','privacy.mjs')));
+ const optOut={reviewed:true,language:'en',history:false,content:false,pricing:false,retention:'memory'};
+ if(shell){
+   const original=await privacy(shell.m.adapter);
+   await original.savePrivacy(runtime,optOut,original.undecided);
+   await writeFile(join(runtime,'privacy.initialized'),'',{flag:'wx'});
+ }else await writeFile(preserved,'synthetic policy');
+ const policyBytes=await readFile(preserved);
+ async function checkPrivacy(adapter){
+   assert.deepEqual(await readFile(preserved),policyBytes);
+   if(shell){
+     assert.deepEqual(await (await privacy(adapter)).readPrivacy(runtime),optOut);
+     assert.equal((await readFile(join(runtime,'privacy.initialized'))).length,0);
+   }
+ }
  if(form==='setup')await writeFile(join(home,'installed.flag'),'0.15.0');
+ const verifyMixed=shell&&await activateHistoricalAdapter(home,shell.m,prior,zip);
+ if(shell)await checkPrivacy(prior.adapter);
  const previousHash=await treeHash(version,prior.adapter);
  assert.equal((await readState(home)).hashes[prior.adapter],previousHash);
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,prior.native);
@@ -101,7 +184,8 @@ async function checkUpgrade(form,release,assets,prior,zip){
  const hasParts=reader.componentProtocol===1;
  const prefs=zip?await legacyMoneyFixture(home,form,prior.version):null;
  // Keep the original EXE/ZIP fixtures and exercise both modern package paths.
- if(!zip&&!prior.components)release={...release,assets:release.assets.filter(a=>!a.name.endsWith('.bin'))};
+ if(!zip&&!prior.components)release={...release,assets:release.assets.filter(a=>
+   ![prefix+'-Native.bin',prefix+'-Runtime.bin'].includes(a.name))};
  const requests=[],invalid=Buffer.from(assets.get('dexgraft-release.sig'));
  invalid[0]^=1;
  let corrupt=true;
@@ -123,9 +207,28 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal((await readState(home)).bundle,undefined);
  assert.equal(requests.length,3);
  corrupt=false;
- const delta=prior.native===NATIVE_BASE && compareVersions(VERSION,prior.adapter)>0;
- const components=hasParts&&!delta&&prior.native!==NATIVE_BASE&&(zip||prior.components);
- const split=delta&&reader.kekeProtocol===1;
+ const components=!!(hasParts&&!delta&&prior.native!==NATIVE_BASE&&manifest.components&&
+   [manifest.components.core,manifest.components.runtime].every(a=>release.assets.some(item=>item.name===a.name)));
+ const split=delta&&!bundled&&reader.kekeProtocol===1&&manifest.keke!==undefined;
+ const packs=[];
+ if(bundled){
+   assert.equal(reader.bundleProtocol,2,'a V1 reader must never interpret an index as an adapter archive');
+   for(const group of index.groups){
+     for(const file of group.files){
+       const data=await readFile(join(version,file.name)).catch(e=>{if(e.code!=='ENOENT')throw e});
+       if(!data||data.length!==file.bytes||digest(data)!==file.sha256){
+         packs.push(group.name);
+         break;
+       }
+     }
+   }
+   if(!zip){
+     assert(index.groups.some(g=>g.kind==='art'&&!packs.includes(g.name)),'reuse unchanged artwork');
+     assert(index.groups.some(g=>g.kind==='core'&&packs.includes(g.name)),'fetch updated core');
+     if(changedFeature)assert(packs.includes(changedFeature.name),'fetch the changed feature');
+     else assert(index.groups.some(g=>g.kind==='feature'&&!packs.includes(g.name)),'reuse unchanged features');
+   }
+ }
  const missingArt=[];
  if(split)for(const id of deliveryPlates){
    const local=await readFile(join(src,plateFile(id))).catch(e=>{if(e.code!=='ENOENT')throw e});
@@ -152,9 +255,13 @@ async function checkUpgrade(form,release,assets,prior,zip){
    assert.equal(checked.latest,PRODUCT_VERSION);
    assert.equal(checked.kind,delta?'adapter':'full');
    assert.equal(checked.adapterLatest,VERSION);
-   assert.equal((await act('download',PRODUCT_VERSION)).downloaded,PRODUCT_VERSION);
+   assert(!requests.some(url=>/\.(ptgz|bin|webp|exe|zip)$/.test(url)),'check must not fetch update payloads');
+   const downloaded=await act('download',PRODUCT_VERSION);
+   assert.equal(downloaded.downloaded,PRODUCT_VERSION,downloaded.error);
    const baseURL='https://github.com/fixture/only/releases/download/'+tag+'/';
-   assert.equal(requests.at(-1),baseURL+(missingArt.at(-1)??packageName));
+   const payloads=requests.filter(url=>/\.(ptgz|bin|webp|exe|zip)$/.test(url));
+   assert.deepEqual(payloads,[packageName,...packs,...missingArt].map(name=>baseURL+name),
+     'fetch exactly the signed payloads required by this reader and local version');
    if(components){
      assert.ok(!requests.some(url=>/\.(exe|zip|ptgz)$/.test(url)));
      assert.ok(!requests.some(url=>url.endsWith('-Runtime.bin')));
@@ -170,7 +277,7 @@ async function checkUpgrade(form,release,assets,prior,zip){
  }
  const queue=await perform({runtime,source,action:'install',expected:PRODUCT_VERSION});
  assert.equal(queue.pending,PRODUCT_VERSION);
- await prefs?.queued(queue);
+ await prefs?.queued(queue,components);
  if(delta){
    assert.equal(queue.hotCandidate,prior.version.split('.')[0]===PRODUCT_VERSION.split('.')[0]);
    assert.equal((await readState(home)).bundle,undefined);
@@ -179,7 +286,13 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(JSON.parse(await readFile(marker,'utf8')).native,NATIVE_BASE);
  const trial=await selectBoot(home,await readState(home));
  assert.equal(trial.active,VERSION);
- for(const key of split||!delta?deliveryPlates:originalPlates){
+ if(bundled){
+   assert.equal(await treeHash(join(home,'versions',VERSION),VERSION),index.tree,'reconstructed signed tree');
+   for(const group of index.groups)for(const file of group.files){
+     assert.equal(await fileDigest(join(home,'versions',VERSION,file.name)),file.sha256,file.name);
+   }
+ }
+ for(const key of bundled||split||!delta?deliveryPlates:originalPlates){
    const file='keke-'+key+'.mjs';
    assert.equal(await fileDigest(join(home,'versions',VERSION,'src',file),2400000),
      await fileDigest(join(build,'portable','versions',VERSION,'src',file),2400000));
@@ -197,9 +310,10 @@ async function checkUpgrade(form,release,assets,prior,zip){
  assert.equal(confirmed.channel,preferred);
  assert.equal(confirmed.distribution,form);
  assert.equal(confirmed.last,'BOOT_OK');
- assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
+ await checkPrivacy(VERSION);
 
  await prefs?.upgraded();
+ const beforeRollback=requests.length;
  const revert=await currentAction({runtime,source,action:'rollback',expected:prior.version});
  assert.equal(revert.pending,prior.version);
  if(delta)assert.equal(revert.hotCandidate,false);
@@ -228,10 +342,13 @@ async function checkUpgrade(form,release,assets,prior,zip){
    assert.equal(status.held,PRODUCT_VERSION,'v'+prior.version+' reads the rollback hold from current.json');
    assert.equal(status.ignored,'','a rollback hold must leave the ignore preference unchanged');
  }
- assert.equal(await readFile(preserved,'utf8'),'synthetic policy');
+ await checkPrivacy(prior.adapter);
  await prefs?.restored();
- console.log('PASS',form,zip?'pinned':'synthetic',prior.version,'to',PRODUCT_VERSION,
-   'channel selection, invalid signature rejection,',delta?'signed adapter, unchanged native files':components?'signed components, reused runtime':'full package, cold switch','and verified rollback');
+ assert.equal(requests.length,beforeRollback,'offline rollback must not fetch any update assets');
+ await verifyMixed?.();
+ console.log('PASS',form,shell?'mixed '+shell.m.version+' shell with':zip?'pinned':'synthetic',prior.version,'to',PRODUCT_VERSION,
+   'channel selection, invalid signature rejection,',bundled?'signed index and '+packs.length+' packs, unchanged native files':
+     delta?'signed adapter, unchanged native files':components?'signed components, reused runtime':'full package, cold switch','and verified rollback');
 }
 
 // Compile only the production pinning and process helpers. Never include
@@ -303,8 +420,12 @@ try{
  const sourceZip=join(dir,prefix+'-Source.zip');
  await createSourceArchive(sourceZip);
  const assets=await assemble({build,sourceZip,privateKey,tag},publicKey);
- const release={tag_name:tag,draft:false,prerelease:tag.includes('-'),body:'fixture',
-   assets:[...assets].map(([name,b])=>({name,size:b.length,state:'uploaded'}))};
+ const signed=JSON.parse(assets.get('dexgraft-release.json'));
+ assert.equal(signed.incremental.format,2);
+ assert.equal(signed.keke,undefined);
+ const makeRelease=files=>({tag_name:tag,draft:false,prerelease:tag.includes('-'),body:'fixture',
+   assets:[...files].map(([name,b])=>({name,size:b.length,state:'uploaded'}))});
+ const release=makeRelease(assets);
  // Always exercise a compatible predecessor, even on a native release.
  for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.0',adapter:'0.0.1',native:NATIVE_BASE
@@ -312,11 +433,30 @@ try{
  for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.1',adapter:'0.0.2',native:'0.0.0.1',components:true
  },null);
+ for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+   version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.2',adapter:'0.0.3',native:NATIVE_BASE,changeFeature:true
+ },null);
+ let shell;
  for(const [index,prior] of predecessors.entries()){
    const path=process.argv[index+3];
    const zip=path&&path!=='-'?await readFile(resolve(path)):null;
    if(zip)assert.equal(digest(zip),prior.archive);
+   if(zip&&prior.version==='1.10.0')shell={zip,m:prior};
    for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,prior,zip);
+   if(zip&&shell&&prior.version==='1.12.1'){
+     for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,prior,zip,'-mixed',shell);
+   }
+   if(zip&&prior.version==='1.12.1'&&prior.native!==NATIVE_BASE&&signed.components){
+     // A release that no longer fits Native.bin must work on a real pre-V2
+     // reader via both complete images, without consuming the V2 index.
+     const fallback=new Map(assets),descriptor={...signed};
+     for(const part of [signed.components.core,signed.components.runtime])fallback.delete(part.name);
+     delete descriptor.components;
+     const raw=Buffer.from(JSON.stringify(descriptor));
+     fallback.set('dexgraft-release.json',raw);
+     fallback.set('dexgraft-release.sig',sign(null,raw,privateKey));
+     for(const form of ['setup','portable'])await checkUpgrade(form,makeRelease(fallback),fallback,prior,zip,'-full');
+   }
  }
  for(const form of ['setup','portable']){
    const home=join(dir,'隔离 '+form),runtime=join(home,'.runtime');

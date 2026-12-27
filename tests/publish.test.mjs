@@ -1,18 +1,28 @@
 import {test} from 'node:test';
 import {equal,deepEqual,rejects,throws} from 'node:assert/strict';
-import {generateKeyPairSync} from 'node:crypto';
+import {generateKeyPairSync,sign} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {assemble,channelFor,publishDraft,verifyAssets,verifySourceZip} from '../scripts/publish.mjs';
+import {assemble,betaListingBudget,channelFor,publishDraft,releaseLimits,splitKeke,verifyAssets,verifySourceZip} from '../scripts/publish.mjs';
+import {buildBundleRelease,buildRelease} from '../scripts/sign-release.mjs';
+import {copyDocuments} from '../scripts/distribution-docs.mjs';
 import {createSourceArchive} from './source-archive.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
 import {signedProduct} from '../src/product-release.mjs';
-import {digest,packageName} from '../src/update-package.mjs';
+import {digest,manifestName,signatureName,packageName,verifyManifest} from '../src/update-package.mjs';
+import {bundleLimits,bundleName,parseIndex,unpackAdapter} from '../src/adapter-bundles.mjs';
+import {coreName,deliveryPlates,originalPlates,plateFile,readImageModule} from '../src/keke-assets.mjs';
+import {features} from '../src/render-assets.mjs';
 
 const tag='v'+PRODUCT_VERSION,prefix='DexGraft-'+PRODUCT_VERSION,sha='a'.repeat(40);
+const expected={version:PRODUCT_VERSION,adapter:VERSION,native:NATIVE_BASE};
+function recalculateChecksums(assets) {
+  assets.set('SHA256SUMS.txt',Buffer.from([...assets.keys()].filter(k=>k!=='SHA256SUMS.txt')
+    .sort().map(name=>digest(assets.get(name))+'  '+name+'\n').join('')));
+}
 test('only supported product tags can select Stable or Beta',()=>{
   equal(channelFor('v1.0.0'),'stable');
   equal(channelFor('v1.3.7'),'stable');
@@ -27,6 +37,32 @@ test('release signing without the environment secret stops before reading any bu
   });
   equal(result.status,1);
   equal(result.stderr.trim(),'PUBLISH_NO_KEY');
+});
+
+test('the five-plate V1 fixture stays compact and an old native declaration cannot sign V2',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'dg-five-'));
+  t.after(()=>rm(root,{recursive:true,maxRetries:5}));
+  const src=join(root,'src'),settings=join(src,'settings.mjs');
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  await copyDocuments(root);
+  await mkdir(src);
+  for(const id of ['art','skin',...originalPlates]){
+    const file=plateFile(id);
+    await copyFile(new URL('../src/'+file,import.meta.url),join(src,file));
+  }
+  await writeFile(join(src,'runner.mjs'),'export default 1;');
+  const declare=native=>writeFile(settings,"export const VERSION = '"+VERSION+"';\n"+
+    "export const NATIVE_BASE = '"+native+"';\nexport const PRODUCT_VERSION = '"+PRODUCT_VERSION+"';\n");
+  await declare(NATIVE_BASE);
+  const {assets}=await buildRelease({root,version:VERSION,privateKey});
+  const legacy=assets.get(packageName(VERSION));
+  const manifest=verifyManifest(assets.get(manifestName),assets.get(signatureName),publicKey,VERSION,NATIVE_BASE);
+  equal(manifest.format,undefined);
+  equal(digest(legacy),manifest.sha256);
+  const split=await splitKeke(legacy);
+  equal(split.get(coreName(PRODUCT_VERSION)).length<legacy.length*.65,true);
+  await declare('0.15.0.28');
+  await rejects(buildBundleRelease({root,version:VERSION,privateKey,features:[]}),/UPDATE_NATIVE_REQUIRED/);
 });
 
 test('Source.zip covers every reviewed file exactly once, including dotfiles and raw bytes',async t=>{
@@ -87,21 +123,50 @@ test('both full packages and the adapter are bound to one product manifest and p
   await rm(sourceZip);
   await createSourceArchive(sourceZip);
   const assets=await assemble(params,publicKey);
-  equal(assets.size,23);
-  const split=assets.get(prefix+'-Code.ptgz');
-  equal(split.length<assets.get(packageName(VERSION)).length*.65,true);
-  const plates=['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list','extra-yawn','extra-sleep','extra-peek'];
-  for(const id of plates)
-    equal(assets.get(prefix+'-Keke-'+id+'.webp').toString('ascii',8,16),'WEBPVP8L');
+  const index=assets.get(packageName(VERSION));
+  const {groups,schema}=parseIndex(index,expected);
+  equal(schema,2);
+  equal(index.length<=256*1024,true);
+  equal(groups.length>0&&groups.length<=bundleLimits.groups,true);
+  equal(assets.size,12+groups.length);
+  deepEqual([...releaseLimits(assets,publicKey).keys()].sort(),[...assets.keys()].sort());
+  equal(assets.get('SHA256SUMS.txt').length<=4096,true);
+  equal(assets.has(prefix+'-Code.ptgz'),false);
+  const packs=new Map();
+  for(const [i,group] of groups.entries()) {
+    equal(group.name,bundleName(PRODUCT_VERSION,i));
+    const packed=assets.get(group.name);
+    equal(packed.length,group.bytes);
+    equal(digest(packed),group.sha256);
+    packs.set(group.name,packed);
+  }
+  const files=unpackAdapter(index,packs,expected);
+  const images=['art','skin',...deliveryPlates].map(plateFile);
+  deepEqual(groups.filter(g=>g.kind==='art').flatMap(g=>g.files.map(f=>f.name)).sort(),
+    images.map(name=>'src/'+name).sort());
+  for(const id of ['art','skin',...deliveryPlates]) {
+    const image=readImageModule(id,files.get('src/'+plateFile(id)));
+    equal(image.toString('ascii',8,16),'WEBPVP8L');
+    const original=await readFile(new URL('../src/'+plateFile(id),import.meta.url));
+    equal(digest(image),digest(readImageModule(id,original)));
+  }
+  for(const {script,style} of features) {
+    const group=groups.find(g=>g.files.some(f=>f.name==='src/'+script));
+    equal(group.kind,'feature');
+    if(style)equal(group.files.some(f=>f.name==='src/'+style),true);
+  }
+  // Every asset is authenticated independently of the unsigned checksum list.
+  const delta=verifyManifest(assets.get(manifestName),assets.get(signatureName),publicKey,VERSION,NATIVE_BASE);
+  equal(delta.format,2);
+  equal(delta.sha256,digest(index));
+  equal(delta.bytes,index.length);
   equal(assets.get(prefix+'-Runtime.bin').equals(node),true);
   equal(assets.get(prefix+'-Native.bin').includes(Buffer.from('nodePK')),false);
   const m=signedProduct(assets.get('dexgraft-release.json'),assets.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
-  deepEqual(m.keke.plates.map(p=>p.id),plates);
-  for(const row of m.keke.plates){
-    const image=assets.get(prefix+'-Keke-'+row.id+'.webp');
-    equal(row.bytes,image.length);
-    equal(row.sha256,digest(image));
-  }
+  equal(Object.hasOwn(m,'keke'),false);
+  equal(m.incremental.format,2);
+  equal(m.incremental.sha256,digest(index));
+  equal(m.incremental.bytes,index.length);
   equal(m.native,NATIVE_BASE);
   equal(m.handoff,1);
   equal(m.components.nodeHash,digest(node));
@@ -113,17 +178,66 @@ test('both full packages and the adapter are bound to one product manifest and p
     const copy=new Map(assets),changed=Buffer.from(assets.get(name));
     changed[0]^=1;
     copy.set(name,changed);
+    if(name!=='SHA256SUMS.txt')recalculateChecksums(copy);
     await rejects(verifyAssets(copy,tag,publicKey),name);
+  }
+  for(const name of [groups[0].name,prefix+'-Native.bin',prefix+'-Runtime.bin']){
+    const missing=new Map(assets);
+    missing.delete(name);
+    await rejects(verifyAssets(missing,tag,publicKey),/PUBLISH_ASSETS/);
+    missing.set('../unknown',assets.get(name));
+    await rejects(verifyAssets(missing,tag,publicKey),/PUBLISH_ASSETS/);
+  }
+  // Re-signing a confused V1/V2 descriptor does not make it publishable.
+  for(const [file,sig,edit] of [
+    ['dexgraft-release.json','dexgraft-release.sig',doc=>delete doc.incremental.format],
+    ['dexgraft-release.json','dexgraft-release.sig',doc=>doc.keke={}],
+    [manifestName,signatureName,doc=>delete doc.format]
+  ]){
+    const altered=new Map(assets),doc=JSON.parse(altered.get(file));
+    edit(doc);
+    const bytes=Buffer.from(JSON.stringify(doc));
+    altered.set(file,bytes);altered.set(sig,sign(null,bytes,privateKey));
+    recalculateChecksums(altered);
+    await rejects(verifyAssets(altered,tag,publicKey));
   }
   // Source.zip is outside the product signature. Recomputing the unsigned
   // checksum list must not permit a replacement source archive.
   const swapped=new Map(assets);
   swapped.set(prefix+'-Source.zip',Buffer.from('other sources'));
-  swapped.set('SHA256SUMS.txt',Buffer.from([...swapped.keys()].filter(k=>k!=='SHA256SUMS.txt')
-    .sort().map(name=>digest(swapped.get(name))+'  '+name+'\n').join('')));
+  recalculateChecksums(swapped);
   await rejects(verifyAssets(swapped,tag,publicKey),/PUBLISH_SOURCE_ZIP/);
   await writeFile(exe,'wrong installer');
   await rejects(assemble(params,publicKey),/BUNDLE/);
+
+  // V1 readers may use components up to exactly 24 MiB. Larger record
+  // streams must omit both descriptors and both files. Keep the full ZIP.
+  const limit=24*1024*1024,portable=join(build,prefix+'-Portable-x64.zip');
+  for(const size of [limit,limit+1]){
+    const record=Buffer.alloc(size-(zip.length-node.length));
+    record.writeUInt32LE(0x04034b50);
+    record.writeUInt32LE(record.length-31,18);
+    record.writeUInt32LE(record.length-31,22);
+    record.writeUInt16LE(1,26);
+    record.write('x',30);
+    const large=Buffer.concat([record,zip]);
+    await writeFile(portable,large);
+    await writeFile(exe,Buffer.concat([Buffer.from('MZ'),large]));
+    const variant=await assemble(params,publicKey);
+    const product=signedProduct(variant.get('dexgraft-release.json'),variant.get('dexgraft-release.sig'),publicKey,PRODUCT_VERSION);
+    equal(Object.hasOwn(product,'components'),size===limit);
+    equal(variant.has(prefix+'-Native.bin'),size===limit);
+    equal(variant.has(prefix+'-Runtime.bin'),size===limit);
+    equal(product.portable.sha256,digest(large));
+    if(size===limit)equal(product.components.core.bytes,limit);
+    else {
+      variant.set(prefix+'-Runtime.bin',node);
+      await rejects(verifyAssets(variant,tag,publicKey),/PUBLISH_ASSETS/);
+      large[record.length+14]^=1;
+      await writeFile(portable,large);
+      await rejects(assemble(params,publicKey),/PUBLISH_NODE/);
+    }
+  }
 });
 
 function assertNotes(text){
@@ -134,14 +248,17 @@ function assertNotes(text){
   equal(text.length<=4096,true);
 }
 
-function fakeGitHub(fault) {
+function fakeGitHub(fault,history=[]) {
   const assets=new Map([['demo.zip',Buffer.from('demo')],['demo.sig',Buffer.from('sig')]]);
   const calls=[];
   let release,reads=0;
   const request=async(method,path,body)=>{
     calls.push(method+' '+path);
     if(path==='/commits/refs/tags/'+tag)return {sha:fault==='moved'&&++reads===2?'0'.repeat(40):sha};
-    if(path==='/releases?per_page=100&page=1')return fault==='exists'?[{tag_name:tag}]:[];
+    if(path.startsWith('/releases?per_page=100&page=')){
+      const start=(Number(path.split('=').at(-1))-1)*100;
+      return fault==='exists'?[{tag_name:tag}]:history.slice(start,start+100);
+    }
     if(path==='/releases'&&method==='POST'){
       equal(body.draft,true);
       assertNotes(body.body);
@@ -151,7 +268,8 @@ function fakeGitHub(fault) {
     }
     if(path.startsWith('/releases/42/assets?name=')&&method==='POST') {
       const name=path.split('=')[1];
-      release.assets.push({name,state:'uploaded',size:body.length,digest:'sha256:'+(fault==='changed'?'bad':digest(body))});
+      release.assets.push({name,state:'uploaded',size:body.length,digest:'sha256:'+(fault==='changed'?'bad':digest(body)),
+        uploader:{login:'fixture',metadata:fault==='huge'?'x'.repeat(2*1024*1024):''}});
       return;
     }
     if(path==='/releases/42'&&method==='GET')return release;
@@ -162,13 +280,61 @@ function fakeGitHub(fault) {
     }
     throw Error('Unexpected request');
   };
-  return {params:{tag,sha,assets,request},calls};
+  const warnings=[],reports=[];
+  const log={log:(...args)=>reports.push(args),warn:text=>warnings.push(text)};
+  return {params:{tag,sha,assets,request,log},calls,warnings,reports};
 }
 
 test('only a verified new draft can be published and the public release is read back',async()=>{
   const {params,calls}=fakeGitHub();
   await publishDraft(params);
+  equal(calls.filter(call=>call.includes('/releases?per_page=')).length,1);
   deepEqual(calls.slice(-4),['GET /releases/42','GET /commits/refs/tags/'+tag,'PATCH /releases/42','GET /releases/42']);
+});
+test('legacy Beta list uses UTF-8 for this release and at most 99 older public rows',()=>{
+  const current=Array.from({length:100},(_,i)=>({tag_name:'v0.0.'+i,draft:false,prerelease:i%2===1,
+    body:i===99?'x'.repeat(4*1024*1024):'已发布',assets:[]}));
+  const draft={draft:true,published_at:null,body:'说明',assets:[{name:'分片',size:123,digest:sha}]};
+  const ready={...draft,draft:false,published_at:'2026-01-01T00:00:00Z'};
+  const before=structuredClone(current);
+  const measured=betaListingBudget([{draft:true,body:'DRAFT'},...current],draft);
+  equal(measured.currentBytes,Buffer.byteLength(JSON.stringify(current)));
+  equal(measured.count,100);
+  equal(measured.bytes,Buffer.byteLength(JSON.stringify([ready,...current.slice(0,99)])));
+  equal(measured.warning,false,'the evicted 100th row is no longer in the projected response');
+  deepEqual(current,before);
+  equal(draft.draft,true);
+  const limit=4*1024*1024;
+  const fit=limit-betaListingBudget([],draft).bytes;
+  for(const n of [-1,0,1]){
+    const result=betaListingBudget([],{...draft,body:draft.body+'x'.repeat(fit+n)});
+    equal(result.limit,limit);
+    equal(result.remaining,-n||0);
+    equal(result.warning,true);
+  }
+});
+test('the upload gate admits exactly 4 MiB and leaves an oversized release in draft',async()=>{
+  const near=[{tag_name:'v0.0.1-beta',prerelease:true,draft:false,body:'旧版',assets:[]}];
+  // Use the very same verified draft fields including full upload metadata.
+  const {params}=fakeGitHub();
+  let budget;
+  await publishDraft({...params,request:async (...args)=>{
+    const response=await params.request(...args);
+    if(args[0]==='GET'&&args[1]==='/releases/42'&&response.draft)budget=betaListingBudget(near,response);
+    return response;
+  }});
+  near[0].body+='x'.repeat(budget.remaining);
+  const exact=fakeGitHub(null,near);
+  await publishDraft(exact.params);
+  equal(exact.calls.includes('PATCH /releases/42'),true);
+  equal(exact.warnings.length,1);
+  equal(exact.reports[0][1],31,'published readers through v1.12.1');
+  near[0].body+='x';
+  for(const {params,calls} of [fakeGitHub(null,near),fakeGitHub('huge')]){
+    await rejects(publishDraft(params),/PUBLISH_BETA_LIST_SIZE/);
+    equal(calls.includes('GET /releases/42'),true);
+    equal(calls.includes('PATCH /releases/42'),false);
+  }
 });
 test('duplicate releases, moved tags and mismatched GitHub digests stop publication',async()=>{
   for(const [fault,expected] of [['exists',/EXISTS/],['moved',/TAG_MOVED/],['changed',/REMOTE_ASSET/]]){

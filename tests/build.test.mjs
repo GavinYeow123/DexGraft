@@ -71,7 +71,19 @@ test('Setup and the migration controller share the same bounded optional UX slot
      'a01d6bb7c649920a18df6cd271bb698901c7b74513ff8a48d40194a4728aac98'],
     [190,'85cab871826df37a29a2bd1f0edaff39d1de1764da50030246d138094263e238',
      '62f9129b1d24ec064f1fd01bf630a1e423f3939d14a1bddaed6e22741267d4e4',
-     'e02b98d07aa08baa16faad446699a6698659c93e2d6e213efa05b65ac1c49410']
+     'e02b98d07aa08baa16faad446699a6698659c93e2d6e213efa05b65ac1c49410'],
+    [1100,'2ebc92258ffabf84a8d645e6c16a5a874cc204f1008aae32a95cc16a20f8d17c',
+     'd3c49a041f54c3197c652e10be295827137a7078a178a702c9083e5b80972469',
+     '9369f6452c3b648ab9fd6b43f3f201b1296e41c6b5d2d7a57f57b449b062308a'],
+    [1110,'fe94d1369b401cb526b127a1e4ad9004b141f8dfef7f9f1fc8d0dfbbe728231b',
+     'ec4f30901a5ed6b971c4f5235d3832d0ae0b80733180f05fad7fad04f9e023bd',
+     '95b92bab29e60127a78d9583d2ba8dbdc440aedfeb9e6a83547fb80b96b7962a'],
+    [1120,'709c4daeec4b24285aee00a9a8a091191e1f1d99933f863a9f6b152201e75325',
+     '06eb0efb692f1fd37fc8e7bc8ca8cd2c3266f10ab3f3d435f48bbe8beba6ca9a',
+     '962b8f40ebc5bc7b9290ae325856312d4e2911910ea1dd3bb33a53b70d8f2b43'],
+    [1121,'9b020185678ed7514e5171facf5639e1b3b63131bf5f2b7a5d79fd6701626b33',
+     'ff07162a9673ae4c954e0c97c4255cefbc664393fdc9260bf750126a716a1cd4',
+     '79d6d43fa6acf9040a2e22a2df5b7344947ad4e7b5e6cd3ef6bea2f41b854203'],
   ]){
     const id='Stable'+version;
     assert(change.includes(id+'Archive="'+archiveHash+'"')&&lab.includes(archiveHash),id+' archive');
@@ -87,6 +99,15 @@ test('Setup and the migration controller share the same bounded optional UX slot
   assert.equal(switches.filter(id=>id==='180').length,1,'run the v1.8.0 bidirectional fixture exactly once');
   assert.equal(switches.filter(id=>id==='181').length,1,'run the v1.8.1 bidirectional fixture exactly once');
   assert.equal(switches.filter(id=>id==='190').length,1,'run the v1.9.0 bidirectional fixture exactly once');
+  for(const [id,version,adapter] of [
+    ['1100','1.10.0','0.25.0'],['1110','1.11.0','0.26.0'],
+    ['1120','1.12.0','0.27.0'],['1121','1.12.1','0.27.1']
+  ]){
+    const stem='Stable'+id;
+    assert(lab.includes('case '+id+': files='+stem+'Files;archive='+stem+'Archive;adapter="'+adapter+'"'),'v'+version+' adapter');
+    assert(change.includes('new Predecessor("stable'+id+'",'+id+','+stem+'Archive,'+stem+'Files,'+stem+'Exe,"v'+version+'")'));
+    assert.equal(switches.filter(code=>code===id).length,1,'run both directions exactly once for v'+version);
+  }
   const stable152='f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d';
   assert(change.includes('Stable152Archive="'+stable152+'"')&&lab.includes(stable152));
   assert(change.includes('Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338"'));

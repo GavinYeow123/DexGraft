@@ -129,28 +129,35 @@ test('exact S05 player and lossless plates, outside startup and within update li
   await assert.rejects(()=>companionPlate('art'),/KEKE_ASSETS/);
   await assert.rejects(()=>companionPlate('PRIVATE'),/KEKE_ASSETS/);
   assert.doesNotMatch(await readWidget(),/data:image\/webp;base64/);
-  const base=new URL('../src/',import.meta.url), entries=[];
+  const base=new URL('../src/',import.meta.url), modules=new Map();
   for(const file of await readdir(base)){
-    if(file.startsWith('keke-')&&file.endsWith('.mjs')&&extraPlate(file.slice(5,-4))){
+    if(!file.startsWith('keke-')||!file.endsWith('.mjs')) continue;
+    if(extraPlate(file.slice(5,-4))){
       assert(deliveryPlates.includes(file.slice(5,-4)));
       continue;
     }
-    entries.push(['src/'+file,(await readFile(new URL(file,base))).toString('base64')]);
+    modules.set(file,await readFile(new URL(file,base)));
   }
+  const used=(...keys)=>keys.reduce((n,k)=>n+modules.get('keke-'+k+'.mjs').toString().length,0);
+  const code=used('player','host'),initial=used('art','skin'),all=initial+used('success','failure','ext');
+  assert(code<=240*1024 && initial<=3400000 && all<=6400000);
+  // Exercise the unchanged V1 reader and artwork split on a bounded fixture.
+  // The complete V2 source tree is measured in package-capacity.test.mjs.
+  const historical=['success','failure','ext','extra-read','extra-notes','extra-sip','extra-list',
+    'extra-yawn','extra-sleep','extra-peek'];
+  const entries=[['src/runner.mjs',Buffer.from('export default 1;').toString('base64')],
+    ['src/settings.mjs',Buffer.from("export const VERSION = '"+VERSION+"';").toString('base64')],
+    ...originalPlates.map(id=>['src/'+plateFile(id),modules.get(plateFile(id)).toString('base64')])];
   assert.equal(unpackEntries(entries,VERSION).size,entries.length);
   assert(gzipSync(JSON.stringify(entries)).length<maxPackage);
-  // Reproduce the release package including its generated notices, without signing.
   const {comments}=await releaseDocuments(fileURLToPath(new URL('../',import.meta.url)));
   entries.sort(([a],[b])=>a<b?-1:a>b?1:0);
   entries.push(['src/distribution-notices.mjs',comments.toString('base64')]);
   const unpacked=unpackEntries(entries,VERSION);
   const raw=JSON.stringify(entries),zip=gzipSync(raw,{level:9});
-  const used=(...keys)=>keys.reduce((n,k)=>n+unpacked.get('src/keke-'+k+'.mjs').toString().length,0);
-  const code=used('player','host'),initial=used('art','skin'),all=initial+used('success','failure','ext');
-  assert(code<=240*1024 && initial<=3400000 && all<=6400000);
   assert(Buffer.byteLength(raw)<=16*1024*1024 && zip.length<=maxPackage);
-  const split=await splitKeke(zip),index=artDescriptor(split);
-  assert.deepEqual(index.plates.map(p=>p.id),deliveryPlates);
+  const split=await splitKeke(zip),index=artDescriptor(split,historical);
+  assert.deepEqual(index.plates.map(p=>p.id),historical);
   const core=split.get(coreName(PRODUCT_VERSION));
   const slim=unpackEntries(JSON.parse(gunzipSync(core)),VERSION);
   assert.equal(slim.size,unpacked.size-originalPlates.length);
@@ -164,7 +171,7 @@ test('exact S05 player and lossless plates, outside startup and within update li
   assert.equal(factory.hydrate('extra-unknown','UklGR'),false);
   for(const key of deliveryPlates.filter(extraPlate))assert(!unpacked.has('src/'+plateFile(key)));
   assert(index.plates.length<=12 && index.plates.reduce((n,p)=>n+p.bytes,0)<=12*1024*1024);
-  console.log('Keke sizes and headroom (UTF-16 units for scripts/plates, bytes for updates)',
+  console.log('Keke headroom (UTF-16 units for scripts/plates, bytes for V1 fixture only)',
     {scripts:240*1024-code,initial:3400000-initial,plates:6400000-all,adapter:maxPackage-zip.length,
       legacyBytes:zip.length,coreBytes:core.length,imageBytes:index.plates.reduce((n,a)=>n+a.bytes,0)});
 });

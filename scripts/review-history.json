@@ -77,7 +77,7 @@
     "native": "0.15.0.9",
     "archiveSha256": "f3f755a6c6c7fe9f479fcf0c3682d6a9a040120d87f83f3d9166ac92971b3cff",
     "verifierSha256": "b92eddba248333aeb44e696f2ef42c1b1fadcb5a83b3354b9fbfaf6eed854604",
-    "online": false,
+    "online": true,
     "baseHash": "793a294fd7e0ae26b5e06c361f7c9bf128e4d06bdc214ecfff48bcd31cfc9adb"
   },
   {
@@ -367,39 +367,47 @@
     "baseHash": "244e856831e8f868bb386f6487bad2eaa765412bd4b5d04ef7b83858534a5875"
   },
   {
-    "id": "online1100",
-    "parameter": "Online1100Zip",
+    "id": "stable1100",
+    "parameter": "Stable1100Zip",
     "version": "v1.10.0",
     "adapter": "0.25.0",
     "native": "0.15.0.28",
     "archiveSha256": "2ebc92258ffabf84a8d645e6c16a5a874cc204f1008aae32a95cc16a20f8d17c",
     "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
     "online": true,
-    "onlineOnly": true,
     "baseHash": "286f1abf09e06dbfbab0f7a075c1cf650c11c8b79a749ab9b90cd59f066f9244"
   },
   {
-    "id": "online1110",
-    "parameter": "Online1110Zip",
+    "id": "stable1110",
+    "parameter": "Stable1110Zip",
     "version": "v1.11.0",
     "adapter": "0.26.0",
     "native": "0.15.0.28",
     "archiveSha256": "fe94d1369b401cb526b127a1e4ad9004b141f8dfef7f9f1fc8d0dfbbe728231b",
     "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
     "online": true,
-    "onlineOnly": true,
     "baseHash": "d41f28215c8ab75d878607ced20c6989dbefd4574e02b77a451db9955f2c0132"
   },
   {
-    "id": "online1120",
-    "parameter": "Online1120Zip",
+    "id": "stable1120",
+    "parameter": "Stable1120Zip",
     "version": "v1.12.0",
     "adapter": "0.27.0",
     "native": "0.15.0.28",
     "archiveSha256": "709c4daeec4b24285aee00a9a8a091191e1f1d99933f863a9f6b152201e75325",
     "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
     "online": true,
-    "onlineOnly": true,
     "baseHash": "fc7b2b0db900d83a056fed64109c44a840b7d4aab3a82acb412758206f5f3f4d"
+  },
+  {
+    "id": "stable1121",
+    "parameter": "Stable1121Zip",
+    "version": "v1.12.1",
+    "adapter": "0.27.1",
+    "native": "0.15.0.28",
+    "archiveSha256": "9b020185678ed7514e5171facf5639e1b3b63131bf5f2b7a5d79fd6701626b33",
+    "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
+    "online": true,
+    "baseHash": "34a84b68aad5ff1e6cc902d1a437985316b1d5bc56d3f6257a28c643317a0a13"
   }
 ]

@@ -43,7 +43,13 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
       ui:['binding','panel','settings'],native:[],unmapped:[]
     });
   }
+  for(const file of ['src/adapter-bundles.mjs','src/version-store.mjs','scripts/publish.mjs','tests/verify-online.mjs']){
+    const plan=classify([file]);
+    for(const name of ['adapter-bundles','bundle-capacity','bundle-flow','publish','live-update','upgrade-flow','store-guard'])
+      assert(plan.units.includes(name+'.test.mjs'),file+' missing '+name);
+  }
   assert.deepEqual(classify(['tests/modules.mjs']).ui,['settings']);
+  assert.deepEqual(classify(['tests/v1-fixture.mjs']).units,['live-update.test.mjs','native-runtime.test.mjs','product-release.test.mjs','upgrade-flow.test.mjs']);
   assert.deepEqual(classify(['tests/browser.mjs']).ui,['quick','watch']);
   assert.deepEqual(classify(['tests/binding.mjs']).ui,['binding','watch']);
   for (const file of ['src/request-history.js','src/quota-chart.css','src/render-assets.mjs','src/feature-ui.js','src/bridge.mjs']) {

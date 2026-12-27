@@ -10,6 +10,7 @@ import {fileDigest,skipMissing} from './version-store.mjs';
 
 export const componentProtocol=1;
 export const kekeProtocol=1;
+export const bundleProtocol=2;
 export const maxFull=180*1024*1024;
 const manifest='dexgraft-release.json',signature='dexgraft-release.sig';
 const hash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -23,6 +24,12 @@ export function signedProduct(raw,sig,key,version){
     installable(m.adapter)&&typeof m.native==='string'&&/^\d{1,8}(?:\.\d{1,8}){3}$/.test(m.native)&&hash(m.baseHash)&&
     fileOK(m.setup,prefix+'-Setup-x64.exe',maxFull)&&fileOK(m.portable,prefix+'-Portable-x64.zip',maxFull)&&
     fileOK(m.incremental,packageName(m.adapter),maxPackage),'MANIFEST');
+  // The outer schema and incremental descriptor remain readable by every
+  // historical full updater. Never guess a protocol from failed validation.
+  if(m.incremental.format!==undefined){
+    requireUpdate(m.incremental.format===bundleProtocol&&m.keke===undefined&&
+      m.incremental.bytes<=256*1024,'MANIFEST');
+  }
   if(m.components!==undefined){
     const c=m.components;
     requireUpdate(fileOK(c?.core,prefix+'-Native.bin',24*1024*1024)&&
@@ -39,10 +46,13 @@ export async function distribution(home){
   requireUpdate(flag.isFile()&&!flag.isSymbolicLink()&&flag.nlink===1&&flag.size<=128,'STATE');
   return 'setup';
 }
-function getAsset(release,source,name,limit,onProgress,total=0,destination){
+function checkAssetRow(release,name,limit,total){
   const matches=release.assets.filter(a=>a?.name===name);
   requireUpdate(matches.length===1&&matches[0].state==='uploaded'&&Number.isSafeInteger(matches[0].size)&&
     matches[0].size>0&&matches[0].size<=limit&&(!total||matches[0].size===total),'ASSET');
+}
+function getAsset(release,source,name,limit,onProgress,total=0,destination){
+  checkAssetRow(release,name,limit,total);
   const url='https://github.com/'+source.repo+'/releases/download/v'+release.version+'/'+name;
   return downloadBytes(url,{source,asset:true,limit,total,onProgress,destination});
 }
@@ -115,6 +125,22 @@ export async function downloadProduct(home,release,source,desc,onProgress){
   const form=await distribution(home);
   const a=kind==='adapter'?m.incremental:m[form];
   if(kind==='adapter'){
+    if(a.format===bundleProtocol){
+      // Recovery workers never load adapter code. Keep this import exclusive
+      // to the existing download action, after authenticating the outer record.
+      const signed=signedProduct(raw,sig,source.publicKey,release.version);
+      requireUpdate(JSON.stringify(signed)===JSON.stringify(m)&&m.native===NATIVE_BASE&&
+        compareVersions(m.adapter,VERSION)>0,'MANIFEST');
+      const {stageAdapter,parseIndex}=await import('./adapter-bundles.mjs');
+      const index=await getAsset(release,source,a.name,a.bytes,undefined,a.bytes);
+      requireUpdate(index.length===a.bytes&&digest(index)===a.sha256,'DIGEST');
+      const meta=parseIndex(index,m);
+      // A usable cache cannot excuse an incomplete or ambiguous release.
+      for(const group of meta.groups)checkAssetRow(release,group.name,group.bytes,group.bytes);
+      const get=(group,progress)=>getAsset(release,source,group.name,group.bytes,progress,group.bytes);
+      const stage=await stageAdapter(home,index,m,get,onProgress,source.signal);
+      return {stage,adapter:m.adapter,expectedTree:meta.tree};
+    }
     let art,images,data,code=a;
     if(m.keke!==undefined){
       art=await import('./keke-assets.mjs');

@@ -8,7 +8,7 @@
 
 - **反馈问题**　从 [Issue 表单](https://github.com/GavinYeow123/DexGraft/issues/new/choose)选择缺陷、兼容性或功能建议。复现时写明产品版本、客户端版本、安装方式、操作步骤与预期结果。疑似漏洞或隐私泄露请按[安全指引](SECURITY.md)私下报告。
 - **提交改动**　从 `main` 新建分支，每个 PR 围绕一个问题。修复缺陷时补充回归用例。界面文案同步中英文，新增、改名或删除发行源码文件时按字典序更新 `scripts/source-files.txt`。
-- **渲染容量**　先读[按需模块指南](docs/render-capacity.md)。低频界面和专用样式默认按需交付。用 `node scripts/render-capacity.mjs` 比较改动前后的首屏、各模块和兼容更新包，解释新增首屏开销。禁止为腾空间精简无关模块、牺牲可读性、隐藏计量或放宽旧更新器限制。新增模块需实测首次加载、重开复用和关闭时的清理。
+- **渲染容量**　先读[按需模块指南](docs/render-capacity.md)。低频界面和专用样式默认按需交付。用 `node scripts/render-capacity.mjs` 比较改动前后的首屏、各模块和[签名分包](docs/adapter-bundles.md)，解释新增首屏开销。禁止为腾空间精简无关模块、牺牲可读性、隐藏计量或放宽旧更新器限制。新增模块需实测首次加载、重开复用和关闭时的清理。
 - **保护用户**　用临时配置、合成会话和隔离浏览器测试。保留权限、路径、签名和可信操作校验。`src/` 和 `bootstrap/` 仅使用 Node 内置模块及本地模块。请勿提交真实日志、对话、账号信息、私人路径或密钥。提交前核对[隐私说明](PRIVACY.md)。
 - **说明验证范围**　按下表选择检查，在 PR 中写明命令、结果和未覆盖项。界面改动可附合成数据截图，注明语言及主题。
 
@@ -18,7 +18,7 @@ Reproduction steps, documentation fixes and code are welcome in English or Chine
 
 - **Report an issue.** Choose a [bug, compatibility or feature form](https://github.com/GavinYeow123/DexGraft/issues/new/choose). For bugs, include the product and client versions, distribution, steps and expected behavior. Report suspected vulnerabilities or data exposure privately through [SECURITY.md](SECURITY.md#english).
 - **Make a focused change.** Branch from `main` and address one problem per pull request. Add a regression case for a fix. Keep English and Chinese UI strings in sync. When you add, rename or remove release files, update `scripts/source-files.txt` in sorted order.
-- **Renderer capacity.** Read the [module guide](docs/render-capacity.md). Load infrequent views and their styles on demand. Run `node scripts/render-capacity.mjs` before and after the change. Report startup, module and legacy package deltas and justify new startup work. Never shrink unrelated features, shorten names, delete useful comments, hide assets or relax installed updater limits to make room. Test first use, reuse and cleanup in an isolated browser.
+- **Renderer capacity.** Read the [module guide](docs/render-capacity.md). Load infrequent views and their styles on demand. Run `node scripts/render-capacity.mjs` before and after the change. Report startup, module and [update group](docs/adapter-bundles.md) deltas and justify new startup work. Never shrink unrelated features, shorten names, delete useful comments, hide assets or relax installed updater limits to make room. Test first use, reuse and cleanup in an isolated browser.
 - **Protect users.** Test with temporary settings, synthetic sessions and an isolated browser. Preserve permission, path, signature and trusted event checks. Use only Node built-ins and local modules in `src/` and `bootstrap/`. Keep logs, chats, account details, private paths and keys out of submissions. Review the [privacy notice](PRIVACY.md#privacy-and-local-data).
 - **Describe your checks.** Choose the relevant checks below. Include commands, results and gaps in your PR. Label screenshots with the language, theme and use of synthetic data.
 

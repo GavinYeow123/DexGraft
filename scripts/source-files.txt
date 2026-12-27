@@ -23,6 +23,7 @@ THIRD_PARTY_NOTICES.md
 Test-UI.cmd
 Test.cmd
 bootstrap/controller.mjs
+docs/adapter-bundles.md
 docs/brand/app-icon.svg
 docs/brand/logo-dark.svg
 docs/brand/logo-light.svg
@@ -37,6 +38,7 @@ docs/release-v1.10.0.md
 docs/release-v1.11.0.md
 docs/release-v1.12.0.md
 docs/release-v1.12.1.md
+docs/release-v1.13.0.md
 docs/release-v1.2.0.md
 docs/release-v1.3.0.md
 docs/release-v1.3.1.md
@@ -98,6 +100,7 @@ scripts/review.ps1
 scripts/sign-release.mjs
 scripts/source-check.mjs
 scripts/source-files.txt
+src/adapter-bundles.mjs
 src/agent-overview.js
 src/agent-status.js
 src/bridge.mjs
@@ -187,10 +190,13 @@ src/version-store.mjs
 src/widget.css
 src/widget.js
 src/windows.ps1
+tests/adapter-bundles.test.mjs
 tests/binding.mjs
 tests/browser.mjs
 tests/build-icons.test.mjs
 tests/build.test.mjs
+tests/bundle-capacity.test.mjs
+tests/bundle-flow.test.mjs
 tests/cache-policy.test.mjs
 tests/children.test.mjs
 tests/ci-evidence.test.mjs
@@ -278,6 +284,8 @@ tests/thinking.mjs
 tests/ui-smoke.mjs
 tests/updates.test.mjs
 tests/upgrade-flow.test.mjs
+tests/v1-fixture.mjs
+tests/v1-render.mjs
 tests/verify-delivery.mjs
 tests/verify-icons.ps1
 tests/verify-online.mjs

@@ -70,6 +70,9 @@ try{
   await mkdir(unzip);
   await run(join(process.env.SystemRoot,'System32','tar.exe'),['-xf',archive,'-C',unzip],opts);
   const expected=await tree(unzip);
+  const {releaseDocuments}=await import('../scripts/distribution-docs.mjs');
+  const {comments}=await releaseDocuments(unzip);
+  equal(expected[join('versions',VERSION,'src','distribution-notices.mjs')],createHash('sha256').update(comments).digest('hex'));
   const source=await tree(fileURLToPath(new URL('../src/',import.meta.url)));
   for(const [file,hash] of Object.entries(source))equal(expected[join('versions',VERSION,'src',file)],hash);
   for(const path of ['LICENSE','PRIVACY.md','THIRD_PARTY_NOTICES.md','licenses/Node-LICENSE.txt','licenses/Node-extra.txt','licenses/agy-powertools-LICENSE.txt']) {

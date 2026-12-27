@@ -544,3 +544,37 @@ test('standalone updater status remains available but installer reservations blo
   assert.deepEqual(f.urls,[]);
   assert.deepEqual(await readdir(f.home),['lifecycle.lock']);
 });
+
+test('a large beta list uses bounded pinned pages, never a partial, ambiguous or redirected selection',async t=>{
+  const f=await fixture(t);
+  await f.act('channel','beta');
+  const listing=api+'?per_page=100';
+  const overflow=()=>new Response(null,{headers:{'content-length':String(4*1024*1024+1)}});
+  let mode='ok';
+  f.handler=url=>{
+    if(url===listing)return overflow();
+    const page=Number(url.match(/[?]per_page=20&page=([1-5])$/)?.[1]);
+    assert(page);
+    const rows=Array.from({length:20},(_,i)=>({...f.release,tag_name:'v0.'+(page*20+i)+'.0'}));
+    if(page===2){
+      if(mode==='broken')return new Response('not JSON');
+      if(mode==='oversized')return overflow();
+      if(mode==='duplicate')rows[0].tag_name='v0.20.0';
+      if(mode==='redirect')return Response.redirect('https://example.invalid/',302);
+      if(mode==='too many')rows.push(f.release);
+      if(mode==='highest')rows[9].tag_name='v0.999.0';
+    }
+    return Response.json(rows);
+  };
+  assert.equal((await f.act('check')).latest,'0.119.0');
+  assert.deepEqual(f.urls,[listing,...[1,2,3,4,5].map(i=>api+'?per_page=20&page='+i)]);
+  mode='highest';
+  assert.equal((await f.act('check')).latest,'0.999.0');
+  for(const [bad,reason] of [['broken','RESPONSE'],['oversized','LIMIT'],['duplicate','RESPONSE'],['too many','RESPONSE'],['redirect','REDIRECT']]){
+    mode=bad;
+    const info=await f.act('check');
+    assert.equal(info.error,'UPDATE_'+reason);
+    assert.equal(info.latest,'0.999.0');
+    assert(!info.notify);
+  }
+});

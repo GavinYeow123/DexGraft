@@ -114,7 +114,7 @@ export async function perform({runtime,action,value,onProgress,signal,source=REL
    source:signal?{...source,signal}:source,
    held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck};
  const result=action==='channel'?await changeChannel(args,before,initial.downloaded):await updateAction(args);
- const {stage,bundle,adapter,reuse,...info}=result;
+ const {stage,bundle,adapter,reuse,expectedTree,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
  const automatic=action==='auto'||action==='check';
  const queue=automatic&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
@@ -154,7 +154,7 @@ export async function perform({runtime,action,value,onProgress,signal,source=REL
         info.kind!=='adapter'||info.adapterLatest!==s.downloaded))fail('STATE_CHANGED');
      if(stage){
        delete s.bundle;
-       await importStage(home,s,stage,adapter||info.latest,queue);
+       await importStage(home,s,stage,adapter||info.latest,queue,expectedTree);
      }else if(bundle){
        s.downloaded='';s.bundle={...bundle,queued:queue};s.last='';await writeState(home,s);
      }else if((action==='install'||queueExisting)&&s.bundle){
