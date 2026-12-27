@@ -248,12 +248,11 @@ function encodeExport(format,meta,records,tr) {
 
 function previewButton(parent,cls,title,action) {
 	const b=btn(parent,cls,title);
-	b.type='button';
 	b.dataset.focus=b.dataset.opt=cls;
 	b.onclick=e=>{
 		if(e.isTrusted && !document.hidden && !b.matches(':disabled,[aria-disabled=true]') &&
 				!b.closest('[inert],[aria-busy=true]') && panel.contains(b) &&
-				b.checkVisibility({opacityProperty:true,visibilityProperty:true}))action(b);
+				b.checkVisibility(fullyVisible))action(b);
 	};
 	return b;
 }
@@ -266,7 +265,7 @@ function exportMenu(parent,open) {
 	const run=(format,direct)=>()=>{
 		if(!menu.open)return;
 		menu.open=false;
-		button.focus({preventScroll:true});
+		button.focus(noScroll);
 		open(format,menu,direct);
 	};
 	div(options,'pt-small pt-export-scope');
@@ -284,10 +283,8 @@ function exportNotice(menu,scope,brief) {
 		const note=menu.querySelector('.'+cls);
 		if(note.textContent!==text)note.textContent=text;
 	}
-	for(const b of menu.querySelectorAll('button')){
-		const text=scope+' '+brief;
-		if(b.getAttribute('aria-description')!==text)b.setAttribute('aria-description',text);
-	}
+	const text=scope+' '+brief;
+	for(const b of menu.querySelectorAll('button'))if(b.ariaDescription!==text)b.ariaDescription=text;
 }
 
 const previewBack=new WeakMap();
@@ -296,7 +293,7 @@ function dismissExport(e) {
 	const menu=panel.querySelector('.pt-export-menu[open]');
 	if (menu) {
 		menu.open=false;
-		menu.firstElementChild.focus({preventScroll:true});
+		menu.firstElementChild.focus(noScroll);
 		return true;
 	}
 	const back=previewBack.get(panel.querySelector('.pt-preview'));
@@ -338,7 +335,7 @@ function createExporter() {
 		notice=span(menu.parentNode,'hub-copy hub-brief',text);
 		// Anchor at the flex line end.
 		menu.before(notice);
-		notice.setAttribute('role','status');
+		notice.role='status';
 		copyTimer=setTimeout(clearNotice,1800);
 	}
 	function close() {
@@ -352,6 +349,12 @@ function createExporter() {
 		close();
 		for(const url of downloads.keys()) release(url);
 	}
+	async function copy(button,text) {
+		button.ariaBusy='true';
+		try {await navigator.clipboard.writeText(text);return true;}
+		catch {return false;}
+		finally {button.ariaBusy=null;}
+	}
 	async function open(parent,{format,name,scopeLabel,canRead,encode,notes,label,restore,menu,direct,current,prepare}) {
 		close();
 		const start=epoch,request=ticket;
@@ -364,11 +367,7 @@ function createExporter() {
 		if(!ready())return;
 		const frozen=encode(tr);
 		if(format==='markdown'){
-			const button=menu.querySelector('.pt-markdown');
-			button.setAttribute('aria-busy','true');
-			let copied=false;
-			try {await navigator.clipboard.writeText(frozen);copied=true;} catch {}
-			button.removeAttribute('aria-busy');
+			const copied=await copy(menu.querySelector('.pt-markdown'),frozen);
 			if(!ready())return;
 			if(copied)return announce(menu,tr('已复制 Markdown 简报'));
 		} else if(direct && save(format,name,frozen.text)){
@@ -408,18 +407,14 @@ function createExporter() {
 		const row=div(box,'pt-toolbar pt-export-actions');
 		const summary=span(row,'pt-small');
 		const cancel=previewButton(row,'pt-cancel',label,back);
-		const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
+		const copyButton=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
 			if (!allowed()) return;
 			const snapshot=data,version=revision;
-			b.setAttribute('aria-busy','true');
 			field.focus();field.select();
-			let result;
-			try { await navigator.clipboard.writeText(snapshot.text);result=tr('已复制'); }
-			catch { result=tr('请按 Ctrl+C 复制'); }
-			b.removeAttribute('aria-busy');
+			const copied=await copy(b,snapshot.text);
 			if(!allowed() || version!==revision || snapshot!==data || !b.isConnected) return;
 			clearTimeout(copyTimer);
-			b.textContent=result;
+			b.textContent=copied?tr('已复制'):tr('请按 Ctrl+C 复制');
 			copyTimer=setTimeout(()=>{ if (b.isConnected) b.textContent=tr('复制内容'); },1500);
 		});
 		previewButton(row,'pt-confirm',tr('确认导出 ')+format.toUpperCase(),()=>{
@@ -429,7 +424,7 @@ function createExporter() {
 			status.textContent=sent?tr('已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。'):tr('下载失败，请按 Ctrl+C 复制。');
 		});
 		const status=element(box,'p','pt-download');
-		status.setAttribute('role','status');
+		status.role='status';
 		let data,original,revision=0;
 		function show(lang) {
 			revision++;
@@ -441,7 +436,7 @@ function createExporter() {
 			count.textContent=translate('中文字段 · ')+data.fields.length;
 			count.title=data.fields.join(tr('、'));
 			toggle.textContent=original?tr('切换为英文字段'):tr('恢复界面语言');
-			copy.textContent=tr('复制内容');
+			copyButton.textContent=tr('复制内容');
 			status.textContent='';
 			field.value=data.text;
 		}
@@ -450,7 +445,7 @@ function createExporter() {
 		if(direct){
 			status.textContent=tr('下载失败，请按 Ctrl+C 复制。');
 			field.focus();field.select();
-		} else cancel.focus({preventScroll:true});
+		} else cancel.focus(noScroll);
 	}
 	return {open,opened:()=>!!body,close,dispose,save};
 }
@@ -527,17 +522,19 @@ function parseImport(text) {
 	if (!text || text.length>8192) throw Error();
 	const data=extra?parsePreferences(text):JSON.parse(text);
 	const object=x=>!!x && typeof x==='object' && !Array.isArray(x);
-	if (data?.version!==1 || !object(data.settings) ||
-			Object.keys(data).some(k=>!['settings','version','extras','speedOptions','compactionOptions','modelCacheOptions'].includes(k)) ||
-			(Object.hasOwn(data,'extras') && !object(data.extras))) throw Error();
-	if (Object.hasOwn(data,'speedOptions') && (!canEstimate || !object(data.speedOptions) ||
-			Object.keys(data.speedOptions).some(k=>k!=='speedMode'||Object.hasOwn(data.settings,k)))) throw Error();
-	if (Object.hasOwn(data,'compactionOptions') && (!canCompact || !object(data.compactionOptions) ||
-			Object.keys(data.compactionOptions).some(k=>!['compaction','compactAlert','compactAt'].includes(k)||Object.hasOwn(data.settings,k)))) throw Error();
-	if (Object.keys(data.extras||{}).some(k=>k!=='quotaIcon' && !options.extensionFields.includes(k) || Object.hasOwn(data.settings,k))) throw Error();
+	const groups={
+		extras:k=>k==='quotaIcon'||options.extensionFields.includes(k),
+		speedOptions:canEstimate && (k=>k==='speedMode'),
+		compactionOptions:canCompact && (k=>['compaction','compactAlert','compactAt'].includes(k)),
+		modelCacheOptions:canAnalyze && (k=>k==='modelCache')
+	};
+	if(data?.version!==1 || !object(data.settings))throw Error();
+	for(const [group,values] of Object.entries(data)){
+		if(group==='version'||group==='settings')continue;
+		if(!Object.hasOwn(groups,group) || !groups[group] || !object(values) ||
+			Object.keys(values).some(k=>!groups[group](k)||Object.hasOwn(data.settings,k)))throw Error();
+	}
 	const next=defaultsForReset();
-	if (Object.hasOwn(data,'modelCacheOptions') && (!canAnalyze || !object(data.modelCacheOptions) ||
-			Object.keys(data.modelCacheOptions).some(k=>k!=='modelCache'||Object.hasOwn(data.settings,k)))) throw Error();
 	const fields={...data.settings,...data.extras,...data.speedOptions,...data.compactionOptions,...data.modelCacheOptions};
 	let applied=0;
 	for (const [k,v] of Object.entries(fields)) {

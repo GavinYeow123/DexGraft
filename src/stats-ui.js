@@ -10,6 +10,7 @@ function createStats() {
 	const tab=btn(nav,'stats-tab',tr('会话统计'));
 	nav.insertBefore(tab,quotaTab);
 	const pane=element(content,'section','pt-stats');
+	const find=selector=>pane.querySelector(selector);
 	const initial=()=>({grain:'day',from:'',to:'',model:'',effort:'',project:''});
 	const units={day:tr('日'),week:tr('周'),month:tr('月')};
 	const dirs={current:tr('当前目录'),other:tr('其他目录'),unknown:tr('未知目录')};
@@ -38,9 +39,9 @@ function createStats() {
 	}
 	function resume(){
 		if(!visible() || !position)return;
-		if(!shown || shown.agentStatus==='pending'){panel.focus({preventScroll:true});return;}
+		if(!shown || shown.agentStatus==='pending'){panel.focus(noScroll);return;}
 		panel.scrollTop=position.y;
-		if(position.requests)(pane.querySelector('.pt-requests:not([hidden])')||pane.querySelector('.pt-day')).focus({preventScroll:true});
+		if(position.requests)(find('.pt-requests:not([hidden])')||find('.pt-day')).focus(noScroll);
 		position=null;
 	}
 	function dismissTrend(e){
@@ -57,11 +58,11 @@ function createStats() {
 	function focusAgents() {
 		if (!jump || jump!==key() || !shown || shown.agentStatus==='pending') return;
 		jump=null;
-		const fold=pane.querySelector('.pt-agent-usage');
+		const fold=find('.pt-agent-usage');
 		if (fold) fold.open=true;
-		const target=fold?.firstChild||pane.querySelector('.pt-agent-empty');
+		const target=fold?.firstChild||find('.pt-agent-empty');
 		if (target) {
-			target.focus({preventScroll:true});
+			target.focus(noScroll);
 			target.scrollIntoView({block:'center'});
 		}
 	}
@@ -102,10 +103,10 @@ function createStats() {
 		button.dataset.focus=key;
 	}
 	function filters(d,ready,opened) {
-		let tabs=pane.querySelector('.pt-grain');
+		let tabs=find('.pt-grain');
 		if(!tabs){
 			if(transfer)info(pane,transfer).classList.add('hub-partial','dg-badge');
-			tabs=element(div(pane,'heading pt-toolbar'),'div','pt-grain dg-seg');
+			tabs=div(div(pane,'heading pt-toolbar'),'pt-grain dg-seg');
 			navigateButtons(tabs,tr('统计时段'));
 			for(const [grain,title] of Object.entries(units))
 				button(tabs,'pt-'+grain,title,()=>{manual=true;update({grain});});
@@ -226,10 +227,8 @@ function createStats() {
 		const own=d.query.role!=='agent';
 		if(own)pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
 			prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭'));
-		if (t.missing) pair(tr('缺缓存'),fmt(t.missing));
-		if (t.zero) pair(tr('零输入'),fmt(t.zero));
-		if (t.unknownModel) pair(tr('模型未知'),fmt(t.unknownModel));
-		if (t.unknownEffort) pair(tr('档位未知'),fmt(t.unknownEffort));
+		for(const [name,n] of [[tr('缺缓存'),t.missing],[tr('零输入'),t.zero],
+			[tr('模型未知'),t.unknownModel],[tr('档位未知'),t.unknownEffort]])if(n)pair(name,fmt(n));
 		if(own)pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
 		if (own && t.samples && t.model) {
 			pair(tr`${t.model} 加权均速`,rate(t.rate)+' tok/s');
@@ -349,7 +348,7 @@ function createStats() {
 			}
 			unpin=()=>{
 				pinnedPeriod=null;sync();
-				chart?.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+				chart?.querySelector('[tabindex="0"]')?.focus(noScroll);
 			};
 			if(chart)for (const x of slice) {
 				const b=btn(chart);
@@ -384,7 +383,7 @@ function createStats() {
 				if (!periods.open || periods.childElementCount>1) return;
 				for (const x of rows.toReversed()) info(periods,describe(x,fmt)+
 					(x.compactions!=null && !children?tr(' · 压缩 ')+fmt(x.compactions):'')+(speed && x.samples!=null?tr(' · 整轮 ')+fmt(x.samples):''));
-				if (periods.isConnected && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
+				if (periods.isConnected && kind==='composer' && isOpen(panel)) placePopup(panel);
 			};
 		}
 		models(d);
@@ -495,7 +494,7 @@ function createStats() {
 		exporter.open(pane,{format,menu:trigger,direct,scopeLabel:d.child?tr('当前子会话'):tr('当前会话'),name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
 			prepare:box=>{pane.replaceChildren(box);draw();},notes,label:tr('返回统计'),
 			encode:t=>format==='markdown'?makeSessionBrief(d,t,prefs.currency,pricing):makeExport(d,format,pricing,t),
-			restore:()=>{last=null;draw();(pane.querySelector('.pt-export-menu > summary')||panel).focus();}});
+			restore:()=>{last=null;draw();(find('.pt-export-menu > summary')||panel).focus();}});
 	}
 	function render(show) {
 		tab.hidden=!show;
@@ -559,7 +558,7 @@ function createStats() {
 		}
 		for (const box of pane.querySelectorAll('details')) if (opened.has(box.className)) box.open=true;
 		if (focused) ([...pane.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===focused)||
-			pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
+			find('.pt-filter-menu > summary'))?.focus(noScroll);
 		panel.scrollTop=y;
 		if(position && match && d.agentStatus!=='pending')resume();
 		focusAgents();
@@ -629,12 +628,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 	for(const row of rows)byModel.get(row.model||'?').push(row);
 	const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
 	function breakdown(rows,key){
-		const byId=new Map();
-		for(const row of rows){
-			const id=row[key];
-			if(!byId.has(id))byId.set(id,[]);
-			byId.get(id).push(row);
-		}
+		const byId=Map.groupBy(rows,row=>row[key]);
 		return [...byId].map(([id,items])=>({id,activeCount:activeCount(items),...overviewSum(items)}));
 	}
 	const projectGroups=breakdown(projects.rows,'projectId'),sectionGroups=breakdown(sections.rows,'sectionId');
@@ -655,23 +649,22 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 	block.dataset.share=key;
 	block.dataset.order=order;
 	const hdr=div(block,'hub-label');
-	if(views.length>1){
+	function addTabs(label,choices,action,active,prefix){
 		const tabs=div(hdr,'hub-tabs');
-		navigateButtons(tabs,tr('用量分布'));
-		for(const [k,name] of views){
-			const b=btn(tabs,'',name,()=>onDistribution(k));
-			b.dataset.opt='distribution-'+k;
-			b.ariaPressed=String(current===k);
+		navigateButtons(tabs,label);
+		for(const [k,name] of choices){
+			const b=btn(tabs,'',name,()=>action(k));
+			b.dataset.opt=prefix+k;
+			b.ariaPressed=String(active===k);
 		}
-	}else strong(hdr,null,tr('模型用量'));
-	const sort=div(hdr,'hub-tabs');
-	navigateButtons(sort,kind==='section'?tr('分区排序与占比'):group?tr('项目排序与占比'):tr('模型排序与占比'));
-	for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')],['rate',tr('命中率')]]) {
-		if(k==='usd'&&!pricing)continue;
-		const b=btn(sort,'',name,()=>onMetric(k));
-		b.dataset.opt='share-'+k;
-		b.ariaPressed=String(order===k);
 	}
+	if(views.length>1)addTabs(tr('用量分布'),views,onDistribution,current,'distribution-');
+	else strong(hdr,null,tr('模型用量'));
+	const sort=kind==='section'?tr('分区排序与占比'):group?tr('项目排序与占比'):tr('模型排序与占比');
+	const metrics=[['total',tr('Token')]];
+	if(pricing)metrics.push(['usd',tr('API 估算')]);
+	metrics.push(['rate',tr('命中率')]);
+	addTabs(sort,metrics,onMetric,order,'share-');
 	const hint=!cost?'':!t.priced?tr('暂无可计价响应'):
 		!base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
 	const partial=groups.some(g=>g.priced>0 && g.priced<g.count);
@@ -688,11 +681,11 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		tooltip.hidden=!id;
 		if(id){
 			tooltip.textContent=target.getAttribute('aria-label');
-			const r=target.getBoundingClientRect(),zoom=panel.currentCSSZoom||1;
-			const above=r.top-tooltip.getBoundingClientRect().height-6*zoom;
-			const limit=Math.max(hdr.getBoundingClientRect().bottom,panel.querySelector('.hub-head').getBoundingClientRect().bottom);
+			const r=boundsOf(target),zoom=panel.currentCSSZoom||1;
+			const above=r.top-boundsOf(tooltip).height-6*zoom;
+			const limit=Math.max(boundsOf(hdr).bottom,boundsOf(panel.querySelector('.hub-head')).bottom);
 			const top=above>=limit?above:r.bottom+6*zoom;
-			tooltip.style.top=(top-block.getBoundingClientRect().top)/zoom-block.clientTop+'px';
+			tooltip.style.top=(top-boundsOf(block).top)/zoom-block.clientTop+'px';
 		}
 		if(id===highlighted)return;
 		for(const node of nodes.get(highlighted)||[])node.classList.remove('hub-highlight');
