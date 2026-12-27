@@ -39,7 +39,7 @@ function thinkingOptions() {
 	option('thinkingLanguage',tr('词库语言'),{auto:tr('跟随客户端'),zh:tr('简体中文'),en:tr('英文')});
 	option('thinkingInterval',tr('换词间隔'),Object.fromEntries(options.choices.thinkingInterval.map(s=>[s,s+tr(' 秒')])));
 	option('thinkingMode',tr('使用方式'),{append:tr('追加到内置词库'),replace:tr('仅使用自定义词')});
-	const row=element(settings,'div','option dg-word-list');
+	const row=div(settings,'option dg-word-list');
 	const label=element(row,'label',null,tr('自定义词库'));
 	const field=element(row,'textarea');
 	label.htmlFor=field.id='dg-thinking-words';
@@ -48,13 +48,13 @@ function thinkingOptions() {
 	field.placeholder=tr('每行一句，留空使用内置词库');
 	const help=element(row,'small','pt-control-help',tr('每行最多 48 字符'));
 	help.id='pt-thinking-help';
-	const modes=element(row,'div','dg-bank-summary');
-	modes.setAttribute('aria-live','polite');
-	const feedback=element(row,'div','dg-word-feedback');
-	const counter=element(feedback,'span','dg-word-counter');
+	const modes=div(row,'dg-bank-summary');
+	modes.ariaLive='polite';
+	const feedback=div(row,'dg-word-feedback');
+	const counter=span(feedback,'dg-word-counter');
 	counter.id='dg-word-count';
 	counter.setAttribute('role','status');
-	const restore=element(feedback,'button','dg-word-restore',tr('还原已保存'));
+	const restore=btn(feedback,'dg-word-restore',tr('还原已保存'));
 	field.setAttribute('aria-describedby',help.id+' '+counter.id);
 	let draft=null;
 	function update() {
@@ -102,10 +102,10 @@ function thinkingLocale(){
 	return /^zh/i.test(document.documentElement.lang||uiLocale)?'zh':'en';
 }
 function thinkingPreview(parent) {
-	const preview=element(parent,'div','dg-thinking-preview');
-	element(preview,'span',null,tr('效果预览'));
-	const text=element(preview,'strong');
-	const next=element(preview,'button',null,tr('换一句'));
+	const preview=div(parent,'dg-thinking-preview');
+	span(preview,null,tr('效果预览'));
+	const text=strong(preview);
+	const next=btn(preview,null,tr('换一句'));
 	const details=element(parent,'details','pt-advanced');
 	element(details,'summary',null,tr('自定义词库'));
 	let drawNext,timeout;

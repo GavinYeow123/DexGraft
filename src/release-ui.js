@@ -1,13 +1,13 @@
 // Only a trusted gesture on this settings panel can emit one of the fixed intents.
 // No links, executable HTML, paths or configuration contents are sent to the host.
 function createReleaseUI(body,showDiagnostics) {
-	const box=element(body,'div','pt-releases');
+	const box=div(body,'pt-releases');
 	box.hidden=true;
-	const overview=element(box,'div','pt-release-overview');
-	const header=element(overview,'div','pt-release-head');
-	const identity=element(header,'div','pt-release-title');
-	element(identity,'strong',null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
-	const status=element(identity,'span','pt-release-status');
+	const overview=div(box,'pt-release-overview');
+	const header=div(overview,'pt-release-head');
+	const identity=div(header,'pt-release-title');
+	strong(identity,null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
+	const status=span(identity,'pt-release-status');
 	status.role='status';
 	let timer,expired=false,rendered,failed,attemptedVersion;
 	const actions=new Map();
@@ -24,7 +24,7 @@ function createReleaseUI(body,showDiagnostics) {
 	let info={current:options.productVersion,installed:options.productVersion,
 		adapterCurrent:options.version,adapterInstalled:options.version,autoCheck:true,channel:'stable'};
 	function button(parent,key,title,act) {
-		const b=element(parent,'button','pt-release-'+key,title);
+		const b=btn(parent,'pt-release-'+key,title);
 		b.onclick=e=>{
 			if (!e.isTrusted || b.disabled || b.hidden || !visible() || !b.checkVisibility()) return;
 			act();
@@ -35,19 +35,19 @@ function createReleaseUI(body,showDiagnostics) {
 	const check=button(header,'check',tr('检查更新'),()=>send('check'));
 	const stop=button(header,'cancelDownload',tr('取消下载'),()=>send('cancelDownload',info.transfer));
 	function field(parent,key,title) {
-		const cell=element(parent,'div');
-		element(cell,'span',null,title);
-		return element(cell,'strong','pt-release-'+key);
+		const cell=div(parent);
+		span(cell,null,title);
+		return strong(cell,'pt-release-'+key);
 	}
-	const versions=element(overview,'div','pt-release-versions');
+	const versions=div(overview,'pt-release-versions');
 	const distribution=field(versions,'distribution',tr('本机安装'));
 	const latest=field(versions,'latest',tr('最新版本'));
 	const kind=field(versions,'kind',tr('更新方式'));
-	const queue=element(overview,'div','pt-release-queue');
+	const queue=div(overview,'pt-release-queue');
 	const installed=field(queue,'installed',tr('已安装版本'));
 	const downloaded=field(queue,'downloaded',tr('已下载版本'));
 	const queued=field(queue,'queued',tr('待启用版本'));
-	const message=element(overview,'div','pt-release-message');
+	const message=div(overview,'pt-release-message');
 	message.role='status';
 	// Never redirect a failed operation to a different version.
 	function retryAction() {
@@ -64,8 +64,8 @@ function createReleaseUI(body,showDiagnostics) {
 	});
 	const progress=element(overview,'progress','pt-release-progress');
 	progress.ariaLabel=tr('更新包下载进度');
-	const stamps=element(overview,'div','pt-release-stamp');
-	const bar=element(overview,'div','pt-release-tools');
+	const stamps=div(overview,'pt-release-stamp');
+	const bar=div(overview,'pt-release-tools');
 	const download=button(bar,'download',tr('下载更新'),()=>send('download'));
 	const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
 	const later=button(bar,'later',tr('24 小时后提醒'),()=>send('later'));
@@ -73,10 +73,10 @@ function createReleaseUI(body,showDiagnostics) {
 	const reapply=button(bar,'retryLive',tr('重新应用'),()=>send('retryLive'));
 	const unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall'));
 	const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
-	const confirmation=element(overview,'div','pt-release-confirmation');
+	const confirmation=div(overview,'pt-release-confirmation');
 	const prompt=element(confirmation,'p');
 	prompt.id='pt-release-prompt';
-	const countdown=element(confirmation,'span','pt-release-countdown');
+	const countdown=span(confirmation,'pt-release-countdown');
 	const confirm=button(confirmation,'yes',tr('确认'),()=>{
 		if (!ask || ask.to!==target(ask.action) || !ask.to) {cancel();paint();return;}
 		if (ask.expires<=Date.now()) return tick();
@@ -89,18 +89,18 @@ function createReleaseUI(body,showDiagnostics) {
 	const notes=element(box,'details','pt-release-notes');
 	const summary=element(notes,'summary',null,tr('更新日志'));
 	const publishedDate=element(notes,'p','hint');
-	const description=element(notes,'div');
+	const description=div(notes);
 	const technical=element(box,'details','pt-release-technical');
 	element(technical,'summary',null,tr('适配器详情'));
-	const adapters=element(technical,'div','pt-release-versions');
+	const adapters=div(technical,'pt-release-versions');
 	const values=new Map();
 	for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
 															['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
 	const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[tr('适配器详情'),'adapter details']]]);
-	const list=element(box,'div','pt-option-list');
+	const list=div(box,'pt-option-list');
 	function row(key,name,caption) {
 		const label=element(list,'label','option');
-		element(label,'span',null,name);
+		span(label,null,name);
 		const select=key==='channel';
 		const control=element(label,select?'select':'input','pt-release-'+key);
 		if (!select) {
@@ -124,7 +124,7 @@ function createReleaseUI(body,showDiagnostics) {
 	element(channel,'option',null,tr('稳定版 Stable')).value='stable';
 	element(channel,'option',null,tr('测试版 Beta')).value='beta';
 	topics.get(channel.parentElement).push(channel.textContent);
-	const legacy=element(list,'div','pt-release-legacy');
+	const legacy=div(list,'pt-release-legacy');
 	for (const entry of policy) legacy.append(row(...entry).parentElement);
 	const choices=[
 		['manual',tr('手动'),tr('点击「检查更新」时连接 GitHub。')],
@@ -134,8 +134,8 @@ function createReleaseUI(body,showDiagnostics) {
 	];
 	const modes=element(list,'section','pt-policy');
 	const heading=tr('更新策略');
-	element(modes,'strong',null,heading);
-	const strip=element(modes,'div','hub-tabs');
+	strong(modes,null,heading);
+	const strip=div(modes,'hub-tabs');
 	navigateButtons(strip,heading);
 	const mask=data=>[data.autoCheck,data.autoDownload,data.autoInstall].map(b=>b?'1':'0').join('');
 	const masks=['000','100','110','111'];
@@ -172,7 +172,7 @@ function createReleaseUI(body,showDiagnostics) {
 		return row===unschedule?!!info.cancellable:row!==check || !loaded || !check.hidden;
 	}
 	let receiptTimer;
-	const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
+	const receipt=div(box,'pt-release-receipt',tr('更新设置已保存'));
 	receipt.hidden=true;
 	receipt.role='status';
 	const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。');

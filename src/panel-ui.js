@@ -498,7 +498,7 @@ function createPanelUI() {
 	function brand(bar,title) {
 		const b=div(bar,'pt-brand');
 		icon(span(b,'pt-logo'),'sliders');
-		element(b,'strong',null,title);
+		strong(b,null,title);
 		bar.prepend(b);
 		return b;
 	}
@@ -567,7 +567,7 @@ function createPanelUI() {
 			!currentPanelAction(returnCtx))return;
 		target=entry;view='overview';draw();panel.focus({preventScroll:true});
 	};
-	element(speedHead,'strong','pt-pop-title',tr('输出速度'));
+	strong(speedHead,'pt-pop-title',tr('输出速度'));
 	span(speedHead,'dg-pop-speed-mode');
 	const speedModel=span(speedHead,'pt-pop-sub dg-pop-speed-model');
 	const failed=div(content,'dg-speed-failure');
@@ -629,7 +629,7 @@ function createPanelUI() {
 	rail.append(categories);
 	const body=div(layout,'pt-options');
 	const optionsHead=div(body,'pt-options-head');
-	const moduleTitle=element(optionsHead,'strong','pt-module-title');
+	const moduleTitle=strong(optionsHead,'pt-module-title');
 	const secReset=btn(optionsHead,'pt-sec-reset',tr('恢复本组'));
 	secReset.hidden=true; icon(secReset,'refresh');
 	const undo=btn(optionsHead,'dg-undo-reset',tr('撤销恢复'));
@@ -721,11 +721,11 @@ function createPanelUI() {
 				ring.style.setProperty('--fill',sample+'%');
 				ring.style.color=ringTone(sample);
 				if(prefs.indicatorTone==='muted' && Number(prefs.warn)>sample)ring.style.filter='grayscale(1)';
-				element(line,'strong',null,sample+'%');
+				strong(line,null,sample+'%');
 			}
 			if(prefs.enabled && prefs.speed){
 				icon(line,'speed');
-				element(line,'strong',null,'46.8 tok/s');
+				strong(line,null,'46.8 tok/s');
 				const label=Array.from(controls.get('speedMode')?.options||[]).find(o=>o.value===prefs.speedMode);
 				if(label)span(line,null,label.textContent);
 			}

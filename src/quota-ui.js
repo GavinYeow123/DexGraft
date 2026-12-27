@@ -297,7 +297,7 @@ function createQuotaDesk(){
 			box.setAttribute('aria-controls','pt-qd-trend');
 		}
 		const head=tag(box,'label');
-		const label=element(head,'strong',null,caption);
+		const label=strong(head,null,caption);
 		if(w.minutes===10080)label.title=period(w.minutes);
 		if(mixed&&!expired){
 			const source=tag(head,'small');
@@ -312,14 +312,14 @@ function createQuotaDesk(){
 			return;
 		}
 		const numRow=tag(box,'number');
-		element(numRow,'span',null,tr('剩余 '));
-		element(numRow,'strong',null,quotaPct(rem));
+		span(numRow,null,tr('剩余 '));
+		strong(numRow,null,quotaPct(rem));
 		const m=tag(box,'meter');
 		m.title=tr`已用 ${quotaPct(w.usedPct)}`;
 		m.ariaDescription=m.title;
 		m.role='meter';m.ariaLabel=tr`${title(w)}剩余`;
 		m.ariaValueMin='0';m.ariaValueMax='100';m.ariaValueNow=String(rem);
-		const bar=element(m,'div');bar.style.width=rem+'%';bar.style.background=tone(rem);
+		const bar=div(m);bar.style.width=rem+'%';bar.style.background=tone(rem);
 		const meta=tag(box,'meta');
 		if(Number.isFinite(reset)){
 			const at=stamp(w.resetsAt);
@@ -335,7 +335,7 @@ function createQuotaDesk(){
 			if(pace.budget!=null && !pace.rate)tag(numbers,'reason',
 				item.points.length===1?tr('样本不足 · 仅 1 次观测'):tr('可比样本不足'));
 			if(pace.forecast!=null){
-				const result=element(numbers,'strong',null,pace.fast?tr`预计仅够用 ${duration(pace.forecast*86400000)}`:tr('预计可用到重置'));
+				const result=strong(numbers,null,pace.fast?tr`预计仅够用 ${duration(pace.forecast*86400000)}`:tr('预计可用到重置'));
 				if(pace.fast)result.dataset.fast='true';
 			}
 			if(pace.budget!=null){
@@ -404,7 +404,7 @@ function createQuotaDesk(){
 			(a.w.minutes||Infinity)-(b.w.minutes||Infinity));
 		const groups=[...new Set(entries.map(x=>x.g))];
 		const desc=g=>[(g.id==='codex'?'Codex':g.id)||tr('账号额度'),g.plan?.toUpperCase()].filter(Boolean).join(' · ');
-		element(origin,'strong',null,groups.length===1?desc(groups[0]):tr('账号额度'));
+		strong(origin,null,groups.length===1?desc(groups[0]):tr('账号额度'));
 		const live=entries.filter(x=>x.w.liveAt).length;
 		const total=entries.filter(x=>!x.expired).length;
 		const mixed=live>0&&live<total;
@@ -459,7 +459,7 @@ function createQuotaDesk(){
 		if(credits){
 			const row=tag(fragment,'meta',null,'div');
 			const count=credits.availableCount,expiry=credits.expiresAt;
-			element(row,'strong',null,tr`可用重置 ${fmt(count)} 次`);
+			strong(row,null,tr`可用重置 ${fmt(count)} 次`);
 			if(expiry)tag(row,'small',count>1?tr`最近到期 ${stamp(expiry)}`:tr`有效期至 ${stamp(expiry)}`);
 			else if(credits.noExpiry)tag(row,'small',tr('无到期日'));
 			else {
@@ -473,8 +473,8 @@ function createQuotaDesk(){
 		}
 		if(!entries.length){
 			const empty=tag(fragment,'empty',null,'div');
-			element(empty,'strong',null,tr('暂未收到额度窗口数据'));
-			element(empty,'span',null,tr('可手动刷新或等待会话上报'));
+			strong(empty,null,tr('暂未收到额度窗口数据'));
+			span(empty,null,tr('可手动刷新或等待会话上报'));
 		}
 		const item=entries.find(x=>x.key===selected)||entries.find(x=>!x.expired&&x.w.minutes===10080)||entries[0];
 		const scope=JSON.stringify([remote,item?.key,item?.expired]);

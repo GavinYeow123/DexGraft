@@ -93,19 +93,19 @@ function createCompaction() {
 	function describe(box,event,index,showTimes) {
 		box.replaceChildren();
 		const title=div(box,'heading');
-		element(title,'strong',null,tr`第 ${fmt(index)} 次 · ${mode(event.kind)}`);
+		strong(title,null,tr`第 ${fmt(index)} 次 · ${mode(event.kind)}`);
 		span(title,null,when(event.at));
 		const samples=div(box,'compaction-samples');
 		for (const [label,report] of [[tr('压缩前'),event.before],[tr('压缩后'),event.after]]) {
 			const col=div(samples);
 			span(col,null,label);
-			element(col,'strong',null,short(report?.tokens));
+			strong(col,null,short(report?.tokens));
 			if (report) col.title=tokenCount(report.tokens)+tr` · 窗口 ${tokenCount(report.capacity)}`+' · '+when(report.at);
 		}
 		const {delta}=event, before=event.before?.tokens;
 		const diff=div(samples,delta<0?'freed':delta>0?'gained':null);
 		span(diff,null,delta<0?tr('释放'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
-		element(diff,'strong',null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
+		strong(diff,null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
 		if (Number.isSafeInteger(delta)) {
 			diff.title=tokenCount(delta,signed);
 			if (delta<0 && before>0) {
@@ -265,7 +265,7 @@ function createCompaction() {
 		if (!available) return;
 		const title=div(pane,'heading');
 		if (events.length) element(title,design?'span':'strong',null,tr('压缩前后变化'));
-		else if (!design || motion) element(title,'strong',null,tr('压缩记录'));
+		else if (!design || motion) strong(title,null,tr('压缩记录'));
 		else if (data?.uncertain) span(title,null,tr('有待确认的记录'));
 		let showTimes;
 		if (data && (events.length || data.uncertain || data.ignored || data.markers)) {

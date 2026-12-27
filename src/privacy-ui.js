@@ -3,7 +3,7 @@
 function graftMark(parent,mono=false) {
 	const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
 	svg.setAttribute('viewBox',mono?'0 0 16 16':'0 0 96 96');
-	svg.setAttribute('aria-hidden','true');
+	svg.ariaHidden='true';
 	const size=mono?'16':'26';
 	svg.setAttribute('width',size);svg.setAttribute('height',size);
 	for(const i of [0,1]) {
@@ -23,7 +23,7 @@ function graftMark(parent,mono=false) {
 function createPrivacyUI(body,filter) {
 	const box=element(body,'section','dg-privacy');
 	const tab=categories.querySelector('[data-module=privacy]');
-	const reminder=element(panel,'div','dg-draft');
+	const reminder=div(panel,'dg-draft');
 	reminder.id='dg-unsaved';
 	panel.prepend(reminder);
 	reminder.setAttribute('role','status');
@@ -37,7 +37,7 @@ function createPrivacyUI(body,filter) {
 		texts.push([node,key]);
 		return node;
 	}
-	const header=element(box,'div','dg-p-head');
+	const header=div(box,'dg-p-head');
 	const languageLabel=label(header,'label',null,'language');
 	const language=element(header,'select','dg-language');
 	languageLabel.htmlFor=language.id='dg-language';
@@ -45,7 +45,7 @@ function createPrivacyUI(body,filter) {
 	for(const [id,text] of [['zh-CN','简体中文'],['en','English']])element(language,'option',null,text).value=id;
 	const intro=element(box,'p','dg-intro');
 	const port=label(box,'p','dg-port','port');
-	const choices=element(box,'div','dg-p-choices');
+	const choices=div(box,'dg-p-choices');
 	const glyphs={
 		content:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4',
 		history:'M3 5v5h5M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2',
@@ -64,13 +64,13 @@ function createPrivacyUI(body,filter) {
 		const row=element(choices,'label','dg-p-line');
 		const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg');
 		icon.setAttribute('viewBox','0 0 24 24');
-		icon.setAttribute('aria-hidden','true');
+		icon.ariaHidden='true';
 		const path=document.createElementNS(ns,'path');
 		path.setAttribute('d',glyphs[name]);
 		icon.append(path);row.append(icon);
-		const labels=element(row,'span');
+		const labels=span(row);
 		label(labels,'strong',null,key);
-		const desc=element(labels,'span','dg-p-explain');
+		const desc=span(labels,'dg-p-explain');
 		const select=name==='retention';
 		const input=element(row,select?'select':'input','dg-p-'+name);
 		if(select) {
@@ -94,17 +94,17 @@ function createPrivacyUI(body,filter) {
 	price.onclick=e=>{if(trusted(e,price))design.showCategory('display','priceUpdates');};
 	const separate=label(box,'p','dg-addon','separate');
 	// Keep the cache action and its consequences visible even when search filters the retention field.
-	const cache=element(choices,'div','dg-addon dg-cache-line');
+	const cache=div(choices,'dg-addon dg-cache-line');
 	entries.get('retention').input.parentElement.after(cache);
 	const consequence=label(cache,'span',null,'cache');
 	consequence.id='dg-clear-effect';
 	const help=infoDisclosure(cache,cache,t('details'),t('time'),{buttonClass:'dg-cache-info',noteClass:'dg-cache-note',title:''});
-	const footer=element(box,'div','dg-p-actions dg-draft-bar');
-	const save=element(footer,'button','dg-p-apply');
-	const discard=element(footer,'button','dg-p-discard');
-	const clear=element(cache,'button','dg-p-clear');
+	const footer=div(box,'dg-p-actions dg-draft-bar');
+	const save=btn(footer,'dg-p-apply');
+	const discard=btn(footer,'dg-p-discard');
+	const clear=btn(cache,'dg-p-clear');
 	clear.setAttribute('aria-describedby',consequence.id);
-	const note=element(box,'div','dg-p-result');
+	const note=div(box,'dg-p-result');
 	note.setAttribute('role','status');
 	const copyPolicy=()=>{
 		lang=policy.language;
@@ -128,15 +128,15 @@ function createPrivacyUI(body,filter) {
 		box.lang=lang;
 		header.toggleAttribute('data-unsaved',lang!==policy.language);
 		language.value=lang;language.disabled=!!pending || !!policy.blocked;
-		language.setAttribute('aria-label',t('language'));
+		language.ariaLabel=t('language');
 		intro.textContent=(policy.reviewed?'':t('paused')+' · '+t(policy.blocked?'blocked':'missing')+' ')+t('info');
-		help.button.setAttribute('aria-label',t('details'));
+		help.button.ariaLabel=t('details');
 		help.setText(t('time'));
 		for(const [el,key] of texts)el.textContent=t(key);
 		for(const [name,{key,input,desc}] of entries) {
 			input.parentElement.toggleAttribute('data-unsaved',selected(name)!==policy[name]);
 			input.disabled=!!pending || !!policy.blocked || name==='retention'&&!draft.history;
-			input.setAttribute('aria-label',t(key));
+			input.ariaLabel=t(key);
 			if(name==='retention') {
 				for(const opt of input.options) opt.textContent=opt.value==='memory'?t('memory'):
 					opt.value+(lang==='en'?(opt.value==='1'?' day':' days'):' 天');

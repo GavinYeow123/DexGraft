@@ -382,13 +382,13 @@ function createExporter() {
 		};
 		previewBack.set(box,back);
 		const allowed=()=>valid() && body===box && box.isConnected && box.checkVisibility();
-		const title=element(box,'strong');
+		const title=strong(box);
 		for(const note of notes) div(box,'pt-small',note);
 		if(format==='markdown'){
 			title.textContent=tr('请按 Ctrl+C 复制');
 			const field=element(box,'textarea');
 			field.readOnly=true;
-			field.setAttribute('aria-label',tr('DexGraft 用量简报'));
+			field.ariaLabel=tr('DexGraft 用量简报');
 			field.value=frozen;
 			previewButton(box,'pt-cancel',label,back);
 			panel.scrollTop=0;
@@ -404,7 +404,7 @@ function createExporter() {
 		});
 		const field=element(div(box,'pt-code'),'textarea');
 		field.readOnly=true;
-		field.setAttribute('aria-label',tr('汇总导出内容'));
+		field.ariaLabel=tr('汇总导出内容');
 		const row=div(box,'pt-toolbar pt-export-actions');
 		const summary=span(row,'pt-small');
 		const cancel=previewButton(row,'pt-cancel',label,back);
