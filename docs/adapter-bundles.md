@@ -1,6 +1,6 @@
 # 签名分包更新与回退
 
-适用于原生兼容版本 `0.15.0.29` 起的 V2 候选。仓库中的版本号用于区分历史包和候选构建。正式发布状态以 [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases) 为准。
+适用于原生兼容版本 `0.15.0.29` 起的 V2 更新协议。正式发布状态以 [GitHub Releases](https://github.com/GavinYeow123/DexGraft/releases) 为准。
 
 ## 旧客户端直接升级
 
