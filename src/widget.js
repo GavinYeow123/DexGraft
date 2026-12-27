@@ -1682,7 +1682,8 @@ function currentLines(p) {
 		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
 const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
-const visibleRateNote=tr('按近 3 秒可见回复的文字增量估算，不含隐藏推理和工具。');
+const visibleRateNote=tr('按近 2 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
+const replyNote=tr('最终回复的原生内容 Token 数除以该条消息的持续时间，可能包含结尾标记。');
 let speedKey,speedPreview='';
 function composerShortcut(button,on,key,description) {
 	const shortcut=prefs.hotkeys && active() && on && center && !options.blocked && kind==='composer' && composerHasContent && id?
@@ -1701,28 +1702,33 @@ function drawSpeed() {
 	const main=historical?h:live||last;
 	const fallback=prefs.speedMode==='history' && !historical;
 	const estimate=visibleSpeed?.sync();
-	const shown=estimate||main?.rate;
-	const caption=shown?rate(shown)+' tok/s':'—';
+	const reply=prefs.speedMode==='dynamic' && !live && speed?.timing?.status==='completed' && last?.reply;
+	const waiting=visibleSpeed?.sampling && !estimate;
+	const reading=estimate||reply?.rate;
+	const shown=waiting?null:reading||main?.rate;
+	const caption=shown?(estimate?'≈':'')+rate(shown)+' tok/s':'—';
+	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 2 秒'):tr('可见输出估速 · 近 2 秒');
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
 	const lines=historical?[title+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
 	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
-	const reason=visibleSpeed?.limited?(live?tr('回复较长，显示本轮均速估算。'):last?
-		tr('回复较长，显示上轮均速。'):tr('回复较长，等待用量上报。')):'';
+	const reason=visibleSpeed?.limited?tr('回复较长，已暂停文字估速。'):'';
 	speedButton.classList.toggle('estimating',!!(estimate||live));
 	speedButton.toggleAttribute('data-sampling',!!estimate);
 	if(shown>0)gauge.style.setProperty('--pt-needle',(Math.max(-200,Math.min(20,-90+55*Math.log2(shown/50))))+'deg');
 	else gauge.style.removeProperty('--pt-needle');
-	if(estimate){
-		lines.unshift(tr('可见输出估速 · 近 3 秒')+' · '+caption,visibleRateNote);
-		speedPreview=[lines[0],main?lines[2]:''].filter(Boolean).join('\n');
+	if(reading){
+		lines.unshift(source+' · '+caption,reply?tokenCount(reply.output)+' / '+elapsed(reply.durationMs):visibleRateNote);
+		speedPreview=reply?lines.slice(0,3).join('\n'):[lines[0],main?lines[2]:''].filter(Boolean).join('\n');
+	}else if(waiting){
+		lines.unshift(reason||tr('等待连续输出'));
+		speedPreview=lines.slice(0,main?2:1).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
-	if(reason){lines.push(reason);speedPreview+='\n'+reason;}
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
 	speedLabel.textContent=measureText.textContent=caption;
-	if(shown) speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
+	if(shown||waiting) speedLabel.dataset.reserve=measureText.dataset.reserve=visibleSpeed?.sampling?'≈88.8 tok/s':'88.8 tok/s';
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	speedButton.setAttribute('aria-label',lines[0]);
 	const motion=center?.sessionView('motion') && prefs.speed && !document.hidden;
@@ -1736,12 +1742,15 @@ function drawSpeed() {
 		if(speedKey){speedKey='';speedDetails.replaceChildren();}
 		return;
 	}
-	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed});
+	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed,reply});
 	const sample=speedDetails.querySelector('.pt-visible-rate');
 	if(sample){
-		sample.hidden=!estimate;
-		sample.lastChild.classList.toggle('pt-speed-value',!!estimate);
-		if(estimate)sample.lastChild.firstChild.data=rate(estimate);
+		sample.hidden=!reading;
+		sample.lastChild.classList.toggle('pt-speed-value',!!reading);
+		if(reading){
+			sample.firstChild.firstChild.data=source;
+			sample.lastChild.firstChild.data=(estimate?'≈':'')+rate(reading);
+		}
 		const note=speedDetails.querySelector('.pt-sample-limit');
 		note.hidden=!reason;
 		if(note.textContent!==reason)note.textContent=reason;

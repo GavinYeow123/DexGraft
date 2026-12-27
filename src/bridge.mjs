@@ -573,12 +573,23 @@ export class IsolatedWidget {
           ...(p.toolCalls===undefined?{}:{toolCalls:calls(p.toolCalls)})});
         const {latest,current,points}=snapshot.speed;
         data.speed={latest:latest?sample(latest):null};
+        const reply=latest?.reply;
+        if (calls(reply?.output)>=20 && calls(reply.durationMs)>=500 &&
+            reply.output<=calls(latest.output) && reply.durationMs<=calls(latest.durationMs) &&
+            reply.rate===reply.output*1000/reply.durationMs)
+          data.speed.latest.reply=amounts(reply,'output durationMs rate');
         const t=snapshot.timing;
         if (t) {
           data.speed.timing={...amounts(t,'startMs liveUntilMs turnMs totalMs closedMs valid turns interrupted failed firstTokenMs previousFirstTokenMs averageFirstTokenMs firstTokenCount toolMs timedTools toolCalls'),
             turnToolMs:t.status==='completed' && t.turnToolMs>0 && t.turnToolMs<=t.turnMs?calls(t.turnToolMs):null,
             turnOverlap:t.turnOverlap===true,partial:t.partial===true,partialTools:t.partialTools===true,
             status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
+          const binding=snapshot.speed.binding;
+          if (settings.speedMode==='dynamic' && !this.config.blocked && policy?.reviewed===true && policy.content===true &&
+              t.status==='running' && calls(t.startMs)>0 && calls(t.liveUntilMs)>t.startMs &&
+              binding && binding.thread===id && binding.startMs===t.startMs &&
+              typeof binding.hash==='string' && /^[a-f0-9]{64}$/.test(binding.hash))
+            data.speed.timing.turnHash=binding.hash;
         }
         if (['available','pending','verified','unavailable'].includes(snapshot.timingCheck))
           data.speed.check=snapshot.timingCheck;

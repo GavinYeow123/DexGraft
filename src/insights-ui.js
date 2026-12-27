@@ -15,13 +15,68 @@ function parsePreferences(raw) {
 // Only sample a growing assistant reply in the bound, running main turn.
 // Counts stay in the renderer. Neither text nor estimates enter usage history.
 function createVisibleSpeed() {
-  let timer,start,node,points=[],reading,limited=false;
+  let timer,bound,dom,reading=null,source=null,limited=false;
   const eligible=()=>{
     const t=value?.speed?.timing,now=Date.now();
-    return alive && active() && policy.content && prefs.speed && prefs.speedMode==='dynamic' &&
+    return alive && active() && policy.content && !design?.privacy?.request() && prefs.speed && prefs.speedMode==='dynamic' &&
       id && kind==='composer' && composerHasContent && editorNode?.isConnected &&
       t?.status==='running' && t.startMs>0 && t.startMs<=now && now<t.liveUntilMs && now-lastBeat<=ttl && t.startMs;
   };
+  function units(text){
+    let n=0;
+    for(let i=0;i<text.length;i++){
+      const c=text.charCodeAt(i);
+      n+=c<128?1:c<0x2e80?2:4;
+    }
+    return n/4;
+  }
+  const key=s=>typeof s==='string' && /^[\w.:-]{1,512}$/.test(s);
+  const current=()=>bound && bound.epoch===epoch && bound.id===id && bound.start===eligible() &&
+    bound.hash===value.speed.timing.turnHash;
+  // No text crosses the bridge. Match the locally observed turn to the
+  // adapter's digest. Discard a late verification after a rebind or hide.
+  async function verify(b,stream){
+    try{
+      const bytes=new TextEncoder().encode(b.id+'\n'+stream.turn);
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+      if(bound!==b || b.stream!==stream)return;
+      if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===b.hash){
+        stream.ready=true;
+        return;
+      }
+    }catch{}
+    if(b.stream===stream)b.stream=null;
+  }
+  function notice(event){
+    if(event.source!==window || event.origin!==location.origin || document.hidden || !current())return;
+    try{
+      const m=event.data;
+      if(m?.type!=='mcp-notification' || m.hostId!=='local')return;
+      const delta=m.method==='item/agentMessage/delta',end=m.method==='item/completed',p=m.params;
+      if(!delta && !end && m.method!=='item/started' || p?.threadId!==id || !key(p.turnId))return;
+      const k=delta?p.itemId:p.item?.id;
+      if(!key(k) || !delta && p.item.type!=='agentMessage')return;
+      if(delta && (typeof p.delta!=='string' || !p.delta || p.delta.length>65536))return;
+      if(!bound.stream)verify(bound,bound.stream={turn:p.turnId,closed:new Set()});
+      const s=bound.stream;
+      if(!s || s.turn!==p.turnId || s.closed.has(k) || s.closed.size>=512)return;
+      if(end){
+        s.closed.add(k);
+        if(s.item?.key===k)s.item=null;
+        return;
+      }
+      if(s.item?.key!==k){
+        if(s.item){
+          if(delta)return;
+          s.closed.add(s.item.key);
+        }
+        s.item={key:k,count:0};
+      }
+      if(!delta || !s.ready)return;
+      s.item.count+=units(p.delta);
+      s.item.at=performance.now();
+    }catch{} // Ignore inaccessible data from other worlds.
+  }
   function reply(){
     const scope=conversationScope(editorNode);
     const turns=scope.querySelectorAll('[data-turn-key],[data-turn-transcript]');
@@ -55,64 +110,77 @@ function createVisibleSpeed() {
       }
       return parent?.checkVisibility({visibilityProperty:true,opacityProperty:true,contentVisibilityAuto:true});
     };
-    let units=0,n=0,chars=0;
+    let total=0,n=0,chars=0;
     for(let text;text=walk.nextNode();){
       if(++n>2048)return;
       const parent=text.parentElement;
       if(!seen.has(parent))seen.set(parent,shown(parent));
       if(!seen.get(parent))continue;
       if((chars+=text.length)>65536)return;
-      const chunk=text.data;
-      for(let i=0;i<chunk.length;i++){
-        const c=chunk.charCodeAt(i);
-        units+=c<128?1:c<0x2e80?2:4;
-      }
+      total+=units(text.data);
     }
-    return units/4;
+    return total;
   }
-  function reset(tooLong=false){
-    points=[];node=reading=null;limited=tooLong;
+  function reset(){
+    dom=reading=source=null;
+    limited=false;
   }
-  function sample(el,now){
-    const count=el && weight(el);
-    if(!count)return reset(!!el && count===undefined);
-    const last=points.at(-1);
-    if(node!==el || !last || now-last.at>1400 || count<last.count)reset();
-    else if(last.count===count)return;
-    node=el;
+  function sample(series,count,now){
+    const last=series.points?.at(-1);
+    if(!last || now-last.at>1000 || count<last.count){
+      series.points=[];
+      series.rate=null;
+    }else if(last.count===count)return series.rate;
+    const points=series.points;
     points.push({at:now,count});
-    while(points[0].at<now-3000)points.shift();
+    while(points[0].at<now-2000)points.shift();
     const ms=now-points[0].at,diff=count-points[0].count;
-    reading=points.length>=3 && ms>=700 && diff>=4 ? diff*1000/ms : null;
+    const next=points.length>=3 && ms>=590 && diff>=4 ? diff*1000/ms : null;
+    return series.rate=series.rate && next ? (series.rate+next)/2 : next;
   }
   function tick(){
-    const previous=reading,wasLimited=limited;
-    if(!eligible())stop();
-    else if(document.hidden || start!==value.speed.timing.startMs)reset();
-    else sample(reply(),performance.now());
+    const previous=reading,wasLimited=limited,from=source;
+    if(!current())stop();
+    else if(document.hidden){bound.stream=null;reset();}
+    else{
+      const item=bound.stream?.item,now=performance.now();
+      // Lifecycle events or an isolated chunk do not prove a usable stream.
+      // Keep sampling the DOM until native cadence alone gives a reading.
+      reading=item?.count && now-item.at<=800 ? sample(item,item.count,now) : null;
+      if(reading){source='native';limited=false;dom=null;}
+      else{
+        const el=reply(),count=el && weight(el);
+        limited=!!el && count===undefined;
+        if(!count || dom?.el!==el)dom=count?{el}:null;
+        reading=dom?sample(dom,count,now):null;
+        source=reading?'dom':null;
+      }
+    }
     // ResizeObserver handles the reserved label and the open panel. Changes
     // within one width need no additional full-page anchor scan.
-    if(rate(previous)!==rate(reading) || wasLimited!==limited)drawSpeed();
+    if(rate(previous)!==rate(reading) || from!==source || wasLimited!==limited)drawSpeed();
   }
   function stop(){
     clearInterval(timer);
     window.removeEventListener('visibilitychange',tick,true);
-    timer=start=null;
+    window.removeEventListener('message',notice);
+    timer=bound=null;
     reset();
   }
   function sync(){
-    const next=eligible();
-    if(start!==next){
-      if(timer)stop();
-      if(next){
-        start=next;
-        timer=setInterval(tick,400);
-        window.addEventListener('visibilitychange',tick,true);
-      }
+    if(bound && !current())stop();
+    const start=eligible();
+    if(!bound && start){
+      const hash=value.speed.timing.turnHash;
+      bound={epoch,id,start,hash};
+      timer=setInterval(tick,200);
+      window.addEventListener('visibilitychange',tick,true);
+      if(typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash) && globalThis.crypto?.subtle)
+        window.addEventListener('message',notice);
     }
     return reading;
   }
-  return {sync,stop,get limited(){return limited;}};
+  return {sync,stop,get limited(){return limited;},get source(){return source;},get sampling(){return !!bound;}};
 }
 // One curve uses cumulative reports from the active turn. The other uses
 // completed, comparable turns. No positional joins against recentResponses.
@@ -785,7 +853,7 @@ function rememberSpeed(open,hub){
       expanded:speedDetails.querySelector('.pt-speed-history')?.open};
   }
 }
-function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
+function renderSpeedView({main,last,h,historical,live,fallback,speed,reply}) {
   const compact=view==='speed';
   const header=compact && panel.querySelector('.dg-pop-speed-model');
   if(header){
@@ -827,8 +895,8 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   speedModes(hero,compact);
   const block=compact && main?element(hero,'div','dg-rate-block'):hero;
   const visibleRate=element(block,'div','pt-visible-rate');
-  visibleRate.title=visibleRateNote;
-  const sampleLabel=element(visibleRate,'span',null,tr('可见输出估速 · 近 3 秒'));
+  visibleRate.title=reply?replyNote:visibleRateNote;
+  const sampleLabel=element(visibleRate,'span',null,tr('可见输出估速 · 近 2 秒'));
   if(!main && canEstimate && prefs.speedMode==='dynamic' && policy.content){
     const info=infoDisclosure(sampleLabel,visibleRate,tr('查看速度计算方法'),visibleRateNote,{open:!!explain,buttonClass:'pt-speed-help'});
     info.button.dataset.point='help';
@@ -838,7 +906,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed}) {
   element(visibleValue,'small',null,' tok/s');
   visibleRate.hidden=true;
   element(hero,'p','hint pt-sample-limit').hidden=true;
-  if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header});
+  if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header,reply});
   else {
     speedClock(hero,speed?.timing);
     element(hero,'p','pt-empty',!id?tr('等待识别当前会话'):fallback?tr('同模型历史暂无合格样本。'):tr('等待速度数据'));
@@ -876,7 +944,7 @@ function speedMetrics(hero,r,t,live,historical){
     metric(tr('上轮输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
   }
 }
-function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header}) {
+function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header,reply}) {
   const same=h?.model && h.model===main.model && h.count>0;
   hero.dataset.state=live?'live':historical?'history':'done';
   const top=element(block,'div','pt-speed-top');
@@ -884,7 +952,7 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
   const basis=historical && h.basis==='stream'?tr('同响应流式计时'):historical && h.basis==='whole'?
     tr('请求全程均速 · 缺少可靠的流式计时'):tr('轮级均速 · 未上报同一请求的流式起止时间');
   const outputNote=historical && h.basis!=='turn'?tr('输出含推理，可能多于可见文本。'):speedNote;
-  const method=[basis,outputNote,canEstimate && prefs.speedMode==='dynamic' && policy.content?visibleRateNote:''].filter(Boolean).join('\n');
+  const method=[reply && replyNote,basis,outputNote,canEstimate && prefs.speedMode==='dynamic' && policy.content?visibleRateNote:''].filter(Boolean).join('\n');
   const info=infoDisclosure(label,hero,tr('查看速度计算方法'),method,{open:!!explain,buttonClass:'pt-speed-help ctx-estimate'});
   info.button.dataset.point='help';
   if(!header){
@@ -908,6 +976,7 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
   const r=historical?null:live||last;
   const fold=speedFold(hero,'history',compact?tr('耗时与推理'):tr('更多统计'));
   const details=compact?fold:hero;
+  if(reply)speedRow(details,tr('回复输出与耗时'),tokenCount(reply.output)+' / '+elapsed(reply.durationMs));
   const timing=compact?element(hero,'div','dg-turn-status'):null;
   speedClock(details,speed.timing,{current:!!live,historical,brief:timing});
   reasoningShare(details,r,live);

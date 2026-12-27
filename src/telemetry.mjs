@@ -262,6 +262,36 @@ class TurnSpeeds {
     t.start=t.start!==undefined && t.start!==ms?null:ms;
     t.points=null;
   }
+  // A completed message carries both clocks and its own native token count.
+  // Never divide a usage report by this interval, or retain the message/body.
+  message(p,observed) {
+    const t=this.turns.get(safeKey(p.turn_id));
+    if (!t || !t.start || t.failed || t.replyConflict) return;
+    const {id}=p.item, output=count(p.content_token_count);
+    const start=count(p.started_at_ms),end=count(p.completed_at_ms);
+    if (typeof id!=='string' || !id.trim() || id.length>512 || !observed || !output ||
+        !start || !end || start<t.start-1000 || end>observed+1000 || end<=start ||
+        p.error!=null || p.success===false || p.status!=null && p.status!=='completed') {
+      t.replyConflict=true;
+      return;
+    }
+    // One distinct final answer per turn. Identical replays have no effect.
+    const key=itemDigest('reply',id), prior=t.reply;
+    if (!prior) t.reply={key,output,start,end};
+    else if (prior.key!==key || prior.output!==output || prior.start!==start || prior.end!==end)
+      t.replyConflict=true;
+  }
+  finalReply(t) {
+    if (!t.reply || t.replyConflict || !t.start || this.facts?.incompleteTurns?.has(t.id)) return;
+    const {output,start,end}=t.reply,durationMs=end-start;
+    // Allow one second of envelope skew. Reject short or apparently
+    // buffered bursts rather than turning an instant flush into a peak.
+    if (output<20 || output>t.output || durationMs<500 || durationMs>t.durationMs ||
+        Math.abs(Date.parse(t.at)-t.start-t.durationMs)>1000 ||
+        end>t.start+t.durationMs+1000 || end>Date.parse(t.at)+1000 ||
+        output>=500 && durationMs<1500 && durationMs/t.durationMs<0.06) return;
+    return {output,durationMs,rate:output*1000/durationMs};
+  }
   toolGap(t=this.active) {
     if (t) {
       t.toolGap=true;
@@ -474,7 +504,7 @@ class TurnSpeeds {
       ? {at,model,output,reasoning,durationMs,firstTokenMs,rate:output*1000/durationMs}
       : null;
   }
-  view() {
+  view(primary) {
     const done=this.ordered().filter(t=>t.ended);
     const samples=done.filter(t=>t.sample).slice(-historySize).map(t=>t.sample);
     let total=0, ms=0, peak=null;
@@ -485,7 +515,10 @@ class TurnSpeeds {
     }
     const points=this.points();
     const latest=done.at(-1);
-    return {current:this.withTools(points.at(-1),this.active),points,latest:this.withTools(latest?.sample,latest),
+    const completed=this.withTools(latest?.sample,latest);
+    const reply=primary && completed && this.finalReply(latest);
+    if (reply) completed.reply=reply;
+    return {current:this.withTools(points.at(-1),this.active),points,latest:completed,
       samples,average:ms?total*1000/ms:null,peak};
   }
 }
@@ -756,6 +789,7 @@ export class Ledger {
         return;
       }
       if (typeof p.id!=='string' || p.id.toLowerCase()!==this.id) throw Error('THREAD_MISMATCH');
+      if (p.source?.subagent || p.parent_thread_id!=null) this.secondary=true;
       if (this.bound) {
         if (p.source?.subagent || p.parent_thread_id!=null) this.partner=null;
         return;
@@ -804,6 +838,15 @@ export class Ledger {
       this.partner.observe(p,precise(row.timestamp,at),this.id);
     if (this.timing && row.type==='event_msg' && p.thread_id===this.id &&
         (p.type==='item_started' || p.type==='item_completed')) this.timing.tool(p);
+    if (this.timing && row.type==='event_msg' && p.type==='task_error') {
+      const t=p.turn_id==null?this.speeds.active:this.speeds.turns.get(safeKey(p.turn_id));
+      if (t) t.replyConflict=true;
+    }
+    if (this.timing && !this.secondary && !this.live && row.type==='event_msg' &&
+        p.type==='item_completed' && p.thread_id===this.id &&
+        (row.thread_id==null || row.thread_id===this.id) && (row.turn_id==null || row.turn_id===p.turn_id) &&
+        (p.item?.type==='AgentMessage' || p.item?.type==='agentMessage') && p.item.phase==='final_answer')
+      this.speeds.message(p,precise(row.timestamp,at));
     if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
       if (p.thread_id===this.id && safeKey(p.turn_id) && typeof p.item.agent_thread_id==='string' &&
           p.item.agent_thread_id.toLowerCase()!==this.id)
@@ -1148,6 +1191,18 @@ export class Ledger {
     if (!this.timing || this.parent || this.child || threadId!==this.id) return false;
     return this.timing.merge(rows,threadId);
   }
+  speedView() {
+    const active=this.speeds.active, timing=this.timing?.view(active?.id)??null;
+    const primary=!this.secondary && !this.live && !this.inherited;
+    const speed=this.speeds.view(primary);
+    if (primary && active && timing?.status==='running' && active.id===this.turnId && active.start===timing.startMs) {
+      // For a local equality check in the isolated renderer only. Neither
+      // diagnostic JSON nor historical samples contain the binding.
+      const hash=createHash('sha256').update(this.id+'\n'+active.id).digest('hex');
+      Object.defineProperty(speed,'binding',{value:{thread:this.id,startMs:active.start,hash}});
+    }
+    return {speed,timing};
+  }
   view(query=null) {
     if (!this.bound) return null;
     const metadata={
@@ -1175,7 +1230,7 @@ export class Ledger {
       paired,
       ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
       source:rec?'token_usage_record':this.snapshot?'token_count':'none',
-      ...(this.modules.speed?{speed:this.speeds.view(),timing:this.timing?.view(this.speeds.active?.id)??null}:{}),
+      ...(this.modules.speed?this.speedView():{}),
       ...(this.models?{modelCache:this.models.view(this.parent,this.child,this.analysis?.turnRates)}:{}),
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
       ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
@@ -1204,7 +1259,7 @@ export class Ledger {
     if ((this.liveOnly && type==='turn_context') || (this.metadataOnly && type==='compacted')) return;
     if (type==='event_msg') {
       const event=payloadKind(head);
-      if (event && !(this.live && event==='task_error') &&
+      if (event && !((this.live || this.timing) && event==='task_error') &&
           !(this.partner && (beginEvents.has(event) || endEvents.has(event) || event==='agent_reasoning')) &&
           !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
       if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
@@ -1213,6 +1268,7 @@ export class Ledger {
         (this.live || this.partner || this.timing && /"(?:[cC]ommandExecution|[mM]cpToolCall|[dD]ynamicToolCall)"/.test(line));
       if (event==='item_started' && !timedItem) return;
       if (event==='item_completed' && !timedItem && !line.includes('"ContextCompaction"') &&
+          !(this.timing && !this.secondary && /"[aA]gentMessage"/.test(line)) &&
           !(this.childRefs && line.includes('"SubAgentActivity"'))) return;
     }
     let row;

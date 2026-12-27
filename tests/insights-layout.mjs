@@ -107,9 +107,11 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await page(`streamTest.timer2=setInterval(()=>streamTest.reply.append("生成文字"),100)`);
   for(let n=0;n<35 && !await sampling();n++)await delay(100);
   assert(await sampling(),'composer samples a continuous visible reply before the first usage report');
-  const slower=parseFloat(await label());
+  const estimate=async()=>parseFloat((await label()).replace(/^≈/,''));
+  assert.match(await label(),/^≈\d+\.\d tok\/s$/);
+  const slower=await estimate();
   assert(slower>=10 && slower<90,slower);
-  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/可见输出估速[\s\S]*近 3 秒/);
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/可见输出估速[\s\S]*近 2 秒/);
   assert.doesNotMatch(await page(q('#pt-speed')+'.dataset.hint'),/文字增量估算/);
   assert.match(await content(),/可见输出估速[\s\S]*tok\/s/);
   assert.doesNotMatch(await content(),/等待速度数据|生成文字|IGNORE_THIS_TEXT/);
@@ -122,31 +124,82 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const sameRate=()=>page(q('.speed-label')+'.textContent==='+q('.pt-speed-value')+'.textContent');
   assert(await sameRate());
   assert.equal(await page(q('.dg-pop-speed-model')+'.textContent'),'current-model');
-  assert.match(await content(),/可见输出估速 · 近 3 秒[\s\S]*上一轮均速[\s\S]*25\.0 tok\/s/);
+  assert.match(await content(),/可见输出估速 · 近 2 秒[\s\S]*上一轮均速[\s\S]*25\.0 tok\/s/);
   assert(await page('parseFloat(getComputedStyle('+q('.pt-visible-rate strong')+').fontSize)>parseFloat(getComputedStyle('+q('.pt-speed-lead strong')+').fontSize)'));
   await page('clearInterval(streamTest.timer2);streamTest.timer2=setInterval(()=>streamTest.reply.append("生成文字".repeat(6)),100)');
-  for(let n=0;n<25 && !(parseFloat(await label())>slower*1.5);n++)await delay(100);
-  assert(parseFloat(await label())>slower*1.5);
+  for(let n=0;n<25 && !(await estimate()>slower*1.5);n++)await delay(100);
+  assert(await estimate()>slower*1.5);
   assert(await sameRate());
-  await push({speed:{},timing});
   await page('clearInterval(streamTest.timer2)');
   await delay(2000);
   assert.equal(await sampling(),false);
+  assert.equal(await label(),'—','a paused reply must not jump to the previous turn average');
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/等待连续输出[\s\S]*上轮均速/);
+  await push({speed:{},timing});
   assert.equal(await label(),'—');
   await page('clearInterval(streamTest.timer);streamTest.reply.replaceChildren("a".repeat(65537))');
   await delay(650);
-  assert.match(await content(),/回复较长，等待用量上报/);
+  assert.match(await content(),/回复较长，已暂停文字估速/);
   await push({speed:{latest},timing});
-  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/回复较长，显示上轮均速/);
-  assert.equal(await label(),'25.0 tok/s');
-  assert(await sameRate());
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/回复较长，已暂停文字估速[\s\S]*上轮均速  25\.0 tok\/s/);
+  assert.equal(await label(),'—');
+  assert.equal(await page(q('.pt-speed-value')+'.textContent'),'25.0 tok/s');
   await page('streamTest.reply.replaceChildren("短回复")');
   await delay(650);
   assert.doesNotMatch(await content(),/回复较长/);
   await page('streamTest.reply.replaceChildren(...Array(2049).fill("a"))');
   await delay(650);
-  assert.match(await content(),/回复较长，显示上轮均速/);
+  assert.match(await content(),/上一轮均速[\s\S]*25\.0 tok\/s[\s\S]*回复较长，已暂停文字估速/);
+  assert.equal(await label(),'—');
   await page('streamTest.turn.remove();delete globalThis.streamTest');
+  await checkReplySpeed();
+  async function checkReplySpeed(){
+    // Exercise the actual ledger, bridge, isolated-world events and final reading.
+    const thread_id=ids[0],turn_id='live-speed',itemId='final-1',base=Date.now()-12000;
+    const log=new Ledger(thread_id);
+    let ordinal=0;
+    const put=(ms,type,payload)=>log.ingest(JSON.stringify({timestamp:new Date(base+ms),ordinal:++ordinal,type,payload}));
+    const event=(ms,type,fields={})=>put(ms,'event_msg',{type,thread_id,turn_id,...fields});
+    put(0,'session_meta',{id:thread_id});
+    event(0,'task_started');
+    const usage={input_tokens:500,output_tokens:250,total_tokens:750,reasoning_output_tokens:100};
+    put(5000,'token_usage_record',{thread_id,turn_id,response_id:'first',model:'test',usage,turn_token_usage:usage,thread_token_usage:usage});
+    await push(log.view());
+    assert.equal(await label(),'—','the running task rate stays in details during tool time');
+    await page(`(()=>{
+      const send=(method,fields)=>window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:window,
+        data:{type:'mcp-notification',hostId:'local',method,params:{threadId:${JSON.stringify(thread_id)},turnId:'live-speed',...fields}}}));
+      const item={id:'final-1',type:'agentMessage'};
+      send('item/started',{item});
+      const timer=setInterval(()=>send('item/agentMessage/delta',{itemId:item.id,delta:'abcd'.repeat(5)}),100);
+      globalThis.endSpeedStream=()=>{clearInterval(timer);send('item/completed',{item});delete globalThis.endSpeedStream;};
+    })()`);
+    try{
+      for(let n=0;n<35 && !await sampling();n++)await delay(100);
+      assert(await sampling(),'native deltas work without a rendered reply');
+      assert.match(await content(),/原生增量估速 · 近 2 秒/);
+      assert.match(await label(),/^≈\d+\.\d tok\/s$/);
+      assert(await sameRate());
+    }finally{await page('endSpeedStream()');}
+    await delay(450);
+    assert.equal(await label(),'—');
+    event(9000,'item_completed',{item:{type:'AgentMessage',id:itemId,phase:'final_answer'},
+      content_token_count:100,started_at_ms:base+7000,completed_at_ms:base+9000});
+    event(10000,'task_complete',{duration_ms:10000});
+    await push(log.view());
+    assert.equal(await label(),'50.0 tok/s');
+    assert(await sameRate());
+    assert.equal(await sampling(),false);
+    assert.match(await page(q('#pt-speed')+'.dataset.hint'),/回复均速 · 50\.0 tok\/s[\s\S]*上轮均速  25\.0 tok\/s/);
+    assert.match(await content(),/回复均速[\s\S]*50\.0 tok\/s[\s\S]*上一轮均速[\s\S]*25\.0 tok\/s/);
+    await click('.pt-speed-help');
+    assert.match(await content(),/原生内容 Token 数/);
+    await click('.pt-speed-help');
+    await click('.pt-speed-history > summary');
+    assert.match(await content(),/回复输出与耗时[\s\S]*100[\s\S]*2 秒/);
+    await click('.pt-speed-history > summary');
+    ok('native deltas are scoped to the running turn, final reply and turn averages stay distinct');
+  }
   await push({speed:{},timing});
   ok('CSS-hidden descendants contribute no visible speed, the prominent value follows the composer and bounded fallbacks explain their source');
   ok('dynamic speed follows only visible assistant deltas, ignores controls and side chats, and expires during a pause');

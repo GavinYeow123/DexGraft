@@ -2,7 +2,9 @@ import {optedIn} from './privacy-fixture.mjs';
 import {savePrivacy,undecided} from '../src/privacy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,appendFile,copyFile,readdir,unlink,rmdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,appendFile,copyFile,readdir,unlink,rmdir,readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -256,4 +258,127 @@ test('session timing is numeric, status-limited and only sent with speed enabled
   assert.equal(t.turnMs,null);
   assert.doesNotMatch(JSON.stringify(t),/secret/);
   assert.equal((await project(data,{...options,speed:false})).speed,undefined);
+});
+
+async function sampler(){
+  const source=await readFile(new URL('../src/insights-ui.js',import.meta.url),'utf8');
+  const listeners=new Map();
+  const window={
+    addEventListener:(name,fn)=>{assert(!listeners.has(name));listeners.set(name,fn);},
+    removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}
+  };
+  let now=0,tick,rendered='',walks=0;
+  const origin='app://-';
+  const assistant={closest:selector=>selector.includes('data-turn-transcript')?{}:null,checkVisibility:()=>true};
+  const turn={closest:()=>null,querySelectorAll:()=>[assistant]};
+  const document={hidden:false,createTreeWalker(){
+    walks++;
+    const texts=[{parentElement:assistant,length:rendered.length,data:rendered}];
+    return {nextNode:()=>texts.pop()};
+  }};
+  const timing={status:'running',startMs:1,liveUntilMs:100000,turnHash:createHash('sha256').update(A+'\nmain').digest('hex')};
+  const ctx={id:A,epoch:1,alive:true,kind:'composer',composerHasContent:true,editorNode:{isConnected:true},
+    value:{speed:{timing}},active:()=>true,policy:{content:true},prefs:{speed:true,speedMode:'dynamic'},design:null,
+    Date:{now:()=>now+100},lastBeat:100,ttl:100000,window,location:{origin},document,
+    conversationScope:()=>({querySelectorAll:()=>[turn]}),visible:()=>true,excludedConversation:'aside',
+    getComputedStyle:()=>({display:'block'}),NodeFilter:{SHOW_TEXT:4},performance:{now:()=>now},
+    setInterval(fn,ms){assert.equal(ms,200);tick=fn;return 1;},clearInterval(){tick=null;},
+    drawSpeed(){},rate:v=>v?.toFixed(1),TextEncoder,
+    crypto:{subtle:{digest:(algorithm,bytes)=>{assert.equal(algorithm,'SHA-256');return createHash('sha256').update(bytes).digest();}}}
+  };
+  const meter=runInNewContext(source+'\ncreateVisibleSpeed()',ctx);
+  function send(method,params={},data={},extra={}){
+    listeners.get('message')?.({source:window,origin,...extra,data:{type:'mcp-notification',hostId:'local',
+      method:'item/'+method,params:{threadId:A,turnId:'main',item:{type:'agentMessage',id:'a'},itemId:'a',...params},...data}});
+  }
+  const delta=(extra,data,event)=>send('agentMessage/delta',{delta:'甲'.repeat(10),...extra},data,event);
+  const step=(n=0)=>{now+=200;rendered+='乙'.repeat(n);tick();};
+  meter.sync();
+  return {meter,ctx,timing,step,delta,send,listeners,walks:()=>walks};
+}
+test('speed sampler prefers matching native deltas, never mixes DOM counts or revives a completed item',async()=>{
+  const {meter,step,send,delta,walks}=await sampler();
+  assert(meter.sampling);
+  send('started');
+  await Promise.resolve();
+  for(let i=0;i<4;i++){
+    delta();
+    delta({itemId:'foreign'});
+    delta({threadId:B});
+    delta({turnId:'stale'});
+    delta({}, {hostId:'remote'});
+    delta({}, {},{source:{}});
+    delta({}, {},{origin:'https://example.com'});
+    send('reasoning/textDelta',{delta:'ignore'});
+    step(5);
+  }
+  assert.equal(meter.sync(),50);
+  assert.equal(meter.source,'native');
+  const previous=walks();
+  for(let i=0;i<4;i++){delta();step(5);}
+  assert.equal(walks(),previous);
+  send('completed');
+  for(let i=0;i<4;i++){delta();step(5);}
+  assert.equal(meter.sync(),25);
+  assert.equal(meter.source,'dom');
+  send('started',{item:{id:'b',type:'agentMessage'}});
+  for(let i=0;i<4;i++){delta({itemId:'b'});step(5);}
+  assert.equal(meter.sync(),50);
+  assert.equal(meter.source,'native');
+  for(let i=0;i<6;i++)step();
+  assert.equal(meter.sync(),null);
+  assert.equal(meter.source,null);
+});
+test('speed sampler stays on DOM for lifecycle-only hosts and falls back after interrupted native delivery',async()=>{
+  const {meter,step,send,delta}=await sampler();
+  send('started');
+  await Promise.resolve();
+  for(let i=0;i<4;i++)step(6);
+  assert.equal(meter.sync(),30);
+  assert.equal(meter.source,'dom');
+  delta();
+  for(let i=0;i<7;i++){
+    step(6);
+    assert.equal(meter.sync(),30);
+  }
+  for(let i=0;i<4;i++){delta();step(6);}
+  assert.equal(meter.sync(),50);
+  assert.equal(meter.source,'native');
+  for(let i=0;i<8;i++)step(6);
+  assert.equal(meter.sync(),30);
+  assert.equal(meter.source,'dom');
+});
+test('speed sampler drops wrong digests, late verification and stale windows across rebinding and privacy changes',async()=>{
+  const {meter,ctx,timing,step,send,delta,listeners}=await sampler();
+  send('started',{turnId:'other'});
+  for(let i=0;i<4;i++){
+    await Promise.resolve();
+    delta({turnId:'other'});
+    step(3);
+  }
+  assert.equal(meter.sync(),15);
+  assert.equal(meter.source,'dom');
+  await Promise.resolve();
+  send('started');
+  ctx.epoch++;
+  assert.equal(meter.sync(),null);
+  await Promise.resolve();
+  for(let i=0;i<4;i++){delta();step();}
+  assert.equal(meter.sync(),null);
+  await Promise.resolve();
+  for(let i=0;i<4;i++){delta();step();}
+  assert.equal(meter.sync(),50);
+  ctx.document.hidden=true;
+  listeners.get('visibilitychange')();
+  assert.equal(meter.sync(),null);
+  ctx.document.hidden=false;
+  delete timing.turnHash;
+  meter.sync();
+  assert(!listeners.has('message'));
+  for(let i=0;i<4;i++)step(3);
+  assert.equal(meter.sync(),15);
+  ctx.policy.content=false;
+  assert.equal(meter.sync(),null);
+  assert(!meter.sampling);
+  assert.equal(listeners.size,0);
 });

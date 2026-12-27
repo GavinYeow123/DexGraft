@@ -26,7 +26,7 @@ const schemas={
   compacted:{...marker,thread_id:true,turn_id:true},
   event_msg:{...common.event_msg,...marker,call_id:true,duration_ms:true,time_to_first_token_ms:true,
     ...fields('started_at_ms','completed_at_ms','startedAtMs','completedAtMs'),
-    item:fields('type','id'),
+    content_token_count:'number',item:{...fields('type','id'),phase:'replyPhase'},
     info:{model_context_window:true,last_token_usage:usage,total_token_usage:usage,last_usage_includes_reasoning:true},
     rate_limits:{limit_id:true,plan_type:true}}
 };
@@ -52,7 +52,7 @@ const block={type:'blockType',text:'measure'};
 const definition={name:'mcp'};
 const detailed={
   ...schemas,
-  event_msg:{...schemas.event_msg,item:fields('type','id','agent_thread_id','agent_path','model','reasoning_effort','kind')},
+  event_msg:{...schemas.event_msg,item:{...schemas.event_msg.item,...fields('agent_thread_id','agent_path','model','reasoning_effort','kind')}},
   response_item:{...schemas.response_item,role:'role',content:'blocks',tools:'definitions',output:'output'}
 };
 // Classify only the declared tool identifier. Never inspect arguments, commands or results.
@@ -157,6 +157,8 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     return Math.ceil(units/4);
   }
   function metric(spec,start,end) {
+    if (spec==='replyPhase')
+      return end-start==='final_answer'.length && line.startsWith('final_answer',start)?'final_answer':undefined;
     if (spec==='requestField') {
       if (end-start<=48) return JSON.parse(line.slice(start-1,end+1));
       return;
@@ -193,7 +195,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
       if (!atom.test(line)) invalid();
       pos=atom.lastIndex;
       if (present) return c==='n'?null:true;
-      return spec===true?JSON.parse(line.slice(start,pos)):undefined;
+      return spec===true || spec==='number' && /[0-9]/.test(c)?JSON.parse(line.slice(start,pos)):undefined;
     }
     if (spec===true) invalid();
     const obj=c==='{', end=obj?'}':']';
@@ -250,7 +252,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     const row=value({type:true},0);
     return next()===undefined?row?.type:null;
   }
-  const row=value(type==='response_item'
+  const row=value(type==='response_item' || type==='event_msg' && !metadataOnly && !liveOnly
     ? {type:true,timestamp:true,thread_id:true,turn_id:true,payload}
     : {type:true,timestamp:true,payload},0);
   if (next()!==undefined || row?.type!==type || !row.payload) invalid();

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {Ledger} from '../src/telemetry.mjs';
 import {IsolatedWidget} from '../src/bridge.mjs';
 import {defaults} from '../src/settings.mjs';
@@ -294,6 +295,100 @@ test('long trends retain 24 verified positions, full-turn history and missing cl
 const ms=n=>Date.parse(at(n));
 const historical=(id,n,durationMs,status='completed')=>({id,startedAt:ms(n)/1000,
   completedAt:Math.floor((ms(n)+durationMs)/1000),durationMs,status,items:[]});
+
+const answer=(fields={},item={},envelope={})=>JSON.stringify({timestamp:at(9),type:'event_msg',...envelope,
+  payload:{type:'item_completed',thread_id:id,turn_id:'PRIVATE-turn',
+    item:{type:'AgentMessage',id:'PRIVATE-item',content:['SECRET TEXT'],phase:'final_answer',...item},
+    started_at_ms:ms(7),completed_at_ms:ms(9),content_token_count:100,...fields}});
+const begin=start(0,'PRIVATE-turn'), report=record(9,'PRIVATE-turn','PRIVATE-report',u(100,0,250)),
+  complete=finish(10,'PRIVATE-turn',10000);
+
+test('the native final answer stays separate from whole-turn rates and does not decode message text',async()=>{
+  const expected={output:100,durationMs:2000,rate:50};
+  for (const options of [{},{companion:true},{details:true},{childRefs:true,companion:true}]) {
+    const log=new Ledger(id,options);
+    for(const r of [row(0,'session_meta',{id}),begin,answer({}, {phase:'commentary'}),answer(),answer(),complete])
+      log.ingest(r);
+    assert.equal(log.view().speed.latest,null);
+    log.ingest(report); // usage may arrive late
+    const view=log.view(),s=await render(view);
+    assert.deepEqual(s.latest.reply,expected);
+    assert.deepEqual([s.latest.rate,s.trend[0].rate,s.insights.history.rate,view.speed.average],[25,25,25,25]);
+    assert(!('reply' in view.speed.samples[0]));
+    assert.doesNotMatch(JSON.stringify(view),/SECRET|PRIVATE|content_token_count/);
+    const bad={...view,speed:{latest:{...s.latest,reply:{...expected,body:'SECRET'}}}};
+    assert.deepEqual((await render(bad)).latest.reply,expected);
+    bad.speed.latest.reply.rate++;
+    assert(!('reply' in (await render(bad)).latest));
+    log.ingest(answer({content_token_count:120}));
+    assert(!('reply' in log.view().speed.latest));
+  }
+  const original=JSON.parse;
+  try {
+    JSON.parse=(s,...args)=>{assert(!s.includes('SECRET'));return original(s,...args);};
+    const raw=answer({content_token_count:'SECRET'},{phase:'SECRET'});
+    assert.doesNotMatch(JSON.stringify(projectLine(raw,'event_msg')),/SECRET/);
+    assert.equal(projectLine(answer(),'event_msg',true).payload.content_token_count,undefined);
+  } finally { JSON.parse=original; }
+});
+
+test('foreign, conflicting, short or failed messages cannot supply a native reply sample',()=>{
+  const noReply=(...rows)=>assert.equal(make(begin,report,...rows,complete).view().speed.latest?.reply,undefined);
+  for (const fields of [{thread_id:other},{thread_id:null},{turn_id:'other'},{content_token_count:null},
+      {content_token_count:'100'},{content_token_count:19},{content_token_count:251},{error:'SECRET'},
+      {started_at_ms:ms(9)-499},{started_at_ms:ms(-2)},{completed_at_ms:ms(11)},{completed_at_ms:null}])
+    noReply(answer(fields));
+  for (const item of [{id:''},{type:'UserMessage'},{phase:null},{phase:'partial_answer'},{phase:'commentary'}])
+    noReply(answer({},item));
+  noReply(answer({}, {}, {thread_id:other}));
+  noReply(answer({}, {}, {turn_id:'other'}));
+  noReply(answer(),answer({}, {id:'second'}));
+  noReply(answer(),event(10,'PRIVATE-turn','turn_aborted'));
+  noReply(answer(),event(10,'PRIVATE-turn','error'));
+  noReply(answer(),event(10,'PRIVATE-turn','task_error'));
+  noReply(answer(),row(10,'session_meta',{id,source:{subagent:{}}}));
+  const child=make(row(0,'session_meta',{id,parent_thread_id:other}),begin,answer(),report,complete);
+  assert.equal(child.view().speed.latest.reply,undefined);
+  const flushed=make(start(-30,'PRIVATE-turn'),record(9,'PRIVATE-turn','r',u(100,0,900)),
+    answer({content_token_count:700,started_at_ms:ms(8)}),finish(10,'PRIVATE-turn',40000));
+  assert.equal(flushed.view().speed.latest.reply,undefined);
+  const edge=make(begin,report,answer({content_token_count:20,started_at_ms:ms(9)-500}),complete);
+  assert.equal(edge.view().speed.latest.reply.rate,40);
+  edge.ingest(start(11,'next'));
+  edge.ingest(record(12,'next','next-id',u(100,0,40)));
+  edge.ingest(finish(15,'next'));
+  edge.ingest(answer());
+  assert(!('reply' in edge.view().speed.latest));
+});
+
+test('only the active dynamic main composer receives its scoped hash, never a raw turn identifier',async()=>{
+  const log=make(begin),view=log.view();
+  const hash=createHash('sha256').update(id+'\nPRIVATE-turn').digest('hex');
+  assert.doesNotMatch(JSON.stringify(view),/PRIVATE|binding|[0-9a-f]{64}/);
+  const allowed={reviewed:true,content:true};
+  async function sent(snapshot,opts={},privacy=allowed,thread=id){
+    const widget=new IsolatedWidget(null,{privacy});
+    let data;
+    widget.evaluate=expr=>{
+      assert.doesNotMatch(expr,/PRIVATE/);
+      data=JSON.parse('['+expr.split('?.update(')[1].slice(0,-1)+']')[1];
+      return true;
+    };
+    await widget.update(thread,snapshot,{...defaults,speedMode:'dynamic',...opts},1);
+    return data.speed?.timing?.turnHash;
+  }
+  assert.equal(await sent(view),hash);
+  assert.equal(await sent(view,{},allowed,other),undefined);
+  for(const opts of [{speed:false},{speedMode:'history'},{speedMode:'last'}])assert.equal(await sent(view,opts),undefined);
+  for(const p of [{content:true},{reviewed:true},{}])assert.equal(await sent(view,{},p),undefined);
+  assert.equal(await sent(make(row(0,'session_meta',{id,source:{subagent:{}}}),begin).view()),undefined);
+  log.ingest(report);
+  assert.equal(await sent(log.view()),hash);
+  log.ingest(complete);
+  assert.equal(await sent(log.view()),undefined);
+  log.ingest(start(12,'next'));
+  assert.notEqual(await sent(log.view()),hash);
+});
 
 test('runtime starts before output; display ticks never change a sampled denominator',()=>{
   const log=make(start(10,'PRIVATE'));

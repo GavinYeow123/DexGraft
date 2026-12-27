@@ -43,7 +43,8 @@
 | --- | --- |
 | 增强统计开启并识别到本地会话 | 从 `sessions` 中匹配会话标识，分块读取日志，处理会话、轮次、响应、调用与父子关系标识，模型、推理档位、时间与耗时，Token、缓存、上下文容量、压缩及额度事件等。工作目录可在内存中用于当前目录与其他目录的分类。 |
 | 允许「分析上下文构成」并开启上下文圆环及 Token 用量 | 程序会在内存中检查消息、指令、工具定义及工具结果的部分前缀、类型、字符和长度，估算各类上下文占用。原始行和未读完的行片段可能包含正文。该计算向统计界面提供分类和估算值，正常生成的概览缓存不保存对话正文。 |
-| 允许「分析上下文构成」并开启动态估速 | 主对话运行期间，页面内按可见回复的字符类型和长度估算最近 3 秒的输出速度。只保留短时计数和时间点，不保存或发送文字，不用于历史统计和计费。 |
+| 开启输出速度 | 从本地主对话的完成记录提取最终回复的类型、标识、原生内容 Token 数和起止时间。按会话、轮次和消息核对后，界面只接收该条回复的计数、耗时和均速。 |
+| 允许「分析上下文构成」并开启动态估速 | 主对话运行期间，页面内用当前会话和轮次标识的摘要校验原生文字增量。增量不可用时检查可见回复。根据字符类型和长度估算最近 2 秒的速度。采样器在内存中短暂保留匹配标识、计数和时间点，不保存或发送文字，不用于历史统计和计费。 |
 | 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。「子智能体实时状态」默认开启。启用「Token 与缓存」且右侧原生分区展开时，按需读取最多 12 个经核实的直接子会话。状态行仅使用筛选后的名称、临时编号、内置头像序号、状态、起止时间和工具类型，不展示命令参数、工具输出或对话正文。点击子任务行后，程序在当前会话的原生列表核对名称和头像，唯一匹配时打开详情。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
 | 允许跨会话读取，并悬停或聚焦侧栏会话 | 开启悬停摘要后，可读取所指会话的模型、档位与时间等元数据。同时开启上下文环和悬停占用时，还可显示运行状态和经校验的数字（已用 Token、容量和百分比）。摘要不传递正文或路径。 |
 | 查看本机概览、含子智能体的当前会话概览或明细 | 跨会话读取开启时，程序可能遍历 `sessions` 和 `archived_sessions`，核查父子关系，汇总并缓存响应记录。时间区间和显示筛选不限制目录遍历范围。计入子智能体时，即使选择当前会话，也可能读取其他会话。关闭跨会话读取后只汇总当前会话，独立子会话不计入。 |
@@ -164,7 +165,9 @@ Opening **Request history** next to **Overview** or refreshing shows up to 200 r
 
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 
-When **Analyze context composition** and dynamic speed are enabled, the page estimates output speed over the last 3 seconds from character types and lengths in the visible reply while the main chat runs. This sampler retains only short-lived counts and times. It neither saves nor sends text. Estimates are excluded from history and costs.
+With **Output speed** enabled, DexGraft reads the final reply's type, identifier, native content token count and timestamps from local completion records. It checks the main conversation, turn and message before passing the reply count, duration and average to the display.
+
+When **Analyze context composition** and dynamic speed are enabled, the page uses a digest of the current conversation and turn IDs to match native reply updates. If these updates are unavailable it samples visible text. The sampler estimates speed from character types and lengths over the last 2 seconds. It keeps matching identifiers, counts and times briefly in memory. It neither saves nor sends text. Estimates are excluded from history and costs.
 
 With quota and cross-session access enabled, a missing weekly cycle can be resolved by comparing explicit OpenAI account and user scopes from local session headers in memory. Only matching main sessions supply fallback reset times. Neither the identifiers nor comparison hashes are cached or displayed. This sets a time range only. Device totals can still cover multiple accounts. For older subagents without response IDs, Overview can count increments verified by a distinct completed turn and matching counter deltas. These do not create request history entries.
 
