@@ -187,7 +187,12 @@ test('native sidebar mount, safe identity checks, replacement, collapse and clea
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
   assert(bin,'Chrome or Edge is required');
-  const source='const uiLocale="zh-CN",tr=s=>s;\n'+
+  // Include the same DOM constructors as the mounted rail. Stop before
+  // composer construction so this fixture still has no composer or bridge.
+  const widget=await readFile(new URL('../src/widget.js',import.meta.url),'utf8');
+  const start=widget.indexOf('function element('),end=widget.indexOf('const isOpen=',start);
+  assert(start>=0 && end>start,'shared widget DOM helpers');
+  const source='const uiLocale="zh-CN",tr=s=>s;\n'+widget.slice(start,end)+'\n'+
     await readFile(new URL('../src/privacy-ui.js',import.meta.url),'utf8')+'\n'+
     await readFile(new URL('../src/rail-entry.js',import.meta.url),'utf8');
   const base=await realpath(tmpdir());

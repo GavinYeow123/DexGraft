@@ -36,6 +36,7 @@ const routes=[
   [/^src\/privacy\.mjs$/,'privacy-boundaries privacy-policy cache-policy','quick'],
   [/^src\/settings\.mjs$/,'settings privacy-policy','settings quick'],
   [/^src\/sidebar\.mjs$/,'sidebar rail-entry','rail'],
+  [/^src\/(?:rail-entry|privacy-ui|widget)\.js$/,'rail-entry'],
   [/^src\/(?:bridge|runner|lifecycle)\.mjs$/,'core page-reload silent-disconnect release-bridge privacy-boundaries compat-launch','binding watch'],
   [/^src\/(?:updates?|product-release|live-update|full-update|release-source|version-store|native-transfer|network-env).*\.mjs$/,
     'updates product-release live-update upgrade-flow store-guard native-transfer network-env release-bridge'],

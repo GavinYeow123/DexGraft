@@ -25,6 +25,8 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
   assert.equal(mixed.units.filter(x=>x==='quota-history.test.mjs').length,1);
   assert.deepEqual(mixed.native,[]);
   assert.deepEqual(classify(['src/widget.js']).ui,['composer','quick','settings']);
+  for(const name of ['rail-entry','privacy-ui','widget'])
+    assert(classify(['src/'+name+'.js']).units.includes('rail-entry.mjs'));
   assert.deepEqual(classify(['src/privacy.mjs']).units,['cache-policy.test.mjs','privacy-boundaries.test.mjs','privacy-policy.test.mjs']);
   assert.deepEqual(classify(['src/settings.mjs']).ui,['quick','settings']);
   for(const file of ['src/bridge.mjs','src/runner.mjs','src/lifecycle.mjs'])
