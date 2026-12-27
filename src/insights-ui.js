@@ -184,8 +184,7 @@ function createVisibleSpeed() {
 	}
 	return {sync,stop,get limited(){return limited;},get source(){return source;},get sampling(){return !!bound;}};
 }
-// One curve uses cumulative reports from the active turn. The other uses
-// completed, comparable turns. No positional joins against recentResponses.
+// Keep live cumulative reports separate from completed turns.
 let speedGradient=0;
 function dismissSpeedPoint(e){
 	const plot=speedDetails.querySelector('.pt-spark-card');
@@ -195,10 +194,10 @@ function dismissSpeedPoint(e){
 	return true;
 }
 function speedTrend(parent,samples,dynamic,main,previous) {
-	// Preserve only display state, scoped to this ledger and the same series.
+	// Views share a selection, never a chart node.
 	const compact=view==='speed';
-	const series=JSON.stringify([epoch,compact,dynamic,main.model,dynamic?value?.speed?.timing?.startMs:value?.speed?.insights?.history?.effort]);
-	const key=JSON.stringify([series,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
+	const series=JSON.stringify([epoch,dynamic,main.model,dynamic?value?.speed?.timing?.startMs:value?.speed?.insights?.history?.effort]);
+	const key=JSON.stringify([series,compact,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
 	if(previous?.chartKey===key){parent.append(previous);return;}
 	const prior=previous?.series===series?previous:null;
 	const card=element(parent,'div','pt-spark-card');
@@ -274,13 +273,16 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 	const graph=card.parentElement;
 	const legend=element(card,'div','pt-spark-legend');
 	const plot=element(card,'div','pt-speed-plot');
-	if(metrics)plot.title=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
+	plot.title=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
 	const note=element(card,'div','pt-speed-note');
 	const summary=element(note,'span');
 	const readout=element(note,'span');
-	// Keep the last completed turn visible between hover/focus events. This
-	// also keeps the cursor on the same chart as the user moves across it.
 	const detail=!dynamic && prefs.usage?element(card,'div','pt-turn-usage'):null;
+	const status=element(card,'div','pt-speed-pin');
+	const chosen=element(status,'span');
+	const latest=element(status,'button',null,tr('回到最新'));
+	latest.dataset.point='latest';
+	latest.onclick=e=>{if(e.isTrusted && graph.pin)graph.resetPin();};
 	const extraFor=p=>{
 		if(!detail || !ok(p))return '';
 		const usd=prefs.localStats && typeof priceText==='function'?priceText(p.usd,value?.pricing):'—';
@@ -302,10 +304,9 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 		dynamic?tr('本轮累计速度')+' · tok/s':tr('已完成轮次')+' · tok/s');
 	if(cache && (!metrics || cacheOnly))element(legend,'span',null,tr('缓存命中率 (%)'));
 	const sum=k=>good.reduce((a,p)=>a+p[k],0);
-	// Each live point includes earlier reports so averaging them would double count.
+	// Averaging cumulative points would double count.
 	const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
-	// Keep labels outside the stretched SVG; both scales share an 8px inset.
-	// Only the scale is capped. Readout, weighted mean and peak use the original values.
+	// Cap the scale only, never the readings.
 	const rates=good.map(p=>p.rate).sort((a,b)=>a-b);
 	const quantile=q=>rates[Math.floor((rates.length-1)*q)];
 	const high=rates.at(-1),q3=quantile(.75);
@@ -343,7 +344,6 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 	}
 	const strokes=['var(--pt-s)','var(--pt-c)'];
 	const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
-	// HTML markers stay circular when the chart stretches in a narrow popover.
 	function locate(dot,x,y){
 		dot.style.left=x/W*100+'%';
 		dot.style.top=y/H*100+'%';
@@ -381,20 +381,27 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 	const timing=p=>tr('输出 ')+fmt(p.output)+' · '+elapsed(p.durationMs)+
 		(p.firstTokenMs!=null?tr('  ·  首 Token ')+elapsed(p.firstTokenMs):'');
 	const recent=points.length-1,buttons=[];
-	let active,focused;
+	let active,focused,pinned;
+	const label=p=>dynamic?tr`第 ${fmt(p.responses)} 次响应`:stamp(p.at);
 	function tab(index){
 		for(const [i,b] of buttons.entries())b.tabIndex=i===index?0:-1;
 	}
 	function lock(index){
+		pinned=index;
 		graph.pin=index==null?null:buttons[index].dataset.point;
 		for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(i===index));
 		graph.toggleAttribute('data-pinned',index!=null);
+		status.hidden=index==null;
+		chosen.textContent=index==null?'':tr('已固定')+' · '+label(points[index]);
+		if(!metrics)motionResume={series:graph.series,limit:graph.limit,pin:graph.pin};
 		tab(index??focused??recent);
 		show(index??focused??null);
 	}
 	graph.resetPin=()=>{
+		const move=box.contains(root.activeElement) || root.activeElement===latest;
 		lock(null);
-		if(box.contains(root.activeElement))buttons[recent].focus({preventScroll:true});
+		if(move)buttons[recent].focus({preventScroll:true});
+		scheduleLayout();
 	};
 	function show(i){
 		if(active===i)return;
@@ -408,7 +415,7 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 			g.hidden=y==null;
 			if(y!=null)locate(g,pt[0],y);
 		});
-		const when=dynamic?tr`第 ${fmt(p.responses)} 次响应`:stamp(p.at);
+		const when=label(p);
 		const speed=ok(p)?(p.rate>peak?'↑ ':'')+(dynamic?'≈':'')+rate(p.rate):tr('未入选');
 		const cached=hit(p)==null?'':tr('缓存 ')+(hit(p)*100).toFixed(1)+'%';
 		if(metrics){
@@ -425,6 +432,7 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 	const topic=dynamic?tr('本轮累计速度'):tr('同模型整轮速度');
 	legend.title=cacheOnly?tr('缓存命中率'):baseline+(cache&&!metrics?tr('。绿线以 0–100% 为范围。'):'');
 	box.setAttribute('role','group');
+	box.ariaDescription=plot.title;
 	box.setAttribute('aria-label',metrics?legend.title:topic+tr('，虚线为')+baseline+(cache?tr('，绿线为缓存命中率'):''));
 	const occurrences=new Map();
 	for (const [i,p] of points.entries()){
@@ -441,28 +449,31 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 			ok(p)?(dynamic?tr('估算 '):'')+rate(p.rate)+' tok/s · '+timing(p):tr('未入选或缺测'),
 			hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+tokenCount(p.input)+tr('，命中 ')+(100*hit(p)).toFixed(1)+'%',
 			p.toolCalls==null?'':tr`工具 ${fmt(p.toolCalls)} 次`,extraFor(p),b.title].filter(Boolean).join(tr('，')));
-		b.onfocus=()=>{focused=i;tab(i);if(!graph.pin)show(i);};
-		b.onpointermove=()=>{if(!graph.pin)show(i);};
-		b.onclick=e=>{if(e.isTrusted)lock(graph.pin===b.dataset.point?null:i);};
+		b.onfocus=()=>{focused=i;tab(i);show(i);};
+		b.onpointermove=()=>show(i);
+		b.onclick=e=>{
+			if(!e.isTrusted)return;
+			lock(pinned===i?null:i);
+			scheduleLayout();
+		};
 		b.onblur=()=>{
 			focused=null;
-			if(card.isConnected && !graph.pin)show(null);
+			if(card.isConnected){tab(pinned??recent);show(pinned??null);}
 		};
 		b.onkeydown=e=>{
 			if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
 			const k={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:recent}[e.key];
 			if(k!=null){
 				e.preventDefault();
-				if(graph.pin && buttons[k])lock(k);
 				buttons[k]?.focus({preventScroll:true});
 			}
 		};
 	}
-	box.onpointerleave=()=>{if(card.isConnected && !graph.pin)show(focused??null);};
+	box.onpointerleave=()=>{if(card.isConnected)show(focused??pinned??null);};
 	const held=buttons.findIndex(b=>b.dataset.point===keep);
-	const pinned=buttons.findIndex(b=>b.dataset.point===graph.pin);
-	lock(pinned<0?null:pinned);
-	if(pinned<0 && held>=0)show(held);
+	const saved=buttons.findIndex(b=>b.dataset.point===graph.pin);
+	lock(saved<0?null:saved);
+	if(saved<0 && held>=0)show(held);
 }
 function speedRow(el,label,text,tip) {
 	const r=element(el,'div','pt-kv-row');
@@ -609,13 +620,10 @@ function speedModes(hero,compact) {
 		menu.value=prefs.speedMode;
 		return;
 	}
+	const title=tr('速度显示模式 · 同步到输入框');
+	element(hero,'div','pt-mode-sync',title);
 	const bar=element(hero,'div','pt-speed-modes dg-seg');
-	navigateButtons(bar,tr('速度显示模式'));
-	function apply(b){
-		if(!bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===b.value)return;
-		prefs.speedMode=b.value;
-		changed();
-	}
+	navigateButtons(bar,title);
 	for(const [key,label] of choices){
 		if(key==='history' && !extra)continue;
 		const b=element(bar,'button',null,label);
@@ -623,9 +631,12 @@ function speedModes(hero,compact) {
 		b.disabled=!!options.blocked;
 		b.dataset.point='mode-'+key;
 		b.setAttribute('aria-pressed',String(key===prefs.speedMode));
-		b.onclick=e=>{if(e.isTrusted)apply(b);};
+		b.onclick=e=>{
+			if(!e.isTrusted || !bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===key)return;
+			prefs.speedMode=key;
+			changed();
+		};
 	}
-	bar.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)apply(root.activeElement);});
 }
 function speedSwitch(hero,changes,delta) {
 	if(!changes)return;
@@ -873,13 +884,15 @@ function historyCheck(parent,state){
 	};
 }
 // Never retain chart nodes, child reads or clock leases across a Hub visit.
-let speedResume;
+let speedResume,motionResume;
 function rememberSpeed(open,hub){
+	if(!open || !prefs.speed || !id || !hub)motionResume=null;
 	if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
 	else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
 		const {series,limit,useCache,pin}=speedDetails.querySelector('.pt-spark-card')||{};
 		speedResume={epoch,mode:prefs.speedMode,series,limit,useCache,pin,scroll:panel.scrollTop,
 			expanded:speedDetails.querySelector('.pt-speed-history')?.open};
+		motionResume={series,limit,pin};
 	}
 }
 function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pending}) {
@@ -894,8 +907,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 	const changes=data?.changes?.length?data.changeCount:0;
 	const delta=data?.changes?.at(-1)?.delta?.hitPct;
 	const cost=speedPrice();
-	// The lease can change without a new measurement. Check live/waiting
-	// against the mounted clock so a deadline crossed during rendering counts.
+	// A clock lease can change without a new measurement.
 	const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
 	const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
 	const signature=JSON.stringify([measured,compact,pending,prefs.speedMode,epoch,id,value?.model,th?.total,th?.input,th?.cached,th?.output,
@@ -912,7 +924,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 	stopClock();
 	const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
 	if(compact)speedResume=null;
-	const chart=back||speedDetails.querySelector('.pt-spark-card');
+	const chart=back||speedDetails.querySelector('.pt-spark-card')||(!compact && motionResume);
 	const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
 	const expanded=back?.expanded??speedDetails.querySelector('.pt-speed-history')?.open;
 	const explain=speedDetails.querySelector('.pt-speed-help[aria-expanded=true]');
@@ -1029,6 +1041,8 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	if(live && enough(speed.points))speedTrend(hero,speed.points,true,main,chart);
 	else if((!live || compact) && same && h.basis==='turn' && enough(speed.trend))
 		speedTrend(hero,speed.trend,false,main,chart);
+	else if(!compact && !pending && (live || !h?.count || same && h.basis==='turn'))
+		element(hero,'p','hint pt-trend-wait',live?tr('速度趋势需本轮至少 2 次有效上报。'):tr('速度趋势需同模型至少 2 个有效整轮。'));
 	const counts=speed.counts;
 	const caption=[counts?.turns!=null?tr`${fmt(counts.turns)} 轮`:'',counts?.responses!=null?tr`${fmt(counts.responses)} 次响应`:''].filter(Boolean).join(' · ');
 	hero.append(fold);
