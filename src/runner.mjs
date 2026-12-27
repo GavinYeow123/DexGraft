@@ -62,14 +62,41 @@ async function initRuntime() {
 async function consume(path) {
   try { await unlink(path); return true; } catch (e) { if (e.code!=='ENOENT') throw e; return false; }
 }
-async function save(fields) {
-  const tmp=state+'.'+randomUUID()+'.tmp';
+// Windows readers can briefly hold status.json without delete sharing. Retry
+// only that rename, with a new private temp and the original reader lease.
+// A busy diagnostic heartbeat stays dirty. Startup and final writes still fail.
+async function save(fields,reader,heartbeat=false) {
+  const waits=[15,30,60,120,240];
+  let guard;
+  for(let i=0;;i++) {
+    const tmp=state+'.'+randomUUID()+'.tmp';
+    try {
+      guard?.();
+      await publishStatus(fields,tmp,guard);
+      return true;
+    } catch(e) {
+      if(process.platform!=='win32' || e.syscall!=='rename' || e.path!==tmp || e.dest!==state ||
+         !['EPERM','EACCES','EBUSY'].includes(e.code)) throw e;
+      if(i===waits.length) {
+        if(heartbeat)return false;
+        throw e;
+      }
+      if(reader && !guard) {
+        const {checkLease}=await import('./version-store.mjs');
+        guard=()=>checkLease(lock,reader);
+      }
+      await delay(waits[i]);
+    }
+  }
+}
+async function publishStatus(fields,tmp,guard) {
   const file=await open(tmp,'wx',0o600);
   try {
     try {
       await file.writeFile(JSON.stringify({...fields,at:new Date().toISOString()},null,2));
       await file.sync();
     } finally {await file.close();}
+    guard?.();
     await rename(tmp,state);
   } catch (error) {
     await unlink(tmp).catch(()=>{});
@@ -432,7 +459,7 @@ async function confirmMounted(widget,report,boot,reader) {
   delete report.confirmError;
   // Surface the in-flight phase even if a live handoff stalls inside the
   // lifecycle lock. Status persistence has no say in the update decision.
-  if (widget.liveTrial) await save(report).catch(()=>{});
+  if (widget.liveTrial) await save(report,reader).catch(()=>{});
   try {
     const result=await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION,reader);
     if (result?.status!=='BOOT_OK' && (widget.liveTrial || result?.status!=='ACTIVE')) throw Error('STATE_CHANGED');
@@ -1095,7 +1122,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     } else lastRows='';
     await grants.close();
     const next=JSON.stringify(report);
-    if (lastReport!==next) { await save(report); lastReport=next; }
+    if (lastReport!==next && await save(report,reader,true)) lastReport=next;
     // Yield between large chunks without waiting a full idle poll each time.
     const activePartner=partner && tail?.caughtUp && tail.ledger.companionActive();
     const timeout=tail && !tail.caughtUp ? 100 : activePartner ? 300 : 900;
@@ -1283,7 +1310,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
         connected:true,ownerVerified:true,debugMayRemain:true,phase:'mounting'});
     }else{
       await consume(reload);
-      await save(report);
+      await save(report,mine);
       // Validate before launching. Keep the exact validated snapshot for the
       // first mount only. Reloads and language changes reread the current files.
       let initialAssets=await readAssets();
@@ -1296,7 +1323,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
         Object.assign(report,{build:session.version,fileVersion:session.fileVersion,
           debugMayRemain:true,updateReconnect:true});
       } else session=await launchDesktop(report,silent&&!retry);
-      report.phase='waiting'; await save(report);
+      report.phase='waiting'; await save(report,mine);
       connection=await attach(session,report);
       report.phase='attaching';
       widget=new IsolatedWidget(connection,{...config,build:session.version});
@@ -1373,7 +1400,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
       connection?.close();
       report.connected=false;
       report.phase=report.error?'stopped-with-error':'stopped';
-      try { await save(report); } finally { await releaseLease(mine); }
+      try { await save(report,mine); } finally { await releaseLease(mine); }
       out(report);
     }
   }

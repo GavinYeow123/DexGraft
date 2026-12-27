@@ -1101,7 +1101,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('.hub-home');
     await click('.hub-stats');
     const back=await w.pulse();
+    assert(detail.statsQuery.from && detail.statsQuery.to,'a loaded calendar scope carries into analysis');
+    assert.deepEqual([back.statsQuery.from,back.statsQuery.to],['',''],'new generation starts without the old scope');
     assert(await w.update(back.id,snapshot,back.settings,back.epoch));
+    assert.match(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/,'late data cannot satisfy another filter');
+    const fresh=sampleLog(back.id).view(back.statsQuery);
+    fresh.localStats.agentStatus='off';
+    assert(await w.update(back.id,fresh,back.settings,back.epoch));
     assert.match(await page(q('.pt-stats')+'.innerText'),/跨会话读取已关闭/);
     assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/);
     ok('English search, Escape, dark narrow 125% zoom and Chinese round trip with identical grants');

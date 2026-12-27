@@ -166,7 +166,7 @@ async function polling(t) {
   await mkdir(rt);await mkdir(sessions);await grantFixture(rt);
   const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
   const settings={...defaults,priceUpdates:false};
-  const run=async(next,extra={})=>{
+  const run=async(next,extra={},reader)=>{
     let i=0;
     const widget={generation:2,config:{privacy:optedIn},cdp:{open:true},
       async pulse(){
@@ -175,7 +175,7 @@ async function polling(t) {
           ...(await next(i++)??{action:'remove'})};
       },
       async waitForOverview(){await delay(5);},...extra};
-    return watch(widget,{switches:0,reloads:0},sessions);
+    return watch(widget,{switches:0,reloads:0},sessions,reader);
   };
   return {run,rt,settings,sessions};
 }
@@ -281,4 +281,48 @@ test('a failed periodic overview keeps the last snapshot only until a successful
   await w.overview(1,{...reports[1],internal:'private'},1);
   assert.equal(sent.stale,true);
   assert(!Object.hasOwn(sent,'internal'));
+});
+
+test('status heartbeat retries only its own transient Windows rename and retains unsent state for the next pulse',
+  {skip:process.platform!=='win32'},async t=>{
+  const {run,rt}=await polling(t),file=join(rt,'status.json'),rename=fs.rename;
+  const attempts=[];
+  let busy=6,code='EPERM';
+  const hook=t.mock.method(fs,'rename',async(tmp,dest)=>{
+    if(dest===file){
+      attempts.push(tmp);
+      if(busy-->0)throw Object.assign(Error('busy'),{syscall:'rename',path:tmp,dest,code});
+    }
+    return rename(tmp,dest);
+  });
+  syncBuiltinESMExports();
+  try {
+    await writeFile(file,'original');
+    await run(async i=>{
+      if(i===1) {
+        assert.equal(attempts.length,6);
+        assert.equal(await readFile(file,'utf8'),'original');
+      }
+      if(i<2)return {};
+    });
+    assert.equal(attempts.length,7);
+    assert.equal(new Set(attempts).size,7);
+    assert.equal(JSON.parse(await readFile(file,'utf8')).phase,'mounted');
+    for(code of ['EACCES','EBUSY','EIO']){
+      busy=1;
+      const once=()=>run(i=>i?undefined:{});
+      if(code==='EIO')await assert.rejects(once(),/busy/);
+      else await once();
+    }
+    const {createLease,releaseLease}=await import('../src/version-store.mjs');
+    const path=join(rt,'active.lock'),lease=await createLease(path);
+    await releaseLease(lease);
+    const replacement=await createLease(path);
+    code='EPERM';busy=1;
+    const before=attempts.length;
+    await assert.rejects(run(i=>i?undefined:{},{},lease),/LOCK_CHANGED/);
+    assert.equal(attempts.length,before+1);
+    await releaseLease(replacement);
+    assert.deepEqual((await readdir(rt)).filter(n=>n.startsWith('status.json.')),[]);
+  } finally {hook.mock.restore();syncBuiltinESMExports();}
 });
