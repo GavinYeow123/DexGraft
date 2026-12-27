@@ -320,6 +320,18 @@ class Center:Form {
    AcceptButton=CancelButton=negative??affirmative;
    if(SystemInformation.HighContrast)Contrast(true);
  }
+ Rectangle promptWork;
+ Size measuredClient;
+ protected override void OnLayout(LayoutEventArgs e){
+   base.OnLayout(e);
+   // On a small desktop the HWND may be constrained after its handle is
+   // created, even if the initial ClientSize setter returned the full size.
+   if(changingDpi||promptWork.IsEmpty||promptBody==null||affirmative==null||Disposing||IsDisposed)return;
+   var client=ClientSize;
+   if(client==measuredClient||client.Width<D(100)||client.Height<D(110))return;
+   measuredClient=client;
+   FitPrompt(promptWork,client);
+ }
  Size FitPrompt(Rectangle work,Size? client=null){
    int width=Math.Min(D(492),work.Width-D(40)),padding=D(22);
    if(client.HasValue)width=Math.Min(width,client.Value.Width);
@@ -431,7 +443,11 @@ class Center:Form {
      ClientSize=canvas;
      // Windows can cap the HWND below the monitor's reported work area.
      // Reserve both buttons in the granted client area and scroll only the message.
-     if(promptBody!=null&&ClientSize!=canvas)FitPrompt(work,ClientSize);
+     if(promptBody!=null){
+       promptWork=work;
+       measuredClient=ClientSize;
+       if(measuredClient!=canvas)FitPrompt(work,measuredClient);
+     }
      var origin=suggested??new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
      Location=new Point(Math.Max(work.Left,Math.Min(origin.X,work.Right-Width)),
                         Math.Max(work.Top,Math.Min(origin.Y,work.Bottom-Height)));

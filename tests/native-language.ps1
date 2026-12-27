@@ -773,6 +773,11 @@ partial class Center {
            (kind==MessageBoxButtons.OK||view.ClientRectangle.Contains(view.negative.Bounds)),"prompt controls fit"+dimensions);
          if(clamp){
            Require(view.ClientSize.Height<=768,"limited HWND"+dimensions);
+           // The desktop can apply another track-size limit when creating the handle.
+           view.ClientSize=new Size(view.ClientSize.Width,560);
+           view.PerformLayout();
+           Require(view.promptBody.Bottom<view.affirmative.Top&&view.ClientRectangle.Contains(view.affirmative.Bounds)&&
+             (kind==MessageBoxButtons.OK||view.ClientRectangle.Contains(view.negative.Bounds)),"late window limit"+dimensions);
            var messageKey=Message.Create(view.Handle,0x100,IntPtr.Zero,IntPtr.Zero);
            Require(view.ProcessCmdKey(ref messageKey,Keys.PageDown)&&view.promptBody.AutoScrollPosition.Y<0,"prompt scroll"+dimensions);
            Require(view.ProcessCmdKey(ref messageKey,Keys.PageUp)&&view.promptBody.AutoScrollPosition.Y==0,"prompt return"+dimensions);
