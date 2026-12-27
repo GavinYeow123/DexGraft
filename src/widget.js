@@ -1443,26 +1443,28 @@ const budgetNotice=div(notice,'dg-budget-notice'), turnNotice=div(notice,'dg-tur
 	quotaNotice=div(notice,'quota-notice');
 const compactUI=canCompact?createCompaction():null, modelUI=canAnalyze?createModelCache():null, localUI=extra?createStats():null;
 // The right summary has its own lifetime. Never bind a row by avatar, label or order.
-let agentStatus=null,liveSequence=0,liveTicket=0;
-function clearAgentStatus() {
+let agentFolds={},agentStatus=null,liveSequence=0,liveTicket=0;
+function clearAgentStatus(keep=false) {
+	if (!keep) agentFolds={};
 	if (liveTicket) document.removeEventListener('visibilitychange',agentVisibility);
 	liveTicket=0;
 	agentStatus?.dispose();
 	agentStatus=null;
 }
 function agentVisibility() {
-	if (document.hidden) clearAgentStatus();
+	if (document.hidden) clearAgentStatus(true);
 	notifyRunner();
 }
 function syncAgentStatus() {
 	if (!alive || api.closing() || !id || kind!=='composer' || !host.isConnected ||
-		!agentAccess() || !prefs.agentLive || document.hidden || options.blocked ||
+		!agentAccess() || !prefs.agentLive || options.blocked ||
 		typeof createAgentStatus!=='function') {
 		clearAgentStatus();
 		return 0;
 	}
+	if (document.hidden) { clearAgentStatus(true); return 0; }
 	try {
-		agentStatus??=createAgentStatus(()=>{clearAgentStatus();notifyRunner();});
+		agentStatus??=createAgentStatus(()=>{clearAgentStatus(true);notifyRunner();},agentFolds);
 		if (agentStatus.sync()) {
 			if (!liveTicket) {
 				document.addEventListener('visibilitychange',agentVisibility);
@@ -1471,7 +1473,7 @@ function syncAgentStatus() {
 			return liveTicket;
 		}
 	} catch { /* Unsupported summary variants must not disable the composer. */ }
-	clearAgentStatus();
+	clearAgentStatus(true);
 	return 0;
 }
 let thinking=null;

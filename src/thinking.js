@@ -1,17 +1,19 @@
-// Expose words via attr() only.
+// Keep the user's words out of CSS source. The only CSS value from the bank is attr() text.
 function thinkingPool(p,language) {
-	const custom=p.thinkingCustom.trim().split('\n').map(s=>s.trim()).filter(Boolean),
-		builtIn=custom.length && p.thinkingMode==='replace'?[]:thinkingWords[language];
+	const custom=p.thinkingCustom.trim().split('\n').map(s=>s.trim()).filter(Boolean);
+	const builtIn=custom.length && p.thinkingMode==='replace'?[]:thinkingWords[language];
 	return [...new Set([...builtIn,...custom])];
 }
 
-// Shuffle without repeats across the deck boundary.
+// Draw without replacement. At the boundary shuffle the next bag without
+// bringing back the last few choices from the previous one.
 function thinkingDeck(pool) {
 	let bag=[],recent=[];
 	return ()=>{
 		if (!bag.length) bag=pool.slice();
-		const available=bag.filter(word=>!recent.includes(word)), candidates=available.length?available:bag,
-			word=candidates[Math.floor(Math.random()*candidates.length)];
+		const available=bag.filter(word=>!recent.includes(word));
+		const candidates=available.length?available:bag;
+		const word=candidates[Math.floor(Math.random()*candidates.length)];
 		bag.splice(bag.indexOf(word),1);
 		recent.push(word);
 		if (recent.length>Math.min(12,pool.length-1)) recent.shift();
@@ -20,8 +22,9 @@ function thinkingDeck(pool) {
 }
 
 function thinkingFeedback(text) {
-	const count=text?(text.endsWith('\n')?text.slice(0,-1):text).split('\n').length:0,
-		summary=tr`已输入 ${count} / 32 行 · ${text.length} / 600 字符`, issue={};
+	const count=text?(text.endsWith('\n')?text.slice(0,-1):text).split('\n').length:0;
+	const summary=tr`已输入 ${count} / 32 行 · ${text.length} / 600 字符`;
+	const issue={};
 	if (validThinkingCustom(text,issue)) return {summary,error:''};
 	const {reason,line}=issue;
 	const error=reason==='size'?tr('超过 600 字符'):
@@ -36,7 +39,9 @@ function thinkingOptions() {
 	option('thinkingLanguage',tr('词库语言'),{auto:tr('跟随客户端'),zh:tr('简体中文'),en:tr('英文')});
 	option('thinkingInterval',tr('换词间隔'),Object.fromEntries(options.choices.thinkingInterval.map(s=>[s,s+tr(' 秒')])));
 	option('thinkingMode',tr('使用方式'),{append:tr('追加到内置词库'),replace:tr('仅使用自定义词')});
-	const row=div(settings,'option dg-word-list'), label=element(row,'label',null,tr('自定义词库')), field=element(row,'textarea');
+	const row=div(settings,'option dg-word-list');
+	const label=element(row,'label',null,tr('自定义词库'));
+	const field=element(row,'textarea');
 	label.htmlFor=field.id='dg-thinking-words';
 	field.name='thinkingCustom';field.rows=4;field.spellcheck=false;
 	controls.set(field.name,field);
@@ -45,7 +50,8 @@ function thinkingOptions() {
 	help.id='pt-thinking-help';
 	const modes=div(row,'dg-bank-summary');
 	modes.ariaLive='polite';
-	const feedback=div(row,'dg-word-feedback'), counter=span(feedback,'dg-word-counter');
+	const feedback=div(row,'dg-word-feedback');
+	const counter=span(feedback,'dg-word-counter');
 	counter.id='dg-word-count';
 	counter.setAttribute('role','status');
 	const restore=btn(feedback,'dg-word-restore',tr('还原已保存'));
@@ -98,7 +104,9 @@ function thinkingLocale(){
 function thinkingPreview(parent) {
 	const preview=div(parent,'dg-thinking-preview');
 	span(preview,null,tr('效果预览'));
-	const text=strong(preview), next=btn(preview,null,tr('换一句')), details=element(parent,'details','pt-advanced');
+	const text=strong(preview);
+	const next=btn(preview,null,tr('换一句'));
+	const details=element(parent,'details','pt-advanced');
 	element(details,'summary',null,tr('自定义词库'));
 	let drawNext,timeout;
 	function stop() {
@@ -127,15 +135,16 @@ function thinkingPreview(parent) {
 }
 
 function createThinking() {
-	const status='span[role="status"][data-shimmer-visibility-root]',
-		opening='span[role="status"][data-response-starting].select-none';
+	const status='span[role="status"][data-shimmer-visibility-root]';
+	const opening='span[role="status"][data-response-starting].select-none';
 	const rows='[data-live-response-surface] '+status+','+
 		'[data-turn-section] [data-turn-disclosure-button] '+status+','+opening;
-	const blocked='[data-codex-approval-surface],[data-user-input-auto-resolution],[data-request-input-dismiss]',
-		modal='dialog[open],[role=dialog][aria-modal=true],[role=alertdialog]';
+	const blocked='[data-codex-approval-surface],[data-user-input-auto-resolution],[data-request-input-dismiss]';
+	const modal='dialog[open],[role=dialog][aria-modal=true],[role=alertdialog]';
 	const skip=blocked+',[role=alert],[role=alertdialog],[data-message-id],[contenteditable],aside,nav,dialog,[role=dialog],pre,code,'+
 		'[data-turn-finishing=true],[data-closing=true],[data-activity-outgoing],[aria-hidden=true],[hidden],[inert]';
-	const attr='data-dg-thinking', decks=new Map();
+	const attr='data-dg-thinking';
+	const decks=new Map();
 	let local,scope,foot,observer,config,language,marked=[],style,due,word,until=0;
 	const direct=(e,selector)=>{
 		const nodes=e?.querySelectorAll(':scope > '+selector);
@@ -154,10 +163,11 @@ function createThinking() {
 			if (!start && !row.closest('[data-turn-key]')) continue;
 			if (seen) return;
 			seen=true;
-			const box=start?row:direct(row,'span[data-activity-text-slot]'),
-				viewport=direct(box,'span:not([inert],[aria-hidden=true],[data-activity-outgoing])');
+			const box=start?row:direct(row,'span[data-activity-text-slot]');
+			const viewport=direct(box,'span:not([inert],[aria-hidden=true],[data-activity-outgoing])');
 			let label=direct(viewport,start?'span.truncate':'span');
-			// 26.1215 tool captions lack the thinking row marker.
+			// Codex 26.1215 wraps the label and optional chevron in a caption.
+			// Tool lines share the title wrapper but lack the thinking row marker.
 			if (!start && viewport?.hasAttribute('data-activity-title') && label?.firstChild?.nodeType===1) {
 				const [text,chevron]=label.childNodes;
 				if (!row.matches('.select-none') || viewport.childNodes.length!==1 ||
@@ -169,7 +179,7 @@ function createThinking() {
 			const text=label.firstChild.data;
 			if (text!=='正在思考' && text!=='Thinking') continue;
 			const nodes=[label];
-			// Respect suppressed sweeps.
+			// Native builds can suppress the sweep. Never invent a replacement animation.
 			if (label.childNodes.length!==1) {
 				const mask=direct(label,'span[aria-hidden=true]'), shine=direct(mask,'span');
 				if (label.childNodes.length!==2 || mask?.childNodes.length!==1 ||
@@ -207,7 +217,8 @@ function createThinking() {
 	function attach({nodes,lang}) {
 		const label=nodes[0],height=label.getBoundingClientRect().height;
 		if (height<=0 || nodes.some(n=>n.hasAttribute(attr)||getComputedStyle(n,'::before').content!=='none'))return;
-		// Inherit native styles except measured font size and line height.
+		// Inherit the native font, weight, colour, mask and animation. Only the
+		// measured font size and line height are restored on the generated glyphs.
 		const {fontSize,lineHeight}=getComputedStyle(label);
 		if (!parseFloat(fontSize)) return;
 		if (!decks.has(local) && decks.size>=24) decks.delete(decks.keys().next().value);
@@ -259,11 +270,11 @@ function createThinking() {
 	}
 	function sync() {
 		try {
-			const nextFoot=id?editorNode?.closest('[data-thread-scroll-footer]'):null,
-				next=nextFoot?.closest('[data-request-input-activity-root]')||nextFoot?.closest('[data-app-action-timeline-scroll]');
+			const nextFoot=id?editorNode?.closest('[data-thread-scroll-footer]'):null;
+			const next=nextFoot?.closest('[data-request-input-activity-root]')||nextFoot?.closest('[data-app-action-timeline-scroll]');
 			if (!next) {if (scope)disconnect();return;}
-			const settings=[prefs.thinkingLanguage,prefs.thinkingMode,prefs.thinkingCustom,prefs.thinkingInterval],
-				changed=!config || settings.some((s,i)=>s!==config[i]);
+			const settings=[prefs.thinkingLanguage,prefs.thinkingMode,prefs.thinkingCustom,prefs.thinkingInterval];
+			const changed=!config || settings.some((s,i)=>s!==config[i]);
 			if (!changed && scope===next && foot===nextFoot && local===id)return;
 			disconnect();
 			if (config && (config[1]!==settings[1] || config[2]!==settings[2])) decks.clear();
@@ -282,7 +293,8 @@ function createThinking() {
 			refresh();
 		} catch {disconnect();}
 	}
-	// Portal dialogs require the host observer.
+	// React can portal an approval dialog outside the current timeline. Reuse
+	// the host's existing observer for these rare changes only.
 	function dialogs(records) {
 		if (!scope) return;
 		if (records.some(m=>m.type==='attributes'?m.target.matches(modal):

@@ -14,7 +14,7 @@ const definitions=['locale-core.js','locale-details.js','locale-details-stats.js
 const migrationStubs=['sessions-ui.js','tasks-ui.js'];
 const files=await Promise.all(definitions.map(read));
 const scope=runInNewContext(files.join('\n')+
-  '\n;({translator,compactEnglish,groups:[coreMessages(),detailMessages(),detailMessages2()]})',
+  '\n;({translator,compactEnglish,messageTable,groups:[coreMessages(),detailMessages(),detailMessages2()]})',
   {fmt:n=>String(n)},{timeout:1000});
 const catalog=Object.assign(Object.create(null),...scope.groups);
 const slot=/\{\d+\}/g;
@@ -59,10 +59,20 @@ test('phrase feedback matches the shared validator at the line, character and co
     assert.deepEqual(bad.map(value=>inspect(value).error),messages);
   }
 });
+test('static tables keep significant spaces and reject duplicate or malformed rows',()=>{
+  const table=scope.messageTable('// Section\n 次 | times \n__proto__|literal');
+  assert.equal(Object.getPrototypeOf(table),null);
+  assert.equal(table.__proto__,'literal');
+  assert.equal(table[' 次 '],' times ');
+  for(const text of ['a|b\na|c','a|','|a','a|b|c','a'])
+    assert.throws(()=>scope.messageTable(text),/WIDGET_MESSAGES/);
+});
 test('catalogues are unambiguous, complete for static labels and preserve ordered argument identities',async()=>{
   const names=scope.groups.flatMap(obj=>Object.keys(obj));
   assert.equal(new Set(names).size,names.length);
-  assert.equal(names.length,files.join('\n').match(/^\s*"[^"\n]+":\s*"/gm).length,'duplicate source key');
+  const tables=files.slice(0,3).map(file=>file.split('return messageTable(`')[1].split('`);')[0]);
+  for(const text of tables)assert.doesNotMatch(text,/\$\{|\\(?!x20$)/m);
+  assert.equal(names.length,tables.join('\n').match(/^[^|\r\n]+\|[^|\r\n]+$/gm).length,'duplicate source key');
   for(const [key,value] of Object.entries(catalog)){
     assert(value.trim(),key);
     assert.deepEqual((key.match(slot)||[]).sort(),(value.match(slot)||[]).sort(),key);
@@ -166,11 +176,12 @@ test('each missing or duplicated archival slot is rejected before assembly',asyn
 test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
   const {dir,local,totals}=await crlfAssets(t);
   const limits=[
-    ['js',594*1024,'widget.js','center.js'],['locale',92*1024,'locale-core.js','locale.js'],['css',178*1024,'panel.css','widget.css']
+    ['js',601*1024,'widget.js','center.js'],['locale',84*1024,'locale-core.js','locale.js'],['css',179*1024,'panel.css','widget.css']
   ];
   assert.equal(limits.reduce((sum,[,cap])=>sum+cap,0),864*1024,'combined renderer budget');
   for(const [ext,cap,large,other] of limits){
     const room=cap-totals[ext],target=join(dir,other);
+    console.log('Renderer CRLF '+ext+': '+totals[ext]+'/'+cap+' UTF-16 units, '+room+' remaining');
     assert(room>=0,ext);
     await appendFile(join(dir,large),' '.repeat(room));
     await local.readAssets();

@@ -107,6 +107,7 @@ function project(ref,tail,snapshot,book,summary,status) {
 }
 
 const running=s=>s==='started' || s==='waiting';
+const stopped=s=>s==='failed' || s==='aborted';
 function instant(value) {
   const ms=typeof value==='string' && /^\d{4}-\d\d-\d\dT/.test(value)?Date.parse(value):value;
   return Number.isSafeInteger(ms) && ms>0 && ms<=8640000000000000?ms:null;
@@ -136,13 +137,15 @@ function childStatus(ref,run) {
       run=null;
     } else if (start && start>(run.endedAt??run.at+1000)) run=null;
   }
-  // An item completing late is not evidence that a finished turn restarted.
-  const boundary=run?.endedAt??run?.startedAt??run?.at;
+  // Only a scoped tool start after the wait can resume the same turn.
+  // A late completion, replay or usage report is not evidence of a restart.
+  const waiting=notice==='waiting';
+  const boundary=run?.endedAt??run?.startedAt??0;
   // A parent can acknowledge completion of the delegation even when the
   // child's own turn failed or was interrupted. A later start reset run above.
-  const genericEnd=notice==='completed' && (run?.state==='failed' || run?.state==='aborted');
+  const genericEnd=notice==='completed' && stopped(run?.state);
   const newer=notice && at && at>boundary && notice!=='started' && !previousNotice && !genericEnd &&
-    !(notice==='waiting' && run?.endedAt);
+    !(waiting && (run?.endedAt || run?.toolStartedAt>at));
   const state=!run?.state || newer?notice:run.state;
   const localEnd=state && state===run?.state?run.endedAt:null;
   const endedAt=state && !running(state)?localEnd??at:null;
@@ -213,7 +216,21 @@ export class ChildReader {
     const active=[],rest=[];
     for (const pair of unique) (running(pair[1].state)?active:rest).push(pair);
     const priority=active.slice(-limit);
-    const selected=new Map([...priority,...rest.slice(Math.max(0,rest.length-(limit-priority.length)))]);
+    // Keep known failures and interruptions ahead of ordinary recent history
+    // for admission only. Preserve the existing display order and read cap.
+    const room=limit-priority.length;
+    let history=room?rest:[];
+    if (history.length>room) {
+      const keep=new Set();
+      for (let i=rest.length-1;i>=0 && keep.size<room;i--) {
+        const [id,ref]=rest[i], prior=this.#entries.get(id)?.live?.row;
+        if (stopped(stateOf(ref.state)) || stopped(prior?.state) && !(instant(ref.lastStartAt)>prior.endedAt))
+          keep.add(id);
+      }
+      for (let i=rest.length-1;i>=0 && keep.size<room;i--) keep.add(rest[i][0]);
+      history=rest.filter(([id])=>keep.has(id));
+    }
+    const selected=new Map([...priority,...history]);
     for (const id of this.#entries.keys()) if (!selected.has(id)) this.#entries.delete(id);
     if (!selected.size) return {rows:[],omitted:0,...(this.live?{liveRows:[]}:null)};
     const queue=[...selected], results=[], budget=Math.min(2*MiB,Math.floor(4*MiB/selected.size));

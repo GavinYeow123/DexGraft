@@ -1,18 +1,22 @@
-// Keep native controls. Never navigate by index.
-function createAgentStatus(onLost) {
+// Preserve native controls. Never choose a child by list order.
+function createAgentStatus(onLost,folds) {
 	const skip='[hidden],[inert],[aria-hidden=true],[contenteditable],[data-message-id],[data-turn-key],'+
 		'[data-settings-navigation],[data-codex-composer-root],[data-thread-scroll-footer],nav,dialog,[role=dialog],pre,code';
 	const heading='section[role=presentation] > header button[aria-expanded=true]';
 	const shown=node=>!!node?.isConnected && !node.closest(skip) &&
 		node.checkVisibility(fullyVisible);
-	const states={waiting:tr('等待中'),aborted:tr('已中断'),failed:tr('失败')},
-		work={command:tr('执行命令'),tool:tr('调用工具'),search:tr('搜索中'),edit:tr('编辑文件')},
-		live=row=>row.state==='started' || row.state==='waiting', valid=n=>Number.isSafeInteger(n) && n>0,
-		pad=n=>String(n).padStart(2,'0');
-	let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme, omissions,more,feedback,overflow=0,unverified=0;
-	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口'), groups=new Map(),badges=new Map();
-	let attention,only=false,hasButtons;
-	// 26.1212 pairs need an avatar and theme match.
+	const states={waiting:tr('等待中'),aborted:tr('已中断'),failed:tr('失败')};
+	const work={command:tr('执行命令'),tool:tr('调用工具'),search:tr('搜索中'),edit:tr('编辑文件')};
+	const live=row=>row.state==='started' || row.state==='waiting';
+	const status=row=>states[row.state] || (live(row)?work[row.activity]||tr('运行中'):row.state?tr('已完成'):tr('状态未知'));
+	const valid=n=>Number.isSafeInteger(n) && n>0;
+	const pad=n=>String(n).padStart(2,'0');
+	let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme;
+	let omissions,more,feedback,overflow=0,unverified=0;
+	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口');
+	const groups=new Map(),badges=new Map();
+	let supplement,hasButtons;
+	// Codex 26.1212 bundled pairs require a native avatar and theme match.
 	const pairs=[
 		['be806a0053d6','fd96d7a57ebf'],
 		['fbade9c51600','fbcdeca6d0ad'],
@@ -60,12 +64,14 @@ function createAgentStatus(onLost) {
 	}
 	function ownsSummary(panel) {
 		if (panel.closest(excludedSurface+',[data-chatgpt-composer]')) return false;
-		const page=panel.closest('[data-app-shell-active-page]'), surface=panel.closest('main[data-app-shell-main-surface]');
+		const page=panel.closest('[data-app-shell-active-page]');
+		const surface=panel.closest('main[data-app-shell-main-surface]');
 		if (surface && surface!==editorNode.closest('main[data-app-shell-main-surface]')) return false;
 		if (!page || page.contains(editorNode)) return true;
-		// 26.1215 requires one shared active surface.
-		const pane=editorNode.closest('[data-app-shell-main-pane]'), thread=editorNode.closest('[data-app-shell-active-page]'),
-			aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
+		// Since 26.1215 both active panes must share a surface.
+		const pane=editorNode.closest('[data-app-shell-main-pane]');
+		const thread=editorNode.closest('[data-app-shell-active-page]');
+		const aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
 		return !!surface && !!pane && !!aside && page.dataset.appShellActivePage==='true' &&
 			thread?.dataset.appShellActivePage==='true' && surface.contains(pane) && pane.contains(thread) &&
 			surface.contains(page) && page.contains(aside) && !pane.contains(page);
@@ -80,8 +86,10 @@ function createAgentStatus(onLost) {
 					bounds.top>=innerHeight || bounds.bottom<=0) continue;
 			for (const toggle of panel.querySelectorAll(heading)) {
 				if (!shown(toggle) || toggle.closest('[data-summary-panel-variant]')!==panel) continue;
-				const area=toggle.closest('header').parentElement, title=toggle.querySelector('span')?.textContent??toggle.textContent,
-					named=/^(子智能体|Subagents)$/i.test(title.trim()), group=area.querySelector(avatars);
+				const area=toggle.closest('header').parentElement;
+				const title=toggle.querySelector('span')?.textContent??toggle.textContent;
+				const named=/^(子智能体|Subagents)$/i.test(title.trim());
+				const group=area.querySelector(avatars);
 				if (!shown(group)) {
 					if (!named) continue;
 					const buttons=area.querySelectorAll('button[aria-label],button[data-slot=thread-summary-panel-item-button]');
@@ -108,35 +116,38 @@ function createAgentStatus(onLost) {
 		return b?.matches('button[type=button]:enabled:not([aria-disabled=true])') && shown(b);
 	}
 	function matches(button,row) {
-		const label=button.querySelector(':scope > span > span:first-child > span:first-child'),
-			img=button.querySelector(':scope > img[aria-hidden=true]');
-		return label?.textContent.trim()===displayName(row) && pairs[row.avatar]?.includes(icon(img));
+		const name=button.querySelector(':scope > span > span:first-child > span:first-child')?.textContent.trim();
+		const src=icon(button.querySelector(':scope > img[aria-hidden=true]'));
+		if (!name || !src) return;
+		if (name!==displayName(row)) return false;
+		if (pairs.some(pair=>pair.includes(src))) return pairs[row.avatar]?.includes(src);
 	}
-	// Match all pages, excluding task previews.
+	const nativeGroup='[data-slot=thread-summary-panel-item-group]';
+	// A match is unique only after accounting for every group and page.
 	function scan(panel,row) {
-		const hits=[];
-		let count=0;
+		const groups=new Set(panel.querySelectorAll(nativeGroup)),unsafe={ambiguous:true};
+		let hit,page;
 		for (const h of panel.querySelectorAll('section > h2')) {
 			if (!shown(h)) continue;
-			const total=/^(?:活跃|已结束|Active|Done)\s*·\s*(\d+)$/i.exec(h.textContent.trim());
-			if (!total) continue;
+			const total=/^(活跃|已结束|Active|Done)\s*·\s*(\d+)$/i.exec(h.textContent.trim());
 			const group=h.nextElementSibling;
-			if (!group?.matches('div[data-slot=thread-summary-panel-item-group]')) return;
-			const candidates=[...group.querySelectorAll('button[type=button]')].filter(clickable);
-			if (candidates.length!==Number(total[1])) {
-				const more=group.nextElementSibling;
-				if (candidates.length<Number(total[1]) && clickable(more) &&
-					/^(?:Show \d+ more|显示另外\s*\d+\s*个|再显示\s*\d+\s*个)$/i.test(more.textContent.trim())) return {more};
-				return;
+			if (!total || !groups.delete(group) || group.tagName!=='DIV' || !shown(group)) return unsafe;
+			const candidates=group.querySelectorAll('button'),count=candidates.length;
+			for (const b of candidates) {
+				const same=matches(b,row);
+				if (!clickable(b) || same==null || same && hit) return unsafe;
+				if (same) hit=b;
 			}
-			count+=candidates.length;
-			hits.push(...candidates.filter(b=>matches(b,row)));
+			const more=group.nextElementSibling;
+			if (clickable(more) && /^(?:Show \d+ more|显示另外\s*\d+\s*个|再显示\s*\d+\s*个)$/i.test(more.textContent.trim())) {
+				if (count>=Number(total[2])) return;
+				page??={more,count,key:total[1].toLowerCase()};
+			} else if (count!==Number(total[2])) return;
 		}
-		if (hits.length>1) return {ambiguous:true};
-		if (count && hits.length===1) return {hit:hits[0]};
+		return groups.size?unsafe:page||{hit};
 	}
-	const nativeRow='button[data-slot=thread-summary-panel-item-button]',
-		avatars='[data-slot=thread-summary-panel-item-avatar-group]';
+	const nativeRow='button[data-slot=thread-summary-panel-item-button]';
+	const avatars='[data-slot=thread-summary-panel-item-avatar-group]';
 	function controls(){
 		return [...section.querySelectorAll(nativeRow)].filter(b=>clickable(b) &&
 			/^(打开子代理|打开子智能体|Open subagents)$/i.test(b.ariaLabel) && b.querySelector(avatars));
@@ -150,8 +161,19 @@ function createAgentStatus(onLost) {
 		button.ariaDisabled=reason?'true':null;
 		button.ariaDescription=reason||null;
 	}
+	// Undefined on a list, null on an ambiguous or transitioning detail view.
+	function backButton(panel) {
+		const buttons=[...panel.querySelectorAll('button[aria-label]')].filter(b=>shown(b) &&
+			/^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
+		if (!buttons.length) return;
+		if (buttons.length!==1 || !clickable(buttons[0]) || [...panel.querySelectorAll(nativeGroup)].some(shown)) return null;
+		return buttons[0];
+	}
 	function listReason(panels,native) {
-		if (panels.length===1) return tr('子智能体标签页已打开');
+		const single=panels.length===1,previous=single && backButton(panels[0]);
+		const text=previous?tr('返回列表'):tr('查看全部');
+		if (more.textContent!==text) more.textContent=text;
+		if (single) return previous?'':previous===null?noList:tr('子智能体标签页已打开');
 		return panels.length || native.length!==1?noList:'';
 	}
 	function updateListControl() {
@@ -171,7 +193,8 @@ function createAgentStatus(onLost) {
 		if (!bound() || target()!==section || !button.isConnected || row && !rows.includes(row)) return;
 		if (!clickable(button)) return cancel(button.ariaDescription || (row?noAgent:noList));
 		cancel();
-		const native=controls(), panels=nativePanels(),current=panels[0];
+		const native=controls();
+		const panels=nativePanels(),current=panels[0];
 		if (!row) {
 			const reason=listReason(panels,native);
 			describe(more,reason);
@@ -179,11 +202,19 @@ function createAgentStatus(onLost) {
 		} else if (!unique(row) || panels.length>1) return cancel(noAgent);
 		const name=row && displayName(row);
 		if (!current && native.length!==1) return cancel(noList);
-		const stop=new AbortController(), pending=flight={stop,button,row};
+		const stop=new AbortController();
+		const pending=flight={stop,button,row};
 		button.ariaBusy='true';
 		feedback.textContent=row?tr('正在打开子智能体…'):tr('正在打开列表…');
-		let timer,back=false;
-		const viewed=new Set(),started=performance.now(), signal=stop.signal, finish=()=>{if (flight?.stop===stop) cancel();};
+		let timer,back=false,pages=0;
+		const loaded=new Map(),started=performance.now();
+		const signal=stop.signal;
+		const finish=e=>{
+			if(flight?.stop!==stop)return;
+			if(e?.key==='Escape' && e.target===mount)e.preventDefault();
+			cancel();
+			updateListControl();
+		};
 		signal.addEventListener('abort',()=>{
 			clearTimeout(timer);
 			pending.button.ariaBusy=null;
@@ -198,24 +229,29 @@ function createAgentStatus(onLost) {
 			const panels=nativePanels(),panel=panels[0];
 			if (panels.length>1) return cancel(noList);
 			if (panel) {
-				if (!row) return finish();
-				const previous=[...panel.querySelectorAll('button[aria-label]')].filter(b=>clickable(b) &&
-					/^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
-				if (previous.length===1 && !back) {
+				const previous=backButton(panel);
+				if (previous===null) return cancel(noList);
+				if (previous && !back) {
 					back=true;
-					previous[0].click();
-				} else if (!previous.length) {
+					previous.click();
+				} else if (!previous) {
+					if (!row) return finish();
 					if (!unique(row)) return cancel(noAgent);
 					const found=scan(panel,row);
 					if (found?.ambiguous) return cancel(noAgent);
 					if (found?.hit) {
 						finish();
 						const current=nativePanels();
-						if (current.length===1 && current[0]===panel && clickable(found.hit) && matches(found.hit,row)) found.hit.click();
+						if (current.length===1 && current[0]===panel && clickable(found.hit) && matches(found.hit,row)) {
+							folds.returnTo={name,avatar:row.avatar,group:button.closest('section')?.dataset.group};
+							found.hit.click();
+						}
 						return;
 					}
-					if (found?.more && !viewed.has(found.more) && viewed.size<3) {
-						viewed.add(found.more);
+					// React can reuse the same control, or replace it before data arrives.
+					if (found?.more && pages<3 && found.count>(loaded.get(found.key)??-1)) {
+						pages++;
+						loaded.set(found.key,found.count);
 						found.more.click();
 					}
 				}
@@ -224,39 +260,52 @@ function createAgentStatus(onLost) {
 		}
 		if (!signal.aborted) step();
 	}
-	function group(name) {
+	function group(name,label) {
 		const area=element(shadow,'section');
 		area.dataset.group=name;
 		const toggle=btn(area,'toggle');
-		toggle.ariaExpanded='true';
-		const title=span(toggle), count=span(toggle,'count'), list=div(area);
+		span(toggle,null,label);
+		const count=span(toggle,'count');
+		const detail=span(toggle,'detail');
+		const list=div(area);
 		list.id='dg-'+name;
 		list.role='list';
+		list.ariaLabel=label;
 		toggle.setAttribute('aria-controls',list.id);
 		toggle.onclick=e=>{
 			if (!e.isTrusted || binding!==epoch || target()!==section) return;
 			list.hidden=!list.hidden;
+			folds[name]=list.hidden;
 			toggle.ariaExpanded=String(!list.hidden);
 			cancel();
 			tick();
 		};
-		groups.set(name,{area,toggle,title,count,list});
+		groups.set(name,{area,toggle,count,detail,list});
 	}
 	function build() {
 		mount=document.createElement('div');
 		mount.lang=uiLocale;
 		mount.setAttribute('data-dg-agent-status','');
 		shadow=auxShadow(mount,section,'agents');
-		attention=btn(shadow,'attention');
-		attention.onclick=e=>{
-			if (!e.isTrusted || !bound() || target()!==section || !attention.isConnected) return;
+		// Esc stays local. Native editors and tabs keep their shortcuts.
+		shadow.addEventListener('keydown',e=>{
+			if(e.key!=='Escape' || !e.isTrusted || e.defaultPrevented || e.isComposing ||
+				e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !bound() || target()!==section)return;
+			const panels=nativePanels(),back=panels.length===1 && backButton(panels[0]);
+			if(back){ e.preventDefault();e.stopPropagation();back.click(); }
+		});
+		supplement=btn(shadow,'supplement');
+		supplement.onclick=e=>{
+			if (!e.isTrusted || !bound() || target()!==section || supplement.hidden) return;
 			cancel();
-			only=!only;
+			folds.extra=!folds.extra;
 			render(rows,overflow,unverified);
 		};
-		group('running');
-		group('finished');
-		group('unknown');
+		group('issues',tr('异常'));
+		group('running',tr('进行中'));
+		group('unknown',tr('状态未知'));
+		group('finished',tr('已完成'));
+		supplement.setAttribute('aria-controls',[...groups.values()].map(g=>g.list.id).join(' '));
 		const foot=div(shadow,'omissions');
 		omissions=span(foot);
 		more=btn(foot,null,tr('查看全部'));
@@ -282,7 +331,7 @@ function createAgentStatus(onLost) {
 	}
 	function reset() {
 		watch?.disconnect();
-		section=watch=binding=null;only=false;
+		section=watch=binding=null;
 		clear();
 	}
 	function lost() {
@@ -290,7 +339,8 @@ function createAgentStatus(onLost) {
 		onLost?.();
 	}
 	function recheck() {
-		// Opening a tab can hide the summary. Verify the composer separately.
+		// Opening a right tab can temporarily move the summary offscreen.
+		// The short navigation transaction verifies the composer separately.
 		if (section && (binding!==epoch || !flight && target()!==section ||
 				section.querySelector(':scope > header button[aria-expanded=false]'))) return lost();
 		if(key && !flight) render(rows,overflow,unverified);
@@ -318,7 +368,7 @@ function createAgentStatus(onLost) {
 		return (seconds>=3600?pad(Math.floor(seconds/3600))+':':'')+
 			pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60);
 	}
-	// Tick only expanded active rows.
+	// One clock for expanded active rows only. Finished durations stay fixed.
 	function tick() {
 		clearTimeout(timeout);
 		if (!flight && !section?.isConnected || epoch!==binding || document.hidden) return lost();
@@ -327,7 +377,6 @@ function createAgentStatus(onLost) {
 		for (const {node,row,list} of clocks) {
 			if (list.hidden) continue;
 			const active=live(row), end=active?now:row.endedAt;
-			node.toggleAttribute('data-estimated',!!row.approximate && valid(row.startedAt) && valid(end) && end>=row.startedAt && end<=now);
 			if (!valid(row.startedAt) || !valid(end) || end<row.startedAt || end>now) {
 				if (node.textContent!=='—') node.textContent='—';
 				node.removeAttribute('datetime');
@@ -335,7 +384,7 @@ function createAgentStatus(onLost) {
 			}
 			const duration=end-row.startedAt;
 			if (!active && node.dateTime) continue;
-			node.textContent=(row.approximate && badges.has(row)?'≈':'')+format(duration);
+			node.textContent=format(duration);
 			node.dateTime='PT'+Math.floor(duration/1000)+'S';
 			if (active) running=true;
 		}
@@ -345,8 +394,10 @@ function createAgentStatus(onLost) {
 		const line=div(list);
 		line.role='listitem';
 		line.dataset.state=row.state||'unknown';
-		const button=btn(line,'agent'), number=valid(row.slot)?row.slot:rows.indexOf(row)+1, name=displayName(row)||tr`子智能体 ${number}`,
-			face=span(button,'face');
+		const button=btn(line,'agent');
+		const number=valid(row.slot)?row.slot:rows.indexOf(row)+1;
+		const name=displayName(row)||tr`子智能体 ${number}`;
+		const face=span(button,'face');
 		face.ariaHidden='true';
 		face.dataset.initial=Array.from(name)[0];
 		const asset=pairs[row.avatar]?.[theme];
@@ -357,18 +408,22 @@ function createAgentStatus(onLost) {
 			img.onerror=()=>{img.hidden=true;face.classList.add('missing');};
 			img.src='/assets/'+asset+'.svg';
 		}
-		const identity=span(button,'identity');
+		const body=span(button,'body');
+		const identity=span(body,'identity');
 		element(identity,'bdi','name',name);
 		if (row.name && rows.some(other=>other!==row && displayName(other)===name))
 			span(identity,'index','#'+number);
 		const extra=row.state==='started'?work[row.activity]:states[row.state];
-		if (extra) span(button,'state',extra).title=extra;
+		if (extra) span(body,'state',extra);
 		clock(button,row,list);
-		button.title=name;
+		const state=status(row);
+		button.title=name+' · '+state;
 		if (valid(row.slot)) button.dataset.slot=String(row.slot);
 		const matched=!hasButtons && unique(row);
-		describe(button,matched?'':noAgent);
-		if (!matched) button.title+=' · '+noAgent;
+		const reason=hasButtons?tr('仅供查看，请从原生列表打开详情'):!matched?noAgent:'';
+		describe(button,reason);
+		if (reason) button.title+=' · '+reason;
+		else button.ariaDescription=state+' · '+timeLabel(row);
 		button.onclick=e=>{if (e.isTrusted) open(button,row);};
 		const pending=flight?.row;
 		if (pending && matched && pending.slot===row.slot && pending.avatar===row.avatar && displayName(pending)===name) {
@@ -376,21 +431,22 @@ function createAgentStatus(onLost) {
 			button.ariaBusy='true';
 		}
 	}
+	const timeLabel=row=>tr('本轮用时')+(row.approximate?' · '+tr('根据主会话通知估算用时'):'');
 	function clock(parent,row,list){
 		const node=element(parent,'time');
-		if(row.approximate) node.title=tr('根据主会话通知估算用时');
+		node.ariaDescription=node.title=timeLabel(row);
 		clocks.push({node,row,list});
 	}
-	// Decorate only unique visible pairs.
+	// Decorate only unique visible pairs without changing native controls.
 	function inline(items,buttons){
 		const found=new Map();
 		if(overflow || unverified)return found;
 		for(const b of buttons){
-			const names=b.querySelectorAll('[data-slot=thread-summary-panel-item-label]'),
-				imgs=b.querySelectorAll('[data-slot=thread-summary-panel-item-leading] img');
+			const names=b.querySelectorAll('[data-slot=thread-summary-panel-item-label]');
+			const imgs=b.querySelectorAll('[data-slot=thread-summary-panel-item-leading] img');
 			if(names.length!==1 || imgs.length!==1 || !shown(names[0]) || !imgs[0].checkVisibility())continue;
-			const name=names[0].textContent.trim(),src=icon(imgs[0]),
-				row=items.find(r=>displayName(r)===name && pairs[r.avatar]?.includes(src));
+			const name=names[0].textContent.trim(),src=icon(imgs[0]);
+			const row=items.find(r=>displayName(r)===name && pairs[r.avatar]?.includes(src));
 			if(row && unique(row))found.set(row,found.has(row)?null:b);
 		}
 		for(const [r,b] of found)if(!b)found.delete(r);
@@ -399,9 +455,8 @@ function createAgentStatus(onLost) {
 	function mark(b,row){
 		const tag=span(b);
 		tag.dataset.dgAgentTime='';
-		tag.style.cssText='pointer-events:none;margin-inline-start:auto;max-width:100%;font-size:12px;overflow-wrap:anywhere';
-		const view=tag.attachShadow({mode:'open'}), state=live(row)?work[row.activity]||tr('运行中'):row.state?tr('已完成'):tr('状态未知');
-		view.append((states[row.state]||state)+' · ');
+		const view=auxShadow(tag,section,'agent-time');
+		span(view,row.state,status(row)+' · ');
 		clock(view,row,tag);
 		badges.set(row,tag);
 	}
@@ -411,55 +466,78 @@ function createAgentStatus(onLost) {
 		const buttons=[...section.querySelectorAll(nativeRow+':has([data-slot=thread-summary-panel-item-leading] img)')]
 			.filter(b=>shown(b) && !b.querySelector(avatars));
 		hasButtons=!!buttons.length;
-		const next=JSON.stringify([data,capped,missing,only,hasButtons]),mode=palette();
-		// Controls retain row references across identical pulses.
+		const canList=!hasButtons || controls().length===1 || nativePanels().length===1;
+		const next=JSON.stringify([data,capped,missing,folds.extra,hasButtons,canList]),mode=palette();
+		// Identical pulses must keep the row objects captured by trusted controls.
 		if(key!==next){
 			rows=data;
 			overflow=capped;unverified=missing;
 		}
-		const items=only?rows.filter(r=>r.state!=='completed'):rows,direct=inline(items,buttons);
+		const direct=inline(rows,buttons);
 		if(mount)auxTheme(mount,section);
 		if(key===next && theme===mode && direct.size===badges.size &&
-			[...direct].every(([row,b])=>badges.get(row)?.parentElement===b))return;
+			[...direct].every(([row,b])=>badges.get(row)?.parentElement===b))return restore();
 		unmark();
 		if (!mount) build();
-		const focus=shadow.activeElement?.dataset.slot;
+		const focus=shadow.activeElement;
 		key=next;
 		theme=mode;
-		attention.hidden=!rows.length;
-		attention.ariaPressed=String(only);
-		attention.textContent=tr('只看需要关注')+(only?' · '+tr`已折叠 ${fmt(rows.length-items.length)} 个成功项`:'');
+		supplement.hidden=!hasButtons || direct.size===rows.length;
+		supplement.ariaExpanded=String(!!folds.extra);
+		supplement.textContent=folds.extra?tr('收起状态摘要'):tr('展开状态摘要');
 		omissions.parentElement.hidden=!capped && !missing;
 		omissions.textContent=[capped?tr`超限 ${fmt(capped)} 个`:'',
 			missing?tr`未核实 ${fmt(missing)} 个`:''].filter(Boolean).join(' · ');
-		more.hidden=!capped && !missing;
+		more.hidden=!canList || !capped && !missing;
 		if (!flight || !flight.row && more.hidden) cancel();
 		updateListControl();
 		clocks=[];
-		const parts={running:[],finished:[],unknown:[]};
-		for(const row of items){
+		const parts={issues:[],running:[],unknown:[],finished:[]};
+		for(const row of rows){
 			if(direct.has(row))mark(direct.get(row),row);
-			else parts[!row.state?'unknown':live(row)?'running':'finished'].push(row);
+			else if(!hasButtons || folds.extra)
+				parts[!row.state?'unknown':live(row)?'running':row.state==='completed'?'finished':'issues'].push(row);
 		}
-		const labels={running:tr('运行中'),finished:parts.finished.some(r=>r.state!=='completed')?
-			tr('已结束'):tr('已完成'),unknown:tr('状态未知')};
-		for(const [name,{area,title,count,list}] of groups) {
+		for(const [name,{area,toggle,detail,count,list}] of groups) {
 			const items=parts[name];
 			area.hidden=!items.length;
-			title.textContent=items.length?labels[name]:'';
+			list.hidden=folds[name]??(name==='finished' && items.length>=3 && (rows.length>items.length || !!capped || !!missing));
+			toggle.ariaExpanded=String(!list.hidden);
+			if(list.hidden && items.length>Number(count.textContent) && count.textContent &&
+				matchMedia('(prefers-reduced-motion:no-preference)').matches)
+				count.animate([{background:'var(--wash)'},{}],650);
 			count.textContent=items.length?String(items.length):'';
-			list.ariaLabel=labels[name];
+			detail.textContent=['failed','aborted','waiting'].flatMap(state=>{
+				const n=items.filter(r=>r.state===state).length;
+				return n?[states[state]+' '+n]:[];
+			}).join(' · ');
 			list.replaceChildren();
 			for(const row of items) add(list,row);
 		}
 		if (mount.parentElement!==section) section.append(mount);
-		if (focus) {
-			const replacement=[...shadow.querySelectorAll('.agent')].find(b=>b.dataset.slot===focus);
-			if(!replacement)attention.focus(noScroll);
-			else (replacement.closest('[role=list]').hidden?
-				replacement.closest('section').querySelector('.toggle'):replacement).focus(noScroll);
-		}
 		tick();
+		restore(focus);
+	}
+	function restore(focus) {
+		const back=folds.returnTo;
+		let dest,group;
+		if(back && !flight && !nativePanels().length && rows.length){
+			delete folds.returnTo;
+			if(document.activeElement!==document.body)return;
+			const r=rows.find(r=>r.avatar===back.avatar && displayName(r)===back.name);
+			if(r && unique(r))dest=badges.get(r)?.parentElement || shadow.querySelector('[data-slot="'+r.slot+'"]');
+			group=groups.get(back.group);
+		}else{
+			if(!focus || focus.checkVisibility())return;
+			group=groups.get(focus.closest('section')?.dataset.group);
+			if(focus.dataset.slot)dest=shadow.querySelector('[data-slot="'+focus.dataset.slot+'"]');
+		}
+		if(dest?.closest('[role=list]')?.hidden)dest=dest.closest('section').querySelector('.toggle');
+		const all=[...groups.values()],index=all.indexOf(group);
+		const fallback=all.slice(index+1).concat(all).find(g=>!g.area.hidden)?.toggle;
+		const next=dest || fallback || (!supplement.hidden?supplement:!more.hidden?more:section.querySelector(heading));
+		next?.focus(noScroll);
+		if(back && next?.matches('.agent'))next.scrollIntoView({block:'nearest',inline:'nearest'});
 	}
 	return {sync,render,dispose:reset};
 }
