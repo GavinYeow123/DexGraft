@@ -1019,6 +1019,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const partnerPending=partner && ((snapshot && needPartner && !!tail.ledger.companionView()) ||
         (earlyPartner && needPartner) || (!snapshot && !tail && lastError==='NO_LOG' && needPartner) || partnerRetry);
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
+        detail && p.statsQuery.grain==='day' && Math.floor(Date.now()/900000),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
         snapshot.childCount,snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';

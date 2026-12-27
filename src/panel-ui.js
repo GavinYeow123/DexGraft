@@ -1161,6 +1161,8 @@ function createPanelUI() {
 		speedSaveState(saveFailed);
 		speedFoot.hidden=!speedMenu || !center;
 		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
+		const label=view==='stats'?tr('复制会话摘要'):tr('复制摘要');
+		if(copyBtn.lastChild?.nodeType===3 && copyBtn.lastChild.data!==label)copyBtn.lastChild.data=label;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();
 			const before=destination===heading?close:null;

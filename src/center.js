@@ -353,6 +353,7 @@ function createCenter() {
 	}
 	function chooseMode(key){
 		if(sessionMode===key || !available(key))return;
+		if(sessionView('usage'))localUI.remember();
 		sessionMode=key;
 		panel.scrollTop=0;
 		draw();
@@ -402,9 +403,10 @@ function createCenter() {
 	}
 	function focusMotion(log){
 		if(!sessionView('motion'))return;
-		const part=log?compression:speedDetails;
+		const pin=!log && speedDetails.querySelector('.pt-spark-card[data-pinned] .pt-speed-plot button[aria-pressed=true]');
+		const part=log?compression:pin||speedDetails;
 		if(!part || part.hidden)return;
-		part.tabIndex=-1;
+		if(!pin)part.tabIndex=-1;
 		part.focus({preventScroll:true});
 		part.scrollIntoView({block:'nearest',behavior:'instant'});
 	}
@@ -444,6 +446,7 @@ function createCenter() {
 		if(!protectDraft(finishClose))finishClose();
 	}
 	function goBack() {
+		if(via?.session && via.epoch===epoch)return switchTo('stats',true,'usage');
 		if(via)return switchTo('home',true);
 		if(quotaOrigin)return switchTo('quota');
 		if (origin==='rail'||kind!=='composer') return close();
@@ -512,6 +515,12 @@ function createCenter() {
 		}
 		switchTo(next,false,mode);
 	}
+	function sessionRequests(peak){
+		if(sessionView('usage') && requestsEnabled() && design.requests && !design.privacy?.request()){
+			localUI.remember(true);
+			switchTo('requests',true,'',peak);
+		}
+	}
 	function switchTo(next,focusTab=false,mode='',peak) {
 		if(!policy.reviewed) next='settings';
 		// A pending privacy change can reset the reader and its scope.
@@ -520,9 +529,10 @@ function createCenter() {
 			if(page==='stats' && mode)chooseMode(mode);
 			panel.scrollTop=0;return;
 		}
-		const returning=next==='home' && via?.epoch===epoch?via:null;
+		const back=via?.session && via.epoch===epoch && next==='stats';
+		const returning=next==='home' && via?.epoch===epoch?(via.session?via.parent:via):null;
 		const carry=page==='home' && next==='stats' && !mode && prefs.localStats && report?.grain;
-		via=carry||peak?{epoch,peak}:null;
+		via=back?via.parent:peak && page==='stats'?{epoch,session:true,parent:via}:carry||peak?{epoch,peak}:null;
 		if(carry) {
 			const [from,to]=bounds(),exact=period==='24h'||period==='cycle';
 			const note=[source==='device' && tr('本机范围已切换为当前会话'),selected.project && tr('项目无法对应'),selected.section && tr('分区无法对应'),
@@ -546,8 +556,10 @@ function createCenter() {
 		view=next==='stats'||next==='quota'?next:'overview';
 		showPanel(true,next==='settings',true);
 		if(next==='requests' && page===next) design.requests.open(peak);
-		panel.scrollTop=next==='home'?homeScroll:0;
-		(focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus({preventScroll:true});
+		if(!back){
+			panel.scrollTop=next==='home'?homeScroll:0;
+			(focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus({preventScroll:true});
+		}else localUI.resume();
 		if(returning){
 			restoreScroll=homeScroll;restorePeak=!!returning.peak;
 			if(report)restorePosition();
@@ -662,7 +674,7 @@ function createCenter() {
 		if(!enabled || !prefs.quota || quotaOrigin?.epoch!==epoch)quotaOrigin=null;
 		if(via?.epoch!==epoch)via=null;
 		dock.hidden=false; ret.hidden=origin==='rail'&&!quotaOrigin&&!via||!policy.reviewed;
-		ret.title=via?tr('返回概览'):quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
+		ret.title=via?.session?tr('返回统计'):via?tr('返回概览'):quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
 		ret.ariaLabel=ret.title;
 		tabs.hidden=!policy.reviewed;
 		rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
@@ -2035,7 +2047,7 @@ function createCenter() {
 		openDay:date=>openDay(date,true),
 		notify:()=>wake?.(true),
 		forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
-		cover,protectDraft,
+		cover,protectDraft,sessionRequests,
 		shortcut(next){
 			if (page==='home' && next==='home') { close(); return panel.hidden; }
 			if (opened()) origin='rail';

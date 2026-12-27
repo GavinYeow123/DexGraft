@@ -147,6 +147,74 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:18,y:16});
   await delay(60);await fit();await snap('statistics-060');
   ok('P1 current session daily chart, full count and split model speeds on real parsed records');
+  // Same-day sessions use the ledger, not the much smaller recent-request window.
+  const slotSource=(length=18,children=false)=>({view(query){
+    const base=l.view(query),now=Date.UTC(2026,11,12,3);
+    const responses=l.analysis.responses.slice(0,length).map((r,i)=>({...r,
+      at:new Date(now+600000*i).toISOString(),agent:children && i===1?'private-child':undefined}));
+    const localStats=summarize({...l.analysis,responses,turns:[],installs:[],memo:null,
+      agentStatus:children?'ready':undefined},l.modules,query);
+    const price=t=>t.count?{count:t.count,priced:t.count,usd:t.output/1000}:null;
+    return {...base,localStats,pricing:{fx:7,detail:price(localStats.total),
+      detailIntraday:localStats.intraday?.periods.map(price)}};
+  }});
+  const intra=slotSource(18,true);
+  const inspect='.pt-requests',point='.pt-trend button:first-child',slot='.pt-interval';
+  await push(slotSource(1));
+  assert.equal(await page(q('.pt-trend')+'===null'),true);
+  assert(await get(inspect,'checkVisibility()'));
+  const daily=await push(intra),bucket=daily.intraday.periods[0];
+  assert.equal(daily.total.count,18);
+  assert.equal(await get('.pt-trend','childElementCount'),12);
+  assert.match(await get('.pt-history'),/15 分钟/);
+  assert.equal(await get('.pt-metric-total','ariaPressed'),'true');
+  await click(point);
+  await click('.pt-metric-output');
+  assert.equal(await get(point,'ariaPressed'),'true');
+  await click('.pt-metric-usd');
+  assert.equal(await get('.pt-metric-usd','ariaPressed'),'true');
+  assert.match(await get('.pt-trend-axis + .pt-small'),/固定时段.*API 估算/);
+  assert.match(await get('.pt-inspect'),/子智能体 1 条.*查看请求.*\(1\)/);
+  await click('[data-opt=session-model]');
+  await click('[data-opt=session-usage]');await push(intra);
+  assert.equal(await get(point,'ariaPressed'),'true');
+  await snap('session-intraday-060');
+  await page(q(inspect)+'.click()');
+  assert(!(await widget.pulse()).requests);
+  await click(inspect);
+  const request=await widget.pulse();
+  assert.equal(request.requests.scope,'thread');
+  assert.equal(request.statsQuery,null);
+  assert.equal(await get('.hub-return','ariaLabel'),'返回统计');
+  const row=(at,agent=false)=>({at:new Date(at).toISOString(),model:'gpt-alpha',usageEffort:'high',
+    input:3000,cached:1050,output:300,total:3300,agent});
+  const deliverSlice=async(p,rows,total)=>widget.requestReport(p.generation,p.epoch,p.requests.ticket,
+    {at:new Date().toISOString(),rows,total,pricing:{fx:7}});
+  assert(await deliverSlice(request,[row(bucket.end),row(bucket.start+1,true),row(bucket.start),row(bucket.start-1)],4));
+  assert.equal(await page(q('.dg-request-panel')+'.querySelectorAll(".rq-row").length'),1);
+  assert.match(await get('.rq-status'),/子智能体/);
+  await click('.rq-refresh');
+  assert(await deliverSlice(await widget.pulse(),Array.from({length:200},()=>row(bucket.end+1)),210));
+  assert.equal(await page(q('.dg-request-panel')+'.querySelectorAll(".rq-row").length'),0);
+  assert.match(await get('.rq-status'),/未覆盖/);
+  await click('.hub-return');await push(intra);
+  assert(await focused(inspect));
+  assert.equal(await get(point,'ariaPressed'),'true');
+  assert.equal(await get('.pt-metric-usd','ariaPressed'),'true');
+  await click('.pt-reset-pin');
+  assert.equal(await get(point,'ariaPressed'),'false');
+  await page(q(slot)+'.focus()');await key('ArrowDown',40);
+  const hourly=await push(intra);
+  assert.equal(hourly.intraday.grain,'hour');
+  assert.equal(await get('.pt-trend','childElementCount'),3);
+  await page(q(slot)+'.focus()');await key('Home',36);await push(intra);
+  await click('.pt-metric-total');await click('.pt-week');
+  const weekly=await push();
+  assert(weekly.periods.at(-1).partial);
+  assert.equal(await get('.pt-trend-axis span:last-child'),weekly.periods.at(-1).period+
+    (weekly.periods.at(-1).current?'（当期）':'（未完整）'));
+  await click('.pt-day');await push();
+  ok('single-slot summary, intraday metrics, partial periods and scoped request round trip retain the pinned point');
   await page(q('.pt-day')+'.focus()');
   await key('End',35);
   assert(await focused('.pt-month'));
@@ -312,6 +380,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   const precise=await push();
   assert.equal(precise.query.model,'gpt-alpha');
   assert.equal(precise.query.effort,'high');
+  assert.match(await get('.pt-requests'),/查看请求/);
   assert.equal(await get(choice,'ariaPressed'),'true');
   await click(choice);
   assert.equal((await push()).query.model,'');
@@ -321,6 +390,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   filtered=await choose('effort');assert.equal(filtered.query.effort,'high');
   filtered=await choose('project');assert.equal(filtered.query.project,'current');
   assert.equal(filtered.total.count,2);
+  assert(await get('.pt-requests','hidden'));
+  assert.match(await get('.pt-inspect'),/目录筛选无法对应请求/);
   await click('.pt-filter-menu > summary');
   assert(!await get('.pt-filter-menu','open'));
   assert.equal(await get('.pt-filter-menu > summary'),'筛选 (3)');
