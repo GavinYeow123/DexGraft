@@ -70,6 +70,8 @@ export function agentLabel(s) {
     !/(?:[a-f0-9]{8}-[a-f0-9]{4}-|[a-f0-9]{16}|[0-9]{8}|(?:^|[._-])(?:acct|account|org|user|session|sk|key|token)(?:[._-]|$))/i.test(s)?s:null;
 }
 
+export const agentState=s=>['started','waiting','completed','failed','aborted'].includes(s)?s:null;
+
 // The only cross-thread references accepted by the reader come from a
 // completion event scoped to the active parent. No tool arguments or chat.
 export function observeActivity(refs,item,uuid,label,at) {
@@ -80,16 +82,22 @@ export function observeActivity(refs,item,uuid,label,at) {
   const path=typeof item.agent_path==='string'?item.agent_path:'';
   const parts=path.length<=800 && path.startsWith('/root/')?path.slice(6).split('/'):[];
   const name=parts.length && parts.length<=8 && parts.every(agentLabel)?parts.at(-1):null;
-  const state=item.kind==='interrupted'?'aborted':item.kind;
-  const update=['started','waiting','completed','failed','aborted'].includes(state);
+  const state=agentState(item.kind==='interrupted'?'aborted':item.kind);
   if (last?.stateAt && (!at || at<last.stateAt)) return;
+  // Some parents acknowledge delivery after reporting the actual failure.
+  // Neither a late wait nor that acknowledgement establishes a new run.
+  const stopped=last?.state==='failed' || last?.state==='aborted';
+  const update=state && !(stopped && (state==='waiting' || state==='completed'));
   // A terminal notification replaces stateAt. Keep the start of this run
   // only, so a later follow-up cannot inherit the previous run's clock.
   const active=last?.state==='started' || last?.state==='waiting';
   const startedAt=state==='started' && !active?at:
     active || !update || state===last?.state?last?.startedAt:null;
+  // Repeated starts don't reset a running clock. Keep the latest signal
+  // too, in case only the child observed the previous run's terminal.
+  const lastStartAt=state==='started'?at:startedAt && last?.lastStartAt;
   refs.delete(id);
   refs.set(id,{id,name:name||last?.name||null,model:label(item.model)||last?.model||null,
     effort:label(item.reasoning_effort)||last?.effort||null,state:update?state:last?.state||null,
-    stateAt:update?at:last?.stateAt,startedAt:startedAt??null});
+    stateAt:update?at:last?.stateAt,startedAt:startedAt??null,lastStartAt:lastStartAt??null});
 }

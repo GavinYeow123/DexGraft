@@ -1685,7 +1685,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await update({childTicket,children:{rows:Array.from({length:12},(_,i)=>({...detailed.children.rows[i%2],
       name:'code-reviewer.'+i,slot:i+1,state:['failed','started','aborted','completed'][i%4]})),omitted:1}});
     assert.equal(await page(q('.ctx-list')+'.clientHeight==='+q('.ctx-list')+'.scrollHeight'),true);
-    assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中止[\s\S]*已完成/);
+    assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中断[\s\S]*已完成/);
     assert.match(await page(q('.ctx-agents-head')+'.innerText'),/直接子智能体/);
     assert.equal(await page(q('.ctx-omitted')+'.innerText'),'未显示 1 个');
     assert.equal(await page(q('.pt-agent-details')+'.innerText'),'各级明细 ›');

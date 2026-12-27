@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
 import {checkedPrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
-import {agentLabel,partKeys} from './composition.mjs';
+import {agentLabel,agentState,partKeys} from './composition.mjs';
 
 export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export function appURL(value) {
@@ -497,7 +497,7 @@ export class IsolatedWidget {
         if(capped)data.liveCapped=capped;
         if(counter(snapshot.liveMissing))data.liveMissing=snapshot.liveMissing;
         data.liveRows=snapshot.liveRows.slice(0,12).map(row=>{
-          const state=['started','waiting','completed','failed','aborted'].includes(row.state)?row.state:null;
+          const state=agentState(row.state);
           const activity=state==='started' && ['command','tool','search','edit'].includes(row.activity)?row.activity:null;
           const avatar=row.avatar;
           return {name:agentLabel(row.name),slot:stampMs(row.slot),state,activity,
@@ -529,7 +529,7 @@ export class IsolatedWidget {
               const details=r.partial===false && counters.responses>0 && totals.total!=null
                 ?{...counters,slot:number(r.slot)}:{};
               return {...totals,...details,name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
-                state:['started','completed','failed','aborted'].includes(r.state)?r.state:null,
+                state:agentState(r.state),
                 tokens:number(r.tokens),capacity:number(r.capacity),prior:r.prior===true,assigned:r.assigned===true,
                 rate:settings.speed && Number.isFinite(r.rate) && r.rate>0?r.rate:null};
             })};

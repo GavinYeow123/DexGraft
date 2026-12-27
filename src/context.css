@@ -161,7 +161,7 @@ details.ctx-child:is(:hover,:focus-within) {border-color:color-mix(in srgb,var(-
 .ctx-state[data-state=started]::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .ctx-state[data-state=completed]::before {content:'✓'}
 .ctx-state[data-state=failed] {color:var(--error);background:var(--error-bg)}
-.ctx-state[data-state=aborted] {color:var(--alert);background:var(--alert-bg)}
+.ctx-state[data-state=aborted],.ctx-state[data-state=waiting] {color:var(--alert);background:var(--alert-bg)}
 .ctx-running {margin-left:auto}
 .ctx-agents-head {flex-wrap:wrap}
 @media (prefers-reduced-motion:no-preference) {

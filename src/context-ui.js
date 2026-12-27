@@ -522,8 +522,9 @@ function createContextUI(pop,icon) {
     note.hidden=!message;
     if (note.textContent!==message) note.textContent=message;
     const list=existing||element(agents,'div','ctx-list');
-    const states={started:tr('运行中'),completed:tr('已完成'),aborted:tr('已中止'),failed:tr('失败')};
-    const sorted=[...data.rows].sort((a,b)=>Number(b.state==='started')-Number(a.state==='started'));
+    const states={started:tr('运行中'),waiting:tr('等待中'),completed:tr('已完成'),aborted:tr('已中断'),failed:tr('失败')};
+    const active=r=>r.state==='started' || r.state==='waiting';
+    const sorted=[...data.rows].sort((a,b)=>Number(active(b))-Number(active(a)));
     sorted.forEach((r,i)=>{
       const key=JSON.stringify([r,style,r.name?null:i]);
       const at=list.children[i];
