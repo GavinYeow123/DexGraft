@@ -2,7 +2,7 @@ import http from 'node:http';
 import { lstat, readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
 import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
-import {checkedPrivacy} from './privacy.mjs';
+import {checkedPrivacy,sectionLabel} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
 import {agentLabel,agentState,partKeys} from './composition.mjs';
 
@@ -751,30 +751,32 @@ export class IsolatedWidget {
     if (clean) {
       if (report.rows.length>1500) clean.limited=true;
       if (report.coarsened===true) clean.coarsened=true;
-      if (report.projectUnknown===true) clean.projectUnknown=true;
-      if (report.projectLimited===true || list(report.projects).length>64 || list(report.byProject).length>1500)
-        clean.projectLimited=true;
-    }
-    if (clean && list(report.projects).length) {
-      const projects=new Map();
-      for (const p of report.projects.slice(0,64)) {
-        if (typeof p?.id==='string' && /^p(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(p.id))
-          projects.set(p.id,displayProject(p.label));
-      }
-      const projectId=r=>projects.has(r?.projectId)?r.projectId:null;
-      const snapshot=counter(report.projectSnapshot);
-      const slices=list(report.byProject);
-      // A filtered scan may have no rows. Preserve its validated choices
-      // without exposing controls for old reports that cannot reproject.
-      if (projects.size && (snapshot || slices.length && slices.length<=1500)) {
-        clean.projects=Array.from(projects,([id,label])=>({id,label}));
+      for (const kind of ['project','section']) {
+        const section=kind==='section', items=kind+'s', id=kind+'Id';
+        const group=section?'bySection':'byProject', choices=list(report[items]), slices=list(report[group]);
+        if (report[kind+'Unknown']===true) clean[kind+'Unknown']=true;
+        if (report[kind+'Limited']===true || choices.length>64 || slices.length>1500)
+          clean[kind+'Limited']=true;
+        if (!choices.length) continue;
+        const labels=new Map();
+        const valid=section?/^s(?:[0-9]|[1-5][0-9]|6[0-4])$/:/^p(?:[1-9]|[1-5][0-9]|6[0-4])$/;
+        for (const p of choices.slice(0,64)) {
+          if (typeof p?.id==='string' && valid.test(p.id))
+            labels.set(p.id,section?p.id==='s0'?null:sectionLabel(p.label):displayProject(p.label));
+        }
+        const ordinal=r=>labels.has(r?.[id])?r[id]:null;
+        const snapshot=counter(report[kind+'Snapshot']);
+        // A filtered scan may have no rows. Preserve its validated choices
+        // without exposing controls for old reports that cannot reproject.
+        if (!labels.size || !snapshot && (!slices.length || slices.length>1500)) continue;
+        clean[items]=Array.from(labels,([id,label])=>({id,label}));
         if (snapshot) {
-          clean.projectSnapshot=snapshot;
-          if (projectId(report)) clean.projectId=report.projectId;
+          clean[kind+'Snapshot']=snapshot;
+          if (ordinal(report)) clean[id]=report[id];
         }
         if (slices.length<=1500) {
-          clean.rows.forEach((r,i)=>{r.projectId=projectId(report.rows[i]);});
-          clean.byProject=slices.map(r=>({projectId:projectId(r),model:slug(r.model),effort:slug(r.effort),
+          clean.rows.forEach((r,i)=>{r[id]=ordinal(report.rows[i]);});
+          clean[group]=slices.map(r=>({[id]:ordinal(r),model:slug(r.model),effort:slug(r.effort),
             ...amounts(r,'count input cached base output total'),
             activeCount:counter(r.activeCount),activeModel:counter(r.activeModel),
             activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),

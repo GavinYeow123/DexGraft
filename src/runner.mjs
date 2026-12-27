@@ -649,7 +649,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const ready=target.requests?Promise.resolve():(loaded??=cache.load());
     target.pending=ready.then(()=>scanOverview({
       directory:sessionDirectory??sessionRoot(),signal,cache:target.requests?undefined:cache,
-      force,requests:target.requests
+      force,requests:target.requests,sections:target.sections
     })).then(data=>{
       if (session && target===job && !signal.aborted && session===target.session)
         renewProjectIndex(target.data,data);
@@ -876,13 +876,14 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       job?.data && !job.pending && Date.now()<job.next+45000 &&
       job.session===current+'/'+job.scope+'/'+p.pausedOverview;
     if (job && (job.requests!==requestScan || requestScan && job.ticket!==requests.ticket ||
+        needsScan && job.sections!==(req?.scope==='device') ||
         !needsScan && !paused || job.current!==current || job.id!==id ||
         req && (req.force===true || job.scope===req.scope) && job.session!==session)) {
       job.stop.abort();job=null;
     }
     if (needsScan) {
       if (!job) {
-        job={current,id,stop:new AbortController(),revision:0,requests:requestScan,ticket:requests?.ticket};
+        job={current,id,stop:new AbortController(),revision:0,sections:req?.scope==='device',requests:requestScan,ticket:requests?.ticket};
         rescan(job,req?.force===true);
       } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }

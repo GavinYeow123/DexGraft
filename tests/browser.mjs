@@ -2942,6 +2942,14 @@ async function savedPreference(widget,until,name,expected) {
   assert.equal(saved.generation,state.generation,label+' renderer changed during the save');
   assert.equal(saved.dirty,0,label+' still pending');
   assert.equal(saved.settings[name],expected,label+' changed during the save');
+  // On re-enable the companion can still be reserving space alongside the
+  // composer. Resolve this before reopen() measures the real click target.
+  // Poll the DOM first: each pulse invalidates pending companion deliveries.
+  if(name==='enabled' && expected && saved.keke?.mount){
+    let polls=0;
+    await until(async()=>await page('!!document.querySelector("[data-dg-keke]")') ||
+      ++polls%10===0 && !(await widget.pulse()).keke?.mount,label+' waiting for composer layout');
+  }
 }
 
 // Exercise the shipping controller in a copy under the disposable profile, with
@@ -3254,6 +3262,7 @@ async function checkLoop(widget,snap) {
     };
     const enableReading=async()=>{
       await input('enabled');
+      await savedPreference(widget,until,'enabled',true);
       await clickControl.reopen();
     };
     const pair=async (offset,n,reply)=>{

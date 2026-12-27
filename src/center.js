@@ -76,24 +76,38 @@ function createCenter() {
 			if(details.length)explain(line,line,'index-info',tr('索引明细'),details.join(' · '));
 		}else line.textContent=s.state==='pending'?tr('正在核对索引…'):tr('索引不可用，沿用本机统计');
 	}
-	// Only the controller can confirm that an anonymous project mapping still applies.
-	let project=null,projectReset=false,projectFocus;
-	function dropProject(){
-		project=null;projectReset=false;projectFocus=null;
+	// Controller-issued group ordinals expire independently.
+	const dimensions=['section','project'];
+	let selected={},expired={},groupFocus;
+	const grouped=()=>selected.project||selected.section;
+	function dropGroups(){
+		selected={};expired={};groupFocus=null;
 	}
-	function selectableProjects(){
-		return extended && source==='device' && policy.history && Number.isSafeInteger(report?.projectSnapshot) &&
-			report.projectSnapshot>0 && report.projects?.length?report.projects:null;
+	function selectable(kind){
+		const snapshot=report?.[kind+'Snapshot'],list=report?.[kind+'s'];
+		return extended && source==='device' && policy.history && Number.isSafeInteger(snapshot) &&
+			snapshot>0 && list?.length?list:null;
 	}
-	function chooseProject(next,target){
-		const choices=selectableProjects();
+	function chooseGroup(kind,next,target){
+		const choices=selectable(kind);
 		if(!request() || !choices || document.hidden || !target.checkVisibility() || !home.contains(target) ||
-				target.disabled || next && !choices.some(p=>p.id===next) || next===(project?.id||''))return;
-		project=next?{id:next,snapshot:report.projectSnapshot}:null;
-		projectReset=false;
+				target.disabled || next && !choices.some(p=>p.id===next) || next===(selected[kind]?.id||''))return;
+		selected[kind]=next?{id:next,snapshot:report[kind+'Snapshot']}:null;
+		delete expired[kind];
 		lastDevice=undefined;
 		load(false,false);
-		focusFilter('project');
+		focusFilter(kind);
+	}
+	function groupQuery(){
+		const query={};
+		if(policy.history && source==='device')for(const kind of dimensions){
+			const group=selected[kind];
+			if(group){
+				query[kind+'Id']=group.id;
+				query[kind+'Snapshot']=group.snapshot;
+			}
+		}
+		return query;
 	}
 	let pricesOpen=false,allPrices=false,reprice=0,force=false,updating=false,lastDevice,wake;
 	let compareOrigin;
@@ -102,7 +116,7 @@ function createCenter() {
 	const comparable=()=>options.comparePeriods && ['today','yesterday','24h','3','7','week','30','custom','month'].includes(period);
 	// A single, bounded preview. The renderer never stores raw scans or identifiers.
 	const cacheKey=()=>[epoch,source,period,period==='custom'?from:'',period==='custom'?to:'',
-		policy.history,!!prefs.includeAgents,role,project?.snapshot,project?.id].join('|');
+		policy.history,!!prefs.includeAgents,role,...Object.values(groupQuery())].join('|');
 	function preview() {
 		if (!extended || !lastDevice || lastDevice.key!==cacheKey() || Date.now()-lastDevice.at>=60000 ||
 				dayKey(new Date(lastDevice.data.at))!==dayKey(new Date())) return;
@@ -410,13 +424,13 @@ function createCenter() {
 		clearLeave();
 		if(shade.matches(':popover-open'))shade.hidePopover();
 		if (!page) return;
-		dropProject();
+		dropGroups();
 		modelMetric='total';mixBy='agent';indexTicket=0;comparing=filtersOpen=false;
 		clearTimeout(priceTimer);
 		exports.close();
 		homeScroll=tariffScroll=scan=0;allPrices=false;
 		heatKey=drill=restoreScroll=undefined;
-		if(source!=='device' || lastDevice?.data?.projectId) lastDevice=undefined;
+		if(source!=='device' || lastDevice?.data?.projectId || lastDevice?.data?.sectionId) lastDevice=undefined;
 		sessionMode='';
 		page=origin='';prepareSession();opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
 		report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
@@ -511,7 +525,7 @@ function createCenter() {
 		via=carry||peak?{epoch,peak}:null;
 		if(carry) {
 			const [from,to]=bounds(),exact=period==='24h'||period==='cycle';
-			const note=[source==='device' && tr('本机范围已切换为当前会话'),project && tr('项目无法对应'),
+			const note=[source==='device' && tr('本机范围已切换为当前会话'),selected.project && tr('项目无法对应'),selected.section && tr('分区无法对应'),
 				exact && tr('明细按自然日统计，未带入精确时段')].filter(Boolean).join(' · ');
 			localUI.inherit({model,effort,...(role?{role}:{}),...(exact?{}:{from,to})},note);
 		}
@@ -542,7 +556,7 @@ function createCenter() {
 	}
 	function load(clear=true,rescan=true,refresh=false) {
 		indexTicket=0;
-		if(clear) { dropProject();distribution='models';role=model=effort='';heatKey=drill=restoreScroll=undefined; }
+		if(clear) { dropGroups();distribution='models';role=model=effort='';heatKey=drill=restoreScroll=undefined; }
 		requested=++serial;binding=epoch;
 		if(rescan) {scan=requested;reprice=0;force=refresh;}
 		if(!refresh) report=preview();
@@ -554,7 +568,7 @@ function createCenter() {
 	function request() {
 		if(page!=='home'||panel.hidden||!active()||!prefs.localStats||!requested||binding!==epoch) return null;
 		return {scope:source,ticket:requested,scan,period,force,...(role?{role}:{}),...(agents?{includeAgents:policy.history&&prefs.includeAgents}:{}),
-			...(project && policy.history && source==='device'?{projectId:project.id,projectSnapshot:project.snapshot}:{}),
+			...groupQuery(),
 			...(comparing && comparable()?{compare:true}:{}),
 			...(period==='custom'?{from,to}:{}),...(reprice?{reprice}:{})};
 	}
@@ -562,14 +576,20 @@ function createCenter() {
 		if (t!==epoch||!request()||n!==requested) return false;
 		// An explicit refresh retains the visible snapshot for this ticket only.
 		if(!data && force && report?.grain && (updating || report.stale) && !report.unavailable)data={...report,stale:true};
-		if(project && data?.projectSnapshot===project.snapshot && !data.projectId)return false;
-		if(data?.projectId && (data.projectId!==project?.id || data.projectSnapshot!==project.snapshot ||
-				!data.projects?.some(p=>p.id===project.id)))return false;
-		const reset=!!project && !data?.projectId;
-		if(reset){project=null;projectReset=true;}
-		const newScan=report?.projectSnapshot!==data?.projectSnapshot;
-		const restoreProject=projectFocus && root.activeElement===projectFocus;
-		projectFocus=null;
+		const lost=[];
+		let newScan=false;
+		for(const kind of dimensions){
+			const id=data?.[kind+'Id'],snapshot=data?.[kind+'Snapshot'],group=selected[kind];
+			if(group && snapshot===group.snapshot && !id)return false;
+			if(id && (id!==group?.id || snapshot!==group.snapshot ||
+					!data[kind+'s']?.some(p=>p.id===id)))return false;
+			if(group && !id)lost.push(kind);
+			if(report?.[kind+'Snapshot']!==snapshot)newScan=true;
+		}
+		const reset=lost.length>0;
+		for(const kind of lost){delete selected[kind];expired[kind]=true;}
+		const restore=groupFocus && root.activeElement===groupFocus.target && groupFocus.key;
+		groupFocus=null;
 		const unchanged=!reset && report && data && sameOverview(report,data);
 		report=data;updating=false;
 		lastDevice=extended && data?.grain && period!=='cycle' && !data.stale?
@@ -579,11 +599,10 @@ function createCenter() {
 			if(prefs.budgetEnabled && report.pricing)notifyBudget(budgetProgress(sum(selectedRows(report.rows)),report.pricing,period,prefs,report.limited));
 		}
 		else paint(!reset && !newScan,newScan);
-		if(restoreProject && selectableProjects())focusFilter('project');
+		if(restore && selectable(restore))focusFilter(restore);
 		return true;
 	}
-	// Ignore the clock alone. Compare all projected aggregates, coverage, price
-	// metadata and boundaries that affect visible buckets or expiry.
+	// Ignore clock changes within a visible bucket.
 	function sameOverview(a,b) {
 		if(!a.grain || a.grain!==b.grain || a.rows.length!==b.rows.length) return false;
 		const edge=ms=>{
@@ -591,16 +610,15 @@ function createCenter() {
 			return dayKey(date)+'/'+date.getHours()+'/'+Math.floor(date.getMinutes()/15);
 		};
 		if(edge(a.start)!==edge(b.start) || edge(a.end-1)!==edge(b.end-1)) return false;
-		for(const key of Object.keys({...a,...b})) {
-			if(!['rows','at','start','end','pricing','agentIndex','previous','projects','byProject'].includes(key) && a[key]!==b[key]) return false;
-		}
-		if(JSON.stringify(a.agentIndex)!==JSON.stringify(b.agentIndex))return false;
-		if(JSON.stringify(a.pricing)!==JSON.stringify(b.pricing)) return false;
 		const equal=(l,r)=>l===r || !!(l && r && Object.keys(l).length===Object.keys(r).length &&
 			Object.keys(l).every(k=>k==='cost'?equal(l[k],r[k]):l[k]===r[k]));
-		if(JSON.stringify(a.projects)!==JSON.stringify(b.projects) ||
-			 (a.byProject?.length??0)!==(b.byProject?.length??0) ||
-			 a.byProject?.some((r,i)=>!equal(r,b.byProject[i])))return false;
+		for(const key of Object.keys({...a,...b})){
+			const l=a[key],r=b[key];
+			if(l===r || ['at','start','end','previous'].includes(key))continue;
+			if(['rows','bySection','byProject'].includes(key)){
+				if(l?.length!==r?.length || l?.some((row,i)=>!equal(row,r[i])))return false;
+			}else if(JSON.stringify(l)!==JSON.stringify(r))return false;
+		}
 		const x=a.previous,y=b.previous;
 		if(x||y){
 			if(!x||!y||x.limited!==y.limited||x.rows.length!==y.rows.length||
@@ -609,7 +627,7 @@ function createCenter() {
 					Math.floor((x.end-1)/60000)!==Math.floor((y.end-1)/60000)||
 					!x.rows.every((r,i)=>equal(r,y.rows[i])))return false;
 		}
-		return a.rows.every((row,i)=>equal(row,b.rows[i]));
+		return true;
 	}
 	function render() {
 		if(!active() || !prefs.localStats || lastDevice && !preview()) lastDevice=undefined;
@@ -730,7 +748,7 @@ function createCenter() {
 		const fallback=toggle?.checkVisibility()?toggle:home.querySelector('[data-opt=model]');
 		const target=field?.checkVisibility()?field:fallback;
 		target?.focus({preventScroll:true});
-		if(key==='project' && !field)projectFocus=target;
+		if(dimensions.includes(key) && !field)groupFocus={key,target};
 	}
 	function toolbar(filters) {
 		if(policy.history){
@@ -1259,7 +1277,7 @@ function createCenter() {
 		if(!extended||!k||!request()||document.hidden)return;
 		const month=k.length===7,day=month?k+'-01':k,[first,last]=bounds();
 		if(!validDay(day)||day>last||(!month&&day<first))return;
-		drill={period,from,to,first,last,draft:[...draft],heatKey:k,metric,mixBy,model,effort,project,scroll:panel.scrollTop,drill};
+		drill={period,from,to,first,last,draft:[...draft],heatKey:k,metric,mixBy,model,effort,selected:{...selected},scroll:panel.scrollTop,drill};
 		if(month){
 			period='custom';from=day;
 			to=dayKey(new Date(Number(k.slice(0,4)),Number(k.slice(5)),0));
@@ -1404,7 +1422,7 @@ function createCenter() {
 			const {k,items}=pinned;
 			const windows=peakIntervals(k,report);
 			const mixed=source==='thread' && items.some(r=>r.agent);
-			const blocked=project?tr('项目无法对应'):mixed && !items.some(r=>!r.agent)?tr('当前会话请求不覆盖子智能体'):
+			const blocked=selected.section?tr('分区无法对应'):selected.project?tr('项目无法对应'):mixed && !items.some(r=>!r.agent)?tr('当前会话请求不覆盖子智能体'):
 				!windows.length?tr('未覆盖该时段'):'';
 			heatKey=k;
 			switchTo('requests',true,'',{scope:source,windows,model,effort,role,blocked,mixed,
@@ -1654,11 +1672,13 @@ function createCenter() {
 			if(at)parent.querySelector('[data-opt="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
 			panel.scrollTop=top;
 		}
-		const projectRows=source==='device' && policy.history && report.projects?.length?
-			selectedRows(report.byProject||[]):[];
+		const breakdown=(kind,slices)=>({
+			rows:source==='device' && policy.history && report[kind+'s']?.length?selectedRows(slices||[]):[],
+			choices:report[kind+'s'],active:selected[kind]?.id,
+			choose:selectable(kind)?(v,target)=>chooseGroup(kind,v,target):null
+		});
 		return overviewModels(parent,rows,ms,t,{btn,compact:short,percentage,activeModel:model,pricing:report.pricing,metric:modelMetric,
-			projectRows,projects:report.projects,distribution,expandedInfo,
-			onProject:selectableProjects()?chooseProject:null,activeProject:project?.id,
+			projects:breakdown('project',report.byProject),sections:breakdown('section',report.bySection),distribution,expandedInfo,
 			activeCount:items=>activeRoots(items,items[0]?.activeCount),
 			onDistribution:key=>{distribution=key;redraw();},
 			onMetric:key=>{modelMetric=key;redraw();},
@@ -1682,8 +1702,7 @@ function createCenter() {
 		if(stamp.textContent!==text) stamp.textContent=text;
 	}
 	function exclusions(){
-		// Older directory samples count intentionally excluded children in the raw total.
-		// Newer tree scans can already count a missing child as an unreadable file.
+		// Current scans already count missing children in skipped.
 		const tree=agents && policy.history && extended;
 		const children=source==='device' && !tree?report.childrenSkipped||0:0;
 		return {tree,children,skipped:Math.max(0,(report.skipped||0)-children)};
@@ -1695,10 +1714,13 @@ function createCenter() {
 		const status=[report.coarsened?tr('数据较多，已合并时段'):'',
 			report.projectLimited?tr('项目分布已达上限'):'',
 			report.projectUnknown||report.byProject?.some(r=>!r.projectId)?tr('含其他或未知项目'):'',
+			report.sectionLimited?tr('分区用量已达上限'):'',
+			report.sectionUnknown||report.bySection?.some(r=>!r.sectionId)?tr('含其他或未知分区'):'',
 			report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',gapCounts(report,tr),
 			skipped>0?tr('会话日志')+' · '+tr`跳过 ${fmt(skipped)} 项`:''].filter(Boolean);
 		const parts=[];
 		if(device)parts.push(tr('本机 · 可能含多账号'));
+		if(device && report.sections?.length)parts.push(tr('按主对话当前所在的 Codex 分区汇总两期用量，子智能体跟随主对话。'));
 		if(tree)parts.push(agents.note(report,source,role));
 		else {
 			parts.push(!device?tr('只统计当前会话中可归属的响应。'):extended?
@@ -1719,8 +1741,7 @@ function createCenter() {
 	function compareToggle(line) {
 		const label=period==='7'?tr('与前 7 天对比'):tr('与上期对比');
 		const toggle=btn(line,'hub-compare',comparing?tr('收起对比'):label,()=>{
-			// A new ticket invalidates late deliveries, while the same scan and
-			// pricing revision keep this a local operation.
+			// Retire late deliveries but reuse this scan.
 			comparing=!comparing;
 			requested=++serial;
 			indexTicket=0;
@@ -1833,12 +1854,11 @@ function createCenter() {
 		clearTimeout(priceTimer);
 		const comparisonOpen=home.querySelector('.hub-compare-details')?.open===true;
 		expandedInfo=new Set([...home.querySelectorAll('.pt-info[aria-expanded=true]')].map(n=>n.dataset.opt));
-		if(newScan)for(const key of expandedInfo)if(key?.startsWith('group-project-'))expandedInfo.delete(key);
+		if(newScan)for(const key of expandedInfo)if(/^group-(project|section)-/.test(key))expandedInfo.delete(key);
 		const at=root.activeElement?.dataset?.opt,pos=panel.scrollTop;
 		const cursor=at?.startsWith('heat-')?at:null;
 		tariffScroll=home.querySelector('.hub-tariffs')?.scrollTop??tariffScroll;
-		// Preserve open native pickers and partially typed dates while a new
-		// snapshot or tariff arrives. Change the results and timestamp in place.
+		// Keep active pickers and date drafts on background updates.
 		const keep=delivery && home.querySelector('.hub-filters');
 		if(keep) {
 			for(const node of [...home.children]) if(node!==keep) node.remove();
@@ -1856,7 +1876,7 @@ function createCenter() {
 		}
 		function clearFilters(){
 			model=effort='';
-			if(project||role){role='';dropProject();load(false,false);}
+			if(grouped()||role){role='';dropGroups();load(false,false);}
 			else paint();
 			focusFilter('model');
 		}
@@ -1876,19 +1896,22 @@ function createCenter() {
 		}
 		filter('model',model,tr('全部模型'),v=>{model=v;});
 		filter('effort',effort,tr('全部档位'),v=>{effort=v;});
-		const choices=selectableProjects();
-		const oldProject=secondary.querySelector('[data-opt=project]');
-		if(choices){
-			const items=[['',tr('全部项目')],...choices.map(p=>[p.id,overviewProjectName(choices,p.id)])];
-			if(!oldProject || oldProject!==root.activeElement){
-				const field=pickOne(secondary,tr('项目筛选'),project?.id||'',items,v=>chooseProject(v,field),'project');
-				if(oldProject)oldProject.replaceWith(field);
-			}
-		}else oldProject?.remove();
+		for(const kind of dimensions){
+			const choices=selectable(kind),isSection=kind==='section';
+			const old=secondary.querySelector('[data-opt='+kind+']');
+			if(!choices){old?.remove();continue;}
+			if(old && old===root.activeElement)continue;
+			const items=[['',isSection?tr('全部分区'):tr('全部项目')],...choices.map(p=>[p.id,overviewGroupName(kind,choices,p.id)])];
+			const field=pickOne(secondary,isSection?tr('分区筛选'):tr('项目筛选'),selected[kind]?.id||'',items,v=>chooseGroup(kind,v,field),kind);
+			if(old)old.replaceWith(field);
+		}
 		if(!keep){
 			if(!policy.history) btn(filters,'hub-link',tr('跨会话已关闭'),()=>{switchTo('settings');category='privacy';syncControls();}).dataset.opt='history-off';
 			if(drill) btn(filters,'hub-link',tr('返回原时段'),()=>{
-				project=drill.project?.snapshot===report?.projectSnapshot?drill.project:null;
+				for(const kind of dimensions){
+					const group=drill.selected[kind];
+					selected[kind]=group?.snapshot===report?.[kind+'Snapshot']?group:null;
+				}
 				({period,from,to,draft,heatKey,metric,mixBy,model,effort,scroll:restoreScroll,drill}=drill);
 				load(false,false);
 				home.querySelector('[data-opt=days]')?.focus({preventScroll:true});
@@ -1897,7 +1920,7 @@ function createCenter() {
 		}
 		filters.querySelector('.hub-agents')?.remove();
 		sourcePicker(secondary,report?.roles,role,v=>{role=v;load(false,false);});
-		if((model||effort||project||role) && !clear){
+		if((model||effort||grouped()||role) && !clear){
 			clear=btn(filters,'hub-link',tr('清空筛选'),clearFilters);
 			clear.dataset.opt='clear-filters';
 		}
@@ -1908,16 +1931,17 @@ function createCenter() {
 			updateTime();
 		}
 		if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
-		if(projectReset)element(home,'div','hub-project-reset hub-partial dg-badge',tr('项目快照已失效，已清除项目筛选。')).role='status';
-		if(model || effort || project){
+		for(const kind of Object.keys(expired))element(home,'div','hub-'+kind+'-reset hub-partial dg-badge',
+			kind==='section'?tr('分区快照已失效，已清除分区筛选。'):tr('项目快照已失效，已清除项目筛选。')).role='status';
+		if(model || effort || grouped()){
 			const chips=element(home,'div','pt-chips');
-			const projectLabel=project && overviewProjectName(choices||[],project.id);
-			for(const [key,name,title] of [['model',model,tr('模型')],['effort',effort,tr('档位')],['project',projectLabel,tr('项目')]]){
+			const groups=dimensions.map(k=>[k,selected[k] && overviewGroupName(k,selectable(k)||[],selected[k].id),k==='section'?tr('分区'):tr('项目')]);
+			for(const [key,name,title] of [['model',model,tr('模型')],['effort',effort,tr('档位')],...groups]){
 				if(!name)continue;
 				const text=title+' · '+(name==='?'?tr('未知'):name);
 				const chip=btn(chips,'pt-chip',text+' ×',()=>{
-					if(key==='project'){
-						dropProject();load(false,false);focusFilter('project');return;
+					if(dimensions.includes(key)){
+						delete selected[key];load(false,false);focusFilter(key);return;
 					}
 					if(key==='model')model='';else effort='';
 					paint();
@@ -1951,12 +1975,12 @@ function createCenter() {
 			cards(home,t,chart.series,ms,activeCount,comparison);
 			agents?.split(home.querySelector('.hub-budget-strip')||home,source,report,rows,t,percentage,!model&&!effort);
 			matrix(home,chart,cursor,rows,t);
-			const {groups,projectGroups}=models(home,rows,ms,t);
+			const {groups,projectGroups,sectionGroups}=models(home,rows,ms,t);
 			snapshot={get report(){return report;},exclusions:exclusions(),slots:chart.slots.filter(s=>s?.inRange),total:t,
-				groups,projectGroups,source,period,model,effort,role,first,last,activeCount,deltas};
+				groups,projectGroups,sectionGroups,source,period,model,effort,role,first,last,activeCount,deltas};
 		} else {
 			status(source==='thread'&&!id?tr('尚未选择本地会话'):tr('没有符合条件的响应'),
-				model||effort||project||role?'':tr('可以切换统计时段或统计来源。'));
+				model||effort||grouped()||role?'':tr('可以切换统计时段或统计来源。'));
 			if (report.pricing) {
 				const line=element(home,'div','hub-block dg-card hub-label');
 				element(line,'strong',null,tr('API 估算'));
@@ -1971,8 +1995,8 @@ function createCenter() {
 		if(at) {
 			let target=[...home.querySelectorAll('[data-opt]')].find(e=>e.dataset.opt===at);
 			if(target?.disabled&&(at==='prev-day'||at==='next-day'))target=home.querySelector('[data-opt=apply]');
-			if(newScan && (/^(group-)?project-/.test(at) || distribution==='projects' && at.startsWith('segment-')))
-				target=home.querySelector('[data-opt=distribution-projects]')||home.querySelector('[data-opt=scope-device]');
+			if(newScan && (/^(group-)?(project|section)-/.test(at) || distribution!=='models' && at.startsWith('segment-')))
+				target=home.querySelector('[data-opt=distribution-'+distribution+']')||home.querySelector('[data-opt=scope-device]');
 			if(!target && /^(heat|metric|currency)-/.test(at))
 				target=home.querySelector('.hub-cell[tabindex="0"]')||home.querySelector('[data-opt=days]');
 			target?.focus({preventScroll:true});
@@ -1986,7 +2010,7 @@ function createCenter() {
 		home.querySelector(peak?'[data-opt=peak-requests]':'.hub-cell[aria-selected=true]')?.focus({preventScroll:true});
 	}
 	function forget() {
-		via=null;role='';dropProject();
+		via=null;role='';dropGroups();
 		clearTimeout(priceTimer);
 		comparing=filtersOpen=false;
 		report=lastDevice=heatKey=drill=restoreScroll=undefined;
@@ -1997,7 +2021,7 @@ function createCenter() {
 		wake?.(true);
 	}
 	return {cycle(){
-			dropProject();
+			dropGroups();
 			source=startSource();role='';period='cycle';metric='total';pricesOpen=false;
 			model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
 			switchTo('home',true);

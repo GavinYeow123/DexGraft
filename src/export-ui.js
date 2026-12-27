@@ -1,15 +1,12 @@
-// Pure encoder. Freeze the returned text for confirmation and save that same string.
-// Never expand an incoming object into an export, including the filters or group rows.
+// Whitelist fields and save the exact preview text.
 function exportSchema(tr) {
 	const number=v=>Number.isFinite(v) && v>=0?v:null;
 	const flag=v=>typeof v==='boolean'?v:null;
-	// Recheck labels even when a snapshot came from an older adapter. IANA
-	// zones may contain slashes, but never start with a drive or path prefix.
+	// Allow IANA zone slashes, never path prefixes or IDs.
 	const label=v=>typeof v==='string' && v.length>0 && v.length<=128 &&
 		!/^\s*(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}|[a-f\d]{16}/i.test(v)?v:null;
 	const date=v=>typeof v==='string' && /^\d{4}-\d\d-\d\d$/.test(v)?v:null;
-	// Translate only authored keys and captions. Model, effort and time zone
-	// values are literal data, even when they happen to be dictionary keys.
+	// Translate captions, never model, effort or zone values.
 	const localize=record=>Object.fromEntries(Object.entries(record).map(([name,value])=>[tr(name),value]));
 	const choice=v=>v==='?'?tr('未知'):v==='' || v==null?tr('全部'):label(v);
 	function estimate(x,cost) {
@@ -83,12 +80,13 @@ function makeExport(d,format,pricing,tr=text=>text) {
 	return encodeExport(format,localize(metadata),records,tr);
 }
 
-function projectNumber(id) {
-	return typeof id==='string' && /^p(?:[1-9]|[1-5]\d|6[0-4])$/.test(id)?Number(id.slice(1)):null;
+function anonymousGroup(id,tr,section=false) {
+	if(section && id==='s0')return tr('未分区');
+	if(typeof id!=='string' || id[0]!==(section?'s':'p') || !/^[ps](?:[1-9]|[1-5]\d|6[0-4])$/.test(id))return null;
+	return (section?tr('分区'):tr('项目'))+' '+id.slice(1);
 }
-function selectedProject(d,tr) {
-	const n=d.source==='device' && projectNumber(d.report?.projectId);
-	return n?tr('项目')+' '+n:null;
+function exportFilters(d,tr) {
+	return d.source==='device'?[anonymousGroup(d.report.projectId,tr),anonymousGroup(d.report.sectionId,tr,true)]:[null,null];
 }
 function gapCounts(r,tr,skipped=0) {
 	return [[tr('排除响应数'),r.excluded],[tr('冲突数'),r.conflicts],[tr('缺时间数'),r.unplaced],[tr('跳过日志数'),skipped]]
@@ -98,14 +96,15 @@ function makeOverviewExport(d,format,tr=text=>text) {
 	const {number,label,date,choice,localize,estimate}=exportSchema(tr);
 	const {report,first,last,source,agents,model,effort,slots,total,groups}=d;
 	const iso=v=>Number.isSafeInteger(v) && Math.abs(v)<=8.64e15?new Date(v).toISOString():null;
-	const grain=report.grain||'hour',selected=selectedProject(d,tr);
+	const grain=report.grain||'hour',[selected,section]=exportFilters(d,tr);
 	const meta=localize({
 		范围:source==='device'?tr('所有对话'):tr('当前本地会话'),时区:label(d.zone),
 		范围起日:date(first),范围止日:date(last),'区间起点（UTC）':iso(report.start),'区间终点（UTC，不含）':iso(report.end),
 		粒度:grain==='month'?tr('月'):grain==='day'?tr('日'):grain==='quarter'?tr('15 分钟'):tr('小时'),
 		模型筛选:choice(model),档位筛选:choice(effort),包含子智能体:agents===true && d.role!=='main',
 		...(d.role?{子智能体口径:scopeLabelFor(d,tr)}:{}),
-		...(selected?{项目筛选:selected}:{}),
+		...(selected?{项目筛选:selected}:{}),...(section?{分区筛选:section}:{}),
+		...(report.sectionLimited?{分区用量已达上限:true}:{}),
 		...(report.projectLimited?{项目分布已达上限:true}:{}),
 		数据不完整:report.limited===true,显示上次结果:report.stale===true,
 		已排除数:number(report.excluded??report.skipped),跳过日志数:number(d.exclusions?.skipped??report.skipped),
@@ -114,10 +113,12 @@ function makeOverviewExport(d,format,tr=text=>text) {
 	});
 	// Only anonymous ordinals and numeric totals cross the export boundary.
 	const projects=source==='device' && Array.isArray(d.projectGroups)?d.projectGroups.slice(0,65):[];
+	const sections=source==='device' && Array.isArray(d.sectionGroups)?d.sectionGroups.slice(0,65):[];
 	function row(kind,x,k=null,name=null,ordinal=null) {
 		return localize({
 			类别:tr(kind),统计时段起点:k,模型:name==='?'?tr('未知'):label(name),
-			...(projects.length||selected?{项目:kind==='项目分布'?ordinal?tr('项目')+' '+ordinal:tr('其他或未知项目'):selected}:{}),
+			...(projects.length||selected?{项目:kind==='项目分布'?ordinal||tr('其他或未知项目'):selected}:{}),
+			...(sections.length||section?{分区:kind==='分区用量'?ordinal||tr('其他或未知分区'):section}:{}),
 			活跃主对话:number(kind==='合计'?d.activeCount:ordinal?x.activeCount:null),
 			响应数:number(x.count),'Token 合计':number(x.total),输入:number(x.input),输出:number(x.output),
 			可比输入:number(x.base),缓存输入:number(x.cached),'命中率（%）':number(x.rate),
@@ -130,12 +131,12 @@ function makeOverviewExport(d,format,tr=text=>text) {
 	periods.sort((a,b)=>a.k.localeCompare(b.k));
 	for (const s of periods) records.push(row('周期',s.t,s.k));
 	for (const g of groups) records.push(row('模型用量',g,null,g.name));
-	projects.forEach(g=>records.push(row('项目分布',g,null,null,projectNumber(g.id))));
+	projects.forEach(g=>records.push(row('项目分布',g,null,null,anonymousGroup(g.id,tr))));
+	sections.forEach(g=>records.push(row('分区用量',g,null,null,anonymousGroup(g.id,tr,true))));
 	return encodeExport(format,meta,records,tr);
 }
 
-// Do not interpolate arbitrary text (including UI labels, project names,
-// Markdown links or a time zone) into a brief intended for sharing.
+// Only validated fields can be shared in Markdown.
 function briefFields(tr,currency,pricing,priced) {
 	const {number}=exportSchema(tr);
 	const slug=s=>typeof s==='string' && /^[a-z][a-z\d._-]{0,47}$/i.test(s) &&
@@ -170,8 +171,7 @@ function makeSessionBrief(d,tr,currency,pricing) {
 		'- '+tr('API 估算')+' '+price(cost['API 估算（USD）'])+(priced>0 && priced<t.count?tr(' · 部分'):''),''].join('\n');
 }
 
-// Use the same half-open millisecond boundaries as the file, including
-// different offsets across DST. Never interpolate an unvalidated zone.
+// Preserve half-open file boundaries and both DST offsets.
 function exactRange(d,tr,name) {
 	const label=name||(d.period==='24h'?tr('最近 24 小时'):d.period==='cycle'?tr('本轮周限额'):null);
 	if(!label)return;
@@ -191,7 +191,7 @@ function makeOverviewBrief(d,tr,currency) {
 	const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
 		d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
 		scopeLabelFor(d,tr)];
-	if(selectedProject(d,tr))scope.push(selectedProject(d,tr));
+	scope.push(...exportFilters(d,tr).filter(Boolean));
 	if(report.limited)scope.push(tr('仅部分数据'));
 	const gaps=gapCounts(report,tr,d.exclusions?.skipped??report.skipped);
 	if(gaps)scope.push(gaps);
@@ -236,8 +236,7 @@ function encodeExport(format,meta,records,tr) {
 		return '"'+safe(v).replaceAll('"','""')+'"';
 	}
 	const line=values=>values.map(cell).join(',');
-	// Retain scope, filters, coverage and omissions once on the total. Every
-	// row still has the same width, with no multiline prose or comment prefix.
+	// Put metadata on the total only, keeping rows equal in width.
 	const fields=[...columns,tr('元数据')];
 	const filters=JSON.stringify(meta,(_,v)=>safe(v));
 	const text='\ufeff'+[line(fields),...records.map((r,i)=>line([...Object.values(r),i?null:filters]))].join('\r\n')+'\r\n';
@@ -303,8 +302,7 @@ function dismissExport(e) {
 	return true;
 }
 
-// One owner for both kinds of frozen exports. A preview retains no reference
-// to the next delivered report, and the mount owns every pending revocation.
+// Freeze previews independently of later reports. Revoke URLs on disposal.
 function createExporter() {
 	const downloads=new Map();
 	let copyTimer,body,notice,ticket=0;
@@ -464,14 +462,14 @@ function createOverviewExport(home) {
 	panel.addEventListener('pointerdown',outside,true);
 	panel.addEventListener('focusin',outside,true);
 	function fileScope(d) {
-		return d.source==='device' && (d.projectGroups?.length || selectedProject(d,tr))?
-			tr('JSON 和 CSV 仅含本期。项目使用匿名编号。'):tr('JSON 和 CSV 仅含本期。');
+		const [project,section]=exportFilters(d,tr);
+		if(section || d.sectionGroups?.length)return tr('JSON 和 CSV 仅含本期。项目和分区使用匿名编号。');
+		return project || d.projectGroups?.length?tr('JSON 和 CSV 仅含本期。项目使用匿名编号。'):tr('JSON 和 CSV 仅含本期。');
 	}
 	function open(format,menu,direct) {
 		reconcile();
 		if (!current || exporter.opened() || document.hidden || panel.hidden || !home.checkVisibility()) return;
-		// Capture the latest reporting boundaries once. Subsequent deliveries
-		// must not alter the preview, even if the field language is switched.
+		// Freeze report boundaries even across language changes.
 		const d={...current.data,agents:current.agents,zone:Intl.DateTimeFormat().resolvedOptions().timeZone};
 		if (!d.report || d.report.unavailable || current.epoch!==epoch) return;
 		const canRead=()=>active() && prefs.localStats && !home.hidden && panel.dataset.hub==='home' &&
@@ -480,7 +478,7 @@ function createOverviewExport(home) {
 		const request=current;
 		const restore=()=>(home.querySelector('.pt-export-menu > summary')||panel).focus();
 		const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
-		const notes=[[scope,exactRange(d,tr)||d.first+' — '+d.last+' · '+d.zone,...(selectedProject(d,tr)?[selectedProject(d,tr)]:[]),
+		const notes=[[scope,exactRange(d,tr)||d.first+' — '+d.last+' · '+d.zone,...exportFilters(d,tr).filter(Boolean),
 			d.model||tr('全部模型'),d.effort||tr('全部档位'),
 			scopeLabelFor(d,tr)].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
 		if (d.exclusions?.children) notes.push(tr('已排除 ')+fmt(d.exclusions.children)+tr(' 份子智能体日志。'));

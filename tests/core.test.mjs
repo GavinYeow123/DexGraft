@@ -539,6 +539,17 @@ test('watch joins only selected descendants, projects independent prices and reb
     paths.push(path);
   }
   const {watch}=await import(pathToFileURL(join(src,'runner.mjs')).href);
+  const {DatabaseSync}=await import('node:sqlite');
+  const path=join(dir,'state_5.sqlite'),db=new DatabaseSync(path);
+  paths.push(path);
+  db.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,thread_section_id TEXT); CREATE TABLE thread_sections(id TEXT PRIMARY KEY,name TEXT)');
+  db.prepare('INSERT INTO thread_sections VALUES(?,?)').run(C,'Section demo');
+  db.prepare('INSERT INTO threads VALUES(?,?)').run(A,C);
+  db.close();
+  const home=process.env.CODEX_HOME;
+  process.env.CODEX_HOME=dir;
+  t.after(()=>{if(home===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=home;});
+  const queries=t.mock.method(DatabaseSync.prototype,'prepare');
   const totals=[],details=[];
   let phase=0,n=0;
   await grantFixture(rt);
@@ -554,6 +565,12 @@ test('watch joins only selected descendants, projects independent prices and reb
   },waitForOverview(){return new Promise(resolve=>setTimeout(resolve,30));},
   overview(ticket,report){
     assert.equal(ticket,phase+1);
+    if(phase===0){
+      assert.equal(report.sections[0].label,'Section demo');
+      const assigned=report.bySection.filter(r=>r.sectionId===report.sections[0].id);
+      assert.equal(assigned.reduce((n,r)=>n+r.total,0),70);
+      assert.equal(assigned[0].activeCount,1);
+    }else assert.equal(report.sections,undefined);
     totals.push([report.rows.reduce((s,r)=>s+r.total,0),report.agentCount,report.rows.filter(r=>r.agent).length]);
     assert.doesNotMatch(JSON.stringify(report),/11111111-|22222222-|33333333-|44444444-|owner|root/);
     phase++;return true;
@@ -570,6 +587,7 @@ test('watch joins only selected descendants, projects independent prices and reb
     }
     return true;
   }},{switches:0,reloads:0},sessions);
+  assert.equal(queries.mock.calls.filter(c=>c.arguments[0].includes('thread_sections')).length,1);
   assert.deepEqual(totals,[[150,2,1],[70,2,1],[60,1,1]]);
   assert.deepEqual(details,[['ready',70,2,3,1,10],['off',10,undefined,1,1,10],['ready',80,0,1,1,80]]);
 });

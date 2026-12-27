@@ -169,3 +169,12 @@ export async function savePrivacy(dir,policy,prior) {
     if(!done)await unlink(temp).catch(()=>{});
   }
 }
+
+// A section name is user input. Keep ordinary localized labels and emoji,
+// never paths, control characters, identifiers or key-like strings.
+export function sectionLabel(name) {
+  if (typeof name!=='string' || name.length>64 || !name.trim() || name!==name.trim() ||
+      !/^[\p{L}\p{M}\p{N}\p{Extended_Pictographic} _.,+·&()（）【】\-]+$/u.test(name) ||
+      /(?:^|[ ._-])(?:acct|account|org|user|session|sk|key|token)(?:[ ._-]|$)|[a-f\d]{16}|\d{8}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/i.test(name)) return null;
+  return name;
+}

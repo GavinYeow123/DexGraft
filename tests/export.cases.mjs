@@ -366,6 +366,17 @@ test('device project exports are ordinal only and bilingual Markdown is a separa
     assert.equal(sheet.at(-1)[key],ordinal);
     assert(summary.includes(ordinal));
     assert.doesNotMatch(record+table+summary,/921736|projectId|p64|LocalProject|private|[a-f0-9]{64}/);
+    for(const [id,name] of [['s64',en?'Section 64':'分区 64'],['s0',en?'Unassigned':'未分区'],['s65',null]]){
+      const d={...filtered,report:{...filtered.report,sectionSnapshot:921736,sectionId:id,sections:[privateFields]},
+        sectionGroups:[{...total,id,activeCount:2,name:'LocalSection'}]};
+      const json=encode(d,'json',lang).text,csv=encode(d,'csv',lang).text,md=brief(d,lang,'USD');
+      assert.doesNotMatch(json+csv+md,/921736|sectionId|s64|s65|LocalSection|LocalProject|private|[a-f0-9]{64}/);
+      const key=en?'Section filter':'分区筛选';
+      assert.equal(JSON.parse(json)[key],name??undefined);
+      assert.equal(parseCSV(csv).rows.at(-1)[en?'Section':'分区'],name??(en?'Other or unknown sections':'其他或未知分区'));
+      if(name)assert(md.includes(name) && md.includes(ordinal));
+      if(en)assert.doesNotMatch(json+csv+md,/[\u3400-\u9fff]/);
+    }
     for(const id of ['p65','p0','p1/private','p03',true]){
       const invalid={...filtered,report:{...filtered.report,projectId:id}};
       assert(!Object.hasOwn(JSON.parse(encode(invalid,'json',lang).text),filter));

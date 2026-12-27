@@ -1134,6 +1134,64 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.equal(restored.projectSnapshot,snapshot+1);
     assert(!await deliver(bounded));
     ok('project and effort filter verified agents without double counting roots, and a new snapshot releases matching anonymous ordinals');
+
+    // One section crosses two projects. A second section and an unassigned
+    // conversation also share the same model, effort and time bucket.
+    const sections=[{id:'s1',label:'示例策划'},{id:'s2',label:'示例美术'},{id:'s0',label:null}];
+    const sectionSnapshot=82731;
+    function sectionReport(req,serial=sectionSnapshot){
+      const {projectId,sectionId}=req;
+      const records=[['p1','s1',100],['p2','s1',200],['p2','s2',100],['p1','s0',100]]
+        .map(([projectId,sectionId,n],i)=>({projectId,sectionId,responses:[sample(i+1,n),sample(i+1,n/10,18)]}))
+        .filter(r=>(!projectId||r.projectId===projectId)&&(!sectionId||r.sectionId===sectionId));
+      const summary=items=>priceOverview(currentOverview({responses:items.flatMap(r=>r.responses)},now,book.threshold,
+        {scope:'device',period:'7',compare:req.compare}),book);
+      const slices=(key,list)=>list.flatMap(({id})=>{
+        const group=summary(records.filter(r=>r[key]===id));
+        return group.rows.map(row=>({...row,[key]:id,activeCount:group.activeCount}));
+      });
+      return {...summary(records),projects:labels,projectSnapshot:snapshot+1,projectId,sections,sectionSnapshot:serial,sectionId,
+        byProject:slices('projectId',labels),bySection:slices('sectionId',sections)};
+    }
+    async function applySections(sectionId,projectId){
+      const req=await request();
+      assert.deepEqual([req.sectionId,req.sectionSnapshot,req.projectId,req.compare,req.scan],
+        [sectionId,sectionId?sectionSnapshot:undefined,projectId,true,restored.scan]);
+      assert(await deliver(req,sectionReport(req)));
+      return req;
+    }
+    await applySections(undefined,'p1');
+    await click(chip);
+    const unfiltered=await applySections();
+    await click(opt('distribution-sections'));
+    assert.equal(await get(opt('section-s0')+' .hub-name'),'未分区');
+    assert.equal(await get(opt('section-s1')+' .hub-name'),'示例策划');
+    assert.equal(await get(opt('section-s1')+' .hub-amount'),'300 Token');
+    await click(opt('section-s1'));
+    const filtered=await applySections('s1');
+    assert(!await deliver(filtered,sectionReport(unfiltered)),'reject a same-snapshot reply missing the section filter');
+    assert.equal(await get(opt('section'),'value'),'s1');
+    await check(300,30,2,'33.3%');
+    await page(q(select)+'.focus()');await key('End',35);
+    await applySections('s1','p2');
+    await check(200,20,1,'0%');
+    await download('json');
+    const exported=JSON.parse(await preview());
+    assert.doesNotMatch(await preview(),/示例策划|示例美术|Same|sectionId|sectionSnapshot|82731|\b[sp][012]\b/);
+    assert.deepEqual([exported.项目筛选,exported.分区筛选],['项目 2','分区 1']);
+    assert.deepEqual(exported.统计.filter(r=>r.类别==='分区用量').map(r=>[r.分区,r['Token 合计'],r.活跃主对话]),[['分区 1',200,1]]);
+    await click('.pt-cancel');
+    await click(opt('clear-section'));
+    const onlyProject=await applySections(undefined,'p2');
+    await check(300,30,2,'0%');
+    await click(opt('section-s2'));
+    const both=await applySections('s2','p2');
+    assert(await deliver(both,sectionReport(onlyProject,sectionSnapshot+1)));
+    const refreshed=await request();
+    assert.deepEqual([refreshed.sectionId,refreshed.sectionSnapshot,refreshed.projectId],[undefined,undefined,'p2']);
+    assert.equal(await page(q(opt('clear-section'))),null);
+    await check(300,30,2,'0%');
+    ok('section totals span projects, intersect filters for both periods and anonymous exports, and expire independently');
   } finally {
     await widget.remove();
     widget.config=saved;

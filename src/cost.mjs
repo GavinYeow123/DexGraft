@@ -97,8 +97,12 @@ export function priceOverview(report,book,pending=false,retryAt=0) {
   const previous=report.previous && {...report.previous,rows:quoteRows(report.previous.rows)};
   const {priceAt,fxAt,priceIssue,fxIssue}=book;
   const entries=([model,t])=>({model,...t});
-  return {...report,rows,...(report.byProject?{byProject:quoteRows(report.byProject)}:{}),...(previous?{previous}:{}),pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
-    rates:[...rates].map(entries),...(rows.length?{catalog:Object.entries(book.rates).map(entries)}:{})}};
+  return {...report,rows,
+    ...(report.byProject?{byProject:quoteRows(report.byProject)}:{}),
+    ...(report.bySection?{bySection:quoteRows(report.bySection)}:{}),
+    ...(previous?{previous}:{}),
+    pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
+      rates:[...rates].map(entries),...(rows.length?{catalog:Object.entries(book.rates).map(entries)}:{})}};
 }
 
 // Price each included response at its own tier once. Reuse that measurement

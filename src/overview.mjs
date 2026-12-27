@@ -7,7 +7,8 @@ import {homedir} from 'node:os';
 import {projectLine} from './rollout.mjs';
 import {calendar,responseGaps} from './local-stats.mjs';
 import {meter} from './cost.mjs';
-import {Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
+import {sectionLabel} from './privacy.mjs';
+import {sessionRoot,Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
 
 // Partitions denote creation, not activity. Scan all plain date directories
 // and the flat archive, then apply the requested interval to response times.
@@ -100,51 +101,62 @@ function accumulate(row,r,threshold) {
   }
 }
 
-// Ordinals belong to a verified mapping, not to a period, an ordering or
-// a folder name. Keep hashes in Node and read labels from the revocable map.
-const projectIndexes=new WeakMap();
-let projectSerial=0;
-// A natural refresh within one device job can move the bounded ordinal
-// map only if every assigned digest still owns verified responses. Never
-// carry forward labels, usage, tree nodes or an ordinal for a missing key.
-export function renewProjectIndex(previous,next) {
-  const index=projectIndexes.get(previous), nodes=trees.get(next);
-  if (!index?.ids.size || !nodes || projectIndexes.has(next)) return;
+// Stable anonymous ordinals belong to one device job. The two dimensions
+// renew independently: a project disappearing need not clear a section.
+const projectIndexes=new WeakMap(), sectionIndexes=new WeakMap(), sectionMaps=new WeakMap();
+let serial=0;
+function renew(indexes,previous,next,key) {
+  const index=indexes.get(previous), nodes=trees.get(next);
+  if (!index?.ids.size || !nodes || indexes.has(next)) return;
   const missing=new Set(index.ids.keys());
   for (const node of nodes.values()) {
     const root=node.rows?.[0]?.root;
-    if (root) missing.delete(nodes.get(root)?.project);
+    if (root) missing.delete(key(root));
     if (!missing.size) {
-      projectIndexes.delete(previous);
-      projectIndexes.set(next,index);
+      indexes.delete(previous);
+      indexes.set(next,index);
       return;
     }
   }
 }
-function projectIndex(scan,query) {
-  const nodes=trees.get(scan), labels=projectLabels.get(scan);
-  if (!nodes || !labels) return;
-  let index=projectIndexes.get(scan);
-  if (!index) {
-    index={snapshot:++projectSerial,ids:new Map()};
-    projectIndexes.set(scan,index);
+export function renewProjectIndex(previous,next) {
+  renew(projectIndexes,previous,next,root=>trees.get(next).get(root)?.project);
+  const sections=sectionMaps.get(next);
+  if (sections) renew(sectionIndexes,previous,next,root=>sections.keys.get(root));
+}
+function breakdown(scan,query) {
+  const nodes=trees.get(scan);
+  if (!nodes) return {};
+  function index(kind,indexes,labels,key) {
+    let state=indexes.get(scan);
+    if (!state) {
+      state={snapshot:++serial,ids:new Map()};
+      indexes.set(scan,state);
+    }
+    const id=query[kind+'Id'];
+    const selected=query[kind+'Snapshot']===state.snapshot && [...state.ids.values()].includes(id)?id:null;
+    return {...state,selected,labels,key,kind};
   }
-  const selected=query.projectSnapshot===index.snapshot && [...index.ids.values()].includes(query.projectId)?
-    query.projectId:null;
-  return {...index,selected,labels,key:root=>nodes.get(root)?.project};
+  const sections=sectionMaps.get(scan);
+  return {
+    project:index('project',projectIndexes,projectLabels.get(scan),root=>nodes.get(root)?.project),
+    section:sections?.current()?index('section',sectionIndexes,sections.labels,root=>sections.keys.get(root)):null
+  };
 }
 
 // Collect choices before applying the filter. The parallel distribution
 // then counts exactly the same responses as the filtered timeline.
-function distribution({ids,labels,snapshot,selected,key},threshold) {
+function distribution({ids,labels,snapshot,selected,key,kind},threshold) {
+  const isSection=kind==='section', idKey=kind+'Id', listKey=kind+'s';
   const available=new Set(), slices=new Map(), groups=new Map();
   let full=false,excess=false,unknown=false;
   function identify(root) {
     const hash=key(root);
-    if (!hash) {unknown=true;return null;}
+    if (!hash) return null;
     if (!ids.has(hash)) {
       if (ids.size>=64) {excess=true;return null;}
-      ids.set(hash,'p'+(ids.size+1));
+      const ordinal=ids.size+(ids.has('unassigned')?0:1);
+      ids.set(hash,hash==='unassigned'?'s0':kind[0]+ordinal);
     }
     const id=ids.get(hash);
     available.add(id);
@@ -154,18 +166,19 @@ function distribution({ids,labels,snapshot,selected,key},threshold) {
     if (!map.has(key)) map.set(key,new Set());
     return map.get(key);
   }
-  function add(root,r,row,projectId) {
+  function add(root,r,row,id) {
+    if (id==null && !key(root)) unknown=true;
     if (full) return;
-    if (!row.count) row.projectId=projectId;
-    else if (row.projectId!==projectId) row.projectId=null;
-    if (!groups.has(projectId)) groups.set(projectId,{all:new Set(),models:new Map(),efforts:new Map()});
-    const group=groups.get(projectId);
+    if (!row.count) row[idKey]=id;
+    else if (row[idKey]!==id) row[idKey]=null;
+    if (!groups.has(id)) groups.set(id,{all:new Set(),models:new Map(),efforts:new Map()});
+    const group=groups.get(id);
     const {model,effort}=row;
-    const pair=(projectId??'?')+'/'+(model??'?')+'/'+(effort??'?');
+    const pair=(id??'?')+'/'+(model??'?')+'/'+(effort??'?');
     let slice=slices.get(pair);
     if (!slice) {
       if (slices.size>=limits.buckets) {full=true;return;}
-      const data={projectId,model,effort,count:0,input:0,cached:null,base:null,output:0,total:0};
+      const data={[idKey]:id,model,effort,count:0,input:0,cached:null,base:null,output:0,total:0};
       slice={data,all:group.all,models:members(group.models,model),efforts:members(group.efforts,effort),roots:new Set()};
       slices.set(pair,slice);
     }
@@ -176,25 +189,25 @@ function distribution({ids,labels,snapshot,selected,key},threshold) {
     accumulate(slice.data,r,threshold);
   }
   function finish(result,buckets) {
-    if (excess || full) result.projectLimited=true;
-    if (unknown && !selected) result.projectUnknown=true;
+    if (excess || full) result[kind+'Limited']=true;
+    if (unknown && !selected) result[kind+'Unknown']=true;
     if (selected) {
-      result.projectId=selected;
+      result[idKey]=selected;
       available.add(selected); // A valid zero-result selection can still be cleared.
     }
     if (!available.size) {
-      for (const row of buckets.values()) delete row.projectId;
+      for (const row of buckets.values()) delete row[idKey];
       return;
     }
-    result.projectSnapshot=snapshot;
-    result.projects=[];
+    result[kind+'Snapshot']=snapshot;
+    result[listKey]=[];
     for (const [hash,id] of ids) if (available.has(id))
-      result.projects.push({id,label:labels.get(hash)??null});
+      result[listKey].push({id,label:labels.get(hash)??null});
     if (full) {
-      for (const row of buckets.values()) delete row.projectId;
+      for (const row of buckets.values()) delete row[idKey];
       return;
     }
-    result.byProject=Array.from(slices.values(),({data,all,models,efforts,roots})=>({
+    result[isSection?'bySection':'byProject']=Array.from(slices.values(),({data,all,models,efforts,roots})=>({
       ...data,activeCount:all.size,activeModel:models.size,activeEffort:efforts.size,activePair:roots.size
     }));
   }
@@ -202,7 +215,9 @@ function distribution({ids,labels,snapshot,selected,key},threshold) {
 }
 
 function group(analysis,threshold,result,start,end,grain,scope,index,prior=false,role='') {
-  const projects=index && !prior?distribution(index,threshold):null;
+  const {project,section}=index||{};
+  const projects=project && !prior?distribution(project,threshold):null;
+  const sections=section && !prior?distribution(section,threshold):null;
   const buckets=new Map(), agents=new Set();
   // Filters change locally in the renderer. Count distinct roots for each
   // possible filter, across *all* time buckets and both primary/agent rows.
@@ -227,7 +242,9 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     // before combining identical time/model buckets, pricing or counting roots.
     const root=scope==='thread'?true:r.root??(scope==='device'?null:true);
     const projectId=projects?.identify(root);
-    if (index?.selected && (prior?index.ids.get(index.key(root)):projectId)!==index.selected) continue;
+    const sectionId=sections?.identify(root);
+    if (project?.selected && (prior?project.ids.get(project.key(root)):projectId)!==project.selected ||
+        section?.selected && (prior?section.ids.get(section.key(root)):sectionId)!==section.selected) continue;
     if (!prior) result.roles=(result.roles||0)|(r.agent?2:1);
     if (role && !!r.agent!==(role==='agent')) continue;
     const at=new Date(time);
@@ -273,9 +290,11 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     previous=row;
     total+=u.total;
     projects?.add(root,r,row,projectId);
+    sections?.add(root,r,row,sectionId);
     accumulate(row,r,threshold);
   }
   projects?.finish(result,buckets);
+  sections?.finish(result,buckets);
   result.activeCount=Array.isArray(analysis.responses)?distinct(roots):null;
   for (const [row,[model,effort,pair]] of filters) {
     row.activeModel=distinct(model);
@@ -325,7 +344,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   // Reuse this already authorized projection. The reference period needs no
   // fine-grained timeline. Its row cap and coverage never affect the export.
   const previous=query.compare===true && previousRange(query.period??'7',start,end);
-  const index=scan && projectIndex(scan,query);
+  const index=scan && breakdown(scan,query);
   const role=['agent','main'].includes(query.role)?query.role:'';
   function coverage(target) {
     if (!main) return target;
@@ -680,9 +699,49 @@ export function knownAgentParents(scan,id,refs) {
   if (parents.size) return parents;
 }
 
+// Look up just the main threads already verified by this scan. Never use a
+// database path supplied by the renderer, accept an alternate sessions tree,
+// read titles, or copy mutable section membership into the disk cache.
+async function readSections(root,ids,nodes,signal) {
+  if (root!==resolve(sessionRoot())) return;
+  const roots=[];
+  for (const id of ids) if (nodes.get(digest(id))?.child===false) roots.push(id);
+  if (!roots.length) return;
+  const path=join(root,'..','state_5.sqlite');
+  let db;
+  try {
+    const stat=await lstat(path);
+    if (!stat.isFile() || stat.nlink!==1 || await realpath(path)!==path) return;
+    const {DatabaseSync}=await import('node:sqlite');
+    if (signal?.aborted) return;
+    db=new DatabaseSync(path,{readOnly:true,timeout:0});
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+    // A single statement sees a consistent mapping, including unassigned
+    // threads. Missing rows and dangling references stay unknown.
+    const rows=db.prepare(`SELECT t.id, t.thread_section_id IS NULL AS unassigned, s.id AS section,
+        CASE WHEN length(CAST(s.name AS BLOB))<=256 THEN s.name END AS label
+      FROM threads t LEFT JOIN thread_sections s ON t.thread_section_id=s.id
+      WHERE t.id IN (SELECT value FROM json_each(?)) LIMIT ?`).all(JSON.stringify(roots),roots.length+1);
+    if (rows.length>roots.length) return;
+    const labels=new Map(), keys=new Map();
+    for (const row of rows) {
+      const key=digest(row.id);
+      if (keys.has(key) || nodes.get(key)?.child!==false) return;
+      if (row.unassigned) keys.set(key,'unassigned');
+      else if (typeof row.section==='string' && uuid.test(row.section)) {
+        const hash=digest('section:'+row.section);
+        labels.set(hash,sectionLabel(row.label));
+        keys.set(key,hash);
+      }
+    }
+    if (labels.size) return {labels,keys};
+  } catch { /* Missing, busy or older index: keep ordinary device totals. */ }
+  finally { db?.close(); }
+}
+
 // The runner supplies the only allowed sessions root. Neither a date picker
 // nor a conversation selection can change the set of directories walked.
-export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false}={}) {
+export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false}={}) {
   signal?.throwIfAborted();
   // Request metadata never enters the reusable overview snapshot. A normal
   // cache hit also cannot provide the evidence we need for this projection.
@@ -877,7 +936,13 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   }
   signal?.throwIfAborted();
   if (result.limited) result.incomplete=true;
-  attachTree(result,nodes,new Set(files.map(f=>f.id)));
+  const seen=new Set(files.map(f=>f.id));
+  attachTree(result,nodes,seen);
+  if (sections===true && !requests) {
+    const mapping=await readSections(root,seen,nodes,signal);
+    signal?.throwIfAborted();
+    if (mapping) sectionMaps.set(result,{...mapping,current:()=>!signal?.aborted && cache?.epoch===cacheEpoch});
+  }
   if (cache) {
     // Replace rather than merge, dropping deleted, ambiguous and unstable logs.
     try { await cache.replace(next,signal,cacheEpoch); } catch { /* caching is optional */ }
@@ -887,5 +952,5 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
 }
 
 export async function readOverview({directory,signal,now=Date.now(),threshold,query,windows,cache,force}={}) {
-  return currentOverview(await scanOverview({directory,signal,now,cache,force}),now,threshold,query,windows);
+  return currentOverview(await scanOverview({directory,signal,now,cache,force,sections:query?.scope==='device'}),now,threshold,query,windows);
 }

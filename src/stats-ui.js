@@ -453,16 +453,14 @@ function overviewSum(items) {
 			t.base+=row.base;
 			t.cached+=row.cached;
 		}
-		// An older adapter may supply a cost but no priced token numerator.
-		// A response fraction cannot substitute for token-weighted coverage.
+		// A priced response count does not imply token coverage.
 		if (!valid(row.total) || !valid(cost?.pricedTokens) || cost.pricedTokens>row.total ||
 				cost.pricedTokens>0 && !cost.priced) pricedTokens=null;
 		else if (pricedTokens!=null) pricedTokens+=cost.pricedTokens;
 		if(!cost)continue;
 		for(const k of Object.keys(c)) c[k]+=cost[k]??0;
 		if(!cost.priced)continue;
-		// Older adapters have totals but omit the read comparison. Never
-		// substitute zero or show an undercount for mixed snapshots.
+		// Older snapshots may omit cache savings.
 		if(!Number.isFinite(cost.cacheDeltaUSD)||cost.cacheDeltaUSD<0)delta=null;
 		else if(delta!=null)delta+=cost.cacheDeltaUSD;
 	}
@@ -482,53 +480,57 @@ function showCacheDelta(box,t,pricing) {
 	element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }
 
-function overviewProjectName(projects,id) {
-	if(!id)return tr('其他或未知项目');
-	const label=projects.find(p=>p.id===id)?.label;
-	if(!label)return tr`未命名项目 #${id.slice(1)}`;
-	return projects.some(p=>p.id!==id&&p.label===label)?label+' #'+id.slice(1):label;
+function overviewGroupName(kind,choices,id) {
+	const section=kind==='section';
+	if(!id)return section?tr('其他或未知分区'):tr('其他或未知项目');
+	if(section && id==='s0')return tr('未分区');
+	const label=choices.find(p=>p.id===id)?.label;
+	if(!label)return section?tr`未命名分区 #${id.slice(1)}`:tr`未命名项目 #${id.slice(1)}`;
+	return choices.some(p=>p.id!==id&&p.label===label) || section && label===tr('未分区')?label+' #'+id.slice(1):label;
 }
 
 function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel,
-	projectRows,projects,distribution,onDistribution,activeCount,expandedInfo,onProject,activeProject}) {
+	projects,sections,distribution,onDistribution,activeCount,expandedInfo}) {
 	const byModel=new Map([...ms].map(name=>[name,[]]));
 	for(const row of rows)byModel.get(row.model||'?').push(row);
 	const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
-	const byProject=new Map();
-	for(const row of projectRows){
-		if(!byProject.has(row.projectId))byProject.set(row.projectId,[]);
-		byProject.get(row.projectId).push(row);
+	function breakdown(rows,key){
+		const byId=new Map();
+		for(const row of rows){
+			const id=row[key];
+			if(!byId.has(id))byId.set(id,[]);
+			byId.get(id).push(row);
+		}
+		return [...byId].map(([id,items])=>({id,activeCount:activeCount(items),...overviewSum(items)}));
 	}
-	const available=projectRows.some(r=>r.projectId);
-	const projectGroups=available?[...byProject].map(([id,items])=>({
-		id,activeCount:activeCount(items),...overviewSum(items)
-	})):[];
-	const project=available && distribution==='projects';
-	const groups=[...(project?projectGroups:modelGroups)];
+	const projectGroups=breakdown(projects.rows,'projectId'),sectionGroups=breakdown(sections.rows,'sectionId');
+	const views=[['models',tr('模型用量'),modelGroups]];
+	if(sectionGroups.length)views.push(['sections',tr('分区用量'),sectionGroups,sections,'section']);
+	if(projectGroups.length)views.push(['projects',tr('项目分布'),projectGroups,projects,'project']);
+	const [current,,items,group,kind]=views.find(([k])=>k===distribution)||views[0];
+	const groups=[...items];
 	groups.sort((a,b)=>b.total-a.total);
 	const colors=new Map(groups.map((g,i)=>[g,'var(--cat-'+(i%6+1)+')']));
-	// Rates rank groups but cannot be added to form a whole. Keep the stripe
-	// proportional to tokens and keep presentation order out of the export.
+	// Hit rate changes order only. Exports keep the original order.
 	const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
 	const order=metric==='rate'?'rate':key;
-	// Keep a real $0 above unknown prices. A partially priced model contributes
-	// exactly the subtotal shown on its row, even after a currency switch.
+	// Sort unknown prices below true zero.
 	if(order!=='total')groups.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
 	const block=element(parent,'section','hub-block dg-card hub-distribution');
 	block.dataset.share=key;
 	block.dataset.order=order;
 	const hdr=element(block,'div','hub-label');
-	if(available){
+	if(views.length>1){
 		const tabs=element(hdr,'div','hub-tabs');
 		navigateButtons(tabs,tr('用量分布'));
-		for(const [k,name] of [['models',tr('模型用量')],['projects',tr('项目分布')]]){
+		for(const [k,name] of views){
 			const b=btn(tabs,'',name,()=>onDistribution(k));
 			b.dataset.opt='distribution-'+k;
-			b.ariaPressed=String(distribution===k);
+			b.ariaPressed=String(current===k);
 		}
 	}else element(hdr,'strong',null,tr('模型用量'));
 	const sort=element(hdr,'div','hub-tabs');
-	navigateButtons(sort,project?tr('项目排序与占比'):tr('模型排序与占比'));
+	navigateButtons(sort,kind==='section'?tr('分区排序与占比'):group?tr('项目排序与占比'):tr('模型排序与占比'));
 	for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')],['rate',tr('命中率')]]) {
 		if(k==='usd'&&!pricing)continue;
 		const b=btn(sort,'',name,()=>onMetric(k));
@@ -573,28 +575,28 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
 	}
 	for(const g of groups) {
-		const id=project?g.id||'?':g.name;
-		const name=project?overviewProjectName(projects,g.id):g.name==='?'?tr('未知模型'):g.name;
+		const id=group?g.id||'?':g.name;
+		const name=group?overviewGroupName(kind,group.choices,g.id):g.name==='?'?tr('未知模型'):g.name;
 		const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
 		const portion=tr`${cost?tr('已计价费用'):'Token'}占比 ${share}`;
 		const count=tr`${fmt(g.count)} 次响应`;
-		const active=project?(Number.isSafeInteger(g.activeCount)?tr`${fmt(g.activeCount)} 个主对话`:tr('活跃主对话')+' —')+' · ':'';
+		const active=group?(Number.isSafeInteger(g.activeCount)?tr`${fmt(g.activeCount)} 个主对话`:tr('活跃主对话')+' —')+' · ':'';
 		const rate=tr('命中 ')+percentage(g.rate);
 		const coverage=g.cacheCoverage!=null&&g.cacheCoverage<100?
 			tr`输入覆盖 ${g.cacheCoverage>=99.95?'<100%':percentage(g.cacheCoverage)}`:'';
 		const tip=[name,active+count,tokenCount(g.total),rate,coverage,
 			pricing?priceText(g.usd,pricing,true)+(g.priced&&g.priced<g.count?tr(' · 部分'):''):'',portion].filter(Boolean).join(' · ');
 		const row=element(block,'div','hub-group-row');
-		const selectable=project && onProject && g.id;
-		const apply=target=>onProject(g.id===activeProject?'':g.id,target);
-		const b=!project?btn(row,'hub-model','',()=>onModel(g.name)):
+		const selectable=group?.choose && g.id;
+		const apply=target=>group.choose(g.id===group.active?'':g.id,target);
+		const b=!group?btn(row,'hub-model','',()=>onModel(g.name)):
 			selectable?btn(row,'hub-model hub-project','',()=>apply(b)):element(row,'div','hub-model hub-project');
-		if(project && !selectable){b.tabIndex=0;b.role='group';}
-		else b.ariaPressed=String(project?activeProject===g.id:activeModel===g.name);
-		b.dataset.opt=(project?'project-':'model-')+id;
+		if(group && !selectable){b.tabIndex=0;b.role='group';}
+		else b.ariaPressed=String(group?group.active===g.id:activeModel===g.name);
+		b.dataset.opt=(kind||'model')+'-'+id;
 		connect(b,id,selectable?tr('筛选')+' · '+tip:tip);
 		if(stripe && g[key]>0){
-			const segment=btn(stripe,'hub-segment','',()=>selectable?apply(segment):project?b.focus():onModel(g.name));
+			const segment=btn(stripe,'hub-segment','',()=>selectable?apply(segment):group?b.focus():onModel(g.name));
 			segment.dataset.opt='segment-'+id;
 			segment.dataset.share=share;
 			segment.style.flexGrow=String(g[key]/base);
@@ -619,5 +621,5 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		const {button}=infoDisclosure(row,row,tr`${name}说明`,detail,{title:'',open:expandedInfo?.has(opt)});
 		button.dataset.opt=opt;
 	}
-	return {groups:modelGroups,projectGroups};
+	return {groups:modelGroups,projectGroups,sectionGroups};
 }
