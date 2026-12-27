@@ -375,6 +375,36 @@ test('live groups distinguish capped tasks from unverified children and only idl
   assert.equal(liveIdleMs(incomplete,gap),0);
 });
 
+test('the shared twelve slots favor active work, then known failures and interruptions, then recent history',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+400});
+  const refs=Array.from({length:17},(_,i)=>({...ref(i+2),state:'completed',stateAt:epoch+100+i}));
+  for (let n=2;n<=18;n++) await write(n,header(n)+(n===6?event('task_error',{thread_id:id(n)},50):''));
+  refs[0].state='failed';
+  refs[1].state='aborted';
+  refs[2].state='waiting';
+  refs[3].state='started';
+  refs.at(-1).state=null;
+  // A child can report a failure even if the parent later acknowledges delivery.
+  assert.equal((await reader.refresh([refs[4]])).liveRows[0].state,'failed');
+  const {rows,liveRows,capped,omitted}=await reader.refresh(refs);
+  assert.deepEqual([capped,omitted],[5,5]);
+  for (const list of [rows,liveRows]) {
+    assert.deepEqual(list.map(r=>r.name),[4,5,2,3,6,12,13,14,15,16,17,18].map(n=>ref(n).name));
+    assert.deepEqual(list.slice(0,5).map(r=>r.state),['waiting','started','failed','aborted','failed']);
+    assert.equal(list.at(-1).state,null);
+  }
+  const recent=refs.slice(5).map(r=>({...r,state:'completed'}));
+  for (const options of [{liveOnly:true},{speed:false}]) {
+    const mode=new ChildReader({parentId:id(1),directory:reader.directory,now:()=>epoch+400,...options});
+    const result=await mode.refresh([refs[0],...recent]);
+    const list=result.liveRows??result.rows;
+    assert.deepEqual([result.omitted,list.length,list[0].state,list[1].name],[1,12,'failed','worker_8']);
+    const busy=recent.map(r=>({...r,state:'started'}));
+    const full=await mode.refresh([refs[0],refs[1],...busy]);
+    assert.deepEqual((full.liveRows??full.rows).map(r=>r.name),busy.map(r=>r.name));
+  }
+});
+
 test('live-only reader verifies direct children and times parent notices even with no usage or child events',async t=>{
   let granted=true;
   const {reader,write}=await setup(t,{liveOnly:true,permit:()=>granted,now:()=>epoch+400});
@@ -440,6 +470,58 @@ test('per-turn child clock and concurrent scoped activities survive forks, repla
     task('turn_complete',270)+task('turn_started',285)+task('turn_complete',240,{turn_id:'next'})+
     task('turn_complete',300,{turn_id:'next',status:'interrupted'})+task('turn_started',350,{turn_id:'next'}));
   assert.deepEqual(await read('interrupted',325),{...live,state:'aborted',activity:null,startedAt:epoch+260,endedAt:epoch+300});
+});
+
+test('only a newer scoped tool start lifts waiting, including tools that finish between polls',async t=>{
+  let now=epoch+400;
+  const {reader,write,path}=await setup(t,{live:true,now:()=>now});
+  const single=new ChildReader({parentId:id(1),directory:reader.directory,liveOnly:true,now:()=>now});
+  const notify=notices(), thread_id=id(2);
+  const tool=(phase,ms,key,fields={},outer={})=>JSON.stringify({
+    ...JSON.parse(event('item_'+phase,{thread_id,item:{type:'CommandExecution',id:key},...fields},ms)),...outer
+  })+'\n';
+  const check=async(state,activity,kind,ms)=>{
+    const refs=notify(kind,ms);
+    const {liveRows,rows}=await reader.refresh(refs);
+    const [row]=liveRows;
+    assert.deepEqual([row.state,row.activity,rows[0].state],[state,activity,state]);
+    const [other]=(await single.refresh(refs)).liveRows;
+    assert.deepEqual({...other,slot:row.slot},row);
+    return row;
+  };
+  notify('started',10);
+  await write(2,header(2)+event('task_started',{thread_id},20)+tool('started',30,'early'));
+  await check('waiting',null,'waiting',50);
+  await appendFile(path(2),tool('started',50,'equal')+tool('completed',55,'equal')+
+    tool('completed',60,'early')+tool('started',63,'early')+tool('started',65,'other',{thread_id:id(3)})+
+    tool('started',67,'turn',{turn_id:'elsewhere'})+tool('started',70,'conflict',{},{turn_id:'elsewhere'})+
+    tool('started',72,'foreign',{},{thread_id:id(3)})+rec(2,75));
+  await check('waiting',null);
+  await appendFile(path(2),tool('started',90,'run'));
+  assert.equal((await check('started','command')).startedAt,epoch+20);
+  await check('waiting',null,'waiting',100);
+  await appendFile(path(2),tool('started',101,'run')+tool('completed',102,'run'));
+  await check('waiting',null);
+  await appendFile(path(2),tool('started',110,'short')+tool('completed',115,'short'));
+  await check('started',null);
+  now+=16*60000;
+  await check(null,null);
+  await appendFile(path(2),event('turn_aborted',{thread_id},120)+tool('started',130,'late'));
+  await check('aborted',null,'completed',140);
+});
+
+test('a late tool close without a child turn start cannot undo a wait or a terminal notice',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+400});
+  const states=['waiting','failed','aborted','completed'], notify=notices();
+  for (const [index,state] of states.entries()) {
+    const n=index+2, thread_id=id(n), item={type:'WebSearch',id:'search'};
+    notify('started',10,n);
+    notify(state,50,n);
+    await write(n,header(n)+event('item_started',{thread_id,item},20)+event('item_completed',{thread_id,item},70));
+  }
+  const {rows,liveRows}=await reader.refresh(notify());
+  for (const list of [rows,liveRows]) assert.deepEqual(list.map(r=>r.state),states);
+  assert(liveRows.every(r=>r.activity==null && r.startedAt===epoch+10 && r.approximate));
 });
 
 test('live rows keep separate anonymous slots for duplicate names and never invent a start or expose internals',async t=>{

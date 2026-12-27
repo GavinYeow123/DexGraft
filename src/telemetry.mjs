@@ -170,7 +170,7 @@ class ChildRun {
       if (this.id) this.retired.add(this.id);
       this.previousAt=this.at;
       this.id=id;
-      this.startedAt=this.endedAt=null;
+      this.startedAt=this.endedAt=this.toolStartedAt=null;
       this.state='started';
       this.items=new Map();
       this.activity=null;
@@ -205,6 +205,9 @@ class ChildRun {
       } else {
         if (this.items.has(hash)) return;
         this.items.set(hash,activity);
+        // Keep the most recent accepted start even if that tool completes
+        // before the reader's next poll. A completion cannot lift a wait.
+        this.toolStartedAt=ms;
       }
       this.activity=[...this.items.values()].findLast(Boolean)??null;
     }
@@ -887,7 +890,8 @@ export class Ledger {
     if (this.live && row.type==='event_msg' && this.child) {
       // A tool ID must be scoped to this thread. Turn events without an
       // explicit thread are usable only outside inherited history.
-      if (p.thread_id===this.id || !p.item && (!this.inherited || p.turn_id===this.live.id))
+      if ((row.thread_id==null || row.thread_id===this.id) && (row.turn_id==null || row.turn_id===p.turn_id) &&
+          (p.thread_id===this.id || !p.item && (!this.inherited || p.turn_id===this.live.id)))
         this.live.observe(p,row.timestamp,at);
       if (this.liveOnly) return;
     }
