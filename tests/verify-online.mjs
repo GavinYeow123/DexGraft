@@ -27,7 +27,7 @@ const tag='v'+PRODUCT_VERSION;
 const prefix='DexGraft-'+PRODUCT_VERSION;
 const old='0.0.1';
 
-// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.4.1, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.6.0, 1.6.1, 1.6.2, 1.7.0, 1.7.1, 1.7.2, 1.7.3, 1.7.4, 1.7.5, 1.8.0, 1.8.1, 1.9.0 and 1.10.0 ZIPs in that order.
+// Optional pinned beta.5, stable 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.4.0, 1.4.1, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.6.0, 1.6.1, 1.6.2, 1.7.0, 1.7.1, 1.7.2, 1.7.3, 1.7.4, 1.7.5, 1.8.0, 1.8.1, 1.9.0, 1.10.0 and 1.11.0 ZIPs in that order.
 // A dash requests a synthetic predecessor for just the omitted ZIP.
 const history=JSON.parse(await readFile(new URL('../scripts/review-history.json',import.meta.url),'utf8'));
 const predecessors=history.filter(row=>row.online).map(row=>({
@@ -61,7 +61,8 @@ assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
  ['1.8.0','0.15.0.25','0.23.0'],
  ['1.8.1','0.15.0.26','0.23.1'],
  ['1.9.0','0.15.0.27','0.24.0'],
- ['1.10.0','0.15.0.28','0.25.0']
+ ['1.10.0','0.15.0.28','0.25.0'],
+ ['1.11.0','0.15.0.28','0.26.0']
 ]);
 async function checkUpgrade(form,release,assets,prior,zip){
  const home=join(dir,prior.version+'-'+form),runtime=join(home,'.runtime');
