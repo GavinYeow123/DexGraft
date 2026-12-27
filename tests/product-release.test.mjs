@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sign} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import {readdirSync,statSync} from 'node:fs';
 import fs,{mkdtemp,mkdir,writeFile,readFile,readdir,rm,link,unlink,appendFile} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
@@ -8,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {VERSION,PRODUCT_VERSION} from '../src/settings.mjs';
-import {readState,writeState,selectBoot,verified} from '../src/version-store.mjs';
+import {readState,writeState,selectBoot,verified,locked,createLease,checkLease,releaseLease} from '../src/version-store.mjs';
 import {perform,confirmBoot,desktopAction} from '../src/lifecycle.mjs';
 import {digest,UpdateError} from '../src/update-package.mjs';
 import {readPayload,payloadPath} from '../src/product-release.mjs';
@@ -294,6 +295,7 @@ test('signed product selects delta, schedules compatible auto-update and rolls b
  assert.equal(undo.current,target);assert.equal(undo.pending,PRODUCT_VERSION);
  assert.equal(undo.hotCandidate,false);
  assert.equal(undo.cancellable,false);
+ await assert.rejects(act('rollback',undefined,PRODUCT_VERSION),/RESTART_REQUIRED/);
  assert.equal((await act('policy','manual')).pending,PRODUCT_VERSION);
  await assert.rejects(act('cancelInstall',undefined,PRODUCT_VERSION),/STATE_CHANGED/);
  assert.equal((await selectBoot(home,await readState(home))).active,VERSION);
@@ -420,6 +422,10 @@ for(const full of [false,true])test('only a matching queued '+(full?'bundle':'ad
  }
  const retried=await act('install',undefined,target);
  assert.equal(retried.pending,target);
+ assert.equal(retried.cancellable,true);
+ assert.equal(retried.last,'');
+ assert.equal((await readState(home)).last,'');
+ assert.equal((await act('status')).last,'');
  assert.equal(retried.hotCandidate,!full);
  assert.equal(calls.filter(url=>/\.(ptgz|zip)$/.test(url)).length,1);
  if(!full){
@@ -461,6 +467,144 @@ test('switching channels discards staged intent and preserves an explicit Stable
  assert.equal(reset.downloaded,'');assert.equal(reset.latest,'');
  assert.equal((await act('status')).channel,'stable');
  await assert.rejects(act('install',undefined,target),/STATE_CHANGED/);
+});
+
+const beta=target+'-beta.1';
+async function stagedBeta(t,full){
+ const f=await fixture(t,{full,product:beta});
+ f.r.prerelease=true;
+ assert.equal((await f.act('channel','stable')).channel,'stable');
+ const file=join(f.home,'updates.json'),stable=await readFile(file);
+ assert.equal((await f.act('channel','beta')).channel,'beta');
+ assert.equal((await f.act('download')).downloaded,beta);
+ return {...f,file,stable};
+}
+for(const full of [false,true]){
+ const type=full?'bundle':'adapter';
+ test('channel change under a live lifecycle lease keeps both prior records: '+type,async t=>{
+   const {home,act,file}=await stagedBeta(t,full);
+   const before=await readState(home),policy=await readFile(file);
+   const lease=await createLease(join(home,'updates.lock'),'update');
+   try{
+     assert.equal((await act('channel','stable')).error,'UPDATE_BUSY');
+     checkLease(lease.file,lease,'update');
+     assert.deepEqual(await readFile(file),policy);
+     assert.deepEqual(await readState(home),before);
+   }finally{await releaseLease(lease);}
+   await locked(home,async()=>{
+     await assert.rejects(act('channel','stable'),/MANAGER_BUSY/);
+     assert.deepEqual(await readFile(file),policy);
+     assert.deepEqual(await readState(home),before);
+   });
+   assert.equal((await act('status')).channel,'beta');
+   assert.equal((await act('channel','beta')).downloaded,beta);
+   const changed=await act('channel','stable');
+   assert.equal(changed.downloaded,'');assert.equal(changed.channel,'stable');
+   await assert.rejects(act('install',undefined,beta),/STATE_CHANGED/);
+   assert.equal((await act('status')).pending,'');
+ });
+ test('channel change interrupted at policy publication is safe to retry: '+type,async t=>{
+   const {home,act,file,runtime}=await stagedBeta(t,full);
+   const policy=await readFile(file);
+   // Exit without finally blocks, leaving real abandoned leases for the retry.
+   const child=spawnSync(process.execPath,['--input-type=module','-e',`
+     import fs from 'node:fs/promises';
+     import {syncBuiltinESMExports} from 'node:module';
+     import {perform} from ${JSON.stringify(new URL('../src/lifecycle.mjs',import.meta.url).href)};
+     const rename=fs.rename;
+     fs.rename=(from,to)=>{if(to===process.argv[2])process.exit(42);return rename(from,to)};
+     syncBuiltinESMExports();
+     await perform({runtime:process.argv[1],action:'channel',value:'stable'});
+   `,runtime,file],{windowsHide:true,timeout:20000});
+   assert.equal(child.status,42,String(child.stderr));
+   assert.deepEqual(await readFile(file),policy);
+   const raw=await readState(home);
+   assert.equal(raw.downloaded,'');assert.equal(raw.bundle,undefined);
+   const retry=await act('channel','stable');
+   assert.equal(retry.channel,'stable');assert.equal(retry.error,undefined);
+   assert.equal(retry.downloaded,'');assert.equal(retry.pending,'');
+   await assert.rejects(act('install',undefined,beta),/STATE_CHANGED/);
+   assert.equal((await act('status')).pending,'');
+ });
+ test('old split Stable policy cannot offer, manually or automatically install a Beta '+type,async t=>{
+   const {home,act,file,stable}=await stagedBeta(t,full);
+   await writeFile(file,stable); // Pre-fix interrupted switch left current.json unchanged.
+   const info=await act('status');
+   assert.equal(info.channel,'stable');assert.equal(info.downloaded,'');
+   await assert.rejects(act('install',undefined,beta),/STATE_CHANGED/);
+   await assert.rejects(act('install'),/STATE_CHANGED/);
+   await act('autoUpdate',true);
+   for(const action of ['auto','check']){
+     const value=await act(action);
+     assert.equal(value.error,'UPDATE_RESPONSE');
+     assert.equal(value.pending,'');assert.equal(value.downloaded,'');
+     assert(!value.hotCandidate&&!value.nativeCandidate);
+   }
+   const reset=await act('channel','stable');
+   assert.equal(reset.channel,'stable');assert.equal(reset.downloaded,'');
+   const state=await readState(home);
+   assert.equal(state.downloaded,'');assert.equal(state.bundle,undefined);
+   assert.equal(state.pending,'');
+   if(full)assert.deepEqual(await readdir(join(home,'online')),[]);
+   assert.equal((await act('channel','beta')).downloaded,'');
+   const automatic=await act('auto');
+   assert.equal(automatic.pending,beta);assert.equal(automatic.cancellable,true);
+   const canceled=await act('cancelInstall',undefined,beta);
+   assert.equal(canceled.last,'INSTALL_CANCELLED');assert.equal(canceled.downloaded,beta);
+   const changed=await act('channel','stable');
+   assert.equal(changed.last,'');assert.equal(changed.downloaded,'');
+   assert.equal((await readState(home)).last,'');
+   assert.equal((await act('status')).last,'');
+   assert.equal(changed.held,beta,'do not re-enable automatic installation of a canceled target');
+   const boot=await selectBoot(home,await readState(home));
+   assert.equal(boot.active,VERSION);assert.equal(boot.last,'');
+   await act('channel','beta');
+   assert.equal((await act('auto')).pending,'');
+   assert.equal((await act('download',beta)).downloaded,beta);
+   assert.equal((await act('install',undefined,beta)).pending,beta);
+ });
+ test('ignore a completed '+type+' fetch if policy changed before local staging',async t=>{
+   const {home,act,file,stable}=await stagedBeta(t,full);
+   await act('channel','stable');
+   await act('channel','beta');
+   await act('autoUpdate',true);
+   const rename=fs.rename;
+   let switched=false;
+   const hook=t.mock.method(fs,'rename',async(from,to)=>{
+     if(to===join(home,'lifecycle.lock')&&!switched){
+       switched=true;await writeFile(file,stable);
+     }
+     return rename(from,to);
+   });
+   syncBuiltinESMExports();
+   try{await assert.rejects(act('auto'),/STATE_CHANGED/);}
+   finally{hook.mock.restore();syncBuiltinESMExports();}
+   assert(switched);
+   const state=await readState(home);
+   assert.equal(state.downloaded,'');assert.equal(state.pending,'');assert.equal(state.bundle,undefined);
+   assert.deepEqual(await readdir(join(home,full?'online':'staging')),[]);
+ });
+}
+
+test('full rollback replaces canceled state; a queued rollback cannot be canceled or queued twice',async t=>{
+ const {home,act}=await fixture(t,{full:true});
+ const prior='1.0.0';
+ const s=await readState(home);
+ s.restore={id:'00000000-0000-0000-0000-000000000000',version:prior,hash:'0'.repeat(64)};
+ await writeState(home,{...s,testing:'ready'});
+ assert.equal((await act('status')).confirming,true);
+ await assert.rejects(act('rollback',undefined,prior),/RESTART_REQUIRED/);
+ await writeState(home,s);
+ assert.equal((await act('status')).confirming,false);
+ await act('download',target);
+ await act('install',undefined,target);
+ assert.equal((await act('cancelInstall',undefined,target)).last,'INSTALL_CANCELLED');
+ const result=await act('rollback',undefined,prior);
+ assert.equal(result.pending,prior);assert.equal(result.previous,prior);
+ assert.equal(result.downloaded,'');assert.equal(result.cancellable,false);
+ assert.equal(result.last,'');assert.equal((await readState(home)).last,'');
+ await assert.rejects(act('rollback',undefined,prior),/RESTART_REQUIRED/);
+ await assert.rejects(act('cancelInstall',undefined,prior),/STATE_CHANGED/);
 });
 
 test('a slow full download streams past the idle deadline, restarts at the header and publishes once',async t=>{

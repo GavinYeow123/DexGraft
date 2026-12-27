@@ -40,12 +40,15 @@ async function load(file,product) {
     typeof s.source==='string'&&(!s.source||/^[0-9a-f]{64}$/.test(s.source)),'STATE');
   return s;
 }
-async function save(file,s,lease) {
+async function save(file,s,lease,lifecycle) {
   const tmp=file+'.'+randomUUID()+'.tmp';
   const data=JSON.stringify({...s,sha256:digest(JSON.stringify(s))});
   await writeFile(tmp,data,{flag:'wx',mode:0o600});
   try {
-    try {checkLease(lease.file,lease,'update');} catch {throw new UpdateError('BUSY');}
+    try {
+      if(lifecycle)checkLease(lifecycle.file,lifecycle);
+      checkLease(lease.file,lease,'update');
+    } catch {throw new UpdateError('BUSY');}
     await rename(tmp,file);
   }
   catch(e){await unlink(tmp).catch(()=>{});throw e;}
@@ -89,7 +92,7 @@ export async function recoverUpdateLease(home,expected,expectedGuard) {
   if(prior)await releaseLease(prior,true);
   if(guard)await releaseLease(guard,true);
 }
-async function claim(home) {
+async function claim(home,lifecycle) {
   const file=join(home,'updates.lock');
   try {
     const guard=await inspectLease(file+'.reclaim','update');
@@ -99,7 +102,12 @@ async function claim(home) {
     }
     const prior=await inspectLease(file,'update');
     if((prior&&alive(prior.pid))||(guard&&alive(guard.pid)))throw new UpdateError('BUSY');
-    await locked(home,()=>recoverUpdateLease(home,prior,guard));
+    // A channel change already owns this lease. After an interrupted
+    // change both leases may be stale; never wait for our own new holder.
+    if(lifecycle){
+      checkLease(lifecycle.file,lifecycle);
+      await recoverUpdateLease(home,prior,guard);
+    }else await locked(home,()=>recoverUpdateLease(home,prior,guard));
     // A concurrent claimant may win here. Never unlink their new token.
     return await createLease(file,'update');
   } catch(e) {
@@ -194,7 +202,7 @@ function adjust(s,action,value,now) {
 
 // source is an explicit dependency-injection point for isolated tests only.
 // Callers must whitelist action/value and must not spread untrusted objects here.
-export async function updateAction({home,installed,running,action='status',value,expected:policyBasis,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false,autoOnCheck=false}) {
+export async function updateAction({home,installed,running,action='status',value,expected:policyBasis,onProgress,source=RELEASE,skipDownloaded='',avoidDownload=false,held='',refreshOnOpen=false,autoOnCheck=false},channelChange) {
   let state=defaults(source.product),enabled=false,lease;
   const now=source.clock?.()??Date.now();
   const view=(status,details={})=>{
@@ -219,7 +227,7 @@ export async function updateAction({home,installed,running,action='status',value
     await plainDir(home);
     if(action!=='status') {
       requireUpdate(!await switchReserved(home),'BUSY');
-      lease=await claim(home);
+      lease=await claim(home,channelChange?.lifecycle);
       requireUpdate(!await switchReserved(home),'BUSY');
     }
     const file=join(home,'updates.json');
@@ -244,7 +252,8 @@ export async function updateAction({home,installed,running,action='status',value
         const startDownload=(!prior.autoCheck||!prior.autoDownload)&&prior.latest!==skipDownloaded;
         if(startDownload||next.autoInstall&&!prior.autoUpdate)next.checked=0;
       }
-      await save(file,next,lease);
+      if(action==='channel'&&channelChange)await channelChange.prepare(prior.channel,next.channel,lease);
+      await save(file,next,lease,channelChange?.lifecycle);
       state=next;
       return view();
     }
