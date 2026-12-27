@@ -312,11 +312,17 @@ test('failed automatic checks return at the retry deadline, not the next six-hou
 
 test('only language-specific plain-text notes survive in the panel',()=>{
   const notes='## 中文\r\n[查看](https://example.org/a)\r\n## English\r\n[Read](https://example.org/b)\r\n- Fixed';
-  assert.equal(releaseNotes(notes,'zh-CN'),'## 中文\n查看');
+  assert.equal(releaseNotes(notes,'zh-CN'),'查看');
   assert.equal(releaseNotes(notes,'en'),'Read\n- Fixed');
   const published='# DexGraft v1.2.3\n## 中文\n修复\n## English\nFixed\n\nDexGraft 1.2.3 · Adapter 0.1.0 · Native 0.2.0.0\n\n## 下载 · Downloads\n- [Setup](https://example.org/a)';
   assert.equal(releaseNotes(published,'en'),'Fixed');
   assert.equal(releaseNotes(published,'zh-CN'),'修复');
+  const subtitle=published.replace('v1.2.3','v1.8.1 · 同一时刻，四项用量一起看')
+    .replace('修复','### 变更\n- **修复** [说明](https://example.org/b)').replaceAll('\n','\r\n');
+  assert.equal(releaseNotes(subtitle,'zh-CN'),'### 变更\n- **修复** 说明');
+  assert.equal(releaseNotes(subtitle,'en'),'Fixed');
+  assert.equal(releaseNotes('# DexGraft v1.8.1\n正文\n## 内容','zh-CN'),'正文\n## 内容');
+  assert.equal(releaseNotes('# Other tool\n## 中文\n正文','zh-CN'),'# Other tool\n## 中文\n正文');
   assert.equal(releaseNotes('Short note https://example.org/','en'),'Short note');
   assert.equal(releaseNotes('Incomplete [Notes](https://...','en'),'Incomplete Notes');
 });

@@ -285,8 +285,8 @@ function createQuotaDesk(){
 			box.setAttribute('aria-controls','pt-qd-trend');
 		}
 		const head=tag(box,'label');
-		const label=title(w)+(w.minutes===10080?tr(' · 7 天'):'')+(distinguish?' · '+w.name:'');
-		element(head,'strong',null,label);
+		const label=element(head,'strong',null,title(w)+(distinguish?' · '+w.name:''));
+		if(w.minutes===10080)label.title=period(w.minutes);
 		if(mixed&&!expired){
 			const source=tag(head,'small');
 			timedText(source,now=>(w.liveAt?tr('实时查询'):tr('当前会话'))+' · '+age(at,now));
@@ -302,15 +302,16 @@ function createQuotaDesk(){
 		const numRow=tag(box,'number');
 		element(numRow,'span',null,tr('剩余 '));
 		element(numRow,'strong',null,fmtPct(rem));
-		tag(numRow,'used',tr`已用 ${fmtPct(w.usedPct)}`);
 		const m=tag(box,'meter');
+		m.title=tr`已用 ${fmtPct(w.usedPct)}`;
+		m.setAttribute('aria-description',m.title);
 		m.setAttribute('role','meter');m.setAttribute('aria-label',tr`${title(w)}剩余`);
 		m.setAttribute('aria-valuemin','0');m.setAttribute('aria-valuemax','100');m.setAttribute('aria-valuenow',String(rem));
 		const bar=element(m,'div');bar.style.width=rem+'%';bar.style.background=tone(rem);
 		const meta=tag(box,'meta');
 		if(Number.isFinite(reset)){
-			timedText(tag(meta,'countdown'),now=>tr('距重置')+' '+duration(reset-now));
-			tag(meta,'reset',tr('重置时间')+' '+stamp(w.resetsAt));
+			const at=stamp(w.resetsAt);
+			timedText(tag(meta,'countdown'),now=>tr`${duration(reset-now)}后重置 · ${at}`);
 		}else tag(meta,'reset',tr('重置时间未知'));
 		const note=tag(box,'forecast');
 		const numbers=tag(note,'legend');

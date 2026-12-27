@@ -614,7 +614,6 @@ function createPanelUI() {
 	clearBtn.setAttribute('aria-label',tr('清除搜索')); clearBtn.hidden=true;
 	clearBtn.onclick=e=>{ e.preventDefault(); field.value=''; filter(); field.focus(); };
 	rail.append(categories);
-	const auto=element(rail,'span','dg-autosave',tr('普通偏好会自动保存'));
 	const body=element(layout,'div','pt-options');
 	const optionsHead=element(body,'div','pt-options-head');
 	const moduleTitle=element(optionsHead,'strong','pt-module-title');
@@ -997,13 +996,22 @@ function createPanelUI() {
 		top.hidden=compact;
 	}
 
+	function privacyLink(parent,key){
+		if(!parent || !privacy || parent.querySelector('button'))return;
+		const link=element(parent,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+		link.onclick=e=>{
+			e.preventDefault();
+			if(!e.isTrusted || document.hidden || !link.checkVisibility())return;
+			showCategory('privacy');
+			body.querySelector('.dg-p-'+key)?.focus();
+		};
+	}
 	let previous='', sectionKey='';
 	function section() {
 		restoreGroup=null;
 		undo.hidden=true;
 		playful?.section();
 		preferenceReceipt();
-		auto.hidden=!['common','display','alerts','thinking'].includes(category);
 		limits?.section();
 		updates?.section();privacy?.section();
 		const modeHint=body.querySelector('#pt-help-speedMode');
@@ -1012,18 +1020,9 @@ function createPanelUI() {
 			modeHint.hidden=!needsContent;
 			modeHint.textContent=!needsContent?tr('整轮耗时包含思考、工具执行与等待时间。'):
 				tr('估算可见输出需开启「分析上下文构成」。');
-			if (needsContent && privacy) {
-				const link=element(modeHint,'button','pt-agent-permission',tr('前往隐私设置 ›'));
-				link.onclick=e=>{
-					e.preventDefault();
-					if (!e.isTrusted || !link.checkVisibility()) return;
-					field.value='';
-					category='privacy';
-					filter();
-					body.querySelector('.dg-p-content')?.focus();
-				};
-			}
+			if (needsContent)privacyLink(modeHint,'content');
 		}
+		if(category==='display' && !policy.pricing)privacyLink(body.querySelector('#pt-help-priceUpdates'),'pricing');
 		language.hidden=!privacy || category!=='display';
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){

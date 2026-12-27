@@ -1071,7 +1071,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         const selected=tree?{...tree,files:1,insights:main.insights,excludedAt:main.excludedAt,
           responses:main.responses.concat(tree.responses)}:main;
         const data=currentOverview(selected,now,book.threshold,query,rangeWindows);
-        if (tree && job.stale) data.stale=true;
+        if (tree && job.stale) {data.stale=true;data.at=job.data.at;}
         if (agentIndex) data.agentIndex=agentIndex;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);
         sentOverview=true;

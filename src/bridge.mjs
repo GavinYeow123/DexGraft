@@ -309,7 +309,8 @@ export function releaseNotes(raw,language) {
   const section=heading?(language==='en'?clean.slice(heading.index+heading[0].length):clean.slice(0,heading.index)):'';
   // The published download appendix becomes a list of dead captions here.
   return (section.trim()||clean)
-    .replace(/^# DexGraft v[\w.+-]+\s+## 中文\s+/i,'')
+    .replace(/^#[ \t]+DexGraft[ \t]+v\d+\.\d+\.\d+[\w.+-]*(?:[ \t]+[^\n]*)?(?:\n+|$)/i,'')
+    .replace(/^##[ \t]+中文[ \t]*(?:\n+|$)/,'')
     .split(/^## 下载 · Downloads[ \t]*\r?$/im,1)[0]
     .replace(/\nDexGraft [\w.+-]+ · Adapter [\w.+-]+ · Native [\w.+-]+\s*$/i,'')
     .replace(/!?\[([^\]\r\n]{1,256})\]\([^\r\n)]*(?:\)|$)/gm,'$1')
