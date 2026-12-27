@@ -1,1059 +1,1059 @@
 // Reject ambiguous member names, including escaped duplicates.
 function parsePreferences(raw) {
-  const data=JSON.parse(raw), stack=[];
-  for (const [token] of raw.matchAll(/[{}]|"(?:\\.|[^"\\])*"\s*:?/g)) {
-    if (token==='{') stack.push(new Set());
-    else if (token==='}') stack.pop();
-    else if (token.endsWith(':')) {
-      const k=JSON.parse(token.slice(0,-1)), keys=stack.at(-1);
-      if (keys.has(k)) throw Error();
-      keys.add(k);
-    }
-  }
-  return data;
+	const data=JSON.parse(raw), stack=[];
+	for (const [token] of raw.matchAll(/[{}]|"(?:\\.|[^"\\])*"\s*:?/g)) {
+		if (token==='{') stack.push(new Set());
+		else if (token==='}') stack.pop();
+		else if (token.endsWith(':')) {
+			const k=JSON.parse(token.slice(0,-1)), keys=stack.at(-1);
+			if (keys.has(k)) throw Error();
+			keys.add(k);
+		}
+	}
+	return data;
 }
 // Only sample a growing assistant reply in the bound, running main turn.
 // Counts stay in the renderer. Neither text nor estimates enter usage history.
 function createVisibleSpeed() {
-  let timer,bound,dom,reading=null,source=null,limited=false;
-  const eligible=()=>{
-    const t=value?.speed?.timing,now=Date.now();
-    return alive && active() && policy.content && !design?.privacy?.request() && prefs.speed && prefs.speedMode==='dynamic' &&
-      id && kind==='composer' && composerHasContent && editorNode?.isConnected &&
-      t?.status==='running' && t.startMs>0 && t.startMs<=now && now<t.liveUntilMs && now-lastBeat<=ttl && t.startMs;
-  };
-  function units(text){
-    let n=0;
-    for(let i=0;i<text.length;i++){
-      const c=text.charCodeAt(i);
-      n+=c<128?1:c<0x2e80?2:4;
-    }
-    return n/4;
-  }
-  const key=s=>typeof s==='string' && /^[\w.:-]{1,512}$/.test(s);
-  const current=()=>bound && bound.epoch===epoch && bound.id===id && bound.start===eligible() &&
-    bound.hash===value.speed.timing.turnHash;
-  // No text crosses the bridge. Match the locally observed turn to the
-  // adapter's digest. Discard a late verification after a rebind or hide.
-  async function verify(b,stream){
-    try{
-      const bytes=new TextEncoder().encode(b.id+'\n'+stream.turn);
-      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-      if(bound!==b || b.stream!==stream)return;
-      if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===b.hash){
-        stream.ready=true;
-        return;
-      }
-    }catch{}
-    if(b.stream===stream)b.stream=null;
-  }
-  function notice(event){
-    if(event.source!==window || event.origin!==location.origin || document.hidden || !current())return;
-    try{
-      const m=event.data;
-      if(m?.type!=='mcp-notification' || m.hostId!=='local')return;
-      const delta=m.method==='item/agentMessage/delta',end=m.method==='item/completed',p=m.params;
-      if(!delta && !end && m.method!=='item/started' || p?.threadId!==id || !key(p.turnId))return;
-      const k=delta?p.itemId:p.item?.id;
-      if(!key(k) || !delta && p.item.type!=='agentMessage')return;
-      if(delta && (typeof p.delta!=='string' || !p.delta || p.delta.length>65536))return;
-      if(!bound.stream)verify(bound,bound.stream={turn:p.turnId,closed:new Set()});
-      const s=bound.stream;
-      if(!s || s.turn!==p.turnId || s.closed.has(k) || s.closed.size>=512)return;
-      if(end){
-        s.closed.add(k);
-        if(s.item?.key===k)s.item=null;
-        return;
-      }
-      if(s.item?.key!==k){
-        if(s.item){
-          if(delta)return;
-          s.closed.add(s.item.key);
-        }
-        s.item={key:k,count:0};
-      }
-      if(!delta || !s.ready)return;
-      s.item.count+=units(p.delta);
-      s.item.at=performance.now();
-    }catch{} // Ignore inaccessible data from other worlds.
-  }
-  function reply(){
-    const scope=conversationScope(editorNode);
-    const turns=scope.querySelectorAll('[data-turn-key],[data-turn-transcript]');
-    let turn;
-    for(let i=turns.length-1;i>=0;i--){
-      if(!turns[i].closest(excludedConversation) && visible(turns[i])){
-        turn=turns[i].closest('[data-turn-key]')||turns[i];break;
-      }
-    }
-    if(!turn)return;
-    const candidates=turn.querySelectorAll('[data-markdown-text-style="assistant-message"]');
-    for(let i=candidates.length-1;i>=0;i--){
-      const el=candidates[i];
-      if(!el.closest(excludedConversation+',button,[contenteditable],[data-completed-response-item],[data-user-message-bubble],[data-chatgpt-assistant-response]') &&
-        el.closest('[data-turn-transcript="live"],[data-local-conversation-final-assistant],[data-turn-response]') && visible(el))return el;
-    }
-  }
-  // Match the coarse character weights used in rollout.mjs. Bound work on
-  // large code blocks and never count client controls as generated text.
-  function weight(el){
-    const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
-    // A visible markdown block can contain hidden copies of code. Resolve
-    // visibility once per text parent per tick, never cache across mutations.
-    const seen=new Map();
-    const shown=parent=>{
-      if(parent.closest('button,svg,script,style,[hidden],[inert],[aria-hidden=true],details:not([open]),[contenteditable]'))return false;
-      // Elements with display:contents have no own box. Check their container.
-      while(parent && getComputedStyle(parent).display==='contents'){
-        if(getComputedStyle(parent).visibility!=='visible')return false;
-        parent=parent.parentElement;
-      }
-      return parent?.checkVisibility({visibilityProperty:true,opacityProperty:true,contentVisibilityAuto:true});
-    };
-    let total=0,n=0,chars=0;
-    for(let text;text=walk.nextNode();){
-      if(++n>2048)return;
-      const parent=text.parentElement;
-      if(!seen.has(parent))seen.set(parent,shown(parent));
-      if(!seen.get(parent))continue;
-      if((chars+=text.length)>65536)return;
-      total+=units(text.data);
-    }
-    return total;
-  }
-  function reset(){
-    dom=reading=source=null;
-    limited=false;
-  }
-  function sample(series,count,now){
-    const last=series.points?.at(-1);
-    if(!last || now-last.at>1000 || count<last.count){
-      series.points=[];
-      series.rate=null;
-    }else if(last.count===count)return series.rate;
-    const points=series.points;
-    points.push({at:now,count});
-    while(points[0].at<now-2000)points.shift();
-    const ms=now-points[0].at,diff=count-points[0].count;
-    const next=points.length>=3 && ms>=590 && diff>=4 ? diff*1000/ms : null;
-    return series.rate=series.rate && next ? (series.rate+next)/2 : next;
-  }
-  function tick(){
-    const previous=reading,wasLimited=limited,from=source;
-    if(!current())stop();
-    else if(document.hidden){bound.stream=null;reset();}
-    else{
-      const item=bound.stream?.item,now=performance.now();
-      // Lifecycle events or an isolated chunk do not prove a usable stream.
-      // Keep sampling the DOM until native cadence alone gives a reading.
-      reading=item?.count && now-item.at<=800 ? sample(item,item.count,now) : null;
-      if(reading){source='native';limited=false;dom=null;}
-      else{
-        const el=reply(),count=el && weight(el);
-        limited=!!el && count===undefined;
-        if(!count || dom?.el!==el)dom=count?{el}:null;
-        reading=dom?sample(dom,count,now):null;
-        source=reading?'dom':null;
-      }
-    }
-    // ResizeObserver handles the reserved label and the open panel. Changes
-    // within one width need no additional full-page anchor scan.
-    if(rate(previous)!==rate(reading) || from!==source || wasLimited!==limited)drawSpeed();
-  }
-  function stop(){
-    clearInterval(timer);
-    window.removeEventListener('visibilitychange',tick,true);
-    window.removeEventListener('message',notice);
-    timer=bound=null;
-    reset();
-  }
-  function sync(){
-    if(bound && !current())stop();
-    const start=eligible();
-    if(!bound && start){
-      const hash=value.speed.timing.turnHash;
-      bound={epoch,id,start,hash};
-      timer=setInterval(tick,200);
-      window.addEventListener('visibilitychange',tick,true);
-      if(typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash) && globalThis.crypto?.subtle)
-        window.addEventListener('message',notice);
-    }
-    return reading;
-  }
-  return {sync,stop,get limited(){return limited;},get source(){return source;},get sampling(){return !!bound;}};
+	let timer,bound,dom,reading=null,source=null,limited=false;
+	const eligible=()=>{
+		const t=value?.speed?.timing,now=Date.now();
+		return alive && active() && policy.content && !design?.privacy?.request() && prefs.speed && prefs.speedMode==='dynamic' &&
+			id && kind==='composer' && composerHasContent && editorNode?.isConnected &&
+			t?.status==='running' && t.startMs>0 && t.startMs<=now && now<t.liveUntilMs && now-lastBeat<=ttl && t.startMs;
+	};
+	function units(text){
+		let n=0;
+		for(let i=0;i<text.length;i++){
+			const c=text.charCodeAt(i);
+			n+=c<128?1:c<0x2e80?2:4;
+		}
+		return n/4;
+	}
+	const key=s=>typeof s==='string' && /^[\w.:-]{1,512}$/.test(s);
+	const current=()=>bound && bound.epoch===epoch && bound.id===id && bound.start===eligible() &&
+		bound.hash===value.speed.timing.turnHash;
+	// No text crosses the bridge. Match the locally observed turn to the
+	// adapter's digest. Discard a late verification after a rebind or hide.
+	async function verify(b,stream){
+		try{
+			const bytes=new TextEncoder().encode(b.id+'\n'+stream.turn);
+			const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+			if(bound!==b || b.stream!==stream)return;
+			if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===b.hash){
+				stream.ready=true;
+				return;
+			}
+		}catch{}
+		if(b.stream===stream)b.stream=null;
+	}
+	function notice(event){
+		if(event.source!==window || event.origin!==location.origin || document.hidden || !current())return;
+		try{
+			const m=event.data;
+			if(m?.type!=='mcp-notification' || m.hostId!=='local')return;
+			const delta=m.method==='item/agentMessage/delta',end=m.method==='item/completed',p=m.params;
+			if(!delta && !end && m.method!=='item/started' || p?.threadId!==id || !key(p.turnId))return;
+			const k=delta?p.itemId:p.item?.id;
+			if(!key(k) || !delta && p.item.type!=='agentMessage')return;
+			if(delta && (typeof p.delta!=='string' || !p.delta || p.delta.length>65536))return;
+			if(!bound.stream)verify(bound,bound.stream={turn:p.turnId,closed:new Set()});
+			const s=bound.stream;
+			if(!s || s.turn!==p.turnId || s.closed.has(k) || s.closed.size>=512)return;
+			if(end){
+				s.closed.add(k);
+				if(s.item?.key===k)s.item=null;
+				return;
+			}
+			if(s.item?.key!==k){
+				if(s.item){
+					if(delta)return;
+					s.closed.add(s.item.key);
+				}
+				s.item={key:k,count:0};
+			}
+			if(!delta || !s.ready)return;
+			s.item.count+=units(p.delta);
+			s.item.at=performance.now();
+		}catch{} // Ignore inaccessible data from other worlds.
+	}
+	function reply(){
+		const scope=conversationScope(editorNode);
+		const turns=scope.querySelectorAll('[data-turn-key],[data-turn-transcript]');
+		let turn;
+		for(let i=turns.length-1;i>=0;i--){
+			if(!turns[i].closest(excludedConversation) && visible(turns[i])){
+				turn=turns[i].closest('[data-turn-key]')||turns[i];break;
+			}
+		}
+		if(!turn)return;
+		const candidates=turn.querySelectorAll('[data-markdown-text-style="assistant-message"]');
+		for(let i=candidates.length-1;i>=0;i--){
+			const el=candidates[i];
+			if(!el.closest(excludedConversation+',button,[contenteditable],[data-completed-response-item],[data-user-message-bubble],[data-chatgpt-assistant-response]') &&
+				el.closest('[data-turn-transcript="live"],[data-local-conversation-final-assistant],[data-turn-response]') && visible(el))return el;
+		}
+	}
+	// Match the coarse character weights used in rollout.mjs. Bound work on
+	// large code blocks and never count client controls as generated text.
+	function weight(el){
+		const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+		// A visible markdown block can contain hidden copies of code. Resolve
+		// visibility once per text parent per tick, never cache across mutations.
+		const seen=new Map();
+		const shown=parent=>{
+			if(parent.closest('button,svg,script,style,[hidden],[inert],[aria-hidden=true],details:not([open]),[contenteditable]'))return false;
+			// Elements with display:contents have no own box. Check their container.
+			while(parent && getComputedStyle(parent).display==='contents'){
+				if(getComputedStyle(parent).visibility!=='visible')return false;
+				parent=parent.parentElement;
+			}
+			return parent?.checkVisibility({visibilityProperty:true,opacityProperty:true,contentVisibilityAuto:true});
+		};
+		let total=0,n=0,chars=0;
+		for(let text;text=walk.nextNode();){
+			if(++n>2048)return;
+			const parent=text.parentElement;
+			if(!seen.has(parent))seen.set(parent,shown(parent));
+			if(!seen.get(parent))continue;
+			if((chars+=text.length)>65536)return;
+			total+=units(text.data);
+		}
+		return total;
+	}
+	function reset(){
+		dom=reading=source=null;
+		limited=false;
+	}
+	function sample(series,count,now){
+		const last=series.points?.at(-1);
+		if(!last || now-last.at>1000 || count<last.count){
+			series.points=[];
+			series.rate=null;
+		}else if(last.count===count)return series.rate;
+		const points=series.points;
+		points.push({at:now,count});
+		while(points[0].at<now-2000)points.shift();
+		const ms=now-points[0].at,diff=count-points[0].count;
+		const next=points.length>=3 && ms>=590 && diff>=4 ? diff*1000/ms : null;
+		return series.rate=series.rate && next ? (series.rate+next)/2 : next;
+	}
+	function tick(){
+		const previous=reading,wasLimited=limited,from=source;
+		if(!current())stop();
+		else if(document.hidden){bound.stream=null;reset();}
+		else{
+			const item=bound.stream?.item,now=performance.now();
+			// Lifecycle events or an isolated chunk do not prove a usable stream.
+			// Keep sampling the DOM until native cadence alone gives a reading.
+			reading=item?.count && now-item.at<=800 ? sample(item,item.count,now) : null;
+			if(reading){source='native';limited=false;dom=null;}
+			else{
+				const el=reply(),count=el && weight(el);
+				limited=!!el && count===undefined;
+				if(!count || dom?.el!==el)dom=count?{el}:null;
+				reading=dom?sample(dom,count,now):null;
+				source=reading?'dom':null;
+			}
+		}
+		// ResizeObserver handles the reserved label and the open panel. Changes
+		// within one width need no additional full-page anchor scan.
+		if(rate(previous)!==rate(reading) || from!==source || wasLimited!==limited)drawSpeed();
+	}
+	function stop(){
+		clearInterval(timer);
+		window.removeEventListener('visibilitychange',tick,true);
+		window.removeEventListener('message',notice);
+		timer=bound=null;
+		reset();
+	}
+	function sync(){
+		if(bound && !current())stop();
+		const start=eligible();
+		if(!bound && start){
+			const hash=value.speed.timing.turnHash;
+			bound={epoch,id,start,hash};
+			timer=setInterval(tick,200);
+			window.addEventListener('visibilitychange',tick,true);
+			if(typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash) && globalThis.crypto?.subtle)
+				window.addEventListener('message',notice);
+		}
+		return reading;
+	}
+	return {sync,stop,get limited(){return limited;},get source(){return source;},get sampling(){return !!bound;}};
 }
 // One curve uses cumulative reports from the active turn. The other uses
 // completed, comparable turns. No positional joins against recentResponses.
 let speedGradient=0;
 function dismissSpeedPoint(e){
-  const plot=speedDetails.querySelector('.pt-spark-card');
-  if(!plot?.pin || !plot.contains(root.activeElement) || !e.isTrusted || !e.composedPath().includes(plot) ||
-      e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.key!=='Escape')return false;
-  plot.resetPin();
-  return true;
+	const plot=speedDetails.querySelector('.pt-spark-card');
+	if(!plot?.pin || !plot.contains(root.activeElement) || !e.isTrusted || !e.composedPath().includes(plot) ||
+			e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.key!=='Escape')return false;
+	plot.resetPin();
+	return true;
 }
 function speedTrend(parent,samples,dynamic,main,previous) {
-  // Preserve only display state, scoped to this ledger and the same series.
-  const compact=view==='speed';
-  const series=JSON.stringify([epoch,compact,dynamic,main.model,dynamic?value?.speed?.timing?.startMs:value?.speed?.insights?.history?.effort]);
-  const key=JSON.stringify([series,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
-  if(previous?.chartKey===key){parent.append(previous);return;}
-  const prior=previous?.series===series?previous:null;
-  const card=element(parent,'div','pt-spark-card');
-  card.chartKey=key;
-  card.series=series;
-  const head=element(card,'div','pt-spark-head');
-  const title=element(head,'span',null,dynamic?tr('本轮速度'):tr('近期速度'));
-  card.pin=prior?.pin;
-  card.useCache=!!prior?.useCache;
-  const canExtend=!dynamic && samples.length>12;
-  const recent=samples.slice(-12);
-  const sparse=recent.filter(p=>p?.rate>0).length<2;
-  const range=canExtend && !sparse?element(head,'div','pt-speed-range'):null;
-  const body=element(card,'div');
-  const metrics=compact?element(head,'div','pt-grain dg-trend-metric'):null;
-  if(metrics){
-    head.prepend(metrics);
-    navigateButtons(metrics,tr('图表指标'));
-    const select=b=>{
-      if(!metrics.contains(b) || card.useCache===(b.value==='cache'))return;
-      card.useCache=b.value==='cache';
-      draw(card.limit,card.pin);
-      scheduleLayout();
-    };
-    for(const [key,label] of [['rate',tr('速度')],['cache',tr('缓存命中')]]){
-      const b=element(metrics,'button',null,label);
-      b.value=key;b.dataset.point='metric-'+key;
-      b.onclick=e=>{if(e.isTrusted)select(b);};
-    }
-    metrics.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)select(root.activeElement);});
-  }
-  function draw(n,keep){
-    card.limit=n;
-    for(const b of range?.children||[])b.setAttribute('aria-pressed',String(+b.value===n));
-    body.replaceChildren();
-    speedPlot(body,samples.slice(-n),dynamic,main,keep,metrics);
-    if(metrics)title.hidden=!metrics.hidden;
-  }
-  if(range){
-    navigateButtons(range,tr('同模型整轮速度'));
-    const select=b=>{
-      if(!range.contains(b) || +b.value===card.limit)return;
-      draw(+b.value,card.pin);
-      scheduleLayout();
-    };
-    for(const n of [12,24]){
-      const label=tr`近 ${fmt(n)} 轮`;
-      const b=element(range,'button',null,uiLocale==='en'?String(n):label);
-      b.value=n;
-      b.dataset.point='range-'+n;
-      b.setAttribute('aria-label',label);
-      b.title=label;
-      b.onclick=e=>{if(e.isTrusted)select(b);};
-    }
-    range.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)select(root.activeElement);});
-  }else element(head,'span',null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
-  draw(canExtend && (sparse || prior?.limit===24)?24:12,prior?.cursor);
+	// Preserve only display state, scoped to this ledger and the same series.
+	const compact=view==='speed';
+	const series=JSON.stringify([epoch,compact,dynamic,main.model,dynamic?value?.speed?.timing?.startMs:value?.speed?.insights?.history?.effort]);
+	const key=JSON.stringify([series,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
+	if(previous?.chartKey===key){parent.append(previous);return;}
+	const prior=previous?.series===series?previous:null;
+	const card=element(parent,'div','pt-spark-card');
+	card.chartKey=key;
+	card.series=series;
+	const head=element(card,'div','pt-spark-head');
+	const title=element(head,'span',null,dynamic?tr('本轮速度'):tr('近期速度'));
+	card.pin=prior?.pin;
+	card.useCache=!!prior?.useCache;
+	const canExtend=!dynamic && samples.length>12;
+	const recent=samples.slice(-12);
+	const sparse=recent.filter(p=>p?.rate>0).length<2;
+	const range=canExtend && !sparse?element(head,'div','pt-speed-range'):null;
+	const body=element(card,'div');
+	const metrics=compact?element(head,'div','pt-grain dg-trend-metric'):null;
+	if(metrics){
+		head.prepend(metrics);
+		navigateButtons(metrics,tr('图表指标'));
+		const select=b=>{
+			if(!metrics.contains(b) || card.useCache===(b.value==='cache'))return;
+			card.useCache=b.value==='cache';
+			draw(card.limit,card.pin);
+			scheduleLayout();
+		};
+		for(const [key,label] of [['rate',tr('速度')],['cache',tr('缓存命中')]]){
+			const b=element(metrics,'button',null,label);
+			b.value=key;b.dataset.point='metric-'+key;
+			b.onclick=e=>{if(e.isTrusted)select(b);};
+		}
+		metrics.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)select(root.activeElement);});
+	}
+	function draw(n,keep){
+		card.limit=n;
+		for(const b of range?.children||[])b.setAttribute('aria-pressed',String(+b.value===n));
+		body.replaceChildren();
+		speedPlot(body,samples.slice(-n),dynamic,main,keep,metrics);
+		if(metrics)title.hidden=!metrics.hidden;
+	}
+	if(range){
+		navigateButtons(range,tr('同模型整轮速度'));
+		const select=b=>{
+			if(!range.contains(b) || +b.value===card.limit)return;
+			draw(+b.value,card.pin);
+			scheduleLayout();
+		};
+		for(const n of [12,24]){
+			const label=tr`近 ${fmt(n)} 轮`;
+			const b=element(range,'button',null,uiLocale==='en'?String(n):label);
+			b.value=n;
+			b.dataset.point='range-'+n;
+			b.setAttribute('aria-label',label);
+			b.title=label;
+			b.onclick=e=>{if(e.isTrusted)select(b);};
+		}
+		range.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)select(root.activeElement);});
+	}else element(head,'span',null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
+	draw(canExtend && (sparse || prior?.limit===24)?24:12,prior?.cursor);
 }
 function speedPlot(card,points,dynamic,main,keep,metrics) {
-  const graph=card.parentElement;
-  const plot=element(card,'div','pt-speed-plot');
-  const legend=element(card,'div','pt-spark-legend');
-  if(metrics)plot.before(legend);
-  const note=element(card,'div','pt-speed-note');
-  const summary=element(note,'span');
-  const readout=element(note,'span');
-  // Keep the last completed turn visible between hover/focus events. This
-  // also keeps the cursor on the same chart as the user moves across it.
-  const detail=!dynamic && prefs.usage?element(card,'div','pt-turn-usage'):null;
-  const extraFor=p=>{
-    if(!detail || !ok(p))return '';
-    const usd=prefs.localStats && typeof priceText==='function'?priceText(p.usd,value?.pricing):'—';
-    return [p.input!=null && p.cached!=null?tr('未缓存 ')+fmt(p.input-p.cached):'',
-      p.responses>0?tr`${fmt(p.responses)} 次响应`:'',usd==='—'?'':tr('API 估算 ')+usd].filter(Boolean).join(' · ');
-  };
-  const ok=p=>p?.rate>0 && Number.isFinite(p.rate);
-  const hit=p=>prefs.usage && ok(p) && p.input>0 && p.cached!=null &&
-    p.cached>=0 && p.cached<=p.input ? p.cached/p.input : null;
-  const good=points.filter(ok);
-  const valid=points.filter(p=>hit(p)!=null);
-  const cache=valid.length>=2;
-  const cacheOnly=!!metrics && cache && graph.useCache;
-  if(metrics){
-    metrics.hidden=!cache;
-    for(const b of metrics.children)b.setAttribute('aria-pressed',String(cacheOnly===(b.value==='cache')));
-  }
-  if(!cacheOnly)element(legend,'span',null,!metrics?tr('速度 (tok/s)'):
-    dynamic?tr('本轮累计速度')+' · tok/s':tr('已完成轮次')+' · tok/s');
-  if(cache && (!metrics || cacheOnly))element(legend,'span',null,tr('缓存命中率 (%)'));
-  const sum=k=>good.reduce((a,p)=>a+p[k],0);
-  // Each live point includes earlier reports so averaging them would double count.
-  const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
-  // Keep labels outside the stretched SVG; both scales share an 8px inset.
-  // Only the scale is capped. Readout, weighted mean and peak use the original values.
-  const rates=good.map(p=>p.rate).sort((a,b)=>a-b);
-  const quantile=q=>rates[Math.floor((rates.length-1)*q)];
-  const high=rates.at(-1),q3=quantile(.75);
-  const ceiling=rates.length>=4 && high>2.5*q3?Math.max(q3*1.6,quantile(.5)*2):high;
-  const step=10**(Math.floor(Math.log10(ceiling))-1)*5;
-  const peak=Number((Math.ceil(ceiling/step)*step).toPrecision(4));
-  const axis=(top,bottom)=>{
-    const ticks=element(plot,'div','pt-speed-axis');
-    ticks.setAttribute('aria-hidden','true');
-    element(ticks,'span',null,top);
-    element(ticks,'span',null,bottom);
-  };
-  if(cacheOnly)axis('100%','0%');
-  else axis(peak>=100000 || peak<.01?peak.toExponential(1):String(peak),'0');
-  const box=element(plot,'div',dynamic?'turn-chart':'pt-sample-chart');
-  if(cache&&!metrics)axis('100%','0%');
-  const W=280,H=72,X=i=>6+i*(W-12)/(points.length-1);
-  const Y=fraction=>H-8-(H-16)*Math.min(1,fraction);
-  const add=(parent,tag,attrs)=>{
-    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-    if(attrs.stroke)node.setAttribute('vector-effect','non-scaling-stroke');
-    for(const [key,v] of Object.entries(attrs)) node.setAttribute(key,v);
-    parent.append(node);return node;
-  };
-  const svg=add(box,'svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'none','aria-hidden':true});
-  const gradient=add(add(svg,'defs',{}),'linearGradient',{id:'pt-speed-fill-'+(++speedGradient),x1:0,x2:0,y1:0,y2:1});
-  for(const [offset,a] of [[0,.24],[1,0]]) add(gradient,'stop',{offset,'stop-color':cacheOnly?'var(--pt-c)':'var(--pt-s)','stop-opacity':a});
-  const baseline=(dynamic?tr('本轮累计均速 '):tr('图内加权均速 '))+rate(mean)+' tok/s';
-  if(metrics){
-    for(const y of [8,36,64])add(svg,'path',{d:'M6 '+y+'H274',stroke:'var(--line)','stroke-dasharray':'3 4'});
-    const sumCache=k=>valid.reduce((n,p)=>n+p[k],0);
-    const ratio=cacheOnly?(dynamic?hit(points.at(-1)):sumCache('cached')/sumCache('input')):null;
-    const text=cacheOnly?(ratio==null?'—':contextPercent(100*ratio)):rate(mean);
-    element(legend,'span','pt-mean',(dynamic?tr('累计 '):tr('图内均值 '))+text).title=cacheOnly?tr('缓存命中率'):baseline;
-  }else{
-    const y=Y(mean/peak);
-    const guide=add(svg,'line',{x1:6,x2:W-6,y1:y,y2:y,stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
-    add(guide,'title',{}).textContent=baseline;
-    const average=element(plot,'span','pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean)));
-    average.style.top=(cache?Math.max(24,Math.min(H-24,y)):y)/H*100+'%';
-    average.title=baseline;
-    average.setAttribute('aria-hidden','true');
-  }
-  const strokes=['var(--pt-s)','var(--pt-c)'];
-  const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
-  // HTML markers stay circular when the chart stretches in a narrow popover.
-  function locate(dot,x,y){
-    dot.style.left=x/W*100+'%';
-    dot.style.top=y/H*100+'%';
-  }
-  function dot(css,color){
-    const d=element(box,'i','pt-speed-dot '+css);
-    d.style.color=color;
-    d.setAttribute('aria-hidden','true');
-    return d;
-  }
-  coords.forEach(([x,s,c],i)=>{
-    const y=cacheOnly?c:s;
-    if(y==null)locate(dot('missing','var(--sub)'),x,H-8);
-    else if(!cacheOnly && points[i].rate>peak)locate(dot('pt-spike','var(--alert)'),x,y);
-  });
-  const markers=[];
-  const lines=cacheOnly?[2]:cache&&!metrics?[1,2]:[1];
-  for(const n of lines){
-    const stroke=strokes[n-1],width=n===1?2.1:1.65;
-    let i=0;
-    while(i<coords.length){
-      if(coords[i][n]==null){i++;continue;}
-      const start=i,first=coords[i++];
-      let d='M'+first[0]+' '+first[n];
-      while(i<coords.length && coords[i][n]!=null){
-        const a=coords[i-1],b=coords[i++],s=(b[0]-a[0])*.4;
-        d+=metrics?' L'+b[0]+' '+b[n]:' C'+(a[0]+s)+' '+a[n]+' '+(b[0]-s)+' '+b[n]+' '+b[0]+' '+b[n];
-      }
-      if(i===start+1) locate(dot('pt-single',stroke),first[0],first[n]);
-      else {
-        if(n===1 || cacheOnly) add(svg,'path',{d:d+' L'+coords[i-1][0]+' '+H+' L'+first[0]+' '+H+' Z',fill:'url(#'+gradient.id+')'});
-        add(svg,'path',{d,stroke,'stroke-width':width,'stroke-linecap':'round',fill:'none',class:n===1?'pt-rate-line':'pt-cache-line'});
-      }
-    }
-    markers[n]=dot('pt-cursor',stroke);
-  }
-  const guideX=add(svg,'line',{y1:4,y2:H-3,stroke:'var(--sub)',opacity:.48});
-  const timing=p=>tr('输出 ')+fmt(p.output)+' · '+elapsed(p.durationMs)+
-    (p.firstTokenMs!=null?tr('  ·  首 Token ')+elapsed(p.firstTokenMs):'');
-  const recent=points.length-1,buttons=[];
-  let active,focused;
-  function tab(index){
-    for(const [i,b] of buttons.entries())b.tabIndex=i===index?0:-1;
-  }
-  function lock(index){
-    graph.pin=index==null?null:buttons[index].dataset.point;
-    for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(i===index));
-    graph.toggleAttribute('data-pinned',index!=null);
-    tab(index??focused??recent);
-    show(index??focused??null);
-  }
-  graph.resetPin=()=>{
-    lock(null);
-    if(box.contains(root.activeElement))buttons[recent].focus({preventScroll:true});
-  };
-  function show(i){
-    if(active===i)return;
-    active=i;
-    const hover=i!=null,index=i??recent,p=points[index],pt=coords[index];
-    graph.cursor=hover?buttons[index].dataset.point:null;
-    guideX.setAttribute('visibility',hover||metrics?'visible':'hidden');
-    for(const k of ['x1','x2']) guideX.setAttribute(k,pt[0]);
-    markers.forEach((g,k)=>{
-      const y=pt[k];
-      g.hidden=y==null;
-      if(y!=null)locate(g,pt[0],y);
-    });
-    const when=dynamic?tr`第 ${fmt(p.responses)} 次响应`:stamp(p.at);
-    const speed=ok(p)?(p.rate>peak?'↑ ':'')+(dynamic?'≈':'')+rate(p.rate):tr('未入选');
-    const cached=hit(p)==null?'':tr('缓存 ')+(hit(p)*100).toFixed(1)+'%';
-    if(metrics){
-      summary.replaceChildren();
-      element(summary,'span',null,when);
-      element(summary,'strong',null,speed+(ok(p)?' tok/s':''));
-      if(cached)element(summary,'span',null,cached);
-    }else summary.textContent=[when,ok(p)?tr('速度 ')+speed:speed,cached].filter(Boolean).join(' · ');
-    readout.textContent=!ok(p)?tr('本轮缺少可比数据'):timing(p)+
-      (p.firstTokenMs==null && p.toolCalls!=null?tr` · 工具 ${fmt(p.toolCalls)} 次`:'');
-    readout.title=p.toolCalls!=null?tr`工具 ${fmt(p.toolCalls)} 次`:'';
-    if(detail)detail.textContent=extraFor(p);
-  }
-  const topic=dynamic?tr('本轮累计速度'):tr('同模型整轮速度');
-  legend.title=cacheOnly?tr('缓存命中率'):baseline+(cache&&!metrics?tr('。绿线以 0–100% 为范围。'):'');
-  box.setAttribute('role','group');
-  box.setAttribute('aria-label',metrics?legend.title:topic+tr('，虚线为')+baseline+(cache?tr('，绿线为缓存命中率'):''));
-  const occurrences=new Map();
-  for (const [i,p] of points.entries()){
-    const b=element(box,'button');
-    buttons.push(b);
-    const edge=j=>j<=0?0:j>=points.length?100:100*(X(j-1)+X(j))/(2*W);
-    b.style.left=edge(i)+'%';b.style.width=(edge(i+1)-edge(i))+'%';
-    const key=(dynamic?'live-'+p.responses:'done-'+p.durationMs+'-'+p.output)+'-'+p.at;
-    const occurrence=occurrences.get(key)||0;
-    b.dataset.point=key+'-'+occurrence;
-    occurrences.set(key,occurrence+1);
-    if(!cacheOnly && p.rate>peak)b.title=tr('超出图表上限')+' · '+rate(p.rate)+' tok/s';
-    b.setAttribute('aria-label',[(dynamic?tr`本轮第 ${fmt(p.responses)} 次响应`:tr('整轮'))+' · '+stamp(p.at),
-      ok(p)?(dynamic?tr('估算 '):'')+rate(p.rate)+' tok/s · '+timing(p):tr('未入选或缺测'),
-      hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+tokenCount(p.input)+tr('，命中 ')+(100*hit(p)).toFixed(1)+'%',
-      p.toolCalls==null?'':tr`工具 ${fmt(p.toolCalls)} 次`,extraFor(p),b.title].filter(Boolean).join(tr('，')));
-    b.onfocus=()=>{focused=i;tab(i);if(!graph.pin)show(i);};
-    b.onpointermove=()=>{if(!graph.pin)show(i);};
-    b.onclick=e=>{if(e.isTrusted)lock(graph.pin===b.dataset.point?null:i);};
-    b.onblur=()=>{
-      focused=null;
-      if(card.isConnected && !graph.pin)show(null);
-    };
-    b.onkeydown=e=>{
-      if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
-      const k={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:recent}[e.key];
-      if(k!=null){
-        e.preventDefault();
-        if(graph.pin && buttons[k])lock(k);
-        buttons[k]?.focus({preventScroll:true});
-      }
-    };
-  }
-  box.onpointerleave=()=>{if(card.isConnected && !graph.pin)show(focused??null);};
-  const held=buttons.findIndex(b=>b.dataset.point===keep);
-  const pinned=buttons.findIndex(b=>b.dataset.point===graph.pin);
-  lock(pinned<0?null:pinned);
-  if(pinned<0 && held>=0)show(held);
+	const graph=card.parentElement;
+	const plot=element(card,'div','pt-speed-plot');
+	const legend=element(card,'div','pt-spark-legend');
+	if(metrics)plot.before(legend);
+	const note=element(card,'div','pt-speed-note');
+	const summary=element(note,'span');
+	const readout=element(note,'span');
+	// Keep the last completed turn visible between hover/focus events. This
+	// also keeps the cursor on the same chart as the user moves across it.
+	const detail=!dynamic && prefs.usage?element(card,'div','pt-turn-usage'):null;
+	const extraFor=p=>{
+		if(!detail || !ok(p))return '';
+		const usd=prefs.localStats && typeof priceText==='function'?priceText(p.usd,value?.pricing):'—';
+		return [p.input!=null && p.cached!=null?tr('未缓存 ')+fmt(p.input-p.cached):'',
+			p.responses>0?tr`${fmt(p.responses)} 次响应`:'',usd==='—'?'':tr('API 估算 ')+usd].filter(Boolean).join(' · ');
+	};
+	const ok=p=>p?.rate>0 && Number.isFinite(p.rate);
+	const hit=p=>prefs.usage && ok(p) && p.input>0 && p.cached!=null &&
+		p.cached>=0 && p.cached<=p.input ? p.cached/p.input : null;
+	const good=points.filter(ok);
+	const valid=points.filter(p=>hit(p)!=null);
+	const cache=valid.length>=2;
+	const cacheOnly=!!metrics && cache && graph.useCache;
+	if(metrics){
+		metrics.hidden=!cache;
+		for(const b of metrics.children)b.setAttribute('aria-pressed',String(cacheOnly===(b.value==='cache')));
+	}
+	if(!cacheOnly)element(legend,'span',null,!metrics?tr('速度 (tok/s)'):
+		dynamic?tr('本轮累计速度')+' · tok/s':tr('已完成轮次')+' · tok/s');
+	if(cache && (!metrics || cacheOnly))element(legend,'span',null,tr('缓存命中率 (%)'));
+	const sum=k=>good.reduce((a,p)=>a+p[k],0);
+	// Each live point includes earlier reports so averaging them would double count.
+	const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
+	// Keep labels outside the stretched SVG; both scales share an 8px inset.
+	// Only the scale is capped. Readout, weighted mean and peak use the original values.
+	const rates=good.map(p=>p.rate).sort((a,b)=>a-b);
+	const quantile=q=>rates[Math.floor((rates.length-1)*q)];
+	const high=rates.at(-1),q3=quantile(.75);
+	const ceiling=rates.length>=4 && high>2.5*q3?Math.max(q3*1.6,quantile(.5)*2):high;
+	const step=10**(Math.floor(Math.log10(ceiling))-1)*5;
+	const peak=Number((Math.ceil(ceiling/step)*step).toPrecision(4));
+	const axis=(top,bottom)=>{
+		const ticks=element(plot,'div','pt-speed-axis');
+		ticks.setAttribute('aria-hidden','true');
+		element(ticks,'span',null,top);
+		element(ticks,'span',null,bottom);
+	};
+	if(cacheOnly)axis('100%','0%');
+	else axis(peak>=100000 || peak<.01?peak.toExponential(1):String(peak),'0');
+	const box=element(plot,'div',dynamic?'turn-chart':'pt-sample-chart');
+	if(cache&&!metrics)axis('100%','0%');
+	const W=280,H=72,X=i=>6+i*(W-12)/(points.length-1);
+	const Y=fraction=>H-8-(H-16)*Math.min(1,fraction);
+	const add=(parent,tag,attrs)=>{
+		const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+		if(attrs.stroke)node.setAttribute('vector-effect','non-scaling-stroke');
+		for(const [key,v] of Object.entries(attrs)) node.setAttribute(key,v);
+		parent.append(node);return node;
+	};
+	const svg=add(box,'svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'none','aria-hidden':true});
+	const gradient=add(add(svg,'defs',{}),'linearGradient',{id:'pt-speed-fill-'+(++speedGradient),x1:0,x2:0,y1:0,y2:1});
+	for(const [offset,a] of [[0,.24],[1,0]]) add(gradient,'stop',{offset,'stop-color':cacheOnly?'var(--pt-c)':'var(--pt-s)','stop-opacity':a});
+	const baseline=(dynamic?tr('本轮累计均速 '):tr('图内加权均速 '))+rate(mean)+' tok/s';
+	if(metrics){
+		for(const y of [8,36,64])add(svg,'path',{d:'M6 '+y+'H274',stroke:'var(--line)','stroke-dasharray':'3 4'});
+		const sumCache=k=>valid.reduce((n,p)=>n+p[k],0);
+		const ratio=cacheOnly?(dynamic?hit(points.at(-1)):sumCache('cached')/sumCache('input')):null;
+		const text=cacheOnly?(ratio==null?'—':contextPercent(100*ratio)):rate(mean);
+		element(legend,'span','pt-mean',(dynamic?tr('累计 '):tr('图内均值 '))+text).title=cacheOnly?tr('缓存命中率'):baseline;
+	}else{
+		const y=Y(mean/peak);
+		const guide=add(svg,'line',{x1:6,x2:W-6,y1:y,y2:y,stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
+		add(guide,'title',{}).textContent=baseline;
+		const average=element(plot,'span','pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean)));
+		average.style.top=(cache?Math.max(24,Math.min(H-24,y)):y)/H*100+'%';
+		average.title=baseline;
+		average.setAttribute('aria-hidden','true');
+	}
+	const strokes=['var(--pt-s)','var(--pt-c)'];
+	const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
+	// HTML markers stay circular when the chart stretches in a narrow popover.
+	function locate(dot,x,y){
+		dot.style.left=x/W*100+'%';
+		dot.style.top=y/H*100+'%';
+	}
+	function dot(css,color){
+		const d=element(box,'i','pt-speed-dot '+css);
+		d.style.color=color;
+		d.setAttribute('aria-hidden','true');
+		return d;
+	}
+	coords.forEach(([x,s,c],i)=>{
+		const y=cacheOnly?c:s;
+		if(y==null)locate(dot('missing','var(--sub)'),x,H-8);
+		else if(!cacheOnly && points[i].rate>peak)locate(dot('pt-spike','var(--alert)'),x,y);
+	});
+	const markers=[];
+	const lines=cacheOnly?[2]:cache&&!metrics?[1,2]:[1];
+	for(const n of lines){
+		const stroke=strokes[n-1],width=n===1?2.1:1.65;
+		let i=0;
+		while(i<coords.length){
+			if(coords[i][n]==null){i++;continue;}
+			const start=i,first=coords[i++];
+			let d='M'+first[0]+' '+first[n];
+			while(i<coords.length && coords[i][n]!=null){
+				const a=coords[i-1],b=coords[i++],s=(b[0]-a[0])*.4;
+				d+=metrics?' L'+b[0]+' '+b[n]:' C'+(a[0]+s)+' '+a[n]+' '+(b[0]-s)+' '+b[n]+' '+b[0]+' '+b[n];
+			}
+			if(i===start+1) locate(dot('pt-single',stroke),first[0],first[n]);
+			else {
+				if(n===1 || cacheOnly) add(svg,'path',{d:d+' L'+coords[i-1][0]+' '+H+' L'+first[0]+' '+H+' Z',fill:'url(#'+gradient.id+')'});
+				add(svg,'path',{d,stroke,'stroke-width':width,'stroke-linecap':'round',fill:'none',class:n===1?'pt-rate-line':'pt-cache-line'});
+			}
+		}
+		markers[n]=dot('pt-cursor',stroke);
+	}
+	const guideX=add(svg,'line',{y1:4,y2:H-3,stroke:'var(--sub)',opacity:.48});
+	const timing=p=>tr('输出 ')+fmt(p.output)+' · '+elapsed(p.durationMs)+
+		(p.firstTokenMs!=null?tr('  ·  首 Token ')+elapsed(p.firstTokenMs):'');
+	const recent=points.length-1,buttons=[];
+	let active,focused;
+	function tab(index){
+		for(const [i,b] of buttons.entries())b.tabIndex=i===index?0:-1;
+	}
+	function lock(index){
+		graph.pin=index==null?null:buttons[index].dataset.point;
+		for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(i===index));
+		graph.toggleAttribute('data-pinned',index!=null);
+		tab(index??focused??recent);
+		show(index??focused??null);
+	}
+	graph.resetPin=()=>{
+		lock(null);
+		if(box.contains(root.activeElement))buttons[recent].focus({preventScroll:true});
+	};
+	function show(i){
+		if(active===i)return;
+		active=i;
+		const hover=i!=null,index=i??recent,p=points[index],pt=coords[index];
+		graph.cursor=hover?buttons[index].dataset.point:null;
+		guideX.setAttribute('visibility',hover||metrics?'visible':'hidden');
+		for(const k of ['x1','x2']) guideX.setAttribute(k,pt[0]);
+		markers.forEach((g,k)=>{
+			const y=pt[k];
+			g.hidden=y==null;
+			if(y!=null)locate(g,pt[0],y);
+		});
+		const when=dynamic?tr`第 ${fmt(p.responses)} 次响应`:stamp(p.at);
+		const speed=ok(p)?(p.rate>peak?'↑ ':'')+(dynamic?'≈':'')+rate(p.rate):tr('未入选');
+		const cached=hit(p)==null?'':tr('缓存 ')+(hit(p)*100).toFixed(1)+'%';
+		if(metrics){
+			summary.replaceChildren();
+			element(summary,'span',null,when);
+			element(summary,'strong',null,speed+(ok(p)?' tok/s':''));
+			if(cached)element(summary,'span',null,cached);
+		}else summary.textContent=[when,ok(p)?tr('速度 ')+speed:speed,cached].filter(Boolean).join(' · ');
+		readout.textContent=!ok(p)?tr('本轮缺少可比数据'):timing(p)+
+			(p.firstTokenMs==null && p.toolCalls!=null?tr` · 工具 ${fmt(p.toolCalls)} 次`:'');
+		readout.title=p.toolCalls!=null?tr`工具 ${fmt(p.toolCalls)} 次`:'';
+		if(detail)detail.textContent=extraFor(p);
+	}
+	const topic=dynamic?tr('本轮累计速度'):tr('同模型整轮速度');
+	legend.title=cacheOnly?tr('缓存命中率'):baseline+(cache&&!metrics?tr('。绿线以 0–100% 为范围。'):'');
+	box.setAttribute('role','group');
+	box.setAttribute('aria-label',metrics?legend.title:topic+tr('，虚线为')+baseline+(cache?tr('，绿线为缓存命中率'):''));
+	const occurrences=new Map();
+	for (const [i,p] of points.entries()){
+		const b=element(box,'button');
+		buttons.push(b);
+		const edge=j=>j<=0?0:j>=points.length?100:100*(X(j-1)+X(j))/(2*W);
+		b.style.left=edge(i)+'%';b.style.width=(edge(i+1)-edge(i))+'%';
+		const key=(dynamic?'live-'+p.responses:'done-'+p.durationMs+'-'+p.output)+'-'+p.at;
+		const occurrence=occurrences.get(key)||0;
+		b.dataset.point=key+'-'+occurrence;
+		occurrences.set(key,occurrence+1);
+		if(!cacheOnly && p.rate>peak)b.title=tr('超出图表上限')+' · '+rate(p.rate)+' tok/s';
+		b.setAttribute('aria-label',[(dynamic?tr`本轮第 ${fmt(p.responses)} 次响应`:tr('整轮'))+' · '+stamp(p.at),
+			ok(p)?(dynamic?tr('估算 '):'')+rate(p.rate)+' tok/s · '+timing(p):tr('未入选或缺测'),
+			hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+tokenCount(p.input)+tr('，命中 ')+(100*hit(p)).toFixed(1)+'%',
+			p.toolCalls==null?'':tr`工具 ${fmt(p.toolCalls)} 次`,extraFor(p),b.title].filter(Boolean).join(tr('，')));
+		b.onfocus=()=>{focused=i;tab(i);if(!graph.pin)show(i);};
+		b.onpointermove=()=>{if(!graph.pin)show(i);};
+		b.onclick=e=>{if(e.isTrusted)lock(graph.pin===b.dataset.point?null:i);};
+		b.onblur=()=>{
+			focused=null;
+			if(card.isConnected && !graph.pin)show(null);
+		};
+		b.onkeydown=e=>{
+			if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
+			const k={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:recent}[e.key];
+			if(k!=null){
+				e.preventDefault();
+				if(graph.pin && buttons[k])lock(k);
+				buttons[k]?.focus({preventScroll:true});
+			}
+		};
+	}
+	box.onpointerleave=()=>{if(card.isConnected && !graph.pin)show(focused??null);};
+	const held=buttons.findIndex(b=>b.dataset.point===keep);
+	const pinned=buttons.findIndex(b=>b.dataset.point===graph.pin);
+	lock(pinned<0?null:pinned);
+	if(pinned<0 && held>=0)show(held);
 }
 function speedRow(el,label,text,tip) {
-  const r=element(el,'div','pt-kv-row');
-  element(r,'span',null,label);element(r,'strong',null,text);
-  if(tip)r.title=tip;
-  return r;
+	const r=element(el,'div','pt-kv-row');
+	element(r,'span',null,label);element(r,'strong',null,text);
+	if(tip)r.title=tip;
+	return r;
 }
 function speedPrice() {
-  if(!prefs.usage || !prefs.localStats || typeof priceText!=='function')return null;
-  const p=value?.pricing,c=p?.threadCost??(p?.scope==='thread'?p.cost:null);
-  if(!c?.priced || !Number.isFinite(c.usd))return null;
-  const partial=(p.threadCost?p.threadPartial:p.partial) || c.priced!==c.count;
-  const amount=priceText(c.usd,p);
-  return amount==='—'?null:{amount,partial,usd:c.usd,tip:priceCoverage(c)+tr(' · 主会话标准文本价格估算，不代表实际扣款。')};
+	if(!prefs.usage || !prefs.localStats || typeof priceText!=='function')return null;
+	const p=value?.pricing,c=p?.threadCost??(p?.scope==='thread'?p.cost:null);
+	if(!c?.priced || !Number.isFinite(c.usd))return null;
+	const partial=(p.threadCost?p.threadPartial:p.partial) || c.priced!==c.count;
+	const amount=priceText(c.usd,p);
+	return amount==='—'?null:{amount,partial,usd:c.usd,tip:priceCoverage(c)+tr(' · 主会话标准文本价格估算，不代表实际扣款。')};
 }
 function speedFold(parent,key,label,hint) {
-  const fold=element(parent,'details','pt-fold pt-speed-'+key);
-  const s=element(fold,'summary','pt-fold-title');
-  s.dataset.point=key;
-  element(s,'strong',null,label);
-  if(hint)element(s,'span',null,hint);
-  return fold;
+	const fold=element(parent,'details','pt-fold pt-speed-'+key);
+	const s=element(fold,'summary','pt-fold-title');
+	s.dataset.point=key;
+	element(s,'strong',null,label);
+	if(hint)element(s,'span',null,hint);
+	return fold;
 }
 function historyWeight(h) {
-  const basis={stream:tr('流式生成'),whole:tr('请求全程'),turn:tr('整轮')}[h.basis] || tr('整轮');
-  return tr`${basis}加权`;
+	const basis={stream:tr('流式生成'),whole:tr('请求全程'),turn:tr('整轮')}[h.basis] || tr('整轮');
+	return tr`${basis}加权`;
 }
 function speedHistory(fold,h,historical) {
-  const stats=historical?[tokenCount(h.output),elapsed(h.durationMs)]:[historyWeight(h),tr`${fmt(h.count)} 个样本`];
-  element(fold,'p','hint',[speedModelName(h.model),h.crossEffort?tr('跨档位'):h.effort,...stats,
-    h.excluded?tr`排除 ${fmt(h.excluded)} 个样本`:''].filter(Boolean).join(' · '));
-  element(fold,'p','hint',stamp(h.from)+' — '+stamp(h.to));
+	const stats=historical?[tokenCount(h.output),elapsed(h.durationMs)]:[historyWeight(h),tr`${fmt(h.count)} 个样本`];
+	element(fold,'p','hint',[speedModelName(h.model),h.crossEffort?tr('跨档位'):h.effort,...stats,
+		h.excluded?tr`排除 ${fmt(h.excluded)} 个样本`:''].filter(Boolean).join(' · '));
+	element(fold,'p','hint',stamp(h.from)+' — '+stamp(h.to));
 }
 function speedAgents(parent,open,showRules) {
-  const count=agentAccess() && value?.childCount;
-  if(!(count>0))return;
-  const fold=speedFold(parent,'agents',tr('直接子智能体'));
-  const label=fold.querySelector('strong');
-  element(label,'i','ctx-bot').setAttribute('aria-hidden','true');
-  element(label,'small',null,fmt(count));
-  fold.open=open;
-  const group=element(fold,'div','pt-children-sum');
-  group.setAttribute('aria-live','polite');
-  if (prefs.context) {
-    const link=element(fold,'button','pt-speed-agents-link',tr('查看窗口 ›'));
-    link.onclick=e=>{if(e.isTrusted && fold.open && fold.isConnected) openAgentWindows();};
-  }
-  function update(){
-    group.replaceChildren();
-    if(!fold.open)return;
-    const data=value?.childTicket===contextTicket && value?.children;
-    if(!data||data.pending){
-      element(group,'p','hint',tr('正在核对子智能体用量…'));return;
-    }
-    const rows=data.rows.filter(r=>!r.partial && Number.isSafeInteger(r.total));
-    const all=rows.length===count && !data.omitted && data.rows.length===count;
-    if(!all){
-      const status=element(group,'div','hint',tr`已核实 ${fmt(rows.length)}/${fmt(count)}`);
-      const info=infoDisclosure(status,group,tr('子智能体核实规则'),tr('仅计已核实的小计。最多检查 12 个，运行中优先。'),{open:showRules});
-      info.button.dataset.point='verified';
-    }
-    if(!rows.length)return;
-    const sum=k=>rows.every(r=>Number.isSafeInteger(r[k]))?rows.reduce((s,r)=>s+r[k],0):null;
-    const input=sum('input'),cached=sum('cached'),total=sum('total'),responses=sum('responses'),tools=sum('toolCalls');
-    const main=value.thread?.total,cost=speedPrice();
-    const usd=prefs.localStats && rows.every(r=>Number.isFinite(r.usd))?rows.reduce((s,r)=>s+r.usd,0):null;
-    speedRow(group,all?tr('Token'):tr('已核实 Token'),short(total),fmt(total));
-    if(responses!=null) speedRow(group,tools==null?tr('响应次数'):tr('响应 / 工具调用'),fmt(responses)+(tools==null?'':' / '+fmt(tools)));
-    if(tools==null){
-      const recorded=rows.reduce((n,r)=>n+(r.toolCalls??r.observedToolCalls??0),0);
-      if(recorded>0)speedRow(group,tr('工具调用（已记录）'),tr`≥ ${fmt(recorded)} 次`,tr('部分子智能体缺少完整起点。只计已核实的调用，实际次数可能更多。'));
-    }
-    if(input>0 && cached!=null) speedRow(group,tr('缓存命中率'),(100*cached/input).toFixed(1)+'%',fmt(cached)+' / '+fmt(input));
-    const money=usd!=null?priceText(usd,value.pricing):'—';
-    if(money!=='—') speedRow(group,tr('API 估算'),money);
-    if(all && Number.isSafeInteger(main) && Number.isSafeInteger(main+total)){
-      speedRow(group,tr('含子智能体总计'),tokenCount(main+total,short),tokenCount(main+total)).classList.add('pt-combined');
-      if(money!=='—' && cost && !cost.partial)
-        speedRow(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
-    }
-  }
-  // A DOM-only change to <details open> must not request child records.
-  let activated=false;
-  fold.querySelector('summary').onclick=e=>{
-    activated=e.isTrusted && !document.hidden && agentAccess() && prefs.speed &&
-      !hostModal() && visible(e.currentTarget) && (!center?.opened() || center.motionVisible());
-    if(!activated)e.preventDefault();
-  };
-  fold.ontoggle=()=>{
-    const trusted=activated;
-    activated=false;
-    if(!fold.isConnected || !parent.isConnected || fold.open===speedChildrenOpen)return;
-    if(fold.open && (!trusted || !agentAccess() || document.hidden || center?.opened() && !center.motionVisible())){
-      fold.open=false;return;
-    }
-    contextTicket++;
-    speedChildrenOpen=fold.open;
-    showRules=false;
-    notifyRunner();
-    if(value?.childTicket)delete value.children;
-    update();scheduleLayout();
-  };
-  update();
+	const count=agentAccess() && value?.childCount;
+	if(!(count>0))return;
+	const fold=speedFold(parent,'agents',tr('直接子智能体'));
+	const label=fold.querySelector('strong');
+	element(label,'i','ctx-bot').setAttribute('aria-hidden','true');
+	element(label,'small',null,fmt(count));
+	fold.open=open;
+	const group=element(fold,'div','pt-children-sum');
+	group.setAttribute('aria-live','polite');
+	if (prefs.context) {
+		const link=element(fold,'button','pt-speed-agents-link',tr('查看窗口 ›'));
+		link.onclick=e=>{if(e.isTrusted && fold.open && fold.isConnected) openAgentWindows();};
+	}
+	function update(){
+		group.replaceChildren();
+		if(!fold.open)return;
+		const data=value?.childTicket===contextTicket && value?.children;
+		if(!data||data.pending){
+			element(group,'p','hint',tr('正在核对子智能体用量…'));return;
+		}
+		const rows=data.rows.filter(r=>!r.partial && Number.isSafeInteger(r.total));
+		const all=rows.length===count && !data.omitted && data.rows.length===count;
+		if(!all){
+			const status=element(group,'div','hint',tr`已核实 ${fmt(rows.length)}/${fmt(count)}`);
+			const info=infoDisclosure(status,group,tr('子智能体核实规则'),tr('仅计已核实的小计。最多检查 12 个，运行中优先。'),{open:showRules});
+			info.button.dataset.point='verified';
+		}
+		if(!rows.length)return;
+		const sum=k=>rows.every(r=>Number.isSafeInteger(r[k]))?rows.reduce((s,r)=>s+r[k],0):null;
+		const input=sum('input'),cached=sum('cached'),total=sum('total'),responses=sum('responses'),tools=sum('toolCalls');
+		const main=value.thread?.total,cost=speedPrice();
+		const usd=prefs.localStats && rows.every(r=>Number.isFinite(r.usd))?rows.reduce((s,r)=>s+r.usd,0):null;
+		speedRow(group,all?tr('Token'):tr('已核实 Token'),short(total),fmt(total));
+		if(responses!=null) speedRow(group,tools==null?tr('响应次数'):tr('响应 / 工具调用'),fmt(responses)+(tools==null?'':' / '+fmt(tools)));
+		if(tools==null){
+			const recorded=rows.reduce((n,r)=>n+(r.toolCalls??r.observedToolCalls??0),0);
+			if(recorded>0)speedRow(group,tr('工具调用（已记录）'),tr`≥ ${fmt(recorded)} 次`,tr('部分子智能体缺少完整起点。只计已核实的调用，实际次数可能更多。'));
+		}
+		if(input>0 && cached!=null) speedRow(group,tr('缓存命中率'),(100*cached/input).toFixed(1)+'%',fmt(cached)+' / '+fmt(input));
+		const money=usd!=null?priceText(usd,value.pricing):'—';
+		if(money!=='—') speedRow(group,tr('API 估算'),money);
+		if(all && Number.isSafeInteger(main) && Number.isSafeInteger(main+total)){
+			speedRow(group,tr('含子智能体总计'),tokenCount(main+total,short),tokenCount(main+total)).classList.add('pt-combined');
+			if(money!=='—' && cost && !cost.partial)
+				speedRow(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
+		}
+	}
+	// A DOM-only change to <details open> must not request child records.
+	let activated=false;
+	fold.querySelector('summary').onclick=e=>{
+		activated=e.isTrusted && !document.hidden && agentAccess() && prefs.speed &&
+			!hostModal() && visible(e.currentTarget) && (!center?.opened() || center.motionVisible());
+		if(!activated)e.preventDefault();
+	};
+	fold.ontoggle=()=>{
+		const trusted=activated;
+		activated=false;
+		if(!fold.isConnected || !parent.isConnected || fold.open===speedChildrenOpen)return;
+		if(fold.open && (!trusted || !agentAccess() || document.hidden || center?.opened() && !center.motionVisible())){
+			fold.open=false;return;
+		}
+		contextTicket++;
+		speedChildrenOpen=fold.open;
+		showRules=false;
+		notifyRunner();
+		if(value?.childTicket)delete value.children;
+		update();scheduleLayout();
+	};
+	update();
 }
 function historyFallback(live) {
-  return live?tr('历史不足 · 显示本轮估算'):tr('历史不足 · 显示上轮均速');
+	return live?tr('历史不足 · 显示本轮估算'):tr('历史不足 · 显示上轮均速');
 }
 function speedHint({main,last,h,historical,live,fallback,caption,lines}) {
-  if(!main)return lines.filter(line=>line!==speedNote).join('\n');
-  const title=historical?tr('同模型均速'):live?tr('本轮估算'):tr('上轮均速');
-  const hint=[title+' '+caption+' · '+(speedModelName(main.model)||tr('模型未知'))];
-  const top=live||last;
-  if(historical)return [...hint,historyWeight(h),tr`${fmt(h.count)} 个样本 · ${fmt(h.output)} 输出 Token`].join('\n');
-  if(top)hint.push([tr('输出 ')+fmt(top.output),live?tr`已报 ${fmt(live.responses)} 次响应`:elapsed(top.durationMs),
-    top.toolCalls!=null?tr`工具 ${fmt(top.toolCalls)} 次`:''].filter(Boolean).join(' · '));
-  const previous=last && live?tr('上轮均速')+' '+rate(last.rate)+' tok/s':'';
-  const ttft=last?.firstTokenMs!=null?tr('上轮首 Token ')+elapsed(last.firstTokenMs):'';
-  const same=h?.model && h.model===main.model && h.count>0;
-  const average=same && h.basis==='turn' && !previous?(h.crossEffort?tr('跨档位'):tr('同模型均速'))+' '+rate(h.rate)+' tok/s':'';
-  const more=[previous||average,ttft].filter(Boolean).join(' · ');
-  if(more)hint.push(more);
-  if(fallback)hint.push(historyFallback(live));
-  return hint.join('\n');
+	if(!main)return lines.filter(line=>line!==speedNote).join('\n');
+	const title=historical?tr('同模型均速'):live?tr('本轮估算'):tr('上轮均速');
+	const hint=[title+' '+caption+' · '+(speedModelName(main.model)||tr('模型未知'))];
+	const top=live||last;
+	if(historical)return [...hint,historyWeight(h),tr`${fmt(h.count)} 个样本 · ${fmt(h.output)} 输出 Token`].join('\n');
+	if(top)hint.push([tr('输出 ')+fmt(top.output),live?tr`已报 ${fmt(live.responses)} 次响应`:elapsed(top.durationMs),
+		top.toolCalls!=null?tr`工具 ${fmt(top.toolCalls)} 次`:''].filter(Boolean).join(' · '));
+	const previous=last && live?tr('上轮均速')+' '+rate(last.rate)+' tok/s':'';
+	const ttft=last?.firstTokenMs!=null?tr('上轮首 Token ')+elapsed(last.firstTokenMs):'';
+	const same=h?.model && h.model===main.model && h.count>0;
+	const average=same && h.basis==='turn' && !previous?(h.crossEffort?tr('跨档位'):tr('同模型均速'))+' '+rate(h.rate)+' tok/s':'';
+	const more=[previous||average,ttft].filter(Boolean).join(' · ');
+	if(more)hint.push(more);
+	if(fallback)hint.push(historyFallback(live));
+	return hint.join('\n');
 }
 function speedModes(hero,compact) {
-  if(!canEstimate)return;
-  const choices=[['dynamic',tr('动态')],['history',tr('同模型历史')],['last',tr('仅上轮')]];
-  if(compact){
-    const slot=panel.querySelector('.dg-pop-speed-mode')||hero;
-    const menu=slot.querySelector('.dg-speed-select')||element(slot,'select','dg-speed-select');
-    if(!menu.options.length){
-      menu.dataset.point='mode';
-      menu.title=tr('速度显示模式 · 同步到输入框');
-      menu.setAttribute('aria-label',menu.title);
-      for(const [key,label] of choices)if(key!=='history'||extra)element(menu,'option',null,label).value=key;
-      menu.onchange=e=>{
-        if(!e.isTrusted || view!=='speed' || !currentPanelAction(menu) ||
-            !choices.some(([k])=>k===menu.value && (k!=='history'||extra))){menu.value=prefs.speedMode;return;}
-        if(prefs.speedMode!==menu.value){prefs.speedMode=menu.value;changed();}
-      };
-    }
-    menu.disabled=!!options.blocked;
-    menu.value=prefs.speedMode;
-    return;
-  }
-  const bar=element(hero,'div','pt-speed-modes');
-  navigateButtons(bar,tr('速度显示模式'));
-  function apply(b){
-    if(!bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===b.value)return;
-    prefs.speedMode=b.value;
-    changed();
-  }
-  for(const [key,label] of choices){
-    if(key==='history' && !extra)continue;
-    const b=element(bar,'button',null,label);
-    b.value=key;
-    b.disabled=!!options.blocked;
-    b.dataset.point='mode-'+key;
-    b.setAttribute('aria-pressed',String(key===prefs.speedMode));
-    b.onclick=e=>{if(e.isTrusted)apply(b);};
-  }
-  bar.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)apply(root.activeElement);});
+	if(!canEstimate)return;
+	const choices=[['dynamic',tr('动态')],['history',tr('同模型历史')],['last',tr('仅上轮')]];
+	if(compact){
+		const slot=panel.querySelector('.dg-pop-speed-mode')||hero;
+		const menu=slot.querySelector('.dg-speed-select')||element(slot,'select','dg-speed-select');
+		if(!menu.options.length){
+			menu.dataset.point='mode';
+			menu.title=tr('速度显示模式 · 同步到输入框');
+			menu.setAttribute('aria-label',menu.title);
+			for(const [key,label] of choices)if(key!=='history'||extra)element(menu,'option',null,label).value=key;
+			menu.onchange=e=>{
+				if(!e.isTrusted || view!=='speed' || !currentPanelAction(menu) ||
+						!choices.some(([k])=>k===menu.value && (k!=='history'||extra))){menu.value=prefs.speedMode;return;}
+				if(prefs.speedMode!==menu.value){prefs.speedMode=menu.value;changed();}
+			};
+		}
+		menu.disabled=!!options.blocked;
+		menu.value=prefs.speedMode;
+		return;
+	}
+	const bar=element(hero,'div','pt-speed-modes');
+	navigateButtons(bar,tr('速度显示模式'));
+	function apply(b){
+		if(!bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===b.value)return;
+		prefs.speedMode=b.value;
+		changed();
+	}
+	for(const [key,label] of choices){
+		if(key==='history' && !extra)continue;
+		const b=element(bar,'button',null,label);
+		b.value=key;
+		b.disabled=!!options.blocked;
+		b.dataset.point='mode-'+key;
+		b.setAttribute('aria-pressed',String(key===prefs.speedMode));
+		b.onclick=e=>{if(e.isTrusted)apply(b);};
+	}
+	bar.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)apply(root.activeElement);});
 }
 function speedSwitch(hero,changes,delta) {
-  if(!changes)return;
-  const link=element(hero,'button','pt-speed-switch');
-  link.dataset.point='switch';
-  element(link,'span',null,tr`模型与档位切换 · ${fmt(changes)} 次`);
-  if(Number.isFinite(delta)){
-    const change=element(link,'small',null,modelUI.points(delta));
-    change.title=tr('最近一次切换前后的缓存命中率变化');
-    change.style.color=delta>0?'var(--ok)':delta<=-20?'var(--error)':delta<0?'var(--alert)':'var(--sub)';
-  }
-  element(link,'span',null,'›').setAttribute('aria-hidden','true');
-  link.onclick=e=>{if(e.isTrusted)center.openModelCache();};
+	if(!changes)return;
+	const link=element(hero,'button','pt-speed-switch');
+	link.dataset.point='switch';
+	element(link,'span',null,tr`模型与档位切换 · ${fmt(changes)} 次`);
+	if(Number.isFinite(delta)){
+		const change=element(link,'small',null,modelUI.points(delta));
+		change.title=tr('最近一次切换前后的缓存命中率变化');
+		change.style.color=delta>0?'var(--ok)':delta<=-20?'var(--error)':delta<0?'var(--alert)':'var(--sub)';
+	}
+	element(link,'span',null,'›').setAttribute('aria-hidden','true');
+	link.onclick=e=>{if(e.isTrusted)center.openModelCache();};
 }
 // A quiet report stream does not establish the cause of a delay.
 function showSpeedAge(){
-  const live=speedButton.classList.contains('estimating');
-  const s=Math.floor((Date.now()-Date.parse(value?.speed?.current?.at))/1000);
-  const stale=live && !speedButton.hasAttribute('data-sampling') && s>=90;
-  speedButton.classList.toggle('stale',stale);
-  const hint=speedPreview+(stale?'\n'+tr('等待新的用量上报，可能仍在思考或执行工具。'):'');
-  if(speedButton.dataset.hint!==hint){
-    speedButton.dataset.hint=hint;
-    if(hovered===speedButton)hover.textContent=hint;
-  }
-  if(speedDetails.hidden)return;
-  const note=speedDetails.querySelector('.pt-speed-age');
-  if(!note)return;
-  if(stale===note.hidden){note.hidden=!stale;scheduleLayout();}
-  if(stale){
-    const text=tr('等待更新')+' · '+tr('上次用量上报于 ')+(s>=3600?Math.floor(s/3600)+tr(' 小时 '):'')+
-      Math.floor(s/60%60)+tr(' 分 ')+s%60+tr(' 秒前');
-    if(note.textContent!==text)note.textContent=text;
-  }
+	const live=speedButton.classList.contains('estimating');
+	const s=Math.floor((Date.now()-Date.parse(value?.speed?.current?.at))/1000);
+	const stale=live && !speedButton.hasAttribute('data-sampling') && s>=90;
+	speedButton.classList.toggle('stale',stale);
+	const hint=speedPreview+(stale?'\n'+tr('等待新的用量上报，可能仍在思考或执行工具。'):'');
+	if(speedButton.dataset.hint!==hint){
+		speedButton.dataset.hint=hint;
+		if(hovered===speedButton)hover.textContent=hint;
+	}
+	if(speedDetails.hidden)return;
+	const note=speedDetails.querySelector('.pt-speed-age');
+	if(!note)return;
+	if(stale===note.hidden){note.hidden=!stale;scheduleLayout();}
+	if(stale){
+		const text=tr('等待更新')+' · '+tr('上次用量上报于 ')+(s>=3600?Math.floor(s/3600)+tr(' 小时 '):'')+
+			Math.floor(s/60%60)+tr(' 分 ')+s%60+tr(' 秒前');
+		if(note.textContent!==text)note.textContent=text;
+	}
 }
 function speedWait(fold,trend) {
-  const ms=(trend||[]).slice(-12).filter(p=>p.rate>0 && Number.isSafeInteger(p.firstTokenMs) &&
-    p.firstTokenMs>=0 && p.firstTokenMs<=p.durationMs).map(p=>p.firstTokenMs).sort((a,b)=>a-b);
-  if(ms.length<3)return;
-  const percentile=k=>{
-    const i=(ms.length-1)*k,lo=Math.floor(i);
-    return elapsed(Math.round(ms[lo]+(ms[Math.ceil(i)]-ms[lo])*(i-lo)));
-  };
-  const row=speedRow(fold,tr`首 Token（${ms.length} 轮）`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
-    tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
-  row.classList.add('pt-wait');
+	const ms=(trend||[]).slice(-12).filter(p=>p.rate>0 && Number.isSafeInteger(p.firstTokenMs) &&
+		p.firstTokenMs>=0 && p.firstTokenMs<=p.durationMs).map(p=>p.firstTokenMs).sort((a,b)=>a-b);
+	if(ms.length<3)return;
+	const percentile=k=>{
+		const i=(ms.length-1)*k,lo=Math.floor(i);
+		return elapsed(Math.round(ms[lo]+(ms[Math.ceil(i)]-ms[lo])*(i-lo)));
+	};
+	const row=speedRow(fold,tr`首 Token（${ms.length} 轮）`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
+		tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
+	row.classList.add('pt-wait');
 }
 // Audio is synthesized locally. A blocked or suspended device must not
 // delay a notice or retain an audio context.
 function playChime(completed) {
-  let ctx,timer;
-  function close(){
-    clearTimeout(timer);
-    const audio=ctx;
-    ctx=null;
-    try {audio?.close().catch(()=>{});} catch {}
-  }
-  try {
-    ctx=new AudioContext();
-    const start=ctx.currentTime;
-    const notes=[523.25,659.25];
-    if(!completed)notes.reverse();
-    for(const [index,hz] of notes.entries()){
-      const osc=ctx.createOscillator(),gain=ctx.createGain(),at=start+index*.16;
-      osc.type='sine';
-      osc.frequency.value=hz;
-      gain.gain.setValueAtTime(0,at);
-      gain.gain.linearRampToValueAtTime(.08,at+.015);
-      gain.gain.exponentialRampToValueAtTime(.0001,at+.14);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      if(index===1)osc.onended=close;
-      osc.start(at);
-      osc.stop(at+.15);
-    }
-    timer=setTimeout(close,500);
-    if(ctx.state==='suspended')ctx.resume().catch(close);
-  } catch {close();}
+	let ctx,timer;
+	function close(){
+		clearTimeout(timer);
+		const audio=ctx;
+		ctx=null;
+		try {audio?.close().catch(()=>{});} catch {}
+	}
+	try {
+		ctx=new AudioContext();
+		const start=ctx.currentTime;
+		const notes=[523.25,659.25];
+		if(!completed)notes.reverse();
+		for(const [index,hz] of notes.entries()){
+			const osc=ctx.createOscillator(),gain=ctx.createGain(),at=start+index*.16;
+			osc.type='sine';
+			osc.frequency.value=hz;
+			gain.gain.setValueAtTime(0,at);
+			gain.gain.linearRampToValueAtTime(.08,at+.015);
+			gain.gain.exponentialRampToValueAtTime(.0001,at+.14);
+			osc.connect(gain);
+			gain.connect(ctx.destination);
+			if(index===1)osc.onended=close;
+			osc.start(at);
+			osc.stop(at+.15);
+		}
+		timer=setTimeout(close,500);
+		if(ctx.state==='suspended')ctx.resume().catch(close);
+	} catch {close();}
 }
 let watchedTurn,notifiedStart=0,watchedEpoch;
 function observeTurn(t){
-  if(epoch!==watchedEpoch){
-    watchedEpoch=epoch;
-    watchedTurn=null;
-    notifiedStart=0;
-  }
-  const previous=watchedTurn;
-  watchedTurn=null;
-  if(!prefs.turnDoneAlert || !prefs.speed || !Number.isSafeInteger(t?.startMs) || t.startMs<=notifiedStart)return;
-  if(t.status==='running'){
-    if(t.startMs<=Date.now() && t.liveUntilMs>Date.now()) watchedTurn=t.startMs;
-    return;
-  }
-  if(previous!==t.startMs || !['completed','failed','interrupted'].includes(t.status) ||
-      !Number.isSafeInteger(t.turnMs) || t.turnMs<Number(prefs.turnDoneMinSec)*1000)return;
-  notifiedStart=t.startMs;
-  const done=t.status==='completed';
-  if(!document.hidden && host.isConnected && notice.showPopover){
-    const title=done?tr('本轮已完成'):t.status==='failed'?tr('本轮失败'):tr('本轮已中断');
-    showNotice(turnNotice,title+tr(' · 耗时 ')+runtimeText(t.turnMs),done?'info':'warn');
-  }
-  if(prefs.turnDoneSound)playChime(done);
+	if(epoch!==watchedEpoch){
+		watchedEpoch=epoch;
+		watchedTurn=null;
+		notifiedStart=0;
+	}
+	const previous=watchedTurn;
+	watchedTurn=null;
+	if(!prefs.turnDoneAlert || !prefs.speed || !Number.isSafeInteger(t?.startMs) || t.startMs<=notifiedStart)return;
+	if(t.status==='running'){
+		if(t.startMs<=Date.now() && t.liveUntilMs>Date.now()) watchedTurn=t.startMs;
+		return;
+	}
+	if(previous!==t.startMs || !['completed','failed','interrupted'].includes(t.status) ||
+			!Number.isSafeInteger(t.turnMs) || t.turnMs<Number(prefs.turnDoneMinSec)*1000)return;
+	notifiedStart=t.startMs;
+	const done=t.status==='completed';
+	if(!document.hidden && host.isConnected && notice.showPopover){
+		const title=done?tr('本轮已完成'):t.status==='failed'?tr('本轮失败'):tr('本轮已中断');
+		showNotice(turnNotice,title+tr(' · 耗时 ')+runtimeText(t.turnMs),done?'info':'warn');
+	}
+	if(prefs.turnDoneSound)playChime(done);
 }
 function runtimeText(ms){
-  const seconds=Math.floor(ms/1000);
-  return (seconds>=3600?fmt(Math.floor(seconds/3600))+tr(' 小时 '):'')+
-    (seconds>=60?Math.floor(seconds/60%60)+tr(' 分 '):'')+seconds%60+tr(' 秒');
+	const seconds=Math.floor(ms/1000);
+	return (seconds>=3600?fmt(Math.floor(seconds/3600))+tr(' 小时 '):'')+
+		(seconds>=60?Math.floor(seconds/60%60)+tr(' 分 '):'')+seconds%60+tr(' 秒');
 }
 function timeBreakdown(box,t) {
-  const {turnMs:total,firstTokenMs:first,turnToolMs:tools}=t;
-  if (t.status!=='completed' || !(total>0) || first==null && tools==null) return;
-  const known=(first??0)+(tools??0);
-  if (known>total || t.turnOverlap) {
-    if (tools!=null) speedRow(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
-    element(box,'div','pt-clock-note pt-time-overlap',tr('含并行重叠'));
-    return;
-  }
-  const section=element(box,'div','pt-time-parts');
-  element(section,'strong',null,tr('上轮耗时构成'));
-  const bar=element(section,'div','pt-time-breakdown');
-  bar.setAttribute('aria-hidden','true');
-  const legend=element(section,'div','pt-time-legend');
-  const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
-  for (const [name,ms,tone,note] of [
-    [tr('首 Token'),first,3],[tr('工具'),tools,2],
-    [tr('其余'),Math.max(0,total-known),1,rest]
-  ]) {
-    if (ms==null) continue;
-    const percent=100*ms/total;
-    const title=name+' · '+fmt(ms)+tr(' 毫秒')+' · '+contextPercent(percent)+(note?'\n'+note:'');
-    const segment=element(bar,'span');
-    segment.style.width=percent+'%';
-    segment.style.background='var(--cat-'+tone+')';
-    const item=element(legend,'span',null,name+' '+elapsed(ms));
-    item.style.setProperty('--dot',segment.style.background);
-    item.title=segment.title=title;
-  }
+	const {turnMs:total,firstTokenMs:first,turnToolMs:tools}=t;
+	if (t.status!=='completed' || !(total>0) || first==null && tools==null) return;
+	const known=(first??0)+(tools??0);
+	if (known>total || t.turnOverlap) {
+		if (tools!=null) speedRow(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
+		element(box,'div','pt-clock-note pt-time-overlap',tr('含并行重叠'));
+		return;
+	}
+	const section=element(box,'div','pt-time-parts');
+	element(section,'strong',null,tr('上轮耗时构成'));
+	const bar=element(section,'div','pt-time-breakdown');
+	bar.setAttribute('aria-hidden','true');
+	const legend=element(section,'div','pt-time-legend');
+	const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
+	for (const [name,ms,tone,note] of [
+		[tr('首 Token'),first,3],[tr('工具'),tools,2],
+		[tr('其余'),Math.max(0,total-known),1,rest]
+	]) {
+		if (ms==null) continue;
+		const percent=100*ms/total;
+		const title=name+' · '+fmt(ms)+tr(' 毫秒')+' · '+contextPercent(percent)+(note?'\n'+note:'');
+		const segment=element(bar,'span');
+		segment.style.width=percent+'%';
+		segment.style.background='var(--cat-'+tone+')';
+		const item=element(legend,'span',null,name+' '+elapsed(ms));
+		item.style.setProperty('--dot',segment.style.background);
+		item.title=segment.title=title;
+	}
 }
 function reasoningShare(hero,r,live) {
-  if (r?.reasoning==null || !(r.output>0) || r.reasoning>r.output) return;
-  const percent=100*r.reasoning/r.output;
-  const section=element(hero,'div','pt-reasoning-share');
-  const label=live?tr('本轮推理'):tr('上轮推理');
-  const line=element(section,'div','pt-reasoning-label');
-  element(line,'strong',null,label+' '+percent.toFixed(1)+'%');
-  element(line,'span',null,short(r.reasoning)+' / '+short(r.output));
-  section.title=label+' · '+fmt(r.reasoning)+' / '+tokenCount(r.output);
-  const bar=element(section,'div','pt-reasoning-bar');
-  bar.setAttribute('aria-hidden','true');
-  element(bar,'span').style.width=percent+'%';
+	if (r?.reasoning==null || !(r.output>0) || r.reasoning>r.output) return;
+	const percent=100*r.reasoning/r.output;
+	const section=element(hero,'div','pt-reasoning-share');
+	const label=live?tr('本轮推理'):tr('上轮推理');
+	const line=element(section,'div','pt-reasoning-label');
+	element(line,'strong',null,label+' '+percent.toFixed(1)+'%');
+	element(line,'span',null,short(r.reasoning)+' / '+short(r.output));
+	section.title=label+' · '+fmt(r.reasoning)+' / '+tokenCount(r.output);
+	const bar=element(section,'div','pt-reasoning-bar');
+	bar.setAttribute('aria-hidden','true');
+	element(bar,'span').style.width=percent+'%';
 }
 function clockRunning(t,now=Date.now()){
-  return t?.status==='running' && t.startMs>0 && now>=t.startMs &&
-    now<t.liveUntilMs && now-lastBeat<=ttl;
+	return t?.status==='running' && t.startMs>0 && now>=t.startMs &&
+		now<t.liveUntilMs && now-lastBeat<=ttl;
 }
 // Only text nodes tick. Do not resample throughput or rebuild a focused chart.
 function speedClock(hero,t,{current,historical,brief}={}){
-  if(!t?.turns)return;
-  const box=element(hero,'div','pt-clock');
-  const live=clockRunning(t),waiting=t.status==='running' && !live;
-  const status={interrupted:tr('上轮中断'),failed:tr('上轮失败')};
-  const turn=!historical && (live || t.turnMs!=null)?speedRow(box,live?tr('本轮已运行'):status[t.status]||tr('上轮耗时'),''):null;
-  const timer=brief && !historical && (live || waiting || status[t.status])?
-    element(brief,'div','dg-turn-time'):null;
-  const partial=waiting || t.partial || t.valid+Number(live)<t.turns;
-  const total=live || (t.closedMs??t.totalMs)!=null?speedRow(box,tr('会话累计运行'),'',
-    (live?tr('含本轮')+' · ':'')+tr('仅统计主会话各轮运行区间，重叠只计一次，含工具及等待。')):null;
-  if(total)total.setAttribute('aria-description',total.title);
-  function tick(){
-    if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
-    const now=Date.now();
-    if(live && !clockRunning(t,now)){speedKey='';drawSpeed();scheduleLayout();return;}
-    const elapsedMs=live?now-t.startMs:0;
-    if(turn)turn.lastChild.textContent=runtimeText(live?elapsedMs:t.turnMs);
-    if(timer)timer.textContent=waiting?tr('状态待更新'):[live?tr('本轮已运行'):status[t.status],turn?.lastChild.textContent].filter(Boolean).join(' ');
-    if(total)total.lastChild.textContent=(partial?tr('已记录')+' ':'')+
-      runtimeText(live?(t.totalMs??0)+elapsedMs:t.closedMs??t.totalMs);
-    if(live && !document.hidden)clockTick=setTimeout(tick,Math.min(1000-elapsedMs%1000,t.liveUntilMs-now));
-  }
-  if(live){
-    box.classList.add('running');
-    box.renew=next=>{
-      const earlier=next.liveUntilMs<t.liveUntilMs;
-      t=next;
-      if(earlier && !document.hidden){clearTimeout(clockTick);tick();}
-    };
-    document.addEventListener('visibilitychange',clockVisible);
-  }
-  const notes=[waiting?tr('状态待更新'):'',
-    partial?tr`有效 ${fmt(t.valid+Number(live))}/${fmt(t.turns)} 轮`:'',
-    t.interrupted?tr`中断 ${fmt(t.interrupted)} 轮`:'',t.failed?tr`失败 ${fmt(t.failed)} 轮`:''].filter(Boolean);
-  if(notes.length)element(box,'div','pt-clock-note',notes.join(' · '));
-  if(t.toolMs!=null && t.timedTools>0)
-    speedRow(box,t.partialTools?tr('累计工具用时 · 部分'):tr('累计工具用时'),runtimeText(t.toolMs),
-      tr`已合并重叠区间，已计时 ${fmt(t.timedTools)}/${fmt(t.toolCalls)} 次调用。`);
-  if(!historical && t.firstTokenMs!=null && !waiting)
-    speedRow(box,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(t.firstTokenMs));
-  else if(!historical && live && t.previousFirstTokenMs!=null)
-    speedRow(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
-  if(t.firstTokenCount>0 && t.averageFirstTokenMs!=null)
-    speedRow(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
-  if (!historical && !current && !live) timeBreakdown(box,t);
-  tick();
+	if(!t?.turns)return;
+	const box=element(hero,'div','pt-clock');
+	const live=clockRunning(t),waiting=t.status==='running' && !live;
+	const status={interrupted:tr('上轮中断'),failed:tr('上轮失败')};
+	const turn=!historical && (live || t.turnMs!=null)?speedRow(box,live?tr('本轮已运行'):status[t.status]||tr('上轮耗时'),''):null;
+	const timer=brief && !historical && (live || waiting || status[t.status])?
+		element(brief,'div','dg-turn-time'):null;
+	const partial=waiting || t.partial || t.valid+Number(live)<t.turns;
+	const total=live || (t.closedMs??t.totalMs)!=null?speedRow(box,tr('会话累计运行'),'',
+		(live?tr('含本轮')+' · ':'')+tr('仅统计主会话各轮运行区间，重叠只计一次，含工具及等待。')):null;
+	if(total)total.setAttribute('aria-description',total.title);
+	function tick(){
+		if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
+		const now=Date.now();
+		if(live && !clockRunning(t,now)){speedKey='';drawSpeed();scheduleLayout();return;}
+		const elapsedMs=live?now-t.startMs:0;
+		if(turn)turn.lastChild.textContent=runtimeText(live?elapsedMs:t.turnMs);
+		if(timer)timer.textContent=waiting?tr('状态待更新'):[live?tr('本轮已运行'):status[t.status],turn?.lastChild.textContent].filter(Boolean).join(' ');
+		if(total)total.lastChild.textContent=(partial?tr('已记录')+' ':'')+
+			runtimeText(live?(t.totalMs??0)+elapsedMs:t.closedMs??t.totalMs);
+		if(live && !document.hidden)clockTick=setTimeout(tick,Math.min(1000-elapsedMs%1000,t.liveUntilMs-now));
+	}
+	if(live){
+		box.classList.add('running');
+		box.renew=next=>{
+			const earlier=next.liveUntilMs<t.liveUntilMs;
+			t=next;
+			if(earlier && !document.hidden){clearTimeout(clockTick);tick();}
+		};
+		document.addEventListener('visibilitychange',clockVisible);
+	}
+	const notes=[waiting?tr('状态待更新'):'',
+		partial?tr`有效 ${fmt(t.valid+Number(live))}/${fmt(t.turns)} 轮`:'',
+		t.interrupted?tr`中断 ${fmt(t.interrupted)} 轮`:'',t.failed?tr`失败 ${fmt(t.failed)} 轮`:''].filter(Boolean);
+	if(notes.length)element(box,'div','pt-clock-note',notes.join(' · '));
+	if(t.toolMs!=null && t.timedTools>0)
+		speedRow(box,t.partialTools?tr('累计工具用时 · 部分'):tr('累计工具用时'),runtimeText(t.toolMs),
+			tr`已合并重叠区间，已计时 ${fmt(t.timedTools)}/${fmt(t.toolCalls)} 次调用。`);
+	if(!historical && t.firstTokenMs!=null && !waiting)
+		speedRow(box,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(t.firstTokenMs));
+	else if(!historical && live && t.previousFirstTokenMs!=null)
+		speedRow(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
+	if(t.firstTokenCount>0 && t.averageFirstTokenMs!=null)
+		speedRow(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
+	if (!historical && !current && !live) timeBreakdown(box,t);
+	tick();
 }
 function historyCheck(parent,state){
-  if(!state)return;
-  const label={available:tr('用 CLI 核对耗时'),pending:tr('正在核对历史耗时…'),
-    verified:tr('已核对历史耗时'),unavailable:tr('历史核对不可用，沿用本机记录')}[state];
-  if(state!=='available')return element(parent,'p','hint',label);
-  const b=element(parent,'button','pt-speed-switch',label);
-  b.disabled=!!timingRequest;
-  b.setAttribute('aria-description',tr('通过本机 CLI 核对本会话历史耗时'));
-  b.onclick=e=>{
-    if(!e.isTrusted || timingRequest || document.hidden || !prefs.speed || hostModal())return;
-    reconcile();
-    if(!b.isConnected || !visible(b) || !speedDetails.contains(b) || b.disabled ||
-        (center?.opened() && !center.motionVisible()))return;
-    timingRequest=++timingTicket;
-    b.disabled=true;
-    notifyRunner();
-  };
+	if(!state)return;
+	const label={available:tr('用 CLI 核对耗时'),pending:tr('正在核对历史耗时…'),
+		verified:tr('已核对历史耗时'),unavailable:tr('历史核对不可用，沿用本机记录')}[state];
+	if(state!=='available')return element(parent,'p','hint',label);
+	const b=element(parent,'button','pt-speed-switch',label);
+	b.disabled=!!timingRequest;
+	b.setAttribute('aria-description',tr('通过本机 CLI 核对本会话历史耗时'));
+	b.onclick=e=>{
+		if(!e.isTrusted || timingRequest || document.hidden || !prefs.speed || hostModal())return;
+		reconcile();
+		if(!b.isConnected || !visible(b) || !speedDetails.contains(b) || b.disabled ||
+				(center?.opened() && !center.motionVisible()))return;
+		timingRequest=++timingTicket;
+		b.disabled=true;
+		notifyRunner();
+	};
 }
 // Never retain chart nodes, child reads or clock leases across a Hub visit.
 let speedResume;
 function rememberSpeed(open,hub){
-  if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
-  else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
-    const {series,limit,useCache,pin}=speedDetails.querySelector('.pt-spark-card')||{};
-    speedResume={epoch,mode:prefs.speedMode,series,limit,useCache,pin,scroll:panel.scrollTop,
-      expanded:speedDetails.querySelector('.pt-speed-history')?.open};
-  }
+	if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
+	else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
+		const {series,limit,useCache,pin}=speedDetails.querySelector('.pt-spark-card')||{};
+		speedResume={epoch,mode:prefs.speedMode,series,limit,useCache,pin,scroll:panel.scrollTop,
+			expanded:speedDetails.querySelector('.pt-speed-history')?.open};
+	}
 }
 function renderSpeedView({main,last,h,historical,live,fallback,speed,reply}) {
-  const compact=view==='speed';
-  const header=compact && panel.querySelector('.dg-pop-speed-model');
-  if(header){
-    const model=speedModelName(speedButton.hasAttribute('data-sampling')?live?.model||value?.model:main?.model||value?.model)||tr('模型未知');
-    if(model!==header.textContent)header.title=header.textContent=model;
-  }
-  const th=prefs.usage?value?.thread:null;
-  const data=center && prefs.modelCache && value?.modelCache;
-  const changes=data?.changes?.length?data.changeCount:0;
-  const delta=data?.changes?.at(-1)?.delta?.hitPct;
-  const cost=speedPrice();
-  // The lease can change without a new measurement. Check live/waiting
-  // against the mounted clock so a deadline crossed during rendering counts.
-  const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
-  const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
-  const signature=JSON.stringify([measured,compact,prefs.speedMode,epoch,id,th?.total,th?.input,th?.cached,th?.output,
-    prefs.usage,prefs.localStats,prefs.currency,cost,value?.pricing?.fx,changes,delta,
-    value?.childCount,value?.childTicket,value?.children]);
-  if(signature===speedKey){
-    if(!leased)return;
-    const clock=speedDetails.querySelector('.pt-clock.running');
-    if(!!clock===clockRunning(t)){
-      clock?.renew(t);
-      return;
-    }
-  }
-  stopClock();
-  const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
-  if(compact)speedResume=null;
-  const chart=back||speedDetails.querySelector('.pt-spark-card');
-  const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
-  const expanded=back?.expanded??speedDetails.querySelector('.pt-speed-history')?.open;
-  const explain=speedDetails.querySelector('.pt-speed-help[aria-expanded=true]');
-  const showRules=speedChildrenOpen && !!speedDetails.querySelector('.pt-speed-agents[open] [data-point=verified][aria-expanded=true]');
-  const scroll=panel.scrollTop;
-  speedKey=signature;
-  speedDetails.replaceChildren();
-  const hero=element(speedDetails,'div','pt-velocity');
-  speedModes(hero,compact);
-  const block=compact && main?element(hero,'div','dg-rate-block'):hero;
-  const visibleRate=element(block,'div','pt-visible-rate');
-  visibleRate.title=reply?replyNote:visibleRateNote;
-  const sampleLabel=element(visibleRate,'span',null,tr('可见输出估速 · 近 2 秒'));
-  if(!main && canEstimate && prefs.speedMode==='dynamic' && policy.content){
-    const info=infoDisclosure(sampleLabel,visibleRate,tr('查看速度计算方法'),visibleRateNote,{open:!!explain,buttonClass:'pt-speed-help'});
-    info.button.dataset.point='help';
-  }
-  const visibleValue=element(visibleRate,'strong');
-  visibleValue.append(document.createTextNode(''));
-  element(visibleValue,'small',null,' tok/s');
-  visibleRate.hidden=true;
-  element(hero,'p','hint pt-sample-limit').hidden=true;
-  if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header,reply});
-  else {
-    speedClock(hero,speed?.timing);
-    element(hero,'p','pt-empty',!id?tr('等待识别当前会话'):fallback?tr('同模型历史暂无合格样本。'):tr('等待速度数据'));
-    historyCheck(hero,speed?.check);
-  }
-  const history=compact && Math.abs(delta??0)<20 && hero.querySelector('.pt-speed-history');
-  speedSwitch(history||hero,changes,delta);
-  if(focused){
-    const keep=[...speedDetails.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focused);
-    (keep||panel).focus({preventScroll:true});
-  }
-  panel.scrollTop=scroll;
-  if(back)queueMicrotask(()=>{if(hero.isConnected && !panel.hidden && epoch===back.epoch)panel.scrollTop=back.scroll;});
+	const compact=view==='speed';
+	const header=compact && panel.querySelector('.dg-pop-speed-model');
+	if(header){
+		const model=speedModelName(speedButton.hasAttribute('data-sampling')?live?.model||value?.model:main?.model||value?.model)||tr('模型未知');
+		if(model!==header.textContent)header.title=header.textContent=model;
+	}
+	const th=prefs.usage?value?.thread:null;
+	const data=center && prefs.modelCache && value?.modelCache;
+	const changes=data?.changes?.length?data.changeCount:0;
+	const delta=data?.changes?.at(-1)?.delta?.hitPct;
+	const cost=speedPrice();
+	// The lease can change without a new measurement. Check live/waiting
+	// against the mounted clock so a deadline crossed during rendering counts.
+	const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
+	const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
+	const signature=JSON.stringify([measured,compact,prefs.speedMode,epoch,id,th?.total,th?.input,th?.cached,th?.output,
+		prefs.usage,prefs.localStats,prefs.currency,cost,value?.pricing?.fx,changes,delta,
+		value?.childCount,value?.childTicket,value?.children]);
+	if(signature===speedKey){
+		if(!leased)return;
+		const clock=speedDetails.querySelector('.pt-clock.running');
+		if(!!clock===clockRunning(t)){
+			clock?.renew(t);
+			return;
+		}
+	}
+	stopClock();
+	const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
+	if(compact)speedResume=null;
+	const chart=back||speedDetails.querySelector('.pt-spark-card');
+	const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
+	const expanded=back?.expanded??speedDetails.querySelector('.pt-speed-history')?.open;
+	const explain=speedDetails.querySelector('.pt-speed-help[aria-expanded=true]');
+	const showRules=speedChildrenOpen && !!speedDetails.querySelector('.pt-speed-agents[open] [data-point=verified][aria-expanded=true]');
+	const scroll=panel.scrollTop;
+	speedKey=signature;
+	speedDetails.replaceChildren();
+	const hero=element(speedDetails,'div','pt-velocity');
+	speedModes(hero,compact);
+	const block=compact && main?element(hero,'div','dg-rate-block'):hero;
+	const visibleRate=element(block,'div','pt-visible-rate');
+	visibleRate.title=reply?replyNote:visibleRateNote;
+	const sampleLabel=element(visibleRate,'span',null,tr('可见输出估速 · 近 2 秒'));
+	if(!main && canEstimate && prefs.speedMode==='dynamic' && policy.content){
+		const info=infoDisclosure(sampleLabel,visibleRate,tr('查看速度计算方法'),visibleRateNote,{open:!!explain,buttonClass:'pt-speed-help'});
+		info.button.dataset.point='help';
+	}
+	const visibleValue=element(visibleRate,'strong');
+	visibleValue.append(document.createTextNode(''));
+	element(visibleValue,'small',null,' tok/s');
+	visibleRate.hidden=true;
+	element(hero,'p','hint pt-sample-limit').hidden=true;
+	if(main) speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header,reply});
+	else {
+		speedClock(hero,speed?.timing);
+		element(hero,'p','pt-empty',!id?tr('等待识别当前会话'):fallback?tr('同模型历史暂无合格样本。'):tr('等待速度数据'));
+		historyCheck(hero,speed?.check);
+	}
+	const history=compact && Math.abs(delta??0)<20 && hero.querySelector('.pt-speed-history');
+	speedSwitch(history||hero,changes,delta);
+	if(focused){
+		const keep=[...speedDetails.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focused);
+		(keep||panel).focus({preventScroll:true});
+	}
+	panel.scrollTop=scroll;
+	if(back)queueMicrotask(()=>{if(hero.isConnected && !panel.hidden && epoch===back.epoch)panel.scrollTop=back.scroll;});
 }
 function speedMetrics(hero,r,t,live,historical){
-  const grid=element(hero,'div','dg-speed-grid');
-  const first=r.firstTokenMs??(t?.status==='completed' && t.turnMs===r.durationMs?t.firstTokenMs:null);
-  function metric(name,text){
-    const [n,...units]=text.split(' ');
-    const row=speedRow(grid,name,n);
-    if(units.length)element(row.lastChild,'small',null,' '+units.join(' '));
-    return row;
-  }
-  if(historical){
-    metric(tr('累计输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
-    metric(tr('累计耗时'),elapsed(r.durationMs));
-    metric(tr('峰值'),rate(r.peak)+' tok/s');
-  }else if(live){
-    metric(tr('上报响应'),fmt(r.responses));
-    metric(tr('上报输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
-    metric(tr('上报时耗时'),elapsed(r.durationMs));
-  }else{
-    metric(tr('首 Token 延迟'),elapsed(first));
-    metric(tr('上轮耗时'),elapsed(r.durationMs));
-    metric(tr('上轮输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
-  }
+	const grid=element(hero,'div','dg-speed-grid');
+	const first=r.firstTokenMs??(t?.status==='completed' && t.turnMs===r.durationMs?t.firstTokenMs:null);
+	function metric(name,text){
+		const [n,...units]=text.split(' ');
+		const row=speedRow(grid,name,n);
+		if(units.length)element(row.lastChild,'small',null,' '+units.join(' '));
+		return row;
+	}
+	if(historical){
+		metric(tr('累计输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
+		metric(tr('累计耗时'),elapsed(r.durationMs));
+		metric(tr('峰值'),rate(r.peak)+' tok/s');
+	}else if(live){
+		metric(tr('上报响应'),fmt(r.responses));
+		metric(tr('上报输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
+		metric(tr('上报时耗时'),elapsed(r.durationMs));
+	}else{
+		metric(tr('首 Token 延迟'),elapsed(first));
+		metric(tr('上轮耗时'),elapsed(r.durationMs));
+		metric(tr('上轮输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
+	}
 }
 function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expanded,explain,th,cost,showRules,block,compact,header,reply}) {
-  const same=h?.model && h.model===main.model && h.count>0;
-  hero.dataset.state=live?'live':historical?'history':'done';
-  const top=element(block,'div','pt-speed-top');
-  const label=element(top,'span',null,historical?tr('同模型历史'):live?(compact?tr('本轮累计估速'):tr('本轮估算')):tr('上一轮均速'));
-  const basis=historical && h.basis==='stream'?tr('同响应流式计时'):historical && h.basis==='whole'?
-    tr('请求全程均速 · 缺少可靠的流式计时'):tr('轮级均速 · 未上报同一请求的流式起止时间');
-  const outputNote=historical && h.basis!=='turn'?tr('输出含推理，可能多于可见文本。'):speedNote;
-  const method=[reply && replyNote,basis,outputNote,canEstimate && prefs.speedMode==='dynamic' && policy.content?visibleRateNote:''].filter(Boolean).join('\n');
-  const info=infoDisclosure(label,hero,tr('查看速度计算方法'),method,{open:!!explain,buttonClass:'pt-speed-help ctx-estimate'});
-  info.button.dataset.point='help';
-  if(!header){
-    const model=element(top,'span',null,speedModelName(main.model) || tr('模型未知'));
-    model.title=model.textContent;
-  }
-  const lead=element(block,'div','pt-speed-lead');
-  const number=element(lead,'strong','pt-speed-value',(live?'≈':'')+rate(main.rate));
-  element(number,'small',null,' tok/s');
-  const cmp=element(lead,'div','pt-speed-compare');
-  if(same && h.basis==='turn')cmp.title=tr('同模型整轮加权，峰值为最快一轮的均速。');
-  if(historical)speedRow(cmp,historyWeight(h),tr`${fmt(h.count)} 个样本`);
-  else if(same && h.basis==='turn'){
-    const diff=main.rate-h.rate;
-    // No cross-effort, partial turn or timing-family comparisons.
-    if(compact && !live && !h.crossEffort && h.count>=2 && h.to===main.at && Math.abs(diff)>=.05)
-      element(cmp,'strong',diff>0?'dg-faster':'dg-slower',(diff>0?tr('快 '):tr('慢 '))+rate(Math.abs(diff))+' tok/s');
-    speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
-  }
-  else if(last && main!==last)speedRow(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
-  const r=historical?null:live||last;
-  const fold=speedFold(hero,'history',compact?tr('耗时与推理'):tr('更多统计'));
-  const details=compact?fold:hero;
-  if(reply)speedRow(details,tr('回复输出与耗时'),tokenCount(reply.output)+' / '+elapsed(reply.durationMs));
-  const timing=compact?element(hero,'div','dg-turn-status'):null;
-  speedClock(details,speed.timing,{current:!!live,historical,brief:timing});
-  reasoningShare(details,r,live);
-  if(compact)speedMetrics(hero,main,speed.timing,live,historical);
-  if(historical && h.crossEffort)element(top,'small',null,tr('跨档位'));
-  if(!speed.timing && r?.firstTokenMs!=null)
-    speedRow(details,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(r.firstTokenMs));
-  if(fallback)element(hero,'p','hint',historyFallback(live));
-  const enough=rows=>rows?.filter(p=>p?.rate>0).length>=2;
-  if(live && enough(speed.points))speedTrend(hero,speed.points,true,main,chart);
-  else if((!live || compact) && same && h.basis==='turn' && enough(speed.trend))
-    speedTrend(hero,speed.trend,false,main,chart);
-  const counts=speed.counts;
-  const caption=[counts?.turns!=null?tr`${fmt(counts.turns)} 轮`:'',counts?.responses!=null?tr`${fmt(counts.responses)} 次响应`:''].filter(Boolean).join(' · ');
-  hero.append(fold);
-  const summary=fold.querySelector('summary');
-  const share=compact && r?.reasoning!=null && r.output>0 && r.reasoning<=r.output;
-  if(share)element(summary,'span',null,tr('推理占输出 ')+(100*r.reasoning/r.output).toFixed(1)+'%');
-  if(caption)element(share?fold:summary,'span',share?'hint':null,caption);
-  summary.title=tr('已完成轮数 · 可核实的响应数含本轮，已排除失败与中止轮次。');
-  if(cost)speedRow(fold,cost.partial?tr('主会话累计 API 估算 · 部分'):tr('主会话累计 API 估算'),cost.amount,cost.tip).classList.add('pt-speed-cost');
-  if(same && h.peak>0 && (historical || h.basis==='turn'))
-    speedRow(fold,h.basis==='turn'?tr('单轮峰值'):tr('峰值'),rate(h.peak)+' tok/s');
-  if(live){
-    element(timing||fold,'div','pt-speed-age').hidden=true;
-    showSpeedAge();
-  }
-  if(!historical)speedRow(fold,tr('输出'),tokenCount(main.output)+(live?' · '+tr`${fmt(main.responses)} 次响应`:''));
-  historyCheck(fold,speed.check);
-  const k=live?tr('本轮'):tr('上轮');
-  if(r){
-    if(live && last)speedRow(fold,tr('上一轮均速'),rate(last.rate)+' tok/s',speedModelName(last.model));
-    if(!speed.timing)speedRow(fold,tr`${k}耗时`,elapsed(r.durationMs));
-    if(r.toolCalls!=null)speedRow(fold,tr`${k}工具调用`,tr`${fmt(r.toolCalls)} 次`);
-    if(r.reasoning!=null && r.output>0)speedRow(fold,tr`${k}推理 Token`,tokenCount(r.reasoning)+' · '+(100*r.reasoning/r.output).toFixed(1)+'%');
-  }
-  if(same && h.basis==='turn')speedWait(fold,speed.trend);
-  if(h?.count)speedHistory(fold,h,historical);
-  if(th){
-    const group=element(fold,'div','pt-speed-usage');
-    speedRow(group,tr('主会话累计'),tokenCount(th.total,short),tokenCount(th.total)+tr('，不含子智能体。'));
-    if(th.input>0 && th.cached!=null && th.cached<=th.input)
-      speedRow(group,tr('会话缓存命中'),(100*th.cached/th.input).toFixed(1)+'%',fmt(th.cached)+' / '+fmt(th.input));
-    for(const [name,key] of [[tr('会话输入'),'input'],[tr('其中缓存读取'),'cached'],[tr('会话输出'),'output']])
-      if(th[key]!=null)speedRow(group,name,fmt(th[key]));
-  }
-  fold.open=!!expanded;
-  speedAgents(hero,speedChildrenOpen,showRules);
+	const same=h?.model && h.model===main.model && h.count>0;
+	hero.dataset.state=live?'live':historical?'history':'done';
+	const top=element(block,'div','pt-speed-top');
+	const label=element(top,'span',null,historical?tr('同模型历史'):live?(compact?tr('本轮累计估速'):tr('本轮估算')):tr('上一轮均速'));
+	const basis=historical && h.basis==='stream'?tr('同响应流式计时'):historical && h.basis==='whole'?
+		tr('请求全程均速 · 缺少可靠的流式计时'):tr('轮级均速 · 未上报同一请求的流式起止时间');
+	const outputNote=historical && h.basis!=='turn'?tr('输出含推理，可能多于可见文本。'):speedNote;
+	const method=[reply && replyNote,basis,outputNote,canEstimate && prefs.speedMode==='dynamic' && policy.content?visibleRateNote:''].filter(Boolean).join('\n');
+	const info=infoDisclosure(label,hero,tr('查看速度计算方法'),method,{open:!!explain,buttonClass:'pt-speed-help ctx-estimate'});
+	info.button.dataset.point='help';
+	if(!header){
+		const model=element(top,'span',null,speedModelName(main.model) || tr('模型未知'));
+		model.title=model.textContent;
+	}
+	const lead=element(block,'div','pt-speed-lead');
+	const number=element(lead,'strong','pt-speed-value',(live?'≈':'')+rate(main.rate));
+	element(number,'small',null,' tok/s');
+	const cmp=element(lead,'div','pt-speed-compare');
+	if(same && h.basis==='turn')cmp.title=tr('同模型整轮加权，峰值为最快一轮的均速。');
+	if(historical)speedRow(cmp,historyWeight(h),tr`${fmt(h.count)} 个样本`);
+	else if(same && h.basis==='turn'){
+		const diff=main.rate-h.rate;
+		// No cross-effort, partial turn or timing-family comparisons.
+		if(compact && !live && !h.crossEffort && h.count>=2 && h.to===main.at && Math.abs(diff)>=.05)
+			element(cmp,'strong',diff>0?'dg-faster':'dg-slower',(diff>0?tr('快 '):tr('慢 '))+rate(Math.abs(diff))+' tok/s');
+		speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
+	}
+	else if(last && main!==last)speedRow(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
+	const r=historical?null:live||last;
+	const fold=speedFold(hero,'history',compact?tr('耗时与推理'):tr('更多统计'));
+	const details=compact?fold:hero;
+	if(reply)speedRow(details,tr('回复输出与耗时'),tokenCount(reply.output)+' / '+elapsed(reply.durationMs));
+	const timing=compact?element(hero,'div','dg-turn-status'):null;
+	speedClock(details,speed.timing,{current:!!live,historical,brief:timing});
+	reasoningShare(details,r,live);
+	if(compact)speedMetrics(hero,main,speed.timing,live,historical);
+	if(historical && h.crossEffort)element(top,'small',null,tr('跨档位'));
+	if(!speed.timing && r?.firstTokenMs!=null)
+		speedRow(details,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(r.firstTokenMs));
+	if(fallback)element(hero,'p','hint',historyFallback(live));
+	const enough=rows=>rows?.filter(p=>p?.rate>0).length>=2;
+	if(live && enough(speed.points))speedTrend(hero,speed.points,true,main,chart);
+	else if((!live || compact) && same && h.basis==='turn' && enough(speed.trend))
+		speedTrend(hero,speed.trend,false,main,chart);
+	const counts=speed.counts;
+	const caption=[counts?.turns!=null?tr`${fmt(counts.turns)} 轮`:'',counts?.responses!=null?tr`${fmt(counts.responses)} 次响应`:''].filter(Boolean).join(' · ');
+	hero.append(fold);
+	const summary=fold.querySelector('summary');
+	const share=compact && r?.reasoning!=null && r.output>0 && r.reasoning<=r.output;
+	if(share)element(summary,'span',null,tr('推理占输出 ')+(100*r.reasoning/r.output).toFixed(1)+'%');
+	if(caption)element(share?fold:summary,'span',share?'hint':null,caption);
+	summary.title=tr('已完成轮数 · 可核实的响应数含本轮，已排除失败与中止轮次。');
+	if(cost)speedRow(fold,cost.partial?tr('主会话累计 API 估算 · 部分'):tr('主会话累计 API 估算'),cost.amount,cost.tip).classList.add('pt-speed-cost');
+	if(same && h.peak>0 && (historical || h.basis==='turn'))
+		speedRow(fold,h.basis==='turn'?tr('单轮峰值'):tr('峰值'),rate(h.peak)+' tok/s');
+	if(live){
+		element(timing||fold,'div','pt-speed-age').hidden=true;
+		showSpeedAge();
+	}
+	if(!historical)speedRow(fold,tr('输出'),tokenCount(main.output)+(live?' · '+tr`${fmt(main.responses)} 次响应`:''));
+	historyCheck(fold,speed.check);
+	const k=live?tr('本轮'):tr('上轮');
+	if(r){
+		if(live && last)speedRow(fold,tr('上一轮均速'),rate(last.rate)+' tok/s',speedModelName(last.model));
+		if(!speed.timing)speedRow(fold,tr`${k}耗时`,elapsed(r.durationMs));
+		if(r.toolCalls!=null)speedRow(fold,tr`${k}工具调用`,tr`${fmt(r.toolCalls)} 次`);
+		if(r.reasoning!=null && r.output>0)speedRow(fold,tr`${k}推理 Token`,tokenCount(r.reasoning)+' · '+(100*r.reasoning/r.output).toFixed(1)+'%');
+	}
+	if(same && h.basis==='turn')speedWait(fold,speed.trend);
+	if(h?.count)speedHistory(fold,h,historical);
+	if(th){
+		const group=element(fold,'div','pt-speed-usage');
+		speedRow(group,tr('主会话累计'),tokenCount(th.total,short),tokenCount(th.total)+tr('，不含子智能体。'));
+		if(th.input>0 && th.cached!=null && th.cached<=th.input)
+			speedRow(group,tr('会话缓存命中'),(100*th.cached/th.input).toFixed(1)+'%',fmt(th.cached)+' / '+fmt(th.input));
+		for(const [name,key] of [[tr('会话输入'),'input'],[tr('其中缓存读取'),'cached'],[tr('会话输出'),'output']])
+			if(th[key]!=null)speedRow(group,name,fmt(th[key]));
+	}
+	fold.open=!!expanded;
+	speedAgents(hero,speedChildrenOpen,showRules);
 }
 
 function compactQuotaWindow(box,g,w,caption,conflict){
-  const summary=desk?.summary?.(g,w,conflict);
-  const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;
-  const title=element(box,'div','heading');
-  const tone=desk?.tone(left)||color(w.usedPct);
-  const dot=element(title,'span','pt-q-dot');
-  dot.style.background=expired?'var(--sub)':tone;
-  element(title,'span',null,caption);
-  element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+left+'%');
-  if(!expired){
-    const meter=element(box,'div','meter');
-    const bar=element(meter,'div');
-    bar.style.width=Math.max(0,Math.min(left,100))+'%';
-    bar.style.background=tone;
-    const expected=summary?.pace?.expected;
-    if(Number.isFinite(expected) && !summary.stale && !summary.blocked && !conflict){
-      const mark=element(meter,'span','pt-pace-mark');
-      mark.style.left=expected.toFixed(1)+'%';
-      mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
-    }
-  }
-  const when=[w.liveAt?tr('实时查询'):'',!expired&&w.resetsAt?stamp(w.resetsAt):'',countdown(w.resetsAt)].filter(Boolean);
-  element(box,'p','hint',when.join(' · ')).title=stamp(w.liveAt||g.at);
-  if(summary?.recent && !expired)element(box,'p','hint',summary.recent);
-  if(summary?.status && !expired){
-    const row=element(box,'div','pt-pace-row');
-    const label=element(row,'span','pt-pace-pill',summary.status);
-    label.dataset.tone=summary.tint==='bad' || summary.tint==='warn'?'warn':summary.tint==='ok'?'ok':'neutral';
-  }
+	const summary=desk?.summary?.(g,w,conflict);
+	const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;
+	const title=element(box,'div','heading');
+	const tone=desk?.tone(left)||color(w.usedPct);
+	const dot=element(title,'span','pt-q-dot');
+	dot.style.background=expired?'var(--sub)':tone;
+	element(title,'span',null,caption);
+	element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+left+'%');
+	if(!expired){
+		const meter=element(box,'div','meter');
+		const bar=element(meter,'div');
+		bar.style.width=Math.max(0,Math.min(left,100))+'%';
+		bar.style.background=tone;
+		const expected=summary?.pace?.expected;
+		if(Number.isFinite(expected) && !summary.stale && !summary.blocked && !conflict){
+			const mark=element(meter,'span','pt-pace-mark');
+			mark.style.left=expected.toFixed(1)+'%';
+			mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
+		}
+	}
+	const when=[w.liveAt?tr('实时查询'):'',!expired&&w.resetsAt?stamp(w.resetsAt):'',countdown(w.resetsAt)].filter(Boolean);
+	element(box,'p','hint',when.join(' · ')).title=stamp(w.liveAt||g.at);
+	if(summary?.recent && !expired)element(box,'p','hint',summary.recent);
+	if(summary?.status && !expired){
+		const row=element(box,'div','pt-pace-row');
+		const label=element(row,'span','pt-pace-pill',summary.status);
+		label.dataset.tone=summary.tint==='bad' || summary.tint==='warn'?'warn':summary.tint==='ok'?'ok':'neutral';
+	}
 }

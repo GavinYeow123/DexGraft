@@ -1,603 +1,603 @@
 // Demand-driven summaries. Filters and the frozen export live in this mount only.
 function createStats() {
-  const tab=element(nav,'button','stats-tab',tr('会话统计'));
-  nav.insertBefore(tab,quotaTab);
-  const pane=element(content,'section','pt-stats');
-  const initial=()=>({grain:'day',from:'',to:'',model:'',effort:'',project:''});
-  const units={day:tr('日'),week:tr('周'),month:tr('月')};
-  const dirs={current:tr('当前目录'),other:tr('其他目录'),unknown:tr('未知目录')};
-  const pct=n=>n==null?'—':n.toFixed(1)+'%';
-  let query=initial(),serial=0,binding,last=null,shown=null,menu=null;
-  const exporter=createExporter();
-  function dispose() {
-    exporter.dispose();
-    reset();
-  }
-  const enabled=()=>active() && prefs.localStats && !!id && kind==='composer';
-  const selected=()=>!center?.opened() || center.sessionView('usage');
-  const visible=()=>enabled() && !editing && !panel.hidden && !document.hidden && view==='stats' && selected();
-  const info=(box,t)=>element(box,'div','pt-small',t);
-  const button=(box,cls,title,action)=>{
-    const b=element(box,'button',cls,title);
-    b.onclick=e=>{if (e.isTrusted) action(b);};
-    b.dataset.focus=cls;
-    return b;
-  };
-  const key=()=>generation+'/'+epoch+'/'+id;
-  let jump,pinnedPeriod,unpin;
-  function dismissTrend(e){
-    if(!visible() || !pinnedPeriod || !unpin || e.altKey || e.ctrlKey || e.metaKey ||
-        !e.composedPath().includes(pane.querySelector('.pt-trend')))return false;
-    unpin();
-    return true;
-  }
-  function openAgents() {
-    if (!visible()) return;
-    jump=key();
-    focusAgents();
-  }
-  function focusAgents() {
-    if (!jump || jump!==key() || !shown || shown.agentStatus==='pending') return;
-    jump=null;
-    const fold=pane.querySelector('.pt-agent-usage');
-    if (fold) fold.open=true;
-    const target=fold?.firstChild||pane.querySelector('.pt-agent-empty');
-    if (target) {
-      target.focus({preventScroll:true});
-      target.scrollIntoView({block:'center'});
-    }
-  }
-  function close() {
-    if (exporter.opened()) last=null;
-    exporter.close();
-  }
-  function reset() {
-    close();
-    pinnedPeriod=unpin=null;
-    query=initial();
-    serial++;
-    menu=shown=last=null;
-    pane.replaceChildren();
-  }
-  function update(changes) {
-    pinnedPeriod=unpin=null;
-    query={...query,...changes};
-    close();
-    serial++;
-    draw();
-  }
-  function section(parent,cls,label) {
-    const box=element(parent,'details',cls);
-    element(box,'summary',null,label).dataset.focus=cls;
-    return box;
-  }
-  function help(box,key,label,text,opened) {
-    const {button}=infoDisclosure(box,box,label,text,{buttonClass:key,open:opened.has(key)});
-    button.dataset.focus=key;
-  }
-  function filters(d,ready,opened) {
-    const top=element(pane,'div','heading pt-toolbar');
-    const tabs=element(top,'div','pt-grain');
-    navigateButtons(tabs,tr('统计时段'));
-    for (const [grain,title] of Object.entries(units)) {
-      const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
-      b.setAttribute('aria-pressed',String(grain===query.grain));
-    }
-    if (ready) {
-      const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
-      const agents=ready.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
-        includesAgents(ready)?tr('包含子智能体'):tr('不含子智能体');
-      exportNotice(menu,(ready.child?tr('当前子会话'):tr('当前会话'))+' · '+agents,tr('仅含统计，不含对话正文'));
-    }
-    const chipSpecs=[
-      query.from && ['from',tr('起日 ')+query.from],
-      query.to && ['to',tr('止日 ')+query.to],
-      query.model && ['model',tr('模型 ')+(query.model==='?'?tr('未知'):query.model)],
-      query.effort && ['effort',tr('档位 ')+(query.effort==='?'?tr('未知'):query.effort)],
-      dirs[query.project] && ['project',dirs[query.project]]
-    ].filter(Boolean);
-    const fm=section(top,'pt-filter-menu',tr('筛选')+(chipSpecs.length?' ('+chipSpecs.length+')':''));
-    if (chipSpecs.length) button(top,'pt-clear',tr('清空筛选'),()=>update({...initial(),grain:query.grain}));
-    const f=element(fm,'div','pt-filters');
-    function input(name,title,choices) {
-      const label=element(f,'label');
-      element(label,'span',null,title);
-      const field=element(label,choices?'select':'input');
-      field.dataset.stat=field.dataset.focus=name;
-      if (choices) {
-        element(field,'option',null,tr('全部')).value='';
-        for(const [v,t] of choices) element(field,'option',null,t).value=v;
-      } else field.type='date';
-      field.value=query[name];
-      field.onchange=e=>{if(e.isTrusted)update({[name]:field.value});};
-    }
-    const choices=(list,v)=>[...new Set([...(list||[]),...(v?[v]:[]),'?'])].map(x=>[x,x==='?'?tr('未知'):x]);
-    input('from',tr('起日'));input('to',tr('止日'));
-    input('model',tr('请求模型'),choices(d?.models,query.model));
-    input('effort',tr('同轮档位'),choices(d?.efforts,query.effort));
-    input('project',tr('工作目录'),Object.entries(dirs));
-    help(fm,'pt-filter-info',tr('筛选说明'),tr('目录只表示与最近记录目录的关系。按本机时区分组，每周从周一开始。'),opened);
-    if (chipSpecs.length) {
-      const bar=element(pane,'div','pt-chips');
-      for (const [field,label] of chipSpecs) {
-        const chip=button(bar,'pt-chip',label+' ×',()=>update({[field]:''}));
-        chip.title=tr`移除「${label}」筛选`;
-      }
-    }
-  }
-  function totals(d,opened) {
-    const t=d.total, cards=element(pane,'div','pt-summary hub-cards');
-    const card=(key,label,number,caption,raw,extra)=>{
-      const box=element(cards,'article','hub-card');
-      const top=element(box,'div','hub-label',label);
-      if (center) center.icon(element(top,'span','hub-mark'),key);
-      element(box,'strong','hub-number',number).title=raw;
-      element(box,'div','hub-copy',caption).title=extra;
-    };
-    card('count',tr('唯一响应'),fmt(t.count),tr('输入 ')+short(t.input),fmt(t.count),tr('输入 ')+tokenCount(t.input));
-    card('total',tr('输出 Token'),short(t.output),tr('其中推理 ')+short(t.reasoning),
-      tokenCount(t.output),tr('其中推理 ')+tokenCount(t.reasoning));
-    card('rate',tr('缓存命中率'),pct(t.hitPct),tr('可比 ')+fmt(t.comparable)+' / '+fmt(t.count),
-      t.hitPct==null?'—':t.hitPct.toFixed(2)+'%',tr('可比输入 ')+tokenCount(t.base));
-    const p=value?.pricing, c=p?.detail;
-    if(c && c.count===t.count && typeof priceText==='function') {
-      cards.classList.add('hub-with-cost');
-      const box=element(cards,'article','hub-card hub-price-card pt-stats-cost');
-      const top=element(box,'div','hub-label',tr('API 估算'));
-      center?.currency(top);
-      element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
-      if(!c.priced || c.priced<c.count)
-        element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
-      const saved=priceText(c.cacheDeltaUSD,p);
-      if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
-        element(box,'div','hub-copy hub-saving',tr`缓存价差 ${saved}`);
-      box.title=tr('仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。');
-    }
-    if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
-    const share=t.total && d.descendants.total!=null?tr(' · 占 ')+pct(d.descendants.total*100/t.total):'';
-    const split=section(pane,'pt-fold pt-agent-usage',tr`各级子智能体 · ${fmt(d.agentCount)} 个`);
-    element(split.firstChild,'span',null,tokenCount(d.descendants.total,short)+share).title=tokenCount(d.descendants.total);
-    function part(box,name,x,cost) {
-      const line=element(box,'div','pt-api-cost');
-      const priced=cost?.count===x.count && cost.count>0 && typeof priceText==='function';
-      element(line,'span',null,name+' · '+tr`${fmt(x.count)} 条响应`);
-      element(line,'strong',null,tokenCount(x.total,short)+(priced?' · '+priceText(cost.usd,p):'')).title=tokenCount(x.total);
-      const usage=format=>tr('输入 ')+format(x.input)+tr(' · 输出 ')+format(x.output)+tr(' · 命中 ')+pct(x.hitPct);
-      info(box,usage(short)+(priced && cost.priced<cost.count?' · '+priceCoverage(cost):'')).title=usage(fmt);
-    }
-    part(split,tr('本会话'),d.primary,p?.detailPrimary);
-    part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
-    help(split,'pt-agent-info',tr('子智能体编号说明'),tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'),opened);
-    if (agentAccess() && prefs.context) button(split,'pt-agent-windows',tr('查看直接子智能体窗口 ›'),openAgentWindows);
-    const list=element(split,'div','pt-periods');
-    for (const [i,x] of d.agents.entries()) part(list,tr`子智能体 ${i+1}`,x,p?.detailAgents?.[i]);
-    if (d.agentCount>d.agents.length)
-      info(split,tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`);
-  }
-  function diagnostics(d) {
-    const t=d.total;
-    const line=section(pane,'pt-stat-info',tr('统计明细与样本说明'));
-    const grid=element(line,'dl','pt-stat-pairs');
-    const pair=(name,text)=>{
-      const item=element(grid,'div');
-      element(item,'dt',null,name);
-      element(item,'dd',null,text);
-    };
-    pair(tr('Token 合计'),fmt(t.total));
-    pair(tr('缓存写入'),fmt(t.write));
-    pair(tr('缓存读取'),fmt(t.cached));
-    pair(tr('可比输入'),fmt(t.base));
-    pair(tr('未缓存输入'),fmt(t.nonCached));
-    pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
-      prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭'));
-    if (t.missing) pair(tr('缺缓存'),fmt(t.missing));
-    if (t.zero) pair(tr('零输入'),fmt(t.zero));
-    if (t.unknownModel) pair(tr('模型未知'),fmt(t.unknownModel));
-    if (t.unknownEffort) pair(tr('档位未知'),fmt(t.unknownEffort));
-    pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
-    if (t.samples && t.model) {
-      pair(tr`${t.model} 加权均速`,rate(t.rate)+' tok/s');
-      pair(tr('单轮峰值'),rate(t.peak)+' tok/s');
-    }
-    if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
-    info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
-    info(line,tr('按筛选后的普通响应汇总。'));
-    info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
-    if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
-  }
-  function trend(d) {
-    const list=d.periods;
-    if (!list.length) return;
-    const start=Math.max(0,list.length-36);
-    const slice=list.slice(start);
-    function describe(x,format=short) {
-      return x.period+(x.partial?tr('（未完整）'):'')+(!x.covered?tr(' · 未覆盖'):
-        tr` · ${fmt(x.count)} 条 · 输入 ${format(x.input)} · 输出 ${format(x.output)} · 命中 ${pct(x.hitPct)}`+
-        (prefs.speed?' · '+rate(x.rate)+' tok/s':''));
-    }
-    if (slice.filter(x=>x.output!=null).length>1) {
-      const peak=Math.max(...slice.map(x=>x.output||0));
-      const header=element(pane,'div','heading pt-history');
-      element(header,'strong',null,tr`输出趋势 · 按${units[d.grain]}`);
-      const legend=[tr`近 ${slice.length} 期 · 峰值 ${short(peak)}`];
-      if (slice.some(x=>x.partial && x.output!=null)) legend.push(tr('斜纹为未完整周期'));
-      if (slice.some(x=>x.output==null)) legend.push(slice.some(x=>x.covered && x.output==null)?
-        tr('虚线为输出缺测或未覆盖'):tr('虚线为未覆盖'));
-      info(header,legend.join(' · ')).title=tokenCount(peak);
-      const chart=element(pane,'div','pt-spark pt-trend');
-      navigateButtons(chart,header.firstChild.textContent);
-      const axis=element(pane,'div','pt-trend-axis');
-      element(axis,'span',null,slice[0].period);
-      element(axis,'span',null,slice.at(-1).period+(slice.at(-1).partial?tr('（当期）'):''));
-      const tooltip=info(pane,'');
-      chart.setAttribute('aria-description',tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。'));
-      const selected=()=>slice.find(x=>x.period===pinnedPeriod);
-      if(!selected())pinnedPeriod=null;
-      function preview(point){
-        const x=point||selected()||list.at(-1);
-        tooltip.textContent=(pinnedPeriod===x.period?tr('固定时段')+' · ':'')+describe(x);
-      }
-      const focusPoint=()=>slice.find(x=>x.period===root.activeElement?.dataset.focus);
-      function sync(){
-        const chosen=focusPoint()||selected()||list.at(-1);
-        slice.forEach((x,i)=>{
-          const b=chart.children[i];
-          b.tabIndex=x===chosen?0:-1;
-          b.setAttribute('aria-pressed',String(x.period===pinnedPeriod));
-        });
-        preview(chosen);
-      }
-      unpin=()=>{pinnedPeriod=null;sync();};
-      for (const x of slice) {
-        const b=element(chart,'button');
-        b.dataset.focus=x.period;
-        b.title=describe(x,fmt);
-        b.setAttribute('aria-label',b.title);
-        const bar=element(b,'i');
-        if (x.output==null) bar.className='missing';
-        else {
-          bar.style.height=(x.output===0?2:Math.max(5,x.output*100/peak))+'%';
-          if (x.partial) bar.className='partial';
-        }
-        b.onfocus=()=>{
-          for(const n of chart.children)n.tabIndex=n===b?0:-1;
-          preview(x);
-        };
-        b.onpointerenter=()=>preview(x);
-        b.onpointerleave=()=>preview(focusPoint());
-        b.onblur=sync;
-        b.onclick=e=>{
-          if(!e.isTrusted || !chart.isConnected)return;
-          pinnedPeriod=pinnedPeriod===x.period?null:x.period;
-          sync();
-        };
-      }
-      sync();
-    }
-    else pinnedPeriod=null;
-    if (list.length>1) {
-      const periods=section(pane,'pt-periods',tr`逐期明细 · ${fmt(list.length)} 期`);
-      periods.ontoggle=()=>{
-        if (!periods.open || periods.childElementCount>1) return;
-        for (const x of list.slice().reverse()) info(periods,describe(x,fmt)+
-          (x.compactions!=null?tr(' · 压缩 ')+fmt(x.compactions):'')+(x.samples!=null?tr(' · 整轮 ')+fmt(x.samples):''));
-        if (periods.isConnected && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
-      };
-    }
-    if (!d.groups.length) return;
-    const breakdown=element(pane,'div','pt-breakdown');
-    navigateButtons(breakdown,tr('模型 / 档位'));
-    const headers=[tr('模型 / 档位'),uiLocale==='en'?tr('响应数'):tr('响应'),tr('输出'),tr('命中率'),
-      ...(prefs.speed?[uiLocale==='en'?tr('整轮样本数'):tr('整轮'),'tok/s']:[])];
-    const row=(items,group=null)=>{
-      const r=element(breakdown,group?'button':'div');
-      for(const [idx,v] of items.entries()) {
-        const cell=element(r,group?'span':'b',null,v);
-        if (idx===2 && group) cell.title=tokenCount(group.output);
-        if (idx===3 && group?.hitPct!=null) {
-          if (group.hitPct>=75) cell.className='pt-hit-high';
-          else if (group.hitPct<40) cell.className='pt-hit-low';
-        }
-      }
-      if (group) {
-        r.className='pt-breakdown-row';
-        const mVal=group.model||'?', eVal=group.effort||'?';
-        const activeRow=query.model===mVal && query.effort===eVal;
-        if (activeRow) r.dataset.active='true';
-        r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
-        r.setAttribute('aria-pressed',String(activeRow));
-        const values=items.map((v,i)=>i?headers[i]+' '+(i===2?tokenCount(group.output):v):v);
-        r.setAttribute('aria-label',[...values,r.title].join(' · '));
-        r.dataset.focus='breakdown-'+breakdown.childElementCount;
-        r.onclick=e=>{
-          if (!e.isTrusted) return;
-          if (activeRow) update({model:'',effort:''});
-          else update({model:mVal,effort:eVal});
-        };
-      }
-    };
-    breakdown.classList.toggle('pt-no-speed',!prefs.speed);
-    row(headers);
-    for(const g of d.groups) row([(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),fmt(g.count),short(g.output),
-      pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],g);
-  }
-  const includesAgents=d=>d.agentStatus==='ready' || d.agentStatus==='partial';
-  function coverage(d) {
-    const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
-      pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体用量'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
-    return [(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),d.from||'—',tr('至'),d.to||'—',d.zone].join(' ')+
-      (scope?' · '+scope:'');
-  }
-  function gaps(d) {
-    const notes=[];
-    if (d.excluded) notes.push(tr`会话排除 ${fmt(d.excluded)}`);
-    if (d.conflicts) notes.push(tr`其中冲突 ${fmt(d.conflicts)}`);
-    if (d.unplaced) notes.push(tr`缺时间 ${fmt(d.unplaced)}`);
-    if (d.unassigned) notes.push(tr`未归属轮 ${fmt(d.unassigned)}`);
-    if (d.omitted) notes.push(tr`省略早期周期 ${fmt(d.omitted)}`);
-    if (d.groupsOmitted) notes.push(tr`省略分布行 ${fmt(d.groupsOmitted)}`);
-    if (d.optionsOmitted) notes.push(tr`省略筛选项 ${fmt(d.optionsOmitted)}`);
-    if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('合计含省略项'));
-    return notes.join(' · ');
-  }
-  function openPreview(format,d,trigger,direct) {
-    reconcile();
-    if (!visible() || d!==shown || d.agentStatus==='pending') return;
-    const pricing=value?.pricing,t=d.total,q=d.query,initialKey=key();
-    const history=policy.history,agents=prefs.includeAgents;
-    const canRead=()=>visible() && initialKey===key() && history===policy.history && agents===prefs.includeAgents &&
-      (!includesAgents(d) || history && agents!==false);
-    const notes=[
-      [coverage(d)+tr(' · 按')+units[d.grain],q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')]
-        .map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),
-      tr`${fmt(t.count)} 条响应 · 可比 ${fmt(t.comparable)} · 整轮 ${fmt(t.samples)} · 输出 ${fmt(t.output)}`,
-      gaps(d),
-      includesAgents(d) && tr('整轮速度和压缩仅统计本会话'),
-      d.agentCount>d.agents?.length && tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`
-    ].filter(Boolean);
-    exporter.open(pane,{format,menu:trigger,direct,scopeLabel:d.child?tr('当前子会话'):tr('当前会话'),name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
-      prepare:box=>{pane.replaceChildren(box);draw();},notes,label:tr('返回统计'),
-      encode:t=>format==='markdown'?makeSessionBrief(d,t,prefs.currency,pricing):makeExport(d,format,pricing,t),
-      restore:()=>{last=null;draw();(pane.querySelector('.pt-export-menu > summary')||panel).focus();}});
-  }
-  function render(show) {
-    tab.hidden=!show;
-    tab.setAttribute('aria-pressed',String(view==='stats'));
-    if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
-    pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
-    if (pane.hidden) {pinnedPeriod=unpin=jump=null;close();last=shown=null;pane.replaceChildren();return;}
-    if (exporter.opened()) return;
-    const d=value?.localStats;
-    const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
-    const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||d.query[k]===query[k]);
-    // Bridge deliveries copy objects. Compare bounded summaries and the quotes
-    // on this page only, ignoring unrelated changes in live context and quota.
-    const p=match?value.pricing:null;
-    const signature=JSON.stringify([match?d:[query,d?.models,d?.efforts],prefs.speed,prefs.compaction,
-      prefs.currency,policy.history,p?.fx,p?.detail,p?.detailPrimary,p?.detailDescendants,p?.detailAgents]);
-    if (signature===last) return;
-    const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
-    const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
-    unpin=null;
-    pane.replaceChildren();
-    last=signature;
-    shown=match?d:null;
-    if (d) menu={models:d.models,efforts:d.efforts,zone:d.zone};
-    filters(menu,match && !d.invalid && d.agentStatus!=='pending'?d:null,opened);
-    if (!match) info(pane,id?tr('正在汇总当前会话…'):tr('等待本地会话'));
-    else if (d.invalid) info(pane,tr('请检查日期，起日不能晚于止日。'));
-    else {
-      const bar=element(pane,'div','pt-range');
-      info(bar,coverage(d));
-      if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total,short)} · 整轮速度和压缩仅统计本会话`).title=tokenCount(d.total.total);
-      else if (includesAgents(d)) info(bar,tr('整轮速度和压缩仅统计本会话'));
-      const noAgents=!d.agentCount && includesAgents(d);
-      const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('无匹配的子智能体响应'):'';
-      const status=[empty,gaps(d)].filter(Boolean).join(' · ');
-      if (status) {
-        const line=info(bar,status);
-        if (noAgents) {
-          line.classList.add('pt-agent-empty');
-          line.tabIndex=-1;
-        }
-      }
-      totals(d,opened);
-      if (d.agentStatus==='off') button(bar,'pt-agent-permission',policy.history?tr('打开功能设置'):tr('前往隐私设置 ›'),openAgentSettings);
-      trend(d);
-      diagnostics(d);
-    }
-    for (const box of pane.querySelectorAll('details')) if (opened.has(box.className)) box.open=true;
-    if (focused) ([...pane.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===focused)||
-      pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
-    focusAgents();
-  }
-  tab.onclick=()=>{view='stats';draw();};
-  function invalidateScope(){
-    pinnedPeriod=unpin=null;
-    close();serial++;last=shown=null;
-  }
-  return {render,reset,close,dispose,openAgents,invalidateScope,dismissTrend,query:()=>visible()?{...query,serial}:null};
+	const tab=element(nav,'button','stats-tab',tr('会话统计'));
+	nav.insertBefore(tab,quotaTab);
+	const pane=element(content,'section','pt-stats');
+	const initial=()=>({grain:'day',from:'',to:'',model:'',effort:'',project:''});
+	const units={day:tr('日'),week:tr('周'),month:tr('月')};
+	const dirs={current:tr('当前目录'),other:tr('其他目录'),unknown:tr('未知目录')};
+	const pct=n=>n==null?'—':n.toFixed(1)+'%';
+	let query=initial(),serial=0,binding,last=null,shown=null,menu=null;
+	const exporter=createExporter();
+	function dispose() {
+		exporter.dispose();
+		reset();
+	}
+	const enabled=()=>active() && prefs.localStats && !!id && kind==='composer';
+	const selected=()=>!center?.opened() || center.sessionView('usage');
+	const visible=()=>enabled() && !editing && !panel.hidden && !document.hidden && view==='stats' && selected();
+	const info=(box,t)=>element(box,'div','pt-small',t);
+	const button=(box,cls,title,action)=>{
+		const b=element(box,'button',cls,title);
+		b.onclick=e=>{if (e.isTrusted) action(b);};
+		b.dataset.focus=cls;
+		return b;
+	};
+	const key=()=>generation+'/'+epoch+'/'+id;
+	let jump,pinnedPeriod,unpin;
+	function dismissTrend(e){
+		if(!visible() || !pinnedPeriod || !unpin || e.altKey || e.ctrlKey || e.metaKey ||
+				!e.composedPath().includes(pane.querySelector('.pt-trend')))return false;
+		unpin();
+		return true;
+	}
+	function openAgents() {
+		if (!visible()) return;
+		jump=key();
+		focusAgents();
+	}
+	function focusAgents() {
+		if (!jump || jump!==key() || !shown || shown.agentStatus==='pending') return;
+		jump=null;
+		const fold=pane.querySelector('.pt-agent-usage');
+		if (fold) fold.open=true;
+		const target=fold?.firstChild||pane.querySelector('.pt-agent-empty');
+		if (target) {
+			target.focus({preventScroll:true});
+			target.scrollIntoView({block:'center'});
+		}
+	}
+	function close() {
+		if (exporter.opened()) last=null;
+		exporter.close();
+	}
+	function reset() {
+		close();
+		pinnedPeriod=unpin=null;
+		query=initial();
+		serial++;
+		menu=shown=last=null;
+		pane.replaceChildren();
+	}
+	function update(changes) {
+		pinnedPeriod=unpin=null;
+		query={...query,...changes};
+		close();
+		serial++;
+		draw();
+	}
+	function section(parent,cls,label) {
+		const box=element(parent,'details',cls);
+		element(box,'summary',null,label).dataset.focus=cls;
+		return box;
+	}
+	function help(box,key,label,text,opened) {
+		const {button}=infoDisclosure(box,box,label,text,{buttonClass:key,open:opened.has(key)});
+		button.dataset.focus=key;
+	}
+	function filters(d,ready,opened) {
+		const top=element(pane,'div','heading pt-toolbar');
+		const tabs=element(top,'div','pt-grain');
+		navigateButtons(tabs,tr('统计时段'));
+		for (const [grain,title] of Object.entries(units)) {
+			const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
+			b.setAttribute('aria-pressed',String(grain===query.grain));
+		}
+		if (ready) {
+			const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
+			const agents=ready.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
+				includesAgents(ready)?tr('包含子智能体'):tr('不含子智能体');
+			exportNotice(menu,(ready.child?tr('当前子会话'):tr('当前会话'))+' · '+agents,tr('仅含统计，不含对话正文'));
+		}
+		const chipSpecs=[
+			query.from && ['from',tr('起日 ')+query.from],
+			query.to && ['to',tr('止日 ')+query.to],
+			query.model && ['model',tr('模型 ')+(query.model==='?'?tr('未知'):query.model)],
+			query.effort && ['effort',tr('档位 ')+(query.effort==='?'?tr('未知'):query.effort)],
+			dirs[query.project] && ['project',dirs[query.project]]
+		].filter(Boolean);
+		const fm=section(top,'pt-filter-menu',tr('筛选')+(chipSpecs.length?' ('+chipSpecs.length+')':''));
+		if (chipSpecs.length) button(top,'pt-clear',tr('清空筛选'),()=>update({...initial(),grain:query.grain}));
+		const f=element(fm,'div','pt-filters');
+		function input(name,title,choices) {
+			const label=element(f,'label');
+			element(label,'span',null,title);
+			const field=element(label,choices?'select':'input');
+			field.dataset.stat=field.dataset.focus=name;
+			if (choices) {
+				element(field,'option',null,tr('全部')).value='';
+				for(const [v,t] of choices) element(field,'option',null,t).value=v;
+			} else field.type='date';
+			field.value=query[name];
+			field.onchange=e=>{if(e.isTrusted)update({[name]:field.value});};
+		}
+		const choices=(list,v)=>[...new Set([...(list||[]),...(v?[v]:[]),'?'])].map(x=>[x,x==='?'?tr('未知'):x]);
+		input('from',tr('起日'));input('to',tr('止日'));
+		input('model',tr('请求模型'),choices(d?.models,query.model));
+		input('effort',tr('同轮档位'),choices(d?.efforts,query.effort));
+		input('project',tr('工作目录'),Object.entries(dirs));
+		help(fm,'pt-filter-info',tr('筛选说明'),tr('目录只表示与最近记录目录的关系。按本机时区分组，每周从周一开始。'),opened);
+		if (chipSpecs.length) {
+			const bar=element(pane,'div','pt-chips');
+			for (const [field,label] of chipSpecs) {
+				const chip=button(bar,'pt-chip',label+' ×',()=>update({[field]:''}));
+				chip.title=tr`移除「${label}」筛选`;
+			}
+		}
+	}
+	function totals(d,opened) {
+		const t=d.total, cards=element(pane,'div','pt-summary hub-cards');
+		const card=(key,label,number,caption,raw,extra)=>{
+			const box=element(cards,'article','hub-card');
+			const top=element(box,'div','hub-label',label);
+			if (center) center.icon(element(top,'span','hub-mark'),key);
+			element(box,'strong','hub-number',number).title=raw;
+			element(box,'div','hub-copy',caption).title=extra;
+		};
+		card('count',tr('唯一响应'),fmt(t.count),tr('输入 ')+short(t.input),fmt(t.count),tr('输入 ')+tokenCount(t.input));
+		card('total',tr('输出 Token'),short(t.output),tr('其中推理 ')+short(t.reasoning),
+			tokenCount(t.output),tr('其中推理 ')+tokenCount(t.reasoning));
+		card('rate',tr('缓存命中率'),pct(t.hitPct),tr('可比 ')+fmt(t.comparable)+' / '+fmt(t.count),
+			t.hitPct==null?'—':t.hitPct.toFixed(2)+'%',tr('可比输入 ')+tokenCount(t.base));
+		const p=value?.pricing, c=p?.detail;
+		if(c && c.count===t.count && typeof priceText==='function') {
+			cards.classList.add('hub-with-cost');
+			const box=element(cards,'article','hub-card hub-price-card pt-stats-cost');
+			const top=element(box,'div','hub-label',tr('API 估算'));
+			center?.currency(top);
+			element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
+			if(!c.priced || c.priced<c.count)
+				element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
+			const saved=priceText(c.cacheDeltaUSD,p);
+			if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
+				element(box,'div','hub-copy hub-saving',tr`缓存价差 ${saved}`);
+			box.title=tr('仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。');
+		}
+		if (!d.agentCount || !d.descendants || !d.primary || !Array.isArray(d.agents)) return;
+		const share=t.total && d.descendants.total!=null?tr(' · 占 ')+pct(d.descendants.total*100/t.total):'';
+		const split=section(pane,'pt-fold pt-agent-usage',tr`各级子智能体 · ${fmt(d.agentCount)} 个`);
+		element(split.firstChild,'span',null,tokenCount(d.descendants.total,short)+share).title=tokenCount(d.descendants.total);
+		function part(box,name,x,cost) {
+			const line=element(box,'div','pt-api-cost');
+			const priced=cost?.count===x.count && cost.count>0 && typeof priceText==='function';
+			element(line,'span',null,name+' · '+tr`${fmt(x.count)} 条响应`);
+			element(line,'strong',null,tokenCount(x.total,short)+(priced?' · '+priceText(cost.usd,p):'')).title=tokenCount(x.total);
+			const usage=format=>tr('输入 ')+format(x.input)+tr(' · 输出 ')+format(x.output)+tr(' · 命中 ')+pct(x.hitPct);
+			info(box,usage(short)+(priced && cost.priced<cost.count?' · '+priceCoverage(cost):'')).title=usage(fmt);
+		}
+		part(split,tr('本会话'),d.primary,p?.detailPrimary);
+		part(split,tr('子智能体合计'),d.descendants,p?.detailDescendants);
+		help(split,'pt-agent-info',tr('子智能体编号说明'),tr('仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。'),opened);
+		if (agentAccess() && prefs.context) button(split,'pt-agent-windows',tr('查看直接子智能体窗口 ›'),openAgentWindows);
+		const list=element(split,'div','pt-periods');
+		for (const [i,x] of d.agents.entries()) part(list,tr`子智能体 ${i+1}`,x,p?.detailAgents?.[i]);
+		if (d.agentCount>d.agents.length)
+			info(split,tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`);
+	}
+	function diagnostics(d) {
+		const t=d.total;
+		const line=section(pane,'pt-stat-info',tr('统计明细与样本说明'));
+		const grid=element(line,'dl','pt-stat-pairs');
+		const pair=(name,text)=>{
+			const item=element(grid,'div');
+			element(item,'dt',null,name);
+			element(item,'dd',null,text);
+		};
+		pair(tr('Token 合计'),fmt(t.total));
+		pair(tr('缓存写入'),fmt(t.write));
+		pair(tr('缓存读取'),fmt(t.cached));
+		pair(tr('可比输入'),fmt(t.base));
+		pair(tr('未缓存输入'),fmt(t.nonCached));
+		pair(tr('已确认压缩'),t.compactions!=null?fmt(t.compactions):
+			prefs.compaction?tr('压缩不能归属到当前筛选'):tr('压缩已关闭'));
+		if (t.missing) pair(tr('缺缓存'),fmt(t.missing));
+		if (t.zero) pair(tr('零输入'),fmt(t.zero));
+		if (t.unknownModel) pair(tr('模型未知'),fmt(t.unknownModel));
+		if (t.unknownEffort) pair(tr('档位未知'),fmt(t.unknownEffort));
+		pair(tr('整轮样本数'),t.samples!=null?fmt(t.samples):prefs.speed?'—':tr('速度已关闭'));
+		if (t.samples && t.model) {
+			pair(tr`${t.model} 加权均速`,rate(t.rate)+' tok/s');
+			pair(tr('单轮峰值'),rate(t.peak)+' tok/s');
+		}
+		if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
+		info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
+		info(line,tr('按筛选后的普通响应汇总。'));
+		info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
+		if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
+	}
+	function trend(d) {
+		const list=d.periods;
+		if (!list.length) return;
+		const start=Math.max(0,list.length-36);
+		const slice=list.slice(start);
+		function describe(x,format=short) {
+			return x.period+(x.partial?tr('（未完整）'):'')+(!x.covered?tr(' · 未覆盖'):
+				tr` · ${fmt(x.count)} 条 · 输入 ${format(x.input)} · 输出 ${format(x.output)} · 命中 ${pct(x.hitPct)}`+
+				(prefs.speed?' · '+rate(x.rate)+' tok/s':''));
+		}
+		if (slice.filter(x=>x.output!=null).length>1) {
+			const peak=Math.max(...slice.map(x=>x.output||0));
+			const header=element(pane,'div','heading pt-history');
+			element(header,'strong',null,tr`输出趋势 · 按${units[d.grain]}`);
+			const legend=[tr`近 ${slice.length} 期 · 峰值 ${short(peak)}`];
+			if (slice.some(x=>x.partial && x.output!=null)) legend.push(tr('斜纹为未完整周期'));
+			if (slice.some(x=>x.output==null)) legend.push(slice.some(x=>x.covered && x.output==null)?
+				tr('虚线为输出缺测或未覆盖'):tr('虚线为未覆盖'));
+			info(header,legend.join(' · ')).title=tokenCount(peak);
+			const chart=element(pane,'div','pt-spark pt-trend');
+			navigateButtons(chart,header.firstChild.textContent);
+			const axis=element(pane,'div','pt-trend-axis');
+			element(axis,'span',null,slice[0].period);
+			element(axis,'span',null,slice.at(-1).period+(slice.at(-1).partial?tr('（当期）'):''));
+			const tooltip=info(pane,'');
+			chart.setAttribute('aria-description',tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。'));
+			const selected=()=>slice.find(x=>x.period===pinnedPeriod);
+			if(!selected())pinnedPeriod=null;
+			function preview(point){
+				const x=point||selected()||list.at(-1);
+				tooltip.textContent=(pinnedPeriod===x.period?tr('固定时段')+' · ':'')+describe(x);
+			}
+			const focusPoint=()=>slice.find(x=>x.period===root.activeElement?.dataset.focus);
+			function sync(){
+				const chosen=focusPoint()||selected()||list.at(-1);
+				slice.forEach((x,i)=>{
+					const b=chart.children[i];
+					b.tabIndex=x===chosen?0:-1;
+					b.setAttribute('aria-pressed',String(x.period===pinnedPeriod));
+				});
+				preview(chosen);
+			}
+			unpin=()=>{pinnedPeriod=null;sync();};
+			for (const x of slice) {
+				const b=element(chart,'button');
+				b.dataset.focus=x.period;
+				b.title=describe(x,fmt);
+				b.setAttribute('aria-label',b.title);
+				const bar=element(b,'i');
+				if (x.output==null) bar.className='missing';
+				else {
+					bar.style.height=(x.output===0?2:Math.max(5,x.output*100/peak))+'%';
+					if (x.partial) bar.className='partial';
+				}
+				b.onfocus=()=>{
+					for(const n of chart.children)n.tabIndex=n===b?0:-1;
+					preview(x);
+				};
+				b.onpointerenter=()=>preview(x);
+				b.onpointerleave=()=>preview(focusPoint());
+				b.onblur=sync;
+				b.onclick=e=>{
+					if(!e.isTrusted || !chart.isConnected)return;
+					pinnedPeriod=pinnedPeriod===x.period?null:x.period;
+					sync();
+				};
+			}
+			sync();
+		}
+		else pinnedPeriod=null;
+		if (list.length>1) {
+			const periods=section(pane,'pt-periods',tr`逐期明细 · ${fmt(list.length)} 期`);
+			periods.ontoggle=()=>{
+				if (!periods.open || periods.childElementCount>1) return;
+				for (const x of list.slice().reverse()) info(periods,describe(x,fmt)+
+					(x.compactions!=null?tr(' · 压缩 ')+fmt(x.compactions):'')+(x.samples!=null?tr(' · 整轮 ')+fmt(x.samples):''));
+				if (periods.isConnected && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
+			};
+		}
+		if (!d.groups.length) return;
+		const breakdown=element(pane,'div','pt-breakdown');
+		navigateButtons(breakdown,tr('模型 / 档位'));
+		const headers=[tr('模型 / 档位'),uiLocale==='en'?tr('响应数'):tr('响应'),tr('输出'),tr('命中率'),
+			...(prefs.speed?[uiLocale==='en'?tr('整轮样本数'):tr('整轮'),'tok/s']:[])];
+		const row=(items,group=null)=>{
+			const r=element(breakdown,group?'button':'div');
+			for(const [idx,v] of items.entries()) {
+				const cell=element(r,group?'span':'b',null,v);
+				if (idx===2 && group) cell.title=tokenCount(group.output);
+				if (idx===3 && group?.hitPct!=null) {
+					if (group.hitPct>=75) cell.className='pt-hit-high';
+					else if (group.hitPct<40) cell.className='pt-hit-low';
+				}
+			}
+			if (group) {
+				r.className='pt-breakdown-row';
+				const mVal=group.model||'?', eVal=group.effort||'?';
+				const activeRow=query.model===mVal && query.effort===eVal;
+				if (activeRow) r.dataset.active='true';
+				r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
+				r.setAttribute('aria-pressed',String(activeRow));
+				const values=items.map((v,i)=>i?headers[i]+' '+(i===2?tokenCount(group.output):v):v);
+				r.setAttribute('aria-label',[...values,r.title].join(' · '));
+				r.dataset.focus='breakdown-'+breakdown.childElementCount;
+				r.onclick=e=>{
+					if (!e.isTrusted) return;
+					if (activeRow) update({model:'',effort:''});
+					else update({model:mVal,effort:eVal});
+				};
+			}
+		};
+		breakdown.classList.toggle('pt-no-speed',!prefs.speed);
+		row(headers);
+		for(const g of d.groups) row([(g.model||tr('未知'))+' / '+(g.effort||tr('未知')),fmt(g.count),short(g.output),
+			pct(g.hitPct),...(prefs.speed?[fmt(g.samples),rate(g.rate)]:[])],g);
+	}
+	const includesAgents=d=>d.agentStatus==='ready' || d.agentStatus==='partial';
+	function coverage(d) {
+		const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
+			pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体用量'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
+		return [(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),d.from||'—',tr('至'),d.to||'—',d.zone].join(' ')+
+			(scope?' · '+scope:'');
+	}
+	function gaps(d) {
+		const notes=[];
+		if (d.excluded) notes.push(tr`会话排除 ${fmt(d.excluded)}`);
+		if (d.conflicts) notes.push(tr`其中冲突 ${fmt(d.conflicts)}`);
+		if (d.unplaced) notes.push(tr`缺时间 ${fmt(d.unplaced)}`);
+		if (d.unassigned) notes.push(tr`未归属轮 ${fmt(d.unassigned)}`);
+		if (d.omitted) notes.push(tr`省略早期周期 ${fmt(d.omitted)}`);
+		if (d.groupsOmitted) notes.push(tr`省略分布行 ${fmt(d.groupsOmitted)}`);
+		if (d.optionsOmitted) notes.push(tr`省略筛选项 ${fmt(d.optionsOmitted)}`);
+		if (d.omitted || d.groupsOmitted || d.optionsOmitted) notes.push(tr('合计含省略项'));
+		return notes.join(' · ');
+	}
+	function openPreview(format,d,trigger,direct) {
+		reconcile();
+		if (!visible() || d!==shown || d.agentStatus==='pending') return;
+		const pricing=value?.pricing,t=d.total,q=d.query,initialKey=key();
+		const history=policy.history,agents=prefs.includeAgents;
+		const canRead=()=>visible() && initialKey===key() && history===policy.history && agents===prefs.includeAgents &&
+			(!includesAgents(d) || history && agents!==false);
+		const notes=[
+			[coverage(d)+tr(' · 按')+units[d.grain],q.model||tr('全部模型'),q.effort||tr('全部档位'),dirs[q.project]||tr('全部目录')]
+				.map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),
+			tr`${fmt(t.count)} 条响应 · 可比 ${fmt(t.comparable)} · 整轮 ${fmt(t.samples)} · 输出 ${fmt(t.output)}`,
+			gaps(d),
+			includesAgents(d) && tr('整轮速度和压缩仅统计本会话'),
+			d.agentCount>d.agents?.length && tr`其余 ${fmt(d.agentCount-d.agents.length)} 个已计入合计`
+		].filter(Boolean);
+		exporter.open(pane,{format,menu:trigger,direct,scopeLabel:d.child?tr('当前子会话'):tr('当前会话'),name:d.grain+'-'+d.today,canRead,current:()=>d===shown,
+			prepare:box=>{pane.replaceChildren(box);draw();},notes,label:tr('返回统计'),
+			encode:t=>format==='markdown'?makeSessionBrief(d,t,prefs.currency,pricing):makeExport(d,format,pricing,t),
+			restore:()=>{last=null;draw();(pane.querySelector('.pt-export-menu > summary')||panel).focus();}});
+	}
+	function render(show) {
+		tab.hidden=!show;
+		tab.setAttribute('aria-pressed',String(view==='stats'));
+		if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
+		pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
+		if (pane.hidden) {pinnedPeriod=unpin=jump=null;close();last=shown=null;pane.replaceChildren();return;}
+		if (exporter.opened()) return;
+		const d=value?.localStats;
+		const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
+		const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||d.query[k]===query[k]);
+		// Bridge deliveries copy objects. Compare bounded summaries and the quotes
+		// on this page only, ignoring unrelated changes in live context and quota.
+		const p=match?value.pricing:null;
+		const signature=JSON.stringify([match?d:[query,d?.models,d?.efforts],prefs.speed,prefs.compaction,
+			prefs.currency,policy.history,p?.fx,p?.detail,p?.detailPrimary,p?.detailDescendants,p?.detailAgents]);
+		if (signature===last) return;
+		const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
+		const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
+		unpin=null;
+		pane.replaceChildren();
+		last=signature;
+		shown=match?d:null;
+		if (d) menu={models:d.models,efforts:d.efforts,zone:d.zone};
+		filters(menu,match && !d.invalid && d.agentStatus!=='pending'?d:null,opened);
+		if (!match) info(pane,id?tr('正在汇总当前会话…'):tr('等待本地会话'));
+		else if (d.invalid) info(pane,tr('请检查日期，起日不能晚于止日。'));
+		else {
+			const bar=element(pane,'div','pt-range');
+			info(bar,coverage(d));
+			if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total,short)} · 整轮速度和压缩仅统计本会话`).title=tokenCount(d.total.total);
+			else if (includesAgents(d)) info(bar,tr('整轮速度和压缩仅统计本会话'));
+			const noAgents=!d.agentCount && includesAgents(d);
+			const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('无匹配的子智能体响应'):'';
+			const status=[empty,gaps(d)].filter(Boolean).join(' · ');
+			if (status) {
+				const line=info(bar,status);
+				if (noAgents) {
+					line.classList.add('pt-agent-empty');
+					line.tabIndex=-1;
+				}
+			}
+			totals(d,opened);
+			if (d.agentStatus==='off') button(bar,'pt-agent-permission',policy.history?tr('打开功能设置'):tr('前往隐私设置 ›'),openAgentSettings);
+			trend(d);
+			diagnostics(d);
+		}
+		for (const box of pane.querySelectorAll('details')) if (opened.has(box.className)) box.open=true;
+		if (focused) ([...pane.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===focused)||
+			pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
+		focusAgents();
+	}
+	tab.onclick=()=>{view='stats';draw();};
+	function invalidateScope(){
+		pinnedPeriod=unpin=null;
+		close();serial++;last=shown=null;
+	}
+	return {render,reset,close,dispose,openAgents,invalidateScope,dismissTrend,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.
 function overviewSum(items) {
-  const t={count:0,input:0,total:0,output:0,base:0,cached:0};
-  const c={priced:0,usd:0,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,long:0,assumed:0,missingUsage:0,missingRate:0};
-  const valid=n=>Number.isSafeInteger(n) && n>=0;
-  let delta=0,pricedTokens=0,inputsKnown=true;
-  for(const row of items) {
-    for(const k of ['count','input','total','output']) t[k]+=row[k]??0;
-    const cost=row.cost;
-    if (!valid(row.input)) inputsKnown=false;
-    else if (valid(row.base) && valid(row.cached) && row.cached<=row.base && row.base<=row.input) {
-      t.base+=row.base;
-      t.cached+=row.cached;
-    }
-    // An older adapter may supply a cost but no priced token numerator.
-    // A response fraction cannot substitute for token-weighted coverage.
-    if (!valid(row.total) || !valid(cost?.pricedTokens) || cost.pricedTokens>row.total ||
-        cost.pricedTokens>0 && !cost.priced) pricedTokens=null;
-    else if (pricedTokens!=null) pricedTokens+=cost.pricedTokens;
-    if(!cost)continue;
-    for(const k of Object.keys(c)) c[k]+=cost[k]??0;
-    if(!cost.priced)continue;
-    // Older adapters have totals but omit the read comparison. Never
-    // substitute zero or show an undercount for mixed snapshots.
-    if(!Number.isFinite(cost.cacheDeltaUSD)||cost.cacheDeltaUSD<0)delta=null;
-    else if(delta!=null)delta+=cost.cacheDeltaUSD;
-  }
-  if(!c.priced)c.usd=null;
-  const cacheCoverage=inputsKnown && valid(t.input) && t.input>0?100*t.base/t.input:null;
-  const tokenCoverage=pricedTokens!=null && valid(t.total) && t.total>0?100*pricedTokens/t.total:null;
-  return {...t,...c,pricedTokens,tokenCoverage,cacheCoverage,cacheDeltaUSD:c.priced?delta:null,
-    rate:t.base?100*t.cached/t.base:null};
+	const t={count:0,input:0,total:0,output:0,base:0,cached:0};
+	const c={priced:0,usd:0,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,long:0,assumed:0,missingUsage:0,missingRate:0};
+	const valid=n=>Number.isSafeInteger(n) && n>=0;
+	let delta=0,pricedTokens=0,inputsKnown=true;
+	for(const row of items) {
+		for(const k of ['count','input','total','output']) t[k]+=row[k]??0;
+		const cost=row.cost;
+		if (!valid(row.input)) inputsKnown=false;
+		else if (valid(row.base) && valid(row.cached) && row.cached<=row.base && row.base<=row.input) {
+			t.base+=row.base;
+			t.cached+=row.cached;
+		}
+		// An older adapter may supply a cost but no priced token numerator.
+		// A response fraction cannot substitute for token-weighted coverage.
+		if (!valid(row.total) || !valid(cost?.pricedTokens) || cost.pricedTokens>row.total ||
+				cost.pricedTokens>0 && !cost.priced) pricedTokens=null;
+		else if (pricedTokens!=null) pricedTokens+=cost.pricedTokens;
+		if(!cost)continue;
+		for(const k of Object.keys(c)) c[k]+=cost[k]??0;
+		if(!cost.priced)continue;
+		// Older adapters have totals but omit the read comparison. Never
+		// substitute zero or show an undercount for mixed snapshots.
+		if(!Number.isFinite(cost.cacheDeltaUSD)||cost.cacheDeltaUSD<0)delta=null;
+		else if(delta!=null)delta+=cost.cacheDeltaUSD;
+	}
+	if(!c.priced)c.usd=null;
+	const cacheCoverage=inputsKnown && valid(t.input) && t.input>0?100*t.base/t.input:null;
+	const tokenCoverage=pricedTokens!=null && valid(t.total) && t.total>0?100*pricedTokens/t.total:null;
+	return {...t,...c,pricedTokens,tokenCoverage,cacheCoverage,cacheDeltaUSD:c.priced?delta:null,
+		rate:t.base?100*t.cached/t.base:null};
 }
 
 function showCacheDelta(box,t,pricing) {
-  const amount=priceText(t.cacheDeltaUSD,pricing);
-  if(amount==='—')return;
-  const line=element(box,'div','hub-copy hub-cache-delta');
-  element(line,'span',null,tr('缓存估算价差'));
-  element(line,'strong',null,amount);
-  element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
+	const amount=priceText(t.cacheDeltaUSD,pricing);
+	if(amount==='—')return;
+	const line=element(box,'div','hub-copy hub-cache-delta');
+	element(line,'span',null,tr('缓存估算价差'));
+	element(line,'strong',null,amount);
+	element(line,'span',null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }
 
 function overviewProjectName(projects,id) {
-  if(!id)return tr('其他或未知项目');
-  const label=projects.find(p=>p.id===id)?.label;
-  if(!label)return tr`未命名项目 #${id.slice(1)}`;
-  return projects.some(p=>p.id!==id&&p.label===label)?label+' #'+id.slice(1):label;
+	if(!id)return tr('其他或未知项目');
+	const label=projects.find(p=>p.id===id)?.label;
+	if(!label)return tr`未命名项目 #${id.slice(1)}`;
+	return projects.some(p=>p.id!==id&&p.label===label)?label+' #'+id.slice(1):label;
 }
 
 function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,onMetric,onModel,activeModel,
-  projectRows,projects,distribution,onDistribution,activeCount,expandedInfo,onProject,activeProject}) {
-  const byModel=new Map([...ms].map(name=>[name,[]]));
-  for(const row of rows)byModel.get(row.model||'?').push(row);
-  const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
-  const byProject=new Map();
-  for(const row of projectRows){
-    if(!byProject.has(row.projectId))byProject.set(row.projectId,[]);
-    byProject.get(row.projectId).push(row);
-  }
-  const available=projectRows.some(r=>r.projectId);
-  const projectGroups=available?[...byProject].map(([id,items])=>({
-    id,activeCount:activeCount(items),...overviewSum(items)
-  })):[];
-  const project=available && distribution==='projects';
-  const groups=[...(project?projectGroups:modelGroups)];
-  groups.sort((a,b)=>b.total-a.total);
-  const colors=new Map(groups.map((g,i)=>[g,'var(--cat-'+(i%6+1)+')']));
-  // Rates rank groups but cannot be added to form a whole. Keep the stripe
-  // proportional to tokens and keep presentation order out of the export.
-  const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
-  const order=metric==='rate'?'rate':key;
-  // Keep a real $0 above unknown prices. A partially priced model contributes
-  // exactly the subtotal shown on its row, even after a currency switch.
-  if(order!=='total')groups.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
-  const block=element(parent,'section','hub-block hub-distribution');
-  block.dataset.share=key;
-  block.dataset.order=order;
-  const hdr=element(block,'div','hub-label');
-  if(available){
-    const tabs=element(hdr,'div','hub-tabs');
-    navigateButtons(tabs,tr('用量分布'));
-    for(const [k,name] of [['models',tr('模型用量')],['projects',tr('项目分布')]]){
-      const b=btn(tabs,'',name,()=>onDistribution(k));
-      b.dataset.opt='distribution-'+k;
-      b.setAttribute('aria-pressed',String(distribution===k));
-    }
-  }else element(hdr,'strong',null,tr('模型用量'));
-  const sort=element(hdr,'div','hub-tabs');
-  navigateButtons(sort,project?tr('项目排序与占比'):tr('模型排序与占比'));
-  for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')],['rate',tr('命中率')]]) {
-    if(k==='usd'&&!pricing)continue;
-    const b=btn(sort,'',name,()=>onMetric(k));
-    b.dataset.opt='share-'+k;
-    b.setAttribute('aria-pressed',String(order===k));
-  }
-  const hint=!cost?'':!t.priced?tr('暂无可计价响应'):
-    !base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
-  const partial=groups.some(g=>g.priced>0 && g.priced<g.count);
-  const notes=[hint,order==='rate'&&tr('按命中率排序，占比按 Token 计算。'),pricing && partial && tr('* 仅部分计价')].filter(Boolean);
-  if(notes.length) element(block,'div','hub-copy',notes.join(' · '));
-  const stripe=base>0?element(block,'div','hub-stripe'):null;
-  const tooltip=element(block,'div','hub-tooltip');
-  tooltip.hidden=true;
-  tooltip.setAttribute('aria-hidden','true');
-  const nodes=new Map();
-  let highlighted;
-  function highlight(target){
-    const id=target?.dataset.model;
-    tooltip.hidden=!id;
-    if(id){
-      tooltip.textContent=target.getAttribute('aria-label');
-      const r=target.getBoundingClientRect(),zoom=panel.currentCSSZoom||1;
-      const above=r.top-tooltip.getBoundingClientRect().height-6*zoom;
-      const limit=Math.max(hdr.getBoundingClientRect().bottom,panel.querySelector('.hub-head').getBoundingClientRect().bottom);
-      const top=above>=limit?above:r.bottom+6*zoom;
-      tooltip.style.top=(top-block.getBoundingClientRect().top)/zoom-block.clientTop+'px';
-    }
-    if(id===highlighted)return;
-    for(const node of nodes.get(highlighted)||[])node.classList.remove('hub-highlight');
-    for(const node of nodes.get(id)||[])node.classList.add('hub-highlight');
-    block.classList.toggle('hub-highlighting',!!id);
-    highlighted=id;
-  }
-  function connect(node,id,tip){
-    if(!nodes.has(id))nodes.set(id,[]);
-    nodes.get(id).push(node);
-    node.dataset.model=id;
-    node.setAttribute('aria-label',tip);
-    node.onpointerenter=node.onfocus=()=>highlight(node);
-    node.onpointerleave=()=>highlight(root.activeElement);
-    node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
-  }
-  for(const g of groups) {
-    const id=project?g.id||'?':g.name;
-    const name=project?overviewProjectName(projects,g.id):g.name==='?'?tr('未知模型'):g.name;
-    const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
-    const portion=tr`${cost?tr('已计价费用'):'Token'}占比 ${share}`;
-    const count=tr`${fmt(g.count)} 次响应`;
-    const active=project?(Number.isSafeInteger(g.activeCount)?tr`${fmt(g.activeCount)} 个主对话`:tr('活跃主对话')+' —')+' · ':'';
-    const rate=tr('命中 ')+percentage(g.rate);
-    const coverage=g.cacheCoverage!=null&&g.cacheCoverage<100?
-      tr`输入覆盖 ${g.cacheCoverage>=99.95?'<100%':percentage(g.cacheCoverage)}`:'';
-    const tip=[name,active+count,tokenCount(g.total),rate,coverage,
-      pricing?priceText(g.usd,pricing,true)+(g.priced&&g.priced<g.count?tr(' · 部分'):''):'',portion].filter(Boolean).join(' · ');
-    const row=element(block,'div','hub-group-row');
-    const selectable=project && onProject && g.id;
-    const apply=target=>onProject(g.id===activeProject?'':g.id,target);
-    const b=!project?btn(row,'hub-model','',()=>onModel(g.name)):
-      selectable?btn(row,'hub-model hub-project','',()=>apply(b)):element(row,'div','hub-model hub-project');
-    if(project && !selectable){b.tabIndex=0;b.setAttribute('role','group');}
-    else b.setAttribute('aria-pressed',String(project?activeProject===g.id:activeModel===g.name));
-    b.dataset.opt=(project?'project-':'model-')+id;
-    connect(b,id,selectable?tr('筛选')+' · '+tip:tip);
-    if(stripe && g[key]>0){
-      const segment=btn(stripe,'hub-segment','',()=>selectable?apply(segment):project?b.focus():onModel(g.name));
-      segment.dataset.opt='segment-'+id;
-      segment.dataset.share=share;
-      segment.style.flexGrow=String(g[key]/base);
-      segment.style.background=colors.get(g);
-      connect(segment,id,b.getAttribute('aria-label'));
-    }
-    element(b,'i').style.background=colors.get(g);
-    element(b,'span','hub-name',name);
-    element(b,'span','hub-sub',active+count);
-    element(b,'span','hub-sub hub-rate',rate+(order==='rate'&&coverage?' · '+coverage:''));
-    element(b,'span','hub-amount',tokenCount(g.total,compact));
-    if(pricing) {
-      const price=priceText(g.usd,pricing);
-      const partial=price!=='—' && g.priced>0 && g.priced<g.count;
-      element(b,'span','hub-model-cost',price+(partial?' *':''));
-    }
-    element(b,'strong',null,share);
-    const detail=[tip,tr('输入 ')+fmt(g.input)+tr(' · 输出 ')+fmt(g.output),
-      g.base?tr('缓存输入')+' '+fmt(g.cached)+' / '+tr('可比输入 ')+fmt(g.base):tr('暂无可比输入'),
-      pricing && tr('API 估算 · ')+priceCoverage(g)].filter(Boolean).join('\n');
-    const opt='group-'+b.dataset.opt;
-    const {button}=infoDisclosure(row,row,tr`${name}说明`,detail,{title:'',open:expandedInfo?.has(opt)});
-    button.dataset.opt=opt;
-  }
-  return {groups:modelGroups,projectGroups};
+	projectRows,projects,distribution,onDistribution,activeCount,expandedInfo,onProject,activeProject}) {
+	const byModel=new Map([...ms].map(name=>[name,[]]));
+	for(const row of rows)byModel.get(row.model||'?').push(row);
+	const modelGroups=[...byModel].map(([name,items])=>({name,...overviewSum(items)}));
+	const byProject=new Map();
+	for(const row of projectRows){
+		if(!byProject.has(row.projectId))byProject.set(row.projectId,[]);
+		byProject.get(row.projectId).push(row);
+	}
+	const available=projectRows.some(r=>r.projectId);
+	const projectGroups=available?[...byProject].map(([id,items])=>({
+		id,activeCount:activeCount(items),...overviewSum(items)
+	})):[];
+	const project=available && distribution==='projects';
+	const groups=[...(project?projectGroups:modelGroups)];
+	groups.sort((a,b)=>b.total-a.total);
+	const colors=new Map(groups.map((g,i)=>[g,'var(--cat-'+(i%6+1)+')']));
+	// Rates rank groups but cannot be added to form a whole. Keep the stripe
+	// proportional to tokens and keep presentation order out of the export.
+	const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
+	const order=metric==='rate'?'rate':key;
+	// Keep a real $0 above unknown prices. A partially priced model contributes
+	// exactly the subtotal shown on its row, even after a currency switch.
+	if(order!=='total')groups.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
+	const block=element(parent,'section','hub-block hub-distribution');
+	block.dataset.share=key;
+	block.dataset.order=order;
+	const hdr=element(block,'div','hub-label');
+	if(available){
+		const tabs=element(hdr,'div','hub-tabs');
+		navigateButtons(tabs,tr('用量分布'));
+		for(const [k,name] of [['models',tr('模型用量')],['projects',tr('项目分布')]]){
+			const b=btn(tabs,'',name,()=>onDistribution(k));
+			b.dataset.opt='distribution-'+k;
+			b.setAttribute('aria-pressed',String(distribution===k));
+		}
+	}else element(hdr,'strong',null,tr('模型用量'));
+	const sort=element(hdr,'div','hub-tabs');
+	navigateButtons(sort,project?tr('项目排序与占比'):tr('模型排序与占比'));
+	for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')],['rate',tr('命中率')]]) {
+		if(k==='usd'&&!pricing)continue;
+		const b=btn(sort,'',name,()=>onMetric(k));
+		b.dataset.opt='share-'+k;
+		b.setAttribute('aria-pressed',String(order===k));
+	}
+	const hint=!cost?'':!t.priced?tr('暂无可计价响应'):
+		!base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
+	const partial=groups.some(g=>g.priced>0 && g.priced<g.count);
+	const notes=[hint,order==='rate'&&tr('按命中率排序，占比按 Token 计算。'),pricing && partial && tr('* 仅部分计价')].filter(Boolean);
+	if(notes.length) element(block,'div','hub-copy',notes.join(' · '));
+	const stripe=base>0?element(block,'div','hub-stripe'):null;
+	const tooltip=element(block,'div','hub-tooltip');
+	tooltip.hidden=true;
+	tooltip.setAttribute('aria-hidden','true');
+	const nodes=new Map();
+	let highlighted;
+	function highlight(target){
+		const id=target?.dataset.model;
+		tooltip.hidden=!id;
+		if(id){
+			tooltip.textContent=target.getAttribute('aria-label');
+			const r=target.getBoundingClientRect(),zoom=panel.currentCSSZoom||1;
+			const above=r.top-tooltip.getBoundingClientRect().height-6*zoom;
+			const limit=Math.max(hdr.getBoundingClientRect().bottom,panel.querySelector('.hub-head').getBoundingClientRect().bottom);
+			const top=above>=limit?above:r.bottom+6*zoom;
+			tooltip.style.top=(top-block.getBoundingClientRect().top)/zoom-block.clientTop+'px';
+		}
+		if(id===highlighted)return;
+		for(const node of nodes.get(highlighted)||[])node.classList.remove('hub-highlight');
+		for(const node of nodes.get(id)||[])node.classList.add('hub-highlight');
+		block.classList.toggle('hub-highlighting',!!id);
+		highlighted=id;
+	}
+	function connect(node,id,tip){
+		if(!nodes.has(id))nodes.set(id,[]);
+		nodes.get(id).push(node);
+		node.dataset.model=id;
+		node.setAttribute('aria-label',tip);
+		node.onpointerenter=node.onfocus=()=>highlight(node);
+		node.onpointerleave=()=>highlight(root.activeElement);
+		node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
+	}
+	for(const g of groups) {
+		const id=project?g.id||'?':g.name;
+		const name=project?overviewProjectName(projects,g.id):g.name==='?'?tr('未知模型'):g.name;
+		const share=base>0 && g[key]!=null?percentage(100*g[key]/base):'—';
+		const portion=tr`${cost?tr('已计价费用'):'Token'}占比 ${share}`;
+		const count=tr`${fmt(g.count)} 次响应`;
+		const active=project?(Number.isSafeInteger(g.activeCount)?tr`${fmt(g.activeCount)} 个主对话`:tr('活跃主对话')+' —')+' · ':'';
+		const rate=tr('命中 ')+percentage(g.rate);
+		const coverage=g.cacheCoverage!=null&&g.cacheCoverage<100?
+			tr`输入覆盖 ${g.cacheCoverage>=99.95?'<100%':percentage(g.cacheCoverage)}`:'';
+		const tip=[name,active+count,tokenCount(g.total),rate,coverage,
+			pricing?priceText(g.usd,pricing,true)+(g.priced&&g.priced<g.count?tr(' · 部分'):''):'',portion].filter(Boolean).join(' · ');
+		const row=element(block,'div','hub-group-row');
+		const selectable=project && onProject && g.id;
+		const apply=target=>onProject(g.id===activeProject?'':g.id,target);
+		const b=!project?btn(row,'hub-model','',()=>onModel(g.name)):
+			selectable?btn(row,'hub-model hub-project','',()=>apply(b)):element(row,'div','hub-model hub-project');
+		if(project && !selectable){b.tabIndex=0;b.setAttribute('role','group');}
+		else b.setAttribute('aria-pressed',String(project?activeProject===g.id:activeModel===g.name));
+		b.dataset.opt=(project?'project-':'model-')+id;
+		connect(b,id,selectable?tr('筛选')+' · '+tip:tip);
+		if(stripe && g[key]>0){
+			const segment=btn(stripe,'hub-segment','',()=>selectable?apply(segment):project?b.focus():onModel(g.name));
+			segment.dataset.opt='segment-'+id;
+			segment.dataset.share=share;
+			segment.style.flexGrow=String(g[key]/base);
+			segment.style.background=colors.get(g);
+			connect(segment,id,b.getAttribute('aria-label'));
+		}
+		element(b,'i').style.background=colors.get(g);
+		element(b,'span','hub-name',name);
+		element(b,'span','hub-sub',active+count);
+		element(b,'span','hub-sub hub-rate',rate+(order==='rate'&&coverage?' · '+coverage:''));
+		element(b,'span','hub-amount',tokenCount(g.total,compact));
+		if(pricing) {
+			const price=priceText(g.usd,pricing);
+			const partial=price!=='—' && g.priced>0 && g.priced<g.count;
+			element(b,'span','hub-model-cost',price+(partial?' *':''));
+		}
+		element(b,'strong',null,share);
+		const detail=[tip,tr('输入 ')+fmt(g.input)+tr(' · 输出 ')+fmt(g.output),
+			g.base?tr('缓存输入')+' '+fmt(g.cached)+' / '+tr('可比输入 ')+fmt(g.base):tr('暂无可比输入'),
+			pricing && tr('API 估算 · ')+priceCoverage(g)].filter(Boolean).join('\n');
+		const opt='group-'+b.dataset.opt;
+		const {button}=infoDisclosure(row,row,tr`${name}说明`,detail,{title:'',open:expandedInfo?.has(opt)});
+		button.dataset.opt=opt;
+	}
+	return {groups:modelGroups,projectGroups};
 }
