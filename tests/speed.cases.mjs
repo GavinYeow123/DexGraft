@@ -120,7 +120,17 @@ test('full history stays independent from its last 24 projected points, stable t
   const rows=Array.from({length:80},(_,i)=>({...turn(i+1,1000,Math.floor(i/2)),private:'PRIVATE'}));
   const h=history(rows,model);
   assert.deepEqual([h.count,h.rate,h.peak,h.points.length,h.points[0].rate,h.points.at(-1).rate],[80,40.5,80,24,57,80]);
+  assert.equal(h.median,40.5);
   assert.doesNotMatch(JSON.stringify(h),/PRIVATE/);
+});
+
+test('turn median gives equal weight to every eligible turn without mixing clock families',()=>{
+  const rows=[turn(50,1000),turn(1,1000),turn(900,90000),turn(42,null),turn(0,2000)];
+  const h=history(rows,model);
+  assert.deepEqual([h.count,h.rate,h.median],[3,951/92,10]);
+  assert.equal(history([...rows,turn(20,1000)],model).median,15);
+  assert.equal(history([...rows,request(100,1000,2000)],model).median,undefined);
+  assert.equal(history([turn(42,null)],model).median,undefined);
 });
 
 // Exercise the shipping turn cursor with synthetic rollout envelopes, including replay.

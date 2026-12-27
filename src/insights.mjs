@@ -1,4 +1,4 @@
-import {measure,history} from './speed.mjs';
+import {measure,history,medianRate} from './speed.mjs';
 
 // Use ordinary response counters only. A missing cached count is a gap,
 // including when a later cumulative report happens to contain a number.
@@ -31,7 +31,7 @@ function matchesWrites(t) {
 // Inputs have already been joined in event time, scoped to one verified thread.
 // Clock data may only be supplied by a separately verified, response-keyed source.
 // The current 0.177.1 rollout has none. No envelope interval is a request clock.
-export function analyze(facts,includeSpeed=true) {
+export function analyze(facts,includeSpeed=true,speeds=null) {
   const {requests,directory}=facts.timeline;
   const groups=new Map(), responses=[], timed=[], turns=[];
   let request=null, unassigned=0, completed=0, ordinary=0;
@@ -79,6 +79,8 @@ export function analyze(facts,includeSpeed=true) {
     t.at=at;
     t.last=Math.max(t.last,cumulative);
   }
+  const last=speeds?.ordered().findLast(t=>t.ended);
+  let comparable;
   for (const [key,end] of facts.terminals) {
     const t=groups.get(key);
     if (end.at && !end.failed && t?.rows.length && !t.coverage.invalid) completed++;
@@ -98,12 +100,28 @@ export function analyze(facts,includeSpeed=true) {
     if (valid) {
       const gap=facts.incompleteTurns?.has(key);
       if (!gap && turnRates?.has(key)) turnRates.set(key,sample.rate);
-      if (model===selected) metrics.set(sample,{t,end,gap});
+      if (model===selected) {
+        metrics.set(sample,{t,end,gap,key});
+        if (!gap && key===latest.turn && key===last?.id && last.sample?.model===model &&
+            last.sample.at===at && last.sample.output===sample.output && last.sample.durationMs===durationMs)
+          comparable=sample;
+      }
     }
   }
   if (!ordered) turns.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
   const model=request?.model??null;
   const h=history(!hasTurns?timed:hasClock?[...timed,...turns]:turns,model,request?.effort,request?.basis);
+  // Exclude the evaluated turn and any tied or ambiguous completion. A
+  // cross-effort fallback is informative history, never a comparison pool.
+  if (h.basis==='turn' && h.effort && comparable?.effort===h.effort && comparable.at===h.to) {
+    const past=turns.filter(r=>r.model===h.model && r.effort===h.effort && r.at<comparable.at &&
+      metrics.has(r) && !metrics.get(r).gap);
+    if (past.length>=3) {
+      let output=0,ms=0;
+      for (const turn of past) { output+=turn.output; ms+=turn.durationMs; }
+      h.prior={count:past.length,rate:output*1000/ms,median:medianRate(past)};
+    }
+  }
   // Keep only references to the selected turns' anonymous rows, in Node.
   // A later price change can reprice each response without re-reading logs.
   const trendRows=new Map();
@@ -113,10 +131,12 @@ export function analyze(facts,includeSpeed=true) {
     const {at,rate,output,durationMs}=sample;
     const row=metrics.get(sample);
     if (!row) return {at,rate:null};
-    const {t,end,gap}=row;
+    const {t,end,gap,key}=row;
     const inputs=gap || t.inputGap?null:verifiedInputs(t.coverage,t.turnUsage);
     const point={at,rate,output,durationMs,...inputs,
       firstTokenMs:end.firstTokenMs,toolCalls:end.toolCalls,responses:gap?null:t.rows.length};
+    const reply=!gap && speeds?.historicalReply(key,sample);
+    if (reply) point.reply={output:reply.output,durationMs:reply.durationMs,rate:reply.rate};
     if (point.cached!=null && !t.writeGap && matchesWrites(t)) trendRows.set(point,t.rows);
     return point;
   }):[];

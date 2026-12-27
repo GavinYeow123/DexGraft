@@ -109,7 +109,7 @@ return {
 	"模型与档位切换 · {0} 次":"Model and effort changes · {0}",
 	"最近一次切换前后的缓存命中率变化":"Cache hit rate change across the latest switch",
 	"等待新的用量上报，可能仍在思考或执行工具。":"Waiting for usage. Reasoning or a tool may still be running.",
-	"首 Token（{0} 轮）":"TTFT ({0} turns)",
+	"首 Token · 近 {0} 轮有效 {1}":"TTFT · {1} of last {0}",
 	"查看速度计算方法":"How speed is calculated",
 	"同响应流式计时":"Measured using the response’s stream clock",
 	"请求全程均速 · 缺少可靠的流式计时":"Full request average · No reliable stream timing",

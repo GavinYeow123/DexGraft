@@ -37,33 +37,33 @@ function navigateButtons(bar,name) {
 function describeOption(control,id,description) {
 	const title=control.previousElementSibling;
 	control.ariaLabel=title.textContent;
-	const help=element(title,'span','pt-control-help',description);
+	const help=span(title,'pt-control-help',description);
 	help.id='pt-help-'+id;
 	control.setAttribute('aria-describedby',help.id);
 	return help;
 }
 function createChatLimits(body) {
 	const tab=categories.querySelector('[data-module=chats]');
-	const box=element(body,'div','dg-limits');
+	const box=div(body,'dg-limits');
 	box.hidden=true;
 	const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。'));
 	const fields=[],topics=new Map([[intro,[intro.textContent]]]);
-	const scenes=element(box,'div','dg-limit-scenes');
+	const scenes=div(box,'dg-limit-scenes');
 	const sceneTitle=tr('快速填入草稿');
-	element(scenes,'span','hint',sceneTitle);
+	span(scenes,'hint',sceneTitle);
 	topics.set(scenes,[sceneTitle]);
-	const sceneBar=element(scenes,'div','dg-limit-presets');
+	const sceneBar=div(scenes,'dg-limit-presets');
 	navigateButtons(sceneBar,sceneTitle);
 	for (const [title,context,agents] of [
 		[tr('省流低并发（默认 / 4）'),'',4],
 		[tr('均衡常用（272K / 6）'),272000,6],
 		[tr('重度并行（400K / 12）'),400000,12]
 	]) {
-		const button=element(sceneBar,'button',null,title);
+		const button=btn(sceneBar,null,title);
 		button.dataset.context=String(context);button.dataset.agents=String(agents);
 		button.onclick=e=>fill(e,{context,agents});
 	}
-	const list=element(box,'div','pt-option-list');
+	const list=div(box,'pt-option-list');
 	function setDraft(key,text) {
 		if (text===userValue(key)) delete edits[key];
 		else edits[key]=text;
@@ -75,7 +75,7 @@ function createChatLimits(body) {
 		fields.find(f=>f.key===Object.keys(values)[0]).input.focus();
 	}
 	function field(key,title,help,presets) {
-		const row=element(list,'div','option');
+		const row=div(list,'option');
 		const name=element(row,'label',null,title);
 		const input=element(row,'input','dg-limit-'+key);
 		name.htmlFor=input.id='dg-limit-'+key;
@@ -84,17 +84,17 @@ function createChatLimits(body) {
 		input.autocomplete='off';
 		const hint=describeOption(input,'limit-'+key,help);
 		hint.hidden=true;
-		const conversion=key==='agents'?null:element(row,'span','dg-limit-conversion');
+		const conversion=key==='agents'?null:span(row,'dg-limit-conversion');
 		const group=element(row,'details','dg-common');
 		element(group,'summary',null,tr('常用值'));
-		const bar=element(group,'div','dg-limit-presets');
+		const bar=div(group,'dg-limit-presets');
 		navigateButtons(bar,title);
 		for (const value of [...presets,'']) {
-			const button=element(bar,'button',null,value?compactEnglish(value):tr('恢复默认'));
+			const button=btn(bar,null,value?compactEnglish(value):tr('恢复默认'));
 			button.dataset.value=String(value);
 			button.onclick=e=>fill(e,{[key]:value});
 		}
-		const note=element(row,'span','dg-limit-values');
+		const note=span(row,'dg-limit-values');
 		note.id='dg-read-'+key;
 		input.setAttribute('aria-describedby',input.getAttribute('aria-describedby')+' '+note.id);
 		input.oninput=e=>{
@@ -110,25 +110,25 @@ function createChatLimits(body) {
 	field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
 	field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
 	const conflict=element(fields.find(f=>f.key==='compactLimit').row,'div','dg-threshold');
-	const warning=element(conflict,'span',null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
+	const warning=span(conflict,null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
 	warning.id='dg-compact-warning';
-	const adjust=element(conflict,'button','dg-adjust');
+	const adjust=btn(conflict,'dg-adjust');
 	const suggested=()=>({272000:230000,400000:340000})[raw('context')];
 	adjust.onclick=e=>{
 		const value=suggested();
 		if(value && !conflict.hidden && data?.supportsCompactLimit)fill(e,{compactLimit:value});
 	};
-	const actions=element(box,'div','dg-limit-actions dg-draft-bar');
-	const reminder=element(panel,'div','dg-chat-draft');
+	const actions=div(box,'dg-limit-actions dg-draft-bar');
+	const reminder=div(panel,'dg-chat-draft');
 	panel.insertBefore(reminder,content);
 	reminder.role='status';
 	reminder.hidden=true;
 	const remind=()=>{reminder.hidden=!box.hidden || !Object.keys(edits).length;};
 	const status=element(actions,'p','hint');
 	status.role='status';
-	const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
-	const read=element(actions,'button','dg-limit-read');
-	const discard=element(actions,'button','dg-limit-discard',tr('放弃草稿'));
+	const save=btn(actions,'dg-limit-save',tr('保存到 Codex'));
+	const read=btn(actions,'dg-limit-read');
+	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿'));
 	const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
 	let serial=0,pending=null,data,edits={},timer,message='';
 	const userValue=key=>String(data?.[key]??'');
@@ -206,7 +206,7 @@ function createChatLimits(body) {
 				if(key==='context' && lastReport) {
 					labels.pop();
 					note.textContent=labels.length?labels.join(' · ')+' · ':'';
-					element(note,'span','dg-reported',lastReport);
+					span(note,'dg-reported',lastReport);
 				} else note.textContent=line;
 			}
 		}
@@ -496,8 +496,8 @@ function createPanelUI() {
 		return svg;
 	}
 	function brand(bar,title) {
-		const b=element(bar,'div','pt-brand');
-		icon(element(b,'span','pt-logo'),'sliders');
+		const b=div(bar,'pt-brand');
+		icon(span(b,'pt-logo'),'sliders');
 		element(b,'strong',null,title);
 		bar.prepend(b);
 		return b;
@@ -507,7 +507,7 @@ function createPanelUI() {
 
 	heading.classList.add('pt-head');
 	settingsHeader.classList.add('pt-head');
-	const statsBack=element(heading,'button','pt-back-btn',tr('返回'));
+	const statsBack=btn(heading,'pt-back-btn',tr('返回'));
 	icon(statsBack,'back');
 	let lastCompact='overview';
 	statsBack.onclick=()=>{
@@ -516,17 +516,17 @@ function createPanelUI() {
 	};
 	const headBrand=brand(heading,tr('会话统计与导出'));
 	heading.prepend(statsBack);
-	const meta=element(heading,'span','pt-meta');
+	const meta=span(heading,'pt-meta');
 	heading.insertBefore(meta,configure);
-	const copyBtn=element(heading,'button','pt-copy-btn',tr('复制摘要'));
+	const copyBtn=btn(heading,'pt-copy-btn',tr('复制摘要'));
 	heading.insertBefore(copyBtn,configure);
 	copyBtn.title=tr('复制脱敏 Markdown 会话摘要');
 	copyBtn.ariaLabel=tr('复制会话摘要');
-	const briefResult=element(heading,'span','pt-brief-result');
+	const briefResult=span(heading,'pt-brief-result');
 	briefResult.role='status';
 	icon(copyBtn,'copy');
 	icon(configure,'gear');
-	const close=element(heading,'button','pt-close');
+	const close=btn(heading,'pt-close');
 	close.ariaLabel=tr('关闭面板');
 	close.title=tr('关闭面板 (Esc)');
 	icon(close,'close');
@@ -535,30 +535,30 @@ function createPanelUI() {
 		closePanel(editorFocused()?null:target);
 		hideHover();
 	};
-	const top=element(content,'div','pt-top');
+	const top=div(content,'pt-top');
 	content.prepend(top);
 	top.append(heading);
 
-	const popFoot=element(content,'div','pt-pop-foot');
-	const quotaDetail=element(popFoot,'button','pt-quota-detail',tr('查看额度详情'));
+	const popFoot=div(content,'pt-pop-foot');
+	const quotaDetail=btn(popFoot,'pt-quota-detail',tr('查看额度详情'));
 	quotaDetail.onclick=e=>{
 		if(e.isTrusted && quotaDetail.checkVisibility() && active() && prefs.quota && view==='quota')center.open('quota');
 	};
 	popFoot.append(nav);
 
-	const ctxPop=element(content,'div','pt-ctx-pop');
+	const ctxPop=div(content,'pt-ctx-pop');
 	top.after(ctxPop);
 	const context=createContextUI(ctxPop,icon);
 	const ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
 	ctxHead.classList.add('dg-pop-top');
 	icon(ctxHead,'context');
-	const foot=element(ctxPop,'div','pt-ctx-foot');
-	const history=element(foot,'button','pt-ctx-history');
+	const foot=div(ctxPop,'pt-ctx-foot');
+	const history=btn(foot,'pt-ctx-history');
 	foot.append(context.quiet);
-	const speedHead=element(content,'div','dg-pop-top');
+	const speedHead=div(content,'dg-pop-top');
 	speedDetails.before(speedHead);
 	icon(speedHead,'speed');
-	const returnCtx=element(speedHead,'button','dg-ctx-back');
+	const returnCtx=btn(speedHead,'dg-ctx-back');
 	returnCtx.title=tr('返回上下文');
 	returnCtx.ariaLabel=returnCtx.title;
 	icon(returnCtx,'back');
@@ -568,21 +568,21 @@ function createPanelUI() {
 		target=entry;view='overview';draw();panel.focus({preventScroll:true});
 	};
 	element(speedHead,'strong','pt-pop-title',tr('输出速度'));
-	element(speedHead,'span','dg-pop-speed-mode');
-	const speedModel=element(speedHead,'span','pt-pop-sub dg-pop-speed-model');
-	const failed=element(content,'div','dg-speed-failure');
+	span(speedHead,'dg-pop-speed-mode');
+	const speedModel=span(speedHead,'pt-pop-sub dg-pop-speed-model');
+	const failed=div(content,'dg-speed-failure');
 	speedHead.after(failed);
-	element(failed,'span',null,tr('仅在本窗口生效，保存失败')).role='status';
-	const retry=element(failed,'button',null,tr('重试'));
+	span(failed,null,tr('仅在本窗口生效，保存失败')).role='status';
+	const retry=btn(failed,null,tr('重试'));
 	retry.onclick=e=>{if(e.isTrusted && view==='speed' && currentPanelAction(retry))retryPreferences(e);};
 	function speedSaveState(failedSave){
 		failed.hidden=!failedSave || speedHead.hidden;
 	}
-	const speedFoot=element(content,'div','pt-speed-foot');
+	const speedFoot=div(content,'pt-speed-foot');
 	speedDetails.after(speedFoot);
-	const speedHistory=element(speedFoot,'button','pt-speed-details-link',tr('速度详情 ›'));
-	const speedGear=element(speedHead,'button','pt-speed-settings');
-	const gear=element(ctxHead,'button','pt-ctx-settings');
+	const speedHistory=btn(speedFoot,'pt-speed-details-link',tr('速度详情 ›'));
+	const speedGear=btn(speedHead,'pt-speed-settings');
+	const gear=btn(ctxHead,'pt-ctx-settings');
 	for(const b of [gear,speedGear]){
 		icon(b,'sliders');
 		b.title=tr('DexGraft 设置');
@@ -608,17 +608,17 @@ function createPanelUI() {
 	settingsHeader.querySelector('strong').remove();
 	brand(settingsHeader,tr('DexGraft 设置'));
 	settingsHeader.insertBefore(preferenceStatus,retrySave);
-	const layout=element(settings,'div','pt-preferences');
-	const rail=element(layout,'div','pt-rail');
+	const layout=div(settings,'pt-preferences');
+	const rail=div(layout,'pt-rail');
 	const search=element(rail,'label','pt-search');
 	icon(search,'find');
 	const field=element(search,'input');
 	field.type='search'; field.placeholder=tr('搜索设置 (/)'); field.autocomplete='off';
 	field.spellcheck=false; field.maxLength=64; field.ariaLabel=tr('搜索设置');
-	const clearBtn=element(search,'button','pt-search-clear','×');
+	const clearBtn=btn(search,'pt-search-clear','×');
 	clearBtn.ariaLabel=tr('清除搜索'); clearBtn.hidden=true;
 	clearBtn.onclick=e=>{ e.preventDefault(); field.value=''; filter(); field.focus(); };
-	const modified=element(rail,'button','dg-modified',tr('只看已修改'));
+	const modified=btn(rail,'dg-modified',tr('只看已修改'));
 	modified.ariaPressed='false';
 	const only=()=>modified.ariaPressed==='true';
 	modified.onclick=e=>{
@@ -627,14 +627,14 @@ function createPanelUI() {
 		filter();
 	};
 	rail.append(categories);
-	const body=element(layout,'div','pt-options');
-	const optionsHead=element(body,'div','pt-options-head');
+	const body=div(layout,'pt-options');
+	const optionsHead=div(body,'pt-options-head');
 	const moduleTitle=element(optionsHead,'strong','pt-module-title');
-	const secReset=element(optionsHead,'button','pt-sec-reset',tr('恢复本组'));
+	const secReset=btn(optionsHead,'pt-sec-reset',tr('恢复本组'));
 	secReset.hidden=true; icon(secReset,'refresh');
-	const undo=element(optionsHead,'button','dg-undo-reset',tr('撤销恢复'));
+	const undo=btn(optionsHead,'dg-undo-reset',tr('撤销恢复'));
 	undo.hidden=true;
-	const diff=element(body,'div','dg-changes');
+	const diff=div(body,'dg-changes');
 	diff.tabIndex=-1;
 	diff.hidden=true;
 	let restoreGroup;
@@ -678,16 +678,16 @@ function createPanelUI() {
 		queueMicrotask(()=>secReset.focus({preventScroll:true}));
 	};
 	body.append(categoryHelp);
-	const permission=element(body,'div','pt-permission-group');
+	const permission=div(body,'pt-permission-group');
 	permission.id='pt-access-note';
-	element(permission,'span',null,tr('侧栏、额度历史和子智能体需要跨会话读取权限。'));
-	const grant=element(permission,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+	span(permission,null,tr('侧栏、额度历史和子智能体需要跨会话读取权限。'));
+	const grant=btn(permission,'pt-agent-permission',tr('前往隐私设置 ›'));
 	grant.onclick=e=>{
 		if(!e.isTrusted || document.hidden || !grant.checkVisibility())return;
 		field.value='';category='privacy';filter();
 		body.querySelector('.dg-p-history')?.focus();
 	};
-	const copyPrefs=element(transfer,'button','pt-copy-settings',tr('复制偏好'));
+	const copyPrefs=btn(transfer,'pt-copy-settings',tr('复制偏好'));
 	exportButton.before(copyPrefs);
 	copyPrefs.disabled=!!options.blocked;
 	copyPrefs.onclick=async e=>{
@@ -705,14 +705,14 @@ function createPanelUI() {
 	};
 	// Descriptions must exist before we build the search index.
 	const hints=typeof settingHints==='function'?settingHints():null;
-	const demo=element(body,'div','dg-demo');
+	const demo=div(body,'dg-demo');
 	function previewDisplay(){
 		demo.hidden=!['display','alerts'].includes(category);
 		if(demo.hidden)return;
 		demo.replaceChildren();
 		if(category==='display'){
-			const line=element(demo,'div','dg-example');
-			element(line,'span',null,tr('输入框预览'));
+			const line=div(demo,'dg-example');
+			span(line,null,tr('输入框预览'));
 			if(prefs.enabled && prefs.context){
 				const ring=element(line,'i');
 				ring.style.width=ring.style.height=prefs.ringSize+'px';
@@ -727,20 +727,20 @@ function createPanelUI() {
 				icon(line,'speed');
 				element(line,'strong',null,'46.8 tok/s');
 				const label=Array.from(controls.get('speedMode')?.options||[]).find(o=>o.value===prefs.speedMode);
-				if(label)element(line,'span',null,label.textContent);
+				if(label)span(line,null,label.textContent);
 			}
-			if(!prefs.enabled || !prefs.speed && !prefs.context)element(line,'span',null,tr('已关闭'));
+			if(!prefs.enabled || !prefs.speed && !prefs.context)span(line,null,tr('已关闭'));
 		}
 		if(prefs.context || prefs.compaction){
-			const levels=element(demo,'div','dg-levels');
+			const levels=div(demo,'dg-levels');
 			if(category==='display' && prefs.context)for(const [name,label] of [['warn',tr('预警颜色起点')],['critical',tr('高占用颜色起点')]]){
-				const item=element(levels,'span',null,label+' '+prefs[name]+'%');
+				const item=span(levels,null,label+' '+prefs[name]+'%');
 				item.style.borderColor=ringTone(Number(prefs[name]));
 			}
 			if(category==='alerts'){
-				element(levels,'span',prefs.compactAlert?'dg-alert':'',tr('上下文占用提醒')+' '+(prefs.compactAlert?prefs.compactAt+'%':tr('已关闭')));
+				span(levels,prefs.compactAlert?'dg-alert':'',tr('上下文占用提醒')+' '+(prefs.compactAlert?prefs.compactAt+'%':tr('已关闭')));
 				if(limits?.canJump()){
-					const jump=element(demo,'button','dg-compact-link',tr('设置自动压缩 ›'));
+					const jump=btn(demo,'dg-compact-link',tr('设置自动压缩 ›'));
 					jump.onclick=e=>{
 						if(!e.isTrusted || !jump.checkVisibility() || document.hidden || options.blocked)return;
 						showCategory('chats');
@@ -766,10 +766,10 @@ function createPanelUI() {
 			});
 			infoDisclosure(group,group,tr`${title}说明`,lines.join('\n'),{title:''});
 		}
-		const rows=element(group,'div','pt-option-list');
+		const rows=div(group,'pt-option-list');
 		for (const name of names) cards.set(name,{rows,title});
 	}
-	const list=element(body,'div','pt-option-list');
+	const list=div(body,'pt-option-list');
 	const itemText=new Map(),optionNames=new Map();
 	const playful=canThink?thinkingPreview(body):null;
 	for (const name of Object.values(modules).flatMap(group=>group[1])) {
@@ -793,7 +793,7 @@ function createPanelUI() {
 	}
 	body.append(transfer,restore,safety);
 	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
-	const language=element(optionsHead,'button','dg-language-link',tr('界面语言 ›'));
+	const language=btn(optionsHead,'dg-language-link',tr('界面语言 ›'));
 	language.onclick=e=>{
 		if(!e.isTrusted || !privacy || !language.checkVisibility() || document.hidden || category!=='display')return;
 		field.value='';category='privacy';filter();
@@ -808,7 +808,7 @@ function createPanelUI() {
 		if(technical)technical.open=true;
 		diagnostics.firstElementChild.focus();
 	}):null;
-	const empty=element(layout,'div','pt-no-results',tr('未找到设置'));
+	const empty=div(layout,'pt-no-results',tr('未找到设置'));
 	empty.role='status';
 	const index=new Map();
 	for (const key of Object.keys(modules)) {
@@ -823,7 +823,7 @@ function createPanelUI() {
 			key==='config'?[copyPrefs,exportButton,importToggle,reset,diagnostics.firstElementChild,refresh,remove,safeButton]
 				.map(el=>[el,el.textContent.toLowerCase(),[el.textContent.toLowerCase()]]):
 			fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k),optionNames.get(k),k]);
-		const badge=element(button,'span','pt-match-count');
+		const badge=span(button,'pt-match-count');
 		badge.title=tr('匹配的设置');
 		badge.hidden=true;
 		const terms=[name,
@@ -1051,7 +1051,7 @@ function createPanelUI() {
 
 	function privacyLink(parent,key){
 		if(!parent || !privacy || parent.querySelector('button'))return;
-		const link=element(parent,'button','pt-agent-permission',tr('前往隐私设置 ›'));
+		const link=btn(parent,'pt-agent-permission',tr('前往隐私设置 ›'));
 		link.onclick=e=>{
 			e.preventDefault();
 			if(!e.isTrusted || document.hidden || !link.checkVisibility())return;
@@ -1081,7 +1081,7 @@ function createPanelUI() {
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
 			const control=controls.get(key);
-			if(!permission.hidden)control?.setAttribute('aria-description',permission.firstChild.textContent);
+			if(!permission.hidden && control)control.ariaDescription=permission.firstChild.textContent;
 			else control?.removeAttribute('aria-description');
 		}
 		// Explain unavailable controls at the point of use. Keep aria-describedby and search intact.
@@ -1161,8 +1161,8 @@ function createPanelUI() {
 		speedSaveState(saveFailed);
 		speedFoot.hidden=!speedMenu || !center;
 		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
-		const label=view==='stats'?tr('复制会话摘要'):tr('复制摘要');
-		if(copyBtn.lastChild?.nodeType===3 && copyBtn.lastChild.data!==label)copyBtn.lastChild.data=label;
+		const label=view==='stats'||speedMenu?copyBtn.ariaLabel:tr('复制摘要');
+		if(copyBtn.lastChild.data!==label)copyBtn.lastChild.data=label;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();
 			const before=destination===heading?close:null;
