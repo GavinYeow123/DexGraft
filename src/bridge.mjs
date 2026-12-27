@@ -284,6 +284,24 @@ function contextPoints(history,compaction) {
   }
   if (points.length>1) return points;
 }
+// The selected date reuses the parent report's validated ordinals. Never
+// project another set of names, keys, response identifiers or price bands.
+function distributionSlice(r) {
+  return {model:slug(r?.model),effort:slug(r?.effort),...amounts(r,'count input cached base output total'),
+    activeCount:counter(r?.activeCount),activeModel:counter(r?.activeModel),
+    activeEffort:counter(r?.activeEffort),activePair:counter(r?.activePair),
+    ...(r?.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})};
+}
+function selectedBreakdown(data,start,end) {
+  const day=data?.day;
+  if (!Array.isArray(data?.rows) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start>=end ||
+      typeof day!=='string' || !/^[1-9]\d{3}-\d\d-\d\d$/.test(day)) return;
+  const first=new Date(day+'T00:00:00');
+  if (!Number.isFinite(+first) || first.getDate()!==Number(day.slice(-2)) ||
+      +first>=end || first.setHours(24,0,0,0)<=start) return;
+  return {day,activeCount:counter(data.activeCount),limited:data.limited===true || data.rows.length>1500,
+    rows:data.rows.slice(0,1500).map(r=>({day,agent:r?.agent===true,...distributionSlice(r)}))};
+}
 const cost=(c,includeDelta=false)=>c?{
   ...amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'),
   ...(includeDelta?{...amounts(c,'cacheDeltaUSD'),pricedTokens:counter(c.pricedTokens)}:{})
@@ -827,6 +845,8 @@ export class IsolatedWidget {
     if (clean) {
       if (report.rows.length>1500) clean.limited=true;
       if (report.coarsened===true) clean.coarsened=true;
+      const selected=selectedBreakdown(report.dayBreakdown,clean.start,clean.end);
+      if (selected) clean.dayBreakdown=selected;
       for (const kind of ['project','section']) {
         const section=kind==='section', items=kind+'s', id=kind+'Id';
         const group=section?'bySection':'byProject', choices=list(report[items]), slices=list(report[group]);
@@ -850,13 +870,16 @@ export class IsolatedWidget {
           clean[kind+'Snapshot']=snapshot;
           if (ordinal(report)) clean[id]=report[id];
         }
+        const project=r=>({[id]:ordinal(r),...distributionSlice(r)});
         if (slices.length<=1500) {
           clean.rows.forEach((r,i)=>{r[id]=ordinal(report.rows[i]);});
-          clean[group]=slices.map(r=>({[id]:ordinal(r),model:slug(r.model),effort:slug(r.effort),
-            ...amounts(r,'count input cached base output total'),
-            activeCount:counter(r.activeCount),activeModel:counter(r.activeModel),
-            activeEffort:counter(r.activeEffort),activePair:counter(r.activePair),
-            ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}));
+          clean[group]=slices.map(project);
+        }
+        if (selected) {
+          const rows=report.dayBreakdown[group];
+          if (report.dayBreakdown[kind+'Limited']===true || list(rows).length>1500)
+            selected[kind+'Limited']=true;
+          if (Array.isArray(rows) && rows.length<=1500) selected[group]=rows.map(project);
         }
       }
     }

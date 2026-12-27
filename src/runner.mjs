@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
-import {scanOverview,currentOverview,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
+import {scanOverview,currentOverview,parkProjectIndex,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
@@ -511,7 +511,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   releases.resume(report.handoffIssue);
   const boot=bootMonitor(widget,report);
   const weekly=new WeeklyFallback();
-  let job=null, lastOverview='', lastAnalysis;
+  let job=null, lastOverview='', lastAnalysis, parkedIndex;
   let children;
   const clearChildren=()=>{children?.stop.abort();children=null;};
   let privacy=checkedPrivacy(widget.config?.privacy);
@@ -520,6 +520,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   let primary=new AbortController();
   let primarySignal=AbortSignal.any([signal,primary.signal]);
   function stopBackground() {
+    parkedIndex=undefined;
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
@@ -552,6 +553,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   }
   const clearReads=async(closeGrant=true)=>{
     access++;
+    parkedIndex=undefined;
     const old=job;
     old?.stop.abort();
     job=null;
@@ -644,7 +646,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     await widget.privacyReport(privacy,p.generation,ticket,outcome);
     return true;
   }
-  function rescan(target,force=false) {
+  function rescan(target,force=false,resume) {
     const signal=target.stop.signal;
     const session=!force && !target.requests && target.scope==='device' && target.session;
     const ready=target.requests?Promise.resolve():(loaded??=cache.load());
@@ -654,6 +656,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     })).then(data=>{
       if (session && target===job && !signal.aborted && session===target.session)
         renewProjectIndex(target.data,data);
+      if (resume && target===job && !signal.aborted && resume.session===target.session &&
+          resume.epoch===cache.epoch && Date.now()<resume.until)
+        renewProjectIndex(resume.handle,data);
       target.data=data;
       target.stale=false;
     },()=>{
@@ -872,10 +877,24 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const needsScan=requestScan || req?.scope==='device' || needTree;
     // A tab switch can park the matching *completed* scan. No timer or
     // history read runs for a parked job. Close, expiry or revocation drops it.
-    const paused=!req && active && privacy.history && settings.localStats && !p.overviewHidden &&
-      Number.isSafeInteger(p.pausedOverview) && p.pausedOverview>retiredOverview &&
-      job?.data && !job.pending && Date.now()<job.next+45000 &&
+    const pausing=!req && active && privacy.history && settings.localStats && !p.overviewHidden &&
+      Number.isSafeInteger(p.pausedOverview) && p.pausedOverview>retiredOverview;
+    const paused=pausing && job?.data && !job.pending && Date.now()<job.next+45000 &&
       job.session===current+'/'+job.scope+'/'+p.pausedOverview;
+    // A device request reads its own uncached history. Only its originating
+    // overview can reclaim the anonymous ordinals, within the original preview
+    // lifetime. Repeated request tickets and idle pulses cannot extend it.
+    const returnSession=active && privacy.history && requestDetails && p.mounted && p.panelOpen &&
+      !p.action && !p.privacy && !p.overviewHidden && !widget.config?.blocked && !p.statsQuery &&
+      current===binding && id===selected && p.generation===widget.generation && (!p.requests || requestScan) &&
+      (pausing?current+'/device/'+p.pausedOverview:req?.scope==='device' && !req.force && session);
+    if (parkedIndex && (returnSession!==parkedIndex.session || cache.epoch!==parkedIndex.epoch ||
+        Date.now()>=parkedIndex.until)) parkedIndex=undefined;
+    if (requestScan && returnSession && job?.session===returnSession && job.data && !job.stale &&
+        !job.stop.signal.aborted && Date.now()<job.next+45000) {
+      const handle=parkProjectIndex(job.data);
+      if (handle) parkedIndex={session:returnSession,epoch:cache.epoch,until:job.next+45000,handle};
+    }
     if (job && (job.requests!==requestScan || requestScan && job.ticket!==requests.ticket ||
         needsScan && job.sections!==(req?.scope==='device') ||
         !needsScan && !paused || job.current!==current || job.id!==id ||
@@ -885,7 +904,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (needsScan) {
       if (!job) {
         job={current,id,stop:new AbortController(),revision:0,sections:req?.scope==='device',requests:requestScan,ticket:requests?.ticket};
-        rescan(job,req?.force===true);
+        rescan(job,req?.force===true,req && parkedIndex);
+        if (req) parkedIndex=undefined;
       } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
     }

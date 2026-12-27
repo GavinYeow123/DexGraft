@@ -2,6 +2,7 @@ function sourcePicker(parent,roles,role,change) {
 	if(!options.usageRole || !policy.history || !prefs.includeAgents || !(roles&2 || role))return;
 	const box=element(parent,'select','hub-filter hub-agents');
 	box.dataset.opt=box.dataset.focus='role';
+	box.dataset.roles=String(roles);
 	box.ariaLabel=tr('会话来源');
 	for(const k of ['','main','agent']) {
 		const missing=k && !(roles&(k==='agent'?2:1));
@@ -18,6 +19,13 @@ function sourcePicker(parent,roles,role,change) {
 }
 function createAgentOverview(showDetails) {
 	if (!Object.hasOwn(prefs,'includeAgents')) return null;
+	function details(line,source){
+		if(source!=='thread' || kind!=='composer' || !id || !policy.history || !prefs.includeAgents)return;
+		const link=btn(line,'hub-link hub-agent-details',tr('查看明细 ›'));
+		link.title=tr('会话分析');
+		link.dataset.opt='agent-details';
+		link.onclick=e=>{if (e.isTrusted && link.isConnected) showDetails();};
+	}
 	function split(home,source,report,rows,total,percentage,unfiltered) {
 		if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
 		const wrap=element(home,'section','hub-agent-split');
@@ -26,24 +34,20 @@ function createAgentOverview(showDetails) {
 		const agents=unfiltered && report.agentCount?tr`子智能体 · ${fmt(report.agentCount)} 个`:tr('子智能体');
 		for(const [child,label] of [[false,parent],[true,agents]]) {
 			const t=overviewSum(rows.filter(r=>!!r.agent===child));
-			const group=element(wrap,'div',child?'hub-agent-child':'hub-agent-main');
-			const line=element(group,'div','hub-label');
-			element(line,'span',null,label);
-			if (child && source==='thread' && kind==='composer' && id) {
-				const link=element(line,'button','hub-link hub-agent-details',tr('查看明细 ›'));
-				link.title=tr('会话分析');
-				link.onclick=e=>{if (e.isTrusted && link.isConnected) showDetails();};
-			}
+			const group=div(wrap,child?'hub-agent-child':'hub-agent-main');
+			const line=div(group,'hub-label');
+			span(line,null,label);
+			if(child)details(line,source);
 			if(!t.count) {
-				element(group,'div','hub-copy',tr('筛选范围内无可核实的响应'));
+				div(group,'hub-copy',tr('筛选范围内无可核实的响应'));
 				continue;
 			}
-			element(line,'strong',null,tokenCount(t.total,short)).title=tokenCount(t.total);
+			strong(line,null,tokenCount(t.total,short)).title=tokenCount(t.total);
 			const share=total.total?tr` · Token 占比 ${percentage(t.total*100/total.total)}`:'';
-			const text=element(group,'div','hub-copy',tr`${fmt(t.count)} 次响应`+share);
+			const text=div(group,'hub-copy',tr`${fmt(t.count)} 次响应`+share);
 			if(report.pricing) {
 				const part=t.priced && t.priced<t.count?tr('（部分）'):'';
-				const money=element(text,'span',null,tr`API 估算 ${priceText(t.usd,report.pricing)}`+part);
+				const money=span(text,null,tr`API 估算 ${priceText(t.usd,report.pricing)}`+part);
 				money.title=priceCoverage(t)+tr(' · 标准价估算，不代表订阅扣款');
 			}
 		}
@@ -69,5 +73,5 @@ function createAgentOverview(showDetails) {
 		else if(other>0)s+=tr`另跳过 ${fmt(other)} 份日志。`;
 		return s;
 	}
-	return {split,note};
+	return {split,details,note};
 }

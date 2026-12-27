@@ -612,7 +612,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     ok('English overview, daily bars and selected values preserve zero, one, plural and compact millions');
     const overview=currentOverview({responses:[{at,model:'gpt-6.3-astra',usage},{at,model:'unknown-model',usage}]},time,bundled.threshold);
     assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
-    assert.match(await page(q('.hub-price-card')+'.innerText'),/API estimate[\s\S]*Cache difference [¥$][\s\S]*Price details/);
+    assert.match(await page(q('.hub-price-card')+'.innerText'),/API estimate[\s\S]*Partially priced[\s\S]*Priced 1 \/ 2 responses[\s\S]*Price details/);
     assert.match(await page(q('.hub-price-card .hub-number')+'.title'),/Actual charges may differ/);
     const rowLayout=await page(`(()=>{
       const hub=${panel},rect=s=>hub.querySelector(s).getBoundingClientRect();
@@ -644,6 +644,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-opt=prices]');
     await english('English price details');
     assert.match(await page(q('.hub-prices')+'.innerText'),/Priced 1 \/ 2 responses[\s\S]*Token coverage 50%/);
+    assert.match(await page(q('.hub-prices')+'.innerText'),/Est\. cache difference\s*[¥$]/);
     assert.match(await page(q('.hub-prices')+'.innerText'),/Missing model or price.*1 excluded/);
     assert.match(await page(q('.hub-prices')+'.innerText'),/Online updates off/);
     assert.match(await page(q('[data-opt=price-settings]')+'.innerText'),/Privacy/);
