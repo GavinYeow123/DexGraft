@@ -946,6 +946,7 @@ function createPanelUI() {
 	function showCategory(key,control){
 		if (!editing || !modules[key] || panel.hidden || !policy.reviewed) return;
 		modified.ariaPressed='false';
+		body.removeAttribute('data-modified');
 		field.value='';
 		category=key;
 		filter();
