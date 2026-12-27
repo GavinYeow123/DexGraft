@@ -496,7 +496,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual((await status()).settings,beforeSearch);
   assert(!(await status()).limits,'going to the configuration editor does not read or write a file');
   await module('display');
-  assert.match(await text('.dg-example'),/64.2%.*46.8 tok.s/);
+  assert.match(await text('.pt-option-group:has([name=ringSize]) .dg-example'),/64\.2%/);
+  assert.match(await text('.pt-option-group:has([name=speedMode]) .dg-example'),/效果预览46\.8 tok\/s/);
   assert.equal(beforeSearch.ringSize,'20');
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'圆环直径'});

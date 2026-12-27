@@ -85,7 +85,9 @@ return {
 	"恢复默认":"Reset to default",
 	"外观与密度":"Appearance and density",
 	"上下文圆环":"Context ring",
-	"速度与费用":"Speed and cost",
+	"侧栏":"Sidebar",
+	"快捷操作":"Shortcuts",
+	"会话搭档":"Companion",
 	"对话":"Chats",
 	"读取 Codex 配置":"Read Codex settings",
 	"尚未读取":"Not read yet",
@@ -720,7 +722,7 @@ function settingHints() {
   }
   // Search terms are independent of the active language and of disclosure visibility.
   return {
-    folded:new Set(['enabled','hotkeys','context','usage','compaction','speed','modelCache','localStats','quota',
+    folded:new Set(['hotkeys','context','usage','compaction','speed','modelCache','localStats','quota',
       'quotaHistory','includeAgents','sidebar','density','indicatorTone']),
     terms:{
       enabled:'启用统计 暂停读取 statistics pause reading',
