@@ -912,8 +912,9 @@ if (modern) {
 }
 settings.insertBefore(transfer,safety);
 settings.insertBefore(restore,safety);
-compatibility.textContent=(options.productVersion?'DexGraft v'+options.productVersion+' · ':'')+tr('适配器')+' v'+options.version+
-	' · '+(options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation;
+if(options.productVersion)compatibility.append('DexGraft v'+options.productVersion+' · ');
+const adapterSummary=element(compatibility,'span',null,tr('适配器')+' v'+options.version+' · ');
+compatibility.append((options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation);
 preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
 	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
 reset.disabled=!!options.blocked;

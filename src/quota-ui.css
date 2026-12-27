@@ -69,7 +69,6 @@
 .pt-qd-badge[data-tone=bad] {color:var(--error);background:var(--error-bg)}
 .pt-qd-number {align-items:baseline;gap:3px 9px}
 .panel[data-hub=quota] .pt-qd-number strong {font-size:36px;font-weight:650;letter-spacing:-1px;line-height:1.1;color:var(--text);order:-1}
-.pt-qd-used {margin-left:auto}
 .pt-qd-meter {position:relative;background:var(--edge);height:7px;border-radius:99px}
 .pt-qd-meter>div {height:100%;border-radius:inherit}
 .pt-qd-meter i {position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);border-radius:2px;transform:translateX(-50%);box-shadow:0 0 0 1px var(--bg)}

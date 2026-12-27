@@ -774,13 +774,16 @@ class Center:Form {
    string adapter=report.Get("active"),node=report.Get("node");
    return App.T("适配器  ","Adapter  ")+(adapter==""?"—":adapter)+"    ·    Node.js "+(node==""?"—":node);
  }
+ string CopyScope(){
+   return App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
+     "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
+ }
  void ShowDiagnostics(bool show){
    detailsOpen=show;
    diagnosticToggle.Visible=!managing;
    Disclosure(diagnosticToggle,show,show?App.T("收起诊断","Hide details"):App.T("诊断详情","View details"));
    diagnosticSummary.Visible=!managing;
-   diagnosticSummary.Text=show?diagnosticText:
-     App.T("查看适配器与运行环境版本、错误码。","View adapter and runtime versions and error codes.");
+   diagnosticSummary.Text=show?diagnosticText:CopyScope();
    diagnosticSummary.AccessibleName=diagnosticSummary.Text;
  }
  string StateHint(Data d,bool promote,bool changed){
@@ -810,6 +813,9 @@ class Center:Form {
      progress.Text=App.T("已复制诊断信息。\n",
        "Diagnostics copied.\n")+Diagnostics();
    });
+   var tip=new ToolTip();
+   tip.SetToolTip(copy,CopyScope());
+   copy.Disposed+=delegate{tip.Dispose();};
    updates=B(App.T("检查更新","Check for updates"),502,267,172,Check,true);
    L(App.T("启动与入口","Startup"),30,311,143,36,10,true);
    var plain=B(App.T("普通启动","Start normally"),183,311,136,delegate{App.Open(Path.Combine(App.Here,"Launcher.exe"),"--plain");});
@@ -910,11 +916,10 @@ class Center:Form {
      d.Get("held")==d.Get("downloaded");
    var codes=new[]{"hostError","linksError","lockError","failed","last","integrity"}.Select(k=>d.Get(k))
      .Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK"&&(x!="INSTALL_CANCELLED"||canceled)).Distinct().ToArray();
-   copy.AccessibleDescription=Diagnostics();
+   copy.AccessibleDescription=CopyScope()+" "+Diagnostics();
    diagnosticText=Diagnostics()+(codes.Any()?"\n"+String.Join("  ·  ",codes):"");
    ShowDiagnostics(detailsOpen);
-   progress.Text=codes.Any()?App.T("请先重新检测。如果问题仍然存在，可复制诊断信息。","Try Refresh. If the issue persists, copy diagnostics."):App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
-     "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
+   progress.Text=codes.Any()?App.T("请先重新检测。如果问题仍然存在，可复制诊断信息。","Try Refresh. If the issue persists, copy diagnostics."):"";
    if(canceled&&codes.Count()==1)
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
    if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)

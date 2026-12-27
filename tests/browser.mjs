@@ -512,6 +512,7 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
     assert.equal(await page(query('.hub-partial')),null);
     await clickControl('[data-opt=scope-info]');
     assert.match(await text('.hub-note'),state.stale?/刷新失败，显示上次结果/:/部分数据/);
+    assert.match(await text('.hub-stamp'),state.stale?/上次成功 .* · 刷新失败/:/部分数据/);
     await clickControl('[data-opt=scope-info]');
     assert.equal((await values('total'))[2],'—');
   }
@@ -1408,6 +1409,63 @@ async function checkOverviewMenu(widget,clickRail,press) {
   ok('overview export scope, labels, pointer targets, keyboard and focus across 36 bilingual theme and width cases');
 }
 
+async function checkPriceAccess(widget,clickRail,press) {
+  const saved=widget.config,q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
+  try {
+    for(const pricing of [false,true])for(const priceUpdates of [false,true]){
+      const settings={...saved.settings,priceUpdates};
+      widget.config={...saved,settings,privacy:{...optedIn,pricing}};
+      await widget.mount();
+      await clickRail();
+      const {overview,epoch}=await widget.pulse();
+      const data=currentOverview({responses:[]},Date.now(),bundled.threshold,overview);
+      assert(await widget.overview(overview.ticket,priceOverview(data,bundled),epoch));
+      await clickControl('[data-opt=prices]');
+      const on=pricing && priceUpdates;
+      const action=q(on?'[data-opt=update-prices]':'[data-opt=price-settings]');
+      assert.match(await page(q('.hub-prices')+'.innerText'),on?/联网更新已开启/:/联网更新已关闭/);
+      assert(await page(action+'?.checkVisibility()'));
+      await page(action+'.click()');
+      assert.deepEqual((await widget.pulse()).overview,overview);
+      if(on){
+        await clickControl('[data-opt=update-prices]');
+        assert.equal((await widget.pulse()).overview.reprice,1);
+      }else{
+        assert.equal(await page(q('[data-opt=update-prices]')),null);
+        assert.match(await page(action+'.innerText'),pricing?/显示设置/:/隐私设置/);
+        await page(action+'.focus()');await press('Enter',13);
+        const focus=pricing?'[name=priceUpdates]':'.dg-p-pricing';
+        assert(await page(panel+'.activeElement==='+q(focus)),focus);
+        const next=await widget.pulse();
+        assert(!next.overview && !next.privacy && !next.dirty);
+        assert.equal(next.settings.priceUpdates,priceUpdates);
+        if(pricing){
+          await clickControl('[data-module=privacy]');
+          const link='.dg-privacy .pt-agent-permission';
+          assert.match(await page(q(link)+'?.innerText || ""'),/显示/);
+          await page(q(link)+'.click()');
+          assert(await page(q('.dg-p-pricing')+'.checked'));
+          await clickControl(link);
+          assert(await page(panel+'.activeElement==='+q(focus)));
+          assert(!(await widget.pulse()).dirty);
+          await clickControl('[name=priceUpdates]');
+          assert.equal((await widget.pulse()).settings.priceUpdates,true);
+          await clickControl('[data-module=privacy]');
+          assert(!await page(q(link)+'?.checkVisibility()'));
+        }
+        assert.equal(await page(q('.dg-p-pricing')+'.checked'),pricing);
+        if(!pricing){
+          await clickControl('.dg-p-pricing');
+          assert(!await page(q('.dg-privacy .pt-agent-permission')+'?.checkVisibility()'),'an unsaved grant cannot activate a price shortcut');
+          await clickControl('.dg-p-pricing');
+        }
+        assert(!(await widget.pulse()).privacy);
+      }
+      await widget.remove();
+    }
+  }finally{widget.config=saved;await widget.remove();}
+}
+
 async function checkRailCenter(widget) {
   const saved=widget.config;
   const settings={...saved.settings,currency:'CNY'}; // Exercise the CNY -> USD transition on either system locale.
@@ -1453,6 +1511,12 @@ async function checkRailCenter(widget) {
       for(const type of ['mousePressed','mouseReleased'])
         await conn.send('Input.dispatchMouseEvent',{type,...hit,button:'left',clickCount:1});
     };
+    if (group!=='light') {
+      await widget.remove();
+      await checkPriceAccess(widget,clickRail,press);
+      ok('all price consent and preference combinations reach only the missing control or a permitted refresh');
+      await widget.mount();
+    }
     await clickRail();
     const p=await widget.pulse();
     assert.equal(p.overview?.scope,'device');
@@ -1924,6 +1988,18 @@ async function checkRailCenter(widget) {
       assert(await send(reopened));await clickControl('.hub-refresh');
       const forced=(await widget.pulse()).overview;
       assert(forced.force && forced.scan!==reopened.scan);assert.equal(await count(),'3');
+      const stamp=()=>page(panel+'.querySelector(".hub-stamp")?.innerText');
+      assert(await widget.overview(forced.ticket,null,session.epoch));
+      assert.equal(await count(),'3');
+      assert((await stamp()).includes('上次成功 '+day.getFullYear()));
+      assert((await stamp()).includes(day.toLocaleTimeString('zh-CN',{hour12:false})+' · 刷新失败'));
+      const failedStamp=await stamp();
+      assert(!await widget.overview(reopened.ticket,null,session.epoch));
+      assert(await widget.overview(forced.ticket,null,session.epoch));
+      assert.equal(await stamp(),failedStamp);
+      assert(await send(forced));
+      assert.doesNotMatch(await stamp(),/刷新失败|上次成功/);
+      ok('a failed manual refresh preserves only its bound snapshot and displays the actual success timestamp until recovery');
       await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
       await delay(100);
       ok('all conversations default, wake-up, cached preview, rolling and calendar periods, custom dates, responsive heatmap, stale reports and manual refresh');
@@ -3204,7 +3280,8 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.match(quota,/pro/i);
   assert.match(quota,/5 小时/);
   assert.match(quota,/剩余 81%/);
-  assert.match(quota,/7 天/);
+  assert.match(quota,/周额度/);
+  assert(await page(panel+'.querySelector(\'.pt-qd-label strong[title*="7 天"]\')?.checkVisibility()'));
   assert.match(quota,/已过期/);
   assert.equal(await page(panel+'.querySelector(".pt-qd-chart").dataset.samples'),"3");
   ok('default quota and sidebar can be disabled, saved and restored with history and expired snapshot');

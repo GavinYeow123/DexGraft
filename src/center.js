@@ -574,6 +574,8 @@ function createCenter() {
 	}
 	function deliver(n,data,t) {
 		if (t!==epoch||!request()||n!==requested) return false;
+		// An explicit refresh retains the visible snapshot for this ticket only.
+		if(!data && force && report?.grain && (updating || report.stale) && !report.unavailable)data={...report,stale:true};
 		if(project && data?.projectSnapshot===project.snapshot && !data.projectId)return false;
 		if(data?.projectId && (data.projectId!==project?.id || data.projectSnapshot!==project.snapshot ||
 				!data.projects?.some(p=>p.id===project.id)))return false;
@@ -1093,15 +1095,25 @@ function createCenter() {
 		const box=element(parent,'section','hub-block hub-prices');
 		const title=element(box,'div','hub-label');
 		element(title,'strong',null,tr('API 费用明细'));
-		const label=cny?tr('更新价格与汇率'):tr('更新价格');
-		const sync=btn(title,'hub-link',p.pending?tr('正在更新…'):(!prefs.priceUpdates||!policy.pricing)?tr('联网更新已关闭'):label,()=>{
+		const on=policy.pricing && prefs.priceUpdates;
+		element(title,'span','hub-copy',on?tr('联网更新已开启'):tr('联网更新已关闭'));
+		const label=on?(cny?tr('更新价格与汇率'):tr('更新价格')):
+			policy.pricing?tr('前往显示设置 ›'):tr('前往隐私设置 ›');
+		const sync=btn(title,'hub-link',on && p.pending?tr('正在更新…'):label,()=>{
+			if(!request() || !sync.checkVisibility() || document.hidden || design.privacy?.request())return;
+			if(!on){
+				switchTo('settings');
+				if(policy.pricing)design.showCategory('display','priceUpdates');
+				else {design.showCategory('privacy');settings.querySelector('.dg-p-pricing')?.focus();}
+				return;
+			}
+			if(!policy.pricing || !prefs.priceUpdates)return;
 			reprice++;wake?.(true);
 			sync.disabled=true;sync.textContent=tr('正在更新…');
 		});
-		sync.dataset.opt='update-prices';
-		sync.disabled=p.pending || (!prefs.priceUpdates||!policy.pricing);
-		if((!prefs.priceUpdates||!policy.pricing)) sync.title=tr('检查「隐私与数据」及「显示」');
-		if(!sync.disabled && p.retryAt>Date.now()) {
+		sync.dataset.opt=on?'update-prices':'price-settings';
+		sync.disabled=on && p.pending;
+		if(on && !sync.disabled && p.retryAt>Date.now()) {
 			const tick=()=>{
 				const left=Math.ceil((p.retryAt-Date.now())/1000);
 				sync.disabled=left>0;
@@ -1605,7 +1617,11 @@ function createCenter() {
 		const [first,last]=bounds();
 		const exact=period==='cycle'||period==='24h';
 		const label=exact?first+' '+clock(report.start)+' — '+last+' '+clock(report.end-1):first===last?first:first+' — '+last;
-		const text=label+'  ·  '+clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新'));
+		const failed=report.stale && !updating;
+		const time=failed?tr`上次成功 ${new Date(report.at).toLocaleString(uiLocale,{hour12:false})} · 刷新失败`:
+			clock(report.at)+(updating?tr(' 快照 · 正在更新…'):tr(' 更新'));
+		stamp.dataset.state=failed?'stale':report.limited?'partial':'';
+		const text=label+'  ·  '+time+(report.limited?' · '+tr('部分数据'):'');
 		if(stamp.textContent!==text) stamp.textContent=text;
 	}
 	function exclusions(){

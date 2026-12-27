@@ -90,6 +90,8 @@ function createPrivacyUI(body,filter) {
     };
     entries.set(name,{key,input,desc});
   }
+  const price=label(box,'button','pt-agent-permission','priceOff');
+  price.onclick=e=>{if(trusted(e,price))design.showCategory('display','priceUpdates');};
   const separate=label(box,'p','dg-addon','separate');
   // Keep the cache action and its consequences visible even when search filters the retention field.
   const cache=element(choices,'div','dg-addon dg-cache-line');
@@ -146,7 +148,8 @@ function createPrivacyUI(body,filter) {
         else input.removeAttribute('aria-describedby');
       } else {
         input.checked=draft[name];
-        desc.textContent=t(key+'Info')+(name==='pricing' && draft.pricing && !prefs.priceUpdates?' '+t('priceOff'):'');
+        desc.textContent=t(key+'Info');
+        if(name==='pricing')price.hidden=!policy.pricing || !draft.pricing || prefs.priceUpdates!==false;
       }
     }
     reminder.lang=lang;

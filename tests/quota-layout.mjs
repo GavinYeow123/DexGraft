@@ -69,6 +69,16 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await text('.pt-qd-link'),'查看周额度周期用量 · 本机 ›');
     const time=at=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
     const weeklyRange='周额度周期 '+time(iso(-84))+' – '+time(w.resetsAt);
+    assert.equal(await text('.pt-qd-label strong'),'周额度');
+    assert.match(await page(q('.pt-qd-label strong')+'.title'),/7 天/);
+    assert.equal(await text('.pt-qd-number'),'剩余 62%');
+    assert.doesNotMatch(await page(q('.pt-qd-card')+'.innerText'),/已用|7 天/);
+    assert.equal(await page(q('.pt-qd-meter')+'.title'),'已用 38%');
+    assert.equal(await page(q('.pt-qd-meter')+'.getAttribute("aria-description")'),'已用 38%');
+    assert.match(await text('.pt-qd-meta'),/后重置 · /);
+    assert.equal(await count('.pt-qd-meta > *'),1);
+    assert((await text('.pt-qd-countdown')).endsWith(time(w.resetsAt)));
+    ok('weekly card keeps a single balance, accessible usage and one localized reset line');
     assert.equal(await text('.pt-qd-cycle'),weeklyRange);
     assert.equal(await page(q('.pt-qd-link')+'.getAttribute("aria-describedby")'),await page(q('.pt-qd-cycle')+'.id'));
     assert.equal(await count('.pt-qd-foot .pt-qd-small'),0);

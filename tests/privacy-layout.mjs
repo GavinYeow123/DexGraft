@@ -286,10 +286,18 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await click('[data-module=common]');
     for (let i=0;i<2;i++) {
       await click('[name=sidebar]');
+      if(i===1)await w.evaluate(`(()=>{const original=setTimeout;
+        globalThis.setTimeout=(fn,ms,...args)=>{
+          if(ms===2500){globalThis.expireReceipt=fn;globalThis.setTimeout=original;return;}
+          return original(fn,ms,...args);
+        };return true;})()`);
       await w.settingsSaved((await w.pulse()).dirty,true);
     }
     assert(await visible('.save-state'));
     assert.match(await page(q('.save-state')+'.textContent'),/已保存到本机/);
+    assert(!await visible('.dg-autosave'));
+    assert(await w.evaluate('(globalThis.expireReceipt(),delete globalThis.expireReceipt)'));
+    assert(!await visible('.save-state'));
     await click('[name=sidebar]');
     const failed=await w.pulse();
     await w.settingsSaved(failed.dirty,false);
@@ -510,6 +518,15 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       assert(await page(q('[name='+name+']')+'.disabled'));
       assert(!await page(q('[name='+name+']')+'.checked'));
     }
+    await click('[data-module=display]');
+    const priceLink='#pt-help-priceUpdates button';
+    assert.match(await page(q(priceLink)+'?.innerText || ""'),/Privacy/);
+    await page(q(priceLink)+'.click()');
+    assert(await visible('[name=priceUpdates]'));
+    await click(priceLink);
+    assert(await page(panel+'.activeElement==='+q('.dg-p-pricing')));
+    assert(!await page(q('.dg-p-pricing')+'.checked'));
+    assert(!(await w.pulse()).privacy);
     await click('.dg-p-history');
     await change('.dg-p-retention','End',35);
     await click('.dg-p-content');
@@ -590,6 +607,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('.hub-note')+'.innerText'),/Refresh failed.*previous results.*Partial data.*Skipped 2/);
     await click('[data-opt=scope-info]');
     assert.match(await page(q('.hub-price-card .hub-number')+'.title'),/Update failed.*previous data/);
+    assert.match(await page(q('.hub-stamp')+'.innerText'),/Last success .*Refresh failed.*Partial data/);
     await english('English stale price and skipped records');
     assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
     assert.equal(await page(q('.hub-partial')),null);
@@ -598,6 +616,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.match(await page(q('.hub-prices')+'.innerText'),/Priced 1 \/ 2 responses[\s\S]*Token coverage 50%/);
     assert.match(await page(q('.hub-prices')+'.innerText'),/Missing model or price.*1 excluded/);
     assert.match(await page(q('.hub-prices')+'.innerText'),/Online updates off/);
+    assert.match(await page(q('[data-opt=price-settings]')+'.innerText'),/Privacy/);
     assert.match(await page(q('.hub-prices')+'.innerText'),/Write charges stay the same[\s\S]*long rate[\s\S]*tool fees/);
     assert.match(await page(q('.hub-usage[data-view=daily] .hub-grid')+'.getAttribute("aria-label")'),/^Local time.*height/i);
     await shot('en-overview');
@@ -756,6 +775,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.match(await page(q('.pt-release-autoCheck')+'.title'),/page.*channel.*12 hours/i);
         assert.match(await page(q('.pt-release-autoUpdate')+'.title'),/check.*download.*install.*same major/i);
         assert(await w.releaseReport({status:'current',policySupported:true,adapterCurrent:VERSION,autoCheck:true},w.generation,0));
+        assert(await w.releaseReport({status:'current',policySupported:true,adapterCurrent:VERSION,autoCheck:true,
+          current:PRODUCT_VERSION,latest:PRODUCT_VERSION,adapterInstalled:VERSION,adapterLatest:VERSION,
+          notes:'# DexGraft v'+PRODUCT_VERSION+' · 副标题\n\n## 中文\n- 说明\n## English\n- Details here'},w.generation,0));
+        await click('.pt-release-notes summary');
+        assert.equal((await page(q('.pt-releases')+'.innerText')).split('v'+PRODUCT_VERSION).length,2);
+        assert.match(await page(q('.pt-release-notes')+'.innerText'),/Details here/);
+        assert.doesNotMatch(await page(q('.pt-release-notes')+'.innerText'),/English|副标题|说明/);
+        await click('.pt-release-notes summary');
         await locate('Auto-download','.pt-release-policy-download');
         await locate('Update automatically','.pt-release-policy-install');
         await locate('Adapter details','.pt-release-diagnostics');

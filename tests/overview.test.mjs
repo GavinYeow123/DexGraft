@@ -941,6 +941,43 @@ test('one scan reprojects a mixed time bucket before grouping, comparing and pri
   assert.deepEqual([clean.rows.length,clean.limited,clean.coarsened,clean.projectLimited,clean.byProject],[1500,true,true,true,undefined]);
 });
 
+test('a stale child scan keeps its actual success timestamp when the current thread is reprojected',async t=>{
+  const {cp,rm,readFile}=await import('node:fs/promises');
+  const f=await fixture(t),src=join(f.root,'src'),rt=join(f.root,'.runtime');
+  for (const path of [src,rt]) f.cleanup.push(()=>rm(path,{recursive:true,force:true,maxRetries:4}));
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  await mkdir(rt);await grantFixture(rt);
+  await f.log(1,header(1)+response(1,'main'));
+  await f.log(2,spawn(2,1)+response(2,'child'));
+  // Only the periodic directory refresh fails. The live primary ledger stays available.
+  const file=join(src,'overview.mjs');
+  await writeFile(file,(await readFile(file,'utf8')).replace('export async function scanOverview(',
+    'let first=true;export async function scanOverview(opts){if(!first)throw Error("TEST_BUSY");first=false;return realScan(opts);}\nasync function realScan('));
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+  let clock=now,pulses=0,done=false;
+  t.mock.method(Date,'now',()=>clock);
+  const settings={...defaults,priceUpdates:false,quota:false,includeAgents:true};
+  await watch({generation:1,config:{privacy:optedIn},cdp:{open:true},
+    pulse(){
+      assert(++pulses<150,'missing retry result');
+      return {generation:1,epoch:1,id:id(1),kind:'composer',transitions:0,mounted:true,active:true,settings,
+        overview:{scope:'thread',period:'7',scan:1,ticket:1,includeAgents:true},action:done?'remove':null};
+    },
+    waitForOverview(){return delay(5);},async update(){return true;},
+    async overview(ticket,data){
+      assert.equal(ticket,1);
+      assert.equal(data.rows.reduce((n,r)=>n+r.total,0),36);
+      if(data.stale){
+        assert.equal(Date.parse(data.at),now);
+        assert.equal(data.end,clock+1);
+        done=true;
+      }else if(clock===now)clock+=16000;
+      return true;
+    }
+  },{switches:0,reloads:0},f.directory);
+  assert(done);
+});
+
 test('only a periodic refresh of the same device job keeps a verified project mapping',async t=>{
   const {cp,rm}=await import('node:fs/promises');
   const f=await fixture(t),src=join(f.root,'src'),rt=join(f.root,'.runtime');

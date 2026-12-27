@@ -364,6 +364,9 @@ partial class Center {
      Require(undo.Enabled&&undo.Text==App.T("取消本次安装","Cancel install"),"new queue from a check replaces the old action");
      ShowState(new Data{{"capable",true},{"connected",true},{"active","__ADAPTER__"},{"current","__PRODUCT__"},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"managed",4},{"missing",0},{"node","24.19.0"},{"distribution","portable"},{"downloaded","2.0.0"}});
      Require(info.Text.Contains(App.T("已连接","Connected"))&&info.Text.Contains("2.0.0"),"connection status and downloaded release");
+     Require(!detailsOpen&&progress.Text==""&&diagnosticSummary.Visible&&
+       diagnosticSummary.Text.Contains(App.T("不含对话正文","Chat text is excluded"))&&
+       copy.AccessibleDescription.Contains(diagnosticSummary.Text),"copy scope visible and accessible without duplicate success text");
      ShowDiagnostics(true);
      Require(diagnosticToggle.Visible&&diagnosticSummary.Visible&&diagnosticSummary.Text.Contains("__ADAPTER__"),"expanded diagnostic versions");
      ValidateView();

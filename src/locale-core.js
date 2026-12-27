@@ -17,7 +17,6 @@ function coreMessages() {
     "追加后 {0} 条 · 仅自定义 {1} 条。离开编辑框时保存。": "Append · {0} phrases. Custom only · {1} phrases. Leave the editor to save.",
     "已下载版本": "Downloaded",
     "待启用版本": "Queued",
-    "普通偏好会自动保存": "Preferences save automatically",
     "撤销恢复": "Undo reset",
     "恢复匹配的 {0} 项": "Reset matches ({0})",
     "会话搭档可可": "Keke companion",
@@ -481,7 +480,6 @@ function coreMessages() {
     "更新价格": "Update prices",
     "正在更新…": "Updating…",
     "联网更新已关闭": "Online updates off",
-    "检查「隐私与数据」及「显示」": "Check Privacy & data and Display",
     " 秒后可更新": " s until next update",
     "在线": "Online",
     "内置快照": "Built-in snapshot",
@@ -629,7 +627,12 @@ function coreMessages() {
     "用量明细 ›": "Usage details ›",
     "返回上下文": "Back to context",
     "打开压缩与速度": "Open compaction and speed",
-    "DexGraft，有新版本": "DexGraft, update available"
+    "DexGraft，有新版本": "DexGraft, update available",
+    "{0}后重置 · {1}": "Resets in {0} · {1}",
+    "上次成功 {0} · 刷新失败": "Last success {0} · Refresh failed",
+    "联网更新已开启": "Online updates on",
+    "前往显示设置 ›": "Go to Display ›",
+    "已安装版本": "Installed version"
   };
 }
 // Privacy supports a staged language before the new locale is applied.
@@ -651,7 +654,7 @@ function privacyMessages() {
     remove:['保存后会清除磁盘缓存，保留原会话。','Saving clears the disk cache and keeps original sessions.'],
     price:['允许联网更新单价与汇率','Allow online prices and exchange rates'],
     priceInfo:['按需访问 OpenAI 和欧洲央行，不发送会话。','Contacts OpenAI and the ECB as needed without sending chats.'],
-    priceOff:['还需在「显示」中开启联网更新。','Also turn on price updates under Display.'],
+    priceOff:['前往「显示」开启联网更新 ›','Turn on online price updates in Display ›'],
     separate:['手动刷新额度和软件更新单独联网。','Quota refresh and software updates connect separately.'],
     apply:['保存选择','Save choices'],
     dirty:['隐私设置尚未保存，关闭将放弃。','Unsaved privacy changes. Closing discards them.'],

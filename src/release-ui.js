@@ -43,6 +43,7 @@ function createReleaseUI(body,showDiagnostics) {
 	const latest=field(versions,'latest',tr('最新版本'));
 	const kind=field(versions,'kind',tr('更新方式'));
 	const queue=element(overview,'div','pt-release-queue');
+	const installed=field(queue,'installed',tr('已安装版本'));
 	const downloaded=field(queue,'downloaded',tr('已下载版本'));
 	const queued=field(queue,'queued',tr('待启用版本'));
 	const message=element(overview,'div','pt-release-message');
@@ -266,10 +267,12 @@ function createReleaseUI(body,showDiagnostics) {
 		message.classList.toggle('error',error);
 		distribution.textContent=info.distribution==='setup'?tr('安装版'):info.distribution==='portable'?tr('便携版'):'—';
 		latest.textContent=info.latest?'v'+info.latest:'—';
+		latest.parentElement.hidden=!!info.latest && info.latest===info.current;
 		kind.textContent=info.status==='current'?'—':info.manualOnly?tr('手动'):info.kind==='adapter'?tr('适配器增量包'):
 			info.nativePending && info.downloaded===info.latest?tr('后台组件更新'):info.kind==='full'?tr('完整更新包'):'—';
 		kind.parentElement.hidden=kind.textContent==='—';
-		for(const [field,v] of [[downloaded,info.downloaded],[queued,waiting]]){
+		const separate=info.installed!==info.current && info.installed!==waiting && info.installed;
+		for(const [field,v] of [[installed,separate],[downloaded,info.downloaded],[queued,waiting]]){
 			field.textContent=v?'v'+v:'';
 			field.parentElement.hidden=!v;
 		}
@@ -295,7 +298,7 @@ function createReleaseUI(body,showDiagnostics) {
 		} else progress.removeAttribute('value');
 		stamps.hidden=![mark,failureTime].some(Number.isFinite) && !(stillDownloading && info.total>0);
 		notes.hidden=!info.notes && publishedDate.hidden;
-		summary.textContent=(info.latest?'v'+info.latest+' ':'')+(info.notes?tr('更新日志'):tr('发布信息'));
+		summary.textContent=info.notes?tr('更新日志'):tr('发布信息');
 		renderNotes(info.notes||'');
 		download.hidden=!canDownload || info.downloaded===info.latest;
 		install.hidden=!info.downloaded || !!info.pending;
@@ -351,10 +354,13 @@ function createReleaseUI(body,showDiagnostics) {
 		for(const b of actions.values())b.toggleAttribute('data-primary',b===primary);
 	}
 	function adapterDetails(){
+		const seen=new Set();
 		for(const [k,v] of values){
 			v.textContent=info[k]?'v'+info[k]:'—';
-			v.parentElement.hidden=!info[k] || (k==='adapterInstalled' && info[k]===info.adapterCurrent);
+			v.parentElement.hidden=!info[k] || seen.has(info[k]);
+			seen.add(info[k]);
 		}
+		adapterSummary.hidden=info.policySupported && info.adapterCurrent===options.version;
 		technical.hidden=![...values.values()].some(v=>!v.parentElement.hidden);
 		diagnosticsLink.hidden=!info.policySupported || technical.hidden;
 		if(info.policySupported && !diagnostics.contains(technical))diagnostics.append(technical);
