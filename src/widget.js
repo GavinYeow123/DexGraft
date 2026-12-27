@@ -1378,9 +1378,9 @@ function cancelConfirm() {
 }
 function confirmAction(button,label,run) {
 	button.dataset.original=button.textContent;
-	if(button===reset)restore.onfocusout=e=>{
-		if(armed===reset && e.relatedTarget!==reset && !e.relatedTarget?.closest('.dg-import'))cancelConfirm();
-	};
+	if(button===reset)restore.addEventListener('focusout',e=>{
+		if(armed===reset && e.relatedTarget!==reset && !restore.querySelector('.dg-import')?.contains(e.relatedTarget))cancelConfirm();
+	});
 	else button.onblur=cancelConfirm;
 	button.onclick=e=>{
 		if (!e.isTrusted || button.disabled) return;
