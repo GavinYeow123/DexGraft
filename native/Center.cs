@@ -956,6 +956,8 @@ class Center:Form {
        "The older maintenance tool cannot manage the new preferences file. Export preferences, then reset v1.5 appearance, shortcuts, budgets, subscription fee, alerts and sidebar context to their defaults and wait for them to save before rolling back.\n\n");
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|\z)"))warning+=KekeWarning(App.Here,false);
    else if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.7\.0(?:-|\z)"))warning+=KekeWarning(App.Here,true);
+   if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A(?:0\.\d+\.\d+|1\.(?:[0-7]\.\d+|8\.[01]))(?:-|\z)")&&App.HasCurrencyOption(App.Here))
+     warning+=App.T("旧版不支持预算和月费的独立币种，统计可能暂停。","The older version cannot read separate currencies for budgets and monthly fees. Statistics may pause. ")+App.CurrencyAdvice()+"\n\n";
    return warning+App.T("已写入 Codex 的对话设置将保留。\n\n","Chat settings saved to Codex will be kept.\n\n")+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
  void UpdateUndo(){

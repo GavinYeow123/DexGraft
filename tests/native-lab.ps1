@@ -544,13 +544,13 @@ static partial class App {
     saved.Contains("\"includeAgents\": false")&&HasLiveAgentOption(Target)==liveSupported&&
     (!liveSupported||saved.Contains("\"agentLive\": false")),label);
  }
- static void WriteUxFixture(string ux,string prefs,int n=0){
+ static void WriteUxFixture(string ux,string prefs,int n=0,string units=""){
   string keke=n>=170?",\"keke\":false,\"kekeReduced\":true":"";
   if(n>=171)keke+=",\"kekeSize\":\"large\"";
   File.WriteAllText(ux,"{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\","+
     "\"accentTheme\":\"violet\",\"hotkeys\":true,\"budgetEnabled\":true,\"budgetPeriod\":\"week\","+
     "\"budgetAmount\":\"120.50\",\"subFee\":\"20\",\"turnDoneAlert\":false,\"turnDoneMinSec\":\"60\","+
-    "\"turnDoneSound\":true,\"sidebarContext\":false"+keke+"}");
+    "\"turnDoneSound\":true,\"sidebarContext\":false"+keke+units+"}");
  }
  static void CheckUxFixture(string ux,string prefs,int n,string label){
     var saved=new JavaScriptSerializer().Deserialize<Data>(File.ReadAllText(ux));
@@ -561,6 +561,7 @@ static partial class App {
     Check(n>=170?saved.ContainsKey("keke")&&!saved.Yes("keke")&&saved.Yes("kekeReduced"):
       !saved.ContainsKey("keke")&&!saved.ContainsKey("kekeReduced"),label+"_KEKE");
     Check(n>=171?saved.Get("kekeSize")=="large":!saved.ContainsKey("kekeSize"),label+"_SIZE");
+    Check(!saved.ContainsKey("budgetCurrency")&&!saved.ContainsKey("subFeeCurrency"),label+"_LEGACY_CURRENCY");
  }
  static void CheckStagedUx(string stage,string ux){
     string candidate=Path.Combine(stage,@".runtime\ux-options.json");
@@ -660,6 +661,13 @@ static partial class App {
     Check(!HasSwitchEvidence()&&new FileInfo(ux).Length==8193,"UX_INVALID_UNTOUCHED");
   }
   if(uxSupported){
+    if(n==180){
+      // Distinct units force at least one explicit field regardless of locale.
+      WriteUxFixture(ux,prefs,n,",\"budgetCurrency\":\"CNY\",\"subFeeCurrency\":\"USD\"");
+      var before=Snapshot(Target,null);
+      Expect(()=>SwitchInstall(zip),"CURRENCY_DOWNGRADE");
+      Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(before,Snapshot(Target,null)),prior+"_KEEP_CURRENCY");
+    }
     // Downgrading across the introduction of Keke or its size option must
     // preserve the source until the incompatible preferences are reset.
     if(n==162||n==170){
@@ -907,6 +915,27 @@ static partial class App {
  static void RunLab(){
   Expect(()=>Guard(Path.Combine(Root,@"Redirect\child")),"UNSAFE_DIRECTORY");
   Expect(()=>HasUxOptions(Path.Combine(Root,"Redirect")),"UNSAFE_DIRECTORY");
+  Expect(()=>HasCurrencyOption(Path.Combine(Root,"Redirect")),"UNSAFE_DIRECTORY");
+  string moneyHome=Path.Combine(Root,"Money"),moneyDir=Path.Combine(moneyHome,".runtime");
+  Directory.CreateDirectory(moneyDir);
+  string moneyFile=Path.Combine(moneyDir,"ux-options.json");
+  Check(!HasCurrencyOption(moneyHome),"NO_CURRENCY_OVERRIDE");
+  foreach(string key in new[]{"budgetCurrency","subFeeCurrency"})foreach(bool previous in new[]{false,true}){
+    string saved="{\"budgetAmount\":\"\",\"subFee\":\"\",\""+key+"\":\"CNY\"}";
+    if(previous)saved="{\"previous\":"+saved+"}";
+    File.WriteAllText(moneyFile,saved);
+    foreach(int old in new[]{150,162,170,175,180,181}){
+      Expect(()=>CheckUxDowngrade(moneyHome,old,false),"CURRENCY_DOWNGRADE");
+      Expect(()=>CheckUxDowngrade(moneyHome,old,true),"SWITCH_RECOVERY");
+    }
+    foreach(int compatible in new[]{182,190,200}){
+      CheckUxDowngrade(moneyHome,compatible,false);
+      CheckUxDowngrade(moneyHome,compatible,true);
+    }
+    Check(File.ReadAllText(moneyFile)==saved,"KEEP_CURRENCY_SOURCE");
+  }
+  File.Delete(moneyFile);Directory.Delete(moneyDir,false);Directory.Delete(moneyHome,false);
+  Console.WriteLine("PASS separate budget and fee currencies, blank amounts, previous slot, downgrade and recovery boundaries through v1.8.1.");
   var data=new FindData{Attributes=FileAttributes.ReparsePoint|FileAttributes.Directory};
   for(uint i=0;i<16;i++){
     data.ReparseTag=0x9000001au|(i<<12);

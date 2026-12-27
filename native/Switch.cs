@@ -356,6 +356,14 @@ static partial class App {
    }
    return start<=now.AddSeconds(5)&&start>now.AddDays(-Int32.Parse(consent.Groups[1].Value));
  }
+ // Check the pinned writer's normalized output, not the original slots.
+ // The same capability limits apply when a new process resumes a switch.
+ static void CheckUxDowngrade(string home,int stable,bool resuming){
+   if(stable<=170&&HasKekeOption(home,stable==170))
+     throw new Exception(resuming?"SWITCH_RECOVERY":"KEKE_DOWNGRADE");
+   if(stable<=181&&HasCurrencyOption(home))
+     throw new Exception(resuming?"SWITCH_RECOVERY":"CURRENCY_DOWNGRADE");
+ }
  // Verify the old installation before creating a single staging path.
  // The preparation receipt is durable before any sibling tree is created.
  internal static void SwitchInstall(string priorZip){
@@ -416,9 +424,7 @@ static partial class App {
              if(ux&&!tx.SupportsUx)throw new Exception("UX_DOWNGRADE");
              if(thinking&&!supportsThinking)throw new Exception("THINKING_DOWNGRADE");
              if(tx.Stable<120&&HasLiveAgentOption(work))throw new Exception("AGENT_LIVE_DOWNGRADE");
-             // Check the output of this build's pinned preference writer.
-             // v1.7.0 understands Keke's toggles but not the size field.
-             if(ux&&tx.Stable<=170&&HasKekeOption(work,tx.Stable==170))throw new Exception("KEKE_DOWNGRADE");
+             if(ux)CheckUxDowngrade(work,tx.Stable,false);
              next.Ensure(dest);
              CopyPrefs(work,next.Root);
              next.Preferences(false,thinking,ux);
