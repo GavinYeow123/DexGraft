@@ -2047,7 +2047,7 @@ function createCenter() {
 		openDay:date=>openDay(date,true),
 		notify:()=>wake?.(true),
 		forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
-		cover,protectDraft,sessionRequests,
+		cover,protectDraft,sessionRequests,pickOne,
 		shortcut(next){
 			if (page==='home' && next==='home') { close(); return panel.hidden; }
 			if (opened()) origin='rail';

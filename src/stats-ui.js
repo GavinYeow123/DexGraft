@@ -249,10 +249,11 @@ function createStats() {
 		});
 	}
 	function trend(d) {
-		const slots=d.grain==='day' && d.periods.length===1 && d.intraday;
+		const slots=d.grain==='day' && d.intraday;
 		const list=slots?slots.periods:d.periods;
 		if (!list.length) return;
-		const pricing=value?.pricing, quotes=slots?pricing?.detailIntraday:pricing?.detailPeriods;
+		const pricing=value?.pricing, quotes=pricing?.detail?.count===d.total.count &&
+			(slots?pricing.detailIntraday:pricing.detailPeriods);
 		const children=d.query.role==='agent';
 		const time=ms=>new Date(ms).toTimeString().slice(0,5);
 		const range=x=>slots?x.period+'–'+time(x.end):x.period;
@@ -271,15 +272,12 @@ function createStats() {
 		if(slice.some(x=>x.count)){
 			const header=element(pane,'div','heading pt-history');
 			const grain=slots?(slots.grain==='quarter'?tr('15 分钟'):tr('小时')):units[d.grain];
-			const title=slots?tr('日内用量'):tr('用量趋势');
+			const title=slots?tr('日内用量')+' · '+slots.day:tr('用量趋势');
 			element(header,'strong',null,title+' · '+grain);
-			if(slots){
-				const select=element(header,'select','hub-filter pt-interval');
-				select.dataset.focus='slot';select.ariaLabel=tr('统计时段');
-				for(const [v,t] of [['',tr('自动')],['hour',tr('小时')],['quarter',tr('15 分钟')]])
-					element(select,'option',null,t).value=v;
-				select.value=query.slot||'';
-				select.onchange=e=>{if(e.isTrusted)update({slot:select.value});};
+			if(slots && center){
+				const select=center.pickOne(header,tr('统计时段'),query.slot||'',
+					[['',tr('自动')],['hour',tr('小时')],['quarter',tr('15 分钟')]],slot=>update({slot}),'slot');
+				select.dataset.focus='slot';select.classList.add('pt-interval');
 			}
 			const labels={total:tr('总 Token'),output:tr('输出'),usd:tr('API 估算')};
 			if(!slice.some(x=>x.usd!=null))delete labels.usd;
@@ -319,6 +317,7 @@ function createStats() {
 				reconcile();
 				const point=chosen()||last;
 				if(!visible() || shown!==d || !currentPanelAction(b) || !pane.contains(b) || !available(point))return;
+				pinnedPeriod=point.key;
 				center.sessionRequests({scope:'thread',windows:[{start:point.start,end:point.end}],
 					model:query.model,effort:query.effort,role:'main',mixed:!!point.agentCount,
 					expected:point.count-(point.agentCount||0)});
@@ -328,8 +327,8 @@ function createStats() {
 				Number.isSafeInteger(x.end) && x.start<x.end;
 			function preview(point){
 				const x=point||chosen()||last;
-				const value=x[field]!=null?' · '+labels[field]+' '+number(x[field]):'';
-				tooltip.textContent=(pinnedPeriod===x.key?tr('固定时段')+' · ':'')+describe(x)+(field==='total'?value:'');
+				tooltip.textContent=(pinnedPeriod===x.key?tr('固定时段')+' · ':'')+describe(x)+
+					(field==='total' && x.total!=null?' · '+labels.total+' '+short(x.total):'');
 			}
 			const focusPoint=()=>slice.find(x=>x.key===root.activeElement?.dataset.focus);
 			function sync(){

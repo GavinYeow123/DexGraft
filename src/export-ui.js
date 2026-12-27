@@ -48,7 +48,7 @@ function makeExport(d,format,pricing,tr=text=>text) {
 		metadata.周期整轮样本模型=Object.fromEntries(d.periods.filter(p=>p.samples && date(p.period)).map(p=>[p.period,label(p.model)]));
 	}
 	if(scope && local)metadata.整轮与压缩=tr('整轮速度和压缩仅统计本会话');
-	if(d.periods.length===1 && d.intraday)
+	if(d.intraday)
 		metadata['日内趋势粒度（仅展示）']=d.intraday.grain==='quarter'?tr('15 分钟'):tr('小时');
 	if (scope) Object.assign(metadata,{
 		子智能体口径:scope,子智能体数:split?number(d.agentCount):null,
