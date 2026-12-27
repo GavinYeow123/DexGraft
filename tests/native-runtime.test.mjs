@@ -2,17 +2,18 @@
 // signed feed and an exact file:// fixture. No installed code or host probe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,realpath,cp,copyFile,mkdir,readFile,writeFile,rm,readdir} from 'node:fs/promises';
+import fs,{mkdtemp,realpath,cp,copyFile,mkdir,readFile,writeFile,rm,readdir} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
 import {fork,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {withOfflineFixture} from './perf-mount.mjs';
 import {optedIn,grantFixture} from './privacy-fixture.mjs';
 import {defaults,PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
-import {initialize,createLease,inspectLease,readState,releaseLease,fileDigest,checkLease} from '../src/version-store.mjs';
+import {initialize,createLease,inspectLease,readState,releaseLease,fileDigest,checkLease,locked,writeState,finishBoot} from '../src/version-store.mjs';
 import {connect,IsolatedWidget,delay} from '../src/bridge.mjs';
 import {applyNative} from '../src/native-transfer.mjs';
 
@@ -27,6 +28,247 @@ const guard='self===top && location.href==='+JSON.stringify(fixture);
 const text=path=>readFile(path,'utf8');
 const read=async file=>JSON.parse(await text(file));
 const target={product:PRODUCT_VERSION,version:VERSION,native:true};
+
+// Exercise the shipped watch and lock paths in a managed, empty installation.
+// A verified document reload starts a fresh watch on the same widget.
+async function trial(t) {
+  const home=await mkdtemp(join(await realpath(tmpdir()),'dg-confirm-'));
+  t.after(()=>rm(home,{recursive:true,maxRetries:4}));
+  const runtime=join(home,'.runtime'),src=join(home,'versions',VERSION,'src'),sessions=join(home,'sessions');
+  await mkdir(runtime);await mkdir(sessions);await grantFixture(runtime);
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  const s=await initialize(home,VERSION,NATIVE_BASE);
+  s.restore={version:oldProduct,id:randomUUID(),hash:'0'.repeat(64)};
+  s.testing='started';s.last='VERIFYING_BOOT';
+  await writeState(home,s);
+  const mine=await createLease(active(home));
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+  const report={connected:true,ownerVerified:true,switches:0,reloads:0},feedback=[];
+  const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,liveTrial:true,
+    async waitForOverview(){},async liveFeedback(ok){feedback.push(ok);}};
+  let clock=0;
+  t.mock.method(performance,'now',()=>clock);
+  async function tick(at,mounted=true,expectedOwner=mine) {
+    clock=at;
+    let n=0;
+    widget.pulse=async()=>({generation:widget.generation,epoch:1,transitions:0,mounted,
+      active:false,settings:{...defaults,enabled:false},action:n++?'remove':null});
+    await watch(widget,report,sessions,mine);
+    checkLease(active(home),expectedOwner);
+    widget.generation++;
+    return read(join(runtime,'status.json'));
+  }
+  return {home,s,mine,feedback,tick,report};
+}
+
+if(process.argv[2]!=='fixture-owner'){
+  // An open reader can temporarily deny replacement of current.json on
+  // Windows. Inject exactly that syscall failure; no other writes are mocked.
+  async function denyReplace(t,home,fail,run) {
+    const file=join(home,'current.json'),original=fs.rename;
+    let count=0;
+    const fault=t.mock.method(fs,'rename',async(from,to)=>{
+      if(to===file){
+        const code=await fail(++count);
+        if(code)throw Object.assign(Error('private fixture path'),{syscall:'rename',code,path:from,dest:to});
+      }
+      return original(from,to);
+    });
+    syncBuiltinESMExports();
+    try{await run();}finally{fault.mock.restore();syncBuiltinESMExports();}
+    assert(!(await readdir(home)).some(name=>name.endsWith('.tmp')));
+    return count;
+  }
+
+  test('boot confirmation survives transient Windows replacement contention without a second heartbeat',async t=>{
+    const {home,tick,feedback}=await trial(t);
+    let status;
+    const calls=await denyReplace(t,home,n=>['EPERM','EACCES','EBUSY'][n-1],async()=>{status=await tick(0);});
+    assert.equal((await readState(home)).last,'BOOT_OK');
+    assert.equal(calls,4);
+    assert.equal(status.boot.retries,0);
+    assert.equal(status.boot.attempts[0].replaceRetries,3);
+    assert.equal(status.boot.attempts[0].replaceIssue,'EBUSY');
+    assert.deepEqual(feedback,[true]);
+    assert.equal(status.confirmError,undefined);
+    assert(!JSON.stringify(status).includes('private fixture path'));
+  });
+
+  test('boot confirmation bounds persistent contention and defers to the next healthy retry',async t=>{
+    const {home,tick,feedback}=await trial(t);
+    let status;
+    const calls=await denyReplace(t,home,()=>'EPERM',async()=>{status=await tick(0);});
+    assert.equal(calls,6);
+    assert.equal(status.boot.attempts[0].replaceRetries,5);
+    assert.equal(status.boot.attempts[0].operation,'rename');
+    assert.equal(status.confirmError,'EPERM');
+    assert.deepEqual(feedback,[]);
+    assert.equal((await readState(home)).testing,'started');
+    assert.equal((await tick(14_999)).boot.attempts.length,1);
+    assert.equal((await tick(15_000)).boot.state,'confirmed');
+    assert.equal((await readState(home)).last,'BOOT_OK');
+    assert.deepEqual(feedback,[true]);
+  });
+
+  test('boot confirmation never replaces a changed state after a busy rename',async t=>{
+    const {home,tick,feedback,s}=await trial(t);
+    const changed={...s,held:oldProduct};
+    let status;
+    const calls=await denyReplace(t,home,async n=>{
+      if(n===1){
+        await writeFile(join(home,'current.json'),JSON.stringify(changed));
+        return 'EPERM';
+      }
+    },async()=>{status=await tick(0);});
+    assert.equal(calls,1);
+    assert.equal(status.confirmError,'STATE_CHANGED');
+    assert.deepEqual(await readState(home),changed);
+    assert.deepEqual(feedback,[]);
+  });
+
+  test('boot confirmation cannot publish after another reader replaces the lease, even with the same pid',async t=>{
+    const {home,mine,s}=await trial(t);
+    let next;
+    const calls=await denyReplace(t,home,async n=>{
+      if(n===1){
+        await releaseLease(mine);
+        next=await createLease(active(home));
+        return 'EPERM';
+      }
+    },()=>assert.rejects(finishBoot(home,VERSION),/LOCK_CHANGED/));
+    assert.equal(calls,1);
+    checkLease(active(home),next);
+    assert.deepEqual(await readState(home),s);
+  });
+
+  test('boot confirmation rejects replacement before the first heartbeat, even by the same pid',async t=>{
+    const {home,mine,tick,s,feedback}=await trial(t);
+    await releaseLease(mine);
+    const other=await createLease(active(home));
+    const status=await tick(0,true,other);
+    assert.equal(status.confirmError,'LOCK_CHANGED');
+    assert.deepEqual(await readState(home),s);
+    assert.deepEqual(feedback,[]);
+    assert(!JSON.stringify(status).includes(JSON.stringify(mine.file)));
+    assert(!JSON.stringify(status).includes(mine.stamp));
+  });
+
+  test('boot confirmation retains the original owner across a lost lock and a same-pid retry',async t=>{
+    const {home,mine,tick,s,feedback}=await trial(t);
+    await writeState(home,{...s,testing:'ready'});
+    assert.equal((await tick(0)).confirmError,'STATE_CHANGED');
+    await writeState(home,s);
+    await releaseLease(mine);
+    assert.equal((await tick(15_000,true,null)).confirmError,'LOCK_CHANGED');
+    assert.deepEqual(await readState(home),s);
+    const other=await createLease(active(home));
+    const status=await tick(30_000,true,other);
+    assert.equal(status.confirmError,'LOCK_CHANGED');
+    assert.equal(status.boot.state,'failed');
+    assert.deepEqual(status.boot.attempts.map(row=>row.issue),['STATE_CHANGED','LOCK_CHANGED','LOCK_CHANGED']);
+    assert.deepEqual(await readState(home),s);
+    assert.deepEqual(feedback,[]);
+  });
+
+  test('boot confirmation rechecks the original lease after preparing the durable marker',async t=>{
+    const {home,mine,s}=await trial(t);
+    const open=fs.open;
+    let next;
+    const fault=t.mock.method(fs,'open',async(file,...args)=>{
+      if(file.startsWith(join(home,'current.json.'))&&args[0]==='wx'){
+        await releaseLease(mine);
+        next=await createLease(active(home));
+      }
+      return open(file,...args);
+    });
+    syncBuiltinESMExports();
+    try{await assert.rejects(finishBoot(home,VERSION,mine),/LOCK_CHANGED/);}
+    finally{fault.mock.restore();syncBuiltinESMExports();}
+    assert(next);
+    checkLease(active(home),next);
+    assert.deepEqual(await readState(home),s);
+    assert(!(await readdir(home)).some(name=>name.endsWith('.tmp')));
+  });
+
+  test('boot confirmation respects the real manager lease and 15s retry across a document reload',async t=>{
+    const {home,feedback,tick}=await trial(t);
+    let busy;
+    await locked(home,async holder=>{
+      busy=await tick(0);
+      checkLease(holder.file,holder);
+      assert.equal(busy.confirmError,'MANAGER_BUSY');
+      assert.equal((await readState(home)).testing,'started');
+    });
+    // The normal transfer's 10s observation window cannot see this retry.
+    await tick(10_000);
+    assert.equal((await readState(home)).last,'VERIFYING_BOOT');
+    assert.deepEqual(feedback,[]);
+    assert.equal(busy.boot.state,'retry');
+    assert.equal(busy.boot.retryMs,15_000);
+    assert.equal((await tick(14_999)).boot.attempts.length,1);
+    const done=await tick(15_000);
+    assert.equal((await readState(home)).last,'BOOT_OK');
+    assert.equal((await readState(home)).testing,undefined);
+    assert.equal(done.confirmError,undefined);
+    assert.equal(done.boot.state,'confirmed');
+    assert.equal(done.boot.retries,1);
+    assert.deepEqual(done.boot.attempts,[{atMs:0,durationMs:0,issue:'MANAGER_BUSY'},{atMs:15_000,durationMs:0}]);
+    assert.deepEqual((await tick(35_000)).boot,done.boot);
+    assert.deepEqual(feedback,[true]);
+    t.diagnostic('Controlled monotonic clock: '+JSON.stringify(done.boot));
+  });
+
+  test('boot confirmation observes a delayed healthy heartbeat and never acknowledges an unstarted trial',async t=>{
+    const {home,s,feedback,tick,report}=await trial(t);
+    await writeState(home,{...s,testing:'ready'});
+    await tick(0,false);
+    report.ownerVerified=false;
+    await tick(2_000);
+    report.ownerVerified=true;
+    report.connected=false;
+    await tick(5_000);
+    report.connected=true;
+    const rejected=await tick(9_000);
+    assert.deepEqual(feedback,[]);
+    assert.equal(rejected.confirmError,'STATE_CHANGED');
+    assert.deepEqual(rejected.boot.attempts,[{atMs:9_000,durationMs:0,issue:'STATE_CHANGED'}]);
+    assert.equal((await readState(home)).testing,'ready');
+    await writeState(home,s);
+    const recovered=await tick(24_000);
+    assert.equal(recovered.boot.state,'confirmed');
+    assert.equal((await readState(home)).last,'BOOT_OK');
+    assert.deepEqual(feedback,[true]);
+  });
+
+  test('boot confirmation caps retries, keeps the trial recoverable and never logs arbitrary errors',async t=>{
+    const {home,feedback,tick}=await trial(t);
+    const original=fs.readFile;
+    let failures=0;
+    const fault=t.mock.method(fs,'readFile',async(path,...args)=>{
+      if(path===join(home,'powertools.json')){failures++;throw Error('PRIVATE_THREAD_NAME');}
+      return original(path,...args);
+    });
+    syncBuiltinESMExports();
+    try{
+      for(const at of [0,15_000,30_000,60_000]){
+        const status=await tick(at);
+        assert.equal(status.confirmError,'LOCAL_ERROR');
+        assert(!JSON.stringify(status).includes('PRIVATE_THREAD_NAME'));
+        if(at>=30_000){
+          assert.equal(status.boot.state,'failed');
+          assert.equal(status.boot.retries,2);
+          assert.equal(status.boot.attempts.length,3);
+          assert.equal(status.boot.retryMs,undefined);
+        }
+      }
+    }finally{fault.mock.restore();syncBuiltinESMExports();}
+    assert.equal(failures,3);
+    assert.deepEqual(feedback,[]);
+    assert.equal((await readState(home)).restore.version,oldProduct);
+    assert.equal((await readState(home)).testing,'started');
+    assert.equal((await readState(home)).last,'VERIFYING_BOOT');
+  });
+}
 
 async function oldReader(){
   const [request]=await once(process,'message');
@@ -43,8 +285,10 @@ async function oldReader(){
   const mine=await createLease(active(home));
   const adapter={runtime,version:oldVersion,native:oldNative,product:oldProduct,config:async()=>config};
   const session={owner:123,created:123456,port:Number(new URL(endpoint).port),version:'test'};
-  const issues=[];
-  const run=()=>applyNative({adapter,widget,session,candidate:target,mine,key,diagnose:s=>issues.push(s),
+  const issues=[],failed=[];
+  const run=()=>applyNative({adapter,widget,session,candidate:target,mine,key,diagnose:(s,timing)=>{
+    issues.push(s);failed.push({issue:s,...timing});
+  },
     stopped:()=>false,verify:async()=>assert.deepEqual(await widget.mainDocument(),document)});
   try{
     assert(await widget.mount());
@@ -83,7 +327,7 @@ async function oldReader(){
     assert.deepEqual(issues,[]);
     const peer=await inspectLease(active(home));
     assert.notEqual(peer.pid,process.pid);
-    process.send({pid:peer.pid});
+    process.send({pid:peer.pid,failed});
   }finally{
     conn.close();
     if((await inspectLease(active(home)))?.pid===process.pid)await releaseLease(mine);
@@ -195,12 +439,19 @@ else test('native package reuses or downloads Node, transfers the writer and sur
       const answer=once(child,'message');
       child.send({key,context:world.executionContextId,endpoint:conn.endpoint,document:{id:frame.id,loader:frame.loaderId}});
       try{
-        const [{pid}]=await Promise.race([answer,exit]);
+        const [{pid,failed}]=await Promise.race([answer,exit]);
         assert.equal((await exit)[0],0);
         assert(pid);
         const count=await page('stream');
+        const began=performance.now();
+        const status=()=>read(join(runtime,'status.json')).catch(()=>({}));
         for(let i=0;i<100&&(await readState(home)).testing;i++)await delay(100);
         const final=await readState(home);
+        const observedMs=Math.round(performance.now()-began);
+        if(final.last!=='BOOT_OK'){
+          const {handoff,boot,confirmError}=await status();
+          t.diagnostic('Normal observation expired: '+JSON.stringify({observedMs,handoff,boot,confirmError}));
+        }
         assert.equal(final.last,'BOOT_OK');
         assert.equal(final.active,VERSION);
         assert.equal(final.restore.version,oldProduct);
@@ -213,6 +464,32 @@ else test('native package reuses or downloads Node, transfers the writer and sur
         assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
         assert.equal((await read(join(runtime,'status.json'))).adapterPid,pid);
         await verifyTarget();
+        const report=await read(join(runtime,'status.json'));
+        const {boot,handoff}=report;
+        assert.deepEqual(failed.map(row=>row.issue),['PEER_OWNER','PAGE_BUSY','CLAIM']);
+        for(const row of failed){
+          assert.deepEqual(Object.keys(row).sort(),['elapsedMs','issue','stage']);
+          assert(Number.isSafeInteger(row.elapsedMs)&&row.elapsedMs>=0);
+        }
+        assert.deepEqual(failed.map(row=>row.stage),['PEER_START','PAGE_BUSY','CLAIM']);
+        assert.deepEqual(Object.keys(handoff).sort(),['claimMs','commitMs','mountMs','ownerMs','pageMs','stateMs']);
+        for(const ms of Object.values(handoff))assert(Number.isSafeInteger(ms)&&ms>=0);
+        assert.equal(boot.state,'confirmed');
+        assert.equal(boot.retries,0);
+        assert.equal(boot.attempts.length,1);
+        const [first]=boot.attempts;
+        // A status poll can briefly keep current.json open on Windows.
+        const fields=['atMs','durationMs'];
+        if(first.replaceRetries!==undefined){
+          fields.push('replaceIssue','replaceRetries');
+          assert(Number.isInteger(first.replaceRetries)&&first.replaceRetries>=1&&first.replaceRetries<=5);
+          assert(['EPERM','EACCES','EBUSY'].includes(first.replaceIssue));
+        }
+        assert.deepEqual(Object.keys(first).sort(),fields);
+        assert(Number.isSafeInteger(first.atMs)&&first.atMs>=0);
+        assert(Number.isSafeInteger(first.durationMs)&&first.durationMs>=0);
+        assert.equal(report.confirmError,undefined);
+        t.diagnostic('Native handoff: '+JSON.stringify({observedMs,failed,handoff,boot}));
       }finally{
         await writeFile(join(runtime,'SAFE'),'');
         for(let i=0;i<100&&await inspectLease(active(home));i++)await delay(100);
