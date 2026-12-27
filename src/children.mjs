@@ -1,6 +1,6 @@
 import {lstat,realpath} from 'node:fs/promises';
 import {agentLabel as label,agentState} from './composition.mjs';
-import {Tail,findRollout,uuid} from './telemetry.mjs';
+import {Tail,uuid} from './telemetry.mjs';
 import {quote} from './cost.mjs';
 import {addCoverage,verifiedInputs} from './insights.mjs';
 
@@ -33,7 +33,7 @@ function cumulative(responses) {
 function summaryCounts(tail,usage,responses) {
   const unknown={partial:true,responses:null,toolCalls:null};
   const {facts,speeds,audit}=tail.ledger;
-  if (!usage || tail.skip || tail.rest.length || facts.conflicts || facts.bad ||
+  if (!usage || tail.historyPartial || tail.skip || tail.rest.length || facts.conflicts || facts.bad ||
       facts.unplaced || audit.ignoredLines || facts.timeline.requests.length!==responses.length) return unknown;
   const groups=new Map(), seen=new Set();
   for (const {record:r} of facts.timeline.requests) {
@@ -102,7 +102,7 @@ function project(ref,tail,snapshot,book,summary,status) {
   return {name:label(ref.name),model,effort,state,tokens:context?.tokens??null,capacity:context?.capacity??null,
     ...(!latest?.model && model?{assigned:true}:{}),
     ...(context && !snapshot.paired?{prior:true}:{}),
-    ...totals,...(counts.partial?{}:counts),
+    ...totals,...(counts.partial?(usage?{partial:true}:{}):counts),
     rate:Number.isFinite(rate) && rate>0?rate:null};
 }
 
@@ -234,13 +234,14 @@ export class ChildReader {
       this.#entries.set(id,entry);
       try {
         if (entry.tail) await entry.tail.follow(directory,{throwIfAborted:guard});
-        const tail=entry.tail??=new Tail(await findRollout(id,directory,{throwIfAborted:guard}),id,this.options);
+        const tail=entry.tail??=await Tail.open(id,this.options,directory,{throwIfAborted:guard});
         // A walk for one child can outlive the parent pulse. Do not open
         // another log after permission changes or the popover is closed.
         await verify();
         const stat=await lstat(tail.file,{bigint:true});
         if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
         if (stat.size>64*MiB) throw oversized;
+        if (tail.priorBytes+Number(stat.size)>64*MiB) tail.discardPrior();
         // Tail calls this between 64 KiB reads. Stop on a wrong parent and
         // cap retained replay keys without silently evicting any of them.
         const gate={throwIfAborted() {
@@ -255,9 +256,10 @@ export class ChildReader {
         const unchanged=tail.caughtUp && stamp===tail.stamp && tail.mtime===stat.mtimeNs &&
           BigInt(tail.offset)===stat.size && await realpath(tail.file)===tail.file;
         gate.throwIfAborted();
-        const snapshot=unchanged?entry.snapshot:await tail.refresh(budget,null,gate);
+        const snapshot=unchanged?entry.snapshot:await tail.refresh(budget,null,gate,verify);
         await verify();
         gate.throwIfAborted();
+        if (tail.readingPrior) return;
         if (tail.stamp!==stamp) throw Error('INVALID_LOG');
         entry.snapshot=snapshot;
         tail.ledger.rates.clear();
@@ -267,7 +269,7 @@ export class ChildReader {
           entry.failures=0;
           // The file can be unchanged for many heartbeats. Do not sum or
           // reprice thousands of responses on every idle poll.
-          const key=JSON.stringify([tail.offset,ref,!!snapshot]);
+          const key=JSON.stringify([tail.index,tail.offset,ref,!!snapshot]);
           if (entry.ledger!==tail.ledger || entry.key!==key || entry.book!==book) {
             if (this.options.live) entry.live=childStatus(ref,snapshot && !tail.skip?tail.ledger.live:null);
             if (!this.liveOnly) {

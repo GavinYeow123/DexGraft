@@ -256,6 +256,34 @@ function projectQuota(report) {
   return {kind:'local',data:{...amounts(data,'files'),limited:data.limited===true||data.series.length>8,series}};
 }
 const counter=n=>Number.isSafeInteger(n) && n>=0?n:null;
+function contextParts(source,total) {
+  if (!source || !(counter(total)>0)) return;
+  const parts={};
+  let sum=0;
+  for (const k of partKeys) {
+    const n=counter(source[k]??0);
+    if (n==null) return;
+    parts[k]=n;
+    sum+=n;
+  }
+  if (sum===total) return parts;
+}
+// Omit an invalid series rather than connecting the samples on either side.
+function contextPoints(history,compaction) {
+  const points=[];
+  let prior;
+  for (const row of list(history).slice(-12)) {
+    const at=stamp(row?.at),tokens=counter(row?.tokens),capacity=counter(row?.capacity);
+    if (!at || !tokens || !capacity || prior && Date.parse(at)<Date.parse(prior.at)) return;
+    const point={at,tokens,capacity};
+    if (prior && row.break) point.break=(['model','capacity','basis'].includes(row.break) ||
+      compaction && row.break==='compact')?row.break:'gap';
+    else if (prior && prior.capacity!==capacity) point.break='capacity';
+    points.push(point);
+    prior=point;
+  }
+  if (points.length>1) return points;
+}
 const cost=(c,includeDelta=false)=>c?{
   ...amounts(c,'count priced usd inputUSD readUSD writeUSD outputUSD long assumed missingUsage missingRate'),
   ...(includeDelta?{...amounts(c,'cacheDeltaUSD'),pricedTokens:counter(c.pricedTokens)}:{})
@@ -531,6 +559,16 @@ export class IsolatedWidget {
       data={asOf:stamp(asOf),model:slug(model),effort:slug(effort),paired:paired===true};
       if (settings.context) data.context=context?{at:stamp(context.at),...amounts(context,'tokens capacity percent'),
         delta:Number.isSafeInteger(context.delta)?context.delta:null,quality:slug(context.quality)}:null;
+      if (data.context && context.basisChanged===true) data.context.basisChanged=true;
+      if (settings.context && snapshot.contextConflict===true) data.contextConflict=true;
+      if (settings.context) {
+        const points=contextPoints(snapshot.contextHistory,settings.compaction);
+        if (points) data.contextHistory=points;
+        if (context && snapshot.contextRunning===true) data.contextRunning=true;
+        if (context && slug(snapshot.contextModel)) data.contextModel=snapshot.contextModel;
+      }
+      if ((settings.context || settings.usage || settings.compaction) && snapshot.historyPartial===true)
+        data.historyPartial=true;
       const policy=this.mountedPrivacy??this.config.privacy;
       const allowed=settings.includeAgents===true && policy?.reviewed===true && policy.history===true;
       if (allowed && settings.usage && settings.agentLive===true && !this.config.blocked &&
@@ -551,9 +589,17 @@ export class IsolatedWidget {
       }
       if (settings.usage && (settings.context || settings.speed)) {
         const number=n=>Number.isSafeInteger(n) && n>=0?n:null;
-        if (settings.context && context && snapshot.composition) {
-          const parts=Object.fromEntries(partKeys.map(k=>[k,number(snapshot.composition[k])??0]));
-          if (Object.values(parts).reduce((a,b)=>a+b,0)===context.tokens) data.composition=parts;
+        if (settings.context && context && policy?.reviewed && policy.content===true) {
+          const parts=contextParts(snapshot.composition,context.tokens);
+          if (parts) {
+            data.composition=parts;
+            if (snapshot.compositionUncertain===true) data.compositionUncertain=true;
+            else if (data.paired && context.quality==='paired' && !context.basisChanged && !data.historyPartial &&
+                !data.contextConflict && !snapshot.invalidThread && !snapshot.invalidTurn && data.context.delta!=null) {
+              const previous=contextParts(snapshot.previousComposition,context.tokens-data.context.delta);
+              if (previous) data.previousComposition=previous;
+            }
+          }
         }
         if (allowed && settings.speed && number(snapshot.childCount)>0) data.childCount=snapshot.childCount;
         const summary=snapshot.speedChildren===true;
@@ -572,7 +618,8 @@ export class IsolatedWidget {
               if (summary) return {...totals,partial:r.partial!==false,...counters};
               const details=r.partial===false && counters.responses>0 && totals.total!=null
                 ?{...counters,slot:number(r.slot)}:{};
-              return {...totals,...details,name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
+              return {...totals,...details,...(r.partial===true?{partial:true}:{}),
+                name:agentLabel(r.name),model:agentLabel(r.model),effort:agentLabel(r.effort),
                 state:agentState(r.state),
                 tokens:number(r.tokens),capacity:number(r.capacity),prior:r.prior===true,assigned:r.assigned===true,
                 rate:settings.speed && Number.isFinite(r.rate) && r.rate>0?r.rate:null};
@@ -601,8 +648,15 @@ export class IsolatedWidget {
         const sample=s=>s?take(s,'at tokens capacity quality'):null;
         data.compaction={...amounts(snapshot.compaction,'markers count uncertain ignored'),
           ...amounts(settings.compactAlert?snapshot.compaction:null,'percent'),
-          events:snapshot.compaction.events.slice(-12).map(e=>({...take(e,'at intervalMs kind delta reason'),
-            before:sample(e.before),after:sample(e.after)}))};
+          events:snapshot.compaction.events.slice(-12).map(e=>{
+            const row={...take(e,'at intervalMs kind delta reason'),before:sample(e.before),after:sample(e.after)};
+            for (const k of ['warn50','warn60','warn70','warn80']) if (counter(e[k])>0) row[k]=e[k];
+            return row;
+          })};
+        for (const k of ['auto','manual','unknown']) {
+          const n=counter(snapshot.compaction[k]);
+          if (n!=null) data.compaction[k]=n;
+        }
       }
       if (settings.speed && snapshot.speed) {
         const calls=v=>Number.isSafeInteger(v) && v>=0?v:null;
@@ -669,6 +723,8 @@ export class IsolatedWidget {
         }
       }
       if (settings.usage) {
+        if (snapshot.invalidTurn===true) data.invalidTurn=true;
+        if (snapshot.invalidThread===true) data.invalidThread=true;
         const usage=u=>u?amounts(u,'input cached write nonCached output reasoning total hitPct'):null;
         Object.assign(data,{last:usage(last),turn:usage(turn),thread:usage(thread),
           recentResponses:list(recentResponses).slice(-12).map(r=>({at:stamp(r?.at),...amounts(r,'input cached total')}))});

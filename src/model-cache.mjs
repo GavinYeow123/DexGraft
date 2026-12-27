@@ -17,8 +17,8 @@ const ratio=(n,d)=>finite(n) && d>0?100*n/d:null;
 // These are independent snapshots. Never add them. A field cannot be lower
 // than its response, its last valid reading or a nested turn's reading.
 const counters=['input','output','total','cached','nonCached','reasoning','write'];
-function cumulative(t,u,prior,turn) {
-  if (!t || counters.some(k=>finite(t[k]) && (t[k]<u[k] || t[k]<prior[k] || t[k]<turn?.[k]))) return null;
+export function cumulative(t,u,prior,turn) {
+  if (!t || counters.some(k=>finite(t[k]) && (t[k]<u?.[k] || t[k]<prior[k] || t[k]<turn?.[k]))) return null;
   for (const k of counters) if (finite(t[k])) prior[k]=t[k];
   return t;
 }

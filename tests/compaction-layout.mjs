@@ -33,9 +33,11 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
       before:report(tokens,-8000),after:delta==null?null:report(tokens+delta,0),
       delta,reason:delta==null?'missing-after':null};
   });
+  events.at(-1).warn70=3;
   const fixture=(percent=42,history=events)=>({...main,model:'gpt-fixture',
     context:percent==null?null:{...main.context,percent,tokens:percent*1000},
-    compaction:{count:history.length,markers:2*history.length+1,uncertain:history.length+1,ignored:0,events:history,percent}});
+    compaction:{count:history.length,markers:2*history.length+1,uncertain:history.length+1,ignored:0,events:history,percent,
+      ...Object.fromEntries(['manual','auto','unknown'].map(k=>[k,history.filter(e=>e.kind===k).length]))}});
   const push=async (...args)=>{
     const p=await state();
     assert(await widget.update(p.id,fixture(...args),p.settings,p.epoch));
@@ -121,9 +123,11 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert(await focused('.pt-compaction-audit'));
   assert.equal((await state()).dirty,beforeHelp.dirty);
   ok('trusted Enter/Space toggle inline sampling details, updates preserve expansion and focus, Escape restores the trigger first');
-  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*释放5\.40万-56\.3%/);
+  assert.match(await text('.compaction-info'),/第 8 次.*方式未知.*9\.60万.*4\.20万.*净减少5\.40万-56\.3%/);
   await click('.pt-compaction-audit');
   assert.match(await text('.compaction-help'),/压缩前 .*\d\d:\d\d:\d\d.*压缩后 .*\d\d:\d\d:\d\d.*距上次 12 分 30 秒/);
+  assert.match(await text('.compaction-help'),/手动 1 · 自动 1 · 方式未知 6/);
+  assert.match(await text('.compaction-help'),/净减少占窗口 54%.*压缩后第 3 次响应达到 70% 预警/);
   await click('.pt-compaction-audit');
   assert.match(await page(q('.compaction-samples div')+'.title'),/96,000 Token.*100,000 Token/);
   assert.equal(await page(q('.compaction-samples .freed')+'.title'),'-54,000 Token');
@@ -145,7 +149,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   const hoverSecond=async()=>move(await page('(()=>{const r='+q(dot(2))+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()'));
   await hoverSecond();
-  assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*含本轮新增输入.*仅最近响应相符/);
+  assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*可能含新增输入.*仅最近响应相符/);
   assert.equal(await page(q(dot(8))+'.getAttribute("aria-pressed")'),'true');
   await click(dot(2));
   await move({x:8,y:8});
@@ -171,10 +175,11 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     assert.match(await text('.compaction-info'),new RegExp('第 '+i+' 次'));
   }
   await click(dot(1));
-  assert.match(await text('.compaction-info'),/手动.*释放3\.50万/);
+  assert.match(await text('.compaction-info'),/手动.*净减少3\.50万.*可能含新增输入/);
   assert.doesNotMatch(await text('.compaction-info'),/距上次 —|前后上报已配对/);
   await click('.pt-compaction-audit');
   assert.doesNotMatch(await text('.compaction-help'),/距上次/);
+  assert.doesNotMatch(await text('.compaction-help'),/达到 70% 预警/);
   assert.equal(await page(audit+'.title'),await text('.compaction-help'));
   await click('.pt-compaction-audit');
   await key('Escape',27);
@@ -451,6 +456,8 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
       assert.match(await text('.compaction-details'),/Change after compaction/);
       assert(!await page(q('.panel')+'.classList.contains("dark")'));
       assert.match(await text('.compaction-help'),/Confirmed 8[\s\S]*may include new input[\s\S]*data is missing[\s\S]*Markers 17.*Unconfirmed 9.*Ignored 0/);
+      assert.match(await text('.compaction-help'),/Manual 1 · Automatic 1 · Unknown method 6/);
+      assert.match(await text('.compaction-help'),/Net decrease · 54% of window.*Response 3 reached the 70% warning/);
       if (!modern) {
         assert.equal(await page('getComputedStyle('+q('.panel')+').overflowY'),'auto');
         assert.equal(await page('getComputedStyle('+q('.heading')+').display'),'flex');

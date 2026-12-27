@@ -1,5 +1,5 @@
-// Only keep a fixed histogram. Input estimates are fitted to the observed
-// increase since the preceding request, never the cumulative spend.
+// Fit estimates to the observed increase since the preceding request,
+// never the cumulative spend.
 const incoming=['user','developer','system','environment','skills','rules','plugins','tools','mcp','results','agents'];
 export const partKeys=[...incoming,'assistant','reasoning','other'];
 function add(target,key,n) {
@@ -27,12 +27,21 @@ function fit(target,weights,room) {
 export class Composition {
   constructor() { this.reset(); }
   reset() {
+    this.outputs?.clear();
     this.parts={};
     this.previous=0;
     this.lastReasoning=0;
+    this.uncertain=false;
     this.pending={};
   }
-  observe(weights) {
+  observe(weights,receipt) {
+    // Rotation can replay an output before its usage arrives. Retain only
+    // bounded keyed digests for this batch; unkeyed rows remain independent.
+    if (receipt) {
+      const seen=this.outputs??=new Set();
+      if (seen.has(receipt) || seen.size>=512) return;
+      seen.add(receipt);
+    }
     for (const key of incoming) {
       const n=weights?.[key];
       if (Number.isSafeInteger(n) && n>0 && n<=1048576) add(this.pending,key,n);
@@ -43,16 +52,23 @@ export class Composition {
     // Only the last response's reasoning can explain a smaller next input.
     // A larger drop implies lost history. Keep pending items for the new base.
     const drop=this.previous-input;
+    this.uncertain=drop>this.lastReasoning || (drop>=0 && Object.keys(this.pending).length>0);
     if (drop>this.lastReasoning) {
       this.parts={};
       this.previous=0;
-    } else if (drop>0) {
-      this.parts.reasoning-=drop;
+    } else if (this.lastReasoning && (drop>0 || this.uncertain)) {
+      // With no net room for observed additions, we cannot tell how much of
+      // the last reasoning survived. Keep only the ambiguous remainder in
+      // "other", without guessing the retained size of a tool result.
+      const unknown=this.uncertain?this.lastReasoning-drop:0;
+      this.parts.reasoning-=drop+unknown;
       if (!this.parts.reasoning) delete this.parts.reasoning;
+      add(this.parts,'other',unknown);
       this.previous=input;
     }
     fit(this.parts,this.pending,input-this.previous);
     this.pending={};
+    this.outputs?.clear();
     this.lastReasoning=reasoning??0;
     add(this.parts,'assistant',output-this.lastReasoning);
     add(this.parts,'reasoning',this.lastReasoning);
@@ -61,6 +77,66 @@ export class Composition {
   view(tokens) {
     if (!tokens || tokens!==this.previous) return null;
     return {...this.parts};
+  }
+}
+
+// Only the active context reader opts in. Source records stay local to
+// support retractions. Keep category counts for the latest comparison only.
+export class ContextSamples {
+  items=[];
+  constructor(limit) { this.limit=limit; }
+  interrupt(reason='gap') {
+    if (!this.pending || reason==='compact' || this.pending==='gap') this.pending=reason;
+    this.parts=this.previous=null;
+  }
+  split(i,reason) {
+    const next=this.items[i];
+    if (!next) return this.interrupt(reason);
+    next.point={...next.point,break:next.point.break||reason||'gap'};
+    if (i===this.items.length-1) this.previous=null;
+  }
+  lateCheckpoint(at) {
+    // The live cursor rejects out-of-order markers. Do not claim an
+    // installation, but avoid comparing across the disputed interval.
+    const i=this.items.findIndex(item=>item.point.at>=at);
+    if (i!==0) this.split(i);
+  }
+  retract(matches) {
+    for (let i=this.items.length-1;i>=0;i--) {
+      const item=this.items[i];
+      if (!matches(item.record)) continue;
+      this.items.splice(i,1);
+      this.split(i,item.point.break);
+    }
+  }
+  observe(base,parts) {
+    const {at,tokens,capacity,record,prior,basis,delta}=base;
+    let last=this.items.at(-1);
+    if (last?.record===record) {
+      // A reissued receipt does not move the point to a later timestamp.
+      if (last.point.capacity===capacity && last.basis===basis) return;
+      this.items.pop();
+      this.interrupt(last.basis!==basis?'basis':'capacity');
+      last=this.items.at(-1);
+    }
+    const point={at,tokens,capacity};
+    if (last) {
+      const cause=this.pending || (last.record.model!==record.model?'model':
+        last.point.capacity!==capacity?'capacity':last.basis!==basis?'basis':
+        last.record!==prior || delta==null?'gap':null);
+      if (cause) point.break=cause;
+    }
+    this.previous=last && !point.break && parts && !record.compositionUncertain?this.parts:null;
+    this.parts=record.compositionUncertain?null:parts;
+    this.pending=null;
+    this.items.push({record,basis,point});
+    if (this.items.length>this.limit) this.items.shift();
+  }
+  view(context) {
+    return {
+      contextHistory:this.items.map(({point})=>point),
+      ...(context?.delta!=null && this.previous?{previousComposition:this.previous}:{})
+    };
   }
 }
 
