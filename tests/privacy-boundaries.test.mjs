@@ -369,6 +369,70 @@ test('revocation during a rename retracts only the exact file just published',as
   }
 });
 
+test('idle Keke cannot turn an inactive pulse into a rollout, history, quota or pricing read',async t=>{
+  const {run,load,sessions,policyFile,log,rt}=await adapter(t);
+  await savePrivacy(rt,{...policy,pricing:true,content:true},policy);
+  await fs.appendFile(log,JSON.stringify({timestamp:'2025-06-01T00:00:01Z',type:'event_msg',
+    payload:{type:'task_started',turn_id:'active'}})+'\n');
+  const settings={...defaults,context:false,usage:false,speed:false,modelCache:false,compaction:false,
+    localStats:false,quota:false};
+  const pulse={mounted:true,composerMounted:true,kind:'composer',active:false,id:null,settings,
+    keke:{ticket:1,seq:1,mount:true},sideIds:[]};
+  const pushed=[],reads=[],updates=[];
+  let activeReads=0;
+  const {PriceFeed}=await load('price-feed');
+  const {Tail:Reader}=await load('telemetry');
+  const refresh=Reader.prototype.refresh;
+  let reading=false;
+  t.mock.method(PriceFeed.prototype,'refresh',async()=>{reads.push('price');});
+  t.mock.method(Reader.prototype,'refresh',function(...args){
+    if(reading) activeReads++; else reads.push('tail');
+    return refresh.apply(this,args);
+  });
+  const hooks=['open','readdir','lstat','readFile','opendir'].map(key=>{
+    const original=fs[key];
+    return t.mock.method(fs,key,(path,...args)=>{
+      if(!reading && String(path).startsWith(sessions))reads.push(key);
+      return original(path,...args);
+    });
+  });
+  syncBuiltinESMExports();
+  try {
+    await run(async(i,widget)=>{
+      if(!i) return pulse;
+      if(i===1)return {...pulse,keke:{ticket:1,seq:2}};
+      if(i===2)return {...pulse,epoch:2,keke:{ticket:2,seq:3}};
+      if(i===3)return {...pulse,overviewHidden:true};
+      if(i===4)return {...pulse,settings:{...settings,keke:false}};
+      if(i===5)return {...pulse,settings:{...settings,enabled:false}};
+      if(i===6)return {...pulse,composerMounted:false};
+      if(i===7)return {...pulse,settings:defaults}; // an inactive reader is not an idle-only session
+      if(i===8){
+        reading=true;
+        return {...pulse,id,active:true,epoch:3,settings:{...settings,usage:true}};
+      }
+      if(i===9){
+        reading=false;
+        return {...pulse,epoch:4};
+      }
+      if(i===10)await unlink(policyFile);
+      if(i===11)assert.equal(widget.config.privacy.reviewed,false);
+      if(i<12)return {...pulse,epoch:5};
+    },{
+      async update(key){updates.push(key);return true;},
+      async companion(p,state,reset){pushed.push([p.epoch,state,reset]);return true;}
+    });
+  } finally {
+    for(const hook of hooks)hook.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(reads,[]);
+  assert.deepEqual(updates,[id]);
+  assert.equal(activeReads,1);
+  const daily={turn:0,mode:'daily'};
+  assert.deepEqual(pushed,[[1,daily,true],[2,daily,true],[3,{turn:1,mode:'think'},true],[4,daily,true]]);
+});
+
 test('hover reads wake the runner, reuse idle summaries and stop at epoch and setting boundaries',
   {timeout:10000},async t=>{
   const {run,log,load}=await adapter(t);

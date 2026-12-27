@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {companionPlate,companionSource,delay} from '../src/bridge.mjs';
-import {optedIn} from './privacy-fixture.mjs';
+import {optedIn,grantFixture} from './privacy-fixture.mjs';
+import {cp,mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 // Real isolated world, synthetic main editor. Never access a desktop target.
-export async function checkKeke({widget,page,ok,conn}) {
+export async function checkKeke({widget,page,ok,conn,dir,click}) {
   const motion=value=>conn.send('Emulation.setEmulatedMedia',{features:value?
     [{name:'prefers-reduced-motion',value}]:[]});
   const count=()=>page('document.querySelectorAll("[data-dg-keke]").length');
@@ -13,6 +16,7 @@ export async function checkKeke({widget,page,ok,conn}) {
   widget.config={...original,privacy:optedIn};
   try {
     await page(`document.body.innerHTML='<main data-request-input-activity-root><article data-turn-key="live" style="height:190px">Fixture</article><section data-thread-scroll-footer data-above-composer-conversation-id="local:11111111-1111-4111-8111-111111111111"><form data-codex-composer-root><div contenteditable="true" role="textbox"></div><button type="button" data-approval-mode>Mode</button></form></section></main>'`);
+    await idleOnly({widget,page,ok,dir,click,count});
     await widget.mount();
     const p=await widget.pulse();
     assert(p.keke?.load && p.settings.keke);
@@ -258,6 +262,131 @@ export async function checkKeke({widget,page,ok,conn}) {
     await widget.remove();
     widget.config=original;
     await page('document.body.innerHTML='+JSON.stringify(originalMarkup));
+  }
+}
+
+// Exercise a cold mount through the actual runner. The test has its own
+// profile, an identified main editor, no sidebar request and no current log.
+async function idleOnly({widget,page,ok,dir,click,count}) {
+  const lab=join(dir,'idle-partner'),src=join(lab,'src'),rt=join(lab,'.runtime');
+  await mkdir(rt,{recursive:true});
+  await grantFixture(rt);
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')).href);
+  const settings={...widget.config.settings,context:false,usage:false,speed:false,modelCache:false,
+    compaction:false,localStats:false,quota:false,keke:true};
+  const gl=await page('!!document.createElement("canvas").getContext("webgl2")');
+  const original=widget.config;
+  const wrapper=Object.create(widget);
+  wrapper.releaseReport=null; // this isolated run cannot request release checks
+  const delivered=[];
+  wrapper.companion=async(p,state,reset)=>{
+    const result=await widget.companion(p,state,reset);
+    delivered.push([state,reset,result]);
+    return result;
+  };
+  const actor='document.querySelector("[data-dg-keke]")';
+  const panel='document.querySelector("[data-pt-stage-one]").shadowRoot';
+  const daily={turn:0,mode:'daily'};
+  const checkIdle=async()=>{
+    const p=await widget.pulse();
+    assert(p.composerMounted && p.sessionState==='identified' && !p.active && !p.hasData);
+    assert.equal(p.id,null);
+    assert.deepEqual(p.sideIds,[]);
+    assert(!p.timingTicket && !p.hubSpeed && !p.liveTicket && !p.statsQuery);
+    assert(!await page(panel+'.querySelector(".speed-button").checkVisibility()'));
+    return p;
+  };
+  // Observe the isolated renderer's 200ms sampler without changing its clock.
+  assert(await widget.evaluate('(()=>{const interval=window.setInterval;window.testSamples=0;'+
+    'window.setInterval=(f,n,...a)=>{if(n===200)testSamples++;return interval(f,n,...a)};'+
+    'window.restoreInterval=()=>{window.setInterval=interval;delete window.testSamples;delete window.restoreInterval};return true})()'));
+  try {
+    widget.config={...original,settings};
+    await widget.mount();
+    const cold=await checkIdle();
+    assert(cold.keke?.load && cold.keke.mount);
+    assert(!await widget.companion(cold,{turn:1,mode:'think'},true));
+    const claimed={...cold,id:'11111111-1111-4111-8111-111111111111'};
+    assert(!await widget.companion(claimed,{turn:1,mode:'read'},true));
+    assert(!await widget.companion(claimed,{...daily,pressure:'warn'},true));
+    assert(!await widget.companion({...cold,epoch:cold.epoch+1},daily,true));
+    let step=0;
+    wrapper.pulse=async()=>{
+      if(step++===0)return widget.pulse();
+      if(step===2){
+        assert.deepEqual(delivered,[[daily,true,true]],'cold idle delivery');
+        assert.equal(await count(),Number(gl));
+        if(gl){
+          assert(await page(actor+'.shadowRoot.querySelector("canvas")!==null'));
+          await page('document.querySelector("[contenteditable]").focus()');
+          assert.equal(await page('getComputedStyle('+actor+').pointerEvents'),'none');
+        }
+        const previous=await checkIdle();
+        await page('document.querySelector("section").dataset.aboveComposerConversationId="local:22222222-2222-4222-8222-222222222222"');
+        assert(!await widget.companion(previous,daily,true),'old owner rejected despite two absent IDs');
+        const next=await checkIdle();
+        assert(next.epoch>previous.epoch);
+        return next;
+      }
+      return {settings,action:'remove',generation:widget.generation};
+    };
+    wrapper.waitForOverview=()=>delay(180);
+    const report={switches:0,reloads:0};
+    await watch(wrapper,report,join(lab,'sessions'));
+    assert.deepEqual(delivered,[[daily,true,true],[daily,true,true]]);
+    assert.equal(report.data,'paused');
+    assert(!report.statsLoaded && !report.rolloutMatched && !report.speedSeen);
+    assert.equal(await count(),Number(gl));
+    if(gl){
+      // A toolbar with no permission picker uses a separate action row.
+      // A dormant companion must leave its settings entry unobstructed.
+      await page('document.querySelector("[data-approval-mode]").hidden=true');
+      await checkIdle();
+      const boxes=await page('(()=>{const host=document.querySelector("[data-pt-stage-one]");'+
+        'const action=host.shadowRoot.querySelector(".entry").getBoundingClientRect(),'+
+        'canvas='+actor+'.shadowRoot.querySelector("canvas").getBoundingClientRect();'+
+        'return {inline:host.hasAttribute("data-pt-inline"),right:action.right,left:canvas.left}})()');
+      assert(!boxes.inline && boxes.right<=boxes.left,JSON.stringify(boxes));
+      await page('document.querySelector("[data-approval-mode]").hidden=false');
+      await checkIdle();
+    }
+    for(const attr of ['data-subagent','data-work-side-chat','data-chatgpt-composer']){
+      await page('document.querySelector("main").setAttribute("'+attr+'","")');
+      assert(!(await widget.pulse()).keke);
+      assert.equal(await count(),0);
+      await page('document.querySelector("main").removeAttribute("'+attr+'")');
+      const p=await checkIdle();
+      assert(await widget.companion(p,daily,true));
+    }
+    await click('.entry');
+    await click('.pt-ctx-settings');
+    await click('[data-module=common]');
+    if(!await page(panel+'.querySelector("[name=keke]").checkVisibility()')) await click('[data-module=thinking]');
+    await click('[name=kekeReduced]');
+    const low=await checkIdle();
+    assert(low.settings.kekeReduced);
+    assert.equal(await count(),Number(gl));
+    await click('[name=keke]');
+    assert.equal(await count(),0);
+    assert(!(await checkIdle()).keke);
+    assert(!await widget.companion(low,daily,true));
+    await click('[name=keke]');
+    assert(await widget.companion(await checkIdle(),daily,true));
+    await click('[data-module=common]');
+    const old=await checkIdle();
+    await click('[name=usage]');
+    assert(!await widget.companion(old,daily,true));
+    const resumed=await widget.pulse();
+    assert(resumed.active && resumed.id?.startsWith('2222') && resumed.keke.mount);
+    assert(await widget.companion(resumed,{turn:1,mode:'read'},true));
+    assert.equal(await widget.evaluate('window.testSamples'),0);
+    ok('standalone Keke cold mount, local rebind, optional motion, exclusion and no speed sampler, WebGL2='+gl);
+  } finally {
+    await widget.evaluate('restoreInterval()');
+    await widget.remove();
+    widget.config=original;
+    await page('document.querySelector("section").dataset.aboveComposerConversationId="local:11111111-1111-4111-8111-111111111111"');
   }
 }
 

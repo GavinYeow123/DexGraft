@@ -787,7 +787,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const pendingPrice=feed.pending,priceRetry=feed.retryAt(settings.currency);
     const valuation=priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
     const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
-    const partner=active && settings.keke && p.keke && p.composerMounted && p.kind==='composer' &&
+    // A mounted local companion needs no reader. Keep the pulse inactive so
+    // it cannot authorize a tail, history lookup, quota scan or pricing request.
+    const idleOnly=!showPrimary && p.active===false && p.mounted && p.id===null;
+    const partner=settings.enabled && (active || idleOnly) && settings.keke && p.keke && p.composerMounted && p.kind==='composer' &&
       !widget.config?.blocked && !p.overviewHidden && !p.action && !p.privacy && typeof widget.companion==='function';
     const id=active && showPrimary && uuid.test(p.id)?p.id:null;
     const requestDetails=settings.localStats && settings.usage;
@@ -1009,7 +1012,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         snapshot.speed?.current || snapshot.localStats?.total.count || snapshot.compaction?.markers || snapshot.modelCache?.responses ||
         snapshot.modelCache?.settings.length || snapshot.windows?.length));
     } else if (partner) {
-      // Show idle Keke on a blank/new Codex main composer without reading any log.
+      // Blank/new main composer or every primary reader switched off.
       const idleKey=current+'/'+p.keke.ticket;
       if (p.keke.load || p.keke.mount || partnerRetry || lastIdlePartner!==idleKey) {
         const ok=await widget.companion(p,{turn:0,mode:'daily'},true).catch(()=>false);
