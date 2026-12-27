@@ -155,6 +155,92 @@ test('after a cold mount the sidebar delivers device totals, keeps pulsing and r
     assert.equal(await readFile(join(rt,'active.lock'),'utf8'),String(process.pid));
   });
 
+test('returning from device requests revalidates only the originating overview ordinals, without extending their lifetime',
+  {timeout:20000},async t=>{
+    const home=await mkdtemp(join(await realpath(tmpdir()),'pt-request-return-'));
+    let db;
+    t.after(()=>{db?.close();return rm(home,{recursive:true,force:true,maxRetries:4});});
+    const rt=join(home,'.runtime'),src=join(home,'src'),sessions=join(home,'sessions');
+    const day=join(sessions,'2026','01','03'),origin=+new Date(2026,0,3,12);
+    let clock=origin;
+    t.mock.method(Date,'now',()=>clock);
+    await mkdir(rt);await mkdir(day,{recursive:true});await grantFixture(rt);
+    await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+    const prior=process.env.CODEX_HOME;
+    process.env.CODEX_HOME=home;
+    t.after(()=>{if(prior===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=prior;});
+    const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+    const {DatabaseSync}=await import('node:sqlite');
+    db=new DatabaseSync(join(home,'state_5.sqlite'));
+    db.exec('CREATE TABLE thread_sections(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE threads(id TEXT PRIMARY KEY,thread_section_id TEXT)');
+    const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    for(const n of [1,2])db.prepare('INSERT INTO thread_sections VALUES(?,?)').run(id(n+10),'Demo');
+    async function log(n,drive,section,total) {
+      db.prepare('INSERT OR REPLACE INTO threads VALUES(?,?)').run(id(n),id(section+10));
+      const line=(type,payload)=>JSON.stringify({timestamp:new Date(origin-100).toISOString(),type,payload})+'\n';
+      const scope={thread_id:id(n),turn_id:'t'+n,model:'alpha'};
+      const usage={input_tokens:total-1,cached_input_tokens:0,output_tokens:1,total_tokens:total};
+      await writeFile(join(day,'rollout-2026-01-03T10-00-00-'+id(n)+'.jsonl'),
+        line('session_meta',{id:id(n),cwd:drive+':/PRIVATE/Shared'})+line('turn_context',scope)+
+        line('token_usage_record',{...scope,response_id:'r'+n,usage,thread_token_usage:usage,turn_token_usage:usage}));
+    }
+    const settings={...defaults,priceUpdates:false,quota:false,includeAgents:false};
+    for(const mode of ['resume','expired','rebind','new-scan','hidden','closed','force','replace']){
+      await log(1,'C',1,100);await log(2,'D',2,200);
+      let stage='first',pulses=0,selection,requests=0,idle=0;
+      const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
+        pulse(){
+          assert(++pulses<200,'request round trip stalled in '+mode+' / '+stage);
+          const p={generation:1,epoch:1,settings,transitions:0,mounted:true,active:true,panelOpen:true};
+          if(stage==='done')return {...p,action:'remove'};
+          if(stage==='requests')return {...p,pausedOverview:1,requests:{scope:'device',ticket:requests+1,turns:[]}};
+          if(stage==='idle'){
+            if(++idle===2)stage=mode==='expired' && requests===1?'requests':'return';
+            return {...p,pausedOverview:mode==='closed'?0:1,overviewHidden:mode==='hidden'};
+          }
+          const back=stage==='return';
+          if(back && mode==='rebind')p.epoch++;
+          return {...p,overview:{scope:'device',period:'7',ticket:back?3:selection?2:1,
+            scan:back && mode==='new-scan'?3:1,force:back && mode==='force',...selection}};
+        },
+        waitForOverview(){return pause(3);},
+        async requestReport(g,e,ticket,data){
+          assert.deepEqual([g,e,ticket,data.rows.length],[1,1,++requests,2]);
+          assert.doesNotMatch(JSON.stringify(data),/project|section|PRIVATE|Shared|Demo|00000000-0000/i);
+          clock+=mode==='expired'?30000:1000;
+          if(mode!=='expired'||requests===2) {
+            // Both labels are identical. Membership and amounts have changed.
+            await log(1,'D',2,1111);await log(2,mode==='replace'?'E':'C',1,2222);
+          }
+          idle=0;stage='idle';return true;
+        },
+        overview(ticket,data){
+          const total=data.rows.reduce((n,r)=>n+r.total,0);
+          if(stage==='first'){
+            assert.equal(total,300);
+            selection={projectId:data.byProject.find(r=>r.total===100).projectId,projectSnapshot:data.projectSnapshot,
+              sectionId:data.bySection.find(r=>r.total===100).sectionId,sectionSnapshot:data.sectionSnapshot};
+            stage='chosen';
+          }else if(stage==='chosen'){
+            assert.equal(total,100);stage='requests';
+          }else{
+            assert.equal(stage,'return');
+            const project=mode==='resume',section=project||mode==='replace';
+            for(const [key,keep] of [['project',project],['section',section]]){
+              assert.equal(data[key+'Id'],keep?selection[key+'Id']:undefined,mode+' '+key);
+              assert.equal(data[key+'Snapshot']===selection[key+'Snapshot'],keep,mode+' '+key);
+            }
+            assert.equal(total,section?2222:3333,mode);
+            stage='done';
+          }
+          return true;
+        }};
+      await watch(widget,{switches:0,reloads:0},sessions);
+      assert.equal(stage,'done');assert.equal(requests,mode==='expired'?2:1);
+      clock+=2000;
+    }
+  });
+
 test('weekly overview resolves an empty session without replacing its quota or leaking across bindings',
   {timeout:12000},async t=>{
     const home=await mkdtemp(join(await realpath(tmpdir()),'pt-weekly-'));

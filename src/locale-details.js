@@ -1,6 +1,11 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
 return {
+	"时间粒度":"Time interval",
+	"1 小时":"1 hour",
+	"已选":"Selected",
+	"定位峰值":"Go to peak",
+	"并列时定位最近一项":"Latest of tied peaks",
 	"只看需要关注":"Needs attention only",
 	"已折叠 {0} 个成功项":"{0} completed hidden",
 	"超限 {0} 个":"Over limit: {0}",

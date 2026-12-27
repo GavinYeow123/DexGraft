@@ -162,7 +162,7 @@ function createStats() {
 		const t=d.total, cards=div(pane,'pt-summary hub-cards');
 		const card=(key,label,number,caption,raw,extra)=>{
 			const box=summaryCard(cards,key,label);
-			element(box,'strong','hub-number',number).title=raw;
+			strong(box,'hub-number',number).title=raw;
 			div(box,'hub-copy',caption).title=extra;
 		};
 		const usage=(x,f)=>tr('输入 ')+f(x.input)+tr(' · 输出 ')+f(x.output);
@@ -178,7 +178,7 @@ function createStats() {
 			cards.classList.add('hub-with-cost');
 			const box=summaryCard(cards,null,tr('API 估算'),' hub-price-card pt-stats-cost');
 			const usd=c.priced?c.usd:null;
-			element(box,'strong','hub-number',priceText(usd,p)).title=priceText(usd,p,true);
+			strong(box,'hub-number',priceText(usd,p)).title=priceText(usd,p,true);
 			div(box,'hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
 			const saved=priceText(c.cacheDeltaUSD,p);
 			if(c.priced && c.cacheDeltaUSD>0 && saved!=='—')
@@ -193,7 +193,7 @@ function createStats() {
 			const line=div(box,'pt-api-cost');
 			const priced=cost?.count===x.count && cost.count>0 && typeof priceText==='function';
 			span(line,null,name+' · '+tr`${fmt(x.count)} 条响应`);
-			element(line,'strong',null,tokenCount(x.total,short)+(priced?' · '+priceText(cost.usd,p):'')).title=tokenCount(x.total);
+			strong(line,null,tokenCount(x.total,short)+(priced?' · '+priceText(cost.usd,p):'')).title=tokenCount(x.total);
 			const hit=tr(' · 命中 ')+pct(x.hitPct);
 			info(box,usage(x,short)+hit+(priced && cost.priced<cost.count?' · '+priceCoverage(cost):'')).title=usage(x,fmt)+hit;
 		}
@@ -273,7 +273,7 @@ function createStats() {
 			const header=div(pane,'heading pt-history');
 			const grain=slots?(slots.grain==='quarter'?tr('15 分钟'):tr('小时')):units[d.grain];
 			const title=slots?tr('日内用量')+' · '+slots.day:tr('用量趋势');
-			element(header,'strong',null,title+' · '+grain);
+			strong(header,null,title+' · '+grain);
 			if(slots && center){
 				const select=center.pickOne(header,tr('统计时段'),query.slot||'',
 					[['',tr('自动')],['hour',tr('小时')],['quarter',tr('15 分钟')]],slot=>update({slot}),'slot');
@@ -397,7 +397,7 @@ function createStats() {
 		const rows=pricedRows(d.groups,quotes).filter(g=>!child || g.count);
 		if(!rows.length)return;
 		const head=div(pane,'heading pt-models');
-		element(head,'strong',null,tr('模型用量'));
+		strong(head,null,tr('模型用量'));
 		info(head,tr('点击行筛选，再点清除'));
 		const order=element(element(head,'label',null,tr('排序方式')),'select','pt-order');
 		order.dataset.focus='pt-order';
@@ -610,7 +610,7 @@ function showCacheDelta(box,t,pricing) {
 	if(amount==='—')return;
 	const line=div(box,'hub-copy hub-cache-delta');
 	span(line,null,tr('缓存估算价差'));
-	element(line,'strong',null,amount);
+	strong(line,null,amount);
 	span(line,null,tr('仅对比已计价响应的同档普通输入价，写入费用不变。'));
 }
 
@@ -638,6 +638,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		return [...byId].map(([id,items])=>({id,activeCount:activeCount(items),...overviewSum(items)}));
 	}
 	const projectGroups=breakdown(projects.rows,'projectId'),sectionGroups=breakdown(sections.rows,'sectionId');
+	if(!parent)return {groups:modelGroups,projectGroups,sectionGroups};
 	const views=[['models',tr('模型用量'),modelGroups]];
 	if(sectionGroups.length)views.push(['sections',tr('分区用量'),sectionGroups,sections,'section']);
 	if(projectGroups.length)views.push(['projects',tr('项目分布'),projectGroups,projects,'project']);
@@ -662,7 +663,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 			b.dataset.opt='distribution-'+k;
 			b.ariaPressed=String(current===k);
 		}
-	}else element(hdr,'strong',null,tr('模型用量'));
+	}else strong(hdr,null,tr('模型用量'));
 	const sort=div(hdr,'hub-tabs');
 	navigateButtons(sort,kind==='section'?tr('分区排序与占比'):group?tr('项目排序与占比'):tr('模型排序与占比'));
 	for(const [k,name] of [['total',tr('Token')],['usd',tr('API 估算')],['rate',tr('命中率')]]) {
@@ -747,7 +748,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 			const partial=price!=='—' && g.priced>0 && g.priced<g.count;
 			span(b,'hub-model-cost',price+(partial?' *':''));
 		}
-		element(b,'strong',null,share);
+		strong(b,null,share);
 		const detail=[tip,tr('输入 ')+fmt(g.input)+tr(' · 输出 ')+fmt(g.output),
 			g.base?tr('缓存输入')+' '+fmt(g.cached)+' / '+tr('可比输入 ')+fmt(g.base):tr('暂无可比输入'),
 			pricing && tr('API 估算 · ')+priceCoverage(g)].filter(Boolean).join('\n');

@@ -254,6 +254,7 @@ function element(parent,tag,cls,text) {
 	parent.append(el);
 	return el;
 }
+const strong=(parent,cls,text)=>element(parent,'strong',cls,text);
 const div=(parent,cls,text)=>element(parent,'div',cls,text);
 const span=(parent,cls,text)=>element(parent,'span',cls,text);
 const btn=(parent,cls,text)=>element(parent,'button',cls,text);

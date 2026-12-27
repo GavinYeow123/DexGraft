@@ -2,6 +2,8 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
 return {
+	"更多筛选":"More filters",
+	"{0} 个子智能体 · {1} 个模型":"Subagents {0} · Models {1}",
 	"查看词库":"Show phrases",
 	"收起词库":"Hide phrases",
 	"配对显示":"Paired value",

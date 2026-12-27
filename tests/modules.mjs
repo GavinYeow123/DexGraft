@@ -990,17 +990,32 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   for (let n=0;n<2;n++) {await page(days+'.focus()');await key('ArrowDown',40);}
   const monthly=await status();
   assert.equal(monthly.overview.period,'month');
-  const report=async (usd,priced=1,count=1,fx=7,limited=false)=>{
+  const report=async (usd,priced=1,count=1,fx=7,limited=false,other=null)=>{
     const current=await status();
     const now=new Date(),day=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
     assert(await widget.overview(current.overview.ticket,{at:now.toISOString(),grain:'day',files:1,
       start:+new Date(now.getFullYear(),now.getMonth(),current.overview.period==='30'?now.getDate()-29:1),
       end:+now+1,pricing:{fx,rates:[]},limited,skipped:limited?2:0,
-      rows:[{day,hour:0,model:'alpha',count,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count}}]},current.epoch));
+      rows:[{day,hour:0,model:'alpha',count,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count}},
+        ...(other==null?[]:[{day,hour:0,model:'beta',count:1,input:5,output:1,base:5,cached:0,total:6,cost:{usd:other,priced:1,count:1}}])]},current.epoch));
   };
   await click('[data-opt=period-30]');
   await report(30);
   assert.match(await text('.hub-budget'),/150\.0%.*滚动参考/);
+  await report(4,1,1,7,false,18);
+  await click('[data-opt=model-alpha]');
+  assert.equal(await text('.hub-price-card .hub-number'),'$4.00');
+  assert.match(await text('.hub-budget'),/总预算 110\.0%.*滚动参考/);
+  assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'bad');
+  assert.equal(await text('.hub-contribution'),'当前筛选 $4.00 · 占预算 20.0%');
+  await report(2,1,2,7,false,19);
+  assert.match(await text('.hub-budget'),/总预算 105\.0%.*部分/);
+  assert.match(await text('.hub-contribution'),/10\.0%.*部分/);
+  await report(null,0,1,7,false,19);
+  assert.match(await text('.hub-contribution'),/暂无可计价响应/);
+  assert.equal(await text('.hub-price-card .hub-number'),'—');
+  await click('[data-opt=clear-model]');
+  assert.equal(await page(q('.hub-contribution')),null);
   assert.equal(await text('.dg-budget-notice'),'');
   for(let n=0;n<2;n++){await page(days+'.focus()');await key('ArrowDown',40);}
   assert.equal((await status()).overview.period,'month');

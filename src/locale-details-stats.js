@@ -1,6 +1,19 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
 return {
+	"查看完整自然日":"View full day",
+	"查看时段详情":"View interval",
+	"查看所有分区和项目的请求":"View requests across all sections and projects",
+	"查看全部项目的请求":"View requests across all projects",
+	"查看全部分区的请求":"View requests across all sections",
+	"已忽略分区和项目筛选":"Section and project filters do not apply",
+	"分布范围":"Breakdown period",
+	"无法获取所选日期的分布":"Breakdown unavailable for the selected date",
+	"总预算 {0}% / {1}":"Total budget {0}% / {1}",
+	"当前筛选":"Selection",
+	"筛选占预算 {0}% / {1}":"Filtered share of budget {0}% / {1}",
+	"{0} · 占预算 {1}%":"{0} · {1}% of budget",
+	"部分计价":"Partially priced",
 	"会话分析":"Session analysis",
 	"本机范围已切换为当前会话":"Switched from this device to the current chat",
 	"返回概览":"Back to overview",
@@ -76,7 +89,7 @@ return {
 	"部分数据":"Partial data",
 	"跳过 {0} 项":"Skipped {0}",
 	"约为月费 {0} 倍":"About {0}× the monthly fee",
-	"预算 {0}% / {1}":"Budget {0}% / {1}",
+
 	"已计价 {0}/{1}":"Priced {0}/{1}",
 	"缓存价差 {0}":"Cache difference {0}",
 	"1 美元 ≈ {0} 元":"1 USD ≈ {0} CNY",

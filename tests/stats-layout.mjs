@@ -1156,7 +1156,8 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     const first=await change(all,'p1');
     await check(100,50,1,'100%');
     assert.equal(await get(select,'value'),'p1');
-    assert(await focused(select));
+    assert(!await get(select,'checkVisibility()') && await focused(opt('toggle-filters')));
+    assert(await get(chip,'checkVisibility()'));
     await page(app+'.style.setProperty("--rail","0px")');
     await page(app+'.querySelector("aside").style.visibility="hidden"');
     await resize(320,790);
@@ -1172,6 +1173,10 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await page(app+'.querySelector("aside").style.removeProperty("visibility")');
     assert.deepEqual(await request(),first);
     assert.deepEqual(await page(`[...${q(select)}.options].map(o=>o.value)`),['','p1','p2']);
+    assert(!await get(select,'checkVisibility()'));
+    await click(opt('toggle-filters'));
+    assert(await get(select,'checkVisibility()') && await get(opt('model'),'checkVisibility()'));
+    assert.deepEqual(await request(),first);
     await page(q(select)+'.focus()');await key('End',35);
     const second=await change(first,'p2');
     assert(!await deliver(second,projectReport(all)),'reject an unfiltered reply for a selected project in the same scan');
@@ -1262,10 +1267,16 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.deepEqual([bounded.scan,bounded.projectId,bounded.projectSnapshot],[initial.scan,'p1',snapshot+1]);
     assert(await deliver(bounded,projectReport(bounded,snapshot+1)));
     await click(opt('heat-2026-09-26'));
-    await click(opt('peak-requests'));
-    assert.match(await get('.rq-status'),/项目无法对应/);
+    assert.equal(await page(q(opt('peak-requests'))),null);
+    assert.match(await get('.hub-scope-note'),/项目无法对应.*查看全部项目的请求/);
+    await page(q(opt('all-requests'))+'.click()');
     assert.equal(await page(q('.rq-row')),null);
     assert(!(await widget.pulse()).requests,'anonymous project ordinals are not portable across scans');
+    await click(opt('all-requests'));
+    const widened=await widget.pulse();
+    assert.equal(widened.requests.scope,'device');
+    assert.deepEqual(Object.keys(widened.requests).sort(),['scope','ticket','turns']);
+    assert.match(await get('.rq-status'),/已忽略分区和项目筛选/);
     await key('Escape',27);
     const restored=await request();
     assert.equal(restored.projectId,'p1');
@@ -1280,7 +1291,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     function sectionReport(req,serial=sectionSnapshot){
       const {projectId,sectionId}=req;
       const records=[['p1','s1',100],['p2','s1',200],['p2','s2',100],['p1','s0',100]]
-        .map(([projectId,sectionId,n],i)=>({projectId,sectionId,responses:[sample(i+1,n),sample(i+1,n/10,18)]}))
+        .map(([projectId,sectionId,n],i)=>({projectId,sectionId,responses:[sample(i+1,n,req.distributionDay&&i?25:26),sample(i+1,n/10,18)]}))
         .filter(r=>(!projectId||r.projectId===projectId)&&(!sectionId||r.sectionId===sectionId));
       const summary=items=>priceOverview(currentOverview({responses:items.flatMap(r=>r.responses)},now,book.threshold,
         {scope:'device',period:'7',compare:req.compare}),book);
@@ -1301,6 +1312,29 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await applySections(undefined,'p1');
     await click(chip);
     const unfiltered=await applySections();
+    await click(opt('range-day'));
+    const dayRequest=await request();
+    assert.deepEqual([dayRequest.scan,dayRequest.distributionDay],[restored.scan,'2026-09-26']);
+    const linkedReport=sectionReport(dayRequest);
+    const slice=sectionReport({...dayRequest,sectionId:'s1',projectId:'p1'});
+    // The secondary projection can be smaller than the parent totals. A
+    // switched breakdown must never be used as the full-period export.
+    linkedReport.dayBreakdown={day:dayRequest.distributionDay,rows:slice.rows,
+      byProject:slice.byProject,bySection:slice.bySection,activeCount:1};
+    assert(await deliver(dayRequest,linkedReport));
+    assert.equal(await get('.hub-card:nth-child(2) .hub-number'),'500');
+    assert.equal(await get('.hub-model .hub-amount'),'100 Token');
+    await click(opt('distribution-sections'));
+    assert.equal(await get(opt('section-s1')+' .hub-amount'),'100 Token');
+    await click(opt('distribution-projects'));
+    assert.equal(await get(one+' .hub-amount'),'100 Token');
+    await download('json');
+    const entire=JSON.parse(await preview()).统计;
+    assert.equal(entire.filter(r=>r.类别==='分区用量').reduce((n,r)=>n+r['Token 合计'],0),500);
+    await click('.pt-cancel');
+    await click(opt('range-all'));
+    await applySections();
+    ok('pinned-day sections and projects share the selected scope without changing full-period exports');
     await click(opt('distribution-sections'));
     assert.equal(await get(opt('section-s0')+' .hub-name'),'未分区');
     assert.equal(await get(opt('section-s1')+' .hub-name'),'示例策划');
@@ -1310,9 +1344,13 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(!await deliver(filtered,sectionReport(unfiltered)),'reject a same-snapshot reply missing the section filter');
     assert.equal(await get(opt('section'),'value'),'s1');
     await check(300,30,2,'33.3%');
+    if(!await get(select,'checkVisibility()'))await click(opt('toggle-filters'));
+    assert(await get(opt('section'),'checkVisibility()'));
     await page(q(select)+'.focus()');await key('End',35);
     await applySections('s1','p2');
     await check(200,20,1,'0%');
+    assert.match(await get('.hub-scope-note'),/项目无法对应.*分区无法对应.*查看所有分区和项目的请求/);
+    assert(!(await widget.pulse()).requests);
     await download('json');
     const exported=JSON.parse(await preview());
     assert.doesNotMatch(await preview(),/示例策划|示例美术|Same|sectionId|sectionSnapshot|82731|\b[sp][012]\b/);

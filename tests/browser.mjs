@@ -377,6 +377,13 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.match(filtered,/20\.00万 Token.*100%/);
   assert.doesNotMatch(filtered,/1 个/,'do not show a full period agent count under a model filter');
   await clickControl('[data-opt=model-beta]');
+  const toggle='[data-opt=toggle-filters]',picker='.hub-filters .hub-agents',chip='[data-opt=clear-role]';
+  const visible=s=>page(panel+'.querySelector('+JSON.stringify(s)+')?.checkVisibility()');
+  assert(await visible(toggle) && !await visible(picker));
+  assert(await visible('[data-opt=model]') && await visible('[data-opt=effort]'),'wide primary filters stay visible');
+  await clickControl(toggle);
+  assert(await visible(picker));
+  assert.deepEqual((await widget.pulse()).overview,request,'expanding filters must not issue a query');
   const off=await role('.hub-filters','main');
   assert.equal(off.settings.includeAgents,true);
   assert.equal(off.overview.includeAgents,true);
@@ -388,6 +395,7 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.equal(await text('.hub-number'),'1');
   assert.equal(await text('.hub-agent-split'),'');
   assert.equal(await text('[data-opt=model-beta]'),'');
+  assert.match(await text(chip),/仅主会话/);
   const childOnly=await role('.hub-filters','agent');
   assert.equal(childOnly.overview.role,'agent');
   assert.equal(childOnly.settings.includeAgents,true);
@@ -395,11 +403,51 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert(await send(childOnly.overview));
   assert.equal(await text('.hub-number'),'2');
   assert.match(await text('.hub-card:nth-child(2)'),/30.00万/);
+  assert.match(await text('.hub-card:first-child'),/1 个子智能体 · 2 个模型/);
+  assert.equal(await text('.hub-agent-split'),'','agent-only mode omits empty parent and 100% rows');
+  await clickControl(toggle);
+  assert(!await visible(picker) && await visible(chip));
+  assert.match(await text(chip),/仅子智能体/);
+  await clickControl('[data-opt=drill]');
+  const childDay=(await widget.pulse()).overview;
+  assert.equal(childDay.role,'agent');
+  assert(await send(childDay));
+  await clickControl(chip);
+  const allDay=(await widget.pulse()).overview;
+  assert(!allDay.role && allDay.period==='custom');
+  assert(await send(allDay));
+  await clickControl('[data-opt=restore]');
+  const childBack=(await widget.pulse()).overview;
+  assert.deepEqual({...childBack,ticket:childOnly.overview.ticket},childOnly.overview);
+  assert(await send(childBack));
+  assert(!await visible(picker) && await visible(chip));
+  const size=await page('[innerWidth,innerHeight]');
+  try {
+    await conn.send('Emulation.setDeviceMetricsOverride',{width:520,height:810,deviceScaleFactor:1,mobile:false});
+    await delay(120);
+    assert(await visible(chip) && !await visible(picker) && !await visible('[data-opt=model]'));
+    assert(await page(panel+'.querySelector(".panel").scrollWidth<='+panel+'.querySelector(".panel").clientWidth+1'));
+    await clickControl(chip);
+    const cleared=(await widget.pulse()).overview;
+    assert(!cleared.role && cleared.scan===request.scan && cleared.ticket!==childOnly.overview.ticket);
+    assert(await send(cleared));
+    assert.equal(await page(panel+'.activeElement?.dataset.opt'),'toggle-filters');
+    assert.equal(await text(chip),'');
+    assert.equal(await text('.hub-number'),'3');
+  } finally {
+    await conn.send('Emulation.setDeviceMetricsOverride',{width:size[0],height:size[1],deviceScaleFactor:1,mobile:false});
+    await delay(120);
+  }
+  await clickControl(toggle);
+  const again=(await role('.hub-filters','agent')).overview;
+  assert.equal(again.role,'agent');
+  assert(await send(again));
   const on=(await role('.hub-filters','')).overview;
   assert.equal(on.includeAgents,true);
   assert.equal(await text('.hub-number'),'');
   assert(!await send(off.overview));
   assert(await send(on));
+  await clickControl(toggle);
   ok('temporary subagent scope reprojects prices and coverage without changing global preferences or accepting stale scans');
   return on;
 }
@@ -433,6 +481,8 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.equal(await page(details+'.open'),false);
   assert.equal(await page(query(box+' table')+'.checkVisibility()'),false);
   assert.match(await text('.hub-shift'),/alpha.*\+100,000/);
+  assert.match(await text('.hub-stamp'),/本期 .* · .*上期 /);
+  assert(await page(query(box)+'.offsetHeight<=52'),'collapsed comparison occupies one row on desktop');
   const previous=()=>page('[...'+panel+'.querySelectorAll(".hub-card .hub-previous")].map(x=>x.innerText)');
   assert.deepEqual(await previous(),['上期 1','上期 10.00万','上期 50%','上期 ¥5.88']);
   assert.equal(await text('.hub-card:nth-child(2) .hub-number'),'20.00万');
@@ -448,6 +498,12 @@ async function checkPeriodComparison(widget,initial,epoch,now) {
   assert.equal(await page(panel+'.querySelectorAll(".hub-value-row > .hub-number + .hub-delta-badge").length'),4);
   assert.equal(await page(query('.hub-card:nth-child(3) .hub-delta-badge')+'.dataset.tone'),'ok');
   assert.equal(await page(query(box+' [data-metric=rate] td:last-child')+'.dataset.direction'),'up');
+  assert.equal(await text('.hub-card:nth-child(3) .hub-delta-badge'),'+25 个百分点');
+  assert(await send(req,[sample(1,10000,8074,0),sample(9,10000,8068,0)]));
+  assert.deepEqual(await values('rate'),['80.74%','80.68%','+0.06 个百分点']);
+  assert.equal(await text('.hub-card:nth-child(3) .hub-number'),'80.74%');
+  assert.equal((await previous())[2],'上期 80.68%');
+  assert.equal(await text('.hub-card:nth-child(3) .hub-delta-badge'),'+0.06 个百分点');
   assert(await send(req,[current,past,sample(2,500,0,0,'beta'),sample(1,1000,0,0,'gamma'),sample(2,1,0,0,'delta')]));
   assert.deepEqual(await page('[...'+query('.hub-shift')+'.querySelectorAll("button")].map(n=>n.innerText.split(" ")[0])'),['alpha','gamma','beta']);
   const topAlpha=query('[data-opt=shift-alpha]');
@@ -614,6 +670,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
           const bars=[...grid.querySelectorAll('.hub-cell i')].map(el=>[parseFloat(el.style.height),el.getBoundingClientRect().height]);
           const axis=grid.querySelector('.hub-y-axis'),peak=root.querySelector('.hub-peak');
           return {view,columns,bars,ratio:width/height,
+            locate:root.querySelector('[data-opt=locate-peak]')?.innerText,
             plot:grid.parentElement.clientWidth,axis:axis?.checkVisibility(),peak:peak?.checkVisibility(),
             ticks:axis&&[...axis.children].map(n=>n.textContent),
             fits:grid.scrollWidth<=grid.clientWidth+1,dark:root.querySelector('.panel').classList.contains('dark'),
@@ -626,6 +683,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
       assert.deepEqual(samples.map(s=>s.view),['calendar','month','quarter','dense','daily','month'],detail);
       assert.deepEqual(samples.map(s=>s.columns),[7,12,24,13,7,12],detail);
       for(const s of samples){
+        assert.match(s.locate,s.view==='month'?/2026\/09 · 定位峰值/:s.view==='quarter'?/09\/26 10:00 · 定位峰值/:/09\/23 · 定位峰值/);
         assert(s.fits&&s.ratio>0&&s.ratio<=2.6&&s.dark===dark,detail);
         if(s.view==='calendar')assert(s.ratio>=1&&s.ratio<=1.6,detail);
         assert.deepEqual(s.levels.sort(),[1,2,3,4],detail);
@@ -699,6 +757,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
   };
   assert.equal(await selected(),'2026-09-23');
   await hover(20);
+  assert(await page(panel+'.querySelector(".hub-pinned-label").hidden'));
   assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/^20 Token/);
   assert.equal(await selected(),'2026-09-23');
   await hover('02');
@@ -708,6 +767,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
   await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
   assert.equal(await selected(),'2026-09-23');
   assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/^100 Token/);
+  assert(await page(panel+'.querySelector(".hub-pinned-label").checkVisibility()'));
   assert.equal((await widget.pulse()).overview.ticket,overview.ticket);
   ok('hover previews without committing, empty dates cannot drill and leaving restores the pinned day');
   await page('window.dgCards='+panel+'.querySelector(".hub-cards")');
@@ -715,6 +775,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
   assert(await page('window.dgCards==='+panel+'.querySelector(".hub-cards")'),'metric toggle preserves the cards');
   await page('delete window.dgCards');
   assert(await page(panel+'.querySelector(".hub-cell[data-sample=zero]")!==null'));
+  assert(!await page(panel+'.querySelector("[data-opt=locate-peak]")'),'a zero series has no peak action');
   assert.equal(await page(panel+'.querySelectorAll(".hub-cell:not([data-level=\\\"0\\\"])").length'),0,
     'real responses with zero output stay at level zero');
   await clickControl('[data-opt=metric-total]');
@@ -831,6 +892,49 @@ async function checkHeatMap(widget,{overview,epoch}) {
   assert(await page(panel+'.querySelector("[data-opt=drill]").hidden'),'a coarsened month cannot recursively reload itself');
   await clickControl('[data-opt=metric-total]');
   ok('currency, metrics and a single heatmap tab stop support keyboard movement, names and focus across repaint');
+  const responses=[[7,15,80,20],[7,30,70,30],[7,45,50,10],[8,0,25,235],[9,0,110,0]].map(([hour,minute,input,output])=>({
+    at:new Date(2026,8,26,hour,minute).toISOString(),model:minute===45?'unknown':'alpha',
+    usage:{input,cached:0,write:0,output,total:input+output}
+  }));
+  const day=currentOverview({responses},now,bundled.threshold,{period:'today'});
+  const locator='[data-opt=locate-peak]',get=(s,expr)=>page(panel+'.querySelector('+JSON.stringify(s)+').'+expr);
+  assert(await widget.overview(overview.ticket,priceOverview(day,{...bundled,fx:7,rates:{alpha:{short:{input:10,output:20}}}}),epoch));
+  const columns=()=>get('.hub-grid .hub-row','childElementCount');
+  const card=()=>get('.hub-cards','innerText');
+  const totals=await card();
+  assert.equal(await columns(),96);
+  await clickControl('[data-opt="heat-2026-09-26 07:30"]');
+  assert.equal(await selected(),'2026-09-26 07:30');
+  await get('[data-opt=grain-hour]','click()');
+  assert.equal(await columns(),96,'synthetic grain change ignored');
+  await clickControl('[data-opt=grain-hour]');
+  assert.equal(await columns(),24);
+  assert.equal(await active(),'grain-hour');
+  assert.equal(await selected(),'2026-09-26 07:00');
+  assert.match(await get('.hub-value','textContent'),/^260 Token/);
+  assert.match(await get(locator,'title'),/并列/);
+  assert.match(await get(locator,'textContent'),/08:00/);
+  await key('ArrowRight',39);await key('Enter',13);
+  assert.equal(await active(),'grain-quarter');
+  assert.equal(await selected(),'2026-09-26 07:30','return to the original quarter when possible');
+  await clickControl('[data-opt=grain-hour]');
+  await get(locator,'click()');
+  assert.equal(await selected(),'2026-09-26 07:00','synthetic peak change ignored');
+  await clickControl(locator);
+  assert.equal(await active(),'heat-2026-09-26 08:00');
+  assert.equal(await selected(),'2026-09-26 08:00','the most recent of tied peaks is pinned');
+  await clickControl('[data-opt=metric-count]');
+  await clickControl(locator);
+  assert.equal(await selected(),'2026-09-26 07:00');
+  assert.match(await get('.hub-value','textContent'),/^3 /);
+  await clickControl('[data-opt=metric-usd]');
+  assert.match(await get('.hub-heat-detail .hub-coverage','textContent'),/已计价 2 \/ 3 次/);
+  await clickControl('[data-opt=metric-total]');
+  await clickControl('[data-opt=grain-quarter]');
+  assert.equal(await columns(),96);
+  assert.equal(await card(),totals);
+  assert.equal((await widget.pulse()).overview.ticket,overview.ticket);
+  ok('hourly rollups keep the quarter, price coverage and totals without a scan, while peak follows the metric');
 }
 
 // Observe the disposable isolated world only. There must be no live hooks
@@ -1444,6 +1548,25 @@ async function checkOverviewMenu(widget,clickRail,press) {
         }
         assert.deepEqual((await widget.pulse()).overview,overview,detail);
       }
+      // The same gallery with a live project snapshot now has optional filters
+      // on desktop too. Keep primary controls in view across the breakpoint.
+      assert(await widget.overview(overview.ticket,{...report,projectSnapshot:361},epoch));
+      for(const size of [560,561]){
+        await resize(size+gutter);
+        await widget.pulse();
+        const toggle='[data-opt=toggle-filters]',project='[data-opt=project]';
+        const shown=field=>page(q(field)+'.checkVisibility()');
+        assert(await shown(toggle) && !await shown(project));
+        assert.equal(await shown('[data-opt=model]'),size>560);
+        assert.equal(await page(q(toggle)+'.innerText'),size>560?(en?'More filters':'更多筛选'):(en?'Filters':'筛选'));
+        await clickControl(toggle);
+        assert(await shown(project) && await shown('[data-opt=effort]'));
+        await page(q(project)+'.focus()');
+        await press('Escape',27);
+        assert.equal(await focused(),'toggle-filters');
+        assert(!await shown(project) && await shown(selector+' > summary'));
+        assert.deepEqual((await widget.pulse()).overview,overview);
+      }
       await widget.remove();
     }
   } finally {
@@ -1590,12 +1713,14 @@ async function checkRailCenter(widget) {
       const prices=()=>page(panel+'.querySelector(".hub-prices").innerText');
       const hint=()=>page(panel+'.querySelector(".hub-price-card .hub-number").title');
       assert.match(await hint(),/已计价 1 \/ 2 次/);
-      assert.doesNotMatch(await summary(),/已计价|Token 覆盖|单价 \d|1 美元|缺模型|未计入/);
+      assert.match(await summary(),/部分计价[\s\S]*已计价 1 \/ 2 次/);
+      assert.doesNotMatch(await summary(),/缓存价差|Token 覆盖|单价 \d|1 美元|缺模型|未计入/);
       await page('window.dgGrid='+panel+'.querySelector(".hub-grid")');
       await clickControl('[data-opt=prices]');
       assert(await page('window.dgGrid==='+panel+'.querySelector(".hub-grid")'),'prices preserve the grid');
       await page('delete window.dgGrid');
       assert.match(await prices(),/已计价 1 \/ 2 次[\s\S]*Token 覆盖 50%/);
+      assert.match(await prices(),/缓存估算价差\s*¥/);
       assert.match(await prices(),/缺模型或单价 1 次未计入/);
       assert.match(await prices(),/单价 \d{4}-\d\d-\d\d.*1 美元 ≈ 7 元/);
       const tariffs=()=>page(panel+'.querySelector(".hub-tariffs").innerText');
@@ -1967,16 +2092,40 @@ async function checkRailCenter(widget) {
       applied=await roundTrip(applied,'1','stats');
       assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
       ok('custom range and scroll survive fixed-tab navigation without a second scan or a stale ticket');
+      for(const [name,value] of [['from','2024-03-13'],['to','2025-03-19']])
+        await page(dayField(name)+'.value="'+value+'"');
+      await clickControl(opt('apply'));
+      let long=(await widget.pulse()).overview;
+      const series=['2024-03-03','2024-03-14','2025-03-18','2025-03-20'].map(d=>({...responses[0],at:at(new Date(d+'T12:00'))}));
+      const sendLong=req=>widget.overview(req.ticket,priceOverview(currentOverview({responses:series},now,bundled.threshold,req),bundled),session.epoch);
+      assert(await sendLong(long));assert.equal(await count(),'2');
+      for(const [ym,a,b] of [['2024-03','13','31'],['2025-03','01','19']]){
+        await clickControl(opt('heat-'+ym));
+        await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
+        assert.equal(await peakValue(),ym);
+        await clickControl(opt('drill'));
+        const cut=(await widget.pulse()).overview;
+        assert.deepEqual([cut.from,cut.to,cut.scan],[ym+'-'+a,ym+'-'+b,long.scan]);
+        assert(await sendLong(cut));assert.equal(await count(),'1');
+        await key('Escape',27);long=(await widget.pulse()).overview;
+        assert(await sendLong(long));assert.equal(await count(),'2');
+        assert.equal(await peakValue(),ym);
+      }
+      for(const [name,value] of [['from',date(12)],['to',date(2)]])await page(dayField(name)+'.value="'+value+'"');
+      await clickControl(opt('apply'));applied=(await widget.pulse()).overview;
+      assert(await send(applied));
+      ok('custom month edges never expand the parent interval, Escape restores each selection');
       for(const width of [559,560,561]){
         const dimensions=await page(`(()=>{
           const root=${panel},box=root.querySelector('.panel'),original=box.style.width;
           try {
             box.style.width=(${width}+box.offsetWidth-box.clientWidth)+'px';
             return [box.clientWidth,root.querySelector('.hub-filter-toggle').checkVisibility(),
-              root.querySelector('[data-opt=model]').checkVisibility(),box.scrollWidth<=box.clientWidth+1];
+              root.querySelector('[data-opt=model]').checkVisibility(),root.querySelector('[data-opt=effort]').checkVisibility(),
+              box.scrollWidth<=box.clientWidth+1];
           } finally {box.style.width=original;}
         })()`);
-        assert.deepEqual(dimensions,[width,width<=560,width>560,true],'overview filter breakpoint');
+        assert.deepEqual(dimensions,[width,width<=560,width>560,width>560,true],'overview filter breakpoint');
       }
       await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
       await delay(150);
@@ -2015,6 +2164,23 @@ async function checkRailCenter(widget) {
       const active=currentOverview({responses},now,bundled.threshold,cycle,cycleWindows);
       assert(await widget.overview(cycle.ticket,priceOverview(active,bundled),session.epoch));
       await verifyRange('本轮周限额',now-6*86400000);
+      const edge=earlier(6),boundary=[edge-1,edge,edge+1].map(time=>({...responses[0],at:at(time)}));
+      const windows=[{windows:[{minutes:10080,resetsAt:at(edge+7*86400000)}]}];
+      const scoped=req=>widget.overview(req.ticket,priceOverview(currentOverview({responses:boundary.concat(responses)},now,bundled.threshold,req,windows),bundled),session.epoch);
+      assert(await scoped(cycle));
+      await clickControl(opt('heat-'+date(6)));
+      await clickControl(opt('drill'));
+      const clipped=(await widget.pulse()).overview;
+      assert.deepEqual([clipped.clipStart,clipped.clipEnd,clipped.from,clipped.to],[edge,now+1,date(6),date(6)]);
+      assert(await scoped(clipped));assert.equal(await count(),'2');
+      await clickControl(opt('apply'));
+      const whole=(await widget.pulse()).overview;
+      assert.equal(whole.clipStart,undefined);assert(await scoped(whole));assert.equal(await count(),'3');
+      await key('Escape',27);
+      const restoredCycle=(await widget.pulse()).overview;
+      assert.equal(restoredCycle.period,'cycle');assert(await scoped(restoredCycle));
+      assert.equal(await peakValue(),date(6));
+      ok('weekly edge clips the drill, explicit full-day view and Escape preserve the original period');
       ok('rolling and quota previews show local times, zone and the exact exclusive end matching UTC files');
       let month=await shortcut('30');
       assert.equal(month.period,'30');assert(await send(month));
@@ -2028,6 +2194,26 @@ async function checkRailCenter(widget) {
       await clickControl(selector);
       assert.equal((await widget.pulse()).overview.ticket,month.ticket,'pinning must not alter the global period');
       assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate);
+      await clickControl(opt('range-day'));
+      const linked=(await widget.pulse()).overview;
+      assert.equal(linked.distributionDay,chosenDate);
+      assert.equal(linked.scan,month.scan);
+      assert(await send(linked));
+      assert.equal(await count(),'3');
+      assert.match(await page(panel+'.querySelector(".hub-model").textContent'),/1 次响应/);
+      await page('window.ptLinkedGrid='+panel+'.querySelector(".hub-grid")');
+      await clickControl(opt('heat-'+date(1)));
+      const relinked=(await widget.pulse()).overview;
+      assert.equal(relinked.distributionDay,date(1));assert.equal(relinked.scan,month.scan);
+      assert(!await send(linked));assert(await send(relinked));
+      assert(await page('window.ptLinkedGrid==='+panel+'.querySelector(".hub-grid") && delete window.ptLinkedGrid'),
+        'reprojecting only the distribution must not replace the active double-click target');
+      assert.equal(await peakValue(),date(1));
+      await clickControl(opt('range-all'));month=(await widget.pulse()).overview;
+      assert(!month.distributionDay);assert(await send(month));
+      assert.match(await page(panel+'.querySelector(".hub-model").textContent'),/3 次响应/);
+      await clickControl(selector);
+      ok('date-linked model distribution uses one scan, rejects stale days and preserves the full report');
       await page(panel+'.querySelector("[data-opt=drill]").click()');
       assert.equal((await widget.pulse()).overview.ticket,month.ticket,'synthetic drill is ignored');
       await page(panel+'.querySelector("[data-opt=drill]").scrollIntoView({block:"center",behavior:"instant"})');
@@ -2044,6 +2230,19 @@ async function checkRailCenter(widget) {
       await clickControl('[data-opt="heat-'+chosenDate+' 11:30"]');
       assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate+' 11:30');
       assert.equal((await widget.pulse()).overview.ticket,drilled.ticket);
+      await clickControl(opt('grain-hour'));
+      assert.equal(await peakValue(),chosenDate+' 11:00');
+      await clickControl(jump);
+      const hour=(await widget.pulse());
+      assert(hour.requests);
+      const rowAt=m=>({...observed,at:at(new Date(chosenDate+'T'+m+':00')),usageEffort:'medium'});
+      assert(await deliverPeak(hour,['12:00','11:59','11:32','11:00','10:59'].map(rowAt),5));
+      assert.equal(await list(),3,'hour request interval covers all four quarters and excludes adjacent hours');
+      await key('Escape',27);
+      assert(await send((await widget.pulse()).overview));
+      assert.equal(await peakValue(),chosenDate+' 11:00');
+      await clickControl(opt('grain-quarter'));
+      assert.equal(await peakValue(),chosenDate+' 11:30');
       await clickControl('[data-opt=metric-output]');
       assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/3,000 输出 Token/);
       await clickControl('.hub-model');

@@ -1,5 +1,4 @@
-// Decorate only the expanded local summary. Keep native rows, tabs and
-// navigation in the host. Never choose a child by list order.
+// Preserve native controls. Never choose a child by list order.
 function createAgentStatus(onLost) {
 	const skip='[hidden],[inert],[aria-hidden=true],[contenteditable],[data-message-id],[data-turn-key],'+
 		'[data-settings-navigation],[data-codex-composer-root],[data-thread-scroll-footer],nav,dialog,[role=dialog],pre,code';
@@ -16,8 +15,7 @@ function createAgentStatus(onLost) {
 	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口');
 	const groups=new Map(),badges=new Map();
 	let attention,only=false,hasButtons;
-	// Dark/light assets in Codex 26.1212. Resolve only already bundled files;
-	// require an actual native avatar to confirm the table and color mode.
+	// Codex 26.1212 bundled pairs require a native avatar and theme match.
 	const pairs=[
 		['be806a0053d6','fd96d7a57ebf'],
 		['fbade9c51600','fbcdeca6d0ad'],
@@ -69,8 +67,7 @@ function createAgentStatus(onLost) {
 		const surface=panel.closest('main[data-app-shell-main-surface]');
 		if (surface && surface!==editorNode.closest('main[data-app-shell-main-surface]')) return false;
 		if (!page || page.contains(editorNode)) return true;
-		// Codex 26.1215 puts the summary in its own active page beside the main
-		// pane. Require both branches of the same surface, not just two active flags.
+		// Since 26.1215 both active panes must share a surface.
 		const pane=editorNode.closest('[data-app-shell-main-pane]');
 		const thread=editorNode.closest('[data-app-shell-active-page]');
 		const aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
@@ -122,8 +119,7 @@ function createAgentStatus(onLost) {
 		const img=button.querySelector(':scope > img[aria-hidden=true]');
 		return label?.textContent.trim()===displayName(row) && pairs[row.avatar]?.includes(icon(img));
 	}
-	// Never use the task preview. Count every loaded native row before
-	// resolving a name/avatar pair, including hidden pages of completed work.
+	// Match every loaded row (including hidden pages), never task previews.
 	function scan(panel,row) {
 		const hits=[];
 		let count=0;
@@ -242,18 +238,18 @@ function createAgentStatus(onLost) {
 	function group(name) {
 		const area=element(shadow,'section');
 		area.dataset.group=name;
-		const toggle=element(area,'button','toggle');
-		toggle.setAttribute('aria-expanded','true');
-		const title=element(toggle,'span');
-		const count=element(toggle,'span','count');
-		const list=element(area,'div');
+		const toggle=btn(area,'toggle');
+		toggle.ariaExpanded='true';
+		const title=span(toggle);
+		const count=span(toggle,'count');
+		const list=div(area);
 		list.id='dg-'+name;
-		list.setAttribute('role','list');
+		list.role='list';
 		toggle.setAttribute('aria-controls',list.id);
 		toggle.onclick=e=>{
 			if (!e.isTrusted || binding!==epoch || target()!==section) return;
 			list.hidden=!list.hidden;
-			toggle.setAttribute('aria-expanded',String(!list.hidden));
+			toggle.ariaExpanded=String(!list.hidden);
 			cancel();
 			tick();
 		};
@@ -264,7 +260,7 @@ function createAgentStatus(onLost) {
 		mount.lang=uiLocale;
 		mount.setAttribute('data-dg-agent-status','');
 		shadow=auxShadow(mount,section,'agents');
-		attention=element(shadow,'button','attention');
+		attention=btn(shadow,'attention');
 		attention.onclick=e=>{
 			if (!e.isTrusted || !bound() || target()!==section || !attention.isConnected) return;
 			cancel();
@@ -274,13 +270,13 @@ function createAgentStatus(onLost) {
 		group('running');
 		group('finished');
 		group('unknown');
-		const foot=element(shadow,'div','omissions');
-		omissions=element(foot,'span');
-		more=element(foot,'button',null,tr('查看全部'));
+		const foot=div(shadow,'omissions');
+		omissions=span(foot);
+		more=btn(foot,null,tr('查看全部'));
 		more.onclick=e=>{if (e.isTrusted) open(more);};
-		feedback=element(shadow,'div');
-		feedback.setAttribute('role','status');
-		feedback.setAttribute('aria-atomic','true');
+		feedback=div(shadow);
+		feedback.role='status';
+		feedback.ariaAtomic='true';
 	}
 	function unmark(){
 		for(const badge of badges.values()) badge.remove();
@@ -360,14 +356,14 @@ function createAgentStatus(onLost) {
 		if (running) timeout=setTimeout(tick,1000);
 	}
 	function add(list,row) {
-		const line=element(list,'div');
-		line.setAttribute('role','listitem');
+		const line=div(list);
+		line.role='listitem';
 		line.dataset.state=row.state||'unknown';
-		const button=element(line,'button','agent');
+		const button=btn(line,'agent');
 		const number=valid(row.slot)?row.slot:rows.indexOf(row)+1;
 		const name=displayName(row)||tr`子智能体 ${number}`;
-		const face=element(button,'span','face');
-		face.setAttribute('aria-hidden','true');
+		const face=span(button,'face');
+		face.ariaHidden='true';
 		face.dataset.initial=Array.from(name)[0];
 		const asset=pairs[row.avatar]?.[theme];
 		if (asset) {
@@ -377,12 +373,12 @@ function createAgentStatus(onLost) {
 			img.onerror=()=>{img.hidden=true;face.classList.add('missing');};
 			img.src='/assets/'+asset+'.svg';
 		}
-		const identity=element(button,'span','identity');
+		const identity=span(button,'identity');
 		element(identity,'bdi','name',name);
 		if (row.name && rows.some(other=>other!==row && displayName(other)===name))
-			element(identity,'span','index','#'+number);
+			span(identity,'index','#'+number);
 		const extra=row.state==='started'?work[row.activity]:states[row.state];
-		if (extra) element(button,'span','state',extra).title=extra;
+		if (extra) span(button,'state',extra).title=extra;
 		clock(button,row,list);
 		button.title=name;
 		if (valid(row.slot)) button.dataset.slot=String(row.slot);
@@ -401,8 +397,7 @@ function createAgentStatus(onLost) {
 		if(row.approximate) node.title=tr('根据主会话通知估算用时');
 		clocks.push({node,row,list});
 	}
-	// Only decorate a one-to-one visible label/avatar pair. Keep host labels,
-	// controls, click handlers and ordering intact, including under filtering.
+	// Decorate only unique visible pairs without changing native controls.
 	function inline(items,buttons){
 		const found=new Map();
 		if(overflow || unverified)return found;
@@ -418,7 +413,7 @@ function createAgentStatus(onLost) {
 		return found;
 	}
 	function mark(b,row){
-		const tag=element(b,'span');
+		const tag=span(b);
 		tag.dataset.dgAgentTime='';
 		tag.style.cssText='pointer-events:none;margin-inline-start:auto;max-width:100%;font-size:12px;overflow-wrap:anywhere';
 		const view=tag.attachShadow({mode:'open'});
@@ -470,7 +465,7 @@ function createAgentStatus(onLost) {
 			area.hidden=!items.length;
 			title.textContent=items.length?labels[name]:'';
 			count.textContent=items.length?String(items.length):'';
-			list.setAttribute('aria-label',labels[name]);
+			list.ariaLabel=labels[name];
 			list.replaceChildren();
 			for(const row of items) add(list,row);
 		}

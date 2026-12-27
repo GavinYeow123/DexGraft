@@ -110,14 +110,29 @@
 .hub-filters>.pt-export-menu{order:1}
 .hub-filters>.pt-export-menu>summary{box-sizing:border-box;min-height:30px}
 .hub-filters .hub-time{order:3}
+.hub-filters .hub-custom{order:2}
+.hub-overview .hub-filters .pt-chips{order:2;flex-basis:100%;min-width:0;margin:0}
+.hub-overview .hub-filters .pt-chip{min-width:0;overflow-wrap:anywhere;white-space:normal}
 .hub-filters .hub-secondary{gap:6px}
-@container(min-width:561px){
+.panel .hub-filter-toggle{
+ display:none;align-items:center;justify-content:center;gap:8px;min-height:30px;
+ background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:4px 9px;font-size:13px
+}
+.panel .hub-filter-toggle[aria-expanded=true]{color:var(--blue);background:var(--wash)}
+.hub-filter-toggle::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(135deg);margin-top:-3px}
+.hub-filter-toggle[aria-expanded=true]::after{transform:rotate(-45deg);margin-top:3px}
+.hub-filter-narrow{display:none}
+@container(width>560px){
+ /* Keep model and effort on the main row. A scope with no extra controls needs no disclosure. */
+ .hub-filters :is(.hub-scopes,.hub-periods,.hub-fixed-scope){order:-2}
+ .hub-secondary{display:contents}
+ .hub-secondary :is([data-opt=model],[data-opt=effort]){order:-1}
+ .panel .hub-filter-toggle:has(+.hub-secondary :is([data-opt=project],[data-opt=section],[data-opt=role])){display:flex}
+ .panel .hub-filter-toggle[aria-expanded=false]+.hub-secondary :is([data-opt=project],[data-opt=section],[data-opt=role]){display:none}
  .panel[data-hub] .hub-secondary select.hub-filter{field-sizing:content;max-width:clamp(96px,12cqi,146px);min-height:30px}
 }
 .panel[data-hub] .hub-filters select{height:30px;padding:3px 6px}
 .panel .hub-fixed-scope{font-weight:600;font-size:13px}
-.panel .hub-filter-toggle{display:none;background:var(--soft);border:1px solid var(--line)}
-.hub-secondary{display:flex;flex-wrap:wrap;gap:8px}
 .panel[data-hub]{
 .hub-filters .hub-periods select{width:auto;field-sizing:content;font-size:13px;padding:2px 6px;height:26px;background:transparent;border-color:transparent}
 .hub-filters .hub-periods select.hub-current{background:var(--selected);color:var(--blue);font-weight:600;box-shadow:var(--selected-shadow)}
@@ -338,6 +353,10 @@ select.hub-filter{max-width:min(210px,100%);cursor:pointer}
  .hub-ramp i{width:9px;height:9px}
 }
 .hub-distribution{position:relative}
+.panel .hub-scope-note{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:6px 9px;margin-block:5px;border-radius:8px;background:var(--soft)}
+.panel .hub-distribution>.hub-label>.hub-tabs:last-child{margin-inline-start:auto}
+.panel .hub-distribution .hub-ranges{margin-inline:auto}
+.panel .hub-ranges button{white-space:normal}
 .hub-group-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24px;gap:4px}
 .hub-group-row .pt-info-note{grid-column:1/-1;margin:0 0 6px;padding:8px 10px;background:var(--soft);border-radius:8px}
 .hub-distribution[data-order=rate] .hub-model .hub-rate{color:var(--text);font-weight:600}
@@ -595,14 +614,15 @@ input[role=switch]:hover:enabled{border-color:transparent;box-shadow:0 0 0 3px v
  .hub-card .hub-label .hub-mark{width:22px;height:22px;border-radius:6px}
  .hub-card .hub-label .hub-mark svg{width:15px;height:15px}
  .hub-block{padding:11px}
- .panel[data-hub] .hub-filters{gap:6px;margin:10px 0 12px}
+ .panel[data-hub] .hub-filters{gap:6px 4px;margin:10px 0}
+ .panel[data-hub] .hub-filters>.pt-export-menu>summary{padding-inline:7px}
  .panel[data-hub] select.hub-filter{width:100%;max-width:none}
  .hub-filters .hub-tabs{flex:1 1 auto;min-width:0}
  .panel[data-hub] .hub-filters .hub-tabs>*{flex:auto}
  .panel[data-hub] .hub-filters .hub-periods select{font-size:12px}
- .panel .hub-filter-toggle{display:flex;justify-content:center;align-items:center;gap:8px}
- .hub-filter-toggle::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
- .hub-filter-toggle[aria-expanded=true]::after{transform:rotate(135deg)}
+ .panel .hub-filter-toggle{display:flex;padding-inline:7px;font-size:12px}
+ .hub-filter-wide{display:none}
+ .hub-filter-narrow{display:inline}
  .hub-filter-toggle[aria-expanded=false]+.hub-secondary{display:none}
  .hub-secondary{flex-basis:100%;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
  .hub-secondary :is([data-opt=project],[data-opt=section]){grid-column:1/-1}
@@ -628,7 +648,11 @@ input[role=switch]:hover:enabled{border-color:transparent;box-shadow:0 0 0 3px v
  .hub-price-card .hub-label{flex-wrap:wrap}
  .panel[data-hub] .hub-tabs.hub-currency button{padding-inline:5px}
  .panel .hub-card .hub-number{font-size:20px}
- .hub-overview .hub-value-row{min-height:46px}
+ .hub-overview .hub-card{padding-block:9px}
+ .hub-overview .hub-spark{height:24px}
+ .hub-overview .hub-value-row{min-height:36px}
+ .hub-overview .hub-spark-amount{font-size:16px}
+ .hub-overview .hub-spark-amount[data-long]{font-size:12px}
  .hub-overview .hub-card .hub-spark-value{top:100%}
 }
 @container(max-width:350px){
@@ -748,4 +772,34 @@ button.pt-speed-switch{min-height:39px;border-top:0;border-radius:0}
 .dg-common[open] summary{margin-bottom:6px}
 .dg-changes td div{white-space:pre-line;user-select:text}
 .panel .dg-changes button{display:block;font-size:12px;color:var(--blue)}
+.panel[data-hub] .hub-range .hub-grains{flex:none}
+.hub-legend .hub-peak{margin-right:auto}
+.panel .hub-legend .hub-locate,.hub-pinned-label{
+ font-size:12px;font-weight:500;color:var(--blue);background:var(--wash);border-radius:6px;padding:3px 8px
+}
+.panel .hub-legend .hub-locate{min-height:25px;margin-left:auto;white-space:normal;overflow-wrap:anywhere}
+.hub-pinned-label{white-space:nowrap}
+.hub-heat-detail>.hub-label:has(.hub-pinned-label){justify-content:start;flex-wrap:wrap}
+.hub-heat-detail [data-opt=mix-day]{margin-right:auto}
+.panel .hub-legend .hub-locate:hover{text-decoration:underline}
+.hub-overview .hub-comparison{
+ display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:5px 10px;margin:-4px 0 10px
+}
+@container(min-width:831px){
+ .hub-overview:has(.hub-compare-details:not([open])) .hub-agent-split{padding-block:5px}
+ .hub-overview:has(.hub-compare-details:not([open])) .hub-usage{margin-top:9px;padding-block:12px}
+ .hub-overview:has(.hub-compare-details:not([open])) .hub-heat-layout{margin-top:10px}
+}
+.hub-comparison .hub-compare-range{margin-left:auto}
+.hub-comparison .hub-shift{order:-1;margin:0;min-width:0}
+.hub-shift button{max-width:100%}
+.hub-comparison:not(:has(details[open])) .hub-shift button~button{display:none}
+.hub-comparison>.hub-copy,.hub-comparison>.pt-info-note,.hub-compare-details[open]{flex-basis:100%}
+.hub-comparison>.pt-info-note{order:1;margin:0}
+.hub-compare-details:not([open]){margin:0;border:0}
+.hub-compare-details>summary{padding:3px;color:var(--blue)}
+.hub-comparison:has(.hub-compare-details:not([open]))+.hub-cards .hub-card{padding-block:10px}
+.hub-comparison:has(.hub-compare-details:not([open]))+.hub-cards .hub-spark{height:26px}
+.hub-cards .hub-incomplete{background:var(--alert-bg);color:var(--alert);padding:2px 5px}
+.hub-budget-strip .hub-contribution{font-size:12px;font-weight:400;margin-top:4px}
 }

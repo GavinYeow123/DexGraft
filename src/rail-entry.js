@@ -1,5 +1,4 @@
-// Only the native navigation group is a valid anchor. Never inspect thread titles,
-// duplicate React actions, or depend on the composer / the optional row tooltip.
+// Anchor to native navigation, independent of the composer and thread titles.
 function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	const icons={
 		home:'M4 20V10m8 10V4m8 16v-7',
@@ -19,25 +18,22 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	button.type='button';
 	button.lang=uiLocale;
 	button.dataset.ptRailEntry='powertools';
-	button.setAttribute('aria-haspopup','dialog');
-	button.setAttribute('aria-expanded','false');
+	button.ariaHasPopup='dialog';
+	button.ariaExpanded='false';
 	if (shortcuts) button.setAttribute('aria-keyshortcuts','Shift+F10');
 	button.style.setProperty('-webkit-app-region','no-drag');
-	const line=document.createElement('div');
-	const lead=document.createElement('span');
-	const title=document.createElement('span');
-	title.textContent='DexGraft';
+	const line=div(button),lead=span(line);
+	const title=span(line,null,'DexGraft');
 	graftMark(lead,true);
-	line.append(lead,title);
 	const tag=document.createElement('span');
 	tag.dataset.ptReleaseDot='';
 	tag.textContent=tr('有更新');
-	tag.setAttribute('aria-hidden','true');
+	tag.ariaHidden='true';
 	let compact;
 	function fitBadge(narrow) {
 		if (narrow===compact) return;
 		compact=narrow;
-		// Preserve the native label in cramped navigation. The accessible name always includes the update.
+		// A compact badge keeps the full accessible name.
 		tag.style.cssText='flex:none;margin-inline-start:auto;pointer-events:none;border-radius:999px;'+
 			(narrow?'width:7px;height:7px;overflow:hidden;font-size:0;background:var(--color-text-danger,light-dark(#be123c,#fb7185))':
 				'padding:0 6px;white-space:nowrap;font-size:12px;font-weight:600;line-height:17px;'+
@@ -46,12 +42,11 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	function badge(show,hints='') {
 		if (!show) tag.remove();
 		else if (tag.parentElement!==line) line.append(tag);
-		button.setAttribute('aria-label',show?tr('DexGraft，有新版本'):'DexGraft');
+		button.ariaLabel=show?tr('DexGraft，有新版本'):'DexGraft';
 		button.title=(show?tr('DexGraft · 有新版本可用'):tr('DexGraft · 打开用量概览、额度与设置'))+
 			(shortcuts?'\n'+tr('右键或 Shift+F10 打开快捷菜单'):'')+hints;
 	}
 	badge(false);
-	button.append(line);
 	let disposed=false,mountedGroup;
 
 	function locateMore() {
@@ -96,16 +91,15 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		openCenter(event);
 	}
 	button.addEventListener('click',activate);
-	// Keep the menu in its own shadow tree. The composer can be detached, and
-	// adding a second row inside the native list would change its identity.
+	// Detached composer and stable native rows require a separate shadow.
 	let menu;
 	function closeMenu(restore=false) {
 		if (!menu) return;
 		const old=menu;
 		menu=null;
 		old.stop.abort();
-		button.setAttribute('aria-haspopup','dialog');
-		button.setAttribute('aria-expanded','false');
+		button.ariaHasPopup='dialog';
+		button.ariaExpanded='false';
 		old.host.remove();
 		if (restore && button.isConnected) button.focus({preventScroll:true});
 	}
@@ -126,51 +120,34 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		host.popover='manual';
 		host.style.cssText='position:fixed;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;'+
 			'width:auto;height:auto;max-width:none;max-height:none;-webkit-app-region:no-drag';
-		const shadow=auxShadow(host,button,'menu');
-		const list=document.createElement('div');
-		list.setAttribute('role','menu');
-		list.setAttribute('aria-label','DexGraft');
-		shadow.append(list);
+		const list=element(auxShadow(host,button,'menu'),'div');
+		list.role='menu';
+		list.ariaLabel='DexGraft';
 		const entries=items.map(([page,label,reason])=>{
-			const el=document.createElement('button');
-			el.type='button';
+			if(page==='summary' || page==='settings')div(list).role='separator';
+			const el=btn(list);
 			el.tabIndex=-1;
 			el.dataset.page=page;
-			if(page==='summary' || page==='settings') {
-				const divider=document.createElement('div');
-				divider.setAttribute('role','separator');
-				list.append(divider);
-			}
-			const ns='http://www.w3.org/2000/svg';
-			const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
-			svg.setAttribute('viewBox','0 0 24 24');
-			svg.setAttribute('width','14');svg.setAttribute('height','14');
-			svg.setAttribute('aria-hidden','true');
-			path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
-			path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');
-			path.setAttribute('d',icons[page]);svg.append(path);
-			const text=document.createElement('span');
-			text.textContent=label;
-			el.append(svg,text);
-			el.setAttribute('role','menuitem');
-			el.setAttribute('aria-disabled',String(!!reason));
+			el.role='menuitem';
+			el.ariaDisabled=String(!!reason);
+			const svg=svgElement(el,'svg',{viewBox:'0 0 24 24',width:14,height:14,'aria-hidden':'true'});
+			svgElement(svg,'path',{d:icons[page],fill:'none',stroke:'currentColor',
+				'stroke-width':1.8,'stroke-linejoin':'round','stroke-linecap':'round'});
+			const text=span(el,null,label);
 			if (reason) {
 				const [status,details]=Array.isArray(reason)?reason:[reason,reason];
-				text.append(Object.assign(document.createElement('small'),{textContent:status}));
-				el.setAttribute('aria-description',details);
-				el.title=details;
-			} else if (page==='compact') el.setAttribute('aria-description',tr('只复制命令，不会发送或替换草稿。'));
+				element(text,'small',null,status);
+				el.ariaDescription=el.title=details;
+			} else if (page==='compact') el.ariaDescription=tr('只复制命令，不会发送或替换草稿。');
 			el.onclick=e=>{
 				if (!valid(e) || reason || menu?.host!==host || !host.matches(':popover-open') || !list.contains(el) ||
 						el.matches(':disabled,[aria-disabled=true]') || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
 						locateMore()?.group!==mountedGroup) return;
 				closeMenu(true);
-				// Restoring focus can synchronously switch sessions. Reconcile afterwards
-				// so a stale selection cannot silently fall back to a different scope.
+				// Revalidate after focus restoration, which can switch sessions.
 				const item=shortcuts()?.find(([key])=>key===page);
 				if (item && !item[2] && !menu && binding===currentEpoch?.() && valid(e)) openCenter(e,page);
 			};
-			list.append(el);
 			return el;
 		});
 		list.onkeydown=e=>{
@@ -198,14 +175,12 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		const x=pointer?event.clientX:anchor.left, y=pointer?event.clientY:anchor.bottom;
 		host.style.left=Math.max(6,Math.min(w-box.width-6,x))/zoom+'px';
 		host.style.top=Math.max(6,Math.min(h-box.height-6,y+box.height>h-6?anchor.top-box.height:y))/zoom+'px';
-		button.setAttribute('aria-haspopup','menu');
-		button.setAttribute('aria-expanded','true');
+		button.ariaHasPopup='menu';
+		button.ariaExpanded='true';
 		for(const type of ['focusin','pointerdown','scroll','resize','visibilitychange','blur']){
 			window.addEventListener(type,e=>{
 				if (e.type==='blur' && e.target!==window || e.composedPath().includes(host)) return;
-				// Resize and scroll are queued until rendering. A notification may
-				// predate this menu even though we receive it after showPopover().
-				// The conversation can also keep scrolling while the menu is open.
+				// Ignore queued events predating the menu and unrelated chat scrolls.
 				if (e.type==='resize' || e.type==='scroll') {
 					if (e.type==='scroll' && e.target!==document && e.target!==window && !e.target.contains?.(button)) return;
 					const root=document.documentElement,now=button.getBoundingClientRect();
@@ -216,12 +191,11 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 				closeMenu();
 			},{capture:true,signal:stop.signal});
 		}
-		entries.find(b=>b.getAttribute('aria-disabled')==='false')?.focus({preventScroll:true});
+		entries.find(b=>b.ariaDisabled==='false')?.focus({preventScroll:true});
 	}
 	button.addEventListener('keydown',quick);
 	button.addEventListener('contextmenu',quick);
-	// sidebar-item only provides the corner radius. Keep the host's theme and
-	// density tokens, but never mirror menu state, actions or arbitrary values.
+	// Only mirror layout, never actions or menu state.
 	const navigation=new Set([
 		'relative','overflow-hidden','cursor-interaction','text-default',
 		'h-[var(--nav-item-height,var(--height-token-row))]',
@@ -255,8 +229,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 			if (to.className!==classes) to.className=classes;
 		}
 		if (anchor.nextElementSibling!==button) anchor.after(button);
-		// The host's spacing utility may be absent or resolve to zero. Keep the
-		// fallback off the row itself so a live density change is still observable.
+		// A child margin keeps changing native row gaps observable.
 		const spacing=parseFloat(getComputedStyle(line).columnGap)>0?'':'8px';
 		if (lead.style.marginInlineEnd!==spacing) lead.style.marginInlineEnd=spacing;
 	}
