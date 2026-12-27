@@ -338,6 +338,19 @@ async function idleOnly({widget,page,ok,dir,click,count}) {
     assert.equal(report.data,'paused');
     assert(!report.statsLoaded && !report.rolloutMatched && !report.speedSeen);
     assert.equal(await count(),Number(gl));
+    if(gl){
+      // A toolbar with no permission picker uses a separate action row.
+      // A dormant companion must leave its settings entry unobstructed.
+      await page('document.querySelector("[data-approval-mode]").hidden=true');
+      await checkIdle();
+      const boxes=await page('(()=>{const host=document.querySelector("[data-pt-stage-one]");'+
+        'const action=host.shadowRoot.querySelector(".entry").getBoundingClientRect(),'+
+        'canvas='+actor+'.shadowRoot.querySelector("canvas").getBoundingClientRect();'+
+        'return {inline:host.hasAttribute("data-pt-inline"),right:action.right,left:canvas.left}})()');
+      assert(!boxes.inline && boxes.right<=boxes.left,JSON.stringify(boxes));
+      await page('document.querySelector("[data-approval-mode]").hidden=false');
+      await checkIdle();
+    }
     for(const attr of ['data-subagent','data-work-side-chat','data-chatgpt-composer']){
       await page('document.querySelector("main").setAttribute("'+attr+'","")');
       assert(!(await widget.pulse()).keke);

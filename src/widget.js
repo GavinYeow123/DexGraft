@@ -1962,6 +1962,7 @@ function scheduleLayout(e) {
 // and activation. A -> B -> A invalidates the original ticket too.
 let companion=null,companionFactory=null,companionPlates={success:false,failure:false,ext:false},partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
 function parkCompanion() {
+	row.classList.remove('pt-idle');
 	document.removeEventListener('visibilitychange',companionVisibility);
 	partnerSurface=null;
 	partnerFailure=false;
@@ -1973,6 +1974,7 @@ function parkCompanion() {
 }
 function clearCompanion() {
 	if (!companion && !companionFactory && !partnerSurface) return;
+	row.classList.remove('pt-idle');
 	const old=companion;
 	document.removeEventListener('visibilitychange',companionVisibility);
 	companion=null;
@@ -2191,6 +2193,7 @@ const api={
 				partnerParked=false;
 			}
 			companion.report(data,reset);
+			row.classList.toggle('pt-idle',local);
 			return true;
 		} catch { partnerUnavailable(t); return false; }
 	},
