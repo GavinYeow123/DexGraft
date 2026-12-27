@@ -508,10 +508,11 @@ function detailMessages() {
     "上次更新验证或切换失败，已保留原版本。": "The last update failed verification or installation. Your original version was kept.",
     "需手动更新": "Manual update required",
     "恢复至": "Restore",
+    "旧版不支持自选尺寸。到「个性化」将可可尺寸恢复标准，保存后再回退。": "Custom sizes are unsupported. In Personalization, set Keke size to Standard and wait for the save.",
     "安装": "Install",
     "确认恢复": "Confirm restore",
-    "旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画并将可可尺寸恢复标准，等候保存后再恢复旧版。": "Older versions cannot read custom Keke preferences. In Features, turn Keke on, turn Reduce Keke motion off and reset Keke size to Standard. Wait for the save before restoring.",
-    "旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。": "The older version cannot read Thinking preferences. Export your preferences and reset Thinking before rolling back.",
+    "旧版不支持可可偏好。到「个性化」开启可可、关闭可可减少动画并将尺寸恢复标准，保存后再回退。": "Keke preferences are unsupported. In Personalization, enable Keke, turn off Reduce Keke motion and set size to Standard. Wait for the save.",
+    "旧版不支持趣味思考偏好。请先导出偏好，搜索「趣味思考」并恢复匹配项，等待保存后再回退。": "The older version cannot read Playful thinking. Export preferences, search for Playful thinking and choose Reset matches. Wait for the save.",
     "确认安装": "Confirm install",
     "此版本需要新的安装器，原安装保持不变。": "This version needs a new installer. Your current installation is unchanged.",
     "版本状态已变化，请重新打开本页核对。": "Version information changed. Reopen this page to review it.",
@@ -578,16 +579,17 @@ function detailMessages() {
 function rollbackWarning(to) {
   let text=' '+tr('回退会保留已写入 Codex 的对话设置。');
   if (/^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
-    text+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
+    text+=' '+tr('旧版不支持趣味思考偏好。请先导出偏好，搜索「趣味思考」并恢复匹配项，等待保存后再回退。');
   if (/^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
     text+=' '+tr('旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。');
   if (/^(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|$)/.test(to) &&
       options.uxKeys?.some(k=>prefs[k]!==options.defaults[k]))
     text+=' '+tr('旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。');
-  if ((/^(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|$)/.test(to) &&
-      (prefs.keke===false || prefs.kekeReduced===true || (prefs.kekeSize && prefs.kekeSize!=='standard')) ||
-      /^1\.7\.0(?:-|$)/.test(to) && prefs.kekeSize && prefs.kekeSize!=='standard'))
-    text+=' '+tr('旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画并将可可尺寸恢复标准，等候保存后再恢复旧版。');
+  if (/^(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|$)/.test(to) &&
+      (prefs.keke===false || prefs.kekeReduced===true || (prefs.kekeSize && prefs.kekeSize!=='standard')))
+    text+=' '+tr('旧版不支持可可偏好。到「个性化」开启可可、关闭可可减少动画并将尺寸恢复标准，保存后再回退。');
+  if (/^1\.7\.0(?:-|$)/.test(to) && prefs.kekeSize && prefs.kekeSize!=='standard')
+    text+=' '+tr('旧版不支持自选尺寸。到「个性化」将可可尺寸恢复标准，保存后再回退。');
   if (/^(?:0\.\d+\.\d+|1\.(?:[0-7]\.\d+|8\.[01]))(?:-|$)/.test(to) &&
       Object.entries(amountUnits).some(([amount,unit])=>unit in prefs &&
         prefs[unit]!== (prefs[amount]?prefs.currency:options.defaults[unit])))

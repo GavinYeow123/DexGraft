@@ -123,7 +123,7 @@ partial class Center {
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.0")&&App.Explain("INTEGRITY").Contains("v1.4.0"),"supported v1.4.0 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.4.1")&&App.Explain("INTEGRITY").Contains("v1.4.1"),"supported v1.4.1 predecessor");
      Require(App.Explain("PREVIEW_CONFLICT").Contains("v1.5.0")&&App.Explain("INTEGRITY").Contains("v1.5.0"),"supported v1.5.0 predecessor");
-     foreach(string v in new[]{"v1.6.2","v1.7.0","v1.7.5","v1.8.0"})Require(App.Explain("PREVIEW_CONFLICT").Contains(v)&&App.Explain("INTEGRITY").Contains(v),"supported previous version "+v);
+     foreach(string v in new[]{"v1.6.2","v1.7.0","v1.7.5","v1.8.0","v1.8.1"})Require(App.Explain("PREVIEW_CONFLICT").Contains(v)&&App.Explain("INTEGRITY").Contains(v),"supported previous version "+v);
      Require(App.Explain("INTEGRITY").Contains("beta.3")&&App.Explain("INTEGRITY").Contains("beta.5"),"supported downgrade archive");
      var notes=ReleasePreview("## 版本\n[安装](https://example.org/"+new string('a',500)+")\n- **已修复**\n## English\n- **Fixed** [details](https://example.org/)");
      Require(notes.Contains(App.T("已修复","Fixed"))&&!notes.Contains("https")&&!notes.Contains("**")&&!notes.Contains(App.T("Fixed","已修复")),"localized short release preview");
@@ -133,6 +133,10 @@ partial class Center {
      App.TestThinking=false;
      Require(!RollbackPrompt("1.0.0").Contains(warning),"no extra prompt without optional slot");
      App.TestThinking=true;
+     string personal=App.T("个性化","Personalization");
+     string matches=App.T("恢复匹配","Reset matches");
+     Require(App.Explain("KEKE_DOWNGRADE").Contains(personal),"Keke migration points to Personalization");
+     Require(App.Explain("THINKING_DOWNGRADE").Contains(matches)&&RollbackPrompt("1.0.0").Contains(matches),"only restore matching thinking preferences");
      foreach(string previous in new[]{"1.0.0","1.0.0-beta.5","1.0.0-beta.3"})
        Require(RollbackPrompt(previous).Contains(warning),"previous build cannot manage thinking preferences");
      Require(!RollbackPrompt("1.1.0").Contains(warning),"no extra prompt for compatible rollback");
@@ -179,12 +183,15 @@ partial class Center {
        File.WriteAllText(ux,"{"+choice+"}");
        foreach(string previous in new[]{"0.15.0","1.0.0-beta.5","1.4.1","1.5.5","1.6.1","1.6.2"}){
          string text=RollbackPrompt(previous);
+         Require(text.Contains(personal),"Keke rollback settings category");
          Require(text.Contains(keke)&&text.Contains(App.T("统计可能暂停","pause statistics"))&&text.Contains(App.T("关闭可可减少动画","turn off Reduce Keke motion")),"older adapter rejects Keke preferences");
          Require(text.Contains("v1.5")== (previous=="0.15.0"||previous=="1.0.0-beta.5"||previous=="1.4.1"),"preserve existing UX advice");
        }
+       Require(RollbackPrompt("1.7.0").Contains(personal)==choice.Contains("kekeSize"),"Keke size settings category");
        Require(RollbackPrompt("1.7.0").Contains(keke)==choice.Contains("kekeSize"),"1.7.0 only needs the size warning");
        Require(!RollbackPrompt("1.7.0").Contains(App.T("减少动画","Reduce Keke motion"))&&!RollbackPrompt("1.7.1").Contains(keke),"later adapters already understand those choices");
        Require(!RollbackPrompt("1.8.0").Contains(keke),"v1.8.0 preserves all Keke preferences");
+       Require(!RollbackPrompt("1.8.1").Contains(keke),"v1.8.1 preserves all Keke preferences");
      }
      File.WriteAllText(ux,new string('a',8193));
      try{RollbackPrompt("1.6.1");throw new Exception("oversize UX file accepted");}catch(Exception e){Require(e.Message=="IMPORT_INVALID","bounded preference file");}
@@ -605,7 +612,7 @@ partial class Center {
      if(transition=="stable154")Require(headline.Text.Contains("v1.5.4"),"upgrade from v1.5.4");
      if(transition=="stable155")Require(headline.Text.Contains("v1.5.5"),"upgrade from v1.5.5");
      if(transition=="stable160")Require(headline.Text.Contains("v1.6.0"),"upgrade from v1.6.0");
-     foreach(string version in new[]{"1.6.2","1.7.0","1.7.1","1.7.2","1.7.3","1.7.4","1.7.5","1.8.0"}){
+     foreach(string version in new[]{"1.6.2","1.7.0","1.7.1","1.7.2","1.7.3","1.7.4","1.7.5","1.8.0","1.8.1"}){
        if(transition=="current")Require(supportedVersions.Text.Contains("v"+version),"ZIP target "+version);
        if(transition=="stable"+version.Replace(".",""))Require(headline.Text.Contains("v"+version),"upgrade from "+version);
      }
@@ -682,7 +689,7 @@ partial class Center {
      foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
-       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","stable162","stable170","stable171","stable172","stable173","stable174","stable175","stable180","recover","online","maintenance-online","auto"}){
+       foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","stable162","stable170","stable171","stable172","stable173","stable174","stable175","stable180","stable181","recover","online","maintenance-online","auto"}){
          bool setup=!mode.StartsWith("maintenance");
          using(var host=new Panel())
          using(var view=new Center(setup,true,false,mode=="setup"||mode=="auto"||mode=="maintenance"?"":mode=="maintenance-online"?"online":mode)){

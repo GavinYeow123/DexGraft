@@ -1,15 +1,16 @@
 // Public, read-only postflight. Run from a trusted checkout of the released tag.
 // Only pinned historical JS runs in disposable directories. No program is launched.
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,readdir,lstat,writeFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,open,readFile,readdir,lstat,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {verifyDelivery,verifyAssets} from './publish.mjs';
 import {digest,compareVersions,packageName,manifestName,signatureName} from '../src/update-package.mjs';
-import {VERSION,NATIVE_BASE,PRODUCT_VERSION as product} from '../src/settings.mjs';
+import {VERSION,NATIVE_BASE,HANDOFF_PROTOCOL,PRODUCT_VERSION as product} from '../src/settings.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {downloadBytes} from '../src/update-network.mjs';
 import {applyFull,extractProgram} from '../src/full-update.mjs';
+import {payloadPath} from '../src/product-release.mjs';
 import {locked,readState,selectBoot,finishBoot,treeHash} from '../src/version-store.mjs';
 import {perform} from '../src/lifecycle.mjs';
 import {coreName,deliveryPlates,plateName} from '../src/keke-assets.mjs';
@@ -34,6 +35,63 @@ export function validateRemote(meta,notes){
     assert.ok(Number.isSafeInteger(a.size)&&a.size>0&&a.size<=180*1024*1024);
   }
 }
+
+// Run both the offline review and the public audit against the actual last
+// pre-currency writer. Call only on a freshly extracted, pinned v1.8.1 ZIP.
+export async function legacyMoneyFixture(home,form){
+  const runtime=join(home,'.runtime');
+  const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
+  const legacy=await load('0.23.1');
+  assert.equal(legacy.PRODUCT_VERSION,'1.8.1');
+  const other=legacy.defaults.currency,unit=other==='CNY'?'USD':'CNY';
+  const old={...legacy.defaults,currency:unit,budgetAmount:'120.50',budgetEnabled:true,subFee:'20',
+    speedMode:'history',agentLive:false,includeAgents:false,keke:false,priceUpdates:false,quotaHistory:false};
+  const read=async(reader,expected)=>{
+    const result=await reader.readSettings(runtime);
+    assert.ok(!result.blocked);
+    for(const [key,value] of Object.entries(expected))assert.equal(result.settings[key],value,key);
+    return result.settings;
+  };
+  await legacy.saveSettings(runtime,old);
+  await read(legacy,old);
+  return {
+    async queued(queue){
+      if(legacy.NATIVE_BASE===NATIVE_BASE)return;
+      const {bundle}=await readState(home);
+      assert.equal(queue.nativeCandidate,HANDOFF_PROTOCOL===1&&product.startsWith('1.'));
+      assert.equal(bundle.form,form);
+      // The v1.8.1 writer marks its reassembled component payload with bit 16.
+      const file=await open(payloadPath(home,bundle.id),'r');
+      try{
+        const {bytesRead,buffer}=await file.read(Buffer.alloc(4),0,4,0);
+        assert.equal(bytesRead,4);
+        assert.equal(buffer.readUInt32LE()>>>16,1);
+      }finally{await file.close()}
+      console.log('PASS 1.8.1',form,'native component queue, handoff eligible',queue.nativeCandidate);
+    },
+    async upgraded(){
+      const current=await load(VERSION);
+      assert.equal(current.PRODUCT_VERSION,product);
+      const original={...old,budgetCurrency:unit,subFeeCurrency:unit};
+      const incoming=await read(current,original);
+      await current.saveSettings(runtime,{...incoming,currency:other});
+      const report=await read(current,{...original,currency:other});
+      await current.saveSettings(runtime,{...report,subFeeCurrency:other});
+      await read(current,{...original,currency:other,subFeeCurrency:other});
+      assert.equal((await legacy.readSettings(runtime)).blocked,true,'no legacy relabeling of mixed amounts');
+      await current.saveSettings(runtime,incoming);
+      await read(current,original);
+      await read(legacy,old);
+    },
+    async restored(){
+      const restored=await read(legacy,old);
+      await legacy.saveSettings(runtime,restored);
+      await read(legacy,old);
+      console.log('PASS 1.8.1',form,'original currencies, mixed-unit protection, opt-outs and legacy re-save');
+    }
+  };
+}
+
 async function exercise(dir,form,prior,zip,source){
   const home=await mkdtemp(join(dir,'upgrade-')), runtime=join(home,'.runtime');
   const old=prior.version.slice(1);
@@ -48,6 +106,7 @@ async function exercise(dir,form,prior,zip,source){
   const load=name=>import(pathToFileURL(join(tree,'src',name+'.mjs')));
   const {perform:previous}=await load('lifecycle');
   const {applyFull:upgrade}=await load('full-update');
+  const prefs=old==='1.8.1'?await legacyMoneyFixture(home,form):null;
   const channel=form==='portable'||tag.includes('-')?'beta':'stable';
   const act=(action,value)=>previous({action,runtime,source,value});
   assert.equal((await act('channel',channel)).channel,channel);
@@ -60,6 +119,7 @@ async function exercise(dir,form,prior,zip,source){
   assert.equal((await act('download',product)).downloaded,product);
   const queued=await previous({action:'install',source,runtime,expected:product});
   assert.equal(queued.pending,product);
+  await prefs?.queued(queued);
   if(delta)assert.equal(queued.hotCandidate,old.split('.')[0]===product.split('.')[0]);
   async function swap(install,version,adapter){
     if(!delta)assert.equal(await locked(home,async()=>install(home,await readState(home),async()=>{},RELEASE.publicKey)),version);
@@ -74,9 +134,13 @@ async function exercise(dir,form,prior,zip,source){
   }
   await swap(upgrade,product,VERSION);
   assert.equal((await perform({action:'status',source,runtime})).last,'BOOT_OK');
+  await prefs?.upgraded();
   assert.equal((await perform({action:'rollback',source,runtime,expected:old})).pending,old);
   await swap(applyFull,old,prior.adapter);
-  assert.equal((await act('status')).current,old);
+  const restored=await act('status');
+  assert.equal(restored.current,old);
+  if(prefs)assert.equal(restored.last,'BOOT_OK');
+  await prefs?.restored();
   assert.equal(await treeHash(tree,prior.adapter),before);
   console.log('PASS',old,form,channel,source===RELEASE?'live':'verified assets',check.kind,'upgrade + rollback');
   await rm(home,{recursive:true,maxRetries:5});

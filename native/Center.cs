@@ -497,7 +497,8 @@ class Center:Form {
      App.T("从 v1.7.3 升级","Upgrade from v1.7.3"):transition=="stable174"?
      App.T("从 v1.7.4 升级","Upgrade from v1.7.4"):transition=="stable175"?
      App.T("从 v1.7.5 升级","Upgrade from v1.7.5"):transition=="stable180"?
-     App.T("从 v1.8.0 升级","Upgrade from v1.8.0"):transition=="stable153"?
+     App.T("从 v1.8.0 升级","Upgrade from v1.8.0"):transition=="stable181"?
+     App.T("从 v1.8.1 升级","Upgrade from v1.8.1"):transition=="stable153"?
      App.T("从 v1.5.3 升级","Upgrade from v1.5.3"):transition=="stable154"?
      App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable160"?
      App.T("从 v1.6.0 升级","Upgrade from v1.6.0"):transition=="stable161"?
@@ -536,8 +537,8 @@ class Center:Form {
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),down?340:302,38);
    if(down){
-     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4、v1.7.5 或 v1.8.0。",
-               "Use ZIP for v1.8.0, v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.2,\nv1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
+     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4、v1.7.5、v1.8.0 或 v1.8.1。",
+               "Use ZIP for v1.8.1, v1.8.0, v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0,\nv1.6.2, v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
      versionHint=L(App.T("回退前请导出普通偏好。v1.7.0 需将可可尺寸改为标准，v1.6.2 或更早版本需恢复可可默认设置。\n修复当前版本请打开维护中心。",
           "Export preferences first. Set Keke size to Standard for v1.7.0. Reset all Keke options for v1.6.2 or earlier.\nFor repairs, open Maintenance."),30,205,644,65,9.5f,false,soft);
      L(App.T("R1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
@@ -943,16 +944,16 @@ class Center:Form {
  void Safe(){if(report.Yes("safe"))Do("enable",App.T("正在解除安全模式","Leaving safe mode"));else if(Ask(App.T("停止增强并切换到普通启动？已打开的调试端口需完全退出官方客户端才关闭。","Stop enhancements and use normal startup? Fully quit the app to close any open debugging port.")))Do("safe",App.T("正在请求移除增强组件","Requesting removal of enhancements"));}
  static string KekeWarning(string home,bool sizeOnly){
    if(!App.HasKekeOption(home,sizeOnly))return "";
-   return sizeOnly?App.T("旧版不支持可可尺寸设置，统计可能暂停。请在「功能」将可可尺寸恢复标准，等待保存后再回退。\n\n",
-     "This version cannot read Keke size and may pause statistics. In Features, set Keke size to Standard and wait for the save before rolling back.\n\n"):
-     App.T("旧版不支持可可偏好，统计可能暂停。请在「功能」开启可可、关闭可可减少动画并将尺寸恢复标准，等待保存后再回退。\n\n",
-     "This version cannot read Keke preferences and may pause statistics. In Features, enable Keke, turn off Reduce Keke motion, set size to Standard and wait for the save before rolling back.\n\n");
+   return sizeOnly?App.T("旧版不支持可可尺寸设置，统计可能暂停。请在「个性化」将可可尺寸恢复标准，等待保存后再回退。\n\n",
+     "This version cannot read Keke size and may pause statistics. In Personalization, set Keke size to Standard and wait for the save before rolling back.\n\n"):
+     App.T("旧版不支持可可偏好，统计可能暂停。请在「个性化」开启可可、关闭可可减少动画并将尺寸恢复标准，等待保存后再回退。\n\n",
+     "This version cannot read Keke preferences and may pause statistics. In Personalization, enable Keke, turn off Reduce Keke motion, set size to Standard and wait for the save before rolling back.\n\n");
  }
  static string RollbackPrompt(string v){
    string warning="";
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.0\.0(?:-beta(?:\.[1235])?)?\z")&&App.HasThinkingOptions(App.Here))
-     warning=App.T("旧版无法管理趣味思考设置。建议先导出普通偏好并将「趣味思考」组恢复默认，再回退。\n\n",
-       "The older build cannot manage Playful thinking. Export preferences and reset the Playful thinking group before rolling back.\n\n");
+     warning=App.T("旧版无法管理趣味思考设置。请先导出普通偏好，在设置中搜索「趣味思考」并恢复匹配项，等待保存后再回退。\n\n",
+       "The older build cannot manage Playful thinking. Export preferences. In Settings, search for Playful thinking and choose Reset matches. Wait for the save before rolling back.\n\n");
    if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.(?:0\.\d+|1\.0)(?:-|\z)")&&App.HasLiveAgentOption(App.Here))
      warning+=App.T("旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。\n\n",
        "The older build cannot read the live subagent status preference. Turn live subagent status back on and wait for it to save before rolling back.\n\n");

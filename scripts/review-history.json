@@ -343,5 +343,16 @@
     "verifierSha256": "04df57d5f0fe209c29b67c9f1a3393a32d1b8ee5abe1e71c51433ec77c221b72",
     "online": true,
     "baseHash": "83bca65eb5f991bb22bde8d177317158f3ddf356f08ca02f2d822d6400e58b2e"
+  },
+  {
+    "id": "stable181",
+    "parameter": "Stable181Zip",
+    "version": "v1.8.1",
+    "adapter": "0.23.1",
+    "native": "0.15.0.26",
+    "archiveSha256": "5d13c7da12fb039445c8521c6dec8ca2e8e57b5a03afcd508134c2234199f9cb",
+    "verifierSha256": "388fd58385dd4e394c9886371b8268179277b7c27acf28f9ffcdb28ad1cfee42",
+    "online": true,
+    "baseHash": "bc4b820ec362be981ba198f9d6aafb69182c76748a6b1da56bc65167304bbdf4"
   }
 ]

@@ -65,7 +65,10 @@ test('Setup and the migration controller share the same bounded optional UX slot
      '00a621385cece868e85409249829c858a8cef5164a5225f3f2f3c2195c1b4f21'],
     [180,'c51a68b9f003dec8f2b57de2ff922c83bf70b4083b6cff25fc30c022a4cfefb6',
      '7762de7613853916e10e0545ce36d1e0d2f1d5bede22b294f4c1dcc6d1a3bce8',
-     '3330cfddfbe7edca909c0795d572228d5712df61e25e0a6fa9d54fd59d7b18e4']
+     '3330cfddfbe7edca909c0795d572228d5712df61e25e0a6fa9d54fd59d7b18e4'],
+    [181,'5d13c7da12fb039445c8521c6dec8ca2e8e57b5a03afcd508134c2234199f9cb',
+     '60bbdf7438902503a30032a4e3c42e49f498dd30600457b75b28f7ff6cf3fae8',
+     'a01d6bb7c649920a18df6cd271bb698901c7b74513ff8a48d40194a4728aac98']
   ]){
     const id='Stable'+version;
     assert(change.includes(id+'Archive="'+archiveHash+'"')&&lab.includes(archiveHash),id+' archive');
@@ -73,8 +76,11 @@ test('Setup and the migration controller share the same bounded optional UX slot
     assert(lab.includes('[string]$'+id+'Zip')&&lab.includes('"'+id+'.zip"'),id+' native fixture');
   }
   assert(lab.includes('case 180: files=Stable180Files;archive=Stable180Archive;adapter="0.23.0"'),'v1.8.0 adapter identity');
+  assert(lab.includes('case 181: files=Stable181Files;archive=Stable181Archive;adapter="0.23.1"'),'v1.8.1 adapter identity');
+  assert(change.includes('new Predecessor("stable181",181,Stable181Archive,Stable181Files,Stable181Exe)'));
   const switches=lab.match(/foreach\(int n in new\[\]\{([\d,]+)\}\)PublicSwitch\(/)[1].split(',');
   assert.equal(switches.filter(id=>id==='180').length,1,'run the v1.8.0 bidirectional fixture exactly once');
+  assert.equal(switches.filter(id=>id==='181').length,1,'run the v1.8.1 bidirectional fixture exactly once');
   const stable152='f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d';
   assert(change.includes('Stable152Archive="'+stable152+'"')&&lab.includes(stable152));
   assert(change.includes('Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338"'));
