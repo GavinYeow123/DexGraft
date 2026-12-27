@@ -771,6 +771,142 @@ test('neither follow-up surface revives an old rate or clock on a new parent-onl
   }
 });
 
+test('detail reads just the requested published slot, reuses verified results and never enriches live rows',async t=>{
+  const {reader,write}=await setup(t,{liveOnly:true,now:()=>epoch+50});
+  const start=event('task_started',{thread_id:id(2)},0);
+  const tool=event('item_started',{thread_id:id(2),item:{type:'CommandExecution',id:'secret',command:'PRIVATE'}},5);
+  await write(2,header(2)+start+rec(2)+rec(2)+count(1)+tool);
+  await write(3,header(3)+rec(3,2));
+  const refs=[2,3].map(n=>({...ref(n),name:'same'}));
+  const refresh=Tail.prototype.refresh, reads=[];
+  t.mock.method(Tail.prototype,'refresh',async function(...args){
+    const result=await refresh.apply(this,args);
+    reads.push([this.id,!!this.ledger.facts]);
+    return result;
+  });
+  const {liveRows}=await reader.refresh(refs);
+  const {slot}=liveRows[0];
+  assert.deepEqual(reads.map(x=>x[1]),[false,false]);
+  for (const bad of [0,-1,slot+.1,String(slot),'same',id(2),null,{},Number.MAX_SAFE_INTEGER])
+    assert.equal(await reader.detail(bad),null);
+  const expected={slot,model:'actual',effort:null,assigned:false,prior:false,partial:false,
+    tokens:10,capacity:100,total:10,lastAt:epoch+5};
+  const result=await reader.detail(slot);
+  assert.deepEqual(result,expected);
+  result.total=-1;
+  const next=await reader.refresh(refs.toReversed());
+  assert.deepEqual(next.liveRows,liveRows.toReversed());
+  assert.doesNotMatch(JSON.stringify(next),/model|effort|tokens|capacity|lastAt|total|secret|PRIVATE|abababab/);
+  assert.deepEqual(await reader.detail(slot),expected);
+  assert.deepEqual(reads.slice(2),[[id(2),true]]);
+  await reader.refresh([refs[1]]);
+  assert.equal(await reader.detail(slot),null);
+  assert.equal((await reader.detail(liveRows[1].slot)).total,20);
+  assert.deepEqual(reads.slice(2),[[id(2),true],[id(3),true]]);
+});
+
+test('live detail reuses both context and summary ledgers and separates prior windows from a new assignment',async t=>{
+  const {reader,write,path}=await setup(t);
+  await write(2,header(2)+rec(2)+count(1)+rec(2,2,{turn_token_usage:usage(3),thread_token_usage:usage(103)}));
+  const refresh=Tail.prototype.refresh;
+  let reads=0;
+  t.mock.method(Tail.prototype,'refresh',function(...args){reads++;return refresh.apply(this,args);});
+  const [context]=(await reader.refresh([ref(2)])).rows;
+  assert.equal(await reader.detail(context.slot),null,'context-only slots are never live tickets');
+  for (const summary of [false,true]) {
+    const live=new ChildReader({parentId:id(1),directory:reader.directory,live:true,summary,now:()=>epoch+100});
+    const {slot}=(await live.refresh([ref(2)])).liveRows[0], before=reads;
+    assert.deepEqual(await live.detail(slot),{slot,model:'actual',effort:null,assigned:false,prior:true,
+      partial:false,tokens:10,capacity:100,total:30,lastAt:epoch+2});
+    const follow={...ref(2),startedAt:epoch+20,stateAt:epoch+20,lastStartAt:epoch+20};
+    assert.equal((await live.refresh([follow])).liveRows[0].slot,slot);
+    assert.deepEqual(await live.detail(slot),{slot,model:'assigned',effort:'xhigh',assigned:true,prior:false,
+      partial:false,tokens:null,capacity:null,total:30,lastAt:epoch+20});
+    assert.equal(reads,before);
+  }
+  await appendFile(path(2),event('task_started',{thread_id:id(2),turn_id:'next'},25));
+  const live=new ChildReader({parentId:id(1),directory:reader.directory,liveOnly:true,now:()=>epoch+100});
+  const {slot}=(await live.refresh([{...ref(2),model:'sk_private'}])).liveRows[0];
+  assert.deepEqual(await live.detail(slot),{slot,model:null,effort:null,assigned:false,prior:false,
+    partial:false,tokens:null,capacity:null,total:30,lastAt:epoch+25});
+});
+
+test('detail checks prior segments, retracts incomplete totals and never uses file time as activity',async t=>{
+  const {reader,write,path}=await setup(t,{liveOnly:true,now:()=>epoch+200});
+  await write(2,header(2)+rec(2)+count(1));
+  await write(3,header(3));
+  const part=path(2).replace('rollout-sample-'+id(2),'rollout-2026-12-12T00-00-02-'+id(2)+'_'+id(5));
+  try {
+    await writeFile(part,header(2)+rec(2,2,{turn_token_usage:usage(3),thread_token_usage:usage(103)})+count(2));
+    const [one,two]=(await reader.refresh([ref(2),ref(3)])).liveRows;
+    const assigned=await reader.detail(two.slot);
+    assert.deepEqual([assigned.lastAt,assigned.total,assigned.assigned],[null,null,true]);
+    const full=await reader.detail(one.slot);
+    assert.deepEqual([full.total,full.partial,full.lastAt],[30,false,epoch+2]);
+    await appendFile(path(2),'{');
+    const gap=await reader.detail(one.slot);
+    assert.deepEqual([gap.total,gap.partial,gap.lastAt],[20,true,epoch+2]);
+  } finally {await unlink(part);}
+});
+
+test('large hover reads recheck grants between bounded slices and cannot outlive the twelve visible slots',async t=>{
+  let grant=true;
+  const {reader,write}=await setup(t,{liveOnly:true,permit:()=>grant,now:()=>epoch+100});
+  const padding=line('response_item',{type:'message',text:'PRIVATE'.repeat(45000)});
+  await write(2,header(2)+rec(2)+padding.repeat(7)+count(1));
+  const {slot}=(await reader.refresh([ref(2)])).liveRows[0];
+  assert.equal(await reader.detail(slot),null,'the published ledger is still catching up');
+  assert.equal((await reader.refresh([ref(2)])).liveRows[0].slot,slot);
+  const refresh=Tail.prototype.refresh, budget=[];
+  t.mock.method(Tail.prototype,'refresh',async function(bytes,...args){
+    const result=await refresh.call(this,bytes,...args);
+    if (!this.options.liveOnly) {
+      budget.push(bytes);
+      if (budget.length===1) grant=false;
+    }
+    return result;
+  });
+  assert.equal(await reader.detail(slot),null);
+  assert.equal(budget.length,1);
+  grant=true;
+  assert.equal((await reader.detail(slot)).total,10);
+  assert.deepEqual(budget,[2,2,2].map(n=>n*1024*1024));
+  const {capped}=await reader.refresh(Array.from({length:13},(_,i)=>ref(i+2)));
+  assert.equal(capped,1);
+  assert.equal(await reader.detail(slot),null);
+  assert.equal(budget.length,3);
+});
+
+test('detail fails closed on cancellation, grant loss, file replacement and a superseded publication',async t=>{
+  let permit=()=>true;
+  const owner=new AbortController(), hover=new AbortController();
+  const {reader,write}=await setup(t,{liveOnly:true,permit:()=>permit(),signal:owner.signal,now:()=>epoch+100});
+  await write(2,header(2)+rec(2));
+  const {slot}=(await reader.refresh([ref(2)])).liveRows[0];
+  assert.equal((await reader.detail(slot)).total,10);
+  permit=()=>false;
+  assert.equal(await reader.detail(slot),null);
+  permit=()=>{hover.abort();return true;};
+  assert.equal(await reader.detail(slot,hover.signal),null);
+  const pending=Promise.withResolvers();
+  permit=()=>pending.promise;
+  const old=reader.detail(slot);
+  await reader.refresh([]);
+  pending.resolve(true);
+  assert.equal(await old,null);
+  permit=()=>true;
+  const next=(await reader.refresh([ref(2)])).liveRows[0];
+  assert.notEqual(next.slot,slot);
+  assert.equal(await reader.detail(slot),null);
+  assert.equal((await reader.detail(next.slot)).total,10);
+  await write(2,header(2,{parent_thread_id:id(5)})+rec(2,4));
+  assert.equal(await reader.detail(next.slot),null);
+  await write(2,header(2)+rec(2,3));
+  const last=(await reader.refresh([ref(2)])).liveRows[0];
+  owner.abort();
+  assert.equal(await reader.detail(last.slot),null);
+});
+
 test('child activities use the same snake, camel and Pascal spellings on open and close',()=>{
   const thread_id=id(2);
   const kinds={command_execution:'command',web_search:'search',mcp_tool_call:'tool',

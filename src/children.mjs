@@ -173,10 +173,86 @@ export function liveIdleMs(refs,{liveRows,omitted,capped=0}) {
   return capped?15000:Infinity;
 }
 
+// The live batch and a requested usage reading share identity, budget and
+// replay checks. A one-off reading never replaces the live ledger or slot.
+async function readChild({directory,parentId},id,entry,options,budget,guard,verify) {
+  if (entry.tail) await entry.tail.follow(directory,{throwIfAborted:guard});
+  const tail=entry.tail??=await Tail.open(id,options,directory,{throwIfAborted:guard});
+  // A walk for one child can outlive the parent pulse. Do not open
+  // another log after permission changes or the popover is closed.
+  await verify();
+  const stat=await lstat(tail.file,{bigint:true});
+  if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
+  if (stat.size>64*MiB) throw oversized;
+  if (tail.priorBytes+Number(stat.size)>64*MiB) tail.discardPrior();
+  // Tail calls this between 64 KiB reads. Stop on a wrong parent and
+  // cap retained replay keys without silently evicting any of them.
+  const gate={throwIfAborted() {
+    guard();
+    const l=tail.ledger;
+    if (l.bound && l.child && l.spawnParent && l.spawnParent!==parentId && l.spawnParent!==id) throw indirect;
+    if (l.bound && (!l.child || l.spawnParent!==parentId)) throw Error('WRONG_PARENT');
+    if (l.facts?.rows.length>16384 || l.responses.size+l.pastTurns.size>8192 ||
+        l.live?.retired.size>8192) throw oversized;
+  }};
+  const stamp=stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs;
+  const unchanged=tail.caughtUp && stamp===tail.stamp && tail.mtime===stat.mtimeNs &&
+    BigInt(tail.offset)===stat.size && await realpath(tail.file)===tail.file;
+  gate.throwIfAborted();
+  const snapshot=unchanged?entry.snapshot:await tail.refresh(budget,null,gate,verify);
+  await verify();
+  gate.throwIfAborted();
+  if (tail.readingPrior) return;
+  if (tail.stamp!==stamp) throw Error('INVALID_LOG');
+  entry.snapshot=snapshot;
+  tail.ledger.rates.clear();
+  tail.ledger.project=null;
+  tail.ledger.facts?.directories.clear();
+  return tail;
+}
+
+// Check the published file and any verified predecessors before reusing a
+// reading. File timestamps are for invalidation only, never activity times.
+async function stillCurrent(tail,prior,guard) {
+  async function signature(path) {
+    guard();
+    const s=await lstat(path,{bigint:true});
+    if (!s.isFile() || s.nlink!==1n || await realpath(path)!==path) return null;
+    return s.dev+'/'+s.ino+'/'+s.birthtimeNs+'/'+s.size+'/'+s.mtimeNs;
+  }
+  if (await signature(tail.file)!==tail.stamp+'/'+tail.offset+'/'+tail.mtime) return false;
+  for (const part of prior) if (await signature(part.path)!==part.signature) return false;
+  return true;
+}
+
+function detailRow(slot,ref,{tail,snapshot,row:usage},now) {
+  const {ledger}=tail, run=ledger.live;
+  const status=childStatus(ref,run);
+  const row=usage && Object.hasOwn(usage,'model')?usage:project(ref,tail,snapshot,null,false,status);
+  // A follow-up may start in the parent before the child has written its
+  // first new response. Its cumulative total remains useful across turns.
+  const last=ledger.analysis?.responses.at(-1);
+  const old=last && (!ledger.record || ledger.record.at!==last.at || ledger.record.conflict || ledger.record.id!==ledger.turnId ||
+    run?.id && run.id!==ledger.record.id ||
+    status.row.startedAt && instant(last.at)<status.row.startedAt);
+  const reported=!old && label(last?.model), model=reported||label(ref.model);
+  const effort=reported?label(last.effort):model?label(ref.effort):null;
+  const times=[status.last,status.row.endedAt,status.row.startedAt,
+    status.row.state==='waiting'?instant(ref.stateAt):null];
+  const lastAt=Math.max(0,...times.filter(t=>instant(t) && t<=now))||null;
+  return {slot,model,effort,assigned:!!model && !reported,prior:!old && !!row.prior,
+    partial:!!(row.partial || tail.historyPartial || tail.skip || tail.rest.length || ledger.facts.conflicts ||
+      ledger.facts.bad || ledger.facts.unplaced || ledger.audit.ignoredLines),
+    tokens:old?null:row.tokens,capacity:old?null:row.capacity,total:row.total,lastAt};
+}
+
 // One reader lives for one visible subscription on one parent. Refs come
 // from that parent's own SubAgentActivity events, never from the page.
 export class ChildReader {
   #entries=new Map();
+  #published=new Map();
+  #cached;
+  #request;
   #indirect;
   constructor({parentId,directory,signal,speed=true,summary=false,permit,live=false,liveOnly=false,now=Date.now,excluded=new Set()}) {
     this.#indirect=excluded;
@@ -197,8 +273,55 @@ export class ChildReader {
   directRefs(refs) {
     return this.#indirect.size?refs.filter(r=>!this.#indirect.has(idOf(r?.id))):refs;
   }
+  async detail(slot,signal) {
+    const target=this.#published.get(slot);
+    if (!target || !Number.isSafeInteger(slot) || slot<=0) return null;
+    const {id,entry,ref}=target, request=this.#request={};
+    const guard=()=>{
+      this.signal?.throwIfAborted();
+      signal?.throwIfAborted();
+      if (request!==this.#request || this.#published.get(slot)!==target || this.#indirect.has(id))
+        throw Error('STALE_CHILD');
+    };
+    const verify=async()=>{
+      guard();
+      if (this.permit && await this.permit()!==true) throw Error('PRIVACY_REQUIRED');
+      guard();
+    };
+    try {
+      await verify();
+      const {tail,key}=entry;
+      if (!tail.caughtUp || !entry.snapshot || tail.readingPrior) return null;
+      const cached=this.#cached;
+      if (cached?.slot===slot && cached.key===key && await stillCurrent(tail,cached.prior,guard)) {
+        await verify();
+        return {...cached.row};
+      }
+      let source=entry;
+      if (this.liveOnly) {
+        if (!await stillCurrent(tail,[],guard)) return null;
+        const options={...this.options,liveOnly:false,localStats:true};
+        source={tail:new Tail(tail.file,id,options)};
+        // Recheck permission between slices, including on large rotations.
+        for (let i=0;i<32 && !source.snapshot;i++)
+          await readChild(this,id,source,options,2*MiB,guard,verify);
+      }
+      const full=source.tail;
+      if (!source.snapshot || !full.ledger.bound || !full.ledger.child || full.ledger.spawnParent!==this.parentId ||
+          full.file!==tail.file || full.stamp!==tail.stamp || full.mtime!==tail.mtime || full.offset!==tail.offset ||
+          !await stillCurrent(tail,full.prior,guard)) return null;
+      await verify();
+      const row=detailRow(slot,ref,source,this.now());
+      this.#cached=full.historyPartial?null:{slot,key,row,prior:full.prior};
+      return {...row};
+    } catch {
+      if (this.#request===request) this.#cached=null;
+      return null;
+    }
+  }
   async refresh(refs,book=null) {
-    const {parentId,directory,signal}=this;
+    this.#published.clear();
+    const {parentId,signal}=this;
     signal?.throwIfAborted();
     const unique=new Map();
     for (const ref of refs) {
@@ -232,7 +355,10 @@ export class ChildReader {
     }
     const selected=new Map([...priority,...history]);
     for (const id of this.#entries.keys()) if (!selected.has(id)) this.#entries.delete(id);
-    if (!selected.size) return {rows:[],omitted:0,...(this.live?{liveRows:[]}:null)};
+    if (!selected.size) {
+      this.#cached=null;
+      return {rows:[],omitted:0,...(this.live?{liveRows:[]}:null)};
+    }
     const queue=[...selected], results=[], budget=Math.min(2*MiB,Math.floor(4*MiB/selected.size));
     const check=this.permit, stop=new AbortController();
     const guard=()=>{
@@ -250,39 +376,9 @@ export class ChildReader {
       if (entry.retryAt>performance.now()) return;
       this.#entries.set(id,entry);
       try {
-        if (entry.tail) await entry.tail.follow(directory,{throwIfAborted:guard});
-        const tail=entry.tail??=await Tail.open(id,this.options,directory,{throwIfAborted:guard});
-        // A walk for one child can outlive the parent pulse. Do not open
-        // another log after permission changes or the popover is closed.
-        await verify();
-        const stat=await lstat(tail.file,{bigint:true});
-        if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
-        if (stat.size>64*MiB) throw oversized;
-        if (tail.priorBytes+Number(stat.size)>64*MiB) tail.discardPrior();
-        // Tail calls this between 64 KiB reads. Stop on a wrong parent and
-        // cap retained replay keys without silently evicting any of them.
-        const gate={throwIfAborted() {
-          guard();
-          const l=tail.ledger;
-          if (l.bound && l.child && l.spawnParent && l.spawnParent!==parentId && l.spawnParent!==id) throw indirect;
-          if (l.bound && (!l.child || l.spawnParent!==parentId)) throw Error('WRONG_PARENT');
-          if (l.facts?.rows.length>16384 || l.responses.size+l.pastTurns.size>8192 ||
-              l.live?.retired.size>8192) throw oversized;
-        }};
-        const stamp=stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs;
-        const unchanged=tail.caughtUp && stamp===tail.stamp && tail.mtime===stat.mtimeNs &&
-          BigInt(tail.offset)===stat.size && await realpath(tail.file)===tail.file;
-        gate.throwIfAborted();
-        const snapshot=unchanged?entry.snapshot:await tail.refresh(budget,null,gate,verify);
-        await verify();
-        gate.throwIfAborted();
-        if (tail.readingPrior) return;
-        if (tail.stamp!==stamp) throw Error('INVALID_LOG');
-        entry.snapshot=snapshot;
-        tail.ledger.rates.clear();
-        tail.ledger.project=null;
-        tail.ledger.facts?.directories.clear();
-        if (tail.ledger.bound) {
+        const tail=await readChild(this,id,entry,this.options,budget,guard,verify);
+        if (tail?.ledger.bound) {
+          const {snapshot}=entry;
           entry.failures=0;
           // The file can be unchanged for many heartbeats. Do not sum or
           // reprice thousands of responses on every idle poll.
@@ -330,6 +426,13 @@ export class ChildReader {
     await Promise.all(Array.from({length:Math.min(3,queue.length)},worker));
     guard();
     const entries=results.filter(Boolean), now=this.options.live && this.now();
+    if (this.live) {
+      for (const [i,entry] of results.entries()) if (entry) {
+        const [id,ref]=queue[i];
+        this.#published.set(entry.slot,{id,ref,entry});
+      }
+      if (this.#cached && !this.#published.has(this.#cached.slot)) this.#cached=null;
+    }
     const visible=this.options.live && entries.map(e=>visibleLive(e.live,now));
     const rows=this.liveOnly?[]:entries.map((entry,i)=>{
       if (this.summary || entry.row.state===visible[i].state) return entry.row;
