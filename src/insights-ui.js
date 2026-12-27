@@ -821,7 +821,8 @@ function speedClock(hero,t,{current,historical,brief,measured}={}){
 		if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
 		const now=Date.now();
 		if(live && !clockRunning(t,now)){speedKey='';drawSpeed();scheduleLayout();return;}
-		if(live && prefs.speedMode==='dynamic')showSpeedAge(false,now);
+		// A history fallback also owns a live report until the next snapshot.
+		if(live && (current || prefs.speedMode==='dynamic'))showSpeedAge(false,now);
 		const elapsedMs=live?now-t.startMs:0;
 		if(turn)turn.lastChild.textContent=runtimeText(live?elapsedMs:t.turnMs);
 		if(timer)timer.textContent=waiting?tr('状态待更新'):[live?tr('本轮已运行'):status[t.status],turn?.lastChild.textContent].filter(Boolean).join(' ');

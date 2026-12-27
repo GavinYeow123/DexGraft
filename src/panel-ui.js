@@ -1163,6 +1163,7 @@ function createPanelUI() {
 		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();
+			copyBtn.lastChild.data=speedMenu?copyBtn.ariaLabel:tr('复制摘要');
 			const before=destination===heading?close:null;
 			destination.insertBefore(copyBtn,before);
 			destination.insertBefore(briefResult,before);

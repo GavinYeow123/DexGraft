@@ -316,6 +316,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     assert.match(await content(),/推理占输出 40\.0%/);
     assert(await widget.evaluate('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async t=>{globalThis.brief=t}}}) && true'));
     const copy=async()=>{
+      assert.equal(await page(q('.pt-speed-foot .pt-copy-btn')+'.innerText'),'复制会话摘要');
       await widget.evaluate('delete globalThis.brief');
       await click('.pt-speed-foot .pt-copy-btn');
       return widget.evaluate('globalThis.brief');
@@ -1000,6 +1001,25 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await label(),live);
   assert.match(await content(),/历史不足 · 显示本轮估算/);
   assert.match(await content(),/本轮推理/);
+  // No new snapshots arrive between the checks. Crossing the stale threshold
+  // must update the visible warning even when History owns the selector.
+  const fallbackAge=ms=>{
+    const now=Date.now(),at=now-ms,point={...s.speed.current,at:new Date(at).toISOString()};
+    return push({...s,timing:{...timing,startMs:at-point.durationMs,liveUntilMs:now+15000},
+      speed:{...s.speed,current:point,points:[point]},insights:{...s.insights,history:{count:0,points:[]}}});
+  };
+  await fallbackAge(88200);
+  const warning=()=>page(q('.pt-speed-age')+'.textContent');
+  assert.match(await warning(),/^8[89] 秒前上报$/);
+  for(let n=0;n<40 && !(await warning()).includes('等待更新');n++)await delay(100);
+  assert.match(await warning(),/等待更新 · 上次用量上报于/);
+  assert.match(await hint(),/等待新的用量上报/);
+  assert.equal(await label(),live);
+  await fallbackAge(500);
+  assert.doesNotMatch(await warning(),/等待更新/);
+  assert.doesNotMatch(await hint(),/等待新的用量上报/);
+  assert.equal(await page(select+'.value'),'history');
+  ok('history fallback ages through 90 seconds without a new snapshot and recovers with the next report');
   await push({...s,speed:{...s.speed,current:null},insights:{...s.insights,
     history:{...s.insights.history,count:0,rate:null,points:[]}},timingCheck:'available'});
   assert.match(await content(),/历史不足 · 显示上轮均速/);
