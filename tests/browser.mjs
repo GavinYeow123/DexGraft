@@ -2724,6 +2724,34 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(await page(doneClock+'.title'),/估算/);
     assert.doesNotMatch(await page(liveRow('finished')+'.textContent'),/已完成|≈/);
     ok('right summary loads a verified direct child, updates tools and freezes the child clock without a popover');
+    // Both surfaces subscribe to this one verified child. Keep its fork and
+    // the same late delivery, including across a parent-only follow-up.
+    await clickControl('.entry');
+    await clickControl(agentsTab);
+    const both=async(state,label)=>{
+      const live=liveNode('[role=listitem]');
+      const context=panel+'.querySelector(".ctx-child .ctx-state")';
+      await until(()=>page(live+'?.dataset.state==="'+state+'" && '+context+'?.dataset.state==="'+state+'"'),state);
+      assert.equal(await page(context+'.textContent'),label);
+      if (['failed','aborted','waiting'].includes(state))
+        assert.equal(await page(live+'.querySelector(".state").textContent'),label);
+    };
+    const notice=(when,kind)=>line(when,'event_msg',{type:'item_completed',thread_id:A,turn_id:'one',
+      item:{type:'SubAgentActivity',kind,agent_thread_id:child,agent_path:'/root/layout_check'}});
+    const follow=(when,type,turn_id)=>line(when,'event_msg',{type,thread_id:child,turn_id});
+    await both('completed','已完成');
+    await appendFile(logFile(child),follow(89,'turn_started','next')+follow(91,'task_error','next'));
+    await appendFile(logFile(A),notice(88,'started')+notice(95,'completed'));
+    await both('failed','失败');
+    await appendFile(logFile(A),notice(100,'started')+notice(101,'waiting'));
+    await both('waiting','等待中');
+    await appendFile(logFile(child),follow(102,'task_started','third'));
+    await both('started','运行中');
+    await appendFile(logFile(child),follow(110,'turn_aborted','third'));
+    await appendFile(logFile(A),notice(111,'completed'));
+    await both('aborted','已中断');
+    await clickControl('.entry');
+    ok('the context popover and live list agree on completion, failure, waiting, restart and interruption');
     await point(B); await until(()=>shown(25));
     assert.equal(await page('!!'+liveHost),false);
     await page('document.getElementById("sample-agents").remove()');

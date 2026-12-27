@@ -156,9 +156,8 @@ class ChildRun {
     if (!id || !(ms>0) || ms<this.at || this.retired.has(id)) return;
     const starts=p.type==='task_started' || p.type==='turn_started';
     const end=p.type==='task_error'?'error':turnTerminal(p);
-    const type=p.item?.type;
-    const activity=(p.type==='item_started' || p.type==='item_completed') && typeof type==='string' &&
-      type && activities.get(type[0].toUpperCase()+type.slice(1));
+    const activity=(p.type==='item_started' || p.type==='item_completed') &&
+      activities.get(normalizeItemType(p.item?.type));
     if (!starts && !end && !activity) return;
     if (id!==this.id) {
       // A delayed terminal for an unrelated turn must not stop a new run.

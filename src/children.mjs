@@ -1,13 +1,13 @@
 import {lstat,realpath} from 'node:fs/promises';
-import {agentLabel as label} from './composition.mjs';
+import {agentLabel as label,agentState} from './composition.mjs';
 import {Tail,findRollout,uuid} from './telemetry.mjs';
 import {quote} from './cost.mjs';
 import {addCoverage,verifiedInputs} from './insights.mjs';
 
 const MiB=1024*1024, limit=12;
 const idOf=x=>typeof x==='string' && uuid.test(x)?x.toLowerCase():null;
-const stateOf=s=>['started','completed','failed','aborted'].includes(s)?s:
-  s==='task_complete'?'completed':s==='turn_aborted'?'aborted':s==='error'?'failed':null;
+const stateOf=s=>s==='task_complete'?'completed':s==='turn_aborted' || s==='interrupted'?'aborted':
+  s==='error'?'failed':agentState(s);
 const count=x=>Number.isSafeInteger(x) && x>=0;
 const oversized=Symbol('oversized');
 // Disposable numbers only. A name (including a missing or duplicate one)
@@ -75,33 +75,30 @@ function summaryCounts(tail,usage,responses) {
   return {...result,toolCalls:calls};
 }
 
-function project(ref,tail,snapshot,book,summary) {
+function project(ref,tail,snapshot,book,summary,status) {
   // The header may be verified before we reach the end of a large log. Do
   // not publish a partial total, or an inherited/previous context as current.
   const ledger=tail.ledger, responses=snapshot && ledger.analysis?.responses;
   const latest=responses?.at(-1);
   const model=label(latest?.model)??label(ref.model);
   const effort=label(latest?.effort)??(model && model===ref.model?label(ref.effort):null);
-  // Parent notifications can arrive after the child stopped writing, or
-  // announce a new run before its first local report. Never reuse an old rate.
-  const local=stateOf(snapshot?.state), notified=stateOf(ref.state);
-  const newer=notified && ref.stateAt && snapshot?.stateAt && ref.stateAt>snapshot.stateAt;
-  const state=newer?notified:local??notified;
   const paired=ledger.pairedWith;
   const valid=r=>r && !ledger.facts.byResponse.get(r.id+'/'+r.response)?.conflict &&
     !ledger.facts.checkpoints.has(r.response);
   const context=snapshot?.context && latest && latest.at===ledger.record?.at && valid(ledger.record) &&
     valid(paired) && paired.id===ledger.turnId && (snapshot.paired || paired.model && paired.model===model)
     ?snapshot.context:null;
-  const speed=snapshot?.speed;
-  const rate=newer && state!==local?null:state==='completed' && speed?.latest?.at===snapshot?.stateAt?
-    speed?.latest?.rate:state==='started'?speed?.current?.rate:null;
   const usage=responses && cumulative(responses);
   const cost=usage && book?quote(responses,book):null;
   const totals={total:usage?.total??null,cached:usage?.cached??null,input:usage?.input??null,
     ...(cost && cost.count===cost.priced && cost.usd!=null?{usd:cost.usd}:{})};
   const counts=summaryCounts(tail,usage,responses);
   if (summary) return {...totals,...counts};
+  // A new parent notice can precede this turn's first child record. Never
+  // attach a previous run's speed to an acknowledged or restarted task.
+  const {state,endedAt}=status.row, speed=snapshot?.speed;
+  const rate=!status.local?null:state==='completed' && endedAt===instant(speed?.latest?.at)?
+    speed?.latest?.rate:state==='started' && ledger.speeds.active?.id===ledger.live.id?speed?.current?.rate:null;
   return {name:label(ref.name),model,effort,state,tokens:context?.tokens??null,capacity:context?.capacity??null,
     ...(!latest?.model && model?{assigned:true}:{}),
     ...(context && !snapshot.paired?{prior:true}:{}),
@@ -123,17 +120,19 @@ function avatarIndex(id) {
   return hash%28;
 }
 
-function liveRow(ref,run,slot,avatar) {
-  const notice=ref.state==='waiting'?'waiting':ref.state==='interrupted'?'aborted':stateOf(ref.state);
+function childStatus(ref,run) {
+  const notice=stateOf(ref.state);
   const at=instant(ref.stateAt);
+  const latestStart=instant(ref.lastStartAt)??(notice==='started'?at:null);
   let start=instant(ref.startedAt)??(notice==='started'?at:null);
+  const previousNotice=latestStart && latestStart<=run?.previousAt;
   const report=run?.lastReport;
   // Notification timestamps are observations, not the child's own clock.
   // Never reuse a prior completion, action or start after a follow-up.
   if (run?.state) {
     if (start && start<=run.previousAt) start=null;
-    if (running(notice) && run.endedAt && at>run.endedAt) {
-      if (!start || start<=run.endedAt) start=notice==='started'?at:null;
+    if (run.endedAt && latestStart>run.endedAt) {
+      if (!start || start<=run.endedAt) start=latestStart;
       run=null;
     } else if (start && start>(run.endedAt??run.at+1000)) run=null;
   }
@@ -142,16 +141,17 @@ function liveRow(ref,run,slot,avatar) {
   // A parent can acknowledge completion of the delegation even when the
   // child's own turn failed or was interrupted. A later start reset run above.
   const genericEnd=notice==='completed' && (run?.state==='failed' || run?.state==='aborted');
-  const newer=notice && at && at>boundary && notice!=='started' && !genericEnd;
+  const newer=notice && at && at>boundary && notice!=='started' && !previousNotice && !genericEnd &&
+    !(notice==='waiting' && run?.endedAt);
   const state=!run?.state || newer?notice:run.state;
   const localEnd=state && state===run?.state?run.endedAt:null;
   const endedAt=state && !running(state)?localEnd??at:null;
   const first=run?.startedAt??start;
   const startedAt=state && first && (!endedAt || first<=endedAt)?first:null;
   const approximate=!!(startedAt && !run?.startedAt || endedAt && !localEnd);
-  const row={slot,name:label(ref.name),avatar,state,startedAt,endedAt,approximate,
+  const row={state,startedAt,endedAt,approximate,
     activity:state==='started'?run?.activity??null:null};
-  return {row,last:Math.max(run?.at??0,notice==='started'?at??0:0,report??0)};
+  return {row,local:!!state && state===run?.state,last:Math.max(run?.at??0,notice==='started'?at??0:0,report??0)};
 }
 
 // A crash can leave only a start event. Recheck even when the underlying
@@ -184,8 +184,10 @@ export class ChildReader {
     this.live=live || liveOnly;
     this.liveOnly=liveOnly;
     this.now=now;
+    // The context view needs the same scoped turn tracker even with the
+    // native summary collapsed. A speed-only summary still needs no states.
     this.options={speed:speed && !liveOnly,localStats:!speed && !liveOnly,
-      modelCache:false,compaction:false,details:false,live:this.live,liveOnly};
+      modelCache:false,compaction:false,details:false,live:this.live || !summary,liveOnly};
   }
   async refresh(refs,book=null) {
     const {parentId,directory,signal}=this;
@@ -198,7 +200,7 @@ export class ChildReader {
       unique.delete(id);
       unique.set(id,{name:ref.name??prev?.name,model:ref.model??prev?.model,
         effort:ref.effort??prev?.effort,state:ref.state??prev?.state,stateAt:ref.stateAt??prev?.stateAt,
-        ...(this.live?{startedAt:ref.startedAt}:null)});
+        startedAt:ref.startedAt,lastStartAt:ref.lastStartAt});
     }
     const active=[],rest=[];
     for (const pair of unique) (running(pair[1].state)?active:rest).push(pair);
@@ -258,11 +260,15 @@ export class ChildReader {
           // reprice thousands of responses on every idle poll.
           const key=JSON.stringify([tail.offset,ref,!!snapshot]);
           if (entry.ledger!==tail.ledger || entry.key!==key || entry.book!==book) {
-            if (!this.liveOnly) entry.row=project(ref,tail,snapshot,book,this.summary);
+            if (this.options.live) entry.live=childStatus(ref,snapshot && !tail.skip?tail.ledger.live:null);
+            if (!this.liveOnly) {
+              entry.row=project(ref,tail,snapshot,book,this.summary,entry.live);
+              entry.stale=null;
+            }
             const expanded=!this.summary && entry.row?.responses!=null;
             if ((this.live || expanded) && (entry.ledger!==tail.ledger || !entry.slot)) entry.slot=++nextSlot;
             if (expanded) entry.row.slot=entry.slot;
-            if (this.live) entry.live=liveRow(ref,snapshot && !tail.skip?tail.ledger.live:null,entry.slot,avatarIndex(id));
+            if (this.live) Object.assign(entry.live.row,{slot:entry.slot,name:label(ref.name),avatar:avatarIndex(id)});
             entry.key=key;entry.ledger=tail.ledger;entry.book=book;
           }
           return entry;
@@ -270,7 +276,7 @@ export class ChildReader {
       } catch (error) {
         guard();
         if(error?.message==='PRIVACY_REQUIRED') throw error;
-        entry.tail=entry.ledger=entry.row=entry.live=entry.snapshot=null;
+        entry.tail=entry.ledger=entry.row=entry.stale=entry.live=entry.snapshot=null;
         entry.failures=Math.min(6,(entry.failures||0)+1);
         entry.retryAt=error===oversized?Infinity:performance.now()+Math.min(60000,2000*2**(entry.failures-1));
       }
@@ -288,9 +294,14 @@ export class ChildReader {
     }
     await Promise.all(Array.from({length:Math.min(3,queue.length)},worker));
     guard();
-    const entries=results.filter(Boolean), now=this.live && this.now();
-    return {rows:this.liveOnly?[]:entries.map(e=>e.row),omitted:unique.size-entries.length,
+    const entries=results.filter(Boolean), now=this.options.live && this.now();
+    const visible=this.options.live && entries.map(e=>visibleLive(e.live,now));
+    const rows=this.liveOnly?[]:entries.map((entry,i)=>{
+      if (this.summary || entry.row.state===visible[i].state) return entry.row;
+      return entry.stale??={...entry.row,state:visible[i].state,rate:null};
+    });
+    return {rows,omitted:unique.size-entries.length,
       ...(this.live && unique.size>selected.size?{capped:unique.size-selected.size}:null),
-      ...(this.live?{liveRows:entries.map(e=>visibleLive(e.live,now))}:null)};
+      ...(this.live?{liveRows:visible}:null)};
   }
 }

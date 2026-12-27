@@ -71,9 +71,10 @@ test('rejects unrelated, mismatched, missing, self and conflicting child referen
 });
 
 test('child without a report never borrows parent context or parent effort on model switch, speed can be disabled',async t=>{
-  const {reader,write,path}=await setup(t,{speed:false});
+  const {reader,write,path}=await setup(t,{speed:false,now:()=>epoch+100});
   await write(2,header(2)+count(7));
-  const run=async()=>(await reader.refresh([ref(2)])).rows[0];
+  const run=async()=>(await reader.refresh([{...ref(2),stateAt:epoch}])).rows[0];
+  assert.equal((await reader.refresh([ref(2)])).rows[0].state,null,'no reliable clock for a bare start');
   assert.deepEqual(await run(),{name:'worker_2',model:'assigned',assigned:true,effort:'xhigh',state:'started',tokens:null,
     capacity:null,total:null,cached:null,input:null,rate:null});
   await appendFile(path(2),rec(2,1,{usage:{...usage(1),cached_input_tokens:undefined}})+
@@ -498,4 +499,127 @@ test('parent delivery cannot promote failure or interruption to success, but a n
   const next=await reader.refresh(notify('completed',450));
   assert.deepEqual(next.liveRows.at(-1),{...liveRows[0],state:'completed',startedAt:epoch+350,
     endedAt:epoch+450,approximate:true});
+});
+
+test('child state agrees in the context and live DTOs, with either surface closed or both open',async t=>{
+  let now=epoch+600;
+  const {reader,write,path}=await setup(t,{live:true,now:()=>now});
+  const notify=notices();
+  const events=['task_error','error','turn_aborted','turn_complete','task_complete','waiting','started','unknown'];
+  for (const [i,type] of events.entries()) {
+    const n=i+2, thread_id=id(n);
+    let sample=header(n);
+    if (type!=='unknown') {
+      sample+=event('task_started',{thread_id},20);
+      notify('started',10,n);
+    }
+    if (i<5) {
+      sample+=event(type,{thread_id,...(type==='turn_complete'?{status:'interrupted'}:{})},200);
+      notify('completed',250,n);
+    } else notify(type,250,n);
+    await write(n,sample);
+  }
+  const refs=notify();
+  const expected=['waiting','started','failed','failed','aborted','aborted','completed',null];
+  const states=rows=>rows.map(r=>r.state);
+  const check=async refs=>{
+    const {rows,liveRows}=await reader.refresh(refs);
+    assert.deepEqual(states(rows),states(liveRows));
+    const widget=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+    let projected;
+    widget.evaluate=s=>{projected=JSON.parse('['+s.match(/\?\.update\((.*)\)$/s)[1]+']')[1];return true;};
+    await widget.update(id(1),{liveTicket:1,childTicket:1,liveRows,children:{rows}});
+    assert.deepEqual(states(projected.liveRows),states(liveRows));
+    assert.deepEqual(states(projected.children.rows),states(rows));
+    assert.doesNotMatch(JSON.stringify(projected),/PRIVATE|abababab|secret|active|thread_id/);
+    assert(projected.children.rows.every(r=>!('avatar' in r) && !('activity' in r)));
+    return states(rows);
+  };
+  assert.deepEqual(await check(refs),expected);
+  for (const options of [{speed:false},{liveOnly:true}]) {
+    const single=new ChildReader({parentId:id(1),directory:reader.directory,now:()=>now,...options});
+    const data=await single.refresh(refs);
+    assert.deepEqual(states(options.liveOnly?data.liveRows:data.rows),expected);
+    if (!options.liveOnly) assert(!('liveRows' in data));
+  }
+  now+=16*60000;
+  assert.deepEqual(await check(refs),['waiting',null,...expected.slice(2)],'silence is not completion');
+  now=epoch+16*60000+900;
+  const next=16*60000+700;
+  await appendFile(path(2),event('task_started',{thread_id:id(2),turn_id:'next'},next)+
+    event('task_complete',{thread_id:id(2)},next+5));
+  assert.equal((await check(refs))[2],'started','a late old turn cannot complete the follow-up');
+  assert.equal((await check(notify('completed',next+6,2))).at(-1),'started','late notice from the first start');
+  assert.equal((await check(notify('started',next,3)))[2],'started','a parent start resets the failed run');
+  assert.equal((await check(notify('completed',next+10,3))).at(-1),'completed');
+});
+
+test('late waiting and completion cannot erase child or parent failures without a new start',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+400});
+  const notify=notices();
+  await write(2,header(2)+event('task_error',{thread_id:id(2)},100));
+  await write(3,header(3));
+  notify('started',10,2);
+  notify('failed',100,3);
+  for (const kind of ['waiting','completed']) {
+    notify(kind,kind==='waiting'?150:200,2);
+    const {rows,liveRows}=await reader.refresh(notify(kind,kind==='waiting'?150:200,3));
+    for (const list of [rows,liveRows]) assert.deepEqual(list.map(x=>x.state),['failed','failed']);
+  }
+});
+
+test('a follow-up start survives a batched parent completion even without an earlier parent end',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+400});
+  const notify=notices();
+  await write(2,header(2)+event('turn_aborted',{thread_id:id(2)},100));
+  notify('started',10);
+  notify('started',200);
+  const {rows,liveRows}=await reader.refresh(notify('completed',300));
+  assert.equal(rows[0].state,'completed');
+  assert.deepEqual([liveRows[0].state,liveRows[0].startedAt,liveRows[0].endedAt,liveRows[0].approximate],
+    ['completed',epoch+200,epoch+300,true]);
+});
+
+test('neither follow-up surface revives an old rate or clock on a new parent-only turn',async t=>{
+  const {reader,write}=await setup(t,{live:true,now:()=>epoch+500});
+  const notify=notices();
+  await write(2,header(2)+rec(2)+event('task_complete',{duration_ms:100},100));
+  notify('started',1);
+  const first=await reader.refresh(notify('completed',120));
+  assert.equal(first.rows[0].rate,20);
+  for (const [state,at] of [['started',200],['waiting',220],['completed',350]]) {
+    const {rows,liveRows}=await reader.refresh(notify(state,at));
+    assert.deepEqual([rows[0].state,liveRows[0].state,rows[0].rate,liveRows[0].startedAt],
+      [state,state,null,epoch+200]);
+  }
+});
+
+test('child activities use the same snake, camel and Pascal spellings on open and close',()=>{
+  const thread_id=id(2);
+  const kinds={command_execution:'command',web_search:'search',mcp_tool_call:'tool',
+    dynamic_tool_call:'tool',file_change:'edit'};
+  for (const liveOnly of [false,true]) {
+    const ledger=new Ledger(thread_id,{live:true,liveOnly});
+    ledger.ingest(header(2));
+    ledger.ingest(event('task_started',{thread_id},1));
+    let tick=2;
+    const item=(phase,type,id)=>ledger.ingest(event('item_'+phase,{thread_id,
+      item:{type,id,command:'PRIVATE',arguments:'PRIVATE'}},tick++));
+    for (const [snake,activity] of Object.entries(kinds)) {
+      const camel=snake.replace(/_([a-z])/g,(_,c)=>c.toUpperCase());
+      const names=[snake,camel,camel[0].toUpperCase()+camel.slice(1)];
+      for(const [i,type] of names.entries()){
+        const key='secret-'+tick;
+        item('started',type,key);
+        assert.equal(ledger.live.activity,activity,type);
+        item('completed',names[(i+1)%names.length],key);
+        assert.equal(ledger.live.activity,null,type);
+      }
+    }
+    for (const type of ['unknown_action','command_executions','file_changes',null,42]) {
+      item('started',type,'unknown-'+tick);
+      assert.equal(ledger.live.activity,null);
+    }
+    assert.doesNotMatch(JSON.stringify(ledger.live),/PRIVATE|secret/);
+  }
 });

@@ -171,6 +171,8 @@ test('watch reuses the reader on an activity change and retires both ticket mode
   let polls=0,phase=0,pending=0,slot;
   t.mock.method(Reader.prototype,'refresh',function(...args){
     assert(phase<2);
+    // The popover now expires stale starts just like the live list.
+    this.now=()=>Date.parse(JSON.parse(activity).timestamp)+1000;
     readers.add(this);
     return original.apply(this,args);
   });

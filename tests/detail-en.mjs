@@ -251,6 +251,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await click('.ctx-agents-head .pt-info');
     await check('subagent scope and verification',/Up to 12[\s\S]*unverified/i);
     await click('.ctx-agents-head .pt-info');
+    await paint(model,{childTicket:contextTicket,children:{rows:['waiting','aborted','failed',null].map(state=>({state}))}});
+    assert.deepEqual(await page('[...'+q('.ctx-list')+'.querySelectorAll(".ctx-state")].map(el=>el.textContent)'),
+      ['Waiting','Interrupted','Failed','Unknown status']);
+    await paint(model,direct);
     await click('.pt-compact-pill');
     await check('compaction',/compaction/i);
     await resize(390,1.25);
