@@ -249,67 +249,70 @@ function element(parent,tag,cls,text) {
 	parent.append(el);
 	return el;
 }
+const div=(parent,cls,text)=>element(parent,'div',cls,text);
+const span=(parent,cls,text)=>element(parent,'span',cls,text);
+const btn=(parent,cls,text)=>element(parent,'button',cls,text);
 const wrap=element(root,'section');
-const entry=element(element(wrap,'div','row'),'button','entry');
+const entry=btn(div(wrap,'row'),'entry');
 const row=entry.parentElement;
-const speedButton=element(row,'button','speed-button');
+const speedButton=btn(row,'speed-button');
 speedButton.id='pt-speed';
-const gauge=element(speedButton,'span','gauge');
-gauge.setAttribute('aria-hidden','true');
-const speedLabel=element(speedButton,'span','speed-label');
-const measureText=element(root,'span','measure-text');
-measureText.setAttribute('aria-hidden','true');
+const gauge=span(speedButton,'gauge');
+gauge.ariaHidden='true';
+const speedLabel=span(speedButton,'speed-label');
+const measureText=span(root,'measure-text');
+measureText.ariaHidden='true';
 const triggers=[entry,speedButton];
 let target=entry, hovered=null, view='overview';
 entry.id='pt-context-ring';
-const ring=element(entry,'span','ring');
-ring.setAttribute('aria-hidden','true');
-const percentLabel=element(entry,'span','context-percent');
-const measurePercent=element(root,'span','measure-text');
+const ring=span(entry,'ring');
+ring.ariaHidden='true';
+const percentLabel=span(entry,'context-percent');
+const measurePercent=span(root,'measure-text');
 for (const el of [percentLabel,measurePercent]) {
-	el.setAttribute('aria-hidden','true');
+	el.ariaHidden='true';
 	el.dataset.reserve='99.9%';
 }
-const hover=element(root,'div','ring-hint');
-hover.setAttribute('popover','manual');
-hover.setAttribute('role','tooltip');
+const hover=div(root,'ring-hint');
+hover.popover='manual';
+hover.role='tooltip';
 let hoverDelay;
-const label=element(entry,'span','label');
-element(entry,'span','chevron').setAttribute('aria-hidden','true');
-const panel=element(wrap,'div','panel');
+const label=span(entry,'label');
+span(entry,'chevron').ariaHidden='true';
+const panel=div(wrap,'panel');
 // Bubble inside the widget first so search navigation and native editing still work.
 for(const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
 	root.addEventListener(type,e=>{if(e.target.matches?.('input,select,textarea'))e.stopPropagation();});
 panel.id='pt-details';
 for (const button of triggers) button.setAttribute('aria-controls',panel.id);
-panel.setAttribute('role','dialog');
-panel.setAttribute('aria-label','DexGraft');
+panel.role='dialog';
+panel.ariaLabel='DexGraft';
 panel.tabIndex=-1;
-const content=element(panel,'div','content');
+const content=div(panel,'content');
 const summary=element(content,'strong','context-summary');
-const heading=element(content,'div','heading');
+const heading=div(content,'heading');
 const details=element(heading,'p');
-const configure=element(heading,'button','configure',tr('设置'));
-const nav=element(content,'div','detail-nav');
-const overviewTab=element(nav,'button','overview-tab',tr('概览'));
-const speedTab=element(nav,'button','speed-tab',canEstimate?tr('速度'):tr('上轮均速'));
-const quotaTab=element(nav,'button','quota-tab',tr('额度'));
-const speedDetails=element(content,'div','speed-details');
-const meter=element(content,'div','meter');
-const contextFill=element(meter,'div');
-const remaining=element(content,'div','context-remaining');
+const configure=btn(heading,'configure',tr('设置'));
+const nav=div(content,'detail-nav');
+const overviewTab=btn(nav,'overview-tab',tr('概览'));
+const speedTab=btn(nav,'speed-tab',canEstimate?tr('速度'):tr('上轮均速'));
+const quotaTab=btn(nav,'quota-tab',tr('额度'));
+const speedDetails=div(content,'speed-details');
+const meter=div(content,'meter');
+const contextFill=div(meter);
+const remaining=div(content,'context-remaining');
 const hint=element(content,'p','hint');
 panel.addEventListener('toggle',e=>{
 	if (e.target.tagName==='DETAILS' && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 },true);
-const limits=element(content,'div','limits');
+const limits=div(content,'limits');
 const settings=element(panel,'section','prefs');
-const settingsHeader=element(settings,'div','heading');
+const settingsHeader=div(settings,'heading');
 element(settingsHeader,'strong',null,tr('DexGraft 设置'));
-const back=element(settingsHeader,'button','configure',tr('返回'));
+const back=btn(settingsHeader,'configure',tr('返回'));
 const controls=new Map();
 const preferenceStatus=element(settings,'p','save-state');
-const retrySave=element(settingsHeader,'button','dg-retry-save',tr('重试'));
+const retrySave=btn(settingsHeader,'dg-retry-save',tr('重试'));
 retrySave.hidden=true;
 retrySave.onclick=retryPreferences;
 let savedTimer;
@@ -337,18 +340,18 @@ function retryPreferences(e) {
 	requestPreferenceSave();
 	notifyRunner();
 }
-preferenceStatus.setAttribute('role','status');
-const categories=element(settings,'div','categories');
+preferenceStatus.role='status';
+const categories=div(settings,'categories');
 const categoryHelp=element(settings,'p','hint');
 categories.hidden=categoryHelp.hidden=!modern;
-const safety=element(settings,'div','safety');
+const safety=div(settings,'safety');
 const diagnostics=element(safety,'details','pt-diagnostics');
 element(diagnostics,'summary',null,tr('版本与诊断'));
 const compatibility=element(diagnostics,'p','hint');
 const diagnosis=element(diagnostics,'p','hint');
-const refresh=element(safety,'button','pt-reload',tr('热重载'));
-const remove=element(safety,'button','pt-remove',tr('移除组件'));
-const safeButton=element(safety,'button','safe',tr('进入安全模式'));
+const refresh=btn(safety,'pt-reload',tr('热重载'));
+const remove=btn(safety,'pt-remove',tr('移除组件'));
+const safeButton=btn(safety,'safe',tr('进入安全模式'));
 const safetyHelp=element(safety,'p','hint',tr('移除仅本次生效。退出安全模式请使用维护中心。'));
 safetyHelp.hidden=true;
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
@@ -384,24 +387,24 @@ const modules={
 };
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
 let category='common';
-const restore=element(settings,'div','pt-restore');
-const reset=element(restore,'button','pt-reset-all',tr('重置 DexGraft 偏好'));
+const restore=div(settings,'pt-restore');
+const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好'));
 const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
 resetHelp.hidden=true;
-const transfer=element(settings,'div','transfer');
+const transfer=div(settings,'transfer');
 restore.hidden=transfer.hidden=true;
-const exportButton=element(transfer,'button','export',tr('保存 JSON 文件'));
-const importToggle=element(transfer,'button','pt-import-toggle',tr('导入偏好'));
+const exportButton=btn(transfer,'export',tr('保存 JSON 文件'));
+const importToggle=btn(transfer,'pt-import-toggle',tr('导入偏好'));
 const jsonBox=element(transfer,'textarea');
 jsonBox.id='pt-import-json';
 importToggle.setAttribute('aria-controls',jsonBox.id);
-jsonBox.setAttribute('aria-label',tr('DexGraft 设置 JSON'));
+jsonBox.ariaLabel=tr('DexGraft 设置 JSON');
 jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
 jsonBox.maxLength=8192;
-const importButton=element(transfer,'button','import',tr('检查导入'));
-const preview=element(transfer,'div','hint');
-preview.setAttribute('role','status');
+const importButton=btn(transfer,'import',tr('检查导入'));
+const preview=div(transfer,'hint');
+preview.role='status';
 let pendingImport=null;
 const retired=['quotaIcon','tasks','taskDone','taskFailed','taskApproval'];
 function defaultsForReset() {
@@ -416,7 +419,7 @@ function discardImport() {
 }
 function showImport(open) {
 	discardImport();
-	importToggle.setAttribute('aria-expanded',String(open));
+	importToggle.ariaExpanded=String(open);
 	jsonBox.hidden=importButton.hidden=!open;
 	if(open)jsonBox.focus();
 }
@@ -477,7 +480,7 @@ function preferenceTable(parent,changes,next,resetKeys){
 		for(const v of [prefs[k],next[k]]){
 			const cell=element(row,'td',null,preferenceValue(k,v));
 			if(!resetKeys && k==='thinkingCustom' && v){
-				const button=element(cell,'button',null,tr('查看词库')),text=element(cell,'div');
+				const button=btn(cell,null,tr('查看词库')),text=div(cell);
 				button.ariaExpanded='false';
 				button.onclick=e=>{
 					if(!e.isTrusted || document.hidden || !button.checkVisibility() || hostModal())return;
@@ -514,7 +517,7 @@ importButton.onclick=e=>{
 	}
 };
 for (const [key,[name]] of Object.entries(modules)) {
-	const button=element(categories,'button',null,name);
+	const button=btn(categories,null,name);
 	button.dataset.module=key;
 	button.onclick=e=>{
 		const openUpdates=e.isTrusted && key==='updates' && category!==key;
@@ -631,7 +634,7 @@ function fitButtons(space) {
 	const speedOpen=!panel.hidden && view==='speed' && !editing && !center?.opened();
 	if (target.hidden || speedOpen && target!==(speedButton.hidden?entry:speedButton)) {
 		target=speedOpen && !speedButton.hidden?speedButton:triggers.find(el=>!el.hidden) || entry;
-		for (const b of triggers) b.setAttribute('aria-expanded',String(!panel.hidden && b===target));
+		for (const b of triggers) b.ariaExpanded=String(!panel.hidden && b===target);
 	}
 	if (hovered?.hidden) hideHover();
 }
@@ -792,14 +795,14 @@ for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dbl
 const segmentSync=new Map();
 function segmentOption(control,name,title,choices) {
 	const values=Object.keys(choices);
-	const group=element(control.parentElement,'div','dg-segments');
-	group.setAttribute('role','radiogroup');
-	group.setAttribute('aria-label',title);
+	const group=div(control.parentElement,'dg-segments');
+	group.role='radiogroup';
+	group.ariaLabel=title;
 	control.hidden=true;
-	const buttons=Array.from(control.options,option=>element(group,'button',null,option.textContent));
+	const buttons=Array.from(control.options,option=>btn(group,null,option.textContent));
 	const n=buttons.length;
 	buttons.forEach((button,i)=>{
-		button.setAttribute('role','radio');
+		button.role='radio';
 		button.onclick=button.onkeydown=e=>{
 			if (!e.isTrusted || !alive || !editing || document.hidden || options.blocked || control.disabled ||
 				button.disabled || !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
@@ -824,7 +827,7 @@ function segmentOption(control,name,title,choices) {
 			const checked=i===control.selectedIndex;
 			button.disabled=control.disabled;
 			button.tabIndex=checked?0:-1;
-			button.setAttribute('aria-checked',String(checked));
+			button.ariaChecked=String(checked);
 		});
 	});
 }
@@ -833,7 +836,7 @@ function option(name,title,choices,ux=false) {
 		typeof createPanelUI==='function' && typeof createContextUI==='function' && options.css?.includes('.dg-segments');
 	const row=element(settings,segmented?'div':'label','option');
 	settings.insertBefore(row,safety);
-	element(row,'span',null,title);
+	span(row,null,title);
 	const control=element(row,choices?'select':'input');
 	if(!choices || name==='lowAt')
 		row.addEventListener('click',e=>{if(!e.isTrusted||control.disabled)e.preventDefault();},true);
@@ -841,7 +844,7 @@ function option(name,title,choices,ux=false) {
 		for (const [v,text] of Object.entries(choices)) element(control,'option',null,text).value=v;
 	} else {
 		control.type='checkbox';
-		control.setAttribute('role','switch');
+		control.role='switch';
 	}
 	if (ux) control.dataset.ux=name;
 	else control.name=name;
@@ -858,9 +861,9 @@ function option(name,title,choices,ux=false) {
 // Optional UX fields share search, import and resets with core preferences.
 function amountOption(name,title) {
 	const row=element(settings,'label','option dg-amount');
-	const label=element(row,'span',null,title);
-	const error=element(label,'span','pt-control-help');
-	error.setAttribute('role','status');
+	const label=span(row,null,title);
+	const error=span(label,'pt-control-help');
+	error.role='status';
 	const control=element(row,'input');
 	control.dataset.ux=name;
 	control.inputMode='decimal';
@@ -873,7 +876,7 @@ function amountOption(name,title) {
 		if (!e.isTrusted || document.hidden || control.disabled || options.blocked ||
 			!control.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
 		const ok=validAmount(name,control.value);
-		control.setAttribute('aria-invalid',String(!ok));
+		control.ariaInvalid=String(!ok);
 		error.textContent=ok?'':tr`请输入不超过 ${fmt(max)} 的正数，最多两位小数。未保存。`;
 		amountDrafts.set(name,control.value);
 		const currency=controls.get(unit);
@@ -901,7 +904,7 @@ if ('budgetEnabled' in options.defaults) {
 	option('turnDoneMinSec',tr('最短耗时'),Object.fromEntries(options.choices.turnDoneMinSec.map(n=>[n,n+tr(' 秒')])),true);
 	option('turnDoneSound',tr('播放轻提示音'),null,true);
 	const row=controls.get('turnDoneSound').parentElement;
-	const previewSound=element(row,'button','dg-preview-sound',tr('试听提示音'));
+	const previewSound=btn(row,'dg-preview-sound',tr('试听提示音'));
 	previewSound.type='button';
 	previewSound.onclick=e=>{
 		e.preventDefault();
@@ -961,7 +964,7 @@ if (modern) {
 settings.insertBefore(transfer,safety);
 settings.insertBefore(restore,safety);
 if(options.productVersion)compatibility.append('DexGraft v'+options.productVersion+' · ');
-const adapterSummary=element(compatibility,'span',null,tr('适配器')+' v'+options.version+' · ');
+const adapterSummary=span(compatibility,null,tr('适配器')+' v'+options.version+' · ');
 compatibility.append((options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation);
 preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
 	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
@@ -970,7 +973,7 @@ const ownerOf=k=>['kekeReduced','kekeSize'].includes(k)?'keke':
 	thinkingFields.includes(k) && k!=='playfulThinking'?'playfulThinking':null;
 function syncControls() {
 	const [,fields,help]=modules[category];
-	for (const b of categories.children) b.setAttribute('aria-pressed',String(category===b.dataset.module));
+	for (const b of categories.children) b.ariaPressed=String(category===b.dataset.module);
 	const compact=canCompact && (prefs.context || prefs.compaction);
 	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
 	const sensitive=prefs.thinkingCustom || prefs.budgetAmount || prefs.subFee;
@@ -1103,7 +1106,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if (!open || !noticeNavigation) clearNotice();
 	if (!inPlace && panel.matches(':popover-open')) panel.hidePopover();
 	const pane=!hub && kind==='settings' && open && nativePane(host.parentElement);
-	if (hub || kind==='composer' || pane) panel.setAttribute('popover','manual');
+	if (hub || kind==='composer' || pane) panel.popover='manual';
 	else panel.removeAttribute('popover');
 	panel.classList.toggle('native-pane',!!pane);
 	cancelConfirm();
@@ -1119,7 +1122,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	settings.hidden=!editing;
 	back.hidden=kind==='settings' && !pane;
 	back.textContent=kind==='settings'?tr('关闭'):tr('返回');
-	for (const trigger of triggers) trigger.setAttribute('aria-expanded',String(open && trigger===target));
+	for (const trigger of triggers) trigger.ariaExpanded=String(open && trigger===target);
 	if (editing) syncControls();
 	if (open) {
 		draw();
@@ -1442,14 +1445,14 @@ function countdown(at) {
 	return Math.floor(minutes/1440)+tr(' 天 ')+Math.floor(minutes%1440/60)+tr(' 小时后重置');
 }
 const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60+tr(' 小时'):n+tr(' 分钟');
-const notice=element(root,'div','pt-notices');
-notice.setAttribute('popover','manual');
-notice.setAttribute('role','status');
-const budgetNotice=element(notice,'div','dg-budget-notice');
-const turnNotice=element(notice,'div','dg-turn-notice');
-const copyNotice=element(notice,'div','dg-copy-notice');
-const updateNotice=element(notice,'div','dg-update-notice');
-const quotaNotice=element(notice,'div','quota-notice');
+const notice=div(root,'pt-notices');
+notice.popover='manual';
+notice.role='status';
+const budgetNotice=div(notice,'dg-budget-notice');
+const turnNotice=div(notice,'dg-turn-notice');
+const copyNotice=div(notice,'dg-copy-notice');
+const updateNotice=div(notice,'dg-update-notice');
+const quotaNotice=div(notice,'quota-notice');
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
@@ -1506,9 +1509,9 @@ function showLiveFeedback(message,ok) {
 	const anchor=center?.button();
 	if (!anchor || !notice.showPopover) return;
 	if (liveNotice) releaseNotice(liveNotice);
-	liveNotice=element(document.body,'div');
-	liveNotice.setAttribute('role','status');
-	liveNotice.setAttribute('popover','manual');
+	liveNotice=div(document.body);
+	liveNotice.role='status';
+	liveNotice.popover='manual';
 	// Slot the controls so focus restoration and Escape still see the original light DOM.
 	auxShadow(liveNotice,anchor,`
 		:host{inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:6px 8px 6px 12px;
@@ -1639,9 +1642,9 @@ function showNotice(node,text,tone='warn') {
 	node.replaceChildren();
 	const interactive=!!(state.page && center);
 	const body=element(node,interactive?'button':'span','pt-notice-body',text);
-	const close=element(node,'button','pt-notice-close');
-	close.setAttribute('aria-label',tr('关闭此提醒'));
-	close.setAttribute('aria-description',text);
+	const close=btn(node,'pt-notice-close');
+	close.ariaLabel=tr('关闭此提醒');
+	close.ariaDescription=text;
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
 		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
@@ -1719,7 +1722,7 @@ function drawQuotas() {
 				group.windows.some(w=>w!==window && w.minutes===window.minutes)?name:''].filter(Boolean).join(' · ');
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages,state?.conflict);
 			if (limits.hidden || wide) continue;
-			const box=element(limits,'div','limit');
+			const box=div(limits,'limit');
 			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
 			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
@@ -1727,7 +1730,7 @@ function drawQuotas() {
 		}
 	}
 	if (!wide && !limits.hidden && state?.credits)
-		element(limits,'div','pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
+		div(limits,'pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
 	if (!wide && !limits.hidden && !count) element(limits,'p','hint',tr('暂未收到额度窗口数据'));
 	if (messages.length && host.isConnected && notice.showPopover) {
 		showNotice(quotaNotice,messages.join('\n'));
@@ -1759,7 +1762,7 @@ function composerShortcut(button,on,key,description) {
 		'Alt+Shift+'+key:'';
 	if (shortcut) button.setAttribute('aria-keyshortcuts',shortcut);
 	else button.removeAttribute('aria-keyshortcuts');
-	button.setAttribute('aria-description',[description,shortcut].filter(Boolean).join(' · '));
+	button.ariaDescription=[description,shortcut].filter(Boolean).join(' · ');
 	return shortcut?'\n'+shortcut:'';
 }
 function drawSpeed() {
@@ -1804,7 +1807,7 @@ function drawSpeed() {
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(!ticking || live){
 		speedLabel.textContent=measureText.textContent=caption;
-		speedButton.setAttribute('aria-label',lines[0]);
+		speedButton.ariaLabel=lines[0];
 	}
 	if(shown||ticking||duration)speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
@@ -1863,7 +1866,7 @@ function draw() {
 	quotaTab.hidden=!pages.includes('quota');
 	nav.hidden=pages.length<2;
 	for (const [i,tab] of [overviewTab,speedTab,quotaTab].entries()) {
-		tab.setAttribute('aria-pressed',String(view===['overview','speed','quota'][i]));
+		tab.ariaPressed=String(view===['overview','speed','quota'][i]);
 	}
 	center?.prepareSession();
 	drawSpeed();
