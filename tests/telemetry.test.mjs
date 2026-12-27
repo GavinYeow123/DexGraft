@@ -1114,6 +1114,71 @@ test('reasoning basis changes suppress ordinary and compaction deltas, then resu
   }
 });
 
+test('confirmed compactions classify triggers and count the first exact response at each warning line',()=>{
+  for (const full of [true,false]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),checkpoint(3,'manual',{trigger:'manual'}),
+      record(4,5),report(5,5),report(6,5),record(7,5),record(8,7),report(9,7));
+    const first=recent(log);
+    assert.deepEqual([first.warn50,first.warn60,first.warn70,first.warn80],[1,2,2,undefined]);
+    log.apply(checkpoint(10,'manual',{trigger:'auto'}));
+    log.apply(newRecord(11,8,'first-80'));
+    log.apply(report(12,8));
+    assert.equal(recent(log).warn80,3);
+    log.apply(checkpoint(13,'auto',{trigger:'auto'}));
+    log.apply(newRecord(14,8,'next-80'));
+    log.apply(report(15,8));
+    assert.equal(recent(log).warn70,1);
+    for(let i=0;i<13;i++) log.apply(checkpoint(16+i,'unknown-'+i,{trigger:'undocumented'}));
+    const c=analysis(log);
+    assert.deepEqual([c.count,c.manual,c.auto,c.unknown,c.events.length],[15,1,1,13,12]);
+    assert.doesNotMatch(JSON.stringify(c),/first-80|next-80|undocumented|unknown-1/);
+  }
+});
+
+test('warning counts require unbroken matching reports and retract only affected thresholds',()=>{
+  const start=[record(1,9),report(2,9),checkpoint(3,'x'),record(4,5),report(5,5)];
+  const end=[record(8,8),report(9,8)];
+  const changed=report(7,6);
+  changed.payload.info.last_usage_includes_reasoning=false;
+  const resized=report(7,6);
+  resized.payload.info.model_context_window=90;
+  const weak=report(7,6);
+  weak.payload.info.total_token_usage=tokens(29);
+  for (const broken of [[record(6,6)],[record(6,6),changed],[record(6,6),resized],[record(6,6),weak],
+    [newRecord(6,6,'different','other')],[legacy(6)],[row(6,'token_usage_record',{thread_id:id})]]) {
+    const e=recent(sampleLedger(false,...start,...broken,...end));
+    assert.equal(e.warn50,1);
+    assert.equal(e.warn70,undefined);
+  }
+  const baseline=[...start,record(6,6),report(7,6),...end];
+  for (const full of [true,false]) {
+    for(const late of [newRecord(10,7,'r6'),checkpoint(10,'r6'),checkpoint(6,'late'),newRecord(6,1,'late-response')]) {
+      const log=sampleLedger(full,...baseline);
+      assert.equal(recent(log).warn70,3);
+      log.apply(late);
+      const first=analysis(log).events[0];
+      assert.deepEqual([first.warn50,first.warn60,first.warn70],[1,undefined,undefined]);
+    }
+    const upgraded=sampleLedger(full,...start,record(6,6),weak,report(7,6),...end);
+    assert.deepEqual([recent(upgraded).warn60,recent(upgraded).warn70],[2,3]);
+  }
+});
+
+test('post-compaction warning crossings use the raw ratio and bound retained withdrawal evidence',()=>{
+  const below=report(5,7000);
+  const before=report(2,9000);
+  before.payload.info.model_context_window=below.payload.info.model_context_window=100001;
+  const log=sampleLedger(false,record(1,9000),before,checkpoint(3,'x'),record(4,7000),below);
+  assert.equal(recent(log).warn60,1);
+  assert.equal(recent(log).warn70,undefined);
+  for(let i=0;i<300;i++) {
+    log.apply(newRecord(6+i,7000,'post-'+i));
+    log.apply({...below,timestamp:stamp(6+i)});
+  }
+  assert(log.compactions.events[0].path.length<=128);
+  assert.equal(recent(log).warn70,undefined);
+});
+
 test('context alerts retain paired raw counts without recording compactions or clamping overflows',()=>{
   for (const compaction of [false,true]) {
     const log=new Ledger(id,{compaction,modelCache:false,speed:false});

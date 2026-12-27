@@ -375,6 +375,8 @@ function coreMessages() {
     "会话总计": "Session total",
     "最近响应的 Token 用量，按时间顺序为 ": "Recent token counts in chronological order · ",
     "已压缩 {0} 次": "Compactions · {0}",
+    "净减少占窗口 {0}": "Net decrease · {0} of window",
+    "压缩后第 {0} 次响应达到 {1}% 预警": "Response {0} reached the {1}% warning after compaction",
     "已关闭": "Off",
     "等待会话创建": "Waiting for session",
     "会话未识别": "Session not found",

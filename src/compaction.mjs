@@ -23,6 +23,7 @@ export class Compactions {
   items=new Set();
   events=[];
   count=0;
+  methods={manual:0,auto:0,unknown:0};
   uncertain=0;
   ignored=0;
   constructor(enabled) { this.enabled=enabled; }
@@ -40,6 +41,7 @@ export class Compactions {
     if (stale || !at) {
       this.ignored++;
       if (this.enabled && checkpoint) {
+        this.missing(at);
         for (const e of this.events) {
           if (at && at>=(e.before?.at??e.at) && at<=(e.after?.at??e.at)) {
             e.reason='order';
@@ -62,6 +64,7 @@ export class Compactions {
       // Legacy and paginated notifications without a common key remain
       // unassigned. They do not, by themselves, establish a second install.
       if (checkpoint || this.latest) this.closePending('gap');
+      if (checkpoint || this.tracking?.path.length) this.tracking=null;
     }
     this.latest=this.prior=null;
     return true;
@@ -81,6 +84,7 @@ export class Compactions {
     // A later checkpoint can identify a response previously seen only as
     // ordinary usage. Retract any provisional pairing with that response.
     for (const e of this.events) {
+      this.withdraw(e,e.path.findIndex(s=>s.response===request));
       if (e.after?.response===request) {
         e.after=null;
         e.delta=null;
@@ -89,28 +93,69 @@ export class Compactions {
     }
     const before=this.response===request?this.prior:this.latest;
     const e={at,kind:source,intervalMs:prev?Date.parse(at)-Date.parse(prev.at):null,
-      before,after:null,reason:'waiting',delta:null};
+      before,after:null,reason:'waiting',delta:null,path:[],hits:{}};
     this.events.push(e);
     if (this.events.length>12) this.events.shift();
     this.count++;
-    this.pending=e;
+    this.methods[source]++;
+    this.pending=this.tracking=e;
   }
   modelChanged() {
+    this.tracking=null;
     if (this.pending) this.pending.reason='model';
     if (this.latest) this.latest.changed=true;
   }
   gap(reason='gap') {
+    this.tracking=null;
     this.closePending(reason);
     this.latest=this.prior=null;
   }
   advance(response) {
     if (!this.enabled) return;
+    // One slot per distinct response. Never count past a missing exact report
+    // or retain unlimited evidence just to answer a later threshold change.
+    const e=this.tracking;
+    if (e) {
+      if (e.awaiting || e.hits.warn80 || e.path.length>=128) this.tracking=null;
+      else e.awaiting=true;
+    }
     this.response=response;
     this.prior=this.latest;
     this.latest=null;
   }
-  // Only the recent pairs and the two live samples retain their source
-  // records. A retracted response may serve as both sides of adjacent events.
+  // A late charge, duplicate conflict or missing response invalidates the
+  // crossing at that position and any later ones, never an earlier crossing.
+  withdraw(e,index) {
+    if (index<0) return;
+    for (const k in e.hits) if (e.hits[k]>index) delete e.hits[k];
+    e.path.length=index;
+    if (e===this.tracking) this.tracking=null;
+  }
+  missing(at) {
+    if (!this.enabled) return;
+    if (!at) { this.tracking=null;return; }
+    for (const e of this.events) {
+      if (at<e.at) continue;
+      this.withdraw(e,e.path.findIndex(s=>s.at>=at));
+      if (e===this.tracking) this.tracking=null;
+    }
+  }
+  track(s) {
+    const e=this.tracking,b=e?.before;
+    if (!e || s.quality!=='paired') return;
+    if (e.delta==null || b.quality!=='paired' || b.model!==s.model ||
+        b.capacity!==s.capacity || b.basis!==s.basis || s.at<s.record.at) {
+      if (e.path.at(-1)?.record===s.record) this.withdraw(e,e.path.length-1);
+      this.tracking=null;
+      return;
+    }
+    if (!e.awaiting) return;
+    e.awaiting=false;
+    e.path.push(s);
+    const pct=usagePercent(s.tokens,s.capacity);
+    for (const n of [50,60,70,80]) if (pct>=n) e.hits['warn'+n]??=e.path.length;
+  }
+  // A retracted response may serve as both sides of adjacent events.
   retract(changed) {
     if (!this.enabled) return;
     const invalidate=s=>{
@@ -119,6 +164,7 @@ export class Compactions {
     invalidate(this.latest);
     invalidate(this.prior);
     for (const e of this.events) {
+      this.withdraw(e,e.path.findIndex(s=>changed(s.record)));
       invalidate(e.before);
       invalidate(e.after);
       if (e.before?.conflict || e.after?.conflict) {
@@ -141,7 +187,7 @@ export class Compactions {
     const upgrade=last?.after?.record===rec && last.after.quality==='last-only' &&
       ctx.quality==='paired' && last.reason!=='order';
     const e=this.pending || (upgrade && last);
-    if (!e) return;
+    if (!e) return this.track(sample);
     if (rec.at<e.at || sample.at<rec.at) { this.closePending('order'); return; }
     this.pending=null;
     e.after=sample;
@@ -156,12 +202,13 @@ export class Compactions {
       e.delta=sample.tokens-b.tokens;
       e.reason=null;
     }
+    this.track(sample);
   }
   view(markers,paired) {
     const pct=paired && this.latest?.model && !this.latest.changed && !this.latest.conflict
       ? usagePercent(this.latest.tokens,this.latest.capacity) : null;
-    return {markers,count:this.count,uncertain:this.uncertain,ignored:this.ignored,percent:pct,
-      events:this.events.map(({at,kind,intervalMs,before,after,delta,reason})=>
-        ({at,kind,intervalMs,before:project(before),after:project(after),delta,reason}))};
+    return {markers,count:this.count,...this.methods,uncertain:this.uncertain,ignored:this.ignored,percent:pct,
+      events:this.events.map(({at,kind,intervalMs,before,after,delta,reason,hits})=>
+        ({at,kind,intervalMs,before:project(before),after:project(after),delta,reason,...(delta!=null && hits)}))};
   }
 }

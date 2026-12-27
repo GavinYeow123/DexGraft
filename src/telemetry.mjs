@@ -803,6 +803,7 @@ export class Ledger {
     const p=row?.payload, at=time(row?.timestamp);
     if (!p || typeof p!=='object') {
       if (row?.type==='token_usage_record' && !this.inherited) {
+        this.compactions?.missing(at);
         this.usageGap();
         this.deltaBase=null;
       }
@@ -849,6 +850,7 @@ export class Ledger {
     // An unidentified request interrupts adjacency. A valid foreign UUID is
     // explicitly out of scope and must not alter this thread's timeline.
     if (row.type==='token_usage_record' && !this.inherited && !uuid.test(p.thread_id)) {
+      this.compactions?.missing(at);
       this.deltaBase=null;
       this.facts?.unattributed(observed);
       if (![p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s)))
@@ -934,6 +936,7 @@ export class Ledger {
         }
       }
       if (p.thread_id!==this.id || !safeKey(p.turn_id) || !safeKey(p.response_id)) {
+        this.compactions?.missing(at);
         this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
@@ -969,6 +972,7 @@ export class Ledger {
       const turn=this.metadataOnly?null:usage(p.turn_token_usage);
       const thread=this.metadataOnly?null:usage(p.thread_token_usage);
       if (!this.metadataOnly && !single) {
+        this.compactions.missing(at);
         this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
@@ -976,6 +980,7 @@ export class Ledger {
       if (older(at,this.record?.at) || older(at,this.boundaryAt) ||
           this.boundaryAt && (precise(row.timestamp,at)==null || this.compactions.requests.has(p.response_id)) ||
           !this.setTurn(p.turn_id,at)) {
+        if (!this.compactions?.requests.has(p.response_id)) this.compactions?.missing(at);
         this.cacheSample();
         this.audit.ignoredLines++; return;
       }
@@ -1192,7 +1197,11 @@ export class Ledger {
     }
     if (!this.bound || this.inherited || this.metadataOnly) return;
     if (type==='event_msg' && (!payloadKind(head) || payloadKind(head)==='token_count')) this.contextSamples?.interrupt();
-    if (type==='token_usage_record') this.usageGap();
+    if (type==='token_usage_record') {
+      this.contextSamples?.interrupt();
+      this.compactions.missing();
+      this.usageGap();
+    }
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
       this.timing?.gap(this.turnId);
     if (type==='event_msg' && payloadKind(head)==='item_completed') this.timing?.clearOpen(this.turnId);

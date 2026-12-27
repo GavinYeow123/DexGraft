@@ -117,7 +117,10 @@ function createCompaction() {
 		const cause=reasons[event.reason];
 		const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
 		const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
-		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since].filter(Boolean).join(' · '));
+		const cap=event.before?.capacity,n=event['warn'+prefs.warn];
+		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since,
+			delta<0 && cap>0 && cap===event.after?.capacity && tr`净减少占窗口 ${contextPercent(-100*delta/cap)}`,
+			Number.isSafeInteger(n) && n>0 && tr`压缩后第 ${fmt(n)} 次响应达到 ${prefs.warn}% 预警`].filter(Boolean).join(' · '));
 		const note=[cause,delta!=null && tr('可能含新增输入'),quality].filter(Boolean).join(' · ');
 		if (note) element(box,'p','compaction-explanation',note);
 	}
@@ -228,7 +231,7 @@ function createCompaction() {
 		const same=owner===id && enabled;
 		if (!same) pinnedKey=null;
 		owner=id;
-		const next=available?JSON.stringify([id,only,motion,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
+		const next=available?JSON.stringify([id,only,motion,prefs.warn,data?.count,data?.manual,data?.auto,data?.unknown,data?.markers,data?.uncertain,data?.ignored,events]):'';
 		if (previous===next) return;
 		const focus=same && pane.contains(root.activeElement) && root.activeElement;
 		const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
@@ -242,6 +245,7 @@ function createCompaction() {
 		let showTimes;
 		if (data && (events.length || data.uncertain || data.ignored || data.markers)) {
 			const text=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
+				data.count && data.manual!=null && ['manual','auto','unknown'].map(k=>mode(k)+' '+fmt(data[k])).join(' · '),
 				tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'),
 				tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`].filter(Boolean).join('\n');
 			const audit=infoDisclosure(title,pane,tr('采样说明'),text,{open,buttonClass:'pt-compaction-audit',noteClass:'compaction-help'});
