@@ -1254,7 +1254,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.deepEqual(await amounts(),['42%',amount,hit]);
       assert(await selected(scope==='all'?'last':scope));
       assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),config.compactAlert?'85%':settings.warn+'%');
-      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒':settings.warn+'% 预警');
+      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒 · 还差 43,000 Token':settings.warn+'% 预警');
       assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
       assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
@@ -1326,6 +1326,29 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
     assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
     assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'用量明细 ›');
+    const prev={...enriched.composition,results:7800,assistant:8480,reasoning:1300};
+    const change={...enriched,previousComposition:prev};
+    const pushContext=patch=>widget.update(id,{...change,...patch},settings,before.epoch);
+    assert(await pushContext({}));
+    assert.match(await page(q('.ctx-caption')+'.innerText'),/\d\d:\d\d:\d\d/);
+    assert(await visible(delta+':enabled'));
+    await click(delta);
+    assert(await visible('.pt-ctx-rows[data-changes]'));
+    assert.equal(await page(q('.ctx-legend strong')+'.textContent'),'本次变化');
+    assert.equal(await page(q('.pt-ctx-row[data-seg=tools] .pt-ctx-rpct')+'.textContent'),'+7,200');
+    assert.equal(await page(q('.pt-ctx-seg[data-seg=tools]')+'.style.width'),'17.2%');
+    assert(await pushContext({compositionUncertain:true}));
+    assert(!await visible('.pt-ctx-rows[data-changes]') && await visible(delta+':disabled'));
+    assert(await pushContext({contextModel:'old-model',paired:false}));
+    assert.match(await page(q('.pt-ctx-main')+'.innerText'),/上次窗口 old-model，等待新模型上报/);
+    assert(!await visible('.ctx-limit') && !await visible(delta));
+    assert(await pushContext({contextRunning:true,speed:null,context:{...enriched.context,at:new Date(Date.now()-89500).toISOString()}}));
+    await delay(1650);
+    assert.match(await page(q('.pt-ctx-main')+'.innerText'),/新输入可能尚未计入/);
+    assert(await pushContext({contextRunning:false}));
+    assert.doesNotMatch(await page(q('.pt-ctx-main')+'.innerText'),/新输入可能尚未计入/);
+    assert(await widget.update(id,enriched,settings,before.epoch));
+    ok('window differences use comparable source totals, live age is independent of speed and clears on completion');
     await snap('context-delta');
     await click('.ctx-switch [data-scope=thread]');
     await click('.ctx-cache-toggle');
@@ -1364,6 +1387,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await widget.update(id,{...sample,context,composition},settings,before.epoch));
       assert.equal(await page(q('.context-summary')+'.textContent'),label);
       assert.equal(await page(q('.context-percent')+'.textContent'),label);
+      if(tokens===84999)assert.match(await page(q('.ctx-limit')+'.innerText'),/还差 1 Token$/);
+      if(tokens>=99999)assert.match(await page(q('.ctx-limit')+'.innerText'),/已达到$/);
       const [bar,filled]=await page('(()=>{const b='+q('.pt-ctx-bar')+
         ';return [b.clientWidth,[...b.querySelectorAll(".pt-ctx-seg:not([data-seg=free])")].reduce((n,e)=>n+e.getBoundingClientRect().width,0)]})()');
       assert(bar>0 && Math.abs(filled-bar*Math.min(1,tokens/capacity))<=1,JSON.stringify({bar,filled,tokens}));

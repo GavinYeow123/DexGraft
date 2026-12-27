@@ -53,18 +53,20 @@ const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
 const short=n=>uiLocale==='en'?compactEnglish(n):!Number.isSafeInteger(n)?'—':
 	n>=1e8?(n/1e8).toFixed(2)+'亿':n>=10000?(n/10000).toFixed(2)+'万':fmt(n);
 const hitRate=u=>u?.input>0 && u.cached!=null?100*u.cached/u.input:u?.hitPct;
-function contextPercent(n,window=false) {
+function contextPercent(n,thresholds=false) {
 	if (!Number.isFinite(n)) return '—';
 	const p=Number(n.toFixed(1));
 	if (!p && n>0) return '<0.1%';
 	if (p===100 && n>p) return '>100%';
-	const edge=p===100 || window && (p==prefs.warn || p==prefs.critical || prefs.compactAlert && p==prefs.compactAt);
+	const edge=p===100 || thresholds && (p===+prefs.warn || p===+prefs.critical || prefs.compactAlert && p===+prefs.compactAt);
 	return (edge && n<p?'<':'')+p+'%';
 }
+let contextDue=0;
 function contextNote(v) {
 	const c=v.context;
 	return [v.contextConflict?tr('上报冲突'):c && !v.paired?tr('快照 · 待配对'):
 		c?.quality==='last-only' && tr('最近响应相符，累计值有差异。'),
+		c && !v.paired && v.contextModel && v.model && v.contextModel!==v.model && tr`上次窗口 ${v.contextModel}，等待新模型上报`,
 		c?.basisChanged && tr('推理统计口径变化'),v.invalidTurn && tr('本轮累计待核实'),
 		v.invalidThread && tr('会话累计待核实'),v.historyPartial && tr('仅覆盖部分历史')].filter(Boolean).join(' · ');
 }
@@ -1883,7 +1885,8 @@ function draw() {
 	const pct=occupancy(ctx), known=Number.isFinite(pct), reading=contextPercent(pct,true);
 	ring.hidden=setting;
 	if(!design)meter.hidden=setting || !known || !active() || !overview;
-	const width=known?Math.max(0,Math.min(100,occupancy(ctx))):0;
+	const width=known?Math.max(0,Math.min(100,pct)):0;
+	entry.toggleAttribute('data-prior',!!ctx && !value.paired);
 	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):
 		ready && known?reading:'';
 	if (!percentLabel.textContent) percentLabel.hidden=true;
@@ -1940,6 +1943,12 @@ function draw() {
 	modelUI?.render(showModels);
 	hint.textContent=value?contextNote(value):'';
 	hint.title=ctx && !hint.textContent?tr('上次上报后的输入尚未计入。'):'';
+	contextDue=ctx?.at && overview && value.paired && (value.contextRunning || value.speed?.timing?.status==='running')?
+		Date.parse(ctx.at)+90000:0;
+	if(contextDue && contextDue<=Date.now()){
+		contextDue=0;
+		hint.textContent=[hint.textContent,tr`上报于 ${clock(ctx.at)}，新输入可能尚未计入。`].filter(Boolean).join(' · ');
+	}
 	if (prefs.usage && value?.asOf && (!ctx || !value.paired)) hint.textContent=[hint.textContent,tr(' 用量更新于 ').trimStart()+clock(value.asOf)].filter(Boolean).join(' · ');
 	hint.hidden=!hint.textContent || !overview;
 	design?.render(overview,ctx,model,title);
@@ -2403,6 +2412,7 @@ try {
 	let lastMinute=Math.floor(Date.now()/60000);
 	lease=setInterval(()=>{
 		if (Date.now()-lastBeat>ttl) { dispose(); return; }
+		if(contextDue && contextDue<=Date.now() && !document.hidden && !panel.hidden)draw();
 		if (!document.hidden && typeof showSpeedAge==='function' && speedButton.classList.contains('estimating') &&
 			(!clockTick || panel.hidden || speedDetails.hidden)) showSpeedAge(true);
 		const minute=Math.floor(Date.now()/60000);

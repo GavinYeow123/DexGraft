@@ -131,7 +131,7 @@ function createChatLimits(body) {
 	const read=btn(actions,'dg-limit-read');
 	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿'));
 	const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
-	let serial=0,pending=null,data,edits={},timer,message='';
+	let serial=0,pending=null,data,edits={},timer,message='',reference;
 	const userValue=key=>String(data?.[key]??'');
 	const raw=key=>edits[key]??userValue(key);
 	function reported() {
@@ -237,6 +237,7 @@ function createChatLimits(body) {
 		const write=pending.action==='save',removed=write && Object.values(edits).includes('');
 		pending=null;
 		data=result?.stale?null:result;
+		reference=data?.supportsCompactLimit && data.resolvedCompactLimit>0?{epoch,n:data.resolvedCompactLimit}:null;
 		// Refresh untouched fields after a conflict, retaining edits.
 		if (data) for (const key of Object.keys(edits)) {
 			if (write || edits[key]===userValue(key) || key==='compactLimit' && !data.supportsCompactLimit) delete edits[key];
@@ -272,13 +273,13 @@ function createChatLimits(body) {
 		remind();
 	}
 	reset();
-	return {topics,reset,jump,canJump:()=>!data || data.supportsCompactLimit,
+	return {topics,reset,jump,reference:()=>reference?.epoch===epoch?reference.n:null,canJump:()=>!data || data.supportsCompactLimit,
 		searchable:row=>!data || !row.hidden,
 		searchTarget:row=>row.querySelector('input')?.disabled?read:null,section(){
 			if (category==='chats') {box.hidden=false;paint();}
 			else if (!box.hidden) reset(true);
 		},
-		invalidate(){data=null;paint('');},
+		invalidate(){reference=data=null;paint('');},
 		refresh(){if (!box.hidden && reported()!==lastReport)paint();},
 		request:()=>pending,active:t=>pending?.ticket===t && visible(),deliver};
 }
