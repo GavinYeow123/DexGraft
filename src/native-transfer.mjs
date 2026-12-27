@@ -77,6 +77,7 @@ function launch(exe,entry,home){
 
 export async function applyNative({adapter,widget,candidate,mine,session,verify,stopped,diagnose=()=>{},key=RELEASE.publicKey}){
   const runtime=adapter.runtime,home=dirname(runtime),active=join(runtime,'active.lock');
+  const started=performance.now();
   let phase='PREFLIGHT';
   let peer,exe,prepared,mountAttempt=false,released=false,beat,lease,owner;
   const nonce=randomUUID();
@@ -195,7 +196,8 @@ export async function applyNative({adapter,widget,candidate,mine,session,verify,
   }catch(e){
     if(!live.committed){
       diagnose(['TIMEOUT','PEER_OWNER','PEER_STATE','PEER_PAGE','TARGET_CHANGED','OWNER_MISMATCH',
-        'AMBIGUOUS_PAGE','BIND_MISMATCH','NO_LISTENER','FRAME_CHANGED'].includes(e.message)?e.message:phase);
+        'AMBIGUOUS_PAGE','BIND_MISMATCH','NO_LISTENER','FRAME_CHANGED'].includes(e.message)?e.message:phase,
+        {stage:phase,elapsedMs:Math.round(performance.now()-started)});
       if(released||existsSync(join(home,journal)))fail('UPDATE_RECOVERY');
       if(mountAttempt&&!stopped()&&widget.cdp.open&&
           (await widget.pulse().catch(()=>null))?.generation!==widget.generation){
@@ -218,6 +220,15 @@ export async function applyNative({adapter,widget,candidate,mine,session,verify,
 export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
   ensure(HANDOFF_PROTOCOL===1&&process.send&&process.connected);
   const runtime=adapter.runtime,home=dirname(runtime),active=join(runtime,'active.lock');
+  // Receiver-local durations include waits for the previous owner. Never copy
+  // the IPC request, process identity or absolute clock into diagnostics.
+  const handoff={};
+  let since=performance.now();
+  const lap=name=>{
+    const now=performance.now();
+    handoff[name]=Math.round(now-since);
+    since=now;
+  };
   const parent=process.ppid;
   let mine,connection,phase='PEER_STATE';
   const message=()=>new Promise(resolve=>{
@@ -245,9 +256,11 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     ensure(state.active===VERSION&&state.testing==='started'&&
       (await json(join(home,journal))).to===PRODUCT_VERSION&&
       (await verified(home,state,VERSION))===dirname(dirname(process.argv[1])));
+    lap('stateMs');
     phase='PEER_OWNER';
     await checkOwner(session);
     ensure(new URL(endpoint).port===String(session.port));
+    lap('ownerMs');
     phase='PEER_PAGE';
     connection=await connect(endpoint);
     await verifyReload(session,connection);
@@ -261,6 +274,7 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     const proof=marker+'==='+JSON.stringify(nonce);
     ensure(await widget.evaluate(proof));
     const assets=await readAssets();
+    lap('pageMs');
     phase=null;
     process.send('ready');
     ensure(await message()==='mount');
@@ -269,11 +283,13 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     ensure(await widget.mount(assets,null,config.privacy,true));
     const pulse=await widget.pulse();
     ensure(pulse.mounted&&pulse.generation===generation+1);
+    lap('mountMs');
     process.send('mounted');
     ensure(await message()==='claim');
     await transaction();
     mine=await createLease(active);
     ensure((await widget.pulse()).mounted);
+    lap('claimMs');
     process.send('owned');
     const result=await message();
     ensure(result==='commit'||!process.connected);
@@ -285,7 +301,8 @@ export async function receiveNative({adapter,checkOwner,verifyReload,stopped}){
     await widget.evaluate('delete '+marker).catch(()=>{});
     if(process.connected)process.disconnect();
     widget.liveTrial=true;
-    return {widget,connection,session,mine};
+    lap('commitMs');
+    return {widget,connection,session,mine,handoff};
   }catch(e){
     if(phase && process.connected)process.send(phase,()=>{});
     connection?.close();

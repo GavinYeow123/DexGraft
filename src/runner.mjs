@@ -397,10 +397,73 @@ function recentRequests(req,source,book,includeAgents) {
     total:selected.length,pricing:{fx:book.fx}};
 }
 
+// Each widget belongs to one adapter. A same-frame document reload restarts
+// watchPage but must not erase its remaining retries or backoff.
+function bootMonitor(widget,report) {
+  if (dirname(runtime)===root) return;
+  const boot=widget.bootConfirmation??={started:performance.now(),after:0,
+    trace:{state:'waiting',attempts:[],retries:0}};
+  report.boot=boot.trace;
+  return boot;
+}
+
+function bootIssue(error) {
+  const issue=['MANAGER_BUSY','LOCK_CHANGED','INVALID_LOCK','INVALID_STATE','MISSING_STATE',
+    'UNKNOWN_INSTALL','STATE_CHANGED','UNSAFE_FILE','UNSAFE_DIRECTORY','INVALID_PID'].includes(error?.message)
+    ?error.message:['EACCES','EBUSY','EEXIST','ENOENT','ENOSPC','EIO','EPERM','EROFS','EMFILE','ENFILE',
+      'ENOTEMPTY','ENOTDIR','ERR_MODULE_NOT_FOUND'].includes(error?.code)?error.code:'LOCAL_ERROR';
+  const detail={issue};
+  if (Number.isSafeInteger(error?.replaceRetries) && error.replaceRetries>0 && error.replaceRetries<=5)
+    detail.replaceRetries=error.replaceRetries;
+  // Only fixed operation names. Even an uppercase exception message can
+  // contain a user value, and filesystem errors include full paths.
+  if (['open','read','write','fsync','lstat','stat','mkdir','rename','rmdir','unlink','scandir'].includes(error?.syscall))
+    detail.operation=error.syscall;
+  return detail;
+}
+
+async function confirmMounted(widget,report,boot) {
+  const now=performance.now(),{trace}=boot;
+  const attempt={atMs:Math.round(now-boot.started)};
+  trace.retries=trace.attempts.length;
+  trace.attempts.push(attempt);
+  trace.state='confirming';
+  delete trace.retryMs;
+  delete report.confirmError;
+  // Surface the in-flight phase even if a live handoff stalls inside the
+  // lifecycle lock. Status persistence has no say in the update decision.
+  if (widget.liveTrial) await save(report).catch(()=>{});
+  try {
+    const result=await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION);
+    if (result?.status!=='BOOT_OK' && (widget.liveTrial || result?.status!=='ACTIVE')) throw Error('STATE_CHANGED');
+    if (result.replaceRetries) {
+      attempt.replaceRetries=result.replaceRetries;
+      attempt.replaceIssue=result.replaceIssue;
+    }
+    trace.state='confirmed';
+  } catch (error) {
+    Object.assign(attempt,bootIssue(error));
+    report.confirmError=attempt.issue;
+    trace.state='failed';
+    if (trace.attempts.length<3) {
+      trace.state='retry';
+      trace.retryMs=15_000;
+      boot.after=performance.now()+trace.retryMs;
+    }
+  }
+  const done=performance.now();
+  attempt.durationMs=Math.round(done-now);
+  trace.elapsedMs=Math.round(done-boot.started);
+  if (widget.liveTrial && trace.state==='confirmed') {
+    widget.liveTrial=false;
+    await widget.liveFeedback(true).catch(()=>{});
+  }
+}
+
 async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
   const releases=widget.releaseController??=new ReleaseController();
   releases.resume(report.handoffIssue);
-  let confirmed=false,confirmAfter=0,attempts=0;
+  const boot=bootMonitor(widget,report);
   const weekly=new WeeklyFallback();
   let job=null, lastOverview='', lastAnalysis;
   let children;
@@ -691,7 +754,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     if ((dirty || sentRelease) && !await validateGrants()) continue;
     // Leave the old reader loop before starting the next one. Never interrupt
     // an open panel, a settings write, a privacy request or an unconfirmed boot.
-    if (confirmed && releases.ready(p) && !widget.config.blocked && await validateGrants()) {
+    if (boot?.trace.state==='confirmed' && releases.ready(p) && !widget.config.blocked && await validateGrants()) {
       await clearReads();
       return releases.take();
     }
@@ -774,21 +837,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     report.phase=p.mounted?'mounted':standby?'standby':'looking';
     report.sidebarMounted=p.sidebarMounted===true;
     report.composerMounted=p.composerMounted===true;
-    if (p.mounted && !confirmed && report.connected && report.ownerVerified &&
-        dirname(runtime)!==root && attempts<3 && Date.now()>=confirmAfter) {
-      attempts++;
-      try {
-        await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION);
-        confirmed=true;
-        if (widget.liveTrial) {
-          widget.liveTrial=false;
-          await widget.liveFeedback(true).catch(()=>{});
-        }
-        delete report.confirmError;
-      } catch (e) {
-        report.confirmError=reason(e);
-        confirmAfter=Date.now()+15_000;
-      }
+    if (boot && p.mounted && report.connected && report.ownerVerified &&
+        boot.trace.state!=='confirmed' && boot.trace.attempts.length<3 && performance.now()>=boot.after) {
+      await confirmMounted(widget,report,boot);
       if(!await validateGrants()) continue;
     }
     report.data=active?'no-id':'paused';
@@ -1225,6 +1276,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
   try {
     if(received){
       ({connection,widget,session}=received);
+      report.handoff=received.handoff;
       Object.assign(report,{build:session.version,fileVersion:session.fileVersion,
         connected:true,ownerVerified:true,debugMayRemain:true,phase:'mounting'});
     }else{
@@ -1271,7 +1323,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
         if(candidate.native){
           const {applyNative}=await import('./native-transfer.mjs');
           transferred=await applyNative({adapter,widget,candidate,mine,session,stopped:stopRequested,
-            diagnose:issue=>{report.handoffIssue=issue;},
+            diagnose:(issue,timing)=>{report.handoffIssue=issue;report.handoff=timing;},
             verify:()=>adapter.verifyReload(session,connection)});
           if(transferred)return;
           report.deferred=true;

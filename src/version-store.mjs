@@ -3,7 +3,7 @@
 import {join,dirname,resolve,basename} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile,rename,readdir,lstat,unlink,open,rmdir} from 'node:fs/promises';
-import {lstatSync,openSync,fstatSync,readSync,closeSync,writeFileSync,unlinkSync} from 'node:fs';
+import {lstatSync,openSync,fstatSync,readSync,closeSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 export const validVersion=v=>typeof v==='string' && v.length<=64 &&
@@ -20,6 +20,10 @@ export async function folder(p,make=false){
 export async function bytes(p,max=1024*1024){
  const st=await lstat(p);
  if(!st.isFile()||st.isSymbolicLink()||st.size>max||st.nlink!==1)fail('UNSAFE_FILE');
+ // Do not hold the small Windows boot marker open across event-loop turns.
+ // Long-lived history and program files retain the async path.
+ if(process.platform==='win32'&&st.size<=64*1024&&typeof p==='string'&&basename(p)==='current.json')
+   return readFileSync(p);
  return readFile(p);
 }
 export async function json(p,def){
@@ -390,18 +394,44 @@ async function cleanupHistory(home,s,lifecycle){
    }
  }finally{await releaseLease(lease)}
 }
+// On Windows even a read-only status poll can briefly deny replacement.
+// Retry only that exact publish under the same manager and reader leases.
+// Recreate a private temp on each attempt, never reuse a stale staged path.
+async function commitBoot(home,s,lifecycle){
+ const file=join(home,'current.json'),start=stat(file),before=JSON.stringify(s);
+ if(!start)fail('MISSING_STATE');
+ const active=join(home,'.runtime','active.lock'),reader=snapshot(active);
+ if(reader&&reader.pid!==process.pid)fail('LOCK_CHANGED');
+ delete s.testing;s.trial='';s.last='BOOT_OK';
+ const waits=[15,30,60,120,240],receipt={};
+ for(let i=0;;i++){
+   if(i){
+     await delay(waits[i-1]);
+     if(JSON.stringify(await readState(home))!==before)fail('STATE_CHANGED');
+   }
+   const current=stat(file);
+   if(!current||stamp(current)!==stamp(start))fail('STATE_CHANGED');
+   checkLease(lifecycle.file,lifecycle);
+   checkLease(active,reader);
+   try{await writeState(home,s);return receipt}
+   catch(e){
+     if(e.syscall!=='rename'||e.dest!==file||!['EPERM','EBUSY','EACCES'].includes(e.code))throw e;
+     if(i===waits.length)throw Object.assign(e,{replaceRetries:i});
+     receipt.replaceRetries=i+1;receipt.replaceIssue=e.code;
+   }
+ }
+}
 export async function finishBoot(home,version){
  return locked(home,async lifecycle=>{
    const s=await readState(home);
-   if(s.testing==='started'&&s.active===version){
-     delete s.testing;s.last='BOOT_OK';await writeState(home,s);
-   }
-   if(s.trial===version && s.active===version){
-     s.trial='';s.last='BOOT_OK';await writeState(home,s);
-   }
+   if(s.active!==version||s.testing==='ready')return;
+   const receipt=s.testing==='started'||s.trial===version?await commitBoot(home,s,lifecycle):{};
    // Confirmation is already durable. Busy images, unknown files and failed
    // cleanup are non-fatal; a later successful mount can try again.
-   if(s.active===version)await cleanupHistory(home,s,lifecycle).catch(()=>{});
+   await cleanupHistory(home,s,lifecycle).catch(()=>{});
+   // A mismatched reader or an unstarted trial did no work. A live successor
+   // must not announce success for a no-op or an ordinary cold mount.
+   if(s.last!=='VERIFYING_BOOT')return {status:s.last==='BOOT_OK'?'BOOT_OK':'ACTIVE',...receipt};
  });
 }
 
