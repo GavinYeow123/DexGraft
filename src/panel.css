@@ -367,7 +367,7 @@
 .mc-section .mc-log:last-of-type { border:0 }
 
 .pt-stats > .heading { flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:center }
-.pt-stats .pt-toolbar button,.panel :is(.module-reset,.transfer button,.safety button) { font-size:12.5px;background:var(--soft) }
+.pt-stats .pt-toolbar button,.panel :is(.transfer button,.safety button) { font-size:12.5px;background:var(--soft) }
 .pt-export-menu { margin-left:auto;position:relative;order:2 }
 .pt-export-menu > summary,.pt-filter-menu > summary { display:inline-flex;align-items:center;gap:5px;list-style:none;border-radius:8px;background:var(--soft);font-size:12.5px;font-weight:500 }
 .pt-export-menu > summary { padding:5px 11px;border:1px solid var(--edge);color:var(--text);background:var(--bg) }
@@ -659,7 +659,7 @@ input[role=switch]:checked::before { background:var(--on-action);transform:trans
 .safety { gap:6px;margin-top:12px;padding-top:10px }
 .safety .hint { font-size:12px;margin:1px 0 }
 .safety .safe { color:var(--error) }
-.panel .module-reset,.transfer button { margin:10px 5px 0 0 }
+.transfer button { margin:10px 5px 0 0 }
 .transfer textarea { height:92px;min-height:76px;resize:vertical;margin:0 0 4px }
 .panel .transfer button { margin-top:4px }
 .pt-advanced { margin-top:9px }
@@ -677,7 +677,6 @@ input[role=switch]:checked::before { background:var(--on-action);transform:trans
 .pt-advanced summary:hover { color:var(--blue) }
 .pt-advanced > .option { border:1px solid var(--line);border-radius:12px;margin-top:4px }
 .pt-restore { display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--line);padding-top:11px }
-.pt-restore .pt-reset-select { flex:1 1 130px }
 .panel .pt-restore button { margin:0;background:var(--soft) }
 .panel .pt-restore .pt-reset-all,.panel .pt-remove { color:var(--error) }
 .panel .safety button { display:inline-flex;align-items:center;justify-content:center;gap:5px }
@@ -755,7 +754,6 @@ button.pt-notice-body::after { content:' ›';color:var(--blue) }
   .pt-breakdown > :is(div,button) { grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 4px }
   .pt-breakdown > :is(div,button) > :first-child { grid-column:1/-1;color:var(--blue);font-weight:600 }
   .pt-breakdown.pt-no-speed > :is(div,button) { grid-template-columns:repeat(3,minmax(0,1fr)) }
-  .panel .pt-restore .pt-reset-select { flex-basis:100% }
   .pt-filters { grid-template-columns:1fr }
   .pt-filters label { grid-column:auto }
 }

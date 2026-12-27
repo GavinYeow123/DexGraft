@@ -170,13 +170,93 @@ test('UX stays optional, preserves the eight standard files and survives earlier
   assert.deepEqual((await readdir(dir)).sort(),diskNames);
 });
 
+test('amounts inherit the legacy report unit once, preserve separate units and restore a legacy-readable slot',async t=>{
+  const {dir,file}=await fixture(t);
+  const slot=join(dir,uxFile),opposite=defaults.currency==='CNY'?'USD':'CNY';
+  const earlier={...defaults,currency:opposite,budgetAmount:'123.45',subFee:'15',budgetEnabled:true,priceUpdates:false};
+  delete earlier.budgetCurrency;
+  delete earlier.subFeeCurrency;
+  await saveSettings(dir,earlier);
+  const other=diskNames.filter(n=>n!=='settings.json');
+  const oldSlots=await Promise.all(other.map(n=>readText(join(dir,n))));
+  const base=await readText(file),before=await readText(slot);
+  assert.deepEqual(Object.keys(JSON.parse(before)),['version','baseSha256',...uxKeys]);
+  const legacy={...earlier,budgetCurrency:opposite,subFeeCurrency:opposite};
+  assert.deepEqual(await readSettings(dir),{settings:legacy});
+  const split={...legacy,currency:defaults.currency,subFeeCurrency:defaults.currency};
+  await saveSettings(dir,split);
+  assert.deepEqual(await readSettings(dir),{settings:split});
+  const after=await readText(slot),next=await readText(file);
+  assert.notEqual(base,next);
+  assert.equal(JSON.parse(after).budgetCurrency,opposite);
+  assert(!Object.hasOwn(JSON.parse(after),'subFeeCurrency'));
+  const staged=stage(after,before);
+  await writeFile(slot,staged);
+  for(const [i,n] of other.entries())await writeFile(join(dir,n),stage(await readText(join(dir,n)),oldSlots[i]));
+  for(const [generation,expected] of [[base,legacy],[next,split]]){
+    await writeFile(file,generation);
+    assert.deepEqual(await readSettings(dir),{settings:expected});
+  }
+  for(const name of ['budgetCurrency','subFeeCurrency']){
+    assert.throws(()=>checkedSettings({[name]:'EUR'}),/SETTINGS_VALUE/);
+    const broken=JSON.parse(staged);
+    broken.previous[name]=false;
+    await writeFile(slot,JSON.stringify(broken));
+    assert((await readSettings(dir)).blocked);
+  }
+  await writeFile(slot,after);
+  const omitted={...split,hotkeys:true};
+  delete omitted.budgetCurrency;
+  delete omitted.subFeeCurrency;
+  await saveSettings(dir,omitted);
+  assert.deepEqual(await readSettings(dir),{settings:{...split,hotkeys:true}});
+  await saveSettings(dir,legacy);
+  // Simulate losing power after committing the compatible base but
+  // before retiring the previous (split-currency) generation.
+  const compatible=await readText(slot);
+  await writeFile(slot,stage(compatible,after));
+  assert.deepEqual(await readSettings(dir),{settings:legacy});
+  await saveSettings(dir,legacy);
+  assert.deepEqual(Object.keys(JSON.parse(await readText(slot))),['version','baseSha256',...uxKeys]);
+  assert.deepEqual(await readSettings(dir),{settings:legacy});
+  await saveSettings(dir,defaults);
+  assert.deepEqual((await readdir(dir)).sort(),diskNames);
+});
+
+test('lost pricing cannot silently relabel an implicit amount or resume alerts',async t=>{
+  const {dir,pricing}=await fixture(t);
+  const currency=defaults.currency==='CNY'?'USD':'CNY';
+  const saved={...defaults,currency,budgetCurrency:currency,budgetEnabled:true,budgetAmount:'20'};
+  await saveSettings(dir,saved);
+  const slot=await readText(pricing);
+  await unlink(pricing);
+  const held=await readSettings(dir);
+  assert(held.blocked && !held.settings.enabled && !held.settings.budgetEnabled);
+  await assert.rejects(saveSettings(dir,defaults),/SETTINGS_BLOCKED/);
+  await writeFile(pricing,JSON.stringify({...JSON.parse(slot),baseSha256:'1'.repeat(64)}));
+  assert((await readSettings(dir)).blocked);
+  await writeFile(pricing,slot);
+  assert.deepEqual(await readSettings(dir),{settings:saved});
+  await saveSettings(dir,defaults);
+  await unlink(pricing);
+  const paused=(await readSettings(dir)).settings;
+  assert(!paused.priceUpdates);
+  const newAmount={...paused,subFee:'5'};
+  await saveSettings(dir,newAmount);
+  assert.deepEqual(await readSettings(dir),{settings:newAmount});
+});
+
 test('UX validates both digest generations and blocks malformed, oversized or misplaced values',async t=>{
   const {dir,file}=await fixture(t),slot=join(dir,uxFile);
   const prior={...defaults,...customUx},next={...prior,budgetAmount:'0.01',position:'left'};
   await saveSettings(dir,prior);
   const a=await readText(file),previous=await readText(slot);
+  // Model both generations of the report currency for legacy amounts.
+  // Independently losing a pricing generation is covered above.
+  const pricing=join(dir,'pricing-options.json'),firstPrice=await readText(pricing);
   await saveSettings(dir,next);
   const b=await readText(file),current=await readText(slot);
+  await writeFile(pricing,stage(await readText(pricing),firstPrice));
   const staged=stage(current,previous);
   assert(Buffer.byteLength(staged)<8192);
   await writeFile(slot,staged);
@@ -184,7 +264,7 @@ test('UX validates both digest generations and blocks malformed, oversized or mi
     await writeFile(file,body);
     const restored=await readSettings(dir);
     assert(!restored.blocked);
-    for (const key of uxKeys) assert.equal(restored.settings[key],expected[key]);
+    for (const key of [...uxKeys,'budgetCurrency','subFeeCurrency']) assert.equal(restored.settings[key],expected[key]);
   }
   await writeFile(slot,previous);
   assert.equal((await readSettings(dir)).settings.accentTheme,'blue');
@@ -578,7 +658,7 @@ test('renderer projection omits disabled modules and private fields',async()=>{
 test('old sidebar percentage preference is accepted and dropped, main context stays on',async t=>{
   const {dir,file}=await fixture(t);
   const {modelCache,localStats,indicatorTone,density,currency,priceUpdates,quotaHistory,paceAlert,overviewPeriod,includeAgents,agentLive,...older}=defaults;
-  for(const key of [...Object.keys(thinkingOptions),...uxKeys,'keke','kekeReduced','kekeSize'])delete older[key];
+  for(const key of [...Object.keys(thinkingOptions),...uxKeys,'budgetCurrency','subFeeCurrency','keke','kekeReduced','kekeSize'])delete older[key];
   await writeFile(file,JSON.stringify({version:1,settings:{...older,sidebar:true,sidebarMeter:true}}));
   const result=await readSettings(dir);
   assert.deepEqual(result.settings,{...defaults,paceAlert:false,sidebar:true});
@@ -873,11 +953,17 @@ test('first-run currency follows the system locale, skips FX for USD and never r
     const saved={...defaults,currency:chosen,priceUpdates:false};
     await saveSettings(dir,saved);
     const before=await readText(pricing);
-    assert.deepEqual(await system.readSettings(dir),{settings:saved});
+    // Empty, never-configured amounts follow the new locale. The saved
+    // report selection and any populated amount keep their original units.
+    const loaded={...saved,budgetCurrency:currency,subFeeCurrency:currency};
+    assert.deepEqual(await system.readSettings(dir),{settings:loaded});
     assert.equal(await readText(pricing),before);
     const {currency:omitted,priceUpdates:ignored,...legacy}=saved;
     await system.saveSettings(dir,{...legacy,position:'left'});
     assert.deepEqual(await system.readSettings(dir),{settings:{...saved,position:'left'}});
+    const amounts={...saved,budgetAmount:'73',subFee:'0.05'};
+    await saveSettings(dir,amounts);
+    assert.deepEqual(await system.readSettings(dir),{settings:amounts});
   }
 });
 

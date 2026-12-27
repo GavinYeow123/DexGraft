@@ -94,7 +94,7 @@ function createReleaseUI(body,showDiagnostics) {
   const values=new Map();
   for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
                               ['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
-  const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[technical.textContent]]]);
+  const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[tr('适配器详情'),'adapter details']]]);
   const list=element(box,'div','pt-option-list');
   function row(key,name,caption) {
     const label=element(list,'label','option');
@@ -146,6 +146,8 @@ function createReleaseUI(body,showDiagnostics) {
     const b=button(strip,'policy-'+value,title,()=>{
       if(mask(info)!==masks[i])selectPolicy(value);
     });
+    topics.set(b,[title,value,heading,help,value==='install'?'自动更新 auto-update auto update automatic updates':
+      value==='download'?'自动下载更新 auto download automatic download':value==='check'?'自动检查 auto check':'手动 manual']);
     b.title=help;
     b.setAttribute('aria-description',help);
     return b;
@@ -154,7 +156,19 @@ function createReleaseUI(body,showDiagnostics) {
   const history=element(modes,'p','hint');
   const resume=button(modes,'resume',tr('恢复自动下载'),()=>{if(!info.autoCheck && info.autoDownload)selectPolicy('resume');});
   const diagnosticsLink=button(box,'diagnostics',tr('适配器详情'),()=>showDiagnostics());
-  topics.set(modes,[heading,...choices.flat(),'policy updates auto check download install']);
+  topics.set(diagnosticsLink,[tr('适配器详情'),'adapter details']);
+  function searchTarget(row){
+    const control=row.matches('button')?row:row.querySelector('input,select');
+    if(!control?.disabled)return null;
+    status.tabIndex=-1;
+    return status;
+  }
+  function searchable(row){
+    if(levels.includes(row))return !!info.policySupported;
+    if(legacy.contains(row))return !info.policySupported;
+    if(row===technical || row===diagnosticsLink)return !technical.hidden && (row===diagnosticsLink)===!!info.policySupported;
+    return row===unschedule?!!info.cancellable:row!==check || !loaded || !check.hidden;
+  }
   let receiptTimer;
   const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
   receipt.hidden=true;
@@ -200,18 +214,7 @@ function createReleaseUI(body,showDiagnostics) {
     tick();
     const restore=action==='rollback';
     prompt.textContent=!restore && canReload()?tr`安装 ${to}？更新页将自动收起并应用新版，无需重启 Codex。`:tr`${restore?tr('恢复至'):tr('安装')} ${to}？完全退出客户端和托盘后，下次通过增强入口启动时生效。`;
-    if (restore)prompt.textContent+=' '+tr('回退会保留已写入 Codex 的对话设置。');
-    if (restore && /^1\.0\.0(?:-|$)/.test(to) && thinkingFields.some(k=>prefs[k]!==options.defaults[k]))
-      prompt.textContent+=' '+tr('旧版不支持趣味思考偏好。建议先导出偏好并重置趣味思考，再恢复旧版。');
-    if (restore && /^1\.(?:0\.\d+|1\.0)(?:-|$)/.test(to) && prefs.agentLive===false)
-      prompt.textContent+=' '+tr('旧版不识别右栏状态设置。请先重新开启「子智能体实时状态」并等候保存完成。');
-    if (restore && /^(?:0\.\d+\.\d+|1\.(?:[0-3]\.\d+|4\.[01]))(?:-|$)/.test(to) &&
-        options.uxKeys?.some(k=>prefs[k]!==options.defaults[k]))
-      prompt.textContent+=' '+tr('旧版维护工具不识别新版偏好文件。建议先恢复 v1.5 新增的外观、快捷键、预算和提醒等偏好的默认值，等待保存完成后再回退。');
-    if (restore && (/^(?:0\.\d+\.\d+|1\.[0-6]\.\d+)(?:-|$)/.test(to) &&
-        (prefs.keke===false || prefs.kekeReduced===true || (prefs.kekeSize && prefs.kekeSize!=='standard')) ||
-        /^1\.7\.0(?:-|$)/.test(to) && prefs.kekeSize && prefs.kekeSize!=='standard'))
-      prompt.textContent+=' '+tr('旧版无法读取可可的自定义偏好。请先在「功能」开启可可、关闭可可减少动画并将可可尺寸恢复标准，等候保存后再恢复旧版。');
+    if (restore)prompt.textContent+=rollbackWarning(to);
     confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
     paint();
     // Repeated Enter on the launcher must never authorize an installation.
@@ -226,17 +229,6 @@ function createReleaseUI(body,showDiagnostics) {
     attemptedVersion=target(action);
     pending={action,value,ticket:++serial,basis};
     paint();
-  }
-  function failure(code) {
-    if (code==='UPDATE_NATIVE_REQUIRED') return tr('此版本需要新的安装器，原安装保持不变。');
-    if (/STATE_CHANGED|UPDATE_CHANGED|RESTART_REQUIRED/.test(code)) return tr('版本状态已变化，请重新打开本页核对。');
-    if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY|MANIFEST|INTEGRITY/.test(code)) return tr('更新包未通过验证，已停止安装。');
-    if (/HTTP_403/.test(code)) return tr('GitHub 拒绝了访问，请稍后重试或检查网络代理。');
-    if (/RATE_LIMIT|HTTP_429/.test(code)) return tr('请求过于频繁，请稍后重试。');
-    if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS|PROXY/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
-    if (/LOCK|BUSY/.test(code)) return tr('另一项维护操作正在进行，请稍后重试。');
-    if (/NOT_MANAGED|UNMANAGED/.test(code)) return tr('当前从源码启动，请使用安装版或便携版更新。');
-    return tr('无法完成操作。请重试，或在维护工具中检查。');
   }
   function renderNotes(raw) {
     if (raw===rendered) return;
@@ -264,60 +256,11 @@ function createReleaseUI(body,showDiagnostics) {
     const ready=info.downloaded && (!info.available || info.downloaded===info.latest);
     const waiting=info.pending || (info.current!==info.installed && info.installed);
     const stillDownloading=busy==='download' || (['auto','check'].includes(busy) && info.total>0);
-    let label=tr('尚未检查'), explanation='';
-    if (!loaded || busy==='status') label=tr('读取中…');
-    else if (busy) {
-      label=stillDownloading?tr('正在下载并验证…'):['auto','check'].includes(busy)?tr('正在检查…'):tr('正在保存…');
-    } else if (info.error==='UNMANAGED') {
-      label=tr('源码运行');
-      explanation=tr('请使用安装版或便携版管理更新。');
-    } else if (error) {
-      label=tr('操作未完成');
-      explanation=failure(info.error||'')+(info.error?' ('+info.error+')':'');
-    } else if (waiting && info.livePending) {
-      label=tr('等待应用');
-      explanation=tr`即将自动收起更新页并应用 ${waiting}。如有未保存的设置，请先处理。`;
-    } else if (waiting && info.liveIssue) {
-      label=tr('更新尚未应用');
-      explanation=(info.liveIssue==='PAGE_BUSY'?tr('请先保存设置并关闭其他面板。'):
-        info.liveIssue==='TIMEOUT'?tr('后台交接超时。'):tr('更新交接未完成。'))+
-        tr('可重新应用，或在下次增强启动时安装。')+' ('+info.liveIssue+')';
-    } else if (waiting) {
-      label=tr('等待重启');
-      explanation=tr`已安排 ${waiting}。完全退出客户端和托盘后，再通过增强入口启动即可生效。`;
-    } else if (!configured) {
-      label=tr('更新源未配置');
-    } else if (ready) {
-      label=tr('已下载并验证');
-      if (info.ignored===info.downloaded) explanation=tr`已忽略 ${info.downloaded} 的自动提醒，仍可手动更新。`;
-      else if (info.notify===false && info.available && info.held!==info.downloaded && !info.failedAt)
-        explanation=tr('提醒已暂停，仍可手动安装。');
-      else explanation=canReload()?tr('确认安装后将自动应用，无需重启 Codex。'):tr`${info.downloaded} 已就绪。确认安装后，下次通过增强入口启动时生效。`;
-    } else if (info.failedAt) {
-      label=tr('上次检查失败');
-    } else if (info.manualOnly && info.latest && info.status!=='current') {
-      label=tr('需手动更新');
-      explanation=tr`v${info.latest} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。`;
-    } else if (canDownload) {
-      label=tr('有新版本');
-      if (info.ignored===info.latest) explanation=tr`已忽略 ${info.latest} 的自动提醒，仍可手动更新。`;
-      else if (info.notify===false) explanation=tr('已暂停本次版本提醒。');
-      else if (info.downloaded) explanation=tr`新版本可用，已下载的 ${info.downloaded} 仍可安装。`;
-    } else if (info.status==='no-release') label=tr('当前渠道暂无发布');
-    else if (info.status==='current') label=info.latest && info.latest!==info.current?tr('当前渠道没有更高版本'):tr('已是最新版本');
+    const {label,explanation}=releaseStatus(info,{busy,loaded,configured,error,waiting,ready,stillDownloading,
+      expired,canDownload,canReload});
     status.textContent=label;
     status.dataset.state=busy?'busy':error || info.failedAt&&!waiting&&!ready?'error':!configured?'muted':
       waiting || ready || info.status==='current'&&info.latest===info.current?'ok':canDownload?'new':'muted';
-    if(!busy&&!error&&!waiting&&!info.downloaded&&['BOOT_REVERTED','UNCONFIRMED_BOOT','BOOT_FAILED'].includes(info.last))
-      explanation=info.last==='BOOT_FAILED'?tr('更新版本启动失败，已恢复上一版。'):tr('上次更新启动未确认，已恢复上一版。');
-    if(!busy&&!error&&!waiting&&info.held&&info.held===(ready?info.downloaded:info.latest)){
-      if(info.last==='INSTALL_CANCELLED'&&info.downloaded===info.held)explanation=tr('已取消本次安装，下载包已保留。');
-      explanation+=(explanation?' ':'')+tr`已暂停 ${info.held} 的自动安装，仍可手动安装。`;
-    }
-    if(!busy&&!error&&!waiting&&!info.downloaded&&info.last==='UPDATE_CORRUPT')
-      explanation=tr('上次更新验证或切换失败，已保留原版本。');
-    if (waiting && !busy) explanation+=' '+tr('更改更新选项不会取消已安排的安装或回退。');
-    if(expired && !busy && !waiting) explanation=tr('确认已超时，请重新选择操作。')+(error?' '+explanation:'');
     message.hidden=!explanation;
     message.textContent=explanation;
     message.classList.toggle('error',error);
@@ -466,6 +409,7 @@ function createReleaseUI(body,showDiagnostics) {
     categories.querySelector('[data-module="updates"]').classList.toggle('pt-has-release',dot);
     center?.badge?.(dot);
     if (!box.hidden) paint();else adapterDetails();
+    design?.refreshSearch?.();
     return true;
   }
   function shouldFold() {
@@ -479,5 +423,5 @@ function createReleaseUI(body,showDiagnostics) {
     if (!foldAfter) foldAfter=Date.now()+3000;
     return Date.now()>=foldAfter;
   }
-  return {request:()=>pending,deliver,section,opened,reset,dismiss,topics,shouldFold};
+  return {request:()=>pending,deliver,section,opened,reset,dismiss,topics,searchable,searchTarget,shouldFold};
 }

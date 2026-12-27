@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {downloadPreferences} from './modules.mjs';
 import {Ledger} from '../src/telemetry.mjs';
 
 // Fabricated envelopes shared between the isolated layout and the real watch()
@@ -57,7 +58,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
       {type,key,code:key,windowsVirtualKeyCode:code,...(type==='keyDown' && key==='Enter'?{text:'\r'}:{})});
   };
   const select=async (field,value)=>{
-    const selector=field==='reset'?'.pt-reset-select':mc(field);
+    const selector=mc(field);
     assert(await visible(selector),field);
     const options=await page('[...'+q(selector)+'.options].map(el=>el.value)');
     const i=value==null?0:options.indexOf(value);
@@ -463,8 +464,10 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert(!off.active && !off.id && !off.hasData);
   assert.equal(await get(pane),'');
   await module('config');
-  await select('reset','modelCache');
-  await click('.module-reset');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'模型切换与缓存分析'});
+  await click('.pt-sec-reset');
+  await click('.pt-search-clear');
   const only=await widget.pulse();
   assert(only.active && only.id===a && only.settings.modelCache);
   assert(!['context','usage','compaction','speed','quota','sidebar'].some(key=>only.settings[key]));
@@ -493,8 +496,8 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     ['缓存命中率','缓存读取','未缓存输入','输出 Token']);
   await click('.hub-settings');
   await module('config');
-  await click('.export');
-  const exported=JSON.parse(await get('.transfer textarea','value'));
+  const exported=JSON.parse(await downloadPreferences(conn,click));
+  await click('.pt-import-toggle');
   assert.deepEqual(exported.modelCacheOptions,{modelCache:true});
   assert(!Object.hasOwn(exported.settings,'modelCache'));
   assert.doesNotMatch(JSON.stringify(exported),/gpt-|private-|aaaaaaa-|cached|8,200|2026-/);

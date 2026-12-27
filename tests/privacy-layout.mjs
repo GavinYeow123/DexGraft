@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {downloadPreferences} from './modules.mjs';
 import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {initializePrivacy,savePrivacy} from '../src/privacy.mjs';
@@ -81,6 +82,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     for (const [tab,control,action] of [['common','[name=enabled]'],['config',null,'.transfer .import'],
       ['updates','.pt-release-autoCheck','.pt-release-check'],['privacy','.dg-p-content','.dg-p-apply']]) {
       await click('[data-module='+tab+']');
+      if(tab==='config' && !await visible(action))await click('.pt-import-toggle');
       if(tab==='privacy') {
         assert(await page(q(action)+'.disabled'));
         await click('.dg-p-pricing'); // Enable the save action without changing the sampled content switch.
@@ -299,6 +301,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       return b.contains(${panel}.elementFromPoint(x,y)) && (${q('.categories')}.scrollWidth>${q('.categories')}.clientWidth || search.top>=r.bottom);
     })()`),'failure retry is reachable after scrolling, clear of settings search');
     assert.match(await page(q('.save-state')+'.innerText'),/保存失败/);
+    await click('[data-module=config]');
+    await click('.pt-reload');
+    assert.equal((await w.pulse()).action,'reload');
+    await w.mount();
+    assert.equal((await w.pulse()).dirty,0);
+    await click.settings();
+    assert(await visible('.dg-retry-save'));
+    assert.match(await page(q('.save-state')+'.innerText'),/保存失败/);
     await click('[data-module=privacy]');
     assert(await visible('.save-state') && await visible('.dg-retry-save'));
     await page(q('.dg-retry-save')+'.click()');
@@ -342,6 +352,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await visible('.dg-draft'));
     await click('.dg-p-history');
     await change('.dg-language','End',35);
+    assert(await visible('[data-module=privacy].dg-unsaved'));
+    await click('[data-module=config]');
+    await click('.pt-reload');
+    assert(!(await w.pulse()).action && !(await w.pulse()).privacy);
+    assert(await visible('.hub-leave'));
+    await click('.hub-stay');
     assert(await visible('[data-module=privacy].dg-unsaved'));
     assert.match(await page(q('.dg-draft')+'.innerText'),/Unsaved.*privacy.*Closing.*discards/);
     await page(q('.dg-p-discard')+'.click()');
@@ -387,6 +403,19 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await search('48 字符');
     assert(await visible('#pt-thinking-help'));
     assert(await visible('[name=thinkingCustom]'));
+    const locate=async(text,selector)=>{
+      const prior=await w.pulse();
+      await search(text);
+      await change('.pt-search input','Enter',13);
+      assert(await page(panel+'.activeElement==='+q(selector)),text);
+      const next=await w.pulse();
+      assert.deepEqual(next.settings,prior.settings);
+      assert.equal(next.dirty,prior.dirty);
+      assert(!next.limits && !next.privacy && !next.release);
+    };
+    await locate('预算','[data-ux=budgetEnabled]');
+    await locate('预算金额','[data-ux=budgetEnabled]');
+    await locate('自动压缩','.dg-limit-read');
     await search('config.toml');
     assert(await visible('.dg-limits'));
     assert.equal((await w.pulse()).limits,null);
@@ -726,6 +755,12 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.match(await page(q('.pt-release-foot')+'.innerText'),/GitHub.*signatures.*files.*local.*exports/i);
         assert.match(await page(q('.pt-release-autoCheck')+'.title'),/page.*channel.*12 hours/i);
         assert.match(await page(q('.pt-release-autoUpdate')+'.title'),/check.*download.*install.*same major/i);
+        assert(await w.releaseReport({status:'current',policySupported:true,adapterCurrent:VERSION,autoCheck:true},w.generation,0));
+        await locate('Auto-download','.pt-release-policy-download');
+        await locate('Update automatically','.pt-release-policy-install');
+        await locate('Adapter details','.pt-release-diagnostics');
+        assert.equal(await page(q('[data-module=updates] .pt-match-count')+'.textContent'),'1');
+        await click('.pt-search-clear');
       }
       if(key==='thinking'){
         await click('.pt-advanced:not([hidden]) summary');
@@ -790,6 +825,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('[data-module=display]');
         assert(await visible('[data-module=chats].dg-unsaved'));
         assert(await visible('.dg-chat-draft'));
+        await click('[data-module=config]');
+        await click('.pt-reload');
+        assert(!(await w.pulse()).action && !(await w.pulse()).limits);
+        await click('.hub-stay');
+        assert(await visible('[data-module=chats].dg-unsaved'));
+        assert.match(await page(q('#dg-read-agents')+'.innerText'),/Draft 16/);
+        await click('[data-module=display]');
         assert.match(await page(q('.dg-chat-draft')+'.innerText'),/Unsaved chat settings.*subagent/i);
         assert.match(await page(q('#pt-help-speedMode')+'.innerText'),/Analyze context composition/);
         await click('#pt-help-speedMode button');
@@ -835,8 +877,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         ok('trusted Codex chat settings, default removal, validation, receipts and stale write protection');
       }
       if(key==='config'){
-        await click('.export');
-        const obj=JSON.parse(await page(q('.transfer textarea')+'.value'));
+        const obj=JSON.parse(await downloadPreferences(conn,click));
         assert.equal(obj.version,1);
         assert(!('language' in obj.settings||'privacy' in obj.settings||'agents' in obj.settings||'model_context_window' in obj.settings));
         assert.equal(await w.chatLimitsActive(w.generation,4),false);
@@ -850,6 +891,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           assert(await w.evaluate('!globalThis.prefSample'));
           await click('.pt-copy-settings');
           assert.deepEqual(JSON.parse(await w.evaluate('prefSample')),obj);
+          assert(!await visible('.transfer textarea'));
           await click('.pt-copy-settings');
           assert.match(await page(q('.transfer')+'.innerText'),/Ctrl\+C/);
           assert.equal(await page(q('.transfer textarea')+'.selectionStart'),0);
@@ -863,6 +905,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await page('document.documentElement.lang='+JSON.stringify(clientLocale));
     ok('English settings, maintenance, import preview, native incompatibility and accessible controls');
     await click('[data-module=common]');
+    await locate('Budget','[data-ux=budgetEnabled]');
+    await locate('Auto-compaction','.dg-limit-read');
     await search('调试端口');
     assert(await visible('.dg-port[data-match=true]'));
     await search('48 characters');
@@ -885,6 +929,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     const reread=(await w.pulse()).limits;
     assert.deepEqual(reread,{action:'read',ticket:5});
     assert(await w.chatLimitsReport(w.generation,5,{context:210000,agents:10,resolvedAgents:10,resolvedContext:210000}));
+    await search('Auto-compaction');
+    assert(!await visible('[data-module=chats]'));
+    assert(!await visible('.dg-limit-compactLimit'));
+    assert(!(await w.pulse()).limits);
+    await change('.pt-search input','Escape',27);
     assert.equal(await page(q('.dg-limit-context')+'.value'),'500000');
     assert.equal(await page(q('.dg-limit-agents')+'.value'),'10');
     assert.equal((await page(q('#dg-read-context')+'.innerText')).match(/210,000/g)?.length,1);
@@ -1004,12 +1053,24 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     ok('English search, Escape, dark narrow 125% zoom and Chinese round trip with identical grants');
     assert.equal(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),true);
     ok('privacy opt-outs, bilingual choices, trusted clicks, stale acknowledgments and cache clear');
-    await w.remove();
+    await click('.hub-settings');
+    await click('[data-module=privacy]');
+    await click('.dg-p-history');
+    const beforeRevocation=await w.pulse();
+    assert(await visible('[data-module=privacy].dg-unsaved'));
+    assert.equal(await w.mount(),false);
+    assert(await visible('.hub-leave'));
+    await click('.hub-stay');
+    assert.equal((await w.pulse()).generation,beforeRevocation.generation);
     await unlink(join(runtime,'privacy.json'));
     const missing=await initializePrivacy(runtime,'zh-CN');
     w.config={...saved,privacy:missing};
-    await w.mount();
+    assert(await w.mount());
     const paused=await w.pulse();
+    assert.equal(paused.generation,beforeRevocation.generation+1);
+    assert(!await visible('.hub-leave'));
+    assert(!await visible('[data-module=privacy].dg-unsaved'));
+    ok('revocation always replaces a guarded draft with a paused page');
     assert(!paused.active && !paused.id && !paused.overview && !paused.privacy);
     assert(!await visible('.panel'));
     await click('.entry');
@@ -1048,6 +1109,41 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await page(q('.dg-p-history')+'.checked'));
     assert(await page(q('.dg-p-apply')+'.disabled'));
     assert.equal((await w.pulse()).privacy,null);
+    w.config={...w.config,privacy:{...restricted.value,reviewed:true}};
+    await click('[data-module=config]');
+    await click('.pt-reload');
+    assert.equal((await w.pulse()).action,'reload');
+    assert(await w.mount());
+    await click.settings();
+    await click('[data-module=privacy]');
+    assert.match(await page(q('.dg-p-result')+'.innerText'),/已保存.*清理未完成.*权限.*重试/);
+    assert(!(await w.pulse()).privacy);
+    await click('.dg-p-history');
+    await click('.dg-p-apply');
+    const rejected=(await w.pulse()).privacy;
+    assert(await w.privacyReport(w.config.privacy,w.generation,rejected.ticket,'failed'));
+    await click('[data-module=config]');
+    await click('.pt-reload');
+    assert.equal((await w.pulse()).action,'reload');
+    assert(await w.mount());
+    await click.settings();
+    await click('[data-module=privacy]');
+    assert.match(await page(q('.dg-p-result')+'.innerText'),/操作未完成.*原选择保留/);
+    assert(!await page(q('.dg-p-history')+'.checked'));
+    assert(!(await w.pulse()).privacy);
+    await click('.dg-p-history');
+    await click('[data-module=config]');
+    await click('.pt-reload');
+    await click('.hub-discard');
+    assert.equal((await w.pulse()).action,'reload');
+    await click('[data-module=privacy]');
+    assert(!await page(q('.dg-p-history')+'.checked'));
+    await click('.dg-p-history');
+    assert.equal(await w.mount(),false,'a new draft during delayed reload needs its own confirmation');
+    await click('.hub-discard');
+    assert.equal((await w.pulse()).action,'reload');
+    assert(await w.mount());
+    assert(!(await w.pulse()).privacy);
     ok('privacy keeps access and port notices visible, keyboard cache details and partial cleanup failures distinct');
   } finally {
     await w.remove();

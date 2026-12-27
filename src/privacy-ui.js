@@ -29,7 +29,7 @@ function createPrivacyUI(body,filter) {
   reminder.setAttribute('role','status');
   box.hidden=reminder.hidden=true;
   const dict=privacyMessages();
-  let lang=policy.language, serial=options.resume?.ticket??0, pending=null, feedback='';
+  let lang=policy.language, serial=options.resume?.ticket??0, pending=null, feedback=privacyFailure||'';
   const t=key=>dict[key][lang==='en'?1:0];
   const texts=[];
   function label(parent,tag,cls,key) {
@@ -235,11 +235,12 @@ function createPrivacyUI(body,filter) {
     placeReminder();
     if(!box.hidden) paint();
   }
+  const failure=()=>['failed','cleanup-failed'].includes(feedback)?feedback:'';
   function reset(keepDraft) {
-    if(!keepDraft){markDraft(false);if(pending?.action!=='save'){copyPolicy();feedback='';}}
+    if(!keepDraft){markDraft(false);if(pending?.action!=='save'){copyPolicy();feedback=failure();}}
     box.hidden=true;
     placeReminder();
   }
   copyPolicy();
-  return {section,reset,deliver,resume,topics,request:()=>pending};
+  return {section,reset,deliver,resume,failure,topics,request:()=>pending};
 }

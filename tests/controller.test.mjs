@@ -277,7 +277,7 @@ test('diagnostics expose only verified live mount flags, version numbers and bou
 test('migration rebuilds preferences without caches or consent and never modifies the source or merges destinations',async t=>{
   const f=await setup(t);
   const preferences={...defaults,density:'comfortable',currency:'USD',includeAgents:false,overviewPeriod:'month',quota:true,
-    accentTheme:'violet',budgetAmount:'120.80',playfulThinking:true,thinkingLanguage:'zh',thinkingInterval:'12',thinkingMode:'replace',thinkingCustom:'正在给银河拧瓶盖'};
+    accentTheme:'violet',budgetAmount:'120.80',budgetCurrency:'CNY',subFee:'9.99',subFeeCurrency:'USD',playfulThinking:true,thinkingLanguage:'zh',thinkingInterval:'12',thinkingMode:'replace',thinkingCustom:'正在给银河拧瓶盖'};
   await saveSettings(f.oldRuntime,preferences);
   const accepted=(await readdir(f.oldRuntime)).sort();
   const agent=join(f.oldRuntime,'agent-options.json');

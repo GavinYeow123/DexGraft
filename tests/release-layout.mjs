@@ -63,6 +63,12 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.equal(await page(root('.pt-release-message')+'.textContent'),'');
   assert(await page(root('.pt-release-check')+'.disabled'));
   assert(await page(root('.pt-release-autoUpdate')+'.disabled'));
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'自动更新'});
+  for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  assert(await page(panel+'.activeElement==='+root('.pt-release-status')));
+  assert.equal(await request(),null);
+  await click('.pt-search-clear');
   for(const key of ['autoCheck','autoDownload','channel'])assert(await page(root('.pt-release-'+key)+'.disabled'));
   assert(await page(root('.pt-release-kind')+'.parentElement.hidden'));
   assert(await page(root('.pt-release-stamp')+'.hidden'));
@@ -365,6 +371,28 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert(!await page(root('.pt-release-autoDownload')+'.checkVisibility()'));
     assert.equal(await request(),null);
   }
+  for(const [text,control] of [['自动下载','policy-download'],['自动更新','policy-install'],['适配器详情','diagnostics']]){
+    const before=await widget.pulse();
+    await click('.pt-search input');
+    await conn.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+    assert(await page(panel+'.activeElement==='+root('.pt-search input')));
+    assert.equal(await request(),null);
+    await conn.send('Input.insertText',{text});
+    const target=root('.pt-release-'+control);
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+    assert(await page(panel+'.activeElement==='+target),text);
+    assert.equal(await page(root('[data-module=updates] .pt-match-count')+'.textContent'),'1');
+    assert.equal(await request(),null);
+    assert.deepEqual((await widget.pulse()).settings,before.settings);
+    await click('.pt-search-clear');
+  }
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'自动下载'});
+  for(let i=0;i<2;i++)for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+  const explicit=await request();
+  assert.deepEqual([explicit.action,explicit.value],['policy','download']);
+  assert(await send({...supported,autoDownload:true},explicit.ticket));
+  await click('.pt-search-clear');
   assert(await send({...supported,autoCheck:false,autoDownload:true,autoInstall:true}));
   const policyLayout=await page(`(()=>{
     const box=${root('.pt-releases')},bar=box.querySelector('.pt-policy .hub-tabs');
@@ -505,11 +533,19 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'End',code:'End',windowsVirtualKeyCode:35});
   assert.equal((await widget.pulse()).settings.accentTheme,'violet');
+  await page(root('[data-ux=subFee]')+'.focus()');
+  await conn.send('Input.insertText',{text:'20'});
+  const unit=(await widget.pulse()).settings.currency==='CNY'?'End':'Home';
+  await page(root('[data-ux=subFeeCurrency]')+'.focus()');
+  for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+    {type,key:unit,code:unit,windowsVirtualKeyCode:unit==='End'?35:36});
   await click('[data-module=updates]');
-  for(const [previous,basis,warn] of [['1.4.1',1003,true],['1.4.0',1004,true],['1.4.2',1005,false]]){
+  for(const [previous,basis,warn] of [['1.4.1',1003,true],['1.4.0',1004,true],['1.8.1',1005,false],['1.4.2',1005,false]]){
     assert(await send({status:'idle',previous},(await request())?.ticket||0,basis));
     await click('.pt-release-rollback');
-    assert.equal((await page(root('.pt-release-confirmation p')+'.textContent')).includes('新版偏好文件'),warn);
+    const warning=await page(root('.pt-release-confirmation p')+'.textContent');
+    assert.equal(warning.includes('新版偏好文件'),warn);
+    assert.match(warning,/不支持独立币种.*JSON/);
     await click('.pt-release-no');
     assert.equal(await request(),null);
   }

@@ -1,14 +1,34 @@
 import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {delay} from '../src/bridge.mjs';
 import {defaults} from '../src/settings.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 
+export async function downloadPreferences(conn,click){
+  const dir=await mkdtemp(join(tmpdir(),'prefs-export-'));
+  try {
+    await conn.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+    await click('.export');
+    for(let i=0;i<80;i++) {
+      try{return await readFile(join(dir,'DexGraft-preferences.json'),'utf8');}
+      catch(error){if(error.code!=='ENOENT')throw error;}
+      await delay(50);
+    }
+    assert.fail('No downloaded preference JSON in the isolated folder');
+  }finally{
+    await conn.send('Page.setDownloadBehavior',{behavior:'deny'});
+    await rm(dir,{recursive:true,force:true,maxRetries:3});
+  }
+}
+
 export async function checkModules({widget,conn,page,clickControl:click,ok,resize,snap,root,q,main,ids,app,move,inspectSpeed}) {
   const module=name=>click('[data-module="'+name+'"]');
   const toggle=name=>click('[name="'+name+'"]');
-  const restoreModule=async name=>{
-    await page(q('.pt-reset-select')+'.value='+JSON.stringify(name));
-    await click('.module-reset');
+  const restoreSection=async name=>{
+    await module(name);
+    await click('.pt-sec-reset');
   };
   const text=selector=>page(q(selector)+'.textContent');
   const visible=selector=>page(q(selector)+'.checkVisibility()');
@@ -327,7 +347,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).settings.hotkeys,true);
   assert.equal((await status()).epoch,initialEpoch);
   await module('config');
-  await restoreModule('hotkeys');
+  assert.equal(await page(q('.module-reset,.pt-reset-select')),null);
+  await restoreSection('common');
   assert.equal((await status()).settings.hotkeys,false);
   assert.equal((await status()).epoch,initialEpoch);
   await module('common');
@@ -374,7 +395,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   await click('.pt-search-clear');
   await module('config');
-  await restoreModule('localStats');
+  await restoreSection('display');
   assert.equal((await status()).settings.currency,defaults.currency);
   assert.equal((await status()).settings.priceUpdates,true);
   await module('display');
@@ -438,11 +459,13 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await toggle('speed');
   assert(!(await status()).settings.speed && !await visible('#pt-speed'));
   await module('config');
-  await restoreModule('speed');
+  await restoreSection('common');
   assert((await status()).settings.speed && (await status()).settings.ringSize==='20');
-  await restoreModule('context');
+  await restoreSection('display');
   assert.equal((await status()).settings.ringSize,'16');
-  ok('context remaining, positive delta, custom threshold colors, size and isolated module resets');
+  await toggle('priceUpdates');
+  assert.equal((await status()).settings.priceUpdates,false);
+  ok('context remaining, positive delta, custom threshold colors, size and isolated section resets');
 
   await module('config');
   const initial=await status();
@@ -463,9 +486,13 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(!await visible('.pt-restore .hint'));
   assert.match(await text('.pt-restore .hint'),/保留隐私、更新和 Codex 对话设置/);
   ok('removal and full reset require a second click and cancelling does not change settings');
-  await click('.export');
   const box=q('.transfer textarea');
-  const source=await page(box+'.value');
+  assert(!await visible('.transfer textarea') && !await visible('.transfer .import'));
+  await snap('maintenance-actions');
+  const source=await downloadPreferences(conn,click);
+  assert(!await visible('.transfer textarea'));
+  await click('.pt-import-toggle');
+  assert(await focused('.transfer textarea') && await visible('.transfer .import'));
   const {modelCache,...shared}=(await status()).settings;
   assert.deepEqual(JSON.parse(source),{version:1,settings:shared,modelCacheOptions:{modelCache}});
   assert.doesNotMatch(source,/quotaIcon|response|duration|windows|model-b|aaaaaaa-/);
@@ -473,7 +500,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const before=await status();
   for (const bad of [
     ...[{unknownKey:true},{accentTheme:'green'},{turnDoneMinSec:60},{hotkeys:1},{budgetPeriod:'year'},
-      {budgetAmount:1},{budgetAmount:'1e2'},{budgetAmount:'0.001'},{budgetAmount:'100000.01'},
+      {budgetCurrency:'EUR'},{subFeeCurrency:null},{budgetAmount:1},{budgetAmount:'1e2'},{budgetAmount:'0.001'},{budgetAmount:'100000.01'},
       {subFee:'10000.01'},{subFee:'0'},{subFee:'-1'}].map(settings=>JSON.stringify({version:1,settings})),
     '{"version":1,"settings":{"localStats":true,"localStats":false}}','{"version":1,"settings":{},"speedOptions":{"speedMode":"request"}}','{','{"version":2,"settings":{}}','{"version":1,"settings":{"speed":"yes"}}',
     '{"version":1,"settings":{},"extras":{"enabled":true}}','{"version":1,"settings":{"__proto__":true}}','{"version":1,"settings":{"ringSize":"21"}}',
@@ -520,13 +547,24 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual((await status()).settings,before.settings);
   const custom={accentTheme:'violet',hotkeys:true,budgetEnabled:true,budgetPeriod:'month',budgetAmount:'100000.00',
     subFee:'0.01',turnDoneAlert:true,turnDoneMinSec:'300',turnDoneSound:false,sidebarContext:false};
+  const legacyUnits={...shared,...custom,currency:'USD'};
+  delete legacyUnits.budgetCurrency;
+  delete legacyUnits.subFeeCurrency;
+  await paste(JSON.stringify({...JSON.parse(source),settings:legacyUnits}));
+  await click('.import');
+  assert(!await page('[...'+root+'.querySelectorAll(".dg-import th:has(small)")].some(el=>/预算币种|月费币种/.test(el.textContent))'));
+  await click('.import');
+  assert.deepEqual((await status()).settings,{...before.settings,...custom,currency:'USD',budgetCurrency:'USD',subFeeCurrency:'USD'});
+  await paste(source);
+  await click('.import');
+  await click('.import');
+  Object.assign(custom,{budgetCurrency:'CNY',subFeeCurrency:'USD'});
   await paste(JSON.stringify({...JSON.parse(source),settings:{...shared,...custom}}));
   await click('.import');
   assert.deepEqual((await status()).settings,before.settings);
   await click('.import');
   assert.deepEqual((await status()).settings,{...before.settings,...custom});
-  await click('.export');
-  assert.deepEqual(JSON.parse(await page(box+'.value')).settings,{...shared,...custom});
+  assert.deepEqual(JSON.parse(await downloadPreferences(conn,click)).settings,{...shared,...custom});
   await paste(source);
   await click('.import');
   await click('.import');
@@ -598,7 +636,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
 
   await click.settings();
   await module('alerts');
-  assert.equal(await page(root+'.querySelectorAll(".prefs [data-ux]").length'),8);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [data-ux]").length'),10);
   const ux=name=>'[data-ux='+name+']';
   const type=async(name,text)=>{
     await click(ux(name));
@@ -611,20 +649,89 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(await page(q(ux('budgetAmount'))+'.disabled'));
   await click(ux('budgetEnabled'));
   assert.equal(await unit(),beforeAlerts.settings.currency==='CNY'?'¥':'$');
+  const setUnit=async(name,toUSD)=>{
+    await page(q(ux(name))+'.focus()');
+    await key(toUSD?'End':'Home',toUSD?35:36);
+  };
+  await setUnit('budgetCurrency',true);
   await type('budgetAmount','0');
   assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),'true');
   assert.equal((await status()).settings.budgetAmount,'');
+  const preEdit=await status();
+  for(const digit of '100001'){
+    if(digit==='1' && await page(q(ux('budgetAmount'))+'.value')==='0')await page(q(ux('budgetAmount'))+'.select()');
+    await conn.send('Input.insertText',{text:digit});
+    assert.equal((await status()).settings.budgetAmount,'');
+    assert.equal((await status()).dirty,preEdit.dirty);
+  }
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),'true');
+  await key('Tab',9);
+  assert(await page(q(ux('budgetCurrency'))+'.disabled'));
+  assert.equal((await status()).settings.budgetAmount,'');
+  await click('.pt-sec-reset');
+  assert.equal(await page(q(ux('budgetAmount'))+'.value'),'');
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),null);
+  await click('.dg-undo-reset');
+  assert.equal((await status()).settings.budgetCurrency,'USD');
+  await type('budgetAmount','0.05');
+  await key('Enter',13);
+  assert.equal((await status()).settings.budgetAmount,'0.05');
+  await type('budgetAmount','100001');
+  await module('display');
+  assert.equal((await status()).settings.budgetAmount,'0.05');
+  await module('alerts');
+  await type('budgetAmount','12.345');
+  await key('Enter',13);
+  assert.equal((await status()).settings.budgetAmount,'0.05');
   await type('budgetAmount','20');
+  assert.equal((await status()).settings.budgetAmount,'0.05');
+  await key('Enter',13);
   assert.equal((await status()).settings.budgetAmount,'20');
   await page(q(ux('budgetPeriod'))+'.focus()');
   await key('End',35);
   await module('display');
   await choose('currency',true);
+  await setUnit('subFeeCurrency',true);
+  await type('subFee','0.05');
+  await key('Tab',9);
+  assert.equal((await status()).settings.subFee,'0.05');
+  await page(q(ux('subFee'))+'.select()');
+  for(const text of '10001'){
+    await conn.send('Input.insertText',{text});
+    assert.equal((await status()).settings.subFee,'0.05');
+  }
+  await key('Enter',13);
+  assert(await page(q(ux('subFeeCurrency'))+'.disabled'));
+  assert.equal((await status()).settings.subFee,'0.05');
+  await page(q(ux('subFee'))+'.select()');
+  await key('Backspace',8);
+  await key('Tab',9);
+  assert.equal((await status()).settings.subFee,'');
   await type('subFee','10');
   await module('alerts');
   assert.equal(await unit(),'$');
   assert.equal((await status()).settings.subFee,'10');
   assert.equal((await status()).settings.budgetPeriod,'month');
+  await setUnit('budgetCurrency',false);
+  const original=(await status()).settings;
+  assert.equal(original.budgetCurrency,'CNY');
+  assert.equal(original.subFeeCurrency,'USD');
+  assert.equal(original.priceUpdates,false);
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'预算金额'});
+  await click('.pt-sec-reset');
+  assert.deepEqual((await status()).settings,{...original,budgetAmount:'',budgetCurrency:defaults.budgetCurrency});
+  await click('.dg-undo-reset');
+  assert.deepEqual((await status()).settings,original);
+  await click('.pt-search-clear');
+  await setUnit('budgetCurrency',true);
+  await module('common');
+  await toggle('hotkeys');
+  await click('.pt-sec-reset');
+  const restored=(await status()).settings;
+  assert.deepEqual(restored,{...original,budgetCurrency:'USD'});
+  await module('alerts');
+  await snap('amount-alerts');
   assert.deepEqual(await page('[...'+q(ux('turnDoneMinSec'))+'.options].map(o=>o.value)'),['30','60','120','300']);
   // Simulate two oscillator nodes without ever creating a real audio device.
   await widget.evaluate(`(()=>{
@@ -700,13 +807,20 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   for (let n=0;n<2;n++) {await page(days+'.focus()');await key('ArrowDown',40);}
   const monthly=await status();
   assert.equal(monthly.overview.period,'month');
-  const report=async (usd,priced=1,count=1,fx=7)=>{
+  const report=async (usd,priced=1,count=1,fx=7,limited=false)=>{
     const current=await status();
     const now=new Date(),day=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
     assert(await widget.overview(current.overview.ticket,{at:now.toISOString(),grain:'day',files:1,
-      start:+new Date(now.getFullYear(),now.getMonth(),1),end:+now+1,pricing:{fx,rates:[]},
+      start:+new Date(now.getFullYear(),now.getMonth(),current.overview.period==='30'?now.getDate()-29:1),
+      end:+now+1,pricing:{fx,rates:[]},limited,skipped:limited?2:0,
       rows:[{day,hour:0,model:'alpha',count,input:10,output:2,base:10,cached:0,total:12,cost:{usd,priced,count}}]},current.epoch));
   };
+  await click('[data-opt=period-30]');
+  await report(30);
+  assert.match(await text('.hub-budget'),/150\.0%.*滚动参考/);
+  assert.equal(await text('.dg-budget-notice'),'');
+  for(let n=0;n<2;n++){await page(days+'.focus()');await key('ArrowDown',40);}
+  assert.equal((await status()).overview.period,'month');
   await report(null,0);
   assert.equal(await page(q('.hub-budget')),null);
   assert.equal(await page(q('.hub-budget-strip')),null);
@@ -735,13 +849,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await text('.hub-sub-fee'),/0\.4 倍.*部分/);
   await report(4,1,1,null);
   assert(await visible('.hub-currency-hint'));
-  assert.match(await text('.hub-currency-hint'),/全局币种 USD.*不换算预算或月费/);
+  assert.match(await text('.hub-currency-hint'),/报表币种 USD.*不更改预算或月费的金额与币种/);
   assert.equal(await page(q('[data-opt=currency-CNY]')+'.getAttribute("aria-describedby")'),await page(q('.hub-currency-hint')+'.id'));
   await click('[data-opt=currency-CNY]');
-  assert.match(await text('.hub-currency-hint'),/全局币种 CNY.*不换算预算或月费/);
+  assert.match(await text('.hub-currency-hint'),/报表币种 CNY.*不更改预算或月费的金额与币种/);
   assert.deepEqual(await kpis(),['1','12','0%','—']);
-  assert.equal(await page(q('.hub-budget,.hub-sub-fee')),null);
-  assert.equal(await page(q('.hub-budget-strip')),null);
+  assert.match(await text('.hub-budget'),/20\.0%.*\$20\.00/);
+  assert.match(await text('.hub-sub-fee'),/0\.4 倍.*USD/);
+  assert.equal((await status()).settings.budgetCurrency,'USD');
+  assert.equal((await status()).settings.subFeeCurrency,'USD');
   assert.equal((await status()).settings.budgetAmount,'20');
   assert.equal((await status()).settings.subFee,'10');
   await click('[data-opt=currency-USD]');
@@ -749,7 +865,9 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await kpis(),['1','12','0%','$16.00']);
   ok('identical KPI, budget and subscription amounts with zero, partial pricing and missing conversion');
   assert.equal(await text('.dg-budget-notice'),'');
-  await report(20);
+  await report(20,1,1,7,true);
+  assert.match(await text('.hub-budget'),/部分/);
+  assert.match(await text('.dg-budget-notice'),/部分/);
   assert.equal(await page(q('.hub-budget')+'.dataset.tone'),'bad');
   assert.match(await text('.dg-budget-notice'),/预算上限 \$20/);
   const beforeBudget=await status();
@@ -761,13 +879,17 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.hub-home');
   await report(30);
   assert.equal(await text('.dg-budget-notice'),'');
+  await click('[data-opt=currency-CNY]');
+  await report(30);
+  assert.equal(await text('.dg-budget-notice'),'','report unit never re-arms the same budget');
   await click('.hub-settings');
   await module('alerts');
   await click('.pt-sec-reset');
   assert(!(await status()).settings.budgetEnabled && !(await status()).settings.turnDoneAlert);
   await module('config');
   assert.match(await page(q('.pt-options')+'.innerText'),/不含用量和会话正文.*自定义词.*预算.*剪贴板/);
-  await restoreModule('localStats');
+  assert.equal((await status()).settings.subFee,'10');
+  await restoreSection('display');
   assert.equal((await status()).settings.subFee,'');
   await click('.hub-dismiss');
   ok('currency-aware amounts, threshold colors and one alert per cycle, missing costs, subscription reference and resets');
@@ -1031,7 +1153,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   }
 
   async function checkCopy() {
-    assert.match(await text('#rq-price-hint'),/API 估算.*不换算预算或月费/);
+    assert.match(await text('#rq-price-hint'),/API 估算.*不更改预算或月费的金额与币种/);
     assert.match(await text('#rq-copy-hint'),/单条统计.*UTC.*USD.*剪贴板/);
     const initial=await pulse();
     for(const s of ['.rq-copy',currency('CNY'),'.rq-direction','.rq-device','.rq-refresh',agents])

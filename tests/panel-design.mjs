@@ -8,7 +8,7 @@ const pages={
 };
 const settingsPages={
   common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',chats:'.dg-limit-context',
-  thinking:'[name=playfulThinking]',config:'.transfer textarea',privacy:'.dg-p-content',updates:'.pt-release-versions'
+  thinking:'[name=playfulThinking]',config:'.pt-import-toggle',privacy:'.dg-p-content',updates:'.pt-release-versions'
 };
 
 // Run in this fixture's isolated widget world. Advance only its timeout clock,

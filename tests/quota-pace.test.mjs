@@ -125,7 +125,7 @@ test('only aligned newer observations change a balance, retaining the session cy
     assert.equal(JSON.stringify(mergeQuotaGroups(groups(at),local,now)),before);
 });
 
-test('overview budget matches equivalent periods, distinguishes missing, partial and zero, converts USD once',async()=>{
+test('overview separates natural alerts and rolling reference periods, distinguishes missing, partial and zero, converts USD once',async()=>{
   const center=await readFile(new URL('../src/center.js',import.meta.url),'utf8');
   const progress=runInNewContext(center+'\nbudgetProgress');
   const sample={usd:20,priced:2,count:2};
@@ -134,6 +134,7 @@ test('overview budget matches equivalent periods, distinguishes missing, partial
     const get=(t,period,fx=7)=>progress(t,{fx},period,{...prefs,budgetPeriod});
     for(const period of periods){
       assert.equal(get(sample,period).progress,80);
+      assert.equal(get(sample,period).rolling,['7','30'].includes(period));
       assert.equal(get(sample,period).multiple,budgetPeriod==='month'?2:null);
       assert.equal(get({...sample,priced:1},period).partial,true);
       assert.equal(get({...sample,usd:0},period).progress,0);
@@ -149,4 +150,34 @@ test('overview budget matches equivalent periods, distinguishes missing, partial
   for(const extra of [{budgetEnabled:false},{budgetAmount:''},{budgetPeriod:'month'}])
     assert.equal(progress(sample,{},'today',{...prefs,currency:'USD',budgetPeriod:'day',...extra}).progress,null);
   assert.equal(progress(sample,{fx:7},'today',{...prefs,budgetPeriod:'day',budgetAmount:'20',currency:'USD'}).progress,100);
+});
+
+test('independent currencies need only the applicable FX rate and alerts follow the local calendar',async()=>{
+  const center=await readFile(new URL('../src/center.js',import.meta.url),'utf8');
+  const {budgetProgress,alertPeriod}=runInNewContext(center+'\n({budgetProgress,alertPeriod})');
+  const t={priced:1,count:2,usd:10};
+  const values={budgetEnabled:true,budgetPeriod:'month',budgetAmount:'70',subFee:'5',budgetCurrency:'CNY',subFeeCurrency:'USD'};
+  for(const currency of ['USD','CNY']){
+    const prefs={...values,currency};
+    const data=budgetProgress(t,{fx:7},'month',prefs);
+    assert.equal(data.progress,100);
+    assert.equal(data.multiple,2);
+    assert(data.partial);
+    for(const fx of [0,undefined,null,NaN,-1,Infinity]){
+      const partial=budgetProgress(t,{fx},'month',prefs);
+      assert.equal(partial.progress,null);
+      assert.equal(partial.multiple,2);
+      const other=budgetProgress(t,{fx},'month',{...prefs,budgetCurrency:'USD',subFeeCurrency:'CNY'});
+      assert.equal(other.progress,100*10/70);
+      assert.equal(other.multiple,null);
+    }
+  }
+  for(const [day,month,week] of [['2023-12-31','2023-12','2023-12-25'],['2024-01-01','2024-01','2024-01-01'],
+    ['2024-12-31','2024-12','2024-12-30'],['2025-01-01','2025-01','2024-12-30'],['2025-01-06','2025-01','2025-01-06']]){
+    const at=new Date(day+'T00:00:00');
+    for(const [cycle,key] of [['day',day],['week',week],['month',month]]){
+      assert.equal(alertPeriod({cycle},at),key);
+      assert.equal(alertPeriod({cycle,rolling:true},at),null);
+    }
+  }
 });

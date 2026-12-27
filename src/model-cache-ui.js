@@ -770,7 +770,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     if(!pricing.hidden) {
       const priced=rows.filter(r=>Number.isFinite(r.usd) && r.usd>=0).length;
       const fx=report.pricing?.fx;
-      hint.textContent=[tr('API 估算'),(prefs.budgetAmount || prefs.subFee) && tr('切换币种不换算预算或月费。'),
+      hint.textContent=[tr('API 估算'),(prefs.budgetAmount || prefs.subFee) && tr('切换报表不更改预算或月费的金额与币种。'),
         !priced?tr('暂无可计价响应'):priced<rows.length?tr`已计价 ${fmt(priced)}/${fmt(rows.length)}`:'',
         currency==='CNY' && !(Number.isFinite(fx) && fx>0)?tr('暂无可用汇率'):''].filter(Boolean).join(' · ');
     }

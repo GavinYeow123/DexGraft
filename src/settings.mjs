@@ -31,12 +31,14 @@ const thinkingKeys=Object.keys(thinkingDefaults);
 export const hasThinkingOptions=s=>thinkingKeys.some(k=>s[k]!==thinkingDefaults[k]);
 const companionDefaults={keke:true,kekeReduced:false,kekeSize:'standard'};
 const companionKeys=Object.keys(companionDefaults);
+const moneyUnits={budgetCurrency:'budgetAmount',subFeeCurrency:'subFee'};
+const unitKeys=Object.keys(moneyUnits);
 const uxDefaults={
   accentTheme:'blue',hotkeys:false,budgetEnabled:false,budgetPeriod:'day',budgetAmount:'',subFee:'',
   turnDoneAlert:false,turnDoneMinSec:'60',turnDoneSound:true,sidebarContext:true
 };
 export const uxKeys=Object.freeze(Object.keys(uxDefaults));
-export const hasUxOptions=s=>uxKeys.some(k=>s[k]!==uxDefaults[k]) || companionKeys.some(k=>s[k]!==companionDefaults[k]);
+export const hasUxOptions=s=>uxKeys.some(k=>s[k]!==uxDefaults[k]) || companionKeys.some(k=>s[k]!==companionDefaults[k]) || unitKeys.some(k=>s[k]!==undefined && s[k]!==defaults[k]);
 // Shared with the isolated import preview. Keep currency amounts as decimal text.
 export function validAmount(key,value) {
   return value==='' || typeof value==='string' && /^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/.test(value) &&
@@ -44,7 +46,8 @@ export function validAmount(key,value) {
 }
 const systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
 const priceDefaults={currency:/^zh(?:-|$)/i.test(systemLocale)?'CNY':'USD',priceUpdates:true};
-export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults,...uxDefaults,...companionDefaults});
+export const defaults = Object.freeze({...shared,modelCache:true,localStats:true,...appearanceDefaults,...priceDefaults,...quotaDefaults,overviewPeriod:'7',includeAgents:true,agentLive:true,...thinkingDefaults,...uxDefaults,...companionDefaults,
+  budgetCurrency:priceDefaults.currency,subFeeCurrency:priceDefaults.currency});
 // Existing partial preference files predate the all-on defaults. Preserve the
 // old meaning of omitted keys, including a missing quota-options side file.
 const previousDefaults={...defaults,quota:false,sidebar:false,
@@ -60,7 +63,7 @@ export const choices = {
   thinkingLanguage:['auto','zh','en'],
   thinkingInterval:Array.from({length:14},(_,i)=>String(i+2)),
   thinkingMode:['append','replace'],
-  currency:['CNY','USD'],
+  currency:['CNY','USD'],budgetCurrency:['CNY','USD'],subFeeCurrency:['CNY','USD'],
   indicatorTone:['semantic','muted'],
   density:['standard','compact','comfortable'],
   compactAt:['60','70','75','80','85','90','95','100'],
@@ -109,6 +112,7 @@ function validateSettings(input,baseline) {
     if (!valid) throw Error('SETTINGS_VALUE');
     settings[key]=value;
   }
+  for(const key of unitKeys) if(!Object.hasOwn(input,key) && settings[moneyUnits[key]]) settings[key]=settings.currency;
   // An events-only sidebar never grants permission to start reading models.
   if (!settings.sidebarModel) settings.sidebar=false;
   return settings;
@@ -151,7 +155,7 @@ function parseBase(raw) {
   if (raw===null) return {...defaults};
   const saved=uniqueJSON(raw);
   if (saved?.version!==1 || Object.keys(saved).some(k=>k!=='version' && k!=='settings' && !Object.hasOwn(groups,k)) ||
-      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...uxKeys,...companionKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
+      ['modelCache','localStats','overviewPeriod','includeAgents','agentLive',...thinkingKeys,...uxKeys,...companionKeys,...unitKeys,...taskKeys,...Object.keys(appearanceDefaults),...Object.keys(priceDefaults),...Object.keys(quotaDefaults)]
         .some(k=>Object.hasOwn(saved.settings??{},k))) fail();
   if (extended(saved.settings?.speedMode) || extended(saved.speedOptions?.speedMode)) fail();
   let settings=validateSettings(saved.settings,previousDefaults);
@@ -214,7 +218,7 @@ function parseSlot(raw,kind) {
       (typeof value.baseSha256==='string' && /^[a-f0-9]{64}$/.test(value.baseSha256) ||
         previous && value.baseSha256===null) &&
       Object.keys(value).every(k=>k==='baseSha256' || Object.hasOwn(schema,k) ||
-        kind==='ux' && companionKeys.includes(k) && (choices[k]?choices[k].includes(value[k]):boolean(value[k])) || kind==='agents' && k==='agentLive' ||
+        kind==='ux' && (companionKeys.includes(k)||unitKeys.includes(k)) && (choices[k]?choices[k].includes(value[k]):boolean(value[k])) || kind==='agents' && k==='agentLive' ||
         !previous && (k==='version' || k==='previous'));
   }
   if (slot?.version!==1 || !valid(slot,false) ||
@@ -262,6 +266,15 @@ async function load(dir) {
   if (playful) for (const key of thinkingKeys) settings[key]=playful[key];
   const custom=match(parseSlot(ux,'ux'));
   if (custom) for (const key of [...uxKeys,...companionKeys]) settings[key]=custom[key]??defaults[key];
+  // An omitted unit on a nonempty legacy amount means the pricing slot
+  // selected by the same base digest. Resolve it before any report edit.
+  for(const key of unitKeys) {
+    const amount=settings[moneyUnits[key]];
+    // The four-LF writer always committed pricing. If that evidence has
+    // disappeared, preserve the files instead of relabelling an amount.
+    if(amount && !custom[key] && !prices && base?.endsWith('\n\n\n\n'))fail();
+    settings[key]=custom?.[key]??(amount?settings.currency:defaults[key]);
+  }
   const primary=settings.modelCache;
   settings.modelCache=pairedModel?.modelCache ?? (primary && (models?.modelCache ?? !own));
   settings.localStats=pairedStats?.localStats ?? ((primary || settings.modelCache) && (stats?.localStats ?? !own));
@@ -269,7 +282,7 @@ async function load(dir) {
   // Without a matching insights slot, changing the only active reader
   // on a legacy install can also change the implicit localStats value.
   const coupled=!pairedStats && !primary && (stats?.localStats ?? !own);
-  return {settings,raw,baseSha256,fallback,coupled};
+  return {settings,raw,baseSha256,fallback,coupled,hasPricing:!!prices};
 }
 
 export async function readSettings(dir) {
@@ -285,6 +298,11 @@ export async function saveSettings(dir,values) {
   for (const key of [...Object.keys(priceDefaults),...thinkingKeys,...uxKeys,...companionKeys,'agentLive']) {
     if (!Object.hasOwn(values,key)) settings[key]=old.settings[key];
   }
+  for(const key of unitKeys) {
+    const amount=moneyUnits[key];
+    if(!Object.hasOwn(values,key)) settings[key]=settings[amount]===old.settings[amount]?
+      old.settings[key]:settings[amount]?settings.currency:defaults[key];
+  }
   const data={};
   for (const [name,keys] of Object.entries({settings:Object.keys(legacy),...groups})) {
     data[name]=Object.fromEntries(keys.map(k=>[k,settings[k]]));
@@ -295,10 +313,13 @@ export async function saveSettings(dir,values) {
   // distinguishes this digest from the 0.9.0 writer that rotates the same way.
   const body=JSON.stringify(data,null,old.raw[0]?.startsWith('{\n    "settings":')?3:4)+'\n\n\n\n';
   const baseSha256=digest(body);
+  // Keep the exact pre-currency UX schema when representable. Moving
+  // a report away from a stored unit stages both slots before committing.
+  const explicitUnits=s=>unitKeys.filter(k=>s[k]!== (s[moneyUnits[k]]?s.currency:defaults[k]));
   const parts=s=>[{modelCache:s.modelCache},{localStats:s.localStats,speedMode:extended(s.speedMode)?s.speedMode:null},
     retired,{indicatorTone:s.indicatorTone,density:s.density},{currency:s.currency,priceUpdates:s.priceUpdates},
     {paceAlert:s.paceAlert,quotaHistory:s.quotaHistory},{overviewPeriod:s.overviewPeriod},{includeAgents:s.includeAgents,...(!s.agentLive?{agentLive:false}:{})},
-    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]])),Object.fromEntries([...uxKeys,...companionKeys.filter(k=>s[k]!==defaults[k])].map(k=>[k,s[k]]))];
+    Object.fromEntries(thinkingKeys.map(k=>[k,s[k]])),Object.fromEntries([...uxKeys,...companionKeys.filter(k=>s[k]!==defaults[k]),...explicitUnits(s)].map(k=>[k,s[k]]))];
   const prior=parts(old.settings), next=parts(settings);
   const slots=next.map((part,i)=>({version:1,baseSha256,...part,
     previous:{baseSha256:old.baseSha256,...prior[i]}}));
@@ -331,13 +352,18 @@ export async function saveSettings(dir,values) {
     // A single independent group is atomic on its own. Changes spanning
     // groups still need the base commit: a crash must not mix generations.
     // History overrides the old speed mode without changing that fallback.
-    const sameBase=old.baseSha256 && Object.keys(shared).every(k=>k==='speedMode'
+    const repairPricing=!old.hasPricing && unitKeys.some(k=>settings[moneyUnits[k]] && settings[k]===settings.currency);
+    const sameBase=old.baseSha256 && !repairPricing && Object.keys(shared).every(k=>k==='speedMode'
       ? data.speedOptions.speedMode===old.fallback : settings[k]===old.settings[k]);
     const changed=next.flatMap((part,n)=>Object.keys({...prior[n],...part}).some(k=>part[k]!==prior[n][k])?[n+1]:[]);
     // Also retire stale/default optional files left by an interrupted or legacy save.
     if (sameBase) for (const i of unused) {
       if (old.raw[i]!==null && !changed.includes(i)) changed.push(i);
     }
+    // A legacy reader validates both generations, even after the base commit.
+    // Retire a split-currency previous slot on a no-op retry as well.
+    const ux=files.indexOf('ux-options.json');
+    if(sameBase && !changed.includes(ux) && old.raw[ux] && JSON.parse(old.raw[ux]).previous)changed.push(ux);
     if (sameBase && changed.length===0 && old.raw[0].endsWith('\n\n\n\n')) return;
     if (sameBase && changed.length===1 && !(changed[0]===1 && old.coupled)) {
       const i=changed[0];

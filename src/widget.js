@@ -2,7 +2,8 @@
 'use strict';
 const KEY='__codexPowertoolsStage1';
 const prior=globalThis[KEY];
-if (prior?.closing?.()) return 'closing';
+// A forced privacy pause must retire the old generation even with a draft.
+if (prior?.closing?.() || options.privacy?.reviewed && !options.resume && prior?.holdReload?.()) return 'closing';
 const modern=Object.hasOwn(options.defaults,'speed');
 const canEstimate=modern && Object.hasOwn(options.defaults,'speedMode');
 /* COMPACTION_UI */
@@ -14,7 +15,12 @@ const extra=Object.hasOwn(options.defaults,'localStats') && typeof createStats==
 /* MODEL_CACHE_UI */
 const canAnalyze=canCompact && Object.hasOwn(options.defaults,'modelCache') &&
 	typeof createModelCache==='function';
-let prefs={...options.defaults,...(prior?.preferences?.() || options.settings)};
+const incoming=prior?.preferences?.() || options.settings;
+let prefs={...options.defaults,...incoming};
+const amountUnits={budgetAmount:'budgetCurrency',subFee:'subFeeCurrency'};
+const amountDrafts=new Map();
+for (const [amount,unit] of Object.entries(amountUnits))
+	if (prefs[amount] && unit in options.defaults && !incoming?.[unit]) prefs[unit]=prefs.currency;
 for (const key of ['tasks','taskDone','taskFailed','taskApproval']) {
 	if (Object.hasOwn(options.defaults,key)) prefs[key]=false; else delete prefs[key];
 }
@@ -25,7 +31,8 @@ const exportPrefs=()=>Object.fromEntries(Object.keys(options.defaults).map(name=
 if ('sidebarMeter' in prefs) prefs.sidebarMeter=false;
 let revision=prior?.revision?.() || 0;
 let dirty=prior?.dirty?.() || 0;
-let saveFailed=false;
+let saveFailed=prior?.saveFailed?.() || false;
+const privacyFailure=options.privacy?.reviewed && !options.resume?prior?.privacyFailure?.():'';
 let policy=options.privacy??{reviewed:false,blocked:true,history:false,pricing:false};
 const uiLocale=policy.language==='en'?'en':'zh-CN';
 const tr=typeof translator==='function'?translator(uiLocale):(s,...a)=>typeof s==='string'?s:String.raw({raw:s},...a);
@@ -324,12 +331,12 @@ const optionGroups={
 	display:[
 		[tr('外观与密度'),['indicatorTone','density','accentTheme']],
 		[tr('上下文圆环'),['ringSize','palette','warn','critical']],
-		[tr('速度与费用'),['speedMode','currency','priceUpdates','subFee']],
+		[tr('速度与费用'),['speedMode','currency','priceUpdates','subFee','subFeeCurrency']],
 		[tr('高级'),['scope','position'],true]
 	],
 	alerts:[
 		[tr('上下文与额度'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert']],
-		[tr('费用预算'),['budgetEnabled','budgetPeriod','budgetAmount']],
+		[tr('费用预算'),['budgetEnabled','budgetPeriod','budgetAmount','budgetCurrency']],
 		[tr('长轮次'),['turnDoneAlert','turnDoneMinSec','turnDoneSound']]
 	]
 };
@@ -340,28 +347,22 @@ const modules={
 	alerts:[tr('提醒'),groupFields('alerts'),''],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
 	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,'']}:{}),
-	config:[tr('维护'),[],tr('导出不含用量和会话正文。自定义词、预算和月费可能留在剪贴板。')]
+	config:[tr('维护'),[],tr('导出不含用量和会话正文。自定义词、预算和月费可能留在剪贴板或文件中。')]
 };
 if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('隐私与数据'),[],''];
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
-const groups={
-	context:'context ringSize palette warn critical style position',
-	usage:'usage scope',compaction:'compaction compactAlert compactAt',speed:'speed speedMode turnDoneAlert turnDoneMinSec turnDoneSound',
-	modelCache:'modelCache',localStats:'localStats currency priceUpdates overviewPeriod includeAgents budgetEnabled budgetPeriod budgetAmount subFee',quota:'quota lowAlert lowAt resetAlert paceAlert quotaHistory',
-	sidebar:'sidebar sidebarModel sidebarState sidebarContext',agentLive:'agentLive',hotkeys:'hotkeys',keke:'keke kekeReduced kekeSize',
-	...(canThink?{playfulThinking:thinkingFields.join(' ')}:{})
-};
 let category='common';
 const restore=element(settings,'div','pt-restore');
-const resetSelect=element(restore,'select','pt-reset-select');
-resetSelect.setAttribute('aria-label',tr('选择要恢复的模块'));
-const resetModule=element(restore,'button','module-reset',tr('恢复所选模块'));
 const reset=element(restore,'button','pt-reset-all',tr('重置 DexGraft 偏好'));
 const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
 resetHelp.hidden=true;
 const transfer=element(settings,'div','transfer');
 restore.hidden=transfer.hidden=true;
+const exportButton=element(transfer,'button','export',tr('保存 JSON 文件'));
+const importToggle=element(transfer,'button','pt-import-toggle',tr('导入偏好'));
 const jsonBox=element(transfer,'textarea');
+jsonBox.id='pt-import-json';
+importToggle.setAttribute('aria-controls',jsonBox.id);
 jsonBox.setAttribute('aria-label',tr('DexGraft 设置 JSON'));
 jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
@@ -369,7 +370,7 @@ jsonBox.maxLength=8192;
 for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress']) {
 	jsonBox.addEventListener(type,e=>e.stopPropagation());
 }
-const exportButton=element(transfer,'button','export',tr('导出 JSON'));
+
 const importButton=element(transfer,'button','import',tr('检查导入'));
 const preview=element(transfer,'div','hint');
 preview.setAttribute('role','status');
@@ -385,7 +386,25 @@ function discardImport() {
 	importButton.textContent=tr('检查导入');
 	preview.textContent='';
 }
+function showImport(open) {
+	discardImport();
+	importToggle.setAttribute('aria-expanded',String(open));
+	jsonBox.hidden=importButton.hidden=!open;
+	if(open)jsonBox.focus();
+}
+showImport(false);
 jsonBox.oninput=discardImport;
+const transferAllowed=button=>alive && modern && !options.blocked && editing && category==='config' &&
+	!document.hidden && button.checkVisibility() && !hostModal() && !api.closing();
+importToggle.onclick=e=>{
+	if(e.isTrusted && transferAllowed(importToggle))showImport(jsonBox.hidden);
+};
+function manualCopy(text) {
+	showImport(true);
+	jsonBox.value=text;
+	jsonBox.select();
+	preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
+}
 function sharePreferences(){
 	const data={version:1,settings:exportPrefs()};
 	for (const k of retired) delete data.settings[k];
@@ -395,19 +414,21 @@ function sharePreferences(){
 	}
 	return JSON.stringify(data,null,2);
 }
+const preferenceFile=typeof createExporter==='function'?createExporter():null;
 exportButton.onclick=e=>{
-	if (!e.isTrusted || !modern || options.blocked || document.hidden || !exportButton.checkVisibility()) return;
+	if (!e.isTrusted || !transferAllowed(exportButton)) return;
 	discardImport();
-	jsonBox.value=sharePreferences();
-	jsonBox.select();
-	preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
+	const text=sharePreferences();
+	if(preferenceFile?.save('json','preferences',text))preview.textContent=tr('已请求下载偏好文件。');
+	else manualCopy(text);
 };
 importButton.onclick=e=>{
-	if (!e.isTrusted || document.hidden || !importButton.checkVisibility() || !modern || options.blocked || typeof parseImport!=='function') return;
+	if (!e.isTrusted || !transferAllowed(importButton) || typeof parseImport!=='function') return;
 	try {
 		const {next,migrated,resetCount,resetKeys=[]}=parseImport(jsonBox.value);
 		if (pendingImport===JSON.stringify(next)) {
 			prefs=next;
+			amountDrafts.clear();
 			syncWords?.(true);
 			changed();
 			discardImport();
@@ -456,13 +477,6 @@ for (const [key,[name]] of Object.entries(modules)) {
 		if (kind==='composer') placePopup(panel);
 	};
 }
-resetModule.onclick=e=>{
-	if (!e.isTrusted || options.blocked || category!=='config' || !Object.hasOwn(groups,resetSelect.value)) return;
-	const defaults=defaultsForReset();
-	for (const k of groups[resetSelect.value].split(' ')) if (Object.hasOwn(defaults,k)) prefs[k]=defaults[k];
-	if (resetSelect.value==='playfulThinking') syncWords?.(true);
-	changed();
-};
 let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease;
 let lastBeat=Date.now(), mounts=0, pending=false, editing=false;
 let epoch=prior?.epoch?.() || 0, session={}, editorNode, composerHasContent=false;
@@ -783,7 +797,7 @@ function option(name,title,choices,ux=false) {
 	controls.set(name,control);
 	if (segmented) segmentOption(control,name,title,choices);
 	control.onchange=e=>{
-		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
+		if (!e.isTrusted || control.disabled || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
 		if (name==='sidebar') prefs.sidebarModel=prefs.sidebar;
 		changed();
@@ -799,7 +813,7 @@ function amountOption(name,title) {
 	control.dataset.ux=name;
 	control.inputMode='decimal';
 	control.autocomplete='off';
-	control.maxLength=10;
+	control.maxLength=128;
 	control.placeholder=tr('留空关闭');
 	controls.set(name,control);
 	const max=name==='subFee'?10000:100000;
@@ -811,11 +825,22 @@ function amountOption(name,title) {
 		const ok=validAmount(name,control.value);
 		control.setAttribute('aria-invalid',String(!ok));
 		error.textContent=ok?'':tr`请输入不超过 ${fmt(max)} 的正数，最多两位小数。未保存。`;
-		if (!ok || control.value===prefs[name]) return;
+		amountDrafts.set(name,control.value);
+		const currency=controls.get(unit);
+		if(currency)currency.disabled=!ok;
+	};
+	const commit=e=>{
+		if (!e.isTrusted || document.hidden || options.blocked || control.disabled ||
+			!amountDrafts.has(name) || amountDrafts.get(name)!==control.value || !validAmount(name,control.value))return;
+		amountDrafts.delete(name);
+		if (prefs[name]===control.value)return;
 		prefs[name]=control.value;
 		changed();
 	};
-	control.onblur=()=>{if (control.getAttribute('aria-invalid')==='true') syncControls();};
+	control.onblur=commit;
+	control.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing){e.preventDefault();commit(e);}};
+	const unit=amountUnits[name];
+	if (options.choices[unit])option(unit,name==='subFee'?tr('月费币种'):tr('预算币种'),{CNY:'CNY · ¥',USD:'USD · $'},true);
 }
 if ('budgetEnabled' in options.defaults) {
 	option('budgetEnabled',tr('估算费用预算提醒'),null,true);
@@ -885,11 +910,10 @@ if (modern) {
 }
 settings.insertBefore(transfer,safety);
 settings.insertBefore(restore,safety);
-for (const key of Object.keys(groups)) if (controls.has(key))
-	element(resetSelect,'option',null,controls.get(key).previousElementSibling.textContent).value=key;
 compatibility.textContent=(options.productVersion?'DexGraft v'+options.productVersion+' · ':'')+tr('适配器')+' v'+options.version+
 	' · '+(options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation;
-preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):'';
+preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
+	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
 reset.disabled=!!options.blocked;
 function syncControls() {
 	const [,fields,help]=modules[category];
@@ -903,18 +927,19 @@ function syncControls() {
 	design?.section();
 	transfer.hidden=!modern || category!=='config';
 	restore.hidden=modern && category!=='config';
-	resetSelect.hidden=resetModule.hidden=!modern;
-	resetSelect.disabled=resetModule.disabled=importButton.disabled=exportButton.disabled=jsonBox.disabled=!!options.blocked;
+	importToggle.disabled=importButton.disabled=exportButton.disabled=jsonBox.disabled=!!options.blocked;
 	safety.hidden=modern && category!=='config';
 	for (const [name,control] of controls) {
 		if (control.inputMode==='decimal') {
-			control.parentElement.dataset.unit=prefs.currency==='CNY'?'¥':'$';
-			control.removeAttribute('aria-invalid');
-			control.previousElementSibling.lastChild.textContent='';
+			control.parentElement.dataset.unit=(prefs[amountUnits[name]]||prefs.currency)==='CNY'?'¥':'$';
+			if(!amountDrafts.has(name)){
+				control.removeAttribute('aria-invalid');
+				control.previousElementSibling.lastChild.textContent='';
+			}
 		}
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else if (name==='thinkingCustom') syncWords();
-		else if (control.value!==prefs[name]) control.value=prefs[name];
+		else if (!amountDrafts.has(name) && control.value!==prefs[name]) control.value=prefs[name];
 		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','sidebarContext','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
@@ -924,7 +949,9 @@ function syncControls() {
 			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
 			(name==='speedMode' && !prefs.speed) ||
 			(['turnDoneSound','turnDoneMinSec'].includes(name) && !prefs.turnDoneAlert) ||
-			(['budgetAmount','budgetPeriod'].includes(name) && !prefs.budgetEnabled) ||
+			(name==='budgetCurrency' && controls.get('budgetAmount').ariaInvalid==='true') ||
+			(name==='subFeeCurrency' && controls.get('subFee').ariaInvalid==='true') ||
+			(['budgetAmount','budgetPeriod','budgetCurrency'].includes(name) && !prefs.budgetEnabled) ||
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
 		segmentSync.get(control)?.();
@@ -1026,7 +1053,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	panel.hidden=!open;
 	if (!open || hub) localUI?.close?.();
 	if (!inPlace) panel.removeAttribute('style');
-	if (!open || !showSettings) { discardImport(); jsonBox.value=''; }
+	if (!open || !showSettings) { showImport(false); jsonBox.value=''; }
 	category=policy.reviewed || !modules.privacy?'common':'privacy';
 	editing=showSettings;
 	design?.reset(inPlace);
@@ -1261,10 +1288,27 @@ function confirmAction(button,label,run) {
 		button.scrollIntoView({block:'nearest'});
 	};
 }
-confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();syncWords?.(true);changed();});
+confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();amountDrafts.clear();syncWords?.(true);changed();});
 confirmAction(remove,tr('确认移除本次增强'),()=>requestRemoval('remove'));
 confirmAction(safeButton,tr('确认移除并启用安全模式'),()=>requestRemoval('safe'));
-refresh.onclick=e=>{if (e.isTrusted) command='reload';};
+function holdReload(){
+	if(design?.privacy?.request() || design?.limits?.request())return true;
+	return !!center?.protectDraft(()=>{
+		if(design?.privacy?.request() || design?.limits?.request())return;
+		// Only discard what was confirmed. A fresh edit before mount gets its own guard.
+		design?.limits?.reset(false);
+		design?.privacy?.reset(false);
+		syncControls();
+		command='reload';
+		notifyRunner();
+	});
+}
+refresh.onclick=e=>{
+	if(e.isTrusted && alive && !command && !document.hidden && !hostModal() && refresh.checkVisibility() && !holdReload()){
+		command='reload';
+		notifyRunner();
+	}
+};
 function requestRemoval(action) {
 	if (!alive || globalThis[KEY]!==api) return;
 	command=action;
@@ -1282,6 +1326,7 @@ function requestRemoval(action) {
 	};
 }
 function dispose() {
+	preferenceFile?.dispose();
 	clearTimeout(savedTimer);
 	if (!alive) return;
 	alive=false;
@@ -2042,7 +2087,7 @@ function schedule() {
 	timer=setTimeout(()=>{pending=false;reconcile();},fast?16:60);
 }
 const api={
-	dispose, preferences:exportPrefs, revision:()=>revision, dirty:()=>dirty,epoch:()=>epoch,
+	dispose, holdReload, privacyFailure:()=>design?.privacy?.failure(),saveFailed:()=>saveFailed, preferences:exportPrefs, revision:()=>revision, dirty:()=>dirty,epoch:()=>epoch,
 	focusEntry(){
 		if (document.activeElement===center?.button()) return 'rail';
 		if (!root.activeElement) return null;
@@ -2051,7 +2096,7 @@ const api={
 	},
 	closing:()=>command==='safe' || command==='remove',
 	canApply:expected=>alive && generation===expected && panel.hidden && !center?.opened() && !center?.menuOpen?.() &&
-		!command && !dirty && !design?.privacy?.request() && !design?.updates?.request(),
+		!command && !dirty && !saveFailed && !design?.privacy?.request() && !design?.updates?.request(),
 	observations:()=>({...seen}),cycles:()=>cycles,budgetAlerts:()=>budgetAlerts,compactCycles:()=>compactUI?.cycles,
 	saved(number,ok) {
 		if (dirty!==number) return;

@@ -100,7 +100,8 @@ function createChatLimits(body) {
       setDraft(key,input.value);
       paint();
     };
-    topics.set(row,[title,help,key]);
+    topics.set(row,[title,key==='context'?'模型容量 model capacity':help,key,
+      ...(key==='compactLimit'?['自动压缩 auto compaction auto-compaction']:[])]);
     fields.push({key,input,note,bar,conversion,row,hint});
   }
   field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
@@ -241,6 +242,7 @@ function createChatLimits(body) {
       !data?write?tr('未能确认保存结果，请重新读取。'):tr('无法读取配置，请检查 Codex 和配置文件后重试。'):
       write?(removed?tr('已移除清空项的用户值。'):'')+tr('已保存并核验用户配置。建议重启 Codex 后新建对话。'):'';
     paint(note+(data?.overridden && !data.disabled?tr('其他设置可能覆盖用户值。'):''));
+    design?.refreshSearch?.();
     return true;
   }
   const load=e=>start(e,'read');
@@ -263,7 +265,9 @@ function createChatLimits(body) {
     remind();
   }
   reset();
-  return {topics,reset,section(){
+  return {topics,reset,
+    searchable:row=>!data || !row.hidden,
+    searchTarget:row=>row.querySelector('input')?.disabled?read:null,section(){
       if (category==='chats') {box.hidden=false;paint();}
       else if (!box.hidden) reset(true);
     },
@@ -586,15 +590,21 @@ function createPanelUI() {
       (!query || controls.get(k)?.parentElement.checkVisibility() &&
         (modules[category][0].toLowerCase().includes(query) || itemText.get(k)?.includes(query))));
     if(keys.includes('sidebar'))keys.push('sidebarModel');
+    for(const [amount,unit] of Object.entries(amountUnits)){
+      if(!controls.has(unit))continue;
+      if(keys.includes(amount) && !keys.includes(unit))keys.push(unit);
+      if(keys.includes(unit) && !keys.includes(amount))keys.push(amount);
+    }
     return keys;
   }
   const canReset=e=>e.isTrusted && alive && !options.blocked && editing && category!=='config' &&
     !document.hidden && !hostModal() && e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true});
   secReset.onclick=e=>{
     if(!canReset(e))return;
-    const defs=defaultsForReset(), keys=resetKeys().filter(k=>prefs[k]!==defs[k]);
+    const defs=defaultsForReset(), scope=resetKeys(), keys=scope.filter(k=>prefs[k]!==defs[k]);
     if(!keys.length)return;
     const previous=Object.fromEntries(keys.map(k=>[k,prefs[k]]));
+    for(const k of scope)amountDrafts.delete(k);
     for(const k of keys)prefs[k]=defs[k];
     if(keys.includes('thinkingCustom'))syncWords?.(true);
     changed();
@@ -620,23 +630,19 @@ function createPanelUI() {
     body.querySelector('.dg-p-history')?.focus();
   };
   const copyPrefs=element(transfer,'button','pt-copy-settings',tr('复制偏好'));
-  exportButton.after(copyPrefs);
+  exportButton.before(copyPrefs);
   copyPrefs.disabled=!!options.blocked;
   copyPrefs.onclick=async e=>{
-    const current=()=>alive && !options.blocked && !document.hidden && editing && category==='config' &&
-      copyPrefs.checkVisibility() && !hostModal() && !api.closing();
+    const current=()=>transferAllowed(copyPrefs);
     if(!e.isTrusted || copyPrefs.disabled || !current())return;
-    const text=sharePreferences(),start=epoch;
+    const text=sharePreferences(),start=epoch,initial=jsonBox.value;
     discardImport();
-    jsonBox.value=text;
     copyPrefs.disabled=true;
     try{
       await navigator.clipboard.writeText(text);
-      if(current() && epoch===start && jsonBox.value===text)preview.textContent=tr('已复制');
+      if(current() && epoch===start && jsonBox.value===initial)preview.textContent=tr('已复制');
     }catch{
-      if(current() && epoch===start && jsonBox.value===text){
-        jsonBox.select();preview.textContent=tr('已选中当前偏好，可按 Ctrl+C 复制保存。');
-      }
+      if(current() && epoch===start && jsonBox.value===initial)manualCopy(text);
     }finally{copyPrefs.disabled=!!options.blocked;}
   };
   // Descriptions must exist before we build the search index.
@@ -711,7 +717,7 @@ function createPanelUI() {
       name==='position'?tr('高级 备用入口位置'):name==='palette'?tr('圆环 颜色 配色'):
       name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
     const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
-    optionNames.set(name,names);
+    optionNames.set(name,[rowEl.firstElementChild.firstChild?.textContent.toLowerCase(),...names]);
     itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
       card?.title,extraTerms,hints?.terms[name],...names].join(' ').toLowerCase());
   }
@@ -741,26 +747,40 @@ function createPanelUI() {
     categories.append(button);
     icon(button,key);
     const [name,fields]=modules[key];
-    const topics=(key==='privacy'?privacy:key==='updates'?updates:key==='chats'?limits:null)?.topics;
-    const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase()]):
-      fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k)]);
+    const source=key==='privacy'?privacy:key==='updates'?updates:key==='chats'?limits:null;
+    const topics=source?.topics;
+    const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase(),[terms[0].toLowerCase()]]):
+      key==='config'?[copyPrefs,exportButton,importToggle,reset,diagnostics.firstElementChild,refresh,remove,safeButton]
+        .map(el=>[el,el.textContent.toLowerCase(),[el.textContent.toLowerCase()]]):
+      fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k),optionNames.get(k),k]);
     const badge=element(button,'span','pt-match-count');
     badge.title=tr('匹配的设置');
     badge.hidden=true;
     const terms=[name,
-      key==='config'?tr('复制偏好')+' '+tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
+      key==='config'?tr('配置 导出 导入 JSON 恢复 默认 安全模式 诊断 热重载 移除组件'):
       key==='privacy'?tr('隐私 数据 权限 缓存 期限 联网 跨会话 上下文构成 语言 privacy English language'):
       key==='updates'?tr('版本 检查更新 自动下载 自动安装 回滚 渠道 稳定版 测试版 stable beta release'):''].join(' ').toLowerCase();
-    index.set(button,{terms,items,badge,topics});
+    index.set(button,{terms,items,badge,topics,source});
+  }
+  function matches(entry,query) {
+    const hits=[];
+    for(const [row,text,labels,key] of entry.items){
+      if(!text.includes(query) || entry.source?.searchable?.(row)===false)continue;
+      const primary=key==='budgetEnabled' && ['预算','budget'].includes(query);
+      const score=primary || labels.includes(query)?1:labels[0]?.startsWith(query)?2:
+        labels[0]?.includes(query)?3:4;
+      hits.push({row,key,score});
+    }
+    return hits.sort((a,b)=>a.score-b.score);
   }
   function applyItemFilter() {
     const query=field.value.trim().toLowerCase();
     clearBtn.hidden=!query;
     // Never hide consent actions, language or update confirmations behind a search.
-    for(const {topics,items} of index.values()) if(topics) {
-      const matches=query && items.some(([el,s])=>el.matches('label') && s.includes(query));
+    for(const {topics,items,source} of index.values()) if(topics) {
+      const matches=query && items.some(([el,s])=>el.matches('label') && source.searchable?.(el)!==false && s.includes(query));
       for(const [el,s] of items) {
-        const hit=query && s.includes(query);
+        const hit=query && source.searchable?.(el)!==false && s.includes(query);
         if(el.matches('label') && topics!==limits?.topics) el.hidden=!!matches && !hit && !el.hasAttribute('data-unsaved');
         if(hit) el.dataset.match='true'; else delete el.dataset.match;
       }
@@ -786,23 +806,29 @@ function createPanelUI() {
     secReset.lastChild.textContent=field.value.trim()?tr`恢复匹配的 ${keys.filter(k=>controls.has(k)).length} 项`:tr('恢复本组');
   }
   body.addEventListener('toggle',updateSectionReset,true);
-  const filter=()=>{
-    const query=field.value.trim().toLowerCase();
+  function rank(query){
     let best,rank=Infinity;
-    for (const [button,{terms,items,badge}] of index) {
-      const key=button.dataset.module;
-      const title=modules[key][0].toLowerCase();
-      const hits=query?items.filter(([,text])=>text.includes(query)).length:0;
-      button.hidden=!hits && !terms.includes(query);
+    for (const [button,entry] of index) {
+      const {terms,badge}=entry,key=button.dataset.module;
+      const title=modules[key][0].toLowerCase(), hits=query?matches(entry,query):[];
+      button.hidden=!hits.length && !terms.includes(query);
       badge.hidden=!query || button.hidden;
-      badge.textContent=badge.hidden?'':String(hits||1);
+      badge.textContent=badge.hidden?'':String(hits.length||1);
       if (!button.hidden) {
-        const exact=modules[key][1].some(k=>optionNames.get(k)?.includes(query));
-        const score=title===query?0:exact?1:title.includes(query)?2:key==='common'?4:3;
+        const score=title===query?0:hits[0]?.score??(title.includes(query)?3:5);
         if (score<rank) { best=key; rank=score; }
       }
     }
     body.hidden=!best; empty.hidden=!!best;
+    return best;
+  }
+  function refreshSearch(){
+    const query=field.value.trim().toLowerCase();
+    if(query && editing){rank(query);applyItemFilter();}
+  }
+  const filter=()=>{
+    const query=field.value.trim().toLowerCase();
+    const best=rank(query);
     if (best && query && category!==best) { category=best; discardImport(); syncControls(); }
     else if (best) syncControls();
     if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
@@ -822,15 +848,38 @@ function createPanelUI() {
     chosen?.focus({preventScroll:true});
     chosen?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
   }
-  field.addEventListener('input',filter);
+  function searchTarget(tab) {
+    if(!tab)return;
+    const entry=index.get(tab),query=field.value.trim().toLowerCase();
+    for(const {row,key} of matches(entry,query)){
+      const input=controls.get(key);
+      const target=entry.source?.searchTarget?.(row) || (input?.hidden?
+        [...row.querySelectorAll('[role=radio]')].find(b=>b.textContent.toLowerCase()===query)||
+        row.querySelector('[aria-checked=true]'):input) ||
+        (row.matches('input,button,summary')?row:row.querySelector('input,select,textarea,button,summary'));
+      if(!target?.checkVisibility())continue;
+      if(!target.disabled)return target;
+      const need=!prefs.enabled?'enabled':({budgetAmount:'budgetEnabled',budgetCurrency:'budgetEnabled',budgetPeriod:'budgetEnabled',
+        turnDoneMinSec:'turnDoneAlert',turnDoneSound:'turnDoneAlert',compactAt:'compactAlert',lowAt:'lowAlert',
+        kekeSize:'keke',kekeReduced:'keke',speedMode:'speed',scope:'usage'})[key];
+      const prerequisite=controls.get(need);
+      if(prerequisite && !prerequisite.disabled && modules[category][1].includes(need)){
+        prerequisite.parentElement.hidden=false;
+        if(prerequisite.checkVisibility())return prerequisite;
+      }
+      if(row.title && grant.checkVisibility())return grant;
+      if(row===target)return tab;
+      row.tabIndex=-1;
+      return row;
+    }
+    return tab;
+  }
+  field.addEventListener('input',e=>{if(!e.isComposing)filter();});
+  field.addEventListener('compositionend',filter);
   field.addEventListener('keydown',e=>{
     if (e.isTrusted && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && field.value.trim()) {
-      // Navigate the filtered list without toggling preferences or opening
-      // external actions. Enter lands on the first enabled matching control.
       const tab=categories.querySelector('button[aria-pressed=true]:not([hidden])');
-      const target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?
-        [...body.querySelectorAll('[data-match=true]')].flatMap(row=>[row,...row.querySelectorAll('input,select,textarea,button')])
-          .find(el=>el.matches('input,select,textarea,button') && !el.disabled && el.checkVisibility())||tab:null;
+      const target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?searchTarget(tab):null;
       if(target){
         e.preventDefault();
         target.focus({preventScroll:true});
@@ -1048,5 +1097,5 @@ function createPanelUI() {
     const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
     panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
   }
-  return {showCategory,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+  return {showCategory,refreshSearch,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

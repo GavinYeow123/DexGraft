@@ -277,8 +277,7 @@ section:not(.settings) > .row :is(.label,.chevron) { display: none }
 .panel.native-pane .heading strong { font-size: 18px }
 .categories { display: flex; flex-wrap: wrap; gap: 2px; padding-bottom: 6px }
 .categories button { padding: 4px 8px }
-.module-reset, .transfer button { margin: 10px 6px 5px 0; background: var(--soft); font-size: 12px }
-.module-reset { justify-self: start }
+.transfer button { margin: 10px 6px 5px 0; background: var(--soft); font-size: 12px }
 .transfer textarea {
   width: 100%; min-height: 108px; background: var(--soft); color: inherit;
   border: 1px solid var(--line); border-radius: 7px; resize: vertical; padding: 8px;
@@ -323,7 +322,7 @@ input[role=switch]:checked::before { transform: translateX(12px) }
 .safe:hover { background: color-mix(in srgb,var(--error) 20%,transparent) }
 @container (min-width: 530px) {
   .prefs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px }
-  .prefs :is(.heading,p,.safety,.categories,.module-reset,.transfer), .option:has([name=enabled]), .option:has([name=sidebar]) { grid-column: 1 / -1 }
+  .prefs :is(.heading,p,.safety,.categories,.transfer), .option:has([name=enabled]), .option:has([name=sidebar]) { grid-column: 1 / -1 }
   .prefs > .option:has([name=enabled]), .prefs > .option:has([name=sidebar]) { font-weight: 600 }
 }
 @container (max-width: 540px) {

@@ -1,5 +1,5 @@
-function priceText(usd,info,unit=false) {
-  const yuan=prefs.currency!=='USD', rate=yuan?info?.fx:1;
+function priceText(usd,info,unit=false,currency=prefs.currency) {
+  const yuan=currency!=='USD', rate=yuan?info?.fx:1;
   if(!Number.isFinite(usd)||usd<0||!Number.isFinite(rate)||rate<=0) return '—';
   const n=usd*rate, sign=yuan?'¥':'$';
   if(n>0 && n<.0001) return '<'+sign+'0.0001';
@@ -9,15 +9,29 @@ function priceCoverage(c) {
   return tr`已计价 ${fmt(c.priced)} / ${fmt(c.count)} 次`;
 }
 
-function budgetProgress(t,pricing,period,prefs) {
-  const rate=prefs.currency==='CNY'?pricing?.fx:1;
-  if(!t.priced || !Number.isFinite(t.usd) || t.usd<0 || !Number.isFinite(rate) || rate<=0) return;
-  const amount=t.usd*rate;
+function budgetProgress(t,pricing,period,prefs,limited=false) {
+  if(!t.priced || !Number.isFinite(t.usd) || t.usd<0)return;
+  const cost=unit=>{
+    const rate=(unit||prefs.currency)==='CNY'?pricing?.fx:1;
+    return Number.isFinite(rate) && rate>0 && Number.isFinite(t.usd*rate)?t.usd*rate:null;
+  };
+  const amount=cost(prefs.budgetCurrency),monthly=cost(prefs.subFeeCurrency);
   const cycle=({today:'day',week:'week',7:'week',month:'month',30:'month'})[period];
   const limit=Number(prefs.budgetAmount),fee=Number(prefs.subFee);
-  const progress=prefs.budgetEnabled && cycle && cycle===prefs.budgetPeriod && limit>0?100*amount/limit:null;
-  const multiple=cycle==='month' && fee>0 && amount>0?amount/fee:null;
-  return {progress,multiple,partial:t.priced<t.count,limit,cycle};
+  const budget=prefs.budgetEnabled && cycle && cycle===prefs.budgetPeriod && limit>0;
+  const subscription=cycle==='month' && fee>0;
+  if((budget || subscription) && !(budget && amount!=null || subscription && monthly!=null))return;
+  const progress=budget && amount!=null?100*amount/limit:null;
+  const multiple=subscription && monthly>0?monthly/fee:null;
+  return {progress,multiple,partial:limited || t.priced<t.count,limit,cycle,rolling:period==='7'||period==='30'};
+}
+
+function alertPeriod({cycle,rolling},at){
+  if(rolling)return null;
+  const d=new Date(at);
+  if(cycle==='week')d.setDate(d.getDate()-(d.getDay()+6)%7);
+  const pad=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+pad(d.getMonth()+1)+(cycle==='month'?'':'-'+pad(d.getDate()));
 }
 
 // The visible overview owns one temporary scan. Never request it from a popover.
@@ -566,7 +580,7 @@ function createCenter() {
       {data,key:cacheKey(),at:Date.now()}:undefined;
     if(unchanged) {
       updateTime();
-      if(prefs.budgetEnabled && report.pricing)notifyBudget(budgetProgress(sum(selectedRows(report.rows)),report.pricing,period,prefs));
+      if(prefs.budgetEnabled && report.pricing)notifyBudget(budgetProgress(sum(selectedRows(report.rows)),report.pricing,period,prefs,report.limited));
     }
     else paint(!reset && !newScan,newScan);
     if(restoreProject && selectableProjects())focusFilter('project');
@@ -941,19 +955,19 @@ function createCenter() {
     node.dataset.tone=key==='rate' && change?change>0?'ok':'warn':'neutral';
     if(change)node.dataset.direction=change>0?'up':'down';
   }
-  // Calendar and rolling views share the same alert within a budget period.
+  // Rolling totals are reference values only. Never reserve an alert for them.
   function renderBudget(parent,t) {
-    const data=budgetProgress(t,report.pricing,period,prefs);
+    const data=budgetProgress(t,report.pricing,period,prefs,report.limited);
     if(!data || data.progress==null && data.multiple==null)return;
     const strip=element(parent,'div','hub-budget-strip');
     const {progress,multiple,partial,limit}=data;
-    const suffix=partial?tr(' · 部分'):'';
+    const suffix=(data.rolling?tr(' · 滚动参考'):'')+(partial?tr(' · 部分'):'');
     if(multiple!=null) {
-      const text=tr`约为月费 ${multiple.toFixed(1)} 倍`;
+      const text=tr`约为月费 ${multiple.toFixed(1)} 倍`+' · '+(prefs.subFeeCurrency||prefs.currency);
       element(strip,'div','hub-copy hub-sub-fee',text+suffix).title=tr('仅按 OpenAI API 标准文本单价折算，不代表实际账单或订阅权益');
     }
     if(progress==null)return;
-    const cap=priceText(limit,{fx:1});
+    const cap=priceText(limit,{fx:1},false,prefs.budgetCurrency);
     const label=tr`预算 ${progress.toFixed(1)}% / ${cap}`+suffix;
     const budget=element(strip,'div','hub-copy hub-budget',label);
     budget.dataset.tone=progress>=100?'bad':progress>=80?'warn':'ok';
@@ -965,13 +979,13 @@ function createCenter() {
   function notifyBudget(data){
     if(!(data?.progress>=100) || updating || report.stale || !host.isConnected || document.hidden || !notice.showPopover)return;
     const {cycle,limit,partial}=data;
-    const now=new Date(),date=dayKey(now);
-    const key=cycle==='month'?date.slice(0,7):cycle==='week'?offset(now,-((now.getDay()+6)%7)):date;
-    const entry=cycle+':'+prefs.currency+':'+limit;
+    const key=alertPeriod(data,new Date());
+    if(!key || !report.at || key!==alertPeriod(data,report.at))return;
+    const entry=cycle+':'+(prefs.budgetCurrency||prefs.currency)+':'+limit;
     if(budgetAlerts.get(entry)===key)return;
     budgetAlerts.set(entry,key);
     if(budgetAlerts.size>96)budgetAlerts.delete(budgetAlerts.keys().next().value);
-    const cap=priceText(limit,{fx:1});
+    const cap=priceText(limit,{fx:1},false,prefs.budgetCurrency);
     showNotice(budgetNotice,tr`估算费用已达到预算上限 ${cap}`+(partial?tr(' · 部分'):''));
   }
   function cards(parent,t,buckets,ms,activeCount,changes) {
@@ -1041,7 +1055,7 @@ function createCenter() {
     const box=element(parent,'div','hub-tabs hub-currency');
     navigateButtons(box,tr('API 估算币种'));
     const hint=prefs.budgetAmount || prefs.subFee?
-      element(parent,'span','hub-copy hub-currency-hint',tr`全局币种 ${prefs.currency}`+' · '+tr('切换币种不换算预算或月费。')):null;
+      element(parent,'span','hub-copy hub-currency-hint',tr`报表币种 ${prefs.currency}`+' · '+tr('切换报表不更改预算或月费的金额与币种。')):null;
     if(hint)hint.id='hub-currency-'+page;
     for (const [key,label] of [['CNY',tr('人民币')],['USD',tr('美元')]]) {
       const b=btn(box,'',key,()=>{

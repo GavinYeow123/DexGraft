@@ -327,8 +327,12 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert.equal(await text('.compaction-details'),'');
   assert(!await visible('.compaction-notice'));
   await click('[data-module="config"]');
-  await page(q('.pt-reset-select')+'.value="compaction"');
-  await click('.module-reset');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'上下文压缩分析'});
+  await click('.pt-sec-reset');
+  await click('.pt-search-clear');
+  await alerts();
+  await click('.pt-sec-reset');
   const only=await state();
   assert(only.active && only.id===a && only.settings.compaction && only.settings.compactAlert);
   assert.equal(only.settings.compactAt,'85');
@@ -361,6 +365,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await click.settings();
   await click('[data-module="config"]');
   const before=await state();
+  await click('.pt-import-toggle');
   const importSettings=async data=>{
     await page(q('.transfer textarea')+'.select()');
     await conn.send('Input.insertText',{text:JSON.stringify(data)});
