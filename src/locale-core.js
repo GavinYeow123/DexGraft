@@ -3,6 +3,7 @@
 function coreMessages() {
 return {
 	"定位":"Locate",
+	"成对恢复":"Reset pair",
 	"将清空下列自定义值，请核对后确认。":"Check which custom values will be cleared before confirming.",
 	"净减少占窗口 {0}":"Net decrease · {0} of window",
 	"压缩后第 {0} 次响应达到 {1}% 预警":"Response {0} reached the {1}% warning after compaction",

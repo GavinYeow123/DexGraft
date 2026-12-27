@@ -1171,6 +1171,10 @@ function cycleDialogFocus(e) {
 	// Search may land on a non-selected radio or a read-only row between stops.
 	if(current!==panel && current?.tabIndex<0 && panel.contains(current) &&
 		stops.some(el=>current.compareDocumentPosition(el)&(e.shiftKey?2:4)))return;
+	if(current?.matches('[role=radio][tabindex="-1"]')){
+		const selected=current.parentElement.querySelector('[aria-checked=true]');
+		if(stops.includes(selected)){e.preventDefault();selected.focus();return;}
+	}
 	e.preventDefault();
 	e.stopPropagation();
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();

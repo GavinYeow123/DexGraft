@@ -885,7 +885,7 @@ button.pt-speed-switch{min-height:39px;border-top:0;border-radius:0}
  &[open] summary{margin-bottom:6px}
 }
 .dg-changes td div{white-space:pre-line;user-select:text}
-.panel .dg-changes button{display:block;font-size:12px;color:var(--blue)}
+.panel .dg-changes button{display:inline-block;font-size:12px;color:var(--blue)}
 .panel[data-hub] .hub-range .hub-grains{flex:none}
 .hub-legend .hub-peak{margin-right:auto}
 .panel .hub-legend .hub-locate,.hub-pinned-label{
@@ -925,4 +925,4 @@ button.pt-speed-switch{min-height:39px;border-top:0;border-radius:0}
 }
 
 .dg-modified::after{content:" · " attr(data-count)}
-.dg-changes :is(.dg-find,.dg-one){margin-top:4px;max-width:100%;white-space:normal}
+.dg-changes :is(.dg-find,.dg-one){margin-inline-start:4px;max-width:100%;white-space:normal}

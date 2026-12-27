@@ -360,6 +360,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
   assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),39);
   assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'紧凑'});
+  await key('Enter',13);
+  assert(await page(root+'.activeElement.matches("[role=radio][tabindex=\\"-1\\"]")'));
+  await key('Tab',9);
+  assert(!await focused('.hub-home') && await page(q('.panel')+'.contains('+root+'.activeElement)'));
+  assert.equal((await status()).settings.density,'standard');
+  await click('.pt-search-clear');
+  await module('common');
   assert(await visible('[name=quotaHistory]'));
   assert(await visible('[name=includeAgents]'));
   assert.equal((await status()).settings.includeAgents,true);

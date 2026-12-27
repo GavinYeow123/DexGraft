@@ -881,11 +881,13 @@ function createPanelUI() {
 					const k=row.dataset.key;
 					if(controls.has(k)){
 						const locate=btn(row.cells[2],'dg-find',tr('定位'));
+						locate.ariaLabel=locate.textContent+' · '+preferenceLabel(k);
 						locate.onclick=e=>{if(canReset(e))showCategory(category,k);};
 					}
 					if(prefs[k]===defs[k])continue;
-					const one=btn(row.cells[2],'dg-one',tr('恢复默认'));
-					one.ariaLabel=tr`恢复 ${preferenceLabel(k)}`;
+					const pair=paired(k).filter(v=>prefs[v]!==defs[v]);
+					const one=btn(row.cells[2],'dg-one',pair.length>1?tr('成对恢复'):tr('恢复默认'));
+					one.ariaLabel=tr`恢复 ${pair.map(preferenceLabel).join(' + ')}`;
 					one.onclick=e=>resetSelection(e,k);
 				}
 				rank(searchText());
