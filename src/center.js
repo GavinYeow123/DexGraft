@@ -35,7 +35,8 @@ function alertPeriod({cycle,rolling},at){
 
 // The visible overview owns one temporary scan. Never request it from a popover.
 function createCenter() {
-	const extended=options.overviewRanges===true, inHome=s=>home.querySelector(s),optionFor=k=>inHome('[data-opt='+k+']');
+	const extended=options.overviewRanges===true;
+	const inHome=s=>home.querySelector(s),optionFor=k=>inHome('[data-opt='+k+']');
 	// Legacy adapters can omit pricing.
 	const hasPricing=Array.isArray(options.choices.currency) && Object.hasOwn(options.defaults,'priceUpdates'),
 		startSource=()=>policy.history?'device':'thread';

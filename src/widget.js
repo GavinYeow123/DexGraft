@@ -1484,8 +1484,8 @@ function syncThinking() {
 		thinking=null;
 	}
 }
-const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null,
-	center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null,
+const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null;
+const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null,
 	desk=typeof createQuotaDesk==='function'?createQuotaDesk():null, noticeTimers=new Map();
 let liveNotice,noticeNavigation=false,nextReset=Infinity;
 function showLiveFeedback(message,ok) {
