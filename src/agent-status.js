@@ -115,32 +115,35 @@ function createAgentStatus(onLost) {
 		return b?.matches('button[type=button]:enabled:not([aria-disabled=true])') && shown(b);
 	}
 	function matches(button,row) {
-		const label=button.querySelector(':scope > span > span:first-child > span:first-child');
-		const img=button.querySelector(':scope > img[aria-hidden=true]');
-		return label?.textContent.trim()===displayName(row) && pairs[row.avatar]?.includes(icon(img));
+		const name=button.querySelector(':scope > span > span:first-child > span:first-child')?.textContent.trim();
+		const src=icon(button.querySelector(':scope > img[aria-hidden=true]'));
+		if (!name || !src) return;
+		if (name!==displayName(row)) return false;
+		if (pairs.some(pair=>pair.includes(src))) return pairs[row.avatar]?.includes(src);
 	}
-	// Match every loaded row (including hidden pages), never task previews.
+	const nativeGroup='[data-slot=thread-summary-panel-item-group]';
+	// A match is unique only after accounting for every group and page.
 	function scan(panel,row) {
-		const hits=[];
-		let count=0;
+		const groups=new Set(panel.querySelectorAll(nativeGroup)),unsafe={ambiguous:true};
+		let hit,page;
 		for (const h of panel.querySelectorAll('section > h2')) {
 			if (!shown(h)) continue;
-			const total=/^(?:活跃|已结束|Active|Done)\s*·\s*(\d+)$/i.exec(h.textContent.trim());
-			if (!total) continue;
+			const total=/^(活跃|已结束|Active|Done)\s*·\s*(\d+)$/i.exec(h.textContent.trim());
 			const group=h.nextElementSibling;
-			if (!group?.matches('div[data-slot=thread-summary-panel-item-group]')) return;
-			const candidates=[...group.querySelectorAll('button[type=button]')].filter(clickable);
-			if (candidates.length!==Number(total[1])) {
-				const more=group.nextElementSibling;
-				if (candidates.length<Number(total[1]) && clickable(more) &&
-					/^(?:Show \d+ more|显示另外\s*\d+\s*个|再显示\s*\d+\s*个)$/i.test(more.textContent.trim())) return {more};
-				return;
+			if (!total || !groups.delete(group) || group.tagName!=='DIV' || !shown(group)) return unsafe;
+			const candidates=group.querySelectorAll('button'),count=candidates.length;
+			for (const b of candidates) {
+				const same=matches(b,row);
+				if (!clickable(b) || same==null || same && hit) return unsafe;
+				if (same) hit=b;
 			}
-			count+=candidates.length;
-			hits.push(...candidates.filter(b=>matches(b,row)));
+			const more=group.nextElementSibling;
+			if (clickable(more) && /^(?:Show \d+ more|显示另外\s*\d+\s*个|再显示\s*\d+\s*个)$/i.test(more.textContent.trim())) {
+				if (count>=Number(total[2])) return;
+				page??={more,count,key:total[1].toLowerCase()};
+			} else if (count!==Number(total[2])) return;
 		}
-		if (hits.length>1) return {ambiguous:true};
-		if (count && hits.length===1) return {hit:hits[0]};
+		return groups.size?unsafe:page||{hit};
 	}
 	const nativeRow='button[data-slot=thread-summary-panel-item-button]';
 	const avatars='[data-slot=thread-summary-panel-item-avatar-group]';
@@ -157,8 +160,19 @@ function createAgentStatus(onLost) {
 		button.ariaDisabled=reason?'true':null;
 		button.ariaDescription=reason||null;
 	}
+	// Undefined on a list, null on an ambiguous or transitioning detail view.
+	function backButton(panel) {
+		const buttons=[...panel.querySelectorAll('button[aria-label]')].filter(b=>shown(b) &&
+			/^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
+		if (!buttons.length) return;
+		if (buttons.length!==1 || !clickable(buttons[0]) || [...panel.querySelectorAll(nativeGroup)].some(shown)) return null;
+		return buttons[0];
+	}
 	function listReason(panels,native) {
-		if (panels.length===1) return tr('子智能体标签页已打开');
+		const single=panels.length===1,previous=single && backButton(panels[0]);
+		const text=previous?tr('返回列表'):tr('查看全部');
+		if (more.textContent!==text) more.textContent=text;
+		if (single) return previous?'':previous===null?noList:tr('子智能体标签页已打开');
 		return panels.length || native.length!==1?noList:'';
 	}
 	function updateListControl() {
@@ -191,10 +205,10 @@ function createAgentStatus(onLost) {
 		const pending=flight={stop,button,row};
 		button.ariaBusy='true';
 		feedback.textContent=row?tr('正在打开子智能体…'):tr('正在打开列表…');
-		let timer,back=false;
-		const viewed=new Set(),started=performance.now();
+		let timer,back=false,pages=0;
+		const loaded=new Map(),started=performance.now();
 		const signal=stop.signal;
-		const finish=()=>{if (flight?.stop===stop) cancel();};
+		const finish=()=>{if (flight?.stop===stop) {cancel();updateListControl();}};
 		signal.addEventListener('abort',()=>{
 			clearTimeout(timer);
 			pending.button.ariaBusy=null;
@@ -209,13 +223,13 @@ function createAgentStatus(onLost) {
 			const panels=nativePanels(),panel=panels[0];
 			if (panels.length>1) return cancel(noList);
 			if (panel) {
-				if (!row) return finish();
-				const previous=[...panel.querySelectorAll('button[aria-label]')].filter(b=>clickable(b) &&
-					/^(返回子代理列表|返回子智能体|Back to subagents)$/i.test(b.ariaLabel));
-				if (previous.length===1 && !back) {
+				const previous=backButton(panel);
+				if (previous===null) return cancel(noList);
+				if (previous && !back) {
 					back=true;
-					previous[0].click();
-				} else if (!previous.length) {
+					previous.click();
+				} else if (!previous) {
+					if (!row) return finish();
 					if (!unique(row)) return cancel(noAgent);
 					const found=scan(panel,row);
 					if (found?.ambiguous) return cancel(noAgent);
@@ -225,8 +239,10 @@ function createAgentStatus(onLost) {
 						if (current.length===1 && current[0]===panel && clickable(found.hit) && matches(found.hit,row)) found.hit.click();
 						return;
 					}
-					if (found?.more && !viewed.has(found.more) && viewed.size<3) {
-						viewed.add(found.more);
+					// React can reuse the same control, or replace it before data arrives.
+					if (found?.more && pages<3 && found.count>(loaded.get(found.key)??-1)) {
+						pages++;
+						loaded.set(found.key,found.count);
 						found.more.click();
 					}
 				}
