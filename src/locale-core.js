@@ -553,7 +553,6 @@ return {
 	"查看当月":"View month",
 	"压缩阈值高于窗口，可调整草稿或手动修改。":"Threshold exceeds the window. Adjust the draft or edit it manually.",
 	"调整草稿":"Adjust draft",
-	"界面语言 ›":"Language ›",
 	"复制偏好":"Copy preferences",
 	"侧栏、额度历史和子智能体需要跨会话读取权限。":"Sidebar, quota history and subagents require cross-session access.",
 	"用量明细":"Usage details",
@@ -689,6 +688,7 @@ function privacyMessages() {
     'cleanup-failed':['选择已保存，但旧缓存清理未完成，请检查权限后重试。','Choices saved, but cache cleanup failed. Check permissions and try clearing it again.'],
     blocked:['无法安全读取或保存隐私设置。请检查 .runtime/privacy.json 和文件权限，然后重启。','Could not safely read or save privacy settings. Check .runtime/privacy.json and its permissions, then restart.'],
     chatDraft:['请先保存或放弃对话草稿，再切换语言。','Save or discard chat edits before changing languages.'],
+    pendingEdits:['请先处理未保存的设置，再切换语言。','Finish pending edits before changing languages.'],
     language:['界面语言','Interface language']
   };
 }

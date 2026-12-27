@@ -978,7 +978,7 @@ export class IsolatedWidget {
     // Rebuild controls and search indices only after the matching write receipt.
     // A new generation invalidates delayed tickets from the old language.
     if(generation!==this.generation)return false;
-    if(['hidden','rail','settings'].includes(where) && ['saved','cleanup-failed'].includes(outcome))
+    if(['hidden','rail','settings','display','display-rail'].includes(where) && ['saved','cleanup-failed'].includes(outcome))
       return this.mount(undefined,{where,ticket,result:outcome},privacy);
     return where===true;
   }
