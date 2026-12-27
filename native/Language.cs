@@ -10,19 +10,28 @@ static partial class App {
  internal static bool English;
  internal static string T(string zh,string en){return English?en:zh;}
 
- // The settings writer emits companion keys only for non-default choices.
- // An old reader rejects unknown keys even in an interrupted previous slot.
- // Only inspect this bounded file after the user requests an older version.
- internal static bool HasKekeOption(string home,bool sizeOnly){
-   if(!HasUxOptions(home))return false; // Checks ancestors, runtime and leaf.
+ // An older reader rejects unknown keys even in an interrupted previous
+ // slot. Inspect this bounded file only for an incompatible rollback.
+ static string ReadUxOptions(string home){
+   if(!HasUxOptions(home))return ""; // Checks ancestors, runtime and leaf.
    string path=Path.Combine(home,".runtime","ux-options.json");
    using(var file=File.OpenRead(path)){
      if(file.Length>8192)throw new Exception("IMPORT_INVALID");
-     using(var reader=new StreamReader(file,new UTF8Encoding(false,true),false)){
-       var raw=reader.ReadToEnd();
-       return raw.Contains("\"kekeSize\"")||!sizeOnly&&(raw.Contains("\"keke\"")||raw.Contains("\"kekeReduced\""));
-     }
+     using(var reader=new StreamReader(file,new UTF8Encoding(false,true),false))return reader.ReadToEnd();
    }
+ }
+ internal static bool HasKekeOption(string home,bool sizeOnly){
+   var raw=ReadUxOptions(home);
+   return raw.Contains("\"kekeSize\"")||!sizeOnly&&(raw.Contains("\"keke\"")||raw.Contains("\"kekeReduced\""));
+ }
+ internal static bool HasCurrencyOption(string home){
+   // The pinned writer omits these fields when a legacy reader can
+   // reconstruct the same currencies, including for empty amounts.
+   return Regex.IsMatch(ReadUxOptions(home),@"""(?:budgetCurrency|subFeeCurrency)""\s*:");
+ }
+ internal static string CurrencyAdvice(){
+   return T("请先保存偏好 JSON。将已填预算和月费改用报表币种并核对数值，或清空金额并恢复本组默认。空金额的自选币种也需恢复默认。等待保存完成。",
+     "Save preferences as JSON first. Use the report currency for each budget or monthly fee and verify the amounts, or clear them and reset the group. Reset custom currencies for blank amounts too. Wait for the save to finish.");
  }
 
  internal static bool ReadEnglish(string home){

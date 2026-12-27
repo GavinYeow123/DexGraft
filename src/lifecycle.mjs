@@ -33,6 +33,31 @@ async function labels(home,s,product){
 function canCancel(s) {
  return !s.revert&&!s.testing&&!s.trial&&!!(s.bundle?.queued||s.pending&&s.pending===s.downloaded);
 }
+// Eligibility uses the public product label, never just the adapter directory.
+const onChannel=(channel,version)=>channel==='beta'||channel==='stable'&&!version.includes('-');
+async function changeChannel(args,before,downloaded){
+ const {home}=args;
+ return locked(home,async lifecycle=>{
+   const s=await readState(home);
+   if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
+   if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
+   return updateAction(args,{lifecycle,async prepare(prior,next,update){
+     // Under both leases, detach the old target *before* publishing the
+     // new policy. A crash between files leaves the old channel with no
+     // installable target. A same-channel retry also heals legacy splits.
+     const drop=downloaded&&(prior!==next||!onChannel(next,downloaded));
+     const clear=s.last==='INSTALL_CANCELLED'&&(drop||!downloaded);
+     if(!drop&&!clear)return;
+     checkLease(lifecycle.file,lifecycle);
+     checkLease(update.file,update,'update');
+     const old=s.bundle;
+     if(drop){s.downloaded='';delete s.bundle;}
+     if(clear)s.last='';
+     await writeState(home,s);
+     if(drop&&old)await discardBundle(home,old).catch(()=>{});
+   }});
+ });
+}
 async function cancelInstall(home,before,target) {
  await locked(home,async lifecycle=>{
    const update=await createLease(join(home,'updates.lock'),'update').catch(e=>{
@@ -75,21 +100,28 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(intent&&expected!==undefined&&expected!==(action==='rollback'?initial.previous:initial.downloaded))fail('STATE_CHANGED');
  const deferred=Boolean(initial.pending||before.trial||before.testing);
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
- const channelBefore=action==='channel'?(await updateAction({home,installed,running,action:'status',source})).channel:null;
- const result=await updateAction({home,installed,running,action:intent?'status':action,value,expected,onProgress,source,
-   held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck});
+ const args={home,installed,running,action:intent?'status':action,value,expected,onProgress,source,
+   held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck};
+ const result=action==='channel'?await changeChannel(args,before,initial.downloaded):await updateAction(args);
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
  const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
  const queueExisting=queue&&reuse&&initial.downloaded===info.latest;
- const reset=channelBefore&&channelBefore!==info.channel&&!info.error&&initial.downloaded;
  let queuedAdapter='';
- if(!info.error&&(stage||bundle||queueExisting||intent||reset)){
+ if(!info.error&&(stage||bundle||queueExisting||intent)){
    let committed=false;
-   try{await locked(home,async()=>{
+   try{await locked(home,async lifecycle=>{
      const s=await readState(home);
      if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
      if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
+     // A channel change can win the race after the network lease was
+     // released, even with no old download to change current.json.
+     if(action!=='rollback'){
+       const policy=await updateAction({home,installed,running,action:'status',source});
+       if(policy.error||policy.channel!==info.channel||
+           !onChannel(policy.channel,stage||bundle?info.latest:initial.downloaded))fail('STATE_CHANGED');
+     }
+     checkLease(lifecycle.file,lifecycle);
      const old=s.bundle;
      // Store the exact public version alongside the queue in current.json.
      // A healthy install already runs this version. If a cold or live trial
@@ -100,16 +132,15 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
      // A rechecked release can reuse only the matching local package.
      if(queueExisting&&source.product&&(old?info.kind!=='full':
         info.kind!=='adapter'||info.adapterLatest!==s.downloaded))fail('STATE_CHANGED');
-     if(reset){s.downloaded='';delete s.bundle;await writeState(home,s)}
-     else if(stage){
+     if(stage){
        delete s.bundle;
        await importStage(home,s,stage,adapter||info.latest,queue);
      }else if(bundle){
        s.downloaded='';s.bundle={...bundle,queued:queue};s.last='';await writeState(home,s);
      }else if((action==='install'||queueExisting)&&s.bundle){
-       s.bundle.queued=true;await writeState(home,s);
+       s.bundle.queued=true;s.last='';await writeState(home,s);
      }else if(action==='rollback'&&!s.previous&&s.restore){
-       s.revert=true;delete s.bundle;s.downloaded='';await writeState(home,s);
+       s.revert=true;delete s.bundle;s.downloaded='';s.last='';await writeState(home,s);
      }else{
        if(action==='rollback'){delete s.bundle;s.downloaded=''}
        await queueVersion(home,s,queueExisting?'install':action);
@@ -125,13 +156,15 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
    }
  }
  const s=await readState(home),view=await labels(home,s,source.product);
+ if(!view.pending&&!onChannel(info.channel,view.downloaded))view.downloaded='';
+ const last=s.last==='INSTALL_CANCELLED'&&(view.pending||!view.downloaded||view.downloaded!==s.held)?'':s.last;
  const nativePending=!!(s.bundle?.live && !s.revert && !s.testing && sameMajor(s.bundle.version));
  const nativeCandidate=nativePending && !before.bundle?.queued && s.bundle.queued &&
    ['auto','check','install'].includes(action) && info.kind==='full' && info.latest===s.bundle.version && !info.error;
  const hotCandidate=!!queuedAdapter&&s.pending===queuedAdapter&&s.downloaded===queuedAdapter&&
    !s.bundle&&!s.revert&&sameMajor(view.pending)&&(!source.product||
    info.kind==='adapter'&&info.adapterLatest===queuedAdapter&&info.latest===view.pending);
- return {...info,...view,last:s.last,cancellable:canCancel(s),held:s.held===view.current?'':s.held||'',
+ return {...info,...view,last,cancellable:canCancel(s),confirming:!!(s.trial||s.testing),held:s.held===view.current?'':s.held||'',
    notify:!!info.notify&&!view.pending,hotCandidate,nativePending,nativeCandidate};
 }
 export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen}){

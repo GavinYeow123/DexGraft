@@ -397,7 +397,7 @@ static partial class App {
    VerifySide(tx,next,false,!moved,false);
    if(resuming){
      CheckEnvironment(original);
-     if(tx.Down&&tx.SupportsUx&&tx.Stable<=170)RequireSwitch(!HasKekeOption(next,tx.Stable==170));
+     if(tx.Down&&tx.SupportsUx)CheckUxDowngrade(next,tx.Stable,true);
    }
    tx.Check(Pending);
    tx.Reserve(original,true);Boundary("reserved-one");

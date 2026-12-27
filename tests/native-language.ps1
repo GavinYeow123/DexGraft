@@ -157,6 +157,24 @@ partial class Center {
      Require(!RollbackPrompt("1.4.2").Contains("v1.5")&&!RollbackPrompt("1.5.0").Contains("v1.5"),"compatible build");
      string keke=App.T("可可","Keke");
      Require(!RollbackPrompt("1.6.1").Contains(keke),"other preferences do not trigger the Keke warning");
+     string money=App.T("独立币种","separate currencies");
+     File.WriteAllText(ux,"{\"budgetAmount\":\"12.50\",\"subFee\":\"15\"}");
+     Require(!RollbackPrompt("1.8.1").Contains(money),"legacy amounts can use the report currency");
+     foreach(string key in new[]{"budgetCurrency","subFeeCurrency"})foreach(bool previous in new[]{false,true}){
+       string saved="{\""+key+"\":\"USD\",\"budgetAmount\":\"12984.72\"}";
+       if(previous)saved="{\"previous\":"+saved+"}";
+       File.WriteAllText(ux,saved);
+       foreach(string old in new[]{"0.15.0","1.0.0-beta.5","1.4.1","1.5.0","1.7.5","1.8.0","1.8.1-rc.1","1.8.1"}){
+         string text=RollbackPrompt(old);
+         foreach(string phrase in new[]{money,"JSON",App.T("报表币种","report currency"),App.T("恢复本组默认","reset the group"),App.T("等待保存","Wait for the save")})
+           Require(text.Contains(phrase)&&App.Explain("CURRENCY_DOWNGRADE").Contains(phrase),"currency rollback advice "+old);
+         Require(!text.Contains("12984.72")&&!text.Contains("USD")&&!text.Contains(key),"currency warning omits saved values");
+         Require(!text.Contains(keke),"separate currencies alone do not trigger the Keke warning");
+       }
+       foreach(string supported in new[]{"1.8.2","1.8.10","1.9.0-beta.1","1.10.0","2.0.0"})
+         Require(!RollbackPrompt(supported).Contains(money),"newer versions support currency fields");
+       Require(File.ReadAllText(ux)==saved,"rollback prompt is read-only");
+     }
      foreach(string choice in new[]{"\"keke\":false","\"kekeReduced\":true","\"kekeSize\":\"large\"","\"previous\":{\"kekeSize\":\"small\"}"}){
        File.WriteAllText(ux,"{"+choice+"}");
        foreach(string previous in new[]{"0.15.0","1.0.0-beta.5","1.4.1","1.5.5","1.6.1","1.6.2"}){
@@ -170,9 +188,11 @@ partial class Center {
      }
      File.WriteAllText(ux,new string('a',8193));
      try{RollbackPrompt("1.6.1");throw new Exception("oversize UX file accepted");}catch(Exception e){Require(e.Message=="IMPORT_INVALID","bounded preference file");}
+     try{RollbackPrompt("1.8.1");throw new Exception("oversize UX currency file accepted");}catch(Exception e){Require(e.Message=="IMPORT_INVALID","bounded currency field check");}
+     Require(!RollbackPrompt("1.8.2").Contains(money),"compatible target skips older currency checks");
      App.TestUx=false;
      App.TestAgents=App.TestThinking=false;
-     foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","KEKE_DOWNGRADE","UX_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
+     foreach(string code in new[]{"LINK_REDIRECTED","LINK_BUSY","LINK_LOCATION_CHANGED","LINK_DOWNGRADE_LANGUAGE","THINKING_DOWNGRADE","KEKE_DOWNGRADE","UX_DOWNGRADE","CURRENCY_DOWNGRADE","AGENT_LIVE_DOWNGRADE","UPDATE_RECOVERY","SWITCH_RECOVERY"}){
        Require(App.Explain(code)!=App.Explain("UNKNOWN"),"missing error "+code);
        string[] parts=App.ErrorMessage(code).Split(new[]{"\n\n"},StringSplitOptions.None);
        Require(parts.Last()==code&&parts.Length==(code=="SWITCH_RECOVERY"?3:2),"error parts "+code);
@@ -307,6 +327,33 @@ partial class Center {
      same["latest"]="2.0.1";
      Require(!OfferDownloaded(same,decline,installVersion)&&questions==2&&queued==null,"newer candidate remains available");
      Require(OfferDownloaded(same,s=>true,installVersion)&&queued=="2.0.0","accept only the named download");
+     ShowState(new Data());
+     Require(!undo.Enabled,"no rollback without a previous product");
+     ShowState(new Data{{"previous","1.4.0"}});
+     Require(undo.Enabled&&undo.Text==App.T("回退上一版","Roll back"),"previous product can be restored");
+     ShowState(new Data{{"pending","1.4.0"},{"previous","1.4.0"},{"last","INSTALL_CANCELLED"}});
+     Require(!undo.Enabled&&undo.Text==App.T("下次启动回退","Rollback queued")&&
+       stats[5].Text=="1.4.0"&&!progress.Text.Contains(App.T("已取消","canceled")),"pending rollback takes priority");
+     ValidateView();
+     ShowState(new Data{{"pending","2.0.0"},{"previous","1.4.0"},{"downloaded","2.0.0"},{"cancellable",true},{"last","INSTALL_CANCELLED"}});
+     Require(undo.Enabled&&undo.Text==App.T("取消本次安装","Cancel install")&&stats[5].Text=="2.0.0"&&
+       !progress.Text.Contains(App.T("已取消","canceled")),"requeued installation can still be canceled");
+     ShowState(new Data{{"downloaded","2.0.0"},{"held","2.0.0"},{"last","INSTALL_CANCELLED"}});
+     Require(!undo.Enabled&&progress.Text.Contains(App.T("已取消","canceled")),"retained canceled download");
+     ShowState(new Data{{"last","INSTALL_CANCELLED"}});
+     Require(!undo.Enabled&&!progress.Text.Contains(App.T("已取消","canceled")),"no cancellation after clearing the download");
+     ShowState(new Data{{"previous","1.4.0"},{"trial","0.23.1"}});
+     Require(!undo.Enabled,"unconfirmed boot must finish before rollback");
+     ShowState(new Data{{"previous","1.4.0"},{"confirming",true}});
+     Require(!undo.Enabled,"unconfirmed full installation cannot be rolled back");
+     reuse.Checked=true;login.Checked=true;
+     ShowProduct(new Data{{"previous","1.4.0"},{"current","1.5.0"}});
+     Require(undo.Enabled&&reuse.Checked&&login.Checked,"manual checks keep edited shortcut choices");
+     Require(!report.Yes("reuse")&&!report.Yes("login"),"draft shortcut choices never count as saved approval");
+     ShowProduct(new Data{{"previous","1.4.0"},{"pending","1.4.0"},{"current","1.5.0"}});
+     Require(!undo.Enabled&&stats[5].Text=="1.4.0","manual checks also lock queued rollback");
+     ShowProduct(new Data{{"pending","1.6.0"},{"cancellable",true},{"current","1.5.0"}});
+     Require(undo.Enabled&&undo.Text==App.T("取消本次安装","Cancel install"),"new queue from a check replaces the old action");
      ShowState(new Data{{"capable",true},{"connected",true},{"active","__ADAPTER__"},{"current","__PRODUCT__"},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"managed",4},{"missing",0},{"node","24.19.0"},{"distribution","portable"},{"downloaded","2.0.0"}});
      Require(info.Text.Contains(App.T("已连接","Connected"))&&info.Text.Contains("2.0.0"),"connection status and downloaded release");
      ShowDiagnostics(true);
@@ -571,11 +618,13 @@ partial class Center {
        ShowState(new Data{{"pending","1.6.0"},{"cancellable",true}});
        Require(StatusColor(0)==soft&&StatusColor(1)==soft,"stopped");
        Require(undo.Text==App.T("取消本次安装","Cancel install"),"cancel scheduled update");
+       Require(undo.Enabled,"pending install is cancellable even without previous version");
        ValidateView();
        ShowState(new Data{{"lockError","INVALID_LOCK"},{"reuse",true},{"login",true}});
        Require(StatusColor(1)==danger,"lock error");
        ValidateView();
        Require(undo.Text==App.T("回退上一版","Roll back"),"cancel limited to a queued install");
+       Require(!undo.Enabled,"no previous version remains disabled after refresh");
        ShowState(new Data{{"stale",true},{"reuse",true},{"login",true}});
        Require(StatusColor(1)==danger,"stale lock");
        ValidateView();
