@@ -55,7 +55,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 	receipt.id='dg-language-status';
 	locale.setAttribute('aria-describedby',receipt.id);
 	let direct=false;
-	const otherDraft=()=>amountDrafts.size || controls.get('thinkingCustom')?.ariaInvalid==='true' ||
+	const otherDraft=()=>[...amountDrafts].some(([k,v])=>!validAmount(k,v)) || controls.get('thinkingCustom')?.ariaInvalid==='true' ||
 		!jsonBox.hidden && jsonBox.value && jsonBox.value!==sharePreferences();
 	const editingDraft=()=>lang!==policy.language || [...entries.keys()].some(k=>selected(k)!==policy[k]) ||
 		categories.querySelector('.dg-unsaved') || otherDraft();
@@ -67,7 +67,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 			pending?t('saving'):direct && feedback?t(feedback):'';
 		receipt.hidden=!receipt.textContent;
 	}
-	body.addEventListener('focusout',e=>{
+	body.addEventListener('input',e=>{
 		if(category==='display' && e.target.inputMode==='decimal')displayLanguage();
 	});
 	locale.onchange=e=>{
