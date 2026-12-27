@@ -19,17 +19,43 @@ test('weekly pace estimates a time budget using percentage points at the observa
   assert(fast.fast);assert.equal(fast.forecast.toFixed(1),'1.6');
   assert(!calc(row(50),iso(now),now).fast);
 });
+test('recent spending and remaining balance use separate comparisons without relaxing the alert threshold',()=>{
+  const highBalance={...row(62),history:[26,32,38]};
+  const p=calc(highBalance,iso(now),now);
+  assert.equal(p.delta,12);
+  assert.equal(p.rate,48);
+  assert.equal(p.allowance,62/14);
+  assert.equal(p.allowance.toFixed(1),'4.4');
+  assert(p.over&&!p.fast);
+  assert.equal(p.forecast,null);
+  const shorter=calc({...highBalance,observed:[iso(now-day/8),iso(now-day/16),iso(now)]},iso(now),now);
+  assert.equal(shorter.allowance,p.allowance/2);
+  assert.equal(shorter.budget,p.budget);
+  const recovering=calc({...row(35),history:[63,64,65]},iso(now),now);
+  assert.equal(recovering.delta,-15);
+  assert.equal(recovering.allowance,2.5);
+  assert(!recovering.over&&!recovering.fast);
+  assert.equal(recovering.forecast,null);
+  const exact=calc({...row(42),history:[55,56,58]},iso(now),now);
+  assert.equal(exact.allowance,3);
+  assert(!exact.over&&!exact.fast);
+});
 test('time alone never improves a budget or projection and stale samples stop predicting',()=>{
   const w=row(32);
   const fresh=calc(w,iso(now),now);
   assert.deepEqual(calc(w,iso(now),now+1200000),fresh);
   const stale=calc(w,iso(now),now+1800001);
   assert(stale.stale&&!stale.fast);
+  assert(!stale.over);assert.equal(stale.allowance,null);
   assert.equal(stale.budget,null);assert.equal(stale.forecast,null);assert.equal(stale.expected,50);
 });
 test('no projections without a suitable weekly boundary, in the first six hours, final day or below 2% used',()=>{
-  for(const w of [row(100),row(99),row(1,6.9),row(33,.99),row(0)])
-    assert.equal(calc(w,iso(now),now).forecast,null);
+  for(const w of [row(100),row(99),row(1,6.9),row(33,.99),row(0)]){
+    const p=calc(w,iso(now),now);
+    assert.equal(p.forecast,null);
+    assert.equal(p.allowance,null);
+    assert(!p.over);
+  }
   for(const w of [row(55,0),row(50,8),{...row(25),minutes:300},{...row(50),resetsAt:null},row(-1),row(Infinity)])
     assert.equal(calc(w,iso(now),now),null);
   assert.equal(calc(row(6),null,now),null);
@@ -59,6 +85,8 @@ test('forecast needs same-cycle, ordered, sustained balance loss without gaps or
     {historyLimited:true},{history:[62,64]}]){
     const p=calc({...a,...invalid},iso(now),now);
     assert.equal(p.forecast,null,JSON.stringify(invalid));
+    assert.equal(p.allowance,null);
+    assert(!p.over);
     assert(!p.fast);
   }
   assert(calc(row(45),iso(now),now).fast,'five percentage points behind');

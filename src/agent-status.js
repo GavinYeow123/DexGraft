@@ -263,70 +263,7 @@ function createAgentStatus(onLost) {
 		mount=document.createElement('div');
 		mount.lang=uiLocale;
 		mount.setAttribute('data-dg-agent-status','');
-		shadow=auxShadow(mount,section,`
-			:host{display:block;min-width:0;container-type:inline-size;cursor:default;color:var(--text)}
-			[hidden]{display:none!important}
-			section{margin:4px 12px 6px;font-size:max(12px,var(--text-xs,12px));line-height:1.4}
-			button{display:flex;align-items:center;width:100%;gap:8px;min-height:30px;padding:3px 7px;
-				box-sizing:border-box;text-align:start;background:none;color:inherit;border:0;
-				border-radius:8px;font:inherit;user-select:none;cursor:pointer}
-			button:not([aria-disabled=true]):hover{background:var(--hover)}
-			button:not([aria-disabled=true]):active{background:var(--active)}
-			button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
-			.attention{width:calc(100% - 16px);margin:4px 8px;min-height:24px;font-size:max(12px,var(--text-xs,12px));overflow-wrap:anywhere}
-			.attention[aria-pressed=true]{background:var(--wash);color:var(--blue)}
-			@container(min-width:280px){
-				.attention[aria-pressed=false]{width:auto;float:right;margin:4px 12px 0}
-				.toggle{width:auto}
-			}
-			.attention::before{content:'☐'}
-			.attention[aria-pressed=true]::before{content:'☑'}
-			.toggle{min-height:26px;gap:6px;color:var(--sub);font-weight:500}
-			.toggle::before{content:"";width:5px;height:5px;flex:none;margin:0 3px 0 2px;border:solid currentColor;
-				border-width:0 1.3px 1.3px 0;transform:rotate(-45deg)}
-			.toggle[aria-expanded=true]::before{transform:translateY(-1px) rotate(45deg)}
-			.omissions,[role=status]{font-size:max(12px,var(--text-xs,12px));color:var(--sub);margin:4px 12px;overflow-wrap:anywhere}
-			[role=status]:empty{margin:0}
-			button[aria-disabled=true]{cursor:not-allowed}
-			button[aria-busy=true]{cursor:progress}
-			.omissions button{display:inline-block;min-height:24px;padding:1px 5px;width:auto;text-decoration:underline}
-			.count,time,.index{font-variant-numeric:tabular-nums;white-space:nowrap}
-			.count{min-width:1.4em;line-height:1.4;text-align:center;border-radius:6px;padding-inline:3px;
-				box-sizing:border-box;background:color-mix(in srgb,currentColor 7%,transparent)}
-			[data-group=running] .count{background:var(--ok-bg);color:var(--ok)}
-			.face,.avatar{width:18px;height:18px;flex:none;border-radius:50%}
-			.face{position:relative}
-			:where([data-state]:not([data-state=unknown])) .face::after{
-				content:"";position:absolute;right:-1px;bottom:0;width:6px;height:6px;box-sizing:border-box;
-				background:var(--sub);border-radius:50%;box-shadow:0 0 0 1px var(--color-background-primary,Canvas)}
-			[data-state=started] .face::after{background:var(--ok)}
-			[data-state=failed] .face::after{background:var(--error)}
-			[data-state=waiting] .face::after{background:var(--alert)}
-			[data-state=aborted] .face::after{background:transparent;border:1.5px solid var(--alert)}
-			@keyframes breathe{50%{opacity:.54}}
-			@media(prefers-reduced-motion:no-preference){
-				[data-state=started] .face::after{animation:breathe 2s infinite ease-in-out}
-				.toggle::before{transition:transform 160ms ease}
-				button{transition:background-color 120ms ease}
-			}
-			.face{display:grid;place-items:center;background:color-mix(in srgb,currentColor 8%,transparent)}
-			.face:empty::before,.face.missing::before{content:attr(data-initial);font-weight:500}
-			.identity{display:flex;align-items:center;min-width:0;flex:1;gap:4px}
-			.name{font-size:var(--text-sm,13px)}
-			.name,.state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-			.state,.index,time{color:var(--sub)}
-			.state{max-width:50%}
-			[data-state=failed] .state{color:var(--error)}
-			[data-state=started] time{font-weight:500;color:inherit}
-			time{min-width:5ch;text-align:end;direction:ltr;white-space:nowrap}
-			time[data-estimated]::before{content:'≈';margin-inline-end:1px}
-			@container(max-width:295px){
-				section{margin-inline:6px}
-				.agent{display:grid;grid-template-columns:18px minmax(0,1fr) max-content;gap:0 6px}
-				.state{grid-row:2;grid-column:2/-1;max-width:100%}
-				time{grid-row:1;grid-column:3}
-			}
-		`);
+		shadow=auxShadow(mount,section,'agents');
 		attention=element(shadow,'button','attention');
 		attention.onclick=e=>{
 			if (!e.isTrusted || !bound() || target()!==section || !attention.isConnected) return;

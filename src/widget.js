@@ -216,23 +216,28 @@ host.setAttribute(HOST,'');
 const root=host.attachShadow({mode:'open'});
 const sheet=new CSSStyleSheet();
 sheet.replaceSync(options.css);
+// Keep auxiliary styles out of the composer and out of each other's shadow roots.
+const skins=new Map();
+for(let i=sheet.cssRules.length-1;i>=0;i--){
+	const rule=sheet.cssRules[i],aux=rule.name?.startsWith('aux-');
+	if(aux||rule.name==='tokens')skins.set(rule.name,rule.cssText);
+	if(aux)sheet.deleteRule(i);
+}
 root.adoptedStyleSheets=[sheet];
-// Auxiliary surfaces outlive the composer. Adopt just its palette, never the widget's layout.
-let paletteSheet;
 function auxTheme(el,anchor) {
 	const rgb=getComputedStyle(anchor).color.match(/\d+/g)?.slice(0,3).map(Number);
 	el.toggleAttribute('data-pt-dark',!!rgb && rgb[0]+rgb[1]+rgb[2]>400);
 	if(el.dataset.accent!==prefs.accentTheme)el.dataset.accent=prefs.accentTheme;
 }
-function auxShadow(el,anchor,css) {
-	if(!paletteSheet){
-		paletteSheet=new CSSStyleSheet();
-		paletteSheet.replaceSync([...sheet.cssRules].find(r=>r.name==='tokens')?.cssText||'');
-	}
+function auxShadow(el,anchor,name) {
 	auxTheme(el,anchor);
-	const shadow=el.attachShadow({mode:'open'}),skin=new CSSStyleSheet();
-	skin.replaceSync(css);
-	shadow.adoptedStyleSheets=[paletteSheet,skin];
+	const shadow=el.attachShadow({mode:'open'});
+	if(!skins.has(name)){
+		const skin=new CSSStyleSheet();
+		skin.replaceSync(skins.get('tokens')+skins.get('aux-'+name));
+		skins.set(name,skin);
+	}
+	shadow.adoptedStyleSheets=[skins.get(name)];
 	return shadow;
 }
 function svgElement(parent,tag,attrs={}) {
@@ -249,67 +254,70 @@ function element(parent,tag,cls,text) {
 	parent.append(el);
 	return el;
 }
+const div=(parent,cls,text)=>element(parent,'div',cls,text);
+const span=(parent,cls,text)=>element(parent,'span',cls,text);
+const btn=(parent,cls,text)=>element(parent,'button',cls,text);
 const wrap=element(root,'section');
-const entry=element(element(wrap,'div','row'),'button','entry');
+const entry=btn(div(wrap,'row'),'entry');
 const row=entry.parentElement;
-const speedButton=element(row,'button','speed-button');
+const speedButton=btn(row,'speed-button');
 speedButton.id='pt-speed';
-const gauge=element(speedButton,'span','gauge');
-gauge.setAttribute('aria-hidden','true');
-const speedLabel=element(speedButton,'span','speed-label');
-const measureText=element(root,'span','measure-text');
-measureText.setAttribute('aria-hidden','true');
+const gauge=span(speedButton,'gauge');
+gauge.ariaHidden='true';
+const speedLabel=span(speedButton,'speed-label');
+const measureText=span(root,'measure-text');
+measureText.ariaHidden='true';
 const triggers=[entry,speedButton];
 let target=entry, hovered=null, view='overview';
 entry.id='pt-context-ring';
-const ring=element(entry,'span','ring');
-ring.setAttribute('aria-hidden','true');
-const percentLabel=element(entry,'span','context-percent');
-const measurePercent=element(root,'span','measure-text');
+const ring=span(entry,'ring');
+ring.ariaHidden='true';
+const percentLabel=span(entry,'context-percent');
+const measurePercent=span(root,'measure-text');
 for (const el of [percentLabel,measurePercent]) {
-	el.setAttribute('aria-hidden','true');
+	el.ariaHidden='true';
 	el.dataset.reserve='99.9%';
 }
-const hover=element(root,'div','ring-hint');
+const hover=div(root,'ring-hint');
 hover.setAttribute('popover','manual');
 hover.setAttribute('role','tooltip');
 let hoverDelay;
-const label=element(entry,'span','label');
-element(entry,'span','chevron').setAttribute('aria-hidden','true');
-const panel=element(wrap,'div','panel');
+const label=span(entry,'label');
+span(entry,'chevron').ariaHidden='true';
+const panel=div(wrap,'panel');
 // Bubble inside the widget first so search navigation and native editing still work.
 for(const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
 	root.addEventListener(type,e=>{if(e.target.matches?.('input,select,textarea'))e.stopPropagation();});
 panel.id='pt-details';
 for (const button of triggers) button.setAttribute('aria-controls',panel.id);
 panel.setAttribute('role','dialog');
-panel.setAttribute('aria-label','DexGraft');
+panel.ariaLabel='DexGraft';
 panel.tabIndex=-1;
-const content=element(panel,'div','content');
+const content=div(panel,'content');
 const summary=element(content,'strong','context-summary');
-const heading=element(content,'div','heading');
+const heading=div(content,'heading');
 const details=element(heading,'p');
-const configure=element(heading,'button','configure',tr('设置'));
-const nav=element(content,'div','detail-nav');
-const overviewTab=element(nav,'button','overview-tab',tr('概览'));
-const speedTab=element(nav,'button','speed-tab',canEstimate?tr('速度'):tr('上轮均速'));
-const quotaTab=element(nav,'button','quota-tab',tr('额度'));
-const speedDetails=element(content,'div','speed-details');
-const meter=element(content,'div','meter');
-const contextFill=element(meter,'div');
-const remaining=element(content,'div','context-remaining');
+const configure=btn(heading,'configure',tr('设置'));
+const nav=div(content,'detail-nav');
+const overviewTab=btn(nav,'overview-tab',tr('概览'));
+const speedTab=btn(nav,'speed-tab',canEstimate?tr('速度'):tr('上轮均速'));
+const quotaTab=btn(nav,'quota-tab',tr('额度'));
+const speedDetails=div(content,'speed-details');
+const meter=div(content,'meter');
+const contextFill=div(meter);
+const remaining=div(content,'context-remaining');
 const hint=element(content,'p','hint');
 panel.addEventListener('toggle',e=>{
 	if (e.target.tagName==='DETAILS' && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 },true);
-const limits=element(content,'div','limits');
+const limits=div(content,'limits');
 const settings=element(panel,'section','prefs');
-const settingsHeader=element(settings,'div','heading');
+const settingsHeader=div(settings,'heading');
 element(settingsHeader,'strong',null,tr('DexGraft 设置'));
-const back=element(settingsHeader,'button','configure',tr('返回'));
+const back=btn(settingsHeader,'configure',tr('返回'));
 const controls=new Map();
 const preferenceStatus=element(settings,'p','save-state');
-const retrySave=element(settingsHeader,'button','dg-retry-save',tr('重试'));
+const retrySave=btn(settingsHeader,'dg-retry-save',tr('重试'));
 retrySave.hidden=true;
 retrySave.onclick=retryPreferences;
 let savedTimer;
@@ -338,17 +346,17 @@ function retryPreferences(e) {
 	notifyRunner();
 }
 preferenceStatus.setAttribute('role','status');
-const categories=element(settings,'div','categories');
+const categories=div(settings,'categories');
 const categoryHelp=element(settings,'p','hint');
 categories.hidden=categoryHelp.hidden=!modern;
-const safety=element(settings,'div','safety');
+const safety=div(settings,'safety');
 const diagnostics=element(safety,'details','pt-diagnostics');
 element(diagnostics,'summary',null,tr('版本与诊断'));
 const compatibility=element(diagnostics,'p','hint');
 const diagnosis=element(diagnostics,'p','hint');
-const refresh=element(safety,'button','pt-reload',tr('热重载'));
-const remove=element(safety,'button','pt-remove',tr('移除组件'));
-const safeButton=element(safety,'button','safe',tr('进入安全模式'));
+const refresh=btn(safety,'pt-reload',tr('热重载'));
+const remove=btn(safety,'pt-remove',tr('移除组件'));
+const safeButton=btn(safety,'safe',tr('进入安全模式'));
 const safetyHelp=element(safety,'p','hint',tr('移除仅本次生效。退出安全模式请使用维护中心。'));
 safetyHelp.hidden=true;
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
@@ -384,23 +392,23 @@ const modules={
 };
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
 let category='common';
-const restore=element(settings,'div','pt-restore');
-const reset=element(restore,'button','pt-reset-all',tr('重置 DexGraft 偏好'));
+const restore=div(settings,'pt-restore');
+const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好'));
 const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
 resetHelp.hidden=true;
-const transfer=element(settings,'div','transfer');
+const transfer=div(settings,'transfer');
 restore.hidden=transfer.hidden=true;
-const exportButton=element(transfer,'button','export',tr('保存 JSON 文件'));
-const importToggle=element(transfer,'button','pt-import-toggle',tr('导入偏好'));
+const exportButton=btn(transfer,'export',tr('保存 JSON 文件'));
+const importToggle=btn(transfer,'pt-import-toggle',tr('导入偏好'));
 const jsonBox=element(transfer,'textarea');
 jsonBox.id='pt-import-json';
 importToggle.setAttribute('aria-controls',jsonBox.id);
-jsonBox.setAttribute('aria-label',tr('DexGraft 设置 JSON'));
+jsonBox.ariaLabel=tr('DexGraft 设置 JSON');
 jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
 jsonBox.maxLength=8192;
-const importButton=element(transfer,'button','import',tr('检查导入'));
-const preview=element(transfer,'div','hint');
+const importButton=btn(transfer,'import',tr('检查导入'));
+const preview=div(transfer,'hint');
 preview.setAttribute('role','status');
 let pendingImport=null;
 const retired=['quotaIcon','tasks','taskDone','taskFailed','taskApproval'];
@@ -416,7 +424,7 @@ function discardImport() {
 }
 function showImport(open) {
 	discardImport();
-	importToggle.setAttribute('aria-expanded',String(open));
+	importToggle.ariaExpanded=String(open);
 	jsonBox.hidden=importButton.hidden=!open;
 	if(open)jsonBox.focus();
 }
@@ -477,7 +485,7 @@ function preferenceTable(parent,changes,next,resetKeys){
 		for(const v of [prefs[k],next[k]]){
 			const cell=element(row,'td',null,preferenceValue(k,v));
 			if(!resetKeys && k==='thinkingCustom' && v){
-				const button=element(cell,'button',null,tr('查看词库')),text=element(cell,'div');
+				const button=btn(cell,null,tr('查看词库')),text=div(cell);
 				button.ariaExpanded='false';
 				button.onclick=e=>{
 					if(!e.isTrusted || document.hidden || !button.checkVisibility() || hostModal())return;
@@ -514,7 +522,7 @@ importButton.onclick=e=>{
 	}
 };
 for (const [key,[name]] of Object.entries(modules)) {
-	const button=element(categories,'button',null,name);
+	const button=btn(categories,null,name);
 	button.dataset.module=key;
 	button.onclick=e=>{
 		const openUpdates=e.isTrusted && key==='updates' && category!==key;
@@ -631,7 +639,7 @@ function fitButtons(space) {
 	const speedOpen=!panel.hidden && view==='speed' && !editing && !center?.opened();
 	if (target.hidden || speedOpen && target!==(speedButton.hidden?entry:speedButton)) {
 		target=speedOpen && !speedButton.hidden?speedButton:triggers.find(el=>!el.hidden) || entry;
-		for (const b of triggers) b.setAttribute('aria-expanded',String(!panel.hidden && b===target));
+		for (const b of triggers) b.ariaExpanded=String(!panel.hidden && b===target);
 	}
 	if (hovered?.hidden) hideHover();
 }
@@ -792,11 +800,11 @@ for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dbl
 const segmentSync=new Map();
 function segmentOption(control,name,title,choices) {
 	const values=Object.keys(choices);
-	const group=element(control.parentElement,'div','dg-segments');
+	const group=div(control.parentElement,'dg-segments');
 	group.setAttribute('role','radiogroup');
-	group.setAttribute('aria-label',title);
+	group.ariaLabel=title;
 	control.hidden=true;
-	const buttons=Array.from(control.options,option=>element(group,'button',null,option.textContent));
+	const buttons=Array.from(control.options,option=>btn(group,null,option.textContent));
 	const n=buttons.length;
 	buttons.forEach((button,i)=>{
 		button.setAttribute('role','radio');
@@ -824,7 +832,7 @@ function segmentOption(control,name,title,choices) {
 			const checked=i===control.selectedIndex;
 			button.disabled=control.disabled;
 			button.tabIndex=checked?0:-1;
-			button.setAttribute('aria-checked',String(checked));
+			button.ariaChecked=String(checked);
 		});
 	});
 }
@@ -833,7 +841,7 @@ function option(name,title,choices,ux=false) {
 		typeof createPanelUI==='function' && typeof createContextUI==='function' && options.css?.includes('.dg-segments');
 	const row=element(settings,segmented?'div':'label','option');
 	settings.insertBefore(row,safety);
-	element(row,'span',null,title);
+	span(row,null,title);
 	const control=element(row,choices?'select':'input');
 	if(!choices || name==='lowAt')
 		row.addEventListener('click',e=>{if(!e.isTrusted||control.disabled)e.preventDefault();},true);
@@ -858,8 +866,8 @@ function option(name,title,choices,ux=false) {
 // Optional UX fields share search, import and resets with core preferences.
 function amountOption(name,title) {
 	const row=element(settings,'label','option dg-amount');
-	const label=element(row,'span',null,title);
-	const error=element(label,'span','pt-control-help');
+	const label=span(row,null,title);
+	const error=span(label,'pt-control-help');
 	error.setAttribute('role','status');
 	const control=element(row,'input');
 	control.dataset.ux=name;
@@ -901,7 +909,7 @@ if ('budgetEnabled' in options.defaults) {
 	option('turnDoneMinSec',tr('最短耗时'),Object.fromEntries(options.choices.turnDoneMinSec.map(n=>[n,n+tr(' 秒')])),true);
 	option('turnDoneSound',tr('播放轻提示音'),null,true);
 	const row=controls.get('turnDoneSound').parentElement;
-	const previewSound=element(row,'button','dg-preview-sound',tr('试听提示音'));
+	const previewSound=btn(row,'dg-preview-sound',tr('试听提示音'));
 	previewSound.type='button';
 	previewSound.onclick=e=>{
 		e.preventDefault();
@@ -961,7 +969,7 @@ if (modern) {
 settings.insertBefore(transfer,safety);
 settings.insertBefore(restore,safety);
 if(options.productVersion)compatibility.append('DexGraft v'+options.productVersion+' · ');
-const adapterSummary=element(compatibility,'span',null,tr('适配器')+' v'+options.version+' · ');
+const adapterSummary=span(compatibility,null,tr('适配器')+' v'+options.version+' · ');
 compatibility.append((options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation);
 preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
 	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
@@ -970,7 +978,7 @@ const ownerOf=k=>['kekeReduced','kekeSize'].includes(k)?'keke':
 	thinkingFields.includes(k) && k!=='playfulThinking'?'playfulThinking':null;
 function syncControls() {
 	const [,fields,help]=modules[category];
-	for (const b of categories.children) b.setAttribute('aria-pressed',String(category===b.dataset.module));
+	for (const b of categories.children) b.ariaPressed=String(category===b.dataset.module);
 	const compact=canCompact && (prefs.context || prefs.compaction);
 	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
 	const sensitive=prefs.thinkingCustom || prefs.budgetAmount || prefs.subFee;
@@ -1119,7 +1127,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	settings.hidden=!editing;
 	back.hidden=kind==='settings' && !pane;
 	back.textContent=kind==='settings'?tr('关闭'):tr('返回');
-	for (const trigger of triggers) trigger.setAttribute('aria-expanded',String(open && trigger===target));
+	for (const trigger of triggers) trigger.ariaExpanded=String(open && trigger===target);
 	if (editing) syncControls();
 	if (open) {
 		draw();
@@ -1442,14 +1450,14 @@ function countdown(at) {
 	return Math.floor(minutes/1440)+tr(' 天 ')+Math.floor(minutes%1440/60)+tr(' 小时后重置');
 }
 const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60+tr(' 小时'):n+tr(' 分钟');
-const notice=element(root,'div','pt-notices');
+const notice=div(root,'pt-notices');
 notice.setAttribute('popover','manual');
 notice.setAttribute('role','status');
-const budgetNotice=element(notice,'div','dg-budget-notice');
-const turnNotice=element(notice,'div','dg-turn-notice');
-const copyNotice=element(notice,'div','dg-copy-notice');
-const updateNotice=element(notice,'div','dg-update-notice');
-const quotaNotice=element(notice,'div','quota-notice');
+const budgetNotice=div(notice,'dg-budget-notice');
+const turnNotice=div(notice,'dg-turn-notice');
+const copyNotice=div(notice,'dg-copy-notice');
+const updateNotice=div(notice,'dg-update-notice');
+const quotaNotice=div(notice,'quota-notice');
 const compactUI=canCompact?createCompaction():null;
 const modelUI=canAnalyze?createModelCache():null;
 const localUI=extra?createStats():null;
@@ -1506,23 +1514,11 @@ function showLiveFeedback(message,ok) {
 	const anchor=center?.button();
 	if (!anchor || !notice.showPopover) return;
 	if (liveNotice) releaseNotice(liveNotice);
-	liveNotice=element(document.body,'div');
+	liveNotice=div(document.body);
 	liveNotice.setAttribute('role','status');
 	liveNotice.setAttribute('popover','manual');
 	// Slot the controls so focus restoration and Escape still see the original light DOM.
-	auxShadow(liveNotice,anchor,`
-		:host{inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:6px 8px 6px 12px;
-			border:1px solid var(--edge);border-inline-start:3px solid var(--accent);border-radius:12px;
-			background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI","Microsoft YaHei UI",system-ui;
-			pointer-events:none;box-shadow:0 4px 16px #0002}
-		:host([data-tone=warn]){border-inline-start-color:var(--alert)}
-		:host(:popover-open){display:flex;align-items:center;gap:8px}
-		::slotted(*){pointer-events:auto;overflow-wrap:anywhere}
-		::slotted(.pt-notice-close){cursor:pointer;background:none;color:inherit;border:0;border-radius:6px;
-			padding:0;flex:none;width:28px;height:28px;font:16px system-ui}
-		::slotted(button:hover){background:var(--hover)}
-		::slotted(button:focus-visible){outline:2px solid var(--accent)}
-	`).append(document.createElement('slot'));
+	auxShadow(liveNotice,anchor,'receipt').append(document.createElement('slot'));
 	showNotice(liveNotice,message,ok?'info':'warn');
 }
 function releaseNotice(node,restore=false) {
@@ -1570,7 +1566,7 @@ function openNoticePage(node,open) {
 	}
 	return true;
 }
-function visitNotice(node,state) {
+function visitNotice(node,state,key) {
 	if (!active() || options.blocked || !center || editing || command || hostModal() || center.menuOpen() ||
 		design.privacy?.request() || design.limits?.request() || design.updates?.request() ||
 		desk?.request()?.manual || panel.querySelector('.dg-draft-bar[data-dirty],.pt-preview:not([hidden])')) return;
@@ -1587,6 +1583,7 @@ function visitNotice(node,state) {
 	if (dest==='quota') {
 		if (!prefs.quota || !(prefs.lowAlert || prefs.resetAlert || prefs.paceAlert)) return;
 		if (!openNoticePage(node,()=>center.open('quota'))) return;
+		desk?.reveal(key);
 		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus({preventScroll:true});
 		return;
 	}
@@ -1638,13 +1635,15 @@ function showNotice(node,text,tone='warn') {
 	node.dataset.tone=tone;
 	node.replaceChildren();
 	const interactive=!!(state.page && center);
-	const body=element(node,interactive?'button':'span','pt-notice-body',text);
+	const lines=Array.isArray(text)?text:[{text}];
+	const group=lines.length>1?element(node,'div','pt-qd-notices'):node;
+	const bodies=lines.map(line=>element(group,interactive?'button':'span','pt-notice-body',line.text));
 	const close=element(node,'button','pt-notice-close');
 	close.setAttribute('aria-label',tr('关闭此提醒'));
-	close.setAttribute('aria-description',text);
+	close.setAttribute('aria-description',lines.map(line=>line.text).join('\n'));
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
-		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
+		for(const body of bodies)body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
 			tr('打开压缩与速度'):tr`打开${label}`);
 	}
 	if(detached)close.textContent='×';
@@ -1663,20 +1662,22 @@ function showNotice(node,text,tone='warn') {
 		e.stopPropagation();
 		if (allowed(e,close)) releaseNotice(node,true);
 	});
-	if (interactive) listen(body,'click',e=>{
+	if (interactive) bodies.forEach((body,i)=>listen(body,'click',e=>{
 		e.stopPropagation();
-		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state);
-	});
+		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state,lines[i].key);
+	}));
 	const popup=detached?node:notice;
 	if (!popup.matches(':popover-open')) popup.showPopover();
 	if (!detached) placePopup(notice);
-	if (focused) (interactive&&!closeFocused?body:close).focus({preventScroll:true});
+	if (focused) (interactive&&!closeFocused?bodies[0]:close).focus({preventScroll:true});
 	timing();
 }
-function quotaReminders(group,window,label,messages,conflict) {
+function quotaPct(p){return p>0&&p<.01?'<0.01%':Number(p.toFixed(2))+'%';}
+function quotaKey(g,w){return [g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|');}
+function quotaReminders(group,window,label,notices,conflict) {
 	const reset=Date.parse(window.resetsAt);
 	if (!Number.isFinite(reset)) return;
-	const key=[group.id,group.plan,window.name,window.minutes,window.resetsAt].join('|');
+	const key=quotaKey(group,window),messages=[];
 	const state=cycles.get(key) || {};
 	desk?.alert(group,window,label,messages,state,conflict);
 	const summary=desk?.summary?.(group,window,conflict);
@@ -1684,13 +1685,14 @@ function quotaReminders(group,window,label,messages,conflict) {
 		nextReset=Math.min(nextReset,reset);
 		state.armed=!!prefs.resetAlert;
 		if (!conflict && !summary?.blocked && !summary?.stale && !state.low && prefs.lowAlert && window.remainingPct<=Number(prefs.lowAt)) {
-			messages.push(label+tr(' 剩余 ')+window.remainingPct+'%');
+			messages.push(label+tr(' 剩余 ')+quotaPct(window.remainingPct));
 			state.low=true;
 		}
 	} else if (state.armed && !state.expired && prefs.resetAlert) {
 		messages.push(label+tr(' 已到重置时间，等待新上报'));
 		state.expired=true;
 	}
+	for(const text of messages)notices.push({key,text});
 	cycles.set(key,state);
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
@@ -1719,36 +1721,35 @@ function drawQuotas() {
 				group.windows.some(w=>w!==window && w.minutes===window.minutes)?name:''].filter(Boolean).join(' · ');
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages,state?.conflict);
 			if (limits.hidden || wide) continue;
-			const box=element(limits,'div','limit');
+			const box=div(limits,'limit');
 			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
 			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
-				tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
+				tr('快照已过期'):tr('剩余 ')+quotaPct(window.remainingPct))+' · '+countdown(window.resetsAt));
 		}
 	}
 	if (!wide && !limits.hidden && state?.credits)
-		element(limits,'div','pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
+		div(limits,'pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
 	if (!wide && !limits.hidden && !count) element(limits,'p','hint',tr('暂未收到额度窗口数据'));
 	if (messages.length && host.isConnected && notice.showPopover) {
-		showNotice(quotaNotice,messages.join('\n'));
+		showNotice(quotaNotice,messages);
 	}
 }
 const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
 const elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒');
 const speedModelName=name=>name && name===options.multiModel?tr('多模型'):name;
 const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
-function speedLines(sample) {
-	if (!sample) return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
-	return [tr('上轮均速  ')+rate(sample.rate)+' tok/s',
-		tr('输出 ')+tokenCount(sample.output)+(sample.reasoning==null?'':tr('（其中推理 ')+fmt(sample.reasoning)+tr('）')),
-		tr('整轮 ')+elapsed(sample.durationMs)+(sample.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(sample.firstTokenMs)),
-		(speedModelName(sample.model) || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
-}
-function currentLines(p) {
-	return [tr('本轮动态均速（估）  ')+rate(p.rate)+' tok/s',
+const perSec=n=>rate(n)+' tok/s';
+const speedName=name=>speedModelName(name)||tr('模型未知');
+const speedFind=selector=>speedDetails.querySelector(selector);
+function speedLines(p,live) {
+	if(!p)return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
+	const clockText=live?tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'):
+		p.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(p.firstTokenMs);
+	return [(live?tr('本轮动态均速（估）  '):tr('上轮均速  '))+perSec(p.rate),
 		tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
-		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
-		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
+		(live?tr('计时 '):tr('整轮 '))+elapsed(p.durationMs)+clockText,
+		speedName(p.model)+(live?tr('  ·  截至 '):'  ·  ')+stamp(p.at)+(live?':'+clock(p.at).slice(-2):''),speedNote];
 }
 const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
 const visibleRateNote=tr('按近 3 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
@@ -1757,9 +1758,9 @@ let speedKey,speedPreview='';
 function composerShortcut(button,on,key,description) {
 	const shortcut=prefs.hotkeys && active() && on && center && !options.blocked && kind==='composer' && composerHasContent && id?
 		'Alt+Shift+'+key:'';
-	if (shortcut) button.setAttribute('aria-keyshortcuts',shortcut);
+	if (shortcut) button.ariaKeyShortcuts=shortcut;
 	else button.removeAttribute('aria-keyshortcuts');
-	button.setAttribute('aria-description',[description,shortcut].filter(Boolean).join(' · '));
+	button.ariaDescription=[description,shortcut].filter(Boolean).join(' · ');
 	return shortcut?'\n'+shortcut:'';
 }
 function drawSpeed() {
@@ -1783,10 +1784,10 @@ function drawSpeed() {
 	const stopped=dynamic && t && !running && t.status!=='completed';
 	const shown=!pending && !stopped && main?.rate;
 	const duration=dynamic && !shown && t?.status==='completed' && t.turnMs;
-	const caption=shown?rate(shown)+' tok/s':duration?speedTime(duration):'—';
+	const caption=shown?perSec(shown):duration?speedTime(duration):'—';
 	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 3 秒'):tr('可见输出估速 · 近 3 秒');
 	const lines=historical?[tr('同模型历史')+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
-		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
+		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:speedLines(main,live);
 	if(fallback)lines.push(tr('同模型历史暂无合格样本。'));
 	const reason=visibleSpeed?.limited?tr('回复较长，已暂停文字估速。'):'';
 	speedButton.classList.toggle('estimating',!!(ticking||live));
@@ -1797,15 +1798,15 @@ function drawSpeed() {
 		const status=duration?tr('上轮耗时')+' '+caption:ticking?tr('尚无用量上报'):
 			t.status==='failed'?tr('本轮失败'):t.status==='interrupted'?tr('本轮已中断'):tr('状态待更新');
 		lines.splice(0,lines.length,status);
-		if(last && ticking)lines.push(tr('上轮均速')+' '+rate(last.rate)+' tok/s · '+(speedModelName(last.model)||tr('模型未知')));
+		if(last && ticking)lines.push(tr('上轮均速')+' '+perSec(last.rate)+' · '+speedName(last.model));
 		speedPreview=lines.join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
-	const detail=reading?source+' · '+(estimate?'≈':'')+rate(reading)+' tok/s':reason;
+	const detail=reading?source+' · '+(estimate?'≈':'')+perSec(reading):reason;
 	if(detail){speedPreview+='\n'+detail;lines.push(detail);}
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(!ticking || live){
 		speedLabel.textContent=measureText.textContent=caption;
-		speedButton.setAttribute('aria-label',lines[0]);
+		speedButton.ariaLabel=lines[0];
 	}
 	if(shown||ticking||duration)speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
@@ -1823,18 +1824,18 @@ function drawSpeed() {
 		return;
 	}
 	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pending:ticking && !live});
-	const sample=speedDetails.querySelector('.pt-visible-rate');
+	const sample=speedFind('.pt-visible-rate');
 	if(sample){
 		sample.hidden=!reading;
 		sample.lastChild.classList.toggle('pt-speed-value',!!reading);
 		if(reading){
-			sample.firstChild.firstChild.data=source;
+			sample.firstChild.firstChild.data=reply && view==='speed'?tr('最终回复均速'):source;
 			sample.lastChild.firstChild.data=(estimate?'≈':'')+rate(reading);
 		}
-		const note=speedDetails.querySelector('.pt-sample-limit');
+		const note=speedFind('.pt-sample-limit');
 		note.hidden=!reason;
 		if(note.textContent!==reason)note.textContent=reason;
-		const empty=speedDetails.querySelector('.pt-empty');
+		const empty=speedFind('.pt-empty');
 		if(empty)empty.hidden=!!estimate;
 	}
 
@@ -1864,7 +1865,7 @@ function draw() {
 	quotaTab.hidden=!pages.includes('quota');
 	nav.hidden=pages.length<2;
 	for (const [i,tab] of [overviewTab,speedTab,quotaTab].entries()) {
-		tab.setAttribute('aria-pressed',String(view===['overview','speed','quota'][i]));
+		tab.ariaPressed=String(view===['overview','speed','quota'][i]);
 	}
 	center?.prepareSession();
 	drawSpeed();
@@ -1919,7 +1920,7 @@ function draw() {
 	if (prefs.usage && value?.thread) description.push(tr('会话 ')+tokenCount(value.thread.total)+tr(' · 未缓存 ')+fmt(value.thread.nonCached));
 	const lines=setting?[tr('打开 DexGraft 设置')]:[summary.hidden?title:summary.textContent,model,
 		ctx?tr('上报 ')+stamp(ctx.at):'',...description.slice(ctx?1:0)].filter(Boolean);
-	entry.setAttribute('aria-label',!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft');
+	entry.ariaLabel=!policy.reviewed?title:setting?tr('打开 DexGraft 设置'):prefs.context?tr('DexGraft 上下文'):'DexGraft';
 	entry.dataset.hint=(ready && ctx && design?design.contextHint(ctx):title)+
 		composerShortcut(entry,prefs.context,'C',lines.join(tr('，')));
 	if (hovered) hover.textContent=hovered.dataset.hint;
@@ -1940,7 +1941,7 @@ function draw() {
 	center?.render();
 	if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
 }
-const sideTip=element(root,'div','side-tip');
+const sideTip=div(root,'side-tip');
 sideTip.setAttribute('popover','manual');
 sideTip.setAttribute('role','tooltip');
 let sideTarget=null, sideKeyAtEntry=null, sideTimer=0, sideRow=null;
@@ -1981,24 +1982,24 @@ function renderSideTip() {
 	if (!sideTip.firstChild) {
 		design?.theme();
 		if (!sideRow?.model) {
-			element(sideTip,'span','side-tip-sub',sideRow?tr('暂无本地模型记录'):tr('正在读取模型信息…'));
+			span(sideTip,'side-tip-sub',sideRow?tr('暂无本地模型记录'):tr('正在读取模型信息…'));
 		} else {
-			const line=element(sideTip,'div','side-tip-head');
+			const line=div(sideTip,'side-tip-head');
 			element(line,'strong','side-tip-model',sideRow.model);
-			if (sideRow.effort) element(line,'span','side-tip-effort',sideRow.effort);
+			if (sideRow.effort) span(line,'side-tip-effort',sideRow.effort);
 			if (prefs.context && prefs.sidebarContext!==false) {
-				if (sideRow.running) element(line,'span','side-tip-live',tr('运行中'));
+				if (sideRow.running) span(line,'side-tip-live',tr('运行中'));
 				const {contextPct:p,contextTokens:n,contextCapacity:d}=sideRow;
 				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
-					const row=element(sideTip,'div','side-tip-context');
-					const ring=element(row,'span');
+					const row=div(sideTip,'side-tip-context');
+					const ring=span(row);
 					ring.style.setProperty('--fill',Math.min(p,100)+'%');
 					ring.style.background='conic-gradient('+ringTone(p)+' var(--fill), var(--edge) 0)';
-					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+short(n)+' / '+short(d));
+					span(row,null,tr('上下文 ')+p.toFixed(1)+'% · '+short(n)+' / '+short(d));
 					row.title=fmt(n)+' / '+fmt(d);
 				}
 			}
-			element(sideTip,'span','side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
+			span(sideTip,'side-tip-sub',tr('最近使用 · ')+stamp(sideRow.modelAt));
 		}
 	}
 	if (!sideTip.matches(':popover-open')) sideTip.showPopover();
@@ -2227,7 +2228,7 @@ const api={
 		const hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility();
 		const speedVisible=visiblePanel && view==='speed' || hubSpeed;
 		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
-			prefs.speed && prefs.usage && !!speedDetails.querySelector('.pt-speed-agents[open]');
+			prefs.speed && prefs.usage && !!speedFind('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?

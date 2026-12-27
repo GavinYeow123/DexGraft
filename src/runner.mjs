@@ -943,7 +943,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const timingCheck=historyCheck.step(p,speedGrant && settings.speed && snapshot?tail.ledger:null);
       if(timingCheck)snapshot.timingCheck=timingCheck;
       // A history result can land while awaiting a grant check after refresh().
-      if(timingCheck==='verified')snapshot.timing=tail.ledger.timing.view(tail.ledger.speeds.active?.id);
+      if(timingCheck==='verified' && snapshot.timing!==tail.ledger.timing.view(tail.ledger.speeds.active?.id))
+        Object.assign(snapshot,tail.ledger.speedView());
       if (childRefs && snapshot && settings.speed && tail.ledger.childRefs?.size)
         snapshot.childCount=tail.ledger.childRefs.size-(tail.ledger.indirectRefs?.size??0);
       if (ticket && snapshot && !summary && !tail.ledger.childRefs?.size && (snapshot.composition?.agents || p.agentWindows)) {

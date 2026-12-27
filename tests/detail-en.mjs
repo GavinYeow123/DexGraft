@@ -214,11 +214,17 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.equal(expanded.length,2);
     assert(Math.max(...expanded)-Math.min(...expanded)<2,'expanded metrics align beside the reasoning denominator');
     await click('.pt-speed-history summary');
-    await check('narrow reply duration',/Reply duration\s*2 s/);
+    await check('narrow reply duration',/Final reply average[\s\S]*400 tokens \/ 6 s[\s\S]*100 tokens \/ 2 s/);
     const baselines=await heights();
-    assert.equal(baselines.length,3);
+    assert.equal(baselines.length,2);
     assert(Math.max(...baselines)-Math.min(...baselines)<2,'speed values align when the first caption wraps');
+    await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400,durationMs:6000,rate:400/6,
+      firstTokenMs:500}},timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
+    const columns=await heights();
+    assert.equal(columns.length,3);
+    assert(Math.max(...columns)-Math.min(...columns)<2);
     await click('.pt-speed-history summary');
+    assert.equal((await heights()).length,3,'all metrics remain visible after opening reasoning');
     const speedKey=async(key,windowsVirtualKeyCode)=>{
       await page(q('.dg-speed-select')+'.focus()');
       for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});

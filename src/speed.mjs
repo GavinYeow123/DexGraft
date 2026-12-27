@@ -50,6 +50,15 @@ const valid=r=>outputOK(r.output) && validMs(r.durationMs) && positive(r.rate) &
   r.rate===r.output*1000/r.durationMs;
 const request=r=>r.basis==null || r.basis==='stream' || r.basis==='whole';
 
+// One vote per whole turn, independent of the duration-weighted mean.
+// Sort a private list, never the timeline or the 24-point display window.
+export function medianRate(rows) {
+  if (!rows.length) return null;
+  const rates=rows.map(r=>r.rate).sort((a,b)=>a-b);
+  const mid=Math.floor(rates.length/2);
+  return rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2;
+}
+
 // The caller supplies unique ordinary events in stable event-time order.
 // A null basis is a request gap. A turn gap keeps basis='turn' and rate=null.
 // Exclusions and breaks only refer to the selected family (requests or turns).
@@ -99,6 +108,7 @@ function poolHistory(rows,model,effort,selectedBasis) {
     return {at:r.at,rate:accepted?r.rate:null};
   });
   return {model:known?model:null,basis,count,excluded:timeline.length-count,
+    ...(basis==='turn'?{median:medianRate(pool)}:{}),
     short:streams.length-stream.length,outliers:pool.length-count,
     output,durationMs,rate:count?output*1000/durationMs:null,peak,from,to,points};
 }
