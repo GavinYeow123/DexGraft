@@ -145,14 +145,24 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   }
   assert(await get(mc('compare'),'parentElement.open'));
   assert(!await get(mc('metrics'),'parentElement.open'));
+  const older='.mc-choices button:first-of-type',newer='.mc-choices button:last-of-type';
+  const hint='.mc-result > .mc-note:first-child';
+  assert.equal(await get(modelTab),'模型与档位');
+  assert.match(await get(mc('compare')),/模型与档位 · 1 次变化 · 整个会话/);
+  assert(!await visible(older) && !await visible(newer));
   const core='.mc-result > table > tbody';
   const turnRow=()=>page('[...'+q(core)+'.lastChild.cells].map(el=>el.firstChild.textContent)');
   assert.deepEqual(await page('[...'+q(core)+'.rows].map(r=>r.cells[0].textContent)'),
     ['缓存读取','未缓存输入','输出 Token','轮级均速 (tok/s)']);
   assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','40.0','60.0','+20.0']);
   assert.doesNotMatch(await text(),/缓存写入|上报上下文|单独证明/);
-  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),
+  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),/\d\d:\d\d:\d\d · 模型与档位变化$/);
+  const routeTitle=await get(mc('change'),'title');
+  assert.match(routeTitle,
     /\d\d:\d\d:\d\d · gpt-alpha \(high\) → gpt-beta \(max\) · −80\.0 个百分点/);
+  assert.equal(await get(mc('change'),'selectedOptions[0].ariaLabel'),routeTitle);
+  assert.equal(await get(mc('change'),'ariaDescription'),routeTitle);
+  assert.match(await get(hint),/单次响应.*各自所在整轮/);
   const compare=(scope,left,right,delta)=>page('['+q(mc('scope'))+'.value,...[...'+q(pane)+'.querySelectorAll(".mc-rate")].map(el=>el.textContent),'+
     q(core)+'.rows[1].cells[3].textContent]').then(actual=>assert.deepEqual(actual,[scope,left,right,delta]));
   await compare('usage','90.0%','10.0%','+8,000');
@@ -199,6 +209,7 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   assert.match(await get('.mc-diff'),/命中率下降 −1\.5 个百分点/);
   await push(snapshot(a,first+second.replaceAll('private-turn-2','private-turn-1')));
   assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','—','—','—']);
+  assert.match(await get(hint),/同轮变化，无法分别测速/);
   const explainRate=async pattern=>{
     const control='.mc-result > table td .pt-info';
     assert.equal(await get(control,'previousSibling.textContent'),'—');
@@ -212,6 +223,10 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     assert.doesNotMatch(await text(),pattern);
   };
   await explainRate(/同轮内切换，无法拆分/);
+  await push(snapshot(a,first+second.replaceAll('max','')));
+  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),/ · 模型变化$/);
+  assert.match(await text(),/档位证据不足/);
+  assert.match(await get('.mc-diff .mc-warning','title'),/模型或档位/);
   const mixed=structuredClone(two.modelCache);
   mixed.changes[0].before.mixed=true;
   const beforeMix=await widget.pulse();
@@ -248,10 +263,14 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   ok('native switch picker and focused scope control survive heartbeats and deferred option updates settle after blur');
   await select('scope','turn');
   assert.match(await text(),/9,300/);
+  assert.match(await get(hint),/当轮累计.*各自所在整轮/);
   await select('scope','thread');
   assert.match(await text(),/10,500/);
   assert.deepEqual(await rates(),['90.0%','18.0%']);
-  assert.match(await get(mc('change'),'selectedOptions[0].textContent'),/−72\.0 个百分点/);
+  assert.match(await get(mc('change'),'selectedOptions[0].ariaLabel'),/−72\.0 个百分点/);
+  assert.match(await get(mc('change'),'title'),/−72\.0 个百分点/);
+  assert.match(await get(hint),/会话累计.*各自所在整轮/);
+  assert.deepEqual(await turnRow(),['轮级均速 (tok/s)','40.0','60.0','+20.0']);
   await compare('thread','90.0%','18.0%','+8,100');
   assert.match(await text(),/累计.*其他请求/);
   await select('scope','usage');
@@ -361,6 +380,23 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   const changes=await page('[...'+q(mc('change'))+'.options].map(o=>o.value)');
   assert.equal(changes.length,3);
+  assert.deepEqual(await page('[...'+q(mc('change'))+'.options].map(o=>o.textContent.split(" · ").at(-1))'),
+    ['仅换模型','仅调档位','模型与档位变化']);
+  assert(await visible(older) && await visible(newer));
+  assert(await get(newer,'disabled') && !await get(older,'disabled'));
+  await page(q(older)+'.click()');
+  assert.equal(await get(mc('change'),'value'),changes[0]);
+  await click(older);
+  assert.equal(await get(mc('change'),'value'),changes[1]);
+  assert.deepEqual(await rates(),['10.0%','0.0%']);
+  await page(q(older)+'.focus()');await key('Enter',13);
+  assert(await get(older,'disabled') && !await get(newer,'disabled'));
+  assert.equal(await get(mc('change'),'value'),changes[2]);
+  assert(await get(mc('change'),'matches(":focus")'));
+  await click(newer);await click(newer);
+  assert.equal(await get(mc('change'),'value'),changes[0]);
+  assert(await get(newer,'disabled'));
+  ok('switch type, scope, full accessible descriptions, trusted previous and next changes and keyboard boundaries');
   assert.deepEqual(await rates(),['0.0%','—']);
   assert.deepEqual(await rates('title'),['0.00%','—']);
   assert.match(await get('.mc-diff'),/命中率不可比/);
@@ -569,6 +605,12 @@ export async function checkModelCache({widget,conn,page,click,ok,resize,snap,roo
     assert.equal(await page(q('.mc-card')),null);
     await push(unmeasured);
     assert.equal(await page(q('.mc-status')),null);
+    assert.equal(await get(modelTab),en?'Model and effort':'模型与档位');
+    assert.equal(await get(older,'ariaLabel'),en?'Previous change':'上一次变化');
+    assert.equal(await get(newer,'ariaLabel'),en?'Next change':'下一次变化');
+    assert.match(await get(hint),en?/each full turn/:/各自所在整轮/);
+    assert((await get(mc('change'),'title')).includes(slug));
+    assert(!(await get(mc('change'),'selectedOptions[0].textContent')).includes(slug));
     await click(mc('metrics'));
     await click(mc('settings'));
     await paint();
