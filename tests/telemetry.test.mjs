@@ -1263,6 +1263,82 @@ test('a relabelled pre-boundary report cannot revive a retired legacy context or
   assert.equal(recent(log).after,null);
 });
 
+test('live and cold segment readers preserve verified history, deduplicate replays and fall back on missing evidence',async t=>{
+  const {mkdir,mkdtemp,writeFile,appendFile,rm,unlink}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const root=await mkdtemp(join(tmpdir(),'dg-live-parts-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const day=n=>join(root,'2026','12',String(n));
+  for (const n of [11,12]) await mkdir(day(n),{recursive:true});
+  const old=join(day(11),'rollout-old-'+id+'.jsonl');
+  const part=n=>join(day(12),'rollout-2026-12-12T00-00-0'+n+'-'+id+'_'+id.replace(/^a/,String(n))+'.jsonl');
+  const now=Date.parse(stamp(0));
+  const head=row(0,'session_meta',{id}), lines=(...rows)=>rows.map(r=>JSON.stringify(r)).join('\n')+'\n';
+  const first=lines(head,record(1,9),report(2,9),checkpoint(3,'compress'));
+  const next=(n,k,all)=>{
+    const r=record(n,k), c=report(n+1,k);
+    r.payload.turn_token_usage=r.payload.thread_token_usage=c.payload.info.total_token_usage=tokens(all);
+    return [r,c];
+  };
+  const second=next(4,3,12), third=next(6,4,16);
+  await writeFile(old,first);
+  const tail=new Tail(old,id);
+  await tail.follow(root,null,now);
+  assert.equal((await tail.refresh()).compaction.count,1);
+  const previous=tail.ledger;
+  await writeFile(part(2),lines(head,...second));
+  await tail.follow(root,null,now+6000);
+  const v=await tail.refresh();
+  assert.equal(tail.ledger,previous,'a clean rotation keeps the live ledger');
+  assert.deepEqual([v.context.tokens,v.thread.total,v.compaction.count,v.compaction.events[0]?.delta],[30,120,1,-60]);
+  assert.deepEqual(v.recentResponses.map(r=>r.total),[90,30]);
+  await writeFile(part(3),lines(head,...second,...third));
+  const open=async()=>{const t=new Tail(part(3),id);await t.follow(root,null,now);return t;};
+  const cold=await open();
+  let s,tries=0;
+  do { s=await cold.refresh(127);assert(++tries<100); } while(!cold.caughtUp);
+  assert(tries>3);
+  assert.deepEqual(s.recentResponses.map(r=>r.total),[90,30,40]);
+  assert.deepEqual([s.compaction.count,s.compaction.events[0].delta,s.context.tokens,s.thread.total],[1,-60,40,160]);
+  assert(!s.historyPartial);
+  const same=cold.ledger;
+  await appendFile(part(3),lines(...next(8,5,21)));
+  assert.equal((await cold.refresh()).context.tokens,50);
+  assert.equal(cold.ledger,same,'ordinary appends must remain incremental');
+  const revoke=await open();
+  let grants=0;
+  await assert.rejects(revoke.refresh(65536,null,null,async()=>++grants===1),/PRIVACY_REQUIRED/);
+  assert.deepEqual([grants,revoke.ledger.audit.records,revoke.caughtUp],[2,1,false]);
+  const foreign='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  for(const invalid of [lines(row(0,'session_meta',{id:foreign}),record(1,9)),first+'{',
+    lines(row(0,'session_meta',{id,parent_thread_id:foreign}),record(1,9),report(2,9))]){
+    await writeFile(old,invalid);
+    const current=await (await open()).refresh();
+    assert(current.historyPartial);
+    assert.deepEqual([current.context.tokens,current.compaction.count],[50,0]);
+    assert(!current.recentResponses.some(r=>r.total===90));
+  }
+  await unlink(old);
+  await cold.follow(root,null,now+12000);
+  const changed=await cold.refresh();
+  assert(changed.historyPartial);
+  assert.equal(changed.compaction.count,0);
+  const compressed=old+'.zst';
+  await writeFile(compressed,first);
+  const unsupported=await (await open()).refresh();
+  assert.deepEqual([unsupported.historyPartial,unsupported.context.tokens,unsupported.compaction.count],[true,50,0]);
+  await unlink(compressed);
+  await writeFile(old,first);
+  await writeFile(part(3),first+lines(...second,...third));
+  const replay=await (await open()).refresh();
+  assert.deepEqual([replay.compaction.count,replay.compaction.events[0].delta,replay.thread.total],[1,-60,160]);
+  assert.deepEqual(replay.recentResponses.map(r=>r.total),[90,30,40]);
+  await writeFile(part(3),lines(row(0,'session_meta',{id:foreign}),record(1,9)));
+  await assert.rejects(cold.refresh(),/THREAD_MISMATCH/);
+});
+
 test('segmented rollouts follow the same thread across days, prefer a valid index and reject foreign paths',async t=>{
   const {mkdir,mkdtemp,writeFile,rm}=await import('node:fs/promises');
   const {tmpdir}=await import('node:os');

@@ -823,6 +823,7 @@ export class Ledger {
       }
       this.bound=true;
       this.parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
+      this.parentThread=p.parent_thread_id??null;
       this.inherited=!!this.parent;
       this.project=!this.metadataOnly && typeof p.cwd==='string'?p.cwd:null;
       this.child=!!p.source?.subagent;
@@ -1458,6 +1459,63 @@ export async function findRollout(id,root=sessionRoot(),signal,now=Date.now()) {
   throw Error('NO_LOG');
 }
 
+const fileId=s=>s.dev+'/'+s.ino+'/'+s.birthtimeNs;
+const signatureOf=s=>fileId(s)+'/'+s.size+'/'+s.mtimeNs;
+async function partStat(path) {
+  const stat=await lstat(path,{bigint:true});
+  if (!stat.isFile() || stat.nlink!==1n || await realpath(path)!==path) throw Error('INVALID_LOG');
+  return stat;
+}
+// Only on initial binding and rotation, only for the exact requested thread.
+// The index selects the live file. Never follow a later, unselected segment.
+// No decompression or device-wide history scan is authorized by this reader.
+async function predecessors(file,id,root,now,signal) {
+  const base=resolve(root),limit=partitionLimit(now),wanted=id.toLowerCase(),parts=[];
+  // UUIDv7 records creation time. Allow the preceding UTC day for timezone
+  // offsets. Older ID formats lack that bound, so retain the full search.
+  const birth=wanted[14]==='7'?parseInt(wanted.slice(0,8)+wanted.slice(9,13),16):0;
+  const since=birth && birth<=now?new Date(birth-86400000).toISOString().slice(0,10):'';
+  let foldersVisited=0;
+  async function visit(dir,depth,prefix='') {
+    signal?.throwIfAborted();
+    if (++foldersVisited>2048) throw Error('READ_BUDGET');
+    const folder=await lstat(dir);
+    if (!folder.isDirectory() || await realpath(dir)!==dir) throw Error('INVALID_LOG');
+    if (depth<3) {
+      for (const name of await folders(dir,depth,prefix,limit,signal)) {
+        const date=prefix+name;
+        if (date<since.slice(0,date.length)) break;
+        await visit(join(dir,name),depth+1,date+'-');
+      }
+      return;
+    }
+    for (const entry of await readdir(dir,{withFileTypes:true})) {
+      const part=rolloutPart(entry.name.replace(/(\.jsonl)\.[a-z0-9]+$/i,'$1'));
+      if (part?.id!==wanted) continue;
+      if (parts.length>=64) throw Error('READ_BUDGET');
+      parts.push({...part,path:join(dir,entry.name),plain:entry.isFile() && /\.jsonl$/i.test(entry.name)});
+    }
+  }
+  if (basename(base)==='sessions') {
+    const archive=join(base,'..','archived_sessions');
+    if (file===join(archive,basename(file))) await visit(archive,3);
+    else await visit(base,0);
+  } else await visit(base,0);
+  const at=orderParts(parts).findIndex(p=>p.path===file);
+  if (at<0) throw Error('NO_LOG');
+  const prior=parts.slice(0,at);
+  let bytes=0;
+  for (const part of prior) {
+    signal?.throwIfAborted();
+    if (!part.plain) throw Error('INVALID_LOG');
+    const s=await partStat(part.path);
+    bytes+=Number(s.size);
+    if (bytes>64*1024*1024) throw Error('READ_BUDGET');
+    part.signature=signatureOf(s);
+  }
+  return {prior,bytes};
+}
+
 // Read whole lines only. A split UTF-8 character or incomplete final line stays buffered.
 // Retain the usual 1 MiB line bound except for compacted checkpoints.
 // Large replacement histories are skipped by projectLine, but the trailing
@@ -1471,22 +1529,67 @@ function overLimit(prefix,length) {
   return !!type && type!=='compacted';
 }
 export class Tail {
+  prior=[];
+  priorBytes=0;
+  static async open(id,options,root=sessionRoot(),signal) {
+    const tail=new Tail(null,id,options);
+    await tail.follow(root,signal);
+    return tail;
+  }
   constructor(file,id,options) { this.file=file; this.id=id; this.options=options; this.reset(); }
   reset() {
-    this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
+    this.index=0;
     this.ledger=this.options?.previousLedger??new Ledger(this.id,this.options);
-    this.expectHeader=!!this.options?.previousLedger;
+    this.startPart(!!this.options?.previousLedger);
+  }
+  startPart(expectHeader) {
+    this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
+    this.expectHeader=expectHeader;
     this.stamp=null; this.caughtUp=false; this.identityOffset=null;
   }
+  get readingPrior() {return this.index<this.prior.length || this.expectHeader;}
+  discardPrior() {
+    this.prior=[];
+    this.priorBytes=0;
+    this.historyPartial=true;
+    this.reset();
+  }
   async follow(root,signal,now=Date.now()) {
-    if (this.nextLookup==null) this.nextLookup=now+5000;
-    if (now<this.nextLookup) return;
-    const path=await findRollout(this.id,root,signal,now);
+    if (this.nextLookup!=null && now<this.nextLookup) return;
+    const initial=this.nextLookup==null;
+    const path=initial && this.file?this.file:await findRollout(this.id,root,signal,now);
     this.nextLookup=now+5000;
-    if (path!==this.file) {
-      this.file=path;
-      this.reset();
+    if (path===this.file && !initial) {
+      for (const part of this.prior) {
+        signal?.throwIfAborted();
+        const stat=await partStat(part.path).catch(()=>null);
+        if (!stat || signatureOf(stat)!==part.signature) { this.discardPrior(); break; }
+      }
+      return true;
     }
+    if (this.ledger.metadataOnly || !rolloutPart(basename(path))?.segment) {
+      if (path===this.file) return;
+      this.file=path;this.prior=[];this.priorBytes=0;this.historyPartial=false;
+      this.reset();
+      return true;
+    }
+    try {
+      const {prior,bytes}=await predecessors(path,this.id,root,now,signal);
+      // Carry the hot ledger across a clean append-only rotation. Any rewrite,
+      // backfill or index rewind instead replays checked files from scratch.
+      const keep=this.caughtUp && this.ledger.bound && !this.historyPartial && !this.skip && !this.rest.length &&
+        prior.length===this.prior.length+1 && this.prior.every((p,i)=>prior[i].path===p.path && prior[i].signature===p.signature) &&
+        prior.at(-1).path===this.file && prior.at(-1).signature===this.stamp+'/'+this.offset+'/'+this.mtime;
+      this.prior=prior;
+      this.priorBytes=bytes;
+      this.historyPartial=!initial && path!==this.file && !prior.length && this.file!=null;
+      if (keep) { this.index=prior.length; this.startPart(true); }
+      else this.reset();
+    } catch {
+      signal?.throwIfAborted();
+      this.discardPrior();
+    }
+    this.file=path;
     return true;
   }
   // Both live tails and decoded history use the same bounded line parser.
@@ -1502,9 +1605,11 @@ export class Tail {
       } else {
         const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
         const line=full.toString('utf8');
-        if (this.expectHeader) {
+        const first=this.expectHeader;
+        if (first) {
           const p=projectLine(line,'session_meta')?.payload;
-          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.id ||
+          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.ledger.id ||
+              (p.parent_thread_id??null)!==this.ledger.parentThread ||
               (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
               (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
             throw Error('THREAD_MISMATCH');
@@ -1512,7 +1617,7 @@ export class Tail {
         }
         const bound=this.ledger.bound;
         this.ledger.ingest(line,full.length);
-        if (!bound && this.ledger.bound) {
+        if ((first || !bound) && this.ledger.bound) {
           const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
           if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
             this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
@@ -1527,22 +1632,56 @@ export class Tail {
       }
     }
   }
-  async refresh(budget=8*1024*1024,query=null,signal=null) {
+  async refresh(budget=8*1024*1024,query=null,signal=null,permit=null) {
+    while (budget>0) {
+      signal?.throwIfAborted();
+      const part=this.prior[this.index];
+      if (!this.caughtUp && this.prior.length && permit && await permit()===false) throw Error('PRIVACY_REQUIRED');
+      this.readBytes=0;
+      try {
+        await this.readPart(part,budget,signal);
+        if (!this.caughtUp) return null;
+        if (!part && this.expectHeader) {this.caughtUp=false;return null;}
+        if (!part) {
+          const snapshot=this.ledger.view(query);
+          if (snapshot && this.historyPartial) snapshot.historyPartial=true;
+          return snapshot;
+        }
+        if (this.expectHeader || !this.ledger.bound || this.skip || this.rest.length) throw Error('INCOMPLETE_LOG');
+        this.index++;
+        this.startPart(true);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!this.prior.length || !part && !this.expectHeader && error.message!=='SEGMENT_CHANGED') throw error;
+        // A damaged prefix must not take the current, independently verifiable
+        // window down with it. A second failure on the active file propagates.
+        this.discardPrior();
+      }
+      budget-=this.readBytes;
+    }
+    return null;
+  }
+  async readPart(part,budget,signal) {
     signal?.throwIfAborted();
-    const link=await lstat(this.file);
-    if (!link.isFile() || link.isSymbolicLink() || link.nlink!==1 || (await realpath(this.file))!==resolve(this.file)) throw Error('INVALID_LOG');
-    const file=await open(this.file,'r');
+    const path=part?.path??this.file;
+    const link=await partStat(resolve(path));
+    signal?.throwIfAborted();
+    const file=await open(path,'r');
     try {
       const stat=await file.stat({bigint:true});
-      if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
-      const stamp=String(stat.dev)+'/'+stat.ino+'/'+stat.birthtimeNs;
+      if (!stat.isFile() || stat.nlink!==1n || fileId(link)!==fileId(stat)) throw Error('INVALID_LOG');
+      if (part && part.signature!==signatureOf(stat)) throw Error('SEGMENT_CHANGED');
+      const stamp=fileId(stat);
       const size=Number(stat.size);
-      if (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs)) this.reset();
+      if (this.stamp!=null && (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs))) {
+        if (this.prior.length) throw Error('SEGMENT_CHANGED');
+        this.reset();
+      }
       // Truncate + refill can grow a file between two polls without changing
       // its inode. Re-check only the exact quoted UUID and the last complete
       // record delimiter on growth, not the history. Charge both to the budget.
       this.verificationBytes=0;
-      if (this.ledger.bound && size>this.offset && this.mtime!==stat.mtimeNs) {
+      if (this.offset && !this.expectHeader && this.ledger.bound && size>this.offset && this.mtime!==stat.mtimeNs) {
         if (budget<40) throw Error('READ_BUDGET');
         const check=Buffer.alloc(39);
         let matches=false;
@@ -1555,8 +1694,12 @@ export class Tail {
             matches=check[38]===10;
           }
         }
+        this.readBytes+=this.verificationBytes;
         budget-=this.verificationBytes;
-        if (!matches) this.reset();
+        if (!matches) {
+          if (this.prior.length) throw Error('SEGMENT_CHANGED');
+          this.reset();
+        }
       }
       this.stamp=stamp; this.mtime=stat.mtimeNs;
       const buf=this.offset<size?Buffer.allocUnsafe(65536):null;
@@ -1565,11 +1708,10 @@ export class Tail {
         const {bytesRead:n}=await file.read(buf,0,Math.min(size-this.offset,buf.length,budget),this.offset);
         signal?.throwIfAborted();
         if (!n) break;
-        this.offset+=n; budget-=n;
+        this.offset+=n; budget-=n; this.readBytes+=n;
         this.consume(buf,n);
       }
       this.caughtUp=this.offset>=size;
-      return this.caughtUp?this.ledger.view(query):null;
     } finally { await file.close(); }
   }
 }

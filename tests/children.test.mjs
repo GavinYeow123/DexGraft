@@ -38,6 +38,23 @@ async function setup(t,options={}) {
   return {write,path,reader};
 }
 
+test('child window and own totals span rotations while broken history is explicitly partial',async t=>{
+  const {reader,write,path}=await setup(t);
+  const part=path(2).replace('rollout-sample-'+id(2),'rollout-2026-12-12T00-00-02-'+id(2)+'_'+id(5));
+  await write(2,header(2)+rec(2)+count(1));
+  try {
+    const next=rec(2,2,{turn_token_usage:usage(3),thread_token_usage:usage(103)});
+    await writeFile(part,header(2)+next+event('token_count',{info:{last_token_usage:usage(2),total_token_usage:usage(103),
+      last_usage_includes_reasoning:true,model_context_window:100}},3));
+    const row=(await reader.refresh([ref(2)])).rows[0];
+    assert.deepEqual([row.total,row.tokens,row.responses,row.partial],[30,20,2,false]);
+    await reader.refresh([]);
+    await appendFile(path(2),'{');
+    const gap=(await reader.refresh([ref(2)])).rows[0];
+    assert.deepEqual([gap.total,gap.tokens,gap.responses,gap.partial],[20,20,undefined,true]);
+  } finally {await unlink(part);}
+});
+
 test('child usage keeps its own verified window and deduplicated response sum, with no inherited spend or IDs',async t=>{
   const {reader,write,path}=await setup(t);
   const parent=line('session_meta',{id:id(1)})+rec(1,8)+count(8)+event('task_complete',{duration_ms:200},9);
