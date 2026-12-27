@@ -1,3 +1,16 @@
+// One static source|translation per line. Spaces are meaningful; encode a
+// final space as \x20. Template literals normalize CRLF in the source.
+function messageTable(source) {
+  const result=Object.create(null);
+  for(const line of source.split('\n')){
+    if(!line || line.startsWith('// '))continue;
+    const [key,text,...extra]=line.split('|');
+    if(!key || !text || extra.length || Object.hasOwn(result,key))throw Error('WIDGET_MESSAGES');
+    result[key]=text;
+  }
+  return result;
+}
+
 // The source language doubles as a lossless fallback. Only static message
 // keys enter the dictionary. Interpolated values are data, never search keys.
 function translator(locale) {
