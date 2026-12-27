@@ -247,7 +247,7 @@ function encodeExport(format,meta,records,tr) {
 }
 
 function previewButton(parent,cls,title,action) {
-	const b=element(parent,'button',cls,title);
+	const b=btn(parent,cls,title);
 	b.type='button';
 	b.dataset.focus=b.dataset.opt=cls;
 	b.onclick=e=>{
@@ -262,19 +262,19 @@ function exportMenu(parent,open) {
 	const menu=element(parent,'details','pt-export-menu');
 	const button=element(menu,'summary',null,tr('导出统计'));
 	button.dataset.focus=button.dataset.opt='pt-export-menu';
-	const options=element(menu,'div','pt-toolbar');
+	const options=div(menu,'pt-toolbar');
 	const run=(format,direct)=>()=>{
 		if(!menu.open)return;
 		menu.open=false;
 		button.focus({preventScroll:true});
 		open(format,menu,direct);
 	};
-	element(options,'div','pt-small pt-export-scope');
+	div(options,'pt-small pt-export-scope');
 	for(const direct of [true,false])for(const format of ['json','csv']){
 		const title=(direct?tr('下载 '):tr('预览 '))+format.toUpperCase();
 		previewButton(options,(direct?'pt-save-':'pt-')+format,title,run(format,direct));
 	}
-	element(options,'div','pt-small pt-brief-scope');
+	div(options,'pt-small pt-brief-scope');
 	previewButton(options,'pt-markdown',tr('复制 Markdown 简报'),run('markdown'));
 	return menu;
 }
@@ -335,7 +335,7 @@ function createExporter() {
 		notice=null;
 	}
 	function announce(menu,text) {
-		notice=element(menu.parentNode,'span','hub-copy hub-brief',text);
+		notice=span(menu.parentNode,'hub-copy hub-brief',text);
 		// Keep the popup anchored at the end of its flex line if reopened.
 		menu.before(notice);
 		notice.setAttribute('role','status');
@@ -374,7 +374,7 @@ function createExporter() {
 		} else if(direct && save(format,name,frozen.text)){
 			return announce(menu,tr('已请求下载。也可在预览中复制。'));
 		}
-		const box=body=element(parent,'div','pt-preview');
+		const box=body=div(parent,'pt-preview');
 		prepare?.(box);
 		const back=()=>{
 			close();
@@ -383,7 +383,7 @@ function createExporter() {
 		previewBack.set(box,back);
 		const allowed=()=>valid() && body===box && box.isConnected && box.checkVisibility();
 		const title=element(box,'strong');
-		for(const note of notes) element(box,'div','pt-small',note);
+		for(const note of notes) div(box,'pt-small',note);
 		if(format==='markdown'){
 			title.textContent=tr('请按 Ctrl+C 复制');
 			const field=element(box,'textarea');
@@ -395,18 +395,18 @@ function createExporter() {
 			field.focus();field.select();
 			return;
 		}
-		const scope=element(box,'div','pt-download',tr('仅含统计，不含对话正文'));
+		const scope=div(box,'pt-download',tr('仅含统计，不含对话正文'));
 		infoDisclosure(scope,box,tr('导出空值说明'),tr('空值表示缺测、未覆盖、开关关闭或无法归属。省略行不影响合计。'));
-		const schema=element(box,'div','pt-toolbar');
-		const count=element(schema,'span','pt-small');
+		const schema=div(box,'pt-toolbar');
+		const count=span(schema,'pt-small');
 		const toggle=previewButton(schema,'pt-export-language','',()=>{
 			if (allowed()) show(original?(uiLocale==='en'?'zh-CN':'en'):uiLocale);
 		});
-		const field=element(element(box,'div','pt-code'),'textarea');
+		const field=element(div(box,'pt-code'),'textarea');
 		field.readOnly=true;
 		field.setAttribute('aria-label',tr('汇总导出内容'));
-		const row=element(box,'div','pt-toolbar pt-export-actions');
-		const summary=element(row,'span','pt-small');
+		const row=div(box,'pt-toolbar pt-export-actions');
+		const summary=span(row,'pt-small');
 		const cancel=previewButton(row,'pt-cancel',label,back);
 		const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
 			if (!allowed()) return;

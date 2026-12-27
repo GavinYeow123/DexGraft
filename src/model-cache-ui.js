@@ -1,7 +1,7 @@
 // Model evidence covers the full thread, independent of summary filters.
 function createModelCache() {
 	// Early adapters have model evidence without the separate statistics module.
-	const standalone=typeof createStats!=='function' && element(nav,'button','stats-tab',tr('会话统计'));
+	const standalone=typeof createStats!=='function' && btn(nav,'stats-tab',tr('会话统计'));
 	if (standalone) {
 		nav.insertBefore(standalone,quotaTab);
 		standalone.onclick=e=>{if(e.isTrusted){view='stats';draw();}};
@@ -48,16 +48,16 @@ function createModelCache() {
 	}
 
 	function sampleCard(box,s,title,color='neutral') {
-		const card=element(box,'div','mc-card');
+		const card=div(box,'mc-card');
 		card.dataset.tone=color;
-		const top=element(card,'div','mc-top');
-		element(top,'span',null,title);
-		element(top,'span',null,when(s.at));
+		const top=div(card,'mc-top');
+		span(top,null,title);
+		span(top,null,when(s.at));
 		element(card,'strong','mc-model',label(s));
-		const header=element(card,'div','mc-top'), n=hit(s[scope]);
+		const header=div(card,'mc-top'), n=hit(s[scope]);
 		element(header,'strong','mc-rate',percent(n)).title=percent(n,2);
-		element(header,'span',null,tr('缓存命中率'));
-		const track=element(card,'div','mc-track');
+		span(header,null,tr('缓存命中率'));
+		const track=div(card,'mc-track');
 		track.ariaHidden='true';
 		if (n==null) track.classList.add('mc-missing');
 		else element(track,'i').style.width=Math.min(100,Math.max(0,n))+'%';
@@ -123,15 +123,15 @@ function createModelCache() {
 		const first=b[scope],last=a[scope];
 		const x=hit(first),y=hit(last),change=diff(x,y),color=tone(change,y===0);
 		if(prefs.speed) note(box,c.sameTurn?tr('同轮变化，无法分别测速。'):tr`用量按「${scopes[scope]}」统计，速度取各自所在整轮。`);
-		const line=element(box,'div','mc-diff');
+		const line=div(box,'mc-diff');
 		const status=change==null?tr('命中率不可比'):change<0 && y===0?tr('命中率降至零'):color==='error'?tr('命中率大幅下降'):
 			change>0?tr('命中率上升'):change<0?tr('命中率下降'):tr('命中率持平');
 		const badge=element(line,'strong',null,status+(change?' '+points(change):''));
 		badge.dataset.tone=color;
 		badge.title=tr`命中率变化 ${points(change,2)}`;
-		const flags=element(box,'div','mc-flags');
-		element(flags,'span',null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
-		const flag=text=>element(flags,'span','mc-warning',text);
+		const flags=div(box,'mc-flags');
+		span(flags,null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
+		const flag=text=>span(flags,'mc-warning',text);
 		const list=[b,a];
 		if (c.compact) flag(tr('跨压缩或窗口标志'));
 		if (c.capacity) flag(tr('窗口容量变化'));
@@ -146,13 +146,13 @@ function createModelCache() {
 		if (list.some(s=>s[scope]?.input===0)) flag(tr('输入为零'));
 		const cautions=flags.childElementCount-1;
 		if(cautions){
-			const caution=element(line,'span','mc-warning',tr('可比性有限'));
+			const caution=span(line,'mc-warning',tr('可比性有限'));
 			caution.title=tr('条件不同时，无法判断命中率变化是否由模型或档位引起。');
 			line.prepend(caution);
 			if(cautions>1 || c.compact || c.capacity || c.basis)badge.dataset.tone='neutral';
 			else if(color==='error')badge.dataset.tone='alert';
 		}
-		const cards=element(box,'div','mc-cards');
+		const cards=div(box,'mc-cards');
 		sampleCard(cards,b,tr('切换前'));
 		sampleCard(cards,a,tr('切换后'),badge.dataset.tone);
 		const metrics=details(box,c);
@@ -163,7 +163,7 @@ function createModelCache() {
 	function createComparison() {
 		const box=section(pane,'compare','');
 		pane.prepend(box);
-		const controls=element(box,'div','mc-choices');
+		const controls=div(box,'mc-choices');
 		function picker(key,title) {
 			const select=element(controls,'select');
 			select.dataset.mc=key;
@@ -172,7 +172,7 @@ function createModelCache() {
 		}
 		const field=picker('change',tr('按请求时间选择变化'));
 		function step(delta,text,title) {
-			const b=element(controls,'button',null,text);
+			const b=btn(controls,null,text);
 			b.title=b.ariaLabel=title;
 			b.onclick=e=>{
 				const target=entries[field.selectedIndex+delta];
@@ -187,7 +187,7 @@ function createModelCache() {
 		const basis=picker('scope',tr('用量口径'));
 		for(const [key,label] of Object.entries(scopes)) element(basis,'option',null,label).value=key;
 		basis.value=scope;
-		const result=element(box,'div','mc-result');
+		const result=div(box,'mc-result');
 		let entries=[],last,waiting=false,hadSpeed;
 		function paint(data,force=false) {
 			const changes=data.changes;
@@ -249,17 +249,17 @@ function createModelCache() {
 	}
 
 	function settingsPage(pane,data) {
-		const header=element(pane,'div','mc-note',tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录`);
+		const header=div(pane,'mc-note',tr`设置变化 ${fmt(data.settingCount)} 次 · 最近 ${fmt(data.settings.length)} 条记录`);
 		infoDisclosure(header,pane,tr('设置记录说明'),tr('相同设置连续出现时保留首次时间。只匹配本条设置至下次变化间的请求模型。单次响应没有独立的思考档位。'));
 		if (!data.settings.length) note(pane,tr('未读到带时间的设置记录。'));
 		for (const r of data.settings.slice().reverse()) {
-			const item=element(pane,'div','mc-log');
-			const line=element(item,'div','mc-top');
+			const item=div(pane,'mc-log');
+			const line=div(item,'mc-top');
 			element(line,'strong',null,label(r));
-			element(line,'span',null,kinds[r.kind] || tr('首次或信息补充'));
+			span(line,null,kinds[r.kind] || tr('首次或信息补充'));
 			const source=(r.source==='turn'?tr('轮次'):tr('会话'))+(r.scoped?'':tr('（归属受限）'));
-			element(item,'span',null,tr`${source}设置 ${when(r.at)}`);
-			element(item,'span',null,r.observedAt?tr`同模型首次请求 ${when(r.observedAt)}`:tr('未观测到同模型请求'));
+			span(item,null,tr`${source}设置 ${when(r.at)}`);
+			span(item,null,r.observedAt?tr`同模型首次请求 ${when(r.observedAt)}`:tr('未观测到同模型请求'));
 		}
 	}
 	function paintSettings(data) {
@@ -319,7 +319,7 @@ function createModelCache() {
 		if(data.settings.length) {
 			if(!settingsLog) {
 				const box=section(pane,'settings',tr('设置记录与诊断 · 整个会话'));
-				settingsLog={box,body:element(box,'div')};
+				settingsLog={box,body:div(box)};
 			}
 			paintSettings(data);
 		} else {
@@ -394,7 +394,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	}
 	const order=element(filters,'div','rq-order');
 	const caption=element(order,'span','rq-count');
-	caption.setAttribute('aria-live','polite');
+	caption.ariaLive='polite';
 	const pager=element(filters,'div','rq-pager');
 	const table=element(box,'div','rq-list');
 	const prev=button(pager,'rq-prev',tr('上一页'),()=>move(-1));
