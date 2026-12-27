@@ -60,6 +60,7 @@ function createChatLimits(body) {
 		[tr('均衡常用（272K / 6）'),272000,6],
 		[tr('重度并行（400K / 12）'),400000,12]
 	]) {
+		topics.get(scenes).push(title);
 		const button=btn(sceneBar,null,title);
 		button.dataset.context=String(context);button.dataset.agents=String(agents);
 		button.onclick=e=>fill(e,{context,agents});
@@ -104,7 +105,9 @@ function createChatLimits(body) {
 			paint();
 		};
 		topics.set(row,[title,key==='context'?'模型容量 model capacity':help,key,
-			...(key==='compactLimit'?['自动压缩 auto compaction auto-compaction']:[])]);
+			...presets.map(compactEnglish),...presets,tr('恢复默认'),
+			key==='compactLimit'?'自动压缩 auto compaction auto-compaction model_auto_compact_token_limit':
+			key==='context'?'model_context_window':'agents.max_threads max_concurrent_threads_per_session 子代理']);
 		fields.push({key,input,note,bar,conversion,row,hint});
 	}
 	field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
@@ -129,6 +132,7 @@ function createChatLimits(body) {
 	status.role='status';
 	const save=btn(actions,'dg-limit-save',tr('保存到 Codex'));
 	const read=btn(actions,'dg-limit-read');
+	topics.set(read,[tr('读取 Codex 配置'),tr('重新读取')]);
 	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿'));
 	const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
 	let serial=0,pending=null,data,edits={},timer,message='',reference;
@@ -632,45 +636,64 @@ function createPanelUI() {
 	const diff=div(body,'dg-changes');
 	diff.tabIndex=-1;
 	diff.hidden=true;
-	let restoreGroup;
+	let restoreGroup,confirmKeys;
+	const pairs=[...Object.entries(amountUnits),['sidebar','sidebarModel']];
+	const paired=k=>pairs.find(pair=>pair.includes(k))||[k];
+	const modifiedKeys=(keys,defs)=>keys.filter(k=>prefs[k]!==defs[k]);
 	function resetKeys(group=category){
-		const query=searchText(),[name,fields]=modules[group],preview=only();
-		const defs=defaultsForReset(),changed=k=>prefs[k]!==defs[k];
-		// Include legacy settings even without an editor.
-		const extra=group==='common'?['sidebarModel']:group==='display' && preview?['style','overviewPeriod']:[];
+		const query=searchText(),fields=modules[group][1],defs=defaultsForReset();
+		const extra=group==='common'?['sidebarModel']:group==='display' && only()?['style','overviewPeriod']:[];
 		const all=fields.concat(extra).filter(k=>Object.hasOwn(defs,k));
-		const matches=all.filter(k=>!query || (preview || controls.get(k)?.parentElement.checkVisibility()) &&
-			(name.toLowerCase().includes(query) || (itemText.get(k)??preferenceLabel(k).toLowerCase()).includes(query)));
-		const selected=new Set(matches.filter(k=>!preview || changed(k)));
-		for(const [a,b] of [...Object.entries(amountUnits),['sidebar','sidebarModel']]){
-			if(!matches.includes(a) && !matches.includes(b))continue;
-			if(preview && !changed(a) && !changed(b))continue;
-			for(const k of [a,b])if(!preview || a!=='sidebar' || changed(k))selected.add(k);
-		}
-		return all.filter(k=>selected.has(k));
+		// Card headings and hint copy aid navigation, but never authorize a reset.
+		const direct=all.filter(k=>!query || (only() || controls.get(k)?.parentElement.checkVisibility()) &&
+			(resetTerms.get(k)??preferenceLabel(k).toLowerCase()).includes(query));
+		const changes=modifiedKeys(direct,defs);
+		const selected=new Set(changes.flatMap(paired));
+		return all.filter(k=>selected.has(k) && (!only() || !paired(k).includes('sidebar') || prefs[k]!==defs[k]));
 	}
-	const canReset=e=>e.isTrusted && alive && !options.blocked && editing && category!=='config' &&
+	const canReset=e=>e.isTrusted && alive && !options.blocked && editing &&
 		!document.hidden && !hostModal() && e.currentTarget.checkVisibility(fullyVisible);
-	secReset.onclick=e=>{
-		if(!canReset(e))return;
-		const defs=defaultsForReset(), scope=resetKeys(), keys=scope.filter(k=>prefs[k]!==defs[k]);
+	const cancelReset=btn(optionsHead,'dg-cancel-reset',tr('取消'));
+	cancelReset.hidden=true;
+	function forgetReset(){
+		restoreGroup=null;undo.hidden=true;
+	}
+	function resetSelection(e,key){
+		if(!canReset(e) || category==='config')return;
+		const defs=defaultsForReset(),scope=resetKeys().filter(k=>!key || paired(key).includes(k));
+		const keys=modifiedKeys(scope,defs);
 		if(!keys.length)return;
+		if(!only() && keys.some(k=>k==='thinkingCustom'||amountUnits[k]) && confirmKeys!==keys.join()){
+			confirmKeys=keys.join();
+			updateSectionReset();
+			diff.focus(noScroll);
+			diff.scrollIntoView({block:'nearest'});
+			return;
+		}
 		const previous=Object.fromEntries(keys.map(k=>[k,prefs[k]]));
 		for(const k of scope)amountDrafts.delete(k);
 		for(const k of keys)prefs[k]=defs[k];
 		if(keys.includes('thinkingCustom'))syncWords?.(true);
 		changed();
-		restoreGroup=previous;
+		restoreGroup={previous,category};
 		undo.hidden=false;
 		undo.focus(noScroll);
+	}
+	secReset.onclick=e=>resetSelection(e);
+	cancelReset.onclick=e=>{
+		if(!canReset(e))return;
+		confirmKeys=null;
+		updateSectionReset();
+		secReset.focus();
 	};
 	undo.onclick=e=>{
 		if(!canReset(e) || !restoreGroup)return;
-		amountDrafts.clear();
-		Object.assign(prefs,restoreGroup);
-		if(Object.hasOwn(restoreGroup,'thinkingCustom'))syncWords?.(true);
+		const {previous}=restoreGroup;
+		for(const k of Object.keys(previous).flatMap(paired))amountDrafts.delete(k);
+		Object.assign(prefs,previous);
+		if(Object.hasOwn(previous,'thinkingCustom'))syncWords?.(true);
 		changed();
-		queueMicrotask(()=>secReset.focus(noScroll));
+		queueMicrotask(()=> (secReset.checkVisibility()?secReset:field).focus(noScroll));
 	};
 	body.append(categoryHelp);
 	const permission=div(body,'pt-permission-group');
@@ -765,7 +788,7 @@ function createPanelUI() {
 		for (const name of names) cards.set(name,{rows,title});
 	}
 	const list=div(body,'pt-option-list');
-	const itemText=new Map(),optionNames=new Map();
+	const itemText=new Map(),optionNames=new Map(),resetTerms=new Map();
 	const playful=canThink?thinkingPreview(body):null;
 	for (const name of Object.values(modules).flatMap(group=>group[1])) {
 		const input=controls.get(name);
@@ -774,6 +797,8 @@ function createPanelUI() {
 		const custom=name==='thinkingMode'||name==='thinkingCustom';
 		const card=cards.get(name);
 		(custom?playful.details:card?.rows||list).append(rowEl);
+		const aliases=({accentTheme:'主题 theme',quotaHistory:'额度历史 quota history',speed:'速率',
+			includeAgents:'子代理',turnDoneSound:'声音 sound',turnDoneAlert:'通知 notification'})[name]||'';
 		const extraTerms=name==='hotkeys'?'Alt+Shift+G Alt+Shift+Q Alt+Shift+C Alt+Shift+S':
 			name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
 			name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
@@ -782,9 +807,11 @@ function createPanelUI() {
 			name==='position'?tr('高级 备用入口位置'):name==='palette'?tr('圆环 颜色 配色'):
 			name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
 		const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
-		optionNames.set(name,[rowEl.firstElementChild.firstChild?.textContent.toLowerCase(),...names]);
+		const label=rowEl.firstElementChild.firstChild?.textContent.toLowerCase();
+		optionNames.set(name,[label,...names]);
+		resetTerms.set(name,[label,...names,aliases,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):''].join(' ').toLowerCase());
 		itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
-			card?.title,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):'',hints?.terms[name],...names].join(' ').toLowerCase());
+			card?.title,aliases,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):'',hints?.terms[name],...names].join(' ').toLowerCase());
 	}
 	body.append(transfer,restore,safety);
 	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
@@ -816,7 +843,11 @@ function createPanelUI() {
 		const topics=source?.topics;
 		const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase(),[terms[0].toLowerCase()]]):
 			key==='config'?[copyPrefs,exportButton,importToggle,reset,diagnostics.firstElementChild,refresh,remove,safeButton]
-				.map(el=>[el,el.textContent.toLowerCase(),[el.textContent.toLowerCase()]]):
+				.map((el,i)=>{
+					const labels=[el.textContent.toLowerCase(),...['复制设置','导出 导出偏好 备份 备份与迁移 export backup','迁移 migrate','恢复默认 reset',
+						'诊断与修复 修复 repair','reload','移除组件 remove','恢复与停用'][i].split(' ')];
+					return [el,labels.join(' '),labels];
+				}):
 			fields.filter(k=>controls.has(k)).map(k=>[controls.get(k).parentElement,itemText.get(k),optionNames.get(k),k]);
 		const badge=span(button,'pt-match-count');
 		badge.title=tr('匹配的设置');
@@ -850,35 +881,56 @@ function createPanelUI() {
 				if(hit) el.dataset.match='true'; else delete el.dataset.match;
 			}
 		}
-		const titleHit=!query || modules[category][0].toLowerCase().includes(query);
+		for(const [row,text] of index.get(categories.querySelector('[data-module=config]')).items)
+			if(query && text.includes(query))row.dataset.match='true';else delete row.dataset.match;
+		const [title,fields]=modules[category],titleHit=!query || title.toLowerCase().includes(query);
+		const hits=fields.filter(k=>itemText.get(k)?.includes(query));
+		const parents=new Set(hits.flatMap(k=>[ownerOf(k),needsSetting[k],
+			...({sidebarContext:['sidebar','context'],agentLive:['usage','includeAgents'],quotaHistory:['quota','localStats']})[k]||[]]));
+		if(!prefs.enabled)parents.add('enabled');
 		for (const [name,control] of controls) {
 			const rowEl=control.parentElement;
 			if (!query || titleHit) { delete rowEl.dataset.match; continue; }
-			const hit=(itemText.get(name)||'').includes(query) || !prefs[name] && category==='thinking' &&
-				modules.thinking[1].some(k=>ownerOf(k)===name && itemText.get(k)?.includes(query));
+			const hit=hits.includes(name);
 			if(rowEl.hidden && !(hit && modules[category][1].includes(name) && category==='alerts')){
 				delete rowEl.dataset.match;continue;
 			}
 			if(hit && rowEl.hidden)control.disabled=true;
-			rowEl.hidden=!hit;
+			rowEl.hidden=!hit && !parents.has(name);
 			if (hit) rowEl.dataset.match='true'; else delete rowEl.dataset.match;
 		}
 	}
 	function updateSectionReset() {
 		body.toggleAttribute('data-modified',only());
-		diff.hidden=!only();
+		const defs=defaultsForReset();
+		const countAll=modifiedKeys(Object.keys(defs),defs).length;
+		modified.dataset.count=String(countAll);
+		modified.ariaLabel=tr('只看已修改')+' · '+countAll;
+		cancelReset.hidden=!confirmKeys;
+		diff.hidden=!only() && !confirmKeys;
 		diff.replaceChildren();
 		if (category==='config' || options.blocked) { secReset.hidden=true; return; }
-		const keys=resetKeys(),defs=defaultsForReset();
-		const count=keys.filter(k=>prefs[k]!==defs[k]).length;
-		if(only()){
-			if(!keys.length && !restoreGroup) {secReset.hidden=true; return;}
-			element(diff,'p','hint',tr('仅列普通偏好。恢复金额时一并恢复对应币种。'));
+		const keys=resetKeys(), count=modifiedKeys(keys,defs).length;
+		if(!diff.hidden){
+			element(diff,'p','hint',confirmKeys?tr('将清空下列自定义值，请核对后确认。'):tr('仅列普通偏好。恢复金额时一并恢复对应币种。'));
 			preferenceTable(diff,keys,defs);
-			rank(searchText());
+			if(only()){
+				for(const row of diff.querySelectorAll('tr[data-key]')){
+					const k=row.dataset.key;
+					if(controls.has(k)){
+						const locate=btn(row.cells[2],'dg-find',tr('定位'));
+						locate.onclick=e=>{if(canReset(e))showCategory(category,k);};
+					}
+					if(prefs[k]===defs[k])continue;
+					const one=btn(row.cells[2],'dg-one',tr('恢复默认'));
+					one.ariaLabel=tr`恢复 ${preferenceLabel(k)}`;
+					one.onclick=e=>resetSelection(e,k);
+				}
+				rank(searchText());
+			}
 		}
 		secReset.hidden=!count;
-		secReset.lastChild.textContent=field.value.trim()?tr`恢复匹配的 ${only()?count:keys.filter(k=>controls.has(k)).length} 项`:tr('恢复本组');
+		secReset.lastChild.textContent=confirmKeys?tr('确认恢复'):field.value.trim()?tr`恢复匹配的 ${count} 项`:tr('恢复本组');
 	}
 	body.addEventListener('toggle',updateSectionReset,true);
 	function rank(query){
@@ -888,7 +940,7 @@ function createPanelUI() {
 		for (const [button,entry] of index) {
 			const {terms,badge}=entry,key=button.dataset.module;
 			const title=modules[key][0].toLowerCase(),hits=only()?resetKeys(key):query?matches(entry,query):[];
-			button.hidden=!hits.length && (only()?!(key===category && restoreGroup):!terms.includes(query));
+			button.hidden=!hits.length && (only()?!(key===category && restoreGroup?.category===key):!terms.includes(query));
 			badge.hidden=button.hidden || (only()?!hits.length:!query);
 			badge.textContent=badge.hidden?'':String(only()?hits.filter(k=>prefs[k]!==defs[k]).length:hits.length||1);
 			if (!button.hidden) {
@@ -906,7 +958,7 @@ function createPanelUI() {
 	}
 	const filter=()=>{
 		const query=searchText();
-		restoreGroup=null;
+		confirmKeys=null;
 		const best=rank(query);
 		if (best && category!==best) { category=best; discardImport(); }
 		if (best) syncControls();
@@ -915,14 +967,36 @@ function createPanelUI() {
 		panel.scrollTop=0;
 		if (kind==='composer' && isOpen(panel)) placePopup(panel);
 	};
+	function bookmark(){
+		const tab=category,phrase=field.value,mode=only(),top=panel.scrollTop;
+		const expanded=advanced.open,words=playful?.details.open;
+		return ()=>{
+			field.value=phrase;
+			modified.ariaPressed=String(mode);
+			advanced.open=expanded;
+			if(playful)playful.details.open=words;
+			category=tab;
+			const best=rank(searchText());
+			if(categories.querySelector('[data-module='+tab+']').hidden && best)category=best;
+			syncControls();
+			queueMicrotask(()=>{if(editing)panel.scrollTop=top;});
+		};
+	}
 	function showCategory(key,control){
 		if (!editing || !modules[key] || panel.hidden || !policy.reviewed) return;
 		modified.ariaPressed='false';
 		field.value='';
 		category=key;
 		filter();
-		const node=control && controls.get(control);
-		const focus=node?.hidden?node.parentElement.querySelector('[aria-checked=true]'):node;
+		const owner=ownerOf(control);
+		const node=control && controls.get(owner&&!prefs[owner]?owner:control);
+		const details=node?.closest('details');
+		if(details)details.open=true;
+		let focus=node?.hidden?node.parentElement.querySelector('[aria-checked=true]'):node;
+		if(focus?.disabled){
+			focus=node.parentElement;
+			focus.tabIndex=-1;
+		}
 		const tab=categories.querySelector('[data-module="'+key+'"]');
 		const chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
 		chosen?.focus(noScroll);
@@ -1054,9 +1128,8 @@ function createPanelUI() {
 	}
 	let previous='', sectionKey='';
 	function section() {
-		restoreGroup=null;
+		confirmKeys=null;
 		modified.disabled=!!options.blocked || !policy.reviewed;
-		undo.hidden=true;
 		playful?.section();
 		preferenceReceipt();
 		limits?.section();
@@ -1105,8 +1178,8 @@ function createPanelUI() {
 	}
 	function resetDesign(keepDraft) {
 		speedModel.title=speedModel.textContent='';
-		restoreGroup=null;
-		undo.hidden=true;
+		if(!keepDraft)forgetReset();
+		confirmKeys=null;
 		resetBrief();
 		playful?.stop();
 		limits?.reset(keepDraft);
@@ -1185,5 +1258,5 @@ function createPanelUI() {
 		const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
 		panel.ariaLabel='DexGraft · '+(titles[key]||tr('上下文窗口'));
 	}
-	return {showCategory,refreshSearch,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
+	return {bookmark,forgetReset,showCategory,refreshSearch,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

@@ -1041,6 +1041,7 @@ const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
 function changed() {
+	design?.forgetReset();
 	discardImport();
 	if (!active() || !prefs.keke) clearCompanion();
 	if (!prefs.turnDoneAlert && typeof observeTurn==='function') observeTurn(null);
@@ -1205,6 +1206,9 @@ function cycleDialogFocus(e) {
 	const current=root.activeElement;
 	// Preserve native Tab behavior inside the dialog, including date fields.
 	if (stops.includes(current) && current!==(e.shiftKey?stops[0]:stops.at(-1))) return;
+	// Search may land on a non-selected radio or a read-only row between stops.
+	if(current!==panel && current?.tabIndex<0 && panel.contains(current) &&
+		stops.some(el=>current.compareDocumentPosition(el)&(e.shiftKey?2:4)))return;
 	e.preventDefault();
 	e.stopPropagation();
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();
@@ -1351,11 +1355,15 @@ let armed=null;
 function cancelConfirm() {
 	if (armed) armed.lastChild.textContent=armed.dataset.original;
 	resetHelp.hidden=safetyHelp.hidden=true;
+	restore.querySelector('.dg-import')?.remove();
 	armed=null;
 }
 function confirmAction(button,label,run) {
 	button.dataset.original=button.textContent;
-	button.onblur=cancelConfirm;
+	if(button===reset)restore.onfocusout=e=>{
+		if(armed===reset && e.relatedTarget!==reset && !e.relatedTarget?.closest('.dg-import'))cancelConfirm();
+	};
+	else button.onblur=cancelConfirm;
 	button.onclick=e=>{
 		if (!e.isTrusted || button.disabled) return;
 		if (armed===button) {cancelConfirm();run();return;}
@@ -1363,6 +1371,10 @@ function confirmAction(button,label,run) {
 		discardImport();
 		armed=button;
 		resetHelp.hidden=button!==reset;
+		if(button===reset){
+			const defaults=defaultsForReset();
+			preferenceTable(restore,Object.keys(defaults).filter(k=>defaults[k]!==prefs[k]),defaults);
+		}
 		safetyHelp.hidden=button!==remove && button!==safeButton;
 		button.lastChild.textContent=label;
 		button.scrollIntoView({block:'nearest'});

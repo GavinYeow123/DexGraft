@@ -251,7 +251,11 @@ function createCenter() {
 	}
 	const condensed={requests:tr('请求'),stats:tr('会话'),quota:tr('额度')};
 	for (const [key,name] of Object.entries(names)) {
-		const b=btn(tabs,'hub-'+key,null,()=>switchTo(key,true));
+		const b=btn(tabs,'hub-'+key,null,()=>{
+			const resume=key==='settings' && page!=='settings' && policy.reviewed && lastSettings;
+			switchTo(key,true);
+			if(resume && page==='settings')resume();
+		});
 		span(b);
 		span(b,'hub-abbr').ariaHidden='true';
 		labelPage(b,name,condensed[key]||name);
@@ -302,7 +306,7 @@ function createCenter() {
 		switchTo('settings');
 		design.showCategory(tab.dataset.module);
 	});
-	let requestedExit,quotaOrigin;
+	let requestedExit,quotaOrigin,lastSettings;
 	btn(leave,'hub-discard',tr('放弃草稿'),()=>{
 		if(leave.hidden || !requestedExit || document.hidden || hostModal())return;
 		const action=requestedExit;
@@ -421,7 +425,7 @@ function createCenter() {
 		draw();notifyRunner();
 	}
 	function reset() {
-		quotaOrigin=via=null;role='';
+		lastSettings=quotaOrigin=via=null;role='';
 		distributionDay='';hourly=resumeGroups=false;
 		clearLeave();
 		if(shade.matches(':popover-open'))shade.hidePopover();
@@ -530,6 +534,7 @@ function createCenter() {
 			if(page==='stats' && mode)chooseMode(mode);
 			panel.scrollTop=0;return;
 		}
+		if(page==='settings')lastSettings=design.bookmark();
 		const back=via?.session && via.epoch===epoch && next==='stats';
 		const returning=next==='home' && via?.epoch===epoch?(via.session?via.parent:via):null;
 		const carry=page==='home' && next==='stats' && !mode && prefs.localStats && report?.grain;

@@ -280,6 +280,9 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     assert(await page(control(toggle)+'.matches(":focus")'));
     await click('.pt-search-clear');
     await click('.pt-sec-reset');
+    assert.equal((await widget.pulse()).settings.thinkingCustom,closed.settings.thinkingCustom);
+    assert(await page(control('.dg-cancel-reset')+'.checkVisibility()'));
+    await click('.pt-sec-reset');
     const reset=await widget.pulse();
     assert(reset.settings.playfulThinking && reset.settings.thinkingCustom==='' && reset.settings.thinkingLanguage==='auto');
     assert.equal(await page(control(toggle)+'.checked'),true);

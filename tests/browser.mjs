@@ -3857,6 +3857,9 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert(undone.budgetEnabled && undone.budgetCurrency===initial.budgetCurrency);
   await clickControl('.dg-modified');
   await clickControl('.pt-sec-reset');
+  assert(await page(panel+'.querySelector(".dg-cancel-reset").checkVisibility()'));
+  assert.equal((await widget.pulse()).settings.budgetAmount,'0.05');
+  await clickControl('.pt-sec-reset');
   await savedPreference(widget,until,'budgetEnabled',false);
   assert(!existsSync(uxPath));
   ok('watch persists only whole amounts, with no keystroke prefix in the UX file');

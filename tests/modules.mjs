@@ -47,9 +47,19 @@ export async function downloadPreferences(conn,click){
 export async function checkModules({widget,conn,page,clickControl:click,ok,resize,snap,root,q,main,ids,app,move,inspectSpeed}) {
   const module=name=>click('[data-module="'+name+'"]');
   const toggle=name=>click('[name="'+name+'"]');
-  const restoreSection=async name=>{
-    await module(name);
+  const confirmReset=async()=>{
+    const before=await status();
     await click('.pt-sec-reset');
+    assert(await visible('.dg-cancel-reset') && await visible('.dg-changes'));
+    assert.equal(await text('.pt-sec-reset'),'确认恢复');
+    assert.deepEqual((await status()).settings,before.settings);
+    assert.equal((await status()).dirty,before.dirty);
+    await click('.pt-sec-reset');
+  };
+  const restoreSection=async(name,confirm=false)=>{
+    await module(name);
+    if(confirm)await confirmReset();
+    else await click('.pt-sec-reset');
   };
   const text=selector=>page(q(selector)+'.textContent');
   const visible=selector=>page(q(selector)+'.checkVisibility()');
@@ -513,7 +523,31 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual((await status()).settings,beforeSearch);
   assert(await focused('.pt-sec-reset'));
   await click('.pt-search-clear');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:beforeSearch.density==='compact'?'宽松':'紧凑'});
+  await key('Enter',13);
+  assert(await page(root+'.activeElement.matches("[role=radio][tabindex=\\"-1\\"]")'));
+  await key('Tab',9);
+  assert(!await focused('.hub-home'));
+  assert(await page(q('.panel')+'.contains('+root+'.activeElement)'));
+  assert.deepEqual((await status()).settings,beforeSearch);
+  await click('.pt-search-clear');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'圆环配色'});
+  await click('.hub-home');
+  await click('.hub-settings');
+  assert.equal(await page(q('.pt-search input')+'.value'),'圆环配色');
+  assert(await visible('[name=palette]') && !await visible('[name=ringSize]'));
+  await click('.pt-search-clear');
+  const scroll=await page('('+q('.panel')+'.scrollTop=73,'+q('.panel')+'.scrollTop)');
+  assert(scroll>0);
+  await page(q('.hub-home')+'.focus({preventScroll:true})');
+  await key('Enter',13);
+  await click('.hub-settings');
+  assert(await visible('[data-module=display][aria-pressed=true]'));
+  assert.equal(await page(q('.panel')+'.scrollTop'),scroll);
   ok('filtered reset changes only displayed settings and undo requires a trusted action');
+  ok('settings search and scroll resume only inside the same hub, keyboard location never edits the selection');
   await module('common');
   await toggle('speed');
   assert(!(await status()).settings.speed && !await visible('#pt-speed'));
@@ -779,6 +813,18 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const beforeAlerts=await status();
   assert(!beforeAlerts.settings.turnDoneAlert && !beforeAlerts.settings.budgetEnabled);
   assert(await page(q(ux('budgetAmount'))+'.disabled'));
+  const field='.pt-search input';
+  for(const [query,selector] of [['预算金额',ux('budgetEnabled')],['最短耗时',ux('turnDoneAlert')],['声音',ux('turnDoneSound')],
+      ['额度历史','[name=quotaHistory]'],['主题','[name=accentTheme] + [role=radiogroup]'],['导出','.export'],['重度并行','.dg-limit-scenes'],
+      ['272K','.dg-limit-scenes'],['读取 Codex 配置','.dg-limit-read'],['model_context_window','.dg-limit-context']]){
+    await click(field);await page(q(field)+'.select()');await conn.send('Input.insertText',{text:query});
+    assert(await visible(selector),query);
+    await key('Enter',13);
+    const s=await status();
+    assert(!s.limits && !s.privacy && !s.release,query);
+    assert.deepEqual(s.settings,beforeAlerts.settings);
+  }
+  await click('.pt-search-clear');await module('alerts');
   await click(ux('budgetEnabled'));
   assert.equal(await unit(),beforeAlerts.settings.currency==='CNY'?'¥':'$');
   const setUnit=async(name,toUSD)=>{
@@ -836,7 +882,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await type('subFee','0.05');
   await key('Tab',9);
   assert.equal((await status()).settings.subFee,'0.05');
-  await click('.pt-sec-reset');
+  await confirmReset();
   await type('subFee','10001');
   assert(await page(q(ux('subFeeCurrency'))+'.disabled'));
   await click('.dg-undo-reset');
@@ -866,13 +912,31 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(original.budgetCurrency,'CNY');
   assert.equal(original.subFeeCurrency,'USD');
   assert.equal(original.priceUpdates,false);
-  await click('.pt-search input');
-  await conn.send('Input.insertText',{text:'预算金额'});
+  const findPref=async text=>{
+    await click('.pt-search input');
+    await page(q('.pt-search input')+'.select()');
+    await conn.send('Input.insertText',{text});
+  };
+  await findPref('速度');
+  assert(await visible('[name=speedMode]'));
+  assert(!await visible(ux('subFee')) && !await visible(ux('subFeeCurrency')));
+  assert(!await visible('.pt-sec-reset'));
+  await findPref('预算币种');
+  assert(await visible(ux('budgetCurrency')) && !await visible(ux('budgetAmount')));
+  assert.equal(await visible('.pt-sec-reset'),original.budgetCurrency!==defaults.budgetCurrency);
+  await findPref('预算金额');
   await click('.pt-sec-reset');
+  assert.match(await text('.dg-changes'),/预算金额20.*预算币种/);
+  await click('.dg-cancel-reset');
+  assert.deepEqual((await status()).settings,original);
+  await confirmReset();
   assert.deepEqual((await status()).settings,{...original,budgetAmount:'',budgetCurrency:defaults.budgetCurrency});
+  await click('.pt-search-clear');
+  await module('display');
   await click('.dg-undo-reset');
   assert.deepEqual((await status()).settings,original);
-  await click('.pt-search-clear');
+  await module('alerts');
+  ok('paired resets disclose cleared values, cancel safely and stay undoable across filters and groups');
   const changedOnly='.dg-modified';
   await page(q(changedOnly)+'.focus()');
   await key('Enter',13);
@@ -882,6 +946,17 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     !await visible('[data-module=chats]') && !await visible('[data-module=config]'));
   assert.deepEqual((await status()).settings,original);
   await snap('changed-alerts');
+  assert.equal(Number(await page(q(changedOnly)+'.dataset.count')),Object.keys(defaults).filter(k=>original[k]!==defaults[k]).length);
+  const line='.dg-changes tr[data-key=budgetAmount] ';
+  await page(q(line+'.dg-one')+'.click()');
+  assert.deepEqual((await status()).settings,original);
+  await click(line+'.dg-one');
+  assert.deepEqual((await status()).settings,{...original,budgetAmount:'',budgetCurrency:defaults.budgetCurrency});
+  await click('.dg-undo-reset');
+  await click(line+'.dg-find');
+  assert(await focused(ux('budgetAmount')));
+  assert.deepEqual((await status()).settings,original);
+  await click(changedOnly);
   for(const [search,amount,currency,title] of [
     ['预算金额','budgetAmount','budgetCurrency','预算币种'],['月订阅费','subFee','subFeeCurrency','月费币种']
   ]){
@@ -1086,12 +1161,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await text('.dg-budget-notice'),'','report unit never re-arms the same budget');
   await click('.hub-settings');
   await module('alerts');
-  await click('.pt-sec-reset');
+  await confirmReset();
   assert(!(await status()).settings.budgetEnabled && !(await status()).settings.turnDoneAlert);
   await module('config');
   assert.match(await page(q('.pt-options')+'.innerText'),/不含用量和会话正文.*自定义词.*预算.*剪贴板/);
   assert.equal((await status()).settings.subFee,'10');
-  await restoreSection('display');
+  await restoreSection('display',true);
   assert.equal((await status()).settings.subFee,'');
   await click('.hub-dismiss');
   ok('currency-aware amounts, threshold colors and one alert per cycle, missing costs, subscription reference and resets');

@@ -914,3 +914,6 @@ button.pt-speed-switch{min-height:39px;border-top:0;border-radius:0}
 .hub-cards .hub-incomplete{background:var(--alert-bg);color:var(--alert);padding:2px 5px}
 .hub-budget-strip .hub-contribution{font-size:12px;font-weight:400;margin-top:4px}
 }
+
+.dg-modified::after{content:" · " attr(data-count)}
+.dg-changes :is(.dg-find,.dg-one){margin-top:4px;max-width:100%;white-space:normal}
