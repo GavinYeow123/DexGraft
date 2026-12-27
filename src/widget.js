@@ -344,7 +344,14 @@ const preferenceStatus=element(settings,'p','save-state');
 const retrySave=btn(settingsHeader,'dg-retry-save',tr('重试'));
 retrySave.hidden=true;
 retrySave.onclick=retryPreferences;
-let savedTimer;
+let savedTimer,savedLabel;
+function clearReceipt() {
+	if (savedLabel) delete savedLabel.dataset.saved;
+	savedLabel=null;
+}
+settings.addEventListener('input',e=>{
+	if (e.isTrusted && e.target.previousElementSibling===savedLabel) clearReceipt();
+});
 function preferenceReceipt() {
 	const head=settings.querySelector('.pt-options-head');
 	if(head){
@@ -355,7 +362,9 @@ function preferenceReceipt() {
 	preferenceStatus.hidden=!saveFailed && ['privacy','updates','chats'].includes(category);
 	design?.speedSaveState?.(saveFailed);
 }
-function requestPreferenceSave() {
+function requestPreferenceSave(control) {
+	clearReceipt();
+	savedLabel=control?.previousElementSibling;
 	clearTimeout(savedTimer);
 	dirty=++revision;
 	saveFailed=false;
@@ -374,14 +383,21 @@ const categories=div(settings,'categories');
 const categoryHelp=element(settings,'p','hint');
 categories.hidden=categoryHelp.hidden=!modern;
 const safety=div(settings,'safety');
+element(safety,'h3',null,tr('诊断与修复'));
 const diagnostics=element(safety,'details','pt-diagnostics');
 element(diagnostics,'summary',null,tr('版本与诊断'));
 const compatibility=element(diagnostics,'p','hint');
 const diagnosis=element(diagnostics,'p','hint');
 const refresh=btn(safety,'pt-reload',tr('热重载'));
-const remove=btn(safety,'pt-remove',tr('移除组件'));
-const safeButton=btn(safety,'safe',tr('进入安全模式'));
-const safetyHelp=element(safety,'p','hint',tr('移除仅本次生效。退出安全模式请使用维护中心。'));
+const restore=div(safety,'pt-restore');
+element(restore,'h3',null,tr('恢复与停用'));
+element(restore,'small','pt-control-help',tr('重置仅影响普通偏好。解除安全模式需完全退出 Codex 后打开维护中心。'));
+const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好'));
+const remove=btn(restore,'pt-remove',tr('仅本次停用增强'));
+const safeButton=btn(restore,'safe',tr('进入安全模式'));
+const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
+resetHelp.hidden=true;
+const safetyHelp=element(safety,'p','hint',tr('停用增强后仍需完全退出客户端和托盘才能关闭调试端口。'));
 safetyHelp.hidden=true;
 const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
@@ -416,12 +432,9 @@ const modules={
 };
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
 let category='common';
-const restore=div(settings,'pt-restore');
-const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好'));
-const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
-resetHelp.hidden=true;
 const transfer=div(settings,'transfer');
-restore.hidden=transfer.hidden=true;
+element(transfer,'h3',null,tr('备份与迁移'));
+transfer.hidden=true;
 const exportButton=btn(transfer,'export',tr('保存 JSON 文件'));
 const importToggle=btn(transfer,'pt-import-toggle',tr('导入偏好'));
 const jsonBox=element(transfer,'textarea');
@@ -508,7 +521,7 @@ function preferenceTable(parent,changes,next,resetKeys){
 		if(!resetKeys && prefs[k]===next[k])element(name,'small',null,tr('配对显示'));
 		for(const v of [prefs[k],next[k]]){
 			const cell=element(row,'td',null,preferenceValue(k,v));
-			if(!resetKeys && k==='thinkingCustom' && v){
+			if(k==='thinkingCustom' && v){
 				const button=btn(cell,null,tr('查看词库')),text=div(cell);
 				button.ariaExpanded='false';
 				button.onclick=e=>{
@@ -839,7 +852,7 @@ function segmentOption(control,name,title,choices) {
 			buttons[at].focus();
 			if (prefs[name]===values[at]) return;
 			prefs[name]=values[at];
-			changed();
+			changed(control);
 		};
 	});
 	segmentSync.set(control,()=>{
@@ -877,7 +890,7 @@ function option(name,title,choices,ux=false) {
 			name==='lowAt' && !prefs.lowAlert) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
 		if (name==='sidebar') prefs.sidebarModel=prefs.sidebar;
-		changed();
+		changed(control);
 	};
 }
 function amountOption(name,title) {
@@ -909,7 +922,7 @@ function amountOption(name,title) {
 		amountDrafts.delete(name);
 		if (prefs[name]===control.value)return;
 		prefs[name]=control.value;
-		changed();
+		changed(control);
 	};
 	control.onblur=commit;
 	control.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing){e.preventDefault();commit(e);}};
@@ -982,7 +995,6 @@ if (modern) {
     if ('paceAlert' in options.defaults) option('paceAlert',tr('周额度预计提前耗尽时提醒'));
 }
 settings.insertBefore(transfer,safety);
-settings.insertBefore(restore,safety);
 if(options.productVersion)compatibility.append('DexGraft v'+options.productVersion+' · ');
 const adapterSummary=span(compatibility,null,tr('适配器')+' v'+options.version+' · ');
 compatibility.append((options.build?'Codex '+options.build:tr('隔离测试'))+' · r'+generation);
@@ -1005,7 +1017,6 @@ function syncControls() {
 	categoryHelp.hidden=!modern || !categoryHelp.textContent;
 	design?.section();
 	transfer.hidden=!modern || category!=='config';
-	restore.hidden=modern && category!=='config';
 	importToggle.disabled=importButton.disabled=exportButton.disabled=jsonBox.disabled=!!options.blocked;
 	safety.hidden=modern && category!=='config';
 	for (const [name,control] of controls) {
@@ -1040,7 +1051,7 @@ const readers=[...modules.common[1],'keke','compactAlert','compactAt'].filter(k=
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
-function changed() {
+function changed(control) {
 	design?.forgetReset();
 	discardImport();
 	if (!active() || !prefs.keke) clearCompanion();
@@ -1069,7 +1080,7 @@ function changed() {
 		clearNotice();
 		clearSide();
 	}
-	requestPreferenceSave();
+	requestPreferenceSave(control);
 	design?.requests?.bind();
 	syncThinking();
 	syncControls();
@@ -1381,8 +1392,8 @@ function confirmAction(button,label,run) {
 	};
 }
 confirmAction(reset,tr('确认重置 DexGraft 偏好'),()=>{prefs=defaultsForReset();amountDrafts.clear();syncWords?.(true);changed();});
-confirmAction(remove,tr('确认移除本次增强'),()=>requestRemoval('remove'));
-confirmAction(safeButton,tr('确认移除并启用安全模式'),()=>requestRemoval('safe'));
+confirmAction(remove,tr('确认仅本次停用增强'),()=>requestRemoval('remove'));
+confirmAction(safeButton,tr('确认停用增强并进入安全模式'),()=>requestRemoval('safe'));
 function holdReload(){
 	if(design?.privacy?.request() || design?.limits?.request())return true;
 	return !!center?.protectDraft(()=>{
@@ -2235,7 +2246,10 @@ const api={
 		saveFailed=!ok;
 		preferenceStatus.textContent=ok?tr('已保存到本机'):tr('仅在本窗口生效，保存失败');
 		preferenceReceipt();
-		if(ok)savedTimer=setTimeout(()=>{preferenceStatus.textContent='';},2500);
+		if(ok){
+			if(savedLabel?.checkVisibility())savedLabel.dataset.saved=tr('已保存');
+			savedTimer=setTimeout(()=>{clearReceipt();preferenceStatus.textContent='';},2500);
+		}else clearReceipt();
 	},
 	pulse(){
 		lastBeat=Date.now();
