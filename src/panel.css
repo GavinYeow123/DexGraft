@@ -802,13 +802,20 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 .pt-spark-legend span:not(.pt-mean):before{display:none}
 .pt-spark-card .pt-speed-plot{grid-template-columns:auto minmax(0,1fr);height:84px}
 .pt-speed-axis{color:var(--sub);text-align:left}
-.pt-spark-card .pt-speed-note{margin:0;padding-top:3px;border:0;grid-template-columns:minmax(0,1fr)}
+.pt-spark-card .pt-speed-note{margin:0;padding:4px 7px;border:0;border-radius:8px;background:var(--soft);grid-template:23px 23px / minmax(0,1fr) auto;white-space:nowrap}
 .pt-velocity{padding-top:10px}
-.pt-speed-note>span:first-child strong{color:var(--text)}
+.pt-speed-note strong{color:var(--metric);font-size:14px;flex-shrink:0;max-width:54%}
+.pt-speed-note button{font-size:12px;padding:2px;min-height:22px}
+.pt-speed-note button:enabled{text-decoration:underline;text-underline-offset:3px}
+.pt-speed-note button:disabled{opacity:1}
+.pt-speed-note button:focus-visible{outline-offset:-2px}
 .pt-speed-history .pt-speed-switch{flex-wrap:wrap}
-.pt-speed-note>span:first-child{display:flex;align-items:center;gap:3px 6px;justify-content:space-between;flex-wrap:wrap}
-.pt-speed-note>span:first-child>span{color:var(--sub);font-weight:400}
-.pt-spark-card:not([data-pinned]) :is(.pt-speed-note>span+span,.pt-turn-usage){display:none}
+.pt-speed-note>span:first-child{grid-column:1/-1;display:flex;align-items:center;gap:5px;justify-content:space-between}
+.pt-speed-note>span:first-child>span,.pt-speed-note button{color:var(--sub);font-weight:400}
+.pt-speed-note :is(span,button,strong,.pt-turn-usage){overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pt-speed-note .pt-turn-usage{margin:0}
+.pt-speed-note>span:first-child>span:empty{display:none}
+.pt-speed-note .pt-unpin{grid-column:2;grid-row:2}
 }
 .pt-spark-card[data-pinned] .pt-cursor{outline:1px solid var(--text);outline-offset:2px}
 [data-compact=true]{
@@ -819,13 +826,13 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 .panel[data-compact=true] .pt-speed-compare>strong{text-wrap:balance}
 :host([lang=en]) .panel[data-compact=true] .pt-speed-compare>strong{font-size:12px}
 .panel[data-compact=true]{
-.pt-spark-card{--metric:var(--pt-s)}
-.pt-spark-card:has(.pt-cache-line){--metric:var(--pt-c)}
+.pt-spark-card{--metric:var(--blue)}
+.pt-spark-card:has([value=cache][aria-pressed=true]){--metric:var(--pt-c)}
+.pt-spark-card .dg-trend-metric button[aria-pressed=true]:enabled{color:var(--metric)}
 .pt-spark-legend .pt-mean{color:var(--text);font-weight:600}
 .pt-spark-card :is(.pt-rate-line,.pt-cache-line){stroke-linejoin:round}
 .pt-spark-card .pt-cursor{box-shadow:0 0 0 1.5px var(--bg),0 0 0 4px color-mix(in srgb,currentColor 23%,transparent)}
-.pt-spark-card[data-pinned] .pt-speed-note{padding:6px 8px;background:color-mix(in srgb,var(--metric) 8%,var(--bg));border-radius:8px}
-.pt-spark-card[data-pinned] .pt-speed-note>span:first-child strong{color:var(--blue)}
+.pt-spark-card[data-pinned] .pt-speed-note{background:color-mix(in srgb,var(--metric) 8%,var(--bg))}
 }
 @container (max-width:305px){
  .dg-rate-block .pt-speed-compare{max-width:108px}
