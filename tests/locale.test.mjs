@@ -10,7 +10,7 @@ import {validThinkingCustom} from '../src/settings.mjs';
 
 const source=new URL('../src/',import.meta.url);
 const read=name=>readFile(new URL(name,source),'utf8');
-const definitions=['locale-core.js','locale-details.js','locale-details-stats.js','locale.js'];
+const definitions=['locale-core.js','locale-details.js','locale-details-stats.js','locale.js','thinking-words.js'];
 const migrationStubs=['sessions-ui.js','tasks-ui.js'];
 const files=await Promise.all(definitions.map(read));
 const scope=runInNewContext(files.join('\n')+

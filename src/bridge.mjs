@@ -96,7 +96,8 @@ export async function connect(url) {
 
 const api='globalThis.__codexPowertoolsStage1';
 const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
-const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js'];
+// The two static language decks are copy. Keep the picker logic in the JS budget.
+const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','thinking-words.js'];
 // Budget raw UTF-16 code units before parsing. Each group shares its allowance
 // across modules in the same group, regardless of the split into files.
 // Keep the combined ceiling at 864 Ki code units, including Windows newlines.
@@ -110,10 +111,10 @@ export async function readWidget() {
   // Keep an independent ceiling for translation catalogues as the UI grows.
   const locales=await readGroup(localeAssets,96*1024);
   const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,thinking,words,agentStatus]=await readGroup([
+    quotaUI,quotaChart,thinking,agentStatus]=await readGroup([
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
-    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','thinking-words.js','agent-status.js'
+    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','agent-status.js'
   ],588*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
@@ -130,7 +131,7 @@ export async function readWidget() {
     new Script(source);
   }
   const panel=[...locales,contextUI,design,agentUI,agentStatus,hub,rail,releases,privacyUI,...quota,
-    validThinkingCustom.toString(),validAmount.toString(),words,thinking];
+    validThinkingCustom.toString(),validAmount.toString(),thinking];
   const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>panel.join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
   new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
   return combined;
