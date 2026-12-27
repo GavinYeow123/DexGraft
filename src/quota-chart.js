@@ -17,7 +17,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
   if(expired) box.style.setProperty('--pt-qc-ink','var(--sub)');
   const head=element(box,'div','pt-qc-head');
   element(head,'strong',null,(windowTitle?windowTitle+' · ':'')+(expired?tr('剩余变化 · 已过期'):tr('剩余变化')));
-  const tabs=element(head,'div','pt-qc-tabs');
+  const tabs=element(head,'div','pt-qc-tabs dg-seg');
   navigateButtons(tabs,tr('查看剩余变化'));
   const select=shortWindow?null:element(head,'select','pt-qc-select');
   if(status) head.append(status);

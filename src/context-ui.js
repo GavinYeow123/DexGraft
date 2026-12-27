@@ -5,7 +5,7 @@ function createContextUI(pop,icon) {
 	const title=element(head,'span','pt-pop-title',tr('上下文窗口'));
 	const main=element(pop,'section','pt-ctx-main');
 	// Main view ends in the shortcuts. Other tabs replace it below the same controls.
-	const tabs=element(pop,'div','pt-ctx-tabs');
+	const tabs=element(pop,'div','pt-ctx-tabs dg-seg');
 	const log=content.querySelector('.pt-compression');
 	if (log) pop.append(log);
 	const agents=element(pop,'section','ctx-agents');
@@ -104,7 +104,7 @@ function createContextUI(pop,icon) {
 	const cacheHead=element(cache,'div','pt-cache-head');
 	const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('输入缓存命中率'));
 	cacheTitle.title=tr('缓存命中率按所选范围的输入 Token 计算。缓存复用不会释放上下文。');
-	const modes=element(cacheHead,'div','ctx-switch');
+	const modes=element(cacheHead,'div','ctx-switch dg-seg');
 	navigateButtons(modes,tr('用量范围'));
 	const modeButtons=new Map();
 	let selected='', current='parts', last='', childSig='', recentKey='';

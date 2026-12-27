@@ -1,6 +1,6 @@
 // Demand-driven summaries. Filters and the frozen export live in this mount only.
 function summaryCard(parent,key,label,cls='') {
-	const box=element(parent,'article','hub-card'+cls);
+	const box=element(parent,'article','hub-card dg-card'+cls);
 	const top=element(box,'div','hub-label',label);
 	if(key)center?.icon(element(top,'span','hub-mark'),key);
 	else center?.currency(top);
@@ -88,9 +88,9 @@ function createStats() {
 		button.dataset.focus=key;
 	}
 	function filters(d,ready,opened) {
-		if(transfer)info(pane,transfer).classList.add('hub-partial');
+		if(transfer)info(pane,transfer).classList.add('hub-partial','dg-badge');
 		const top=element(pane,'div','heading pt-toolbar');
-		const tabs=element(top,'div','pt-grain');
+		const tabs=element(top,'div','pt-grain dg-seg');
 		navigateButtons(tabs,tr('统计时段'));
 		for (const [grain,title] of Object.entries(units)) {
 			const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
@@ -503,7 +503,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 	// Keep a real $0 above unknown prices. A partially priced model contributes
 	// exactly the subtotal shown on its row, even after a currency switch.
 	if(order!=='total')groups.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
-	const block=element(parent,'section','hub-block hub-distribution');
+	const block=element(parent,'section','hub-block dg-card hub-distribution');
 	block.dataset.share=key;
 	block.dataset.order=order;
 	const hdr=element(block,'div','hub-label');

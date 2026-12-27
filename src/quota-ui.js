@@ -291,7 +291,7 @@ function createQuotaDesk(){
 			const source=tag(head,'small');
 			timedText(source,now=>(w.liveAt?tr('实时查询'):tr('当前会话'))+' · '+age(at,now));
 		}
-		const badge=tag(head,'badge');
+		const badge=tag(head,'badge dg-badge');
 		if(expired){
 			badge.textContent=tr('已过期');
 			tag(box,'wait',tr('已到重置时间，等待新上报'));
@@ -407,7 +407,7 @@ function createQuotaDesk(){
 		symbol(update,'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6');
 		if(state.conflict){
 			const row=tag(fragment,'conflict',null,'div');
-			const tabs=tag(row,'switch',null,'div');
+			const tabs=tag(row,'switch dg-seg',null,'div');
 			navigateButtons(tabs,tr('额度来源'));
 			for(const [on,name] of [[false,tr('当前会话')],[true,tr('CLI 默认账号')]]){
 				const b=button(tabs,'source-tab',name,()=>{

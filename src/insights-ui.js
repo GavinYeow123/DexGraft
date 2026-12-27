@@ -209,9 +209,9 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	const canExtend=!dynamic && samples.length>12;
 	const recent=samples.slice(-12);
 	const sparse=recent.filter(p=>p?.rate>0).length<2;
-	const range=canExtend && !sparse?element(head,'div','pt-speed-range'):null;
+	const range=canExtend && !sparse?element(head,'div','pt-speed-range dg-seg'):null;
 	const body=element(card,'div');
-	const metrics=compact?element(head,'div','pt-grain dg-trend-metric'):null;
+	const metrics=compact?element(head,'div','pt-grain dg-seg dg-trend-metric'):null;
 	if(metrics){
 		head.prepend(metrics);
 		navigateButtons(metrics,tr('图表指标'));
@@ -605,7 +605,7 @@ function speedModes(hero,compact) {
 		menu.value=prefs.speedMode;
 		return;
 	}
-	const bar=element(hero,'div','pt-speed-modes');
+	const bar=element(hero,'div','pt-speed-modes dg-seg');
 	navigateButtons(bar,tr('速度显示模式'));
 	function apply(b){
 		if(!bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===b.value)return;

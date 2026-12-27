@@ -1009,7 +1009,7 @@ function createCenter() {
 			const n=changes?.deltas[key],prior=changes?.priorValues[key];
 			// Keep the unrounded change for the detailed comparison and the brief.
 			if(Number.isFinite(n) && (key!=='usd'||text!==prior)){
-				const badge=element(line,'span','hub-delta-badge',(n>0?'+':'')+n+(key==='rate'?'pp':'%'));
+				const badge=element(line,'span','hub-delta-badge dg-badge',(n>0?'+':'')+n+(key==='rate'?'pp':'%'));
 				deltaStyle(badge,key,n);
 			}
 			if(prior)element(card,'div','hub-copy hub-previous',tr('上期')+' '+(key==='total'?priorText:prior)).title=prior;
@@ -1082,7 +1082,7 @@ function createCenter() {
 	}
 	function priceDetails(parent,t,ms) {
 		const p=report.pricing, cny=prefs.currency==='CNY';
-		const box=element(parent,'section','hub-block hub-prices');
+		const box=element(parent,'section','hub-block dg-card hub-prices');
 		const title=element(box,'div','hub-label');
 		element(title,'strong',null,tr('API 费用明细'));
 		const on=policy.pricing && prefs.priceUpdates;
@@ -1291,7 +1291,7 @@ function createCenter() {
 		const bars=view!=='calendar'&&view!=='dense';
 		const unit=monthly?tr('月').toLowerCase():view==='quarter'?tr('15 分钟'):intraday?tr('小时'):tr('天');
 		const unitLabel=bars?tr`本地时间，每柱按${unit}统计，柱高表示用量。`:tr`按本地时间分组，每格按${unit}统计，颜色越鲜明用量越高。`;
-		const box=element(parent,'section','hub-block hub-usage');
+		const box=element(parent,'section','hub-block dg-card hub-usage');
 		box.dataset.view=view;
 		const title=element(box,'div','hub-label');
 		const range=element(title,'div','hub-range');
@@ -1682,7 +1682,7 @@ function createCenter() {
 	}
 	function comparePeriods(rows,open){
 		const prior=report.previous;
-		const box=element(home,'section','hub-block hub-comparison');
+		const box=element(home,'section','hub-block dg-card hub-comparison');
 		box.id='hub-comparison';
 		box.setAttribute('aria-label',tr('与上期对比'));
 		if(!prior){
@@ -1793,7 +1793,7 @@ function createCenter() {
 			keep.querySelector('.hub-time')?.remove();
 		} else home.replaceChildren();
 		const status=(title,copy,settingsKey)=>{
-			const box=element(home,'div','hub-status');
+			const box=element(home,'div','hub-status dg-card');
 			element(box,'strong',null,title);
 			if(copy)element(box,'p',null,copy);
 			else box.append(clear);
@@ -1856,7 +1856,7 @@ function createCenter() {
 			updateTime();
 		}
 		if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
-		if(projectReset)element(home,'div','hub-project-reset hub-partial',tr('项目快照已失效，已清除项目筛选。')).setAttribute('role','status');
+		if(projectReset)element(home,'div','hub-project-reset hub-partial dg-badge',tr('项目快照已失效，已清除项目筛选。')).setAttribute('role','status');
 		if(model || effort || project){
 			const chips=element(home,'div','pt-chips');
 			const projectLabel=project && overviewProjectName(choices||[],project.id);
@@ -1885,8 +1885,8 @@ function createCenter() {
 			loading.setAttribute('role','status');
 			element(loading,'span','hub-copy',tr('正在汇总本地用量…'));
 			const cards=element(loading,'div',hasPricing?'hub-cards hub-with-cost':'hub-cards');
-			for(let i=0;i<(hasPricing?4:3);i++)element(cards,'div','hub-card');
-			element(loading,'div','hub-block');
+			for(let i=0;i<(hasPricing?4:3);i++)element(cards,'div','hub-card dg-card');
+			element(loading,'div','hub-block dg-card');
 		}
 		else if(report===null) status(tr('无法读取本地用量'),tr('请检查本地会话目录或稍后刷新。'));
 		else if(report.unavailable) {
@@ -1906,7 +1906,7 @@ function createCenter() {
 			status(source==='thread'&&!id?tr('尚未选择本地会话'):tr('没有符合条件的响应'),
 				model||effort||project||role?'':tr('可以切换统计时段或统计来源。'));
 			if (report.pricing) {
-				const line=element(home,'div','hub-block hub-label');
+				const line=element(home,'div','hub-block dg-card hub-label');
 				element(line,'strong',null,tr('API 估算'));
 				currency(line);togglePrices(line);
 				if (pricesOpen) priceDetails(home,sum([]),new Set());
