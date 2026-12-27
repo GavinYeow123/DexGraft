@@ -3567,8 +3567,11 @@ async function checkLoop(widget,snap) {
     await page('('+addAgentSummary+')()');
     const liveRow=group=>liveNode('[data-group='+group+'] [role=listitem]');
     await until(()=>page(liveRow('running')+'?.querySelector(".name").textContent==="Layout check"'));
-    assert.match(await liveText(),/运行中/);
-    assert.doesNotMatch(await page(liveRow('running')+'.textContent'),/运行中|≈/);
+    const visibleHeading=group=>page(liveNode('[data-group='+group+'] .toggle')+
+      '.checkVisibility() && '+liveNode('[data-group='+group+'] .toggle span')+'.textContent');
+    assert.equal(await visibleHeading('running'),'进行中');
+    assert.match(await page(liveRow('running')+'.querySelector(".agent").title'),/运行中/);
+    assert.doesNotMatch(await page(liveRow('running')+'.textContent'),/进行中|运行中|≈/);
     const livePulse=await widget.pulse();
     assert(livePulse.liveTicket>0 && livePulse.contextTicket===0,'Live status without any popover');
     const childEvent=(when,type,item)=>line(when,'event_msg',{type,turn_id:'live',thread_id:child,item});
@@ -3583,7 +3586,8 @@ async function checkLoop(widget,snap) {
     const doneClock=liveRow('finished')+'?.querySelector("time")';
     await until(()=>page(doneClock+'?.textContent==="01:14"'));
     assert.match(await page(doneClock+'.title'),/估算/);
-    assert.match(await liveText(),/已完成/);
+    assert.equal(await visibleHeading('finished'),'已完成');
+    assert.equal(await visibleHeading('running'),false);
     await appendFile(logFile(child),childEvent(75,'task_complete'));
     await until(()=>page(doneClock+'?.textContent==="01:12"'));
     assert.doesNotMatch(await page(doneClock+'.title'),/估算/);
@@ -3612,9 +3616,17 @@ async function checkLoop(widget,snap) {
     await both('waiting','等待中');
     await appendFile(logFile(child),follow(102,'task_started','third'));
     await both('started','运行中');
+    await appendFile(logFile(A),notice(104,'waiting'));
+    await both('waiting','等待中');
+    await appendFile(logFile(child),line(105,'event_msg',{type:'item_started',thread_id:child,turn_id:'third',
+      item:{type:'CommandExecution',id:'resume',command:'PRIVATE'}}));
+    await both('started','运行中');
+    assert.equal(await page(liveNode('[data-state=started] .state')+'.textContent'),'执行命令');
+    assert.doesNotMatch(await liveText(),/PRIVATE/);
     await appendFile(logFile(child),follow(110,'turn_aborted','third'));
     await appendFile(logFile(A),notice(111,'completed'));
     await both('aborted','已中断');
+    assert.equal(await visibleHeading('issues'),'异常');
     await clickControl('.entry');
     ok('the context popover and live list agree on completion, failure, waiting, restart and interruption');
     await point(B); await until(()=>shown(25));
