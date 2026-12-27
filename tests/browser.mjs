@@ -1598,6 +1598,18 @@ async function checkRailCenter(widget) {
       assert.match(await prices(),/已计价 1 \/ 2 次[\s\S]*Token 覆盖 50%/);
       assert.match(await prices(),/缺模型或单价 1 次未计入/);
       assert.match(await prices(),/单价 \d{4}-\d\d-\d\d.*1 美元 ≈ 7 元/);
+      const tariffs=()=>page(panel+'.querySelector(".hub-tariffs").innerText');
+      assert.doesNotMatch(await tariffs(),/gpt-6\.1-terra|gpt-5\.2-codex/);
+      await clickControl('[data-opt=all-prices]');
+      assert.match(await tariffs(),/gpt-6\.1-terra/);
+      assert.match(await tariffs(),/gpt-5\.2-codex/);
+      assert.equal(await money(),'¥2.11');
+      await clickControl('[data-opt=all-prices]');
+      assert.doesNotMatch(await tariffs(),/gpt-6\.1-terra|gpt-5\.2-codex/);
+      const id='gpt-6.3-astra',fallback={...bundled.rates[id],builtin:bundled.date};
+      assert(await send({...bundled,source:'cache',fx:7,rates:{...bundled.rates,[id]:fallback}}));
+      assert.match(await tariffs(),/gpt-6\.3-astra \*/);
+      assert.match(await prices(),/\* 内置快照 · \d{4}-\d\d-\d\d/);
       await clickControl('[data-opt=prices]');
       assert(await send({...bundled,fx:null,fxError:true,fxIssue:'TIMEOUT'}));
       assert.equal(await money(),'—');

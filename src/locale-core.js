@@ -526,6 +526,8 @@ function coreMessages() {
     "缓存分项缺失或异常 ": "Missing or invalid cache breakdown · ",
     " 次未报告写入量，按 0 估算": " missing write counts estimated as zero",
     "模型 · 每百万 Token": "Model · per 1M tokens",
+    "全部模型单价（{0}）": "All model rates ({0})",
+    "仅看筛选内模型": "Show only filtered models",
     "缓存读": "Read",
     "缓存写": "Write",
     " · 短": " · Short",

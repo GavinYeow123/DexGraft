@@ -272,7 +272,11 @@ function pricing(p,table=false) {
     const time=v=>Number.isSafeInteger(v) && v>0 && v<=Date.now()+5000?v:null;
     Object.assign(info,{priceIssue:issue(p.priceIssue),fxIssue:issue(p.fxIssue),
       priceAt:time(p.priceAt),fxAt:time(p.fxAt),retryAt:time(p.retryAt)});
-    info.rates=p.rates.slice(0,256).map(r=>({...take(r,'model'),short:tier(r.short),long:tier(r.long)}));
+    const rates=rows=>list(rows).slice(0,256).filter(r=>slug(r?.model) && r.short)
+      .map(r=>({model:r.model,short:tier(r.short),long:tier(r.long),
+        ...(date(r.builtin)?{builtin:r.builtin}:{}),...(r.shortOnly===true?{shortOnly:true}:{})}));
+    info.rates=rates(p.rates);
+    if (p.catalog) info.catalog=rates(p.catalog);
   }
   else {
     if (p.detail) {

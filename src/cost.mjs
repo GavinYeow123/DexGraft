@@ -41,7 +41,7 @@ function add(cost,tariff,bands,count) {
   for(const b of bands) {
     if(!b) continue;
     cost.missingUsage-=b.count;
-    const p=b.long && tariff?.long || tariff?.short;
+    const p=b.long && (tariff?.long || tariff?.shortOnly)?tariff.long:tariff?.short;
     if(!p || !Number.isFinite(p.input) || !Number.isFinite(p.output) ||
         b.cached && !Number.isFinite(p.cached) || b.write && !Number.isFinite(p.write)) {
       cost.missingRate+=b.count;
@@ -96,8 +96,9 @@ export function priceOverview(report,book,pending=false,retryAt=0) {
   }));
   const previous=report.previous && {...report.previous,rows:quoteRows(report.previous.rows)};
   const {priceAt,fxAt,priceIssue,fxIssue}=book;
+  const entries=([model,t])=>({model,...t});
   return {...report,rows,...(report.byProject?{byProject:quoteRows(report.byProject)}:{}),...(previous?{previous}:{}),pricing:{...metadata(book),pending,retryAt,priceAt,fxAt,priceIssue,fxIssue,
-    rates:[...rates].map(([model,t])=>({model,...t}))}};
+    rates:[...rates].map(entries),...(rows.length?{catalog:Object.entries(book.rates).map(entries)}:{})}};
 }
 
 // Price each included response at its own tier once. Reuse that measurement

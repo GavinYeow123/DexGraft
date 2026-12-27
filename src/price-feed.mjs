@@ -66,6 +66,47 @@ const snapshot=[
   ['gpt-4o-mini',0.15,0.6,0.075,null],
   ['gpt-5.3-codex',1.75,14,0.175,null]
 ];
+// Standard text rates in the specialized table use two rows per model.
+// Four explicit nulls mean no published long tier, not a flat rate.
+const specialized=[
+  ['gpt-6.2-cyber',40,200,2,50,80,300,4,100],
+  ['gpt-6-cyber',20,100,2,25,40,150,4,50],
+  ['gpt-5.6-cyber',12.5,75,1.25,15.625,null,null,null,null],
+  ['gpt-5.5-cyber-preview',12.5,75,1.25,null,null,null,null,null],
+  ['gpt-6-rosalind',10,50,1,12.5,20,75,2,25],
+  ['gpt-rosalind-research',5,25,0.5,null,null,null,null,null],
+  ['gpt-rosalind-discovery',5,25,0.5,null,null,null,null,null],
+  ['gpt-6.3-astra-law',8,40,0.4,10,16,60,0.8,20],
+  ['gpt-6.2-astra-law',8,40,0.4,10,16,60,0.8,20],
+  ['gpt-6-astra-law',10,50,1,null,20,75,2,null],
+  ['gpt-6.3-astra-healthcare',8,40,0.4,10,16,60,0.8,20],
+  ['gpt-6.2-astra-healthcare',8,40,0.4,10,16,60,0.8,20],
+  ['gpt-6.2-sol-healthcare',2,10,0.1,2.5,4,15,0.2,5],
+  ['gpt-6-astra-healthcare',10,50,1,null,20,75,2,null],
+  ['gpt-6.1-sol-healthcare',2,10,0.1,null,4,15,0.2,null],
+  ['gpt-6.1-terra-healthcare',1,5,0.05,1.25,2,7.5,0.1,2.5],
+  ['gpt-6-luna-healthcare',0.1,0.5,0.01,0.125,0.2,0.75,0.02,0.25]
+];
+// Older Codex and Responses API models no longer in pricing.md. Each has
+// its own Standard price at https://developers.openai.com/api/docs/models/<id>.
+const legacy=[
+  ['gpt-5.2-codex',1.75,14,0.175,null],
+  ['gpt-5.1-codex-max',1.25,10,0.125,null],
+  ['gpt-5.1-codex',1.25,10,0.125,null],
+  ['gpt-5.1-codex-mini',0.25,2,0.025,null],
+  ['gpt-5-codex',1.25,10,0.125,null],
+  ['codex-mini-latest',1.5,6,0.375,null],
+  ['gpt-5',1.25,10,0.125,null],
+  ['gpt-5-pro',15,120,null,null],
+  ['gpt-5-mini',0.25,2,0.025,null],
+  ['gpt-5-nano',0.05,0.4,0.005,null],
+  ['o3',2,8,0.5,null],
+  ['o4-mini',1.1,4.4,0.275,null]
+];
+const catalog=[...snapshot,...specialized,...legacy];
+const knownRates=new Map(catalog.map(row=>[row[0],row]));
+const specialty=new Set(specialized.map(row=>row[0]));
+const isCodex=name=>/-codex(?:-|$)/.test(name) || name==='codex-mini-latest';
 
 function check(ok) {if (!ok) throw Error('PRICE_FORMAT');}
 const positive=n=>Number.isFinite(n) && n>0 && n<10000;
@@ -75,25 +116,35 @@ function tier(input,output,cached,write) {
     (write===null || positive(write) && write>=input));
   return Object.freeze({input,cached,write,output});
 }
-function book(rows) {
+function book(rows,fallback) {
   // Reject an empty, truncated or misidentified table instead of replacing
   // yesterday's cache with a few apparently valid cells from another section.
-  check(Array.isArray(rows) && rows.length>=snapshot.length*0.75 && rows.length<=256);
+  check(Array.isArray(rows) && rows.length<=256);
   const rates={};
   for (const row of rows) {
     check(Array.isArray(row) && (row.length===5 || row.length===9));
     const [name,...values]=row;
-    check(typeof name==='string' && /^(?:gpt-|o(?=\d))[a-z0-9.-]{1,44}$/.test(name) && !Object.hasOwn(rates,name));
-    const known=snapshot.find(r=>r[0]===name);
+    check(typeof name==='string' && /^(?:(?:gpt-|o(?=\d))[a-z0-9.-]{1,44}|codex-mini-latest)$/.test(name) && !Object.hasOwn(rates,name));
+    const known=knownRates.get(name);
     check(!known || known.length===row.length);
-    rates[name]=Object.freeze({short:tier(...values),long:values.length===8?tier(...values.slice(4)):null});
+    const shortOnly=values.length===8 && values.slice(4).every(v=>v===null);
+    check(!shortOnly || known?.[5]===null);
+    rates[name]=Object.freeze({short:tier(...values),long:values.length===8 && !shortOnly?tier(...values.slice(4)):null,
+      ...(shortOnly?{shortOnly:true}:{})});
   }
-  check(rows.some(r=>r.length===9) && rows.some(r=>r.length===5 && !r[0].includes('-codex')) &&
-    rows.some(r=>r.length===5 && /-codex(?:-|$)/.test(r[0])));
+  // Additional specialty rows must not conceal truncation of the main table.
+  const core=rows.filter(r=>!specialty.has(r[0]));
+  check(core.length>=snapshot.length*0.75 && core.some(r=>r.length===9) &&
+    core.some(r=>r.length===5 && !isCodex(r[0])) && core.some(r=>r.length===5 && isCodex(r[0])));
+  // Validate the complete downloaded document before supplementing missing
+  // models. Never fill individual cells or persist a fallback as a live rate.
+  if (fallback) for (const [name,rate] of Object.entries(fallback.rates))
+    if (!Object.hasOwn(rates,name)) rates[name]=Object.freeze({...rate,builtin:fallback.date});
+  check(Object.keys(rates).length<=256);
   return Object.freeze(rates);
 }
 export const bundled=Object.freeze({
-  rates:book(snapshot),threshold,date:'2026-12-13',source:'builtin',
+  rates:book(catalog),threshold,date:'2026-12-27',source:'builtin',
   fx:7.2284/1.0820,fxDate:'2026-12-11',fxSource:'builtin',priceError:false,fxError:false
 });
 
@@ -168,12 +219,28 @@ function priceRows(text) {
   const end=table(flat,['model',...labels.slice(0,3)],([model,...values])=>rows.push([model,...values.map(dollars),null]));
   endOfStandard(end,'### fast pricing data');
   const count=rows.length;
+  const pairs=new Map();
   const groupedEnd=table(group+1,['category','model',...labels],([category,model,...values])=>{
-    if (category!=='codex') return;
-    check(/-codex(?:-|$)/.test(model));
-    rows.push([model,...values.map(dollars).slice(0,4)]);
+    if (category==='codex') {
+      check(isCodex(model));
+      rows.push([model,...values.map(dollars).slice(0,4)]);
+      return;
+    }
+    const match=/^(gpt-[\w.-]+) \((short|long) context\)$/.exec(model);
+    if (!match || !specialty.has(match[1])) return;
+    const [,name,context]=match;
+    const label=category.replace(/^<a id="[-a-z]+"><\/a>/,'');
+    check(/^(?:cyber — trusted access: |life sciences — trusted access: |(?:legal|healthcare) model configurations$)/.test(label));
+    const pair=pairs.get(name)??{label};
+    check(pair.label===label && !pair[context]);
+    pair[context]=values.map(dollars).slice(0,4);
+    pairs.set(name,pair);
   });
   check(rows.length>count);
+  for (const [name,{short,long}] of pairs) {
+    check(short && long);
+    rows.push([name,...short,...long]);
+  }
   endOfStandard(groupedEnd,'### grouped pricing table data');
   return rows;
 }
@@ -197,7 +264,7 @@ function validated(kind,value,now,live) {
   if (kind==='price') {
     const date=localDate(value.at);
     check(date>=bundled.date && value.threshold===threshold);
-    return {rates:book(value.rows),date,source,priceError:false,priceAt:value.at,priceIssue:null};
+    return {rates:book(value.rows,bundled),date,source,priceError:false,priceAt:value.at,priceIssue:null};
   }
   const {fx,fxDate}=value;
   check(Number.isFinite(fx) && fx>2 && fx<20 &&

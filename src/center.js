@@ -95,7 +95,7 @@ function createCenter() {
 		load(false,false);
 		focusFilter('project');
 	}
-	let pricesOpen=false,reprice=0,force=false,updating=false,lastDevice,wake;
+	let pricesOpen=false,allPrices=false,reprice=0,force=false,updating=false,lastDevice,wake;
 	let compareOrigin;
 	let modelMetric='total',opener,compactSource,homeScroll=0,tariffScroll=0,drill,heatKey;
 	let comparing=false,filtersOpen=false,distribution='models';
@@ -414,7 +414,7 @@ function createCenter() {
 		modelMetric='total';mixBy='agent';indexTicket=0;comparing=filtersOpen=false;
 		clearTimeout(priceTimer);
 		exports.close();
-		homeScroll=tariffScroll=scan=0;
+		homeScroll=tariffScroll=scan=0;allPrices=false;
 		heatKey=drill=restoreScroll=undefined;
 		if(source!=='device' || lastDevice?.data?.projectId) lastDevice=undefined;
 		sessionMode='';
@@ -1154,19 +1154,35 @@ function createCenter() {
 			t.assumed?fmt(t.assumed)+tr(' 次未报告写入量，按 0 估算'):''].filter(Boolean);
 		if(gaps.length)element(box,'div','hub-price-warning',gaps.join(' · '));
 		const rates=p.rates.filter(r=>!ms.size||ms.has(r.model));
-		if(rates.length) {
+		if(rates.length||p.catalog?.length) {
+			const all=tr`全部模型单价（${p.catalog?.length||rates.length}）`;
+			const toggle=p.catalog?.length&&rates.length?btn(box,'hub-link','',()=>{
+				allPrices=!allPrices;tariffScroll=0;draw();
+			}):null;
+			if(toggle)toggle.dataset.opt='all-prices';
+			else if(!rates.length||!ms.size)element(box,'div','hub-copy',all);
 			const table=element(box,'div','hub-tariffs');
+			const note=element(box,'div','hub-copy');
 			const labels=[tr('模型 · 每百万 Token'),tr('输入'),tr('缓存读'),tr('缓存写'),tr('输出')];
 			const line=(name,tier)=>{
 				const row=element(table,'div');
 				const vals=tier?[name,...['input','cached','write','output'].map(k=>priceText(tier[k],p,true))]:labels;
 				for(const v of vals) element(row,'span',null,v);
 			};
-			line();
-			for (const r of rates) {
-				line(r.model+(r.long?tr(' · 短'):''),r.short);
-				if(r.long) line(r.model+tr(' · 长'),r.long);
+			function draw(){
+				const shown=p.catalog?.length&&(allPrices||!rates.length)?p.catalog:rates;
+				if(toggle)toggle.textContent=allPrices?tr('仅看筛选内模型'):all;
+				table.replaceChildren();line();
+				for (const r of shown) {
+					const name=r.model+(r.builtin?' *':'');
+					line(name+(r.long||r.shortOnly?tr(' · 短'):''),r.short);
+					if(r.long) line(name+tr(' · 长'),r.long);
+				}
+				const date=shown.find(r=>r.builtin)?.builtin;
+				note.textContent=date?'* '+tr('内置快照')+' · '+date:'';
+				table.scrollTop=0;
 			}
+			draw();
 		}
 		const tier=p.threshold>0?tr('按每次响应计价。分长短档的模型单次输入超过 ')+fmt(p.threshold)+
 			tr(' Token 时，整次按长档计价。缓存写入按 30 分钟，已从普通输入中扣除。'):'';

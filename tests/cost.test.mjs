@@ -68,6 +68,30 @@ test('only exact IDs and dated snapshots match. Unknown cache data and unusable 
   assert.deepEqual([row.cost.priced,row.cost.missingUsage],[1,3]);
   close(row.cost.usd,.302);
 });
+test('Codex models use independent per-request Standard rates across current, authorized and historical IDs',()=>{
+  const listed=['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6.1-sol',
+    'gpt-6-astra','gpt-6-sol','gpt-6-luna','gpt-5.6-luna'];
+  for (const id of [...listed,'gpt-5.6-terra','gpt-5.6-sol','gpt-6.2-cyber','gpt-6-rosalind']) {
+    const records=[response(272000,120000,40000,2000,id),response(272001,120000,40000,2000,id)];
+    const c=quote(records,bundled);
+    assert.deepEqual([c.priced,c.long],[2,1],id);
+    close(priceOverview(project(records),bundled).rows[0].cost.usd,c.usd);
+  }
+  for (const [name,input,read,output] of [
+    ['gpt-5.2-codex',1.75,.175,14],['GPT-5.1-CODEX-MAX',1.25,.125,10],['gpt-5.1-codex-mini',.25,.025,2],
+    ['gpt-5-codex',1.25,.125,10],['codex-mini-latest',1.5,.375,6],['o3-2025-04-16',2,.5,8],['o4-mini',1.1,.275,4.4]
+  ]) {
+    const c=quote([response(160000,60000,0,3000,name)],bundled);
+    assert.equal(c.priced,1,name);
+    close(c.usd,(100000*input+60000*read+3000*output)/1e6);
+  }
+  const limited='gpt-rosalind-research';
+  assert.equal(quote([response(272000,0,0,2000,limited)],bundled).priced,1);
+  for(const id of [limited,'gpt-reserve','codex-auto-review','gpt-5.3-codex-spark','gpt-5.2-codex-custom']) {
+    const c=quote([response(272001,0,0,2000,id)],bundled);
+    assert.equal(c.missingRate,1,id);assert.equal(c.usd,null);
+  }
+});
 test('true zero, absent writes, unsupported cache tariffs, and small charges remain distinguishable',()=>{
   assert.equal(quote([response(0,null,null,0)],bundled).usd,0);
   const uncertain=quote([response(100,0,null,0)],bundled);
@@ -186,9 +210,13 @@ test('bridge exposes numbers and public rate data only, without private counters
   Object.assign(report.pricing,{priceIssue:'PRIVATE',fxIssue:'HTTP_403',priceAt:'PRIVATE',fxAt:Date.now(),retryAt:1e15});
   report.rows[0].cost.path='PRIVATE';
   report.pricing.rates[0].short={...report.pricing.rates[0].short,private:'PRIVATE'};
+  report.pricing.catalog.push({model:'user-PRIVATE',short:{input:1}});
+  Object.assign(report.pricing.catalog[0],{private:'PRIVATE',builtin:'PRIVATE'});
   await widget.overview(1,report,2);
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|bands/);
   assert.equal(result.pricing.pending,true);assert.equal(result.pricing.rates[0].short.input,8);
+  assert.deepEqual(result.pricing.rates.map(r=>r.model),[model]);
+  assert.deepEqual(result.pricing.catalog.map(r=>r.model),Object.keys(bundled.rates));
   assert.equal(result.pricing.priceIssue,null);assert.equal(result.pricing.fxIssue,'HTTP_403');
   assert.equal(result.pricing.fxAt,report.pricing.fxAt);assert.equal(result.pricing.retryAt,null);
   close(result.rows[0].cost.usd,.302);

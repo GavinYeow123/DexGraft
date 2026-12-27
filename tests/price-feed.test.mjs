@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {PriceFeed,bundled,createDownloader} from '../src/price-feed.mjs';
 
-const day=86400000, clock=()=>+new Date(2026,11,15,16);
+const day=86400000, clock=()=>+new Date(2026,11,28,16);
 const quote=date=>'<gesmes:name>European Central Bank</gesmes:name><Cube time="'+date+'">'+
   "<Cube currency='USD' rate='1.2500'/><Cube currency='CNY' rate='8.7500'/></Cube>";
 const fx=quote('2026-12-14');
@@ -55,7 +55,7 @@ test('strict Standard parser handles long rates, missing cells, Codex and ignore
   assert.equal(value.fxSource,'live');
   assert.equal(value.fx,7);
   assert.equal(value.threshold,272000);
-  assert.equal(value.date,'2026-12-15');
+  assert.equal(value.date,'2026-12-28');
   assert.equal(value.fxDate,'2026-12-14');
   assert.deepEqual(value.rates['gpt-test-0'],{short:{input:9,output:42,cached:0.2,write:11},
     long:{input:15,output:63,cached:0.6,write:21}});
@@ -66,6 +66,34 @@ test('strict Standard parser handles long rates, missing cells, Codex and ignore
   const saved=await reader.load();
   assert.deepEqual(saved,{...value,source:'cache',fxSource:'cache'});
   assert.equal(await reader.refresh(),saved);
+});
+
+test('current Standard table supplements omitted models on refresh and cache load without writing fallback prices',async t=>{
+  const dir=await folder(t);
+  const first='| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6.2-cyber (short context) | $41 | $201 | $2 | $51 | $100 |';
+  const second=first.replace('short','long').replace('$41','$82').replace('$51','$102');
+  const codex='| Codex | gpt-5.2-codex | $1.8 | $14 | $0.18 | - | - |';
+  const body=price.replace('| Codex |',[first,second,codex,'| Codex |'].join('\n'));
+  const feed=new PriceFeed(dir,{clock,get:()=>body});
+  const live=await feed.refresh({currency:'USD'});
+  assert.equal(live.source,'live');
+  const cache=await new PriceFeed(dir,{clock}).load();
+  assert.equal(cache.source,'cache');
+  for (const {rates} of [live,cache]) {
+    assert.equal(rates['gpt-6.2-cyber'].long.input,82);
+    assert.equal(rates['gpt-6.2-cyber'].short.output,201);
+    assert.equal(rates['gpt-5.2-codex'].short.input,1.8);
+    assert.equal(rates['gpt-5.2-codex'].builtin,undefined);
+    for(const id of ['gpt-5.1-codex-mini','gpt-6.3-astra','gpt-6.1-terra','gpt-6-rosalind'])
+      assert.deepEqual(rates[id],{...bundled.rates[id],builtin:bundled.date});
+  }
+  const file=await readFile(join(dir,'price-book.json'),'utf8');
+  assert.doesNotMatch(file,/builtin|gpt-6.3-astra|gpt-6-rosalind/);
+  for (const text of [body.replace(second,''),body.replace(first,second),body.replace('$82','$0'),
+    body.replace('Cyber — Trusted Access','Search'),body.replace(rows,rows.split('\n').slice(0,13).join('\n'))]) {
+    const invalid=await new PriceFeed(null,{clock,get:()=>text}).refresh({currency:'USD'});
+    assert.equal(invalid.priceIssue,'FORMAT');
+  }
 });
 
 test('flagship pricing intro replaces the footnote without changing threshold or service tier',async()=>{
@@ -152,7 +180,7 @@ test('reject partial, reordered, malformed, duplicate and unrecognized data',asy
     assert.deepEqual(await feed.refresh({currency:'USD'}),{...bundled,priceError:true,priceIssue:'FORMAT'});
   }
   for(const malformed of [fx.replace("rate='1.2500'","rate='0'"),fx.replace('USD','EUR'),fx+fx,
-    fx.replace('CNY','USD'),quote('2026-12-16'),quote('2026-12-00')]) {
+    fx.replace('CNY','USD'),quote('2026-12-29'),quote('2026-12-00')]) {
     const feed=new PriceFeed(null,{clock,get:k=>k==='price'?price:malformed});
     const data=await feed.refresh();
     assert.equal(data.fxError,true);
