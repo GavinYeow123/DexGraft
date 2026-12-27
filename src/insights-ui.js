@@ -20,7 +20,7 @@ function createVisibleSpeed() {
 		const t=value?.speed?.timing,now=Date.now();
 		return alive && active() && policy.content && !design?.privacy?.request() && prefs.speed && prefs.speedMode==='dynamic' &&
 			id && kind==='composer' && composerHasContent && editorNode?.isConnected &&
-			t?.status==='running' && t.startMs>0 && t.startMs<=now && now<t.liveUntilMs && now-lastBeat<=ttl && t.startMs;
+			clockRunning(t,now) && t.startMs;
 	};
 	function units(text){
 		let n=0;
@@ -188,7 +188,7 @@ function createVisibleSpeed() {
 // completed, comparable turns. No positional joins against recentResponses.
 let speedGradient=0;
 function dismissSpeedPoint(e){
-	const plot=speedDetails.querySelector('.pt-spark-card');
+	const plot=speedFind('.pt-spark-card');
 	const scope=view==='speed'?panel:plot;
 	if(!plot?.pin || speedDetails.hidden || !scope.contains(root.activeElement) || !e.isTrusted ||
 			!e.composedPath().includes(scope) || panel.querySelector(':is(.pt-info[aria-expanded=true],select:open)') ||
@@ -203,11 +203,11 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	const key=JSON.stringify([series,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
 	if(previous?.chartKey===key){parent.append(previous);return;}
 	const prior=previous?.series===series?previous:null;
-	const card=element(parent,'div','pt-spark-card');
+	const card=div(parent,'pt-spark-card');
 	card.chartKey=key;
 	card.series=series;
-	const head=element(card,'div','pt-spark-head');
-	const title=element(head,'span',null,dynamic?tr('本轮速度'):tr('近期速度'));
+	const head=div(card,'pt-spark-head');
+	const title=span(head,null,dynamic?tr('本轮速度'):tr('近期速度'));
 	card.pin=prior?.pin;
 	card.metric=prior?.metric||'rate';
 	card.more=prior?.more;
@@ -216,9 +216,9 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	const eligible=(points,what)=>points.filter(p=>what==='cache'?speedHit(p)!=null:
 		what==='reply'?p?.reply?.rate>0:p?.rate>0).length>=2;
 	const sparse=!eligible(recent,'rate');
-	const range=canExtend && !sparse?element(head,'div','pt-speed-range dg-seg'):null;
-	const body=element(card,'div');
-	const metrics=compact?element(head,'div','pt-grain dg-seg dg-trend-metric'):null;
+	const range=canExtend && !sparse?div(head,'pt-speed-range dg-seg'):null;
+	const body=div(card);
+	const metrics=compact?div(head,'pt-grain dg-seg dg-trend-metric'):null;
 	function draw(n,keep){
 		// A sparse metric can still have a comparable pair in the wider window.
 		const wide=canExtend && !eligible(recent,card.metric);
@@ -226,7 +226,7 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 		if(range)range.firstChild.disabled=wide;
 		card.limit=n;
 		for(const b of head.querySelectorAll('button'))
-			b.setAttribute('aria-pressed',String(b.value===card.metric||+b.value===n));
+			b.ariaPressed=String(b.value===card.metric||+b.value===n);
 		body.replaceChildren();
 		speedPlot(body,samples.slice(-n),dynamic,main,keep,metrics);
 	}
@@ -240,7 +240,7 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 			scheduleLayout();
 		};
 		for(const [key,text] of items){
-			const b=element(bar,'button',null,!metric && uiLocale==='en'?String(key):text);
+			const b=btn(bar,null,!metric && uiLocale==='en'?String(key):text);
 			b.value=key;b.dataset.point=(metric?'metric-':'range-')+key;
 			if(!metric)b.ariaLabel=b.title=text;
 			b.onclick=e=>{if(e.isTrusted)select(b);};
@@ -259,7 +259,7 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 		if(!metrics.hidden)choices(metrics,tr('图表指标'),items);
 	}
 	if(range)choices(range,tr('图表范围'),[12,24].map(n=>[n,tr`近 ${fmt(n)} 轮`]));
-	else element(head,'span',null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
+	else span(head,null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
 	draw(canExtend && (sparse || prior?.limit===24)?24:12,prior?.cursor);
 }
 // One run, increasing x. Harmonic tangents flatten at extrema and plateaus.
@@ -284,15 +284,15 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	// Keep the original identity for pins. A missing reply breaks the line,
 	// and turn charges and tool counts must never look like reply measurements.
 	const points=reply?turns.map(p=>({at:p.at,...p.reply})):turns;
-	const legend=element(card,'div','pt-spark-legend');
-	const plot=element(card,'div','pt-speed-plot');
+	const legend=div(card,'pt-spark-legend');
+	const plot=div(card,'pt-speed-plot');
 	if(metrics)plot.title=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
-	const note=element(card,'div','pt-speed-note');
-	const summary=element(note,'span');
-	const readout=element(note,'span');
+	const note=div(card,'pt-speed-note');
+	const summary=span(note);
+	const readout=span(note);
 	// Keep the last completed turn visible between hover/focus events. This
 	// also keeps the cursor on the same chart as the user moves across it.
-	const detail=!dynamic && prefs.usage && !reply?element(card,'div','pt-turn-usage'):null;
+	const detail=!dynamic && prefs.usage && !reply?div(card,'pt-turn-usage'):null;
 	const extraFor=p=>{
 		if(!detail || !ok(p))return '';
 		const usd=prefs.localStats && typeof priceText==='function'?priceText(p.usd,value?.pricing):'—';
@@ -304,9 +304,9 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	const good=points.filter(ok);
 	const valid=points.filter(p=>hit(p)!=null);
 	const cache=valid.length>=2;
-	if(!cacheOnly)element(legend,'span',null,!metrics?tr('速度 (tok/s)'):
+	if(!cacheOnly)span(legend,null,!metrics?tr('速度 (tok/s)'):
 		(dynamic?tr('本轮累计速度'):reply?tr('最终回复')+' '+good.length+'/'+points.length:tr('已完成轮次'))+' · tok/s');
-	if(cache && (!metrics || cacheOnly))element(legend,'span',null,tr('缓存命中率 (%)'));
+	if(cache && (!metrics || cacheOnly))span(legend,null,tr('缓存命中率 (%)'));
 	const sum=k=>good.reduce((a,p)=>a+p[k],0);
 	// Each live point includes earlier reports so averaging them would double count.
 	const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
@@ -319,14 +319,14 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	const step=10**(Math.floor(Math.log10(ceiling))-1)*5;
 	const peak=Number((Math.ceil(ceiling/step)*step).toPrecision(4));
 	const axis=(top,bottom)=>{
-		const ticks=element(plot,'div','pt-speed-axis');
-		ticks.setAttribute('aria-hidden','true');
-		element(ticks,'span',null,top);
-		element(ticks,'span',null,bottom);
+		const ticks=div(plot,'pt-speed-axis');
+		ticks.ariaHidden='true';
+		span(ticks,null,top);
+		span(ticks,null,bottom);
 	};
 	if(cacheOnly)axis('100%','0%');
 	else axis(peak>=100000 || peak<.01?peak.toExponential(1):String(peak),'0');
-	const box=element(plot,'div',dynamic?'turn-chart':'pt-sample-chart');
+	const box=div(plot,dynamic?'turn-chart':'pt-sample-chart');
 	if(cache&&!metrics)axis('100%','0%');
 	const W=280,H=72,X=i=>6+i*(W-12)/(points.length-1);
 	const Y=fraction=>H-8-(H-16)*Math.min(1,fraction);
@@ -334,18 +334,18 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	const svg=add(box,'svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'none','aria-hidden':true});
 	const gradient=add(add(svg,'defs',{}),'linearGradient',{id:'pt-speed-fill-'+(++speedGradient),x1:0,x2:0,y1:0,y2:1});
 	for(const [offset,a] of [[0,.24],[1,0]]) add(gradient,'stop',{offset,'stop-color':cacheOnly?'var(--pt-c)':'var(--pt-s)','stop-opacity':a});
-	const baseline=(dynamic?tr('本轮累计均速 '):tr('图内加权均速 '))+rate(mean)+' tok/s';
+	const baseline=(dynamic?tr('本轮累计均速 '):tr('图内加权均速 '))+perSec(mean);
 	if(metrics){
 		for(const y of [8,36,64])add(svg,'path',{d:'M6 '+y+'H274',stroke:'var(--line)','stroke-dasharray':'3 4'});
 		const sumCache=k=>valid.reduce((n,p)=>n+p[k],0);
 		const ratio=cacheOnly?(dynamic?hit(points.at(-1)):sumCache('cached')/sumCache('input')):null;
 		const text=cacheOnly?(ratio==null?'—':contextPercent(100*ratio)):rate(mean);
-		element(legend,'span','pt-mean',(dynamic?tr('累计 '):tr`近 ${fmt(points.length)} 轮均值 `)+text).title=cacheOnly?tr('缓存命中率'):baseline;
+		span(legend,'pt-mean',(dynamic?tr('累计 '):tr`近 ${fmt(points.length)} 轮均值 `)+text).title=cacheOnly?tr('缓存命中率'):baseline;
 	}else{
 		const y=Y(mean/peak);
 		const guide=add(svg,'line',{x1:6,x2:W-6,y1:y,y2:y,stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
 		add(guide,'title',{}).textContent=baseline;
-		element(legend,'span','pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean))).title=baseline;
+		span(legend,'pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean))).title=baseline;
 	}
 	const strokes=['var(--pt-s)','var(--pt-c)'];
 	const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
@@ -357,7 +357,7 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	function dot(css,color){
 		const d=element(box,'i','pt-speed-dot '+css);
 		d.style.color=color;
-		d.setAttribute('aria-hidden','true');
+		d.ariaHidden='true';
 		return d;
 	}
 	coords.forEach(([x,s,c],i)=>{
@@ -389,8 +389,8 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	const recent=points.length-1,buttons=[];
 	const time=metrics && element(summary,detail?'button':'span');
 	const primary=metrics && element(summary,'strong');
-	const secondary=metrics && element(summary,'span');
-	const unpin=metrics && element(note,'button','pt-unpin',tr('取消固定'));
+	const secondary=metrics && span(summary);
+	const unpin=metrics && btn(note,'pt-unpin',tr('取消固定'));
 	if(unpin){
 		unpin.dataset.point='unpin';
 		unpin.onclick=e=>{if(e.isTrusted)graph.resetPin();};
@@ -410,7 +410,7 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 		time.disabled=!detail.textContent;
 		detail.hidden=time.disabled || !graph.more;
 		readout.hidden=!detail.hidden;
-		time.setAttribute('aria-expanded',String(!detail.hidden));
+		time.ariaExpanded=String(!detail.hidden);
 	}
 	let active,focused;
 	function tab(index){
@@ -418,7 +418,7 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	}
 	function lock(index){
 		graph.pin=index==null?null:buttons[index].dataset.point;
-		for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(i===index));
+		for(const [i,b] of buttons.entries())b.ariaPressed=String(i===index);
 		graph.toggleAttribute('data-pinned',index!=null);
 		if(unpin)unpin.hidden=index==null;
 		tab(index??focused??recent);
@@ -461,11 +461,11 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	}
 	const topic=dynamic?tr('本轮累计速度'):tr('同模型整轮速度');
 	legend.title=cacheOnly?tr('缓存命中率'):baseline+(cache&&!metrics?tr('。绿线以 0–100% 为范围。'):'');
-	box.setAttribute('role','group');
-	box.setAttribute('aria-label',metrics?(reply?tr('最终回复')+' · ':'')+legend.title:topic+tr('，虚线为')+baseline+(cache?tr('，绿线为缓存命中率'):''));
+	box.role='group';
+	box.ariaLabel=metrics?(reply?tr('最终回复')+' · ':'')+legend.title:topic+tr('，虚线为')+baseline+(cache?tr('，绿线为缓存命中率'):'');
 	const occurrences=new Map();
 	for (const [i,p] of points.entries()){
-		const b=element(box,'button');
+		const b=btn(box);
 		buttons.push(b);
 		const edge=j=>j<=0?0:j>=points.length?100:100*(X(j-1)+X(j))/(2*W);
 		b.style.left=edge(i)+'%';b.style.width=(edge(i+1)-edge(i))+'%';
@@ -474,7 +474,7 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 		const occurrence=occurrences.get(key)||0;
 		b.dataset.point=key+'-'+occurrence;
 		occurrences.set(key,occurrence+1);
-		if(!cacheOnly && p.rate>peak)b.title=tr('超出图表上限')+' · '+rate(p.rate)+' tok/s';
+		if(!cacheOnly && p.rate>peak)b.title=tr('超出图表上限')+' · '+perSec(p.rate);
 		const cacheLabel=hit(p)==null?'':tr('缓存 ')+fmt(p.cached)+' / '+tokenCount(p.input)+tr('，命中 ')+(100*hit(p)).toFixed(1)+'%';
 		b.setAttribute('aria-label',[(dynamic?tr`本轮第 ${fmt(p.responses)} 次响应`:reply?tr('最终回复'):tr('整轮'))+' · '+stamp(p.at),
 			cacheOnly?cacheLabel||tr('未上报'):'',
@@ -503,9 +503,9 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	lock(pinned<0?null:pinned);
 	if(pinned<0 && held>=0)show(held);
 }
-function speedRow(el,label,text,tip) {
-	const r=element(el,'div','pt-kv-row');
-	element(r,'span',null,label);element(r,'strong',null,text);
+function kv(el,label,text,tip) {
+	const r=div(el,'pt-kv-row');
+	span(r,null,label);element(r,'strong',null,text);
 	if(tip)r.title=tip;
 	return r;
 }
@@ -522,7 +522,7 @@ function speedFold(parent,key,label,hint) {
 	const s=element(fold,'summary','pt-fold-title');
 	s.dataset.point=key;
 	element(s,'strong',null,label);
-	if(hint)element(s,'span',null,hint);
+	if(hint)span(s,null,hint);
 	return fold;
 }
 function historyWeight(h) {
@@ -540,13 +540,13 @@ function speedAgents(parent,open,showRules) {
 	if(!(count>0))return;
 	const fold=speedFold(parent,'agents',tr('直接子智能体'));
 	const label=fold.querySelector('strong');
-	element(label,'i','ctx-bot').setAttribute('aria-hidden','true');
+	element(label,'i','ctx-bot').ariaHidden='true';
 	element(label,'small',null,fmt(count));
 	fold.open=open;
-	const group=element(fold,'div','pt-children-sum');
-	group.setAttribute('aria-live','polite');
+	const group=div(fold,'pt-children-sum');
+	group.ariaLive='polite';
 	if (prefs.context) {
-		const link=element(fold,'button','pt-speed-agents-link',tr('查看窗口 ›'));
+		const link=btn(fold,'pt-speed-agents-link',tr('查看窗口 ›'));
 		link.onclick=e=>{if(e.isTrusted && fold.open && fold.isConnected) openAgentWindows();};
 	}
 	function update(){
@@ -559,7 +559,7 @@ function speedAgents(parent,open,showRules) {
 		const rows=data.rows.filter(r=>!r.partial && Number.isSafeInteger(r.total));
 		const all=rows.length===count && !data.omitted && data.rows.length===count;
 		if(!all){
-			const status=element(group,'div','hint',tr`已核实 ${fmt(rows.length)}/${fmt(count)}`);
+			const status=div(group,'hint',tr`已核实 ${fmt(rows.length)}/${fmt(count)}`);
 			const info=infoDisclosure(status,group,tr('子智能体核实规则'),tr('仅计已核实的小计。最多检查 12 个，运行中优先。'),{open:showRules});
 			info.button.dataset.point='verified';
 		}
@@ -568,19 +568,19 @@ function speedAgents(parent,open,showRules) {
 		const input=sum('input'),cached=sum('cached'),total=sum('total'),responses=sum('responses'),tools=sum('toolCalls');
 		const main=value.thread?.total,cost=speedPrice();
 		const usd=prefs.localStats && rows.every(r=>Number.isFinite(r.usd))?rows.reduce((s,r)=>s+r.usd,0):null;
-		speedRow(group,all?tr('Token'):tr('已核实 Token'),short(total),fmt(total));
-		if(responses!=null) speedRow(group,tools==null?tr('响应次数'):tr('响应 / 工具调用'),fmt(responses)+(tools==null?'':' / '+fmt(tools)));
+		kv(group,all?tr('Token'):tr('已核实 Token'),short(total),fmt(total));
+		if(responses!=null) kv(group,tools==null?tr('响应次数'):tr('响应 / 工具调用'),fmt(responses)+(tools==null?'':' / '+fmt(tools)));
 		if(tools==null){
 			const recorded=rows.reduce((n,r)=>n+(r.toolCalls??r.observedToolCalls??0),0);
-			if(recorded>0)speedRow(group,tr('工具调用（已记录）'),tr`≥ ${fmt(recorded)} 次`,tr('部分子智能体缺少完整起点。只计已核实的调用，实际次数可能更多。'));
+			if(recorded>0)kv(group,tr('工具调用（已记录）'),tr`≥ ${fmt(recorded)} 次`,tr('部分子智能体缺少完整起点。只计已核实的调用，实际次数可能更多。'));
 		}
-		if(input>0 && cached!=null) speedRow(group,tr('缓存命中率'),(100*cached/input).toFixed(1)+'%',fmt(cached)+' / '+fmt(input));
+		if(input>0 && cached!=null) kv(group,tr('缓存命中率'),(100*cached/input).toFixed(1)+'%',fmt(cached)+' / '+fmt(input));
 		const money=usd!=null?priceText(usd,value.pricing):'—';
-		if(money!=='—') speedRow(group,tr('API 估算'),money);
+		if(money!=='—') kv(group,tr('API 估算'),money);
 		if(all && Number.isSafeInteger(main) && Number.isSafeInteger(main+total)){
-			speedRow(group,tr('含子智能体总计'),tokenCount(main+total,short),tokenCount(main+total)).classList.add('pt-combined');
+			kv(group,tr('含子智能体总计'),tokenCount(main+total,short),tokenCount(main+total)).classList.add('pt-combined');
 			if(money!=='—' && cost && !cost.partial)
-				speedRow(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
+				kv(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
 		}
 	}
 	// A DOM-only change to <details open> must not request child records.
@@ -612,16 +612,15 @@ function historyFallback(live) {
 function speedHint({main,last,h,historical,live,fallback,caption,lines}) {
 	if(!main)return lines.filter(line=>line!==speedNote).join('\n');
 	const title=historical?tr('同模型均速'):live?tr('本轮估算'):tr('上轮均速');
-	const hint=[title+' '+caption+' · '+(speedModelName(main.model)||tr('模型未知'))];
-	const top=live||last;
+	const hint=[title+' '+caption+' · '+speedName(main.model)];
 	if(historical)return [...hint,historyWeight(h),tr`${fmt(h.count)} 个样本 · ${fmt(h.output)} 输出 Token`].join('\n');
-	if(top)hint.push([tr('输出 ')+fmt(top.output),live?tr`已报 ${fmt(live.responses)} 次响应`:elapsed(top.durationMs),
-		top.toolCalls!=null?tr`工具 ${fmt(top.toolCalls)} 次`:''].filter(Boolean).join(' · '));
+	hint.push([tr('输出 ')+fmt(main.output),live?tr`已报 ${fmt(live.responses)} 次响应`:elapsed(main.durationMs),
+		main.toolCalls!=null?tr`工具 ${fmt(main.toolCalls)} 次`:''].filter(Boolean).join(' · '));
 	const sameLast=last && last.model===main.model;
-	const previous=sameLast && live?tr('上轮均速')+' '+rate(last.rate)+' tok/s':'';
+	const previous=sameLast && live?tr('上轮均速')+' '+perSec(last.rate):'';
 	const ttft=sameLast && last.firstTokenMs!=null?tr('上轮首 Token ')+elapsed(last.firstTokenMs):'';
 	const same=h?.model && h.model===main.model && h.count>0;
-	const average=same && h.basis==='turn' && !previous?(h.crossEffort?tr('跨档位'):tr('同模型均速'))+' '+rate(h.rate)+' tok/s':'';
+	const average=same && h.basis==='turn' && !previous?(h.crossEffort?tr('跨档位'):tr('同模型均速'))+' '+perSec(h.rate):'';
 	const more=[previous||average,ttft].filter(Boolean).join(' · ');
 	if(more)hint.push(more);
 	if(fallback)hint.push(historyFallback(live));
@@ -636,7 +635,7 @@ function speedModes(hero,compact) {
 		if(!menu.options.length){
 			menu.dataset.point='mode';
 			menu.title=tr('速度显示模式 · 同步到输入框');
-			menu.setAttribute('aria-label',menu.title);
+			menu.ariaLabel=menu.title;
 			for(const [key,label] of choices)if(key!=='history'||extra)element(menu,'option',null,label).value=key;
 			menu.onchange=e=>{
 				if(!e.isTrusted || view!=='speed' || !currentPanelAction(menu) ||
@@ -648,7 +647,7 @@ function speedModes(hero,compact) {
 		menu.value=prefs.speedMode;
 		return;
 	}
-	const bar=element(hero,'div','pt-speed-modes dg-seg');
+	const bar=div(hero,'pt-speed-modes dg-seg');
 	navigateButtons(bar,tr('速度显示模式'));
 	function apply(b){
 		if(!bar.contains(b) || b.disabled || options.blocked || prefs.speedMode===b.value)return;
@@ -657,26 +656,26 @@ function speedModes(hero,compact) {
 	}
 	for(const [key,label] of choices){
 		if(key==='history' && !extra)continue;
-		const b=element(bar,'button',null,label);
+		const b=btn(bar,null,label);
 		b.value=key;
 		b.disabled=!!options.blocked;
 		b.dataset.point='mode-'+key;
-		b.setAttribute('aria-pressed',String(key===prefs.speedMode));
+		b.ariaPressed=String(key===prefs.speedMode);
 		b.onclick=e=>{if(e.isTrusted)apply(b);};
 	}
 	bar.addEventListener('keydown',e=>{if(e.isTrusted && e.defaultPrevented)apply(root.activeElement);});
 }
 function speedSwitch(hero,changes,delta) {
 	if(!changes)return;
-	const link=element(hero,'button','pt-speed-switch');
+	const link=btn(hero,'pt-speed-switch');
 	link.dataset.point='switch';
-	element(link,'span',null,tr`模型与档位切换 · ${fmt(changes)} 次`);
+	span(link,null,tr`模型与档位切换 · ${fmt(changes)} 次`);
 	if(Number.isFinite(delta)){
 		const change=element(link,'small',null,modelUI.points(delta));
 		change.title=tr('最近一次切换前后的缓存命中率变化');
 		change.style.color=delta>0?'var(--ok)':delta<=-20?'var(--error)':delta<0?'var(--alert)':'var(--sub)';
 	}
-	element(link,'span',null,'›').setAttribute('aria-hidden','true');
+	span(link,null,'›').ariaHidden='true';
 	link.onclick=e=>{if(e.isTrusted)center.openModelCache();};
 }
 function speedTime(ms){
@@ -701,10 +700,10 @@ function showSpeedAge(tick=false,now=Date.now()){
 		const ms=now-t.startMs;
 		const label=tr('本轮已运行')+' '+runtimeText(ms);
 		hint=label+'\n'+hint;
-		speedButton.setAttribute('aria-label',label);
+		speedButton.ariaLabel=label;
 		const time=speedTime(ms);
 		if(speedLabel.textContent!==time)speedLabel.textContent=measureText.textContent=time;
-		const timer=!speedDetails.hidden && speedDetails.querySelector('.dg-pending-time');
+		const timer=!speedDetails.hidden && speedFind('.dg-pending-time');
 		if(timer && timer.textContent!==time)timer.textContent=time;
 	}
 	const tool=running && t.activeToolStartMs;
@@ -715,13 +714,13 @@ function showSpeedAge(tick=false,now=Date.now()){
 		if(hovered===speedButton)hover.textContent=hint;
 	}
 	if(speedDetails.hidden)return;
-	const note=speedDetails.querySelector('.pt-speed-age');
+	const note=speedFind('.pt-speed-age');
 	if(note){
 		note.hidden=!age;
 		note.classList.toggle('stale',stale);
 		if(note.textContent!==age)note.textContent=age;
 	}
-	const item=speedDetails.querySelector('.pt-tool-time');
+	const item=speedFind('.pt-tool-time');
 	if(item && item.textContent!==status)item.textContent=status;
 }
 function speedWait(fold,trend) {
@@ -732,7 +731,7 @@ function speedWait(fold,trend) {
 		const i=(ms.length-1)*k,lo=Math.floor(i);
 		return elapsed(Math.round(ms[lo]+(ms[Math.ceil(i)]-ms[lo])*(i-lo)));
 	};
-	const row=speedRow(fold,tr`首 Token · 近 ${Math.min(12,trend.length)} 轮有效 ${ms.length}`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
+	const row=kv(fold,tr`首 Token · 近 ${Math.min(12,trend.length)} 轮有效 ${ms.length}`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
 		tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
 	row.classList.add('pt-wait');
 }
@@ -803,16 +802,16 @@ function timeBreakdown(box,t,reply) {
 	if (t.status!=='completed' || !(total>0) || first==null && tools==null && duration==null) return;
 	const known=(first??0)+(tools??0)+(duration??0);
 	if (known>total || t.turnOverlap || duration && t.replyOverlap) {
-		if (tools!=null) speedRow(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
-		if (duration) speedRow(box,tr('最终回复'),elapsed(duration));
-		element(box,'div','pt-clock-note pt-time-overlap',tr('含并行重叠'));
+		if (tools!=null) kv(box,tr('上轮工具执行'),elapsed(tools),fmt(tools)+tr(' 毫秒'));
+		if (duration) kv(box,tr('最终回复'),elapsed(duration));
+		div(box,'pt-clock-note pt-time-overlap',tr('含并行重叠'));
 		return;
 	}
-	const section=element(box,'div','pt-time-parts');
+	const section=div(box,'pt-time-parts');
 	element(section,'strong',null,tr('上轮耗时构成'));
-	const bar=element(section,'div','pt-time-breakdown');
-	bar.setAttribute('aria-hidden','true');
-	const legend=element(section,'div','pt-time-legend');
+	const bar=div(section,'pt-time-breakdown');
+	bar.ariaHidden='true';
+	const legend=div(section,'pt-time-legend');
 	const rest=tr('扣除已知时段后的剩余时间，可能包含模型生成、思考、等待及未计时的活动。');
 	for (const [name,ms,tone,note] of [
 		[tr('首 Token'),first,3],[tr('工具'),tools,2],
@@ -822,10 +821,10 @@ function timeBreakdown(box,t,reply) {
 		if (ms==null) continue;
 		const percent=100*ms/total;
 		const title=name+' · '+fmt(ms)+tr(' 毫秒')+' · '+contextPercent(percent)+(note?'\n'+note:'');
-		const segment=element(bar,'span');
+		const segment=span(bar);
 		segment.style.width=percent+'%';
 		segment.style.background='var(--cat-'+tone+')';
-		const item=element(legend,'span',null,name+' '+elapsed(ms));
+		const item=span(legend,null,name+' '+elapsed(ms));
 		item.style.setProperty('--dot',segment.style.background);
 		item.title=segment.title=title;
 	}
@@ -833,15 +832,15 @@ function timeBreakdown(box,t,reply) {
 function reasoningShare(hero,r,live) {
 	if (r?.reasoning==null || !(r.output>0) || r.reasoning>r.output) return;
 	const percent=100*r.reasoning/r.output;
-	const section=element(hero,'div','pt-reasoning-share');
+	const section=div(hero,'pt-reasoning-share');
 	const label=live?tr('本轮推理'):tr('上轮推理');
-	const line=element(section,'div','pt-reasoning-label');
+	const line=div(section,'pt-reasoning-label');
 	element(line,'strong',null,label+' '+percent.toFixed(1)+'%');
-	element(line,'span',null,fmt(r.reasoning)+' / '+tokenCount(r.output));
+	span(line,null,fmt(r.reasoning)+' / '+tokenCount(r.output));
 	section.title=label+' · '+fmt(r.reasoning)+' / '+tokenCount(r.output);
-	const bar=element(section,'div','pt-reasoning-bar');
-	bar.setAttribute('aria-hidden','true');
-	element(bar,'span').style.width=percent+'%';
+	const bar=div(section,'pt-reasoning-bar');
+	bar.ariaHidden='true';
+	span(bar).style.width=percent+'%';
 }
 function clockRunning(t,now=Date.now()){
 	return t?.status==='running' && t.startMs>0 && now>=t.startMs &&
@@ -850,17 +849,17 @@ function clockRunning(t,now=Date.now()){
 // Only text nodes tick. Do not resample throughput or rebuild a focused chart.
 function speedClock(hero,t,{current,historical,brief,measured}={}){
 	if(!t?.turns)return;
-	const box=element(hero,'div','pt-clock');
+	const box=div(hero,'pt-clock');
 	const live=clockRunning(t),waiting=t.status==='running' && !live;
 	const status={interrupted:tr('上轮中断'),failed:tr('上轮失败')};
 	const same=measured && t.status==='completed' && t.turnMs===measured.durationMs;
-	const turn=!historical && !same && (live || t.turnMs!=null)?speedRow(box,live?tr('本轮已运行'):status[t.status]||tr('上轮耗时'),''):null;
+	const turn=!historical && !same && (live || t.turnMs!=null)?kv(box,live?tr('本轮已运行'):status[t.status]||tr('上轮耗时'),''):null;
 	const timer=brief && !historical && (live || waiting || status[t.status])?
-		element(brief,'div','dg-turn-time'):null;
+		div(brief,'dg-turn-time'):null;
 	const partial=waiting || t.partial || t.valid+Number(live)<t.turns;
-	const total=live || (t.closedMs??t.totalMs)!=null?speedRow(box,tr('会话累计运行'),'',
+	const total=live || (t.closedMs??t.totalMs)!=null?kv(box,tr('会话累计运行'),'',
 		(live?tr('含本轮')+' · ':'')+tr('仅统计主会话各轮运行区间，重叠只计一次，含工具及等待。')):null;
-	if(total)total.setAttribute('aria-description',total.title);
+	if(total)total.ariaDescription=total.title;
 	function tick(){
 		if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
 		const now=Date.now();
@@ -886,16 +885,16 @@ function speedClock(hero,t,{current,historical,brief,measured}={}){
 	const notes=[waiting?tr('状态待更新'):'',
 		partial?tr`有效 ${fmt(t.valid+Number(live))}/${fmt(t.turns)} 轮`:'',
 		t.interrupted?tr`中断 ${fmt(t.interrupted)} 轮`:'',t.failed?tr`失败 ${fmt(t.failed)} 轮`:''].filter(Boolean);
-	if(notes.length)element(box,'div','pt-clock-note',notes.join(' · '));
+	if(notes.length)div(box,'pt-clock-note',notes.join(' · '));
 	if(t.toolMs!=null && t.timedTools>0)
-		speedRow(box,t.partialTools?tr('累计工具用时 · 部分'):tr('累计工具用时'),runtimeText(t.toolMs),
+		kv(box,t.partialTools?tr('累计工具用时 · 部分'):tr('累计工具用时'),runtimeText(t.toolMs),
 			tr`已合并重叠区间，已计时 ${fmt(t.timedTools)}/${fmt(t.toolCalls)} 次调用。`);
 	if(!historical && t.firstTokenMs!=null && !waiting && !(same && (measured.firstTokenMs??t.firstTokenMs)===t.firstTokenMs))
-		speedRow(box,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(t.firstTokenMs));
+		kv(box,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(t.firstTokenMs));
 	else if(!historical && live && t.previousFirstTokenMs!=null && t.previousFirstTokenMs!==measured?.firstTokenMs)
-		speedRow(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
+		kv(box,tr('上轮首 Token 延迟'),elapsed(t.previousFirstTokenMs));
 	if(t.firstTokenCount>0 && t.averageFirstTokenMs!=null)
-		speedRow(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
+		kv(box,tr('平均首 Token 延迟'),elapsed(Math.round(t.averageFirstTokenMs))+' · '+tr`${fmt(t.firstTokenCount)} 轮`);
 	if (!historical && !current && !live) timeBreakdown(box,t,same && prefs.speedMode==='dynamic'?measured.reply:null);
 	tick();
 }
@@ -904,9 +903,9 @@ function historyCheck(parent,state){
 	const label={available:tr('用 CLI 核对耗时'),pending:tr('正在核对历史耗时…'),
 		verified:tr('已核对历史耗时'),unavailable:tr('历史核对不可用，沿用本机记录')}[state];
 	if(state!=='available')return element(parent,'p','hint',label);
-	const b=element(parent,'button','pt-speed-switch',label);
+	const b=btn(parent,'pt-speed-switch',label);
 	b.disabled=!!timingRequest;
-	b.setAttribute('aria-description',tr('通过本机 CLI 核对本会话历史耗时'));
+	b.ariaDescription=tr('通过本机 CLI 核对本会话历史耗时');
 	b.onclick=e=>{
 		if(!e.isTrusted || timingRequest || document.hidden || !prefs.speed || hostModal())return;
 		reconcile();
@@ -922,16 +921,16 @@ let speedResume;
 function rememberSpeed(open,hub){
 	if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
 	else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
-		const {series,limit,metric,pin,more}=speedDetails.querySelector('.pt-spark-card')||{};
+		const {series,limit,metric,pin,more}=speedFind('.pt-spark-card')||{};
 		speedResume={epoch,mode:prefs.speedMode,series,limit,metric,pin,more,scroll:panel.scrollTop,
-			expanded:speedDetails.querySelector('.pt-speed-history')?.open};
+			expanded:speedFind('.pt-speed-history')?.open};
 	}
 }
 function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pending}) {
 	const compact=view==='speed';
 	const header=compact && panel.querySelector('.dg-pop-speed-model');
 	if(header){
-		const model=speedModelName(pending?value?.model:main?.model||value?.model)||tr('模型未知');
+		const model=speedName(pending?value?.model:main?.model||value?.model);
 		if(model!==header.textContent)header.title=header.textContent=model;
 	}
 	const th=prefs.usage?value?.thread:null;
@@ -948,7 +947,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 		value?.childCount,value?.childTicket,value?.children]);
 	if(signature===speedKey){
 		if(!leased)return;
-		const clock=speedDetails.querySelector('.pt-clock.running');
+		const clock=speedFind('.pt-clock.running');
 		if(!!clock===clockRunning(t)){
 			clock?.renew(t);
 			return;
@@ -957,28 +956,28 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 	stopClock();
 	const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
 	if(compact)speedResume=null;
-	const chart=back||speedDetails.querySelector('.pt-spark-card');
+	const chart=back||speedFind('.pt-spark-card');
 	const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
-	const expanded=back?.expanded??speedDetails.querySelector('.pt-speed-history')?.open;
-	const explain=speedDetails.querySelector('.pt-speed-help[aria-expanded=true]');
-	const showRules=speedChildrenOpen && !!speedDetails.querySelector('.pt-speed-agents[open] [data-point=verified][aria-expanded=true]');
+	const expanded=back?.expanded??speedFind('.pt-speed-history')?.open;
+	const explain=speedFind('.pt-speed-help[aria-expanded=true]');
+	const showRules=speedChildrenOpen && !!speedFind('.pt-speed-agents[open] [data-point=verified][aria-expanded=true]');
 	const scroll=panel.scrollTop;
 	speedKey=signature;
 	speedDetails.replaceChildren();
-	const hero=element(speedDetails,'div','pt-velocity');
+	const hero=div(speedDetails,'pt-velocity');
 	speedModes(hero,compact);
-	const block=compact && (main || pending)?element(hero,'div','dg-rate-block'):hero;
-	if(pending)element(hero,'div','pt-first-report',tr('尚无用量上报'));
-	if((pending || live) && t?.activeToolStartMs)element(block,'div','pt-tool-time');
+	const block=compact && (main || pending)?div(hero,'dg-rate-block'):hero;
+	if(pending)div(hero,'pt-first-report',tr('尚无用量上报'));
+	if((pending || live) && t?.activeToolStartMs)div(block,'pt-tool-time');
 	let timerLabel;
 	if(compact && pending && !main){
 		hero.dataset.state='live';
-		timerLabel=element(element(block,'div','pt-speed-top'),'span',null,tr('本轮已运行'));
+		timerLabel=span(div(block,'pt-speed-top'),null,tr('本轮已运行'));
 		element(block,'strong','pt-speed-value dg-pending-time',speedLabel.textContent);
 	}
-	const visibleRate=element(block,'div','pt-visible-rate');
+	const visibleRate=div(block,'pt-visible-rate');
 	visibleRate.title=reply?replyNote:visibleRateNote;
-	const sampleLabel=element(visibleRate,'span',null,tr('可见输出估速 · 近 3 秒'));
+	const sampleLabel=span(visibleRate,null,tr('可见输出估速 · 近 3 秒'));
 	if(!main && canEstimate && prefs.speedMode==='dynamic' && policy.content){
 		const info=infoDisclosure(timerLabel||sampleLabel,timerLabel?hero:visibleRate,tr('查看速度计算方法'),visibleRateNote,{open:!!explain,buttonClass:'pt-speed-help'});
 		info.button.dataset.point='help';
@@ -1005,18 +1004,18 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 	if(back)queueMicrotask(()=>{if(hero.isConnected && !panel.hidden && epoch===back.epoch)panel.scrollTop=back.scroll;});
 }
 function speedMetrics(hero,r,t,live,historical,reply,waiting){
-	const grid=element(hero,'div','dg-speed-grid');
+	const grid=div(hero,'dg-speed-grid');
 	const first=r.firstTokenMs??(t?.status==='completed' && t.turnMs===r.durationMs?t.firstTokenMs:null);
 	function metric(name,text){
 		const [n,...units]=text.split(' ');
-		const row=speedRow(grid,name,n);
+		const row=kv(grid,name,n);
 		if(units.length)element(row.lastChild,'small',null,' '+units.join(' '));
 		return row;
 	}
 	if(historical){
 		metric(tr('累计输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
 		metric(tr('累计耗时'),elapsed(r.durationMs));
-		metric(r.basis==='turn'?tr('单轮峰值'):tr('峰值'),rate(r.peak)+' tok/s');
+		metric(r.basis==='turn'?tr('单轮峰值'):tr('峰值'),perSec(r.peak));
 	}else if(live){
 		metric(tr('上报响应'),fmt(r.responses));
 		metric(tr('上报输出'),tokenCount(r.output,short)).title=tokenCount(r.output);
@@ -1034,8 +1033,8 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	const same=h?.model && h.model===main.model && h.count>0;
 	const waiting=compact && pending;
 	hero.dataset.state=live || waiting?'live':historical?'history':'done';
-	const top=element(block,'div','pt-speed-top');
-	const label=element(top,'span',null,waiting?tr('本轮已运行'):historical?tr('同模型历史'):
+	const top=div(block,'pt-speed-top');
+	const label=span(top,null,waiting?tr('本轮已运行'):historical?tr('同模型历史'):
 		live?(compact?tr('本轮累计估速'):tr('本轮估算')):compact && reply?tr('整轮均速'):tr('上一轮均速'));
 	const basis=historical && h.basis==='stream'?tr('同响应流式计时'):historical && h.basis==='whole'?
 		tr('请求全程均速 · 缺少可靠的流式计时'):tr('轮级均速 · 未上报同一请求的流式起止时间');
@@ -1044,56 +1043,56 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	const info=infoDisclosure(label,hero,tr('查看速度计算方法'),method,{open:!!explain,buttonClass:'pt-speed-help ctx-estimate'});
 	info.button.dataset.point='help';
 	if(!header){
-		const model=element(top,'span',null,speedModelName(main.model) || tr('模型未知'));
+		const model=span(top,null,speedName(main.model));
 		model.title=model.textContent;
 	}
-	const lead=element(block,'div','pt-speed-lead');
+	const lead=div(block,'pt-speed-lead');
 	if(waiting)element(lead,'strong','pt-speed-value dg-pending-time',speedLabel.textContent);
 	else element(element(lead,'strong','pt-speed-value',rate(main.rate)),'small',null,' tok/s');
-	const cmp=element(lead,'div','pt-speed-compare');
+	const cmp=div(lead,'pt-speed-compare');
 	if(same && h.basis==='turn')cmp.title=tr('同模型整轮加权，峰值为最快一轮的均速。');
 	if(historical){
-		speedRow(cmp,historyWeight(h),compact?tr`全部 ${fmt(h.count)} 个样本`:tr`${fmt(h.count)} 个样本`);
-		if(compact && h.median)speedRow(cmp,tr('整轮中位数'),rate(h.median)+' tok/s');
+		kv(cmp,historyWeight(h),compact?tr`全部 ${fmt(h.count)} 个样本`:tr`${fmt(h.count)} 个样本`);
+		if(compact && h.median)kv(cmp,tr('整轮中位数'),perSec(h.median));
 	}
 	else if(same && h.basis==='turn' && !h.prior)
-		speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
-	else if(last && main!==last)speedRow(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
+		kv(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
+	else if(last && main!==last)kv(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
 	const r=historical?null:live||last;
 	const share=r?.reasoning!=null && r.output>0 && r.reasoning<=r.output;
 	const fold=speedFold(hero,'history',waiting?tr('上一轮均速'):compact?tr('耗时与推理'):tr('更多统计'),
-		waiting?rate(main.rate)+' tok/s':null);
+		waiting?perSec(main.rate):null);
 	if(waiting){
-		const model=element(fold.querySelector('strong'),'span','dg-last-model',speedModelName(main.model)||tr('模型未知'));
+		const model=span(fold.querySelector('strong'),'dg-last-model',speedName(main.model));
 		model.title=model.textContent;
 	}
 	const details=compact?fold:hero;
 	if(reply){
 		const quantity=p=>tokenCount(p.output)+' / '+elapsed(p.durationMs);
 		if(compact){
-			element(block,'span','pt-turn-duration',quantity(main));
-			element(block,'span','pt-reply-duration',quantity(reply));
+			span(block,'pt-turn-duration',quantity(main));
+			span(block,'pt-reply-duration',quantity(reply));
 		}else{
-			if(reply.beforeMs!=null)speedRow(hero,tr('最终回复前'),elapsed(reply.beforeMs));
-			speedRow(details,tr('回复输出与耗时'),quantity(reply));
+			if(reply.beforeMs!=null)kv(hero,tr('最终回复前'),elapsed(reply.beforeMs));
+			kv(details,tr('回复输出与耗时'),quantity(reply));
 		}
 	}
-	const timing=compact && !waiting?element(hero,'div','dg-turn-status'):null;
+	const timing=compact && !waiting?div(hero,'dg-turn-status'):null;
 	speedClock(details,speed.timing,{current:!!live,historical,brief:timing,measured:compact && !live && r});
 	reasoningShare(details,r,live);
 	if(compact)speedMetrics(waiting?fold:hero,main,speed.timing,live,historical,reply,waiting);
 	if(historical && h.crossEffort)element(top,'small',null,tr('跨档位'));
 	if(!speed.timing && (!compact || live) && r?.firstTokenMs!=null)
-		speedRow(details,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(r.firstTokenMs));
+		kv(details,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(r.firstTokenMs));
 	if(fallback)element(hero,'p','hint',historyFallback(live));
 	if(compact && same && !live && !pending && !historical && h.prior){
 		const p=h.prior,n=fmt(p.count),diff=main.rate-p.rate;
 		const basis=tr('同模型、同档位，不含上轮。均速按耗时加权。');
-		const row=speedRow(hero,tr`同档前 ${n} 轮均速`+' '+rate(p.rate),
-			Math.abs(diff)<.05?'≈ '+rate(main.rate)+' tok/s':(diff>0?tr('快 '):tr('慢 '))+rate(Math.abs(diff))+' tok/s',basis);
+		const row=kv(hero,tr`同档前 ${n} 轮均速`+' '+rate(p.rate),
+			Math.abs(diff)<.05?'≈ '+perSec(main.rate):(diff>0?tr('快 '):tr('慢 '))+perSec(Math.abs(diff)),basis);
 		row.classList.add('dg-speed-prior');
 		if(Math.abs(diff)>=.05)row.lastChild.className=diff>0?'dg-faster':'dg-slower';
-		speedRow(fold,tr`同档前 ${n} 轮中位数`,rate(p.median)+' tok/s',basis);
+		kv(fold,tr`同档前 ${n} 轮中位数`,perSec(p.median),basis);
 	}
 	const enough=rows=>rows?.filter(p=>p?.rate>0).length>=2;
 	if(live && enough(speed.points))speedTrend(hero,speed.points,true,main,chart);
@@ -1103,30 +1102,30 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	const caption=[counts?.turns!=null?tr`${fmt(counts.turns)} 轮`:'',counts?.responses!=null?tr`${fmt(counts.responses)} 次响应`:''].filter(Boolean).join(' · ');
 	hero.append(fold);
 	const summary=fold.querySelector('summary');
-	if(compact && share && !waiting)element(summary,'span','dg-share',tr('推理占输出 ')+(100*r.reasoning/r.output).toFixed(1)+'%');
-	if(caption)element(compact && (share || waiting)?fold:summary,'span',compact && (share || waiting)?'hint':null,caption);
+	if(compact && share && !waiting)span(summary,'dg-share',tr('推理占输出 ')+(100*r.reasoning/r.output).toFixed(1)+'%');
+	if(caption)span(compact && (share || waiting)?fold:summary,compact && (share || waiting)?'hint':null,caption);
 	summary.title=tr('已完成轮数 · 可核实的响应数含本轮，已排除失败与中止轮次。');
-	if(cost)speedRow(fold,cost.partial?tr('主会话累计 API 估算 · 部分'):tr('主会话累计 API 估算'),cost.amount,cost.tip).classList.add('pt-speed-cost');
+	if(cost)kv(fold,cost.partial?tr('主会话累计 API 估算 · 部分'):tr('主会话累计 API 估算'),cost.amount,cost.tip).classList.add('pt-speed-cost');
 	if(same && h.peak>0 && (historical?!compact:h.basis==='turn'))
-		speedRow(fold,h.basis==='turn'?tr('单轮峰值'):tr('峰值'),rate(h.peak)+' tok/s');
-	if(live)element(timing||hero,'div','pt-speed-age');
-	if(!compact && !historical && !share)speedRow(fold,tr('输出'),tokenCount(main.output)+(live?' · '+tr`${fmt(main.responses)} 次响应`:''));
+		kv(fold,h.basis==='turn'?tr('单轮峰值'):tr('峰值'),perSec(h.peak));
+	if(live)div(timing||hero,'pt-speed-age');
+	if(!compact && !historical && !share)kv(fold,tr('输出'),tokenCount(main.output)+(live?' · '+tr`${fmt(main.responses)} 次响应`:''));
 	historyCheck(fold,speed.check);
 	const k=live?tr('本轮'):tr('上轮');
 	if(r){
-		if(live && last)speedRow(fold,tr('上一轮均速'),rate(last.rate)+' tok/s',speedModelName(last.model));
-		if(!speed.timing && !compact)speedRow(fold,tr`${k}耗时`,elapsed(r.durationMs));
-		if(r.toolCalls!=null)speedRow(fold,tr`${k}工具调用`,tr`${fmt(r.toolCalls)} 次`);
+		if(live && last)kv(fold,tr('上一轮均速'),perSec(last.rate),speedModelName(last.model));
+		if(!speed.timing && !compact)kv(fold,tr`${k}耗时`,elapsed(r.durationMs));
+		if(r.toolCalls!=null)kv(fold,tr`${k}工具调用`,tr`${fmt(r.toolCalls)} 次`);
 	}
 	if(same && h.basis==='turn')speedWait(fold,speed.trend);
 	if(h?.count)speedHistory(fold,h,historical,compact);
 	if(th){
-		const group=element(fold,'div','pt-speed-usage');
-		speedRow(group,tr('主会话累计'),tokenCount(th.total,short),tokenCount(th.total)+tr('，不含子智能体。'));
+		const group=div(fold,'pt-speed-usage');
+		kv(group,tr('主会话累计'),tokenCount(th.total,short),tokenCount(th.total)+tr('，不含子智能体。'));
 		if(th.input>0 && th.cached!=null && th.cached<=th.input)
-			speedRow(group,tr('会话缓存命中'),(100*th.cached/th.input).toFixed(1)+'%',fmt(th.cached)+' / '+fmt(th.input));
+			kv(group,tr('会话缓存命中'),(100*th.cached/th.input).toFixed(1)+'%',fmt(th.cached)+' / '+fmt(th.input));
 		for(const [name,key] of [[tr('会话输入'),'input'],[tr('其中缓存读取'),'cached'],[tr('会话输出'),'output']])
-			if(th[key]!=null)speedRow(group,name,fmt(th[key]));
+			if(th[key]!=null)kv(group,name,fmt(th[key]));
 	}
 	fold.open=!!expanded;
 	speedAgents(hero,speedChildrenOpen,showRules);
@@ -1135,20 +1134,20 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 function compactQuotaWindow(box,g,w,caption,conflict){
 	const summary=desk?.summary?.(g,w,conflict);
 	const expired=Date.parse(w.resetsAt)<=Date.now(), left=w.remainingPct;
-	const title=element(box,'div','heading');
+	const title=div(box,'heading');
 	const tone=desk?.tone(left)||color(w.usedPct);
-	const dot=element(title,'span','pt-q-dot');
+	const dot=span(title,'pt-q-dot');
 	dot.style.background=expired?'var(--sub)':tone;
 	element(title,'span',null,caption);
 	element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+quotaPct(left));
 	if(!expired){
-		const meter=element(box,'div','meter');
-		const bar=element(meter,'div');
+		const meter=div(box,'meter');
+		const bar=div(meter);
 		bar.style.width=Math.max(0,Math.min(left,100))+'%';
 		bar.style.background=tone;
 		const expected=summary?.pace?.expected;
 		if(Number.isFinite(expected) && !summary.stale && !summary.blocked && !conflict){
-			const mark=element(meter,'span','pt-pace-mark');
+			const mark=span(meter,'pt-pace-mark');
 			mark.style.left=expected.toFixed(1)+'%';
 			mark.title=tr`按时间匀速参考剩余 ${Math.round(expected)}%`;
 		}
@@ -1157,8 +1156,8 @@ function compactQuotaWindow(box,g,w,caption,conflict){
 	element(box,'p','hint',when.join(' · ')).title=stamp(w.liveAt||g.at);
 	if(summary?.recent && !expired)element(box,'p','hint',summary.recent);
 	if(summary?.status && !expired){
-		const row=element(box,'div','pt-pace-row');
-		const label=element(row,'span','pt-pace-pill',summary.status);
+		const row=div(box,'pt-pace-row');
+		const label=span(row,'pt-pace-pill',summary.status);
 		label.dataset.tone=summary.tint==='bad' || summary.tint==='warn'?'warn':summary.tint==='ok'?'ok':'neutral';
 	}
 }
