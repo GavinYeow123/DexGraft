@@ -314,16 +314,18 @@ function peakRows(data,{windows,model,effort,role,expected,scope}) {
 		uncovered=!!(data.limited || data.skipped || truncated && windows.some(w=>w.start<=oldest));
 	return {rows,batch:batch.length,oldest,truncated,uncovered,partial:uncovered||expected!=null&&rows.length!==expected};
 }
-function createRequestPanel() {
-	const holder=element(panel,'section','dg-request-panel'), view=createRequestHistory(holder,load,copyRecord,allowed),
+// Own the permission checks, live binding and pending reads even while the
+// presentation is loading. The table only sees the latest bounded snapshot.
+function createRequestHistory() {
+	const holder=element(panel,'section','dg-request-panel'), feature='request-history',
 		enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage,
 		current=()=>kind==='composer' && !!id && host.isConnected;
-	const visible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
+	const panelVisible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
 		!panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
 	const permitted=s=>s==='thread'?current():s==='device' && policy.history;
 	let serial=0,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
 	function allowed(){
-		return binding===epoch && visible() && permitted(scope) && !api.closing() && !hostModal();
+		return binding===epoch && panelVisible() && permitted(scope) && !api.closing() && !hostModal();
 	}
 	// Revalidate the visible statistics. Never copy the report object,
 	// evidence, notification text or opaque positions from the controller.
@@ -373,12 +375,34 @@ function createRequestPanel() {
 		}
 	}
 	holder.hidden=true;
+	let table;
+	function setCurrency(key,button) {
+		reconcile();
+		if(!allowed() || !report || pending || button.disabled || !visible(button) || !holder.contains(button) ||
+				prefs.currency===key || options.blocked || !options.choices.currency?.includes(key)) return;
+		prefs.currency=key;
+		changed();
+		if(allowed())paint();
+	}
 	function paint() {
-		view.render({scope,peak,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report,failed});
+		table=useFeature(feature,holder,{parent:holder,refresh:load,copy:copyRecord,allowed,setCurrency,
+			activeElement:()=>root.activeElement,tr,uiLocale,div,btn,element,span,strong,navigateButtons,
+			infoDisclosure,priceText,short,fmt,exactRange,roleName},
+			()=>binding===epoch && panelVisible() && !api.closing() && (permitted(scope) || !pending&&!report),paint);
+		if(!table)return;
+		try {
+			table.render({scope,peak,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,
+				report,failed,currency:prefs.currency,includeAgents:prefs.includeAgents,
+				blocked:!!options.blocked,showCurrency:!!options.choices.currency});
+		} catch {
+			table=null;
+			holder.replaceChildren();
+			failFeature(feature);
+		}
 	}
 	function load(next) {
 		reconcile();
-		if (!visible() || !permitted(next) || pending && scope===next || binding!==epoch || api.closing() || hostModal()) return;
+		if (!panelVisible() || !permitted(next) || pending && scope===next || binding!==epoch || api.closing() || hostModal()) return;
 		if (scope!==next) report=peak=null;
 		if(peak?.blocked)return;
 		failed=false;
@@ -393,7 +417,7 @@ function createRequestPanel() {
 		notifyRunner();
 	}
 	function request() {
-		if (!pending || pending.epoch!==epoch || !visible() || !permitted(scope)) return;
+		if (featureFailed(feature) || !pending || pending.epoch!==epoch || !panelVisible() || !permitted(scope)) return;
 		return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn)};
 	}
 	function deliver(ticket,data) {
@@ -413,7 +437,9 @@ function createRequestPanel() {
 		holder.hidden=true;
 		scope=report=pending=peak=null;
 		binding=-1;failed=false;
-		view.clear();
+		table=null;
+		releaseFeature(feature);
+		holder.replaceChildren();
 	}
 	function open(slice) {
 		holder.hidden=false;
@@ -441,7 +467,9 @@ function createRequestPanel() {
 		} catch { /* Ignore inaccessible data from other worlds. */ }
 	}
 	function bind() {
-		if(scope && (binding!==epoch || !enabled() || !permitted(scope)))reset();
+		// A blank Home page without history can still explain the disabled scopes.
+		// No pending read, drill or report may survive a loss of access.
+		if(scope && (binding!==epoch || !enabled() || !permitted(scope) && (pending || report || peak)))reset();
 		const next=enabled() && current()?epoch:-1;
 		if (next===observed) return;
 		events=[];
@@ -454,7 +482,7 @@ function createRequestPanel() {
 		events=[];
 		reset();
 	}
-	return {bind,request,deliver,open,reset,dispose,dismiss:view.dismiss,resize:view.resize};
+	return {bind,request,deliver,open,reset,dispose,dismiss:e=>table?.dismiss(e),resize:()=>table?.resize()};
 }
 function createPanelUI() {
 	const icons={
@@ -794,7 +822,8 @@ function createPanelUI() {
 	body.append(transfer,safety);
 	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter,optionsHead):null,
 		limits=modules.chats?createChatLimits(body):null,
-		requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
+		requests=options.requestHistory && typeof createRequestHistory==='function' &&
+			typeof useFeature==='function'?createRequestHistory():null;
 	const updates=modules.updates?createReleaseUI(body,()=>{
 		field.value='';category='config';filter();
 		diagnostics.open=true;

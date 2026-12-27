@@ -15,7 +15,7 @@ import { once } from 'node:events';
 import { IsolatedWidget, listPages, socketURL, connect, delay, readAssets } from '../src/bridge.mjs';
 import { usage, findRollout, Tail, uuid } from '../src/telemetry.mjs';
 import { checkLayout } from './layout.mjs';
-import { checkBinding } from './binding.mjs';
+import { checkBinding,copyWatchSources } from './binding.mjs';
 import { modelExample } from './model-cache-layout.mjs';
 import { readSettings } from '../src/settings.mjs';
 import { browserGroup } from './profiles.mjs';
@@ -159,6 +159,14 @@ clickControl.openHub=async()=>{
     return root.querySelector('.hub-overview').checkVisibility({opacityProperty:true,visibilityProperty:true});
   })()`,awaitPromise:true,returnByValue:true,timeout:1800});
   assert.equal(entered.result?.value,true,'Hub entrance finished with a visible overview');
+};
+// Suites without a runner explicitly consume the first demand, as watch()
+// does after its grant checks. Never install a factory at mount time.
+clickControl.feature=async(widget,name,state)=>{
+  const demand=state??await widget.pulse();
+  assert.equal(demand.feature?.name,name,'expected a cold request for '+name);
+  assert(await widget.deliverFeature(demand),'failed to deliver '+name);
+  return demand;
 };
 clickControl.settings=async()=>{
   if (!await page(panel+'.querySelector(".hub-head").checkVisibility()')) await clickControl.openHub();
@@ -1006,6 +1014,174 @@ async function checkRetirement(w) {
   }
 }
 
+// Reuse the production renderer and controller in the disposable world. Drop
+// exactly one feature command, keeping the connection and heartbeat healthy.
+async function checkFeatureDelivery(widget) {
+  const saved=widget.config, evaluate=widget.evaluate, hadRail=await page('!!document.getElementById("pt-test-rail")');
+  const q=sel=>panel+'.querySelector('+JSON.stringify(sel)+')';
+  const sheets=()=>page(panel+'.adoptedStyleSheets.length');
+  const setId=id=>page(pin+'.dataset.aboveComposerConversationId="local:'+id+'"');
+  const now=Date.now(), iso=minutes=>new Date(now+minutes*60000).toISOString();
+  const push=async(remaining=73)=>{
+    const {id,epoch,settings}=await widget.pulse();
+    assert.equal(id,A);
+    const window={name:'primary',minutes:300,usedPct:100-remaining,remainingPct:remaining,
+      resetsAt:iso(90),history:[10,100-remaining],observed:[iso(-10),iso(0)]};
+    assert(await widget.update(id,{...data,windows:[{id:'codex',at:iso(0),windows:[window]}]},settings,epoch));
+  };
+  let fail=false,writes=0,previous;
+  widget.evaluate=async function(expression,...args) {
+    if(expression.includes('.acceptFeature?.(')){
+      writes++;
+      previous=expression;
+      if(fail){fail=false;throw Error('CDP_COMMAND');}
+    }
+    return evaluate.call(this,expression,...args);
+  };
+  try {
+    widget.config={...saved,privacy:{...optedIn,history:false,pricing:false,retention:'memory'}};
+    assert(await widget.mount());
+    await push();
+    const base=await sheets();
+    assert(!(await widget.pulse()).feature);
+    assert.equal(await page(q('.pt-qc-wrap,.dg-requests,.dg-feature-loading')),null);
+    await clickControl.openHub();
+    assert(!(await widget.pulse()).feature);
+    await clickControl('.hub-quota');
+    const first=await widget.pulse();
+    assert.equal(first.feature?.name,'quota-chart');
+    assert.equal(first.quotaRequest.local,false);
+    assert.equal(first.quotaRequest.manual,0);
+    assert.deepEqual((await widget.pulse()).feature,first.feature,'one pending ticket across heartbeats');
+    assert(await page(q('.dg-feature-loading')+'?.checkVisibility()'));
+    assert.equal(await page(q('.pt-qc-plot')),null);
+    assert.equal(await sheets(),base);
+    await clickControl('.hub-home');
+    await clickControl('.hub-quota');
+    const again=await widget.pulse();
+    assert.notEqual(again.feature.ticket,first.feature.ticket);
+    assert(!await widget.deliverFeature(first),'closed demand cannot satisfy a later open');
+    assert.deepEqual((await widget.pulse()).feature,again.feature);
+    await setId(B);
+    assert.equal((await widget.pulse()).id,B);
+    await setId(A);
+    await push();
+    await clickControl.openHub();
+    await clickControl('.hub-quota');
+    const rebound=await widget.pulse();
+    assert(rebound.epoch>again.epoch);
+    assert(!await widget.deliverFeature(again),'old A cannot draw on the new A');
+    assert.equal(await page(q('.pt-qc-plot')),null);
+    assert.deepEqual((await widget.pulse()).feature,rebound.feature);
+    assert(!await widget.deliverFeature({...rebound,settings:{...rebound.settings,quota:false}}));
+    assert(!await widget.deliverFeature({...rebound,feature:{...rebound.feature,name:'../widget.js'}}));
+    fail=true;
+    assert(!await widget.deliverFeature(rebound));
+    assert.equal(fail,false,'the controller attempted exactly the requested feature');
+    assert.equal(await sheets(),base);
+    const retry='button.dg-feature-retry';
+    assert(await page(q(retry)+'?.checkVisibility()'));
+    await page(q(retry)+'.click()');
+    assert(!(await widget.pulse()).feature,'synthetic retry is ignored');
+    assert.equal(await page(q('.pt-qd-number strong')+'.textContent'),'73%');
+    await clickControl(retry);
+    const retried=await widget.pulse();
+    assert.notEqual(retried.feature.ticket,rebound.feature.ticket);
+    await push(62);
+    const latest=await widget.pulse(), before=writes;
+    assert.deepEqual(await Promise.all([widget.deliverFeature(latest),widget.deliverFeature(latest)]),[true,true]);
+    assert.equal(writes,before+1,'concurrent consumers share the CDP transfer');
+    assert.equal(await sheets(),base+1);
+    assert.match(await page(q('.pt-qc-read')+'.textContent'),/62%/);
+    assert.equal(await page(q('.dg-feature-loading,.dg-feature-retry')),null);
+    assert(!(await widget.pulse()).feature);
+    const chart=previous;
+    await clickControl('.hub-requests');
+    assert.equal(await sheets(),base);
+    const history=await widget.pulse();
+    assert.equal(history.feature?.name,'request-history');
+    assert.equal(history.requests.scope,'thread');
+    assert(!await evaluate.call(widget,chart),'a delayed chart cannot reappear on another tab');
+    assert(await widget.requestReport(history.generation,history.epoch,history.requests.ticket,
+      {at:iso(0),rows:[{at:iso(-1),model:'fixture',input:10,output:5,total:15}],total:1}));
+    assert.equal(await page(q('.dg-requests')),null,'a data response does not deliver executable code');
+    await clickControl.feature(widget,'request-history',history);
+    assert.equal(await page(panel+'.querySelectorAll(".rq-row").length'),1);
+    assert(await page(q('.rq-device')+'.disabled'));
+    assert.equal(await sheets(),base+1);
+    const delivered=writes;
+    await clickControl('.hub-quota');
+    assert.equal(await page(q('.dg-requests')),null);
+    assert(!(await widget.pulse()).feature);
+    assert.match(await page(q('.pt-qc-read')+'.textContent'),/62%/);
+    await clickControl('.hub-requests');
+    assert(!(await widget.pulse()).feature);
+    assert(await page(q('.rq-device')+'.disabled'));
+    assert.equal(await page(q('.rq-row')),null,'the code cache contains no prior rows');
+    assert.equal(writes,delivered);
+    await clickControl('.hub-dismiss');
+    assert.equal(await sheets(),base);
+    ok('cold feature demand, trusted retry, coalescing, latest data, thread-only scope, A-B-A and isolated style cleanup');
+
+    // An isolated, syntactically valid factory can still throw after partially
+    // constructing its DOM. Only this mount receives the defective fixture.
+    const assets=await readAssets();
+    assets.modules.set('request-history',{...assets.modules.get('request-history'),
+      factory:'(function broken({parent}){parent.append("partial-row");throw Error("FIXTURE")})'});
+    assert(await widget.mount(assets));
+    await push();
+    await clickControl.openHub();
+    await clickControl('.hub-quota');
+    const fresh=await widget.pulse();
+    assert(fresh.generation>latest.generation);
+    assert.equal(fresh.feature?.name,'quota-chart','replacement must use its own version of the chart');
+    assert(!await evaluate.call(widget,chart));
+    assert.deepEqual((await widget.pulse()).feature,fresh.feature);
+    assert(await widget.deliverFeature(fresh));
+    const loaded=previous;
+    await clickControl('.hub-requests');
+    const broken=await widget.pulse();
+    assert.equal(broken.feature?.name,'request-history');
+    assert(!await widget.deliverFeature(broken));
+    assert(!(await widget.pulse()).requests,'no scan while the request view is broken');
+    assert.equal(await sheets(),base);
+    assert.doesNotMatch(await page(q('.dg-request-panel')+'.textContent'),/partial-row/);
+    assert(await page(q(retry)+'?.checkVisibility()'));
+    await clickControl('.hub-quota');
+    assert.match(await page(q('.pt-qc-read')+'.textContent'),/73%/);
+    assert(!(await widget.pulse()).feature);
+    assert.equal(await sheets(),base+1);
+    ok('throwing feature factory drops partial DOM and styles without losing the companion view or heartbeat');
+    assert(await widget.remove());
+    assert(!await evaluate.call(widget,loaded));
+    assert.equal(await page(query),null);
+    assert.equal(await page('typeof globalThis.__codexPowertoolsStage1'),'undefined');
+    ok('late module commands cannot cross a hot replacement, escape isolation or restore a disposed widget');
+
+    await page(pin+'.dataset.composerPlacement="home"');
+    assert(await widget.mount());
+    assert.equal((await widget.pulse()).id,null);
+    await clickControl.openHub();
+    await clickControl('.hub-requests');
+    const denied=await clickControl.feature(widget,'request-history');
+    assert(!denied.requests && !denied.overview && !denied.quotaRequest);
+    assert(await page(q('.rq-status')+'?.checkVisibility()'));
+    assert.match(await page(q('.rq-status')+'.innerText'),/请打开本地对话.*允许跨会话读取/);
+    for(const selector of ['.rq-thread','.rq-device','.rq-refresh']) assert(await page(q(selector)+'.disabled'));
+    const stillDenied=await widget.pulse();
+    assert(!stillDenied.requests && !stillDenied.feature);
+    assert.equal(await page(q('.rq-row')),null);
+    ok('Home without cross-session permission explains unavailable history without issuing a data ticket');
+  } finally {
+    delete widget.evaluate;
+    await widget.remove();
+    widget.config=saved;
+    await page('delete '+pin+'.dataset.composerPlacement');
+    await setId(A);
+    if(!hadRail)await page('document.getElementById("pt-test-rail")?.remove()');
+  }
+}
+
 async function checkSideTip(widget,session) {
   const tip=panel+'.querySelector(".side-tip")';
   const row='document.getElementById("pt-side-target")';
@@ -1362,7 +1538,7 @@ async function checkRailShortcuts(widget,selector,draft){
   await viaKey();
   await key('ArrowDown',40);
   await key('Enter',13);
-  const local=await widget.pulse();
+  const local=await clickControl.feature(widget,'request-history');
   assert.equal(local.requests?.scope,'thread','history opt-out retains local requests');
   assert.doesNotMatch(await page(panel+'.querySelector(".dg-requests").innerText'),/Current session only · Cross-session access is off/);
   assert(await page(panel+'.querySelector(".rq-device").disabled'));
@@ -1671,7 +1847,7 @@ async function checkRailCenter(widget) {
     await press('ArrowDown',40);
     assert(await page(menu+'.activeElement==='+requestItem));
     await press('Enter',13);
-    const device=await widget.pulse();
+    const device=await clickControl.feature(widget,'request-history');
     assert.equal(device.requests?.scope,'device');
     assert(!device.id && !device.release && !device.overview && !device.quotaRequest);
     assert.match(await page(panel+'.querySelector(".dg-requests").innerText'),/本机统计 · 可能含多个账号/);
@@ -1949,7 +2125,7 @@ async function checkRailCenter(widget) {
       await page(panel+'.querySelector("[data-opt=peak-requests]").click()');
       assert(!(await widget.pulse()).requests);
       await clickControl(jump);
-      const arrived=await widget.pulse();
+      const arrived=await clickControl.feature(widget,'request-history');
       assert.equal(arrived.requests.scope,'device');
       assert(!arrived.overview);
       const observed={at:at(now),model:'gpt-6.3-astra',effort:'low',usageEffort:'high',input:20000,cached:14000,output:3000,total:23000,usd:quote([responses[0]],bundled).usd};
@@ -2416,8 +2592,15 @@ try {
   const w=new IsolatedWidget(conn);
   await assert.rejects(()=>w.attach(),/FRAME/);
   ok('production gate rejects file URL');
-  const {frameTree}=await conn.send('Page.getFrameTree');
-  const world=await conn.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'pt-fixture-only'});
+  // The fixture uses same-document fragment changes to exercise route switches.
+  w.mainDocument=async()=>{
+    const {frameTree:{frame}}=await conn.send('Page.getFrameTree');
+    assert.equal(frame.url.split('#')[0],fixture);
+    assert(!frame.parentId && frame.id && frame.loaderId);
+    return {id:frame.id,loader:frame.loaderId};
+  };
+  w.document=await w.mainDocument();
+  const world=await conn.send('Page.createIsolatedWorld',{frameId:w.document.id,worldName:'pt-fixture-only'});
   w.context=world.executionContextId;
   w.guard='self===top && location.href.split("#")[0]==='+JSON.stringify(fixture);
   const snap=async name=>{
@@ -2437,6 +2620,8 @@ try {
   if (group==='quick'||group==='full') {
     begin('retirement','quick');
     await checkRetirement(w);
+    begin('feature-delivery','quick');
+    await checkFeatureDelivery(w);
   }
   if (['light','settings','full'].includes(group)) {
     begin('agent-summary');
@@ -3578,13 +3763,11 @@ async function checkLoop(widget,snap) {
   const lab=join(dir,'pt-loop');
   const src=join(lab,'src'), run=join(lab,'.runtime'), logs=join(lab,'sessions','2026','12','12');
   for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
-  for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','timing.mjs','rollout.mjs','compaction.mjs',
-    'keke-assets.mjs','update-package.mjs','version-store.mjs',
-    'keke-extra-read.mjs','keke-extra-notes.mjs','keke-extra-sip.mjs','keke-extra-list.mjs',
-    'keke-extra-yawn.mjs','keke-extra-sleep.mjs','keke-extra-peek.mjs',
-    'sidebar.mjs','settings.mjs','widget.js','widget.css','thinking.js','thinking-words.js','agent-status.js','keke-player.mjs','keke-art.mjs','keke-skin.mjs','keke-success.mjs','keke-failure.mjs','keke-ext.mjs','keke-host.mjs','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','agent-overview.js','center.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
-    await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
-  }
+  await copyWatchSources(src,[
+    'keke-assets.mjs','update-package.mjs','version-store.mjs','keke-extra-read.mjs',
+    'keke-extra-notes.mjs','keke-extra-sip.mjs','keke-extra-list.mjs','keke-extra-yawn.mjs',
+    'keke-extra-sleep.mjs','keke-extra-peek.mjs'
+  ]);
   const logFile=id=>join(logs,'rollout-test-'+id+'.jsonl');
   const initialSeconds=Math.floor(Date.now()/1000)-3600;
   const tokens=n=>({
@@ -4170,6 +4353,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert(await page(panel+'.querySelector(\'.pt-qd-label strong[title*="7 天"]\')?.checkVisibility()'));
   assert.match(quota,/已过期/);
   assert.equal(await page(panel+'.querySelector(".pt-qd-chart").dataset.samples'),"3");
+  await until(()=>page('!!'+panel+'.querySelector(".pt-qc-plot")'),'runner delivered the chart');
   ok('default quota and sidebar can be disabled, saved and restored with history and expired snapshot');
   await snap('quota');
   await clickControl('.hub-dismiss');
@@ -4369,8 +4553,7 @@ async function checkRejectedReload(fixtureWidget,src,watch,act) {
   const {IsolatedWidget:LocalWidget}=await import(pathToFileURL(join(src,'bridge.mjs')).href);
   const widget=new LocalWidget(fixtureWidget.cdp);
   widget.config={...widget.config,privacy:optedIn};
-  widget.guard=fixtureWidget.guard;
-  widget.context=fixtureWidget.context;
+  for(const key of ['guard','context','document','mainDocument']) widget[key]=fixtureWidget[key];
   const script=join(src,'widget.js');
   await widget.mount();
   try {
@@ -4383,6 +4566,15 @@ async function checkRejectedReload(fixtureWidget,src,watch,act) {
     assert(original.generation===1 && original.hasData && original.settings.modelCache);
     await copyFile(new URL('../src/model-cache-ui.js',import.meta.url),part);
     ok('invalid model UI fails syntax verification before replacing the mounted widget');
+    const chart=join(src,'quota-chart.js');
+    await writeFile(chart,'(function invalidChart(');
+    await act('reload');
+    await assert.rejects(watch(widget,{switches:0,reloads:0}),SyntaxError);
+    const retained=await widget.pulse();
+    assert.equal(retained.generation,original.generation);
+    assert(retained.hasData && !retained.feature);
+    await copyFile(new URL('../src/quota-chart.js',import.meta.url),chart);
+    ok('malformed optional chart rejected before reload even if it has never been opened');
     await writeFile(script,'(function invalid(');
     await act('reload');
     const report={switches:0,reloads:0};

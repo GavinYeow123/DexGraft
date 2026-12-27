@@ -1,8 +1,9 @@
 import http from 'node:http';
 import { lstat, readFile } from 'node:fs/promises';
-import { Script } from 'node:vm';
-import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,validThinkingCustom,validAmount,uxKeys} from './settings.mjs';
-import {checkedPrivacy,sectionLabel} from './privacy.mjs';
+import {readAssets,renderLimits} from './render-assets.mjs';
+export {readWidget,readAssets} from './render-assets.mjs';
+import {defaults, choices, extensionFields, VERSION, PRODUCT_VERSION,uxKeys} from './settings.mjs';
+import {checkedPrivacy,sectionLabel,samePrivacy} from './privacy.mjs';
 import {MULTI_MODEL,isMultiModel} from './speed-labels.mjs';
 import {agentLabel,agentState,partKeys} from './composition.mjs';
 
@@ -116,14 +117,16 @@ export async function connect(url) {
   return {
     get open(){return ws.readyState===WebSocket.OPEN;},
     get endpoint(){return url;},
+    boundedCommands:true,
     close(){ws.close();},
-    async send(method,params={}) {
+    async send(method,params={},maxBytes) {
       if (ws.readyState!==WebSocket.OPEN) throw Error('DISCONNECTED');
       const id=++seq;
+      const message=encodeCommand(id,method,params,maxBytes);
       return new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>{waiting.delete(id); reject(Error('COMMAND_TIMEOUT'));},4000);
         waiting.set(id,{done:r=>{clearTimeout(timer);resolve(r);},fail:e=>{clearTimeout(timer);reject(e);}});
-        ws.send(JSON.stringify({id,method,params}));
+        ws.send(message);
       });
     }
   };
@@ -131,52 +134,17 @@ export async function connect(url) {
 
 const api='globalThis.__codexPowertoolsStage1';
 const asset=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
-// The two static language decks are copy. Keep the picker logic in the JS budget.
-const localeAssets=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','thinking-words.js'];
-// Budget raw UTF-16 code units before parsing. Each group shares its allowance
-// across modules in the same group, regardless of the split into files.
-// Keep the combined ceiling at 864 Ki code units, including Windows newlines.
+// Companion assets retain their separate image and player budgets.
 async function readGroup(names,limit) {
   const parts=await Promise.all(names.map(asset));
   if (parts.reduce((total,s)=>total+s.length,0)>limit) throw Error('WIDGET_SIZE');
   if (parts.some(s=>!s.trim())) throw Error('WIDGET_ASSETS');
   return parts;
 }
-export async function readWidget() {
-  // Keep an independent ceiling for translation catalogues as the UI grows.
-  const locales=await readGroup(localeAssets,84*1024);
-  const [file,analysis,models,insights,stats,encoder,design,hub,rail,privacyUI,releases,agentUI,contextUI,
-    quotaUI,quotaChart,thinking,agentStatus]=await readGroup([
-    'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
-    'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
-    'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','agent-status.js'
-  ],601*1024);
-  const quota=[quotaUI,quotaChart];
-  new Script(file,{filename:'widget.js'});
-  const slot='/* COMPACTION_UI */';
-  if (file.split(slot).length!==2) throw Error('WIDGET_ASSETS');
-  const modelSlot='/* MODEL_CACHE_UI */';
-  if (file.split(modelSlot).length!==2) throw Error('WIDGET_ASSETS');
-  const slot6='/* INSIGHTS_UI */';
-  if (file.split(slot6).length!==2) throw Error('WIDGET_ASSETS');
-  // Legacy hosts search for this exact marker. Only the panel uses it now.
-  const slot7='/* TASKS_UI */';
-  if(file.split(slot7).length!==2) throw Error('WIDGET_ASSETS');
-  for (const source of [...locales,analysis,models,insights,stats,encoder,design,agentUI,agentStatus,hub,rail,contextUI,releases,privacyUI,...quota]) {
-    new Script(source);
-  }
-  const panel=[...locales,contextUI,design,agentUI,agentStatus,hub,rail,releases,privacyUI,...quota,
-    validThinkingCustom.toString(),validAmount.toString(),thinking];
-  const combined=file.replace(slot,()=>analysis).replace(modelSlot,()=>models).replace(slot7,()=>panel.join('\n')).replace(slot6,()=>[insights,stats,encoder].join('\n'));
-  new Script(combined,{filename:'widget.js'}); // syntax validation only, never run in Node
-  return combined;
-}
-export async function readAssets() {
-  const [file,[css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]]=await Promise.all([
-    readWidget(),readGroup(['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
-      'quota-ui.css','quota-chart.css'],179*1024)
-  ]);
-  return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
+export function encodeCommand(id,method,params,maxBytes) {
+  const message=JSON.stringify({id,method,params});
+  if (maxBytes!==undefined && Buffer.byteLength(message)>maxBytes) throw Error('WIDGET_TRANSFER');
+  return message;
 }
 
 // Do not spread local facts into the isolated world. Only approved scalar
@@ -537,16 +505,21 @@ export class IsolatedWidget {
       }
     }
   }
-  async evaluate(expression) {
+  async evaluate(expression,maxBytes) {
     if (!this.context || !this.guard) throw Error('WORLD');
-    const out=await this.cdp.send('Runtime.evaluate',{
+    const params={
       expression:'('+this.guard+') ? ('+expression+') : null', contextId:this.context,
       returnByValue:true,silent:true,timeout:1800,allowUnsafeEvalBlockedByCSP:false
-    });
+    };
+    // A hot handoff can retain a pre-budget socket. Its two-argument send
+    // ignores maxBytes, so account for the longest possible request ID here.
+    if (maxBytes!==undefined && !this.cdp.boundedCommands)
+      encodeCommand(Number.MAX_SAFE_INTEGER,'Runtime.evaluate',params,maxBytes);
+    const out=await this.cdp.send('Runtime.evaluate',params,maxBytes);
     return out?.result?.value;
   }
   async mount(assets,resume=null,policy=this.config.privacy,live=false) {
-    const {file,css,panelCss,centerCss}=assets??await readAssets();
+    const {file,css,panelCss,centerCss,modules}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
       comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,requestHistory:true,usageRole:true,defaults,choices,extensionFields,uxKeys,
@@ -554,12 +527,41 @@ export class IsolatedWidget {
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
     // Recheck synchronously in the same isolated world as the replacement.
-    const result=await this.evaluate(live?api+'?.canApply?.('+this.generation+') ? '+expression+' : "closing"':expression);
+    const result=await this.evaluate(live?api+'?.canApply?.('+this.generation+') ? '+expression+' : "closing"':expression,renderLimits.mountBytes);
     if (result==='closing') return false;
     if (result!==true) throw Error('MOUNT');
     this.mountedPrivacy=options.privacy;
+    this.#delivery={modules:new Map(modules),document:this.document,context:this.context,inflight:new Map()};
     this.generation=next;
     return true;
+  }
+  #delivery;
+  async deliverFeature(p,settings=p?.settings) {
+    const mount=this.#delivery;
+    const {name,ticket}=p?.feature??{};
+    const code=mount?.modules.get(name);
+    if (!code || !mount.document || !mount.context || this.config.blocked || !this.mountedPrivacy?.reviewed || p.generation!==this.generation ||
+        ![p.generation,p.epoch,ticket].every(n=>Number.isSafeInteger(n) && n>0) ||
+        !p.mounted || !p.panelOpen || p.overviewHidden || p.action || p.privacy ||
+        !settings?.enabled || !code.requires.every(key=>settings[key]===true)) return false;
+    const args=[VERSION,p.generation,p.epoch,name,ticket].map(v=>JSON.stringify(v)).join(',');
+    if (mount.inflight.has(args)) return mount.inflight.get(args);
+    const current=()=>this.#delivery===mount && this.context===mount.context && this.document===mount.document;
+    const send=async()=>{
+      if (!current()) return false;
+      const frame=await this.mainDocument();
+      if (!current() || frame.id!==mount.document.id || frame.loader!==mount.document.loader) return false;
+      // Never reopen a path supplied by the page or fetch new code after preflight.
+      // The guarded receiver rechecks its epoch, ticket and visible view synchronously.
+      const expression=api+'?.acceptFeature?.('+args+',(()=>{"use strict";return ('+code.factory+'\n)})(),'+JSON.stringify(code.css)+')';
+      return await this.evaluate(expression,renderLimits.featureBytes)===true;
+    };
+    const task=send().catch(async()=>{
+      if (current()) await this.evaluate(api+'?.rejectFeature?.('+args+')').catch(()=>{});
+      return false;
+    }).finally(()=>mount.inflight.delete(args));
+    mount.inflight.set(args,task);
+    return task;
   }
   async pulse() {
     const state=await this.evaluate(api+'?.pulse()');
@@ -983,13 +985,18 @@ export class IsolatedWidget {
   async privacyReport(privacy,generation,ticket,outcome) {
     if (generation!==this.generation || !Number.isSafeInteger(ticket) || ticket<1 ||
         !['saved','cleared','cleanup-failed','failed'].includes(outcome)) return false;
-    const args=[checkedPrivacy(privacy),generation,ticket,outcome].map(v=>JSON.stringify(v));
+    const confirmed=checkedPrivacy(privacy);
+    const args=[confirmed,generation,ticket,outcome].map(v=>JSON.stringify(v));
     const where=await this.evaluate(api+'?.privacyReport?.('+args.join(',')+')');
     // Rebuild controls and search indices only after the matching write receipt.
     // A new generation invalidates delayed tickets from the old language.
     if(generation!==this.generation)return false;
     if(['hidden','rail','settings','display','display-rail'].includes(where) && ['saved','cleanup-failed'].includes(outcome))
       return this.mount(undefined,{where,ticket,result:outcome},privacy);
+    // Recovery in the same language does not remount. Accept only a receipt
+    // for the current generation and the policy already saved by the runner.
+    if (where===true && ['saved','cleanup-failed'].includes(outcome) &&
+        this.config.privacy && samePrivacy(confirmed,this.config.privacy)) this.mountedPrivacy=confirmed;
     return where===true;
   }
   async settingsSaved(revision,saved) {

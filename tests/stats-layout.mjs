@@ -188,7 +188,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await page(q(inspect)+'.click()');
   assert(!(await widget.pulse()).requests);
   await click(inspect);
-  const request=await widget.pulse();
+  const request=await click.feature(widget,'request-history');
   assert.equal(request.requests.scope,'thread');
   assert.equal(request.statsQuery,null);
   assert.equal(await get('.hub-return','ariaLabel'),'返回统计');
@@ -1273,7 +1273,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.equal(await page(q('.rq-row')),null);
     assert(!(await widget.pulse()).requests,'anonymous project ordinals are not portable across scans');
     await click(opt('all-requests'));
-    const widened=await widget.pulse();
+    const widened=await click.feature(widget,'request-history');
     assert.equal(widened.requests.scope,'device');
     assert.deepEqual(Object.keys(widened.requests).sort(),['scope','ticket','turns']);
     assert.match(await get('.rq-status'),/已忽略分区和项目筛选/);

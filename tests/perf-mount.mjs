@@ -65,26 +65,37 @@ export async function withOfflineFixture(dir,run) {
   }
 }
 
+export async function fixtureWidget({conn,page,fixture},reload,Widget=IsolatedWidget) {
+  if(reload) {
+    const previous=await page('performance.timeOrigin');
+    await conn.send('Page.reload');
+    let ready=false;
+    for(let n=0;n<50 && !ready;n++) {
+      await delay(30);
+      ready=await page('performance.timeOrigin!=='+previous+' && document.readyState==="complete"').catch(()=>false);
+    }
+    assert(ready);
+  }
+  assert.equal(await page('location.href'),fixture);
+  const w=new Widget(conn);
+  w.mainDocument=async()=>{
+    const {frameTree:{frame}}=await conn.send('Page.getFrameTree');
+    assert.equal(frame.url,fixture);
+    assert(!frame.parentId && frame.id && frame.loaderId);
+    return {id:frame.id,loader:frame.loaderId};
+  };
+  w.document=await w.mainDocument();
+  const world=await conn.send('Page.createIsolatedWorld',{frameId:w.document.id,worldName:'perf-fixture-only'});
+  w.context=world.executionContextId;
+  w.guard='self===top && location.href==='+JSON.stringify(fixture);
+  assert.equal(await page('!!document.querySelector("[data-pt-stage-one]")'),false);
+  return w;
+}
+
 export async function measureMount(dir,measure,runs) {
-  return withOfflineFixture(dir,async({conn,page,fixture})=>{
+  return withOfflineFixture(dir,async fixture=>{
     for(let i=0;i<runs*2;i++) {
-      if(i) {
-        const previous=await page('performance.timeOrigin');
-        await conn.send('Page.reload');
-        let ready=false;
-        for(let n=0;n<50 && !ready;n++) {
-          await delay(30);
-          ready=await page('performance.timeOrigin!=='+previous+' && document.readyState==="complete"').catch(()=>false);
-        }
-        assert(ready);
-      }
-      assert.equal(await page('location.href'),fixture);
-      const w=new IsolatedWidget(conn);
-      const {frameTree}=await conn.send('Page.getFrameTree');
-      const world=await conn.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'perf-fixture-only'});
-      w.context=world.executionContextId;
-      w.guard='self===top && location.href==='+JSON.stringify(fixture);
-      assert.equal(await page('!!document.querySelector("[data-pt-stage-one]")'),false);
+      const w=await fixtureWidget(fixture,i!==0);
       // Baseline mount() ignores its argument and reloads assets; the current
       // adapter explicitly passes the checked result for the first mount only.
       const preflight=i%2===1;

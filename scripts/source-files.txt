@@ -59,6 +59,7 @@ docs/release-v1.7.5.md
 docs/release-v1.8.0.md
 docs/release-v1.8.1.md
 docs/release-v1.9.0.md
+docs/render-capacity.md
 docs/roadmap.en.md
 docs/roadmap.zh-CN.md
 docs/showcase.en.md
@@ -85,8 +86,10 @@ scripts/engineering.mjs
 scripts/impact.mjs
 scripts/initialize.mjs
 scripts/native-build.ps1
+scripts/package-capacity.mjs
 scripts/publish.mjs
 scripts/recover-online.mjs
+scripts/render-capacity.mjs
 scripts/review-history.json
 scripts/review-history.ps1
 scripts/review-run.mjs
@@ -108,6 +111,7 @@ src/context.css
 src/cost.mjs
 src/entry.cmd
 src/export-ui.js
+src/feature-ui.js
 src/full-update.mjs
 src/insights-ui.js
 src/insights.mjs
@@ -157,6 +161,9 @@ src/rail-entry.js
 src/release-source.mjs
 src/release-ui.css
 src/release-ui.js
+src/render-assets.mjs
+src/request-history.css
+src/request-history.js
 src/rollout.mjs
 src/runner.mjs
 src/sessions-ui.js
@@ -221,11 +228,13 @@ tests/network-env.test.mjs
 tests/overview-after-boot.test.mjs
 tests/overview-cache.test.mjs
 tests/overview.test.mjs
+tests/package-capacity.test.mjs
 tests/page-reload.test.mjs
 tests/panel-design.mjs
 tests/perf-016.mjs
 tests/perf-concurrent.mjs
 tests/perf-mount.mjs
+tests/perf-render.mjs
 tests/perf-soak.mjs
 tests/preflight.ps1
 tests/price-feed.test.mjs
@@ -246,6 +255,7 @@ tests/quota-refresh.test.mjs
 tests/rail-entry.mjs
 tests/release-bridge.test.mjs
 tests/release-layout.mjs
+tests/render-assets.test.mjs
 tests/review-history.test.mjs
 tests/review-run.test.mjs
 tests/run.mjs

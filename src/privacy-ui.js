@@ -238,7 +238,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 			policy=next;
 			if(!clearing) copyPolicy();
 			// Reject publications from the old policy and discard old render data.
-			epoch++; value=null; contextTicket++; speedChildrenOpen=false;
+			advanceEpoch(); value=null; contextTicket++; speedChildrenOpen=false;
 			design?.requests?.reset();
 			design?.requests?.bind();
 			clearSide(); clearNotice(); desk?.close(); localUI?.reset?.();

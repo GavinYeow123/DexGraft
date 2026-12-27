@@ -1,6 +1,7 @@
 import {optedIn,grantFixture} from './privacy-fixture.mjs';
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdir,copyFile,appendFile,stat} from 'node:fs/promises';
+import {rendererInventory} from '../src/render-assets.mjs';
+import {readFile,readdir,writeFile,mkdir,copyFile,appendFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {delay} from '../src/bridge.mjs';
@@ -71,6 +72,22 @@ async function observations(page) {
   }.toString()+')()');
 }
 
+// The test copy uses the complete production renderer inventory without
+// preloading modules in the browser or copying launch and update entry points.
+export async function copyWatchSources(src,extra=[]) {
+  const files=rendererInventory(await readdir(new URL('../src/',import.meta.url)));
+  const controller=[
+    'bridge.mjs','children.mjs','compaction.mjs','composition.mjs','cost.mjs','insights.mjs',
+    'keke-art.mjs','keke-ext.mjs','keke-failure.mjs','keke-host.mjs','keke-player.mjs','keke-skin.mjs',
+    'keke-success.mjs','local-stats.mjs','model-cache.mjs','network-env.mjs','overview-cache.mjs',
+    'overview.mjs','price-feed.mjs','privacy.mjs','quota-history.mjs','quota-reader.mjs',
+    'quota-refresh.mjs','render-assets.mjs','rollout.mjs','runner.mjs','settings.mjs','sidebar.mjs',
+    'speed-labels.mjs','speed.mjs','telemetry.mjs','timing.mjs'
+  ];
+  for (const name of [...files.keys(),...controller,...extra])
+    await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
+}
+
 async function environment({dir,widget,page}) {
   assert(await setup(page));
   const shape=await observations(page);
@@ -79,10 +96,7 @@ async function environment({dir,widget,page}) {
   const src=join(lab,'src'), run=join(lab,'.runtime'), sessions=join(lab,'sessions');
   const logs=join(sessions,'2026','12','12');
   for (const folder of [src,run,logs]) await mkdir(folder,{recursive:true});
-  for (const name of ['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','privacy.mjs','privacy-ui.js','privacy-ui.css','release-ui.js','release-ui.css','runner.mjs','quota-reader.mjs','quota-refresh.mjs','quota-history.mjs','quota-ui.js','quota-ui.css','quota-chart.js','quota-chart.css','children.mjs','composition.mjs','context-ui.js','context.css','cost.mjs','price-feed.mjs','network-env.mjs','bridge.mjs','telemetry.mjs','timing.mjs','rollout.mjs','compaction.mjs',
-    'sidebar.mjs','settings.mjs','thinking.js','thinking-words.js','agent-status.js','keke-player.mjs','keke-art.mjs','keke-skin.mjs','keke-success.mjs','keke-failure.mjs','keke-ext.mjs','keke-host.mjs','widget.js','widget.css','compaction-ui.js','model-cache.mjs','model-cache-ui.js','speed-labels.mjs','speed.mjs','insights.mjs','insights-ui.js','local-stats.mjs','stats-ui.js','export-ui.js','panel-ui.js','panel.css','center.js','agent-overview.js','center.css','overview.mjs','overview-cache.mjs','rail-entry.js']) {
-    await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
-  }
+  await copyWatchSources(src);
   const log=id=>join(logs,'rollout-test-'+id+'.jsonl');
   // Sidebar navigation visits Overview. Keep this temporary controller offline.
   const {PriceFeed}=await import(pathToFileURL(join(src,'price-feed.mjs')).href);
@@ -92,8 +106,7 @@ async function environment({dir,widget,page}) {
   await grantFixture(run);
   const local=new LocalWidget(widget.cdp);
   local.config={...local.config,privacy:optedIn};
-  local.guard=widget.guard;
-  local.context=widget.context;
+  for(const key of ['guard','context','document','mainDocument']) local[key]=widget[key];
   const report={switches:0,reloads:0};
   let done, failure;
   const status=join(run,'status.json');

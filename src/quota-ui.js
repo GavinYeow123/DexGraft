@@ -81,6 +81,16 @@ function mergeQuotaGroups(online,local,now,used){
 	})}));
 }
 function createQuotaDesk(){
+	const chartFeature='quota-chart';
+	function releaseChart(){
+		if(typeof releaseFeature==='function')releaseFeature(chartFeature);
+	}
+	function redrawChart(){
+		// Signals like local history or window selection can change in flight.
+		// Recompute from the current snapshot even when the data stamp is unchanged.
+		signature='';
+		render();
+	}
 	let analytics=0,analyticsSerial=0,deadline=0,resetDetails=false,
 		serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false,
 		mode='cycle',selected='',chartKey='',signature='',revision=0,timeout, timers=[];
@@ -120,6 +130,7 @@ function createQuotaDesk(){
 		QUOTA_CANCELLED:tr('查询已取消'),QUOTA_UNAVAILABLE:tr('查询失败，请检查 Codex 登录状态和网络')};
 	function close(){
 		if(!ticket)return;
+		releaseChart();
 		clearTimeout(timeout);
 		analytics=0;resetDetails=false;
 		ticket=manual=0;binding=-1;pending=remote=failed=false;
@@ -485,6 +496,7 @@ function createQuotaDesk(){
 		if(remote&&!state.conflict){
 			tag(fragment,'small',tr('等待会话上报后显示趋势'),'div');
 		}
+		if(!item||remote)releaseChart();
 		if(item&&!remote){
 			const canCompare=canScan()&&!!item.g.id&&valid(item.w), eligible=canCompare&&(!local||item.aggregated),
 				summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录'),
@@ -507,18 +519,31 @@ function createQuotaDesk(){
 					center.openDay(date,remember('.pt-qc-day[data-day="'+date+'"]'));
 			}:null;
 			function drawPlot(reuse){
-				const status=tag(chart,'scope',scope);
-				renderQuotaChart(chart,{...item.w,windowTitle:caption(item),status,help,openHelp:reuse?openHelp:[],onDay,canCompare,
-					expanded:reuse?(reopen||(sameScope?expanded:null)):null,points:item.points,previous:item.previous,expired:item.expired,
-					limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,
-					onMode:next=>{
-						if(!request()||!limits.contains(chart)||historyAccess!==policy.history)return;
-						const y=panel.scrollTop;
-						mode=next;ranges.set(item.key,next);signature=stampState();
-						chart.dataset.scope=JSON.stringify([item.key,mode]);
-						chart.replaceChildren();drawPlot(false);
-						panel.scrollTop=y;
-					}});
+				if(typeof useFeature!=='function'){
+					tag(chart,'small',tr('DexGraft · 请重启完整新版'));
+					return;
+				}
+				const renderQuotaChart=useFeature(chartFeature,chart,{tr,element,div,strong,span,btn,svgElement,
+					navigateButtons,infoDisclosure,noScroll,fullyVisible,quotaPct,quotaCoverage,stamp,fmt},
+					()=>!!request()&&!remote&&historyAccess===policy.history&&limits.contains(chart),redrawChart);
+				if(!renderQuotaChart)return;
+				try {
+					const status=tag(chart,'scope',scope);
+					renderQuotaChart(chart,{...item.w,historyAccess,windowTitle:caption(item),status,help,openHelp:reuse?openHelp:[],onDay,canCompare,
+						expanded:reuse?(reopen||(sameScope?expanded:null)):null,points:item.points,previous:item.previous,expired:item.expired,
+						limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,
+						onMode:next=>{
+							if(!request()||!limits.contains(chart)||historyAccess!==policy.history)return;
+							const y=panel.scrollTop;
+							mode=next;ranges.set(item.key,next);signature=stampState();
+							chart.dataset.scope=JSON.stringify([item.key,mode]);
+							chart.replaceChildren();drawPlot(false);
+							panel.scrollTop=y;
+						}});
+				} catch {
+					chart.replaceChildren();
+					failFeature(chartFeature);
+				}
 			}
 			drawPlot(true);
 			if(prefs.localStats){

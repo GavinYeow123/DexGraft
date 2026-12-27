@@ -130,7 +130,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.equal((await w.pulse()).overview.ticket,session.overview.ticket);
     await resize(1100);
     await click('.hub-quota');
-    let p=await w.pulse();
+    let p=await click.feature(w,'quota-chart');
     const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
     assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
     await check('quota',/≈ 17\.7 pp per day/);

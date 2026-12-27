@@ -650,6 +650,8 @@ Token 覆盖 {0}|Token coverage {0}
 刷新失败，显示上次结果|Refresh failed. Showing the previous results.
 仅部分数据|Partial data
 需先开启自动检查。|Turn on automatic checks first.
+正在加载…|Loading…
+加载失败，重试|Loading failed. Retry
 重试|Retry
 剩余 {0} 秒|{0}s remaining
 确认已超时，请重新选择操作。|Confirmation timed out. Select the action again.

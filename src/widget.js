@@ -1002,6 +1002,10 @@ function syncControls() {
 const readers=[...modules.common[1],'keke','compactAlert','compactAt'].filter(k=>!['includeAgents','agentLive','hotkeys'].includes(k)),
 	readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey(), previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
+function advanceEpoch() {
+	if (typeof resetFeatures==='function') resetFeatures();
+	epoch++;
+}
 function changed(control) {
 	design?.forgetReset();
 	discardImport();
@@ -1026,7 +1030,7 @@ function changed(control) {
 		previousReadKey=key;
 		clearAgentStatus();
 		forgetShortcut();
-		epoch++;
+		advanceEpoch();
 		value=null;
 		clearNotice();
 		clearSide();
@@ -1391,6 +1395,7 @@ function dispose() {
 	clearTimeout(savedTimer);
 	if (!alive) return;
 	alive=false;
+	if (typeof resetFeatures==='function') { resetFeatures(); featureCode.clear(); }
 	clearCompanion();
 	forgetShortcut();
 	clearAgentStatus();
@@ -2106,7 +2111,7 @@ function reconcile() {
 			center?.closeMenu?.();
 			clearAgentStatus();
 			editorNode=next.editor;
-			epoch++;
+			advanceEpoch();
 			clearSide();
 			id=next.id; kind=next.kind; value=null;
 			design?.requests?.bind();
@@ -2160,6 +2165,7 @@ function schedule() {
 	timer=setTimeout(()=>{pending=false;reconcile();},fast?16:60);
 }
 const api={
+	...(typeof acceptFeature==='function'?{acceptFeature,rejectFeature:(...args)=>acceptFeature(...args,null,'')}:{}),
 	dispose, holdReload, privacyFailure:()=>design?.privacy?.failure(),saveFailed:()=>saveFailed, preferences:exportPrefs, revision:()=>revision, dirty:()=>dirty,epoch:()=>epoch,
 	focusEntry(){
 		if (document.activeElement===center?.button()) return 'rail';
@@ -2198,7 +2204,7 @@ const api={
 			speedVisible=visiblePanel && view==='speed' || hubSpeed;
 		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
 			prefs.speed && prefs.usage && !!speedFind('.pt-speed-agents[open]');
-		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
+		return {alive,feature:typeof featureRequest==='function'?featureRequest():undefined,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
 				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked,

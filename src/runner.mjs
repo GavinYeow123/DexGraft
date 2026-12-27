@@ -812,6 +812,15 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       continue;
     }
     if (handled) continue;
+    // Reuse the validated heartbeat. A feature request grants no data access.
+    if (p.feature && privacy.reviewed && settings.enabled && !stopRequested()) {
+      if (!await widget.deliverFeature(p,settings)) {
+        // A closing view may also have invalidated its data ticket in flight.
+        await delay(100);
+        continue;
+      }
+      if (!await validateGrants() || stopRequested()) continue;
+    }
     limits.step(widget,p);
     if (p.quotaRequest?.analytics && await analytics.step(widget,p,settings)) continue;
     const sentRelease=privacy.reviewed && await releases.step(widget,p);

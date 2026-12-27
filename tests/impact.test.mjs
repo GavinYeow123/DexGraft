@@ -18,7 +18,7 @@ test('ordinary updates keep the existing native base and packaging metadata sepa
 test('daily UI, data and doc checks combine without duplicate units, packaging or full regression',()=>{
   assert.deepEqual(classify(['README.md','docs/pipeline.md']),{units:[],ui:[],native:[],unmapped:[]});
   assert.deepEqual(classify(['src/quota-ui.js','tests/quota-layout.mjs','src/locale-core.js']),
-    {units:['locale.test.mjs'],ui:['english','panel'],native:[],unmapped:[]});
+    {units:['locale.test.mjs','package-capacity.test.mjs','render-assets.test.mjs'],ui:['english','panel'],native:[],unmapped:[]});
   const mixed=classify(['src/quota-history.mjs','tests/quota-history.test.mjs','src/speed.mjs','README.md']);
   assert.deepEqual(mixed.ui,['panel','speed']);
   assert(mixed.units.includes('speed.cases.mjs'));
@@ -45,6 +45,11 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
   }
   assert.deepEqual(classify(['tests/modules.mjs']).ui,['settings']);
   assert.deepEqual(classify(['tests/browser.mjs']).ui,['quick','watch']);
+  assert.deepEqual(classify(['tests/binding.mjs']).ui,['binding','watch']);
+  for (const file of ['src/request-history.js','src/quota-chart.css','src/render-assets.mjs','src/feature-ui.js','src/bridge.mjs']) {
+    const selected=classify([file]);
+    for (const unit of ['render-assets.test.mjs','package-capacity.test.mjs']) assert(selected.units.includes(unit));
+  }
   assert.deepEqual(classify(['src/unknown.css']).unmapped,['src/unknown.css']);
   assert.deepEqual(classify(['src/unknown.css']).ui,['quick']);
   assert.deepEqual(classify(['src/unknown.mjs']).units,['source-check.test.mjs']);

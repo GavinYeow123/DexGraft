@@ -302,6 +302,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         if (tab==='quota') {
           assert.equal(await page(q('#pt-quota')),null);
           await click('.hub-quota');
+          await click.feature(widget,'quota-chart');
           return;
         }
         if (tab==='stats') {
@@ -657,7 +658,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await click('.pt-ctx-settings');
       await click('.hub-requests');
       {
-        const {requests,epoch,generation}=await widget.pulse();
+        const {requests,epoch,generation}=await click.feature(widget,'request-history');
         assert.equal(requests.scope,'thread');
         assert.equal((await check('.hub-requests','.rq-refresh')).hub,'requests');
         const at=new Date().toISOString();
@@ -670,7 +671,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         assert(!(await widget.pulse()).requests);
         await click('.hub-return');
         assert(await visible('.pt-ctx-pop'));
-        assert(!await visible('.dg-requests'));
+        assert.equal(await page(q('.dg-requests')),null,'leaving the tab releases its view');
         assert(!(await widget.pulse()).requests);
         assert.equal(await page(root+'.querySelectorAll(".rq-row").length'),0);
       }

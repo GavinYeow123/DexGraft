@@ -10,7 +10,12 @@ const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/.+|PULL_REQUEST_TEMPLATE\.md)|gitignore)|LICENSE|licenses\/.+|native\/START-HERE\.txt)$/;
 // Each match contributes unit files, browser groups and/or native checks.
 // UI changes do not need parser tests just because their labels mention a feature.
+const benchmark=/^(?:src\/(?:render-assets\.mjs|bridge\.mjs|feature-ui\.js|quota-chart\.|request-history\.)|tests\/perf-(?:render|mount)\.mjs$)/;
 const routes=[
+  [/^src\/(?:feature-ui\.js|render-assets\.mjs)|^scripts\/render-capacity\.mjs$/,'render-assets package-capacity core locale live-update page-reload privacy-boundaries','quick english panel rail watch'],
+  [/^src\/request-history\./,'model-cache','quick english settings rail stats watch'],
+  [/^scripts\/package-capacity\.mjs$/,'package-capacity publish upgrade-flow'],
+  [/^src\/bridge\.mjs$/,'render-assets package-capacity live-update upgrade-flow'],
   [/^src\/keke-.*\.mjs$|^tests\/keke-browser\.mjs$/,'keke','binding settings panel'],
   [/^src\/keke-(?:assets|success|failure|ext|extra-[a-z0-9]+)\.mjs$/,'publish product-release review-run upgrade-flow'],
   [/^docs\/brand\//,'build-icons'],
@@ -54,7 +59,7 @@ const routes=[
   [/^tests\/(?:browser|ui-smoke|fixture)\./,'','quick'],
   [/^tests\/browser\.mjs$/,'','watch'],
   [/^tests\/layout[.-]/,'','panel'],
-  [/^tests\/binding\./,'','binding'],
+  [/^tests\/binding\./,'','binding watch'],
   [/^tests\/shortcuts-lab\./,'shortcuts'],
   [/^tests\/source-archive\./,'publish source-check'],
   [/^tests\/perf-/,'','watch'],
@@ -81,7 +86,9 @@ export function classify(paths){
     const test=/^tests\/([a-z0-9-]+(?:\.(?:test|cases))?\.mjs)$/.exec(file);
     if(test && /(?:\.(?:test|cases)|rail-entry)\.mjs$/.test(file)){units.add(test[1]);continue;}
     const matches=routes.filter(([pattern])=>pattern.test(file));
-    if(/^src\/.*\.(?:js|css)$/.test(file))units.add('locale.test.mjs');
+    if(/^src\/.*\.(?:js|css)$/.test(file)){
+      for(const name of ['locale','render-assets','package-capacity'])units.add(name+'.test.mjs');
+    }
     if(!matches.length)unmapped.push(file);
     for(const [,files,groups,checks] of matches){
       if(files)for(const name of files.split(' '))
@@ -118,7 +125,8 @@ export async function checkDocs(paths){
 export async function runImpact(paths,{preview=false}={}){
   if(!paths.length && !preview)throw Error('No changes to test');
   const selection=classify(paths);
-  console.log(JSON.stringify({changed:paths.length,...selection}));
+  const renderBenchmark=paths.some(path=>benchmark.test(path));
+  console.log(JSON.stringify({changed:paths.length,...selection,renderBenchmark}));
   const names=new Set((await readFile(join(root,'scripts/source-files.txt'),'utf8')).trim().split(/\r?\n/));
   for(const name of paths){
     if(!/^(src|bootstrap|native|scripts|tests)\//.test(name)||names.has(name))continue;
@@ -158,6 +166,7 @@ export async function runImpact(paths,{preview=false}={}){
     const failed=results.find(r=>r.status==='rejected');
     if(failed)throw failed.reason;
   }
+  if(renderBenchmark)execFileSync(process.execPath,['tests/perf-render.mjs','--runs=3'],opts);
   for(const check of selection.native){
     if(check==='delivery'){
       const build=join(parent,'work','build');

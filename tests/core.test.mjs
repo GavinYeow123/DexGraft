@@ -155,7 +155,7 @@ test('four archival insertion points remain parseable, the panel has no task or 
 test('the exact panel marker opts into the ordered stylesheets and legacy renderers get only the base CSS',async()=>{
   const assets=await readAssets(), marker='const design=typeof createPanelUI';
   assert.equal(assets.file.split(marker).length,2);
-  const [base,...styles]=await Promise.all(['widget','panel','center','context','quota-ui','quota-chart','release-ui','privacy-ui']
+  const [base,...styles]=await Promise.all(['widget','panel','center','context','quota-ui','release-ui','privacy-ui']
     .map(name=>readFile(new URL('../src/'+name+'.css',import.meta.url),'utf8')));
   // Capture the production mount payload without running renderer code in Node.
   for(const [file,expected] of [
@@ -202,7 +202,7 @@ test('a stale task-only pulse cannot activate a reader, reload and rejected prim
   const dir=await mkdtemp(join(tmpdir(),'pt-single-'));
   const src=join(dir,'src'),run=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const logs=join(sessions,'2026','02','01');
-  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','settings','telemetry','timing','rollout','sidebar','compaction','speed-labels','speed','insights',
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','bridge','render-assets','settings','telemetry','timing','rollout','sidebar','compaction','speed-labels','speed','insights',
     'local-stats','model-cache'].map(name=>name+'.mjs');
   const file=join(logs,'rollout-test-'+A+'.jsonl');
   t.after(async()=>{
@@ -473,7 +473,7 @@ test('device overview without a composer reuses the scan across periods, rejects
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions');
   const at=new Date(), pad=n=>String(n).padStart(2,'0');
   const y=join(sessions,String(at.getFullYear())),m=join(y,pad(1+at.getMonth())),day=join(m,pad(at.getDate()));
-  const modules=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','timing','rollout','bridge','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
+  const modules=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','timing','rollout','bridge','render-assets','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
   const file=join(day,'rollout-test-'+B+'.jsonl');
   t.after(async()=>{
     for(const path of [...modules.map(s=>join(src,s+'.mjs')),file,join(rt,'overview-cache.json'),join(rt,'status.json'),join(rt,'privacy.json')])
@@ -513,7 +513,7 @@ test('device overview without a composer reuses the scan across periods, rejects
 test('watch joins only selected descendants, projects independent prices and rebinds safely',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'pt-agent-watch-'));
   const src=join(dir,'src'),rt=join(dir,'.runtime'),sessions=join(dir,'sessions'),logs=join(sessions,'2025','02','01');
-  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','timing','rollout','bridge','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
+  const names=['runner','privacy','quota-reader','quota-history','children','composition','price-feed','network-env','cost','overview','overview-cache','settings','telemetry','timing','rollout','bridge','render-assets','compaction','sidebar','speed-labels','speed','insights','local-stats','model-cache'];
   const paths=[];
   t.after(async()=>{
     for (const file of paths.concat([join(rt,'status.json'),join(rt,'overview-cache.json'),join(rt,'privacy.json')]))

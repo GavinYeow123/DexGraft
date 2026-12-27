@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {readAssets} from '../src/bridge.mjs';
+import {renderLimits} from '../src/render-assets.mjs';
 import {validThinkingCustom} from '../src/settings.mjs';
 
 const source=new URL('../src/',import.meta.url);
@@ -147,17 +148,23 @@ test('assembled renderer includes each locale once and omits cold-start migratio
 async function crlfAssets(t) {
   const dir=await mkdtemp(join(tmpdir(),'pt-assets-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  for(const name of ['bridge.mjs','speed-labels.mjs','composition.mjs','privacy.mjs','settings.mjs'])
+  for(const name of ['bridge.mjs','render-assets.mjs','speed-labels.mjs','composition.mjs','privacy.mjs','settings.mjs'])
     await copyFile(new URL(name,source),join(dir,name));
-  const totals={js:0,locale:0,css:0};
+  const lengths=new Map();
   for(const name of await readdir(source)){
     if(!/\.(?:js|css)$/.test(name) || migrationStubs.includes(name))continue;
     const text=(await read(name)).replace(/\r?\n/g,'\r\n');
     await writeFile(join(dir,name),text);
-    totals[definitions.includes(name)?'locale':name.split('.').at(-1)]+=text.length;
+    lengths.set(name,text.length);
   }
   const local=await import(pathToFileURL(join(dir,'bridge.mjs')).href);
-  await local.readAssets();
+  const {inventory}=await local.readAssets();
+  const totals={};
+  assert.equal(inventory.length,lengths.size);
+  for (const {file,owner,crlf} of inventory) {
+    assert.equal(crlf,lengths.get(file));
+    totals[owner]=(totals[owner]??0)+crlf;
+  }
   return {dir,local,totals};
 }
 test('each missing or duplicated archival slot is rejected before assembly',async t=>{
@@ -173,25 +180,40 @@ test('each missing or duplicated archival slot is rejected before assembly',asyn
   await writeFile(target,raw);
   await local.readAssets();
 });
-test('CRLF assets can share JS, locale and CSS budgets, but exceeding any by one unit fails',async t=>{
+test('CRLF scripts, translations and CSS share the core, each feature has its own exact boundary',async t=>{
   const {dir,local,totals}=await crlfAssets(t);
-  const limits=[
-    ['js',601*1024,'widget.js','center.js'],['locale',84*1024,'locale-core.js','locale.js'],['css',179*1024,'panel.css','widget.css']
-  ];
-  assert.equal(limits.reduce((sum,[,cap])=>sum+cap,0),864*1024,'combined renderer budget');
-  for(const [ext,cap,large,other] of limits){
-    const room=cap-totals[ext],target=join(dir,other);
-    console.log('Renderer CRLF '+ext+': '+totals[ext]+'/'+cap+' UTF-16 units, '+room+' remaining');
-    assert(room>=0,ext);
-    await appendFile(join(dir,large),' '.repeat(room));
+  for(const [owner,large,other] of [
+    ['core','widget.js','center.js'],['core','locale-core.js','locale.js'],['core','panel.css','widget.css'],
+    ['quota-chart','quota-chart.js','quota-chart.css'],['request-history','request-history.css','request-history.js']
+  ]){
+    const cap=owner==='core'?renderLimits.core:renderLimits.feature;
+    const room=cap-totals[owner],target=join(dir,other),first=join(dir,large);
+    assert(room>=0,owner);
+    const before=await readFile(first),original=await readFile(target);
+    await appendFile(first,' '.repeat(room));
     await local.readAssets();
-    const original=await readFile(target,'utf8');
     await appendFile(target,' ');
     await assert.rejects(local.readAssets(),{message:'WIDGET_SIZE'});
-    await writeFile(target,' \r\n');
-    await assert.rejects(local.readAssets(),{message:'WIDGET_ASSETS'});
+    for (const empty of ['',' \r\n']) {
+      await writeFile(target,empty);
+      await assert.rejects(local.readAssets(),{message:'WIDGET_ASSETS'});
+    }
     await writeFile(target,original);
+    await writeFile(first,before);
   }
+});
+test('preflight rejects unknown files, truncated UTF-8, oversized reads and malformed optional factories',async t=>{
+  const {dir,local}=await crlfAssets(t);
+  const target=join(dir,'quota-chart.js');
+  for (const value of [Buffer.from([0xc3]),'x\0','(function invalid(', '42']) {
+    await writeFile(target,value);
+    await assert.rejects(local.readAssets());
+  }
+  await writeFile(target,Buffer.alloc(renderLimits.feature*3+1));
+  await assert.rejects(local.readAssets(),/WIDGET_SIZE/);
+  await writeFile(target,await read('quota-chart.js'));
+  await writeFile(join(dir,'orphan.js'),'true');
+  await assert.rejects(local.readAssets(),/WIDGET_ASSETS/);
 });
 
 // Distribution exports carry the guides but deliberately exclude gallery binaries.

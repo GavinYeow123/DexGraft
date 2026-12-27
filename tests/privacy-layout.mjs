@@ -756,7 +756,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.hub-home + .hub-requests')+'.textContent'),'Request history');
     await click('.hub-requests');
     {
-      const {epoch,generation,requests}=await w.pulse();
+      const {epoch,generation,requests}=await click.feature(w,'request-history');
       assert.equal(requests.scope,'thread');
       assert(await page(q('.rq-device')+'.disabled'));
       assert(await w.requestReport(generation,epoch,requests.ticket,{rows:[
@@ -1192,9 +1192,26 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     const retry=(await w.pulse()).privacy;
     assert.deepEqual(retry.value,{...req.value,language:'zh-CN'});
     const recovered=await savePrivacy(runtime,{...retry.value,reviewed:true},missing);
+    // As in the watch loop, advance the controller's policy only after the
+    // durable write. A stale receipt must not activate any renderer capability.
+    w.config.privacy=recovered;
+    assert(!await w.privacyReport(recovered,w.generation,retry.ticket+1,'saved'));
+    assert(!w.mountedPrivacy.reviewed);
     assert(await w.privacyReport(recovered,w.generation,retry.ticket,'saved'));
-    assert((await w.pulse()).active);
+    const resumed=await w.pulse();
+    assert(resumed.active && resumed.id && resumed.epoch>paused.epoch);
+    assert.equal(resumed.generation,paused.generation,'same-language recovery does not require a remount');
+    assert.deepEqual(w.mountedPrivacy,recovered);
     assert(await visible('.hub-tabs'));
+    await click('.hub-requests');
+    const restored=await click.feature(w,'request-history');
+    assert.equal(restored.generation,paused.generation);
+    assert.equal(restored.requests?.scope,'thread');
+    assert(await visible('.rq-thread') && await page(q('.rq-thread')+'.ariaPressed==="true"'));
+    assert(await page(q('.rq-device')+'.disabled'));
+    await page(q('.rq-device')+'.click()');
+    assert.deepEqual((await w.pulse()).requests,restored.requests);
+    ok('same-language recovery restores local feature delivery without granting cross-session access');
     await w.remove();
     await writeFile(join(runtime,'privacy.json'),'damaged');
     w.config={...saved,privacy:await initializePrivacy(runtime,'zh-CN')};

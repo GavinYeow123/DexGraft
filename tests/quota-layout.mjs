@@ -54,7 +54,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await update([g]));
     await click.openHub();
     await click('.hub-quota');
-    let req=await current();
+    let req=(await click.feature(widget,'quota-chart')).quotaRequest;
     assert(req?.local&&req.manual===0);
     assert(await update([]));
     assert.match(await text('.pt-qd-empty'),/等待会话上报/);
@@ -863,7 +863,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await widget.update(id,{...main,windows:[g]},settings,restricted.epoch));
     await click.openHub();
     await click('.hub-quota');
-    assert.equal((await current()).local,false);
+    assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
     assert.equal((await current()).manual,0);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
@@ -897,7 +897,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await widget.update(id,{...main,windows:[g]},noHistory.settings,noHistory.epoch));
     await click.openHub();
     await click('.hub-quota');
-    assert.equal((await current()).local,false);
+    assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert(!await send(local,(await current()).ticket,noHistory.epoch));
     ok('no comparison in either chart layout without both history permission and the quota history preference');
@@ -928,7 +928,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert(await widget.update(id,{...main,windows:[{...g,windows:[short,timed]}]},prefs,run.epoch));
         await click.openHub();
         await click('.hub-quota');
-        const {ticket}=await current();
+        const {ticket}=(await click.feature(widget,'quota-chart')).quotaRequest;
         assert(await send({kind:'local',data:{series:[sample]}},ticket,run.epoch));
         for(const [width,height] of [[700,760],[390,780]]){
           await resize(width,height);

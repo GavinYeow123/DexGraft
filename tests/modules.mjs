@@ -166,7 +166,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert(!(await status()).requests,'programmatic selection does not read requests');
     assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
     await click('.hub-requests');
-    const first=await status();
+    const first=await click.feature(widget,'request-history');
     assert.equal(first.requests?.scope,'thread');
     assert.deepEqual(first.requests.turns,[]);
     assert(!first.overview && !first.statsQuery);
@@ -348,12 +348,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await click('.rq-refresh');
     const stale=(await status()).requests;
     assert.match(await text('.rq-status'),/读取请求记录.*更新于.*显示上次结果/);
+    await page('window.priorRequests='+q('.dg-requests'));
     await click('.hub-settings');
     assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
     assert(await visible('[data-module=common][aria-pressed=true]'));
     assert(!await widget.requestReport(generation,epoch,stale.ticket,report));
     assert.equal(await count('.rq-row'),0);
-    assert.doesNotMatch(await text('.dg-requests'),/demo-pro|fp_1234abcd|demo-fast/);
+    assert.equal(await page(q('.dg-requests')),null);
+    assert.doesNotMatch(await page('window.priorRequests.textContent'),/demo-pro|fp_1234abcd|demo-fast/);
+    await page('delete window.priorRequests');
     ok('request history, isolated desktop rerouting notifications, evidence, pagination and stale replies');
     ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');
   }
@@ -781,6 +784,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.deepEqual(await nativeHits(),Array(6).fill(true));
   assert.equal(await page(q('#pt-quota')),null);
   const quotaNavigation=await navigateReminder('.quota-notice','.hub-quota[aria-pressed=true]');
+  await click.feature(widget,'quota-chart',quotaNavigation);
   assert.equal(quotaNavigation.quotaRequest.manual,0);
   assert(!quotaNavigation.overview && await focused('.panel'));
   assert.match(await text('.pt-qd-card[aria-pressed=true]'),/5 小时额度/);
@@ -1818,10 +1822,13 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await click('.rq-row');
     await click('.rq-refresh');
     const old=await pulse();
+    await page('window.priorRequests='+q('.dg-requests'));
     await setId(ids[1]);
     assert.equal((await pulse()).id,ids[1]);
     assert.equal(await page(q('.rq-row,.rq-detail,.rq-copy')),null);
-    assert.doesNotMatch(await text('.dg-requests'),/example-pro|fp_cafebabe|demo-route/);
+    assert.equal(await page(q('.dg-requests')),null);
+    assert.doesNotMatch(await page('window.priorRequests.textContent'),/example-pro|fp_cafebabe|demo-route/);
+    await page('delete window.priorRequests');
     await setId(ids[0]);
     assert.equal((await pulse()).id,ids[0]);
     assert(!await report(old,sample));
@@ -1841,7 +1848,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await push(main);
     await click.openHub();
     await click('.hub-requests');
-    const p=await pulse();
+    const p=await click.feature(widget,'request-history');
     assert.equal(p.requests?.scope,'thread');
     assert.deepEqual([p.settings.currency,p.settings.budgetAmount,p.settings.subFee,p.settings.accentTheme],
       ['USD','20','10',dark?'violet':'blue']);
