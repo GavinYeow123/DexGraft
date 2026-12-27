@@ -503,8 +503,8 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('[name=playfulThinking]');
   assert.equal((await widget.pulse()).settings.playfulThinking,true);
   ok('rollback to 1.0.0 warns about the saved thinking opt-out without changing it');
-  await click('[data-module=common]');
   await click('[name=keke]');
+  await click('[data-module=common]');
   await click('[name=agentLive]');
   const disabled=(await widget.pulse()).settings;
   assert(!disabled.agentLive && disabled.includeAgents && disabled.usage);
@@ -526,6 +526,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('[name=agentLive]');
   assert((await widget.pulse()).settings.agentLive);
   assert.equal((await widget.pulse()).settings.keke,false);
+  await click('[data-module=thinking]');
   await click('[name=keke]');
   ok('independent status toggle preserves subagent access and warns about older preference readers');
   await click('[data-module=display]');

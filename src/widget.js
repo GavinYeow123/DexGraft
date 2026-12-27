@@ -323,7 +323,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
-		[tr('总开关'),['enabled','hotkeys','keke','kekeReduced','kekeSize']],
+		[tr('总开关'),['enabled','hotkeys']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
 		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar','sidebarContext']]
@@ -346,10 +346,10 @@ const modules={
 	display:[tr('显示'),groupFields('display'),''],
 	alerts:[tr('提醒'),groupFields('alerts'),''],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
-	...(canThink?{thinking:[tr('趣味思考'),thinkingFields,'']}:{}),
+	...(canThink || 'keke' in options.defaults?{thinking:[tr('个性化'),['keke','kekeSize','kekeReduced',...thinkingFields],'']}:{}),
+	...(options.privacy&&typeof createPrivacyUI==='function'?{privacy:[tr('隐私与数据'),[],'']}:{}),
 	config:[tr('维护'),[],tr('导出不含用量和会话正文。自定义词、预算和月费可能留在剪贴板或文件中。')]
 };
-if(options.privacy&&typeof createPrivacyUI==='function') modules.privacy=[tr('隐私与数据'),[],''];
 if(options.releases&&typeof createReleaseUI==='function') modules.updates=[tr('关于与更新'),[],''];
 let category='common';
 const restore=element(settings,'div','pt-restore');
@@ -422,6 +422,45 @@ exportButton.onclick=e=>{
 	if(preferenceFile?.save('json','preferences',text))preview.textContent=tr('已请求下载偏好文件。');
 	else manualCopy(text);
 };
+const preferenceLabel=k=>controls.get(k)?.getAttribute('aria-label') || controls.get(k)?.previousElementSibling.firstChild?.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),
+	hotkeys:tr('页面内快捷键'),budgetEnabled:tr('预算提醒'),budgetPeriod:tr('预算周期'),budgetAmount:tr('预算金额'),
+	subFee:tr('月订阅费'),turnDoneAlert:tr('长轮次提醒'),turnDoneMinSec:tr('提醒时长下限（秒）'),
+	turnDoneSound:tr('提醒音'),sidebarContext:tr('侧栏上下文摘要')})[k] || k;
+function preferenceValue(k,v){
+	if(typeof v==='boolean')return v?tr('开'):tr('关');
+	if(k==='thinkingCustom')return tr`${v.length} 字符`;
+	if(k==='style')return v==='compact'?tr('紧凑'):tr('完整');
+	if(k==='overviewPeriod')return ({today:tr('今天'),yesterday:tr('昨天'),week:tr('本周'),month:tr('本月'),
+		'3':tr('近 3 天'),'7':tr('近 7 天'),'30':tr('近 30 天'),'24h':tr('最近 24 小时')})[v]||v;
+	return Array.from(controls.get(k)?.options||[]).find(o=>o.value===v)?.textContent||v||'—';
+}
+function preferenceTable(parent,changes,next,resetKeys){
+	if(!changes.length)return;
+	const table=element(parent,'table','dg-import'),columns=element(table,'tr');
+	for(const text of [tr('偏好项'),resetKeys?tr('原值'):tr('当前值'),resetKeys?tr('新值'):tr('默认值')])
+		element(columns,'th',null,text).scope='col';
+	for(const k of changes){
+		const row=element(table,'tr');
+		const name=element(row,'th',null,preferenceLabel(k));
+		row.dataset.key=k;
+		name.scope='row';
+		if(resetKeys?.includes(k))element(name,'small',null,tr('未提供，按默认规则重置'));
+		if(!resetKeys && prefs[k]===next[k])element(name,'small',null,tr('配对显示'));
+		for(const v of [prefs[k],next[k]]){
+			const cell=element(row,'td',null,preferenceValue(k,v));
+			if(!resetKeys && k==='thinkingCustom' && v){
+				const button=element(cell,'button',null,tr('查看词库')),text=element(cell,'div');
+				button.ariaExpanded='false';
+				button.onclick=e=>{
+					if(!e.isTrusted || document.hidden || !button.checkVisibility() || hostModal())return;
+					text.textContent=text.textContent?'':v;
+					button.ariaExpanded=String(!!text.textContent);
+					button.textContent=text.textContent?tr('收起词库'):tr('查看词库');
+				};
+			}
+		}
+	}
+}
 importButton.onclick=e=>{
 	if (!e.isTrusted || !transferAllowed(importButton) || typeof parseImport!=='function') return;
 	try {
@@ -437,28 +476,9 @@ importButton.onclick=e=>{
 		}
 		pendingImport=JSON.stringify(next);
 		const changes=Object.keys(next).filter(k=>next[k]!==prefs[k]);
-		const label=k=>controls.get(k)?.getAttribute('aria-label') || controls.get(k)?.previousElementSibling.firstChild?.textContent || ({style:tr('上报标签'),sidebarModel:tr('侧栏模型'),overviewPeriod:tr('概览时段'),
-			hotkeys:tr('页面内快捷键'),budgetEnabled:tr('预算提醒'),budgetPeriod:tr('预算周期'),budgetAmount:tr('预算金额'),
-			subFee:tr('月订阅费'),turnDoneAlert:tr('长轮次提醒'),turnDoneMinSec:tr('提醒时长下限（秒）'),
-			turnDoneSound:tr('提醒音'),sidebarContext:tr('侧栏上下文摘要')})[k] || k;
 		preview.textContent=(migrated?tr('最近请求模式将改为动态估速。'):'')+(resetCount?tr`缺少的 ${resetCount} 项将按默认规则重置。`:'')+
 			(changes.length?tr`将更改 ${changes.length} 项`:tr('与当前偏好相同。'));
-		if(changes.length){
-			const table=element(preview,'table','dg-import');
-			const columns=element(table,'tr');
-			for(const text of [tr('偏好项'),tr('原值'),tr('新值')]) element(columns,'th',null,text).scope='col';
-			for(const k of changes){
-				const row=element(table,'tr');
-				const name=element(row,'th',null,label(k));
-				name.scope='row';
-				if(resetKeys.includes(k))element(name,'small',null,tr('未提供，按默认规则重置'));
-				for(const v of [prefs[k],next[k]]){
-					const opt=Array.from(controls.get(k)?.options||[]).find(o=>o.value===v);
-					element(row,'td',null,typeof v==='boolean'?(v?tr('开'):tr('关')):k==='thinkingCustom'?
-						tr`${v.length} 字符`:opt?.textContent||v||'—');
-				}
-			}
-		}
+		preferenceTable(preview,changes,next,resetKeys);
 		importButton.textContent=tr('确认导入');
 	} catch {
 		discardImport();
@@ -917,6 +937,8 @@ compatibility.textContent=(options.productVersion?'DexGraft v'+options.productVe
 preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
 	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
 reset.disabled=!!options.blocked;
+const ownerOf=k=>['kekeReduced','kekeSize'].includes(k)?'keke':
+	thinkingFields.includes(k) && k!=='playfulThinking'?'playfulThinking':null;
 function syncControls() {
 	const [,fields,help]=modules[category];
 	for (const b of categories.children) b.setAttribute('aria-pressed',String(category===b.dataset.module));
@@ -942,11 +964,12 @@ function syncControls() {
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else if (name==='thinkingCustom') syncWords();
 		else if (!amountDrafts.has(name) && control.value!==prefs[name]) control.value=prefs[name];
+		const owner=ownerOf(name),inactive=owner && !prefs[owner];
 		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','sidebarContext','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
 		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
-			((name==='kekeReduced' || name==='kekeSize') && !prefs.keke) ||
+			inactive ||
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
 			(name==='speedMode' && !prefs.speed) ||
@@ -957,12 +980,12 @@ function syncControls() {
 			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
 		segmentSync.get(control)?.();
-		control.parentElement.hidden=modern && (!fields.includes(name) ||
+		control.parentElement.hidden=modern && (!fields.includes(name) || inactive ||
 			category==='alerts' && !control.dataset.ux && !(name.startsWith('compact')?compact:prefs.quota));
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'compactAlert','compactAt'].filter(k=>k!=='includeAgents' && k!=='agentLive' && k!=='hotkeys' && k!=='kekeReduced' && k!=='kekeSize');
+const readers=[...modules.common[1],'keke','compactAlert','compactAt'].filter(k=>!['includeAgents','agentLive','hotkeys'].includes(k));
 const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
 let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;

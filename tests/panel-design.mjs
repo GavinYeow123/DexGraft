@@ -709,10 +709,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(next.settings,original.settings);
           assert.equal(next.dirty,original.dirty);
           assert.deepEqual(await groups(),[
-            ['总开关','enabled','hotkeys','keke','kekeReduced','kekeSize'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],
             ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
           ]);
           assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));
+        }
+        if(module==='thinking'){
+          assert(await visible('[name=keke]') && await visible('[name=kekeReduced]') && await visible('[name=kekeSize]'));
         }
         if(module==='chats') {
           const {generation,limits}=await widget.pulse();
@@ -723,6 +726,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             supportsCompactLimit:true,compactLimit:180000,resolvedCompactLimit:170000}));
           await check(selector,'.dg-limit-compactLimit');
           assert.match(await page(q('#dg-read-compactLimit')+'.innerText'),/180,000.*170,000.*覆盖/);
+          assert.equal(await page(q('#dg-read-agents')+'.textContent'),'');
+          assert(await visible('.dg-reported'),'different session capacity is retained');
+          await click('[data-module=alerts]');
+          await click('.dg-compact-link');
+          assert(await isFocused('.dg-limit-compactLimit'));
+          assert(!(await widget.pulse()).limits);
+
+          assert(!await visible('.dg-limit-presets button[data-value="230000"]'));
+          await click('.dg-limit-compactLimit ~ details summary');
           await click('.dg-limit-presets button[data-value="230000"]');
           assert(await isFocused('.dg-limit-compactLimit'));
           await check(selector,'.dg-limit-compactLimit');
@@ -1310,6 +1322,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click('.hub-return');
     assert(await selected('thread') && await visible('.pt-cache-rows'));
     assert(await visible('.ctx-group[data-group=tools][open]') && await isFocused('.pt-ctx-history'));
+    await click('.pt-ctx-settings');
+    assert(!await visible('.prefs .configure'));
+    await key('Escape',27);
+    assert(await selected('thread') && await visible('.pt-cache-rows'));
+    assert(await visible('.ctx-group[data-group=tools][open]') && await isFocused('.pt-ctx-settings'));
     await click('summary[data-seg=tools]');
     await click('.ctx-cache-toggle');
     await click('.ctx-switch [data-scope=last]');

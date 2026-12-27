@@ -76,6 +76,10 @@ export async function checkSmoke({widget,conn,page,click,ok,panel,query,A,data,c
       } finally {await widget.evaluate('delete navigator.clipboard,delete globalThis.copyLog');}
       await click('.pt-ctx-settings');
       assert(await page(q('[name=ringSize]')+'.matches(":focus")'));
+      assert(!await page(q('.prefs .configure')+'.checkVisibility()'));
+      for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      assert(await page(q('.pt-ctx-settings')+'.matches(":focus")'));
+      await click('.pt-ctx-settings');
       await click('.hub-return');
       assert(await page(q('.pt-ctx-settings')+'.matches(":focus")'));
       await checkPopover('#pt-speed','speed','.pt-speed-value','25.0','.pt-speed-foot');

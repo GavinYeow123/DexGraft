@@ -301,6 +301,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       return b.contains(${panel}.elementFromPoint(x,y)) && (${q('.categories')}.scrollWidth>${q('.categories')}.clientWidth || search.top>=r.bottom);
     })()`),'failure retry is reachable after scrolling, clear of settings search');
     assert.match(await page(q('.save-state')+'.innerText'),/保存失败/);
+    await click('.dg-modified');
+    assert(await visible('.dg-retry-save') && await visible('.dg-changes'));
+    assert.match(await page(q('.dg-changes')+'.innerText'),/侧栏模型/);
+    await click('.dg-modified');
     await click('[data-module=config]');
     await click('.pt-reload');
     assert.equal((await w.pulse()).action,'reload');
@@ -308,6 +312,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal((await w.pulse()).dirty,0);
     await click.settings();
     assert(await visible('.dg-retry-save'));
+    await click('.dg-modified');
+    assert.match(await page(q('.dg-changes')+'.innerText'),/侧栏模型/);
+    assert.deepEqual((await w.pulse()).settings,failed.settings);
+    await click('.dg-modified');
     assert.match(await page(q('.save-state')+'.innerText'),/保存失败/);
     await click('[data-module=privacy]');
     assert(await visible('.save-state') && await visible('.dg-retry-save'));
@@ -763,9 +771,23 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('.pt-search-clear');
       }
       if(key==='thinking'){
+        assert.equal(await page(q('.pt-module-title')+'.innerText'),'Personalization');
+        assert.equal(await page(q('.dg-modified')+'.innerText'),'Modified only');
+        assert(await visible('[name=keke]') && await visible('[name=thinkingLanguage]'));
         await click('.pt-advanced:not([hidden]) summary');
         assert.equal(await page(q('#pt-thinking-help')+'.innerText'),'Up to 48 characters per line');
         assert.equal(await page(q('.dg-word-restore')+'.textContent'),'Restore saved phrases');
+        const saved=(await w.pulse()).settings;
+        await change('[name=thinkingInterval]','End',35);
+        await click('.dg-modified');
+        await search('Playful thinking');
+        await english('modified preferences and search');
+        assert.equal(await page(q('.dg-changes tr[data-key=thinkingInterval] td')+'.innerText'),'15 s');
+        assert.deepEqual(await page('[...'+q('.dg-changes tr')+'.children].map(c=>c.innerText)'),['Preference','Current','Default']);
+        await click('.pt-sec-reset');
+        assert.deepEqual((await w.pulse()).settings,saved);
+        await click('.pt-search-clear');
+        await click('.dg-modified');
       }
       if(key==='chats'){
         const g=w.generation, request=(await w.pulse()).limits;
@@ -799,6 +821,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
           assert.equal(await page(q(agents)+'.value'),count);
           assert.equal((await w.pulse()).limits,null);
         }
+        assert(!await visible('.dg-limit-presets button[data-value="1000000"]'));
+        assert.equal(await page(q('.dg-limit-context ~ details summary')+'.innerText'),'Common values');
+        await click('.dg-limit-context ~ details summary');
         await click('.dg-limit-presets button[data-value="1000000"]');
         assert.equal(await page(q(context)+'.value'),'1000000');
         const conversion='.dg-limit-context ~ .dg-limit-conversion';
@@ -808,9 +833,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await type(context,'01');
         assert(!await visible(conversion));
         assert(await page(q(save)+'.disabled'));
-        await click('.dg-limit-context ~ .dg-limit-presets button:last-child');
+        await click('.dg-limit-context ~ details .dg-limit-presets button:last-child');
         assert.equal(await page(q(context)+'.value'),'');
         assert(!await visible(conversion));
+        await click('.dg-limit-agents ~ details summary');
         await click('.dg-limit-presets button[data-value="8"]');
         assert.equal(await page(q(agents)+'.value'),'8');
         assert.equal((await w.pulse()).limits,null);
@@ -961,6 +987,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await page(q('.dg-limit-save')+'.disabled'));
     await english('optional compact limit and presets');
     assert.match(await page(q('#dg-read-compactLimit')+'.innerText'),/Unset.*180,000/);
+    await click('.dg-limit-compactLimit ~ details summary');
     await click('.dg-limit-presets button[data-value="340000"]');
     assert.equal(await page(q('.dg-limit-compactLimit ~ .dg-limit-conversion')+'.textContent'),'≈ 340K');
     await click('.dg-limit-scenes button:nth-child(2)');
@@ -979,7 +1006,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await visible('.dg-threshold'));
     await click('.dg-limit-discard');
     assert.equal(await page(q('.dg-limit-compactLimit')+'.value'),'340000');
-    await click('.dg-limit-compactLimit ~ .dg-limit-presets button:last-child');
+    await click('.dg-limit-compactLimit ~ details .dg-limit-presets button:last-child');
     await click('.dg-limit-save');
     assert.deepEqual((await w.pulse()).limits,{action:'save',ticket:9,context:272000,agents:6,compactLimit:null});
     assert(await w.chatLimitsReport(w.generation,9,{stale:true}));

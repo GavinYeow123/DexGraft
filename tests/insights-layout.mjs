@@ -619,6 +619,21 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal(await read(),locked);
   assert(await page(q('.pt-sample-chart button')+'.ariaPressed==="true"'));
   assert(await page(q('.dg-trend-metric [value=cache]')+'.ariaPressed==="true"'));
+  const selectedMode=(await widget.pulse()).settings.speedMode;
+  for(const keyboard of [true,false]){
+    await click('.pt-speed-settings');
+    assert(await page(q('[name=speedMode]')+'.matches(":focus")'));
+    assert(!await page(q('.prefs .configure')+'.checkVisibility()'));
+    if(keyboard)await keyChart('Escape',27); else await click('.hub-return');
+    assert(await page(q('.pt-speed-settings')+'.matches(":focus")'));
+    assert.equal((await widget.pulse()).settings.speedMode,selectedMode);
+    assert(await page(q('.pt-speed-history')+'.open'));
+    assert.equal(await countPoints(),24);
+    assert.equal(await read(),locked);
+    assert(await page(q('.pt-sample-chart button')+'.ariaPressed==="true"'));
+    assert(await page(q('.dg-trend-metric [value=cache]')+'.ariaPressed==="true"'));
+  }
+  ok('both keyboard and header return from settings preserve the compact speed mode, pinned trend, metric, expansion and focus');
   await click('.pt-speed-history summary');
   await click('.dg-trend-metric [value=rate]');
   await page(first+'.focus()');

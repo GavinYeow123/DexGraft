@@ -259,6 +259,14 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     await open();
     await click(toggle);
     assert.equal((await widget.pulse()).settings.playfulThinking,false);
+    for(const sel of [language,interval,'.dg-thinking-preview','#dg-thinking-words']){
+      assert(!await page(control(sel)+'.checkVisibility()'),sel);
+    }
+    await click('.pt-search input');
+    await conn.send('Input.insertText',{text:'自定义词库'});
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    assert(await page(control(toggle)+'.matches(":focus")'));
+    await click('.pt-search-clear');
     await click('.pt-sec-reset');
     const reset=await widget.pulse();
     assert(reset.settings.playfulThinking && reset.settings.thinkingCustom==='' && reset.settings.thinkingLanguage==='auto');

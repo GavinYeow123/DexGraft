@@ -717,3 +717,14 @@
  .hub-highlighting [data-model]:not(.hub-highlight) {opacity:1}
  .hub-bars .hub-cell i,.hub-mix-track i {background:CanvasText}
 }
+
+.panel .dg-modified {width:100%;font-size:13px;color:var(--sub);background:var(--surface);border:1px solid var(--edge);padding:6px 8px;overflow-wrap:anywhere}
+.panel .dg-modified[aria-pressed=true] {color:var(--on-action);background:var(--action)}
+.pt-options[data-modified]>:not(.pt-options-head,.dg-changes),.pt-options[data-modified] .dg-language-link {display:none!important}
+.dg-changes {font-size:13px;line-height:1.5}
+.panel .dg-compact-link {justify-self:start;color:var(--blue);font-size:13px}
+.dg-common {flex:1 1 100%;color:var(--sub);font-size:13px}
+.dg-common summary {cursor:pointer;width:fit-content}
+.dg-common[open] summary {margin-bottom:6px}
+.dg-changes td div {white-space:pre-line;user-select:text}
+.panel .dg-changes button {display:block;font-size:12px;color:var(--blue)}
