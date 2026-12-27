@@ -606,7 +606,10 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert(await page(`(()=>{
       const b=${dismiss},style=getComputedStyle(b.parentElement);
       b.click();b.focus();
+      const probe=document.createElement('span');
+      probe.style.color=style.getPropertyValue('--alert');
       return document.activeElement===b && style.color!==style.backgroundColor &&
+        b.offsetWidth>=24 && b.offsetHeight>=24 && style.borderInlineStartColor===probe.style.color &&
         b.parentElement.matches(':popover-open') && b.ariaLabel==='关闭此提醒';
     })()`));
     for (const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',

@@ -1,30 +1,30 @@
 @layer views{
 .pt-releases{container:pt-release / inline-size;display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;padding-top:10px}
 .pt-release-overview{
- display:grid;min-width:0;gap:12px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;
- background:linear-gradient(115deg,var(--surface),var(--bg) 90%)
+ display:grid;min-width:0;gap:12px;padding:16px 18px;box-shadow:var(--lift,none);border-radius:12px;
+ background:var(--bg)
 }
-.pt-release-overview:has(.pt-release-status[data-state=new]){background:linear-gradient(115deg,var(--wash),var(--bg) 86%);border-color:color-mix(in srgb,var(--accent) 17%,var(--line))}
+.pt-release-overview:has(.pt-release-status[data-state=new]){background:var(--bg);border-color:color-mix(in srgb,var(--accent) 17%,var(--line))}
 .panel .pt-releases :is(button,input,select){font-size:13px}
-.panel .pt-releases button{border-radius:8px;padding:6px 12px;line-height:1.5;background:var(--soft);white-space:normal}
+.panel .pt-releases button{border-radius:8px;padding:6px 12px;line-height:1.55;background:var(--soft);white-space:normal}
 .pt-release-head,.pt-release-title,.pt-release-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .pt-release-head{justify-content:space-between}
-.panel .pt-release-title .pt-info{background:transparent;padding:0;font-size:15px}
-.panel .pt-release-title strong{font-size:19px;letter-spacing:-.4px}
-.pt-release-status{padding:3px 9px;color:var(--sub);background:var(--soft);border-radius:18px;font-size:12px;line-height:1.45}
+.panel .pt-release-title .pt-info{background:transparent;padding:0;font-size:16px}
+.panel .pt-release-title strong{font-size:20px;letter-spacing:-.4px}
+.pt-release-status{padding:3px 9px;color:var(--sub);background:var(--soft);border-radius:16px;font-size:12px;line-height:1.4}
 .pt-release-status[data-state=new]{color:var(--blue);background:var(--bg)}
 .pt-release-status::before{content:"";display:inline-block;vertical-align:2px;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px}
 .pt-release-status[data-state=busy]::before{vertical-align:-1px;width:9px;height:9px;border:1.5px solid currentColor;border-inline-end-color:transparent;background:none}
 .pt-release-status[data-state=error]{color:var(--error);background:var(--error-bg)}
 .pt-release-status[data-state=ok]{color:var(--ok);background:var(--ok-bg)}
-.pt-policy{display:grid;gap:10px;padding:14px;min-width:0;border-top:1px solid var(--line)}
+.pt-policy{display:grid;gap:10px;padding:14px;min-width:0;border-top:0}
 .panel{
 .pt-policy .hub-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
 .pt-releases .pt-policy .hub-tabs button{white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding:7px}
 .pt-policy .hub-tabs button[aria-pressed=false]{background:transparent}
 .pt-policy .hub-tabs button[aria-pressed=false]:enabled:hover{background:var(--hover)}
 }
-.pt-policy .hint{white-space:pre-line;line-height:1.65}
+.pt-policy .hint{white-space:pre-line;line-height:1.55}
 .panel :is(.pt-release-diagnostics,.pt-release-resume){color:var(--blue);background:var(--wash);justify-self:start}
 @media(prefers-reduced-motion:no-preference){
  .pt-release-status[data-state=busy]::before{animation:pt-release-spin .85s linear infinite}
@@ -38,14 +38,14 @@
 .pt-release-versions>div+div{border-left:1px solid var(--edge);padding-inline-start:16px}
 .pt-release-versions>div:last-child{padding-inline-end:0}
 .pt-release-overview:has(.pt-release-status[data-state=new]) .pt-release-latest{color:var(--blue)}
-.pt-release-tools{border-top:1px solid var(--line);padding-top:12px}
-.pt-release-stamp,.pt-release-foot,.pt-release-versions span{font-size:12px;color:var(--sub);line-height:1.6}
-.pt-release-versions strong{display:block;font-size:15px;line-height:1.5;margin-top:2px}
+.pt-release-tools{border-top:0;padding-top:12px}
+.pt-release-stamp,.pt-release-foot,.pt-release-versions span{font-size:12px;color:var(--sub);line-height:1.55}
+.pt-release-versions strong{display:block;font-size:16px;line-height:1.55;margin-top:2px}
 .pt-release-message{color:var(--sub);font-size:13px}
 .pt-release-message.error{color:var(--error);background:var(--error-bg);padding:9px 12px;border-radius:8px}
 .pt-release-progress{width:100%;height:8px;accent-color:var(--blue)}
 .pt-release-progress:not([hidden])+.pt-release-stamp{margin-top:-7px}
-.pt-release-notes,.pt-release-technical,.pt-release-confirmation{border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}
+.pt-release-notes,.pt-release-technical,.pt-release-confirmation{border:0;border-radius:8px;padding:10px 13px;font-size:13px}
 .pt-release-confirmation{background:var(--bg);border-color:var(--edge)}
 .pt-release-countdown{display:inline-block;color:var(--sub);margin:0 12px 6px 0}
 .pt-release-retry{justify-self:start}
@@ -64,7 +64,7 @@
 .pt-release-confirmation button+button{margin-left:6px}
 .pt-releases summary{
  display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;
- font-weight:550;cursor:pointer;color:var(--text);margin:-10px -13px;padding:12px 14px;border-radius:10px
+ font-weight:600;cursor:pointer;color:var(--text);margin:-10px -13px;padding:12px 14px;border-radius:8px
 }
 .pt-releases summary::after{content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;margin-inline-end:3px;transform:rotate(45deg)}
 .pt-releases details[open]>summary{margin-bottom:6px;color:var(--blue)}
@@ -74,7 +74,7 @@
 .pt-release-technical .pt-release-versions{border:none;margin-top:10px}
 .pt-release-technical .pt-release-versions>div{padding-block:0}
 .pt-release-technical .pt-release-versions>div:first-child{padding-inline-start:0}
-.pt-release-notes>div{white-space:pre-wrap;line-height:1.65;margin-top:8px;color:var(--sub);max-height:28vh;overflow:auto}
+.pt-release-notes>div{white-space:pre-wrap;line-height:1.55;margin-top:8px;color:var(--sub);max-height:28vh;overflow:auto}
 .pt-has-release::after{display:inline-block;content:"";width:6px;height:6px;flex:none;vertical-align:middle;background:var(--error);border-radius:50%;margin-inline-start:4px}
 @container pt-release (max-width:550px){
  .panel .pt-policy .hub-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}

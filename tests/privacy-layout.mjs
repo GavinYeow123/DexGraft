@@ -95,14 +95,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
             const root=${panel};
             root.host.dataset.accent='${accent}';
             const css=getComputedStyle(root.querySelector('.panel'));
-            return ['accent','action','on-action','blue','selected','data-output','data-reasoning'].map(name=>css.getPropertyValue('--'+name).trim());
+            return ['accent','action','on-action','blue','selected','data-output','data-reasoning','alert','soft','switch-off','bg','control','switch-on'].map(name=>css.getPropertyValue('--'+name).trim());
           })()`);
-          const [focus,action,onAction,blue,selected,output,reasoning]=palette;
+          const [focus,action,onAction,blue,selected,output,reasoning,alert,soft,off,bg,edge,on]=palette;
           await checkContrast('.dg-p-apply,.hub-settings[aria-pressed=true],[data-module=privacy][aria-pressed=true]',3,'action');
           const purple=accent==='violet';
           assert.equal(focus,purple?(dark?'#8b7eff':'#5b4fd6'):(dark?'#4c8df6':'#2563eb'));
           assert.equal(output,purple?(dark?'#9b8cff':'#6e7dff'):(dark?'#60a5fa':'#3b82f6'));
-          assert.equal(reasoning,dark?'#f472b6':'#db2777');
+          assert.equal(reasoning,purple?(dark?'#60c3e7':'#087492'):(dark?'#b19bf8':'#7054c5'));
           assert.notEqual(reasoning,output);
           function luminance(hex) {
             if(hex.length===4) hex=hex.replace(/[^#]/g,c=>c+c);
@@ -111,7 +111,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
               return sum+[.2126,.7152,.0722][i]*(n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
             },0);
           }
-          for(const [text,bg] of [[onAction,action],[blue,selected]]) {
+          for(const [a,b] of [[off,bg],[off,soft],[edge,bg],[on,'#fff']]){
+            const x=luminance(a),y=luminance(b);
+            assert((Math.max(x,y)+.05)/(Math.min(x,y)+.05)>=3,JSON.stringify({a,b}));
+          }
+          for(const [text,bg] of [[onAction,action],[blue,selected],[alert,soft]]) {
             const a=luminance(text),b=luminance(bg);
             assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,JSON.stringify(palette));
           }
@@ -127,7 +131,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert(await visible(selector),selector);
         styles[selector]=await page(`(()=>{
           const el=${q(selector)},css=getComputedStyle(el);
-          return [css.backgroundColor,css.color,css.width,css.height,el.checked,el.disabled];
+          return [css.backgroundColor,css.color,css.width,css.height,el.checked,el.disabled,
+            getComputedStyle(el,'::before').backgroundColor];
         })()`);
       }
       if(action) {
@@ -147,10 +152,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await visible('.dg-draft'));
     assert(!await page(q('.dg-p-actions')+'.hasAttribute("data-dirty")'));
     const primary=styles['.transfer .import'].slice(0,2);
-    for (const [selector,[bg,fg,width,height,checked,disabled]] of Object.entries(styles)){
+    for (const [selector,[bg,fg,width,height,checked,disabled,thumb]] of Object.entries(styles)){
       assert(!disabled,selector);
       if(checked==null) assert.deepEqual([bg,fg,height],[...primary,styles['.transfer .import'][3]],selector);
-      else assert.deepEqual([width,height,checked,bg],['38px','22px',true,primary[0]],JSON.stringify(styles));
+      else assert.deepEqual([width,height,checked,bg,thumb],['38px','24px',true,
+        dark?'rgb(82, 103, 222)':'rgb(49, 95, 198)','rgb(255, 255, 255)'],JSON.stringify(styles));
     }
     assert.equal(new Set(hover).size,1,JSON.stringify(hover));
     assert.notEqual(hover[0],primary[0]);

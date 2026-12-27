@@ -1529,6 +1529,13 @@ async function checkRailCenter(widget) {
     await press('F10',121,8);
     const menu='document.querySelector("[data-dg-rail-menu]").shadowRoot';
     const requestItem=menu+'.querySelector("[data-page=requests]")';
+    assert.equal(await page(menu+'.host.dataset.accent'),detached.settings.accentTheme);
+    assert(await page(`(()=>{
+      const menu=${menu},probe=document.createElement('span');
+      probe.style.color=getComputedStyle(menu.host).getPropertyValue('--accent');
+      return probe.style.color && getComputedStyle(menu.activeElement).outlineColor===probe.style.color &&
+        [...menu.querySelectorAll('button')].every(b=>b.offsetHeight>=24);
+    })()`),'sidebar menu uses current accent and accessible targets');
     assert.equal(await page(requestItem+'?.ariaDisabled'),'false','sidebar alone can open authorized device requests');
     assert(!(await widget.pulse()).requests);
     await press('ArrowDown',40);
@@ -2588,10 +2595,15 @@ async function checkAgentSummary(widget) {
       })`);
       assert.equal(dots.length,4);
       assert(dots.every(row=>row[1]==='6px'));
-      assert.equal(dots.find(row=>row[0]==='started')[2],'rgb(16, 185, 129)');
+      const colors=await page(`['ok','error','sub'].map(key=>{
+        const probe=document.createElement('span');
+        probe.style.color=getComputedStyle(${liveHost}).getPropertyValue('--'+key);
+        return probe.style.color;
+      })`);
+      assert(colors.every(Boolean) && new Set(colors).size===3);
+      for (const [i,state] of ['started','failed','completed'].entries())
+        assert.equal(dots.find(row=>row[0]===state)[2],colors[i],state);
       assert.equal(dots.find(row=>row[0]==='aborted')[3],'solid');
-      assert.equal(dots.find(row=>row[0]==='failed')[2],'rgb(239, 68, 68)');
-      assert.equal(dots.find(row=>row[0]==='completed')[2],'rgb(148, 163, 184)');
       for (const [scheme,custom] of [['dark',''],['light',''],['dark','rgb(56, 72, 92)']]) {
         const [halo,surface]=await page(`(()=>{
           const aside=${fixtureHost};

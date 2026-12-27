@@ -217,6 +217,24 @@ const root=host.attachShadow({mode:'open'});
 const sheet=new CSSStyleSheet();
 sheet.replaceSync(options.css);
 root.adoptedStyleSheets=[sheet];
+// Auxiliary surfaces outlive the composer. Adopt just its palette, never the widget's layout.
+let paletteSheet;
+function auxTheme(el,anchor) {
+	const rgb=getComputedStyle(anchor).color.match(/\d+/g)?.slice(0,3).map(Number);
+	el.toggleAttribute('data-pt-dark',!!rgb && rgb[0]+rgb[1]+rgb[2]>400);
+	if(el.dataset.accent!==prefs.accentTheme)el.dataset.accent=prefs.accentTheme;
+}
+function auxShadow(el,anchor,css) {
+	if(!paletteSheet){
+		paletteSheet=new CSSStyleSheet();
+		paletteSheet.replaceSync([...sheet.cssRules].find(r=>r.name==='tokens')?.cssText||'');
+	}
+	auxTheme(el,anchor);
+	const shadow=el.attachShadow({mode:'open'}),skin=new CSSStyleSheet();
+	skin.replaceSync(css);
+	shadow.adoptedStyleSheets=[paletteSheet,skin];
+	return shadow;
+}
 function element(parent,tag,cls,text) {
 	const el=document.createElement(tag);
 	if (tag==='button') el.type='button';
@@ -1471,12 +1489,26 @@ let liveNotice,noticeNavigation=false,nextReset=Infinity;
 function showLiveFeedback(message,ok) {
 	if (host.isConnected && notice.showPopover) return showNotice(updateNotice,message,ok?'info':'warn');
 	// This window has only the sidebar, so its regular shadow host is detached.
-	if (!center?.button() || !notice.showPopover) return;
+	const anchor=center?.button();
+	if (!anchor || !notice.showPopover) return;
 	if (liveNotice) releaseNotice(liveNotice);
 	liveNotice=element(document.body,'div');
 	liveNotice.setAttribute('role','status');
 	liveNotice.setAttribute('popover','manual');
-	liveNotice.style.cssText='inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:10px 14px;border:1px solid GrayText;border-radius:10px;color-scheme:light dark;background:Canvas;color:CanvasText;font:13px system-ui;pointer-events:none';
+	// Slot the controls so focus restoration and Escape still see the original light DOM.
+	auxShadow(liveNotice,anchor,`
+		:host{inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:6px 8px 6px 12px;
+			border:1px solid var(--edge);border-inline-start:3px solid var(--accent);border-radius:12px;
+			background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI","Microsoft YaHei UI",system-ui;
+			pointer-events:none;box-shadow:0 4px 16px #0002}
+		:host([data-tone=warn]){border-inline-start-color:var(--alert)}
+		:host(:popover-open){display:flex;align-items:center;gap:8px}
+		::slotted(*){pointer-events:auto;overflow-wrap:anywhere}
+		::slotted(.pt-notice-close){cursor:pointer;background:none;color:inherit;border:0;border-radius:6px;
+			padding:0;flex:none;width:28px;height:28px;font:16px system-ui}
+		::slotted(button:hover){background:var(--hover)}
+		::slotted(button:focus-visible){outline:2px solid var(--accent)}
+	`).append(document.createElement('slot'));
 	showNotice(liveNotice,message,ok?'info':'warn');
 }
 function releaseNotice(node,restore=false) {
@@ -1601,11 +1633,7 @@ function showNotice(node,text,tone='warn') {
 		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
 			tr('打开压缩与速度'):tr`打开${label}`);
 	}
-	if (detached) {
-		body.style.pointerEvents='auto';
-		close.style.cssText='pointer-events:auto;cursor:pointer;background:Canvas;color:CanvasText;border:0;margin-inline-start:8px;font:18px system-ui';
-		close.textContent='×';
-	}
+	if(detached)close.textContent='×';
 	for (const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick'])
 		listen(node,type,e=>e.stopPropagation());
 	for (const type of ['pointerenter','pointerleave','focusin','focusout']) listen(node,type,e=>{
