@@ -23,8 +23,13 @@ return messageTable(`
 已选|Selected
 定位峰值|Go to peak
 并列时定位最近一项|Latest of tied peaks
-只看需要关注|Needs attention only
-已折叠 {0} 个成功项|{0} completed hidden
+异常|Issues
+进行中|In progress
+返回列表|Back to list
+展开状态摘要|Show status summary
+收起状态摘要|Hide status summary
+本轮用时|Turn duration
+仅供查看，请从原生列表打开详情|Read only. Open details in the native list.
 超限 {0} 个|Over limit: {0}
 未核实 {0} 个|Unverified: {0}
 无法唯一匹配子智能体|No unique subagent match

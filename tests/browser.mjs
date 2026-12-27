@@ -3271,6 +3271,33 @@ async function checkAgentNavigation(widget) {
     await waitFor(host+'.dataset.opened==="target"');
     assert.equal(await page(host+'.dataset.returns'),'2');
     ok('only a unique native back control can return to the list or switch directly to another child');
+    await change(detail);
+    await page(liveNode('.agent')+'.focus()');
+    await page(liveNode('.agent')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+    assert.equal(await page(host+'.dataset.returns'),'2','ignore untrusted Esc');
+    await cancel();
+    assert.equal(await page(host+'.dataset.returns'),'3');
+    await open();
+    await waitFor(host+'.dataset.opened==="target"');
+    await change('list.remove();host.style.transform="translateX(120%)"');
+    assert.equal((await widget.pulse()).liveTicket,0);
+    await change('host.style.transform=""');
+    const returned=await widget.pulse();
+    assert(returned.liveTicket>p.liveTicket);
+    const refresh=()=>widget.update(returned.id,{liveTicket:returned.liveTicket,liveRows:[
+      {slot:1,name:'other',avatar:2,state:'started',startedAt:Date.now()},
+      {slot:2,name:'duplicate',avatar:0,state:'completed',startedAt:Date.now()-2000,endedAt:Date.now()}
+    ]},undefined,returned.epoch);
+    assert(await refresh());
+    assert(await page(liveRoot+'.activeElement==='+liveNode('[data-slot="2"]')),'return to matching task even when the old slot was reused');
+    await change('delete host.dataset.opened;host.querySelector(".native button").click();host.style.transform=""');
+    await waitFor('!!'+list);
+    await clickControl('[data-slot="2"]',liveRoot);
+    await waitFor(host+'.dataset.opened==="target"');
+    await change('document.querySelector("[contenteditable]").focus();list.remove()');
+    await widget.pulse();
+    assert(await page('document.activeElement.isContentEditable'),'do not take focus away from the composer');
+    ok('scoped Escape and focus restoration respect trusted input and refreshed slots');
   } finally {
     await widget.remove();
     await page(host+'?.remove();'+list+'?.remove()');
