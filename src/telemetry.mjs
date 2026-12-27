@@ -968,6 +968,7 @@ export class Ledger {
       }
       this.record={at,id:p.turn_id,response:p.response_id,precise:precise(row.timestamp,at)!=null,model:label(p.model),single,turn,thread};
       this.composition?.commit(single);
+      if (this.composition?.uncertain) this.record.compositionUncertain=true;
       this.compactions.advance(p.response_id);
       this.needsResponse=false;
       if (this.record.model) this.settings({model:this.record.model},at);
@@ -1240,7 +1241,8 @@ export class Ledger {
       ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
       last:rec?.single??null, turn:current?rec.turn:null, thread:rec?.thread??this.snapshot?.thread??null,
       paired,
-      ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
+      ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts,
+        ...(this.pairedWith.compositionUncertain?{compositionUncertain:true}:{})}:{}),
       source:rec?'token_usage_record':this.snapshot?'token_count':'none',
       ...(this.modules.speed?this.speedView():{}),
       ...(this.models?{modelCache:this.models.view(this.parent,this.child,this.analysis?.turnRates)}:{}),

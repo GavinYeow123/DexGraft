@@ -30,6 +30,7 @@ export class Composition {
     this.parts={};
     this.previous=0;
     this.lastReasoning=0;
+    this.uncertain=false;
     this.pending={};
   }
   observe(weights) {
@@ -43,12 +44,18 @@ export class Composition {
     // Only the last response's reasoning can explain a smaller next input.
     // A larger drop implies lost history. Keep pending items for the new base.
     const drop=this.previous-input;
+    this.uncertain=drop>this.lastReasoning || (drop>=0 && Object.keys(this.pending).length>0);
     if (drop>this.lastReasoning) {
       this.parts={};
       this.previous=0;
-    } else if (drop>0) {
-      this.parts.reasoning-=drop;
+    } else if (this.lastReasoning && (drop>0 || this.uncertain)) {
+      // With no net room for observed additions, we cannot tell how much of
+      // the last reasoning survived. Keep only the ambiguous remainder in
+      // "other", without guessing the retained size of a tool result.
+      const unknown=this.uncertain?this.lastReasoning-drop:0;
+      this.parts.reasoning-=drop+unknown;
       if (!this.parts.reasoning) delete this.parts.reasoning;
+      add(this.parts,'other',unknown);
       this.previous=input;
     }
     fit(this.parts,this.pending,input-this.previous);
