@@ -48,13 +48,13 @@ async function trial(t) {
     async waitForOverview(){},async liveFeedback(ok){feedback.push(ok);}};
   let clock=0;
   t.mock.method(performance,'now',()=>clock);
-  async function tick(at,mounted=true) {
+  async function tick(at,mounted=true,expectedOwner=mine) {
     clock=at;
     let n=0;
     widget.pulse=async()=>({generation:widget.generation,epoch:1,transitions:0,mounted,
       active:false,settings:{...defaults,enabled:false},action:n++?'remove':null});
-    await watch(widget,report,sessions);
-    checkLease(active(home),mine);
+    await watch(widget,report,sessions,mine);
+    checkLease(active(home),expectedOwner);
     widget.generation++;
     return read(join(runtime,'status.json'));
   }
@@ -139,6 +139,55 @@ if(process.argv[2]!=='fixture-owner'){
     assert.equal(calls,1);
     checkLease(active(home),next);
     assert.deepEqual(await readState(home),s);
+  });
+
+  test('boot confirmation rejects replacement before the first heartbeat, even by the same pid',async t=>{
+    const {home,mine,tick,s,feedback}=await trial(t);
+    await releaseLease(mine);
+    const other=await createLease(active(home));
+    const status=await tick(0,true,other);
+    assert.equal(status.confirmError,'LOCK_CHANGED');
+    assert.deepEqual(await readState(home),s);
+    assert.deepEqual(feedback,[]);
+    assert(!JSON.stringify(status).includes(JSON.stringify(mine.file)));
+    assert(!JSON.stringify(status).includes(mine.stamp));
+  });
+
+  test('boot confirmation retains the original owner across a lost lock and a same-pid retry',async t=>{
+    const {home,mine,tick,s,feedback}=await trial(t);
+    await writeState(home,{...s,testing:'ready'});
+    assert.equal((await tick(0)).confirmError,'STATE_CHANGED');
+    await writeState(home,s);
+    await releaseLease(mine);
+    assert.equal((await tick(15_000,true,null)).confirmError,'LOCK_CHANGED');
+    assert.deepEqual(await readState(home),s);
+    const other=await createLease(active(home));
+    const status=await tick(30_000,true,other);
+    assert.equal(status.confirmError,'LOCK_CHANGED');
+    assert.equal(status.boot.state,'failed');
+    assert.deepEqual(status.boot.attempts.map(row=>row.issue),['STATE_CHANGED','LOCK_CHANGED','LOCK_CHANGED']);
+    assert.deepEqual(await readState(home),s);
+    assert.deepEqual(feedback,[]);
+  });
+
+  test('boot confirmation rechecks the original lease after preparing the durable marker',async t=>{
+    const {home,mine,s}=await trial(t);
+    const open=fs.open;
+    let next;
+    const fault=t.mock.method(fs,'open',async(file,...args)=>{
+      if(file.startsWith(join(home,'current.json.'))&&args[0]==='wx'){
+        await releaseLease(mine);
+        next=await createLease(active(home));
+      }
+      return open(file,...args);
+    });
+    syncBuiltinESMExports();
+    try{await assert.rejects(finishBoot(home,VERSION,mine),/LOCK_CHANGED/);}
+    finally{fault.mock.restore();syncBuiltinESMExports();}
+    assert(next);
+    checkLease(active(home),next);
+    assert.deepEqual(await readState(home),s);
+    assert(!(await readdir(home)).some(name=>name.endsWith('.tmp')));
   });
 
   test('boot confirmation respects the real manager lease and 15s retry across a document reload',async t=>{

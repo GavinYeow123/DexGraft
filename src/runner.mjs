@@ -348,11 +348,11 @@ export class AnalyticsLink {
   }
 }
 
-export async function watch(widget,report,sessionDirectory) {
+export async function watch(widget,report,sessionDirectory,reader) {
   const sidebar=new SidebarReader({root:sessionDirectory});
   try {
     const stop=new AbortController();
-    try {return await watchPage(widget,report,sidebar,sessionDirectory,stop.signal);} finally {stop.abort();}
+    try {return await watchPage(widget,report,sidebar,sessionDirectory,stop.signal,reader);} finally {stop.abort();}
   } finally {
     sidebar.clear();
   }
@@ -422,7 +422,7 @@ function bootIssue(error) {
   return detail;
 }
 
-async function confirmMounted(widget,report,boot) {
+async function confirmMounted(widget,report,boot,reader) {
   const now=performance.now(),{trace}=boot;
   const attempt={atMs:Math.round(now-boot.started)};
   trace.retries=trace.attempts.length;
@@ -434,7 +434,7 @@ async function confirmMounted(widget,report,boot) {
   // lifecycle lock. Status persistence has no say in the update decision.
   if (widget.liveTrial) await save(report).catch(()=>{});
   try {
-    const result=await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION);
+    const result=await (await import('./lifecycle.mjs')).confirmBoot(runtime,VERSION,reader);
     if (result?.status!=='BOOT_OK' && (widget.liveTrial || result?.status!=='ACTIVE')) throw Error('STATE_CHANGED');
     if (result.replaceRetries) {
       attempt.replaceRetries=result.replaceRetries;
@@ -460,7 +460,7 @@ async function confirmMounted(widget,report,boot) {
   }
 }
 
-async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
+async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   const releases=widget.releaseController??=new ReleaseController();
   releases.resume(report.handoffIssue);
   const boot=bootMonitor(widget,report);
@@ -839,7 +839,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
     report.composerMounted=p.composerMounted===true;
     if (boot && p.mounted && report.connected && report.ownerVerified &&
         boot.trace.state!=='confirmed' && boot.trace.attempts.length<3 && performance.now()>=boot.after) {
-      await confirmMounted(widget,report,boot);
+      await confirmMounted(widget,report,boot,reader);
       if(!await validateGrants()) continue;
     }
     report.data=active?'no-id':'paused';
@@ -1315,7 +1315,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
       let adapter=liveAdapter;
       while (!stopRequested() && connection.open) {
         const candidate=await widget.watchDocuments(
-          ()=>adapter.watch(widget,report),
+          ()=>adapter.watch(widget,report,undefined,mine),
           ()=>adapter.verifyReload(session,connection),
           async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
         if (!candidate || stopRequested()) return;

@@ -7,9 +7,9 @@ import {RELEASE} from './release-source.mjs';
 import {declaredProduct,distribution,discardBundle} from './product-release.mjs';
 import {readState,writeState,owner,locked,checkLease,createLease,releaseLease,importStage,queueVersion,finishBoot,reason,fail,folder,bytes,verified,validVersion} from './version-store.mjs';
 const managed=home=>existsSync(join(home,'powertools.json'));
-export async function confirmBoot(runtime,version){
+export async function confirmBoot(runtime,version,reader){
  const home=dirname(runtime);
- if(managed(home))return finishBoot(home,version);
+ if(managed(home))return finishBoot(home,version,reader);
 }
 const actions=new Set(['auto','check','status','download','install','rollback','cancelInstall','ignore','later','autoCheck','autoDownload','autoInstall','autoUpdate','channel','policy']);
 async function labels(home,s,product){

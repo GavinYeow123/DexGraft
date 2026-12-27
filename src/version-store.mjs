@@ -31,11 +31,12 @@ export async function json(p,def){
  if(!body){if(def!==undefined)return def;fail('MISSING_STATE')}
  try{return JSON.parse(body.toString('utf8').replace(/^\uFEFF/,''))}catch{fail('INVALID_STATE')}
 }
-export async function atomic(p,obj){
+export async function atomic(p,obj,guard){
  const tmp=p+'.'+randomUUID()+'.tmp';
  const fd=await open(tmp,'wx');
  try{
    try{await fd.writeFile(JSON.stringify(obj,null,2)+'\n');await fd.sync()} finally {await fd.close()}
+   guard?.();
    await rename(tmp,p);
  }catch(e){await unlink(tmp).catch(()=>{});throw e}
 }
@@ -397,11 +398,17 @@ async function cleanupHistory(home,s,lifecycle){
 // On Windows even a read-only status poll can briefly deny replacement.
 // Retry only that exact publish under the same manager and reader leases.
 // Recreate a private temp on each attempt, never reuse a stale staged path.
-async function commitBoot(home,s,lifecycle){
+async function commitBoot(home,s,lifecycle,expected){
  const file=join(home,'current.json'),start=stat(file),before=JSON.stringify(s);
  if(!start)fail('MISSING_STATE');
- const active=join(home,'.runtime','active.lock'),reader=snapshot(active);
+ const active=join(home,'.runtime','active.lock'),reader=expected??snapshot(active);
  if(reader&&reader.pid!==process.pid)fail('LOCK_CHANGED');
+ const guard=()=>{
+   const current=stat(file);
+   if(!current||stamp(current)!==stamp(start))fail('STATE_CHANGED');
+   checkLease(lifecycle.file,lifecycle);
+   checkLease(active,reader);
+ };
  delete s.testing;s.trial='';s.last='BOOT_OK';
  const waits=[15,30,60,120,240],receipt={};
  for(let i=0;;i++){
@@ -409,11 +416,8 @@ async function commitBoot(home,s,lifecycle){
      await delay(waits[i-1]);
      if(JSON.stringify(await readState(home))!==before)fail('STATE_CHANGED');
    }
-   const current=stat(file);
-   if(!current||stamp(current)!==stamp(start))fail('STATE_CHANGED');
-   checkLease(lifecycle.file,lifecycle);
-   checkLease(active,reader);
-   try{await writeState(home,s);return receipt}
+   guard();
+   try{await atomic(file,s,guard);return receipt}
    catch(e){
      if(e.syscall!=='rename'||e.dest!==file||!['EPERM','EBUSY','EACCES'].includes(e.code))throw e;
      if(i===waits.length)throw Object.assign(e,{replaceRetries:i});
@@ -421,11 +425,17 @@ async function commitBoot(home,s,lifecycle){
    }
  }
 }
-export async function finishBoot(home,version){
+export async function finishBoot(home,version,reader){
  return locked(home,async lifecycle=>{
    const s=await readState(home);
    if(s.active!==version||s.testing==='ready')return;
-   const receipt=s.testing==='started'||s.trial===version?await commitBoot(home,s,lifecycle):{};
+   // A live caller supplies the exact ticket it acquired before mounting.
+   // Never adopt a newer file with the same pid between confirmation attempts.
+   if(reader){
+     if(reader.pid!==process.pid)fail('LOCK_CHANGED');
+     checkLease(join(home,'.runtime','active.lock'),reader);
+   }
+   const receipt=s.testing==='started'||s.trial===version?await commitBoot(home,s,lifecycle,reader):{};
    // Confirmation is already durable. Busy images, unknown files and failed
    // cleanup are non-fatal; a later successful mount can try again.
    await cleanupHistory(home,s,lifecycle).catch(()=>{});
