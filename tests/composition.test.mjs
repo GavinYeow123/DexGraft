@@ -43,6 +43,48 @@ test('largest remainders preserve totals for tiny segments, shrinking inputs and
   assert.deepEqual(a.view(50),{other:50});
 });
 
+test('previous compositions belong to consecutive verified samples and repeated receipts keep the original baseline',()=>{
+  const {emit,rec,report,view}=fixture({contextHistory:true});
+  const a=usage(100),b=usage(150),ab=usage(250,30,10),c=usage(180),abc=usage(430,45,15);
+  emit('response_item',{type:'message',role:'user',content:[{type:'input_text',text:'PRIVATE'}]});
+  rec('a',a);report(a);
+  const first=view().composition;
+  assert.equal(view().previousComposition,undefined);
+  emit('response_item',{type:'function_call_output',output:'x'.repeat(140)});
+  rec('b',b,ab);
+  assert.equal(view().previousComposition,undefined);
+  report(b,ab);report(b,ab);
+  const v=view();
+  assert.deepEqual(v.previousComposition,first);
+  assert.equal(total(v.previousComposition),v.context.tokens-v.context.delta);
+  assert.equal(v.composition.results,35);
+  assert.doesNotMatch(JSON.stringify(v.previousComposition),/PRIVATE|thread|response/);
+  emit('session_meta',{id});
+  report(b,ab);
+  rec('c',c,abc);report(c,abc);
+  assert.equal(view().previousComposition,undefined);
+  assert.equal(view().contextHistory.at(-1).break,'gap');
+});
+
+test('context attribution is disabled for unsafe changes, cleanly resumes, and is opt-in',()=>{
+  for (const opts of [{contextHistory:true},{contextHistory:true,details:false},{}]) {
+    const {emit,rec,report,view}=fixture(opts);
+    const commit=(key,u,t,cap=1000)=>{rec(key,u,t);report(u,t,cap);return view();};
+    commit('a',usage(100,40,10),usage(100,40,10));
+    emit('response_item',{type:'function_call_output',output:'x'.repeat(400)});
+    const b=commit('b',usage(133),usage(233,55,15));
+    assert(!b.previousComposition);
+    const c=commit('c',usage(170),usage(403,70,20));
+    assert(!c.previousComposition);
+    const d=commit('d',usage(210),usage(613,85,25));
+    if (opts.contextHistory && opts.details!==false) assert.deepEqual(d.previousComposition,c.composition);
+    else assert(!d.previousComposition);
+    assert(!commit('e',usage(250),usage(863,100,30),2000).previousComposition);
+    emit('compacted',{compaction_response_id:'clear'});
+    assert(!commit('f',usage(100),usage(963,115,35),2000).previousComposition);
+  }
+});
+
 test('commits are aligned with paired windows, not cumulative usage, response arrivals or duplicate reports',()=>{
   const {emit,rec,report,view}=fixture();
   const msg=(role,text)=>emit('response_item',{type:'message',role,content:[{type:'input_text',text}]});

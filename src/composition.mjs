@@ -71,6 +71,66 @@ export class Composition {
   }
 }
 
+// Only the active context reader opts in. Source records stay local to
+// support retractions. Keep category counts for the latest comparison only.
+export class ContextSamples {
+  items=[];
+  constructor(limit) { this.limit=limit; }
+  interrupt(reason='gap') {
+    if (!this.pending || reason==='compact' || this.pending==='gap') this.pending=reason;
+    this.parts=this.previous=null;
+  }
+  split(i,reason) {
+    const next=this.items[i];
+    if (!next) return this.interrupt(reason);
+    next.point={...next.point,break:next.point.break||reason||'gap'};
+    if (i===this.items.length-1) this.previous=null;
+  }
+  lateCheckpoint(at) {
+    // The live cursor rejects out-of-order markers. Do not claim an
+    // installation, but avoid comparing across the disputed interval.
+    const i=this.items.findIndex(item=>item.point.at>=at);
+    if (i!==0) this.split(i);
+  }
+  retract(matches) {
+    for (let i=this.items.length-1;i>=0;i--) {
+      const item=this.items[i];
+      if (!matches(item.record)) continue;
+      this.items.splice(i,1);
+      this.split(i,item.point.break);
+    }
+  }
+  observe(base,parts) {
+    const {at,tokens,capacity,record,prior,basis,delta}=base;
+    let last=this.items.at(-1);
+    if (last?.record===record) {
+      // A reissued receipt does not move the point to a later timestamp.
+      if (last.point.capacity===capacity && last.basis===basis) return;
+      this.items.pop();
+      this.interrupt(last.basis!==basis?'basis':'capacity');
+      last=this.items.at(-1);
+    }
+    const point={at,tokens,capacity};
+    if (last) {
+      const cause=this.pending || (last.record.model!==record.model?'model':
+        last.point.capacity!==capacity?'capacity':last.basis!==basis?'basis':
+        last.record!==prior || delta==null?'gap':null);
+      if (cause) point.break=cause;
+    }
+    this.previous=last && !point.break && parts && !record.compositionUncertain?this.parts:null;
+    this.parts=record.compositionUncertain?null:parts;
+    this.pending=null;
+    this.items.push({record,basis,point});
+    if (this.items.length>this.limit) this.items.shift();
+  }
+  view(context) {
+    return {
+      contextHistory:this.items.map(({point})=>point),
+      ...(context?.delta!=null && this.previous?{previousComposition:this.previous}:{})
+    };
+  }
+}
+
 // One display whitelist for activity paths, child ledgers and bridge DTOs.
 export function agentLabel(s) {
   return typeof s==='string' && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,47}$/u.test(s) &&

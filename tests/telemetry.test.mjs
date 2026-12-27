@@ -888,6 +888,101 @@ function sampleLedger(full,...items) {
   return log;
 }
 
+function contextLog(...items) {
+  const log=new Ledger(id,{contextHistory:true,speed:false,modelCache:false});
+  for (const item of [row(0,'session_meta',{id}),...items]) log.ingest(JSON.stringify(item));
+  return log;
+}
+function frame(s,n,total,capacity=100,basis=true,model='alpha') {
+  const rec=newRecord(s,n,'private-'+s,model), rpt=report(s+1,n);
+  rec.payload.turn_token_usage=rec.payload.thread_token_usage=tokens(total);
+  Object.assign(rpt.payload.info,{total_token_usage:tokens(total),model_context_window:capacity,
+    last_usage_includes_reasoning:basis});
+  return [rec,rpt];
+}
+
+test('window history uses only verified snapshots and marks compaction, capacity, reasoning and model changes',()=>{
+  const log=contextLog(...frame(1,8,8),checkpoint(3,'compact'),...frame(4,2,10),
+    ...frame(6,3,13,200),...frame(8,4,17,200,false),...frame(10,5,22,200,false,'beta'),
+    ...frame(12,6,28,200,false,'beta'));
+  const view=log.view();
+  assert.deepEqual(view.contextHistory.map(p=>[p.tokens,p.break]),[
+    [80,undefined],[20,'compact'],[30,'capacity'],[40,'basis'],[50,'model'],[60,undefined]]);
+  assert.deepEqual(view.contextHistory.at(-1),{at:stamp(13),tokens:60,capacity:200});
+  assert.doesNotMatch(JSON.stringify(view.contextHistory),/private|alpha|beta|response|thread|turn|reasoning|usage/);
+  assert.equal(view.contextModel,'beta');
+  assert.equal(view.previousComposition,undefined);
+  assert.equal(view.speed,undefined);
+  assert.equal(view.contextRunning,false);
+  log.apply(event(14,'thread_settings_applied',{thread_settings:{model:'gamma'}}));
+  assert.equal(log.view().contextModel,'beta');
+  assert.equal(log.view().model,'gamma');
+  log.apply(event(15,'thread_settings_applied',{thread_settings:{model:'beta'}}));
+  for(const item of frame(16,7,35,200,false,'beta')) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'model');
+  for (const opts of [{},{contextHistory:true,metadataOnly:true},{contextHistory:true,live:true}]) {
+    const off=new Ledger(id,opts);
+    for (const item of [row(0,'session_meta',{id}),...frame(1,8,8)]) off.ingest(JSON.stringify(item));
+    assert.equal(off.view().contextHistory,undefined);
+  }
+});
+
+test('active context status tracks the current turn without speed or model cache',()=>{
+  for(const terminal of ['task_complete','turn_complete','turn_aborted','error','task_error']) {
+    const log=contextLog(event(1,'task_started',{turn_id:'a'}),...frame(2,1,1));
+    assert.equal(log.view().contextRunning,true);
+    log.ingest(JSON.stringify(event(4,terminal,{turn_id:'foreign'})));
+    assert.equal(log.view().contextRunning,true);
+    log.ingest(JSON.stringify(event(5,terminal,{turn_id:'a'})));
+    assert.equal(log.view().contextRunning,false);
+  }
+});
+
+test('weak, missing, imprecise and invalid cumulative samples create gaps without inventing points',()=>{
+  const weak=frame(3,3,5);
+  weak[1].payload.info.total_token_usage=tokens(6);
+  const badTime=frame(9,1,14);
+  badTime[1].timestamp=null;
+  const log=contextLog(...frame(1,2,2),...weak,...frame(5,4,9),frame(7,4,13)[0],
+    ...badTime,...frame(11,2,16),...frame(13,3,1),...frame(15,5,21),...frame(17,4,25,null),...frame(19,2,27));
+  assert.deepEqual(log.view().contextHistory.map(p=>[p.tokens,p.break]),[
+    [20,undefined],[40,'gap'],[20,'gap'],[50,'gap'],[20,'gap']]);
+  assert.deepEqual(contextLog(report(1,1)).view().contextHistory,[]);
+});
+
+test('window samples remain bounded across duplicate receipts and retract both conflicts and checkpoint spending',()=>{
+  const log=contextLog();
+  for(let i=1;i<=16;i++) {
+    const data=frame(2*i,1,i);
+    for(const item of [...data,...data]) log.apply(item);
+  }
+  const published=log.view().contextHistory;
+  assert.equal(published.length,12);
+  assert.equal(published[0].at,stamp(11));
+  log.apply(newRecord(34,5,'private-22','alpha'));
+  const after=log.view().contextHistory;
+  assert.equal(after.length,11);
+  assert(!after.some(p=>p.at===stamp(23)));
+  assert.equal(after.find(p=>p.at===stamp(25)).break,'gap');
+  assert(!published.some(p=>p.break),'do not mutate an already published trend');
+  log.apply(checkpoint(35,'private-32'));
+  assert.equal(log.view().contextHistory.at(-1).at,stamp(31));
+  for (const item of frame(36,2,18)) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'compact');
+});
+
+test('late compaction claims cannot re-enter the trend or keep an edge across an unverified window',()=>{
+  const log=contextLog(...frame(1,4,4),...frame(4,5,9),...frame(7,6,15));
+  log.apply(checkpoint(6,'late'));
+  assert.equal(log.view().contextHistory.at(-1).break,'gap');
+  log.apply(checkpoint(6,'private-7'));
+  const receipt=frame(7,6,15)[1];
+  log.apply({...receipt,timestamp:stamp(9)});
+  assert.deepEqual(log.view().contextHistory.map(p=>p.tokens),[40,50]);
+  for (const item of frame(10,7,22)) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'gap');
+});
+
 test('a conflicting response revokes pairing, reminders and history until a new reliable response',()=>{
   for (const full of [false,true]) {
     const log=sampleLedger(full,record(1,9),report(2,9),record(3,9));
@@ -1295,17 +1390,21 @@ test('live and cold segment readers preserve verified history, deduplicate repla
   assert.deepEqual([v.context.tokens,v.thread.total,v.compaction.count,v.compaction.events[0]?.delta],[30,120,1,-60]);
   assert.deepEqual(v.recentResponses.map(r=>r.total),[90,30]);
   await writeFile(part(3),lines(head,...second,...third));
-  const open=async()=>{const t=new Tail(part(3),id);await t.follow(root,null,now);return t;};
+  const open=async()=>{const t=new Tail(part(3),id,{contextHistory:true,details:true});await t.follow(root,null,now);return t;};
   const cold=await open();
   let s,tries=0;
   do { s=await cold.refresh(127);assert(++tries<100); } while(!cold.caughtUp);
   assert(tries>3);
   assert.deepEqual(s.recentResponses.map(r=>r.total),[90,30,40]);
+  assert.deepEqual(s.contextHistory.map(r=>[r.tokens,r.break]),[[90,undefined],[30,'compact'],[40,'gap']]);
+  assert.equal(s.previousComposition,undefined);
   assert.deepEqual([s.compaction.count,s.compaction.events[0].delta,s.context.tokens,s.thread.total],[1,-60,40,160]);
   assert(!s.historyPartial);
   const same=cold.ledger;
   await appendFile(part(3),lines(...next(8,5,21)));
-  assert.equal((await cold.refresh()).context.tokens,50);
+  const appended=await cold.refresh();
+  assert.equal(appended.context.tokens,50);
+  assert.deepEqual(appended.previousComposition,s.composition);
   assert.equal(cold.ledger,same,'ordinary appends must remain incremental');
   const revoke=await open();
   let grants=0;

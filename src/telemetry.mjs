@@ -9,7 +9,7 @@ import { MULTI_MODEL } from './speed.mjs';
 import { TurnTiming } from './timing.mjs';
 import { ModelCache, cumulative } from './model-cache.mjs';
 import { projectLine, envelopeType, prefixType } from './rollout.mjs';
-import { Composition, observeActivity } from './composition.mjs';
+import { Composition, ContextSamples, observeActivity } from './composition.mjs';
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The rollout version only enables an explicit request. A newer CLI still
@@ -734,7 +734,7 @@ class CompanionTurn {
 }
 
 export class Ledger {
-  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false,contextHistory=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.observeLegacy=observeLegacy;
@@ -746,6 +746,7 @@ export class Ledger {
     this.sidebarContext=metadataOnly && !liveOnly && sidebarContext;
     if (!metadataOnly && captureProject) this.captureProject=captureProject;
     if (details && !metadataOnly) this.composition=new Composition();
+    if (contextHistory && !metadataOnly && !live) this.contextSamples=new ContextSamples(historySize);
     if (childRefs && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
     if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache,
@@ -818,6 +819,7 @@ export class Ledger {
       if (typeof p.id!=='string' || p.id.toLowerCase()!==this.id) throw Error('THREAD_MISMATCH');
       if (p.source?.subagent || p.parent_thread_id!=null) this.secondary=true;
       if (this.bound) {
+        this.contextSamples?.interrupt();
         if (p.source?.subagent || p.parent_thread_id!=null) this.partner=null;
         return;
       }
@@ -956,6 +958,7 @@ export class Ledger {
           this.pairedWith=this.reportParts=null;
         }
         this.compactions.retract(changed);
+        this.contextSamples?.retract(changed);
         const index=this.recentResponses.findIndex(entry=>changed(entry.record));
         if (index>=0) this.recentResponses.splice(index,1);
         if (this.deltaConflict || changed(this.deltaBase?.record) || changed(this.deltaBase?.prior)) this.deltaBase=null;
@@ -1032,8 +1035,13 @@ export class Ledger {
       const when=compactMs!=null?at:null;
       const before=this.compactions.count;
       const accepted=this.compactions.boundary(checkpoint,p,when,stale);
-      if (checkpoint && p.compaction_response_id)
+      if (checkpoint && p.compaction_response_id) {
         this.recentResponses=this.recentResponses.filter(entry=>entry.record.response!==p.compaction_response_id);
+        this.contextSamples?.retract(r=>r.response===p.compaction_response_id);
+        if (this.contextSamples && this.record?.response===p.compaction_response_id) this.record.compactionCharge=true;
+      }
+      if (stale && checkpoint && when && !this.compactions.requests.has(p.compaction_response_id))
+        this.contextSamples?.lateCheckpoint(when);
       if (accepted || stale && (!when || !older(when,this.cacheBefore?.at??this.cacheAnchor?.at))) this.cacheSample();
       this.facts?.boundary(p,when,checkpoint,accepted,stale,this.compactions.count>before);
       if (checkpoint && this.facts?.checkpoints.has(p.compaction_response_id))
@@ -1044,7 +1052,7 @@ export class Ledger {
           (p.turn_id==null || p.turn_id===this.partner.id)) {
         this.partner.observeCompaction(compactMs);
       }
-      this.clearContext(when);
+      this.clearContext(when,checkpoint && this.compactions.requests.has(p.compaction_response_id)?'compact':'gap');
       return;
     }
     if (row.type!=='event_msg') return;
@@ -1076,10 +1084,11 @@ export class Ledger {
           this.timing.finish(p.turn_id,precise(row.timestamp,at),p,status,calls);
         } else this.timing.gap(key??this.turnId);
       }
-      if ((!p.turn_id || !this.turnId || p.turn_id===this.turnId) && !older(at,this.stateAt) && !older(at,this.turnAt)) {
-        this.state=terminal;
-        this.stateAt=at;
-      }
+    }
+    if ((terminal || this.contextSamples && p.type==='task_error') &&
+        (!p.turn_id || !this.turnId || p.turn_id===this.turnId) && !older(at,this.stateAt) && !older(at,this.turnAt)) {
+      this.state=terminal || 'error';
+      this.stateAt=at;
     }
     if (p.type!=='token_count') return;
     if (this.metadataOnly) {
@@ -1134,6 +1143,7 @@ export class Ledger {
       ? {at,tokens:single.total,capacity:capacity||null,percent:usagePercent(single.total,capacity,{rounded:true}),
          quality:exact?'paired':paired?'last-only':'reported-only'} : null;
     this.pairedWith=paired?this.record:null;
+    if (this.contextSamples) this.contextModel=this.pairedWith?.model;
     if (this.composition) this.reportParts=paired && this.context?this.composition.view(this.context.tokens):null;
     this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null,basis);
     const ctx=this.context, base=this.deltaBase;
@@ -1148,8 +1158,14 @@ export class Ledger {
       this.deltaBase={...ctx,basis,model:this.record.model,record:this.record,
         prior:base?.record===this.record?base.prior:base?.record};
     } else this.deltaBase=null;
+    if (this.contextSamples) {
+      if (this.deltaBase && !this.invalidTurn && !this.invalidThread && !this.record.compactionCharge)
+        this.contextSamples.observe(this.deltaBase,this.reportParts);
+      else this.contextSamples.interrupt();
+    }
   }
-  clearContext(at) {
+  clearContext(at,reason) {
+    this.contextSamples?.interrupt(reason);
     this.composition?.reset();
     this.reportParts=null;
     if (!this.record && this.legacySample) this.retiredLegacy=this.legacySample;
@@ -1175,6 +1191,7 @@ export class Ledger {
       if (!kind || responseOutputs.has(kind)) this.partner.clearCalls();
     }
     if (!this.bound || this.inherited || this.metadataOnly) return;
+    if (type==='event_msg' && (!payloadKind(head) || payloadKind(head)==='token_count')) this.contextSamples?.interrupt();
     if (type==='token_usage_record') this.usageGap();
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
       this.timing?.gap(this.turnId);
@@ -1201,6 +1218,7 @@ export class Ledger {
     if (older(at,this.settingsAt)) return;
     const model=label(p.model);
     if (model && this.model!==model) {
+      if (this.model) this.contextSamples?.interrupt('model');
       if (this.model) this.compactions?.modelChanged();
       this.cacheSample();
       this.deltaBase=null;
@@ -1291,6 +1309,8 @@ export class Ledger {
       {...this.context,delta:null}:this.context || null;
     return {
       ...metadata,
+      ...(this.contextSamples?{...this.contextSamples.view(context),contextRunning:this.state==='started',
+        ...(context && this.contextModel?{contextModel:this.contextModel}:{})}:{}),
       ...(context?.quality==='conflict' || current && rec.conflict && !this.needsResponse?{contextConflict:true}:{}),
       asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,
       ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
@@ -1332,7 +1352,7 @@ export class Ledger {
     if ((this.liveOnly && type==='turn_context') || (this.metadataOnly && type==='compacted')) return;
     if (type==='event_msg') {
       const event=payloadKind(head);
-      if (event && !((this.live || this.timing) && event==='task_error') &&
+      if (event && !((this.live || this.timing || this.contextSamples) && event==='task_error') &&
           !(this.partner && (beginEvents.has(event) || endEvents.has(event) || event==='agent_reasoning')) &&
           !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
       if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
