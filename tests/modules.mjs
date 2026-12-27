@@ -704,11 +704,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   const quotaNavigation=await navigateReminder('.quota-notice','.hub-quota[aria-pressed=true]');
   assert.equal(quotaNavigation.quotaRequest.manual,0);
   assert(!quotaNavigation.overview && await focused('.panel'));
+  assert.match(await text('.pt-qd-card[aria-pressed=true]'),/5 小时额度/);
+  assert.match(await text('.pt-qc-head strong'),/5 小时额度/);
   await click('.hub-dismiss');
   await click.openHub();
   await click('.hub-quota');
   assert(await visible('.limits') && !await visible('.pt-step-cache'));
   assert.match(await text('.limits'),/5 小时[\s\S]*周额度/);
+  assert.match(await text('.pt-qc-head strong'),/周额度/);
   await snap('quota-030');
   await click('.hub-dismiss');
   await push(data);
@@ -726,6 +729,22 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert(!await visible('.quota-notice'));
   } finally {await widget.evaluate('(Date.now='+oldClock+',delete '+oldClock+',true)');}
   ok('native attachment, approval, model, mic, stop and send hits, dual windows, low and reset hints only once');
+  const group=data.windows[0];
+  const more=[60,120,300,360,10080].map((minutes,i)=>({minutes,name:'w'+i,
+    resetsAt:new Date(Date.now()+minutes*30000).toISOString(),
+    remainingPct:i===0?0.004:i===2?4:90,usedPct:i===0?99.996:i===2?96:10}));
+  await push({...data,windows:[{...group,windows:more}]});
+  await delay(100);
+  const rows='.quota-notice button.pt-notice-body';
+  assert.equal(await page(root+'.querySelectorAll("'+rows+'").length'),2);
+  assert.match(await text(rows),/剩余 <0\.01%/);
+  await click(rows+':last-child');
+  assert.match(await text('.pt-qc-head strong'),/5 小时额度/);
+  assert.equal(await page(q('.pt-qd-choose')+'.selectedIndex'),2);
+  assert.equal((await status()).quotaRequest.manual,0);
+  await click('.hub-dismiss');
+  await push(data);
+  ok('quota notices target the triggering window, including a second message and a collapsed list');
   await widget.mount();
   await push(data);
   assert(!await visible('.quota-notice'));

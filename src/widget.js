@@ -216,23 +216,28 @@ host.setAttribute(HOST,'');
 const root=host.attachShadow({mode:'open'});
 const sheet=new CSSStyleSheet();
 sheet.replaceSync(options.css);
+// Keep auxiliary styles out of the composer and out of each other's shadow roots.
+const skins=new Map();
+for(let i=sheet.cssRules.length-1;i>=0;i--){
+	const rule=sheet.cssRules[i],aux=rule.name?.startsWith('aux-');
+	if(aux||rule.name==='tokens')skins.set(rule.name,rule.cssText);
+	if(aux)sheet.deleteRule(i);
+}
 root.adoptedStyleSheets=[sheet];
-// Auxiliary surfaces outlive the composer. Adopt just its palette, never the widget's layout.
-let paletteSheet;
 function auxTheme(el,anchor) {
 	const rgb=getComputedStyle(anchor).color.match(/\d+/g)?.slice(0,3).map(Number);
 	el.toggleAttribute('data-pt-dark',!!rgb && rgb[0]+rgb[1]+rgb[2]>400);
 	if(el.dataset.accent!==prefs.accentTheme)el.dataset.accent=prefs.accentTheme;
 }
-function auxShadow(el,anchor,css) {
-	if(!paletteSheet){
-		paletteSheet=new CSSStyleSheet();
-		paletteSheet.replaceSync([...sheet.cssRules].find(r=>r.name==='tokens')?.cssText||'');
-	}
+function auxShadow(el,anchor,name) {
 	auxTheme(el,anchor);
-	const shadow=el.attachShadow({mode:'open'}),skin=new CSSStyleSheet();
-	skin.replaceSync(css);
-	shadow.adoptedStyleSheets=[paletteSheet,skin];
+	const shadow=el.attachShadow({mode:'open'});
+	if(!skins.has(name)){
+		const skin=new CSSStyleSheet();
+		skin.replaceSync(skins.get('tokens')+skins.get('aux-'+name));
+		skins.set(name,skin);
+	}
+	shadow.adoptedStyleSheets=[skins.get(name)];
 	return shadow;
 }
 function svgElement(parent,tag,attrs={}) {
@@ -1510,19 +1515,7 @@ function showLiveFeedback(message,ok) {
 	liveNotice.setAttribute('role','status');
 	liveNotice.setAttribute('popover','manual');
 	// Slot the controls so focus restoration and Escape still see the original light DOM.
-	auxShadow(liveNotice,anchor,`
-		:host{inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:6px 8px 6px 12px;
-			border:1px solid var(--edge);border-inline-start:3px solid var(--accent);border-radius:12px;
-			background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI","Microsoft YaHei UI",system-ui;
-			pointer-events:none;box-shadow:0 4px 16px #0002}
-		:host([data-tone=warn]){border-inline-start-color:var(--alert)}
-		:host(:popover-open){display:flex;align-items:center;gap:8px}
-		::slotted(*){pointer-events:auto;overflow-wrap:anywhere}
-		::slotted(.pt-notice-close){cursor:pointer;background:none;color:inherit;border:0;border-radius:6px;
-			padding:0;flex:none;width:28px;height:28px;font:16px system-ui}
-		::slotted(button:hover){background:var(--hover)}
-		::slotted(button:focus-visible){outline:2px solid var(--accent)}
-	`).append(document.createElement('slot'));
+	auxShadow(liveNotice,anchor,'receipt').append(document.createElement('slot'));
 	showNotice(liveNotice,message,ok?'info':'warn');
 }
 function releaseNotice(node,restore=false) {
@@ -1570,7 +1563,7 @@ function openNoticePage(node,open) {
 	}
 	return true;
 }
-function visitNotice(node,state) {
+function visitNotice(node,state,key) {
 	if (!active() || options.blocked || !center || editing || command || hostModal() || center.menuOpen() ||
 		design.privacy?.request() || design.limits?.request() || design.updates?.request() ||
 		desk?.request()?.manual || panel.querySelector('.dg-draft-bar[data-dirty],.pt-preview:not([hidden])')) return;
@@ -1587,6 +1580,7 @@ function visitNotice(node,state) {
 	if (dest==='quota') {
 		if (!prefs.quota || !(prefs.lowAlert || prefs.resetAlert || prefs.paceAlert)) return;
 		if (!openNoticePage(node,()=>center.open('quota'))) return;
+		desk?.reveal(key);
 		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus({preventScroll:true});
 		return;
 	}
@@ -1638,13 +1632,15 @@ function showNotice(node,text,tone='warn') {
 	node.dataset.tone=tone;
 	node.replaceChildren();
 	const interactive=!!(state.page && center);
-	const body=element(node,interactive?'button':'span','pt-notice-body',text);
+	const lines=Array.isArray(text)?text:[{text}];
+	const group=lines.length>1?element(node,'div','pt-qd-notices'):node;
+	const bodies=lines.map(line=>element(group,interactive?'button':'span','pt-notice-body',line.text));
 	const close=element(node,'button','pt-notice-close');
 	close.setAttribute('aria-label',tr('关闭此提醒'));
-	close.setAttribute('aria-description',text);
+	close.setAttribute('aria-description',lines.map(line=>line.text).join('\n'));
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
-		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
+		for(const body of bodies)body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
 			tr('打开压缩与速度'):tr`打开${label}`);
 	}
 	if(detached)close.textContent='×';
@@ -1663,20 +1659,22 @@ function showNotice(node,text,tone='warn') {
 		e.stopPropagation();
 		if (allowed(e,close)) releaseNotice(node,true);
 	});
-	if (interactive) listen(body,'click',e=>{
+	if (interactive) bodies.forEach((body,i)=>listen(body,'click',e=>{
 		e.stopPropagation();
-		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state);
-	});
+		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state,lines[i].key);
+	}));
 	const popup=detached?node:notice;
 	if (!popup.matches(':popover-open')) popup.showPopover();
 	if (!detached) placePopup(notice);
-	if (focused) (interactive&&!closeFocused?body:close).focus({preventScroll:true});
+	if (focused) (interactive&&!closeFocused?bodies[0]:close).focus({preventScroll:true});
 	timing();
 }
-function quotaReminders(group,window,label,messages,conflict) {
+function quotaPct(p){return p>0&&p<.01?'<0.01%':Number(p.toFixed(2))+'%';}
+function quotaKey(g,w){return [g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|');}
+function quotaReminders(group,window,label,notices,conflict) {
 	const reset=Date.parse(window.resetsAt);
 	if (!Number.isFinite(reset)) return;
-	const key=[group.id,group.plan,window.name,window.minutes,window.resetsAt].join('|');
+	const key=quotaKey(group,window),messages=[];
 	const state=cycles.get(key) || {};
 	desk?.alert(group,window,label,messages,state,conflict);
 	const summary=desk?.summary?.(group,window,conflict);
@@ -1684,13 +1682,14 @@ function quotaReminders(group,window,label,messages,conflict) {
 		nextReset=Math.min(nextReset,reset);
 		state.armed=!!prefs.resetAlert;
 		if (!conflict && !summary?.blocked && !summary?.stale && !state.low && prefs.lowAlert && window.remainingPct<=Number(prefs.lowAt)) {
-			messages.push(label+tr(' 剩余 ')+window.remainingPct+'%');
+			messages.push(label+tr(' 剩余 ')+quotaPct(window.remainingPct));
 			state.low=true;
 		}
 	} else if (state.armed && !state.expired && prefs.resetAlert) {
 		messages.push(label+tr(' 已到重置时间，等待新上报'));
 		state.expired=true;
 	}
+	for(const text of messages)notices.push({key,text});
 	cycles.set(key,state);
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
@@ -1723,14 +1722,14 @@ function drawQuotas() {
 			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
 			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
-				tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
+				tr('快照已过期'):tr('剩余 ')+quotaPct(window.remainingPct))+' · '+countdown(window.resetsAt));
 		}
 	}
 	if (!wide && !limits.hidden && state?.credits)
 		element(limits,'div','pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
 	if (!wide && !limits.hidden && !count) element(limits,'p','hint',tr('暂未收到额度窗口数据'));
 	if (messages.length && host.isConnected && notice.showPopover) {
-		showNotice(quotaNotice,messages.join('\n'));
+		showNotice(quotaNotice,messages);
 	}
 }
 const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';

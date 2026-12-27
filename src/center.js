@@ -478,6 +478,7 @@ function createCenter() {
 			if(design.requests?.dismiss(e)){e.stopPropagation();e.preventDefault();return;}
 		}
 		e.stopPropagation();e.preventDefault();
+		if(e.isTrusted&&page==='home'&&quotaOrigin&&drill)return undoDrill();
 		if(e.isTrusted && (via || quotaOrigin || page==='settings' && origin==='popover' && policy.reviewed))return goBack();
 		close();
 	}
@@ -550,7 +551,7 @@ function createCenter() {
 		}
 		clearLeave();
 		const resume=next==='quota'&&quotaOrigin?.epoch===epoch?quotaOrigin.restore:null;
-		if(next!=='settings')quotaOrigin=null;
+		if(page!=='quota'&&!via&&!returning)quotaOrigin=null;
 		page=next;
 		sessionMode=next==='stats'?(mode||firstMode()):'';
 		view=next==='stats'||next==='quota'?next:'overview';
@@ -1274,15 +1275,16 @@ function createCenter() {
 		return typeof date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date>='1000-01-01' &&
 			date<=dayKey(new Date()) && dayKey(new Date(date+'T12:00:00'))===date;
 	}
-	function openDay(date,quota=false) {
+	function openDay(date,restore) {
 		if(!extended || document.hidden || !active() || !prefs.localStats || !validDay(date) ||
-				(quota?page!=='quota':!request()))return;
-		if(quota){
+				(restore?page!=='quota':!request()))return;
+		if(restore){
+			quotaOrigin={epoch,restore};
 			forget();
 			source=startSource();metric='total';pricesOpen=false;model=effort='';
 		}
 		period='custom';from=to=date;draft=[from,to];heatKey=undefined;
-		if(quota)switchTo('home',true);
+		if(restore)switchTo('home',true);
 		else load(false,false);
 	}
 	function drillInto(k) {
@@ -1299,6 +1301,15 @@ function createCenter() {
 		}else openDay(day);
 		panel.scrollTop=0;
 		home.querySelector('[data-opt=restore]')?.focus({preventScroll:true});
+	}
+	function undoDrill(){
+		for(const kind of dimensions){
+			const group=drill.selected[kind];
+			selected[kind]=group?.snapshot===report?.[kind+'Snapshot']?group:null;
+		}
+		({period,from,to,draft,heatKey,metric,mixBy,model,effort,scroll:restoreScroll,drill}=drill);
+		load(false,false);
+		home.querySelector('[data-opt=days]')?.focus({preventScroll:true});
 	}
 	function renderMix(view,parts,selected,total,opts){
 		const format=(t,k)=>k==='usd'?t.usd==null?tr('未计价'):priceText(t.usd,report.pricing)+(t.priced<t.count?tr(' · 部分'):''):
@@ -1919,15 +1930,7 @@ function createCenter() {
 		}
 		if(!keep){
 			if(!policy.history) btn(filters,'hub-link',tr('跨会话已关闭'),()=>{switchTo('settings');category='privacy';syncControls();}).dataset.opt='history-off';
-			if(drill) btn(filters,'hub-link',tr('返回原时段'),()=>{
-				for(const kind of dimensions){
-					const group=drill.selected[kind];
-					selected[kind]=group?.snapshot===report?.[kind+'Snapshot']?group:null;
-				}
-				({period,from,to,draft,heatKey,metric,mixBy,model,effort,scroll:restoreScroll,drill}=drill);
-				load(false,false);
-				home.querySelector('[data-opt=days]')?.focus({preventScroll:true});
-			}).dataset.opt='restore';
+			if(drill)btn(filters,'hub-link',tr('返回原时段'),undoDrill).dataset.opt='restore';
 			if(period==='custom') customDates(filters);
 		}
 		filters.querySelector('.hub-agents')?.remove();
@@ -2032,7 +2035,8 @@ function createCenter() {
 		home.replaceChildren();
 		wake?.(true);
 	}
-	return {cycle(){
+	return {cycle(restore){
+			quotaOrigin={epoch,restore};
 			dropGroups();
 			source=startSource();role='';period='cycle';metric='total';pricesOpen=false;
 			model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
@@ -2044,7 +2048,7 @@ function createCenter() {
 			switchTo('settings');
 			design.showCategory('alerts','lowAlert');
 		},
-		openDay:date=>openDay(date,true),
+		openDay,
 		notify:()=>wake?.(true),
 		forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
 		cover,protectDraft,sessionRequests,pickOne,

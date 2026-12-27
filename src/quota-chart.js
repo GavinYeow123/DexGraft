@@ -46,7 +46,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		select.onchange=e=>{if(e.isTrusted)switchTo(select.value,'.pt-qc-select');};
 	}
 
-	const pct=n=>String(Number(n.toFixed(2)))+'%';
+	const pct=quotaPct;
 	const pad=n=>String(n).padStart(2,'0');
 	const md=t=>{const d=new Date(t);return d.getMonth()+1+'/'+d.getDate();};
 	const time=(t,seconds=false)=>{
@@ -77,15 +77,22 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		element(state,'strong',null,loading?tr('正在读取本机额度记录…'):title);
 		if(!loading&&note) element(state,'span',null,note);
 	}
+	const reading=p=>md(p.t)+' '+time(p.t,true)+tr(' · 剩余 ')+pct(p.v);
 	const svg=svgElement;
 	function plot(target,rows,left,right,reset) {
 		const first=rows[0],last=rows.at(-1),n=rows.length;
 		const pace=reset===end&&left>=start&&right<=end;
 		const expected=t=>100*(reset-t)/span;
-		const reading=p=>md(p.t)+' '+time(p.t,true)+tr(' · 剩余 ')+pct(p.v);
-		const info=element(target,'div','pt-qc-info');
-		element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+' · '+summary(rows));
+		if(n===1){
+			target=element(target,'details','pt-qc-single');
+			target.dataset.period='single';
+			target.open=!!expanded?.has('single');
+		}
+		const info=element(target,n===1?'summary':'div','pt-qc-info');
+		if(n===1)element(info,'span','pt-qc-pace',tr`${1} 次观测`+' · '+tr('匀速参考')+' '+pct(expected(first.t)));
+		else element(info,'span',null,pct(first.v)+' → '+pct(last.v)+' · '+summary(rows));
 		const read=element(info,'span','pt-qc-read');
+		if(n===1)element(info,'span','pt-qc-expand',tr('图表'));
 		const chart=element(target,'div','pt-qc-plot');
 		const art=svg(chart,'svg',{width:'100%',height:'100%','aria-hidden':'true'});
 		let min=pace?expected(right):100,max=pace?expected(left):0;
@@ -263,6 +270,20 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 			if(e.isTrusted&&!button.disabled&&button.checkVisibility())expand(detail.hidden);
 		};
 	}
+	function compare(cycles,ends){
+		const a=current.at(-1),row=element(box,'div','pt-qc-same');
+		let b,gap=1800000;
+		// Require consecutive, observed boundaries. Never interpolate a reading.
+		if(a&&!expired&&ends[0]===start&&ends[1]===start-span)for(const p of cycles.get(start)){
+			const offset=Math.abs(p.t+span-a.t);
+			if(offset<=gap){gap=offset;b=p;}
+		}
+		if(!b){row.textContent=tr('上周同期暂无可比读数');return;}
+		const delta=Number((a.v-b.v).toFixed(6));
+		element(row,'span',null,tr('本周期')+' · '+reading(a));
+		element(row,'span',null,tr('上周同期')+' · '+reading(b));
+		element(row,'strong',null,tr`较上周同期 ${(delta>0?'+':'')+delta} 个百分点`);
+	}
 	function breakdown() {
 		if(!span||!Number.isFinite(end)) return empty(tr('无法确认周期范围'),tr('等待新的额度上报。'));
 		if(mode==='compare') {
@@ -275,9 +296,10 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 			}
 			if(!cycles.size) return empty(tr('暂无可对比的历史周期'));
 			const note=element(box,'p','pt-qc-note',tr('历史周期'));
-			explain(note,'compare',tr('额度统计说明'),tr('历史仅含部分观测，缺少上次重置时按周期推算起点。'));
-			interval((expired?tr('已过期'):tr('本周期'))+' · '+stamp(resetsAt),current,end,start,end);
+			explain(note,'compare',tr('额度统计说明'),tr('历史仅含部分观测，缺少上次重置时按周期推算起点。同期对比仅限起点已确认的相邻两周，取上周此时前后 30 分钟内最近的观测。'));
 			const ends=[...cycles.keys()].sort((a,b)=>b-a);
+			compare(cycles,ends);
+			interval((expired?tr('已过期'):tr('本周期'))+' · '+stamp(resetsAt),current,end,start,end);
 			for(const [i,reset] of ends.entries()) {
 				const known=ends[i+1]>=reset-span;
 				const left=known?ends[i+1]:reset-span;

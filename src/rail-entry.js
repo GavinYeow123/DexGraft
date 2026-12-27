@@ -126,24 +126,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		host.popover='manual';
 		host.style.cssText='position:fixed;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;'+
 			'width:auto;height:auto;max-width:none;max-height:none;-webkit-app-region:no-drag';
-		const shadow=auxShadow(host,button,`
-			[role=menu]{
-				box-sizing:border-box;padding:5px;border-radius:12px;color:var(--text);background:var(--bg);
-				border:1px solid var(--edge);box-shadow:0 10px 30px #0f172a20,0 2px 6px #0f172a0d;
-				font:13px/1.4 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
-			:host([data-pt-dark]) [role=menu]{box-shadow:0 10px 30px #0007,0 2px 6px #0003}
-			button{display:flex;gap:9px;align-items:flex-start;text-align:start;padding:7px 10px;color:inherit;background:none;
-				border:0;width:100%;border-radius:8px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
-			svg{flex:none;margin-top:1px;width:16px;height:16px;color:var(--sub)}
-			button[aria-disabled=true]{color:var(--sub);cursor:default}
-			button[aria-disabled=false]:hover,button:focus-visible{background:var(--hover)}
-			button[aria-disabled=false]:active{background:var(--active)}
-			button[aria-disabled=false]:is(:hover,:focus-visible) svg{color:var(--blue)}
-			button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-			small{display:block;font-size:12px;margin-top:2px}
-			[role=separator]{margin:4px 10px;border-top:1px solid var(--edge)}
-			@media(prefers-reduced-motion:no-preference){button{transition:background-color .12s ease}}
-		`);
+		const shadow=auxShadow(host,button,'menu');
 		const list=document.createElement('div');
 		list.setAttribute('role','menu');
 		list.setAttribute('aria-label','DexGraft');
