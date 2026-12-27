@@ -1563,7 +1563,7 @@ function openNoticePage(node,open) {
 	}
 	return true;
 }
-function visitNotice(node,state) {
+function visitNotice(node,state,key) {
 	if (!active() || options.blocked || !center || editing || command || hostModal() || center.menuOpen() ||
 		design.privacy?.request() || design.limits?.request() || design.updates?.request() ||
 		desk?.request()?.manual || panel.querySelector('.dg-draft-bar[data-dirty],.pt-preview:not([hidden])')) return;
@@ -1580,6 +1580,7 @@ function visitNotice(node,state) {
 	if (dest==='quota') {
 		if (!prefs.quota || !(prefs.lowAlert || prefs.resetAlert || prefs.paceAlert)) return;
 		if (!openNoticePage(node,()=>center.open('quota'))) return;
+		desk?.reveal(key);
 		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus({preventScroll:true});
 		return;
 	}
@@ -1631,13 +1632,15 @@ function showNotice(node,text,tone='warn') {
 	node.dataset.tone=tone;
 	node.replaceChildren();
 	const interactive=!!(state.page && center);
-	const body=element(node,interactive?'button':'span','pt-notice-body',text);
+	const lines=Array.isArray(text)?text:[{text}];
+	const group=lines.length>1?element(node,'div','pt-qd-notices'):node;
+	const bodies=lines.map(line=>element(group,interactive?'button':'span','pt-notice-body',line.text));
 	const close=element(node,'button','pt-notice-close');
 	close.setAttribute('aria-label',tr('关闭此提醒'));
-	close.setAttribute('aria-description',text);
+	close.setAttribute('aria-description',lines.map(line=>line.text).join('\n'));
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
-		body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
+		for(const body of bodies)body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
 			tr('打开压缩与速度'):tr`打开${label}`);
 	}
 	if(detached)close.textContent='×';
@@ -1656,20 +1659,22 @@ function showNotice(node,text,tone='warn') {
 		e.stopPropagation();
 		if (allowed(e,close)) releaseNotice(node,true);
 	});
-	if (interactive) listen(body,'click',e=>{
+	if (interactive) bodies.forEach((body,i)=>listen(body,'click',e=>{
 		e.stopPropagation();
-		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state);
-	});
+		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state,lines[i].key);
+	}));
 	const popup=detached?node:notice;
 	if (!popup.matches(':popover-open')) popup.showPopover();
 	if (!detached) placePopup(notice);
-	if (focused) (interactive&&!closeFocused?body:close).focus({preventScroll:true});
+	if (focused) (interactive&&!closeFocused?bodies[0]:close).focus({preventScroll:true});
 	timing();
 }
-function quotaReminders(group,window,label,messages,conflict) {
+function quotaPct(p){return p>0&&p<.01?'<0.01%':Number(p.toFixed(2))+'%';}
+function quotaKey(g,w){return [g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|');}
+function quotaReminders(group,window,label,notices,conflict) {
 	const reset=Date.parse(window.resetsAt);
 	if (!Number.isFinite(reset)) return;
-	const key=[group.id,group.plan,window.name,window.minutes,window.resetsAt].join('|');
+	const key=quotaKey(group,window),messages=[];
 	const state=cycles.get(key) || {};
 	desk?.alert(group,window,label,messages,state,conflict);
 	const summary=desk?.summary?.(group,window,conflict);
@@ -1677,13 +1682,14 @@ function quotaReminders(group,window,label,messages,conflict) {
 		nextReset=Math.min(nextReset,reset);
 		state.armed=!!prefs.resetAlert;
 		if (!conflict && !summary?.blocked && !summary?.stale && !state.low && prefs.lowAlert && window.remainingPct<=Number(prefs.lowAt)) {
-			messages.push(label+tr(' 剩余 ')+window.remainingPct+'%');
+			messages.push(label+tr(' 剩余 ')+quotaPct(window.remainingPct));
 			state.low=true;
 		}
 	} else if (state.armed && !state.expired && prefs.resetAlert) {
 		messages.push(label+tr(' 已到重置时间，等待新上报'));
 		state.expired=true;
 	}
+	for(const text of messages)notices.push({key,text});
 	cycles.set(key,state);
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
@@ -1716,14 +1722,14 @@ function drawQuotas() {
 			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
 			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
-				tr('快照已过期'):tr('剩余 ')+window.remainingPct+'%')+' · '+countdown(window.resetsAt));
+				tr('快照已过期'):tr('剩余 ')+quotaPct(window.remainingPct))+' · '+countdown(window.resetsAt));
 		}
 	}
 	if (!wide && !limits.hidden && state?.credits)
 		element(limits,'div','pt-reset-summary',tr`可用重置 ${fmt(state.credits.availableCount)} 次`);
 	if (!wide && !limits.hidden && !count) element(limits,'p','hint',tr('暂未收到额度窗口数据'));
 	if (messages.length && host.isConnected && notice.showPopover) {
-		showNotice(quotaNotice,messages.join('\n'));
+		showNotice(quotaNotice,messages);
 	}
 }
 const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';

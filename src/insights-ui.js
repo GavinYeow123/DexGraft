@@ -1070,7 +1070,7 @@ function compactQuotaWindow(box,g,w,caption,conflict){
 	const dot=element(title,'span','pt-q-dot');
 	dot.style.background=expired?'var(--sub)':tone;
 	element(title,'span',null,caption);
-	element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+left+'%');
+	element(title,'strong',null,expired?tr('快照已过期'):tr('剩余 ')+quotaPct(left));
 	if(!expired){
 		const meter=element(box,'div','meter');
 		const bar=element(meter,'div');
