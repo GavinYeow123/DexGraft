@@ -771,7 +771,16 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       await click('.rq-detail .pt-info');
       assert.match(await page(q('.rq-detail')+'.innerText'),/system_fingerprint.*backend configuration.*cannot verify model identity/i);
       assert.equal(await page(panel+'.querySelectorAll(".rq-cache,.rq-cost").length'),0);
+      if(await visible('.rq-more')){
+        assert.equal(await page(q('.rq-more')+'.ariaExpanded'),'false');
+        assert(!await visible('.rq-evidence'));
+        await click('.rq-more');
+        assert.equal(await page(q('.rq-more')+'.ariaExpanded'),'true');
+      }
       assert(await visible('.rq-evidence'));
+      assert.deepEqual(await page('[...'+q('.rq-evidence')+'.options].map(o=>o.value)'),['','fingerprint']);
+      assert(await page(q('.rq-device')+'.disabled'));
+      assert(!(await w.pulse()).requests);
       await english('English request history with a reported fingerprint');
     }
     await click('.hub-settings');
