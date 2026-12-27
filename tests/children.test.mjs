@@ -55,6 +55,31 @@ test('child window and own totals span rotations while broken history is explici
   } finally {await unlink(part);}
 });
 
+test('a rotated fork replay with its declared parent restarts at the verified child without inheriting spend',async t=>{
+  const {reader,write,path}=await setup(t);
+  const part=path(2).replace('rollout-sample-'+id(2),'rollout-2026-12-12T00-00-02-'+id(2)+'_'+id(5));
+  const parent=line('session_meta',{id:id(1)})+rec(1,8)+count(8);
+  const old=header(2)+parent+rec(2)+count(1);
+  await write(2,old);
+  try {
+    const next=rec(2,2,{turn_token_usage:usage(3),thread_token_usage:usage(103)})+event('token_count',{info:{
+      last_token_usage:usage(2),total_token_usage:usage(103),last_usage_includes_reasoning:true,model_context_window:100}},3);
+    await writeFile(part,old+next);
+    const {rows,omitted}=await reader.refresh([ref(2)]);
+    assert.equal(omitted,0);
+    assert.deepEqual([rows[0].total,rows[0].tokens,rows[0].partial],[30,20,true]);
+    const tail=await Tail.open(id(2),{},reader.directory);
+    let permits=0;
+    await assert.rejects(tail.refresh(65536,null,null,async()=>++permits<3),/PRIVACY_REQUIRED/);
+    assert.deepEqual([permits,tail.offset,!!tail.ledger.bound],[3,0,false],'re-open only after rechecking permission');
+    for (const invalid of [header(2)+line('session_meta',{id:id(3)}),header(2)+rec(2)+parent]) {
+      await reader.refresh([]);
+      await writeFile(part,invalid+next);
+      assert.deepEqual(await reader.refresh([ref(2)]),{rows:[],omitted:1});
+    }
+  } finally {await unlink(part);}
+});
+
 test('child usage keeps its own verified window and deduplicated response sum, with no inherited spend or IDs',async t=>{
   const {reader,write,path}=await setup(t);
   const parent=line('session_meta',{id:id(1)})+rec(1,8)+count(8)+event('task_complete',{duration_ms:200},9);

@@ -1,5 +1,5 @@
-// Only keep a fixed histogram. Input estimates are fitted to the observed
-// increase since the preceding request, never the cumulative spend.
+// Fit estimates to the observed increase since the preceding request,
+// never the cumulative spend.
 const incoming=['user','developer','system','environment','skills','rules','plugins','tools','mcp','results','agents'];
 export const partKeys=[...incoming,'assistant','reasoning','other'];
 function add(target,key,n) {
@@ -27,13 +27,21 @@ function fit(target,weights,room) {
 export class Composition {
   constructor() { this.reset(); }
   reset() {
+    this.outputs?.clear();
     this.parts={};
     this.previous=0;
     this.lastReasoning=0;
     this.uncertain=false;
     this.pending={};
   }
-  observe(weights) {
+  observe(weights,receipt) {
+    // Rotation can replay an output before its usage arrives. Retain only
+    // bounded keyed digests for this batch; unkeyed rows remain independent.
+    if (receipt) {
+      const seen=this.outputs??=new Set();
+      if (seen.has(receipt) || seen.size>=512) return;
+      seen.add(receipt);
+    }
     for (const key of incoming) {
       const n=weights?.[key];
       if (Number.isSafeInteger(n) && n>0 && n<=1048576) add(this.pending,key,n);
@@ -60,6 +68,7 @@ export class Composition {
     }
     fit(this.parts,this.pending,input-this.previous);
     this.pending={};
+    this.outputs?.clear();
     this.lastReasoning=reasoning??0;
     add(this.parts,'assistant',output-this.lastReasoning);
     add(this.parts,'reasoning',this.lastReasoning);

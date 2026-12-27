@@ -892,7 +892,12 @@ export class Ledger {
       if (row.thread_id!=null && row.thread_id!==this.id) { this.audit.foreign++; return; }
       if (this.composition && p.weights && (!p.turn_id || !row.turn_id || row.turn_id===p.turn_id) &&
           (!this.turnId || !(p.turn_id??row.turn_id) || (p.turn_id??row.turn_id)===this.turnId) &&
-          !older(at,this.boundaryAt) && !older(at,this.record?.at)) this.composition.observe(p.weights);
+          !older(at,this.boundaryAt) && !older(at,this.record?.at)) {
+        const key=p.call_id??p.id;
+        const receipt=p.weights.results && typeof key==='string' && key && key.length<=512
+          ?itemDigest(p.type,key):null;
+        this.composition.observe(p.weights,receipt);
+      }
       const conflict=row.turn_id!=null && p.turn_id!=null && row.turn_id!==p.turn_id;
       if (this.partner && !conflict && this.turnId===this.partner.id)
         this.partner.observeResponse(p,p.turn_id??row.turn_id,precise(row.timestamp,at));
@@ -1574,6 +1579,7 @@ export class Tail {
   startPart(expectHeader) {
     this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
     this.expectHeader=expectHeader;
+    this.checkFork=false;
     this.stamp=null; this.caughtUp=false; this.identityOffset=null;
   }
   get readingPrior() {return this.index<this.prior.length || this.expectHeader;}
@@ -1628,6 +1634,8 @@ export class Tail {
     for (let i=0;i<n;i++) {
       if (buf[i]!==10) continue;
       const bytes=buf.subarray(start,i);
+      const checkFork=this.checkFork;
+      this.checkFork=false;
       if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
         if (this.expectHeader) throw Error('MISSING_IDENTITY');
         this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
@@ -1643,6 +1651,13 @@ export class Tail {
               (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
             throw Error('THREAD_MISMATCH');
           this.expectHeader=false;
+          this.checkFork=!!(this.prior.length && this.ledger.parent && this.ledger.record);
+        } else if (checkFork && envelopeType(line)==='session_meta' &&
+            projectLine(line,'session_meta')?.payload?.id===this.ledger.parent) {
+          // Full fork replays can repeat the declared parent's header right
+          // after the verified child header. Re-read the active file alone:
+          // never accept inherited records into a ledger with its own usage.
+          throw Error('SEGMENT_CHANGED');
         }
         const bound=this.ledger.bound;
         this.ledger.ingest(line,full.length);
@@ -1662,10 +1677,11 @@ export class Tail {
     }
   }
   async refresh(budget=8*1024*1024,query=null,signal=null,permit=null) {
+    const segmented=this.prior.length>0;
     while (budget>0) {
       signal?.throwIfAborted();
       const part=this.prior[this.index];
-      if (!this.caughtUp && this.prior.length && permit && await permit()===false) throw Error('PRIVACY_REQUIRED');
+      if (!this.caughtUp && segmented && permit && await permit()===false) throw Error('PRIVACY_REQUIRED');
       this.readBytes=0;
       try {
         await this.readPart(part,budget,signal);

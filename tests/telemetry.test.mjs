@@ -1423,6 +1423,28 @@ test('a relabelled pre-boundary report cannot revive a retired legacy context or
   assert.equal(recent(log).after,null);
 });
 
+test('an overlapping segment cannot charge the same pending keyed tool output twice',async()=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const head=row(0,'session_meta',{id});
+  const output=(at,call_id)=>row(at,'response_item',{type:'function_call_output',call_id,output:'x'.repeat(40)});
+  const prefix=[head,record(1,10),report(2,10),output(3,'private-call')];
+  const read=(tail,rows)=>{
+    const bytes=Buffer.from(rows.map(r=>JSON.stringify(r)+'\n').join(''));
+    tail.offset+=bytes.length;
+    tail.consume(bytes,bytes.length);
+    return tail.ledger.view();
+  };
+  const prior=new Tail('memory',id,{details:true});
+  read(prior,prefix);
+  const current=new Tail('memory',id,{previousLedger:prior.ledger});
+  const view=read(current,[...prefix,output(4,'other-call'),output(5),output(6),record(7,20),report(8,20)]);
+  assert.deepEqual(view.composition,{other:100,assistant:60,results:40});
+  assert.equal(view.context.tokens,200);
+  assert.doesNotMatch(JSON.stringify(view),/private-call|other-call/);
+  const next=read(current,[output(9,'private-call'),record(10,30),report(11,30)]);
+  assert.equal(next.composition.results,50,'the key expires on the next committed usage');
+});
+
 test('live and cold segment readers preserve verified history, deduplicate replays and fall back on missing evidence',async t=>{
   const {mkdir,mkdtemp,writeFile,appendFile,rm,unlink}=await import('node:fs/promises');
   const {tmpdir}=await import('node:os');
