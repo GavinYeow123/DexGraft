@@ -3461,6 +3461,18 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await key('Enter',13);
   await savedPreference(widget,until,'budgetAmount','0.05');
   assert.equal((await readSettings(run)).settings.budgetAmount,'0.05');
+  await clickControl('.dg-modified');
+  assert.equal(await page(panel+'.querySelector(".dg-modified").ariaPressed'),'true');
+  assert(await page(panel+'.querySelector(".dg-changes").innerText.includes("0.05")'));
+  assert(await page(panel+'.querySelector(".panel").clientWidth >= '+panel+'.querySelector(".panel").scrollWidth'));
+  await clickControl('.pt-sec-reset');
+  await savedPreference(widget,until,'budgetAmount','');
+  assert(!existsSync(uxPath));
+  await clickControl('.dg-undo-reset');
+  await savedPreference(widget,until,'budgetAmount','0.05');
+  const undone=(await readSettings(run)).settings;
+  assert(undone.budgetEnabled && undone.budgetCurrency===initial.budgetCurrency);
+  await clickControl('.dg-modified');
   await clickControl('.pt-sec-reset');
   await savedPreference(widget,until,'budgetEnabled',false);
   assert(!existsSync(uxPath));

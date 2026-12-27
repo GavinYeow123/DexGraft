@@ -126,7 +126,7 @@ function thinkingPreview(parent) {
   next.onclick=e=>{if (e.isTrusted)show();};
   function section() {
     stop();
-    if (category!=='thinking')return;
+    if (category!=='thinking' || !prefs.playfulThinking)return;
     const pool=thinkingPool(prefs,thinkingLocale());
     drawNext=thinkingDeck(pool);
     next.disabled=pool.length<2;

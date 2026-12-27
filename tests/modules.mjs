@@ -3,7 +3,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {delay} from '../src/bridge.mjs';
-import {defaults} from '../src/settings.mjs';
+import {choices,defaults} from '../src/settings.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 
 export async function downloadPreferences(conn,click){
@@ -124,7 +124,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.match(await page(q('.pt-ctx-ratio')+'.title'),/42,000.*100,000.*\+800/);
   await click.settings();
   assert.deepEqual(await page(`[...${root}.querySelectorAll('.categories button')].map(b=>b.textContent)`),
-    ['功能','显示','提醒','对话','趣味思考','维护','隐私与数据','关于与更新']);
+    ['功能','显示','提醒','对话','个性化','隐私与数据','维护','关于与更新']);
   {
     const count=s=>page(root+'.querySelectorAll("'+s+'").length');
     const options=()=>page('[...'+q('.rq-evidence')+'.options].map(o=>o.value)');
@@ -325,6 +325,9 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).settings.includeAgents,true);
   assert(await visible('[name=agentLive]'));
   assert.equal((await status()).settings.agentLive,true);
+  assert(!await visible('[name=keke]') && !await visible('[name=kekeSize]'));
+  await module('thinking');
+  await snap('personalization');
   assert(await visible('[name=keke]') && await visible('[name=kekeReduced]') && await visible('[name=kekeSize]'));
   assert.equal((await status()).settings.keke,true);
   assert.equal((await status()).settings.kekeSize,'standard');
@@ -336,6 +339,12 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).settings.keke,false);
   assert(await page(q('[name=kekeReduced]')+'.disabled'));
   assert(await page(q('[name=kekeSize]')+'.disabled'));
+  assert(!await visible('[name=kekeSize]') && !await visible('[name=kekeReduced]'));
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'可可尺寸'});
+  await key('Enter',13);
+  assert(await focused('[name=keke]') && !(await status()).settings.keke);
+  await click('.pt-search-clear');
   await toggle('keke');
   await toggle('kekeReduced');
   await choose('kekeSize',false);
@@ -343,6 +352,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await key('ArrowDown',40);
   assert.equal((await status()).settings.kekeReduced,false);
   assert.equal((await status()).settings.kekeSize,'standard');
+  await module('common');
   const initialEpoch=(await status()).epoch;
   assert.equal((await status()).settings.hotkeys,false);
   assert(await visible('[name=hotkeys]'));
@@ -428,7 +438,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('eight settings groups, 36 preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 39 named preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   const night=await page('getComputedStyle('+root+'.host).color.match(/\\d+/g).slice(0,3).map(Number).reduce((a,b)=>a+b)>400');
@@ -440,7 +450,16 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await snap('context-settings-030');
   const beforeSearch=(await status()).settings;
   assert.equal(await page(q('.dg-example i')+'.getBoundingClientRect().width'),20);
-  assert.equal(await text('.dg-levels'),'预警颜色起点 '+beforeSearch.warn+'%高占用颜色起点 '+beforeSearch.critical+'%上下文占用提醒 '+beforeSearch.compactAt+'%');
+  assert.equal(await text('.dg-levels'),'预警颜色起点 '+beforeSearch.warn+'%高占用颜色起点 '+beforeSearch.critical+'%');
+  assert(!await page(q('.dg-compact-link')+'?.checkVisibility()'));
+  await module('alerts');
+  assert.equal(await text('.dg-levels'),'上下文占用提醒 '+beforeSearch.compactAt+'%');
+  assert(!await page(q('.dg-example')+'?.checkVisibility()') && await visible('.dg-compact-link'));
+  await click('.dg-compact-link');
+  assert(await visible('.dg-limits') && await focused('.dg-limit-read'));
+  assert.deepEqual((await status()).settings,beforeSearch);
+  assert(!(await status()).limits,'going to the configuration editor does not read or write a file');
+  await module('display');
   assert.match(await text('.dg-example'),/64.2%.*46.8 tok.s/);
   assert.equal(beforeSearch.ringSize,'20');
   await click('.pt-search input');
@@ -573,6 +592,60 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.import');
   await click('.import');
   assert.deepEqual((await status()).settings,before.settings);
+  // Change every live preference via the real legacy importer, including fields with no editor.
+  const changed=Object.fromEntries(Object.entries(defaults).filter(([k])=>k!=='sidebarState').map(([k,v])=>[k,
+    typeof v==='boolean'?!v:k==='thinkingCustom'?'私有测试短语':k==='budgetAmount'||k==='subFee'?'19.99':choices[k].find(n=>n!==v)]));
+  await paste(JSON.stringify({version:1,settings:changed}));
+  await click('.import');
+  await click('.import');
+  const allChanges=(await status()).settings;
+  assert.deepEqual(allChanges,{...defaults,...changed});
+  await click('.dg-modified');
+  const found=[];
+  for(const key of ['common','display','alerts','thinking']){
+    await module(key);
+    const rows=await page('[...'+q('.dg-changes')+'.querySelectorAll("tr[data-key]")].map(r=>r.dataset.key)');
+    found.push(...rows);
+    assert.doesNotMatch(await text('.dg-changes'),/私有测试短语/);
+    if(key==='thinking'){
+      const reveal='.dg-changes tr[data-key=thinkingCustom] button';
+      await page(q(reveal)+'.click()');
+      assert.doesNotMatch(await text('.dg-changes'),/私有测试短语/);
+      await click(reveal);
+      assert.match(await text('.dg-changes'),/私有测试短语/);
+      await click(reveal);
+      assert.doesNotMatch(await text('.dg-changes'),/私有测试短语/);
+    }
+
+    assert(!await visible('.dg-limit-save') && !await visible('.dg-p-apply') && !await visible('.pt-release-autoCheck'));
+    assert(await fits());
+    await click('.pt-sec-reset');
+    assert.deepEqual((await status()).settings,{...allChanges,...Object.fromEntries(rows.map(k=>[k,defaults[k]]))});
+    await click('.dg-undo-reset');
+    assert.deepEqual((await status()).settings,allChanges);
+  }
+  assert.deepEqual(found.sort(),Object.keys(changed).sort());
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'清除概览缓存'});
+  assert(await visible('.pt-no-results') && !await visible('.pt-sec-reset'));
+  assert(await visible('.pt-search-clear'));
+  await click('.pt-search-clear');
+  await click('.pt-search input');
+  await conn.send('Input.insertText',{text:'趣味思考'});
+  const thinkingKeys=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
+  assert.deepEqual(await page('[...'+q('.dg-changes')+'.querySelectorAll("tr[data-key]")].map(r=>r.dataset.key)'),thinkingKeys);
+  await click('.pt-sec-reset');
+  assert.deepEqual((await status()).settings,{...allChanges,...Object.fromEntries(thinkingKeys.map(k=>[k,defaults[k]]))});
+  await click('.dg-undo-reset');
+  assert.deepEqual((await status()).settings,allChanges);
+  await click('.pt-search-clear');
+  await click('.dg-modified');
+  await module('config');
+  await paste(source);
+  await click('.import');
+  await click('.import');
+  assert.deepEqual((await status()).settings,before.settings);
+  ok('every modified preference is listed exactly once, including hidden legacy fields, without consent, update policy or Codex writes');
   ok('settings-only JSON round trip, invalid and future formats, v1 migration and confirmation before changes');
   await module('display');
   assert.equal(await page(q('[name=quotaIcon]')),null);
@@ -728,6 +801,44 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await click('.dg-undo-reset');
   assert.deepEqual((await status()).settings,original);
   await click('.pt-search-clear');
+  const changedOnly='.dg-modified';
+  await page(q(changedOnly)+'.focus()');
+  await key('Enter',13);
+  assert.equal(await page(q(changedOnly)+'.ariaPressed'),'true');
+  assert.match(await text('.dg-changes'),/偏好项当前值默认值.*预算金额20.*预算币种(?:配对显示)?CNY/);
+  assert(!await visible('[data-module=privacy]') && !await visible('[data-module=updates]') &&
+    !await visible('[data-module=chats]') && !await visible('[data-module=config]'));
+  assert.deepEqual((await status()).settings,original);
+  await snap('changed-alerts');
+  for(const [search,amount,currency,title] of [
+    ['预算金额','budgetAmount','budgetCurrency','预算币种'],['月订阅费','subFee','subFeeCurrency','月费币种']
+  ]){
+    await click('.pt-search input');
+    await conn.send('Input.insertText',{text:search});
+    await key('Enter',13);
+    const scope=await text('.dg-changes');
+    assert(scope.includes(original[amount]) && scope.includes(title) && scope.includes(original[currency]),scope);
+    assert.equal(await page(q('.dg-changes')+'.querySelectorAll("tr").length'),3);
+    const paired=original[currency]===defaults[currency];
+    assert.equal((await text('.dg-changes')).includes('配对显示'),paired);
+    assert.equal(await text('.pt-sec-reset'),'恢复匹配的 '+(paired?1:2)+' 项');
+    const state=await status();
+    assert.deepEqual(state.settings,original);
+    assert(!state.privacy && !state.release && !state.limits);
+    assert(await fits());
+    await page(q('.pt-sec-reset')+'.click()');
+    assert.deepEqual((await status()).settings,original);
+    await click('.pt-sec-reset');
+    assert.deepEqual((await status()).settings,{...original,[amount]:'',[currency]:defaults[currency]});
+    assert(await focused('.dg-undo-reset') && !await visible('.pt-sec-reset'));
+    await click('.dg-undo-reset');
+    assert.deepEqual((await status()).settings,original);
+    assert(await focused('.pt-sec-reset'));
+    await click('.pt-search-clear');
+  }
+  await module('alerts');
+  await click(changedOnly);
+  ok('modified-only previews combine with search, reset and undo each currency pair without touching other settings or permissions');
   await setUnit('budgetCurrency',true);
   await module('common');
   await toggle('hotkeys');

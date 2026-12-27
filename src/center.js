@@ -467,7 +467,7 @@ function createCenter() {
 			if(design.requests?.dismiss(e)){e.stopPropagation();e.preventDefault();return;}
 		}
 		e.stopPropagation();e.preventDefault();
-		if((via||quotaOrigin) && e.isTrusted)return goBack();
+		if(e.isTrusted && (via || quotaOrigin || page==='settings' && origin==='popover' && policy.reviewed))return goBack();
 		close();
 	}
 	function place() {
@@ -663,7 +663,7 @@ function createCenter() {
 		content.hidden=!['stats','quota'].includes(page);
 		settings.hidden=page!=='settings';
 		refresh.hidden=home.hidden || !active() || !prefs.localStats;
-		if (page==='settings') back.hidden=origin==='rail';
+		if (page==='settings') back.hidden=true;
 		if (!home.hidden) {
 			if (epoch!==binding) {
 				forget();

@@ -362,7 +362,8 @@ async function idleOnly({widget,page,ok,dir,click,count}) {
     await click('.entry');
     await click('.pt-ctx-settings');
     await click('[data-module=common]');
-    if(!await page(panel+'.querySelector("[name=keke]").checkVisibility()')) await click('[data-module=thinking]');
+    assert(!await page(panel+'.querySelector("[name=keke]").checkVisibility()'));
+    await click('[data-module=thinking]');
     await click('[name=kekeReduced]');
     const low=await checkIdle();
     assert(low.settings.kekeReduced);

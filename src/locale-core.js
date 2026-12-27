@@ -2,6 +2,18 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
   return {
+    "查看词库": "Show phrases",
+    "收起词库": "Hide phrases",
+    "配对显示": "Paired value",
+    "完整": "Full",
+    "只看已修改": "Modified only",
+    "个性化": "Personalization",
+    "当前值": "Current",
+    "默认值": "Default",
+    "仅列普通偏好。恢复金额时一并恢复对应币种。": "Preferences only. Amounts reset together with their currencies.",
+    "没有匹配的已修改偏好": "No matching modified preferences",
+    "设置自动压缩 ›": "Set up auto-compaction ›",
+    "常用值": "Common values",
     "将更改 {0} 项": "Changes ({0})",
     "偏好项": "Preference",
     "原值": "Current value",
