@@ -691,7 +691,7 @@ function speedWait(fold,trend) {
 		const i=(ms.length-1)*k,lo=Math.floor(i);
 		return elapsed(Math.round(ms[lo]+(ms[Math.ceil(i)]-ms[lo])*(i-lo)));
 	};
-	const row=speedRow(fold,tr`首 Token（${ms.length} 轮）`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
+	const row=speedRow(fold,tr`首 Token · 近 ${Math.min(12,trend.length)} 轮有效 ${ms.length}`,tr('中位 ')+percentile(.5)+(ms.length>=10?' · P90 '+percentile(.9):''),
 		tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
 	row.classList.add('pt-wait');
 }
@@ -997,14 +997,12 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	element(number,'small',null,' tok/s');
 	const cmp=element(lead,'div','pt-speed-compare');
 	if(same && h.basis==='turn')cmp.title=tr('同模型整轮加权，峰值为最快一轮的均速。');
-	if(historical)speedRow(cmp,historyWeight(h),tr`${fmt(h.count)} 个样本`);
-	else if(same && h.basis==='turn'){
-		const diff=main.rate-h.rate;
-		// No cross-effort, partial turn or timing-family comparisons.
-		if(compact && !live && !h.crossEffort && h.count>=2 && h.to===main.at && Math.abs(diff)>=.05)
-			element(cmp,'strong',diff>0?'dg-faster':'dg-slower',(diff>0?tr('快 '):tr('慢 '))+rate(Math.abs(diff))+' tok/s');
-		speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
+	if(historical){
+		speedRow(cmp,historyWeight(h),compact?tr`全部 ${fmt(h.count)} 个样本`:tr`${fmt(h.count)} 个样本`);
+		if(compact && h.median)speedRow(cmp,tr('整轮中位数'),rate(h.median)+' tok/s');
 	}
+	else if(same && h.basis==='turn' && !h.prior)
+		speedRow(cmp,h.crossEffort?tr('跨档位'):tr('同模型均速'),rate(h.rate));
 	else if(last && main!==last)speedRow(cmp,tr('上一轮'),rate(last.rate),speedModelName(last.model));
 	const r=historical?null:live||last;
 	const share=r?.reasoning!=null && r.output>0 && r.reasoning<=r.output;
@@ -1026,6 +1024,15 @@ function speedBody(hero,{main,last,h,historical,live,fallback,speed,chart,expand
 	if(!speed.timing && (!compact || live) && r?.firstTokenMs!=null)
 		speedRow(details,live?tr('本轮首 Token 延迟'):tr('上轮首 Token 延迟'),elapsed(r.firstTokenMs));
 	if(fallback)element(hero,'p','hint',historyFallback(live));
+	if(compact && same && !live && !pending && !historical && h.prior){
+		const p=h.prior,n=fmt(p.count),diff=main.rate-p.rate;
+		const basis=tr('同模型、同档位，不含上轮。均速按耗时加权。');
+		const row=speedRow(hero,tr`同档前 ${n} 轮均速`+' '+rate(p.rate),
+			Math.abs(diff)<.05?'≈ '+rate(main.rate)+' tok/s':(diff>0?tr('快 '):tr('慢 '))+rate(Math.abs(diff))+' tok/s',basis);
+		row.classList.add('dg-speed-prior');
+		if(Math.abs(diff)>=.05)row.lastChild.className=diff>0?'dg-faster':'dg-slower';
+		speedRow(fold,tr`同档前 ${n} 轮中位数`,rate(p.median)+' tok/s',basis);
+	}
 	const enough=rows=>rows?.filter(p=>p?.rate>0).length>=2;
 	if(live && enough(speed.points))speedTrend(hero,speed.points,true,main,chart);
 	else if((!live || compact) && same && h.basis==='turn' && enough(speed.trend))

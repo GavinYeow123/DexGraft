@@ -714,6 +714,23 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const last={...s,speed:{...s.speed,current:null,points:[]},childCount:2,
     pricing:{scope:'last',partial:false,fx:7,cost:{usd:1,count:1,priced:1},
       threadCost:{usd:2,count:17,priced:17},threadPartial:false}};
+  const prior={count:11,rate:51,median:49.2};
+  const comparable={...last,timing:{...closed,turnMs:last.speed.latest.durationMs},
+    insights:{...last.insights,history:{...s.insights.history,prior,median:48.5}}};
+  await push(comparable);
+  const baseRow=()=>page(q('.dg-speed-prior')+'?.innerText');
+  assert.match(await baseRow(),/同档前 11 轮均速 51\.0\s*慢 9\.2 tok\/s/);
+  assert.equal(await label(),previous);
+  await click('.pt-speed-history > summary');
+  assert.match(await content(),/同档前 11 轮中位数\s*49\.2 tok\/s/);
+  assert.match(await page(q('.dg-speed-prior')+'.title'),/同模型、同档位，不含上轮/);
+  await click('.pt-speed-history > summary');
+  await push({...comparable,insights:{...comparable.insights,
+    history:{...comparable.insights.history,crossEffort:true}}});
+  assert.equal(await baseRow(),undefined);
+  await push({...comparable,timing:{...longClock,liveUntilMs:Date.now()+60000}});
+  assert.equal(await baseRow(),undefined);
+  ok('completed turns compare against prior peers only, never another effort or the current timer');
   const recent=n=>{
     let i=0;
     const trend=s.insights.trend.slice(-12).map(p=>p.rate?{...p,usd:++i,firstTokenMs:i<=n?i*200:null}:p);
@@ -729,7 +746,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   await page(q('.pt-sample-chart button:last-child')+'.focus()');
   assert.doesNotMatch(await page(q('.pt-turn-usage')+'.textContent'),firstCost);
   await click('.pt-speed-history > summary');
-  assert.match(await content(),/首 Token（10 轮）\s*中位 1\.1 秒 · P90 1\.82 秒/);
+  assert.match(await content(),/首 Token · 近 12 轮有效 10\s*中位 1\.1 秒 · P90 1\.82 秒/);
   const aligned=()=>page(`(()=>{
     const row=${q('.pt-wait')},a=row.firstChild.getBoundingClientRect(),b=row.lastChild.getBoundingClientRect();
     return row.scrollWidth<=row.clientWidth && a.right<=b.left && Math.abs(a.top-b.top)<2 &&
@@ -752,10 +769,10 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   })()`);
   for(const i of [0,1])assert(sizes[0][i]<sizes[1][i] && sizes[1][i]<sizes[2][i],JSON.stringify(sizes));
   await recent(3);
-  assert.match(await content(),/首 Token（3 轮）\s*中位 400 毫秒/);
+  assert.match(await content(),/首 Token · 近 12 轮有效 3\s*中位 400 毫秒/);
   assert.doesNotMatch(await content(),/P90/);
   await recent(2);
-  assert.doesNotMatch(await content(),/首 Token（/);
+  assert.doesNotMatch(await content(),/首 Token · 近/);
   assert.equal(await page(q('.pt-wait')+'===null'),true);
   await click('.pt-speed-history > summary');
   ok('historical point charges, uncached inputs and TTFT percentiles respect selected points, gaps and minimum samples');
@@ -963,6 +980,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     assert.doesNotMatch(await page(q('#pt-speed')+'.dataset.hint'),/上一轮|上轮|本轮/);
   };
   await historicalOnly();
+  assert.match(await page(q('.pt-speed-compare')+'.innerText'),/全部 12 个样本[\s\S]*整轮中位数/);
+  assert.match(await content(),new RegExp(s.insights.history.median.toFixed(1)+' tok/s'));
   const samples=s.insights.history.count+' 个样本';
   assert((await content()).includes(samples));
   assert.match(await content(),/整轮加权/);
