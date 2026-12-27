@@ -359,7 +359,7 @@ function createCenter() {
 		notifyRunner();
 	}
 	navigateButtons(sessionTabs,tr('会话分析'));
-	for(const [key,title] of [['usage',tr('用量明细')],['model',tr('模型切换')],['motion',tr('压缩与速度')]]){
+	for(const [key,title] of [['usage',tr('用量明细')],['model',tr('模型与档位')],['motion',tr('压缩与速度')]]){
 		const item=btn(sessionTabs,'',title,()=>{if(sessionAction(item))chooseMode(key);});
 		item.dataset.opt='session-'+key;
 	}
