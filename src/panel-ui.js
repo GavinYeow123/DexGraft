@@ -10,12 +10,13 @@ function currentPanelAction(button,binding=epoch,thread=id) {
 function sessionBrief() {
 	const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
 	const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
-	const hit=th?.hitPct ?? (th?.input>0 && th.cached!=null?100*th.cached/th.input:null);
+	const hit=hitRate(th), note=contextNote(value);
 	const parts=[tr('Codex 会话摘要（')+m+tr('）')];
-	if (ctx && Number.isFinite(ctx.percent)) parts.push(tr('上下文 ')+ctx.percent+'% ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')'+
-		(value.paired?'':' · '+tr('快照 · 待配对')));
+	if (ctx) parts.push(tr('上下文 ')+contextPercent(occupancy(ctx),true)+' ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')'+
+		(ctx.at?' · '+tr('上报 ')+clock(ctx.at):''));
+	if (note) parts.push(note);
 	if (th) parts.push(tr('总 Token ')+fmt(th.total)+tr(' · 输出 ')+fmt(th.output));
-	if (Number.isFinite(hit)) parts.push(tr('缓存命中 ')+Number(hit.toFixed(1))+'%');
+	if (Number.isFinite(hit)) parts.push(tr('会话缓存命中 ')+contextPercent(hit));
 	if (sp?.rate) parts.push((sp===value.speed?.current?tr('本轮估 ≈'):tr('上轮 '))+rate(sp.rate)+' tok/s'+
 		(sp.model && sp.model===value.model?'':' ('+(speedModelName(sp.model)||tr('模型未知'))+')'));
 	return '> '+parts.join(' · ');
@@ -28,7 +29,7 @@ function navigateButtons(bar,name) {
 		const items=[...bar.children].filter(b=>b.matches('button:enabled') && b.checkVisibility());
 		const i=items.indexOf(e.target), n=items.length;
 		if (i<0) return;
-		const at={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowUp:(i+n-1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[e.key];
+		const at=menuIndex(e.key,i,n);
 		if (!Number.isInteger(at)) return;
 		e.preventDefault();e.stopPropagation();
 		items[at].focus();
@@ -109,7 +110,7 @@ function createChatLimits(body) {
 	field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
 	field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
 	field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
-	const conflict=element(fields.find(f=>f.key==='compactLimit').row,'div','dg-threshold');
+	const conflict=div(fields.find(f=>f.key==='compactLimit').row,'dg-threshold');
 	const warning=span(conflict,null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
 	warning.id='dg-compact-warning';
 	const adjust=btn(conflict,'dg-adjust');
@@ -130,7 +131,7 @@ function createChatLimits(body) {
 	const read=btn(actions,'dg-limit-read');
 	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿'));
 	const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
-	let serial=0,pending=null,data,edits={},timer,message='';
+	let serial=0,pending=null,data,edits={},timer,message='',reference;
 	const userValue=key=>String(data?.[key]??'');
 	const raw=key=>edits[key]??userValue(key);
 	function reported() {
@@ -171,8 +172,8 @@ function createChatLimits(body) {
 			input.disabled=read.disabled || !data;
 			input.placeholder=!data?tr('尚未读取'):edits[key]===''?tr('移除用户值'):tr('未设置用户值');
 			const text=raw(key);
-			const ok=!text || /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text));
-			input.setAttribute('aria-invalid',String(!ok));
+			const ok=!text || positive(text);
+			input.ariaInvalid=String(!ok);
 			if (text!==input.value) input.value=text;
 			if (conversion) {
 				conversion.hidden=!ok || !text;
@@ -236,8 +237,8 @@ function createChatLimits(body) {
 		const write=pending.action==='save',removed=write && Object.values(edits).includes('');
 		pending=null;
 		data=result?.stale?null:result;
-		// Keep only fields the user actually edited. After a conflicting write a
-		// fresh read may update the untouched field without changing the draft.
+		reference=data?.supportsCompactLimit && data.resolvedCompactLimit>0?{epoch,n:data.resolvedCompactLimit}:null;
+		// Refresh untouched fields after a conflict, retaining edits.
 		if (data) for (const key of Object.keys(edits)) {
 			if (write || edits[key]===userValue(key) || key==='compactLimit' && !data.supportsCompactLimit) delete edits[key];
 		}
@@ -272,13 +273,13 @@ function createChatLimits(body) {
 		remind();
 	}
 	reset();
-	return {topics,reset,jump,canJump:()=>!data || data.supportsCompactLimit,
+	return {topics,reset,jump,reference:()=>reference?.epoch===epoch?reference.n:null,canJump:()=>!data || data.supportsCompactLimit,
 		searchable:row=>!data || !row.hidden,
 		searchTarget:row=>row.querySelector('input')?.disabled?read:null,section(){
 			if (category==='chats') {box.hidden=false;paint();}
 			else if (!box.hidden) reset(true);
 		},
-		invalidate(){data=null;paint('');},
+		invalidate(){reference=data=null;paint('');},
 		refresh(){if (!box.hidden && reported()!==lastReport)paint();},
 		request:()=>pending,active:t=>pending?.ticket===t && visible(),deliver};
 }
@@ -351,7 +352,7 @@ function createRequestPanel() {
 		const source=report,revision=serial,detail=b.closest('.rq-detail');
 		const valid=()=>allowed() && !pending && source===report && serial===revision &&
 			source?.rows.includes(r) && detail && holder.contains(detail) && detail.contains(b) &&
-			b.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+			b.checkVisibility(fullyVisible) &&
 			detail.previousElementSibling?.getAttribute('aria-expanded')==='true';
 		if(b.disabled || !valid())return;
 		const text=recordText(r);
@@ -460,7 +461,6 @@ function createRequestPanel() {
 	return {bind,request,deliver,open,reset,dispose,dismiss:view.dismiss,resize:view.resize};
 }
 function createPanelUI() {
-	const ns='http://www.w3.org/2000/svg';
 	const icons={
 		sliders:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2M12 3v6M7 9v6m8 0v6',
 		common:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
@@ -484,15 +484,9 @@ function createPanelUI() {
 		speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6M10.5 15a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'
 	};
 	function icon(parent,key,append=false) {
-		const svg=document.createElementNS(ns,'svg');
-		svg.setAttribute('viewBox','0 0 24 24');
-		svg.ariaHidden='true';
-		svg.setAttribute('class','pt-icon');
-		const path=document.createElementNS(ns,'path');
-		path.setAttribute('d',icons[key]||icons.sliders);
-		svg.append(path);
-		if (append) parent.append(svg);
-		else parent.prepend(svg);
+		const svg=svgElement(parent,'svg',{viewBox:'0 0 24 24','aria-hidden':true,class:'pt-icon'});
+		svgElement(svg,'path',{d:icons[key]||icons.sliders});
+		if(!append)parent.prepend(svg);
 		return svg;
 	}
 	function brand(bar,title) {
@@ -613,6 +607,7 @@ function createPanelUI() {
 	const search=element(rail,'label','pt-search');
 	icon(search,'find');
 	const field=element(search,'input');
+	const searchText=()=>field.value.trim().toLowerCase();
 	field.type='search'; field.placeholder=tr('搜索设置 (/)'); field.autocomplete='off';
 	field.spellcheck=false; field.maxLength=64; field.ariaLabel=tr('搜索设置');
 	const clearBtn=btn(search,'pt-search-clear','×');
@@ -639,9 +634,9 @@ function createPanelUI() {
 	diff.hidden=true;
 	let restoreGroup;
 	function resetKeys(group=category){
-		const query=field.value.trim().toLowerCase(),[name,fields]=modules[group],preview=only();
+		const query=searchText(),[name,fields]=modules[group],preview=only();
 		const defs=defaultsForReset(),changed=k=>prefs[k]!==defs[k];
-		// Legacy and remembered options still round-trip without a dedicated editor.
+		// Include legacy settings even without an editor.
 		const extra=group==='common'?['sidebarModel']:group==='display' && preview?['style','overviewPeriod']:[];
 		const all=fields.concat(extra).filter(k=>Object.hasOwn(defs,k));
 		const matches=all.filter(k=>!query || (preview || controls.get(k)?.parentElement.checkVisibility()) &&
@@ -655,7 +650,7 @@ function createPanelUI() {
 		return all.filter(k=>selected.has(k));
 	}
 	const canReset=e=>e.isTrusted && alive && !options.blocked && editing && category!=='config' &&
-		!document.hidden && !hostModal() && e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true});
+		!document.hidden && !hostModal() && e.currentTarget.checkVisibility(fullyVisible);
 	secReset.onclick=e=>{
 		if(!canReset(e))return;
 		const defs=defaultsForReset(), scope=resetKeys(), keys=scope.filter(k=>prefs[k]!==defs[k]);
@@ -667,7 +662,7 @@ function createPanelUI() {
 		changed();
 		restoreGroup=previous;
 		undo.hidden=false;
-		undo.focus({preventScroll:true});
+		undo.focus(noScroll);
 	};
 	undo.onclick=e=>{
 		if(!canReset(e) || !restoreGroup)return;
@@ -675,7 +670,7 @@ function createPanelUI() {
 		Object.assign(prefs,restoreGroup);
 		if(Object.hasOwn(restoreGroup,'thinkingCustom'))syncWords?.(true);
 		changed();
-		queueMicrotask(()=>secReset.focus({preventScroll:true}));
+		queueMicrotask(()=>secReset.focus(noScroll));
 	};
 	body.append(categoryHelp);
 	const permission=div(body,'pt-permission-group');
@@ -703,7 +698,7 @@ function createPanelUI() {
 			if(current() && epoch===start && jsonBox.value===initial)manualCopy(text);
 		}finally{copyPrefs.disabled=!!options.blocked;}
 	};
-	// Descriptions must exist before we build the search index.
+	// Index help text too.
 	const hints=typeof settingHints==='function'?settingHints():null;
 	const demo=div(body,'dg-demo');
 	function previewDisplay(){
@@ -844,7 +839,7 @@ function createPanelUI() {
 		return hits.sort((a,b)=>a.score-b.score);
 	}
 	function applyItemFilter() {
-		const query=field.value.trim().toLowerCase();
+		const query=searchText();
 		clearBtn.hidden=!query;
 		// Never hide consent actions, language or update confirmations behind a search.
 		for(const {topics,items,source} of index.values()) if(topics) {
@@ -880,7 +875,7 @@ function createPanelUI() {
 			if(!keys.length && !restoreGroup) {secReset.hidden=true; return;}
 			element(diff,'p','hint',tr('仅列普通偏好。恢复金额时一并恢复对应币种。'));
 			preferenceTable(diff,keys,defs);
-			rank(field.value.trim().toLowerCase());
+			rank(searchText());
 		}
 		secReset.hidden=!count;
 		secReset.lastChild.textContent=field.value.trim()?tr`恢复匹配的 ${only()?count:keys.filter(k=>controls.has(k)).length} 项`:tr('恢复本组');
@@ -906,19 +901,19 @@ function createPanelUI() {
 		return best;
 	}
 	function refreshSearch(){
-		const query=field.value.trim().toLowerCase();
+		const query=searchText();
 		if(query && editing){rank(query);applyItemFilter();}
 	}
 	const filter=()=>{
-		const query=field.value.trim().toLowerCase();
+		const query=searchText();
 		restoreGroup=null;
 		const best=rank(query);
-		if (best && category!==best) { category=best; discardImport(); syncControls(); }
-		else if (best) syncControls();
+		if (best && category!==best) { category=best; discardImport(); }
+		if (best) syncControls();
 		if (best==='display' && query && ['position','scope'].some(k=>itemText.get(k)?.includes(query))) advanced.open=true;
 		if (best==='thinking' && query && ['thinkingMode','thinkingCustom'].some(k=>itemText.get(k)?.includes(query))) playful.details.open=true;
 		panel.scrollTop=0;
-		if (kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
+		if (kind==='composer' && isOpen(panel)) placePopup(panel);
 	};
 	function showCategory(key,control){
 		if (!editing || !modules[key] || panel.hidden || !policy.reviewed) return;
@@ -930,13 +925,13 @@ function createPanelUI() {
 		const focus=node?.hidden?node.parentElement.querySelector('[aria-checked=true]'):node;
 		const tab=categories.querySelector('[data-module="'+key+'"]');
 		const chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
-		chosen?.focus({preventScroll:true});
+		chosen?.focus(noScroll);
 		chosen?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
 	}
 	function searchTarget(tab) {
 		if(!tab)return;
 		if(only())return diff;
-		const entry=index.get(tab),query=field.value.trim().toLowerCase();
+		const entry=index.get(tab),query=searchText();
 		for(const {row,key} of matches(entry,query)){
 			const input=controls.get(key);
 			const owner=ownerOf(key);
@@ -952,9 +947,7 @@ function createPanelUI() {
 				(row.matches('input,button,summary')?row:row.querySelector('input,select,textarea,button,summary'));
 			if(!target?.checkVisibility())continue;
 			if(!target.disabled)return target;
-			const need=!prefs.enabled?'enabled':({budgetAmount:'budgetEnabled',budgetCurrency:'budgetEnabled',budgetPeriod:'budgetEnabled',
-				turnDoneMinSec:'turnDoneAlert',turnDoneSound:'turnDoneAlert',compactAt:'compactAlert',lowAt:'lowAlert',
-				speedMode:'speed',scope:'usage'})[key];
+			const need=prefs.enabled?needsSetting[key]:'enabled';
 			const prerequisite=controls.get(need);
 			if(prerequisite && !prerequisite.disabled && modules[category][1].includes(need)){
 				prerequisite.parentElement.hidden=false;
@@ -975,7 +968,7 @@ function createPanelUI() {
 			const target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?searchTarget(tab):null;
 			if(target){
 				e.preventDefault();
-				target.focus({preventScroll:true});
+				target.focus(noScroll);
 				target.scrollIntoView({block:'nearest',inline:'nearest'});
 			}
 		}
@@ -1033,7 +1026,7 @@ function createPanelUI() {
 		if (quotaMenu) {
 			if (configure.parentElement!==popFoot) popFoot.append(configure);
 		} else if (configure.parentElement!==heading) heading.insertBefore(configure,close);
-		// Keep access to speed when the toolbar is too narrow, and to standalone model comparison.
+		// Keep narrow speed and standalone comparison accessible.
 		let anyVisible=false;
 		for (const b of nav.children) {
 			if (!compact) { delete b.dataset.menuHide; continue; }
@@ -1084,7 +1077,7 @@ function createPanelUI() {
 			if(!permission.hidden && control)control.ariaDescription=permission.firstChild.textContent;
 			else control?.removeAttribute('aria-description');
 		}
-		// Explain unavailable controls at the point of use. Keep aria-describedby and search intact.
+		// Hide help visually, keeping search and ARIA intact.
 		for(const [key,show] of [
 			['agentLive',policy.history && (!prefs.includeAgents || !prefs.usage)],
 			['sidebarContext',policy.history && (!prefs.context || !prefs.sidebar)],
@@ -1105,7 +1098,7 @@ function createPanelUI() {
 			if(categories.scrollWidth<=categories.clientWidth)return;
 			const b=categories.querySelector('[aria-pressed=true]');
 			if(!b?.checkVisibility())return;
-			const r=b.getBoundingClientRect(),c=categories.getBoundingClientRect();
+			const r=boundsOf(b),c=boundsOf(categories);
 			if(r.left<c.left || r.right>c.right)
 				categories.scrollLeft=b.offsetLeft-categories.offsetLeft-(categories.clientWidth-b.offsetWidth)/2;
 		});
@@ -1131,8 +1124,7 @@ function createPanelUI() {
 		body.hidden=false; empty.hidden=true;
 	}
 	const detectTheme=()=>{
-		const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
-		const dark=rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
+		const dark=hasDarkTheme(host);
 		host.toggleAttribute('data-pt-dark',!!dark);
 		for (const el of [panel,hover,sideTip,notice]) el?.classList.toggle('dark',!!dark);
 	};

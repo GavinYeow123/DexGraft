@@ -1256,7 +1256,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.deepEqual(await amounts(),['42%',amount,hit]);
       assert(await selected(scope==='all'?'last':scope));
       assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),config.compactAlert?'85%':settings.warn+'%');
-      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒':settings.warn+'% 预警');
+      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒 · 还差 43,000 Token':settings.warn+'% 预警');
       assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
       assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
@@ -1289,6 +1289,53 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await page(q('.ctx-recent button:last-child')+'.focus()');
       await key('Enter',13);
       assert.equal(await page(q('.ctx-recent span')+'.textContent'),'#3 · 0');
+      if(scope==='thread'){
+        const at=i=>new Date(Date.UTC(2026,11,12,9,24,i)).toISOString();
+        const recentResponses=Array.from({length:13},(_,i)=>({at:at(i),total:500+i,input:400+i,cached:200+i}));
+        const contextHistory=recentResponses.map(({at},i)=>({at,capacity:i<9?80000:100000,tokens:30000+1000*i,
+          break:({2:'compact',4:'model',6:'gap',8:'basis',9:'capacity'})[i]}));
+        const send=async i=>assert(await widget.update(id,{...quoted,contextHistory:contextHistory.slice(i,i+12),
+          recentResponses:recentResponses.slice(i,i+12)},config,p.epoch));
+        const cursor=async (chart,index)=>{
+          const selector=chart+' button:nth-of-type('+index+')';
+          assert(await isFocused(selector),'focus '+selector);
+          assert(await page(q(selector)+'.tabIndex===0 && '+q(selector)+'.ariaPressed==="true"'));
+          assert.equal(await page(root+'.querySelectorAll('+JSON.stringify(chart+' button[tabindex="0"]')+').length'),1);
+          return page(q(chart+' span')+'.textContent');
+        };
+        await send(0);
+        await click('.ctx-recent button:nth-of-type(5)');
+        const detail=await cursor('.ctx-recent',5);
+        assert.match(detail,/\d\d:\d\d:\d\d · 504 Token · 输入 404 · 缓存 204/);
+        await send(1);
+        assert.equal(await cursor('.ctx-recent',4),detail);
+        await key('ArrowLeft',37);
+        assert.match(await cursor('.ctx-recent',3),/503 Token/);
+        assert(!await visible('.ctx-trend'));
+        await click('.pt-ctx-used');
+        assert(await visible('.ctx-trend') && await visible('.pt-ctx-used[aria-expanded=true]'));
+        const path=await page(q('.ctx-trend path')+'.getAttribute("d")');
+        assert.equal(path.match(/M/g).length,6,'a new subpath at each discontinuity');
+        assert.equal(path.match(/L/g).length,6);
+        await click('.ctx-trend button:nth-of-type(2)');
+        assert.match(await cursor('.ctx-trend',2),/压缩/);
+        await key('End',35);
+        assert.match(await cursor('.ctx-trend',12),/42% · 42,000 \/ 100,000 · 剩余 58,000 · Δ \+1,000/);
+        await send(0);
+        assert.match(await cursor('.ctx-trend',12),/41%/,'evicted point follows newest');
+        await key('Home',36);
+        assert.doesNotMatch(await cursor('.ctx-trend',1),/Δ/);
+        await key('ArrowRight',39);
+        const chosen=await cursor('.ctx-trend',2);
+        assert.match(chosen,/Δ \+1,000/);
+        await send(1);
+        assert.equal((await cursor('.ctx-trend',1)).split(' · Δ')[0],chosen.split(' · Δ')[0]);
+        assert.doesNotMatch(await cursor('.ctx-trend',1),/Δ/);
+        assert(await page(q('.ctx-trend')+'.scrollWidth<='+q('.ctx-trend')+'.clientWidth+1'));
+        await click('.pt-ctx-used');
+        assert(!await visible('.ctx-trend') && !await page(q('.ctx-trend')+'.childElementCount'));
+        ok('context reports break the line at discontinuities, both history charts retain selection and one tab stop');
+      }
       assert(await widget.update(id,{...sample,recentResponses:[{total:18},{total:null}]},config,p.epoch));
       assert(!await visible('.ctx-recent') && !await visible('.pt-api-cost'));
       await click('.ctx-switch [data-scope=last]');
@@ -1328,6 +1375,29 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
     assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
     assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'用量明细 ›');
+    const prev={...enriched.composition,results:7800,assistant:8480,reasoning:1300};
+    const change={...enriched,previousComposition:prev};
+    const pushContext=patch=>widget.update(id,{...change,...patch},settings,before.epoch);
+    assert(await pushContext({}));
+    assert.match(await page(q('.ctx-caption')+'.innerText'),/\d\d:\d\d:\d\d/);
+    assert(await visible(delta+':enabled'));
+    await click(delta);
+    assert(await visible('.pt-ctx-rows[data-changes]'));
+    assert.equal(await page(q('.ctx-legend strong')+'.textContent'),'本次变化');
+    assert.equal(await page(q('.pt-ctx-row[data-seg=tools] .pt-ctx-rpct')+'.textContent'),'+7,200');
+    assert.equal(await page(q('.pt-ctx-seg[data-seg=tools]')+'.style.width'),'17.2%');
+    assert(await pushContext({compositionUncertain:true}));
+    assert(!await visible('.pt-ctx-rows[data-changes]') && await visible(delta+':disabled'));
+    assert(await pushContext({contextModel:'old-model',paired:false}));
+    assert.match(await page(q('.pt-ctx-main')+'.innerText'),/上次窗口 old-model，等待新模型上报/);
+    assert(!await visible('.ctx-limit') && !await visible(delta));
+    assert(await pushContext({contextRunning:true,speed:null,context:{...enriched.context,at:new Date(Date.now()-89500).toISOString()}}));
+    await delay(1650);
+    assert.match(await page(q('.pt-ctx-main')+'.innerText'),/新输入可能尚未计入/);
+    assert(await pushContext({contextRunning:false}));
+    assert.doesNotMatch(await page(q('.pt-ctx-main')+'.innerText'),/新输入可能尚未计入/);
+    assert(await widget.update(id,enriched,settings,before.epoch));
+    ok('window differences use comparable source totals, live age is independent of speed and clears on completion');
     await snap('context-delta');
     await click('.ctx-switch [data-scope=thread]');
     await click('.ctx-cache-toggle');
@@ -1354,8 +1424,32 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await widget.update(id,{...sample,composition:{user:42000}},settings,before.epoch);
     assert(await visible('.pt-ctx-rows') && !await visible('.pt-ctx-rpct'));
     await widget.update(id,{...sample,composition:{user:41999,other:1}},settings,before.epoch);
-    assert(await page(q('.pt-ctx-seg[data-seg=other]')+'.offsetWidth>=3'));
+    // Micro-categories keep a focusable legend target without inflating total fill.
+    assert(await page(q('.pt-ctx-row[data-seg=other]')+'.offsetHeight>=20'));
+    assert.equal(await page(q('.pt-ctx-row[data-seg=other]')+'.tabIndex'),0);
+    assert(await page(q('.pt-ctx-seg[data-seg=other]')+'.offsetWidth<=1'));
     assert(await page(q('.pt-ctx-bar')+'.scrollWidth<='+q('.pt-ctx-bar')+'.clientWidth+1'));
+    for(const [tokens,capacity,label] of [[4200,828400,'0.5%'],[84999,100000,'<85%'],
+      [99999,100000,'<100%'],[100000,100000,'100%'],[100001,100000,'>100%']]){
+      const context={...sample.context,tokens,capacity,percent:Math.round(10000*tokens/capacity)/100};
+      const composition={user:tokens-400,results:100,system:100,reasoning:100,other:100};
+      assert(await widget.update(id,{...sample,context,composition},settings,before.epoch));
+      assert.equal(await page(q('.context-summary')+'.textContent'),label);
+      assert.equal(await page(q('.context-percent')+'.textContent'),label);
+      if(tokens===84999)assert.match(await page(q('.ctx-limit')+'.innerText'),/还差 1 Token$/);
+      if(tokens>=99999)assert.match(await page(q('.ctx-limit')+'.innerText'),/已达到$/);
+      const [bar,filled]=await page('(()=>{const b='+q('.pt-ctx-bar')+
+        ';return [b.clientWidth,[...b.querySelectorAll(".pt-ctx-seg:not([data-seg=free])")].reduce((n,e)=>n+e.getBoundingClientRect().width,0)]})()');
+      assert(bar>0 && Math.abs(filled-bar*Math.min(1,tokens/capacity))<=1,JSON.stringify({bar,filled,tokens}));
+    }
+    for(const [patch,message] of [[{invalidThread:true,thread:null},'会话累计待核实'],
+      [{invalidTurn:true,turn:null},'本轮累计待核实'],[{historyPartial:true},'仅覆盖部分历史'],
+      [{compositionUncertain:true},'部分来源无法确定'],[{contextConflict:true,paired:false},'上报冲突'],
+      [{context:{...enriched.context,basisChanged:true,delta:null}},'推理统计口径变化']]){
+      assert(await widget.update(id,{...enriched,...patch},settings,before.epoch));
+      assert((await page(q('.pt-ctx-main')+'.innerText')).includes(message),message);
+    }
+    ok('context fill, exact threshold labels and coverage warnings agree with the source');
     await widget.update(id,sample,settings,before.epoch);
     assert.equal(await page(q('.ctx-legend span')+'.innerText'),'上报 · 占已用量');
     assert.equal(await page(q('.pt-ctx-row[data-seg=input] .pt-ctx-rtok')+'.innerText'),'4.12万');
@@ -1587,7 +1681,12 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     ok('ring and context panel compare exact occupancy at both rounding boundaries and follow theme changes without new samples');
     const high={...main.context,capacity:48000,percent:87.5};
     assert(await update({context:high}));
-    assert.match(await page(q('.pt-ctx-action')+'.innerText'),/对话消息.*41\.7%[\s\S]*\/compact/);
+    assert.match(await page(q('.pt-ctx-action')+'.innerText'),/对话消息.*41\.7%/);
+    assert.equal(await page(root+'.querySelectorAll(".pt-ctx-pop .pt-copy-compact").length'),1);
+    assert(await visible('.pt-ctx-foot .pt-copy-compact[data-high]'));
+    await click(agentTab);
+    assert(await visible('.pt-ctx-foot .pt-copy-compact[data-high]'));
+    await click(partsTab);
     // Stub only this disposable isolated world's Clipboard API. Do not issue
     // editor input, touch the system clipboard or initiate a model request.
     const editor=app+'.querySelector("[contenteditable=true]")';
@@ -1602,7 +1701,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     try {
       await page(editor+'.textContent="保留我的草稿"');
       const secondary='.pt-ctx-foot .pt-copy-compact-quiet';
-      assert(!await visible(secondary));
+      assert(await visible(secondary+'[data-high]'));
       assert(await update({context:main.context}));
       assert(await visible(secondary+' svg'));
       assert(await visible(secondary+' .pt-command-copy') && !await visible(secondary+' .pt-command-check'));
@@ -1653,15 +1752,21 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.equal(await widget.evaluate('ptCopy.length'),0);
       await click('.pt-copy-compact');
       assert.deepEqual(await widget.evaluate('ptCopy'),['/compact']);
-      assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'已复制');
+      assert.equal(await page(q('.pt-ctx-foot .pt-copy-compact span')+'.innerText'),'已复制');
       assert(await visible('.pt-copy-compact[data-copied=true]'));
       await copied('.pt-copy-compact');
       await delay(1900);
       assert.equal(await page(q('.pt-copy-compact')+'.innerText'),'复制 /compact');
       assert(!await visible('.pt-copy-compact[data-copied]'));
       await click('.pt-copy-compact');
-      assert.equal(await page(q('.pt-ctx-action span')+'.innerText'),'无法访问剪贴板');
+      assert.equal(await page(q('.pt-ctx-foot .pt-copy-compact span')+'.innerText'),'无法访问剪贴板');
       assert.equal(await page(editor+'.textContent'),'保留我的草稿');
+      await widget.evaluate('ptCopy=[]');
+      assert(await update({context:{...main.context,quality:'last-only'},
+        thread:{input:100000,cached:1,output:4000,nonCached:99999,total:104000,hitPct:0}}));
+      await click('.pt-ctx-foot .pt-copy-btn');
+      assert.match(await widget.evaluate('ptCopy[0]'),/上报 \d\d:\d\d.*累计值有差异.*会话缓存命中 <0\.1%/);
+      assert(await update({context:high}));
     } finally {
       await widget.evaluate('delete navigator.clipboard,delete globalThis.ptCopy');
       await page(editor+'.textContent='+JSON.stringify(old));

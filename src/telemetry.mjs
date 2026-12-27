@@ -7,9 +7,9 @@ import { summarize } from './local-stats.mjs';
 import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
 import { MULTI_MODEL } from './speed.mjs';
 import { TurnTiming } from './timing.mjs';
-import { ModelCache } from './model-cache.mjs';
+import { ModelCache, cumulative } from './model-cache.mjs';
 import { projectLine, envelopeType, prefixType } from './rollout.mjs';
-import { Composition, observeActivity } from './composition.mjs';
+import { Composition, ContextSamples, observeActivity } from './composition.mjs';
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The rollout version only enables an explicit request. A newer CLI still
@@ -757,7 +757,7 @@ class CompanionTurn {
 }
 
 export class Ledger {
-  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false}={}) {
+  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false,contextHistory=false}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.observeLegacy=observeLegacy;
@@ -769,6 +769,7 @@ export class Ledger {
     this.sidebarContext=metadataOnly && !liveOnly && sidebarContext;
     if (!metadataOnly && captureProject) this.captureProject=captureProject;
     if (details && !metadataOnly) this.composition=new Composition();
+    if (contextHistory && !metadataOnly && !live) this.contextSamples=new ContextSamples(historySize);
     if (childRefs && !metadataOnly) this.childRefs=new Map();
     if (!metadataOnly) this.compactions=new Compactions(compaction);
     if (!metadataOnly && (modelCache || speed || localStats)) this.facts=new ModelCache({label,safeKey,usage,same,modelCache,
@@ -793,6 +794,25 @@ export class Ledger {
     this.cacheGrowth=change && change.cached>=change.prevCached?change:null;
     this.cacheDrop=this.cacheGrowth?null:change;
   }
+  // Counts have no response ID. A previously used last/total pair cannot
+  // support an unrelated or weaker match even with a fresh envelope time.
+  // Keep only recent signatures. For evicted receipts a later weak match
+  // must advance past the cumulative range we can no longer disambiguate.
+  replayedReport(single,thread,paired,exact) {
+    const seen=this.claimedReports??=new Map();
+    const key=totals.map(k=>single[k]).join('/')+':'+totals.map(k=>thread?.[k]).join('/');
+    if (!exact && seen.has(key)) return true;
+    if (!paired) return false;
+    if (!exact && (this.pairedWith===this.record && this.context ||
+        thread && this.retiredTotal!=null && thread.total<=this.retiredTotal)) return true;
+    seen.set(key,thread?.total??0);
+    if (seen.size>256) {
+      const oldest=seen.keys().next().value;
+      this.retiredTotal=Math.max(this.retiredTotal??0,seen.get(oldest));
+      seen.delete(oldest);
+    }
+    return false;
+  }
   // A damaged final usage record can leave an otherwise consistent prefix.
   // Restrict the uncertainty to the named turn or the currently open one.
   usageGap(turn) {
@@ -806,6 +826,7 @@ export class Ledger {
     const p=row?.payload, at=time(row?.timestamp);
     if (!p || typeof p!=='object') {
       if (row?.type==='token_usage_record' && !this.inherited) {
+        this.compactions?.missing(at);
         this.usageGap();
         this.deltaBase=null;
       }
@@ -825,11 +846,13 @@ export class Ledger {
         this.secondary=true;
       }
       if (this.bound) {
+        this.contextSamples?.interrupt();
         if (p.source?.subagent || p.parent_thread_id!=null) this.partner=null;
         return;
       }
       this.bound=true;
       this.parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
+      this.parentThread=p.parent_thread_id??null;
       this.inherited=!!this.parent;
       this.project=!this.metadataOnly && typeof p.cwd==='string'?p.cwd:null;
       this.child=!!p.source?.subagent;
@@ -853,6 +876,7 @@ export class Ledger {
     // An unidentified request interrupts adjacency. A valid foreign UUID is
     // explicitly out of scope and must not alter this thread's timeline.
     if (row.type==='token_usage_record' && !this.inherited && !uuid.test(p.thread_id)) {
+      this.compactions?.missing(at);
       this.deltaBase=null;
       this.facts?.unattributed(observed);
       if (![p.kind,p.role].some(s=>['compaction','checkpoint','guardian','auxiliary'].includes(s)))
@@ -896,7 +920,12 @@ export class Ledger {
       if (row.thread_id!=null && row.thread_id!==this.id) { this.audit.foreign++; return; }
       if (this.composition && p.weights && (!p.turn_id || !row.turn_id || row.turn_id===p.turn_id) &&
           (!this.turnId || !(p.turn_id??row.turn_id) || (p.turn_id??row.turn_id)===this.turnId) &&
-          !older(at,this.boundaryAt) && !older(at,this.record?.at)) this.composition.observe(p.weights);
+          !older(at,this.boundaryAt) && !older(at,this.record?.at)) {
+        const key=p.call_id??p.id;
+        const receipt=p.weights.results && typeof key==='string' && key && key.length<=512
+          ?itemDigest(p.type,key):null;
+        this.composition.observe(p.weights,receipt);
+      }
       const conflict=row.turn_id!=null && p.turn_id!=null && row.turn_id!==p.turn_id;
       if (this.partner && !conflict && this.turnId===this.partner.id)
         this.partner.observeResponse(p,p.turn_id??row.turn_id,precise(row.timestamp,at));
@@ -940,6 +969,7 @@ export class Ledger {
         }
       }
       if (p.thread_id!==this.id || !safeKey(p.turn_id) || !safeKey(p.response_id)) {
+        this.compactions?.missing(at);
         this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
@@ -950,10 +980,23 @@ export class Ledger {
         // A replay with different counts invalidates either side of the
         // last comparison, even when the model/cache module is disabled.
         if (this.metadataOnly) return;
+        const equal=(a,b)=>a===b || same(a,b);
+        const single=usage(p.usage), turn=usage(p.turn_token_usage), thread=usage(p.thread_token_usage);
         const changed=r=>r?.id===p.turn_id && r.response===p.response_id &&
-          (conflict || r.model!==label(p.model) || !same(r.single,usage(p.usage)) ||
-           !same(r.turn,usage(p.turn_token_usage)) || !same(r.thread,usage(p.thread_token_usage)));
-        if (changed(this.record)) this.deltaConflict=true;
+          (conflict || r.model!==label(p.model) || !same(r.single,single) ||
+           !equal(r.turn,turn) || !equal(r.thread,thread));
+        if (changed(this.record)) {
+          this.record.conflict=this.deltaConflict=true;
+          this.composition?.reset();
+        }
+        if (changed(this.pairedWith)) {
+          if (this.context) this.context={...this.context,quality:'conflict',delta:null};
+          this.pairedWith=this.reportParts=null;
+        }
+        this.compactions.retract(changed);
+        this.contextSamples?.retract(changed);
+        const index=this.recentResponses.findIndex(entry=>changed(entry.record));
+        if (index>=0) this.recentResponses.splice(index,1);
         if (this.deltaConflict || changed(this.deltaBase?.record) || changed(this.deltaBase?.prior)) this.deltaBase=null;
         if (changed(this.cacheAnchor) || changed(this.cacheBefore)) this.cacheSample();
         return;
@@ -961,7 +1004,8 @@ export class Ledger {
       const single=this.metadataOnly?null:usage(p.usage);
       const turn=this.metadataOnly?null:usage(p.turn_token_usage);
       const thread=this.metadataOnly?null:usage(p.thread_token_usage);
-      if (!this.metadataOnly && (!single || !turn || !thread)) {
+      if (!this.metadataOnly && !single) {
+        this.compactions.missing(at);
         this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
@@ -969,6 +1013,7 @@ export class Ledger {
       if (older(at,this.record?.at) || older(at,this.boundaryAt) ||
           this.boundaryAt && (precise(row.timestamp,at)==null || this.compactions.requests.has(p.response_id)) ||
           !this.setTurn(p.turn_id,at)) {
+        if (!this.compactions?.requests.has(p.response_id)) this.compactions?.missing(at);
         this.cacheSample();
         this.audit.ignoredLines++; return;
       }
@@ -981,22 +1026,35 @@ export class Ledger {
         if (this.record.model) this.settings({model:this.record.model},at);
         return;
       }
-      this.recentResponses.push({at,input:single.input,cached:single.cached,total:single.total});
-      if (this.recentResponses.length>historySize) this.recentResponses.shift();
       this.audit.records++;
       const prev=this.record;
       if (this.deltaBase?.record!==prev) this.deltaBase=null;
       this.deltaConflict=!!conflict;
       for (const [scope,curr] of [['turn',turn],['thread',thread]]) {
         const prior=prev?.[scope];
-        if (!prior || scope==='turn' && prev.id!==p.turn_id) continue;
+        if (!curr || !prior || scope==='turn' && prev.id!==p.turn_id) continue;
         this.audit[scope+'Checks']++;
         if (totals.some(k=>[curr[k],prior[k],single[k]].every(Number.isSafeInteger) &&
               curr[k]!==prior[k]+single[k])) this.audit[scope+'Differences']++;
       }
+      // Match and deduplicate the original counters. Separately validate each
+      // display scope, even when the event-time model analysis is disabled.
+      if (!prev || prev.conflict) this.threadTotals={};
+      if (!prev || prev.id!==p.turn_id || prev.conflict) this.turnTotals={};
+      const validTurn=cumulative(turn,single,this.turnTotals);
+      this.invalidTurn=!validTurn;
+      this.invalidThread=!cumulative(thread,single,this.threadTotals,validTurn);
       this.record={at,id:p.turn_id,response:p.response_id,precise:precise(row.timestamp,at)!=null,model:label(p.model),single,turn,thread};
-      this.composition?.commit(single);
       this.compactions.advance(p.response_id);
+      if (conflict) {
+        this.record.conflict=true;
+        this.composition?.reset();
+      } else {
+        this.composition?.commit(single);
+        if (this.composition?.uncertain) this.record.compositionUncertain=true;
+        this.recentResponses.push({record:this.record,sample:{at,input:single.input,cached:single.cached,total:single.total}});
+        if (this.recentResponses.length>historySize) this.recentResponses.shift();
+      }
       this.needsResponse=false;
       if (this.record.model) this.settings({model:this.record.model},at);
       this.cacheSample(!conflict && this.record.model===this.model?this.record:null);
@@ -1015,6 +1073,13 @@ export class Ledger {
       const when=compactMs!=null?at:null;
       const before=this.compactions.count;
       const accepted=this.compactions.boundary(checkpoint,p,when,stale);
+      if (checkpoint && p.compaction_response_id) {
+        this.recentResponses=this.recentResponses.filter(entry=>entry.record.response!==p.compaction_response_id);
+        this.contextSamples?.retract(r=>r.response===p.compaction_response_id);
+        if (this.contextSamples && this.record?.response===p.compaction_response_id) this.record.compactionCharge=true;
+      }
+      if (stale && checkpoint && when && !this.compactions.requests.has(p.compaction_response_id))
+        this.contextSamples?.lateCheckpoint(when);
       if (accepted || stale && (!when || !older(when,this.cacheBefore?.at??this.cacheAnchor?.at))) this.cacheSample();
       this.facts?.boundary(p,when,checkpoint,accepted,stale,this.compactions.count>before);
       if (checkpoint && this.facts?.checkpoints.has(p.compaction_response_id))
@@ -1025,7 +1090,7 @@ export class Ledger {
           (p.turn_id==null || p.turn_id===this.partner.id)) {
         this.partner.observeCompaction(compactMs);
       }
-      this.clearContext(when);
+      this.clearContext(when,checkpoint && this.compactions.requests.has(p.compaction_response_id)?'compact':'gap');
       return;
     }
     if (row.type!=='event_msg') return;
@@ -1057,10 +1122,11 @@ export class Ledger {
           this.timing.finish(p.turn_id,precise(row.timestamp,at),p,status,calls);
         } else this.timing.gap(key??this.turnId);
       }
-      if ((!p.turn_id || !this.turnId || p.turn_id===this.turnId) && !older(at,this.stateAt) && !older(at,this.turnAt)) {
-        this.state=terminal;
-        this.stateAt=at;
-      }
+    }
+    if ((terminal || this.contextSamples && p.type==='task_error') &&
+        (!p.turn_id || !this.turnId || p.turn_id===this.turnId) && !older(at,this.stateAt) && !older(at,this.turnAt)) {
+      this.state=terminal || 'error';
+      this.stateAt=at;
     }
     if (p.type!=='token_count') return;
     if (this.metadataOnly) {
@@ -1087,42 +1153,57 @@ export class Ledger {
     }
     if (!p.info) return; // a quota-only notification
     this.models?.report(p,observed);
-    if (this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
+    if (this.record?.conflict || this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
         this.record && this.record.id!==this.turnId ||
         p.turn_id && this.turnId && p.turn_id!==this.turnId || older(at,this.turnAt) ||
         older(at,this.record?.at) || older(at,this.contextAt)) return;
     const single=usage(p.info.last_token_usage), thread=usage(p.info.total_token_usage);
     if (!this.record && same(single,this.retiredLegacy)) return;
-    this.contextAt=at;
-    this.audit.counts++;
-    if (!this.record) this.legacySample=single;
-    this.snapshot={thread,at};
     const paired=same(single,this.record?.single);
     const exact=paired && same(thread,this.record?.thread);
+    const basis=p.info.last_usage_includes_reasoning;
+    if (this.record && single?.total && typeof basis==='boolean' &&
+        this.replayedReport(single,thread,paired,exact)) return;
+    this.contextAt=at;
+    this.audit.counts++;
+    if (!this.record) {
+      this.legacySample=single;
+      // Legacy reports and response records are separate cumulative series.
+      this.invalidThread=!!thread && !cumulative(thread,single,this.threadTotals??={});
+    }
+    this.snapshot={thread,at};
     if (this.record) this.audit[exact?'matched':paired?'sameLastOnly':'unmatched']++;
     const capacity=count(p.info.model_context_window);
     // The last breakdown can still match when the two cumulative series diverge.
     // Spending-only events lack the reasoning marker in this build.
     this.context=single && single.total>0 && (!this.record || paired) &&
-      !(this.record && typeof p.info.last_usage_includes_reasoning!=='boolean')
+      !(this.record && typeof basis!=='boolean')
       ? {at,tokens:single.total,capacity:capacity||null,percent:usagePercent(single.total,capacity,{rounded:true}),
          quality:exact?'paired':paired?'last-only':'reported-only'} : null;
     this.pairedWith=paired?this.record:null;
+    if (this.contextSamples) this.contextModel=this.pairedWith?.model;
     if (this.composition) this.reportParts=paired && this.context?this.composition.view(this.context.tokens):null;
-    this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null);
+    this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null,basis);
     const ctx=this.context, base=this.deltaBase;
     if (ctx) ctx.delta=null;
     if (ctx?.capacity && exact && this.record.precise && precise(row.timestamp,at)!=null &&
         !this.deltaConflict && this.record.model && this.record.model===this.model) {
       if (base && base.model===this.record.model && base.capacity===ctx.capacity) {
         // Repeated reports for one response must not reset its delta to zero.
-        ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
+        if (base.basis!==basis || base.record===this.record && base.basisChanged) ctx.basisChanged=true;
+        else ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
       }
-      this.deltaBase={...ctx,model:this.record.model,record:this.record,
+      this.deltaBase={...ctx,basis,model:this.record.model,record:this.record,
         prior:base?.record===this.record?base.prior:base?.record};
     } else this.deltaBase=null;
+    if (this.contextSamples) {
+      if (this.deltaBase && !this.invalidTurn && !this.invalidThread && !this.record.compactionCharge)
+        this.contextSamples.observe(this.deltaBase,this.reportParts);
+      else this.contextSamples.interrupt();
+    }
   }
-  clearContext(at) {
+  clearContext(at,reason) {
+    this.contextSamples?.interrupt(reason);
     this.composition?.reset();
     this.reportParts=null;
     if (!this.record && this.legacySample) this.retiredLegacy=this.legacySample;
@@ -1148,7 +1229,12 @@ export class Ledger {
       if (!kind || responseOutputs.has(kind)) this.partner.clearCalls();
     }
     if (!this.bound || this.inherited || this.metadataOnly) return;
-    if (type==='token_usage_record') this.usageGap();
+    if (type==='event_msg' && (!payloadKind(head) || payloadKind(head)==='token_count')) this.contextSamples?.interrupt();
+    if (type==='token_usage_record') {
+      this.contextSamples?.interrupt();
+      this.compactions.missing();
+      this.usageGap();
+    }
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
       this.timing?.gap(this.turnId);
     if (type==='event_msg' && payloadKind(head)==='item_completed') this.timing?.clearOpen(this.turnId);
@@ -1174,6 +1260,7 @@ export class Ledger {
     if (older(at,this.settingsAt)) return;
     const model=label(p.model);
     if (model && this.model!==model) {
+      if (this.model) this.contextSamples?.interrupt('model');
       if (this.model) this.compactions?.modelChanged();
       this.cacheSample();
       this.deltaBase=null;
@@ -1275,18 +1362,26 @@ export class Ledger {
       {...this.context,delta:null}:this.context || null;
     return {
       ...metadata,
+      ...(this.contextSamples?{...this.contextSamples.view(context),contextRunning:this.state==='started',
+        ...(context && this.contextModel?{contextModel:this.contextModel}:{})}:{}),
+      ...(context?.quality==='conflict' || current && rec.conflict && !this.needsResponse?{contextConflict:true}:{}),
       asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,
       ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
-      last:rec?.single??null, turn:current?rec.turn:null, thread:rec?.thread??this.snapshot?.thread??null,
+      last:rec?.conflict?null:rec?.single??null,
+      turn:current && !rec.conflict && !this.invalidTurn?rec.turn:null,
+      thread:rec?.conflict || this.invalidThread?null:rec?.thread??this.snapshot?.thread??null,
+      ...(current && !rec.conflict && this.invalidTurn?{invalidTurn:true}:{}),
+      ...(!rec?.conflict && this.invalidThread?{invalidThread:true}:{}),
       paired,
-      ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
+      ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts,
+        ...(this.pairedWith.compositionUncertain?{compositionUncertain:true}:{})}:{}),
       source:rec?'token_usage_record':this.snapshot?'token_count':'none',
       ...speed,
       ...(this.models?{modelCache:this.models.view(this.parent,this.child,this.analysis?.turnRates)}:{}),
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
       ...(insights?{insights}:{}),
       ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),
-      recentResponses:this.recentResponses.slice(),
+      recentResponses:this.recentResponses.map(entry=>entry.sample),
       windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
     };
   }
@@ -1310,7 +1405,7 @@ export class Ledger {
     if ((this.liveOnly && type==='turn_context') || (this.metadataOnly && type==='compacted')) return;
     if (type==='event_msg') {
       const event=payloadKind(head);
-      if (event && !((this.live || this.timing) && event==='task_error') &&
+      if (event && !((this.live || this.timing || this.contextSamples) && event==='task_error') &&
           !(this.partner && (beginEvents.has(event) || endEvents.has(event) || event==='agent_reasoning')) &&
           !/^(?:thread_settings_applied|(?:task|turn)_(?:started|complete)|turn_aborted|error|token_count|context_compacted|item_started|item_completed)$/.test(event)) return;
       if (this.metadataOnly && (!this.sidebarContext && event==='token_count' || event==='context_compacted' ||
@@ -1437,6 +1532,63 @@ export async function findRollout(id,root=sessionRoot(),signal,now=Date.now()) {
   throw Error('NO_LOG');
 }
 
+const fileId=s=>s.dev+'/'+s.ino+'/'+s.birthtimeNs;
+const signatureOf=s=>fileId(s)+'/'+s.size+'/'+s.mtimeNs;
+async function partStat(path) {
+  const stat=await lstat(path,{bigint:true});
+  if (!stat.isFile() || stat.nlink!==1n || await realpath(path)!==path) throw Error('INVALID_LOG');
+  return stat;
+}
+// Only on initial binding and rotation, only for the exact requested thread.
+// The index selects the live file. Never follow a later, unselected segment.
+// No decompression or device-wide history scan is authorized by this reader.
+async function predecessors(file,id,root,now,signal) {
+  const base=resolve(root),limit=partitionLimit(now),wanted=id.toLowerCase(),parts=[];
+  // UUIDv7 records creation time. Allow the preceding UTC day for timezone
+  // offsets. Older ID formats lack that bound, so retain the full search.
+  const birth=wanted[14]==='7'?parseInt(wanted.slice(0,8)+wanted.slice(9,13),16):0;
+  const since=birth && birth<=now?new Date(birth-86400000).toISOString().slice(0,10):'';
+  let foldersVisited=0;
+  async function visit(dir,depth,prefix='') {
+    signal?.throwIfAborted();
+    if (++foldersVisited>2048) throw Error('READ_BUDGET');
+    const folder=await lstat(dir);
+    if (!folder.isDirectory() || await realpath(dir)!==dir) throw Error('INVALID_LOG');
+    if (depth<3) {
+      for (const name of await folders(dir,depth,prefix,limit,signal)) {
+        const date=prefix+name;
+        if (date<since.slice(0,date.length)) break;
+        await visit(join(dir,name),depth+1,date+'-');
+      }
+      return;
+    }
+    for (const entry of await readdir(dir,{withFileTypes:true})) {
+      const part=rolloutPart(entry.name.replace(/(\.jsonl)\.[a-z0-9]+$/i,'$1'));
+      if (part?.id!==wanted) continue;
+      if (parts.length>=64) throw Error('READ_BUDGET');
+      parts.push({...part,path:join(dir,entry.name),plain:entry.isFile() && /\.jsonl$/i.test(entry.name)});
+    }
+  }
+  if (basename(base)==='sessions') {
+    const archive=join(base,'..','archived_sessions');
+    if (file===join(archive,basename(file))) await visit(archive,3);
+    else await visit(base,0);
+  } else await visit(base,0);
+  const at=orderParts(parts).findIndex(p=>p.path===file);
+  if (at<0) throw Error('NO_LOG');
+  const prior=parts.slice(0,at);
+  let bytes=0;
+  for (const part of prior) {
+    signal?.throwIfAborted();
+    if (!part.plain) throw Error('INVALID_LOG');
+    const s=await partStat(part.path);
+    bytes+=Number(s.size);
+    if (bytes>64*1024*1024) throw Error('READ_BUDGET');
+    part.signature=signatureOf(s);
+  }
+  return {prior,bytes};
+}
+
 // Read whole lines only. A split UTF-8 character or incomplete final line stays buffered.
 // Retain the usual 1 MiB line bound except for compacted checkpoints.
 // Large replacement histories are skipped by projectLine, but the trailing
@@ -1450,22 +1602,68 @@ function overLimit(prefix,length) {
   return !!type && type!=='compacted';
 }
 export class Tail {
+  prior=[];
+  priorBytes=0;
+  static async open(id,options,root=sessionRoot(),signal) {
+    const tail=new Tail(null,id,options);
+    await tail.follow(root,signal);
+    return tail;
+  }
   constructor(file,id,options) { this.file=file; this.id=id; this.options=options; this.reset(); }
   reset() {
-    this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
+    this.index=0;
     this.ledger=this.options?.previousLedger??new Ledger(this.id,this.options);
-    this.expectHeader=!!this.options?.previousLedger;
+    this.startPart(!!this.options?.previousLedger);
+  }
+  startPart(expectHeader) {
+    this.offset=0; this.rest=Buffer.alloc(0); this.skip=false;
+    this.expectHeader=expectHeader;
+    this.checkFork=false;
     this.stamp=null; this.caughtUp=false; this.identityOffset=null;
   }
+  get readingPrior() {return this.index<this.prior.length || this.expectHeader;}
+  discardPrior() {
+    this.prior=[];
+    this.priorBytes=0;
+    this.historyPartial=true;
+    this.reset();
+  }
   async follow(root,signal,now=Date.now()) {
-    if (this.nextLookup==null) this.nextLookup=now+5000;
-    if (now<this.nextLookup) return;
-    const path=await findRollout(this.id,root,signal,now);
+    if (this.nextLookup!=null && now<this.nextLookup) return;
+    const initial=this.nextLookup==null;
+    const path=initial && this.file?this.file:await findRollout(this.id,root,signal,now);
     this.nextLookup=now+5000;
-    if (path!==this.file) {
-      this.file=path;
-      this.reset();
+    if (path===this.file && !initial) {
+      for (const part of this.prior) {
+        signal?.throwIfAborted();
+        const stat=await partStat(part.path).catch(()=>null);
+        if (!stat || signatureOf(stat)!==part.signature) { this.discardPrior(); break; }
+      }
+      return true;
     }
+    if (this.ledger.metadataOnly || !rolloutPart(basename(path))?.segment) {
+      if (path===this.file) return;
+      this.file=path;this.prior=[];this.priorBytes=0;this.historyPartial=false;
+      this.reset();
+      return true;
+    }
+    try {
+      const {prior,bytes}=await predecessors(path,this.id,root,now,signal);
+      // Carry the hot ledger across a clean append-only rotation. Any rewrite,
+      // backfill or index rewind instead replays checked files from scratch.
+      const keep=this.caughtUp && this.ledger.bound && !this.historyPartial && !this.skip && !this.rest.length &&
+        prior.length===this.prior.length+1 && this.prior.every((p,i)=>prior[i].path===p.path && prior[i].signature===p.signature) &&
+        prior.at(-1).path===this.file && prior.at(-1).signature===this.stamp+'/'+this.offset+'/'+this.mtime;
+      this.prior=prior;
+      this.priorBytes=bytes;
+      this.historyPartial=!initial && path!==this.file && !prior.length && this.file!=null;
+      if (keep) { this.index=prior.length; this.startPart(true); }
+      else this.reset();
+    } catch {
+      signal?.throwIfAborted();
+      this.discardPrior();
+    }
+    this.file=path;
     return true;
   }
   // Both live tails and decoded history use the same bounded line parser.
@@ -1475,23 +1673,34 @@ export class Tail {
     for (let i=0;i<n;i++) {
       if (buf[i]!==10) continue;
       const bytes=buf.subarray(start,i);
+      const checkFork=this.checkFork;
+      this.checkFork=false;
       if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
         if (this.expectHeader) throw Error('MISSING_IDENTITY');
         this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
       } else {
         const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
         const line=full.toString('utf8');
-        if (this.expectHeader) {
+        const first=this.expectHeader;
+        if (first) {
           const p=projectLine(line,'session_meta')?.payload;
-          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.id ||
+          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.ledger.id ||
+              (p.parent_thread_id??null)!==this.ledger.parentThread ||
               (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
               (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
             throw Error('THREAD_MISMATCH');
           this.expectHeader=false;
+          this.checkFork=!!(this.prior.length && this.ledger.parent && this.ledger.record);
+        } else if (checkFork && envelopeType(line)==='session_meta' &&
+            projectLine(line,'session_meta')?.payload?.id===this.ledger.parent) {
+          // Full fork replays can repeat the declared parent's header right
+          // after the verified child header. Re-read the active file alone:
+          // never accept inherited records into a ledger with its own usage.
+          throw Error('SEGMENT_CHANGED');
         }
         const bound=this.ledger.bound;
         this.ledger.ingest(line,full.length);
-        if (!bound && this.ledger.bound) {
+        if ((first || !bound) && this.ledger.bound) {
           const found=/"id"\s*:\s*("[a-f0-9-]{36}")/i.exec(line);
           if (found && found[1].slice(1,-1).toLowerCase()===this.id.toLowerCase())
             this.identityOffset=this.offset-n+i-full.length+full.indexOf(found[1]);
@@ -1506,22 +1715,57 @@ export class Tail {
       }
     }
   }
-  async refresh(budget=8*1024*1024,query=null,signal=null) {
+  async refresh(budget=8*1024*1024,query=null,signal=null,permit=null) {
+    const segmented=this.prior.length>0;
+    while (budget>0) {
+      signal?.throwIfAborted();
+      const part=this.prior[this.index];
+      if (!this.caughtUp && segmented && permit && await permit()===false) throw Error('PRIVACY_REQUIRED');
+      this.readBytes=0;
+      try {
+        await this.readPart(part,budget,signal);
+        if (!this.caughtUp) return null;
+        if (!part && this.expectHeader) {this.caughtUp=false;return null;}
+        if (!part) {
+          const snapshot=this.ledger.view(query);
+          if (snapshot && this.historyPartial) snapshot.historyPartial=true;
+          return snapshot;
+        }
+        if (this.expectHeader || !this.ledger.bound || this.skip || this.rest.length) throw Error('INCOMPLETE_LOG');
+        this.index++;
+        this.startPart(true);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!this.prior.length || !part && !this.expectHeader && error.message!=='SEGMENT_CHANGED') throw error;
+        // A damaged prefix must not take the current, independently verifiable
+        // window down with it. A second failure on the active file propagates.
+        this.discardPrior();
+      }
+      budget-=this.readBytes;
+    }
+    return null;
+  }
+  async readPart(part,budget,signal) {
     signal?.throwIfAborted();
-    const link=await lstat(this.file);
-    if (!link.isFile() || link.isSymbolicLink() || link.nlink!==1 || (await realpath(this.file))!==resolve(this.file)) throw Error('INVALID_LOG');
-    const file=await open(this.file,'r');
+    const path=part?.path??this.file;
+    const link=await partStat(resolve(path));
+    signal?.throwIfAborted();
+    const file=await open(path,'r');
     try {
       const stat=await file.stat({bigint:true});
-      if (!stat.isFile() || stat.nlink!==1n) throw Error('INVALID_LOG');
-      const stamp=String(stat.dev)+'/'+stat.ino+'/'+stat.birthtimeNs;
+      if (!stat.isFile() || stat.nlink!==1n || fileId(link)!==fileId(stat)) throw Error('INVALID_LOG');
+      if (part && part.signature!==signatureOf(stat)) throw Error('SEGMENT_CHANGED');
+      const stamp=fileId(stat);
       const size=Number(stat.size);
-      if (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs)) this.reset();
+      if (this.stamp!=null && (this.stamp!==stamp || size<this.offset || (size===this.offset && this.mtime!==stat.mtimeNs))) {
+        if (this.prior.length) throw Error('SEGMENT_CHANGED');
+        this.reset();
+      }
       // Truncate + refill can grow a file between two polls without changing
       // its inode. Re-check only the exact quoted UUID and the last complete
       // record delimiter on growth, not the history. Charge both to the budget.
       this.verificationBytes=0;
-      if (this.ledger.bound && size>this.offset && this.mtime!==stat.mtimeNs) {
+      if (this.offset && !this.expectHeader && this.ledger.bound && size>this.offset && this.mtime!==stat.mtimeNs) {
         if (budget<40) throw Error('READ_BUDGET');
         const check=Buffer.alloc(39);
         let matches=false;
@@ -1534,8 +1778,12 @@ export class Tail {
             matches=check[38]===10;
           }
         }
+        this.readBytes+=this.verificationBytes;
         budget-=this.verificationBytes;
-        if (!matches) this.reset();
+        if (!matches) {
+          if (this.prior.length) throw Error('SEGMENT_CHANGED');
+          this.reset();
+        }
       }
       this.stamp=stamp; this.mtime=stat.mtimeNs;
       const buf=this.offset<size?Buffer.allocUnsafe(65536):null;
@@ -1544,11 +1792,10 @@ export class Tail {
         const {bytesRead:n}=await file.read(buf,0,Math.min(size-this.offset,buf.length,budget),this.offset);
         signal?.throwIfAborted();
         if (!n) break;
-        this.offset+=n; budget-=n;
+        this.offset+=n; budget-=n; this.readBytes+=n;
         this.consume(buf,n);
       }
       this.caughtUp=this.offset>=size;
-      return this.caughtUp?this.ledger.view(query):null;
     } finally { await file.close(); }
   }
 }

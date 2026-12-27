@@ -81,6 +81,7 @@ function createCompaction() {
 		return [hours&&hours+tr(' 小时'),minutes%60&&minutes%60+tr(' 分'),seconds%60&&seconds%60+tr(' 秒')].filter(Boolean).join(' ');
 	}
 	const reasons={
+		basis:tr('推理统计口径变化'),conflict:tr('上报冲突'),
 		waiting:tr('等待压缩后的首次可靠上报'),
 		'missing-before':tr('缺少可靠的压缩前上报'),
 		'missing-after':tr('缺少可靠的压缩后上报'),
@@ -104,7 +105,7 @@ function createCompaction() {
 		}
 		const {delta}=event, before=event.before?.tokens;
 		const diff=div(samples,delta<0?'freed':delta>0?'gained':null);
-		span(diff,null,delta<0?tr('释放'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
+		span(diff,null,delta<0?tr('净减少'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
 		strong(diff,null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
 		if (Number.isSafeInteger(delta)) {
 			diff.title=tokenCount(delta,signed);
@@ -112,13 +113,15 @@ function createCompaction() {
 				const ratio=-delta*100/before;
 				element(diff,'small',null,(ratio<.05?'':'-')+contextPercent(ratio));
 			}
-			if (delta>0) element(diff,'small',null,tr('含本轮新增输入'));
 		}
 		const cause=reasons[event.reason];
 		const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
 		const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
-		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since].filter(Boolean).join(' · '));
-		const note=[cause,quality].filter(Boolean).join(' · ');
+		const cap=event.before?.capacity,n=event['warn'+prefs.warn];
+		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since,
+			delta<0 && cap>0 && cap===event.after?.capacity && tr`净减少占窗口 ${contextPercent(-100*delta/cap)}`,
+			Number.isSafeInteger(n) && n>0 && tr`压缩后第 ${fmt(n)} 次响应达到 ${prefs.warn}% 预警`].filter(Boolean).join(' · '));
+		const note=[cause,delta!=null && tr('可能含新增输入'),quality].filter(Boolean).join(' · ');
 		if (note) element(box,'p','compaction-explanation',note);
 	}
 
@@ -255,7 +258,7 @@ function createCompaction() {
 		const same=owner===epoch && enabled;
 		if (!same || !events.length) pinnedKey=null;
 		owner=epoch;
-		const next=available?JSON.stringify([epoch,only,motion,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
+		const next=available?JSON.stringify([epoch,only,motion,prefs.warn,data?.count,data?.manual,data?.auto,data?.unknown,data?.markers,data?.uncertain,data?.ignored,events]):'';
 		if (previous===next) return;
 		const focus=same && pane.contains(root.activeElement) && root.activeElement;
 		const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
@@ -270,6 +273,7 @@ function createCompaction() {
 		let showTimes;
 		if (data && (events.length || data.uncertain || data.ignored || data.markers)) {
 			const text=[data.count?tr`已确认 ${fmt(data.count)} 次 · ${when(events.at(-1)?.at)}`:'',
+				data.count && data.manual!=null && ['manual','auto','unknown'].map(k=>mode(k)+' '+fmt(data[k])).join(' · '),
 				tr('变化量为后值减前值，可能包含新增输入。缺测显示为 —。'),
 				tr`原始标志 ${fmt(data.markers)} 条 · 未确认 ${fmt(data.uncertain)} 条 · 忽略 ${fmt(data.ignored)} 条`].filter(Boolean).join('\n');
 			const audit=infoDisclosure(title,pane,tr('采样说明'),text,{open,buttonClass:'pt-compaction-audit',noteClass:'compaction-help'});

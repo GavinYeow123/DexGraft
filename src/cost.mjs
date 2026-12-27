@@ -165,7 +165,8 @@ export function priceSnapshot(snapshot,ledger,settings,book,detailAnalysis=ledge
     function price(key,selected) {
       if (!snapshot[key]) return;
       const covered=selected.reduce((n,r)=>n+r.usage.total,0);
-      costs[key]={cost:quote(selected,book),partial:covered!==snapshot[key].total};
+      costs[key]={cost:quote(selected,book),partial:covered!==snapshot[key].total ||
+        (key!=='last' && snapshot.historyPartial===true)};
     }
     price('thread',responses);
     price('last',latest?.at && latest.usage && !latest.conflict && !ledger.facts.checkpoints.has(latest.response)?[latest]:[]);

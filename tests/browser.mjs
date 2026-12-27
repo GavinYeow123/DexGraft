@@ -3451,7 +3451,7 @@ async function checkLoop(widget,snap) {
     await clickControl('.entry');
     const details=()=>page(panel+'.querySelector(".compaction-details").textContent');
     const audit=()=>page(panel+'.querySelector(".pt-compaction-audit")?.title||""');
-    const released='释放2.50万-66.7%';
+    const released='净减少2.50万-66.7%';
     const notify=()=>page(panel+'.querySelector(".compaction-notice").checkVisibility()');
     const input=name=>clickControl('[name="'+name+'"]');
     const disableReading=async()=>{

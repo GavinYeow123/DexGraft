@@ -12,7 +12,7 @@ import {OverviewCache} from './overview-cache.mjs';
 import {PriceFeed} from './price-feed.mjs';
 import {resolverEnv} from './network-env.mjs';
 import {priceOverview,priceSnapshot,quote} from './cost.mjs';
-import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
+import { Tail, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, initialPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
@@ -133,12 +133,13 @@ async function telemetry(id) {
         stopRequested()) throw Error('PRIVACY_REQUIRED');
   }
   await authorized();
-  const tail=new Tail(await findRollout(id),id);
+  const tail=await Tail.open(id);
   let view;
   // Revalidate after lookup, between bounded chunks and before publishing.
   do {
     await authorized();
-    view=await tail.refresh();
+    view=await tail.refresh(undefined,null,null,authorized);
+    if (tail.expectHeader && !tail.readBytes) throw Error('NO_METADATA');
   } while(!tail.caughtUp);
   await authorized();
   if (!view) throw Error('NO_METADATA');
@@ -912,7 +913,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
-    if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
+    if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails ||
+        tail.options.contextHistory!==settings.context || tail.options.details!==details || tail.options.childRefs!==childRefs ||
+        tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache ||
+        tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
       tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false; lastIdlePartner='';
       sidebar.clear();
@@ -933,15 +937,16 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       try {
         if (tail && await tail.follow(sessionDirectory,primarySignal) && !await validateGrants()) continue;
         if (!tail && Date.now()>=retryAt) {
-          const path=await findRollout(id,sessionDirectory,primarySignal);
+          const next=await Tail.open(id,{companion:settings.keke,details,childRefs,contextHistory:settings.context,
+            requests:requestDetails,compaction:settings.compaction,
+            modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed},sessionDirectory,primarySignal);
           // Walking a large session tree can outlive a grant. Recheck before
           // opening the selected file, including after a composer rebind.
           if (!await validateGrants()) continue;
-          tail=new Tail(path,id,{companion:settings.keke,details,childRefs,requests:requestDetails,compaction:settings.compaction,
-            modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed});
+          tail=next;
         }
         if (tail) {
-          snapshot=await tail.refresh(undefined,null,primarySignal);
+          snapshot=await tail.refresh(undefined,null,primarySignal,validateGrants);
           misses=0;
         }
         report.data=snapshot?(snapshot.paired?'paired':'snapshot'):tail?'loading':lastError;
@@ -1030,16 +1035,18 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const tree=needTree?job.tree:null;
       const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
-      const ctxPct=settings.context && Number.isFinite(snapshot?.context?.percent)?snapshot.context.percent:null;
+      const window=snapshot?.context;
+      const ctxPct=settings.context && snapshot?.paired && window?.capacity>0 && Number.isSafeInteger(window.tokens)
+        ?100*window.tokens/window.capacity:null;
       const partnerPressure=ctxPct!=null?(ctxPct>=settings.critical?'critical':ctxPct>=settings.warn?'warn':null):null;
       const activeAgents=settings.includeAgents && privacy.history && settings.usage && settings.agentLive &&
         Array.isArray(snapshot?.liveRows)?snapshot.liveRows.filter(r=>r && (r.state==='started' || r.state==='waiting')).length:0;
       const partnerAgents=activeAgents>=2?2:activeAgents===1?1:0;
       const needPartner=!!(p.keke?.load || p.keke?.mount);
-      const earlyPartner=!!(!snapshot && tail && !tail.caughtUp && tail.ledger.bound && !tail.ledger.child && !tail.ledger.inherited);
+      const earlyPartner=!!(!snapshot && tail && !tail.caughtUp && !tail.readingPrior && tail.ledger.bound && !tail.ledger.child && !tail.ledger.inherited);
       const partnerPending=partner && ((snapshot && needPartner && !!tail.ledger.companionView()) ||
         (earlyPartner && needPartner) || (!snapshot && !tail && lastError==='NO_LOG' && needPartner) || partnerRetry);
-      const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
+      const key=snapshot?JSON.stringify([tail.index,tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && p.statsQuery.grain==='day' && Math.floor(Date.now()/900000),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
@@ -1094,7 +1101,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
           lastPaired=id;
         }
       }
-      report.rolloutMatched=!!tail?.ledger.bound;
+      report.rolloutMatched=!!tail?.ledger.bound && !tail.readingPrior;
       report.statsLoaded=!!(snapshot && (snapshot.context || snapshot.last || snapshot.thread || snapshot.speed?.latest ||
         snapshot.speed?.current || snapshot.localStats?.total.count || snapshot.compaction?.markers || snapshot.modelCache?.responses ||
         snapshot.modelCache?.settings.length || snapshot.windows?.length));

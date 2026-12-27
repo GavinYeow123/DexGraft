@@ -1,6 +1,8 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
 return {
+	"窗口占用趋势":"Context usage trend",
+	"已压缩":"Compacted",
 	"查看完整自然日":"View full day",
 	"查看时段详情":"View interval",
 	"查看所有分区和项目的请求":"View requests across all sections and projects",

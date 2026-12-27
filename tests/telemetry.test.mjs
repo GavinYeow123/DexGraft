@@ -83,6 +83,122 @@ test('response history is bounded, distinct and independent of cumulative report
   assert.equal(history.at(-1).total,150);
 });
 
+test('a matched but regressing total cannot override the last response, including with analysis off',()=>{
+  const u=(input,cached,output)=>({input_tokens:input,cached_input_tokens:cached,output_tokens:output,total_tokens:input+output});
+  const first=u(900,600,200),last=u(900,600,100),bad=u(400,400,80);
+  for(const options of [{},{speed:false,localStats:false,modelCache:false}]){
+    const log=new Ledger(id,options);
+    const emit=item=>log.ingest(JSON.stringify(item));
+    emit(row(0,'session_meta',{id}));
+    const push=(sec,usage,turn,thread)=>{
+      const response=record(sec,sec);
+      Object.assign(response.payload,{usage,turn_token_usage:turn,thread_token_usage:thread});
+      emit(response);
+      emit(event(sec+1,'token_count',{info:{last_token_usage:usage,total_token_usage:thread,
+        model_context_window:10000,last_usage_includes_reasoning:true}}));
+    };
+    push(1,first,first,first);
+    push(3,last,bad,bad);
+    const v=log.view();
+    assert.deepEqual([v.last.total,v.last.hitPct,v.context.tokens,v.paired],[1000,66.67,1000,true]);
+    assert.deepEqual([v.turn,v.thread,v.invalidTurn,v.invalidThread],[null,null,true,true]);
+    // A divergent subsequent count cannot supply a substitute total.
+    emit(event(5,'token_count',{info:{last_token_usage:last,total_token_usage:first,
+      model_context_window:10000,last_usage_includes_reasoning:true}}));
+    assert.equal(log.view().thread,null);
+    // A missed response can leave a larger gap without invalidating either range.
+    const recovered=u(6000,4000,800);
+    push(6,last,recovered,recovered);
+    const next=log.view();
+    assert.deepEqual([next.turn.total,next.thread.total],[6800,6800]);
+    assert(!next.invalidTurn && !next.invalidThread);
+  }
+});
+
+test('only a suspect scope is hidden, checking fields, previous valid samples and nested turns independently',()=>{
+  const log=ledger(record(1,9));
+  const push=(n,turn,thread,key='a')=>{
+    const r=record(n,1,key);
+    Object.assign(r.payload,{response_id:'item'+n,turn_token_usage:turn,thread_token_usage:thread});
+    log.apply(r);
+    return log.view();
+  };
+  // Non-cached input alone drops from 45 to 40, even though the total increases.
+  const bad=push(2,{...tokens(10),cached_input_tokens:40},tokens(12));
+  assert.deepEqual([bad.invalidTurn,bad.turn,bad.thread.total],[true,null,120]);
+  assert(!bad.invalidThread);
+  const still=push(3,tokens(8),tokens(11));
+  assert(still.invalidTurn && still.invalidThread);
+  log.apply(event(4,'task_started',{turn_id:'b'}));
+  assert(!log.view().invalidTurn && log.view().invalidThread);
+  const reset=push(5,tokens(1),tokens(15),'b');
+  assert.deepEqual([reset.turn.total,reset.thread.total],[10,150]);
+  const nested=push(6,tokens(20),tokens(18),'b');
+  assert.deepEqual([nested.turn.total,nested.thread,nested.invalidThread],[200,null,true]);
+  assert(!nested.invalidTurn);
+  const missing=push(7,{...tokens(21),cached_input_tokens:undefined},tokens(30),'b');
+  assert.equal(missing.turn.cached,null);
+  assert(!missing.invalidTurn && !missing.invalidThread);
+  const known=push(8,{...tokens(22),cached_input_tokens:59},tokens(31),'b');
+  assert(known.invalidTurn && !known.invalidThread);
+});
+
+test('missing or malformed counters do not suppress a separately identified response or revive old totals',()=>{
+  for (const field of ['turn_token_usage','thread_token_usage']) {
+    const row=record(3,2);
+    row.payload[field]=field==='turn_token_usage'?{...tokens(2),total_tokens:17}:null;
+    const log=ledger(record(1,1),report(2,1),row,report(4,2));
+    const view=log.view();
+    assert.deepEqual([view.last.total,view.context.tokens,view.paired],[20,20,true]);
+    if (field==='turn_token_usage') {
+      assert.deepEqual([view.turn,view.invalidTurn,view.thread.total],[null,true,20]);
+      assert(!view.invalidThread);
+    } else {
+      assert.deepEqual([view.thread,view.invalidThread,view.turn.total],[null,true,20]);
+      assert(!view.invalidTurn);
+      assert.equal(view.context.quality,'last-only');
+    }
+    log.apply(record(5,3));
+    assert.equal(log.view().thread.total,30);
+    assert.equal(log.view().turn.total,30);
+  }
+  for (const invalid of [{response_id:null},{turn_id:null},{thread_id:null},{usage:{...tokens(2),total_tokens:99}}]) {
+    const bad=record(3,2);
+    Object.assign(bad.payload,{turn_token_usage:null,...invalid});
+    assert.equal(ledger(bad).view().last,null);
+  }
+});
+
+test('withdrawing a conflicted response hides all scopes and allows a fresh cumulative baseline',()=>{
+  const log=ledger(record(1,9),report(2,9));
+  log.apply(newRecord(2,2,'r9'));
+  const withdrawn=log.view();
+  assert.deepEqual([withdrawn.last,withdrawn.turn,withdrawn.thread],[null,null,null]);
+  log.apply(record(3,2));
+  log.apply(report(4,2));
+  const next=log.view();
+  assert.deepEqual([next.last.total,next.turn.total,next.thread.total],[20,20,20]);
+  assert(!next.invalidTurn && !next.invalidThread);
+});
+
+test('identical replays with no usable cumulative counters do not withdraw a valid single',()=>{
+  const rec=record(1,1);
+  rec.payload.turn_token_usage=rec.payload.thread_token_usage=null;
+  const v=ledger(rec,report(2,1),rec).view();
+  assert(v.paired && !v.contextConflict && v.invalidThread && v.invalidTurn);
+  assert.equal(v.last.total,10);
+});
+
+test('report-only totals are checked without seeding the independent response series',()=>{
+  const log=ledger(report(1,7),report(2,6));
+  assert.equal(log.view().context.tokens,60);
+  assert.equal(log.view().thread,null);
+  assert.equal(log.view().invalidThread,true);
+  log.apply(record(3,1));
+  assert.equal(log.view().thread.total,10);
+  assert(!log.view().invalidThread);
+});
+
 test('dynamic quota history follows only a known reset cycle, empty reports clear prior windows',()=>{
   const log=ledger();
   const quota=(n,reset,extra={})=>event(n,'token_count',{rate_limits:{
@@ -766,6 +882,303 @@ const newRecord=(s,n,response,model='test-model')=>{
   return r;
 };
 
+function sampleLedger(full,...items) {
+  const log=new Ledger(id,{modelCache:full,speed:full,details:true});
+  for(const item of [row(0,'session_meta',{id}),...items]) log.ingest(JSON.stringify(item));
+  return log;
+}
+
+function contextLog(...items) {
+  const log=new Ledger(id,{contextHistory:true,speed:false,modelCache:false});
+  for (const item of [row(0,'session_meta',{id}),...items]) log.ingest(JSON.stringify(item));
+  return log;
+}
+function frame(s,n,total,capacity=100,basis=true,model='alpha') {
+  const rec=newRecord(s,n,'private-'+s,model), rpt=report(s+1,n);
+  rec.payload.turn_token_usage=rec.payload.thread_token_usage=tokens(total);
+  Object.assign(rpt.payload.info,{total_token_usage:tokens(total),model_context_window:capacity,
+    last_usage_includes_reasoning:basis});
+  return [rec,rpt];
+}
+
+test('window history uses only verified snapshots and marks compaction, capacity, reasoning and model changes',()=>{
+  const log=contextLog(...frame(1,8,8),checkpoint(3,'compact'),...frame(4,2,10),
+    ...frame(6,3,13,200),...frame(8,4,17,200,false),...frame(10,5,22,200,false,'beta'),
+    ...frame(12,6,28,200,false,'beta'));
+  const view=log.view();
+  assert.deepEqual(view.contextHistory.map(p=>[p.tokens,p.break]),[
+    [80,undefined],[20,'compact'],[30,'capacity'],[40,'basis'],[50,'model'],[60,undefined]]);
+  assert.deepEqual(view.contextHistory.at(-1),{at:stamp(13),tokens:60,capacity:200});
+  assert.doesNotMatch(JSON.stringify(view.contextHistory),/private|alpha|beta|response|thread|turn|reasoning|usage/);
+  assert.equal(view.contextModel,'beta');
+  assert.equal(view.previousComposition,undefined);
+  assert.equal(view.speed,undefined);
+  assert.equal(view.contextRunning,false);
+  log.apply(event(14,'thread_settings_applied',{thread_settings:{model:'gamma'}}));
+  assert.equal(log.view().contextModel,'beta');
+  assert.equal(log.view().model,'gamma');
+  log.apply(event(15,'thread_settings_applied',{thread_settings:{model:'beta'}}));
+  for(const item of frame(16,7,35,200,false,'beta')) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'model');
+  for (const opts of [{},{contextHistory:true,metadataOnly:true},{contextHistory:true,live:true}]) {
+    const off=new Ledger(id,opts);
+    for (const item of [row(0,'session_meta',{id}),...frame(1,8,8)]) off.ingest(JSON.stringify(item));
+    assert.equal(off.view().contextHistory,undefined);
+  }
+});
+
+test('active context status tracks the current turn without speed or model cache',()=>{
+  for(const terminal of ['task_complete','turn_complete','turn_aborted','error','task_error']) {
+    const log=contextLog(event(1,'task_started',{turn_id:'a'}),...frame(2,1,1));
+    assert.equal(log.view().contextRunning,true);
+    log.ingest(JSON.stringify(event(4,terminal,{turn_id:'foreign'})));
+    assert.equal(log.view().contextRunning,true);
+    log.ingest(JSON.stringify(event(5,terminal,{turn_id:'a'})));
+    assert.equal(log.view().contextRunning,false);
+  }
+});
+
+test('weak, missing, imprecise and invalid cumulative samples create gaps without inventing points',()=>{
+  const weak=frame(3,3,5);
+  weak[1].payload.info.total_token_usage=tokens(6);
+  const badTime=frame(9,1,14);
+  badTime[1].timestamp=null;
+  const log=contextLog(...frame(1,2,2),...weak,...frame(5,4,9),frame(7,4,13)[0],
+    ...badTime,...frame(11,2,16),...frame(13,3,1),...frame(15,5,21),...frame(17,4,25,null),...frame(19,2,27));
+  assert.deepEqual(log.view().contextHistory.map(p=>[p.tokens,p.break]),[
+    [20,undefined],[40,'gap'],[20,'gap'],[50,'gap'],[20,'gap']]);
+  assert.deepEqual(contextLog(report(1,1)).view().contextHistory,[]);
+});
+
+test('window samples remain bounded across duplicate receipts and retract both conflicts and checkpoint spending',()=>{
+  const log=contextLog();
+  for(let i=1;i<=16;i++) {
+    const data=frame(2*i,1,i);
+    for(const item of [...data,...data]) log.apply(item);
+  }
+  const published=log.view().contextHistory;
+  assert.equal(published.length,12);
+  assert.equal(published[0].at,stamp(11));
+  log.apply(newRecord(34,5,'private-22','alpha'));
+  const after=log.view().contextHistory;
+  assert.equal(after.length,11);
+  assert(!after.some(p=>p.at===stamp(23)));
+  assert.equal(after.find(p=>p.at===stamp(25)).break,'gap');
+  assert(!published.some(p=>p.break),'do not mutate an already published trend');
+  log.apply(checkpoint(35,'private-32'));
+  assert.equal(log.view().contextHistory.at(-1).at,stamp(31));
+  for (const item of frame(36,2,18)) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'compact');
+});
+
+test('late compaction claims cannot re-enter the trend or keep an edge across an unverified window',()=>{
+  const log=contextLog(...frame(1,4,4),...frame(4,5,9),...frame(7,6,15));
+  log.apply(checkpoint(6,'late'));
+  assert.equal(log.view().contextHistory.at(-1).break,'gap');
+  log.apply(checkpoint(6,'private-7'));
+  const receipt=frame(7,6,15)[1];
+  log.apply({...receipt,timestamp:stamp(9)});
+  assert.deepEqual(log.view().contextHistory.map(p=>p.tokens),[40,50]);
+  for (const item of frame(10,7,22)) log.apply(item);
+  assert.equal(log.view().contextHistory.at(-1).break,'gap');
+});
+
+test('a conflicting response revokes pairing, reminders and history until a new reliable response',()=>{
+  for (const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),record(3,9));
+    assert.equal(analysis(log).percent,90,'an identical replay leaves the sample intact');
+    log.apply(newRecord(4,2,'r9'));
+    for (const item of [null,report(5,9),record(6,9)]) {
+      if (item) log.apply(item);
+      const v=log.view();
+      assert.equal(v.paired,false);
+      assert.equal(v.contextConflict,true);
+      assert.equal(v.context.quality,'conflict');
+      assert.equal(v.context.delta,null);
+      assert.equal(v.compaction.percent,null);
+      assert.equal(v.composition,undefined);
+      assert.deepEqual(v.recentResponses,[]);
+    }
+    log.apply(checkpoint(7,'clean'));
+    log.apply(record(8,3));
+    log.apply(report(9,3));
+    const v=log.view();
+    assert(v.paired && !v.contextConflict);
+    assert.equal(v.compaction.percent,30);
+    assert.equal(recent(log).reason,'conflict');
+    assert.equal(recent(log).before,null);
+    assert.equal(recent(log).after.tokens,30);
+    assert.equal(recent(log).delta,null);
+  }
+});
+
+test('only affected compaction snapshots are withdrawn on late conflicts, including without model analysis',()=>{
+  for (const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),checkpoint(3,'c1'),record(4,3),report(5,3),
+      checkpoint(6,'c2'),record(7,6),report(8,6),record(9,7),report(10,7));
+    const history=()=>analysis(log).events.map(e=>[e.before?.tokens,e.after?.tokens,e.delta,e.reason]);
+    const good=history();
+    log.apply(record(11,3));
+    assert.deepEqual(history(),good);
+    log.apply(newRecord(12,4,'r3'));
+    assert.deepEqual(history(),[[90,undefined,null,'conflict'],[undefined,60,null,'conflict']]);
+    assert.equal(analysis(log).count,2);
+    assert.equal(analysis(log).percent,70);
+    assert.equal(log.view().context.delta,10);
+    assert(!log.view().contextConflict);
+  }
+});
+
+test('a reused weak receipt cannot fill a new window and a later full match upgrades the first post sample',()=>{
+  for (const full of [false,true]) {
+    const next=newRecord(4,8,'next');
+    next.payload.turn_token_usage=next.payload.thread_token_usage=tokens(16);
+    const log=sampleLedger(full,record(1,8),report(2,8),checkpoint(3,'c'),next,report(5,8));
+    assert.equal(log.view().context,null);
+    assert.equal(recent(log).after,null);
+    const weak=report(6,8);
+    weak.payload.info.total_token_usage=tokens(17);
+    log.apply(weak);
+    assert.equal(recent(log).after.quality,'last-only');
+    const matched=report(7,8);
+    matched.payload.info.total_token_usage=tokens(16);
+    matched.payload.info.model_context_window=200;
+    log.apply(matched);
+    log.apply(report(8,8));
+    assert.equal(log.view().context.percent,40);
+    assert.equal(log.view().context.quality,'paired');
+    assert.deepEqual(recent(log).after,{at:stamp(7),tokens:80,capacity:200,quality:'paired'});
+    assert.equal(recent(log).delta,null);
+    assert.equal(recent(log).reason,'capacity');
+  }
+});
+
+test('receipt replay protection keeps recent evidence, permits new weak reports in long sessions and stays bounded',()=>{
+  const log=sampleLedger(false);
+  for (let i=1;i<=2200;i++) {
+    const request=newRecord(2*i,1,'response-'+i), reply=report(2*i+1,1);
+    request.payload.turn_token_usage=request.payload.thread_token_usage=tokens(i);
+    reply.payload.info.total_token_usage=tokens(i+1);
+    log.apply(request);
+    log.apply(reply);
+  }
+  assert.equal(log.view().context?.at,stamp(4401));
+  assert.equal(log.view().context?.quality,'last-only');
+  assert(log.claimedReports.size<=256);
+  const next=newRecord(4402,1,'next');
+  next.payload.turn_token_usage=next.payload.thread_token_usage=tokens(2202);
+  log.apply(next);
+  const replay=report(4403,1);
+  replay.payload.info.total_token_usage=tokens(2);
+  log.apply(replay);
+  assert(!log.view().paired);
+  const fresh=report(4404,1);
+  fresh.payload.info.total_token_usage=tokens(2202);
+  log.apply(fresh);
+  assert.equal(log.view().context.quality,'paired');
+});
+
+test('a delayed previously claimed report for another response cannot erase a newer paired window',()=>{
+  const log=sampleLedger(false,record(1,8),report(2,8),record(3,9),report(4,9),report(5,8));
+  assert.equal(log.view().context?.tokens,90);
+  assert.equal(log.view().context?.delta,10);
+  assert.equal(analysis(log).percent,90);
+});
+
+test('the ordinary response chart retracts spending claimed by a later compaction checkpoint',()=>{
+  for(const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),newRecord(3,4,'private-charge'),
+      report(4,4),checkpoint(5,'private-charge'),record(6,3),report(7,3));
+    const v=log.view();
+    assert.deepEqual(v.recentResponses.map(s=>s.total),[90,30]);
+    assert.equal(recent(log).delta,-60);
+    assert.doesNotMatch(JSON.stringify([v.recentResponses,v.compaction]),/private-charge|response_id|thread_id/);
+  }
+});
+
+test('reasoning basis changes suppress ordinary and compaction deltas, then resume on matching evidence',()=>{
+  const without=(s,n)=>{const r=report(s,n);r.payload.info.last_usage_includes_reasoning=false;return r;};
+  for(const full of [false,true]) {
+    const start=[record(1,8),report(2,8)],end=[record(4,5),without(5,5)];
+    const log=sampleLedger(full,...start,...end);
+    assert.equal(log.view().context.delta,null);
+    assert.equal(log.view().context.basisChanged,true);
+    log.apply(without(5,5));
+    assert.equal(log.view().context.basisChanged,true);
+    log.apply(record(6,7));
+    log.apply(without(7,7));
+    assert.equal(log.view().context.delta,20);
+    assert(!log.view().context.basisChanged);
+    const e=recent(sampleLedger(full,...start,checkpoint(3,'c'),...end));
+    assert.deepEqual([e.before.tokens,e.after.tokens,e.delta,e.reason],[80,50,null,'basis']);
+  }
+});
+
+test('confirmed compactions classify triggers and count the first exact response at each warning line',()=>{
+  for (const full of [true,false]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),checkpoint(3,'manual',{trigger:'manual'}),
+      record(4,5),report(5,5),report(6,5),record(7,5),record(8,7),report(9,7));
+    const first=recent(log);
+    assert.deepEqual([first.warn50,first.warn60,first.warn70,first.warn80],[1,2,2,undefined]);
+    log.apply(checkpoint(10,'manual',{trigger:'auto'}));
+    log.apply(newRecord(11,8,'first-80'));
+    log.apply(report(12,8));
+    assert.equal(recent(log).warn80,3);
+    log.apply(checkpoint(13,'auto',{trigger:'auto'}));
+    log.apply(newRecord(14,8,'next-80'));
+    log.apply(report(15,8));
+    assert.equal(recent(log).warn70,1);
+    for(let i=0;i<13;i++) log.apply(checkpoint(16+i,'unknown-'+i,{trigger:'undocumented'}));
+    const c=analysis(log);
+    assert.deepEqual([c.count,c.manual,c.auto,c.unknown,c.events.length],[15,1,1,13,12]);
+    assert.doesNotMatch(JSON.stringify(c),/first-80|next-80|undocumented|unknown-1/);
+  }
+});
+
+test('warning counts require unbroken matching reports and retract only affected thresholds',()=>{
+  const start=[record(1,9),report(2,9),checkpoint(3,'x'),record(4,5),report(5,5)];
+  const end=[record(8,8),report(9,8)];
+  const changed=report(7,6);
+  changed.payload.info.last_usage_includes_reasoning=false;
+  const resized=report(7,6);
+  resized.payload.info.model_context_window=90;
+  const weak=report(7,6);
+  weak.payload.info.total_token_usage=tokens(29);
+  for (const broken of [[record(6,6)],[record(6,6),changed],[record(6,6),resized],[record(6,6),weak],
+    [newRecord(6,6,'different','other')],[legacy(6)],[row(6,'token_usage_record',{thread_id:id})]]) {
+    const e=recent(sampleLedger(false,...start,...broken,...end));
+    assert.equal(e.warn50,1);
+    assert.equal(e.warn70,undefined);
+  }
+  const baseline=[...start,record(6,6),report(7,6),...end];
+  for (const full of [true,false]) {
+    for(const late of [newRecord(10,7,'r6'),checkpoint(10,'r6'),checkpoint(6,'late'),newRecord(6,1,'late-response')]) {
+      const log=sampleLedger(full,...baseline);
+      assert.equal(recent(log).warn70,3);
+      log.apply(late);
+      const first=analysis(log).events[0];
+      assert.deepEqual([first.warn50,first.warn60,first.warn70],[1,undefined,undefined]);
+    }
+    const upgraded=sampleLedger(full,...start,record(6,6),weak,report(7,6),...end);
+    assert.deepEqual([recent(upgraded).warn60,recent(upgraded).warn70],[2,3]);
+  }
+});
+
+test('post-compaction warning crossings use the raw ratio and bound retained withdrawal evidence',()=>{
+  const below=report(5,7000);
+  const before=report(2,9000);
+  before.payload.info.model_context_window=below.payload.info.model_context_window=100001;
+  const log=sampleLedger(false,record(1,9000),before,checkpoint(3,'x'),record(4,7000),below);
+  assert.equal(recent(log).warn60,1);
+  assert.equal(recent(log).warn70,undefined);
+  for(let i=0;i<300;i++) {
+    log.apply(newRecord(6+i,7000,'post-'+i));
+    log.apply({...below,timestamp:stamp(6+i)});
+  }
+  assert(log.compactions.events[0].path.length<=128);
+  assert.equal(recent(log).warn70,undefined);
+});
+
 test('context alerts retain paired raw counts without recording compactions or clamping overflows',()=>{
   for (const compaction of [false,true]) {
     const log=new Ledger(id,{compaction,modelCache:false,speed:false});
@@ -1008,6 +1421,108 @@ test('a relabelled pre-boundary report cannot revive a retired legacy context or
   assert.equal(log.view().context.quality,'reported-only');
   assert.equal(analysis(log).percent,null);
   assert.equal(recent(log).after,null);
+});
+
+test('an overlapping segment cannot charge the same pending keyed tool output twice',async()=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const head=row(0,'session_meta',{id});
+  const output=(at,call_id)=>row(at,'response_item',{type:'function_call_output',call_id,output:'x'.repeat(40)});
+  const prefix=[head,record(1,10),report(2,10),output(3,'private-call')];
+  const read=(tail,rows)=>{
+    const bytes=Buffer.from(rows.map(r=>JSON.stringify(r)+'\n').join(''));
+    tail.offset+=bytes.length;
+    tail.consume(bytes,bytes.length);
+    return tail.ledger.view();
+  };
+  const prior=new Tail('memory',id,{details:true});
+  read(prior,prefix);
+  const current=new Tail('memory',id,{previousLedger:prior.ledger});
+  const view=read(current,[...prefix,output(4,'other-call'),output(5),output(6),record(7,20),report(8,20)]);
+  assert.deepEqual(view.composition,{other:100,assistant:60,results:40});
+  assert.equal(view.context.tokens,200);
+  assert.doesNotMatch(JSON.stringify(view),/private-call|other-call/);
+  const next=read(current,[output(9,'private-call'),record(10,30),report(11,30)]);
+  assert.equal(next.composition.results,50,'the key expires on the next committed usage');
+});
+
+test('live and cold segment readers preserve verified history, deduplicate replays and fall back on missing evidence',async t=>{
+  const {mkdir,mkdtemp,writeFile,appendFile,rm,unlink}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {Tail}=await import('../src/telemetry.mjs');
+  const root=await mkdtemp(join(tmpdir(),'dg-live-parts-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const day=n=>join(root,'2026','12',String(n));
+  for (const n of [11,12]) await mkdir(day(n),{recursive:true});
+  const old=join(day(11),'rollout-old-'+id+'.jsonl');
+  const part=n=>join(day(12),'rollout-2026-12-12T00-00-0'+n+'-'+id+'_'+id.replace(/^a/,String(n))+'.jsonl');
+  const now=Date.parse(stamp(0));
+  const head=row(0,'session_meta',{id}), lines=(...rows)=>rows.map(r=>JSON.stringify(r)).join('\n')+'\n';
+  const first=lines(head,record(1,9),report(2,9),checkpoint(3,'compress'));
+  const next=(n,k,all)=>{
+    const r=record(n,k), c=report(n+1,k);
+    r.payload.turn_token_usage=r.payload.thread_token_usage=c.payload.info.total_token_usage=tokens(all);
+    return [r,c];
+  };
+  const second=next(4,3,12), third=next(6,4,16);
+  await writeFile(old,first);
+  const tail=new Tail(old,id);
+  await tail.follow(root,null,now);
+  assert.equal((await tail.refresh()).compaction.count,1);
+  const previous=tail.ledger;
+  await writeFile(part(2),lines(head,...second));
+  await tail.follow(root,null,now+6000);
+  const v=await tail.refresh();
+  assert.equal(tail.ledger,previous,'a clean rotation keeps the live ledger');
+  assert.deepEqual([v.context.tokens,v.thread.total,v.compaction.count,v.compaction.events[0]?.delta],[30,120,1,-60]);
+  assert.deepEqual(v.recentResponses.map(r=>r.total),[90,30]);
+  await writeFile(part(3),lines(head,...second,...third));
+  const open=async()=>{const t=new Tail(part(3),id,{contextHistory:true,details:true});await t.follow(root,null,now);return t;};
+  const cold=await open();
+  let s,tries=0;
+  do { s=await cold.refresh(127);assert(++tries<100); } while(!cold.caughtUp);
+  assert(tries>3);
+  assert.deepEqual(s.recentResponses.map(r=>r.total),[90,30,40]);
+  assert.deepEqual(s.contextHistory.map(r=>[r.tokens,r.break]),[[90,undefined],[30,'compact'],[40,'gap']]);
+  assert.equal(s.previousComposition,undefined);
+  assert.deepEqual([s.compaction.count,s.compaction.events[0].delta,s.context.tokens,s.thread.total],[1,-60,40,160]);
+  assert(!s.historyPartial);
+  const same=cold.ledger;
+  await appendFile(part(3),lines(...next(8,5,21)));
+  const appended=await cold.refresh();
+  assert.equal(appended.context.tokens,50);
+  assert.deepEqual(appended.previousComposition,s.composition);
+  assert.equal(cold.ledger,same,'ordinary appends must remain incremental');
+  const revoke=await open();
+  let grants=0;
+  await assert.rejects(revoke.refresh(65536,null,null,async()=>++grants===1),/PRIVACY_REQUIRED/);
+  assert.deepEqual([grants,revoke.ledger.audit.records,revoke.caughtUp],[2,1,false]);
+  const foreign='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  for(const invalid of [lines(row(0,'session_meta',{id:foreign}),record(1,9)),first+'{',
+    lines(row(0,'session_meta',{id,parent_thread_id:foreign}),record(1,9),report(2,9))]){
+    await writeFile(old,invalid);
+    const current=await (await open()).refresh();
+    assert(current.historyPartial);
+    assert.deepEqual([current.context.tokens,current.compaction.count],[50,0]);
+    assert(!current.recentResponses.some(r=>r.total===90));
+  }
+  await unlink(old);
+  await cold.follow(root,null,now+12000);
+  const changed=await cold.refresh();
+  assert(changed.historyPartial);
+  assert.equal(changed.compaction.count,0);
+  const compressed=old+'.zst';
+  await writeFile(compressed,first);
+  const unsupported=await (await open()).refresh();
+  assert.deepEqual([unsupported.historyPartial,unsupported.context.tokens,unsupported.compaction.count],[true,50,0]);
+  await unlink(compressed);
+  await writeFile(old,first);
+  await writeFile(part(3),first+lines(...second,...third));
+  const replay=await (await open()).refresh();
+  assert.deepEqual([replay.compaction.count,replay.compaction.events[0].delta,replay.thread.total],[1,-60,160]);
+  assert.deepEqual(replay.recentResponses.map(r=>r.total),[90,30,40]);
+  await writeFile(part(3),lines(row(0,'session_meta',{id:foreign}),record(1,9)));
+  await assert.rejects(cold.refresh(),/THREAD_MISMATCH/);
 });
 
 test('segmented rollouts follow the same thread across days, prefer a valid index and reject foreign paths',async t=>{

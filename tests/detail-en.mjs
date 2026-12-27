@@ -271,6 +271,10 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('matching response with conflicting totals',/Latest response matches, but totals differ/);
     assert.doesNotMatch(await page(q('.pt-ctx-main')+'.innerText'),/Snapshot|Awaiting match/);
     await paint(model,{...direct,paired:true,context:data.context});
+    assert.match(await page(q('.ctx-caption')+'.innerText'),/\d\d:\d\d:\d\d/);
+    await click('.ctx-estimate');
+    await check('independent reminder threshold',/DexGraft alerts are separate/);
+    await click('.ctx-estimate');
     assert.equal(await page(q('.ctx-cache-toggle')+'.ariaExpanded'),'false');
     await click('.ctx-cache-toggle');
     await check('turn scope and compact action',/Turn total[\s\S]*Copy \/compact/);

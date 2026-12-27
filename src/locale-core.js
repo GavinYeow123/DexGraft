@@ -2,6 +2,8 @@
 // data, selector strings, command names or protocol keys.
 function coreMessages() {
 return {
+	"净减少占窗口 {0}":"Net decrease · {0} of window",
+	"压缩后第 {0} 次响应达到 {1}% 预警":"Response {0} reached the {1}% warning after compaction",
 	"更多筛选":"More filters",
 	"{0} 个子智能体 · {1} 个模型":"Subagents {0} · Models {1}",
 	"查看词库":"Show phrases",
