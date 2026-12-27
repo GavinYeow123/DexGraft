@@ -14,6 +14,8 @@ test('all original archive and verifier pins match the trusted release matrix',a
   const review=await readFile(new URL('review.ps1',scripts),'utf8');
   const native=history.filter(row=>!row.onlineOnly);
   // New online-only pins are reviewed independently of the native matrix.
+  // baseHash matches the signed product manifest and extracted base files,
+  // distinct from the adapter tree digest in current.json.
   const onlineOnly=history.filter(row=>row.onlineOnly);
   assert.deepEqual(onlineOnly,[
     {
@@ -26,7 +28,7 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
       "online": true,
       "onlineOnly": true,
-      "baseHash": "4db1b65c2ff07cf6ff2fde7601b6163df8371e0b2b24a1fe2c0e04fda8ad368b"
+      "baseHash": "286f1abf09e06dbfbab0f7a075c1cf650c11c8b79a749ab9b90cd59f066f9244"
     }
   ]);
   assert.deepEqual(native.slice(31),[
