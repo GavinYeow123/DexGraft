@@ -2722,15 +2722,27 @@ async function checkAgentSummary(widget) {
   const fixtureHost='document.getElementById("sample-agents")';
   const nativeList='document.getElementById("sample-agent-list")';
   const reset=()=>page(fixtureHost+'?.remove();'+nativeList+'?.remove()');
-  const running='[data-group=running]',finished='[data-group=finished]';
+  const issues='[data-group=issues]',running='[data-group=running]';
+  const unknown='[data-group=unknown]',finished='[data-group=finished]';
   const groupButton=group=>group+' button[aria-expanded]';
   const agent=group=>group+' [role=listitem] button.agent';
   const click=selector=>clickControl(selector,liveRoot);
+  const visible=selector=>page('!!'+liveNode(selector)+'?.checkVisibility()');
+  const states=()=>page('[...'+liveRoot+'.querySelectorAll("[data-state]")].filter(el=>el.checkVisibility()).map(el=>el.dataset.state).sort()');
+  const groupOrder=()=>page('[...'+liveRoot+'.querySelectorAll("[data-group]")].filter(el=>el.checkVisibility()).map(el=>el.dataset.group)');
+  async function enter(selector){
+    await page(liveNode(selector)+'.focus()');
+    assert(await page(liveRoot+'.activeElement==='+liveNode(selector)));
+    for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+      {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+  }
   async function checkGroup(group,expanded,count) {
     const header=liveNode(groupButton(group));
+    assert(await visible(groupButton(group)),group+' heading');
     assert.equal(await page(header+'.ariaExpanded'),String(expanded));
-    assert.match(await page(header+'.textContent'),new RegExp(String(count)));
-    assert.equal(await page('!!'+liveNode(agent(group))+'?.checkVisibility()'),expanded);
+    assert.equal(await page(header+'.querySelector(".count").textContent'),String(count),group);
+    assert.equal(await visible(agent(group)),expanded,group);
+    assert.equal(await page(header+'.getAttribute("aria-controls")'),await page(liveNode(group+' [role=list]')+'.id'));
   }
   try {
     for (const [key,patch] of Object.entries({agentLive:false,usage:false,includeAgents:false,history:false})) {
@@ -2765,7 +2777,8 @@ async function checkAgentSummary(widget) {
       const noList=en?'No unique list control':'无法唯一匹配列表入口';
       const control=fixtureHost+'.querySelector(".native button")';
       const more=liveNode('.omissions button');
-      assert(await page(liveNode('.omissions')+'.previousElementSibling?.matches("[data-group=unknown]")'),'Omissions follow every group');
+      assert(await page(`[...${liveRoot}.querySelectorAll('[data-group]')].every(g=>
+        g.compareDocumentPosition(${liveNode('.omissions')}) & Node.DOCUMENT_POSITION_FOLLOWING)`),'Omissions follow every group');
       assert.equal(await notice(),en?'Over limit: 2':'超限 2 个');
       assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true','No avatar to verify');
       assert.equal(await page(liveNode(agent(running))+'.ariaDescription'),unavailable);
@@ -2809,6 +2822,14 @@ async function checkAgentSummary(widget) {
       assert(await send(p.liveTicket,[],{liveMissing:1}));
       assert.equal(await notice(),en?'Unverified: 1':'未核实 1 个');
       assert(await page(more+'.checkVisibility()'));
+      // The reader can retain an early failure beside the latest eleven successes.
+      const successes=workers.slice(0,11).map((r,i)=>({...r,state:'completed',slot:i+10,endedAt:time+72000}));
+      assert(await send(p.liveTicket,[rows[3],...successes],{liveCapped:1}));
+      await checkGroup(issues,true,1);
+      await checkGroup(finished,false,11);
+      assert.deepEqual(await states(),['failed']);
+      assert.equal(await notice(),en?'Over limit: 1':'超限 1 个');
+      assert(await page(more+'.checkVisibility()'));
       assert(await send(p.liveTicket,[rows[1],{...rows[1],slot:5}]));
       assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true');
       await click(agent(running));
@@ -2824,8 +2845,19 @@ async function checkAgentSummary(widget) {
       assert.match(names,/—/);
       assert.doesNotMatch(names,/PRIVATE|sk_sensitive|≈/);
       assert.match(names,en?/Interrupted/:/已中断/);
+      assert.deepEqual(await groupOrder(),['issues','running','finished']);
+      await checkGroup(issues,true,2);
       await checkGroup(running,true,1);
-      await checkGroup(finished,true,3);
+      await checkGroup(finished,true,1);
+      assert.match(await page(liveNode(groupButton(issues))+'.textContent'),en?/Issues/:/异常/);
+      assert.match(await page(liveNode(groupButton(running))+'.textContent'),en?/In progress/:/进行中/);
+      assert.match(await page(liveNode(groupButton(finished))+'.textContent'),en?/Completed/:/已完成/);
+      assert(!await visible('.attention'));
+      await click(groupButton(issues));
+      await checkGroup(issues,false,2);
+      assert.equal(await page(liveNode(issues+' .detail')+'.innerText'),en?'Failed 1 · Interrupted 1':'失败 1 · 已中断 1');
+      await enter(groupButton(issues));
+      await checkGroup(issues,true,2);
       const rowFields=selector=>page('[...'+liveRoot+'.querySelectorAll('+JSON.stringify(selector)+')].map(x=>x.textContent)');
       const dots=await page(`[...${liveRoot}.querySelectorAll('[data-state]')].map(el=>{
         const css=getComputedStyle(el.querySelector('.face'),'::after');
@@ -2858,10 +2890,11 @@ async function checkAgentSummary(widget) {
       assert.deepEqual(await rowFields(finished+' .index'),['#2']);
       assert.match(await page(liveNode(running+' img.avatar')+'.getAttribute("src")'),/be806a0053d6\.svg$/);
       assert.match(await page(liveNode(finished+' img.avatar')+'.getAttribute("src")'),/fbade9c51600\.svg$/);
-      const estimate=await page('[...'+liveRoot+'.querySelectorAll("time")].find(t=>t.textContent==="00:17").title');
-      assert.match(estimate,en?/estimat/i:/估算/);
-      assert.deepEqual(await page(`[...${liveRoot}.querySelectorAll('time[data-estimated]')].map(t=>
-        [t.textContent,getComputedStyle(t,'::before').content])`),[['00:17','"≈"']]);
+      const estimate=liveNode('[data-state=aborted] time');
+      assert.equal(await page(estimate+'.textContent'),'00:17');
+      for(const attr of ['title','ariaDescription'])assert.match(await page(estimate+'.'+attr),en?/estimat/i:/估算/);
+      assert.doesNotMatch(await page(`[...${liveRoot}.querySelectorAll('time')].map(t=>
+        t.textContent+getComputedStyle(t,'::before').content+getComputedStyle(t,'::after').content).join('')`),/≈/);
       const clock=()=>page(liveNode(running+' time')+'.textContent');
       const initial=await clock();
       await page(fixtureHost+'.style.width="175px"');
@@ -2869,7 +2902,41 @@ async function checkAgentSummary(widget) {
       await delay(1150);
       assert.notEqual(await clock(),initial);
       assert.match(await liveText(),/01:12/);
+      const long='integration_compatibility_review_and_tests';
+      const narrow=[
+        {...rows[1],name:long,startedAt:time-3600000},
+        {...rows[3],name:'A',startedAt:time,endedAt:time+18000},
+        {slot:5,name:'B',state:'waiting',startedAt:time}
+      ];
+      assert(await send(p.liveTicket,narrow));
+      assert.match(await page(liveNode('[data-state=started] .agent')+'.title'),/Integration compatibility review and tests/);
+      assert.match(await clock(),/^01:\d\d:\d\d$/);
+      for(const width of [175,240,295,296,320]){
+        await page(fixtureHost+'.style.width="'+width+'px"');
+        assert(await page(liveHost+'.scrollWidth<='+liveHost+'.clientWidth'),'summary fits '+width);
+        assert(await page(`[...${liveRoot}.querySelectorAll('.agent')].every(b=>{
+          const clock=b.querySelector('time'),state=b.querySelector('.state');
+          const row=b.getBoundingClientRect(),end=clock.getBoundingClientRect(),label=state.getBoundingClientRect();
+          return b.scrollWidth<=b.clientWidth && clock.scrollWidth<=clock.clientWidth &&
+            end.width>0 && end.left>=row.left && end.right<=row.right+1 &&
+            (${width}<240 || b.closest('[data-state=started]') ||
+              state.scrollWidth<=state.clientWidth && label.right<=end.left && label.bottom>end.top && label.top<end.bottom);
+        })`),'full clocks and compact short labels at '+width);
+      }
       await page(fixtureHost+'.style.width="310px"');
+      const extra=[{...rows[0],name:'gamma',slot:5},{...rows[0],name:'delta',slot:6}];
+      assert(await send(p.liveTicket,[...rows,extra[0]]));
+      await checkGroup(finished,true,2);
+      const busy=[...rows,...extra];
+      assert(await send(p.liveTicket,busy));
+      await checkGroup(finished,false,3);
+      assert.deepEqual(await states(),['aborted','failed','started']);
+      await page(liveNode(groupButton(finished))+'.click()');
+      await checkGroup(finished,false,3);
+      await enter(groupButton(finished));
+      await checkGroup(finished,true,3);
+      assert(await send(p.liveTicket,[...busy,{slot:7,state:null}]));
+      await checkGroup(finished,true,3);
       await click(groupButton(finished));
       await checkGroup(finished,false,3);
       await checkGroup(running,true,1);
@@ -2878,20 +2945,22 @@ async function checkAgentSummary(widget) {
       await checkGroup(finished,false,3);
       // A follow-up moves from the folded finished list back into active work.
       const followup={...rows[0],state:'started',endedAt:null,activity:'search'};
-      assert(await send(p.liveTicket,[followup,...rows.slice(1)]));
+      assert(await send(p.liveTicket,[followup,...busy.slice(1)]));
       await checkGroup(running,false,2);
       await checkGroup(finished,false,2);
+      await checkGroup(issues,true,2);
       await click(groupButton(running));
       await checkGroup(running,true,2);
       await checkGroup(finished,false,2);
       assert.deepEqual(await rowFields(running+' .name'),['Duplicate','Duplicate']);
       assert.match(await liveText(),en?/Searching/:/搜索中/);
-      assert(await send(p.liveTicket));
+      assert(await send(p.liveTicket,busy));
       await checkGroup(finished,false,3);
       await click(groupButton(finished));
       await checkGroup(finished,true,3);
       assert.match(await liveText(),/01:12/);
       assert.doesNotMatch(await page(liveNode(finished+' [role=listitem]')+'.textContent'),/已完成|Completed|Done/);
+      assert(await send(p.liveTicket));
       const open=agent(running);
       // A summary-level caption is not a child-specific native row.
       await page(`(()=>{
@@ -2943,8 +3012,8 @@ async function checkAgentSummary(widget) {
       assert.equal(await page('!!'+liveHost),false);
       await send(next.liveTicket);
       assert.match(await liveText(),/Duplicate/);
-      const filter='.attention';
-      const active=()=>page(liveNode(filter)+'.ariaPressed');
+      const supplement='.supplement';
+      const supplementOpen=()=>page(liveNode(supplement)+'.ariaExpanded');
       const marks=()=>page('[...document.querySelectorAll("#sample-agents [data-dg-agent-time]")].filter(b=>b.shadowRoot).map(b=>b.shadowRoot.textContent)');
       // Two native buttons with identical names and distinct confirmed icons,
       // in reverse ledger order. Never replace, hide or retarget host controls.
@@ -2955,8 +3024,13 @@ async function checkAgentSummary(widget) {
       assert.match(labels[0],en?/Running command.*\d\d:\d\d/:/执行命令.*\d\d:\d\d/);
       assert.match(labels[1],en?/Completed.*01:12/:/已完成.*01:12/);
       assert.equal(await page(liveRoot+'.querySelectorAll(".agent").length'),0);
+      assert(!await visible('.attention') && !await visible(supplement));
       assert(await send(next.liveTicket,[{...rows[0],startedAt:null,approximate:true},rows[1]]));
       assert.match((await marks())[1],/ · —$/,'unknown intervals do not get estimate markers');
+      assert(await send(next.liveTicket,[{...rows[0],approximate:true},rows[1]]));
+      assert.doesNotMatch((await marks())[1],/≈/);
+      const inlineEstimate=fixtureHost+'.querySelector(".native button:last-child [data-dg-agent-time]").shadowRoot.querySelector("time")';
+      for(const attr of ['title','ariaDescription'])assert.match(await page(inlineEstimate+'.'+attr),en?/estimat/i:/估算/);
       assert(await send(next.liveTicket,rows.slice(0,2)));
       const swap=()=>page(`(()=>{
         const [a,b]=${fixtureHost}.querySelectorAll('.native img');
@@ -2966,12 +3040,33 @@ async function checkAgentSummary(widget) {
       assert.match((await marks())[0],/01:12/,'reusing both nodes together must swap their status, too');
       await swap();
       assert.match((await marks())[1],/01:12/);
-      assert.equal(await active(),'false');
-      await page(liveNode(filter)+'.click()');
-      assert.equal(await active(),'false');
-      await click(filter);
-      assert.equal(await active(),'true');
-      assert.deepEqual((await marks()).map(x=>x.includes('01:12')),[false]);
+      assert(await send(next.liveTicket,rows.slice(0,2),{liveMissing:1}));
+      assert.deepEqual(await marks(),[],'partial reports never attach to native rows');
+      assert.equal(await notice(),en?'Unverified: 1':'未核实 1 个');
+      assert(!await visible('.omissions button'),'no list control in direct mode');
+      assert(await visible(supplement));
+      assert.equal(await supplementOpen(),'false');
+      assert.deepEqual(await states(),[]);
+      await page(liveNode(supplement)+'.click()');
+      assert.equal(await supplementOpen(),'false');
+      await click(supplement);
+      assert.equal(await supplementOpen(),'true');
+      assert.deepEqual(await states(),['completed','started']);
+      assert.equal(await page(liveRoot+'.querySelectorAll(".agent[aria-disabled=true]").length'),2);
+      await enter(agent(running));
+      assert(!await page(fixtureHost+'.hasAttribute("data-native")'));
+      assert(!await page('!!'+nativeList));
+      await enter(supplement);
+      assert.equal(await supplementOpen(),'false');
+      assert.deepEqual(await states(),[]);
+      assert(await send(next.liveTicket,rows.slice(0,2),{liveCapped:1}));
+      assert.deepEqual(await marks(),[]);
+      assert.equal(await notice(),en?'Over limit: 1':'超限 1 个');
+      assert(!await visible('.omissions button'));
+      assert.equal(await supplementOpen(),'false');
+      assert(await send(next.liveTicket,rows.slice(0,2)));
+      assert(!await visible(supplement));
+      assert.deepEqual((await marks()).map(x=>x.includes('01:12')),[false,true]);
       assert.equal(await page(fixtureHost+'.querySelectorAll(".native button:enabled").length'),2);
       await page(fixtureHost+'.style.width="175px"');
       assert(await page(fixtureHost+'.scrollWidth<='+fixtureHost+'.clientWidth'));
@@ -2984,12 +3079,15 @@ async function checkAgentSummary(widget) {
       for(const type of ['mousePressed','mouseReleased'])
         await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
       assert.equal(await page(fixtureHost+'.dataset.native'),'1');
-      await click(filter);
       await page(control+'.querySelector("img").src="/assets/fbade9c51600.svg"');
       assert.deepEqual(await marks(),[],'two native buttons now have the same name and avatar');
+      assert.equal(await supplementOpen(),'false');
+      await click(supplement);
       assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true');
+      await click(supplement);
       await page(control+'.querySelector("img").src="/assets/be806a0053d6.svg"');
       assert.equal((await marks()).length,2);
+      assert(!await visible(supplement));
       await page(control+'.querySelector("[data-slot=thread-summary-panel-item-label]").firstChild.data="Recycled"');
       assert.equal((await marks()).length,1);
       await page(control+'.querySelector("[data-slot=thread-summary-panel-item-label]").textContent="Duplicate"');
@@ -3003,34 +3101,51 @@ async function checkAgentSummary(widget) {
       assert.deepEqual(await marks(),[]);
       await page(fixtureHost+'.style.width="310px"');
       assert(await send(next.liveTicket,rows));
-      assert.equal(await active(),'false');
-      await click(filter);
-      assert.equal(await active(),'true');
+      await checkGroup(finished,true,1);
+      await click(groupButton(finished));
+      await checkGroup(finished,false,1);
       assert(await send(next.liveTicket,[],{liveMissing:1}));
       assert.equal(await notice(),en?'Unverified: 1':'未核实 1 个');
+      assert.deepEqual(await groupOrder(),[]);
       const counts={liveCapped:2,liveMissing:1};
       const mix=[...rows,{slot:5,state:'waiting',startedAt:time},{slot:6,state:null}];
       assert(await send(next.liveTicket,mix,counts));
-      assert.equal(await active(),'true');
+      assert.deepEqual(await groupOrder(),['issues','running','unknown','finished']);
+      await checkGroup(issues,true,2);
       await checkGroup(running,true,2);
-      await checkGroup(finished,true,2);
-      await checkGroup('[data-group=unknown]',true,1);
-      const states=()=>page('[...'+liveRoot+'.querySelectorAll("[data-state]")].map(el=>el.dataset.state).sort()');
+      assert.equal(await page(liveNode(running+' .detail')+'.innerText'),en?'Waiting 1':'等待中 1');
+      await checkGroup(unknown,true,1);
+      assert.match(await page(liveNode(groupButton(unknown))+'.textContent'),en?/Unknown/:/状态未知/);
+      await checkGroup(finished,false,1);
       assert.deepEqual(await states(),['aborted','failed','started','unknown','waiting']);
-      assert.match(await page(liveNode(filter)+'.textContent'),en?/1 completed/:/已折叠 1 个成功项/);
       assert.equal(await notice(),en?'Over limit: 2 · Unverified: 1':'超限 2 个 · 未核实 1 个');
       assert(await send(next.liveTicket,[followup,...mix.slice(1)],counts));
       assert.deepEqual(await states(),['aborted','failed','started','started','unknown','waiting']);
+      assert.deepEqual(await groupOrder(),['issues','running','unknown']);
+      await page(liveNode(groupButton(running))+'.focus()');
+      assert(await send(next.liveTicket,[rows[0],rows[2],mix[5]],counts));
+      assert(await page(liveRoot+'.activeElement==='+liveNode(groupButton(unknown))),'focus follows the next visible group');
       assert(await send(next.liveTicket,[rows[0]]));
-      assert.equal(await active(),'true');
+      await checkGroup(finished,false,1);
+      assert(await page(liveRoot+'.activeElement==='+liveNode(groupButton(finished))));
       assert.deepEqual(await states(),[]);
-      assert(await page(liveNode(filter)+'.checkVisibility()'));
-      await page(liveNode(filter)+'.focus()');
-      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
-        {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
-      assert.equal(await active(),'false');
+      await enter(groupButton(finished));
+      await checkGroup(finished,true,1);
       assert.deepEqual(await states(),['completed']);
       assert.equal((await widget.pulse()).liveTicket,next.liveTicket);
+      await click(groupButton(finished));
+      await page(toggle+'.setAttribute("aria-expanded","false")');
+      assert.equal((await widget.pulse()).liveTicket,0);
+      assert.equal(await page('!!'+liveHost),false);
+      await page(toggle+'.setAttribute("aria-expanded","true")');
+      const restored=await widget.pulse();
+      assert(restored.liveTicket>next.liveTicket);
+      assert(await send(restored.liveTicket,rows));
+      await checkGroup(finished,false,1);
+      assert(await send(restored.liveTicket,[followup,rows[1]]));
+      await page(liveNode(running+' .agent[data-slot="2"]')+'.focus()');
+      assert(await send(restored.liveTicket,rows));
+      assert(await page(liveRoot+'.activeElement==='+liveNode(groupButton(finished))),'a focused row entering a folded group focuses its heading');
       await page('document.body.append(document.getElementById("sample-agents").cloneNode(true))');
       assert.equal((await widget.pulse()).liveTicket,0);
       await reset();
@@ -3041,7 +3156,9 @@ async function checkAgentSummary(widget) {
     ok('capped and unverified live tasks stay separate in both languages, View all opens only the verified native list');
     ok('agent navigation explains unavailable controls, handles keyboard cancellation and times out without guessing');
     ok('unique native rows carry status in place, collisions and reuse invalidate decorations without touching host navigation');
-    ok('attention-only display folds successes, preserves exceptions, limits and unknown states and follows renewed work');
+    ok('success folds preserve exceptions, limits and unknown states, remember trusted changes and follow renewed work');
+    ok('partial native summaries remain usable and only expand read-only supplemental rows on demand');
+    ok('compact labels and complete clocks fit narrow summaries, keyboard focus tracks moving tasks and disappearing groups');
     ok('live groups keep counts, folds, native names, icons and calibrated times while tasks move');
     ok('native summary keeps controls, filters private data, routes only trusted unique matches and drops stale subscriptions');
   } finally {
@@ -3061,10 +3178,10 @@ async function checkSplitAgentSummary(widget) {
     assert.equal((await widget.pulse()).liveTicket,0,reason);
     assert.equal(await page('!!'+liveHost),false,reason);
   };
-  const show=async p=>{
-    assert(p.liveTicket>0 && p.id===A);
+  const show=async (p,id=A)=>{
+    assert(p.liveTicket>0 && p.id===id);
     const startedAt=Date.now()-60000;
-    assert(await widget.update(A,{liveTicket:p.liveTicket,liveRows:[
+    assert(await widget.update(id,{liveTicket:p.liveTicket,liveRows:[
       {slot:1,name:'alpha',state:'started',startedAt},
       {slot:2,name:'beta',state:'completed',startedAt,endedAt:startedAt+17000}
     ]},undefined,p.epoch));
@@ -3118,11 +3235,19 @@ async function checkSplitAgentSummary(widget) {
     const again=await widget.pulse();
     assert(again.liveTicket>first.liveTicket);
     await show(again);
+    const fold='[data-group=finished] .toggle';
+    await clickControl(fold,liveRoot);
+    assert.equal(await page(liveNode(fold)+'.ariaExpanded'),'false');
     await page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+B+'")');
     const changed=await widget.pulse();
     assert.equal(changed.id,B);
     assert.equal(await page('!!'+liveHost),false);
     assert.equal(await widget.update(A,{liveTicket:again.liveTicket,liveRows:[]},undefined,again.epoch),false);
+    await show(await widget.pulse(),B);
+    assert.equal(await page(liveNode(fold)+'.ariaExpanded'),'true','no preference leaks to another thread');
+    await page(pin+'.setAttribute("data-above-composer-conversation-id","local:'+A+'")');
+    await show(await widget.pulse());
+    assert.equal(await page(liveNode(fold)+'.ariaExpanded'),'true','leaving a thread clears its temporary folds');
     ok('split summary binds only to its active main surface and clears on thread changes');
   } finally {
     await widget.remove();
