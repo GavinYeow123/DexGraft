@@ -2442,6 +2442,7 @@ try {
     begin('agent-summary');
     await checkAgentSummary(w);
     await checkSplitAgentSummary(w);
+    await checkAgentNavigation(w);
     begin('thinking');
     await checkThinking({widget:w,conn,page,click:clickControl,ok,panel,A,full:group==='full'});
   }
@@ -3047,6 +3048,115 @@ async function checkAgentSummary(widget) {
   } finally {
     await widget.remove();
     await reset();
+    widget.config=original;
+  }
+}
+async function checkAgentNavigation(widget) {
+  const original=widget.config;
+  const host='document.getElementById("sample-agents")',list='document.getElementById("sample-agent-list")';
+  const all='.omissions button',open=()=>clickControl('.agent',liveRoot);
+  const waitFor=async expr=>{
+    for(let i=0;i<40;i++) {if(await page(expr))return;await delay(40);}
+    assert.fail('Expected '+expr);
+  };
+  const change=body=>page(`(()=>{const list=${list},host=${host};${body};return true})()`).then(assert.ok);
+  const cancel=async()=>{
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+      {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert.notEqual(await page(liveNode('.agent')+'.ariaBusy'),'true');
+  };
+  try {
+    widget.config={privacy:{...optedIn,language:'zh-CN'}};
+    await widget.mount();
+    await page('('+addAgentSummary+')()');
+    await change('host.querySelector(".native button").click();host.style.transform=""');
+    await waitFor('!!'+list);
+    const p=await widget.pulse();
+    assert(p.liveTicket>0);
+    assert(await widget.update(p.id,{liveTicket:p.liveTicket,liveCapped:1,
+      liveRows:[{name:'duplicate',slot:1,avatar:0,state:'started',startedAt:Date.now()}]},undefined,p.epoch));
+    // The first group alone looks unique. A second group has an exact collision.
+    await change(`
+      const other=list.firstChild.cloneNode(true);
+      other.querySelector('h2').textContent='新分组 · 2';
+      list.append(other)`);
+    for(const edit of ['',
+      'list.lastChild.firstChild.textContent="Done · 2";list.lastChild.querySelector("button:last-child img").src="/assets/000000000000.svg"',
+      'list.lastChild.querySelector("h2").remove()']) {
+      await change(edit);
+      await open();
+      assert(!await page(host+'.dataset.opened'));
+      assert.equal(await page(liveNode('[role=status]')+'.textContent'),'无法唯一匹配子智能体');
+    }
+    // Replacing a button without loading another row is not progress.
+    await change(`
+      list.lastChild.remove();
+      const second=list.firstChild.cloneNode(true),group=second.lastChild;
+      group.lastChild.remove();
+      second.firstChild.textContent='Done · 3';
+      const more=document.createElement('button');
+      more.textContent='Show 2 more';more.type='button';
+      host.dataset.pages=0;
+      more.onclick=function again(){
+        host.dataset.pages++;
+        const next=this.cloneNode(true);
+        next.onclick=again;this.replaceWith(next);
+      };
+      second.append(more);list.append(second)`);
+    await open();
+    await delay(300);
+    assert.equal(await page(host+'.dataset.pages'),'1');
+    await cancel();
+    // Stop after three successful expansions. Reuse the same button to load the rest.
+    await change(`
+      const second=list.lastChild,more=second.lastChild,group=more.previousElementSibling;
+      host.dataset.pages=0;
+      second.firstChild.textContent='Done · 6';
+      more.textContent='Show 1 more';
+      more.onclick=()=>{
+        host.dataset.pages++;
+        group.append(group.firstChild.cloneNode(true));
+        if(group.childElementCount===6)more.remove();
+      }`);
+    await delay(120);
+    assert.equal(await page(host+'.dataset.pages'),'0','cancelled navigation stays cancelled');
+    await open();
+    await waitFor(host+'.dataset.pages==="3"');
+    await delay(180);
+    assert.equal(await page(host+'.dataset.pages'),'3');
+    assert(!await page(host+'.dataset.opened'));
+    await cancel();
+    await open();
+    await waitFor(host+'.dataset.opened==="target"');
+    assert.equal(await page(host+'.dataset.pages'),'5');
+    ok('all native groups must be verified and reused pagination needs progress, a limit and cancellation');
+    const detail=`
+      delete host.dataset.opened;
+      const sections=[...list.children],back=document.createElement('button');
+      back.type='button';back.ariaLabel='返回子代理列表';
+      back.onclick=()=>{host.dataset.returns++;list.replaceChildren(...sections);};
+      list.replaceChildren(back)`;
+    await change(detail+';host.dataset.returns=0;list.append(back.cloneNode(true))');
+    await widget.pulse();
+    assert.equal(await page(liveNode(all)+'.ariaDisabled'),'true');
+    await clickControl(all,liveRoot);
+    assert.equal(await page(host+'.dataset.returns'),'0');
+    await change('list.lastChild.remove()');
+    await widget.pulse();
+    assert.notEqual(await page(liveNode(all)+'.ariaDisabled'),'true');
+    assert.equal(await page(liveNode(all)+'.textContent'),'返回列表');
+    await clickControl(all,liveRoot);
+    await waitFor(liveNode(all)+'.ariaDisabled==="true"');
+    assert.equal(await page(host+'.dataset.returns'),'1');
+    assert(!await page(host+'.dataset.opened'));
+    await change(detail);
+    await open();
+    await waitFor(host+'.dataset.opened==="target"');
+    assert.equal(await page(host+'.dataset.returns'),'2');
+    ok('only a unique native back control can return to the list or switch directly to another child');
+  } finally {
+    await widget.remove();
+    await page(host+'?.remove();'+list+'?.remove()');
     widget.config=original;
   }
 }
