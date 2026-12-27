@@ -53,13 +53,13 @@ const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
 const short=n=>uiLocale==='en'?compactEnglish(n):!Number.isSafeInteger(n)?'—':
 	n>=1e8?(n/1e8).toFixed(2)+'亿':n>=10000?(n/10000).toFixed(2)+'万':fmt(n);
 const hitRate=u=>u?.input>0 && u.cached!=null?100*u.cached/u.input:u?.hitPct;
-function contextPercent(n,thresholds=false) {
+function contextPercent(n,thresholds=false,fixed=false) {
 	if (!Number.isFinite(n)) return '—';
 	const p=Number(n.toFixed(1));
 	if (!p && n>0) return '<0.1%';
 	if (p===100 && n>p) return '>100%';
 	const edge=p===100 || thresholds && (p===+prefs.warn || p===+prefs.critical || prefs.compactAlert && p===+prefs.compactAt);
-	return (edge && n<p?'<':'')+p+'%';
+	return edge && n<p?'<'+p+'%':(fixed?p.toFixed(1):p)+'%';
 }
 let contextDue=0;
 function contextNote(v) {
@@ -2009,7 +2009,7 @@ function renderSideTip() {
 					const raw=100*n/d;
 					ring.style.setProperty('--fill',Math.min(raw,100)+'%');
 					ring.style.background='conic-gradient('+ringTone(raw)+' var(--fill), var(--edge) 0)';
-					element(row,'span',null,tr('上下文 ')+contextPercent(raw,true)+' · '+short(n)+' / '+short(d));
+					span(row,null,tr('上下文 ')+contextPercent(raw,true,true)+' · '+short(n)+' / '+short(d));
 					row.title=fmt(n)+' / '+fmt(d);
 				}
 			}
