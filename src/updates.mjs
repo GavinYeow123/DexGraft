@@ -92,7 +92,7 @@ export async function recoverUpdateLease(home,expected,expectedGuard) {
   if(prior)await releaseLease(prior,true);
   if(guard)await releaseLease(guard,true);
 }
-async function claim(home,lifecycle) {
+export async function claimUpdateLease(home,lifecycle) {
   const file=join(home,'updates.lock');
   try {
     const guard=await inspectLease(file+'.reclaim','update');
@@ -227,7 +227,7 @@ export async function updateAction({home,installed,running,action='status',value
     await plainDir(home);
     if(action!=='status') {
       requireUpdate(!await switchReserved(home),'BUSY');
-      lease=await claim(home,channelChange?.lifecycle);
+      lease=await claimUpdateLease(home,channelChange?.lifecycle);
       requireUpdate(!await switchReserved(home),'BUSY');
     }
     const file=join(home,'updates.json');

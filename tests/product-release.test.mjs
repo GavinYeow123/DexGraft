@@ -586,6 +586,93 @@ for(const full of [false,true]){
  });
 }
 
+// Force a legal second writer between the fetch lease and publication.
+async function interceptRename(t,file,intervene,run){
+ const rename=fs.rename;
+ let seen=false;
+ const hook=t.mock.method(fs,'rename',async(from,to)=>{
+   if(to===file&&!seen){seen=true;await intervene();}
+   return rename(from,to);
+ });
+ syncBuiltinESMExports();
+ try{await run();assert(seen);}
+ finally{hook.mock.restore();syncBuiltinESMExports();}
+}
+for(const full of [false,true]){
+ const type=full?'bundle':'adapter';
+ test('auto '+type+' staging honors policy revocation, snooze and ignore at commit time',async t=>{
+   const {home,act,source}=await fixture(t,{full});
+   const dir=join(home,full?'online':'staging');
+   let now=Date.now();
+   source.clock=()=>now;
+   const attempt=async(action,policy,change,value)=>{
+     assert.equal((await act('policy',policy)).autoDownload,true);
+     now+=25*3600_000;
+     const before=await readState(home);
+     await interceptRename(t,join(home,'lifecycle.lock'),async()=>{
+       assert.equal((await act(change,value)).error,undefined);
+     },()=>assert.rejects(act(action),/STATE_CHANGED/));
+     assert.deepEqual(await readState(home),before);
+     const status=await act('status');
+     assert.equal(status.pending,'');
+     assert.equal(status.downloaded,'');
+     assert.deepEqual(await readdir(dir),[]);
+     return status;
+   };
+   assert.equal((await attempt('auto','install','policy','manual')).autoCheck,false);
+   assert.equal((await attempt('check','install','policy','download')).autoInstall,false);
+   assert.equal((await attempt('auto','download','autoDownload',false)).autoDownload,false);
+   assert((await attempt('auto','install','later',target)).remindAt>now);
+   assert.equal((await attempt('check','install','ignore',target)).ignored,target);
+   // A deliberate, version-bound download and installation remain available.
+   await act('policy','manual');
+   assert.equal((await act('download',target)).downloaded,target);
+   assert.equal((await act('install',undefined,target)).pending,target);
+ });
+ test('auto '+type+' rechecks a reused download and leaves it intact for manual installation',async t=>{
+   const {home,act}=await fixture(t,{full});
+   assert.equal((await act('download',target)).downloaded,target);
+   await act('policy','install');
+   const before=await readState(home);
+   await interceptRename(t,join(home,'lifecycle.lock'),async()=>{
+     assert.equal((await act('policy','manual')).autoUpdate,false);
+   },()=>assert.rejects(act('auto'),/STATE_CHANGED/));
+   assert.deepEqual(await readState(home),before);
+   assert.equal((await act('status')).downloaded,target);
+   assert.equal((await act('install',undefined,target)).pending,target);
+ });
+ test('auto '+type+' discards only its new payload if another updater wins the commit lease',async t=>{
+   const {home,act}=await fixture(t,{full});
+   await act('policy','install');
+   const dir=join(home,full?'online':'staging');
+   await mkdir(dir);await writeFile(join(dir,'keep.txt'),'untouched');
+   const before=await readState(home);
+   let lease;
+   try{
+     await interceptRename(t,join(home,'lifecycle.lock'),async()=>{
+       lease=await createLease(join(home,'updates.lock'),'update');
+     },()=>assert.rejects(act('auto'),/UPDATE_BUSY/));
+     checkLease(lease.file,lease,'update');
+     assert.deepEqual(await readState(home),before);
+     assert.deepEqual(await readdir(dir),['keep.txt']);
+   }finally{if(lease)await releaseLease(lease);}
+ });
+ test('auto '+type+' publication keeps the policy lease through staging and recovers dead locks without reentry',async t=>{
+   const {home,act}=await fixture(t,{full});
+   await act('policy','install');
+   const update=join(home,'updates.lock'),guard=update+'.reclaim';
+   const dead='2147483647 12345678-0000-0000-0000-0123456789ab';
+   await interceptRename(t,join(home,'lifecycle.lock'),async()=>{
+     await writeFile(update,dead,{flag:'wx'});await writeFile(guard,dead,{flag:'wx'});
+   },()=>interceptRename(t,join(home,'current.json'),async()=>{
+     assert.equal((await act('policy','manual')).error,'UPDATE_BUSY');
+   },async()=>assert.equal((await act('auto')).pending,target)));
+   await assert.rejects(readFile(update),{code:'ENOENT'});
+   await assert.rejects(readFile(guard),{code:'ENOENT'});
+   assert.equal((await act('status')).autoUpdate,true);
+ });
+}
+
 test('full rollback replaces canceled state; a queued rollback cannot be canceled or queued twice',async t=>{
  const {home,act}=await fixture(t,{full:true});
  const prior='1.0.0';

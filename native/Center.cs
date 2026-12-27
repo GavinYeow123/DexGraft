@@ -848,7 +848,12 @@ class Center:Form {
  static void CopyProduct(Data d,Data product){
    foreach(var field in productFields)d[field]=product.Get(field);
    d.Remove("productUnavailable");
-   if(new[]{"","BOOT_OK","INSTALL_CANCELLED"}.Contains(d.Get("last")))d["last"]=product.Get("last");
+   // The adapter may have completed a trial since Diagnose. Older readers
+   // omit confirming, so their diagnostic trial must remain authoritative.
+   bool settled=product.Get("confirming")=="False";
+   if(settled)d.Remove("trial");
+   if(new[]{"","BOOT_OK","INSTALL_CANCELLED"}.Contains(d.Get("last"))||settled&&d.Get("last")=="VERIFYING_BOOT")
+     d["last"]=product.Get("last");
  }
  void ShowProduct(Data product){
    // A concurrent maintenance action may have changed the queue since

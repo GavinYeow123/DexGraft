@@ -344,6 +344,14 @@ partial class Center {
      Require(!undo.Enabled&&!progress.Text.Contains(App.T("已取消","canceled")),"no cancellation after clearing the download");
      ShowState(new Data{{"previous","1.4.0"},{"trial","0.23.1"}});
      Require(!undo.Enabled,"unconfirmed boot must finish before rollback");
+     ShowProduct(new Data{{"previous","1.4.0"}});
+     Require(!undo.Enabled,"legacy product data cannot clear a diagnostic trial");
+     ShowState(new Data{{"previous","1.4.0"},{"trial","0.23.1"},{"last","VERIFYING_BOOT"}});
+     ShowProduct(new Data{{"previous","1.4.0"},{"confirming",false},{"last","BOOT_OK"}});
+     Require(undo.Enabled&&report.Get("trial")==""&&report.Get("last")=="BOOT_OK","a newly confirmed adapter unlocks rollback after Check");
+     ShowState(new Data{{"previous","1.4.0"},{"trial","0.23.1"},{"last","BOOT_FAILED"}});
+     ShowProduct(new Data{{"previous","1.4.0"},{"confirming",false},{"last","BOOT_OK"}});
+     Require(undo.Enabled&&report.Get("last")=="BOOT_FAILED","confirmation does not erase an independent diagnostic failure");
      ShowState(new Data{{"previous","1.4.0"},{"confirming",true}});
      Require(!undo.Enabled,"unconfirmed full installation cannot be rolled back");
      reuse.Checked=true;login.Checked=true;
