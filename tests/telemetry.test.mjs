@@ -83,6 +83,102 @@ test('response history is bounded, distinct and independent of cumulative report
   assert.equal(history.at(-1).total,150);
 });
 
+test('a matched but regressing total cannot override the last response, including with analysis off',()=>{
+  const u=(input,cached,output)=>({input_tokens:input,cached_input_tokens:cached,output_tokens:output,total_tokens:input+output});
+  const first=u(900,600,200),last=u(900,600,100),bad=u(400,400,80);
+  for(const options of [{},{speed:false,localStats:false,modelCache:false}]){
+    const log=new Ledger(id,options);
+    const emit=item=>log.ingest(JSON.stringify(item));
+    emit(row(0,'session_meta',{id}));
+    const push=(sec,usage,turn,thread)=>{
+      const response=record(sec,sec);
+      Object.assign(response.payload,{usage,turn_token_usage:turn,thread_token_usage:thread});
+      emit(response);
+      emit(event(sec+1,'token_count',{info:{last_token_usage:usage,total_token_usage:thread,
+        model_context_window:10000,last_usage_includes_reasoning:true}}));
+    };
+    push(1,first,first,first);
+    push(3,last,bad,bad);
+    const v=log.view();
+    assert.deepEqual([v.last.total,v.last.hitPct,v.context.tokens,v.paired],[1000,66.67,1000,true]);
+    assert.deepEqual([v.turn,v.thread,v.invalidTurn,v.invalidThread],[null,null,true,true]);
+    // A divergent subsequent count cannot supply a substitute total.
+    emit(event(5,'token_count',{info:{last_token_usage:last,total_token_usage:first,
+      model_context_window:10000,last_usage_includes_reasoning:true}}));
+    assert.equal(log.view().thread,null);
+    // A missed response can leave a larger gap without invalidating either range.
+    const recovered=u(6000,4000,800);
+    push(6,last,recovered,recovered);
+    const next=log.view();
+    assert.deepEqual([next.turn.total,next.thread.total],[6800,6800]);
+    assert(!next.invalidTurn && !next.invalidThread);
+  }
+});
+
+test('only a suspect scope is hidden, checking fields, previous valid samples and nested turns independently',()=>{
+  const log=ledger(record(1,9));
+  const push=(n,turn,thread,key='a')=>{
+    const r=record(n,1,key);
+    Object.assign(r.payload,{response_id:'item'+n,turn_token_usage:turn,thread_token_usage:thread});
+    log.apply(r);
+    return log.view();
+  };
+  // Non-cached input alone drops from 45 to 40, even though the total increases.
+  const bad=push(2,{...tokens(10),cached_input_tokens:40},tokens(12));
+  assert.deepEqual([bad.invalidTurn,bad.turn,bad.thread.total],[true,null,120]);
+  assert(!bad.invalidThread);
+  const still=push(3,tokens(8),tokens(11));
+  assert(still.invalidTurn && still.invalidThread);
+  log.apply(event(4,'task_started',{turn_id:'b'}));
+  assert(!log.view().invalidTurn && log.view().invalidThread);
+  const reset=push(5,tokens(1),tokens(15),'b');
+  assert.deepEqual([reset.turn.total,reset.thread.total],[10,150]);
+  const nested=push(6,tokens(20),tokens(18),'b');
+  assert.deepEqual([nested.turn.total,nested.thread,nested.invalidThread],[200,null,true]);
+  assert(!nested.invalidTurn);
+  const missing=push(7,{...tokens(21),cached_input_tokens:undefined},tokens(30),'b');
+  assert.equal(missing.turn.cached,null);
+  assert(!missing.invalidTurn && !missing.invalidThread);
+  const known=push(8,{...tokens(22),cached_input_tokens:59},tokens(31),'b');
+  assert(known.invalidTurn && !known.invalidThread);
+});
+
+test('missing or malformed counters do not suppress a separately identified response or revive old totals',()=>{
+  for (const field of ['turn_token_usage','thread_token_usage']) {
+    const row=record(3,2);
+    row.payload[field]=field==='turn_token_usage'?{...tokens(2),total_tokens:17}:null;
+    const log=ledger(record(1,1),report(2,1),row,report(4,2));
+    const view=log.view();
+    assert.deepEqual([view.last.total,view.context.tokens,view.paired],[20,20,true]);
+    if (field==='turn_token_usage') {
+      assert.deepEqual([view.turn,view.invalidTurn,view.thread.total],[null,true,20]);
+      assert(!view.invalidThread);
+    } else {
+      assert.deepEqual([view.thread,view.invalidThread,view.turn.total],[null,true,20]);
+      assert(!view.invalidTurn);
+      assert.equal(view.context.quality,'last-only');
+    }
+    log.apply(record(5,3));
+    assert.equal(log.view().thread.total,30);
+    assert.equal(log.view().turn.total,30);
+  }
+  for (const invalid of [{response_id:null},{turn_id:null},{thread_id:null},{usage:{...tokens(2),total_tokens:99}}]) {
+    const bad=record(3,2);
+    Object.assign(bad.payload,{turn_token_usage:null,...invalid});
+    assert.equal(ledger(bad).view().last,null);
+  }
+});
+
+test('report-only totals are checked without seeding the independent response series',()=>{
+  const log=ledger(report(1,7),report(2,6));
+  assert.equal(log.view().context.tokens,60);
+  assert.equal(log.view().thread,null);
+  assert.equal(log.view().invalidThread,true);
+  log.apply(record(3,1));
+  assert.equal(log.view().thread.total,10);
+  assert(!log.view().invalidThread);
+});
+
 test('dynamic quota history follows only a known reset cycle, empty reports clear prior windows',()=>{
   const log=ledger();
   const quota=(n,reset,extra={})=>event(n,'token_count',{rate_limits:{

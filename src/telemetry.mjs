@@ -7,7 +7,7 @@ import { summarize } from './local-stats.mjs';
 import { analyze, addCoverage, verifiedInputs } from './insights.mjs';
 import { MULTI_MODEL } from './speed.mjs';
 import { TurnTiming } from './timing.mjs';
-import { ModelCache } from './model-cache.mjs';
+import { ModelCache, cumulative } from './model-cache.mjs';
 import { projectLine, envelopeType, prefixType } from './rollout.mjs';
 import { Composition, observeActivity } from './composition.mjs';
 
@@ -933,7 +933,7 @@ export class Ledger {
       const single=this.metadataOnly?null:usage(p.usage);
       const turn=this.metadataOnly?null:usage(p.turn_token_usage);
       const thread=this.metadataOnly?null:usage(p.thread_token_usage);
-      if (!this.metadataOnly && (!single || !turn || !thread)) {
+      if (!this.metadataOnly && !single) {
         this.deltaBase=null;
         this.cacheSample();
         this.audit.ignoredLines++; return;
@@ -961,11 +961,18 @@ export class Ledger {
       this.deltaConflict=!!conflict;
       for (const [scope,curr] of [['turn',turn],['thread',thread]]) {
         const prior=prev?.[scope];
-        if (!prior || scope==='turn' && prev.id!==p.turn_id) continue;
+        if (!curr || !prior || scope==='turn' && prev.id!==p.turn_id) continue;
         this.audit[scope+'Checks']++;
         if (totals.some(k=>[curr[k],prior[k],single[k]].every(Number.isSafeInteger) &&
               curr[k]!==prior[k]+single[k])) this.audit[scope+'Differences']++;
       }
+      // Match and deduplicate the original counters. Separately validate each
+      // display scope, even when the event-time model analysis is disabled.
+      if (!prev || prev.conflict) this.threadTotals={};
+      if (!prev || prev.id!==p.turn_id || prev.conflict) this.turnTotals={};
+      const validTurn=cumulative(turn,single,this.turnTotals);
+      this.invalidTurn=!validTurn;
+      this.invalidThread=!cumulative(thread,single,this.threadTotals,validTurn);
       this.record={at,id:p.turn_id,response:p.response_id,precise:precise(row.timestamp,at)!=null,model:label(p.model),single,turn,thread};
       this.composition?.commit(single);
       if (this.composition?.uncertain) this.record.compositionUncertain=true;
@@ -1068,7 +1075,11 @@ export class Ledger {
     if (!this.record && same(single,this.retiredLegacy)) return;
     this.contextAt=at;
     this.audit.counts++;
-    if (!this.record) this.legacySample=single;
+    if (!this.record) {
+      this.legacySample=single;
+      // Legacy reports and response records are separate cumulative series.
+      this.invalidThread=!!thread && !cumulative(thread,single,this.threadTotals??={});
+    }
     this.snapshot={thread,at};
     const paired=same(single,this.record?.single);
     const exact=paired && same(thread,this.record?.thread);
@@ -1239,7 +1250,11 @@ export class Ledger {
       ...metadata,
       asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,
       ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
-      last:rec?.single??null, turn:current?rec.turn:null, thread:rec?.thread??this.snapshot?.thread??null,
+      last:rec?.conflict?null:rec?.single??null,
+      turn:current && !rec.conflict && !this.invalidTurn?rec.turn:null,
+      thread:rec?.conflict || this.invalidThread?null:rec?.thread??this.snapshot?.thread??null,
+      ...(current && !rec.conflict && this.invalidTurn?{invalidTurn:true}:{}),
+      ...(!rec?.conflict && this.invalidThread?{invalidThread:true}:{}),
       paired,
       ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts,
         ...(this.pairedWith.compositionUncertain?{compositionUncertain:true}:{})}:{}),
