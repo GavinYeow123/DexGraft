@@ -46,13 +46,13 @@ class Center:Form {
    protected override void OnPaint(PaintEventArgs e){
      if(SystemInformation.HighContrast){base.OnPaint(e);return;}
      var g=e.Graphics;
-     var stroke=Math.Max(1,owner.D(1));
-     bool primary=BackColor==owner.accent;
+     var stroke=owner.Stroke;
+     bool primary=Tag is ActionTone&&(ActionTone)Tag==ActionTone.Primary;
      bool pressed=space||(over&&Capture&&(MouseButtons&MouseButtons.Left)!=0);
      Color fill=!Enabled?owner.paper:pressed?FlatAppearance.MouseDownBackColor:over?FlatAppearance.MouseOverBackColor:BackColor;
      Color text=Enabled?ForeColor:owner.soft;
      Color edge=!Enabled?owner.line:Focused&&!primary?owner.brand:FlatAppearance.BorderColor;
-     g.Clear(owner.surface);
+     g.Clear(Parent==null?owner.surface:Parent.BackColor);
      Tile(g,ClientRectangle,owner.D(7),stroke,fill,edge);
      if(Focused&&Enabled){
        int inset=owner.D(3);
@@ -84,9 +84,9 @@ class Center:Form {
      Color edge=!Enabled?owner.line:Checked?owner.accent:owner.soft;
      if(Focused){
        var ring=Rectangle.Inflate(box,owner.D(3),owner.D(3));
-       Tile(g,ring,owner.D(6),Math.Max(1,owner.D(1)),owner.surface,owner.brand);
+       Tile(g,ring,owner.D(6),owner.Stroke,owner.surface,owner.brand);
      }
-     Tile(g,box,owner.D(4),Math.Max(1,owner.D(1)),Checked?edge:owner.surface,edge);
+     Tile(g,box,owner.D(4),owner.Stroke,Checked?edge:owner.surface,edge);
      if(Checked){
        using(var pen=new Pen(Enabled?Color.White:owner.soft,1.8f*owner.zoom)){
          pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
@@ -109,6 +109,11 @@ class Center:Form {
    b.Tag=tone;
    bool primary=tone==ActionTone.Primary,warn=tone==ActionTone.Caution,delete=tone==ActionTone.Danger;
    b.Font=F(9.6f,primary);
+   if(contrast){
+     b.FlatStyle=FlatStyle.System;b.BackColor=SystemColors.Control;b.ForeColor=SystemColors.ControlText;
+     return;
+   }
+   b.FlatStyle=FlatStyle.Flat;
    b.ForeColor=primary?Color.White:warn?caution:delete?danger:ink;
    b.BackColor=primary?accent:delete?dangerFill:tone==ActionTone.Soft?paper:surface;
    b.FlatAppearance.BorderColor=primary?accent:warn?warningLine:delete?dangerLine:line;
@@ -117,7 +122,31 @@ class Center:Form {
    b.FlatAppearance.MouseDownBackColor=Color.FromArgb(over.R*94/100,over.G*94/100,over.B*94/100);
    b.Invalidate();
  }
- bool dark;
+ bool dark,contrast;
+ readonly Dictionary<Control,Tuple<Color,Color>> regularColors=new Dictionary<Control,Tuple<Color,Color>>();
+ void Contrast(bool enabled){
+   contrast=enabled;
+   BackColor=enabled?SystemColors.Window:surface;
+   foreach(var c in ViewControls()){
+     if(c is Button){Style((Button)c,(ActionTone)c.Tag);continue;}
+     if(enabled){
+       regularColors[c]=Tuple.Create(c.ForeColor,c.BackColor);
+       c.ForeColor=SystemColors.WindowText;
+       c.BackColor=c.BackColor==line?SystemColors.WindowText:SystemColors.Window;
+     }else{
+       Tuple<Color,Color> original;
+       if(regularColors.TryGetValue(c,out original)){c.ForeColor=original.Item1;c.BackColor=original.Item2;}
+     }
+     c.Invalidate();
+   }
+   if(!enabled)regularColors.Clear();
+ }
+ bool SystemFrame(Control c,Graphics g){
+   if(!contrast)return false;
+   g.Clear(SystemColors.Window);
+   ControlPaint.DrawBorder(g,c.ClientRectangle,c.ContainsFocus?SystemColors.Highlight:SystemColors.WindowText,ButtonBorderStyle.Solid);
+   return true;
+ }
  IEnumerable<Control> ViewControls(){
    foreach(Control control in Controls){
      yield return control;
@@ -133,17 +162,17 @@ class Center:Form {
      Color next=Color.FromArgb(255,rgb>>16,(rgb>>8)&255,rgb&255);
      colors[old]=next;return next;
    };
-   ink=tone(ink,0x121722,0xf1f4fa);
-   soft=tone(soft,0x4d586e,0xbfc9da);
+   ink=tone(ink,0x191a1d,0xf2f2f3);
+   soft=tone(soft,0x535660,0xbfc0c5);
    accent=tone(accent,0x4941b9,0x6055c8);
    brand=tone(brand,0x5146b8,0xa89eff);
    ok=tone(ok,0x187451,0x5cdda8);
-   hover=tone(hover,0xececff,0x363950);
+   hover=tone(hover,0xeaeaf0,0x323338);
    primaryHover=tone(primaryHover,0x39319c,0x685cca);
    dangerHover=tone(dangerHover,0xfbe2e5,0x502333);
-   surface=tone(surface,0xffffff,0x171b23);
-   paper=tone(paper,0xf6f7fc,0x212634);
-   line=tone(line,0xd9ddeb,0x424c60);
+   surface=tone(surface,0xffffff,0x191a1d);
+   paper=tone(paper,0xf4f5f7,0x242529);
+   line=tone(line,0xd9dadd,0x44454c);
    caution=tone(caution,0x713f12,0xfbbf24);
    amber=tone(amber,0xfff8eb,0x31291f);
    danger=tone(danger,0x962630,0xffa9ad);
@@ -166,6 +195,9 @@ class Center:Form {
  Button language;
  List<Control> inputs=new List<Control>();
  Label info,progress,headline;
+ ProgressBar transferBar;
+ Button cancelDownload;
+ System.Threading.CancellationTokenSource transfer;
  CheckBox reuse,login,import,start;
  Button install,restore,fix,apply,undo,guard,del,updates,manage,copy;
  Label shortcutHelp,diagnosticSummary;
@@ -193,6 +225,7 @@ class Center:Form {
  readonly List<Action> layoutSteps=new List<Action>();
  Dictionary<Tuple<float,bool>,Font> fonts=new Dictionary<Tuple<float,bool>,Font>();
  Icon appIcon;
+ PictureBox mark;
  bool changingDpi;
  static string ChooseFace(){
    using(var system=SystemFonts.MessageBoxFont)return FirstFace(system.Name,"Segoe UI","Microsoft YaHei UI");
@@ -208,6 +241,17 @@ class Center:Form {
    using(var fallback=FontFamily.GenericSansSerif)return fallback.Name;
  }
  int D(int v){return (int)Math.Round(v*zoom);}
+ int Stroke {get{return Math.Max(1,(int)zoom);}}
+ void ScaleMark(){
+   var previous=appIcon;
+   Icon=appIcon=App.LoadMark(D(32));
+   if(previous!=null)previous.Dispose();
+   if(mark!=null&&!mark.IsDisposed){
+     var oldImage=mark.Image;
+     mark.Image=appIcon.ToBitmap();
+     if(oldImage!=null)oldImage.Dispose();
+   }
+ }
  Font F(float size,bool bold){
    var key=Tuple.Create(size,bold);
    Font value;
@@ -241,16 +285,68 @@ class Center:Form {
    c.TabIndex=inputs.Count;inputs.Add(c);return c;
  }
  void Rule(int y){At(new Panel{BackColor=line},30,y,644,1);}
+ // Confirmation dialogs share the system theme, keyboard buttons and DPI
+ // handling. Keep the negative answer selected on every consequential choice.
+ Panel promptBody;
+ Label promptText;
+ Button affirmative,negative;
+ internal static DialogResult Prompt(string message,MessageBoxButtons choices=MessageBoxButtons.OK){
+   var owner=Form.ActiveForm;
+   using(var dialog=new Center(message,choices)){
+     if(owner==null)return dialog.ShowDialog();
+     dialog.Text=owner.Text;
+     dialog.StartPosition=FormStartPosition.CenterParent;
+     dialog.ShowInTaskbar=false;
+     return dialog.ShowDialog(owner);
+   }
+ }
+ Center(string message,MessageBoxButtons choices){
+   AutoScaleMode=AutoScaleMode.None;
+   Palette(App.DarkTheme());ScaleMark();
+   Text="DexGraft";FormBorderStyle=FormBorderStyle.FixedDialog;
+   MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+   promptBody=At(new Panel{AutoScroll=true},0,0,1,1);
+   promptText=L(message,0,0,1,1,10,false,ink,promptBody);
+   promptText.TextAlign=ContentAlignment.TopLeft;
+   promptText.AccessibleRole=AccessibleRole.Alert;
+   bool retry=choices==MessageBoxButtons.RetryCancel,okOnly=choices==MessageBoxButtons.OK;
+   if(!okOnly){
+     negative=B(retry?App.T("取消","Cancel"):App.T("否","No"),0,0,110,delegate{});
+     negative.DialogResult=retry?DialogResult.Cancel:DialogResult.No;
+   }
+   affirmative=B(okOnly?App.T("确定","OK"):retry?App.T("重试","Retry"):App.T("是","Yes"),0,0,110,delegate{},true);
+   affirmative.DialogResult=okOnly?DialogResult.OK:retry?DialogResult.Retry:DialogResult.Yes;
+   ActiveControl=negative??affirmative;
+   AcceptButton=CancelButton=negative??affirmative;
+   if(SystemInformation.HighContrast)Contrast(true);
+ }
+ Size FitPrompt(Rectangle work){
+   int width=Math.Min(D(492),work.Width-D(40)),padding=D(22);
+   int bodyWidth=width-2*padding;
+   int textWidth=bodyWidth-SystemInformation.VerticalScrollBarWidth-D(4);
+   int textHeight=TextRenderer.MeasureText(promptText.Text,promptText.Font,new Size(textWidth,Int32.MaxValue),
+     TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak).Height+D(4);
+   int bodyHeight=Math.Min(Math.Max(D(42),textHeight),Math.Max(D(52),work.Height-D(204)));
+   promptBody.SetBounds(padding,padding,bodyWidth,bodyHeight);
+   promptText.SetBounds(0,0,textWidth,textHeight);
+   promptBody.TabStop=textHeight>bodyHeight;
+   int y=padding+bodyHeight+D(16);
+   affirmative.Location=new Point(width-padding-affirmative.Width,y);
+   if(negative!=null)negative.Location=new Point(affirmative.Left-D(10)-negative.Width,y);
+   return new Size(width,affirmative.Bottom+padding);
+ }
  public Center(bool installMode,bool mock,bool uninstall=false,string mode=""){
    setup=installMode;preview=mock;remove=uninstall;
    transition=mode;
    AutoScaleMode=AutoScaleMode.None;
    Font=F(10,false);
    Palette(App.DarkTheme());ClientSize=new Size(D(704),D(562));FormBorderStyle=FormBorderStyle.FixedSingle;
-   StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;Icon=appIcon=Icon.ExtractAssociatedIcon(App.Me);
+   StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;ScaleMark();
    DrawView();
-   timer.Interval=420;timer.Tick+=delegate{progress.Text=status+new string('·',++dots%4);};
-   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;else timer.Stop();};
+   timer.Interval=420;timer.Tick+=delegate{if(transfer==null)progress.Text=status+new string('·',++dots%4);};
+   FormClosing+=delegate(object sender,FormClosingEventArgs e){
+     if(busy){e.Cancel=true;CancelTransfer();}else timer.Stop();
+   };
    Shown+=delegate{
      if(preview||transition!="")return;
      if(setup)install.Focus();else RefreshState(remove);
@@ -286,8 +382,10 @@ class Center:Form {
  }
  protected override void WndProc(ref Message m){
    if((m.Msg==0x001a||m.Msg==0x031a)&&IsHandleCreated){
-     bool night=App.DarkTheme();
+     bool night=App.DarkTheme(),high=SystemInformation.HighContrast;
+     if(contrast&&!high)Contrast(false);
      if(night!=dark)Palette(night);
+     if(high&&!contrast)Contrast(true);
    }
    const int WM_DPICHANGED=0x02E0;
    if(m.Msg==WM_DPICHANGED&&TopLevel&&!changingDpi&&m.LParam!=IntPtr.Zero){
@@ -304,16 +402,27 @@ class Center:Form {
    changingDpi=true;
    SuspendLayout();
    try{
-     var next=Math.Max(.8f,Math.Min(dpi/96f,Math.Min((work.Width-30)/704f,(work.Height-85)/562f)));
+     // Short laptop displays can fit the full-size text horizontally. Scroll
+     // vertically there instead of shrinking a 150% UI down to nearly 100%.
+     float requested=dpi/96f;
+     int maxHeight=Math.Max(240,work.Height-85);
+     bool scroll=promptBody==null&&requested*704+SystemInformation.VerticalScrollBarWidth<=work.Width-30&&requested*562>maxHeight;
+     if(AutoScroll)AutoScrollPosition=Point.Empty;
+     if(!scroll&&AutoScroll){AutoScrollMinSize=Size.Empty;AutoScroll=false;}
+     var next=scroll?requested:Math.Max(.8f,Math.Min(requested,Math.Min((work.Width-30)/704f,maxHeight/562f)));
      if(next!=zoom){
        zoom=next;
+       ScaleMark();
        var retired=fonts;
        fonts=new Dictionary<Tuple<float,bool>,Font>();
        Font=F(10,false);
        foreach(var apply in layoutSteps)apply();
+       if(transfer!=null)PlaceTransfer();
        foreach(var font in retired.Values)font.Dispose();
      }
-     ClientSize=new Size(D(704),D(562));
+     if(scroll){AutoScroll=true;AutoScrollMinSize=new Size(0,D(562));}
+     ClientSize=promptBody!=null?FitPrompt(work):scroll?new Size(D(704)+SystemInformation.VerticalScrollBarWidth,maxHeight):
+       new Size(D(704),D(562));
      var origin=suggested??new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
      Location=new Point(Math.Max(work.Left,Math.Min(origin.X,work.Right-Width)),
                         Math.Max(work.Top,Math.Min(origin.Y,work.Bottom-Height)));
@@ -323,6 +432,14 @@ class Center:Form {
    ActiveControl=target;target.Focus();
  }
  protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
+   ScrollableControl page=promptBody==null?(ScrollableControl)this:promptBody;
+   if(page.AutoScroll&&(keyData==Keys.PageDown||keyData==Keys.PageUp)){
+     int step=Math.Max(1,page.ClientSize.Height-D(24));
+     page.AutoScrollPosition=new Point(0,Math.Max(0,-page.AutoScrollPosition.Y+(keyData==Keys.PageDown?step:-step)));
+     return true;
+   }
+   if(promptBody!=null)return base.ProcessCmdKey(ref msg,keyData);
+   if(keyData==Keys.Escape&&transfer!=null){CancelTransfer();return true;}
    if(keyData==Keys.Escape&&!busy){
      if(removalOpen)ShowRemoval(false);
      else if(setup&&!installed&&expanded){ShowOptions(false);FocusControl(customize);}
@@ -338,6 +455,8 @@ class Center:Form {
    return base.ProcessCmdKey(ref msg,keyData);
  }
  void ClearView(){
+   if(AutoScroll)AutoScrollPosition=Point.Empty;
+   regularColors.Clear();
    inputs.Clear();
    layoutSteps.Clear();
    while(Controls.Count>0)Controls[0].Dispose();
@@ -368,7 +487,7 @@ class Center:Form {
      if(SystemInformation.HighContrast)return;
      var g=e.Graphics;
      g.Clear(surface);
-     Tile(g,note.ClientRectangle,D(7),Math.Max(1,D(1)),amber,amber);
+     Tile(g,note.ClientRectangle,D(7),Stroke,amber,amber);
      var mid=note.Height/2;
      using(var pen=new Pen(caution,1.4f*zoom))
      using(var brush=new SolidBrush(caution)){
@@ -391,10 +510,12 @@ class Center:Form {
            "No Windows signature. Checks GitHub by default and verifies signed updates."),30,105,644,24,9,false,caution);
  }
  void DrawView(){
+   try{BuildView();}finally{if(SystemInformation.HighContrast)Contrast(true);}
+ }
+ void BuildView(){
    Text=setup?App.T("安装 DexGraft","Install DexGraft"):App.T("DexGraft 维护中心","DexGraft Maintenance");
-   var brandImage=Icon.ToBitmap();
-   var mark=At(new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,TabStop=false},30,13,28,28);
-   mark.Disposed+=delegate{brandImage.Dispose();};
+   mark=At(new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom,TabStop=false},30,13,28,28);
+   mark.Disposed+=delegate(object sender,EventArgs e){((PictureBox)sender).Image.Dispose();};
    L("DexGraft",63,11,98,31,12,true,brand);
    language=B(App.T("English","简体中文"),569,11,105,SwitchLanguage,false,30);
    language.AccessibleName=App.T("切换至 English (Ctrl+L)","Switch to 简体中文 (Ctrl+L)");
@@ -412,22 +533,31 @@ class Center:Form {
  async void Run(string label,Func<Data> job,Action<Data> finish){
    if(busy||preview)return;busy=true;status=label+"  ";progress.Text=status;timer.Start();
    foreach(var c in inputs)c.Enabled=false;
+   if(transfer!=null)FocusControl(cancelDownload);
    Data result=null;Exception failed=null;
    try{result=await Task.Run(job);}catch(Exception e){failed=e;}
    finally{
      timer.Stop();busy=false;
      foreach(var c in inputs)c.Enabled=true;
+     if(transfer!=null){
+       // A late click after verification must still prevent the separate install command.
+       if(transfer.IsCancellationRequested&&failed==null)failed=new OperationCanceledException();
+       EndTransfer();
+     }
      if(undo!=null&&!undo.IsDisposed)UpdateUndo();
    }
    if(failed!=null){
+     if(failed is OperationCanceledException||failed.Message=="UPDATE_CANCELLED"){
+       progress.Text=App.Explain("UPDATE_CANCELLED");return;
+     }
      progress.Text=App.Explain(failed.Message);
-     if(transition=="recover")MessageBox.Show(this,App.Explain("SWITCH_RECOVERY")+"\n\n"+progress.Text,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+     if(transition=="recover")Prompt(App.Explain("SWITCH_RECOVERY")+"\n\n"+progress.Text);
      else App.Error(failed);
      return;
    }
    try{finish(result);}catch(Exception e){App.Error(e);}
  }
- bool Ask(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+ bool Ask(string s){return Prompt(s,MessageBoxButtons.YesNo)==DialogResult.Yes;}
  void OnlineView(){
    headline.Text=App.T("在线更新中断","Online update interrupted");
    info.Text=App.T("安装尚未完成，启动和其他维护操作已暂停。","Installation paused. Startup and maintenance are unavailable.");
@@ -445,7 +575,7 @@ class Center:Form {
    B(App.T("恢复中断的更新","Recover interrupted update"),401,458,273,delegate{
      if(!Ask(App.T("恢复更新前的版本？","Restore the previous version?")))return;
      Run(App.T("正在核验并恢复程序，请勿关闭窗口","Checking and restoring files. Keep this window open."),App.RecoverOnline,d=>{
-       MessageBox.Show(this,App.T("已恢复更新前的版本。","Previous version restored."),Text);
+       Prompt(App.T("已恢复更新前的版本。","Previous version restored."));
        Close();
      });
    },true);
@@ -469,11 +599,11 @@ class Center:Form {
      Run(App.T("正在核验安装和切换记录","Checking installation and switch record"),
        ()=>new Data{{"result",App.RecoverSwitch()}},d=>{
          string outcome=d.Get("result");
-         MessageBox.Show(this,outcome=="down"?App.T("已回退，安全模式已开启。","Downgrade complete. Safe mode is on."):
+         Prompt(outcome=="down"?App.T("已回退，安全模式已开启。","Downgrade complete. Safe mode is on."):
            outcome=="up"?App.T("升级完成。","Upgrade complete."):
            outcome=="prepared"?App.T("原安装未变。准备阶段已中止，请保留未核实的临时文件。需要切换时可重新打开安装器。","Your installation is unchanged. Preparation stopped. Keep unverified temporary files. Reopen setup to start a new switch."):
            outcome=="reverted"?App.T("已完成回退清理，保留原安装。","Rollback cleanup complete. The original installation remains."):
-           App.T("没有待恢复的切换。","No pending switch."),Text);
+           App.T("没有待恢复的切换。","No pending switch."));
          Close();
        });
    },true);
@@ -489,36 +619,8 @@ class Center:Form {
  void SwitchView(){
    if(transition=="recover"){RecoveryView();return;}
    bool down=transition=="current";
-   headline.Text=down?App.T("此版本已安装","This build is installed"):transition=="stable162"?
-     App.T("从 v1.6.2 升级","Upgrade from v1.6.2"):transition=="stable170"?
-     App.T("从 v1.7.0 升级","Upgrade from v1.7.0"):transition=="stable171"?
-     App.T("从 v1.7.1 升级","Upgrade from v1.7.1"):transition=="stable172"?
-     App.T("从 v1.7.2 升级","Upgrade from v1.7.2"):transition=="stable173"?
-     App.T("从 v1.7.3 升级","Upgrade from v1.7.3"):transition=="stable174"?
-     App.T("从 v1.7.4 升级","Upgrade from v1.7.4"):transition=="stable175"?
-     App.T("从 v1.7.5 升级","Upgrade from v1.7.5"):transition=="stable180"?
-     App.T("从 v1.8.0 升级","Upgrade from v1.8.0"):transition=="stable181"?
-     App.T("从 v1.8.1 升级","Upgrade from v1.8.1"):transition=="stable153"?
-     App.T("从 v1.5.3 升级","Upgrade from v1.5.3"):transition=="stable154"?
-     App.T("从 v1.5.4 升级","Upgrade from v1.5.4"):transition=="stable160"?
-     App.T("从 v1.6.0 升级","Upgrade from v1.6.0"):transition=="stable161"?
-     App.T("从 v1.6.1 升级","Upgrade from v1.6.1"):transition=="stable155"?
-     App.T("从 v1.5.5 升级","Upgrade from v1.5.5"):transition=="stable152"?
-     App.T("从 v1.5.2 升级","Upgrade from v1.5.2"):transition=="stable151"?
-     App.T("从 v1.5.1 升级","Upgrade from v1.5.1"):transition=="stable150"?
-     App.T("从 v1.5.0 升级","Upgrade from v1.5.0"):transition=="stable141"?
-     App.T("从 v1.4.1 升级","Upgrade from v1.4.1"):transition=="stable140"?
-     App.T("从 v1.4.0 升级","Upgrade from v1.4.0"):transition=="stable131"?
-     App.T("从 v1.3.1 升级","Upgrade from v1.3.1"):transition=="stable130"?
-     App.T("从 v1.3.0 升级","Upgrade from v1.3.0"):transition=="stable120"?
-     App.T("从 v1.2.0 升级","Upgrade from v1.2.0"):transition=="stable110"?
-     App.T("从 v1.1.0 升级","Upgrade from v1.1.0"):transition=="stable100"?
-     App.T("从 v1.0.0 升级","Upgrade from v1.0.0"):transition=="beta5"?
-     App.T("从 v1.0.0-beta.5 升级","Upgrade from v1.0.0-beta.5"):transition=="beta3"?
-     App.T("从 v1.0.0-beta.3 升级","Upgrade from v1.0.0-beta.3"):transition=="beta2"?
-     App.T("从 v1.0.0-beta.2 升级","Upgrade from v1.0.0-beta.2"):transition=="beta1"?
-     App.T("从 v1.0.0-beta.1 升级","Upgrade from v1.0.0-beta.1"):transition=="beta"?
-     App.T("从 v1.0.0-beta 升级","Upgrade from v1.0.0-beta"):App.T("从 0.15.0 R1 升级","Upgrade from 0.15.0 R1");
+   headline.Text=down?App.T("此版本已安装","This build is installed"):
+     String.Format(App.T("从 {0} 升级","Upgrade from {0}"),App.UpgradeSource(transition));
    info.Text=App.T("1   结束任务，完全退出官方客户端、托盘及维护中心。",
                    "1   Finish tasks and quit the app, its tray icon and Maintenance.");
    SetupNotice();
@@ -537,8 +639,7 @@ class Center:Form {
            App.T("升级保留已有隐私设置、软件更新选项和有效概览缓存。",
                  "Upgrades keep privacy and update settings and eligible overview caches."),down?340:302,38);
    if(down){
-     supportedVersions=L(App.T("原版便携 ZIP 可选 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、\nv1.0.0、v1.1.0、v1.2.0、v1.3.0、v1.3.1、v1.4.0、v1.4.1、\nv1.5.0、v1.5.1、v1.5.2、v1.5.3、v1.5.4、v1.5.5、v1.6.0、v1.6.1、\nv1.6.2、v1.7.0、v1.7.1、v1.7.2、v1.7.3、v1.7.4、v1.7.5、v1.8.0 或 v1.8.1。",
-               "Use ZIP for v1.8.1, v1.8.0, v1.7.5, v1.7.4, v1.7.3, v1.7.2, v1.7.1, v1.7.0,\nv1.6.2, v1.6.1, v1.6.0, v1.5.5, v1.5.4, v1.5.3, v1.5.2, v1.5.1, v1.5.0,\nv1.4.1, v1.4.0, v1.3.1, v1.3.0, v1.2.0, v1.1.0, v1.0.0, v1.0.0-beta, beta.1,\nbeta.2, beta.3, beta.5 or R1."),30,204,644,88,9,false,soft);
+     supportedVersions=L(App.ArchiveChoices(),30,204,644,88,9,false,soft);
      versionHint=L(App.T("回退前请导出普通偏好。v1.7.0 需将可可尺寸改为标准，v1.6.2 或更早版本需恢复可可默认设置。\n修复当前版本请打开维护中心。",
           "Export preferences first. Set Keke size to Standard for v1.7.0. Reset all Keke options for v1.6.2 or earlier.\nFor repairs, open Maintenance."),30,205,644,65,9.5f,false,soft);
      L(App.T("R1 没有独立的隐私设置。退出安全模式后可能读取跨账号日志并联网更新价格。",
@@ -564,8 +665,8 @@ class Center:Form {
      if(!Ask(down?App.T("确认回退到所选版本并开启安全模式？缓存、隐私选择及更新选项将清除。","Restore the selected version in safe mode and clear caches, privacy choices and update options?"):
                   App.T("确认升级至 ","Upgrade to ")+App.Revision+App.T("？下次启动时按原设置检查更新。","? Existing update choices will apply on next start.")))return;
      Run(App.T("正在校验并切换完整安装","Verifying and switching installations"),delegate{App.SwitchInstall(zip);return new Data();},d=>{
-       MessageBox.Show(this,down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
-         App.T("升级完成。如需退出安全模式，请完全退出客户端后打开维护中心。","Upgrade complete. To leave safe mode, quit the app and open Maintenance."),Text);
+       Prompt(down?App.T("已回退，安全模式已开启。退出安全模式前请核对旧版数据访问范围。","Downgrade complete. Review data access before leaving safe mode."):
+         App.T("升级完成。如需退出安全模式，请完全退出客户端后打开维护中心。","Upgrade complete. To leave safe mode, quit the app and open Maintenance."));
        Close();
      });
    },!down);
@@ -578,8 +679,9 @@ class Center:Form {
      AccessibleName=App.T("首次启动","First launch")},30,top,644,done?121:147);
    guide.Paint+=delegate(object sender,PaintEventArgs e){
      var g=e.Graphics;
+     if(SystemFrame(guide,g))return;
      g.Clear(surface);
-     int stroke=Math.Max(1,D(1));
+     int stroke=Stroke;
      Tile(g,guide.ClientRectangle,D(10),stroke,paper,line);
      // A small desktop preview pairs the shortcut name with the actual icon.
      var screen=new Rectangle(D(526),D(done?26:16),D(96),D(63));
@@ -623,8 +725,9 @@ class Center:Form {
    old=At(new TextBox{TabIndex=inputs.Count,AccessibleName=App.T("旧版程序目录","Previous installation folder"),
      ReadOnly=true,Font=F(9.5f,false),BorderStyle=BorderStyle.None,BackColor=paper,ForeColor=ink},132,9,384,20,folder);
    folder.Paint+=delegate(object sender,PaintEventArgs e){
+     if(SystemFrame(folder,e.Graphics))return;
      e.Graphics.Clear(surface);
-     Tile(e.Graphics,folder.ClientRectangle,D(7),Math.Max(1,D(1)),paper,old.Focused?brand:line);
+     Tile(e.Graphics,folder.ClientRectangle,D(7),Stroke,paper,old.Focused?brand:line);
    };
    old.GotFocus+=delegate{folder.Invalidate();};
    old.LostFocus+=delegate{folder.Invalidate();};
@@ -633,9 +736,8 @@ class Center:Form {
    old.TextChanged+=delegate{caption.Text=old.Text==""?empty:App.T("旧版目录","Source folder");};
    inputs.Add(old);
    browse=B(App.T("选择旧目录","Browse"),566,239,108,delegate{
-     using(var box=new FolderBrowserDialog{Description=App.T("请选择包含 .runtime 的旧版 Codex Powertools 文件夹","Choose the old Codex Powertools folder containing .runtime"),ShowNewFolderButton=false}){
-       if(box.ShowDialog(this)==DialogResult.OK){old.Text=box.SelectedPath;import.Checked=true;SetupLocation();}
-     }
+     var path=App.PickFolder(Handle,App.T("请选择包含 .runtime 的旧版 Codex Powertools 文件夹","Choose the old Codex Powertools folder containing .runtime"));
+     if(!String.IsNullOrEmpty(path)){old.Text=path;import.Checked=true;SetupLocation();}
    });
    setupOptions=new Control[]{reuse,login,start,import,folder,old,browse};
    ShowOptions(expanded);
@@ -745,10 +847,11 @@ class Center:Form {
      30+index%3*217,135+index/3*64,210,58);
    card.Paint+=(sender,e)=>{
      var g=e.Graphics;
+     if(SystemFrame(card,g))return;
      var state=g.Save();
      try{
        g.Clear(surface);
-       Tile(g,card.ClientRectangle,D(9),Math.Max(1,D(1)),paper,line);
+       Tile(g,card.ClientRectangle,D(9),Stroke,paper,line);
        if(index<2)using(var brush=new SolidBrush(StatusColor(index)))g.FillEllipse(brush,D(10),D(11),D(8),D(8));
      }finally{g.Restore(state);}
    };
@@ -779,6 +882,14 @@ class Center:Form {
    return App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
      "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
  }
+ void CopyDiagnostics(Action<string> copyText){
+   if(report.Get("diagnostics")==""){progress.Text=App.T("暂无诊断，请重新检测。","No diagnostics yet. Refresh first.");return;}
+   try{copyText(report.Get("diagnostics"));}
+   catch(ExternalException){
+     progress.Text=App.T("剪贴板正忙，请稍后重试。","Clipboard busy. Try again in a moment.");return;
+   }
+   progress.Text=App.T("已复制诊断信息。\n","Diagnostics copied.\n")+Diagnostics();
+ }
  void ShowDiagnostics(bool show){
    detailsOpen=show;
    diagnosticToggle.Visible=!managing;
@@ -808,12 +919,7 @@ class Center:Form {
    for(int i=0;i<names.Length;i++)StatusCard(i,names[i]);
    L(App.T("更新与诊断","Updates & info"),30,267,143,36,10,true);
    var refresh=B(App.T("重新检测","Refresh"),183,267,136,()=>RefreshState());
-   copy=B(App.T("复制诊断","Copy diagnostics"),327,267,167,delegate{
-     if(report.Get("diagnostics")==""){progress.Text=App.T("暂无诊断，请重新检测。","No diagnostics yet. Refresh first.");return;}
-     Clipboard.SetText(report.Get("diagnostics"));
-     progress.Text=App.T("已复制诊断信息。\n",
-       "Diagnostics copied.\n")+Diagnostics();
-   });
+   copy=B(App.T("复制诊断","Copy diagnostics"),327,267,167,()=>CopyDiagnostics(Clipboard.SetText));
    var tip=new ToolTip();
    tip.SetToolTip(copy,CopyScope());
    copy.Disposed+=delegate{tip.Dispose();};
@@ -841,6 +947,11 @@ class Center:Form {
    del=B(App.T("卸载与恢复","Uninstall"),502,421,172,Uninstall);
    Style(guard,ActionTone.Caution);Style(undo,ActionTone.Caution);Style(del,ActionTone.Danger);
    Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via CDP. Quit the app and tray process to close it."),465,31);
+   transferBar=At(new ProgressBar{Visible=false,Maximum=1000,AccessibleName=App.T("下载进度","Download progress")},30,535,491,8);
+   cancelDownload=At(new ActionButton(this){Visible=false,Text=App.T("取消下载","Cancel download"),TabIndex=inputs.Count,
+      FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false},532,507,142,36);
+   Style(cancelDownload,ActionTone.Normal);
+   cancelDownload.Click+=delegate{CancelTransfer();};
    if(preview){
      var build=(System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
        typeof(Center).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute));
@@ -931,6 +1042,7 @@ class Center:Form {
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");
    info.ForeColor=StatusColor(1)==danger||d.Get("hostError")!=""||d.Get("linksError")!=""?danger:
      promote||changed||d.Yes("safe")||d.Yes("productUnavailable")?caution:d.Yes("connected")?ok:soft;
+   if(contrast){regularColors[info]=Tuple.Create(info.ForeColor,Color.Transparent);info.ForeColor=SystemColors.WindowText;}
    string distribution=d.Get("distribution")=="portable"?App.T("便携版","Portable"):d.Get("distribution")=="setup"?App.T("安装版","Installed"):"";
    info.Text=StateHint(d,promote,changed)+(distribution==""?"":"    ·    "+distribution)+
      (d.Get("downloaded")==""?"":App.T("    ·    已下载  ","    ·    Downloaded  ")+d.Get("downloaded"));
@@ -1010,6 +1122,46 @@ class Center:Form {
    progress.Text=App.T("已保留下载包，未安排安装。","Download kept. No installation scheduled.")+"  "+ready;
    return true;
  }
+ void PlaceTransfer(){
+   progress.SetBounds(D(30),D(500)+AutoScrollPosition.Y,D(491),D(30));
+ }
+ void BeginTransfer(){
+   transfer=new System.Threading.CancellationTokenSource();
+   PlaceTransfer();
+   transferBar.Value=0;transferBar.Style=ProgressBarStyle.Marquee;
+   transferBar.Visible=cancelDownload.Visible=cancelDownload.Enabled=true;
+ }
+ void ReportTransfer(System.Threading.CancellationTokenSource job,int received,int total){
+   if(job!=transfer||job.IsCancellationRequested)return;
+   transferBar.Style=ProgressBarStyle.Continuous;
+   transferBar.Value=(int)((long)received*transferBar.Maximum/total);
+   var label=received==total?App.T("正在验证","Verifying"):App.T("正在下载","Downloading");
+   progress.Text=String.Format("{0}    {1:0.#}%    {2:0.0} / {3:0.0} MiB",label,transferBar.Value/10d,received/1048576d,total/1048576d);
+ }
+ void CancelTransfer(){
+   if(transfer==null||transfer.IsCancellationRequested)return;
+   cancelDownload.Enabled=false;
+   progress.Text=App.T("正在取消下载…","Canceling download…");
+   transfer.Cancel();
+ }
+ void EndTransfer(){
+   transfer.Dispose();transfer=null;
+   transferBar.Visible=cancelDownload.Visible=false;
+   transferBar.Style=ProgressBarStyle.Continuous;
+   progress.SetBounds(D(30),D(500)+AutoScrollPosition.Y,D(644),D(43));
+   FocusControl(updates);
+ }
+ void Download(string latest){
+   if(busy||preview)return;
+   BeginTransfer();
+   var job=transfer;
+   IProgress<Tuple<int,int>> updatesForJob=new Progress<Tuple<int,int>>(p=>ReportTransfer(job,p.Item1,p.Item2));
+   Run(App.T("正在连接下载服务…","Connecting to the download service…"),delegate{
+     var result=App.Download(App.Here,latest,(n,total)=>updatesForJob.Report(Tuple.Create(n,total)),job.Token);
+     if(result.Get("downloaded")!=latest)throw new Exception("UPDATE_CHANGED");
+     return result;
+   },d=>Do("install",App.T("正在安排安装","Scheduling installation"),latest));
+ }
  void Check(){
    Run(App.T("正在检查版本","Checking version"),()=>App.Call(App.Here,"check"),d=>{
      ShowProduct(d);
@@ -1022,7 +1174,7 @@ class Center:Form {
      string package=d.Get("kind")=="adapter"?App.T("适配器增量","Adapter update"):
        d.Get("distribution")=="portable"?App.T("完整便携包","Full portable ZIP"):App.T("完整安装包","Full installer");
      if(Ask(App.T("下载并验证 DexGraft ","Download and verify DexGraft ")+latest+" · "+package+App.T("，于下次完全启动时生效？\n\n"," for the next full restart?\n\n")+log))
-       Run(App.T("正在下载和验证","Downloading and verifying"),delegate{var a=App.Call(App.Here,"download",latest);if(a.Get("downloaded")!=latest)throw new Exception("UPDATE_CHANGED");return App.Call(App.Here,"install",latest);},a=>{ShowProduct(a);RefreshState();});
+       Download(latest);
    });
  }
  static string UninstallPrompt(){

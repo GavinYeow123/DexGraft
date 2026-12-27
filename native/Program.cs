@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Text.RegularExpressions;
@@ -51,6 +52,56 @@ static partial class App {
    try{if(DwmSetWindowAttribute(hwnd,20,ref on,4)!=0)DwmSetWindowAttribute(hwnd,19,ref on,4);}
    catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
  }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+ static extern uint PrivateExtractIcons(string file,int index,int width,int height,out IntPtr icon,out uint id,uint count,uint flags);
+ [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
+ internal static Icon LoadMark(int size){
+   IntPtr handle;uint id;
+   if(PrivateExtractIcons(Me,0,size,size,out handle,out id,1,0)==1&&handle!=IntPtr.Zero){
+     try{return (Icon)Icon.FromHandle(handle).Clone();}finally{DestroyIcon(handle);}
+   }
+   return Icon.ExtractAssociatedIcon(Me);
+ }
+ // IFileOpenDialog in folder mode. The selection is data only and still
+ // goes through the same bounded preference import as a detected folder.
+ [ComImport,Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+ class FilePicker {}
+ [ComImport,Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface FileDialog {
+   [PreserveSig]int Show(IntPtr owner);
+   void SetFileTypes();void SetFileTypeIndex();void GetFileTypeIndex();void Advise();void Unadvise();
+   void SetOptions(uint flags);
+   void GetOptions(out uint flags);
+   void SetDefaultFolder();void SetFolder();void GetFolder();void GetCurrentSelection();void SetFileName();void GetFileName();
+   void SetTitle([MarshalAs(UnmanagedType.LPWStr)]string text);
+   void SetOkButtonLabel();void SetFileNameLabel();
+   void GetResult([MarshalAs(UnmanagedType.Interface)]out ShellItem item);
+ }
+ [ComImport,Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface ShellItem {
+   void BindToHandler();void GetParent();
+   void GetDisplayName(uint kind,[MarshalAs(UnmanagedType.LPWStr)]out string name);
+ }
+ internal static string PickFolder(IntPtr owner,string title){
+   const uint PickFolders=0x20,FileSystem=0x40,NoDirectoryChange=8,PathMustExist=0x800,NoRecent=0x02000000;
+   var picker=(FileDialog)new FilePicker();
+   try{
+     uint flags;
+     picker.GetOptions(out flags);
+     picker.SetOptions(flags|PickFolders|FileSystem|NoDirectoryChange|PathMustExist|NoRecent);
+     picker.SetTitle(title);
+     int result=picker.Show(owner);
+     if(result==unchecked((int)0x800704C7))return null;
+     Marshal.ThrowExceptionForHR(result);
+     ShellItem item;
+     picker.GetResult(out item);
+     try{
+       string path;
+       item.GetDisplayName(0x80058000,out path); // SIGDN_FILESYSPATH
+       return path;
+     }finally{Marshal.ReleaseComObject(item);}
+   }finally{Marshal.ReleaseComObject(picker);}
+ }
  internal static bool Same(string a,string b){return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);}
  public static string Get(this Data d,string key){object v;return d!=null&&d.TryGetValue(key,out v)&&v!=null?v.ToString():"";}
  public static bool Yes(this Data d,string key){return d.Get(key)=="True";}
@@ -74,6 +125,12 @@ static partial class App {
    if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new Exception("UNSAFE_DIRECTORY");
  }
  internal static Data Call(string home,string mode,params string[] args){
+   return Controller(home,mode,args,null,CancellationToken.None);
+ }
+ internal static Data Download(string home,string version,Action<int,int> update,CancellationToken token){
+   return Controller(home,"download",new[]{version},update,token);
+ }
+ static Data Controller(string home,string mode,string[] args,Action<int,int> update,CancellationToken token){
    Plain(home);Plain(Path.Combine(home,"runtime"));Plain(Path.Combine(home,"bootstrap"));
    var bin=Path.Combine(home,"runtime","node.exe");
    var script=Path.Combine(home,"bootstrap","controller.mjs");
@@ -81,7 +138,8 @@ static partial class App {
    string line=Quote(script)+" "+mode;
    foreach(string a in args)line+=" "+Quote(a);
    int exitCode;
-   var text=ReadChild(ProcessInfo(bin,home,line),185000,out exitCode,mode=="download");
+   token.ThrowIfCancellationRequested();
+   var text=ReadChild(ProcessInfo(bin,home,line),185000,out exitCode,mode=="download",update,token);
    Data d;
    try{d=new JavaScriptSerializer().Deserialize<Data>(text);}catch{throw new Exception("MANAGER_FAILED");}
    if(exitCode!=0||!d.Yes("ok"))throw new Exception(d.Get("error")==""?"MANAGER_FAILED":d.Get("error"));
@@ -89,15 +147,33 @@ static partial class App {
  }
  // Only the process we started is ours. Never look up a PID to terminate it,
  // and do not walk the tree: a controller can start a long-lived adapter.
- static string ReadChild(ProcessStartInfo info,int timeout,out int exitCode,bool download=false){
+ static string ReadChild(ProcessStartInfo info,int timeout,out int exitCode,bool download=false,Action<int,int> update=null,CancellationToken token=default(CancellationToken)){
    info.RedirectStandardOutput=true;info.StandardOutputEncoding=Encoding.UTF8;
-   info.RedirectStandardError=download;
-   using(var p=Process.Start(info)){
+   info.RedirectStandardError=download;info.RedirectStandardInput=download;
+   using(var p=Process.Start(info))
+   using(var cancel=download?token.Register(delegate{
+     // Write ASCII to the dedicated child pipe without the console encoding's BOM.
+     // Allow the controller to unwind its leases and staging files before returning.
+     try{
+       var bytes=Encoding.ASCII.GetBytes("CANCEL\n");
+       p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
+       p.StandardInput.BaseStream.Flush();
+     }catch(IOException){}catch(InvalidOperationException){}
+   }):default(CancellationTokenRegistration)){
      var timer=Stopwatch.StartNew();
      long progress=0;
      if(download){
        p.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){
-         if(e.Data=="DG_PROGRESS")System.Threading.Interlocked.Exchange(ref progress,timer.ElapsedMilliseconds);
+         var line=e.Data;
+         if(line==null||line.Length>36)return;
+         if(line!="DG_PROGRESS"){
+           int bytes,total;
+           var fields=line.Split(' ');
+           if(fields.Length!=3||fields[0]!="DG_PROGRESS"||
+             !Int32.TryParse(fields[1],out bytes)||!Int32.TryParse(fields[2],out total)||bytes<=0||bytes>total)return;
+           if(update!=null&&!token.IsCancellationRequested)update(bytes,total);
+         }
+         Interlocked.Exchange(ref progress,timer.ElapsedMilliseconds);
        };
        p.BeginErrorReadLine();
      }
@@ -196,7 +272,9 @@ static partial class App {
     case "MANAGER_TIMEOUT":return T("操作超时。请先在维护中心检查当前状态，避免重复执行。","The operation timed out. Check the current state in Maintenance before retrying.");
     case "UPDATE_HTTP_403":return T("GitHub 拒绝了访问。请稍后重试或检查网络代理。","GitHub denied access. Try again later or check your proxy.");
     case "UPDATE_HTTP_429":case "UPDATE_RATE_LIMIT":return T("请求过于频繁，请稍后再检查更新。","Too many requests. Check again later.");
-    case "UPDATE_NETWORK":case "UPDATE_PROXY":case "UPDATE_TLS":case "UPDATE_DNS":case "UPDATE_CONNECT":case "UPDATE_TIMEOUT":return T("无法连接更新服务。请检查网络和系统代理。","Unable to reach the update service. Check the network and system proxy.");
+    case "UPDATE_PROXY":return T("代理连接失败。需要认证时，请配置 HTTPS_PROXY 后重试。","Proxy connection failed. For authenticated proxies, configure HTTPS_PROXY and try again.");
+    case "UPDATE_CANCELLED":return T("下载已取消，未安排安装。","Download canceled. No installation scheduled.");
+    case "UPDATE_NETWORK":case "UPDATE_TLS":case "UPDATE_DNS":case "UPDATE_CONNECT":case "UPDATE_TIMEOUT":return T("无法连接更新服务。请检查网络和系统代理。","Unable to reach the update service. Check the network and system proxy.");
     case "STATE_CHANGED":case "RESTART_REQUIRED":return T("更新状态已变化，请重新检测后再试。","Update status changed. Refresh and try again.");
     case "UPDATE_NATIVE_REQUIRED":return T("此版本需要新的原生组件。请使用匹配的完整安装包，保留现有安装。","Updated native components are required. Keep your installation and use a matching full installer.");
     case "UPDATE_CHANGED":case "UPDATE_FAILED":return T("更新已变化或校验未通过。请重新检查更新。","The update changed or failed verification. Check again.");
@@ -214,7 +292,7 @@ static partial class App {
  }
  public static void Error(Exception e){
    string code=Regex.IsMatch(e.Message,@"^[A-Z0-9_]{2,64}$")?e.Message:"LOCAL_ERROR";
-   MessageBox.Show(ErrorMessage(code),"DexGraft",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+   Center.Prompt(ErrorMessage(code));
  }
  internal static void Open(string file,string args){
    Process.Start(new ProcessStartInfo(file,args){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(file)});
@@ -337,15 +415,15 @@ static partial class App {
      if(arg=="--repair-r1"){RepairR1();return 0;}
      if(File.Exists(Path.Combine(Target,"powertools.json"))){
        if(NeedsR1()){
-         if(MessageBox.Show(T("检测到旧的 0.15.0 启动器。安装 R1 修复后台提前退出的问题？不会关闭当前客户端或修改用户设置。","An older 0.15.0 launcher was detected. Apply the R1 startup fix? Existing tasks and preferences are kept."),"DexGraft",MessageBoxButtons.YesNo)==DialogResult.Yes){
+         if(Center.Prompt(T("检测到旧的 0.15.0 启动器。安装 R1 修复后台提前退出的问题？不会关闭当前客户端或修改用户设置。","An older 0.15.0 launcher was detected. Apply the R1 startup fix? Existing tasks and preferences are kept."),MessageBoxButtons.YesNo)==DialogResult.Yes){
            RepairR1();
-           MessageBox.Show(T("启动器已修复。请在任务完成后从托盘完全退出，再从原增强入口启动。","Launcher repaired. When tasks finish, quit completely including the tray icon. Then start from your existing shortcut."),"DexGraft");
+           Center.Prompt(T("启动器已修复。请在任务完成后从托盘完全退出，再从原增强入口启动。","Launcher repaired. When tasks finish, quit completely including the tray icon. Then start from your existing shortcut."));
          }
          return 0;
        }
        var maint=Path.Combine(Target,"Maintenance.exe");
        if(!File.Exists(Path.Combine(Target,"installed.flag"))||!File.Exists(maint)||Hash(maint)!=Build.MaintenanceHash)throw new Exception("INSTALL_CONFLICT");
-       if(MessageBox.Show(T("已经安装。要打开维护中心检查更新或修复启动入口吗？","Already installed. Open Maintenance to check updates or repair shortcuts?"),"DexGraft",MessageBoxButtons.YesNo)==DialogResult.Yes)
+       if(Center.Prompt(T("已经安装。要打开维护中心检查更新或修复启动入口吗？","Already installed. Open Maintenance to check updates or repair shortcuts?"),MessageBoxButtons.YesNo)==DialogResult.Yes)
          Open(Path.Combine(Target,"Maintenance.exe"),"");
        return 0;
      }
@@ -379,7 +457,7 @@ static partial class App {
          :T("Codex 正在运行，DexGraft 尚未连接。","Codex is running without a DexGraft connection.");
        string steps=T("任务完成后，从系统托盘完全退出 Codex，再点「重试」启动增强版。",
          "Finish your tasks, quit Codex from the system tray, then choose Retry to start with enhancements.");
-       if(MessageBox.Show(reason+"\n\n"+steps,"DexGraft",MessageBoxButtons.RetryCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Retry)return 0;
+       if(Center.Prompt(reason+"\n\n"+steps,MessageBoxButtons.RetryCancel)!=DialogResult.Retry)return 0;
        r=Call(Here,"retry");
      }
      if(r.Yes("ordinary")&&!r.Yes("already")&&File.Exists(Path.Combine(Here,".runtime","SAFE")))return 0;

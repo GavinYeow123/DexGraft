@@ -28,7 +28,7 @@
   <a href="docs/showcase.en.md#quick-tour">Quick tour</a>
 </p>
 
-<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0">v1.9.0</a> · <a href="docs/release-v1.9.0.md#english">What’s new</a> · The gallery shows v1.6.0 with synthetic data.</p>
+<p align="center">Stable release <a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0">v1.9.0</a> · <a href="docs/release-v1.9.0.md#english">What’s new</a> · The gallery shows a development build based on v1.9.0 with synthetic data.</p>
 
 <p align="center">
   <a href="docs/showcase.en.md">

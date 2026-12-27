@@ -170,6 +170,7 @@ test('silent cold start from a zone-marked archive only notifies for updates and
       'export function delay(){}',
       'export function listPages(){return []}',
       'export function selectPage(){return "synthetic"}',
+      'export {selectPage as initialPage};',
       'export function connect(){return {open:true,close(){this.open=false}}}',
       'export class IsolatedWidget {',
       '  constructor(connection,config){this.cdp=connection;this.config=config;}',

@@ -27,6 +27,8 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
   assert.deepEqual(classify(['src/widget.js']).ui,['composer','quick','settings']);
   assert.deepEqual(classify(['src/privacy.mjs']).units,['cache-policy.test.mjs','privacy-boundaries.test.mjs','privacy-policy.test.mjs']);
   assert.deepEqual(classify(['src/settings.mjs']).ui,['quick','settings']);
+  for(const file of ['src/bridge.mjs','src/runner.mjs','src/lifecycle.mjs'])
+    assert(classify([file]).units.includes('compat-launch.test.mjs'),file+' needs the silent cold-start fixture');
   assert.deepEqual(classify(['native/Center.cs']).native,['language']);
   assert.deepEqual(classify(['native/Install.cs']).native,['process']);
   assert.deepEqual(classify(['scripts/build.ps1']).native,['delivery']);

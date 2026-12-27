@@ -23,13 +23,26 @@ $methods+=foreach ($name in 'StartCleanup','SignalCleanup') {
 # Instrument only the disposable copy. Simulate same-size damage before
 # opening the pin, a writer immediately before launch and a cleanup failure.
 $body=($methods -join [Environment]::NewLine).Replace('Plain(script);','BeforePin(script);Plain(script);').
-    Replace('ReadChild(info,timeout,out exitCode)','ReadChild(info,timeout,out exitCode,arguments=="-Mode progress")').
+    Replace('ReadChild(info,timeout,out exitCode)','ReadChild(info,timeout,out exitCode,arguments=="-Mode progress"||arguments=="-Mode cancel",OnProgress,stop.Token)').
     Replace('Process.Start(info)','StartFixture(info)').Replace('File.Delete(script);','RemoveFixture(script);')
 if ($body -match 'Process\.Start\(|Registry|GetFolderPath|GetProcessById') {throw 'Unexpected process boundary'}
 $probe=@'
 param([string]$Mode)
 if ($Mode -eq 'progress') {
-    for ($i=0;$i -lt 10;$i++){[Console]::Error.WriteLine('DG_PROGRESS');[Threading.Thread]::Sleep(300)}
+    [Console]::Error.WriteLine('DG_PROGRESS 0 10')
+    [Console]::Error.WriteLine('DG_PROGRESS 12 10')
+    [Console]::Error.WriteLine('DG_PROGRESS private 10')
+    for ($i=0;$i -lt 10;$i++){
+        if ($i -lt 4){[Console]::Error.WriteLine('DG_PROGRESS')}
+        else {[Console]::Error.WriteLine("DG_PROGRESS $($i+1) 10")}
+        [Threading.Thread]::Sleep(300)
+    }
+}
+if ($Mode -eq 'cancel') {
+    [Console]::Error.WriteLine('DG_PROGRESS 512 188743680')
+    if ([Console]::ReadLine() -cne 'CANCEL'){exit 7}
+    '{"error":"UPDATE_CANCELLED"}'
+    exit 2
 }
 if ($Mode -eq 'slow') {[Threading.Thread]::Sleep(15000)}
 if ($Mode -eq 'failed') {'{"error":"PROBE_FAILED"}';exit 1}
@@ -46,6 +59,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using Data=System.Collections.Generic.Dictionary<string,object>;
 static class App {
@@ -56,6 +70,13 @@ static class App {
  static bool corrupt,failDelete,simulated;
  static Process child;
  static int starts;
+ static CancellationTokenSource stop=new CancellationTokenSource();
+ static int events,latest;
+ static void OnProgress(int received,int total){
+   events++;
+   latest=received;
+   if(received==512&&total==188743680)stop.Cancel();
+ }
  static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
  static void Guard(string path){Check(Path.GetFullPath(path).TrimEnd('\\')==temp,"LAB_SCOPE");}
  static void BeforePin(string file){
@@ -158,6 +179,10 @@ static class App {
        Empty();
      }
      Check(EmbeddedProbe("links","-Mode progress",2400).Get("result")=="links","ACTIVE_DOWNLOAD");Empty();
+     Check(events==6&&latest==10,"VALIDATED_BYTES");
+     Expect("links","cancel",8000,"UPDATE_CANCELLED");Empty();
+     Check(stop.IsCancellationRequested&&events==7&&latest==512,"CANCEL_PIPE");
+     stop.Dispose();stop=new CancellationTokenSource();
      Expect("host","failed",8000,"PROBE_FAILED");Empty();
      Expect("links","large",8000,"BAD_RESULT");Empty();
      Expect("links","slow",750,"MANAGER_TIMEOUT");Empty();
@@ -165,7 +190,7 @@ static class App {
      Expect("host","slow",750,"MANAGER_TIMEOUT");
      using(child)Check(child!=null&&child.WaitForExit(2000),"LEAKED_PROCESS");
      var files=Directory.GetFiles(temp,"*.ps1");
-     Check(simulated&&files.Length==1&&starts==7,"CLEANUP_EXCEPTION");
+     Check(simulated&&files.Length==1&&starts==8,"CLEANUP_EXCEPTION");
      File.Delete(files[0]);Empty();
      Console.WriteLine("PASS native probes: pinned scripts, hash, environment, bounded output, timeout, child exit and cleanup.");
      return 0;

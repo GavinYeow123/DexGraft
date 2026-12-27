@@ -2,6 +2,8 @@
 // adapter. The fixture omits real launch scripts and never runs system probes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {join,parse} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -38,7 +40,17 @@ async function setup(t) {
     const original=await collect(new URL('../src/settings.mjs',import.meta.url));
     await writeFile(join(src,'settings.mjs'),original.replace("'"+VERSION+"'","'"+version+"'"));
     await writeFile(join(src,'lifecycle.mjs'),[
-      'export async function desktopAction({action,value,expected}) {',
+      'export async function desktopAction({action,value,expected,onProgress,signal}) {',
+      '  if(action==="download"&&signal){',
+      '    onProgress({received:999,total:1});',
+      '    onProgress({received:"private",total:8});',
+      '    onProgress({received:1024,total:188743680});',
+      '    if(value==="9.9.9"){',
+      '      if(!signal.aborted)await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));',
+      '      return {status:"error",error:"UPDATE_CANCELLED"};',
+      '    }',
+      '    onProgress({received:188743680,total:188743680});',
+      '  }',
       '  if(action==="check") return {status:"error",error:"UPDATE_NETWORK"};',
       '  return {status:"current",action,value,expected};',
       '}'
@@ -92,6 +104,32 @@ async function setup(t) {
   };
   return f;
 }
+
+test('maintenance progress uses only validated byte counts and aborts via the private download pipe',async t=>{
+  const {home}=await setup(t);
+  for(const mode of ['complete','cancel','cancel-bom']){
+    const cancel=mode!=='complete';
+    const child=spawn(process.execPath,[join(home,'bootstrap','controller.mjs'),'download',cancel?'9.9.9':'9.9.8'],
+      {cwd:home,windowsHide:true,stdio:'pipe',timeout:10000});
+    let out='',err='',sent=false;
+    child.stdout.on('data',b=>{out+=b;});
+    child.stderr.on('data',b=>{
+      err+=b;
+      if(cancel&&!sent&&err.includes('DG_PROGRESS 1024 188743680')){
+        sent=true;
+        if(mode==='cancel-bom')child.stdin.write('\ufeff');
+        child.stdin.write('CAN');child.stdin.write('CEL\n');
+      }
+    });
+    const [code]=await once(child,'close');
+    assert.equal(code,cancel?2:0,out);
+    const result=JSON.parse(out);
+    assert.equal(result.ok,!cancel);
+    assert.equal(result.error,cancel?'UPDATE_CANCELLED':undefined);
+    assert.equal(err,'DG_PROGRESS\nDG_PROGRESS 1024 188743680\n'+
+      (cancel?'':'DG_PROGRESS\nDG_PROGRESS 188743680 188743680\n'));
+  }
+});
 
 test('Store update restart is diagnosed without activation, Retry waits for a cold start and confirms once',async t=>{
   const f=await setup(t);

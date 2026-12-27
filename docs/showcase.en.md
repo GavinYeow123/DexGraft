@@ -2,9 +2,7 @@
 
 [Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0)
 
-These examples use synthetic data. Some screenshots show earlier versions. In v1.9.0 the session tab is Session analysis, and Keke and Playful thinking are under Personalization.
-
-**DexGraft v1.6.0**　Each language and theme includes 31 stills and a 12-second loop. The synthetic examples use DexGraft 1.6.0 and adapter 0.21.0 build metadata.
+**Desktop preview**　These images show a development build based on v1.9.0 with synthetic data. Each language and theme has 33 stills and a 12-second tour.
 
 <p align="center">
   <picture>
@@ -111,7 +109,7 @@ Order projects by tokens, cost or hit rate. Exports use anonymous project number
 <details>
 <summary><strong>05 · Current turn estimates and historical averages</strong></summary>
 
-Compare speed, cache use and reasoning share in Dynamic and Same-model history. Model changes shows before and after values and flags gaps. A turn average cannot establish a request’s streaming speed.
+Compare speed, cache use and reasoning share in Dynamic and History. Model changes shows before and after values and flags gaps. A turn average cannot establish a request’s streaming speed.
 
 <p align="center">
   <picture>
@@ -174,6 +172,22 @@ Display links to the language draft. The balanced preset keeps a manual 340K thr
   </picture>
 </p>
 
+Open Settings → Personalization to resize Keke, reduce motion or customize Playful thinking.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/personalization.png">
+    <img src="showcase/preview/en-US/dark/personalization.png" alt="Settings for Keke and Playful thinking" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/keke.png">
+    <img src="showcase/preview/en-US/dark/keke.png" alt="Keke beside the composer" width="680">
+  </picture>
+</p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/chats.png">
@@ -226,7 +240,7 @@ Review permissions and signing before setup. Maintenance separates updates, laun
 </details>
 
 <details>
-<summary><strong>09 · Request history and current session</strong></summary>
+<summary><strong>09 · Request history and session analysis</strong></summary>
 
 <p align="center">
   <picture>
@@ -252,7 +266,7 @@ Review permissions and signing before setup. Maintenance separates updates, laun
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/motion.png">
-    <img src="showcase/preview/en-US/dark/motion.png" alt="Compaction changes alongside current turn speed" width="930">
+    <img src="showcase/preview/en-US/dark/motion.png" alt="Compaction and speed in Session analysis" width="930">
   </picture>
 </p>
 

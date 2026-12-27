@@ -295,6 +295,7 @@ export async function execute(home,cmd,args=[],injected={}){
    const {desktopAction}=await runModule(src,'lifecycle.mjs');
    const view=await desktopAction({runtime:rt,action:cmd,value:cmd==='download'?safeVersion(args[0]):undefined,
       onProgress:cmd==='download'?injected.onProgress:undefined,
+      signal:cmd==='download'?injected.signal:undefined,
       expected:['install','rollback','cancelInstall'].includes(cmd)?safeVersion(args[0]):undefined});
    if(view.status==='error')fail(safeCode(view.error)||'UPDATE_FAILED');
    return view;
@@ -422,17 +423,43 @@ export async function execute(home,cmd,args=[],injected={}){
    fail(result.timeout?'MOUNT_TIMEOUT':s.trial?'BOOT_REVERTED':'MOUNT_FAILED');
  }finally{await releaseLease(plan.mine)}
 }
+// A single fixed command on the parent's pipe, accepted only during download.
+// Keep stdout reserved for the final JSON and stderr free of URLs and content.
+function downloadChannel(){
+ const stop=new AbortController();
+ let next=0,command='';
+ const input=process.stdin;
+ // .NET Framework can write a UTF-8 preamble when it opens StandardInput.
+ const accepted=['CANCEL\n','\xef\xbb\xbfCANCEL\n'];
+ function close(){
+   input.off('data',receive).pause();
+   input.unref?.();
+ }
+ function receive(chunk){
+   if(command.length+chunk.length>10){close();return;}
+   command+=chunk.toString('latin1');
+   if(accepted.includes(command)){stop.abort();close();}
+   else if(!accepted.some(s=>s.startsWith(command)))close();
+ }
+ if(!input.isTTY)input.on('data',receive);
+ return {signal:stop.signal,close,onProgress({received,total}){
+   if(stop.signal.aborted||!Number.isSafeInteger(received)||!Number.isSafeInteger(total)||
+      received<=0||received>total||total>0x7fffffff)return;
+   if(Date.now()<next&&received!==total)return;
+   next=Date.now()+250;
+   // Retain the original heartbeat for launchers that only extend an idle deadline.
+   process.stderr.write('DG_PROGRESS\nDG_PROGRESS '+received+' '+total+'\n');
+ }};
+}
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ let channel;
  try{
-   // Maintenance extends its idle deadline on progress only. Keep stdout
-   // exclusively for the final JSON response, never forward URLs or bytes.
-   let next=0;
    if(recoveryWorker&&(process.platform!=='win32'||windowsPath(dirname(process.execPath))!==windowsPath(workerDir)))fail('BAD_ACTION');
    if(recoveryWorker&&!process.env.DG_RECOVERY_DIRECTORY)fail('BAD_ACTION');
-   const result=await execute(recoveryWorker?process.env.DG_RECOVERY_DIRECTORY:base,process.argv[2],process.argv.slice(3),{onProgress(){
-     if(Date.now()>=next){process.stderr.write('DG_PROGRESS\n');next=Date.now()+1000;}
-   }});
+   if(!recoveryWorker&&process.argv[2]==='download')channel=downloadChannel();
+   const result=await execute(recoveryWorker?process.env.DG_RECOVERY_DIRECTORY:base,process.argv[2],process.argv.slice(3),channel);
    console.log(JSON.stringify({ok:true,...result}));
  }catch(e){console.log(JSON.stringify({ok:false,error:reason(e)}));process.exitCode=2}
+ finally{channel?.close();}
 }
 

@@ -1,5 +1,6 @@
 # Isolated WinForms layout checks. The test harness has no controller, install
 # or client implementation. No windows are shown or user directories opened.
+param([switch]$Capture)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -11,6 +12,7 @@ $lab=Join-Path $work ('LanguageLab-'+[guid]::NewGuid().ToString('N').Substring(0
 [void](New-Item -ItemType Directory -Path $lab)
 $center=[IO.File]::ReadAllText((Join-Path $source 'Center.cs'))
 $center=$center.Replace('class Center:Form','partial class Center:Form')
+$center=$center.Replace('SystemInformation.HighContrast','App.TestContrast')
 [xml]$manifest=[IO.File]::ReadAllText((Join-Path $source 'desktop.manifest'))
 $ns=[Xml.XmlNamespaceManager]::new($manifest.NameTable)
 $ns.AddNamespace('v3','urn:schemas-microsoft-com:asm.v3')
@@ -44,6 +46,10 @@ $product=(Get-Content -LiteralPath (Join-Path $source '..\package.json') -Raw -E
 if ($product -cnotmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$') {throw 'Invalid product version'}
 $build=[regex]::Match($program,'(?m)^\[assembly: AssemblyInformationalVersion\("'+[regex]::Escape($product)+'\+base\.(\d+\.\d+\.\d+)"\)\]')
 if (!$build.Success) {throw 'Missing product and adapter preview metadata'}
+$switch=[IO.File]::ReadAllText((Join-Path $source 'Switch.cs'))
+$pins=[regex]::Matches($switch,'(?m)^ (?:internal )?const string \w+(?:Files|Archive|Exe)="[a-f0-9]{64}";') | ForEach-Object {$_.Value}
+$names=[regex]::Match($switch,'(?s) sealed class Predecessor \{.*?(?= internal static string ExistingSetup\()')
+if (!$names.Success -or $names.Value -match 'File\.|Process\.|Registry|Environment\.|DllImport') {throw 'Invalid display metadata'}
 $formatters=foreach ($name in 'Quote','Explain','ErrorMessage') {
     $method=[regex]::Match($program,"(?ms)^ (?:public|internal) static string $name\(string \w+\)\{.*?^ \}")
     if (!$method.Success -or $method.Value -match 'MessageBox\.|Process\.') {throw "Invalid formatter $name"}
@@ -79,6 +85,23 @@ static partial class App {
    Launches++;
  }
  public static Data Call(string path,string mode,params string[] args){throw Deny();}
+ public static Data Download(string home,string version,Action<int,int> update,System.Threading.CancellationToken token){throw Deny();}
+ public static Icon LoadMark(int size){
+#if GALLERY
+   // Match the launcher HICON path. Framework ToBitmap assumes a BMP for file-backed ICO frames.
+   using(var frame=new Icon(Path.Combine(Here,"icons","DexGraft.ico"),size,size))
+     return (Icon)Icon.FromHandle(frame.Handle).Clone();
+#else
+   return Icon.ExtractAssociatedIcon(Me);
+#endif
+ }
+ public static string PickedFolder;
+ public static string PickFolder(IntPtr owner,string title){
+   if(owner==IntPtr.Zero||!title.Contains(".runtime"))throw Deny();
+   return PickedFolder;
+ }
+ public static bool TestContrast;
+ __VERSIONS__
  public static Data Install(bool a,bool b,string c){throw Deny();}
  public static bool TestDark;
  public static bool DarkTheme(){return TestDark;}
@@ -129,6 +152,7 @@ partial class Center {
      Require(notes.Contains(App.T("已修复","Fixed"))&&!notes.Contains("https")&&!notes.Contains("**")&&!notes.Contains(App.T("Fixed","已修复")),"localized short release preview");
      Require(ReleasePreview(new string('a',600)).Length==441,"bounded release preview");
      Require(App.Explain("UPDATE_HTTP_403")!=App.Explain("UPDATE_HTTP_429")&&App.Explain("UPDATE_NETWORK")!=App.Explain("UNKNOWN"),"update errors");
+     Require(App.Explain("UPDATE_PROXY").Contains("HTTPS_PROXY")&&App.Explain("UPDATE_CANCELLED").Contains(App.T("未安排安装","No installation scheduled")),"actionable cancellation and proxy errors");
      string warning=App.T("趣味思考","Playful thinking");
      App.TestThinking=false;
      Require(!RollbackPrompt("1.0.0").Contains(warning),"no extra prompt without optional slot");
@@ -324,6 +348,32 @@ partial class Center {
    var msg=new Message();
    foreach(bool en in new[]{false,true}){
      if(App.English!=en)SwitchLanguage();
+     report["diagnostics"]="fixture";
+     CopyDiagnostics(s=>{throw new ExternalException();});
+     Require(progress.Text.Contains(App.T("剪贴板正忙","Clipboard busy")),"clipboard contention is recoverable");
+     string copied="";
+     CopyDiagnostics(s=>copied=s);
+     Require(copied=="fixture"&&progress.Text.Contains(App.T("已复制","copied")),"retry copy after contention");
+     Require(!transferBar.Visible&&!cancelDownload.Visible,"no stale download controls");
+     BeginTransfer();
+     var job=transfer;
+     Require(transferBar.Visible&&cancelDownload.Visible&&cancelDownload.Enabled,"cancel while connecting");
+     ReportTransfer(job,47185920,188743680);
+     Require(transferBar.Value==250&&progress.Text.Contains("25%")&&progress.Text.Contains("MiB")&&
+       !progress.Bounds.IntersectsWith(cancelDownload.Bounds),"real download bytes and percentage");
+     ReportTransfer(job,188743680,188743680);
+     Require(transferBar.Value==1000&&progress.Text.Contains(App.T("验证","Verifying")),"verification distinct from install");
+     busy=true;
+     Require(ProcessCmdKey(ref msg,Keys.Escape)&&job.IsCancellationRequested&&!cancelDownload.Enabled,"cancel via Escape while busy");
+     var pendingText=progress.Text;
+     ReportTransfer(job,1,2);
+     Require(progress.Text==pendingText&&pendingText.Contains(App.T("正在取消","Canceling")),"late progress ignored");
+     busy=false;EndTransfer();
+     BeginTransfer();cancelDownload.PerformClick();
+     Require(transfer.IsCancellationRequested,"download button cancels");
+     EndTransfer();
+     Require(!transferBar.Visible&&!cancelDownload.Visible&&progress.Width==D(644),"status region restored");
+     progress.Text="";
      int questions=0;
      string queued=null;
      var same=new Data{{"downloaded","2.0.0"},{"latest","2.0.0"},{"available",true}};
@@ -432,7 +482,7 @@ partial class Center {
      Require(StatusColor(0)==ok&&StatusColor(1)==ok,"confirmed app and connection");
      ValidateView();
    }
-   foreach(float scale in new[]{2f,.8f,1.25f,1.75f,1f,TestScale}){
+   foreach(float scale in new[]{2f,.8f,1.25f,1.5f,1.75f,1f,TestScale}){
      FitWindow(96*scale,new Rectangle(0,0,2000,1500),Point.Empty);
      ValidateView();
    }
@@ -529,6 +579,14 @@ partial class Center {
      view.FitWindow(192,small,new Point(1600,740));
      view.CheckCanvas(Math.Min((small.Width-30)/704f,(small.Height-85)/562f));
      Require(view.zoom<1.2f&&small.Contains(view.Bounds),"fit working area");
+     var laptop=new Rectangle(0,0,1366,720);
+     view.FitWindow(144,laptop,Point.Empty);
+     Require(view.zoom==1.5f&&laptop.Contains(view.Bounds)&&view.AutoScroll&&view.AutoScrollMinSize.Height==view.D(562),
+       "laptop preserves requested 150% scale and reserves a vertical scrollbar");
+     var key=new Message();
+     Require(view.ProcessCmdKey(ref key,Keys.PageDown)&&view.AutoScrollPosition.Y<0&&view.progress.Bottom<=view.ClientSize.Height,
+       "status region reachable with keyboard on a short monitor");
+     Require(view.ProcessCmdKey(ref key,Keys.PageUp)&&view.AutoScrollPosition==Point.Empty,"return to heading");
      try{
        SimulateMove=true;TestDpiValue=192;
        host.ClientSize=Size.Empty;
@@ -575,6 +633,13 @@ partial class Center {
      StartInstall();
      Require(expanded&&!scanned&&progress.Text.Contains("选择旧版"),"missing source reopens options");
      Require(ActiveControl==browse,"missing source moves focus to Browse without opening a directory");
+     preview=false;
+     try{
+       App.PickedFolder=null;browse.PerformClick();
+       Require(old.Text=="","canceled picker keeps input unchanged");
+       App.PickedFolder="X:\\Fixture";browse.PerformClick();
+       Require(import.Checked&&old.Text==App.PickedFolder,"selected directory bound to visible import option");
+     }finally{preview=true;App.PickedFolder=null;}
    }
    if(reuse!=null){reuse.Checked=true;login.Checked=true;}
    if(import!=null){import.Checked=true;start.Checked=true;old.Text="X:\\Lab folder\\"+new string('a',150);}
@@ -684,12 +749,86 @@ partial class Center {
      Require(App.Launches==before+1&&!launchNow.Enabled,"completion redraw never launches");
    }finally{App.PermitLaunch=false;App.Current=true;preview=true;}
  }
+ static void TestPrompts(){
+   foreach(bool en in new[]{false,true})foreach(bool night in new[]{false,true}){
+     App.English=en;App.TestDark=night;
+     TestScale=1;
+     foreach(var kind in new[]{MessageBoxButtons.OK,MessageBoxButtons.YesNo,MessageBoxButtons.RetryCancel}){
+       var message=String.Concat(Enumerable.Repeat(App.ErrorMessage("INTEGRITY")+"\n",8));
+       using(var host=new Panel())
+       using(var view=new Center(message,kind)){
+         host.Controls.Add(view);
+         view.FitWindow(144,new Rectangle(0,0,1800,1100),null);
+         view.Visible=true;
+         Require(view.dark==night&&view.promptText.Text==message&&view.promptText.Height>view.promptBody.Height&&
+           view.promptBody.AutoScroll&&view.promptBody.Bottom<view.affirmative.Top&&
+           view.ClientRectangle.Contains(view.affirmative.Bounds),"scrollable prompt with visible controls");
+         Require(view.affirmative.DialogResult==(kind==MessageBoxButtons.OK?DialogResult.OK:
+           kind==MessageBoxButtons.YesNo?DialogResult.Yes:DialogResult.Retry),"affirmative prompt action");
+         if(kind!=MessageBoxButtons.OK)Require(view.CancelButton==view.negative&&view.AcceptButton==view.negative&&
+           view.negative.DialogResult==(kind==MessageBoxButtons.YesNo?DialogResult.No:DialogResult.Cancel),"safe default on confirmation");
+       }
+     }
+   }
+   App.English=App.TestDark=false;
+ }
+ void TestContrast(){
+   var saved=BackColor;
+   App.TestContrast=true;
+   var message=Message.Create(Handle,0x031a,IntPtr.Zero,IntPtr.Zero);WndProc(ref message);
+   Require(contrast&&BackColor==SystemColors.Window&&ViewControls().OfType<Label>().All(l=>l.ForeColor==SystemColors.WindowText),"high contrast text");
+   Require(Controls.OfType<Button>().All(b=>b.FlatStyle==FlatStyle.System),"system contrast buttons");
+   Action<Panel> check=box=>{
+     using(var bmp=new Bitmap(box.Width,box.Height)){
+       box.DrawToBitmap(bmp,box.ClientRectangle);
+       Require(bmp.GetPixel(2,2).ToArgb()==SystemColors.Window.ToArgb()&&bmp.GetPixel(0,0).ToArgb()!=SystemColors.Window.ToArgb(),"system group border");
+     }
+   };
+   if(setup){
+     check(setupIntro);ShowOptions(true);check((Panel)old.Parent);ShowOptions(false);
+   }else foreach(var label in stats)check((Panel)label.Parent);
+   App.TestContrast=false;WndProc(ref message);
+   Require(!contrast&&BackColor==saved&&regularColors.Count==0,"restore appearance without rebuilding controls");
+ }
+#if GALLERY
+ // Use only the real view with disposable sample state. Never show an
+ // unparented window or invoke a native command to populate a screenshot.
+ static void RenderGallery(){
+   TestScale=1.5f;
+   foreach(bool en in new[]{false,true})foreach(bool night in new[]{false,true}){
+     App.TestDark=night;App.English=en;
+     var output=Path.Combine(App.Here,"preview",en?"en-US":"zh-CN",night?"dark":"light");
+     Directory.CreateDirectory(output);
+     foreach(string name in new[]{"installer","maintenance","completion","switch-version","recovery","online-recovery"}){
+       bool setup=name!="maintenance"&&name!="online-recovery";
+       var mode=name=="switch-version"?"current":name=="recovery"?"recover":name=="online-recovery"?"online":"";
+       using(var host=new Panel())
+       using(var view=new Center(setup,true,false,mode)){
+         host.Controls.Add(view);
+         view.FormBorderStyle=FormBorderStyle.None;
+         var canvas=new Size(view.D(704),view.D(562));
+         host.ClientSize=view.ClientSize=canvas;
+         view.Visible=true;
+         if(name=="completion")view.CompleteInstall(new Data{{"imported",0},{"adapted",0}},false);
+         view.PerformLayout();
+         Require(view.ClientSize==canvas,"unclipped native preview");
+         view.ValidateView();
+         using(var image=new Bitmap(canvas.Width,canvas.Height)){
+           view.DrawToBitmap(image,view.ClientRectangle);
+           image.Save(Path.Combine(output,name+".png"),System.Drawing.Imaging.ImageFormat.Png);
+         }
+       }
+     }
+   }
+ }
+#endif
  [STAThread] public static int Main(){
    try{
      TestFormatters();
      Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
      TestDpi(false);TestDpi(true);LimitDisplay=false;
-     foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.75f,2f}){
+     TestPrompts();
+     foreach(bool night in new[]{false,true})foreach(float scale in new[]{.8f,1f,1.25f,1.5f,1.75f,2f}){
        App.TestDark=night;
        TestScale=scale;
        foreach(string mode in new[]{"setup","maintenance","current","upgrade","beta","beta1","beta2","beta3","beta5","stable100","stable110","stable120","stable130","stable131","stable140","stable141","stable150","stable151","stable152","stable153","stable154","stable155","stable160","stable161","stable162","stable170","stable171","stable172","stable173","stable174","stable175","stable180","stable181","recover","online","maintenance-online","auto"}){
@@ -708,13 +847,18 @@ partial class Center {
            if(view.ClientSize!=canvas)throw new Exception("Unexpected fixture size: "+view.ClientSize);
            view.Visible=true;
            view.PerformLayout();
+           Require(view.Stroke==(scale==2?2:1),"150% DPI keeps thin outlines");
+           if(mode=="setup"||mode=="maintenance")view.TestContrast();
            if(mode=="maintenance")view.TestCardChanges();
            view.TestSwitch();
            if(mode=="setup"||mode=="auto")view.TestFinish(mode=="auto");
          }
        }
      }
-     Console.WriteLine("PASS native bilingual layout, online recovery in both tools, light/dark, live theme, one-click setup, Ctrl+L, accessibility and drafts at 5 scales, "+checks+" assertions.");
+     Console.WriteLine("PASS native bilingual layout, online recovery in both tools, light/dark, live theme, one-click setup, Ctrl+L, accessibility and drafts at 6 scales, "+checks+" assertions.");
+#if GALLERY
+     RenderGallery();
+#endif
      return 0;
    }catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }
@@ -722,9 +866,17 @@ partial class Center {
 }
 '@
 $test=$test.Replace('__REVISION__',$revision.Value).Replace('__PRODUCT__',$product).Replace('__BUILD__',$build.Value).Replace('__ADAPTER__',$build.Groups[1].Value)
+$test=$test.Replace('__VERSIONS__',($pins -join [Environment]::NewLine)+[Environment]::NewLine+$names.Value)
 [IO.File]::WriteAllText((Join-Path $lab 'Test.cs'),$test.Replace('__FORMATTERS__',($formatters -join [Environment]::NewLine)),[Text.UTF8Encoding]::new($true))
 $exe=Join-Path $lab 'LanguageLab.exe'
-& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /define:SETUP /define:DEXGRAFT_REVIEW /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Accessibility.dll "/out:$exe" (Join-Path $source 'Language.cs') (Join-Path $lab 'Center.cs') (Join-Path $lab 'Test.cs')
+$gallery=@()
+if($Capture){
+    & node (Join-Path $PSScriptRoot '..\scripts\build-icons.mjs') (Join-Path $lab 'icons')
+    if($LASTEXITCODE){throw 'Cannot prepare the approved icon for the preview'}
+    $gallery=@('/define:GALLERY')
+}
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /define:SETUP /define:DEXGRAFT_REVIEW @gallery /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Accessibility.dll "/out:$exe" (Join-Path $source 'Language.cs') (Join-Path $lab 'Center.cs') (Join-Path $lab 'Test.cs')
 if ($LASTEXITCODE) {throw 'Compilation failed'}
 & $exe
 if ($LASTEXITCODE) {throw "Native language lab failed in $lab"}
+if ($Capture){Write-Host "Rendered detached previews in $lab\preview"}

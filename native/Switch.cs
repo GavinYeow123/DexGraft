@@ -110,10 +110,14 @@ static partial class App {
  // Installation, downgrade and recovery must use the same allowlist.
  // Stable is a capability level on a pinned record, never parsed from input.
  sealed class Predecessor {
-   internal readonly string Mode,Archive,Files,Exe;
+   internal readonly string Mode,Archive,Files,Exe,Label;
    internal readonly int Stable;
-   internal Predecessor(string mode,int stable,string archive,string files,string exe){
+   internal Predecessor(string mode,int stable,string archive,string files,string exe,string label=null){
      Mode=mode;Stable=stable;Archive=archive;Files=files;Exe=exe;
+     // Legacy capability codes used one digit per version component.
+     // A future multi-digit release can supply a separate presentation label.
+     Label=label??(stable>0?"v"+(stable/100)+"."+(stable/10%10)+"."+(stable%10):
+       mode=="upgrade"?"0.15.0 R1":"v1.0.0-beta"+(mode=="beta"?"":"."+mode.Substring(4)));
    }
  }
  static readonly Predecessor[] Predecessors={
@@ -148,6 +152,16 @@ static partial class App {
    new Predecessor("stable180",180,Stable180Archive,Stable180Files,Stable180Exe),
    new Predecessor("stable181",181,Stable181Archive,Stable181Files,Stable181Exe),
  };
+ internal static string UpgradeSource(string mode){
+   return Predecessors.Single(p=>p.Mode==mode).Label;
+ }
+ internal static string ArchiveChoices(){
+   var labels=Predecessors.OrderByDescending(p=>p.Stable).Where(p=>p.Mode!="upgrade")
+     .Select(p=>p.Mode.StartsWith("beta")&&p.Mode!="beta"?p.Label.Substring(7):p.Label).Concat(new[]{"R1"});
+   var lines=labels.Select((s,i)=>new {s,i}).GroupBy(x=>x.i/8)
+     .Select(group=>String.Join(T("、",", "),group.Select(x=>x.s)));
+   return T("原版便携 ZIP   ","Original ZIP   ")+String.Join("\n",lines);
+ }
 
  internal static string ExistingSetup(){
    Guard(Target);

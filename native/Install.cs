@@ -463,7 +463,7 @@ static partial class App {
          done=true;
        }finally{mutex.ReleaseMutex();}
      }
-     MessageBox.Show(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，重装时隐私选项恢复默认。","Uninstalled. General preferences were kept. Privacy settings return to their defaults on reinstall."),"DexGraft");
+     Center.Prompt(purge?T("已卸载并清除插件数据。","Uninstalled. Local add-on data was removed."):T("已卸载。已保留普通偏好，重装时隐私选项恢复默认。","Uninstalled. General preferences were kept. Privacy settings return to their defaults on reinstall."));
    }catch{
      if(registered&&!done)throw new Exception("CLEANUP_RETRY");
      throw;

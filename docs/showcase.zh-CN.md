@@ -2,9 +2,7 @@
 
 [返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0)
 
-图中为合成数据，部分截图沿用旧版。v1.9.0 已将「当前会话」一级页改为「会话分析」，可可和趣味思考移到「个性化」。
-
-**v1.6.0 功能演示**　每种语言和主题各有 31 张静图和一段 12 秒动图。使用合成数据，构建元数据为 DexGraft 1.6.0、适配器 0.21.0。
+**桌面界面预览**　以下为基于 v1.9.0 的开发版实拍，使用合成数据。每种语言、主题各有 33 张静图和一段 12 秒动图。
 
 <p align="center">
   <picture>
@@ -111,7 +109,7 @@
 <details>
 <summary><strong>05 · 区分本轮估算与历史均速</strong></summary>
 
-使用动态和同模型历史模式查看速度、缓存与推理占比。模型切换页展示变化前后的数据及可比性。轮级均速无法证明单次请求的流式速度。
+使用动态和历史模式查看速度、缓存与推理占比。模型切换页展示变化前后的数据及可比性。轮级均速无法证明单次请求的流式速度。
 
 <p align="center">
   <picture>
@@ -174,6 +172,22 @@
   </picture>
 </p>
 
+在「设置 → 个性化」中调整可可尺寸、减少动画或自定义趣味思考词库。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/personalization.png">
+    <img src="showcase/preview/zh-CN/dark/personalization.png" alt="可可和趣味思考设置" width="930">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/keke.png">
+    <img src="showcase/preview/zh-CN/dark/keke.png" alt="输入框附近的可可" width="680">
+  </picture>
+</p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/chats.png">
@@ -226,7 +240,7 @@
 </details>
 
 <details>
-<summary><strong>09 · 请求记录与当前会话</strong></summary>
+<summary><strong>09 · 请求记录与会话分析</strong></summary>
 
 <p align="center">
   <picture>

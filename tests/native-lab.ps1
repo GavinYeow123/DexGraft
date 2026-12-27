@@ -221,7 +221,7 @@ $mutexName='Local\CodexPowertools-Lab-'+[guid]::NewGuid().ToString('N')
 $subjects=foreach ($part in 'Install.cs','Language.cs','Switch.cs','Recovery.cs') {
 $body=[IO.File]::ReadAllText((Join-Path (Split-Path $source -Parent) $part))
 $body=$body.Replace('using Microsoft.Win32.SafeHandles;','').Replace('using Microsoft.Win32;','').Replace('using System.Windows.Forms;','')
-$body=$body.Replace('Registry.CurrentUser','MockStore.CurrentUser').Replace('MessageBox.Show','LabMessage')
+$body=$body.Replace('Registry.CurrentUser','MockStore.CurrentUser').Replace('Center.Prompt','LabMessage')
 $body=$body.Replace('Path.GetTempPath()','LabTemp').Replace('Process.GetCurrentProcess().Id','1')
 $body=$body.Replace('var system=Environment.SystemDirectory;','var system=LabSystem;').Replace('var child=Process.Start(command);','var child=LabStartCleanup(command);')
 $body=$body.Replace('AppDomain.CurrentDomain.ProcessExit+=delegate{SignalCleanup(release);};','SignalCleanup(release);')
@@ -284,7 +284,7 @@ static partial class App {
    return Call(Target,"scan",receipts);
  }
  static void Check(bool b,string test){if(!b)throw new Exception("LAB_"+test);checks++;}
- static void LabMessage(string s,string caption){Check(s.Length>0,"MESSAGE");}
+ static void LabMessage(string s){Check(s.Length>0,"MESSAGE");}
  static string Quote(string s){if(s.Contains("\""))throw new Exception("INVALID");return "\""+s+"\"";}
  static bool Same(string a,string b){return String.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);}
  static void Plain(string path){if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new Exception("REPARSE");}

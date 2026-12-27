@@ -28,7 +28,7 @@
   <a href="docs/showcase.zh-CN.md#动态演示">观看演示</a>
 </p>
 
-<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0">v1.9.0</a> 正式版 · <a href="docs/release-v1.9.0.md">本版变化</a> · 图册展示 v1.6.0 的实际界面，使用合成数据。</p>
+<p align="center"><a href="https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0">v1.9.0</a> 正式版 · <a href="docs/release-v1.9.0.md">本版变化</a> · 图册展示基于 v1.9.0 的开发版界面，使用合成数据。</p>
 
 <p align="center">
   <a href="docs/showcase.zh-CN.md">
