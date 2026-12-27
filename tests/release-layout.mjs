@@ -30,6 +30,9 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'F10',code:'F10',windowsVirtualKeyCode:121,modifiers:8});
   const menu='document.querySelector("[data-dg-rail-menu]").shadowRoot';
+  const layers=scope=>page(scope+'.adoptedStyleSheets.flatMap(s=>[...s.cssRules].map(r=>r.name).filter(Boolean))');
+  assert.deepEqual(await layers(menu),['tokens','aux-menu'],'the menu receives only its palette and menu styles');
+  assert(!(await layers(panel)).some(name=>name.startsWith('aux-')),'no auxiliary styles on the main host');
   assert.equal(await page(menu+'.querySelector("[data-page=updates]")'),null);
   await click('[data-page=requests]',menu);
   assert.equal(await page(root('.panel')+'.dataset.hub'),'requests');

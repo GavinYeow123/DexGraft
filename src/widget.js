@@ -216,23 +216,28 @@ host.setAttribute(HOST,'');
 const root=host.attachShadow({mode:'open'});
 const sheet=new CSSStyleSheet();
 sheet.replaceSync(options.css);
+// Keep auxiliary styles out of the composer and out of each other's shadow roots.
+const skins=new Map();
+for(let i=sheet.cssRules.length-1;i>=0;i--){
+	const rule=sheet.cssRules[i],aux=rule.name?.startsWith('aux-');
+	if(aux||rule.name==='tokens')skins.set(rule.name,rule.cssText);
+	if(aux)sheet.deleteRule(i);
+}
 root.adoptedStyleSheets=[sheet];
-// Auxiliary surfaces outlive the composer. Adopt just its palette, never the widget's layout.
-let paletteSheet;
 function auxTheme(el,anchor) {
 	const rgb=getComputedStyle(anchor).color.match(/\d+/g)?.slice(0,3).map(Number);
 	el.toggleAttribute('data-pt-dark',!!rgb && rgb[0]+rgb[1]+rgb[2]>400);
 	if(el.dataset.accent!==prefs.accentTheme)el.dataset.accent=prefs.accentTheme;
 }
-function auxShadow(el,anchor,css) {
-	if(!paletteSheet){
-		paletteSheet=new CSSStyleSheet();
-		paletteSheet.replaceSync([...sheet.cssRules].find(r=>r.name==='tokens')?.cssText||'');
-	}
+function auxShadow(el,anchor,name) {
 	auxTheme(el,anchor);
-	const shadow=el.attachShadow({mode:'open'}),skin=new CSSStyleSheet();
-	skin.replaceSync(css);
-	shadow.adoptedStyleSheets=[paletteSheet,skin];
+	const shadow=el.attachShadow({mode:'open'});
+	if(!skins.has(name)){
+		const skin=new CSSStyleSheet();
+		skin.replaceSync(skins.get('tokens')+skins.get('aux-'+name));
+		skins.set(name,skin);
+	}
+	shadow.adoptedStyleSheets=[skins.get(name)];
 	return shadow;
 }
 function svgElement(parent,tag,attrs={}) {
@@ -1510,19 +1515,7 @@ function showLiveFeedback(message,ok) {
 	liveNotice.setAttribute('role','status');
 	liveNotice.setAttribute('popover','manual');
 	// Slot the controls so focus restoration and Escape still see the original light DOM.
-	auxShadow(liveNotice,anchor,`
-		:host{inset:auto 16px 16px auto;margin:0;max-width:80vw;padding:6px 8px 6px 12px;
-			border:1px solid var(--edge);border-inline-start:3px solid var(--accent);border-radius:12px;
-			background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI","Microsoft YaHei UI",system-ui;
-			pointer-events:none;box-shadow:0 4px 16px #0002}
-		:host([data-tone=warn]){border-inline-start-color:var(--alert)}
-		:host(:popover-open){display:flex;align-items:center;gap:8px}
-		::slotted(*){pointer-events:auto;overflow-wrap:anywhere}
-		::slotted(.pt-notice-close){cursor:pointer;background:none;color:inherit;border:0;border-radius:6px;
-			padding:0;flex:none;width:28px;height:28px;font:16px system-ui}
-		::slotted(button:hover){background:var(--hover)}
-		::slotted(button:focus-visible){outline:2px solid var(--accent)}
-	`).append(document.createElement('slot'));
+	auxShadow(liveNotice,anchor,'receipt').append(document.createElement('slot'));
 	showNotice(liveNotice,message,ok?'info':'warn');
 }
 function releaseNotice(node,restore=false) {
