@@ -304,7 +304,7 @@ const begin=start(0,'PRIVATE-turn'), report=record(9,'PRIVATE-turn','PRIVATE-rep
   complete=finish(10,'PRIVATE-turn',10000);
 
 test('the native final answer stays separate from whole-turn rates and does not decode message text',async()=>{
-  const expected={output:100,durationMs:2000,rate:50};
+  const expected={output:100,durationMs:2000,rate:50,beforeMs:7000};
   for (const options of [{},{companion:true},{details:true},{childRefs:true,companion:true}]) {
     const log=new Ledger(id,options);
     for(const r of [row(0,'session_meta',{id}),begin,answer({}, {phase:'commentary'}),answer(),answer(),complete])
@@ -330,6 +330,25 @@ test('the native final answer stays separate from whole-turn rates and does not 
     assert.doesNotMatch(JSON.stringify(projectLine(raw,'event_msg')),/SECRET/);
     assert.equal(projectLine(answer(),'event_msg',true).payload.content_token_count,undefined);
   } finally { JSON.parse=original; }
+});
+
+test('reply start is relative to its own turn, never inferred from the leftover duration',async()=>{
+  const sample=(start,end=ms(9))=>make(begin,report,answer({started_at_ms:start,completed_at_ms:end}),complete).view();
+  const view=sample(ms(0));
+  assert.equal((await render(view)).latest.reply.beforeMs,0);
+  const shifted=make(start(3,'PRIVATE-turn'),report,answer(),finish(10,'PRIVATE-turn',7000));
+  assert.equal((await render(shifted.view())).latest.reply.beforeMs,4000);
+  // Timestamp tolerance for an otherwise usable native rate does not authorize a negative wait.
+  const early=sample(ms(0)-20);
+  assert.equal((await render(early)).latest.reply.rate,100000/9020);
+  assert(!('beforeMs' in early.speed.latest.reply));
+  const late=make(begin,report,answer({completed_at_ms:ms(10)}),finish(10,'PRIVATE-turn',9950));
+  assert.equal(late.view().speed.latest.reply.rate,100/3);
+  assert(!('beforeMs' in late.view().speed.latest.reply));
+  for (const beforeMs of [-1,0.5,'SECRET',1001,undefined]) {
+    view.speed.latest.reply.beforeMs=beforeMs;
+    assert(!('beforeMs' in (await render(view)).latest.reply));
+  }
 });
 
 test('foreign, conflicting, short or failed messages cannot supply a native reply sample',()=>{
@@ -526,6 +545,69 @@ test('tool clocks require explicitly matched item timestamps, trim to turn and m
   const onlyCounts=make(start(0,'t'),tool(1,'t','PRIVATE'),finish(3,'t',3000));
   assert.equal(onlyCounts.view().timing.toolMs,null);
   assert.equal(onlyCounts.view().speed.latest,null);
+});
+
+const toolEvent=(n,key,starts=true,fields={},envelope={})=>JSON.stringify({timestamp:at(n),type:'event_msg',...envelope,
+  payload:{type:starts?'item_started':'item_completed',thread_id:id,turn_id:'t',
+    item:{id:key,type:'CommandExecution',arguments:'PRIVATE'},[starts?'started_at_ms':'completed_at_ms']:ms(n),...fields}});
+
+test('the oldest open tool is scoped to one live turn before the first usage report',async t=>{
+  t.mock.method(Date,'now',()=>ms(30));
+  const log=make(start(1,'t'),tool(2,'t','PRIVATE-call'));
+  const read=()=>log.view().timing;
+  assert.equal(read().activeToolStartMs,undefined);
+  const a=toolEvent(4,'PRIVATE-a'), b=toolEvent(5,'PRIVATE-b',true,{item:{type:'mcpToolCall',id:'PRIVATE-b'}});
+  log.ingest(b);log.ingest(a);
+  const view=log.view(),initial=view.timing;
+  assert.equal(view.speed.current,null);
+  assert.equal(initial.activeToolStartMs,ms(4));
+  assert.equal(initial.turnToolMs,null);
+  const sent=await render(view);
+  assert.equal(sent.timing.activeToolStartMs,ms(4));
+  assert.doesNotMatch(JSON.stringify(sent),/PRIVATE|arguments|turnHash/);
+  log.ingest(b.replace(at(5),at(25)));
+  assert.equal(read().liveUntilMs,initial.liveUntilMs);
+  log.ingest(toolEvent(6,'PRIVATE-a',false));
+  log.ingest(a);
+  assert.equal(read().activeToolStartMs,ms(5));
+  assert.equal(initial.activeToolStartMs,ms(4));
+  log.ingest(toolEvent(7,'PRIVATE-b',false,{item:{type:'mcpToolCall',id:'PRIVATE-b'}}));
+  assert.equal(read().activeToolStartMs,undefined);
+  log.ingest(toolEvent(8,'c',true,{item:{type:'DynamicToolCall',id:'c'}}));
+  assert.equal(read().activeToolStartMs,ms(8));
+  log.ingest(start(9,'next'));
+  assert.equal(read().activeToolStartMs,undefined);
+  log.ingest(toolEvent(10,'late'));
+  assert.equal(read().activeToolStartMs,undefined);
+});
+
+test('a tool clock disappears on conflicts, gaps and termination and rejects unscoped starts',async t=>{
+  t.mock.method(Date,'now',()=>ms(30));
+  const a=toolEvent(4,'a');
+  for (const records of [
+    [toolEvent(4,'a',true,{}, {thread_id:other})],[toolEvent(4,'a',true,{}, {turn_id:'other'})],
+    [toolEvent(4,'a',true,{thread_id:other})],[toolEvent(4,'a',true,{thread_id:undefined})],
+    [toolEvent(4,'a',true,{started_at_ms:ms(0)})],[toolEvent(4,'a',true,{started_at_ms:ms(6)})],
+    [toolEvent(4,'a',true,{startedAtMs:ms(3)})],[a,toolEvent(4,'a',true,{success:false})],
+    [toolEvent(4,'a',true,{status:'failed'})],[toolEvent(4,'a',true,{started_at_ms:null})],
+    [toolEvent(4,'a',true,{item:{type:'AgentMessage',id:'a'}})],[toolEvent(4,' ')],
+    [a,toolEvent(5,'a')],[a,toolEvent(6,'a',false,{completed_at_ms:null})],
+    [a,toolEvent(6,'a',false,{item:{type:'DynamicToolCall',id:'a'}})],
+    [toolEvent(5,'a',false),a],[a,toolEvent(5,'a',false).slice(0,-3)],
+    [a,event(5,'t','task_error'),a],[a,event(5,'t','turn_aborted')],[a,event(5,'t','error')],[a,finish(5,'t')]
+  ]) assert.equal(make(start(1,'t'),...records).view().timing.activeToolStartMs,undefined);
+  const view=make(start(1,'t'),a).view();
+  for (const changes of [{activeToolStartMs:ms(0)},{activeToolStartMs:ms(31)},{activeToolStartMs:'SECRET'},
+      {liveUntilMs:ms(30)},{status:'failed'},{startMs:ms(2)}])
+    assert.equal((await render({...view,timing:{...view.timing,...changes}})).timing.activeToolStartMs,undefined);
+  for (const speedMode of ['history','last']) assert.equal((await render(view,{speedMode})).timing.activeToolStartMs,undefined);
+  const child=make(row(0,'session_meta',{id,parent_thread_id:other}),start(1,'t'),a);
+  assert.equal((await render(child.view())).timing.activeToolStartMs,undefined);
+  const stalled=make(start(1,'t'),a);
+  stalled.ingest(record(1000,'t','resume',u(10,0,5)));
+  assert.equal(stalled.view().timing.activeToolStartMs,undefined);
+  stalled.ingest(toolEvent(1001,'b'));
+  assert.equal(stalled.view().timing.activeToolStartMs,ms(1001));
 });
 
 test('completed turn tool time is local, merged and withheld on gaps, failure or a new turn',async()=>{

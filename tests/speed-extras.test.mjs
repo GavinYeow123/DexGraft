@@ -326,8 +326,15 @@ async function sampler(){
   };
   let now=0,tick,rendered='',walks=0;
   const origin='app://-';
-  const assistant={closest:selector=>selector.includes('data-turn-transcript')?{}:null,checkVisibility:()=>true};
-  const turn={closest:()=>null,querySelectorAll:()=>[assistant]};
+  let assistant,message;
+  const turn={dataset:{turnKey:'main'},contains:box=>box===message,closest:()=>null,querySelectorAll:()=>[assistant]};
+  function replace(messageId,keep=false){
+    if(assistant)assistant.isConnected=keep;
+    message=messageId?{dataset:{messageId}}:null;
+    assistant={closest:q=>q==='[data-message-id]'?message:q.includes('data-turn-transcript')?{}:null,
+      isConnected:true,checkVisibility:()=>true};
+  }
+  replace();
   const document={hidden:false,createTreeWalker(){
     walks++;
     const texts=[{parentElement:assistant,length:rendered.length,data:rendered}];
@@ -351,7 +358,7 @@ async function sampler(){
   const delta=(extra,data,event)=>send('agentMessage/delta',{delta:'甲'.repeat(10),...extra},data,event);
   const step=(n=0)=>{now+=200;rendered+='乙'.repeat(n);tick();};
   meter.sync();
-  return {meter,ctx,timing,step,delta,send,listeners,walks:()=>walks};
+  return {meter,ctx,timing,step,delta,send,listeners,walks:()=>walks,replace,turn};
 }
 test('speed sampler prefers matching native deltas, never mixes DOM counts or revives a completed item',async()=>{
   const {meter,step,send,delta,walks}=await sampler();
@@ -405,23 +412,80 @@ test('speed sampler stays on DOM for lifecycle-only hosts and falls back after i
   assert.equal(meter.sync(),30);
   assert.equal(meter.source,'dom');
 });
-test('visible speed tapers on both sampling paths and expires without counting a pause as output',async()=>{
+test('visible speed holds briefly on both paths without fabricating a slowdown or bridging a pause',async()=>{
   for(const native of [false,true]){
     const {meter,step,send,delta}=await sampler();
     if(native){send('started');await Promise.resolve();}
     for(let i=0;i<5;i++){if(native)delta();step(native?0:5);}
     const rate=meter.sync();
     assert.equal(rate,native?50:25);
-    step();
-    assert.equal(meter.sync(),rate);
-    step();
-    const falling=meter.sync();
-    assert(falling>0 && falling<rate);
-    step();
-    assert(meter.sync()>0 && meter.sync()<falling);
+    for(let i=0;i<3;i++){
+      step();
+      assert.equal(meter.sync(),rate);
+    }
     step();
     assert.equal(meter.sync(),null);
+    if(native)delta({delta:'甲'.repeat(2000)});
+    step(native?0:2000);
+    assert.equal(meter.sync(),null,'one large update after expiry cannot restart the estimate');
   }
+});
+
+test('1.2 second batches work on native and DOM paths with a bounded hold and no single-jump rate',async()=>{
+  for(const native of [false,true]){
+    const {meter,step,send,delta}=await sampler();
+    if(native){send('started');await Promise.resolve();}
+    for(let i=0;i<4;i++){
+      if(native)delta({delta:'甲'.repeat(60)});
+      step(native?0:60);
+      for(let j=0;j<6;j++){
+        if(j)step();
+        assert.equal(meter.sync(),i<2?null:50);
+        assert.equal(meter.source,i<2?null:native?'native':'dom');
+      }
+    }
+    step();step();
+    assert.equal(meter.sync(),null);
+  }
+});
+
+test('detached markdown nodes need the same turn and message identity to continue a visible estimate',async()=>{
+  const {meter,step,replace,turn}=await sampler();
+  const stream=(id,keep=false)=>{
+    for(let i=0;i<5;i++){replace(id,keep);step(5);}
+  };
+  stream();
+  assert.equal(meter.sync(),null,'recreated anonymous nodes');
+  stream('a');
+  assert.equal(meter.sync(),25);
+  replace('b');step(500);
+  assert.equal(meter.sync(),null,'different message');
+  stream('b');
+  assert.equal(meter.sync(),25);
+  turn.dataset.turnKey='second';
+  step(500);
+  assert.equal(meter.sync(),null,'recycled turn and same markdown node');
+  stream('b');
+  assert.equal(meter.sync(),25);
+  stream('b',true);
+  assert.equal(meter.sync(),null,'another connected block cannot be the replacement');
+  delete turn.dataset.turnKey;
+  stream('b');
+  assert.equal(meter.sync(),null,'missing turn key');
+});
+
+test('verified native lifecycle changes break a DOM sample even when the host reuses its node',async()=>{
+  const {meter,step,send}=await sampler();
+  send('started');
+  await Promise.resolve();
+  for(let i=0;i<5;i++)step(4);
+  assert.equal(meter.sync(),20);
+  send('completed');
+  send('started',{item:{id:'another',type:'agentMessage'}});
+  step(999);
+  assert.equal(meter.sync(),null);
+  for(let i=0;i<5;i++)step(6);
+  assert.equal(meter.sync(),30);
 });
 
 test('speed sampler drops wrong digests, late verification and stale windows across rebinding and privacy changes',async()=>{

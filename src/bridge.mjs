@@ -614,8 +614,11 @@ export class IsolatedWidget {
         const reply=latest?.reply;
         if (calls(reply?.output)>=20 && calls(reply.durationMs)>=500 &&
             reply.output<=calls(latest.output) && reply.durationMs<=calls(latest.durationMs) &&
-            reply.rate===reply.output*1000/reply.durationMs)
+            reply.rate===reply.output*1000/reply.durationMs) {
           data.speed.latest.reply=amounts(reply,'output durationMs rate');
+          if (calls(reply.beforeMs)!=null && reply.beforeMs<=latest.durationMs-reply.durationMs)
+            data.speed.latest.reply.beforeMs=reply.beforeMs;
+        }
         const t=snapshot.timing;
         if (t) {
           data.speed.timing={...amounts(t,'startMs liveUntilMs turnMs totalMs closedMs valid turns interrupted failed firstTokenMs previousFirstTokenMs averageFirstTokenMs firstTokenCount toolMs timedTools toolCalls'),
@@ -623,11 +626,16 @@ export class IsolatedWidget {
             turnOverlap:t.turnOverlap===true,partial:t.partial===true,partialTools:t.partialTools===true,
             status:['running','completed','failed','interrupted'].includes(t.status)?t.status:'unknown'};
           const binding=snapshot.speed.binding;
-          if (settings.speedMode==='dynamic' && !this.config.blocked && policy?.reviewed===true && policy.content===true &&
+          if (settings.speedMode==='dynamic' && !this.config.blocked &&
               t.status==='running' && calls(t.startMs)>0 && calls(t.liveUntilMs)>t.startMs &&
-              binding && binding.thread===id && binding.startMs===t.startMs &&
-              typeof binding.hash==='string' && /^[a-f0-9]{64}$/.test(binding.hash))
-            data.speed.timing.turnHash=binding.hash;
+              binding && binding.thread===id && binding.startMs===t.startMs) {
+            const now=Date.now();
+            if (calls(t.activeToolStartMs)>=t.startMs && t.activeToolStartMs<=now && now<t.liveUntilMs)
+              data.speed.timing.activeToolStartMs=t.activeToolStartMs;
+            if (policy?.reviewed===true && policy.content===true &&
+                typeof binding.hash==='string' && /^[a-f0-9]{64}$/.test(binding.hash))
+              data.speed.timing.turnHash=binding.hash;
+          }
         }
         if (['available','pending','verified','unavailable'].includes(snapshot.timingCheck))
           data.speed.check=snapshot.timingCheck;

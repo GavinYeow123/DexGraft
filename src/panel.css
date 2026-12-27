@@ -183,7 +183,14 @@ strong{font-weight:600}
 .pt-velocity .pt-speed-value{font-size:var(--hero);line-height:1.15;letter-spacing:-1.3px;font-weight:600;overflow-wrap:anywhere}
 .pt-speed-value small{font-size:14px;font-weight:500;letter-spacing:0;color:var(--sub);white-space:nowrap}
 .pt-velocity[data-state=live] .pt-speed-value{color:var(--blue)}
-.pt-velocity .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-value{font-size:16px;letter-spacing:0;color:var(--text)}
+.pt-velocity .pt-visible-rate .pt-speed-value,.pt-velocity:has(.pt-first-report) .pt-speed-lead .pt-speed-value{font-size:16px;letter-spacing:0;color:var(--text)}
+.pt-velocity .pt-first-report,.pt-velocity .pt-tool-time,.pt-velocity .pt-reply-times{font-size:12px;color:var(--sub);margin-bottom:6px}
+.pt-velocity .pt-tool-time{color:var(--blue);font-variant-numeric:tabular-nums}
+.pt-reply-times{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap}
+.pt-reply-times .pt-kv-row{min-height:22px}
+.pt-reply-times strong{font-size:13px}
+.pt-velocity:has(.pt-speed-history[open]) .pt-reply-duration{display:none}
+.pt-velocity .pt-visible-rate:not([hidden]):has(~.pt-speed-lead){display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap}
 .pt-speed-usage{margin:9px 0}
 .pt-kv-row{min-height:var(--pt-row);font-size:14px;color:var(--sub);overflow-wrap:anywhere}
 .pt-kv-row strong{margin-left:auto;color:var(--text);font-weight:600;text-align:right}
@@ -768,10 +775,9 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 .dg-rate-block .pt-speed-compare .pt-kv-row{justify-content:flex-end;gap:2px 6px;font-size:12px}
 .dg-rate-block .pt-kv-row strong{color:var(--sub);font-size:12px;margin:0}
 .dg-faster{color:var(--ok)}.dg-slower{color:var(--alert)}
-.dg-rate-block .pt-visible-rate{grid-area:1/1/3/2;font-size:12px;margin:0}
+.dg-rate-block .pt-visible-rate{grid-area:1/2/3/3;font-size:12px;margin:0;text-align:right;overflow-wrap:anywhere}
 .dg-rate-block:has(.pt-visible-rate:not([hidden])){grid-template-columns:1.15fr 1fr}
-.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-top{grid-area:1/2;justify-content:flex-end}
-.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-value{grid-area:2/2;text-align:right}
+.pt-velocity .dg-rate-block .pt-visible-rate:not([hidden]){display:block}
 .dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-compare{display:none}
 .dg-speed-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:9px 0;border-block:0;margin-bottom:6px}
 .pt-velocity .dg-speed-grid .pt-kv-row{display:grid;gap:3px;justify-content:center;font-size:12px;padding-inline:4px;align-items:start}
@@ -781,13 +787,13 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 .dg-speed-grid small{font-size:12px;color:var(--sub);font-weight:400}
 .dg-speed-grid:has(~.pt-speed-history[open] .dg-share){grid-template-columns:repeat(2,minmax(0,1fr))}
 .dg-turn-status:has(~.pt-speed-history[open]) .dg-turn-time,
-.dg-rate-block .pt-visible-rate[hidden]~.pt-speed-top .dg-last-model,
 .pt-velocity .pt-speed-history[open] .dg-share,
 .pt-velocity[data-state=live] .dg-speed-grid:has(~.pt-speed-history[open] .dg-share) .pt-kv-row:nth-child(2),
 .pt-velocity[data-state=done] .dg-speed-grid:has(~.pt-speed-history[open] .dg-share) .pt-kv-row:last-child{display:none}
 .dg-turn-status{display:flex;justify-content:space-between;align-items:center;gap:3px 8px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
 .dg-turn-status:not(:empty){margin-bottom:6px}
-.dg-turn-status .pt-speed-age{color:var(--alert);margin:0}
+.dg-turn-status .pt-speed-age{margin:0}
+.pt-velocity .pt-speed-age.stale{color:var(--alert)}
 [data-compact=true] .pt-velocity .pt-spark-card{border:0;border-radius:0;background:none;margin:0;padding:7px 0 8px}
 .panel .pt-spark-head button{font-size:12px;min-height:24px;padding:2px 7px}
 [data-compact=true]{
@@ -822,7 +828,7 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 }
 @container (max-width:305px){
  .dg-rate-block .pt-speed-compare{max-width:108px}
- .dg-rate-block .pt-visible-rate .pt-speed-value{font-size:var(--hero)}
+ .dg-rate-block:has(.pt-visible-rate:not([hidden])) .pt-speed-lead .pt-speed-value{font-size:21px;letter-spacing:-.6px}
  .pt-velocity .dg-speed-grid .pt-kv-row strong{font-size:13px}
  .panel .pt-spark-head button{padding-inline:4px}
 }

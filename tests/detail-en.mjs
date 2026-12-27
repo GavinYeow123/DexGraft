@@ -189,22 +189,32 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
 
     await resize(1100);
     await click('.hub-dismiss');
-    await paint();
+    const active=sampleLog(A,{},Date.now()-17*86400000-6000);
+    await paint(active,{speed:{}});
     await click('#pt-speed');
+    await check('before first usage',/No usage reported yet/);
+    assert.match(await page(q('.speed-label')+'.innerText'),/^\d+s$/);
+    await paint(active);
     await check('speed',/estimate/i);
+    assert.match(await page(q('.pt-speed-age')+'.innerText'),/Reported \d+ s ago/);
     await click('.pt-speed-history summary');
     await check('speed details',/First token|full turn/i);
     await resize(390,1.25);
     await check('narrow speed',/estimate/i);
-    await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400}},
+    await paint(detail,{speed:{latest:{...detail.view().speed.latest,reasoning:100,output:400,durationMs:6000,rate:400/6,
+      firstTokenMs:500,reply:{beforeMs:3000,durationMs:2000,output:100,rate:50}}},
       timing:{turns:1,valid:1,status:'completed',turnMs:6000,firstTokenMs:500,turnToolMs:2000}});
     await check('narrow timing and reasoning',/Last turn breakdown[\s\S]*Reasoning 25\.0%/);
+    assert.match(await page(q('.pt-reply-start')+'.innerText'),/Time to final reply\s*3 s/);
+    assert.equal(await page(q('.speed-label')+'.textContent'),'66.7 tok/s');
+    assert.equal(await page(q('.pt-visible-rate strong')+'.textContent'),'50.0 tok/s');
     const heights=()=>page(`[...${q('.dg-speed-grid')}.querySelectorAll('.pt-kv-row strong')]
       .filter(el=>el.checkVisibility()).map(el=>el.getBoundingClientRect().bottom)`);
     const expanded=await heights();
     assert.equal(expanded.length,2);
     assert(Math.max(...expanded)-Math.min(...expanded)<2,'expanded metrics align beside the reasoning denominator');
     await click('.pt-speed-history summary');
+    await check('narrow reply duration',/Reply duration\s*2 s/);
     const baselines=await heights();
     assert.equal(baselines.length,3);
     assert(Math.max(...baselines)-Math.min(...baselines)<2,'speed values align when the first caption wraps');

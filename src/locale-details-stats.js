@@ -139,7 +139,7 @@ function detailMessages2() {
     "部分子智能体缺少完整起点。只计已核实的调用，实际次数可能更多。": "Some subagents lack a recorded start. Only verified calls count. The actual total may be higher.",
     "含子智能体总计": "Total incl. subagents",
     "含子智能体估算": "Estimate incl. subagents",
-    "上次用量上报于 ": "Last usage report ",
+    "上次用量上报于 {0}前": "Last usage report {0} ago",
     " 分 ": " min ",
     " 秒前": " s ago",
     "中位 ": "Median ",

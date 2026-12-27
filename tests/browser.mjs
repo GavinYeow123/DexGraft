@@ -2946,6 +2946,7 @@ async function checkLoop(widget,snap) {
     await copyFile(new URL('../src/'+name,import.meta.url),join(src,name));
   }
   const logFile=id=>join(logs,'rollout-test-'+id+'.jsonl');
+  const initialSeconds=Math.floor(Date.now()/1000)-3600;
   const tokens=n=>({
     total_tokens:12500*n,input_tokens:12000*n,cached_input_tokens:9000*n,
     output_tokens:500*n,reasoning_output_tokens:300*n
@@ -2967,7 +2968,7 @@ async function checkLoop(widget,snap) {
         secondary:{used_percent:35,window_minutes:10080,resets_at:1000000}
       }}});
     }
-    await writeFile(logFile(id),rows.map((x,i)=>JSON.stringify({timestamp:new Date(Date.UTC(2026,11,12,3,0,i)),...x})).join('\n')+'\n');
+    await writeFile(logFile(id),rows.map((x,i)=>JSON.stringify({timestamp:new Date((initialSeconds+i)*1000),...x})).join('\n')+'\n');
   }
   const file=join(src,'runner.mjs'), lock=join(run,'active.lock');
   // Sidebar navigation visits Overview. Keep this temporary controller offline.
@@ -3163,7 +3164,7 @@ async function checkLoop(widget,snap) {
 
     // Append to an actual disposable rollout, without faking the renderer clock or speed.
     const speedText=()=>page(panel+'.querySelector(".speed-label").textContent');
-    const seconds=Date.UTC(2026,11,12,4)/1000;
+    const seconds=Math.floor(Date.now()/1000)-70;
     const append=async (offset,type,payload)=>appendFile(logFile(A),
       JSON.stringify({timestamp:new Date((seconds+offset)*1000),type,payload})+'\n');
     const checkpoint=(offset,num,n,turnId='two')=>append(offset,'token_usage_record',{

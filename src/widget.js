@@ -1751,7 +1751,7 @@ function currentLines(p) {
 		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
 const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
-const visibleRateNote=tr('按近 2 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
+const visibleRateNote=tr('按近 3 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
 const replyNote=tr('最终回复的原生内容 Token 数除以该条消息的持续时间，可能包含结尾标记。');
 let speedKey,speedPreview='';
 function composerShortcut(button,on,key,description) {
@@ -1767,44 +1767,49 @@ function drawSpeed() {
 	const last=speed?.latest;
 	const h=extra && speed?.insights?.history;
 	const historical=prefs.speedMode==='history' && h?.count>0 && h.rate>0;
-	const live=!historical && canEstimate && prefs.speedMode!=='last' && speed?.current;
+	const dynamic=canEstimate && prefs.speedMode==='dynamic',t=speed?.timing;
+	const running=dynamic && t?.status==='running';
+	const ticking=running && clockRunning(t);
+	const live=!historical && canEstimate && prefs.speedMode!=='last' &&
+		(!dynamic || !t || ticking) && speed?.current;
 	const main=historical?h:live||last;
 	const fallback=prefs.speedMode==='history' && !historical;
 	const estimate=visibleSpeed?.sync();
-	const reply=prefs.speedMode==='dynamic' && !live && speed?.timing?.status==='completed' && last?.reply;
-	const waiting=visibleSpeed?.sampling && !estimate;
+	const reply=dynamic && t?.status==='completed' && last?.reply;
 	const reading=estimate||reply?.rate;
-	const rollup=waiting && visibleSpeed.limited && Number.isFinite(live?.rate) && live.rate>0;
-	const shown=waiting?(rollup?live.rate:null):reading||main?.rate;
-	const caption=shown?(estimate||rollup?'≈':'')+rate(shown)+' tok/s':'—';
-	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 2 秒'):tr('可见输出估速 · 近 2 秒');
-	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
-	const lines=historical?[title+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
+	// A running clock owns the composer until this turn has its own report.
+	const pending=running && !live;
+	const stopped=dynamic && t && !running && t.status!=='completed';
+	const shown=!pending && !stopped && main?.rate;
+	const duration=dynamic && !shown && t?.status==='completed' && t.turnMs;
+	const caption=shown?rate(shown)+' tok/s':duration?speedTime(duration):'—';
+	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 3 秒'):tr('可见输出估速 · 近 3 秒');
+	const lines=historical?[tr('同模型历史')+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:live?[...currentLines(live),speedNote]:speedLines(last);
-	if (fallback) lines.push(tr('同模型历史暂无合格样本。'));
+	if(fallback)lines.push(tr('同模型历史暂无合格样本。'));
 	const reason=visibleSpeed?.limited?tr('回复较长，已暂停文字估速。'):'';
-	speedButton.classList.toggle('estimating',!!(estimate||live));
+	speedButton.classList.toggle('estimating',!!(ticking||live));
 	speedButton.toggleAttribute('data-sampling',!!estimate);
 	if(shown>0)gauge.style.setProperty('--pt-needle',(Math.max(-200,Math.min(20,-90+55*Math.log2(shown/50))))+'deg');
 	else gauge.style.removeProperty('--pt-needle');
-	if(reading){
-		lines.unshift(source+' · '+caption,reply?tokenCount(reply.output)+' / '+elapsed(reply.durationMs):visibleRateNote);
-		speedPreview=reply?lines.slice(0,3).join('\n'):[lines[0],main?lines[2]:''].filter(Boolean).join('\n');
-	}else if(waiting){
-		if(rollup)lines.splice(1,0,reason);
-		else lines.unshift(reason||tr('等待连续输出'));
-		speedPreview=lines.slice(0,main?2:1).join('\n');
+	if(pending||stopped||duration){
+		const status=duration?tr('上轮耗时')+' '+caption:ticking?tr('尚无用量上报'):
+			t.status==='failed'?tr('本轮失败'):t.status==='interrupted'?tr('本轮已中断'):tr('状态待更新');
+		lines.splice(0,lines.length,status);
+		if(last && ticking)lines.push(tr('上轮均速')+' '+rate(last.rate)+' tok/s · '+(speedModelName(last.model)||tr('模型未知')));
+		speedPreview=lines.join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
-	// Clipped previews omit the full model line, including after a switch.
-	if((reading || waiting) && main && main.model!==value?.model)
-		speedPreview+=' · '+(speedModelName(main.model)||tr('模型未知'));
+	const detail=reading?source+' · '+(estimate?'≈':'')+rate(reading)+' tok/s':reason;
+	if(detail){speedPreview+='\n'+detail;lines.push(detail);}
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
+	if(!ticking || live){
+		speedLabel.textContent=measureText.textContent=caption;
+		speedButton.setAttribute('aria-label',lines[0]);
+	}
+	if(shown||ticking||duration)speedLabel.dataset.reserve=measureText.dataset.reserve='88.8 tok/s';
+	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
-	speedLabel.textContent=measureText.textContent=caption;
-	if(shown||waiting) speedLabel.dataset.reserve=measureText.dataset.reserve=visibleSpeed?.sampling?'≈88.8 tok/s':'88.8 tok/s';
-	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
-	speedButton.setAttribute('aria-label',lines[0]);
 	const motion=center?.sessionView('motion') && prefs.speed && !document.hidden;
 	speedDetails.hidden=panel.hidden || editing || view!=='speed' && !motion;
 	if(speedDetails.hidden){
@@ -1816,7 +1821,7 @@ function drawSpeed() {
 		if(speedKey){speedKey='';speedDetails.replaceChildren();}
 		return;
 	}
-	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed,reply});
+	if(typeof renderSpeedView==='function')renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pending:ticking && !live});
 	const sample=speedDetails.querySelector('.pt-visible-rate');
 	if(sample){
 		sample.hidden=!reading;
@@ -2397,7 +2402,8 @@ try {
 	let lastMinute=Math.floor(Date.now()/60000);
 	lease=setInterval(()=>{
 		if (Date.now()-lastBeat>ttl) { dispose(); return; }
-		if (!document.hidden && typeof showSpeedAge==='function' && speedButton.classList.contains('estimating')) showSpeedAge();
+		if (!document.hidden && typeof showSpeedAge==='function' && speedButton.classList.contains('estimating') &&
+			(!clockTick || panel.hidden || speedDetails.hidden)) showSpeedAge(true);
 		const minute=Math.floor(Date.now()/60000);
 		if (active() && prefs.quota && (value||desk?.request()) && (minute!==lastMinute || nextReset<=Date.now())) {
 			drawQuotas();
@@ -2405,7 +2411,7 @@ try {
 			if (hover.matches(':popover-open')) placePopup(hover);
 			lastMinute=minute;
 		}
-	},2000);
+	},1000);
 	reconcile();
 	if (options.resume) design?.privacy?.resume(options.resume);
 	else if (restoreEntry==='rail' || Number.isInteger(restoreEntry) && restoreEntry>=0) {

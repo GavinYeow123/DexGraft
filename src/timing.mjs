@@ -51,6 +51,9 @@ export class TurnTiming {
     // A new live report only renews the lease, never re-sort all historical
     // turns or tool intervals. Keep previously returned snapshots immutable.
     if (instant(ms) && !t.status && (!t.last || ms>t.last)) {
+      // A fresh usage report can resume a stalled clock without proving
+      // that a tool seen before the gap is still running.
+      if (t.last && ms-t.last>=freshness) this.clearOpen(id);
       t.last=ms;
       if (this.cached?.status==='running' && this.activeId===id)
         this.cached={...this.cached,liveUntilMs:ms+freshness};
@@ -79,6 +82,7 @@ export class TurnTiming {
         p.duration_ms!=null && (!instant(p.duration_ms) || t.duration!=null && t.duration!==p.duration_ms))
       t.conflict=true;
     t.status=status;
+    t.open=null;
     t.end??=ms;
     t.duration??=p.duration_ms;
     t.calls=toolCalls;
@@ -88,12 +92,19 @@ export class TurnTiming {
       t.first=first;
     }
   }
-  tool(p) {
+  clearOpen(id) {
+    const t=this.rows.get(id);
+    if (t?.open?.size) {
+      t.open=null;
+      this.cached=null;
+    }
+  }
+  tool(p,observed) {
     const {id,type}=p.item??{};
     if (!toolKinds.has(type)) return;
     this.cached=null;
     const t=this.touch(p.turn_id);
-    if (!t || typeof id!=='string' || !id || id.length>512) {
+    if (!t || typeof id!=='string' || !id.trim() || id.length>512) {
       if (t) t.toolGap=true;
       else this.toolGap=true;
       return;
@@ -107,9 +118,24 @@ export class TurnTiming {
     }
     const item=tools.get(key);
     const starts=p.type==='item_started', prop=starts?'start':'end';
-    const clock=starts?p.started_at_ms??p.startedAtMs:p.completed_at_ms??p.completedAtMs;
-    if (type!==item.type || !instant(clock) || item[prop]!=null && item[prop]!==clock) item.conflict=true;
+    const raw=starts?p.started_at_ms:p.completed_at_ms, alias=starts?p.startedAtMs:p.completedAtMs;
+    const clock=raw??alias;
+    const fresh=item[prop]==null;
+    if (type!==item.type || !instant(clock) || alias!=null && alias!==clock || !fresh && item[prop]!==clock)
+      item.conflict=true;
     else item[prop]=clock;
+    // Closed or conflicting IDs stay retired. A delayed replay cannot
+    // reopen the tool or extend the lease. Counts alone never start it.
+    if (item.conflict || t.status || !t.start || clock<t.start || !instant(observed) || clock>observed+1000 ||
+        starts && (item.end!=null || p.error!=null || p.success===false ||
+          p.status!=null && !['started','running','in_progress'].includes(p.status))) {
+      t.open?.delete(item);
+      return;
+    }
+    if (!fresh) return;
+    this.touch(p.turn_id,clock);
+    if (starts) (t.open??=new Set()).add(item);
+    else t.open?.delete(item);
   }
   // The caller verifies the source, version and thread binding before this
   // atomic merge. CLI status has no authority over a live local turn.
@@ -140,7 +166,7 @@ export class TurnTiming {
     const live=this.rows.get(activeId);
     const running=live?.start && !live.status && !live.uncertain && !live.conflict;
     const startMs=running?live.start:null;
-    let latest=null, failed=0, interrupted=0, firstTokenCount=0, firstSum=0;
+    let latest=null, failed=0, interrupted=0, firstTokenCount=0, firstSum=0, activeToolStartMs;
     let toolCalls=0, partialTools=!!this.toolGap, conflict=false;
     const ranges=[], tools=[];
     const ids=new Set(this.rows.keys());
@@ -155,6 +181,8 @@ export class TurnTiming {
       if (t===live && !t.status) {
         if (official) conflict=true;
         if (t.tools?.size) partialTools=true;
+        if (running && !official && !t.toolGap && !this.toolGap && t.open?.size)
+          for (const {start} of t.open) activeToolStartMs=Math.min(activeToolStartMs??start,start);
         continue;
       }
       const range=interval(t,official);
@@ -196,6 +224,7 @@ export class TurnTiming {
     return this.cached={
       status:running?'running':live?'unknown':latest?.status??'unknown',
       startMs:live?startMs:latest?.start??null,liveUntilMs:running?live.last+freshness:null,
+      ...(activeToolStartMs?{activeToolStartMs}:{}),
       turnMs:live?null:latest?.turnMs??null,
       turnToolMs:live?null:latest?.turnToolMs??null,turnOverlap:!live && !!latest?.turnOverlap,
       totalMs:running && closedMs!=null?union(ranges,startMs):closedMs,closedMs,

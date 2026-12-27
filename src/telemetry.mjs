@@ -295,7 +295,10 @@ class TurnSpeeds {
         Math.abs(Date.parse(t.at)-t.start-t.durationMs)>1000 ||
         end>t.start+t.durationMs+1000 || end>Date.parse(t.at)+1000 ||
         output>=500 && durationMs<1500 && durationMs/t.durationMs<0.06) return;
-    return {output,durationMs,rate:output*1000/durationMs};
+    // A small clock skew can preserve a valid rate while putting an
+    // endpoint outside the turn. Never clamp it into a made-up wait.
+    return {output,durationMs,rate:output*1000/durationMs,
+      ...(start>=t.start && end<=t.start+t.durationMs?{beforeMs:start-t.start}:{})};
   }
   toolGap(t=this.active) {
     if (t) {
@@ -841,15 +844,18 @@ export class Ledger {
     if (this.inherited && row.type!=='token_usage_record') return;
     if (this.partner && row.type==='event_msg' && p.type!=='token_count')
       this.partner.observe(p,precise(row.timestamp,at),this.id);
-    if (this.timing && row.type==='event_msg' && p.thread_id===this.id &&
-        (p.type==='item_started' || p.type==='item_completed')) this.timing.tool(p);
+    const scopedItem=this.timing && row.type==='event_msg' && p.thread_id===this.id &&
+      (row.thread_id==null || row.thread_id===this.id) && (row.turn_id==null || row.turn_id===p.turn_id);
+    if (scopedItem && (p.type==='item_started' || p.type==='item_completed'))
+      this.timing.tool(p,precise(row.timestamp,at));
     if (this.timing && row.type==='event_msg' && p.type==='task_error') {
       const t=p.turn_id==null?this.speeds.active:this.speeds.turns.get(safeKey(p.turn_id));
-      if (t) t.replyConflict=true;
+      if (t) {
+        t.replyConflict=true;
+        this.timing.clearOpen(t.id);
+      }
     }
-    if (this.timing && !this.secondary && !this.live && row.type==='event_msg' &&
-        p.type==='item_completed' && p.thread_id===this.id &&
-        (row.thread_id==null || row.thread_id===this.id) && (row.turn_id==null || row.turn_id===p.turn_id) &&
+    if (scopedItem && !this.secondary && !this.live && p.type==='item_completed' &&
         (p.item?.type==='AgentMessage' || p.item?.type==='agentMessage') && p.item.phase==='final_answer')
       this.speeds.message(p,precise(row.timestamp,at));
     if (this.childRefs && row.type==='event_msg' && p.type==='item_completed' && p.item?.type==='SubAgentActivity') {
@@ -1117,6 +1123,7 @@ export class Ledger {
     if (type==='token_usage_record') this.usageGap();
     if (type==='event_msg' && (!payloadKind(head) || /^(?:(?:task|turn)_(?:started|complete)|turn_aborted|error)$/.test(payloadKind(head))))
       this.timing?.gap(this.turnId);
+    if (type==='event_msg' && payloadKind(head)==='item_completed') this.timing?.clearOpen(this.turnId);
     if (type==='response_item') {
       const kind=payloadKind(head);
       if (!kind || toolKinds.has(kind)) this.speeds?.toolGap();

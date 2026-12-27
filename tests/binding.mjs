@@ -126,8 +126,10 @@ async function environment({dir,widget,page}) {
 function example(id) {
   const i=keys.indexOf(id)+1;
   const model='example-'+i;
+  // The second turn is live until its completion is actually appended.
+  const base=Date.now()-32000;
   const line=(offset,type,payload)=>JSON.stringify({
-    timestamp:new Date(Date.UTC(2026,11,12,8,0,offset)),type,payload
+    timestamp:new Date(base+offset*1000),type,payload
   })+'\n';
   const u=(input,cached,output)=>({input_tokens:input,cached_input_tokens:cached,output_tokens:output,
     total_tokens:input+output,reasoning_output_tokens:20,cache_write_input_tokens:0});
