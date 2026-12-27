@@ -1,4 +1,4 @@
-// Demand-driven summaries. Filters and the frozen export live in this mount only.
+// Filters and frozen exports are mount-local.
 function summaryCard(parent,key,label,cls='') {
 	const box=element(parent,'article','hub-card dg-card'+cls);
 	const top=div(box,'hub-label',label);
@@ -393,7 +393,7 @@ function createStats() {
 		const p=value?.pricing,c=p?.detail,t=d.total;
 		const child=d.query.role==='agent',speed=prefs.speed && !child;
 		const quotes=c?.count===t.count && typeof priceText==='function' && p.detailGroups;
-		// Pair quotes before sorting to preserve export order.
+		// Join prices before sorting.
 		const rows=pricedRows(d.groups,quotes).filter(g=>!child || g.count);
 		if(!rows.length)return;
 		const head=div(pane,'heading pt-models');
@@ -523,7 +523,7 @@ function createStats() {
 		const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
 		const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
 		unpin=null;
-		// Preserve geometry during a request without keeping the old summary.
+		// Retain geometry only while pending.
 		const y=panel.scrollTop;
 		pane.style.minHeight=!match&&y?pane.offsetHeight+'px':'';
 		last=signature;
@@ -573,7 +573,7 @@ function createStats() {
 	return {render,reset,close,dispose,inherit,openAgents,invalidateScope,dismissTrend,remember,resume,query:()=>visible()?{...query,serial}:null};
 }
 
-// Overview and model distributions share the same filtered, unrounded rows.
+// Share unrounded rows with the overview.
 function overviewSum(items) {
 	const t={count:0,input:0,total:0,output:0,base:0,cached:0};
 	const c={priced:0,usd:0,inputUSD:0,readUSD:0,writeUSD:0,outputUSD:0,long:0,assumed:0,missingUsage:0,missingRate:0};
@@ -587,14 +587,14 @@ function overviewSum(items) {
 			t.base+=row.base;
 			t.cached+=row.cached;
 		}
-		// A priced response count does not imply token coverage.
+		// Response counts cannot establish token coverage.
 		if (!valid(row.total) || !valid(cost?.pricedTokens) || cost.pricedTokens>row.total ||
 				cost.pricedTokens>0 && !cost.priced) pricedTokens=null;
 		else if (pricedTokens!=null) pricedTokens+=cost.pricedTokens;
 		if(!cost)continue;
 		for(const k of Object.keys(c)) c[k]+=cost[k]??0;
 		if(!cost.priced)continue;
-		// Older snapshots may omit cache savings.
+		// Legacy savings can be absent.
 		if(!Number.isFinite(cost.cacheDeltaUSD)||cost.cacheDeltaUSD<0)delta=null;
 		else if(delta!=null)delta+=cost.cacheDeltaUSD;
 	}
@@ -646,10 +646,10 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 	const groups=[...items];
 	groups.sort((a,b)=>b.total-a.total);
 	const colors=new Map(groups.map((g,i)=>[g,'var(--cat-'+(i%6+1)+')']));
-	// Hit rate changes order only. Exports keep the original order.
+	// Never sort export rows in place.
 	const cost=pricing && metric==='usd',key=cost?'usd':'total',base=t[key];
 	const order=metric==='rate'?'rate':key;
-	// Sort unknown prices below true zero.
+	// Unknown prices sort after zero.
 	if(order!=='total')groups.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
 	const block=element(parent,'section','hub-block dg-card hub-distribution');
 	block.dataset.share=key;

@@ -1,4 +1,4 @@
-// Reject ambiguous member names, including escaped duplicates.
+// Reject duplicate keys, including escapes.
 function parsePreferences(raw) {
 	const data=JSON.parse(raw), stack=[];
 	for (const [token] of raw.matchAll(/[{}]|"(?:\\.|[^"\\])*"\s*:?/g)) {
@@ -12,8 +12,7 @@ function parsePreferences(raw) {
 	}
 	return data;
 }
-// Only sample a growing assistant reply in the bound, running main turn.
-// Counts stay in the renderer. Neither text nor estimates enter usage history.
+// Sample only growing main replies. Estimates stay local to this view.
 function createVisibleSpeed() {
 	let timer,bound,dom,reading=null,source=null,limited=false;
 	const eligible=()=>{
@@ -33,7 +32,7 @@ function createVisibleSpeed() {
 	const key=s=>typeof s==='string' && /^[\w.:-]{1,512}$/.test(s);
 	const current=()=>bound && bound.epoch===epoch && bound.id===id && bound.start===eligible() &&
 		bound.hash===value.speed.timing.turnHash;
-	// Late verification cannot revive a hidden or unbound stream.
+	// Discard late verification after unbinding.
 	async function verify(b,stream){
 		try{
 			const bytes=new TextEncoder().encode(b.id+'\n'+stream.turn);
@@ -91,7 +90,7 @@ function createVisibleSpeed() {
 			const el=candidates[i];
 			if(!el.closest(excludedConversation+',button,[contenteditable],[data-completed-response-item],[data-user-message-bubble],[data-chatgpt-assistant-response]') &&
 				el.closest('[data-turn-transcript="live"],[data-local-conversation-final-assistant],[data-turn-response]') && visible(el)){
-				// Follow a detached markdown node only with stable turn and message IDs.
+				// Reattach only to the same turn and message.
 				const box=el.closest('[data-message-id]'),id=box?.dataset.messageId,tag=turn.dataset?.turnKey;
 				const message=key(id) && turn.contains(box) && id,item=bound.stream?.ready && bound.stream.item?.key;
 				if(dom?.turn!==turn || dom.tag!==tag || dom.message!==message || dom.item!==item ||
@@ -101,7 +100,7 @@ function createVisibleSpeed() {
 			}
 		}
 	}
-	// Bound work and ignore hidden copies and client controls.
+	// Skip hidden copies and controls.
 	function weight(el){
 		const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
 		const seen=new Map();
@@ -130,7 +129,7 @@ function createVisibleSpeed() {
 	}
 	function sample(series,count,now){
 		const last=series.points?.at(-1),gap=last?now-last.at:0;
-		// Hold briefly between batches. A timer tick never supplies a sample.
+		// Timer ticks hold estimates without adding samples.
 		if(last?.count===count)return gap<series.hold?series.rate:null;
 		if(!last || gap>=(series.rate?series.hold:1400) || count<last.count){
 			series.points=[];
@@ -184,7 +183,7 @@ function createVisibleSpeed() {
 	}
 	return {sync,stop,get limited(){return limited;},get source(){return source;},get sampling(){return !!bound;}};
 }
-// Keep live cumulative reports separate from completed turns.
+// Separate live reports from completed turns.
 let speedGradient=0;
 function dismissSpeedPoint(e){
 	const plot=speedFind('.pt-spark-card');
@@ -196,7 +195,7 @@ function dismissSpeedPoint(e){
 	return true;
 }
 function speedTrend(parent,samples,dynamic,main,previous) {
-	// Views share a selection, never a chart node.
+	// Views share selections only.
 	const compact=view==='speed';
 	const series=JSON.stringify([epoch,dynamic,main.model,dynamic?value?.speed?.timing?.startMs:value?.speed?.insights?.history?.effort]);
 	const key=JSON.stringify([series,compact,samples,dynamic && main.rate,prefs.usage,prefs.localStats,prefs.currency,value?.pricing?.fx]);
@@ -219,7 +218,7 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	const body=div(card);
 	const metrics=compact?div(head,'pt-grain dg-seg dg-trend-metric'):null;
 	function draw(n,keep){
-		// A sparse metric can still have a comparable pair in the wider window.
+		// The larger window may have two samples.
 		const wide=canExtend && !eligible(recent,card.metric);
 		if(wide)n=24;
 		if(range)range.firstChild.disabled=wide;
@@ -261,7 +260,7 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	else span(head,null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
 	draw(canExtend && (sparse || prior?.limit===24)?24:12,prior?.cursor);
 }
-// One run, increasing x. Harmonic tangents flatten at extrema and plateaus.
+// Monotone cubic interpolation.
 function curve(coords,n=1) {
 	if(!coords.length)return '';
 	let a=coords[0],d='M'+a[0]+' '+a[n],last;
@@ -280,8 +279,7 @@ function speedHit(p){
 function speedPlot(card,turns,dynamic,main,keep,metrics) {
 	const graph=card.parentElement;
 	const reply=graph.metric==='reply',cacheOnly=graph.metric==='cache';
-	// Keep the original identity for pins. A missing reply breaks the line,
-	// and turn charges and tool counts must never look like reply measurements.
+	// Keep turn identity across reply gaps. Tool usage and cost belong to the turn.
 	const points=reply?turns.map(p=>({at:p.at,...p.reply})):turns;
 	const legend=div(card,'pt-spark-legend');
 	const plot=div(card,'pt-speed-plot');
@@ -305,9 +303,9 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 		(dynamic?tr('本轮累计速度'):reply?tr('最终回复')+' '+good.length+'/'+points.length:tr('已完成轮次'))+' · tok/s');
 	if(cache && (!metrics || cacheOnly))span(legend,null,tr('缓存命中率 (%)'));
 	const sum=k=>good.reduce((a,p)=>a+p[k],0);
-	// Averaging cumulative points would double count.
+	// Cumulative points overlap.
 	const mean=dynamic?main.rate:sum('output')*1000/sum('durationMs');
-	// Cap the scale only, never the readings.
+	// Clip geometry only.
 	const rates=good.map(p=>p.rate).sort((a,b)=>a-b);
 	const quantile=q=>rates[Math.floor((rates.length-1)*q)];
 	const high=rates.at(-1),q3=quantile(.75);
@@ -583,7 +581,7 @@ function speedAgents(parent,open,showRules) {
 				kv(group,tr('含子智能体估算'),priceText(cost.usd+usd,value.pricing),cost.tip);
 		}
 	}
-	// A DOM-only change to <details open> must not request child records.
+	// Only user actions may request children.
 	let activated=false;
 	fold.querySelector('summary').onclick=e=>{
 		activated=e.isTrusted && !document.hidden && agentAccess() && prefs.speed &&
@@ -682,7 +680,7 @@ function speedTime(ms){
 	const s=Math.floor(ms/1000),pad=n=>String(n).padStart(2,'0');
 	return s<60?s+'s':(s>=3600?Math.floor(s/3600)+':'+pad(Math.floor(s/60%60)):Math.floor(s/60))+':'+pad(s%60);
 }
-// Only the clock and report age advance between usage snapshots.
+// Advance only clocks and report ages.
 function showSpeedAge(tick=false,now=Date.now()){
 	const live=speedButton.classList.contains('estimating');
 	const t=value?.speed?.timing,p=live && value?.speed?.current;
@@ -735,8 +733,7 @@ function speedWait(fold,trend) {
 		tr('同模型最近 12 个轮次位置中的有效计时。P90 为第 90 百分位，至少 10 个样本才显示。'));
 	row.classList.add('pt-wait');
 }
-// Audio is synthesized locally. A blocked or suspended device must not
-// delay a notice or retain an audio context.
+// Audio failure must never delay a notice or leak a context.
 function playChime(completed) {
 	let ctx,timer;
 	function close(){
@@ -846,7 +843,7 @@ function clockRunning(t,now=Date.now()){
 	return t?.status==='running' && t.startMs>0 && now>=t.startMs &&
 		now<t.liveUntilMs && now-lastBeat<=ttl;
 }
-// Only text nodes tick. Do not resample throughput or rebuild a focused chart.
+// Update text in place to preserve chart focus.
 function speedClock(hero,t,{current,historical,brief,measured}={}){
 	if(!t?.turns)return;
 	const box=div(hero,'pt-clock');
@@ -864,7 +861,7 @@ function speedClock(hero,t,{current,historical,brief,measured}={}){
 		if(!alive || panel.hidden || !box.isConnected || speedDetails.hidden)return;
 		const now=Date.now();
 		if(live && !clockRunning(t,now)){speedKey='';drawSpeed();scheduleLayout();return;}
-		// A history fallback also owns a live report until the next snapshot.
+		// Fallback retains a live report until replaced.
 		if(live && (current || prefs.speedMode==='dynamic'))showSpeedAge(false,now);
 		const elapsedMs=live?now-t.startMs:0;
 		if(turn)turn.lastChild.textContent=runtimeText(live?elapsedMs:t.turnMs);
@@ -916,7 +913,7 @@ function historyCheck(parent,state){
 		notifyRunner();
 	};
 }
-// Never retain chart nodes, child reads or clock leases across a Hub visit.
+// Retain no nodes, reads or leases across Hub visits.
 let speedResume,motionResume;
 function rememberSpeed(open,hub){
 	if(!open || !prefs.speed || !id || !hub)motionResume=null;
@@ -940,7 +937,7 @@ function renderSpeedView({main,last,h,historical,live,fallback,speed,reply,pendi
 	const changes=data?.changes?.length?data.changeCount:0;
 	const delta=data?.changes?.at(-1)?.delta?.hitPct;
 	const cost=speedPrice();
-	// A clock lease can change without a new measurement.
+	// Leases can change between samples.
 	const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
 	const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
 	const signature=JSON.stringify([measured,compact,pending,prefs.speedMode,epoch,id,value?.model,th?.total,th?.input,th?.cached,th?.output,

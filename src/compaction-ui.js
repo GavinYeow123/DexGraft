@@ -1,7 +1,4 @@
-// Inlined into mount() by adapters with compaction support. Uses the existing
-// isolated shadow root and popover without adding any native toolbar controls.
-// Shared by the panel views, including the widget-only compatibility path.
-// Pass a non-interactive heading outside the form label and a body for the note.
+// Shared popover help. Keep the trigger outside labels.
 let infoSequence=0;
 const infoClosers=new WeakMap();
 function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteClass='',title=text}={}) {
@@ -53,7 +50,7 @@ function createCompaction() {
 	const section=element(content,'section','pt-compression');
 	const pane=div(section,'compaction-details');
 	const alert=div(notice,'compaction-notice');
-	// A threshold latch, never a sample history. Missing reports cannot re-arm it.
+	// Missing reports never re-arm the threshold.
 	const cycles=prior?.compactCycles?.() || new Map();
 	function clear() { releaseNotice(alert); }
 	function remind(percent) {
@@ -125,7 +122,7 @@ function createCompaction() {
 		if (note) element(box,'p','compaction-explanation',note);
 	}
 
-	// Follow the latest report until the user explicitly picks a historical point.
+	// Follow latest until pinned.
 	let pinnedKey, release;
 	function dismiss(e) {
 		if (!pinnedKey || !release || e.altKey || e.ctrlKey || e.metaKey || !e.composedPath().includes(pane)) return false;
@@ -195,7 +192,7 @@ function createCompaction() {
 			e.stopPropagation();
 			buttons[next].focus({preventScroll:true});
 		};
-		// Each missing observation ends a segment. A measured zero stays on the axis.
+		// Gaps end segments. Zero stays on the axis.
 		let segment;
 		for (const [i,event] of events.entries()) {
 			const {at,delta}=event, index=first+i;
@@ -220,8 +217,7 @@ function createCompaction() {
 				b.className='gap';
 				span(b,null,'—');
 			}
-			// Opening a taller tab can place a different point under a stationary
-			// pointer. Keep the newest selected until the pointer actually moves.
+			// A taller tab can move a point under a stationary pointer.
 			b.onfocus=()=>{tab(i);preview(i);};
 			b.onblur=e=>{
 				if(plot.isConnected && !plot.contains(e.relatedTarget)){tab(selected);preview(selected);}
@@ -244,8 +240,7 @@ function createCompaction() {
 	function render(enabled) {
 		const data=value?.compaction;
 		if (kind==='composer' && active() && prefs.compactAlert) {
-			// Without history, use the paired context sample directly. Never arm
-			// from a rounded display value or a stale unpaired snapshot.
+			// Use paired, unrounded samples only.
 			const ctx=value?.context;
 			const paired=prefs.context && value?.paired && ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens);
 			remind(enabled?data?.percent:paired?occupancy(ctx):null);

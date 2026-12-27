@@ -1,6 +1,6 @@
-// Model evidence covers the full thread, independent of summary filters.
+// Model history ignores usage filters.
 function createModelCache() {
-	// Early adapters have model evidence without the separate statistics module.
+	// Legacy standalone view.
 	const standalone=typeof createStats!=='function' && btn(nav,'stats-tab',tr('会话统计'));
 	if (standalone) {
 		nav.insertBefore(standalone,quotaTab);
@@ -84,7 +84,7 @@ function createModelCache() {
 		const row=table(box,tr('用量与上下文对比'));
 		for(const [key,name] of [['cached',tr('缓存读取')],['nonCached',tr('未缓存输入')],['output',tr('输出 Token')]]) {
 			const x=first?.[key],y=last?.[key],d=diff(x,y);
-			// Reading more cache and adding uncached input have opposite cost implications.
+			// Cache reads offset input cost.
 			const favorable=key==='cached'?d:-d;
 			row(name,fmt(x),fmt(y),signed(d),key==='output'||!d?null:favorable>0?'ok':'alert');
 		}
@@ -202,7 +202,7 @@ function createModelCache() {
 			}).reverse();
 			const changed=entries.length!==samples.length ||
 				samples.some(([id,,title],i)=>id!==entries[i][0] || title!==entries[i][2]);
-			// Replacing options closes the native menu. Defer until blur or selection.
+			// Defer option changes until blur or selection.
 			waiting=changed && !force && hadSpeed===prefs.speed && root.activeElement===field;
 			if(waiting) return;
 			hadSpeed=prefs.speed;
@@ -348,8 +348,7 @@ function createModelCache() {
 	return {render,openCompare,points};
 }
 
-// The visible Request history tab owns a single bounded, in-memory snapshot.
-// Never infer a route from a name mismatch or a missing response field.
+// One bounded snapshot. Never infer routes from missing or mismatched names.
 function createRequestHistory(parent,refresh,copy,allowed) {
 	const box=div(parent,'dg-requests');
 	const toolbar=div(box,'rq-toolbar');
@@ -468,8 +467,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	for(const n of [12,25,50]) element(limit,'option',null,tr`每页 ${n} 条`).value=n;
 	const cost=r=>priceText(r.usd,state.report.pricing);
 
-	// Use all pages for the selected model. Filtering by evidence itself must
-	// not remove the user's other choices. Clear a stale filter on refresh.
+	// Offer evidence across pages. Drop invalid filters on refresh.
 	function evidenceOptions(rows) {
 		const keys=Object.keys(checks).filter(key=>rows.some(checks[key]));
 		if(evidence && !keys.includes(evidence)) {evidence='';page=0;}
@@ -604,8 +602,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		return b;
 	}
 
-	// A response has no public ID. Never use an array position or timestamps
-	// alone to carry a selection between snapshots, even across page changes.
+	// Neither timestamps nor positions identify responses across snapshots.
 	function resolve(row,prior,rows) {
 		const old=records.get(row);
 		if(!old || !prior) return;
@@ -650,12 +647,12 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			item.hidden=item.disabled=item.value==='cost'?!priced:item.value==='rate'?!rate:false;
 			if(filtered.length && item.hidden && sort===item.value){sort='time';syncOrder();}
 		}
-		// Sort the filtered copy. Keep original order for ties and gaps last both ways.
+		// Stable sort, gaps last in either direction.
 		filtered.sort((a,b)=>{
 			const x=sortValue(a),y=sortValue(b);
 			return Number.isFinite(x) && Number.isFinite(y)?(desc?y-x:x-y):Number.isFinite(y)-Number.isFinite(x);
 		});
-		// A newly logged response can push the selected row onto another page.
+		// New arrivals can shift the selected page.
 		const at=filtered.indexOf(restore||keep);
 		if(at>=0) page=Math.floor(at/size);
 		const pages=Math.ceil(filtered.length/size);
@@ -675,8 +672,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		table.classList.toggle('rq-no-identity',!columns.identity);
 		table.style.setProperty('--rq-metrics',String(2+Number(columns.cache)+Number(columns.cost)));
 		const header=div(table,'rq-head rq-grid');
-		// Only expose direct sorting where the visible metric is the sort key.
-		// Cache hit rate remains separate from the cached token count.
+		// Sort on the displayed metric. Cache count and rate differ.
 		for(let [label,key] of [[tr('记录时间'),'time'],[columns.identity && tr('请求模型')],[tr('输入'),'input'],
 			[columns.cache && tr('缓存读取'),rate?'rate':null],[tr('输出')],[columns.cost && tr('API 估算'),'cost']]) {
 			if(!label)continue;
