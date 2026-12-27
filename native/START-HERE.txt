@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.10.0   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.11.0   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.28，适配器为 0.25.0。
+原生文件版本为 0.15.0.28，适配器为 0.26.0。
 为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
@@ -33,10 +33,8 @@ DexGraft   /   Windows x64   /   v1.10.0   /   正式版 Stable release
 查看统计
 Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 和侧边对话中不显示这两项。
 点速度读数查看首 Token 延迟、耗时和输出量。选择「速度详情」查看主会话累计用时，轮间空闲与子智能体独立耗时不计入。
-动态模式的文字估速需要开启「分析上下文构成」。每 200 毫秒检查近 2 秒的输出。
-优先采用同一会话、轮次和消息的原生增量，缺失时回退到可见回复。估值带 ≈。
-长回复超出文字采样上限时，可改用日志中的有效轮级速率。没有可靠读数时显示 —。
-完成后优先显示最终回复均速。整轮均速使用整轮输出和耗时，整轮趋势与复制摘要保持这一口径。
+动态模式在首次用量上报前显示已用时间，之后显示本轮平均速度，结束时显示整轮均速。
+悬停可查看上次上报时间，点击可查看最终回复均速及回复开始前的耗时。
 样本足够时可以切换速度与缓存趋势，单击固定读数，方向键逐点查看，按 Esc 解除固定。
 点上下文环查看余量和提醒阈值。构成占比按已用量估算，点缓存命中率可展开所选范围的输入用量。
 点浮窗右上角的设置按钮可定位到「显示」，预览输入框和阈值。搜索时仅重置匹配项，重置可撤销。
@@ -44,7 +42,9 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 在概览中选中日期或 15 分钟时段可查看对应请求，匹配数与扫描范围分开显示。会话分析可带入兼容筛选，临时筛选不改变隐私授权。
 「本机对话」需允许跨会话读取。当前会话的改道通知只标识轮次，无法定位到某一条请求。
 右键侧栏 DexGraft 或聚焦后按 Shift+F10 打开快捷菜单，可直接选择「账号额度」。
-在概览对比上期用量或复制 Markdown 简报。仅设备来源支持项目分布。JSON 和 CSV 只导出本期，项目名替换为编号。
+在「概览 → 本机」切换「分区用量」和「项目分布」，可同时筛选分区与项目，对比两期用量。
+两期按主对话当前分区汇总，包含的子智能体跟随主对话。分区和项目仅在本机显示名称，导出时使用匿名编号。
+可复制 Markdown 简报，JSON 和 CSV 只导出本期。在「API 估算 → 单价与明细」可查看全部模型单价。
 当前会话与日志配对后，可点「复制 /compact」，命令需要手动发送。
 周额度和 5 小时额度都默认显示本周期。官方消耗分析在默认浏览器中打开，使用浏览器登录账号。
 在概览中悬停预览，单击选中日期。选择「查看当天」打开分时明细，选择「返回原时段」恢复筛选。
@@ -64,17 +64,17 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
 请保留旧目录，不要合并或覆盖。
 
-本版更新原生组件，兼容的旧版可以验证并复用本机运行时。
+从 v1.10.0 升级请通过「设置 → 关于与更新」安装签名适配器增量包，保留原生组件。
 会话搭档可可默认开启，可在「设置 → 个性化」关闭、减少动画或调整尺寸。
 在设置中开启「只看已修改」可预览普通偏好差异，按组恢复或撤销。
-在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.9.0 在线升级到 v1.10.0 时，可用签名组件包更新原生组件和适配器。
+在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.9.0 在线升级到 v1.11.0 时，可用签名组件包更新原生组件和适配器。
 公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应的安装版或便携版完整包。
 手动安装完整包时请选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
 自动检查默认开启，进入更新页或切换渠道时检查，后台约每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 后续升级按兼容性选择适配器增量包、组件包或对应的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-装好 v1.10.0 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
+装好 v1.11.0 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
 更新页和维护中心可查看进度。传输期间点击「取消下载」停止本次下载。
 「自动更新」会自动检查、下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
 开始切换前可点「取消本次安装」，保留下载包。取消或回退后暂停该版本的自动安装。
@@ -83,14 +83,14 @@ Node 一致时复用本地副本。请先处理未保存的设置。无需手动
 提示下次启动生效、跨主版本更新或无法直接应用时，等任务结束，完全退出客户端及托盘，
 再从增强入口启动。在线升级保留本机数据和一份上一版程序。
 有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
-回退前先保存偏好 JSON。回到 v1.9.0 可保留预算和月费各自的币种。
+回退前先保存偏好 JSON。回到 v1.9.0 或 v1.10.0 可保留预算和月费各自的币种。
 v1.8.1 及更早版本不支持独立币种。请先核对金额，
 将非空项统一到报表币种，空项币种恢复默认并等待保存，以免被阻止降级或暂停统计。
-回到 v1.7.1 至 v1.9.0 可保留可可偏好。回到 v1.7.0 前先将可可尺寸恢复标准。
+回到 v1.7.1 至 v1.10.0 可保留可可偏好。回到 v1.7.0 前先将可可尺寸恢复标准。
 回到 v1.6.2 或更早版本前，还要开启可可、关闭可可减少动画并等候保存，避免旧版因偏好不兼容而暂停统计。
-回到 v1.5.0 至 v1.9.0 可保留兼容的 ux-options.json。v1.4.1 及更早版本无法管理该文件。
+回到 v1.5.0 至 v1.10.0 可保留兼容的 ux-options.json。v1.4.1 及更早版本无法管理该文件。
 退回这些旧版前，请将强调色、快捷键、预算、订阅费、长轮次提醒和侧栏上下文偏好恢复默认，等候保存完成。
-回到 v1.2.0 至 v1.9.0 可保留「子智能体实时状态」的关闭设置。
+回到 v1.2.0 至 v1.10.0 可保留「子智能体实时状态」的关闭设置。
 回到 v1.1.0 或更早版本前，若关闭了该功能，请重新开启并等候保存。
 回到 v1.0.0 或更早版本前，如调整过「趣味思考」，请在「只看已修改」中搜索「趣味思考」，恢复匹配项并等候保存。
 旧版维护工具可能无法识别该偏好文件。自定义短句会随偏好导出，请妥善保存。
@@ -102,12 +102,12 @@ Maintenance.exe 可检查连接状态、展开或复制诊断、修复入口、�
 两者都会还原入口并清除缓存和隐私选择，重装后隐私设置恢复默认。按 Esc 或「取消并返回」不作更改。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
 仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 至 v1.9.0 的正式版与本次构建。
-校验失败请保留原安装。
+已安装 v1.10.0 时请使用在线更新或在线回退。校验失败请保留原安装。
 安装器升级或回退保留普通偏好、快捷方式及备份。从上述 Beta 和正式版原位升级还保留已保存的
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到受支持的旧版须在 v1.10.0 安装器中选择相应版本的原版便携 ZIP。
+回到受支持的旧版须在 v1.11.0 安装器中选择相应版本的原版便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
@@ -136,7 +136,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.28 and the adapter version is 0.25.0.
+The native file version is 0.15.0.28 and the adapter version is 0.26.0.
 The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
@@ -178,12 +178,10 @@ They stay hidden in ChatGPT and side chats.
 Select speed to see first-token delay, elapsed time and output. Open Speed details
 for total main session runtime. Idle time
 between turns and separate subagent runtimes are excluded.
-With Analyze context composition enabled, Dynamic samples the last 2 seconds of
-output every 200 ms. It prefers native updates for the same session, turn and message.
-Visible text is the fallback. Estimates carry ≈. Long replies beyond the sampling limit
-can use a valid turn rate from the log. A dash means no reliable reading is available.
-The completed reading prefers the final reply average. Turn trends and summaries
-use whole-turn output and elapsed time. When enough samples are available, switch between speed
+Dynamic shows elapsed time until the first usage report, then the average for
+the current turn. The completed reading uses the full turn. Hover for the age
+of the last report. Select the reading for the final reply average and time
+before that reply began. With enough samples, switch between speed
 and cache trends, click a point to pin it, use arrow keys to explore and press Esc to unpin.
 Open the ring to see remaining context and the alert threshold. Categories estimate
 shares of used space. Select the cache hit rate for input totals in the selected scope.
@@ -195,8 +193,10 @@ Open DexGraft in the sidebar and choose Request history for up to 200 recent com
 Expand a row for models and token counts. This device requires cross-session access.
 Reroute notices identify a turn and cannot pinpoint one request.
 Right-click DexGraft or press Shift+F10 on its sidebar entry to open Account quota.
-Compare periods or copy a Markdown brief in Overview. Project breakdowns use device data.
-JSON and CSV cover the current period and replace project names with numbers.
+In Overview → Device, choose Usage by section or Usage by project. Combine both filters
+to compare periods. Both periods and included subagents follow the main chat’s current section.
+Copy a Markdown brief or export this period as JSON or CSV. Projects and sections use anonymous numbers.
+Select API estimate → Price details to see all model rates.
 Once the current conversation is paired with its log, you can copy /compact and send it manually.
 Weekly and five-hour charts open on this cycle.
 Official usage analytics opens in the default browser with its signed-in account.
@@ -228,7 +228,7 @@ and update settings. Keep the old folder intact and separate.
 
 Keke is on by default. Turn her off, reduce motion or choose her size in Settings → Personalization.
 In Settings, select Modified only to compare general preferences with defaults, reset a group or undo.
-Open Settings → About & updates to check the product version. Upgrades to v1.10.0
+Open Settings → About & updates to check the product version. Upgrades to v1.11.0
 from v1.5.3 through v1.9.0 can use signed native components and reuse a verified local runtime.
 Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition.
 For a manual full-package update, choose Install on next launch. Finish your work, fully quit
@@ -242,8 +242,8 @@ updates, native components or a full package, depending on compatibility.
 DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
-This build changes native components. Compatible clients can reuse the verified local runtime.
-After installing v1.10.0, click DexGraft in the sidebar to open Overview.
+From v1.10.0, use About & updates for a signed adapter update that keeps the native components.
+After installing v1.11.0, click DexGraft in the sidebar to open Overview.
 Select Update at the top or go to Settings → About & updates to check versions.
 Track progress in About & updates or Maintenance. Select Cancel download
 during a transfer to stop it. Enable Update automatically to check,
@@ -260,17 +260,17 @@ start. Online upgrades keep local data and one previous program version.
 When available, choose
 Restore under About & updates to revert on the next enhanced launch.
 Export general preferences before rollback. You can keep separate currencies
-for budgets and monthly fees in v1.9.0. Versions up to v1.8.1 require matching currencies.
+for budgets and monthly fees in v1.9.0 or v1.10.0. Versions up to v1.8.1 require matching currencies.
 Reconcile amounts with the report currency, restore default currencies for empty amounts and wait for the save.
-Versions v1.7.1 through v1.9.0 can keep custom
+Versions v1.7.1 through v1.10.0 can keep custom
 Keke preferences. Reset Keke size to Standard before reverting to v1.7.0. For v1.6.2 or earlier,
 also enable Keke, disable Reduce Keke motion and wait for the save. Earlier versions may pause
-statistics with incompatible settings. Versions v1.5.0 through v1.9.0 can keep a compatible ux-options.json.
+statistics with incompatible settings. Versions v1.5.0 through v1.10.0 can keep a compatible ux-options.json.
 Versions through v1.4.1 cannot manage this file. Before returning to those versions,
 reset the accent color, shortcuts, budget, subscription fee, long-turn alerts and sidebar
 context preferences to their defaults. Wait for the changes to save.
 Live subagent status can stay off when
-returning to v1.2.0 through v1.9.0. Before returning to v1.1.0 or earlier, turn it back on
+returning to v1.2.0 through v1.10.0. Before returning to v1.1.0 or earlier, turn it back on
 if disabled and wait for it to save. Before returning to v1.0.0 or earlier, also reset Playful
 thinking if customized and wait for the save to finish. Older tools
 may reject the extra file. Keep the export secure as it includes custom phrases.
@@ -286,7 +286,7 @@ privacy settings to defaults. English Start menu entries are Normal Launch and M
 Existing Chinese shortcuts keep their original names.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, stable v1.0.0 through v1.9.0 and this build. Leave unmatched
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, stable v1.0.0 through v1.9.0 and this build. For v1.10.0, use online updates or rollback. Leave unmatched
 installations intact. For an R1 repair, use its original installer. Switching keeps general
 preferences, shortcuts and backups. In-place upgrades from the listed beta and stable releases
 also retain saved privacy settings, the initialization marker, update preferences
@@ -294,7 +294,7 @@ and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, use v1.10.0 Setup and select the original portable ZIP
+To downgrade, use v1.11.0 Setup and select the original portable ZIP
 for the supported version you want. Restore English
 Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.

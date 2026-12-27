@@ -1,8 +1,8 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.11.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.11.0)
 
-**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
+**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.11.0](release-v1.11.0.md#english) for section usage, model rates and turn speed. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
 
 <p align="center">
   <picture>
@@ -95,7 +95,7 @@ Compare seven days with the previous period. Select a model change to filter bot
 <details>
 <summary><strong>04 · Share filtered totals</strong></summary>
 
-Order projects by tokens, cost or hit rate. Exports use anonymous project numbers. Download JSON or CSV for the current period directly, or switch field languages in preview. Overview and session details both offer Markdown briefs.
+Order projects and sections by tokens, cost or hit rate. Exports use anonymous project and section numbers. Download JSON or CSV for the current period directly, or switch field languages in preview. Overview and session details both offer Markdown briefs.
 
 <p align="center">
   <picture>

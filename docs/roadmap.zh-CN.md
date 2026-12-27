@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.3 至 v1.9.0 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.11.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.11.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.10.0 可在线安装签名适配器增量包，保持原生组件不变。v1.5.3 至 v1.9.0 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.11.0 · 分区用量、模型单价与本轮速度
+
+[发行说明](release-v1.11.0.md) · 选择 Codex 分区即可跨项目对比两期用量。单价明细可展开全部模型，在线价表缺项时会标明采用的内置单价。输入框先显示已用时间，再显示本轮均速。点击读数查看最终回复与工具耗时。
 
 ## v1.10.0 · 桌面界面与更新体验
 

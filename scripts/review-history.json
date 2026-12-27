@@ -365,5 +365,17 @@
     "verifierSha256": "5e5c15e8d52b4b6d3517506934e703d4e67194e6f00aafff9d576a50704b319a",
     "online": true,
     "baseHash": "244e856831e8f868bb386f6487bad2eaa765412bd4b5d04ef7b83858534a5875"
+  },
+  {
+    "id": "online1100",
+    "parameter": "Online1100Zip",
+    "version": "v1.10.0",
+    "adapter": "0.25.0",
+    "native": "0.15.0.28",
+    "archiveSha256": "2ebc92258ffabf84a8d645e6c16a5a874cc204f1008aae32a95cc16a20f8d17c",
+    "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
+    "online": true,
+    "onlineOnly": true,
+    "baseHash": "4db1b65c2ff07cf6ff2fde7601b6163df8371e0b2b24a1fe2c0e04fda8ad368b"
   }
 ]

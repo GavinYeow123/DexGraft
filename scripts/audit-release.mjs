@@ -36,14 +36,15 @@ export function validateRemote(meta,notes){
   }
 }
 
-// Run both directions against the last single-currency writer and the first
-// split-currency writer. Only call on freshly extracted, pinned archives.
+// Exercise the last single-currency release and both split-currency releases,
+// including the adapter-only path. Use freshly extracted, pinned archives.
 export async function legacyMoneyFixture(home,form,version='1.8.1'){
-  if(version!=='1.8.1' && version!=='1.9.0')return null;
+  const adapter=new Map([['1.8.1','0.23.1'],['1.9.0','0.24.0'],['1.10.0','0.25.0']]).get(version);
+  if(!adapter)return null;
   const runtime=join(home,'.runtime');
   const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
-  const split=version==='1.9.0';
-  const legacy=await load(split?'0.24.0':'0.23.1');
+  const split=version!=='1.8.1';
+  const legacy=await load(adapter);
   assert.equal(legacy.PRODUCT_VERSION,version);
   const other=legacy.defaults.currency,unit=other==='CNY'?'USD':'CNY';
   const old={...legacy.defaults,currency:unit,budgetAmount:'120.50',budgetEnabled:true,subFee:'20',

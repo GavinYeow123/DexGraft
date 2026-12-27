@@ -1,8 +1,8 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.11.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.11.0)
 
-**桌面界面预览**　图册使用合成数据展示 v1.10.0 的新版界面。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。每种语言、主题各有 33 张静图和一段 12 秒动图。
+**桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.11.0 新增分区用量、全部模型单价和本轮速度显示](release-v1.11.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。每种语言、主题各有 33 张静图和一段 12 秒动图。
 
 <p align="center">
   <picture>
@@ -95,7 +95,7 @@
 <details>
 <summary><strong>04 · 分享筛选后的统计</strong></summary>
 
-项目可按 Token、费用或命中率排序。文件只用匿名项目编号。JSON 和 CSV 仅含本期，可直接下载，或在预览中切换字段语言。概览和会话均可复制 Markdown 简报。
+项目和分区可按 Token、费用或命中率排序。文件只用匿名项目和分区编号。JSON 和 CSV 仅含本期，可直接下载，或在预览中切换字段语言。概览和会话均可复制 Markdown 简报。
 
 <p align="center">
   <picture>
