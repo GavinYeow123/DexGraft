@@ -656,7 +656,7 @@ function privacyMessages() {
     missing:['找不到隐私设置文件。请确认并保存以下选择，恢复统计。','Your privacy settings file is missing. Review and save your choices to resume statistics.'],
     port:['调试端口允许本机程序读取或控制页面。完全退出客户端和托盘才能关闭端口。','The local debug port lets other local programs read or control the page. Quit the app and tray process to close it.'],
     content:['分析上下文构成','Analyze context composition'],
-    contentInfo:['在内存中分析文本，用于浮窗文字估速。','Analyzes text in memory for the popover’s text speed estimate.'],
+    contentInfo:['动态估速仅在内存中分析文字，结果显示在速度浮窗。','Dynamic estimate analyzes text in memory for the speed popover.'],
     history:['允许跨会话读取','Allow cross-session access'],
     historyInfo:['读取当前和归档日志，可能涉及多个账号。','Reads active and archived logs across accounts.'],
     retention:['概览缓存','Overview cache'],
