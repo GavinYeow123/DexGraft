@@ -530,6 +530,7 @@ function createCenter() {
 			if(page==='stats' && mode)chooseMode(mode);
 			panel.scrollTop=0;return;
 		}
+		const back=via?.session && via.epoch===epoch && next==='stats';
 		const returning=next==='home' && via?.epoch===epoch?(via.session?via.parent:via):null;
 		const carry=page==='home' && next==='stats' && !mode && prefs.localStats && report?.grain;
 		resumeGroups=returning?.until>Date.now()&&policy.history;
