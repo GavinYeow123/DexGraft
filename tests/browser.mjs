@@ -3343,7 +3343,8 @@ async function checkAgentDetails(widget) {
       ];
       const first={slot:31,model:'gpt-alpha',effort:'xhigh',tokens:100,capacity:400,total:817};
       const second={slot:47,model:'gpt-beta',effort:'medium',tokens:200,capacity:500,total:932};
-      const send=detail=>widget.update(id,{liveTicket,liveRows,...(detail?{liveDetail:{
+      const send=async detail=>widget.update(id,{liveTicket,liveRows,...(detail?{liveDetail:{
+        visit:(await widget.pulse()).liveVisit,
         assigned:false,prior:false,partial:false,lastAt:Date.now()-70000,...detail,private:'PRIVATE'
       }}:{})},undefined,epoch);
       const slot=async()=>{
@@ -3396,6 +3397,7 @@ async function checkAgentDetails(widget) {
       await move(row(31));
       await requested(31);
       await check(first,25);
+      const oldVisit=(await widget.pulse()).liveVisit;
       await move(row(47));
       await requested(47);
       assert(await send(first));
@@ -3407,6 +3409,12 @@ async function checkAgentDetails(widget) {
       await dismissed();
       await page(row(31)+'.focus()');
       await requested(31);
+      assert(await send({...first,visit:oldVisit}));
+      assert.doesNotMatch(await text(),/gpt-alpha|817/,'returning to the same slot must reject an old visit');
+      assert(await send({...first,assigned:true,partial:true,prior:true,total:0}));
+      assert.match(await text(),en?/Assigned model/:/指派模型/);
+      assert.match(await text(),en?/Previous window/:/上次窗口/);
+      assert.match(await text(),en?/0 · Partial/:/0 · 部分/);
       await check(first,25);
       await page(row(31)+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,composed:true}))');
       assert.equal(await slot(),31,'synthetic Escape does not dismiss a trusted request');
@@ -3714,6 +3722,19 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(await page(liveRow('running')+'.textContent'),/进行中|运行中|≈/);
     const livePulse=await widget.pulse();
     assert(livePulse.liveTicket>0 && livePulse.contextTicket===0,'Live status without any popover');
+    assert.equal(livePulse.liveSlot,0);
+    const liveTip=liveNode('.agent-tip');
+    await page(liveRow('running')+'.querySelector(".agent").focus()');
+    await until(()=>page(liveTip+'?.innerText.includes("gpt-5.4-mini")'),'on-demand model via the running controller');
+    const hoverInfo=await page(liveTip+'.innerText');
+    assert.match(hoverInfo,/25(?:\.0)?%/);
+    assert.match(hoverInfo,/37,500/);
+    assert.match(hoverInfo,/最近活动/);
+    assert.doesNotMatch(hoverInfo,/33333333|thread_id|private|PRIVATE/);
+    await page(liveRow('running')+'.querySelector(".agent").blur()');
+    assert.equal((await widget.pulse()).liveSlot,0);
+    assert(!await page(liveTip+'.checkVisibility()'));
+    ok('a live-only preview reads just the focused child and releases it on blur');
     const childEvent=(when,type,item)=>line(when,'event_msg',{type,turn_id:'live',thread_id:child,item});
     await appendFile(logFile(child),childEvent(3,'task_started')+
       childEvent(4,'item_started',{type:'CommandExecution',id:'private-id',command:'PRIVATE'}));

@@ -15,7 +15,7 @@ function createAgentStatus(onLost,folds) {
 	let omissions,more,feedback,overflow=0,unverified=0;
 	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口');
 	const groups=new Map(),badges=new Map();
-	let supplement,hasButtons;
+	let supplement,hasButtons,tip,preview,visit=0,events;
 	// Codex 26.1212 bundled pairs require a native avatar and theme match.
 	const pairs=[
 		['be806a0053d6','fd96d7a57ebf'],
@@ -190,6 +190,7 @@ function createAgentStatus(onLost,folds) {
 		return here.id===id && here.editor===editorNode;
 	}
 	function open(button,row) {
+		dismiss();
 		if (!bound() || target()!==section || !button.isConnected || row && !rows.includes(row)) return;
 		if (!clickable(button)) return cancel(button.ariaDescription || (row?noAgent:noList));
 		cancel();
@@ -287,6 +288,10 @@ function createAgentStatus(onLost,folds) {
 		mount.lang=uiLocale;
 		mount.setAttribute('data-dg-agent-status','');
 		shadow=auxShadow(mount,section,'agents');
+		tip=div(shadow,'agent-tip');
+		tip.popover='manual';
+		tip.role='tooltip';
+		tip.id='dg-agent-tip';
 		// Esc stays local. Native editors and tabs keep their shortcuts.
 		shadow.addEventListener('keydown',e=>{
 			if(e.key!=='Escape' || !e.isTrusted || e.defaultPrevented || e.isComposing ||
@@ -315,6 +320,8 @@ function createAgentStatus(onLost,folds) {
 		feedback.ariaAtomic='true';
 	}
 	function unmark(){
+		dismiss();
+		events?.abort();
 		for(const badge of badges.values()) badge.remove();
 		badges.clear();
 	}
@@ -368,6 +375,80 @@ function createAgentStatus(onLost,folds) {
 		return (seconds>=3600?pad(Math.floor(seconds/3600))+':':'')+
 			pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60);
 	}
+	function dismiss(){
+		if(!preview)return false;
+		const {button,delay,timer,title,slot}=preview;
+		preview=null;
+		clearTimeout(delay);
+		clearInterval(timer);
+		if(title)button.title=title;
+		if(button.getRootNode()===shadow)button.removeAttribute('aria-describedby');
+		if(isOpen(tip))tip.hidePopover();
+		tip.replaceChildren();
+		if(slot)notifyRunner();
+		return !!slot;
+	}
+	function inspect(button,row){
+		if(!valid(row.slot))return;
+		const listen=(type,fn)=>button.addEventListener(type,e=>{
+			if(e.isTrusted && e.pointerType!=='touch')fn();
+		},{signal:events.signal});
+		const leave=()=>{if(preview?.button===button)dismiss();};
+		const enter=()=>{
+			if(preview?.button===button || flight)return;
+			dismiss();
+			const p=preview={button,row};
+			p.delay=setTimeout(()=>{
+				if(p!==preview)return;
+				if(!bound() || target()!==section || !shown(button) || !rows.includes(row))return dismiss();
+				p.slot=row.slot;
+				visit++;
+				if(button.getRootNode()===shadow){
+					p.title=button.title;
+					button.removeAttribute('title');
+					button.setAttribute('aria-describedby',tip.id);
+				}
+				tip.textContent=tr('读取中…');
+				placeTip(tip,button,true);
+				notifyRunner();
+			},230);
+		};
+		listen('pointerenter',enter);
+		listen('focus',enter);
+		listen('pointerleave',leave);
+		listen('blur',leave);
+		listen('click',leave);
+	}
+	function detail(d){
+		const p=preview;
+		if(!p?.slot || d?.slot!==p.slot || d.visit!==visit)return;
+		if(!shown(p.button) || !bound())return dismiss();
+		tip.replaceChildren();
+		const r=p.row,head=div(tip,'tip-head');
+		strong(head,null,displayName(r)||tr`子智能体 ${r.slot}`);
+		span(head,null,status(r));
+		const line=(name,value)=>{
+			const el=div(tip);
+			span(el,null,name);
+			return strong(el,null,value||'—');
+		};
+		line(d.assigned?tr('指派模型'):tr('最近响应模型'),d.model);
+		line(tr('档位'),d.effort);
+		const elapsed=line(tr('本轮用时')),age=line(tr('最近活动'));
+		if(prefs.context)line(d.prior?tr('上次窗口'):tr('上下文占用'),d.capacity?
+			contextPercent(100*d.tokens/d.capacity)+' · '+short(d.tokens)+' / '+short(d.capacity):null);
+		line(tr('累计 Token'),fmt(d.total)+(d.partial?tr(' · 部分'):''));
+		const update=()=>{
+			const now=Date.now(),end=live(r)?now:r.endedAt;
+			if(r.startedAt && end>=r.startedAt && end<=now)
+				elapsed.textContent=format(end-r.startedAt)+(r.approximate?' · '+tr('估算'):'');
+			if(d.lastAt && now>=d.lastAt)age.textContent=tr`${format(now-d.lastAt)} 前`;
+		};
+		update();
+		clearInterval(p.timer);
+		p.timer=setInterval(update,1000);
+		placeTip(tip,p.button,true);
+	}
 	// One clock for expanded active rows only. Finished durations stay fixed.
 	function tick() {
 		clearTimeout(timeout);
@@ -420,6 +501,7 @@ function createAgentStatus(onLost,folds) {
 		button.title=name+' · '+state;
 		if (valid(row.slot)) button.dataset.slot=String(row.slot);
 		const matched=!hasButtons && unique(row);
+		if(matched)inspect(button,row);
 		const reason=hasButtons?tr('仅供查看，请从原生列表打开详情'):!matched?noAgent:'';
 		describe(button,reason);
 		if (reason) button.title+=' · '+reason;
@@ -459,6 +541,7 @@ function createAgentStatus(onLost,folds) {
 		span(view,row.state,status(row)+' · ');
 		clock(view,row,tag);
 		badges.set(row,tag);
+		inspect(b,row);
 	}
 	function render(data,capped=0,missing=0) {
 		if (!Array.isArray(data) || !data.length && !capped && !missing) return clear();
@@ -478,6 +561,7 @@ function createAgentStatus(onLost,folds) {
 		if(key===next && theme===mode && direct.size===badges.size &&
 			[...direct].every(([row,b])=>badges.get(row)?.parentElement===b))return restore();
 		unmark();
+		events=new AbortController();
 		if (!mount) build();
 		const focus=shadow.activeElement;
 		key=next;
@@ -539,5 +623,6 @@ function createAgentStatus(onLost,folds) {
 		next?.focus(noScroll);
 		if(back && next?.matches('.agent'))next.scrollIntoView({block:'nearest',inline:'nearest'});
 	}
-	return {sync,render,dispose:reset};
+	return {sync,render,dispose:reset,dismiss,detail,slot:()=>preview?.slot,visit:()=>visit,
+		moved:el=>{if(preview && (el===window || el.contains?.(mount) || el.contains?.(preview.button)))dismiss();}};
 }

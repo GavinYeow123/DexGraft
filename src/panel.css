@@ -949,6 +949,18 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 /* Auxiliary layers */
 @layer aux-agents{
 :host{display:block;min-width:0;container-type:inline-size;cursor:default;color:var(--text)}
+.agent-tip{
+ position:fixed;inset:auto;margin:0;pointer-events:none;box-sizing:border-box;
+ border:1px solid var(--edge);border-radius:13px;padding:11px 14px;box-shadow:0 6px 24px #0002;
+ background:var(--bg);color:var(--sub);font:12px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+ width:282px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;
+ >div{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+ span{max-width:47%;flex:none}
+ strong{font-weight:500;color:var(--text);text-align:end;min-width:0}
+ .tip-head{align-items:center;padding:0 0 8px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+ .tip-head strong{font-size:14px;text-align:start;font-weight:600}
+ .tip-head span{color:var(--blue);text-align:end}
+}
 [hidden]{display:none!important}
 section{margin:4px 12px 6px;font-size:max(12px,var(--text-xs,12px));line-height:1.4}
 button{display:flex;align-items:center;width:100%;gap:8px;min-height:30px;padding:3px 7px;

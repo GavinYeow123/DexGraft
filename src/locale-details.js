@@ -29,6 +29,11 @@ return messageTable(`
 展开状态摘要|Show status summary
 收起状态摘要|Hide status summary
 本轮用时|Turn duration
+最近活动|Last activity
+{0} 前|{0} ago
+上次窗口|Previous window
+上下文占用|Context used
+指派模型|Assigned model
 仅供查看，请从原生列表打开详情|Read only. Open details in the native list.
 超限 {0} 个|Over limit: {0}
 未核实 {0} 个|Unverified: {0}

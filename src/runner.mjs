@@ -1023,7 +1023,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
               state.finished=wait?refs:null;
               state.recheck=performance.now()+wait;
             }
-            if (!preview || preview.stop.signal.aborted || !state.result.liveRows?.some(r=>r.slot===slot)) return;
+            if (!preview || preview.stop.signal.aborted || !state.result.liveRows?.some(r=>r.slot===slot) ||
+                preview.data && performance.now()<preview.next) return;
+            preview.next=performance.now()+2000;
             const d=await state.reader.detail(slot,preview.stop.signal).catch(()=>null);
             if (children===state && preview===state.preview && !state.stop.signal.aborted)
               preview.data={...(d?.slot===slot?d:{}),slot,visit:preview.visit};
