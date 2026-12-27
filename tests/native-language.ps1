@@ -750,19 +750,33 @@ partial class Center {
    }finally{App.PermitLaunch=false;App.Current=true;preview=true;}
  }
  static void TestPrompts(){
+   // Preserve the large working area and also reproduce a smaller actual HWND.
+   foreach(bool clamp in new[]{false,true})
+   foreach(int dpi in new[]{96,144,192})
    foreach(bool en in new[]{false,true})foreach(bool night in new[]{false,true}){
      App.English=en;App.TestDark=night;
-     TestScale=1;
+     LimitDisplay=clamp;TestScale=1;
      foreach(var kind in new[]{MessageBoxButtons.OK,MessageBoxButtons.YesNo,MessageBoxButtons.RetryCancel}){
-       var message=String.Concat(Enumerable.Repeat(App.ErrorMessage("INTEGRITY")+"\n",8));
+       var message=String.Concat(Enumerable.Repeat(App.ErrorMessage("INTEGRITY")+"\n",dpi==96?16:8));
        using(var host=new Panel())
        using(var view=new Center(message,kind)){
          host.Controls.Add(view);
-         view.FitWindow(144,new Rectangle(0,0,1800,1100),null);
+         view.FitWindow(dpi,new Rectangle(0,0,1800,1100),null);
          view.Visible=true;
+         view.PerformLayout();
+         string dimensions=" dpi="+dpi+" clamp="+clamp+" client="+view.ClientSize+" body="+view.promptBody.Bounds+
+           " text="+view.promptText.Height+" action="+view.affirmative.Bounds+" en="+en+" dark="+night;
          Require(view.dark==night&&view.promptText.Text==message&&view.promptText.Height>view.promptBody.Height&&
            view.promptBody.AutoScroll&&view.promptBody.Bottom<view.affirmative.Top&&
-           view.ClientRectangle.Contains(view.affirmative.Bounds),"scrollable prompt with visible controls");
+           view.ClientRectangle.Contains(view.affirmative.Bounds),"scrollable prompt with visible controls"+dimensions);
+         Require(view.ClientRectangle.Contains(view.promptBody.Bounds)&&
+           (kind==MessageBoxButtons.OK||view.ClientRectangle.Contains(view.negative.Bounds)),"prompt controls fit"+dimensions);
+         if(clamp){
+           Require(view.ClientSize.Height<=768,"limited HWND"+dimensions);
+           var messageKey=Message.Create(view.Handle,0x100,IntPtr.Zero,IntPtr.Zero);
+           Require(view.ProcessCmdKey(ref messageKey,Keys.PageDown)&&view.promptBody.AutoScrollPosition.Y<0,"prompt scroll"+dimensions);
+           Require(view.ProcessCmdKey(ref messageKey,Keys.PageUp)&&view.promptBody.AutoScrollPosition.Y==0,"prompt return"+dimensions);
+         }
          Require(view.affirmative.DialogResult==(kind==MessageBoxButtons.OK?DialogResult.OK:
            kind==MessageBoxButtons.YesNo?DialogResult.Yes:DialogResult.Retry),"affirmative prompt action");
          if(kind!=MessageBoxButtons.OK)Require(view.CancelButton==view.negative&&view.AcceptButton==view.negative&&
@@ -770,7 +784,7 @@ partial class Center {
        }
      }
    }
-   App.English=App.TestDark=false;
+   LimitDisplay=false;App.English=App.TestDark=false;
  }
  void TestContrast(){
    var saved=BackColor;

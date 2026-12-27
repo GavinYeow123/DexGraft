@@ -320,13 +320,18 @@ class Center:Form {
    AcceptButton=CancelButton=negative??affirmative;
    if(SystemInformation.HighContrast)Contrast(true);
  }
- Size FitPrompt(Rectangle work){
+ Size FitPrompt(Rectangle work,Size? client=null){
    int width=Math.Min(D(492),work.Width-D(40)),padding=D(22);
+   if(client.HasValue)width=Math.Min(width,client.Value.Width);
    int bodyWidth=width-2*padding;
    int textWidth=bodyWidth-SystemInformation.VerticalScrollBarWidth-D(4);
    int textHeight=TextRenderer.MeasureText(promptText.Text,promptText.Font,new Size(textWidth,Int32.MaxValue),
      TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak).Height+D(4);
    int bodyHeight=Math.Min(Math.Max(D(42),textHeight),Math.Max(D(52),work.Height-D(204)));
+   if(client.HasValue){
+     int available=client.Value.Height-2*padding-D(16)-affirmative.Height;
+     bodyHeight=Math.Max(1,Math.Min(bodyHeight,available));
+   }
    promptBody.SetBounds(padding,padding,bodyWidth,bodyHeight);
    promptText.SetBounds(0,0,textWidth,textHeight);
    promptBody.TabStop=textHeight>bodyHeight;
@@ -421,8 +426,12 @@ class Center:Form {
        foreach(var font in retired.Values)font.Dispose();
      }
      if(scroll){AutoScroll=true;AutoScrollMinSize=new Size(0,D(562));}
-     ClientSize=promptBody!=null?FitPrompt(work):scroll?new Size(D(704)+SystemInformation.VerticalScrollBarWidth,maxHeight):
+     var canvas=promptBody!=null?FitPrompt(work):scroll?new Size(D(704)+SystemInformation.VerticalScrollBarWidth,maxHeight):
        new Size(D(704),D(562));
+     ClientSize=canvas;
+     // Windows can cap the HWND below the monitor's reported work area.
+     // Reserve both buttons in the granted client area and scroll only the message.
+     if(promptBody!=null&&ClientSize!=canvas)FitPrompt(work,ClientSize);
      var origin=suggested??new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
      Location=new Point(Math.Max(work.Left,Math.Min(origin.X,work.Right-Width)),
                         Math.Max(work.Top,Math.Min(origin.Y,work.Bottom-Height)));
