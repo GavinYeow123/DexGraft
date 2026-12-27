@@ -172,6 +172,42 @@ test('agent exports label verified subtotals, omissions and USD coverage, withou
   assert.throws(()=>make({...d,agentStatus:'pending'},'csv'),/EXPORT_PENDING/);
 });
 
+test('turn evidence cannot label unrelated response totals, and agent-only exports carry no primary clocks',async()=>{
+  const {summarize}=await import('../src/local-stats.mjs');
+  const make=await encoder(),en=await englishEncoder();
+  const at=new Date(2026,11,1,10).toISOString();
+  const main={at,model:'alpha',effort:'high',usage:{input:200,output:20,total:220,cached:100,nonCached:100}};
+  const sub={...main,agent:'PRIVATE',model:'beta',usage:{input:100,output:4,total:104,cached:50,nonCached:50}};
+  const source={agentStatus:'ready',responses:[main,sub,{...sub,at:new Date(2026,11,1,10,40).toISOString()}],
+    turns:[{at,model:'alpha',effort:'high',rate:10,output:20,durationMs:2000}],installs:[at],insights:{}};
+  const opts={speed:true,compaction:true};
+  for (const role of ['','main','agent']) {
+    const d=summarize(source,opts,{role});
+    const json=make(d,'json'),csv=make(d,'csv');
+    const {统计:rows,...meta}=JSON.parse(json.text);
+    verifyCompact(json,csv,rows,meta);
+    assert.equal(meta.粒度,'日');
+    assert.equal(meta['日内趋势粒度（仅展示）'],'15 分钟');
+    assert.equal(rows.filter(r=>r.类别==='周期').length,1);
+    assert.doesNotMatch(en(d,'json').text+en(d,'csv').text,/[\u3400-\u9fff]|PRIVATE/);
+    for (const row of rows.slice(0,2)) {
+      assert.equal(row.模型,role==='main'?'alpha':role==='agent'?'beta':null);
+      assert.equal(row['Token 合计'],role==='main'?220:role==='agent'?208:428);
+    }
+    if (role==='agent') {
+      assert.equal(meta.整轮样本模型,undefined);
+      assert.doesNotMatch(json.text+csv.text,/alpha|PRIVATE/);
+      for (const row of rows)
+        assert.deepEqual([row.整轮样本数,row.已确认压缩,row['整轮均速（tok/s）']],[null,null,null]);
+    } else {
+      assert.equal(meta.整轮样本模型,'alpha');
+      assert.deepEqual(meta.周期整轮样本模型,{'2026-12-01':'alpha'});
+      assert.match(meta.整轮与压缩,/仅统计本会话/);
+      assert.equal(rows[0]['整轮均速（tok/s）'],10);
+    }
+  }
+});
+
 test('English exports localize the same approved fields, aggregate notes and statuses without translating data',async()=>{
   const make=await englishEncoder();
   const primary={count:2,input:10000,output:1200,model:'alpha',owner:'PRIVATE'};

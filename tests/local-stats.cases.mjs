@@ -188,7 +188,7 @@ test('L12 coverage and writes use the same filters as totals and are projected a
   assert.doesNotMatch(raw,/modelCache|thread_id|response_id/);
 });
 
-test('L13 nested response shares, filters and cache rates use the same set, speed and compactions stay local',()=>{
+test('L13 nested response shares, filters and cache rates use the same set, primary clocks never enter a child-only view',()=>{
   const options={speed:true,compaction:true};
   const main={at:origin.toISOString(),model:'alpha',effort:'high',project:'current',
     usage:{input:200,cached:100,nonCached:100,output:20,reasoning:10,total:220,write:0}};
@@ -207,18 +207,32 @@ test('L13 nested response shares, filters and cache rates use the same set, spee
   assert.deepEqual([all.primary.total,all.descendants.total,all.agentCount],[220,210,2]);
   assert.deepEqual(all.agents.map(x=>[x.count,x.total,x.hitPct]),[[2,208,100],[1,2,null]]);
   assert.deepEqual(all.periods.map(p=>[p.count,p.output,p.samples]),[[1,20,1],[3,10,0]]);
+  assert.deepEqual(all.periods.map(p=>[p.usageModel,p.agentCount]),[['alpha',0],['beta',3]]);
+  assert.deepEqual([all.total.usageModel,all.total.model],[null,'alpha']);
   assert.doesNotMatch(JSON.stringify(all),/private-|thread_id/);
   for(const [role,count,tokens] of [['main',1,220],['agent',3,210]]) {
     const d=stats({role});
     assert.equal(d.roles,3);
-    assert.deepEqual([d.query.role,d.total.count,d.total.total,d.total.rate,d.total.compactions],
-      [role,count,tokens,10,1],'temporary usage selection never reassigns the primary clock');
+    assert.deepEqual([d.query.role,d.total.count,d.total.total],[role,count,tokens]);
+    if (role==='main') {
+      assert.deepEqual([d.total.rate,d.total.compactions,d.total.samples,d.total.model],[10,1,1,'alpha']);
+    } else {
+      assert.equal(d.from,d.to);
+      assert.equal(d.from,all.periods[1].period);
+      assert.equal(d.total.usageModel,'beta');
+      assert.equal(d.periods.length,1);
+      assert.equal(d.intraday.periods[0].agentCount,3);
+      assert(d.groups.every(g=>g.model==='beta'));
+      for (const r of [d.total,...d.groups,...d.periods,...d.intraday.periods])
+        assert.deepEqual([r.samples,r.rate,r.peak,r.compactions,r.ms,r.speedOutput],Array(6).fill(null));
+    }
     assert.equal(d.periods.reduce((a,x)=>a+(x.count||0),0),count);
     assert.equal(d.groups.reduce((a,x)=>a+x.count,0),count);
   }
   assert.equal(stats({role:'main',model:'beta'}).total.count,0);
   assert.equal(stats({role:'agent',project:'unknown'}).total.total,210);
   assert.equal(stats({role:'agent',project:'current'}).roles,1);
+  assert.equal(stats({role:'agent',project:'current'}).periods.length,0);
   assert.equal(stats({project:'current'}).agentCount,0);
   assert.equal(stats({project:'unknown'}).descendants.total,210);
   const filtered=stats({model:'beta',effort:'high',from:'2026-01-01'});
@@ -278,4 +292,72 @@ test('L15 filtered pricing stays aligned with anonymized rows and the live popov
   assert.match(raw,/"agentCount":2/);
   assert.match(raw,/"detailAgents":/);
   assert.doesNotMatch(raw,/PRIVATE|"owner"|"agent":/);
+});
+
+test('L16 day slots preserve the selected response set, zeroes, missing periods and real-time boundaries',()=>{
+  const at=(h,m,s=0)=>new Date(2026,11,1,h,m,s).toISOString();
+  const row=(time,input=500,cached=100,output=30)=>({at:time,model:'alpha',effort:'high',
+    usage:{input,cached,output,nonCached:input-cached,total:input+output,reasoning:0}});
+  const source={responses:[row(at(10,30),100,20,0),row(at(10,0),200,50),row(at(10,14,59),300,150)],
+    turns:[{at:at(10,5),model:'alpha',effort:'high',rate:4,durationMs:5000,output:20}],
+    installs:[at(10,11)],insights:{}};
+  const view=q=>summarize(source,{speed:true,compaction:true},q,new Date(at(10,32)));
+  const d=view(),slots=d.intraday.periods;
+  assert.equal(d.intraday.grain,'quarter');
+  assert.equal(d.intraday.day,'2026-12-01');
+  assert.deepEqual(slots.map(x=>[x.period,x.count,x.agentCount,x.input,x.output,x.hitPct,x.covered,x.current]),
+    [['10:00',2,0,500,60,40,true,false],['10:15',null,0,null,null,null,false,false],['10:30',1,0,100,0,20,true,true]]);
+  assert.deepEqual(slots.map(p=>[p.compactions,p.samples,p.rate]),[[1,1,4],[null,null,null],[0,0,null]]);
+  assert.equal(slots[0].start,Date.parse(at(10,0)));
+  assert.equal(slots.at(-1).end,Date.parse(at(10,45)));
+  assert.equal(slots[0].end,slots[1].start);
+  const later=summarize(source,{speed:true,compaction:true},{},new Date(at(10,45)));
+  assert(!later.intraday.periods.some(p=>p.current || p.partial));
+  const hour=view({slot:'hour'});
+  assert.equal(hour.intraday.grain,'hour');
+  assert.equal(hour.intraday.periods.length,1);
+  assert.equal(hour.intraday.periods[0].count,3);
+  assert.deepEqual(hour.periods,d.periods);
+  assert.deepEqual(view({slot:'invalid'}).intraday,d.intraday);
+  assert.equal(view({grain:'week'}).intraday,undefined);
+  assert.equal(view({grain:'month'}).intraday,undefined);
+  assert.equal(view({model:'other'}).intraday,undefined);
+  assert.equal(view({from:'2026-11-29'}).periods.length,3);
+  const extended={...source,responses:[...source.responses,row(at(16,0))]};
+  const auto=summarize(extended,{});
+  assert.equal(auto.intraday.grain,'hour');
+  assert.equal(auto.intraday.periods.length,7);
+  assert.equal(summarize(extended,{},{slot:'quarter'}).intraday.periods.length,25);
+  assert.equal(summarize({...source,responses:[row(at(10,0))]},{}).intraday.periods.length,1);
+  assert.equal(summarize({...source,responses:[row(at(10,0)),row(at(25,0))]},{}).intraday,undefined);
+});
+
+test('L17 historical clipping does not mark a week current and drill windows stay inside both calendar bounds',()=>{
+  const day=n=>+new Date(2026,11,n);
+  const source={responses:[1,9].map(n=>({at:new Date(day(n)).toISOString(),usage:{input:1,output:1,total:2}})),insights:{}};
+  const view=(grain,today=27)=>summarize(source,{}, {grain,from:'2026-12-01',to:'2026-12-09'},new Date(day(today)));
+  assert.deepEqual(view('week').periods.map(x=>[x.period,x.partial,x.current,x.start,x.end]),
+    [['2026-11-30',true,false,day(1),day(7)],['2026-12-07',true,false,day(7),day(10)]]);
+  assert.equal(view('week',9).periods.at(-1).current,true);
+  assert.deepEqual(view('month').periods.map(x=>[x.start,x.end,x.partial,x.current]),[[day(1),day(10),true,true]]);
+  assert.deepEqual(view('day').periods.map(x=>x.end-x.start),Array.from({length:9},(_,i)=>day(i+2)-day(i+1)));
+});
+
+test('L18 missing and repeated local hours have distinct half-open UTC windows and no invented DST readings',()=>{
+  const before=process.env.TZ;
+  try {
+    process.env.TZ='America/New_York';
+    const slots=(a,b,slot)=>summarize({responses:[a,b].map(at=>({at,usage:{input:1,output:1,total:2}})),insights:{}},{},{slot});
+    const spring=slots('2026-03-08T06:59:59Z','2026-03-08T07:00:00Z','quarter');
+    assert.deepEqual(spring.intraday.periods.map(x=>x.period),['01:45','03:00']);
+    assert.equal(spring.periods[0].end-spring.periods[0].start,23*3600000);
+    const fall=slots('2026-11-01T05:30:00Z','2026-11-01T06:30:00Z','hour');
+    assert.deepEqual(fall.intraday.periods.map(x=>[x.period,x.count]),[['01:00',1],['01:00',1]]);
+    assert.equal(fall.periods[0].end-fall.periods[0].start,25*3600000);
+    assert.equal(fall.intraday.periods[0].end,fall.intraday.periods[1].start);
+    assert.equal(fall.intraday.periods[1].start,Date.parse('2026-11-01T06:00:00Z'));
+  } finally {
+    if (before==null) delete process.env.TZ;
+    else process.env.TZ=before;
+  }
 });

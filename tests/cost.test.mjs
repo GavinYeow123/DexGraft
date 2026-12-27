@@ -183,6 +183,35 @@ test('detail subtotals follow the displayed order, gaps, filters and exact per-r
   }
 });
 
+test('intraday prices follow exact filtered slots and bridge only approved slot scalars',async()=>{
+  const first=response(),last={...response(300000),at:new Date(now+1800000).toISOString(),agent:'PRIVATE'};
+  const unknown={...last,model:'unpriced'};
+  const analysis={insights:{},responses:[last,first,unknown,{...first,conflict:true}],agentStatus:'ready'};
+  const view=q=>priceSnapshot({localStats:summarize(analysis,{},q)},{analysis},{localStats:true},bundled);
+  const snapshot=view({slot:'quarter'}),{pricing:p,localStats:d}=snapshot;
+  const one=(...rows)=>{
+    const {count,priced,usd}=quote(rows,bundled);
+    return {count,priced,usd};
+  };
+  assert.deepEqual(p.detailIntraday,[one(first),null,one(last,unknown)]);
+  assert.deepEqual(view({role:'agent'}).pricing.detailIntraday,[one(last,unknown)]);
+  assert.deepEqual(view({role:'main'}).pricing.detailIntraday,[one(first)]);
+  assert.equal(view({grain:'week'}).pricing.detailIntraday,undefined);
+  assert.deepEqual(d.intraday.periods.map(r=>r.agentCount),[0,0,2]);
+  const widget=new IsolatedWidget(null);
+  let result;
+  widget.evaluate=s=>{result=JSON.parse('['+s.split('(').at(-1).slice(0,-1)+']')[1];return true;};
+  p.detailIntraday[0].owner='PRIVATE';
+  d.intraday.periods[0].path='PRIVATE';
+  d.intraday.name='PRIVATE';
+  await widget.update(id,snapshot,{...defaults,usage:false},1);
+  assert.equal(result.localStats.query.slot,'quarter');
+  assert.deepEqual(result.pricing.detailIntraday,[one(first),null,one(last,unknown)]);
+  for (const key of ['start','end','period','current','covered','count','input','output','agentCount','usageModel'])
+    assert.deepEqual(result.localStats.intraday.periods.map(r=>r[key]),d.intraday.periods.map(r=>r[key]),key);
+  assert.doesNotMatch(JSON.stringify(result),/owner|PRIVATE/);
+});
+
 test('malformed write data, duplicate conflicts and checkpoint retractions never become a zero-dollar quote',()=>{
   const {ledger,push,add}=fixture();
   push('first','a',model,100,now-20,-1);
@@ -245,12 +274,14 @@ test('the detail bridge keeps bounded aligned subtotals, including gaps and zero
   widget.evaluate=s=>{result=JSON.parse('['+s.split('(').at(-1).slice(0,-1)+']')[1];return true;};
   const rows=Array.from({length:513},(_,i)=>({count:1,priced:1,usd:i,owner:'PRIVATE',other:1}));
   rows[2]=null;
-  const data={pricing:{detail:quote([response()],bundled),detailPeriods:rows,detailGroups:rows}};
+  const data={pricing:{detail:quote([response()],bundled),detailPeriods:rows,detailGroups:rows,detailIntraday:rows}};
   await widget.update(id,data,{...defaults,usage:false},1);
   const {detail,detailPeriods,detailGroups}=result.pricing;
   close(detail.cacheDeltaUSD,.608);
   assert.equal(detailPeriods.length,512);
   assert.equal(detailGroups.length,256);
+  assert.equal(result.pricing.detailIntraday.length,128);
+  assert.deepEqual(result.pricing.detailIntraday,detailGroups.slice(0,128));
   assert.deepEqual(detailPeriods.slice(0,2),[{count:1,priced:1,usd:1},null]);
   assert.deepEqual(detailGroups[0],{count:1,priced:1,usd:0});
   assert.equal(detailGroups[2],null);

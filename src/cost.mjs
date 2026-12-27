@@ -1,6 +1,6 @@
 // All amounts are Standard text-token equivalents in unrounded USD. This
 // module only sees local ledger projections, never the public network client.
-import {groupKey,periodOf,selectedDay,splitAgents} from './local-stats.mjs';
+import {groupKey,periodOf,selectedDay,slotIndex,splitAgents} from './local-stats.mjs';
 
 const valid=n=>Number.isSafeInteger(n) && n>=0;
 const ratesFor=(book,model)=>{
@@ -111,6 +111,7 @@ function priceDetails(pricing,d,responses,book) {
   const split=splitAgents(d.agentStatus);
   const detail=empty(), bands=[];
   const periods=new Map((d.periods??[]).map(p=>[p.period,empty()]));
+  const intraday=d.intraday?.periods.map(empty);
   const groups=new Map((d.groups??[]).map(g=>[groupKey(g),empty()]));
   const primary=split && empty(), children=split && empty(), agents=split && new Map();
   for (const r of responses) {
@@ -121,6 +122,10 @@ function priceDetails(pricing,d,responses,book) {
     add(detail,tariff,bands,1);
     const period=periods.get(periodOf(date,d.grain)), group=groups.get(groupKey(r));
     if (period) add(period,tariff,bands,1);
+    if (intraday) {
+      const slot=intraday[slotIndex(d.intraday.periods,r.at)];
+      if (slot) add(slot,tariff,bands,1);
+    }
     if (group) add(group,tariff,bands,1);
     if (!split) continue;
     add(r.agent?children:primary,tariff,bands,1);
@@ -134,6 +139,7 @@ function priceDetails(pricing,d,responses,book) {
   const subtotal=({count,priced,usd})=>count?{count,priced,usd}:null;
   pricing.detail=detail;
   pricing.detailPeriods=Array.from(periods.values(),subtotal);
+  if (intraday) pricing.detailIntraday=intraday.map(subtotal);
   pricing.detailGroups=Array.from(groups.values(),subtotal);
   if (split) Object.assign(pricing,{detailPrimary:primary,detailDescendants:children,
     detailAgents:[...agents.values()]});

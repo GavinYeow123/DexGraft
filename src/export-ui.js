@@ -1,12 +1,10 @@
-// Whitelist fields and save the exact preview text.
 function exportSchema(tr) {
 	const number=v=>Number.isFinite(v) && v>=0?v:null;
 	const flag=v=>typeof v==='boolean'?v:null;
-	// Allow IANA zone slashes, never path prefixes or IDs.
+	// IANA slashes allowed, paths and IDs excluded.
 	const label=v=>typeof v==='string' && v.length>0 && v.length<=128 &&
 		!/^\s*(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}|[a-f\d]{16}/i.test(v)?v:null;
 	const date=v=>typeof v==='string' && /^\d{4}-\d\d-\d\d$/.test(v)?v:null;
-	// Translate captions, never model, effort or zone values.
 	const localize=record=>Object.fromEntries(Object.entries(record).map(([name,value])=>[tr(name),value]));
 	const choice=v=>v==='?'?tr('未知'):v==='' || v==null?tr('全部'):label(v);
 	function estimate(x,cost) {
@@ -34,6 +32,7 @@ function makeExport(d,format,pricing,tr=text=>text) {
 	const q=d.query || {};
 	const scope=d.agentStatus?scopeLabelFor(d,tr):null;
 	const split=scope && d.agentStatus!=='off' && d.primary && d.descendants && Array.isArray(d.agents);
+	const local=q.role!=='agent';
 	const metadata={
 		范围:tr('当前本地会话'),时区:label(d.zone),本机日期:date(d.today),范围起日:date(d.from),范围止日:date(d.to),
 		粒度:d.grain==='day'?tr('日'):d.grain==='week'?tr('周'):d.grain==='month'?tr('月'):null,
@@ -44,6 +43,13 @@ function makeExport(d,format,pricing,tr=text=>text) {
 		数据不完整:sessionPartial(d),冲突数:number(d.conflicts),已排除数:number(d.excluded),缺时间数:number(d.unplaced),未归属轮数:number(d.unassigned),
 		省略早期周期数:number(d.omitted),省略分布行数:number(d.groupsOmitted)
 	};
+	if(local && d.total.samples>0){
+		metadata.整轮样本模型=label(d.total.model);
+		metadata.周期整轮样本模型=Object.fromEntries(d.periods.filter(p=>p.samples && date(p.period)).map(p=>[p.period,label(p.model)]));
+	}
+	if(scope && local)metadata.整轮与压缩=tr('整轮速度和压缩仅统计本会话');
+	if(d.periods.length===1 && d.intraday)
+		metadata['日内趋势粒度（仅展示）']=d.intraday.grain==='quarter'?tr('15 分钟'):tr('小时');
 	if (scope) Object.assign(metadata,{
 		子智能体口径:scope,子智能体数:split?number(d.agentCount):null,
 		省略子智能体数:split && number(d.agentCount)!=null?number(d.agentCount-d.agents.length):null
@@ -56,18 +62,18 @@ function makeExport(d,format,pricing,tr=text=>text) {
 		...(scope?{拆分说明:tr('本会话与子智能体合计组成总用量。序号仅用于本次筛选。各行不可重复相加。整轮、压缩和排除项仅指本会话。')}:{})
 	});
 	function row(kind,x={},cost,ordinal=null) {
-		const period=kind==='周期';
+		const period=kind==='周期',group=kind==='模型与档位',c=local?x:{};
 		return localize({
 			类别:tr(kind),周期起日:period?date(x.period):null,已覆盖:period?flag(x.covered):null,
-			周期未完整:period?flag(x.partial):null,模型:label(x.model),档位:kind==='模型与档位'?label(x.effort):null,
+			周期未完整:period?flag(x.partial):null,模型:label(group?x.model:x.usageModel),档位:group?label(x.effort):null,
 			...(split?{子智能体序号:ordinal}:{}),
 			'Token 合计':tokens(x),
 			...estimate(x,cost),
 			响应数:number(x.count),输入:number(x.input),可比响应数:number(x.comparable),可比输入:number(x.base),
 			缓存输入:number(x.cached),未缓存输入:number(x.nonCached),'命中率（%）':number(x.hitPct),
-			输出:number(x.output),其中推理:number(x.reasoning),已确认压缩:number(x.compactions),
-			整轮样本数:number(x.samples),整轮输出:number(x.speedOutput),'整轮耗时（ms）':number(x.ms),
-			'整轮均速（tok/s）':number(x.rate),'整轮峰值（tok/s）':number(x.peak)
+			输出:number(x.output),其中推理:number(x.reasoning),已确认压缩:number(c.compactions),
+			整轮样本数:number(c.samples),整轮输出:number(c.speedOutput),'整轮耗时（ms）':number(c.ms),
+			'整轮均速（tok/s）':number(c.rate),'整轮峰值（tok/s）':number(c.peak)
 		});
 	}
 	const records=[row('合计',d.total,pricing?.detail),
@@ -111,7 +117,6 @@ function makeOverviewExport(d,format,tr=text=>text) {
 		...(report.excluded!=null?{排除响应数:number(report.excluded),冲突数:number(report.conflicts),缺时间数:number(report.unplaced)}:{}),
 		...(format==='json'?{计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。')}:{})
 	});
-	// Only anonymous ordinals and numeric totals cross the export boundary.
 	const projects=source==='device' && Array.isArray(d.projectGroups)?d.projectGroups.slice(0,65):[];
 	const sections=source==='device' && Array.isArray(d.sectionGroups)?d.sectionGroups.slice(0,65):[];
 	function row(kind,x,k=null,name=null,ordinal=null) {
@@ -126,7 +131,7 @@ function makeOverviewExport(d,format,tr=text=>text) {
 		});
 	}
 	const records=[row('合计',total)];
-	// A quarter-hour matrix is drawn by minute before hour. Files use time order.
+	// Export in time order, independent of chart layout.
 	const periods=slots.filter(s=>s && typeof s.k==='string' && /^\d{4}-\d\d(?:-\d\d(?: \d\d:\d\d)?)?$/.test(s.k));
 	periods.sort((a,b)=>a.k.localeCompare(b.k));
 	for (const s of periods) records.push(row('周期',s.t,s.k));
@@ -136,7 +141,6 @@ function makeOverviewExport(d,format,tr=text=>text) {
 	return encodeExport(format,meta,records,tr);
 }
 
-// Only validated fields can be shared in Markdown.
 function briefFields(tr,currency,pricing,priced) {
 	const {number}=exportSchema(tr);
 	const slug=s=>typeof s==='string' && /^[a-z][a-z\d._-]{0,47}$/i.test(s) &&
@@ -231,8 +235,7 @@ function encodeExport(format,meta,records,tr) {
 	function cell(v) {
 		if (v==null) return '';
 		if (typeof v!=='string') return String(v);
-		// Quoting alone won't neutralize spreadsheet formulas. Include leading tabs,
-		// line breaks, Unicode spacing and invisible formatting marks in this check.
+		// Quoting alone does not neutralize spreadsheet formulas.
 		return '"'+safe(v).replaceAll('"','""')+'"';
 	}
 	const line=values=>values.map(cell).join(',');
