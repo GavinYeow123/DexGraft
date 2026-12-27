@@ -139,6 +139,13 @@ test('scope follows latest ID, turn and thread across model changes. Details use
   assert.equal(priceSnapshot(d,ledger,{...defaults,localStats:false},bundled),d);
   assert.equal(priceSnapshot(d,ledger,{...defaults,usage:false},bundled).pricing.cost,undefined);
 });
+test('a missing predecessor cannot become complete coverage on equal counters',()=>{
+  const {ledger,push}=fixture();
+  push('first','a',model,10000);
+  const s=priceSnapshot({...ledger.view(),historyPartial:true},ledger,defaults,bundled);
+  assert(!s.pricing.contextCosts.last.partial);
+  assert(s.pricing.contextCosts.turn.partial && s.pricing.contextCosts.thread.partial && s.pricing.threadPartial);
+});
 test('invalid totals suppress selected, alternate and speed quotes but retain verified response prices',()=>{
   const {ledger,push}=fixture();
   push('first','a',model,10000,now-1000);

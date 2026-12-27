@@ -1003,13 +1003,13 @@ export class Ledger {
       this.invalidTurn=!validTurn;
       this.invalidThread=!cumulative(thread,single,this.threadTotals,validTurn);
       this.record={at,id:p.turn_id,response:p.response_id,precise:precise(row.timestamp,at)!=null,model:label(p.model),single,turn,thread};
-      this.composition?.commit(single);
-      if (this.composition?.uncertain) this.record.compositionUncertain=true;
       this.compactions.advance(p.response_id);
       if (conflict) {
         this.record.conflict=true;
         this.composition?.reset();
       } else {
+        this.composition?.commit(single);
+        if (this.composition?.uncertain) this.record.compositionUncertain=true;
         this.recentResponses.push({record:this.record,sample:{at,input:single.input,cached:single.cached,total:single.total}});
         if (this.recentResponses.length>historySize) this.recentResponses.shift();
       }

@@ -171,7 +171,7 @@ test('missing or malformed counters do not suppress a separately identified resp
 
 test('withdrawing a conflicted response hides all scopes and allows a fresh cumulative baseline',()=>{
   const log=ledger(record(1,9),report(2,9));
-  log.record.conflict=true;
+  log.apply(newRecord(2,2,'r9'));
   const withdrawn=log.view();
   assert.deepEqual([withdrawn.last,withdrawn.turn,withdrawn.thread],[null,null,null]);
   log.apply(record(3,2));
@@ -179,6 +179,14 @@ test('withdrawing a conflicted response hides all scopes and allows a fresh cumu
   const next=log.view();
   assert.deepEqual([next.last.total,next.turn.total,next.thread.total],[20,20,20]);
   assert(!next.invalidTurn && !next.invalidThread);
+});
+
+test('identical replays with no usable cumulative counters do not withdraw a valid single',()=>{
+  const rec=record(1,1);
+  rec.payload.turn_token_usage=rec.payload.thread_token_usage=null;
+  const v=ledger(rec,report(2,1),rec).view();
+  assert(v.paired && !v.contextConflict && v.invalidThread && v.invalidTurn);
+  assert.equal(v.last.total,10);
 });
 
 test('report-only totals are checked without seeding the independent response series',()=>{
