@@ -252,7 +252,7 @@ export function projectLine(line,type,metadataOnly=false,details=false,childRefs
     const row=value({type:true},0);
     return next()===undefined?row?.type:null;
   }
-  const row=value(type==='response_item' || type==='event_msg' && !metadataOnly && !liveOnly
+  const row=value(type==='response_item' || type==='event_msg' && (!metadataOnly || liveOnly)
     ? {type:true,timestamp:true,thread_id:true,turn_id:true,payload}
     : {type:true,timestamp:true,payload},0);
   if (next()!==undefined || row?.type!==type || !row.payload) invalid();
