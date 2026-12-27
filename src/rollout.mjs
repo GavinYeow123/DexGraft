@@ -92,7 +92,7 @@ function weights({type,role,content,tools,output}) {
 // Fast path for the ordinary envelope. A nested "type" must never select a
 // schema. For reordered fields, walk the JSON once with only the outer type
 // selected, skipping all payload strings in place.
-const scopedHeader={...common.session_meta,...fields('account_scoped','creator_account_id','creator_user_id','model_provider')};
+const scopedHeader={...common.session_meta,...fields('account_scoped','creator_account_id','creator_user_id','model_provider','parent_thread_id')};
 const typeOnly=Symbol('type');
 export const prefixType=head=>/^\s*\{\s*(?:"timestamp"\s*:\s*"[-+0-9:.TZ]+"\s*,\s*)?"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
 export function envelopeType(line) {

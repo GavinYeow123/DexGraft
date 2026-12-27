@@ -34,9 +34,10 @@ async function fixture(t) {
     return path;
   }
   await folder('sessions');
-  async function log(n,data,partition='2026-05-08') {
+  async function log(n,data,partition='2026-05-08',segment) {
     const dir=partition==='archive'?await folder('archived_sessions'):await folder('sessions',...partition.split('-'));
-    const path=join(dir,'rollout-'+partition+'-'+id(n)+'.jsonl');
+    const path=join(dir,segment?'rollout-2026-05-08T11-00-00-'+id(n)+'_'+id(segment)+'.jsonl':
+      'rollout-'+partition+'-'+id(n)+'.jsonl');
     await writeFile(path,data,{flag:'wx'});
     remove.push(()=>unlink(path));
     return path;
@@ -280,4 +281,76 @@ test('weekly overview borrows only active, scoped reports and preserves competin
   const report=currentOverview({responses:[]},now,0,{period:'cycle'},await read());
   assert(report.unavailable && report.cycleConflict);
   assert.deepEqual(await scanWeekly({directory:f.directory,id:id(4),now}),[]);
+});
+
+const scoped={account_scoped:true,creator_account_id:id(99),creator_user_id:'private-user',model_provider:'openai'};
+test('weekly fallback verifies all parts of each main thread before joining reports across stores',async t=>{
+  const {scanWeekly,WeeklyFallback}=await import('../src/quota-history.mjs');
+  const {currentOverview}=await import('../src/overview.mjs');
+  const f=await fixture(t);
+  const read=()=>scanWeekly({directory:f.directory,now,id:id(1)});
+  const expected=[{windows:[{minutes:10080,resetsAt:iso(end)}]}];
+  await f.log(1,header(1,scoped));
+  await f.log(2,header(2,scoped)+rate(now,10));
+  assert.deepEqual(await read(),expected);
+  const anchor=await f.log(1,header(1,scoped),'archive',11);
+  const candidate=await f.log(2,header(2,scoped)+rate(now-hour,5),'archive',12);
+  assert.deepEqual(await read(),expected);
+  for(const [path,n] of [[anchor,1],[candidate,2]]) {
+    for(const invalid of [header(3,scoped),header(n),header(n,{...scoped,creator_user_id:'other'}),
+      header(n,{...scoped,creator_account_id:id(97)}),header(n,{...scoped,source:{subagent:{}}}),
+      header(n,{...scoped,account_scoped:false}),header(n,{...scoped,model_provider:'other'}),header(n,{...scoped,parent_thread_id:id(8)}),
+      header(n,scoped)+header(n,scoped)]) {
+      await writeFile(path,invalid);
+      assert.deepEqual(await read(),[]);
+    }
+    await writeFile(path,header(n,scoped));
+    assert.deepEqual(await read(),expected);
+  }
+  await appendFile(candidate,rate(now,9,{primary:slot(9,10080,end+hour)}));
+  const report=currentOverview({responses:[]},now,0,{period:'cycle'},await read());
+  assert(report.unavailable && report.cycleConflict);
+  const fallback=new WeeklyFallback(), live=[group()];
+  assert.equal(fallback.step('grant',id(1),live,f.directory,now),live);
+  assert.equal(fallback.job,null);
+  assert.deepEqual(fallback.step(false,id(1),[],f.directory,now),[]);
+  assert.equal(fallback.job,null);
+});
+
+test('weekly fallback skips stale unrelated files and rechecks the full anchor after a concurrent append',async t=>{
+  const {scanWeekly}=await import('../src/quota-history.mjs');
+  const f=await fixture(t);
+  const read=()=>scanWeekly({directory:f.directory,now,id:id(1)});
+  await f.log(1,header(1,scoped));
+  const part=await f.log(1,header(1,scoped),'archive',15);
+  const candidate=await f.log(2,header(2,scoped)+rate(now,10));
+  const stale=await f.log(3,header(3,scoped)+rate(now,20),'2024-04-01');
+  await fs.utimes(stale,new Date(now-week-10000),new Date(now-week-10000));
+  const original=fs.open,seen=[];
+  let append=false;
+  const hook=t.mock.method(fs,'open',async(file,...args)=>{
+    seen.push(file);
+    if(append && file===candidate)await appendFile(part,rate(now,20));
+    return original(file,...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(await read(),[{windows:[{minutes:10080,resetsAt:iso(end)}]}]);
+    assert(!seen.includes(stale));
+    append=true;
+    assert.deepEqual(await read(),[]);
+    assert(!seen.includes(stale));
+  } finally {hook.mock.restore();syncBuiltinESMExports();}
+});
+
+test('a duplicated segment invalidates its thread even with an otherwise eligible main file',async t=>{
+  const {scanWeekly}=await import('../src/quota-history.mjs');
+  for(const n of [1,2]){
+    const f=await fixture(t), read=()=>scanWeekly({directory:f.directory,now,id:id(1)});
+    await f.log(1,header(1,scoped));
+    await f.log(2,header(2,scoped)+rate(now,10));
+    await f.log(n,header(n,scoped),'archive',11);
+    await f.log(n,header(n,scoped),undefined,11);
+    assert.deepEqual(await read(),[]);
+  }
 });

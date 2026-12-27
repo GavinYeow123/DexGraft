@@ -82,6 +82,8 @@ export class QuotaReader {
               fields.resetCredits={availableCount:resetCredits.availableCount};
               if (details && typeof resetCredits.expiresAt==='string')
                 fields.resetCredits.expiresAt=resetCredits.expiresAt;
+              else if (details && resetCredits.noExpiry===true && resetCredits.expiresAt===undefined)
+                fields.resetCredits.noExpiry=true;
             }
             return respond(fields);
           },

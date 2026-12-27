@@ -1,5 +1,5 @@
 // Only timestamped observations in the selected window enter time-based views.
-function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,mode,onMode,onDay,expanded,windowTitle,status,help,openHelp=[]}) {
+function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limited,loading,canCompare,mode,onMode,onDay,expanded,windowTitle,status,help,openHelp=[]}) {
   const day=86400000,now=Date.now(),end=Date.parse(resetsAt);
   const span=Number.isSafeInteger(minutes)&&minutes>0&&Number.isSafeInteger(minutes*60000)?minutes*60000:0;
   const start=end-span,weekly=minutes===10080;
@@ -10,7 +10,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     modes.daily=tr('每日消耗');
   }else if(span>3600000)modes.hour=tr('近 1 小时');
   // The bounded local scan currently collects earlier cycles only for weeks.
-  if(!shortWindow&&(weekly||previous?.length)) modes.compare=tr('周期对比');
+  if(canCompare&&weekly) modes.compare=tr('周期对比');
   if(!Object.hasOwn(modes,mode)) mode='cycle';
   const box=element(parent,'section','pt-qc-wrap');
   box.setAttribute('aria-label',tr('额度剩余变化'));
@@ -179,14 +179,15 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
     // Keep keyboard steps ordinal. Pointer coordinates need a nearest-time lookup.
     // Hover previews a sample. Leaving restores the keyboard or touch choice
     // while the slider has focus, then the latest reading on blur.
-    function choose(i){
+    function choose(i,remember=true){
       chosen=i;
+      if(remember)control.dataset.choice=String(rows[i].t);
       control.dataset.sample=String(rows[i].t);
       show(i);
     }
     control.oninput=()=>choose(Number(control.value)-1);
-    control.restorePoint=v=>{const i=rows.findIndex(r=>String(r.t)===v);if(i>=0)choose(i);};
-    control.onblur=()=>choose(n-1);
+    control.restorePoint=v=>{const i=rows.findIndex(r=>r.t>=Number(v));if(i>=0)choose(i);};
+    control.onblur=()=>choose(n-1,false);
     function inspect(e) {
       const r=chart.getBoundingClientRect();
       if(!r.width) return;
@@ -209,7 +210,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
       inspect(e);
     };
     chart.onpointerleave=()=>show(chosen);
-    choose(n-1);
+    choose(n-1,false);
   }
   function trend() {
     if(!span||!Number.isFinite(end))return empty(tr('无法确认周期范围'),tr('等待包含窗口时长和重置时间的上报。'));

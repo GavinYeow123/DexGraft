@@ -413,6 +413,14 @@ test('credit details require a distinct gesture and have a separate cooldown wit
   assert.equal(f.scans.length,0);
 });
 
+test('no-expiry proof crosses the quota reader only for explicit detail requests',async()=>{
+  const f=fixture({read:async()=>({groups:groups(),resetCredits:{availableCount:1,noExpiry:true,id:'PRIVATE'}})});
+  await f.step({p:{quotaRequest:{ticket:1,manual:1}}});
+  assert.deepEqual(f.replies[0].report.resetCredits,{availableCount:1});
+  await f.step({p:{quotaRequest:{ticket:1,manual:2,resetDetails:true}}});
+  assert.deepEqual(f.replies[1].report.resetCredits,{availableCount:1,noExpiry:true});
+});
+
 test('the isolated quota bridge admits only fresh positive account counts and valid future dates',async()=>{
   const {IsolatedWidget}=await import('../src/bridge.mjs');
   const w=new IsolatedWidget(null);
@@ -440,6 +448,12 @@ test('the isolated quota bridge admits only fresh positive account counts and va
     await w.quotaReport(2,{...valid,resetCredits:{availableCount:2,expiresAt:bad}},4);
     assert.deepEqual(result.resetCredits,{availableCount:2});
   }
+  for(const flag of [true,false,'true',1]){
+    await w.quotaReport(2,{...valid,resetCredits:{availableCount:2,noExpiry:flag}},4);
+    assert.deepEqual(result.resetCredits,flag===true?{availableCount:2,noExpiry:true}:{availableCount:2});
+  }
+  await w.quotaReport(2,{...valid,resetCredits:{...resetCredits,noExpiry:true}},4);
+  assert.deepEqual(result.resetCredits,{availableCount:2,expiresAt});
   await w.quotaReport(2,{...valid,error:'QUOTA_TIMEOUT'},4);
   assert.equal(result.resetCredits,undefined);
   await w.quotaReport(2,{...valid,kind:'local',data:local},4);

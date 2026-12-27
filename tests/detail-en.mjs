@@ -127,7 +127,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.equal((await w.pulse()).overview.ticket,session.overview.ticket);
     await resize(1100);
     await click('.hub-quota');
-    const p=await w.pulse();
+    let p=await w.pulse();
     const send=report=>w.quotaReport(p.quotaRequest.ticket,report,p.epoch);
     assert(await send({kind:'local',data:{files:1,limited:true,series:[sample]}}));
     await check('quota',/≈ 17\.7 pp per day/);
@@ -150,8 +150,13 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       }
     }
     await click('.pt-qd-bell');
-    await check('quota reminders',/Weekly quota/);
+    await check('quota reminders',/Low quota alert[\s\S]*Warn if weekly quota may run out early/);
+    assert.equal(await page(q('.hub-return')+'.ariaLabel'),'Back to quota');
     await resize(390,1.25);
+    await check('narrow quota reminders',/Low quota alert/);
+    await click('.hub-return');
+    p=await w.pulse();
+    assert.equal(await page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode'),'compare');
     await check('narrow quota and reminders',/≈ 17\.7 pp per day/);
     await click('.pt-qd-refresh');
     const {manual}=(await w.pulse()).quotaRequest;
@@ -169,6 +174,17 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     const refresh=(await w.pulse()).quotaRequest.manual;
     assert(refresh>manual&&await send({kind:'online',manual:refresh,groups:[{...group,plan:'pro'}]}));
     await check('quota source conflict',/CLI and session cycles or plans differ/);
+    for(const [button,resetCredits,expected] of [
+      ['.pt-qd-refresh',{availableCount:1},/Check expiry/],
+      ['.pt-qd-expiry',{availableCount:1},/Expiry could not be confirmed[\s\S]*Retry/],
+      ['.pt-qd-expiry',{availableCount:1,noExpiry:true},/No expiry date/]
+    ]){
+      await click(button);
+      const {manual,resetDetails}=(await w.pulse()).quotaRequest;
+      assert.equal(!!resetDetails,button==='.pt-qd-expiry');
+      assert(await send({kind:'online',manual,groups:[{...group,plan:'pro'}],resetCredits}));
+      await check('quota credit expiry',expected);
+    }
     assert(!await page(q('.pt-qd-chart')+'?.checkVisibility()'));
 
     await resize(1100);

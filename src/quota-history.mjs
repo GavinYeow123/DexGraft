@@ -94,7 +94,7 @@ async function plainFile(path) {
 }
 
 // Partition dates are creation dates, so old conversations can have new reports.
-// Find duplicate IDs across both stores before accepting either occurrence.
+// Find duplicate parts across both stores before accepting either occurrence.
 async function discover(root,now,check,result) {
   const archive=join(root,'..','archived_sessions'), limit=partitionLimit(now);
   const files=new Map();
@@ -118,6 +118,7 @@ async function discover(root,now,check,result) {
         const {id,segment}=part, key=id+'/'+segment;
         if (!ent.isFile() || ent.isSymbolicLink() || files.has(key)) {
           result.limited=true;
+          result.rejected?.add(id);
           files.set(key,null);
           continue;
         }
@@ -198,34 +199,70 @@ export async function scanWeekly({directory,id,signal,now=Date.now()}) {
     signal?.throwIfAborted();
     if (performance.now()>=deadline) throw stop;
   }
-  const logs=await discover(resolve(directory),now,check,{});
-  const current=logs.filter(log=>log.id===id);
-  if (current.length!==1) return [];
-  const buf=Buffer.allocUnsafe(MiB+256*1024);
-  const stat=await plainFile(current[0].path);
-  const anchor=await readLog(current[0],stat,null,check,budget,buf,{now});
-  if (!anchor.scope) return [];
-  let first=Infinity,last=-Infinity,attempted=0;
+  const rejected=new Set(),threads=new Map();
+  const logs=await discover(resolve(directory),now,check,{rejected});
+  if (logs.length>cap.files) return [];
   for (const log of logs) {
-    check();
-    if (log.id===id) continue;
-    if (++attempted>cap.files) return [];
+    if (rejected.has(log.id)) continue;
+    if (!threads.has(log.id)) threads.set(log.id,[]);
+    threads.get(log.id).push(log);
+  }
+  const current=threads.get(id);
+  if (!current) return [];
+  const buf=Buffer.allocUnsafe(MiB+256*1024);
+  // A header authenticates one segment only. Never borrow from the good
+  // half of a thread with missing identity, a child or an ambiguous part.
+  async function inspect(parts,match) {
+    let scope=match,newest=-Infinity,first=Infinity,last=-Infinity;
+    const stamps=[],files=[];
     try {
-      const file=await plainFile(log.path);
-      if (Number(file.mtimeMs)<now-week*60000 || file.size>cap.file) continue;
-      const entry=await readLog(log,file,null,check,budget,buf,{now,match:anchor.scope});
-      if (entry.child || entry.scope!==anchor.scope) continue;
-      for (const {reset} of entry.rows) {
-        first=Math.min(first,reset);
-        last=Math.max(last,reset);
+      for (const log of parts) {
+        check();
+        const file=await plainFile(log.path);
+        if (file.size>cap.file) return;
+        files.push({log,file,stale:Number(file.mtimeMs)<now-week*60000});
       }
+      if (match && files.every(f=>f.stale)) return;
+      for (const {log,file,stale} of files) {
+        check();
+        const entry=await readLog(log,file,null,check,budget,buf,{now,match:scope,headerOnly:!match||stale});
+        scope??=entry.scope;
+        if (!scope || entry.child || entry.scope!==scope || entry.limited) return;
+        stamps.push([log.path,stamp(file)]);
+        if (!match || stale) continue;
+        // Match weeklyReport across segments. Preserve every reset tied at
+        // the latest observation, regardless of discovery or archive order.
+        for (const {at,reset} of entry.rows) {
+          if (at<newest) continue;
+          if (at>newest) {newest=at;first=Infinity;last=-Infinity;}
+          first=Math.min(first,reset);
+          last=Math.max(last,reset);
+        }
+      }
+      return {scope,first,last,stamps};
     } catch (e) {
       check();
-      if (e===stop) return [];
+      if (e===stop) throw e;
     }
   }
+  const anchor=await inspect(current);
+  if (!anchor) return [];
+  let first=Infinity,last=-Infinity;
+  const checked=anchor.stamps;
+  for (const [thread,parts] of threads) {
+    if (thread===id) continue;
+    const result=await inspect(parts,anchor.scope);
+    if (!result || !Number.isFinite(result.first)) continue;
+    checked.push(...result.stamps);
+    first=Math.min(first,result.first);
+    last=Math.max(last,result.last);
+  }
+  if (!Number.isFinite(first)) return [];
+  for (const [path,before] of checked) {
+    check();
+    if (stamp(await plainFile(path))!==before) return [];
+  }
   check();
-  if (!Number.isFinite(first) || stamp(await plainFile(current[0].path))!==stamp(stat)) return [];
   return [{windows:[...new Set([first,last])].map(reset=>({minutes:week,resetsAt:iso(reset)}))}];
 }
 
@@ -235,7 +272,7 @@ async function readLog({path,id},stat,groups,check,budget,buf,weekly) {
   const rows=[];
   let scope=null, bound=false, parent=null, inherited=false, child=false, limited=false;
   function parse(line) {
-    if (bound && !line.includes(rates) && !line.includes(meta) && !(inherited && line.includes(usage))) return;
+    if (bound && !line.includes(meta) && (weekly?.headerOnly || !line.includes(rates) && !(inherited && line.includes(usage)))) return;
     const text=line.toString('utf8'),type=envelopeType(text);
     if (type==='session_meta') {
       const p=projectLine(text,type,weekly?'weekly':true).payload;
@@ -247,12 +284,13 @@ async function readLog({path,id},stat,groups,check,budget,buf,weekly) {
       }
       if (bound) return;
       bound=true;
-      child=!!p.source?.subagent || !!weekly && (!weekly.match || weekly.match!==scope);
+      child=!!p.source?.subagent || !!weekly && (p.parent_thread_id!=null || !scope || !!weekly.match && weekly.match!==scope);
       parent=uuid.test(p.forked_from_id)?p.forked_from_id:null;
       inherited=!!parent;
       return;
     }
     if (!bound) throw Error('MISSING_IDENTITY');
+    if (weekly?.headerOnly) return;
     if (inherited && type==='token_usage_record') {
       const p=projectLine(text,type,true).payload;
       if (p.thread_id===id && p.turn_id && p.response_id) inherited=false;
