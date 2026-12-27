@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.3 至 v1.8.1 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.5.3 至 v1.9.0 可在线获取签名组件并复用已验证的运行时。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.10.0 · 桌面界面与更新体验
+
+[发行说明](release-v1.10.0.md) · 深浅色面板统一了卡片层次和开关。概览选点时保留其余三张卡的汇总值，请求记录分开显示匹配数和扫描范围。左击侧栏打开概览，点击顶部「有更新」进入更新页。更新页和维护中心都可查看进度、取消下载。
 
 ## v1.9.0 · 从用量峰值查看请求
 

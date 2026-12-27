@@ -1,8 +1,8 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0)
 
-**Desktop preview**　These images show a development build based on v1.9.0 with synthetic data. Each language and theme has 33 stills and a 12-second tour.
+**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
 
 <p align="center">
   <picture>
@@ -163,7 +163,7 @@ Right-click DexGraft or focus it and press Shift+F10. Copy actions leave sending
 <details>
 <summary><strong>07 · Settings, privacy and updates</strong></summary>
 
-Display links to the language draft. The balanced preset keeps a manual 340K threshold and offers a separate draft adjustment. Privacy shows an unsaved choice. About & updates shows the four policies and current version.
+Display links to the language draft. The balanced preset keeps a manual 340K threshold and offers a separate draft adjustment. An accent dot marks an unsaved privacy choice. The amber notice explains the risk of the debug port. About & updates shows the four policies and current version.
 
 <p align="center">
   <picture>

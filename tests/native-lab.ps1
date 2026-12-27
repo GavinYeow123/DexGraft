@@ -1,7 +1,7 @@
 # Usage: pwsh -NoProfile -File tests/native-lab.ps1 <path-to-portable.zip>
 # Add -R1Zip <original-R1-portable.zip> for the pinned full switch and recovery scenarios.
-# Exercise both directions with the original public betas and stable releases through v1.8.1.
-param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip,[string]$Stable180Zip,[string]$Stable181Zip)
+# Exercise both directions with the original public betas and stable releases through v1.9.0.
+param([Parameter(Mandatory=$true)][string]$Zip,[string]$R1Zip,[string]$PreviousZip,[string]$Previous4Zip,[string]$Previous5Zip,[string]$Previous6Zip,[string]$Previous7Zip,[string]$Previous8Zip,[string]$Previous9Zip,[string]$Previous11Zip,[string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip,[string]$Stable180Zip,[string]$Stable181Zip,[string]$Stable190Zip)
 $ErrorActionPreference='Stop'
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\Install.cs'))
 $work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\'))
@@ -176,7 +176,12 @@ if ($Stable181Zip) {
     if ((Get-FileHash -LiteralPath $Stable181Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable181Hash -or $hash -eq $stable181Hash) {throw 'Expected distinct v1.8.1 and current archives.'}
     Copy-Item -LiteralPath $Stable181Zip -Destination (Join-Path $lab 'Stable181.zip')
 }
-if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip -or $Previous15Zip -or $Previous16Zip -or $Previous17Zip -or $Previous18Zip -or $Previous19Zip -or $Previous20Zip -or $Previous21Zip -or $Stable153Zip -or $Stable154Zip -or $Stable155Zip -or $Stable160Zip -or $Stable161Zip -or $Stable162Zip -or $Stable170Zip -or $Stable171Zip -or $Stable172Zip -or $Stable173Zip -or $Stable174Zip -or $Stable175Zip -or $Stable180Zip -or $Stable181Zip) {
+if ($Stable190Zip) {
+    $stable190Hash='85cab871826df37a29a2bd1f0edaff39d1de1764da50030246d138094263e238'
+    if ((Get-FileHash -LiteralPath $Stable190Zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $stable190Hash -or $hash -eq $stable190Hash) {throw 'Expected distinct v1.9.0 and current archives.'}
+    Copy-Item -LiteralPath $Stable190Zip -Destination (Join-Path $lab 'Stable190.zip')
+}
+if ($R1Zip -or $Previous6Zip -or $Previous7Zip -or $Previous8Zip -or $Previous9Zip -or $Previous11Zip -or $Previous12Zip -or $Previous13Zip -or $Previous14Zip -or $Previous15Zip -or $Previous16Zip -or $Previous17Zip -or $Previous18Zip -or $Previous19Zip -or $Previous20Zip -or $Previous21Zip -or $Stable153Zip -or $Stable154Zip -or $Stable155Zip -or $Stable160Zip -or $Stable161Zip -or $Stable162Zip -or $Stable170Zip -or $Stable171Zip -or $Stable172Zip -or $Stable173Zip -or $Stable174Zip -or $Stable175Zip -or $Stable180Zip -or $Stable181Zip -or $Stable190Zip) {
     # Use only the trusted source tree for the migration helper. Code from
     # neither archive is run, even when a negative case modifies the fixture.
     $helper=Join-Path $lab 'helper'
@@ -566,7 +571,14 @@ static partial class App {
     Check(n>=170?saved.ContainsKey("keke")&&!saved.Yes("keke")&&saved.Yes("kekeReduced"):
       !saved.ContainsKey("keke")&&!saved.ContainsKey("kekeReduced"),label+"_KEKE");
     Check(n>=171?saved.Get("kekeSize")=="large":!saved.ContainsKey("kekeSize"),label+"_SIZE");
-    Check(!saved.ContainsKey("budgetCurrency")&&!saved.ContainsKey("subFeeCurrency"),label+"_LEGACY_CURRENCY");
+    if(n==190){
+      var file=Path.Combine(Path.GetDirectoryName(prefs),"pricing-options.json");
+      var prices=new JavaScriptSerializer().Deserialize<Data>(File.ReadAllText(file));
+      Check(prices.Get("baseSha256")==Hash(prefs)&&prices.Get("currency")=="USD"&&
+        prices.ContainsKey("priceUpdates")&&!prices.Yes("priceUpdates"),label+"_PRICING");
+      // The fee uses the report unit. Only the separate budget unit is written.
+      Check(saved.Get("budgetCurrency")=="CNY"&&!saved.ContainsKey("subFeeCurrency"),label+"_SPLIT_CURRENCY");
+    }else Check(!saved.ContainsKey("budgetCurrency")&&!saved.ContainsKey("subFeeCurrency"),label+"_LEGACY_CURRENCY");
  }
  static void CheckStagedUx(string stage,string ux){
     string candidate=Path.Combine(stage,@".runtime\ux-options.json");
@@ -609,6 +621,7 @@ static partial class App {
    case 175: files=Stable175Files;archive=Stable175Archive;adapter="0.22.5";break;
    case 180: files=Stable180Files;archive=Stable180Archive;adapter="0.23.0";break;
    case 181: files=Stable181Files;archive=Stable181Archive;adapter="0.23.1";break;
+   case 190: files=Stable190Files;archive=Stable190Archive;adapter="0.24.0";break;
    default:throw new Exception("LAB_UNKNOWN_VERSION");
   }
   bool stable=n>=100,thinkingSupported=n>=110,liveSupported=n>=120,uxSupported=n>=150;
@@ -628,7 +641,7 @@ static partial class App {
   string script=Path.Combine(Target,"versions",adapter,"src","runner.mjs");
   // Development builds may share an adapter number with the last release.
   // Match the actual program bytes in that case, in addition to both tree pins.
-  string currentScript=Path.Combine(Target,@"versions\0.24.0\src\runner.mjs");
+  string currentScript=Path.Combine(Target,@"versions\0.25.0\src\runner.mjs");
   string currentHash=Hash(currentScript);
   if(thinkingSupported){
     string prefix="{\"version\":1,\"baseSha256\":\""+Hash(prefs)+"\",";
@@ -682,7 +695,11 @@ static partial class App {
       Expect(()=>SwitchInstall(zip),"KEKE_DOWNGRADE");
       Check(!HasSwitchEvidence()&&System.Linq.Enumerable.SequenceEqual(before,Snapshot(Target,null)),prior+"_KEEP_KEKE");
     }
-    WriteUxFixture(ux,prefs,n);
+    if(n==190){
+      File.WriteAllText(Path.Combine(runtime,"pricing-options.json"),"{\"version\":1,\"baseSha256\":\""+Hash(prefs)+
+        "\",\"currency\":\"USD\",\"priceUpdates\":false}");
+      WriteUxFixture(ux,prefs,n,",\"budgetCurrency\":\"CNY\",\"subFeeCurrency\":\"USD\"");
+    }else WriteUxFixture(ux,prefs,n);
   }
   else{
     File.WriteAllText(ux,"preserve before downgrade");
@@ -715,7 +732,7 @@ static partial class App {
     string flag=Path.Combine(Target,"installed.flag");
     Check(File.ReadAllText(flag)=="0.15.0"&&File.Exists(script)&&
       (Same(script,currentScript)?Hash(script)!=currentHash:!File.Exists(currentScript)),prior+"_IDENTITY");
-    MockStore.Entry.SetValue("DisplayVersion",n>=153?"0.24.0":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
+    MockStore.Entry.SetValue("DisplayVersion",n>=153?"0.25.0":n==152?"0.20.3":n==151?"0.20.2":n==150?"0.20.1":n==141?"0.20.0":n==140?"0.19.1":n==131?"0.19.0":n==130?"0.18.1":n==120?"0.18.0":n==110?"0.17.0":"0.16.0");
     Expect(()=>SwitchInstall(null),"INSTALL_CONFLICT");
     MockStore.Entry.SetValue("DisplayVersion",Version);
     foreach(string blocked in new[]{"boot.pid","updates.lock",@".runtime\active.lock"}){
@@ -813,7 +830,7 @@ static partial class App {
   MenuLanguage="zh-CN";
   CheckEnvironment(Target);
   Expect(()=>CheckEnvironment(Target,true),"LINK_DOWNGRADE_LANGUAGE");
-  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip","Stable130.zip","Stable131.zip","Stable140.zip","Stable141.zip","Stable150.zip","Stable151.zip","Stable152.zip","Stable153.zip","Stable154.zip","Stable155.zip","Stable160.zip","Stable161.zip","Stable162.zip","Stable170.zip","Stable171.zip","Stable172.zip","Stable173.zip","Stable174.zip","Stable175.zip","Stable180.zip","Stable181.zip"}){
+  foreach(string name in new[]{"R1.zip","Beta.zip","Beta1.zip","Beta2.zip","Beta3.zip","Beta5.zip","Stable100.zip","Stable110.zip","Stable120.zip","Stable130.zip","Stable131.zip","Stable140.zip","Stable141.zip","Stable150.zip","Stable151.zip","Stable152.zip","Stable153.zip","Stable154.zip","Stable155.zip","Stable160.zip","Stable161.zip","Stable162.zip","Stable170.zip","Stable171.zip","Stable172.zip","Stable173.zip","Stable174.zip","Stable175.zip","Stable180.zip","Stable181.zip","Stable190.zip"}){
    string zip=Path.Combine(Root,name);
    if(File.Exists(zip))Expect(()=>SwitchInstall(zip),"LINK_DOWNGRADE_LANGUAGE");
   }
@@ -842,7 +859,7 @@ static partial class App {
   Directory.CreateDirectory(Recovery);
   Expect(()=>ExistingSetup(),"SWITCH_RECOVERY");
   Directory.Delete(Recovery,false);
-  foreach(int n in new[]{181,180,175,174,173,172,171,170,162,161,160,155,154,153,152,151,150,141,0,1,2,3,5,100,110,120,130,131,140})PublicSwitch(orig,prefs,privacy,n);
+  foreach(int n in new[]{190,181,180,175,174,173,172,171,170,162,161,160,155,154,153,152,151,150,141,0,1,2,3,5,100,110,120,130,131,140})PublicSwitch(orig,prefs,privacy,n);
   if(!File.Exists(zip)){Console.WriteLine("Native switch skipped: supply -R1Zip to run the historical archive checks.");return;}
   string runtime=Path.GetDirectoryName(prefs),safe=Path.Combine(runtime,"SAFE"),active=Path.Combine(runtime,"active.lock");
   string cache=Path.Combine(runtime,"overview-cache.json"),state=Path.Combine(Target,"current.json");
@@ -941,7 +958,7 @@ static partial class App {
     Check(File.ReadAllText(moneyFile)==saved,"KEEP_CURRENCY_SOURCE");
   }
   File.Delete(moneyFile);Directory.Delete(moneyDir,false);Directory.Delete(moneyHome,false);
-  Console.WriteLine("PASS separate budget and fee currencies, blank amounts, previous slot, downgrade and recovery boundaries through v1.8.1.");
+  Console.WriteLine("PASS separate currencies, blank amounts and previous slot: block through v1.8.1, preserve for v1.9.0.");
   var data=new FindData{Attributes=FileAttributes.ReparsePoint|FileAttributes.Directory};
   for(uint i=0;i<16;i++){
     data.ReparseTag=0x9000001au|(i<<12);

@@ -68,7 +68,10 @@ test('Setup and the migration controller share the same bounded optional UX slot
      '3330cfddfbe7edca909c0795d572228d5712df61e25e0a6fa9d54fd59d7b18e4'],
     [181,'5d13c7da12fb039445c8521c6dec8ca2e8e57b5a03afcd508134c2234199f9cb',
      '60bbdf7438902503a30032a4e3c42e49f498dd30600457b75b28f7ff6cf3fae8',
-     'a01d6bb7c649920a18df6cd271bb698901c7b74513ff8a48d40194a4728aac98']
+     'a01d6bb7c649920a18df6cd271bb698901c7b74513ff8a48d40194a4728aac98'],
+    [190,'85cab871826df37a29a2bd1f0edaff39d1de1764da50030246d138094263e238',
+     '62f9129b1d24ec064f1fd01bf630a1e423f3939d14a1bddaed6e22741267d4e4',
+     'e02b98d07aa08baa16faad446699a6698659c93e2d6e213efa05b65ac1c49410']
   ]){
     const id='Stable'+version;
     assert(change.includes(id+'Archive="'+archiveHash+'"')&&lab.includes(archiveHash),id+' archive');
@@ -78,9 +81,12 @@ test('Setup and the migration controller share the same bounded optional UX slot
   assert(lab.includes('case 180: files=Stable180Files;archive=Stable180Archive;adapter="0.23.0"'),'v1.8.0 adapter identity');
   assert(lab.includes('case 181: files=Stable181Files;archive=Stable181Archive;adapter="0.23.1"'),'v1.8.1 adapter identity');
   assert(change.includes('new Predecessor("stable181",181,Stable181Archive,Stable181Files,Stable181Exe)'));
+  assert(lab.includes('case 190: files=Stable190Files;archive=Stable190Archive;adapter="0.24.0"'),'v1.9.0 adapter identity');
+  assert(change.includes('new Predecessor("stable190",190,Stable190Archive,Stable190Files,Stable190Exe)'));
   const switches=lab.match(/foreach\(int n in new\[\]\{([\d,]+)\}\)PublicSwitch\(/)[1].split(',');
   assert.equal(switches.filter(id=>id==='180').length,1,'run the v1.8.0 bidirectional fixture exactly once');
   assert.equal(switches.filter(id=>id==='181').length,1,'run the v1.8.1 bidirectional fixture exactly once');
+  assert.equal(switches.filter(id=>id==='190').length,1,'run the v1.9.0 bidirectional fixture exactly once');
   const stable152='f88a65de61e67302ac54716cace070e5a28836085d8e50021e3202c3d1634c0d';
   assert(change.includes('Stable152Archive="'+stable152+'"')&&lab.includes(stable152));
   assert(change.includes('Stable152Files="36691c9464c28ec8191bc27be56d998a5c1a8be1a35781bf77ae2b77a57f0338"'));

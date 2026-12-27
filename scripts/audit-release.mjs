@@ -36,16 +36,20 @@ export function validateRemote(meta,notes){
   }
 }
 
-// Run both the offline review and the public audit against the actual last
-// pre-currency writer. Call only on a freshly extracted, pinned v1.8.1 ZIP.
-export async function legacyMoneyFixture(home,form){
+// Run both directions against the last single-currency writer and the first
+// split-currency writer. Only call on freshly extracted, pinned archives.
+export async function legacyMoneyFixture(home,form,version='1.8.1'){
+  if(version!=='1.8.1' && version!=='1.9.0')return null;
   const runtime=join(home,'.runtime');
   const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
-  const legacy=await load('0.23.1');
-  assert.equal(legacy.PRODUCT_VERSION,'1.8.1');
+  const split=version==='1.9.0';
+  const legacy=await load(split?'0.24.0':'0.23.1');
+  assert.equal(legacy.PRODUCT_VERSION,version);
   const other=legacy.defaults.currency,unit=other==='CNY'?'USD':'CNY';
   const old={...legacy.defaults,currency:unit,budgetAmount:'120.50',budgetEnabled:true,subFee:'20',
+    ...(split?{budgetCurrency:other,subFeeCurrency:unit}:{}),
     speedMode:'history',agentLive:false,includeAgents:false,keke:false,priceUpdates:false,quotaHistory:false};
+  let expectedOnReturn=old;
   const read=async(reader,expected)=>{
     const result=await reader.readSettings(runtime);
     assert.ok(!result.blocked);
@@ -60,22 +64,30 @@ export async function legacyMoneyFixture(home,form){
       const {bundle}=await readState(home);
       assert.equal(queue.nativeCandidate,HANDOFF_PROTOCOL===1&&product.startsWith('1.'));
       assert.equal(bundle.form,form);
-      // The v1.8.1 writer marks its reassembled component payload with bit 16.
+      // Both writers mark a reassembled component payload with bit 16.
       const file=await open(payloadPath(home,bundle.id),'r');
       try{
         const {bytesRead,buffer}=await file.read(Buffer.alloc(4),0,4,0);
         assert.equal(bytesRead,4);
         assert.equal(buffer.readUInt32LE()>>>16,1);
       }finally{await file.close()}
-      console.log('PASS 1.8.1',form,'native component queue, handoff eligible',queue.nativeCandidate);
+      console.log('PASS',version,form,'native component queue, handoff eligible',queue.nativeCandidate);
     },
     async upgraded(){
       const current=await load(VERSION);
       assert.equal(current.PRODUCT_VERSION,product);
-      const original={...old,budgetCurrency:unit,subFeeCurrency:unit};
+      const original=split?old:{...old,budgetCurrency:unit,subFeeCurrency:unit};
       const incoming=await read(current,original);
       await current.saveSettings(runtime,{...incoming,currency:other});
       const report=await read(current,{...original,currency:other});
+      if(split){
+        // Keep the edited units distinct through rollback and another save.
+        expectedOnReturn={...report,budgetCurrency:unit,subFeeCurrency:other,subFee:'24.50'};
+        await current.saveSettings(runtime,expectedOnReturn);
+        await read(current,expectedOnReturn);
+        await read(legacy,expectedOnReturn);
+        return;
+      }
       await current.saveSettings(runtime,{...report,subFeeCurrency:other});
       await read(current,{...original,currency:other,subFeeCurrency:other});
       assert.equal((await legacy.readSettings(runtime)).blocked,true,'no legacy relabeling of mixed amounts');
@@ -84,10 +96,11 @@ export async function legacyMoneyFixture(home,form){
       await read(legacy,old);
     },
     async restored(){
-      const restored=await read(legacy,old);
+      const restored=await read(legacy,expectedOnReturn);
       await legacy.saveSettings(runtime,restored);
-      await read(legacy,old);
-      console.log('PASS 1.8.1',form,'original currencies, mixed-unit protection, opt-outs and legacy re-save');
+      await read(legacy,expectedOnReturn);
+      console.log('PASS',version,form,split?'separate currencies and edits':'original currencies and mixed-unit protection',
+        'opt-outs and legacy re-save');
     }
   };
 }
@@ -106,7 +119,7 @@ async function exercise(dir,form,prior,zip,source){
   const load=name=>import(pathToFileURL(join(tree,'src',name+'.mjs')));
   const {perform:previous}=await load('lifecycle');
   const {applyFull:upgrade}=await load('full-update');
-  const prefs=old==='1.8.1'?await legacyMoneyFixture(home,form):null;
+  const prefs=await legacyMoneyFixture(home,form,old);
   const channel=form==='portable'||tag.includes('-')?'beta':'stable';
   const act=(action,value)=>previous({action,runtime,source,value});
   assert.equal((await act('channel',channel)).channel,channel);

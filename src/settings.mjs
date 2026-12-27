@@ -2,13 +2,13 @@ import {lstat, readFile, writeFile, rename, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 
-export const VERSION = '0.24.0';
+export const VERSION = '0.25.0';
 // The public bundle version is independent of the adapter's directory,
 // update manifest and CLI handshake. Do not use it for those protocols.
-export const PRODUCT_VERSION = '1.9.0';
+export const PRODUCT_VERSION = '1.10.0';
 // This adapter belongs to the installer with consent-aware migration. The
 // signer reads this literal without importing code from the package tree.
-export const NATIVE_BASE = '0.15.0.27';
+export const NATIVE_BASE = '0.15.0.28';
 // Set to zero for releases requiring new desktop launch flags or an
 // incompatible transfer protocol. Old clients never infer this capability.
 export const HANDOFF_PROTOCOL = 1;

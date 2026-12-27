@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0) is the stable Windows x64 release** with Setup and portable editions. Updates from v1.5.3 through v1.8.1 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.10.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.10.0) is the stable Windows x64 release** with Setup and portable editions. Updates from v1.5.3 through v1.9.0 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.10.0 · Desktop views and update controls
+
+[Release notes](release-v1.10.0.md#english) · Light and dark panels share card and switch styles. Inspect one trend while the other three cards retain their totals. Request history separates matches from scan coverage. Click DexGraft in the sidebar for Overview and select Update at the top for About & updates. Track or cancel downloads there or in Maintenance.
 
 ## v1.9.0 · From usage peaks to requests
 

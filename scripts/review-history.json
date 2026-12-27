@@ -354,5 +354,16 @@
     "verifierSha256": "388fd58385dd4e394c9886371b8268179277b7c27acf28f9ffcdb28ad1cfee42",
     "online": true,
     "baseHash": "bc4b820ec362be981ba198f9d6aafb69182c76748a6b1da56bc65167304bbdf4"
+  },
+  {
+    "id": "stable190",
+    "parameter": "Stable190Zip",
+    "version": "v1.9.0",
+    "adapter": "0.24.0",
+    "native": "0.15.0.27",
+    "archiveSha256": "85cab871826df37a29a2bd1f0edaff39d1de1764da50030246d138094263e238",
+    "verifierSha256": "5e5c15e8d52b4b6d3517506934e703d4e67194e6f00aafff9d576a50704b319a",
+    "online": true,
+    "baseHash": "244e856831e8f868bb386f6487bad2eaa765412bd4b5d04ef7b83858534a5875"
   }
 ]
