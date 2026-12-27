@@ -77,19 +77,14 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		element(state,'strong',null,loading?tr('正在读取本机额度记录…'):title);
 		if(!loading&&note) element(state,'span',null,note);
 	}
-	function svg(parent,tag,attrs) {
-		const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
-		for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,String(v));
-		parent.append(el);
-		return el;
-	}
+	const svg=svgElement;
 	function plot(target,rows,left,right,reset) {
 		const first=rows[0],last=rows.at(-1),n=rows.length;
 		const pace=reset===end&&left>=start&&right<=end;
 		const expected=t=>100*(reset-t)/span;
 		const reading=p=>md(p.t)+' '+time(p.t,true)+tr(' · 剩余 ')+pct(p.v);
 		const info=element(target,'div','pt-qc-info');
-		element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+'　'+summary(rows));
+		element(info,'span',null,n===1?tr`匀速参考 ${Number(expected(first.t).toFixed(1))}%`:pct(first.v)+' → '+pct(last.v)+' · '+summary(rows));
 		const read=element(info,'span','pt-qc-read');
 		const chart=element(target,'div','pt-qc-plot');
 		const art=svg(chart,'svg',{width:'100%',height:'100%','aria-hidden':'true'});
@@ -149,7 +144,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 				svg(layer,'polyline',{points:coords,fill:'none',stroke:ink,'stroke-width':2,
 					'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
 			}
-			for(const p of run.length<=32?run:[a,b])svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
+			for(const p of n<=16||a===b?run:[a,b])svg(art,'circle',{cx:x(p.t)+'%',cy:y(p.v)+'%',r:2.5,fill:ink});
 		}
 		const guide=svg(art,'line',{y1:0,y2:'100%',stroke:ink,opacity:.48,'stroke-dasharray':'3 3'});
 		const halo=svg(art,'circle',{r:9,fill:ink,opacity:.15});
@@ -238,6 +233,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		const mark=element(track,'span');
 		mark.style.left=Math.min(first.v,last.v)+'%';
 		mark.style.width=Math.abs(first.v-last.v)+'%';
+		if(last.v!==first.v)mark.style.background=last.v>first.v?'var(--ok)':'var(--alert)';
 		const change=element(button,'span','pt-qc-change',more?summary(rows):tr('样本不足'));
 		// A single timestamp identifies the local day, even without a measurable change.
 		if(daily) {

@@ -103,6 +103,11 @@ test('the privacy language preview always has a complete bilingual pair',()=>{
 test('unsupported language and missing entries fall back to the authored source, data remains literal',()=>{
   const en=scope.translator('en'),zh=scope.translator('zh-CN');
   assert.equal(en('账号额度'),'Account quota');
+  assert.equal(en`${'1'} 次响应`,'1 response');
+  assert.equal(en`${1} 轮`,'1 turn');
+  assert.equal(en`${1} 个样本`,'1 sample');
+  assert.equal(en`${0} 次响应`,'0 responses');
+  assert.equal(en`${12} 个样本`,'12 samples');
   assert.equal(scope.translator('fr')('账号额度'),'账号额度');
   assert.equal(en('toString'),'toString');
   assert.equal(en('未收录'),'未收录');

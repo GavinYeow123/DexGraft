@@ -2,11 +2,11 @@ function sourcePicker(parent,roles,role,change) {
 	if(!options.usageRole || !policy.history || !prefs.includeAgents || !(roles&2 || role))return;
 	const box=element(parent,'select','hub-filter hub-agents');
 	box.dataset.opt=box.dataset.focus='role';
-	box.setAttribute('aria-label',tr('会话来源'));
+	box.ariaLabel=tr('会话来源');
 	for(const k of ['','main','agent']) {
 		const missing=k && !(roles&(k==='agent'?2:1));
 		if(missing && role!==k)continue;
-		const o=element(box,'option',null,roleName(k,tr)||tr('全部'));
+		const o=element(box,'option',null,roleName(k,tr)||tr('全部来源'));
 		o.value=k;o.disabled=!!missing;
 	}
 	box.value=role;
@@ -21,7 +21,7 @@ function createAgentOverview(showDetails) {
 	function split(home,source,report,rows,total,percentage,unfiltered) {
 		if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
 		const wrap=element(home,'section','hub-agent-split');
-		wrap.setAttribute('aria-label',tr('按会话来源拆分用量'));
+		wrap.ariaLabel=tr('按会话来源拆分用量');
 		const parent=source==='device'?tr('主会话'):tr('当前会话');
 		const agents=unfiltered && report.agentCount?tr`子智能体 · ${fmt(report.agentCount)} 个`:tr('子智能体');
 		for(const [child,label] of [[false,parent],[true,agents]]) {

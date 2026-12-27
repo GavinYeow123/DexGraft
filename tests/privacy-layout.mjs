@@ -88,6 +88,13 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         await click('.dg-p-pricing'); // Enable the save action without changing the sampled content switch.
         assert(await visible('.dg-p-discard'));
         await checkBar('.dg-p-actions');
+        assert(await page(`(()=>{
+          const title=${q('.dg-p-line[data-unsaved] strong')},dot=getComputedStyle(title,'::after');
+          const color=document.createElement('span');
+          color.style.color=getComputedStyle(title).getPropertyValue('--accent');
+          return dot.width==='6px' && color.style.color===dot.backgroundColor &&
+            dot.backgroundColor!==getComputedStyle(${q('.dg-port')}).borderInlineStartColor;
+        })()`),'privacy edits use the accent dot while the port warning keeps its own color');
         assert.deepEqual(await page(`['.dg-language','.dg-p-retention'].map(s=>{const css=getComputedStyle(${panel}.querySelector(s));
           return [css.height,css.borderRadius,css.borderTopWidth]})`),[['30px','8px','1px'],['30px','8px','1px']]);
         for(const accent of ['violet','blue']) {
@@ -301,6 +308,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     }
     assert(await visible('.save-state'));
     assert.match(await page(q('.save-state')+'.textContent'),/已保存到本机/);
+    assert(await visible('.pt-options-head .save-state'));
     assert(!await visible('.dg-autosave'));
     assert(await w.evaluate('(globalThis.expireReceipt(),delete globalThis.expireReceipt)'));
     assert(!await visible('.save-state'));
@@ -606,6 +614,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.overview(request.ticket,priceOverview(overview,{...bundled,fx:7}), (await w.pulse()).epoch));
     assert.match(await page(q('.hub-price-card')+'.innerText'),/API estimate[\s\S]*Cache difference [¥$][\s\S]*Price details/);
     assert.match(await page(q('.hub-price-card .hub-number')+'.title'),/Actual charges may differ/);
+    const rowLayout=await page(`(()=>{
+      const hub=${panel},rect=s=>hub.querySelector(s).getBoundingClientRect();
+      const cards=[...hub.querySelectorAll('.hub-overview .hub-card')];
+      const y=cards.map(c=>c.querySelector('.hub-number').getBoundingClientRect().top);
+      return {width:rect('.hub-filters').width,delta:Math.max(...y)-Math.min(...y),
+        exportGap:Math.abs(rect('.hub-periods').top-rect('.hub-filters .pt-export-menu').top)};
+    })()`);
+    if(rowLayout.width>=900)assert(rowLayout.delta<2 && rowLayout.exportGap<4,JSON.stringify(rowLayout));
     await click('[data-opt=scope-info]');
     assert.match(await page(q('.hub-note')+'.innerText'),/Only responses attributable[\s\S]*Monday[\s\S]*UTC[\s\S]*Includes cached input/);
     await english('English usage definitions and calendar rules');

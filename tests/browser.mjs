@@ -265,7 +265,7 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert(await send(request));
   assert.equal(await text('.hub-number'),'3');
   assert.equal(await text('.hub-filters .hub-global'),'');
-  assert.equal(await text('.hub-filters .hub-agents'),'全部仅主会话仅子智能体');
+  assert.equal(await text('.hub-filters .hub-agents'),'全部来源仅主会话仅子智能体');
   const role=async (area,value)=>{
     const el=panel+'.querySelector("'+area+' select.hub-agents")';
     await page(el+'.focus()');
@@ -731,7 +731,9 @@ async function checkHeatMap(widget,{overview,epoch}) {
     const read=spark.parentElement.querySelector('.hub-spark-value');
     spark.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.x+rect.width*.5}));
     const readings=[...spark.closest('.hub-cards').querySelectorAll('.hub-spark-value')];
-    const synced=()=>readings.length>=3 && readings.every(el=>el.checkVisibility() &&
+    const synced=()=>readings.length>=3 && readings.filter(el=>el.checkVisibility()).length===1 &&
+      readings.filter(el=>getComputedStyle(el.closest('.hub-card').querySelector('.hub-number')).visibility==='visible').length===readings.length-1 &&
+      readings.every(el=>
       el.textContent.split(' · ')[0]===read.textContent.split(' · ')[0]);
     const shown=read.checkVisibility() && /^\\d{4}-\\d{2}/.test(read.textContent) && synced();
     spark.dispatchEvent(new PointerEvent('pointerleave'));
@@ -744,7 +746,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
     const restored=read.checkVisibility() && read.textContent===focused && focused!==preview && synced();
     const peer=spark.closest('.hub-cards').querySelector('[data-opt=spark-rate]');
     peer.dispatchEvent(new PointerEvent('pointermove',{clientX:peer.getBoundingClientRect().left}));
-    const other=synced() && read.textContent!==focused;
+    const other=synced() && !read.checkVisibility() && read.textContent!==focused;
     peer.dispatchEvent(new PointerEvent('pointerleave'));
     const returned=synced() && read.textContent===focused;
     spark.blur();
@@ -931,7 +933,7 @@ async function checkSideTip(widget,session) {
     const hint={id:B,model:'model-beta',effort:'high',modelAt:data.asOf,running:true,
       contextTokens:174624,contextCapacity:272000,contextPct:64.2,private:'PRIVATE'};
     assert(await widget.updateSidebar([hint],active.settings,active.epoch,active.wakeRevision));
-    assert.match(await page(tip+'.textContent'),/运行中.*上下文 64\.2% · 174\.6K\/272K/);
+    assert.match(await page(tip+'.textContent'),/运行中.*上下文 64\.2% · 17\.46万 \/ 27\.20万/);
     try {
       await conn.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
       assert.match(await page('getComputedStyle('+tip+'.querySelector(".side-tip-context span")).backgroundImage'),/conic-gradient/);
@@ -3506,7 +3508,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.deepEqual((await widget.pulse()).sideIds,[B]);
   assert.doesNotMatch(await page(tooltip+'.textContent'),/最近事件|完成/);
   assert.match(await page(tooltip+'.textContent'),/gpt-6.3-astra/);
-  assert.match(await page(tooltip+'.textContent'),/上下文 25\.0% · 25K\/100K/);
+  assert.match(await page(tooltip+'.textContent'),/上下文 25\.0% · 2\.50万 \/ 10\.00万/);
   assert.doesNotMatch(await page(tooltip+'.textContent'),/上报|缓存|速度|75,000/);
   await preferences();
   const legacyBytes=await readFile(join(run,'settings.json'));

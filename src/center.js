@@ -212,19 +212,14 @@ function createCenter() {
 		rate:'M5 17 19 7M9 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M19 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
 		back:'M20 12H4m7-7-7 7 7 7'
 	};
-	const ns='http://www.w3.org/2000/svg';
-	function svg(parent,tag,attributes) {
-		const node=document.createElementNS(ns,tag);
-		for(const [k,v] of Object.entries(attributes)) node.setAttribute(k,String(v));
-		parent.append(node);return node;
-	}
+	const svg=svgElement;
 	function icon(parent,k) {
 		const el=svg(parent,'svg',{viewBox:'0 0 24 24',width:18,height:18,'aria-hidden':'true'});
 		svg(el,'path',{d:paths[k],fill:'none',stroke:'currentColor','stroke-linecap':'round','stroke-linejoin':'round','stroke-width':1.7});
 	}
 	function btn(parent,cls,name,action,symbol) {
 		const b=element(parent,'button',cls,symbol?null:name);
-		if (symbol) {icon(b,symbol);b.title=name;b.setAttribute('aria-label',name);}
+		if (symbol) {icon(b,symbol);b.title=name;b.ariaLabel=name;}
 		b.onclick=e=>{if(e.isTrusted) action();};return b;
 	}
 	const ret=btn(inner,'hub-circle hub-return',tr('返回浮窗'),goBack,'back');
@@ -240,13 +235,13 @@ function createCenter() {
 	function labelPage(b,name,shortName) {
 		b.firstChild.textContent=name;
 		b.querySelector('.hub-abbr').dataset.short=shortName;
-		b.setAttribute('aria-label',name);
+		b.ariaLabel=name;
 	}
 	const condensed={requests:tr('请求'),stats:tr('会话'),quota:tr('额度')};
 	for (const [key,name] of Object.entries(names)) {
 		const b=btn(tabs,'hub-'+key,null,()=>switchTo(key,true));
 		element(b,'span');
-		element(b,'span','hub-abbr').setAttribute('aria-hidden','true');
+		element(b,'span','hub-abbr').ariaHidden='true';
 		labelPage(b,name,condensed[key]||name);
 		icon(b,key);
 		pages.set(key,b);
@@ -271,7 +266,7 @@ function createCenter() {
 	// surface behind the Hub through pointerup, including a drag off the panel.
 	const shade=element(root,'div','dg-shade');
 	shade.setAttribute('popover','manual');
-	shade.setAttribute('aria-hidden','true');
+	shade.ariaHidden='true';
 	for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','contextmenu']){
 		shade.addEventListener(type,e=>{
 			e.preventDefault();
@@ -286,7 +281,7 @@ function createCenter() {
 	}
 	const leave=element(dock,'div','hub-leave');
 	leave.hidden=true;
-	leave.setAttribute('role','alert');
+	leave.role='alert';
 	element(leave,'span',null,tr('关闭将放弃尚未保存的设置。'));
 	const stay=btn(leave,'hub-stay',tr('继续编辑'),()=>{
 		const tab=categories.querySelector('.dg-unsaved');
@@ -388,7 +383,7 @@ function createCenter() {
 			const key=button.dataset.opt.slice(8);
 			button.hidden=!available(key);
 			if(!button.hidden)count++;
-			button.setAttribute('aria-pressed',String(sessionMode===key));
+			button.ariaPressed=String(sessionMode===key);
 		}
 		sessionTabs.hidden=count<2;
 	}
@@ -646,19 +641,19 @@ function createCenter() {
 		}
 		detail.title=prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):name;
 		pages.get('quota').hidden=!enabled || !prefs.quota;
-		for(const [key,b] of pages) b.setAttribute('aria-pressed',String(page===key));
+		for(const [key,b] of pages) b.ariaPressed=String(page===key);
 		if(!enabled || !prefs.quota || quotaOrigin?.epoch!==epoch)quotaOrigin=null;
 		if(via?.epoch!==epoch)via=null;
 		dock.hidden=false; ret.hidden=origin==='rail'&&!quotaOrigin&&!via||!policy.reviewed;
 		ret.title=via?tr('返回概览'):quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
-		ret.setAttribute('aria-label',ret.title);
+		ret.ariaLabel=ret.title;
 		tabs.hidden=!policy.reviewed;
 		rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
 		panel.dataset.hub=page;
-		panel.setAttribute('aria-modal','true');
-		if (origin==='rail') for (const b of triggers) b.setAttribute('aria-expanded','false');
+		panel.ariaModal='true';
+		if (origin==='rail') for (const b of triggers) b.ariaExpanded='false';
 		panel.dataset.compact='false';
-		panel.setAttribute('aria-label','DexGraft · '+names[page]);
+		panel.ariaLabel='DexGraft · '+names[page];
 		home.hidden=page!=='home';
 		content.hidden=!['stats','quota'].includes(page);
 		settings.hidden=page!=='settings';
@@ -697,7 +692,7 @@ function createCenter() {
 				if(current!==value && request() && !document.hidden && button.isConnected && button.checkVisibility())change(value);
 			});
 			button.dataset.opt=key+'-'+value;
-			button.setAttribute('aria-pressed',String(value===current));
+			button.ariaPressed=String(value===current);
 		}
 		return group;
 	}
@@ -728,7 +723,7 @@ function createCenter() {
 	}
 	function setFiltersOpen(button,open) {
 		filtersOpen=open;
-		button.setAttribute('aria-expanded',String(open));
+		button.ariaExpanded=String(open);
 	}
 	function focusFilter(key) {
 		const field=home.querySelector('[data-opt='+key+']');
@@ -760,7 +755,7 @@ function createCenter() {
 			if(i) element(wrap,'span',null,tr('至'));
 			const el=element(wrap,'input');
 			el.type='date';el.min='1000-01-01';el.max=today;el.required=true;
-			el.value=draft[i];el.dataset.opt=i?'to':'from';el.setAttribute('aria-label',name);
+			el.value=draft[i];el.dataset.opt=i?'to':'from';el.ariaLabel=name;
 			el.oninput=()=>{draft[i]=el.value;syncSteps();};
 			el.onkeydown=e=>{if(e.key==='Enter'&&e.isTrusted){e.stopPropagation();apply();}};
 			fields.push(el);
@@ -795,7 +790,7 @@ function createCenter() {
 	}
 	function pickOne(parent,name,activeKey,items,change,key) {
 		const select=element(parent,'select','hub-filter');select.dataset.opt=key;
-		select.setAttribute('aria-label',name);
+		select.ariaLabel=name;
 		for(const [k,v] of items) element(select,'option',null,v).value=k;
 		select.value=activeKey;
 		select.onchange=e=>{if(e.isTrusted) change(select.value);};
@@ -822,13 +817,13 @@ function createCenter() {
 	// independent from a temporary pointer preview, even across adjacent cards.
 	function chartCursor() {
 		const readers=[];
-		let pinned,displayed;
-		const show=i=>{
-			if(displayed===i)return;
-			displayed=i;
-			for(const read of readers)read(i);
+		let pinned=[],displayed,active;
+		const show=(i,target)=>{
+			if(displayed===i && active===target)return;
+			displayed=i;active=target;
+			for(const read of readers)read(i,target);
 		};
-		return {readers,show,pin(i){pinned=i;show(i);},restore(){show(pinned);}};
+		return {readers,show,pin(i,target){pinned=[i,target];show(i,target);},restore(){show(...pinned);}};
 	}
 	function chart(parent,points,cursor,key,title,rate) {
 		const vals=points.map(p=>p.t.count?p.t[key]:null), samples=vals.filter(Number.isFinite);
@@ -842,24 +837,25 @@ function createCenter() {
 		}
 		const wrap=element(parent,'div','hub-spark');
 		const value=key==='rate'?percentage:key==='usd'?v=>priceText(v,report.pricing):short;
-		wrap.setAttribute('aria-label',title+' · '+tr('峰值')+' '+value(peak));
+		wrap.ariaLabel=title+' · '+tr('峰值')+' '+value(peak);
+		if(lo)wrap.title=percentage(lo)+' – '+percentage(hi);
 		wrap.tabIndex=0;
 		wrap.dataset.opt='spark-'+key;
-		wrap.setAttribute('role','slider');
-		wrap.setAttribute('aria-valuemin','1');
-		wrap.setAttribute('aria-valuemax',String(vals.length));
+		wrap.role='slider';
+		wrap.ariaValueMin='1';
+		wrap.ariaValueMax=String(vals.length);
 		// Only drawing is sampled. Pointer and keyboard use the original slots,
 		// including gaps, real zeros and partial prices.
 		const card=parent.closest('.hub-card');
 		const read=element(card.querySelector('.hub-label'),'span','hub-spark-value');
-		read.setAttribute('aria-hidden','true');
+		read.ariaHidden='true';
 		const time=element(read,'span','hub-spark-time');
 		const stamp=element(time,'span');
 		element(time,'span','hub-spark-sep',' · ');
 		const amount=element(read,'span','hub-spark-amount');
 		const marker=element(wrap,'span','hub-spark-marker');
 		let index,focusedIndex;
-		function seek(i){
+		function seek(i,target){
 			if(i==null){read.hidden=marker.hidden=true;return;}
 			index=Math.max(0,Math.min(vals.length-1,i));
 			const v=vals[index],{t,k}=points[index];
@@ -868,31 +864,31 @@ function createCenter() {
 			stamp.textContent=k;
 			amount.textContent=label;
 			amount.toggleAttribute('data-long',label.length>12);
-			wrap.setAttribute('aria-valuenow',String(index+1));
-			wrap.setAttribute('aria-valuetext',read.textContent);
+			wrap.ariaValueNow=String(index+1);
+			wrap.ariaValueText=read.textContent;
 			marker.style.left=(vals.length===1?50:index*100/(vals.length-1))+'%';
 			marker.toggleAttribute('data-point',Number.isFinite(v));
 			if(Number.isFinite(v))marker.style.setProperty('--at',y(v)/.36+'%');
-			read.hidden=marker.hidden=false;
+			read.hidden=target!==wrap;marker.hidden=false;
 		}
 		cursor.readers.push(seek);
 		function inspect(e) {
 			const rect=wrap.getBoundingClientRect();
-			if(rect.width)cursor.show(Math.round((e.clientX-rect.left)/rect.width*(vals.length-1)));
+			if(rect.width)cursor.show(Math.round((e.clientX-rect.left)/rect.width*(vals.length-1)),wrap);
 		}
 		wrap.onpointermove=inspect;
 		wrap.onpointerdown=e=>{
 			if(e.button!==0 || !e.isTrusted)return;
 			inspect(e);
-			if(wrap.matches(':focus')){focusedIndex=index;cursor.pin(index);}
+			if(wrap.matches(':focus')){focusedIndex=index;cursor.pin(index,wrap);}
 		};
 		wrap.onkeydown=e=>{
 			if(!e.isTrusted || e.isComposing || e.ctrlKey || e.altKey || e.metaKey)return;
 			const at=focusedIndex??index;
 			const next={Home:0,End:vals.length-1,ArrowRight:at+1,ArrowLeft:at-1,ArrowUp:at+1,ArrowDown:at-1}[e.key];
-			if(Number.isInteger(next)){e.preventDefault();cursor.pin(next);focusedIndex=index;}
+			if(Number.isInteger(next)){e.preventDefault();cursor.pin(next,wrap);focusedIndex=index;}
 		};
-		wrap.onfocus=()=>{focusedIndex=index;cursor.pin(index);};
+		wrap.onfocus=()=>{focusedIndex=index;cursor.pin(index,wrap);};
 		wrap.onblur=()=>{focusedIndex=null;cursor.pin();};
 		wrap.onpointerleave=wrap.onpointercancel=cursor.restore;
 		const y=v=>34-(v-lo)/(hi-lo)*31;
@@ -916,11 +912,7 @@ function createCenter() {
 				dot.style.left=batch[0][0]/2.5+'%';
 				dot.style.top=batch[0][1]/.36+'%';
 			} else {
-				let path='M'+batch[0].join(' ');
-				for(let i=1;i<batch.length;i++){
-					const [x,y]=batch[i-1],[u,v]=batch[i],s=(u-x)*.4;
-					path+=' C'+(x+s)+' '+y+' '+(u-s)+' '+v+' '+u+' '+v;
-				}
+				const path=curve(batch);
 				svg(s,'path',{d:path+' V36 H'+batch[0][0]+' Z',fill:'url(#hub-fill-'+key+')'});
 				svg(s,'path',{d:path,fill:'none',stroke:'currentColor','stroke-width':1.5,'vector-effect':'non-scaling-stroke'});
 			}
@@ -979,7 +971,7 @@ function createCenter() {
 		const budget=element(strip,'div','hub-copy hub-budget',label);
 		budget.dataset.tone=progress>=100?'bad':progress>=80?'warn':'ok';
 		const track=element(budget,'div','hub-budget-track');
-		track.setAttribute('aria-hidden','true');
+		track.ariaHidden='true';
 		element(track,'span').style.width=Math.min(progress,100)+'%';
 		notifyBudget(data);
 	}
@@ -1067,17 +1059,17 @@ function createCenter() {
 				prefs.currency=key;changed();if(page==='home')paint();
 			});
 			b.dataset.focus=b.dataset.opt='currency-'+key;b.disabled=!!options.blocked;
-			b.title=label;b.setAttribute('aria-label',label);
+			b.title=label;b.ariaLabel=label;
 			if(hint)b.setAttribute('aria-describedby',hint.id);
-			b.setAttribute('aria-pressed',String(key===prefs.currency));
+			b.ariaPressed=String(key===prefs.currency);
 		}
 	}
 	const hasFx=p=>Number.isFinite(p.fx) && p.fx>0;
 	function togglePrices(parent) {
 		const label=pricesOpen?tr('收起单价与明细'):tr('单价与明细');
 		const b=btn(parent,'hub-price-link',tr('单价与明细')+(pricesOpen?'  ▴':'  ▾'),()=>{pricesOpen=!pricesOpen;paint();});
-		b.setAttribute('aria-label',label);
-		b.dataset.opt='prices';b.setAttribute('aria-expanded',String(pricesOpen));
+		b.ariaLabel=label;
+		b.dataset.opt='prices';b.ariaExpanded=String(pricesOpen);
 		b.title=tr('按 OpenAI API 标准单价估算，与订阅账单分开。');
 	}
 	function priceDetails(parent,t,ms) {
@@ -1266,7 +1258,7 @@ function createCenter() {
 			element(item,'strong',null,format(t,metric));
 			element(item,'span',null,percentage(portion));
 			item.title=Object.keys(opts).map(k=>opts[k]+' '+format(t,k)).join(' · ');
-			item.setAttribute('aria-label',label+' · '+item.title+' · '+percentage(portion));
+			item.ariaLabel=label+' · '+item.title+' · '+percentage(portion);
 		}
 		if(metric!=='total'||total.base>total.input||total.cached>total.base||!total.total)return;
 		const bar=element(parts,'div','hub-parts-bar');
@@ -1308,15 +1300,17 @@ function createCenter() {
 		if(!(metric in opts))metric='total';
 		for(const [k,v] of Object.entries(opts)) {
 			const b=btn(switches,'',v,()=>{metric=k;paint();});
-			b.setAttribute('aria-pressed',String(metric===k));b.dataset.opt='metric-'+k;
+			b.ariaPressed=String(metric===k);b.dataset.opt='metric-'+k;
 		}
 		const layout=element(box,'div','hub-heat-layout');
 		const plot=element(layout,'div','hub-plot');
 		const grid=element(plot,'div',bars?'hub-grid hub-bars':'hub-grid');
-		grid.setAttribute('role','grid');grid.setAttribute('aria-readonly','true');
-		grid.setAttribute('aria-label',unitLabel);
+		grid.role='grid';grid.ariaReadOnly='true';
+		grid.ariaLabel=unitLabel;
 		const positive=points.filter(x=>x.t.count&&x.t[metric]>0).map(x=>x.t[metric]).sort((a,b)=>a-b);
 		const peak=positive.at(-1);
+		const step=peak>=1000 && ['total','output'].includes(metric)?10**(Math.floor(Math.log10(peak))-1):0;
+		const ceiling=step?Math.ceil(peak/(step*5))*step*5:peak;
 		const cuts=[.25,.5,.75].map(q=>positive[Math.ceil(q*positive.length)-1]);
 		function intensity(n) {
 			if(!Number.isFinite(n)||n<=0) return 0;
@@ -1341,8 +1335,8 @@ function createCenter() {
 		}
 
 		const readout=element(layout,'div','hub-heat-detail');
-		readout.setAttribute('role','group');
-		readout.setAttribute('aria-label',monthly?tr('当月明细'):tr('时段明细'));
+		readout.role='group';
+		readout.ariaLabel=monthly?tr('当月明细'):tr('时段明细');
 		const row=element(readout,'div','hub-label');
 		// On a narrow panel a single quarter-hour column can be only a few
 		// pixels wide. The native selector also lists every populated interval.
@@ -1424,10 +1418,14 @@ function createCenter() {
 			if(!chosen?.t.count)return;
 			if(remember)heatKey=k;
 			if(pinned)keys.get(pinned.k)?.setAttribute('aria-selected','false');
+			grid.querySelector('.hub-hour[data-current]')?.removeAttribute('data-current');
 			pinned=chosen;
 			const cell=keys.get(k);
 			if(cell){
-				cell.setAttribute('aria-selected','true');
+				cell.ariaSelected='true';
+				const ticks=bars&&cell.parentElement.nextElementSibling;
+				if(ticks?.children?.length===cell.parentElement.children.length)
+					ticks.children[cell.ariaColIndex-1]?.setAttribute('data-current','');
 				setFocus(cell);
 				if(monthly&&grid.scrollHeight>grid.clientHeight){
 					// Scroll only the year list. The containing panel keeps its position.
@@ -1442,8 +1440,8 @@ function createCenter() {
 		function strip(cls,count){
 			const el=element(grid,'div',cls);
 			el.style.setProperty('--columns',count);
-			if(cls==='hub-axis')el.setAttribute('aria-hidden','true');
-			else el.setAttribute('role','row');
+			if(cls==='hub-axis')el.ariaHidden='true';
+			else el.role='row';
 			return el;
 		}
 		function axis(ticks){
@@ -1457,49 +1455,49 @@ function createCenter() {
 				grid.classList.add('hub-scaled');
 				const scale=element(grid,'div','hub-y-axis');
 				grid.insertBefore(scale,r);
-				scale.setAttribute('aria-hidden','true');
+				scale.ariaHidden='true';
 				// Integer ticks must sit at their actual fraction of the peak.
 				// A single response has no interior tick. Money can be fractional.
-				const money=metric==='usd',mid=money?peak/2:Math.round(peak/2);
+				const money=metric==='usd',mid=money?ceiling/2:Math.round(ceiling/2);
 				const tick=n=>{
 					const label=money?price(n):short(n);
 					const value=money&&prefs.currency!=='USD'?n*report.pricing.fx:n;
 					return label.length<=7?label:(money?label[0]:'')+
 						value.toLocaleString(uiLocale,{notation:'compact',maximumSignificantDigits:3});
 				};
-				const top=tick(peak),middle=tick(mid);
-				element(scale,'span',null,top).title=compact(peak);
-				if(mid<peak && middle!==top){
-					grid.style.setProperty('--tick',(1-mid/peak)*100+'%');
+				const top=tick(ceiling),middle=tick(mid);
+				element(scale,'span',null,top).title=compact(ceiling);
+				if(mid<ceiling && middle!==top){
+					grid.style.setProperty('--tick',(1-mid/ceiling)*100+'%');
 					element(scale,'span','hub-mid',middle).title=compact(mid);
 				}
 				element(scale,'span',null,'0');
 			}
-			if(name)element(r,'span','hub-day',name).setAttribute('role','rowheader');
+			if(name)element(r,'span','hub-day',name).role='rowheader';
 			for(const [index,slot] of list.entries()){
 				if(!slot?.inRange){
-					element(r,'span','hub-cell-pad').setAttribute('aria-hidden','true');
+					element(r,'span','hub-cell-pad').ariaHidden='true';
 					continue;
 				}
 				const {k,t}=slot,n=t[metric];
 				const cell=element(r,'button','hub-cell',view==='calendar'?String(+k.slice(-2)):'');
 				cells.set(cell,slot);keys.set(k,cell);
-				cell.setAttribute('role','gridcell');
-				cell.setAttribute('aria-colindex',String(index+1+(name?1:0)));
-				cell.setAttribute('aria-selected','false');
+				cell.role='gridcell';
+				cell.ariaColIndex=String(index+1+(name?1:0));
+				cell.ariaSelected='false';
 				cell.tabIndex=-1;cell.dataset.opt='heat-'+k;
 				cell.dataset.level=t.count?intensity(n):0;
 				cell.dataset.sample=!t.count?'missing':n==null?'unpriced':n===0?'zero':
 					metric==='usd'&&t.priced<t.count?'partial':'observed';
 				cell.title=k+' · '+(t.count?exact(t):tr('当前筛选下无记录'));
-				cell.setAttribute('aria-label',cell.title);
-				if(bars&&t.count)element(cell,'i').style.height=(n>0?100*n/peak:0)+'%';
-				if(!t.count)cell.setAttribute('aria-disabled','true');
+				cell.ariaLabel=cell.title;
+				if(bars&&t.count)element(cell,'i').style.height=(n>0?100*n/ceiling:0)+'%';
+				if(!t.count)cell.ariaDisabled='true';
 				else {
 					cell.onclick=e=>{if(e.isTrusted)choose(k);};
 					if(canDrill){
 						cell.setAttribute('aria-keyshortcuts','Shift+Enter');
-						cell.setAttribute('aria-description',hint+' · '+apply.textContent);
+						cell.ariaDescription=hint+' · '+apply.textContent;
 						cell.ondblclick=e=>{
 							if(e.isTrusted&&e.button===0&&pinned.k===k&&cell.checkVisibility()&&home.contains(cell))drillInto(k);
 						};
@@ -1584,7 +1582,8 @@ function createCenter() {
 			else if(e.key==='ArrowRight')next=e.target.nextElementSibling;
 			else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
 				const lines=[...grid.querySelectorAll('.hub-row')];
-				next=lines[lines.indexOf(r)+(e.key==='ArrowUp'?-1:1)]?.children[col];
+				const i=lines.indexOf(r),j=i+(e.key==='ArrowUp'?-1:1);
+				if(view!=='dense'||Math.floor(i/7)===Math.floor(j/7))next=lines[j]?.children[col];
 			}else return;
 			e.preventDefault();e.stopPropagation();
 			if(cells.has(next))next.focus();
@@ -1677,14 +1676,14 @@ function createCenter() {
 			paint();
 		});
 		toggle.dataset.opt='compare';
-		toggle.setAttribute('aria-expanded',String(comparing));
+		toggle.ariaExpanded=String(comparing);
 		if(comparing)toggle.setAttribute('aria-controls','hub-comparison');
 	}
 	function comparePeriods(rows,open){
 		const prior=report.previous;
 		const box=element(home,'section','hub-block dg-card hub-comparison');
 		box.id='hub-comparison';
-		box.setAttribute('aria-label',tr('与上期对比'));
+		box.ariaLabel=tr('与上期对比');
 		if(!prior){
 			element(box,'div','hub-copy',updating?tr('正在汇总本地用量…'):tr('暂无可对比的历史周期'));
 			return;
@@ -1766,9 +1765,9 @@ function createCenter() {
 						if(!root.activeElement)home.querySelector('[data-opt=clear-model]')?.focus({preventScroll:true});
 					});
 					part.dataset.opt='shift-'+name;
-					part.setAttribute('aria-pressed',String(model===name));
+					part.ariaPressed=String(model===name);
 					part.title=name+' '+sign+fmt(Math.abs(n));
-					part.setAttribute('aria-label',tr('筛选')+' · '+tr('模型')+' '+part.title+' Token');
+					part.ariaLabel=tr('筛选')+' · '+tr('模型')+' '+part.title+' Token';
 				}
 			}
 			if(zero)element(box,'div','hub-copy',tr('上期为零时不计算变化百分比。'));
@@ -1844,7 +1843,7 @@ function createCenter() {
 			if(period==='custom') customDates(filters);
 		}
 		filters.querySelector('.hub-agents')?.remove();
-		sourcePicker(filters,report?.roles,role,v=>{role=v;load(false,false);});
+		sourcePicker(secondary,report?.roles,role,v=>{role=v;load(false,false);});
 		if((model||effort||project||role) && !clear){
 			clear=btn(filters,'hub-link',tr('清空筛选'),clearFilters);
 			clear.dataset.opt='clear-filters';
@@ -1856,7 +1855,7 @@ function createCenter() {
 			updateTime();
 		}
 		if(!extended&&!keep)element(filters,'span','hub-upgrade',tr('当前适配器仅支持近 7 天目录抽样。完全退出 Codex 并从增强入口重启后可查看完整历史。'));
-		if(projectReset)element(home,'div','hub-project-reset hub-partial dg-badge',tr('项目快照已失效，已清除项目筛选。')).setAttribute('role','status');
+		if(projectReset)element(home,'div','hub-project-reset hub-partial dg-badge',tr('项目快照已失效，已清除项目筛选。')).role='status';
 		if(model || effort || project){
 			const chips=element(home,'div','pt-chips');
 			const projectLabel=project && overviewProjectName(choices||[],project.id);
@@ -1871,7 +1870,7 @@ function createCenter() {
 					paint();
 					focusFilter(key);
 				});
-				chip.setAttribute('aria-label',tr`移除「${text}」筛选`);
+				chip.ariaLabel=tr`移除「${text}」筛选`;
 				chip.dataset.opt='clear-'+key;
 			}
 		}
@@ -1882,7 +1881,7 @@ function createCenter() {
 		let snapshot=null;
 		if(report===undefined){
 			const loading=element(home,'div','hub-skeleton');
-			loading.setAttribute('role','status');
+			loading.role='status';
 			element(loading,'span','hub-copy',tr('正在汇总本地用量…'));
 			const cards=element(loading,'div',hasPricing?'hub-cards hub-with-cost':'hub-cards');
 			for(let i=0;i<(hasPricing?4:3);i++)element(cards,'div','hub-card dg-card');
@@ -1897,7 +1896,7 @@ function createCenter() {
 			const t=sum(rows),ms=new Set(rows.map(r=>r.model||'?')),chart=timeline(rows,first,last);
 			const activeCount=activeRoots(rows);
 			cards(home,t,chart.series,ms,activeCount,comparison);
-			agents?.split(home,source,report,rows,t,percentage,!model&&!effort);
+			agents?.split(home.querySelector('.hub-budget-strip')||home,source,report,rows,t,percentage,!model&&!effort);
 			matrix(home,chart,cursor,rows,t);
 			const {groups,projectGroups}=models(home,rows,ms,t);
 			snapshot={get report(){return report;},exclusions:exclusions(),slots:chart.slots.filter(s=>s?.inRange),total:t,

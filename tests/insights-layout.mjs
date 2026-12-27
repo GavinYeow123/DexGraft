@@ -492,6 +492,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(await page(`(()=>{
     const svg=${q('.pt-sample-chart svg')},lines=svg.querySelectorAll('line,path[stroke]');
     return svg.querySelectorAll('line').length===1 && lines.length>=5 &&
+      svg.querySelector('.pt-rate-line').getAttribute('d').includes(' C') &&
+      svg.querySelector('path:not([stroke])').getAttribute('d').endsWith(' 64 Z') &&
       [...lines].every(node=>getComputedStyle(node).vectorEffect==='non-scaling-stroke');
   })()`));
   const ticks=()=>page('[...'+q('.pt-spark-card')+'.querySelectorAll(".pt-speed-axis span")].map(t=>t.textContent)');
@@ -774,6 +776,21 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.equal((await widget.pulse()).contextTicket,ticket);
   assert.doesNotMatch(await content(),/含子智能体总计/);
   await children([usage,partial]);
+  assert(await page(`(()=>{
+    const panel=${q('.panel')},foot=${q('.pt-speed-foot')};
+    const height=panel.style.maxHeight,scroll=panel.scrollTop;
+    try{
+      panel.style.maxHeight='280px';
+      const visible=()=>{
+        const box=panel.getBoundingClientRect(),bar=foot.getBoundingClientRect();
+        return bar.top>box.top && bar.bottom<=box.bottom+1 && box.bottom-bar.bottom<=3;
+      };
+      panel.scrollTop=0;
+      if(panel.scrollHeight<=panel.clientHeight || !visible())return false;
+      panel.scrollTop=panel.scrollHeight;
+      return visible();
+    }finally{panel.style.maxHeight=height;panel.scrollTop=scroll;}
+  })()`),'compact speed actions stay visible with subagents expanded at both scroll limits');
   const sum=()=>page(q('.pt-children-sum')+'.innerText');
   assert.match(await sum(),/60\.0%/);
   assert.match(await sum(),/≥ 5 次/);
@@ -1103,11 +1120,12 @@ async function checkHubMotion({widget,conn,page,click,ok,resize,q,ids}) {
           svg.querySelectorAll('line').length===2 &&
           [...svg.querySelectorAll('line,path[stroke]')].every(el=>getComputedStyle(el).vectorEffect==='non-scaling-stroke') &&
           left.getBoundingClientRect().right<=box.left && right.getBoundingClientRect().left>=box.right &&
-          mean.left>=box.right && mean.top>=right.firstChild.getBoundingClientRect().bottom &&
-          mean.bottom<=right.lastChild.getBoundingClientRect().top &&
+          mean.bottom<=box.top && ${q('.pt-spark-legend')}.contains(${q('.pt-mean')}) &&
+          svg.querySelector('.pt-rate-line').getAttribute('d').includes(' C') &&
+          svg.querySelector('path:not([stroke])').getAttribute('d').endsWith(' 64 Z') &&
           [left,right].every(axis=>axis.checkVisibility() && Math.abs(relative(axis.firstChild)-8/72)<.01 &&
             Math.abs(relative(axis.lastChild)-64/72)<.01) && box.width>100;
-      })()`),'full session preserves both speed and cache axes and the weighted average gutter');
+      })()`),'full session keeps the weighted mean above both scales and ends the fill at zero');
       assert.equal(await page(q('.pt-sample-chart')),null,'the current turn is not a history series');
       assert.deepEqual(await page('[".speed-details",".pt-compression"].map(s=>'+panel+'.querySelectorAll(s).length)'),[1,1]);
       assert.match(await text('.pt-speed-value'),/20\.0 tok\/s/);

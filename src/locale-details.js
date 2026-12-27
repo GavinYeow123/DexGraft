@@ -113,7 +113,8 @@ function detailMessages() {
     // agent-overview.js
     "子智能体 · {0} 个": "Subagents · {0}",
     " · Token 占比 {0}": " · Token share {0}",
-    "{0} 次响应": "Responses · {0}",
+    "1 次响应": "1 response",
+    "{0} 次响应": "{0} responses",
     "API 估算 {0}": "API estimate {0}",
     "{0} 份子智能体日志未能核实。": " Unverified subagent logs · {0}.",
     "已排除 {0} 份系统辅助或其他代理日志。": " Excluded logs from system helpers or other agents · {0}.",

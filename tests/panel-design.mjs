@@ -1241,8 +1241,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.equal(await page(q('.ctx-cache-toggle')+'.ariaExpanded'),'false');
       assert(!await visible('.pt-cache-rows'));
       assert.equal(await page(q('.ctx-cache-toggle strong')+'.textContent'),hit);
-      assert.equal(await page(q('.ctx-cache-base')+'.textContent'),scope==='thread'?'148,320 / 206,000':
+      assert.equal(await page(q('.ctx-cache-base')+'.title'),scope==='thread'?'148,320 / 206,000':
         scope==='turn'?'— / 82,400':'0 / 41,200');
+      assert.equal(await page(q('.ctx-cache-base')+'.textContent'),scope==='thread'?'14.83万 / 20.60万':
+        scope==='turn'?'— / 8.24万':'0 / 4.12万');
       await click('.ctx-cache-toggle');
       assert(await visible('.pt-cache-rows') && await visible('.ctx-cache-toggle[aria-expanded=true]'));
       assert.deepEqual(await amounts(),['42%',amount,hit]);
@@ -1275,15 +1277,20 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.equal(await page(q('.pt-sc-hit')+'.style.width'),'72%');
       assert.match(await page(q('.pt-api-cost')+'.textContent'),/会话.*\$2\.00/);
       assert.equal(await page(q('.pt-cr-total .pt-cr-tok')+'.title'),'4,000 Token');
-      assert(await page(q('.ctx-recent [role=img]')+'.getAttribute("aria-label").includes("18、172、0")'));
-      assert.match(await page(q('.ctx-recent div span:last-child')+'.title'),/0 Token/);
+      assert(await page(q('.ctx-recent [role=group]')+'.getAttribute("aria-label").includes("18、172、0")'));
+      assert.match(await page(q('.ctx-recent div button:last-child')+'.title'),/0 Token/);
+      assert.match(await page(q('.ctx-recent button:last-child')+'.ariaLabel'),/0 Token/);
+      await page(q('.ctx-recent button:last-child')+'.focus()');
+      await key('Enter',13);
+      assert.equal(await page(q('.ctx-recent span')+'.textContent'),'#3 · 0');
       assert(await widget.update(id,{...sample,recentResponses:[{total:18},{total:null}]},config,p.epoch));
       assert(!await visible('.ctx-recent') && !await visible('.pt-api-cost'));
       await click('.ctx-switch [data-scope=last]');
       assert.deepEqual(await amounts(),['42%','4.20万','0%']);
       await click('.ctx-cache-toggle');
       assert(!await visible('.pt-cache-rows') && await visible('.ctx-cache-toggle[aria-expanded=false]'));
-      assert.equal(await page(q('.ctx-cache-base')+'.innerText'),'0 / 41,200');
+      assert.equal(await page(q('.ctx-cache-base')+'.innerText'),'0 / 4.12万');
+      assert.equal(await page(q('.ctx-cache-base')+'.title'),'0 / 41,200');
       assert.equal((await widget.pulse()).settings.scope,scope);
       await key('Escape',27);
       assert(await isFocused('.entry'));
@@ -1309,7 +1316,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await page(q(delta)+'.title'),/占用/);
     assert(!await visible('.ctx-explain'));
     assert.equal(await page(q('.pt-ctx-used')+'.innerText'),'42%');
-    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'42,000 / 100,000 Token');
+    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'4.20万 / 10.00万 Token');
+    assert((await page(q('.pt-ctx-ratio')+'.title')).includes('42,000 / 100,000 Token'));
     assert.equal(await page(q('.ctx-legend span')+'.innerText'),'估算 · 占已用量');
     assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
     assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
@@ -1337,9 +1345,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await page(q('.pt-ctx-seg[data-seg=used]')+'.title'),/64\.2%$/);
     assert(!await visible('.pt-ctx-rows') && !await page(q('.pt-ctx-rows')+'.children.length'));
     assert.equal(await page(q('.ctx-legend span')+'.innerText'),'暂无可靠的分类明细');
+    await widget.update(id,{...sample,composition:{user:42000}},settings,before.epoch);
+    assert(await visible('.pt-ctx-rows') && !await visible('.pt-ctx-rpct'));
+    await widget.update(id,{...sample,composition:{user:41999,other:1}},settings,before.epoch);
+    assert(await page(q('.pt-ctx-seg[data-seg=other]')+'.offsetWidth>=3'));
+    assert(await page(q('.pt-ctx-bar')+'.scrollWidth<='+q('.pt-ctx-bar')+'.clientWidth+1'));
     await widget.update(id,sample,settings,before.epoch);
     assert.equal(await page(q('.ctx-legend span')+'.innerText'),'上报 · 占已用量');
-    assert.equal(await page(q('.pt-ctx-row[data-seg=input] .pt-ctx-rtok')+'.innerText'),'41,200');
+    assert.equal(await page(q('.pt-ctx-row[data-seg=input] .pt-ctx-rtok')+'.innerText'),'4.12万');
+    assert.equal(await page(q('.pt-ctx-row[data-seg=input] .pt-ctx-rtok')+'.title'),'41,200 Token');
     for(const [n,paired,quality,expected] of [[0,true,'paired','较上次 0'],[-84,true,'paired','较上次 -84'],
       [8420,false,'paired',''],[8420,true,'last-only',''],[null,true,'paired','']]){
       const context={...enriched.context,delta:n,quality};
@@ -1374,7 +1388,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
             return getComputedStyle(el).backgroundColor;
           };
           const segs=[...pop.querySelectorAll('.pt-ctx-seg')];
-          const expected=['cat-1','cat-2','cat-3','cat-5','cat-6','seg-free'].map(key=>{
+          const expected=['cat-1','cat-2','cat-3','data-reasoning','cat-6','seg-free'].map(key=>{
             probe.style.background='var(--'+key+')';
             return read(probe);
           });

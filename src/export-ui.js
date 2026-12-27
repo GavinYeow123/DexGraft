@@ -401,7 +401,7 @@ function createExporter() {
 		const toggle=previewButton(schema,'pt-export-language','',()=>{
 			if (allowed()) show(original?(uiLocale==='en'?'zh-CN':'en'):uiLocale);
 		});
-		const field=element(box,'textarea');
+		const field=element(element(box,'div','pt-code'),'textarea');
 		field.readOnly=true;
 		field.setAttribute('aria-label',tr('汇总导出内容'));
 		const row=element(box,'div','pt-toolbar pt-export-actions');

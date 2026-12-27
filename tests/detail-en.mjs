@@ -214,7 +214,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});
     };
     await speedKey('ArrowDown',40);
-    await check('narrow same-model history',/Weighted · Full turn[\s\S]*Samples · 12/);
+    await check('narrow same-model history',/Weighted · Full turn[\s\S]*12 samples/);
     assert.doesNotMatch(await page(q('.speed-details')+'.innerText'),/Last turn (?:average|TTFT|breakdown|· Reasoning|tool calls)/);
     assert.match(await page(q('#pt-speed')+'.dataset.hint'),/Weighted · Full turn/);
     await paint(detail,{insights:{...detail.view().insights,history:{count:0,points:[]}}});

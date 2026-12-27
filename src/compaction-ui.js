@@ -128,20 +128,15 @@ function createCompaction() {
 		const plot=element(pane,'div','compaction-graph');
 		plot.setAttribute('role','group');
 		plot.setAttribute('aria-label',tr('Token · 按时间排列'));
-		const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-		svg.setAttribute('viewBox','0 0 300 72');
-		svg.setAttribute('preserveAspectRatio','none');
-		svg.setAttribute('aria-hidden','true');
-		plot.append(svg);
+		const svg=svgElement(plot,'svg',{viewBox:'0 0 300 72',preserveAspectRatio:'none','aria-hidden':true});
 		const values=events.map(e=>e.delta).filter(Number.isSafeInteger);
 		const lo=Math.min(0,...values), hi=Math.max(0,...values);
 		const y=v=>hi===lo?36:8+56*(hi-v)/(hi-lo);
-		const zero=element(plot,'span','compaction-zero','0');
-		zero.style.top=y(0)/72*100+'%';
-		if (lo<0) {
-			const minTick=element(plot,'span','pt-compact-min','-'+short(-lo));
-			minTick.setAttribute('aria-hidden','true');
-			if (y(0)>56) zero.classList.add('near-min');
+		for(const v of new Set([lo,0,hi])){
+			svgElement(svg,'path',{d:'M0 '+y(v)+'H300','vector-effect':'non-scaling-stroke'});
+			const tick=element(plot,'span',v?'compaction-tick':'compaction-zero',v?(v>0?'+':'−')+short(Math.abs(v)):'0');
+			tick.style.top=y(v)/72*100+'%';
+			if(!v && lo && hi && Math.abs(y(0)-36)>12)tick.classList.add('near');
 		}
 		const first=count-events.length+1;
 		const axis=element(pane,'div','compaction-axis');
@@ -191,16 +186,15 @@ function createCompaction() {
 			b.setAttribute('aria-label',tr`第 ${index} 次，${when(at)}，${mode(event.kind)}，`+
 				(measured?tr`变化 ${tokenCount(delta,signed)}`:reasons[event.reason] || tr('缺少数据')));
 			if (measured) {
-				if (!segment) {
-					segment=document.createElementNS(svg.namespaceURI,'polyline');
-					segment.setAttribute('vector-effect','non-scaling-stroke');
-					svg.append(segment);
-				}
+				segment??=svgElement(svg,'polyline',{'vector-effect':'non-scaling-stroke'});
 				const point=svg.createSVGPoint();
 				point.x=(i+.5)*300/events.length;
 				point.y=y(delta);
 				segment.points.appendItem(point);
-				element(b,'i').style.top=point.y/72*100+'%';
+				const dot=element(b,'i',delta<0?'freed':delta>0?'gained':null);
+				dot.style.top=point.y/72*100+'%';
+				if(delta && events.length<=5)svgElement(svg,'rect',{x:point.x-12,y:Math.min(y(0),point.y),
+					height:Math.abs(y(0)-point.y),width:24,rx:3,class:dot.className});
 			} else {
 				segment=null;
 				b.className='gap';

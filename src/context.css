@@ -2,7 +2,7 @@
 /* The bar shows window occupancy. Ranked percentages use occupied tokens. */
 .pt-ctx-pop{
  --ctx-messages:var(--cat-1);--ctx-tools:var(--cat-2);--ctx-instructions:var(--cat-3);--ctx-input:var(--data-unknown);
- --ctx-reasoning:var(--cat-5);--ctx-other:var(--cat-6);--ctx-free:var(--seg-free);--ctx-output:var(--data-output);
+ --ctx-reasoning:var(--data-reasoning);--ctx-other:var(--cat-6);--ctx-free:var(--seg-free);--ctx-output:var(--data-output);
  --ctx-pad:8px;--ctx-inset:16px;--ctx-font:13px;display:flex;flex-direction:column;line-height:1.4
 }
 :host([data-density=compact]) .pt-ctx-pop{--ctx-pad:5px;--ctx-font:12px}
@@ -33,7 +33,7 @@
 .panel .ctx-estimate:hover:enabled{background:var(--hover);color:var(--text)}
 .pt-ctx-tabs [data-running]::before{content:"";background:var(--ok);width:6px;height:6px;border-radius:50%;flex:none}
 .panel .ctx-explain,.panel .ctx-pending{font-size:12px;color:var(--sub);line-height:1.55;margin:3px 12px 8px;background:var(--soft);border-radius:8px;padding:7px 9px}
-.pt-ctx-hero,.ctx-legend,.ctx-scale,.pt-cache-head,.pt-cache-row,.pt-ctx-foot,.ctx-recent{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pt-ctx-hero,.ctx-legend,.ctx-scale,.pt-cache-head,.pt-cache-row,.ctx-recent{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .pt-ctx-hero{padding:var(--ctx-pad) var(--ctx-inset);flex-wrap:wrap;row-gap:1px}
 .pt-ctx-main:has(.pt-ctx-hero:not([hidden])),.panel[data-compact=true] .pt-velocity{background:radial-gradient(ellipse 84% 98px at 0 0,var(--wash),transparent)}
 .ctx-caption{display:flex;align-items:center;color:var(--sub);font-size:12px;gap:6px}
@@ -54,8 +54,9 @@
 .pt-ctx-viz{padding:0 var(--ctx-inset) var(--ctx-pad);gap:var(--ctx-pad)}
 .pt-ctx-bar,.pt-step-cache-bar{position:relative;display:flex;height:9px;border-radius:6px;background:var(--soft)}
 .pt-ctx-seg:first-child{border-radius:6px 0 0 6px}
-.pt-ctx-seg:nth-last-child(1 of .pt-ctx-seg){border-top-right-radius:4px;border-bottom-right-radius:4px}
-.pt-ctx-seg,.pt-step-cache-bar>span{height:100%;flex:none;min-width:0}
+.pt-ctx-seg:nth-last-child(1 of .pt-ctx-seg){border-top-right-radius:6px;border-bottom-right-radius:6px}
+.pt-step-cache-bar>span{height:100%;flex:none;min-width:0}
+.pt-ctx-seg{height:100%;min-width:3px}
 .pt-ctx-mark{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:6px;transform:translateX(-50%);background:var(--alert);box-shadow:0 0 0 1px var(--bg)}
 .pt-ctx-seg,.pt-ctx-row{transition:opacity 140ms ease,background-color 120ms ease}
 .pt-ctx-rows{margin:0 -6px}
@@ -112,11 +113,10 @@
 .pt-ctx-pop .pt-api-cost{padding-block:0}
 .pt-ctx-pop .pt-api-cost strong{font-size:13px}
 .ctx-recent{color:var(--sub);font-size:12px}
-.ctx-recent div{display:flex;gap:2px;height:22px;flex:1}
-.ctx-recent div span{display:flex;flex:1;align-items:flex-end}
+.ctx-recent div{display:flex;gap:2px;height:24px;flex:1}
+.panel .ctx-recent button{display:flex;flex:1;align-items:flex-end;padding:0;min-width:0;background:none}
 .ctx-recent i{background:var(--plot);width:100%;border-radius:6px 6px 0 0;opacity:.72}
-.ctx-recent div span:hover i{opacity:1}
-.pt-ctx-foot{border-top:1px solid var(--line);padding:5px 10px;flex-wrap:wrap;gap:2px}
+.ctx-recent button:is(:hover,:focus-visible) i{opacity:1}
 .panel{
 .pt-ctx-foot button{color:var(--blue);background:none;border:none;font-size:13px;padding:5px 6px;line-height:1.4;min-height:30px}
 .pt-ctx-foot .pt-copy-compact-quiet{color:var(--sub);font-size:12px}

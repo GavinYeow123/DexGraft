@@ -79,18 +79,15 @@ function createModelCache() {
 			return row;
 		};
 	}
-	function details(box,c,change,color) {
+	function details(box,c) {
 		const {before:b,after:a}=c;
 		const first=b[scope],last=a[scope];
 		const row=table(box,tr('用量与上下文对比'));
-		const hitRow=row(tr('缓存命中率'),percent(hit(first)),percent(hit(last)),points(change),color);
-		hitRow.lastChild.title=points(change,2);
 		for(const [key,name] of [['cached',tr('缓存读取')],['nonCached',tr('未缓存输入')],['output',tr('输出 Token')]]) {
 			const x=first?.[key],y=last?.[key],d=diff(x,y);
 			// Reading more cache and adding uncached input have opposite cost implications.
 			const favorable=key==='cached'?d:-d;
-			const line=row(name,fmt(x),fmt(y),signed(d),key==='output'||!d?null:favorable>0?'ok':'alert');
-			if(key==='nonCached') line.className='mc-emphasis';
+			row(name,fmt(x),fmt(y),signed(d),key==='output'||!d?null:favorable>0?'ok':'alert');
 		}
 		if (prefs.speed) {
 			const turn=s=>!c.sameTurn && !s.mixed && s.turnRate>0?s.turnRate:null;
@@ -147,17 +144,18 @@ function createModelCache() {
 		if (list.some(s=>s.context?.quality==='last-only')) flag(tr('仅最近响应吻合'));
 		if (list.some(s=>s[scope]?.cached==null)) flag(tr('缓存或用量缺报'));
 		if (list.some(s=>s[scope]?.input===0)) flag(tr('输入为零'));
-		const limited=flags.childElementCount>1;
-		if(limited){
+		const cautions=flags.childElementCount-1;
+		if(cautions){
 			const caution=element(line,'span','mc-warning',tr('可比性有限'));
 			caution.title=tr('不同条件下的命中率变化不能归因于模型切换。');
 			line.prepend(caution);
-			badge.dataset.tone='neutral';
+			if(cautions>1 || c.compact || c.capacity || c.basis)badge.dataset.tone='neutral';
+			else if(color==='error')badge.dataset.tone='alert';
 		}
 		const cards=element(box,'div','mc-cards');
 		sampleCard(cards,b,tr('切换前'));
 		sampleCard(cards,a,tr('切换后'),badge.dataset.tone);
-		const metrics=details(box,c,change,badge.dataset.tone);
+		const metrics=details(box,c);
 		const evidence=s=>s.source?(s.source==='turn'?tr('轮次'):tr('会话'))+' '+clock(s.settingAt)+' · '+
 			(s.settingModel||unknown)+' / '+(s.settingEffort||unknown):tr('设置未知');
 		note(metrics,tr`设置依据 · ${list.map(evidence).join(' → ')}`);
@@ -355,13 +353,14 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	const thread=button(scopes,'rq-thread',tr('当前会话'),()=>refresh('thread'));
 	const device=button(scopes,'rq-device',tr('本机对话'),()=>refresh('device'));
 	navigateButtons(scopes,tr('请求记录'));
+	const find=element(toolbar,'div','rq-find');
 	const reload=button(toolbar,'rq-refresh',tr('刷新'),()=>{if(state) refresh(state.scope);});
-	const status=element(box,'div','rq-status');
+	const filters=element(box,'div','rq-filters');
+	const status=element(filters,'div','rq-status');
 	status.setAttribute('role','status');
 	const routes=element(box,'div','rq-routes');
 	const help=infoDisclosure(toolbar,box,tr('用量记录说明'),tr('请求模型来自用量记录，不代表服务端实际使用的模型。')+
-		' '+tr('仅记录连接期间收到的改道通知。'));
-	const filters=element(box,'div','rq-filters');
+		' '+tr('仅记录连接期间收到的改道通知。')+' '+tr('切换报表不更改预算或月费的金额与币种。'));
 	const pricing=element(filters,'div','rq-price');
 	const units=element(pricing,'div','rq-scopes rq-currency');
 	navigateButtons(units,tr('API 估算币种'));
@@ -381,12 +380,11 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		b.setAttribute('aria-label',label);
 		b.setAttribute('aria-describedby',hint.id);
 	}
-	const find=element(filters,'div','rq-find');
 	const order=element(filters,'div','rq-order');
 	const caption=element(order,'span','rq-count');
 	caption.setAttribute('aria-live','polite');
+	const pager=element(filters,'div','rq-pager');
 	const table=element(box,'div','rq-list');
-	const pager=element(box,'div','rq-pager');
 	const prev=button(pager,'rq-prev',tr('上一页'),()=>move(-1));
 	const pageText=element(pager,'span');
 	const next=button(pager,'rq-next',tr('下一页'),()=>move(1));
@@ -432,6 +430,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	const label=element(find,'label');
 	const only=element(label,'input','rq-agents');
 	only.type='checkbox';
+	only.setAttribute('role','switch');
 	element(label,'span',null,tr('仅子智能体'));
 	label.addEventListener('click',e=>{if(!trusted(e)) e.preventDefault();},true);
 	only.onchange=e=>{
@@ -569,7 +568,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			element(info,'strong',null,name).title=name;
 			if(r.server && r.server!==r.model) element(info,'small','rq-return','↳ '+r.server).title=r.server;
 			const flags=element(info,'span','rq-flags');
-			if(r.agent) element(flags,'small',null,tr('子智能体'));
+			if(r.agent) element(flags,'small',null,tr('子智能体请求'));
 			for(const [key,test] of Object.entries(checks))
 				if(test(r)) element(flags,'small','rq-'+key+'-flag',labels[key]);
 		}
@@ -707,7 +706,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		table.style.removeProperty('--rq-metrics');
 		search.placeholder='';
 		search.removeAttribute('aria-label');
-		label.hidden=filters.hidden=pager.hidden=true;
+		label.hidden=find.hidden=pricing.hidden=order.hidden=pager.hidden=true;
 	}
 	function clear() {
 		state=null;
@@ -766,7 +765,9 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			if((busy || failed) && count) messages.push(tr('正在显示上次结果'));
 		}
 		if(enabled && scope==='device' && canDevice) messages.push(tr('本机统计 · 可能含多个账号'));
-		status.textContent=messages.filter(Boolean).join(' · ');
+		const text=messages.filter(Boolean).join(' · ');
+		if(status.textContent!==text)status.textContent=text;
+		status.toggleAttribute('data-detail',!!(peak || message || report?.limited || report?.skipped || report?.partial));
 		help.button.hidden=!visible || !report.rows.length;
 		if(help.button.hidden) help.close();
 		for(const b of units.children) {
@@ -786,7 +787,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 				element(routes,'div',null,when(r.at,date)+' '+when(r.at)+' · '+r.from+' → '+r.to);
 		}
 		if(!visible || !report.rows.length) return empty();
-		filters.hidden=false;
+		find.hidden=order.hidden=false;
 		const rows=report.rows;
 		label.hidden=!canDevice || !prefs.includeAgents || !rows.some(r=>r.agent===true);
 		if(label.hidden && agents) {
@@ -798,7 +799,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		if(!pricing.hidden) {
 			const priced=rows.filter(r=>Number.isFinite(r.usd) && r.usd>=0).length;
 			const fx=report.pricing?.fx;
-			hint.textContent=[tr('API 估算'),(prefs.budgetAmount || prefs.subFee) && tr('切换报表不更改预算或月费的金额与币种。'),
+			hint.textContent=[tr('API 估算'),
 				!priced?tr('暂无可计价响应'):priced<rows.length?tr`已计价 ${fmt(priced)}/${fmt(rows.length)}`:'',
 				currency==='CNY' && !(Number.isFinite(fx) && fx>0)?tr('暂无可用汇率'):''].filter(Boolean).join(' · ');
 		}

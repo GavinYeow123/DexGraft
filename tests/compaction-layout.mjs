@@ -125,6 +125,13 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert.equal(await page(root+'.querySelectorAll(".compaction-graph button").length'),8);
   assert.deepEqual(await page('[...'+root+'.querySelectorAll(".compaction-graph polyline")].map(p=>p.points.numberOfItems)'),[2,5]);
   assert.equal(await page(root+'.querySelectorAll(".compaction-graph .gap i").length'),0);
+  assert.equal(await page(root+'.querySelectorAll(".compaction-graph path").length'),3);
+  assert.equal(await page('getComputedStyle('+q('.compaction-graph')+').backgroundImage'),'none');
+  assert.deepEqual(await page('[...'+root+'.querySelectorAll(".compaction-tick")].map(t=>t.textContent)'),['−5.40万','+8,400']);
+  await push(42,events.slice(0,3));
+  assert.equal(await page(root+'.querySelectorAll(".compaction-graph rect").length'),2);
+  assert(await page('getComputedStyle('+q('.compaction-graph rect.gained')+').fill!==getComputedStyle('+q('.compaction-graph rect.freed')+').fill'));
+  await push();
   ok('compaction tab at 110% and 2x keeps the model visible and distinguishes net change, sampling details and missing data');
 
   const dot=i=>'.compaction-graph button:nth-of-type('+i+')';

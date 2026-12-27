@@ -8,6 +8,11 @@ function translator(locale) {
     if(!english) return String.raw({raw:parts},...values);
     let key=parts[0];
     for(let i=0;i<values.length;i++) key+='{'+i+'}'+parts[i+1];
+    // Count-first labels can opt in to a literal singular form.
+    if(!parts[0] && values.length===1 && (values[0]===1 || values[0]==='1')){
+      const one=english['1'+parts[1]];
+      if(one)return one;
+    }
     const translated=english[key];
     if(!translated) return String.raw({raw:parts},...values);
     return translated.replace(/\{(\d+)\}/g,(_,i)=>String(values[i]));

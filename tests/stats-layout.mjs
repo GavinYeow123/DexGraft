@@ -85,6 +85,13 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(await get(target,'hidden') && await focused(button));
   }
   async function checkPreviewKeys() {
+    assert(await page(`(()=>{
+      const field=${q('.pt-preview textarea')},code=field.parentElement,style=getComputedStyle(code);
+      const line=parseFloat(getComputedStyle(field).lineHeight),n=field.clientHeight/line;
+      const room=code.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+      return Math.abs(n-Math.round(n))<.1 && room-field.clientHeight<line+1 &&
+        room>=field.clientHeight-1 && ${q('.pt-export-actions')}.getBoundingClientRect().top>=field.getBoundingClientRect().bottom;
+    })()`),'the preview uses whole lines up to the action bar');
     assert(await focused('.pt-cancel'));
     await key('Tab',9);
     assert(await focused('.pt-copy-export'));

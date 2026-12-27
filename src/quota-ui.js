@@ -175,10 +175,9 @@ function createQuotaDesk(){
 		return b;
 	}
 	function symbol(b,path){
-		const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-		svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-		const line=document.createElementNS(ns,'path');
-		line.setAttribute('d',path);svg.append(line);b.prepend(svg);
+		const svg=svgElement(b,'svg',{viewBox:'0 0 24 24','aria-hidden':true});
+		svgElement(svg,'path',{d:path});
+		b.prepend(svg);
 	}
 	function refresh(details=false){
 		if(pending)return;

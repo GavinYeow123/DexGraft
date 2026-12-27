@@ -235,6 +235,12 @@ function auxShadow(el,anchor,css) {
 	shadow.adoptedStyleSheets=[paletteSheet,skin];
 	return shadow;
 }
+function svgElement(parent,tag,attrs={}) {
+	const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+	for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+	parent.append(node);
+	return node;
+}
 function element(parent,tag,cls,text) {
 	const el=document.createElement(tag);
 	if (tag==='button') el.type='button';
@@ -305,6 +311,11 @@ retrySave.hidden=true;
 retrySave.onclick=retryPreferences;
 let savedTimer;
 function preferenceReceipt() {
+	const head=settings.querySelector('.pt-options-head');
+	if(head){
+		if(saveFailed || options.blocked)settingsHeader.insertBefore(preferenceStatus,retrySave);
+		else if(preferenceStatus.parentElement!==head)head.firstChild.after(preferenceStatus);
+	}
 	retrySave.hidden=!saveFailed;
 	preferenceStatus.hidden=!saveFailed && ['privacy','updates','chats'].includes(category);
 	design?.speedSaveState?.(saveFailed);
@@ -1850,7 +1861,7 @@ function draw() {
 	const ctx=prefs.context?value?.context:null;
 	const known=Number.isFinite(ctx?.percent);
 	ring.hidden=setting;
-	meter.hidden=setting || !known || !active() || !overview;
+	if(!design)meter.hidden=setting || !known || !active() || !overview;
 	const width=known?Math.max(0,Math.min(100,occupancy(ctx))):0;
 	percentLabel.textContent=measurePercent.textContent=!policy.reviewed?tr('设置'):
 		ready && known?contextPercent(occupancy(ctx)):'';
@@ -1860,8 +1871,10 @@ function draw() {
 	ring.style.setProperty('--size',(prefs.ringSize || '16')+'px');
 	ring.classList.toggle('empty',!known);
 	ring.classList.toggle('off',!active() || !prefs.context);
-	contextFill.style.width=width+'%';
-	contextFill.style.background=ringTone(width);
+	if(!design){
+		contextFill.style.width=width+'%';
+		contextFill.style.background=ringTone(width);
+	}
 	let title;
 	if (!options.privacy) title=tr('DexGraft · 请重启完整新版');
 	else if (!policy.reviewed) title=tr('DexGraft · 统计已暂停，请检查隐私设置');
@@ -1970,7 +1983,7 @@ function renderSideTip() {
 					const ring=element(row,'span');
 					ring.style.setProperty('--fill',Math.min(p,100)+'%');
 					ring.style.background='conic-gradient('+ringTone(p)+' var(--fill), var(--edge) 0)';
-					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+compactEnglish(n)+'/'+compactEnglish(d));
+					element(row,'span',null,tr('上下文 ')+p.toFixed(1)+'% · '+short(n)+' / '+short(d));
 					row.title=fmt(n)+' / '+fmt(d);
 				}
 			}

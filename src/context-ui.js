@@ -98,8 +98,7 @@ function createContextUI(pop,icon) {
 		e.preventDefault();
 		e.stopPropagation();
 	});
-	meter.classList.add('pt-sr-meter');
-	viz.append(meter);
+	meter.remove();
 	const cache=element(main,'section','pt-step-cache');
 	const cacheHead=element(cache,'div','pt-cache-head');
 	const cacheTitle=element(cacheHead,'span','pt-cache-title',tr('输入缓存命中率'));
@@ -301,7 +300,7 @@ function createContextUI(pop,icon) {
 		delta.textContent=delta.hidden?'':tr`较上次 ${(ctx.delta>0?'+':'')+fmt(ctx.delta)}`;
 		delta.title=delta.hidden?'':tr('与上一次配对响应相比，当前窗口占用的 Token 变化。');
 		if(!delta.hidden)ratio.title+=' · '+delta.textContent;
-		ratio.textContent=fmt(used)+' / '+tokenCount(cap);
+		ratio.textContent=short(used)+' / '+tokenCount(cap,short);
 		spare.hidden=remaining.hidden=!(cap>0);
 		remaining.textContent=used>cap?tr('已超窗口上限'):tr('剩余 ')+short(rest);
 		remaining.title=cap>0?tokenCount(rest):'';
@@ -350,9 +349,8 @@ function createContextUI(pop,icon) {
 			const square=element(row,'span','pt-ctx-sw');
 			if (tone) square.style.background=tone;
 			element(row,'span','pt-ctx-rlbl',name).title=name;
-			const tokens=element(row,'span','pt-ctx-rtok',fmt(n));
-			tokens.title=tokenCount(n);
-			element(row,'span','pt-ctx-rpct',pct(n,used));
+			amount(element(row,'span','pt-ctx-rtok'),n);
+			if(n!==used)element(row,'span','pt-ctx-rpct',pct(n,used));
 			return row;
 		}
 		for (const {key,name,n,items} of parts) {
@@ -403,11 +401,13 @@ function createContextUI(pop,icon) {
 		const peak=Math.max(1,...data.map(r=>r.total));
 		element(recent,'span',null,tr('近 ')+data.length+tr(' 次响应'));
 		const plot=element(recent,'div');
-		plot.setAttribute('role','img');
+		plot.setAttribute('role','group');
 		plot.setAttribute('aria-label',tr('最近响应的 Token 用量，按时间顺序为 ')+data.map(r=>r.total).join(tr('、')));
 		data.forEach((r,i)=>{
-			const col=element(plot,'span');
+			const col=element(plot,'button');
 			col.title=tr`第 ${i+1} 次响应`+' · '+tokenCount(r.total);
+			col.setAttribute('aria-label',col.title);
+			col.onclick=e=>{if(e.isTrusted)recent.firstChild.textContent='#'+(i+1)+' · '+short(r.total);};
 			element(col,'i').style.height=100*r.total/peak+'%';
 		});
 	}
@@ -423,7 +423,7 @@ function createContextUI(pop,icon) {
 		if (!show) {
 			hitFill.style.width=newFill.style.width='';
 			expandCache(false);
-			rate.textContent=base.textContent='';
+			rate.textContent=base.textContent=base.title='';
 			expand.removeAttribute('aria-label');
 			clearChange();
 			for (const el of [reused.amount,reused.pct,fresh.amount,fresh.pct,output,total]) el.title=el.textContent='';
@@ -436,8 +436,9 @@ function createContextUI(pop,icon) {
 			b.setAttribute('aria-pressed',String(frame===key));
 		}
 		rate.textContent=contextPercent(hit);
-		base.textContent=fmt(u?.cached)+' / '+fmt(u?.input);
-		expand.setAttribute('aria-label',cacheTitle.textContent+' '+rate.textContent+' · '+base.textContent+' · '+expand.title);
+		base.textContent=short(u?.cached)+' / '+short(u?.input);
+		base.title=fmt(u?.cached)+' / '+fmt(u?.input);
+		expand.setAttribute('aria-label',cacheTitle.textContent+' '+rate.textContent+' · '+base.title+' · '+expand.title);
 		cacheBar.hidden=!(u?.input>0 && Number.isFinite(hit));
 		if (cacheBar.hidden) hitFill.style.width=newFill.style.width='';
 		else {

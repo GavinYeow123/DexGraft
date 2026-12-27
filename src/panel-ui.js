@@ -111,7 +111,7 @@ function createChatLimits(body) {
 	field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
 	field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
 	field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
-	const conflict=element(box,'div','dg-threshold');
+	const conflict=element(fields.find(f=>f.key==='compactLimit').row,'div','dg-threshold');
 	const warning=element(conflict,'span',null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
 	warning.id='dg-compact-warning';
 	const adjust=element(conflict,'button','dg-adjust');
@@ -717,9 +717,12 @@ function createPanelUI() {
 			if(prefs.enabled && prefs.context){
 				const ring=element(line,'i');
 				ring.style.width=ring.style.height=prefs.ringSize+'px';
-				ring.style.color=ringTone(64.2);
-				if(prefs.indicatorTone==='muted' && Number(prefs.warn)>64.2)ring.style.filter='grayscale(1)';
-				element(line,'strong',null,'64.2%');
+				const key=['warn','critical'].find(k=>controls.get(k)===root.activeElement);
+				const sample=key?Number(prefs[key]):64.2;
+				ring.style.setProperty('--fill',sample+'%');
+				ring.style.color=ringTone(sample);
+				if(prefs.indicatorTone==='muted' && Number(prefs.warn)>sample)ring.style.filter='grayscale(1)';
+				element(line,'strong',null,sample+'%');
 			}
 			if(prefs.enabled && prefs.speed){
 				icon(line,'speed');
@@ -736,7 +739,7 @@ function createPanelUI() {
 				item.style.borderColor=ringTone(Number(prefs[name]));
 			}
 			if(category==='alerts'){
-				element(levels,'span',null,tr('上下文占用提醒')+' '+(prefs.compactAlert?prefs.compactAt+'%':tr('已关闭')));
+				element(levels,'span',prefs.compactAlert?'dg-alert':'',tr('上下文占用提醒')+' '+(prefs.compactAlert?prefs.compactAt+'%':tr('已关闭')));
 				if(limits?.canJump()){
 					const jump=element(demo,'button','dg-compact-link',tr('设置自动压缩 ›'));
 					jump.onclick=e=>{
@@ -887,12 +890,13 @@ function createPanelUI() {
 	function rank(query){
 		clearBtn.hidden=!query;
 		let best,rank=Infinity;
+		const defs=defaultsForReset();
 		for (const [button,entry] of index) {
 			const {terms,badge}=entry,key=button.dataset.module;
 			const title=modules[key][0].toLowerCase(),hits=only()?resetKeys(key):query?matches(entry,query):[];
 			button.hidden=!hits.length && (only()?!(key===category && restoreGroup):!terms.includes(query));
 			badge.hidden=button.hidden || (only()?!hits.length:!query);
-			badge.textContent=badge.hidden?'':String(only()?hits.filter(k=>prefs[k]!==options.defaults[k]).length:hits.length||1);
+			badge.textContent=badge.hidden?'':String(only()?hits.filter(k=>prefs[k]!==defs[k]).length:hits.length||1);
 			if (!button.hidden) {
 				const score=title===query || !query && key===category?0:hits[0]?.score??(title.includes(query)?3:5);
 				if (score<rank) { best=key; rank=score; }

@@ -260,6 +260,34 @@ test('session timing is numeric, status-limited and only sent with speed enabled
   assert.equal((await project(data,{...options,speed:false})).speed,undefined);
 });
 
+test('monotone chart paths retain endpoints, flat intervals, extrema and a separate cache scale',async()=>{
+  const source=await readFile(new URL('../src/insights-ui.js',import.meta.url),'utf8');
+  const path=runInNewContext(source+'\ncurve',{});
+  assert.equal(path([]),'');
+  assert.equal(path([[1,2,3]],2),'M1 3');
+  const points=[[0,8,3],[2,20,3],[3,20,14],[10,4,22],[11,3,3],[17,20,10]];
+  for(const axis of [1,2]){
+    const [start,...parts]=path(points,axis).split(' C');
+    assert.equal(start,'M0 '+points[0][axis]);
+    assert.equal(parts.length,points.length-1);
+    for(const [i,part] of parts.entries()){
+      const [x1,y1,x2,y2,x,y]=part.split(' ').map(Number);
+      const a=points[i],b=points[i+1],y0=a[axis];
+      assert(a[0]<x1 && x1<x2 && x2<x);
+      assert.equal(x,b[0]);
+      assert.equal(y,b[axis]);
+      let previous=y0;
+      for(let step=1;step<=20;step++){
+        const t=step/20,r=1-t;
+        const next=r**3*y0+3*r*r*t*y1+3*r*t*t*y2+t**3*y;
+        assert(next>=Math.min(y0,y)-1e-9 && next<=Math.max(y0,y)+1e-9);
+        assert((next-previous)*Math.sign(y-y0)>=-1e-9);
+        previous=next;
+      }
+    }
+  }
+});
+
 async function sampler(){
   const source=await readFile(new URL('../src/insights-ui.js',import.meta.url),'utf8');
   const listeners=new Map();

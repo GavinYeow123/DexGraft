@@ -62,6 +62,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     const send=(r,t=req.ticket,e=epoch)=>widget.quotaReport(t,r,e);
     assert(await visible('.panel[data-hub=quota] .pt-qd-card'));
     assert.equal(await count('.pt-qd-card'),1);
+    assert.doesNotMatch(await page('getComputedStyle('+q('.pt-qd-card')+').boxShadow'),/inset/);
     assert.equal(await text('.pt-qd-number strong'),'62%');
     assert.equal(await page(q('.pt-qd-meter i')+'.style.left'),'50%');
     assert.equal(await text('.pt-qd-budget'),'日均可用约 17.7 个百分点');
@@ -216,6 +217,19 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert(await chartData(series));
     assert.match(await text('.pt-qc-info'),/减少 37 个百分点/);
     assert((await page(q('.pt-qc-plot polyline')+'.points.length'))<series.length);
+    assert.equal(await count('.pt-qc-plot circle'),4,'dense chart retains only endpoints and the active dot with halo');
+    assert(await page(`(()=>{
+      const tip=${q('.pt-qc-tip')},plot=tip.parentElement.getBoundingClientRect();
+      const text=tip.textContent,x=tip.style.getPropertyValue('--x');
+      try{
+        tip.textContent='99.99%';
+        return [0,50,100].every(p=>{
+          tip.style.setProperty('--x',p+'%');
+          const b=tip.getBoundingClientRect();
+          return b.left>=plot.left-1 && b.right<=plot.right+1;
+        });
+      }finally{ tip.textContent=text;tip.style.setProperty('--x',x); }
+    })()`));
     assert.equal(await page(q('.pt-qc-slider')+'.max'),String(series.length));
     await snap('quota-weekly');
     assert(await send(local));
@@ -754,6 +768,11 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert.equal(await text(rowFor(-4)+' .pt-qc-change'),en?'Too little data':'样本不足');
         assert.equal(await text(rowFor(-3)+' .pt-qc-change'),en?'Down 4 pp':'减少 4 个百分点');
         assert.equal(await text(rowFor(-2)+' .pt-qc-change'),en?'Down 5 pp':'减少 5 个百分点');
+        const ink=offset=>page('getComputedStyle('+q(rowFor(offset)+' .pt-qc-track>span')+').backgroundColor');
+        const down=await ink(-2);
+        assert(await send(report([...readings,[at(-2,0,15),78]]),ticket,run.epoch));
+        assert.notEqual(await ink(-2),down,'remaining quota rising and falling are distinct');
+        assert(await send(report(readings),ticket,run.epoch));
         assert.equal(await text(linkFor(-2)),en?'View day':'查看当天');
         assert.equal(await page(q(linkFor(-2))+'.getAttribute("aria-label")'),
           (en?'View day in Overview ›':'去概览查看当天 ›')+' · '+localDate(at(-2,0))+' · '+(en?'Device':'本机'));

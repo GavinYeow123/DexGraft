@@ -152,6 +152,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
       {at,rows:ordinary,total:ordinary.length,pricing:{fx:7}}));
     assert.equal(await count('.rq-row'),12);
     assert.match(await text('.rq-count'),/161 \/ 161/);
+    assert(await page(`(()=>{
+      const list=${q('.dg-requests')},filters=list.querySelector('.rq-filters');
+      return list.querySelector('.rq-toolbar').offsetHeight<=38 && filters.offsetHeight<=38 &&
+        filters.contains(list.querySelector('.rq-next')) && list.querySelector('.rq-list').offsetTop-list.offsetTop<100;
+    })()`),'regular request controls fit two rows before the table');
     assert.doesNotMatch(await text('.dg-requests'),/无法确认实际模型|服务端实际使用|改道通知/);
     assert.doesNotMatch(await text('.rq-status'),/最近 161 条/);
     const explanation='.rq-toolbar .pt-info';
@@ -419,8 +424,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(await visible('[name=position]') && await visible('[name=scope]'));
   await choose('ringSize');
   await choose('palette');
-  await choose('warn',false);
-  await choose('critical',false);
+  for(const name of ['warn','critical']){
+    await choose(name,false);
+    assert(await page(`(()=>{
+      const ring=${q('.dg-example i')},field=${root}.querySelector('[name=${name}]');
+      return ring.style.getPropertyValue('--fill')===field.value+'%' &&
+        getComputedStyle(ring).color===getComputedStyle(${q('.dg-levels')}.children[${name==='warn'?0:1}]).borderLeftColor;
+    })()`),name+' preview uses the edited threshold and its status color');
+  }
   await choose('indicatorTone');
   await click(segment('density')+' button:nth-child(2)');
   assert.equal((await status()).settings.density,'compact');
@@ -1097,6 +1108,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   assert.equal(parsed.rows.length,18);
   assert(parsed.rows.every(r=>!r.agent));
   async function checkAgentFilter() {
+    assert(await page(q(agents)+'.matches("[role=switch]") && '+q(agents)+'.offsetHeight>=24'));
     await click(agents);
     assert.match(await text('.rq-count'),/100 \/ 200/);
     await click('.rq-refresh');
@@ -1318,7 +1330,11 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   }
 
   async function checkCopy() {
-    assert.match(await text('#rq-price-hint'),/API 估算.*不更改预算或月费的金额与币种/);
+    assert.match(await text('#rq-price-hint'),/API 估算/);
+    await activate('.rq-toolbar .pt-info');
+    assert.match(await text('.dg-requests > .pt-info-note'),/不更改预算或月费的金额与币种/);
+    await key('Escape',27);
+    assert(await focused('.rq-toolbar .pt-info'));
     assert.match(await text('#rq-copy-hint'),/单条统计.*UTC.*USD.*剪贴板/);
     const initial=await pulse();
     for(const s of ['.rq-copy',currency('CNY'),'.rq-direction','.rq-device','.rq-refresh',agents])

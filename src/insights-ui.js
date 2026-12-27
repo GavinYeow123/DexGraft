@@ -255,11 +255,24 @@ function speedTrend(parent,samples,dynamic,main,previous) {
 	}else element(head,'span',null,dynamic?tr`近 ${fmt(samples.length)} 次上报`:tr`近 ${fmt(samples.length)} 轮`);
 	draw(canExtend && (sparse || prior?.limit===24)?24:12,prior?.cursor);
 }
+// One run, increasing x. Harmonic tangents flatten at extrema and plateaus.
+function curve(coords,n=1) {
+	if(!coords.length)return '';
+	let a=coords[0],d='M'+a[0]+' '+a[n],last;
+	const slope=(p,q)=>(q[n]-p[n])/(q[0]-p[0]);
+	for(let i=1;i<coords.length;i++){
+		const b=coords[i],c=coords[i+1],dx=(b[0]-a[0])/3;
+		const m=slope(a,b),r=c?slope(b,c):m,t=m*r>0?2*m*r/(m+r):0;
+		d+=' C'+(a[0]+dx)+' '+(a[n]+dx*(last??m))+' '+(b[0]-dx)+' '+(b[n]-dx*t)+' '+b[0]+' '+b[n];
+		a=b;last=t;
+	}
+	return d;
+}
 function speedPlot(card,points,dynamic,main,keep,metrics) {
 	const graph=card.parentElement;
-	const plot=element(card,'div','pt-speed-plot');
 	const legend=element(card,'div','pt-spark-legend');
-	if(metrics)plot.before(legend);
+	const plot=element(card,'div','pt-speed-plot');
+	if(metrics)plot.title=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
 	const note=element(card,'div','pt-speed-note');
 	const summary=element(note,'span');
 	const readout=element(note,'span');
@@ -309,12 +322,7 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 	if(cache&&!metrics)axis('100%','0%');
 	const W=280,H=72,X=i=>6+i*(W-12)/(points.length-1);
 	const Y=fraction=>H-8-(H-16)*Math.min(1,fraction);
-	const add=(parent,tag,attrs)=>{
-		const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-		if(attrs.stroke)node.setAttribute('vector-effect','non-scaling-stroke');
-		for(const [key,v] of Object.entries(attrs)) node.setAttribute(key,v);
-		parent.append(node);return node;
-	};
+	const add=svgElement;
 	const svg=add(box,'svg',{viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'none','aria-hidden':true});
 	const gradient=add(add(svg,'defs',{}),'linearGradient',{id:'pt-speed-fill-'+(++speedGradient),x1:0,x2:0,y1:0,y2:1});
 	for(const [offset,a] of [[0,.24],[1,0]]) add(gradient,'stop',{offset,'stop-color':cacheOnly?'var(--pt-c)':'var(--pt-s)','stop-opacity':a});
@@ -329,10 +337,7 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 		const y=Y(mean/peak);
 		const guide=add(svg,'line',{x1:6,x2:W-6,y1:y,y2:y,stroke:'var(--sub)',opacity:.6,'stroke-dasharray':'3 4'});
 		add(guide,'title',{}).textContent=baseline;
-		const average=element(plot,'span','pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean)));
-		average.style.top=(cache?Math.max(24,Math.min(H-24,y)):y)/H*100+'%';
-		average.title=baseline;
-		average.setAttribute('aria-hidden','true');
+		element(legend,'span','pt-mean',(mean>peak?'↑ ':'')+tr('均 ')+(mean>=100000?mean.toExponential(1):rate(mean))).title=baseline;
 	}
 	const strokes=['var(--pt-s)','var(--pt-c)'];
 	const coords=points.map((p,i)=>[X(i),ok(p)?Y(p.rate/peak):null,hit(p)==null?null:Y(hit(p))]);
@@ -360,14 +365,11 @@ function speedPlot(card,points,dynamic,main,keep,metrics) {
 		while(i<coords.length){
 			if(coords[i][n]==null){i++;continue;}
 			const start=i,first=coords[i++];
-			let d='M'+first[0]+' '+first[n];
-			while(i<coords.length && coords[i][n]!=null){
-				const a=coords[i-1],b=coords[i++],s=(b[0]-a[0])*.4;
-				d+=metrics?' L'+b[0]+' '+b[n]:' C'+(a[0]+s)+' '+a[n]+' '+(b[0]-s)+' '+b[n]+' '+b[0]+' '+b[n];
-			}
+			while(i<coords.length && coords[i][n]!=null)i++;
 			if(i===start+1) locate(dot('pt-single',stroke),first[0],first[n]);
 			else {
-				if(n===1 || cacheOnly) add(svg,'path',{d:d+' L'+coords[i-1][0]+' '+H+' L'+first[0]+' '+H+' Z',fill:'url(#'+gradient.id+')'});
+				const d=curve(coords.slice(start,i),n);
+				if(n===1 || cacheOnly) add(svg,'path',{d:d+' L'+coords[i-1][0]+' '+Y(0)+' L'+first[0]+' '+Y(0)+' Z',fill:'url(#'+gradient.id+')'});
 				add(svg,'path',{d,stroke,'stroke-width':width,'stroke-linecap':'round',fill:'none',class:n===1?'pt-rate-line':'pt-cache-line'});
 			}
 		}
@@ -586,7 +588,7 @@ function speedHint({main,last,h,historical,live,fallback,caption,lines}) {
 }
 function speedModes(hero,compact) {
 	if(!canEstimate)return;
-	const choices=[['dynamic',tr('动态')],['history',tr('同模型历史')],['last',tr('仅上轮')]];
+	const choices=[['dynamic',tr('动态')],['history',compact?tr('历史'):tr('同模型历史')],['last',tr('仅上轮')]];
 	if(compact){
 		const slot=panel.querySelector('.dg-pop-speed-mode')||hero;
 		const menu=slot.querySelector('.dg-speed-select')||element(slot,'select','dg-speed-select');

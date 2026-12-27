@@ -94,7 +94,7 @@ function createStats() {
 		navigateButtons(tabs,tr('统计时段'));
 		for (const [grain,title] of Object.entries(units)) {
 			const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
-			b.setAttribute('aria-pressed',String(grain===query.grain));
+			b.ariaPressed=String(grain===query.grain);
 		}
 		if (ready) {
 			const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
@@ -238,7 +238,7 @@ function createStats() {
 			element(axis,'span',null,slice[0].period);
 			element(axis,'span',null,slice.at(-1).period+(slice.at(-1).partial?tr('（当期）'):''));
 			const tooltip=info(pane,'');
-			chart.setAttribute('aria-description',tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。'));
+			chart.ariaDescription=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
 			const selected=()=>slice.find(x=>x.period===pinnedPeriod);
 			if(!selected())pinnedPeriod=null;
 			function preview(point){
@@ -251,7 +251,7 @@ function createStats() {
 				slice.forEach((x,i)=>{
 					const b=chart.children[i];
 					b.tabIndex=x===chosen?0:-1;
-					b.setAttribute('aria-pressed',String(x.period===pinnedPeriod));
+					b.ariaPressed=String(x.period===pinnedPeriod);
 				});
 				preview(chosen);
 			}
@@ -260,7 +260,7 @@ function createStats() {
 				const b=element(chart,'button');
 				b.dataset.focus=x.period;
 				b.title=describe(x,fmt);
-				b.setAttribute('aria-label',b.title);
+				b.ariaLabel=b.title;
 				const bar=element(b,'i');
 				if (x.output==null) bar.className='missing';
 				else {
@@ -313,9 +313,9 @@ function createStats() {
 				const activeRow=query.model===mVal && query.effort===eVal;
 				if (activeRow) r.dataset.active='true';
 				r.title=activeRow?tr('点击清除模型筛选'):tr('点击按此模型与档位筛选');
-				r.setAttribute('aria-pressed',String(activeRow));
+				r.ariaPressed=String(activeRow);
 				const values=items.map((v,i)=>i?headers[i]+' '+(i===2?tokenCount(group.output):v):v);
-				r.setAttribute('aria-label',[...values,r.title].join(' · '));
+				r.ariaLabel=[...values,r.title].join(' · ');
 				r.dataset.focus='breakdown-'+breakdown.childElementCount;
 				r.onclick=e=>{
 					if (!e.isTrusted) return;
@@ -370,7 +370,7 @@ function createStats() {
 	}
 	function render(show) {
 		tab.hidden=!show;
-		tab.setAttribute('aria-pressed',String(view==='stats'));
+		tab.ariaPressed=String(view==='stats');
 		if (!show || !prefs.localStats || !value && shown || key()!==binding) { reset();binding=key(); }
 		pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
 		if (pane.hidden) {pinnedPeriod=unpin=jump=null;close();last=shown=null;pane.replaceChildren();return;}
@@ -513,7 +513,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		for(const [k,name] of [['models',tr('模型用量')],['projects',tr('项目分布')]]){
 			const b=btn(tabs,'',name,()=>onDistribution(k));
 			b.dataset.opt='distribution-'+k;
-			b.setAttribute('aria-pressed',String(distribution===k));
+			b.ariaPressed=String(distribution===k);
 		}
 	}else element(hdr,'strong',null,tr('模型用量'));
 	const sort=element(hdr,'div','hub-tabs');
@@ -522,7 +522,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		if(k==='usd'&&!pricing)continue;
 		const b=btn(sort,'',name,()=>onMetric(k));
 		b.dataset.opt='share-'+k;
-		b.setAttribute('aria-pressed',String(order===k));
+		b.ariaPressed=String(order===k);
 	}
 	const hint=!cost?'':!t.priced?tr('暂无可计价响应'):
 		!base?tr('已计价小计为零，暂无占比'):priceCoverage(t)+tr(' · 按已计价小计计算占比');
@@ -532,7 +532,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 	const stripe=base>0?element(block,'div','hub-stripe'):null;
 	const tooltip=element(block,'div','hub-tooltip');
 	tooltip.hidden=true;
-	tooltip.setAttribute('aria-hidden','true');
+	tooltip.ariaHidden='true';
 	const nodes=new Map();
 	let highlighted;
 	function highlight(target){
@@ -556,7 +556,7 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		if(!nodes.has(id))nodes.set(id,[]);
 		nodes.get(id).push(node);
 		node.dataset.model=id;
-		node.setAttribute('aria-label',tip);
+		node.ariaLabel=tip;
 		node.onpointerenter=node.onfocus=()=>highlight(node);
 		node.onpointerleave=()=>highlight(root.activeElement);
 		node.onblur=()=>highlight(block.querySelector('[data-model]:hover'));
@@ -578,8 +578,8 @@ function overviewModels(parent,rows,ms,t,{btn,compact,percentage,pricing,metric,
 		const apply=target=>onProject(g.id===activeProject?'':g.id,target);
 		const b=!project?btn(row,'hub-model','',()=>onModel(g.name)):
 			selectable?btn(row,'hub-model hub-project','',()=>apply(b)):element(row,'div','hub-model hub-project');
-		if(project && !selectable){b.tabIndex=0;b.setAttribute('role','group');}
-		else b.setAttribute('aria-pressed',String(project?activeProject===g.id:activeModel===g.name));
+		if(project && !selectable){b.tabIndex=0;b.role='group';}
+		else b.ariaPressed=String(project?activeProject===g.id:activeModel===g.name);
 		b.dataset.opt=(project?'project-':'model-')+id;
 		connect(b,id,selectable?tr('筛选')+' · '+tip:tip);
 		if(stripe && g[key]>0){
