@@ -7,7 +7,7 @@ function windowKey(x) {
   if (x?.salt==='window' && [x.ordinal,x.value].every(n=>Number.isSafeInteger(n) && n>=0)) return x.ordinal+'/'+x.value;
   return null; // An old numeric window sequence is not an identity.
 }
-const project=s=>s?{at:s.at,tokens:s.tokens,capacity:s.capacity,quality:s.quality}:null;
+const project=s=>s && !s.conflict?{at:s.at,tokens:s.tokens,capacity:s.capacity,quality:s.quality}:null;
 const kind=x=>x==='manual'?'manual':x==='auto'?'auto':'unknown';
 
 // Display values are rounded, but threshold checks need the original ratio.
@@ -109,30 +109,56 @@ export class Compactions {
     this.prior=this.latest;
     this.latest=null;
   }
-  observe(ctx,rec) {
+  // Only the recent pairs and the two live samples retain their source
+  // records. A retracted response may serve as both sides of adjacent events.
+  retract(changed) {
+    if (!this.enabled) return;
+    const invalidate=s=>{
+      if (s && changed(s.record)) s.conflict=true;
+    };
+    invalidate(this.latest);
+    invalidate(this.prior);
+    for (const e of this.events) {
+      invalidate(e.before);
+      invalidate(e.after);
+      if (e.before?.conflict || e.after?.conflict) {
+        e.reason='conflict';
+        e.delta=null;
+      }
+    }
+  }
+  observe(ctx,rec,basis) {
     if (!this.enabled) return;
     if (!ctx || !rec || !ctx.at || !rec.precise || this.requests.has(rec.response)) {
       this.latest=null;
       return;
     }
-    const sample={...project(ctx),model:rec.model,response:rec.response};
+    const sample={...project(ctx),model:rec.model,response:rec.response,record:rec,basis};
     this.latest=sample;
-    const e=this.pending;
+    // A single-only receipt can arrive before its matching cumulative
+    // receipt. Upgrade the same response, never a later sample in its place.
+    const last=this.events.at(-1);
+    const upgrade=last?.after?.record===rec && last.after.quality==='last-only' &&
+      ctx.quality==='paired' && last.reason!=='order';
+    const e=this.pending || (upgrade && last);
     if (!e) return;
     if (rec.at<e.at || sample.at<rec.at) { this.closePending('order'); return; }
     this.pending=null;
     e.after=sample;
+    e.delta=null;
     const b=e.before;
-    if (!b) e.reason='missing-before';
+    if (b?.conflict) e.reason='conflict';
+    else if (!b) e.reason='missing-before';
     else if (!b.model || b.model!==sample.model || b.changed || e.reason==='model') e.reason='model';
     else if (!b.capacity || b.capacity!==sample.capacity) e.reason='capacity';
+    else if (b.basis!==sample.basis) e.reason='basis';
     else {
       e.delta=sample.tokens-b.tokens;
       e.reason=null;
     }
   }
   view(markers,paired) {
-    const pct=paired && this.latest?.model && !this.latest.changed
+    const pct=paired && this.latest?.model && !this.latest.changed && !this.latest.conflict
       ? usagePercent(this.latest.tokens,this.latest.capacity) : null;
     return {markers,count:this.count,uncertain:this.uncertain,ignored:this.ignored,percent:pct,
       events:this.events.map(({at,kind,intervalMs,before,after,delta,reason})=>

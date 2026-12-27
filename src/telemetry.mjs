@@ -770,6 +770,25 @@ export class Ledger {
     this.cacheGrowth=change && change.cached>=change.prevCached?change:null;
     this.cacheDrop=this.cacheGrowth?null:change;
   }
+  // Counts have no response ID. A previously used last/total pair cannot
+  // support an unrelated or weaker match even with a fresh envelope time.
+  // Keep only recent signatures. For evicted receipts a later weak match
+  // must advance past the cumulative range we can no longer disambiguate.
+  replayedReport(single,thread,paired,exact) {
+    const seen=this.claimedReports??=new Map();
+    const key=totals.map(k=>single[k]).join('/')+':'+totals.map(k=>thread?.[k]).join('/');
+    if (!exact && seen.has(key)) return true;
+    if (!paired) return false;
+    if (!exact && (this.pairedWith===this.record && this.context ||
+        thread && this.retiredTotal!=null && thread.total<=this.retiredTotal)) return true;
+    seen.set(key,thread?.total??0);
+    if (seen.size>256) {
+      const oldest=seen.keys().next().value;
+      this.retiredTotal=Math.max(this.retiredTotal??0,seen.get(oldest));
+      seen.delete(oldest);
+    }
+    return false;
+  }
   // A damaged final usage record can leave an otherwise consistent prefix.
   // Restrict the uncertainty to the named turn or the currently open one.
   usageGap(turn) {
@@ -922,10 +941,22 @@ export class Ledger {
         // A replay with different counts invalidates either side of the
         // last comparison, even when the model/cache module is disabled.
         if (this.metadataOnly) return;
+        const equal=(a,b)=>a===b || same(a,b);
+        const single=usage(p.usage), turn=usage(p.turn_token_usage), thread=usage(p.thread_token_usage);
         const changed=r=>r?.id===p.turn_id && r.response===p.response_id &&
-          (conflict || r.model!==label(p.model) || !same(r.single,usage(p.usage)) ||
-           !same(r.turn,usage(p.turn_token_usage)) || !same(r.thread,usage(p.thread_token_usage)));
-        if (changed(this.record)) this.deltaConflict=true;
+          (conflict || r.model!==label(p.model) || !same(r.single,single) ||
+           !equal(r.turn,turn) || !equal(r.thread,thread));
+        if (changed(this.record)) {
+          this.record.conflict=this.deltaConflict=true;
+          this.composition?.reset();
+        }
+        if (changed(this.pairedWith)) {
+          if (this.context) this.context={...this.context,quality:'conflict',delta:null};
+          this.pairedWith=this.reportParts=null;
+        }
+        this.compactions.retract(changed);
+        const index=this.recentResponses.findIndex(entry=>changed(entry.record));
+        if (index>=0) this.recentResponses.splice(index,1);
         if (this.deltaConflict || changed(this.deltaBase?.record) || changed(this.deltaBase?.prior)) this.deltaBase=null;
         if (changed(this.cacheAnchor) || changed(this.cacheBefore)) this.cacheSample();
         return;
@@ -953,8 +984,6 @@ export class Ledger {
         if (this.record.model) this.settings({model:this.record.model},at);
         return;
       }
-      this.recentResponses.push({at,input:single.input,cached:single.cached,total:single.total});
-      if (this.recentResponses.length>historySize) this.recentResponses.shift();
       this.audit.records++;
       const prev=this.record;
       if (this.deltaBase?.record!==prev) this.deltaBase=null;
@@ -977,6 +1006,13 @@ export class Ledger {
       this.composition?.commit(single);
       if (this.composition?.uncertain) this.record.compositionUncertain=true;
       this.compactions.advance(p.response_id);
+      if (conflict) {
+        this.record.conflict=true;
+        this.composition?.reset();
+      } else {
+        this.recentResponses.push({record:this.record,sample:{at,input:single.input,cached:single.cached,total:single.total}});
+        if (this.recentResponses.length>historySize) this.recentResponses.shift();
+      }
       this.needsResponse=false;
       if (this.record.model) this.settings({model:this.record.model},at);
       this.cacheSample(!conflict && this.record.model===this.model?this.record:null);
@@ -995,6 +1031,8 @@ export class Ledger {
       const when=compactMs!=null?at:null;
       const before=this.compactions.count;
       const accepted=this.compactions.boundary(checkpoint,p,when,stale);
+      if (checkpoint && p.compaction_response_id)
+        this.recentResponses=this.recentResponses.filter(entry=>entry.record.response!==p.compaction_response_id);
       if (accepted || stale && (!when || !older(when,this.cacheBefore?.at??this.cacheAnchor?.at))) this.cacheSample();
       this.facts?.boundary(p,when,checkpoint,accepted,stale,this.compactions.count>before);
       if (checkpoint && this.facts?.checkpoints.has(p.compaction_response_id))
@@ -1067,12 +1105,17 @@ export class Ledger {
     }
     if (!p.info) return; // a quota-only notification
     this.models?.report(p,observed);
-    if (this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
+    if (this.record?.conflict || this.needsResponse || this.boundaryAt && precise(row.timestamp,at)==null ||
         this.record && this.record.id!==this.turnId ||
         p.turn_id && this.turnId && p.turn_id!==this.turnId || older(at,this.turnAt) ||
         older(at,this.record?.at) || older(at,this.contextAt)) return;
     const single=usage(p.info.last_token_usage), thread=usage(p.info.total_token_usage);
     if (!this.record && same(single,this.retiredLegacy)) return;
+    const paired=same(single,this.record?.single);
+    const exact=paired && same(thread,this.record?.thread);
+    const basis=p.info.last_usage_includes_reasoning;
+    if (this.record && single?.total && typeof basis==='boolean' &&
+        this.replayedReport(single,thread,paired,exact)) return;
     this.contextAt=at;
     this.audit.counts++;
     if (!this.record) {
@@ -1081,28 +1124,27 @@ export class Ledger {
       this.invalidThread=!!thread && !cumulative(thread,single,this.threadTotals??={});
     }
     this.snapshot={thread,at};
-    const paired=same(single,this.record?.single);
-    const exact=paired && same(thread,this.record?.thread);
     if (this.record) this.audit[exact?'matched':paired?'sameLastOnly':'unmatched']++;
     const capacity=count(p.info.model_context_window);
     // The last breakdown can still match when the two cumulative series diverge.
     // Spending-only events lack the reasoning marker in this build.
     this.context=single && single.total>0 && (!this.record || paired) &&
-      !(this.record && typeof p.info.last_usage_includes_reasoning!=='boolean')
+      !(this.record && typeof basis!=='boolean')
       ? {at,tokens:single.total,capacity:capacity||null,percent:usagePercent(single.total,capacity,{rounded:true}),
          quality:exact?'paired':paired?'last-only':'reported-only'} : null;
     this.pairedWith=paired?this.record:null;
     if (this.composition) this.reportParts=paired && this.context?this.composition.view(this.context.tokens):null;
-    this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null);
+    this.compactions.observe(precise(row.timestamp,at)!=null?this.context:null,paired?this.record:null,basis);
     const ctx=this.context, base=this.deltaBase;
     if (ctx) ctx.delta=null;
     if (ctx?.capacity && exact && this.record.precise && precise(row.timestamp,at)!=null &&
         !this.deltaConflict && this.record.model && this.record.model===this.model) {
       if (base && base.model===this.record.model && base.capacity===ctx.capacity) {
         // Repeated reports for one response must not reset its delta to zero.
-        ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
+        if (base.basis!==basis || base.record===this.record && base.basisChanged) ctx.basisChanged=true;
+        else ctx.delta=base.record===this.record ? base.delta : ctx.tokens-base.tokens;
       }
-      this.deltaBase={...ctx,model:this.record.model,record:this.record,
+      this.deltaBase={...ctx,basis,model:this.record.model,record:this.record,
         prior:base?.record===this.record?base.prior:base?.record};
     } else this.deltaBase=null;
   }
@@ -1248,6 +1290,7 @@ export class Ledger {
       {...this.context,delta:null}:this.context || null;
     return {
       ...metadata,
+      ...(context?.quality==='conflict' || current && rec.conflict && !this.needsResponse?{contextConflict:true}:{}),
       asOf:rec?.at??this.snapshot?.at??null, context, cacheDrop:this.cacheDrop??null,
       ...(this.cacheGrowth?{cacheGrowth:this.cacheGrowth}:{}),
       last:rec?.conflict?null:rec?.single??null,
@@ -1264,7 +1307,7 @@ export class Ledger {
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
       ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
       ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),
-      recentResponses:this.recentResponses.slice(),
+      recentResponses:this.recentResponses.map(entry=>entry.sample),
       windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
     };
   }

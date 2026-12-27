@@ -874,6 +874,143 @@ const newRecord=(s,n,response,model='test-model')=>{
   return r;
 };
 
+function sampleLedger(full,...items) {
+  const log=new Ledger(id,{modelCache:full,speed:full,details:true});
+  for(const item of [row(0,'session_meta',{id}),...items]) log.ingest(JSON.stringify(item));
+  return log;
+}
+
+test('a conflicting response revokes pairing, reminders and history until a new reliable response',()=>{
+  for (const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),record(3,9));
+    assert.equal(analysis(log).percent,90,'an identical replay leaves the sample intact');
+    log.apply(newRecord(4,2,'r9'));
+    for (const item of [null,report(5,9),record(6,9)]) {
+      if (item) log.apply(item);
+      const v=log.view();
+      assert.equal(v.paired,false);
+      assert.equal(v.contextConflict,true);
+      assert.equal(v.context.quality,'conflict');
+      assert.equal(v.context.delta,null);
+      assert.equal(v.compaction.percent,null);
+      assert.equal(v.composition,undefined);
+      assert.deepEqual(v.recentResponses,[]);
+    }
+    log.apply(checkpoint(7,'clean'));
+    log.apply(record(8,3));
+    log.apply(report(9,3));
+    const v=log.view();
+    assert(v.paired && !v.contextConflict);
+    assert.equal(v.compaction.percent,30);
+    assert.equal(recent(log).reason,'conflict');
+    assert.equal(recent(log).before,null);
+    assert.equal(recent(log).after.tokens,30);
+    assert.equal(recent(log).delta,null);
+  }
+});
+
+test('only affected compaction snapshots are withdrawn on late conflicts, including without model analysis',()=>{
+  for (const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),checkpoint(3,'c1'),record(4,3),report(5,3),
+      checkpoint(6,'c2'),record(7,6),report(8,6),record(9,7),report(10,7));
+    const history=()=>analysis(log).events.map(e=>[e.before?.tokens,e.after?.tokens,e.delta,e.reason]);
+    const good=history();
+    log.apply(record(11,3));
+    assert.deepEqual(history(),good);
+    log.apply(newRecord(12,4,'r3'));
+    assert.deepEqual(history(),[[90,undefined,null,'conflict'],[undefined,60,null,'conflict']]);
+    assert.equal(analysis(log).count,2);
+    assert.equal(analysis(log).percent,70);
+    assert.equal(log.view().context.delta,10);
+    assert(!log.view().contextConflict);
+  }
+});
+
+test('a reused weak receipt cannot fill a new window and a later full match upgrades the first post sample',()=>{
+  for (const full of [false,true]) {
+    const next=newRecord(4,8,'next');
+    next.payload.turn_token_usage=next.payload.thread_token_usage=tokens(16);
+    const log=sampleLedger(full,record(1,8),report(2,8),checkpoint(3,'c'),next,report(5,8));
+    assert.equal(log.view().context,null);
+    assert.equal(recent(log).after,null);
+    const weak=report(6,8);
+    weak.payload.info.total_token_usage=tokens(17);
+    log.apply(weak);
+    assert.equal(recent(log).after.quality,'last-only');
+    const matched=report(7,8);
+    matched.payload.info.total_token_usage=tokens(16);
+    matched.payload.info.model_context_window=200;
+    log.apply(matched);
+    log.apply(report(8,8));
+    assert.equal(log.view().context.percent,40);
+    assert.equal(log.view().context.quality,'paired');
+    assert.deepEqual(recent(log).after,{at:stamp(7),tokens:80,capacity:200,quality:'paired'});
+    assert.equal(recent(log).delta,null);
+    assert.equal(recent(log).reason,'capacity');
+  }
+});
+
+test('receipt replay protection keeps recent evidence, permits new weak reports in long sessions and stays bounded',()=>{
+  const log=sampleLedger(false);
+  for (let i=1;i<=2200;i++) {
+    const request=newRecord(2*i,1,'response-'+i), reply=report(2*i+1,1);
+    request.payload.turn_token_usage=request.payload.thread_token_usage=tokens(i);
+    reply.payload.info.total_token_usage=tokens(i+1);
+    log.apply(request);
+    log.apply(reply);
+  }
+  assert.equal(log.view().context?.at,stamp(4401));
+  assert.equal(log.view().context?.quality,'last-only');
+  assert(log.claimedReports.size<=256);
+  const next=newRecord(4402,1,'next');
+  next.payload.turn_token_usage=next.payload.thread_token_usage=tokens(2202);
+  log.apply(next);
+  const replay=report(4403,1);
+  replay.payload.info.total_token_usage=tokens(2);
+  log.apply(replay);
+  assert(!log.view().paired);
+  const fresh=report(4404,1);
+  fresh.payload.info.total_token_usage=tokens(2202);
+  log.apply(fresh);
+  assert.equal(log.view().context.quality,'paired');
+});
+
+test('a delayed previously claimed report for another response cannot erase a newer paired window',()=>{
+  const log=sampleLedger(false,record(1,8),report(2,8),record(3,9),report(4,9),report(5,8));
+  assert.equal(log.view().context?.tokens,90);
+  assert.equal(log.view().context?.delta,10);
+  assert.equal(analysis(log).percent,90);
+});
+
+test('the ordinary response chart retracts spending claimed by a later compaction checkpoint',()=>{
+  for(const full of [false,true]) {
+    const log=sampleLedger(full,record(1,9),report(2,9),newRecord(3,4,'private-charge'),
+      report(4,4),checkpoint(5,'private-charge'),record(6,3),report(7,3));
+    const v=log.view();
+    assert.deepEqual(v.recentResponses.map(s=>s.total),[90,30]);
+    assert.equal(recent(log).delta,-60);
+    assert.doesNotMatch(JSON.stringify([v.recentResponses,v.compaction]),/private-charge|response_id|thread_id/);
+  }
+});
+
+test('reasoning basis changes suppress ordinary and compaction deltas, then resume on matching evidence',()=>{
+  const without=(s,n)=>{const r=report(s,n);r.payload.info.last_usage_includes_reasoning=false;return r;};
+  for(const full of [false,true]) {
+    const start=[record(1,8),report(2,8)],end=[record(4,5),without(5,5)];
+    const log=sampleLedger(full,...start,...end);
+    assert.equal(log.view().context.delta,null);
+    assert.equal(log.view().context.basisChanged,true);
+    log.apply(without(5,5));
+    assert.equal(log.view().context.basisChanged,true);
+    log.apply(record(6,7));
+    log.apply(without(7,7));
+    assert.equal(log.view().context.delta,20);
+    assert(!log.view().context.basisChanged);
+    const e=recent(sampleLedger(full,...start,checkpoint(3,'c'),...end));
+    assert.deepEqual([e.before.tokens,e.after.tokens,e.delta,e.reason],[80,50,null,'basis']);
+  }
+});
+
 test('context alerts retain paired raw counts without recording compactions or clamping overflows',()=>{
   for (const compaction of [false,true]) {
     const log=new Ledger(id,{compaction,modelCache:false,speed:false});
