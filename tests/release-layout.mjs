@@ -8,6 +8,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   const root=sel=>panel+'.querySelector('+JSON.stringify(sel)+')';
   const label=()=>page(root('.pt-releases')+'.innerText');
   const request=async()=> (await widget.pulse()).release;
+  const layers=scope=>page(scope+'.adoptedStyleSheets.flatMap(s=>[...s.cssRules].map(r=>r.name).filter(Boolean))');
   const send=(data,ack=0,revision)=>widget.releaseReport({
     current:PRODUCT_VERSION,installed:PRODUCT_VERSION,adapterCurrent:VERSION,adapterInstalled:VERSION,
     distribution:'setup',autoCheck:true,channel:'stable',...data
@@ -20,6 +21,8 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   const latest=nextMinor(PRODUCT_VERSION);
   const advertised={status:'available',available:true,latest,notify:true,kind:'adapter'};
   assert(await send(advertised));
+  const mainLayers=await layers(panel); // Sidebar-only mode detaches the host on dismiss.
+  assert(mainLayers.includes('tokens')&&!mainLayers.some(name=>name.startsWith('aux-')),'only the main layers on the main host');
   assert(await page(root('.prefs [name=enabled]')+'.checkVisibility()'));
   assert.equal(await request(),null);
   assert.equal(await page(selector+'.querySelector("[data-pt-release-dot]").textContent'),'有更新');
@@ -30,9 +33,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'F10',code:'F10',windowsVirtualKeyCode:121,modifiers:8});
   const menu='document.querySelector("[data-dg-rail-menu]").shadowRoot';
-  const layers=scope=>page(scope+'.adoptedStyleSheets.flatMap(s=>[...s.cssRules].map(r=>r.name).filter(Boolean))');
   assert.deepEqual(await layers(menu),['tokens','aux-menu'],'the menu receives only its palette and menu styles');
-  assert(!(await layers(panel)).some(name=>name.startsWith('aux-')),'no auxiliary styles on the main host');
   assert.equal(await page(menu+'.querySelector("[data-page=updates]")'),null);
   await click('[data-page=requests]',menu);
   assert.equal(await page(root('.panel')+'.dataset.hub'),'requests');
