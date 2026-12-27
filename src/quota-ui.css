@@ -1,14 +1,13 @@
 /* Quota workspace. Share the panel palette with the compact quota view. */
 .panel[data-hub=quota] .limits {min-width:0;gap:15px;padding-bottom:18px;color:var(--text);line-height:1.48;overflow-wrap:anywhere}
-.pt-qd-top,.pt-qd-source,.pt-qd-tools,.pt-qd-label,.pt-qd-number,.pt-qd-legend,.pt-qd-meta,.pt-qd-foot,.pt-qd-low,.pt-qd-option,.pt-qd-conflict,.pt-qd-switch {
+.pt-qd-top,.pt-qd-source,.pt-qd-tools,.pt-qd-label,.pt-qd-number,.pt-qd-legend,.pt-qd-meta,.pt-qd-foot,.pt-qd-conflict,.pt-qd-switch {
   display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0
 }
 .pt-qd-top,.pt-qd-label,.pt-qd-legend,.pt-qd-meta,.pt-qd-foot {justify-content:space-between}
 .pt-qd-top {position:relative;padding-block:6px 2px}
 .pt-qd-source {gap:5px 12px}
 .pt-qd-source strong {font-size:16px;letter-spacing:-.2px}
-.pt-qd-tools,.pt-qd-option,.pt-qd-low {gap:7px}
-.pt-qd-tools {margin-left:auto}
+.pt-qd-tools {gap:7px;margin-left:auto}
 .pt-qd-cli {font-size:12px;color:var(--sub)}
 .pt-qd-small,.pt-qd-meta,.pt-qd-forecast,.pt-qd-number,.pt-qd-updated,.pt-qd-stale {font-size:12px;color:var(--sub)}
 .pt-qd-updated,.pt-qd-scope {padding:3px 0;color:var(--sub)}
@@ -20,7 +19,6 @@
   display:flex;align-items:center;justify-content:center;gap:6px;background:var(--bg);border:1px solid var(--edge);
   padding:6px 11px;border-radius:8px;font-size:13px;font-weight:500
 }
-.panel[data-hub=quota] .pt-qd-tools button[aria-expanded=true] {background:var(--wash);color:var(--blue);border-color:var(--blue)}
 .panel[data-hub=quota] .pt-qd-tools button:hover:enabled {background:var(--hover)}
 .pt-qd-tools svg {fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;width:16px;height:16px;flex:none}
 .pt-qd-bell {position:relative}
@@ -30,16 +28,7 @@
 @media (prefers-reduced-motion:reduce) {
   .pt-qd-refresh[aria-busy=true] svg {animation-play-state:paused}
 }
-.pt-qd-preferences {
-  position:absolute;z-index:5;top:calc(100% + 7px);right:0;display:grid;gap:9px;
-  width:min(318px,100%);max-height:min(360px,60vh);overflow:auto;padding:13px 15px;
-  border:1px solid var(--edge);border-radius:12px;background:var(--bg);box-shadow:0 5px 24px #0002;font-size:13px
-}
-.pt-qd-option {cursor:pointer;min-height:28px}
-.pt-qd-preferences input {margin:0}
-.pt-qd-preferences .pt-qd-small {padding-top:8px;border-top:1px solid var(--line)}
-.pt-qd-low {justify-content:space-between}
-.panel[data-hub=quota] .pt-qd-low select,.panel[data-hub=quota] .pt-qd-choose {font-size:12px;border-radius:8px;height:30px;max-width:100%;padding:3px 7px}
+.panel[data-hub=quota] .pt-qd-choose {font-size:12px;border-radius:8px;height:30px;max-width:100%;padding:3px 7px}
 .pt-qd-choose {align-self:flex-start}
 .pt-qd-conflict {padding:9px 12px;background:var(--muted);border-radius:12px}
 .panel[data-hub=quota] .pt-qd-source-tab {min-height:26px;padding:4px 10px;font-size:12px}

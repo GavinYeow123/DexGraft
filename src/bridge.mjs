@@ -204,6 +204,8 @@ function projectQuota(report) {
       const expiry=Date.parse(stamp(expiresAt));
       if (expiry>Math.max(at,now) && new Date(expiry).toISOString()===expiresAt)
         clean.resetCredits.expiresAt=expiresAt;
+      else if (expiresAt===undefined && report.resetCredits.noExpiry===true)
+        clean.resetCredits.noExpiry=true;
     }
     return clean;
   }

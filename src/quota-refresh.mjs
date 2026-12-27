@@ -131,6 +131,7 @@ function accountLimits(result,details) {
     first=Math.min(first,item.expiresAt);
   }
   if (Number.isFinite(first)) output.resetCredits.expiresAt=new Date(first*1000).toISOString();
+  else output.resetCredits.noExpiry=true; // All verified, every expiry explicitly null.
   return output;
 }
 

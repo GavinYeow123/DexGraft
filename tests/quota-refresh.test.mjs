@@ -531,6 +531,20 @@ test('manual quota checks expose only a positive account reset count without req
   }
 });
 
+test('only complete, verified details with explicit null expirations prove no expiry',async()=>{
+  const a=credit('PRIVATE-A',null),b=credit('PRIVATE-B',null);
+  for(const credits of [[a],[a,b]]){
+    const f=withCredits(credits.length,credits);
+    const r=await f.read({resetDetails:true});
+    assert.deepEqual(r.resetCredits,{availableCount:credits.length,noExpiry:true});
+    assert.doesNotMatch(JSON.stringify(r),/PRIVATE|grantedAt|description|accountId|resetType/);
+    assert.deepEqual((await withCredits(credits.length,credits).read()).resetCredits,{availableCount:credits.length});
+  }
+  for(const entries of [[a],[a,a],[a,{...b,expiresAt:undefined}],[a,{...b,status:'redeeming'}]]){
+    assert.deepEqual((await withCredits(2,entries).read({resetDetails:true})).resetCredits,{availableCount:2});
+  }
+});
+
 test('explicit details reveal only the earliest verified expiration in seconds across all available credits',async()=>{
   const credits=[credit('PRIVATE-A',nowSeconds+300),credit('PRIVATE-B',nowSeconds+120),credit('PRIVATE-C',null)];
   const f=withCredits(3,credits),answer=await f.read({resetDetails:true});

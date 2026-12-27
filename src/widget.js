@@ -707,7 +707,6 @@ function showHover(e) {
 let kbd=0;
 function outside(e) {
 	kbd=0;
-	desk?.dismiss(e);
 	if (e.isTrusted && !panel.hidden && !center?.opened() && !e.composedPath().includes(host) &&
 		!e.composedPath().includes(center?.button())) showPanel(false);
 }
@@ -772,6 +771,8 @@ function option(name,title,choices,ux=false) {
 	settings.insertBefore(row,safety);
 	element(row,'span',null,title);
 	const control=element(row,choices?'select':'input');
+	if(['lowAlert','lowAt','resetAlert','paceAlert'].includes(name))
+		row.addEventListener('click',e=>{if(!e.isTrusted||control.disabled)e.preventDefault();},true);
 	if (choices) {
 		for (const [v,text] of Object.entries(choices)) element(control,'option',null,text).value=v;
 	} else {
@@ -783,7 +784,8 @@ function option(name,title,choices,ux=false) {
 	controls.set(name,control);
 	if (segmented) segmentOption(control,name,title,choices);
 	control.onchange=e=>{
-		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility()) { syncControls(); return; }
+		if (!e.isTrusted || options.blocked || document.hidden || !control.checkVisibility() ||
+			name==='lowAt' && !prefs.lowAlert) { syncControls(); return; }
 		prefs[name]=choices?control.value:control.checked;
 		if (name==='sidebar') prefs.sidebarModel=prefs.sidebar;
 		changed();
@@ -1233,7 +1235,6 @@ function escape(e) {
 	if (typeof dismissSpeedPoint==='function' && dismissSpeedPoint(e)) { e.preventDefault();e.stopPropagation();return; }
 	if (typeof dismissInfo==='function' && dismissInfo(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
-	if (desk?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (center?.opened()) return center.escape(e);
 	if (!e.composedPath().includes(host) && !editorFocused()) return;
 	e.stopPropagation();

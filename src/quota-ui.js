@@ -87,8 +87,8 @@ function mergeQuotaGroups(online,local,now){
 function createQuotaDesk(){
   let analytics=0,analyticsSerial=0,deadline=0,resetDetails=false;
   let serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false;
-  let mode='cycle',selected='',chartKey='',displayPrefs=false,signature='',revision=0,timeout;
-  let timers=[],bell,preferences;
+  let mode='cycle',selected='',chartKey='',signature='',revision=0,timeout;
+  let timers=[];
   const num=v=>Number(v.toFixed(1)).toString();
   const fmtPct=p=>p>0&&p<.01?'<0.01%':Number(p.toFixed(2))+'%';
   const key=(g,w)=>[g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|');
@@ -127,9 +127,9 @@ function createQuotaDesk(){
     if(!ticket)return;
     clearTimeout(timeout);
     analytics=0;resetDetails=false;
-    ticket=manual=0;binding=-1;pending=remote=failed=displayPrefs=false;
+    ticket=manual=0;binding=-1;pending=remote=failed=false;
     local=null;mode='cycle';signature=selected=problem=chartKey='';
-    timers=[];bell=preferences=null;
+    timers=[];
     limits.replaceChildren();
   }
   function request(){
@@ -151,6 +151,7 @@ function createQuotaDesk(){
         const at=latest(r.groups),now=Date.now();
         if(Number.isFinite(at)&&at<=now+60000){
           const credits=r.resetCredits && {availableCount:r.resetCredits.availableCount,
+            checked:resetDetails,noExpiry:resetDetails&&r.resetCredits.noExpiry===true,
             expiresAt:resetDetails?r.resetCredits.expiresAt:undefined};
           online={groups:r.groups,at,epoch,credits,until:Math.min(now,at)+600000,showRemote:true};
           problem='';
@@ -190,57 +191,21 @@ function createQuotaDesk(){
       pending=false;problem=errors.QUOTA_TIMEOUT;render();
     },24000);
   }
-  const canEdit=(e,node)=>e.isTrusted&&displayPrefs&&visible()&&!options.blocked&&
-    !node.disabled&&preferences?.contains(node)&&node.checkVisibility();
-  function optionRow(parent,k,name){
-    const label=tag(parent,'option',null,'label');
-    const control=element(label,'input');
-    control.type='checkbox';control.checked=!!prefs[k];control.disabled=!!options.blocked;
-    control.setAttribute('role','switch');control.dataset.field=k;
-    element(label,'span',null,name);
-    control.onchange=e=>{
-      if(!canEdit(e,control)){control.checked=!!prefs[k];return;}
-      prefs[k]=control.checked;changed();
-    };
-    return label;
-  }
-  function reminders(parent){
-    const block=tag(parent,'preferences',null,'div');
-    // Cancel synthetic label activation before it produces a trusted change.
-    block.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
-    const low=tag(block,'low',null,'div');
-    optionRow(low,'lowAlert',tr('低额度提醒'));
-    const select=element(low,'select');
-    select.setAttribute('aria-label',tr('低额度提醒阈值'));
-    for(const v of options.choices.lowAt)element(select,'option',null,tr`剩余 ≤ ${v}%`).value=v;
-    select.value=prefs.lowAt;select.disabled=!!options.blocked;
-    select.onchange=e=>{
-      if(!canEdit(e,select)||!options.choices.lowAt.includes(select.value)){select.value=prefs.lowAt;return;}
-      prefs.lowAt=select.value;changed();
-    };
-    optionRow(block,'resetAlert',tr('到达重置时间'));
-    optionRow(block,'paceAlert',tr('周额度预计提前耗尽'));
-    tag(block,'small',tr('依据当前会话和同周期查询，本窗口每类每周期一次。'),'div');
-    block.id='pt-qd-alerts';
-    block.setAttribute('role','group');
-    block.setAttribute('aria-label',tr('提醒'));
-    block.hidden=!displayPrefs;
-    return block;
-  }
-  function toggleReminders(open){
-    displayPrefs=open;
-    preferences.hidden=!open;
-    bell.setAttribute('aria-expanded',String(open));
-  }
-  function dismiss(e){
-    if(!displayPrefs||!e.isTrusted)return false;
-    if(e.type==='pointerdown'){
-      const path=e.composedPath();
-      if(path.includes(bell)||path.includes(preferences))return false;
-    }
-    toggleReminders(false);
-    if(e.key==='Escape')bell.focus({preventScroll:true});
-    return true;
+  function openAlerts(){
+    const saved={selected,mode,chartKey,local,failed,problem,scroll:panel.scrollTop};
+    const expanded=new Set([...limits.querySelectorAll('.pt-qc-interval[aria-expanded=true]')].map(b=>b.dataset.period));
+    const choices=new Map([...limits.querySelectorAll('.pt-qc-slider')].map(s=>[s.closest('.pt-qc-detail')?.id,s.dataset.choice]));
+    center.quotaAlerts(()=>{
+      if(!request())return;
+      ({selected,mode,chartKey,problem}=saved);
+      if(canScan())({local,failed}=saved);
+      signature='';
+      render(undefined,expanded);
+      if(saved.chartKey===chartKey)for(const s of limits.querySelectorAll('.pt-qc-slider'))
+        s.restorePoint(choices.get(s.closest('.pt-qc-detail')?.id));
+      panel.scrollTop=saved.scroll;
+      limits.querySelector('.pt-qd-bell')?.focus({preventScroll:true});
+    });
   }
   function alert(g,w,label,messages,state,conflict=false){
     if(!prefs.paceAlert||state.pace||(w.liveBlocked??g.blocked)||w.remainingPct<=Number(prefs.lowAt)&&prefs.lowAlert)return;
@@ -385,7 +350,7 @@ function createQuotaDesk(){
     if(item.key===selected)return;
     selected=item.key;mode='cycle';render();
   }
-  function render(state=snapshot()){
+  function render(state=snapshot(),reopen){
     if(!visible())return;
     if(binding!==epoch){close();binding=epoch;ticket=++serial;}
     remote=!!state.separate;
@@ -393,6 +358,7 @@ function createQuotaDesk(){
     const now=Date.now(),valid=w=>validQuotaCycle(w,now);
     const sig=JSON.stringify([state.credits,state.remoteCredits,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
       prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
+      mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
       data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
     if(sig===signature&&limits.childElementCount)return updateTimers(now);
     signature=sig;
@@ -425,15 +391,13 @@ function createQuotaDesk(){
     }
     const cli=tag(tools,'cli',tr('刷新会联网，CLI 默认账号可能与会话不同'));
     cli.id='pt-qd-cli';
-    bell=button(tools,'bell',tr('提醒'),()=>toggleReminders(!displayPrefs));
-    bell.setAttribute('aria-expanded',String(displayPrefs));
-    bell.setAttribute('aria-controls','pt-qd-alerts');
-    if(prefs.lowAlert||prefs.resetAlert||prefs.paceAlert){
-      bell.dataset.on='true';
-      bell.setAttribute('aria-label',tr('提醒已开'));
-    }
+    const bell=button(tools,'bell',tr('提醒'),openAlerts);
+    const alerts=[prefs.lowAlert&&tr`低额提醒阈值 ${prefs.lowAt}%`,prefs.resetAlert&&tr('到达重置时间'),
+      prefs.paceAlert&&tr('周额度预计提前耗尽')].filter(Boolean);
+    if(alerts.length)bell.dataset.on='true';
+    bell.title=tr('设置额度提醒')+' · '+(alerts.join(' · ')||tr('已关闭'))+'\n'+tr('依据当前会话和同周期查询，本窗口每类每周期一次。');
+    bell.setAttribute('aria-label',bell.title);
     symbol(bell,'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0');
-    preferences=reminders(tools);
     const update=button(tools,'refresh',pending?tr('正在查询…'):tr('刷新额度'),refresh);
     update.title=tr('用本机官方 Codex 查询默认账号，不会发送会话内容');
     update.setAttribute('aria-describedby',cli.id);
@@ -459,7 +423,12 @@ function createQuotaDesk(){
       const count=credits.availableCount,expiry=credits.expiresAt;
       element(row,'strong',null,tr`可用重置 ${fmt(count)} 次`);
       if(expiry)tag(row,'small',count>1?tr`最近到期 ${stamp(expiry)}`:tr`有效期至 ${stamp(expiry)}`);
-      else button(row,'expiry',tr('查询有效期'),()=>refresh(true)).disabled=pending;
+      else if(credits.noExpiry)tag(row,'small',tr('无到期日'));
+      else {
+        const retry=credits.checked||resetDetails&&problem;
+        if(retry)tag(row,'small',tr('有效期暂无法确认'));
+        button(row,'expiry',pending&&resetDetails?tr('正在查询…'):retry?tr('重试'):tr('查询有效期'),()=>refresh(true)).disabled=pending;
+      }
     }
     if(problem||failed&&!remote){
       tag(fragment,'problem',problem?tr`${problem}，已保留之前的数据。`:tr('本机历史读取失败，已保留现有上报。'),'div').setAttribute('role','status');
@@ -498,7 +467,8 @@ function createQuotaDesk(){
       tag(fragment,'small',tr('等待会话上报后显示趋势'),'div');
     }
     if(item&&!remote){
-      const eligible=canScan()&&!!item.g.id&&valid(item.w)&&(!local||item.aggregated);
+      const canCompare=canScan()&&!!item.g.id&&valid(item.w);
+      const eligible=canCompare&&(!local||item.aggregated);
       const summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录');
       const status=tag(fragment,'scope',summary+(eligible?tr(' · 可能含多账号'):''));
       const help=[
@@ -518,7 +488,7 @@ function createQuotaDesk(){
         if(request()&&!remote&&mode==='daily'&&limits.contains(chart)&&historyAccess===policy.history&&prefs.localStats)
           center.openDay(date);
       }:null;
-      renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp,onDay,expanded:sameScope?expanded:null,
+      renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp,onDay,canCompare,expanded:reopen||(sameScope?expanded:null),
         points:item.points,previous:item.previous,expired:item.expired,
         limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,onMode:next=>{mode=next;render();}});
       if(prefs.localStats){
@@ -554,10 +524,15 @@ function createQuotaDesk(){
     const next=pos<0?null:focus.matches('.pt-qc-day')?
       all().find(b=>b.dataset.day===focus.dataset.day):all()[pos];
     if(next?.tagName===focus?.tagName&&next&&next.className===focus.className){
-      if(kept&&next.matches('.pt-qc-slider'))next.restorePoint?.(kept);
+      if(kept&&next.matches('.pt-qc-slider')&&next.closest('.pt-qd-chart').dataset.scope===chartBefore.dataset.scope)
+        next.restorePoint?.(kept);
       next.focus({preventScroll:true});
+    }
+    if(kept&&!limits.querySelector('.pt-qc-slider')){
+      const tab=limits.querySelector('.pt-qc-tab[aria-pressed=true]');
+      (tab?.checkVisibility()?tab:limits.querySelector('.pt-qc-select'))?.focus({preventScroll:true});
     }
     panel.scrollTop=savedScroll;
   }
-  return {claimAnalytics,request,deliver,snapshot,render,close,tone,summary,alert,dismiss};
+  return {claimAnalytics,request,deliver,snapshot,render,close,tone,summary,alert};
 }

@@ -281,7 +281,7 @@ function createCenter() {
     switchTo('settings');
     design.showCategory(tab.dataset.module);
   });
-  let requestedExit;
+  let requestedExit,quotaOrigin;
   btn(leave,'hub-discard',tr('放弃草稿'),()=>{
     if(leave.hidden || !requestedExit || document.hidden || hostModal())return;
     const action=requestedExit;
@@ -420,6 +420,7 @@ function createCenter() {
     draw();notifyRunner();
   }
   function reset() {
+    quotaOrigin=null;
     clearLeave();
     if(shade.matches(':popover-open'))shade.hidePopover();
     if (!page) return;
@@ -443,6 +444,7 @@ function createCenter() {
     if(!protectDraft(finishClose))finishClose();
   }
   function goBack() {
+    if(quotaOrigin)return switchTo('quota');
     if (origin==='rail'||kind!=='composer') return close();
     if(!protectDraft(restoreCompact))restoreCompact();
   }
@@ -471,7 +473,9 @@ function createCenter() {
       if(e.composedPath().some(n=>n?.matches?.('input.rq-search') && n.value))return;
       if(design.requests?.dismiss(e)){e.stopPropagation();e.preventDefault();return;}
     }
-    e.stopPropagation();e.preventDefault();close();
+    e.stopPropagation();e.preventDefault();
+    if(quotaOrigin && e.isTrusted)return goBack();
+    close();
   }
   function place() {
     const z=panel.currentCSSZoom||1,w=document.documentElement.clientWidth/z,h=document.documentElement.clientHeight/z;
@@ -524,6 +528,8 @@ function createCenter() {
       wake?.(true);
     }
     clearLeave();
+    const resume=next==='quota'&&quotaOrigin?.epoch===epoch?quotaOrigin.restore:null;
+    if(next!=='settings')quotaOrigin=null;
     page=next;
     sessionMode=next==='stats'?(mode||firstMode()):'';
     view=next==='stats'||next==='quota'?next:'overview';
@@ -531,6 +537,7 @@ function createCenter() {
     if(next==='requests' && page===next) design.requests.open();
     panel.scrollTop=next==='home'?homeScroll:0;
     (focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus({preventScroll:true});
+    resume?.();
   }
   function load(clear=true,rescan=true,refresh=false) {
     indexTicket=0;
@@ -630,7 +637,10 @@ function createCenter() {
     detail.title=prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):name;
     pages.get('quota').hidden=!enabled || !prefs.quota;
     for(const [key,b] of pages) b.setAttribute('aria-pressed',String(page===key));
-    dock.hidden=false; ret.hidden=origin==='rail'||!policy.reviewed;
+    if(!enabled || !prefs.quota || quotaOrigin?.epoch!==epoch)quotaOrigin=null;
+    dock.hidden=false; ret.hidden=origin==='rail'&&!quotaOrigin||!policy.reviewed;
+    ret.title=quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
+    ret.setAttribute('aria-label',ret.title);
     tabs.hidden=!policy.reviewed;
     rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
     panel.dataset.hub=page;
@@ -1897,6 +1907,12 @@ function createCenter() {
       source=startSource();period='cycle';metric='total';pricesOpen=false;
       model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
       switchTo('home',true);
+    },
+    quotaAlerts(restore){
+      if(page!=='quota'||!policy.reviewed||document.hidden)return;
+      quotaOrigin={epoch,restore};
+      switchTo('settings');
+      design.showCategory('alerts','lowAlert');
     },
     openDay:date=>openDay(date,true),
     notify:()=>wake?.(true),
