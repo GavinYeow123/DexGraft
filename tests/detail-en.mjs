@@ -218,6 +218,18 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert(Math.max(...expanded)-Math.min(...expanded)<2,'expanded metrics align beside the reasoning denominator');
     await click('.pt-speed-history summary');
     await check('narrow reply duration',/Final reply average[\s\S]*400 tokens \/ 6 s[\s\S]*100 tokens \/ 2 s/);
+    assert(await page(`(()=>{
+      const b=${q('.panel')}, old=b.style.width, selector=${q('.dg-speed-select')};
+      const link=${q('.pt-speed-details-link')}, copy=${q('.pt-speed-foot .pt-copy-btn')};
+      try {
+        b.style.width='276px';
+        const range=document.createRange();
+        range.selectNodeContents(link);
+        return b.scrollWidth<=b.clientWidth && selector.parentNode.clientWidth>=selector.offsetWidth &&
+          getComputedStyle(selector.parentNode).flexShrink==='0' && range.getClientRects().length===1 &&
+          copy.innerText==='Copy session summary' && link.offsetTop===copy.offsetTop;
+      } finally { b.style.width=old; }
+    })()`),'narrow English speed keeps the mode and both footer actions on one line');
     const baselines=await heights();
     assert.equal(baselines.length,2);
     assert(Math.max(...baselines)-Math.min(...baselines)<2,'speed values align when the first caption wraps');

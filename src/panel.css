@@ -69,7 +69,7 @@
 .dg-pop-top>.pt-icon{width:18px;height:18px;color:var(--blue)}
 .pt-ctx-pop .dg-pop-top>.pt-icon{color:var(--cat-2)}
 .dg-pop-top .pt-pop-title{font-size:14px;color:var(--text);font-weight:600;white-space:nowrap}
-.dg-pop-speed-mode{margin-left:auto;min-width:0;max-width:40%}
+.dg-pop-speed-mode{margin-left:auto;flex:none;max-width:40%}
 .dg-pop-top .pt-pop-sub{min-width:0;max-width:44%}
 .panel .dg-pop-top button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;color:var(--sub);padding:0}
 .panel .dg-pop-top:has(.dg-ctx-back:not([hidden]))>.pt-icon{display:none}
@@ -86,6 +86,8 @@
 @container(max-width:310px){
  .panel[data-compact=true] .dg-pop-top{padding-inline:8px;gap:4px}
  .dg-pop-top .pt-pop-title{font-size:13px}
+ :host([lang=en]) :is(.pt-speed-foot .pt-copy-btn svg,[data-page=speed] .dg-pop-top>.pt-icon){display:none}
+ :host([lang=en]) .panel .pt-speed-foot .pt-speed-details-link{font-size:12px;min-width:max-content}
  .panel[data-compact=true] :is(.pt-ctx-foot,.pt-speed-foot){padding-inline:6px}
 }
 @media(max-height:250px){
