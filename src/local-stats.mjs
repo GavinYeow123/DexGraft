@@ -92,11 +92,18 @@ function rangeDay(at,{from,to}) {
   const d=day(at);
   return !valid(d) || from && d<from || to && d>to ? null : d;
 }
-export function selectedDay(r,query,split,models,efforts) {
+// Apply the temporary source only to usage records. Turn
+// clocks and compression checkpoints remain owned by the selected ledger.
+export function selectedDay(r,query,split,models,efforts,available) {
   if (r.conflict || !split && r.agent) return null;
   if (r.model) models?.add(r.model);
   if (r.effort) efforts?.add(r.effort);
-  return matchesGroup(r,query)?rangeDay(r.at,query):null;
+  const date=matchesGroup(r,query)?rangeDay(r.at,query):null;
+  if (date && r.usage) {
+    if (available) available.roles|=r.agent?2:1;
+    if (query.role && (query.role==='agent')!==!!r.agent) return null;
+  }
+  return date;
 }
 // Subtract only exclusions demonstrably outside the selection. Missing
 // timestamps and legacy counts without dates remain uncertain in each range.
@@ -119,7 +126,8 @@ export function summarize(a,modules,params={},now=new Date()) {
   const source=['from','to','model','effort','project'];
   const query=Object.fromEntries(source.map(k=>[k,typeof params[k]==='string'?params[k]:'']));
   const agentStatus=['ready','partial','pending','off'].includes(a.agentStatus)?a.agentStatus:null;
-  const split=splitAgents(agentStatus);
+  if (['main','agent'].includes(params.role)) query.role=params.role;
+  const split=splitAgents(agentStatus),available={roles:0};
   const key=JSON.stringify([grain,today,query,agentStatus]);
   if (a.memo?.key===key && a.memo.source===a.responses) return a.memo.value;
   const {from,to,model,effort,project}=query;
@@ -151,7 +159,7 @@ export function summarize(a,modules,params={},now=new Date()) {
     return periods.get(k);
   };
   const accept=r=>{
-    const d=recordDay(selectedDay(r,query,split,models,efforts));
+    const d=recordDay(selectedDay(r,query,split,models,efforts,available));
     if (!d) return;
     const k=groupKey(r);
     if (!groups.has(k)) groups.set(k,{...bucket(speed,false),effort:r.effort,groupModel:r.model});
@@ -197,7 +205,7 @@ export function summarize(a,modules,params={},now=new Date()) {
     branch:a.branch,child:a.child,models:[...models].sort().slice(0,256),efforts:[...efforts].sort().slice(0,128),
     optionsOmitted:Math.max(0,models.size-256)+Math.max(0,efforts.size-128)};
   if (agentStatus) value.agentStatus=agentStatus;
-  if (split) Object.assign(value,{agentCount:agents.size,primary:finishPart(primary),
+  if (split) Object.assign(value,{...available,agentCount:agents.size,primary:finishPart(primary),
     descendants:finishPart(descendants),agents:[...agents.values()].slice(0,256).map(finishPart)});
   a.memo={key,source:a.responses,value};
   return value;

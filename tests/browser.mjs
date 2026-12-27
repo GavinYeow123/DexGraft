@@ -264,7 +264,19 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.equal(request.includeAgents,true);
   assert(await send(request));
   assert.equal(await text('.hub-number'),'3');
-  assert.equal(await text('.hub-filters .hub-global'),'全局');
+  assert.equal(await text('.hub-filters .hub-global'),'');
+  assert.equal(await text('.hub-filters .hub-agents'),'全部仅主会话仅子智能体');
+  const role=async (area,value)=>{
+    const el=panel+'.querySelector("'+area+' select.hub-agents")';
+    await page(el+'.focus()');
+    const command=async(key,windowsVirtualKeyCode)=>{
+      for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key,windowsVirtualKeyCode});
+    };
+    if(value==='main')await command('ArrowDown',40);
+    else if(value==='agent')await command('End',35);
+    else await command('Home',36);
+    return widget.pulse();
+  };
   assert.match(await text('.hub-agent-main'),/10\.00万 Token.*25%.*¥7\.00/);
   assert.match(await text('.hub-agent-child'),/子智能体 · 1 个.*30\.00万 Token.*75%.*¥1\.40（部分）/);
   assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".hub-agent-split strong")].map(n=>n.title)'),
@@ -315,15 +327,29 @@ async function checkAgentScope(widget,request,epoch,now) {
     await clickControl('.hub-agent-details');
     const p=await widget.pulse();
     assert(p.statsQuery && !p.overview && !p.contextTicket);
+    assert.deepEqual([p.statsQuery.from,p.statsQuery.to],[detail.start,detail.end-1].map(at=>{
+      const d=new Date(at);
+      return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+    }));
     assert(!await widget.agentIndexActive(check.generation,epoch,request.ticket,check.agentIndexTicket));
     const ledger=sampleLog(p.id);
     const snapshot=ledger.view(p.statsQuery);
-    const analysis={...ledger.analysis,agentStatus:'ready',responses:[...ledger.analysis.responses,
-      {...ledger.analysis.responses[0],agent:'private-child'}]};
+    const response={...ledger.analysis.responses[0],at};
+    const analysis={...ledger.analysis,agentStatus:'ready',responses:[response,{...response,agent:'private-child'}]};
     snapshot.localStats=summarize(analysis,ledger.modules,p.statsQuery);
     assert(await widget.update(p.id,snapshot,p.settings,p.epoch));
     assert(await page(panel+'.querySelector(".pt-agent-usage[open] > summary").matches(":focus")'));
     assert.doesNotMatch(await text('.pt-agent-usage'),/private-child/);
+    const select=await role('.pt-stats','agent');
+    assert(select.settings.includeAgents && select.statsQuery.role==='agent');
+    const deliver=async p=>{
+      const localStats=summarize(analysis,ledger.modules,p.statsQuery);
+      assert(await widget.update(p.id,{...snapshot,localStats},p.settings,p.epoch));
+      return localStats;
+    };
+    assert.equal((await deliver(select)).primary.count,0);
+    await deliver(await role('.pt-stats',''));
+    await clickControl('.pt-agent-usage summary');
     await clickControl('.pt-agent-windows');
     const direct=await widget.pulse();
     assert(direct.contextTicket>0 && direct.agentWindows && !direct.statsQuery);
@@ -342,10 +368,10 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.match(filtered,/20\.00万 Token.*100%/);
   assert.doesNotMatch(filtered,/1 个/,'do not show a full period agent count under a model filter');
   await clickControl('[data-opt=model-beta]');
-  await clickControl('[data-opt=agents]');
-  const off=await widget.pulse();
-  assert.equal(off.settings.includeAgents,false);
-  assert.equal(off.overview.includeAgents,false);
+  const off=await role('.hub-filters','main');
+  assert.equal(off.settings.includeAgents,true);
+  assert.equal(off.overview.includeAgents,true);
+  assert.equal(off.overview.role,'main');
   assert.equal(off.overview.scan,request.scan);
   assert.equal(await text('.hub-number'),'','a cached preview with children must not appear under the other scope');
   assert(!await send(request));
@@ -353,13 +379,19 @@ async function checkAgentScope(widget,request,epoch,now) {
   assert.equal(await text('.hub-number'),'1');
   assert.equal(await text('.hub-agent-split'),'');
   assert.equal(await text('[data-opt=model-beta]'),'');
-  await clickControl('[data-opt=agents]');
-  const on=(await widget.pulse()).overview;
+  const childOnly=await role('.hub-filters','agent');
+  assert.equal(childOnly.overview.role,'agent');
+  assert.equal(childOnly.settings.includeAgents,true);
+  assert(!await send(off.overview));
+  assert(await send(childOnly.overview));
+  assert.equal(await text('.hub-number'),'2');
+  assert.match(await text('.hub-card:nth-child(2)'),/30.00万/);
+  const on=(await role('.hub-filters','')).overview;
   assert.equal(on.includeAgents,true);
   assert.equal(await text('.hub-number'),'');
   assert(!await send(off.overview));
   assert(await send(on));
-  ok('subagent toggle updates the whole overview, shares, prices and gaps, rejects stale scans and filters');
+  ok('temporary subagent scope reprojects prices and coverage without changing global preferences or accepting stale scans');
   return on;
 }
 
@@ -1245,7 +1277,7 @@ async function checkRailShortcuts(widget,selector,draft){
     widget.config={...prior,settings};
     await widget.mount();
     await viaKey();
-    const item=menu+'.querySelector("[data-page=stats]")',name=feature==='modelCache'?'模型对比':'当前会话';
+    const item=menu+'.querySelector("[data-page=stats]")',name=feature==='modelCache'?'模型对比':'会话分析';
     assert.equal(await page(item+'.ariaDisabled'),String(!feature),String(feature));
     assert.equal(await page(item+'.querySelector("span").firstChild.textContent'),name);
     await clickControl('[data-page=stats]',menu);
@@ -1681,6 +1713,42 @@ async function checkRailCenter(widget) {
         assert.equal(await page(panel+'.querySelectorAll(".hub-cell[aria-disabled=true][aria-selected=true]").length'),0);
       };
       await quarters();
+      // Keep the frozen peak independent of live drafts and of any later report.
+      const jump='[data-opt=peak-requests]',pin='.hub-cell:not([aria-disabled=true])';
+      await clickControl(pin);
+      const peakValue=()=>page(panel+'.querySelector("[data-opt=mix-day]").value');
+      const point=await peakValue();
+      assert.match(point,/ \d\d:\d\d$/);
+      await page(panel+'.querySelector("[data-opt=peak-requests]").click()');
+      assert(!(await widget.pulse()).requests);
+      await clickControl(jump);
+      const arrived=await widget.pulse();
+      assert.equal(arrived.requests.scope,'device');
+      assert(!arrived.overview);
+      const observed={at:at(now),model:'gpt-6.3-astra',input:20000,cached:14000,output:3000,total:23000,usd:3};
+      const deliverPeak=(pulse,rows,total)=>widget.requestReport(pulse.generation,pulse.epoch,pulse.requests.ticket,
+        {at:at(now+1),pricing:{fx:7},rows,total});
+      const status=()=>page(panel+'.querySelector(".rq-status").textContent');
+      const list=()=>page(panel+'.querySelectorAll(".rq-row").length');
+      assert(await deliverPeak(arrived,[{...observed,at:at(now+1)},observed,{...observed,at:at(earlier(1))}],3));
+      assert.equal(await list(),1,'only a request in the original half-open quarter');
+      assert((await status()).includes(point) && (await status()).includes(Intl.DateTimeFormat().resolvedOptions().timeZone));
+      await clickControl('.rq-row');
+      await key('Escape',27);
+      await clickControl('.rq-refresh');
+      assert(await deliverPeak(await widget.pulse(),Array.from({length:200},()=>({...observed,at:at(now+1)})),231));
+      assert.equal(await list(),0);
+      assert.match(await status(),/未覆盖/);
+      assert.doesNotMatch(await status(),/暂无请求/);
+      await clickControl('.hub-return');
+      const back=(await widget.pulse()).overview;
+      assert.equal(back.scope,'device');
+      assert.equal(back.period,'today');
+      assert(!await send(today));
+      assert(await send(back));
+      assert.equal(await peakValue(),point);
+      assert.equal(await page(panel+'.activeElement?.dataset.opt'),'peak-requests');
+      ok('selected quarter opens the bounded device request batch, distinguishes an uncovered interval and restores the selection');
       assert.equal((await periodKey('ArrowDown',40)).period,'week');
       assert.equal((await periodKey('ArrowDown',40)).period,'month');
       const yesterday=await periodKey('ArrowDown',40);

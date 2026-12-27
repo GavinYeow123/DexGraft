@@ -1,6 +1,18 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages2() {
   return {
+    "会话分析": "Session analysis",
+    "本机范围已切换为当前会话": "Switched from this device to the current chat",
+    "返回概览": "Back to overview",
+    "仅主会话": "Main only",
+    "明细按自然日统计，未带入精确时段": "Details use calendar days. The exact time filter was not applied.",
+    "项目无法对应": "Project cannot be matched",
+    "查看请求": "View requests",
+    "未覆盖该时段": "Interval not covered",
+    "未完整覆盖或记录有变化": "Partial coverage or records have changed",
+    "最早已载入": "Oldest loaded",
+    "当前会话请求不覆盖子智能体": "Current chat requests exclude subagents",
+    "配置、请求与返回同名": "Configured, requested and returned name",
     "图表指标": "Chart metric",
     "已完成轮次": "Full turns",
     "累计 ": "Overall ",

@@ -519,10 +519,14 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			element(pair,'dt',null,name);
 			element(pair,'dd',null,value);
 		}
-		field(tr('本轮配置模型'),r.configured);
+		const sameName=r.model && r.configured===r.model && r.model===r.server;
+		if(sameName)field(tr('配置、请求与返回同名'),r.model);
+		else field(tr('本轮配置模型'),r.configured);
 		field(tr('本轮推理档位'),r.effort);
-		field(tr('请求模型'),r.model);
-		field(tr('返回模型'),r.server);
+		if(!sameName) {
+			field(tr('请求模型'),r.model);
+			field(tr('返回模型'),r.server);
+		}
 		field(tr('后端指纹'),r.fingerprint);
 		field(labels.route,r.route?r.route.from+' → '+r.route.to:null);
 		field(tr('输入'),fmt(r.input));
@@ -629,6 +633,11 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		const term=query.trim().toLowerCase();
 		const filtered=selected.filter(r=>(!evidence || checks[evidence](r)) && (!agents || r.agent) &&
 			(!term || [r.model,r.server,r.fingerprint].some(s=>s?.toLowerCase().includes(term))));
+		const rate=filtered.some(r=>r.cached!=null && r.input>0),priced=filtered.some(r=>cost(r)!=='—');
+		for(const item of by.options) {
+			item.hidden=item.disabled=item.value==='cost'?!priced:item.value==='rate'?!rate:false;
+			if(filtered.length && item.hidden && sort===item.value){sort='time';syncOrder();}
+		}
 		// Sort the filtered copy. Keep original order for ties and gaps last both ways.
 		filtered.sort((a,b)=>{
 			const x=sortValue(a),y=sortValue(b);
@@ -650,17 +659,21 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			return;
 		}
 		const columns={identity:filtered.some(r=>r.model || r.server || r.agent || r.route || r.fingerprint),
-			cache:filtered.some(r=>r.cached!=null),cost:filtered.some(r=>cost(r)!=='—')};
+			cache:filtered.some(r=>r.cached!=null),cost:priced};
 		table.classList.toggle('rq-no-identity',!columns.identity);
 		table.style.setProperty('--rq-metrics',String(2+Number(columns.cache)+Number(columns.cost)));
 		const header=element(table,'div','rq-head rq-grid');
 		// Only expose direct sorting where the visible metric is the sort key.
 		// Cache hit rate remains separate from the cached token count.
-		for(const [label,key] of [[tr('记录时间'),'time'],[columns.identity && tr('请求模型')],[tr('输入'),'input'],
-			[columns.cache && tr('缓存读取')],[tr('输出')],[columns.cost && tr('API 估算'),'cost']]) {
+		for(let [label,key] of [[tr('记录时间'),'time'],[columns.identity && tr('请求模型')],[tr('输入'),'input'],
+			[columns.cache && tr('缓存读取'),rate?'rate':null],[tr('输出')],[columns.cost && tr('API 估算'),'cost']]) {
 			if(!label)continue;
 			const cell=element(header,'span',null,key?null:label);
 			if(!key)continue;
+			if(key==='rate') {
+				element(cell,'div',null,label);
+				label=tr('命中率');
+			}
 			const b=button(cell,'rq-column',label,()=>{
 				desc=sort===key?!desc:true;
 				sort=key;
@@ -708,7 +721,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		empty();
 	}
 	function render(nextState) {
-		const {scope,enabled,canThread,canDevice,busy,report,failed}=nextState;
+		const {scope,peak,enabled,canThread,canDevice,busy,report,failed}=nextState;
 		const permitted=enabled && (scope==='thread'?canThread:canDevice);
 		if(!permitted || state?.scope!==scope || state.canDevice!==canDevice || state.canThread!==canThread) clear();
 		const previous=state?.report;
@@ -723,7 +736,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		thread.setAttribute('aria-pressed',String(!!permitted && scope==='thread'));
 		device.setAttribute('aria-pressed',String(!!permitted && scope==='device'));
 		if(busy) refocus=root.activeElement===reload;
-		reload.disabled=!permitted || busy;
+		reload.disabled=!permitted || busy || !!peak?.blocked;
 		if(!busy && refocus) {
 			refocus=false;
 			if(!root.activeElement && allowed()) reload.focus({preventScroll:true});
@@ -731,12 +744,21 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		const loading=tr('正在读取请求记录…');
 		const message=!enabled?tr('请在「功能」中开启「启用统计」「用量概览与明细」和「Token 与缓存」。'):
 			!permitted?tr('请打开本地对话，或在「隐私与数据」中允许跨会话读取。'):
-			busy?loading:!report?tr('点击刷新读取请求记录。'):failed || report.error?tr('无法读取请求记录，请稍后刷新。'):
-			!report.rows?.length?tr('暂无请求记录'):'';
+			peak?.blocked|| (busy?loading:!report?tr('点击刷新读取请求记录。'):failed || report.error?tr('无法读取请求记录，请稍后刷新。'):
+			!report.rows?.length?report.uncovered?tr('未覆盖该时段'):tr('暂无请求记录'):'');
 		const visible=permitted && report && !report.error;
-		const messages=[message];
+		const messages=[];
+		if(peak && permitted){
+			const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+			for(const w of peak.windows)messages.push(exactRange({report:w,zone},tr,scope==='thread'?tr('当前会话'):tr('本机')));
+			messages.push(peak.model && tr('模型 ')+peak.model,peak.effort && tr('档位 ')+peak.effort,roleName(peak.role,tr),
+				peak.mixed && !peak.blocked && tr('当前会话请求不覆盖子智能体'));
+		}
+		messages.push(message);
 		if(visible) {
-			const count=report.rows.length;
+			const count=report.batch??report.rows.length;
+			if(report.truncated && count)messages.push(tr('最早已载入')+' '+new Date(report.oldest).toLocaleString(uiLocale));
+			if(report.partial && (report.rows.length || !report.uncovered))messages.push(tr('未完整覆盖或记录有变化'));
 			if(report.total>count) messages.push(tr`仅展示最近 ${fmt(count)} 条，共 ${fmt(report.total)} 条`);
 			if(report.limited || report.skipped) messages.push(tr('记录不完整'));
 			if(report.skipped) messages.push(tr`已跳过 ${fmt(report.skipped)} 项`);
@@ -792,5 +814,11 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		}
 		list(previous?.rows);
 	}
-	return {render,clear,dismiss};
+	function resize() {
+		const f=root.activeElement;
+		if(!f || !box.contains(f) || f.checkVisibility())return;
+		if(f===by || f===direction)table.querySelector('[data-sort="'+sort+'"]')?.focus({preventScroll:true});
+		else if(f.dataset.sort)by.focus({preventScroll:true});
+	}
+	return {render,clear,dismiss,resize};
 }

@@ -280,6 +280,37 @@ function createChatLimits(body) {
 // A desktop notification identifies a turn, never an individual response.
 // It comes through the shared page and is informational only. No page event
 // can choose a file, start a scan, change preferences or authorize access.
+// Local calendar buckets contain both occurrences of a repeated wall time.
+// Clip to the exact scan boundaries before testing the bounded request batch.
+function peakIntervals(key,report) {
+	const day=key.slice(0,10),start=new Date(day+'T00:00'),end=new Date(start);
+	end.setDate(end.getDate()+1);
+	const spans=[];
+	function add(a,b) {
+		a=Math.max(a,report.start);b=Math.min(b,report.end);
+		if(a<b)spans.push({start:a,end:b});
+	}
+	if(key===day)add(+start,+end);
+	else {
+		const width=report.grain==='quarter'?15:60;
+		const minute=Number(key.slice(11,13))*60+Number(key.slice(14));
+		for(let t=+start;t<end;t+=60000) {
+			const d=new Date(t);
+			if(d.getHours()*60+d.getMinutes()===minute)add(t,t+width*60000);
+		}
+	}
+	return spans;
+}
+function peakRows(data,{windows,model,effort,role,expected,scope}) {
+	const batch=data.rows.slice(0,200);
+	const oldest=Math.min(...batch.map(r=>Date.parse(r.at)));
+	const rows=batch.filter(r=>windows.some(w=>Date.parse(r.at)>=w.start && Date.parse(r.at)<w.end) &&
+		(!model || (r.model||'?')===model) && (!effort || (r.usageEffort||'?')===effort) &&
+		(!(scope==='thread'||role) || !!r.agent===(role==='agent')));
+	const truncated=data.total>batch.length;
+	const uncovered=!!(data.limited || data.skipped || truncated && windows.some(w=>w.start<=oldest));
+	return {rows,batch:batch.length,oldest,truncated,uncovered,partial:uncovered||rows.length!==expected};
+}
 function createRequestPanel() {
 	const holder=element(panel,'section','dg-request-panel');
 	const view=createRequestHistory(holder,load,copyRecord,allowed);
@@ -288,7 +319,7 @@ function createRequestPanel() {
 	const visible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
 		!panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
 	const permitted=s=>s==='thread'?current():s==='device' && policy.history;
-	let serial=0,pending,report,scope,events=[],observed=-1,binding=-1,failed=false;
+	let serial=0,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
 	function allowed(){
 		return binding===epoch && visible() && permitted(scope) && !api.closing() && !hostModal();
 	}
@@ -341,12 +372,13 @@ function createRequestPanel() {
 	}
 	holder.hidden=true;
 	function paint() {
-		view.render({scope,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report,failed});
+		view.render({scope,peak,enabled:enabled(),canThread:current(),canDevice:!!policy.history,busy:!!pending,report,failed});
 	}
 	function load(next) {
 		reconcile();
 		if (!visible() || !permitted(next) || pending && scope===next || binding!==epoch || api.closing() || hostModal()) return;
-		if (scope!==next) report=null;
+		if (scope!==next) report=peak=null;
+		if(peak?.blocked)return;
 		failed=false;
 		holder.querySelector('.rq-manual')?.remove();
 		const feedback=holder.querySelector('.rq-copy-status');
@@ -367,20 +399,25 @@ function createRequestPanel() {
 		const routes=pending.routes.map(({at,from,to})=>({at,from,to}));
 		pending=null;
 		failed=!!(data?.error && report && !report.error);
-		if(!failed)report={...data,routes,rows:data.rows.slice(0,200).map(r=>({...r,route:routes[r.routeIndex]}))};
+		if(!failed) {
+			const slice=peak && !data.error?peakRows(data,peak):null;
+			report={...data,...slice,routes:peak?[]:routes,
+				rows:(slice?.rows||data.rows.slice(0,200)).map(r=>({...r,route:routes[r.routeIndex]}))};
+		}
 		paint();
 		return true;
 	}
 	function reset() {
 		holder.hidden=true;
-		scope=report=pending=null;
+		scope=report=pending=peak=null;
 		binding=-1;failed=false;
 		view.clear();
 	}
-	function open() {
+	function open(slice) {
 		holder.hidden=false;
 		binding=epoch;
-		scope=current() || !policy.history?'thread':'device';
+		peak=slice;
+		scope=peak?.scope||(current() || !policy.history?'thread':'device');
 		paint();
 		load(scope);
 	}
@@ -415,7 +452,7 @@ function createRequestPanel() {
 		events=[];
 		reset();
 	}
-	return {bind,request,deliver,open,reset,dispose,dismiss:view.dismiss};
+	return {bind,request,deliver,open,reset,dispose,dismiss:view.dismiss,resize:view.resize};
 }
 function createPanelUI() {
 	const ns='http://www.w3.org/2000/svg';

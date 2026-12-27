@@ -208,6 +208,17 @@ test('L13 nested response shares, filters and cache rates use the same set, spee
   assert.deepEqual(all.agents.map(x=>[x.count,x.total,x.hitPct]),[[2,208,100],[1,2,null]]);
   assert.deepEqual(all.periods.map(p=>[p.count,p.output,p.samples]),[[1,20,1],[3,10,0]]);
   assert.doesNotMatch(JSON.stringify(all),/private-|thread_id/);
+  for(const [role,count,tokens] of [['main',1,220],['agent',3,210]]) {
+    const d=stats({role});
+    assert.equal(d.roles,3);
+    assert.deepEqual([d.query.role,d.total.count,d.total.total,d.total.rate,d.total.compactions],
+      [role,count,tokens,10,1],'temporary usage selection never reassigns the primary clock');
+    assert.equal(d.periods.reduce((a,x)=>a+(x.count||0),0),count);
+    assert.equal(d.groups.reduce((a,x)=>a+x.count,0),count);
+  }
+  assert.equal(stats({role:'main',model:'beta'}).total.count,0);
+  assert.equal(stats({role:'agent',project:'unknown'}).total.total,210);
+  assert.equal(stats({role:'agent',project:'current'}).roles,1);
   assert.equal(stats({project:'current'}).agentCount,0);
   assert.equal(stats({project:'unknown'}).descendants.total,210);
   const filtered=stats({model:'beta',effort:'high',from:'2026-01-01'});
@@ -254,6 +265,11 @@ test('L15 filtered pricing stays aligned with anonymized rows and the live popov
   assert.equal(p.detailPrimary.usd,p.cost.usd);
   assert.equal(p.detailDescendants.usd,.0007);
   assert.deepEqual(p.detailAgents.map(c=>c.usd),[null,.0007]);
+  for(const [role,count,pricedCount] of [['agent',2,1],['main',1,1]]) {
+    const slice={...s,localStats:summarize(x,l.modules,{effort:'high',role})};
+    const filtered=priceSnapshot(slice,l,options,book,x).pricing;
+    assert.deepEqual([filtered.detail.count,filtered.detail.priced,filtered.cost.count],[count,pricedCount,1]);
+  }
   p.detailAgents[1].owner='PRIVATE-A';
   priced.localStats.agents[0].agent='PRIVATE-B';
   const w=new IsolatedWidget(null);let raw;

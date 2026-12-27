@@ -95,6 +95,7 @@ test('request rows keep selection, same-turn settings and optional provider evid
     ]);
     assert.equal(rows[0].usage.reasoning,2);
     assert.equal(ledger.analysis.responses[0].effort,null);
+    assert.deepEqual(rows.map(r=>r.usageEffort),ledger.analysis.responses.map(r=>r.effort));
     assert.doesNotMatch(JSON.stringify(rows),/secret-|PRIVATE|00000000-/);
   }
 });
@@ -1193,4 +1194,51 @@ test('legacy children require a complete own turn, exact deltas and no response 
     assert(tree.responses.every(r=>r.model==='alpha' && r.effort==='high'));
   }
   assert.equal((await scanOverview({directory:f.directory,now,requests:true})).responses.length,1);
+});
+
+test('temporary role applies before pricing, active counts and comparison, never overrides authorization',()=>{
+  const at=new Date(now).toISOString(),prior=new Date(now-86400000).toISOString();
+  const main={at,model:'selected',root:'one',usage:{input:60,cached:10,output:40,total:100}};
+  const child={...main,root:'other',agent:'private',usage:{input:80,cached:70,output:40,total:120}};
+  const data={responses:[main,child,{...main,at:prior},{...child,at:prior}]};
+  const report=(role,includeAgents=true)=>currentOverview(data,now,100,{scope:'device',period:'today',compare:true,role,includeAgents});
+  for (const [role,total] of [['main',100],['agent',120]]) {
+    const d=report(role);
+    assert.deepEqual([d.roles,d.activeCount,d.rows.length,d.rows[0].total,d.previous.rows[0].total],
+      [3,1,1,total,total]);
+    assert.equal(d.rows[0].activePair,1);
+  }
+  assert.equal(report('agent',false).rows.length,0);
+  assert.equal(report('').activeCount,2);
+});
+
+test('final reply timing never adds a request, charge or cache sample to either usage view', async()=>{
+  const {recentRequests}=await import('../src/runner.mjs');
+  const {priceSnapshot}=await import('../src/cost.mjs');
+  const ledger=new Ledger(id(1),{...history,speed:true,modelCache:true});
+  const base=Date.now()-12000,thread_id=id(1),turn_id='live-speed',model='model-a';
+  const put=(ms,type,payload)=>ledger.ingest(row(type,payload,base+ms));
+  const emit=(ms,type,fields={})=>put(ms,'event_msg',{type,thread_id,turn_id,...fields});
+  put(0,'session_meta',{id:thread_id});
+  put(0,'turn_context',{thread_id,turn_id,model,effort:'high'});
+  emit(0,'task_started');
+  const usage={input_tokens:500,cached_input_tokens:200,output_tokens:250,total_tokens:750,reasoning_output_tokens:100};
+  put(5000,'token_usage_record',{thread_id,turn_id,response_id:'first',model,usage,turn_token_usage:usage,thread_token_usage:usage});
+  emit(5500,'token_count',{info:{last_token_usage:usage,total_token_usage:usage,model_context_window:1000,last_usage_includes_reasoning:true}});
+  const book={threshold:10000,rates:{[model]:{short:{input:10,cached:5,output:20}}}};
+  const before=ledger.view({});
+  assert.equal(before.localStats.total.count,1);
+  emit(9000,'item_completed',{item:{type:'AgentMessage',id:'final-1',phase:'final_answer'},
+    content_token_count:100,started_at_ms:base+7000,completed_at_ms:base+9000});
+  emit(10000,'task_complete',{duration_ms:10000,time_to_first_token_ms:500});
+  const after=ledger.view({}),t=after.localStats.total;
+  assert.deepEqual([after.speed.latest.reply.rate,after.speed.latest.rate,after.insights.history.rate,
+    after.insights.trend[0].rate,t.rate,t.reasoning/t.output],[50,25,25,25,25,.4]);
+  assert.deepEqual([t.samples,t.count,t.comparable,t.cached,t.total,t.output],[1,1,1,200,750,250]);
+  const req=recentRequests({scope:'thread'},ledger,book,true);
+  assert.deepEqual([req.rows.length,req.total,req.rows[0].usageEffort],[1,1,'high']);
+  const overview=priceOverview(currentOverview(ledger.analysis,base+11000,10000,{scope:'thread',period:'all'}),book);
+  const price=priceSnapshot(after,ledger,defaults,book).pricing;
+  assert.deepEqual([overview.rows.length,overview.rows[0].count,price.detail.count,price.cost.count],[1,1,1,1]);
+  for(const usd of [req.rows[0].usd,price.detail.usd,price.cost.usd,overview.rows[0].cost.usd])assert.equal(usd,300*10/1e6+200*5/1e6+250*20/1e6);
 });

@@ -271,11 +271,12 @@ function projectStats(s,settings) {
   const list=(a,n)=>a.filter(x=>typeof x==='string' && x.length<=48).slice(0,n);
   const split=g=>amounts(g,'count input cached nonCached output reasoning base comparable hitPct total');
   const agents=['pending','partial','ready','off'].includes(s.agentStatus)?{
-    agentStatus:s.agentStatus,...amounts(s,'agentCount'),primary:split(s.primary),descendants:split(s.descendants),
+    agentStatus:s.agentStatus,...amounts(s,'agentCount roles'),primary:split(s.primary),descendants:split(s.descendants),
     agents:(s.agents||[]).slice(0,256).map(split)
   }:{};
   return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced limited omitted groupsOmitted optionsOmitted branch child'),
-    ...amounts(settings.speed?s:null,'unassigned'),query:take(s.query,'from to model effort project'),
+    ...amounts(settings.speed?s:null,'unassigned'),query:{...take(s.query,'from to model effort project'),
+      ...(['main','agent'].includes(s.query?.role)?{role:s.query.role}:{})},
     models:list(s.models,256),efforts:list(s.efforts,128),
     total:{...sample(s.total),...take(s.total,'total write missing zero unknownModel unknownEffort')},
     periods:s.periods.slice(-512).map(p=>({...sample(p),...take(p,'period partial covered')})),
@@ -423,7 +424,7 @@ export class IsolatedWidget {
     const {file,css,panelCss,centerCss}=assets??await readAssets();
     const next=this.generation+1;
     const options={...this.config,resume,privacy:checkedPrivacy(policy),version:VERSION,productVersion:PRODUCT_VERSION,
-      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,requestHistory:true,defaults,choices,extensionFields,uxKeys,
+      comparePeriods:true,multiModel:MULTI_MODEL,overviewRanges:true,releases:true,usageAnalytics:true,chatLimits:true,requestHistory:true,usageRole:true,defaults,choices,extensionFields,uxKeys,
       // Keep the original renderer complete for pre-0.8.1 hosts, even on partial upgrades.
       css:file.includes('const design=typeof createPanelUI')?'@layer base {\n'+css+'\n}\n'+panelCss+'\n'+centerCss:css};
     const expression=file+'('+next+','+JSON.stringify(options)+')';
@@ -671,7 +672,7 @@ export class IsolatedWidget {
       const cached=counter(r.cached),reasoning=counter(r.reasoning);
       const fp=r.fingerprint,index=counter(r.routeIndex);
       rows.push({at:r.at,model:slug(r.model),configured:slug(r.configured),effort:slug(r.effort),
-        agent:r.agent===true,server:slug(r.server),
+        agent:r.agent===true,server:slug(r.server),usageEffort:slug(r.usageEffort),
         fingerprint:typeof fp==='string' && /^fp_[a-f0-9]{6,16}$/i.test(fp)?fp:null,
         routeIndex:index!=null && index<12?index:null,input,output,total,
         cached:cached!=null && cached<=input?cached:null,reasoning:reasoning!=null && reasoning<=output?reasoning:null,
@@ -690,7 +691,7 @@ export class IsolatedWidget {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
     const gaps=r=>counter(r.excluded)==null?{}:{excluded:r.excluded,conflicts:counter(r.conflicts),unplaced:counter(r.unplaced)};
     const clean=report?{...take(report,'at files skipped childrenSkipped limited'),...gaps(report),
-      ...amounts(report,'agentCount otherAgents unsupportedLogs unreadableLogs limitedLogs partialThreads'),activeCount:counter(report.activeCount),
+      ...amounts(report,'roles agentCount otherAgents unsupportedLogs unreadableLogs limitedLogs partialThreads'),activeCount:counter(report.activeCount),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
       unavailable:report.unavailable===true,...(report.cycleConflict===true?{cycleConflict:true}:{}),...(report.stale===true?{stale:true}:{}),
       grain:['quarter','hour','day','month'].includes(report.grain)?report.grain:null,

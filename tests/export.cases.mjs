@@ -412,3 +412,26 @@ test('session Markdown uses the filtered aggregate, independently validated labe
   assert.match(brief(empty,'en','USD',pricing),/Responses 0.*Total tokens —[\s\S]*Cache hit rate —[\s\S]*API estimate —/);
   assert.throws(()=>brief({...d,agentStatus:'pending'},'en','USD',pricing),/EXPORT_PENDING/);
 });
+
+test('request drill-through clips local buckets, binds effort to usage and refuses unproven subsets',async()=>{
+  const source=await readFile(new URL('../src/panel-ui.js',import.meta.url),'utf8');
+  const {peakIntervals,peakRows}=new Script(source+'\n;({peakIntervals,peakRows})').runInNewContext({});
+  const start=+new Date(2026,11,26,23,48,10),end=+new Date(2026,11,27,0,20);
+  const report={start,end,grain:'quarter'};
+  const windows=peakIntervals('2026-12-26 23:45',report);
+  assert.deepEqual(JSON.parse(JSON.stringify(windows)),[{start,end:+new Date(2026,11,27)}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(peakIntervals('2026-12-27',report))),[{start:+new Date(2026,11,27),end}]);
+  const row=(t,model='alpha',agent=true,usageEffort='high')=>({at:new Date(t).toISOString(),model,agent,effort:'high',usageEffort});
+  const sample={windows,scope:'device',role:'agent',model:'alpha',effort:'high',expected:1};
+  const set=[row(start-1),row(start),row(start,'beta'),row(start,'alpha',false),row(start,'alpha',true,null),row(windows[0].end)];
+  const filtered=peakRows({rows:set,total:set.length},sample);
+  assert.deepEqual(filtered.rows,[set[1]]);
+  assert.equal(filtered.partial,false);
+  const read=scope=>peakRows({rows:set}, {...sample,scope,role:''});
+  assert.deepEqual(read('thread').rows,[set[3]]);
+  assert.equal(read('device').rows.length,2);
+  const empty=peakRows({rows:[],total:0},{...sample,expected:0});
+  assert.equal(empty.partial,false);
+  const old=peakRows({rows:[...Array(200).fill(row(end)),row(start)],total:201},sample);
+  assert.deepEqual([old.rows.length,old.truncated,old.partial,old.oldest],[0,true,true,end]);
+});

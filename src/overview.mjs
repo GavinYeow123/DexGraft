@@ -206,7 +206,7 @@ function distribution({ids,labels,snapshot,selected,key},threshold) {
   return {identify,add,finish};
 }
 
-function group(analysis,threshold,result,start,end,grain,scope,index,prior=false) {
+function group(analysis,threshold,result,start,end,grain,scope,index,prior=false,role='') {
   const projects=index && !prior?distribution(index,threshold):null;
   const buckets=new Map(), agents=new Set();
   // Filters change locally in the renderer. Count distinct roots for each
@@ -233,6 +233,8 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     const root=scope==='thread'?true:r.root??(scope==='device'?null:true);
     const projectId=projects?.identify(root);
     if (index?.selected && (prior?index.ids.get(index.key(root)):projectId)!==index.selected) continue;
+    if (!prior) result.roles=(result.roles||0)|(r.agent?2:1);
+    if (role && !!r.agent!==(role==='agent')) continue;
     const at=new Date(time);
     // Adjacent responses often share a local date and billing bucket.
     // Compare civil components, including across DST, never elapsed days.
@@ -257,7 +259,7 @@ function group(analysis,threshold,result,start,end,grain,scope,index,prior=false
     }
     if (!row && buckets.size>=limits.buckets && grain!=='month') {
       result.coarsened=true;
-      return group(analysis,threshold,result,start,end,coarser[grain],scope,index,prior);
+      return group(analysis,threshold,result,start,end,coarser[grain],scope,index,prior,role);
     }
     if (!Number.isSafeInteger(total+u.total) || !row && buckets.size>=limits.buckets) {
       result.limited=true;
@@ -329,6 +331,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   // fine-grained timeline. Its row cap and coverage never affect the export.
   const previous=query.compare===true && previousRange(query.period??'7',start,end);
   const index=scan && projectIndex(scan,query);
+  const role=['agent','main'].includes(query.role)?query.role:'';
   function coverage(target) {
     if (!main) return target;
     const gaps=responseGaps(main,stamp=>{
@@ -340,9 +343,9 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   coverage(result);
   if (previous) {
     result.previous=group(analysis??{},threshold,coverage({...previous,limited:!!main?.limited}),
-      previous.start,previous.end,'month',query.scope,index,true);
+      previous.start,previous.end,'month',query.scope,index,true,role);
   }
-  return group(analysis??{},threshold,result,start,end,grain,query.scope,index);
+  return group(analysis??{},threshold,result,start,end,grain,query.scope,index,false,role);
 }
 
 async function plainDirectory(path) {
@@ -554,11 +557,13 @@ export function requestRows(ledger,includeTurn=true) {
   if (!ledger?.bound || !facts?.requestDetails) return [];
   facts.prepare();
   const rows=[];
-  for (const {record:r,configured,configuredEffort} of facts.timeline.requests) {
+  for (const {record:r,configured,configuredEffort,effort} of facts.timeline.requests) {
     if (r.conflict || !r.usage) continue;
     const row=projectResponse(r);
     row.configured=configured;
     row.effort=configuredEffort;
+    // The overview excludes conflicting turn settings from the effort bucket.
+    row.usageEffort=row.model?label(effort):null;
     row.server=r.server??null;
     row.fingerprint=r.fingerprint??null;
     if (includeTurn) row.turn=r.turn;

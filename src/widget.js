@@ -785,7 +785,7 @@ function option(name,title,choices,ux=false) {
 	settings.insertBefore(row,safety);
 	element(row,'span',null,title);
 	const control=element(row,choices?'select':'input');
-	if(['lowAlert','lowAt','resetAlert','paceAlert'].includes(name))
+	if(!choices || name==='lowAt')
 		row.addEventListener('click',e=>{if(!e.isTrusted||control.disabled)e.preventDefault();},true);
 	if (choices) {
 		for (const [v,text] of Object.entries(choices)) element(control,'option',null,text).value=v;
@@ -971,6 +971,8 @@ function changed() {
 	if (!prefs.turnDoneAlert && typeof observeTurn==='function') observeTurn(null);
 	if (previousAgents!==prefs.includeAgents) {
 		previousAgents=prefs.includeAgents;
+		center?.forget();
+		localUI?.invalidateScope();
 		contextTicket++;
 		speedChildrenOpen=false;
 		if (value) { delete value.children; delete value.childCount; delete value.childTicket; }

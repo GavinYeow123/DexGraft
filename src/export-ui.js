@@ -23,13 +23,19 @@ function exportSchema(tr) {
 	return {number,flag,label,date,choice,localize,estimate,tokens};
 }
 
+function roleName(role,tr) {
+	return role==='main'?tr('仅主会话'):role==='agent'?tr('仅子智能体'):'';
+}
+function scopeLabelFor(d,tr) {
+	return roleName(d.query?.role||d.role,tr)||(d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
+		d.agentStatus==='ready'||d.agents===true?tr('包含子智能体'):tr('不含子智能体'));
+}
 const sessionPartial=d=>d.agentStatus==='partial' || !!(d.unplaced || d.conflicts || (d.limited??d.excluded));
 function makeExport(d,format,pricing,tr=text=>text) {
 	if (d.agentStatus==='pending') throw Error('EXPORT_PENDING');
 	const {number,flag,label,date,choice,localize,estimate,tokens}=exportSchema(tr);
 	const q=d.query || {};
-	const scope=d.agentStatus==='ready'?tr('包含子智能体'):d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
-		d.agentStatus==='off'?tr('不含子智能体'):null;
+	const scope=d.agentStatus?scopeLabelFor(d,tr):null;
 	const split=scope && d.agentStatus!=='off' && d.primary && d.descendants && Array.isArray(d.agents);
 	const metadata={
 		范围:tr('当前本地会话'),时区:label(d.zone),本机日期:date(d.today),范围起日:date(d.from),范围止日:date(d.to),
@@ -97,7 +103,8 @@ function makeOverviewExport(d,format,tr=text=>text) {
 		范围:source==='device'?tr('所有对话'):tr('当前本地会话'),时区:label(d.zone),
 		范围起日:date(first),范围止日:date(last),'区间起点（UTC）':iso(report.start),'区间终点（UTC，不含）':iso(report.end),
 		粒度:grain==='month'?tr('月'):grain==='day'?tr('日'):grain==='quarter'?tr('15 分钟'):tr('小时'),
-		模型筛选:choice(model),档位筛选:choice(effort),包含子智能体:agents===true,
+		模型筛选:choice(model),档位筛选:choice(effort),包含子智能体:agents===true && d.role!=='main',
+		...(d.role?{子智能体口径:scopeLabelFor(d,tr)}:{}),
 		...(selected?{项目筛选:selected}:{}),
 		...(report.projectLimited?{项目分布已达上限:true}:{}),
 		数据不完整:report.limited===true,显示上次结果:report.stale===true,
@@ -153,8 +160,8 @@ function makeSessionBrief(d,tr,currency,pricing) {
 	const scope=[(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),
 		q.model?tr('模型')+' '+slug(q.model):tr('全部模型'),q.effort?tr('档位')+' '+slug(q.effort):tr('全部档位'),
 		q.project==='current'?tr('当前目录'):q.project==='other'?tr('其他目录'):q.project?tr('未知目录'):tr('全部目录'),
-		d.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):d.agentStatus==='ready'?tr('包含子智能体'):tr('不含子智能体')];
-	if(sessionPartial(d) && d.agentStatus!=='partial')scope.push(tr('仅部分数据'));
+		scopeLabelFor(d,tr)];
+	if(sessionPartial(d) && (d.agentStatus!=='partial'||q.role))scope.push(tr('仅部分数据'));
 	if(d.excluded || d.unplaced || d.conflicts)scope.push(gapCounts(d,tr));
 	return ['### '+tr('DexGraft 用量简报')+' · '+(date(d.from)||'—')+' — '+(date(d.to)||'—'),'',
 		scope.join(' · '),'','- '+tr('响应次数')+' '+count(t.count)+' · '+tr('累计 Token')+' '+count(tokens(t)),
@@ -165,8 +172,8 @@ function makeSessionBrief(d,tr,currency,pricing) {
 
 // Use the same half-open millisecond boundaries as the file, including
 // different offsets across DST. Never interpolate an unvalidated zone.
-function exactRange(d,tr) {
-	const label=d.period==='24h'?tr('最近 24 小时'):d.period==='cycle'?tr('本轮周限额'):null;
+function exactRange(d,tr,name) {
+	const label=name||(d.period==='24h'?tr('最近 24 小时'):d.period==='cycle'?tr('本轮周限额'):null);
 	if(!label)return;
 	const {start,end}=d.report;
 	if([start,end].every(Number.isSafeInteger) && start<end)try {
@@ -183,7 +190,7 @@ function makeOverviewBrief(d,tr,currency) {
 	const {slug,count,pct,price}=briefFields(tr,currency,report.pricing,t.priced);
 	const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
 		d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
-		d.agents===true?tr('包含子智能体'):tr('不含子智能体')];
+		scopeLabelFor(d,tr)];
 	if(selectedProject(d,tr))scope.push(selectedProject(d,tr));
 	if(report.limited)scope.push(tr('仅部分数据'));
 	const gaps=gapCounts(report,tr,d.exclusions?.skipped??report.skipped);
@@ -429,7 +436,7 @@ function createExporter() {
 			const translate=original?tr:translator(lang);
 			data=original?frozen:encode(translate);
 			title.textContent=tr`${format.toUpperCase()} 导出预览 · ${fmt(data.rows)} 行（含合计）`;
-			summary.textContent=tr`${scopeLabel} · ${fmt(data.rows)} 行`;
+			summary.textContent=scopeLabel;
 			count.textContent=translate('中文字段 · ')+data.fields.length;
 			count.title=data.fields.join(tr('、'));
 			toggle.textContent=original?tr('切换为英文字段'):tr('恢复界面语言');
@@ -475,7 +482,7 @@ function createOverviewExport(home) {
 		const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
 		const notes=[[scope,exactRange(d,tr)||d.first+' — '+d.last+' · '+d.zone,...(selectedProject(d,tr)?[selectedProject(d,tr)]:[]),
 			d.model||tr('全部模型'),d.effort||tr('全部档位'),
-			d.agents?tr('包含子智能体'):tr('不含子智能体')].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
+			scopeLabelFor(d,tr)].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
 		if (d.exclusions?.children) notes.push(tr('已排除 ')+fmt(d.exclusions.children)+tr(' 份子智能体日志。'));
 		const skipped=d.exclusions?.skipped??d.report.skipped;
 		if (skipped) notes.push(tr('会话日志')+' · '+tr`已跳过 ${fmt(skipped)} 项`);

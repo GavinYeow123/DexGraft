@@ -821,3 +821,10 @@ button.pt-notice-body::after { content:' ›';color:var(--blue) }
 @media (forced-colors:active) {
   .dg-segments [aria-checked=true] {text-decoration:underline}
 }
+
+@container (width > 590px) {
+ .panel .rq-order :is(.rq-direction,.rq-sort) {display:none}
+ .panel .rq-head .rq-column {box-sizing:border-box;max-width:100%;padding-inline-end:3px;overflow-wrap:anywhere;white-space:normal}
+}
+.rq-status {overflow-wrap:anywhere}
+.panel .hub-reading .hub-link {margin-left:auto}

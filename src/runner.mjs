@@ -386,7 +386,7 @@ export function recentRequests(req,source,book,includeAgents) {
     // Multiple destinations for a turn cannot be disambiguated by response.
     const routeIndex=i>=0 && events.lastIndexOf(r.turn)===i?i:null;
     const {input,cached,output,reasoning,total}=r.usage;
-    return {at:r.at,model:r.model,configured:r.configured,effort:r.effort,server:r.server,
+    return {at:r.at,model:r.model,configured:r.configured,effort:r.effort,usageEffort:r.usageEffort,server:r.server,
       fingerprint:r.fingerprint,agent:!!r.agent,routeIndex,input,cached,output,reasoning,total,
       usd:quote([r],book).usd};
   });

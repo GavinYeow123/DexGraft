@@ -159,7 +159,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.doesNotMatch(await get('.pt-stats-cost','innerText'),/非实际账单/);
   assert.match(await get('.pt-stats-cost','title'),/筛选范围.*非实际账单/);
   const trend='.pt-trend button',firstPoint=trend+':first-child',readPoint=()=>get('.pt-trend-axis + .pt-small');
-  assert.equal(await get('.hub-session-row .hub-global'),'全局');
+  assert.equal(await page(q('.hub-session-row .hub-global,.hub-session-row input,.pt-stats .hub-agents')),null,'no children and no duplicate global editor');
   assert.equal(await page('[...'+q('.pt-trend')+'.children].filter(b=>b.tabIndex===0).length'),1);
   await page(q(firstPoint)+'.click()');
   assert.equal(await get(firstPoint,'ariaPressed'),'false');
@@ -254,7 +254,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert(!await get('.pt-stat-info','open'));
   assert.equal(await get('.hub-home'),'概览');
   assert.equal(await get('.hub-home','getAttribute("aria-pressed")'),'false');
-  assert.equal(await get('.hub-inner > .hub-tabs .hub-stats'),'当前会话');
+  assert.equal(await get('.hub-inner > .hub-tabs .hub-stats'),'会话分析');
   assert.equal(await get('.hub-stats','getAttribute("aria-pressed")'),'true');
   assert(await page(q('.model-cache-tab')+'===null'));
   await expand('.pt-filter-menu');
@@ -287,13 +287,16 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.match(await readout(),/Token 合计/);
   assert.match(await readout(),/缓存写入/);
   assert.match(await readout(),/可比输入加权/);
+  assert.doesNotMatch(await readout(),/按筛选后的普通响应汇总/);
   const columns=()=>page('getComputedStyle('+q('.pt-stat-info dl')+').gridTemplateColumns.split(" ").length');
   assert.equal(await columns(),2);
   assert.doesNotMatch(await get('.pt-stat-info'),/会话排除 0|未归属轮 0|省略早期周期 0/);
   ok('single stats navigation keeps applied filters and clear visible when collapsed, details cover filtered usage and attribution');
   await download('json');
   const frozen=await preview();
-  assert.match(await get('.pt-export-actions .pt-small'),/当前会话 · \d+ 行/);
+  assert.equal(await get('.pt-export-actions .pt-small'),'当前会话');
+  assert.equal((await get('.pt-preview','innerText')).match(/\d+ 行（含合计）/g)?.length,1);
+  assert.doesNotMatch(await get('.pt-export-actions .pt-small'),/\d+ 行/);
   assert(await get('.pt-preview textarea','clientHeight')>250);
   assert.equal(await page('getComputedStyle('+q('.pt-export-actions')+').position'),'sticky');
   await checkPreviewKeys();
@@ -1068,6 +1071,20 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.match(await get('.hub-note'),/已合并时段.*项目分布已达上限.*含其他或未知项目/);
     await click(opt('scope-info'));
     await check(300,130,2,'33.3%');
+    await page(q(select)+'.focus()');await key('ArrowDown',40);
+    const bounded=await request();
+    assert.deepEqual([bounded.scan,bounded.projectId,bounded.projectSnapshot],[initial.scan,'p1',snapshot+1]);
+    assert(await deliver(bounded,projectReport(bounded,snapshot+1)));
+    await click(opt('heat-2026-09-26'));
+    await click(opt('peak-requests'));
+    assert.match(await get('.rq-status'),/项目无法对应/);
+    assert.equal(await page(q('.rq-row')),null);
+    assert(!(await widget.pulse()).requests,'anonymous project ordinals are not portable across scans');
+    await key('Escape',27);
+    const restored=await request();
+    assert.equal(restored.projectId,'p1');
+    assert.equal(restored.projectSnapshot,snapshot+1);
+    assert(!await deliver(bounded));
     ok('project and effort filter verified agents without double counting roots, and a new snapshot releases matching anonymous ordinals');
   } finally {
     await widget.remove();

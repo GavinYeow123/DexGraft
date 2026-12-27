@@ -1,4 +1,11 @@
 // Demand-driven summaries. Filters and the frozen export live in this mount only.
+function summaryCard(parent,key,label,cls='') {
+	const box=element(parent,'article','hub-card'+cls);
+	const top=element(box,'div','hub-label',label);
+	if(key)center?.icon(element(top,'span','hub-mark'),key);
+	else center?.currency(top);
+	return box;
+}
 function createStats() {
 	const tab=element(nav,'button','stats-tab',tr('会话统计'));
 	nav.insertBefore(tab,quotaTab);
@@ -24,7 +31,7 @@ function createStats() {
 		return b;
 	};
 	const key=()=>generation+'/'+epoch+'/'+id;
-	let jump,pinnedPeriod,unpin;
+	let jump,pinnedPeriod,unpin,transfer='';
 	function dismissTrend(e){
 		if(!visible() || !pinnedPeriod || !unpin || e.altKey || e.ctrlKey || e.metaKey ||
 				!e.composedPath().includes(pane.querySelector('.pt-trend')))return false;
@@ -54,12 +61,17 @@ function createStats() {
 	function reset() {
 		close();
 		pinnedPeriod=unpin=null;
-		query=initial();
+		query=initial();transfer='';
 		serial++;
 		menu=shown=last=null;
 		pane.replaceChildren();
 	}
+	function inherit(filters,message) {
+		reset();binding=key();
+		query={...query,...filters};transfer=message;
+	}
 	function update(changes) {
+		if ('from' in changes && 'to' in changes) {delete query.role;transfer='';}
 		pinnedPeriod=unpin=null;
 		query={...query,...changes};
 		close();
@@ -76,6 +88,7 @@ function createStats() {
 		button.dataset.focus=key;
 	}
 	function filters(d,ready,opened) {
+		if(transfer)info(pane,transfer).classList.add('hub-partial');
 		const top=element(pane,'div','heading pt-toolbar');
 		const tabs=element(top,'div','pt-grain');
 		navigateButtons(tabs,tr('统计时段'));
@@ -85,8 +98,8 @@ function createStats() {
 		}
 		if (ready) {
 			const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
-			const agents=ready.agentStatus==='partial'?tr('仅含已核实子智能体，记录不完整'):
-				includesAgents(ready)?tr('包含子智能体'):tr('不含子智能体');
+			const agents=scopeLabelFor(ready,tr);
+			sourcePicker(top,ready.roles,query.role||'',role=>update({role}));
 			exportNotice(menu,(ready.child?tr('当前子会话'):tr('当前会话'))+' · '+agents,tr('仅含统计，不含对话正文'));
 		}
 		const chipSpecs=[
@@ -128,9 +141,7 @@ function createStats() {
 	function totals(d,opened) {
 		const t=d.total, cards=element(pane,'div','pt-summary hub-cards');
 		const card=(key,label,number,caption,raw,extra)=>{
-			const box=element(cards,'article','hub-card');
-			const top=element(box,'div','hub-label',label);
-			if (center) center.icon(element(top,'span','hub-mark'),key);
+			const box=summaryCard(cards,key,label);
 			element(box,'strong','hub-number',number).title=raw;
 			element(box,'div','hub-copy',caption).title=extra;
 		};
@@ -142,9 +153,7 @@ function createStats() {
 		const p=value?.pricing, c=p?.detail;
 		if(c && c.count===t.count && typeof priceText==='function') {
 			cards.classList.add('hub-with-cost');
-			const box=element(cards,'article','hub-card hub-price-card pt-stats-cost');
-			const top=element(box,'div','hub-label',tr('API 估算'));
-			center?.currency(top);
+			const box=summaryCard(cards,null,tr('API 估算'),' hub-price-card pt-stats-cost');
 			element(box,'strong','hub-number',priceText(c.usd,p)).title=priceText(c.usd,p,true);
 			if(!c.priced || c.priced<c.count)
 				element(box,'div','hub-copy',c.priced?priceCoverage(c):tr('暂无可计价响应'));
@@ -201,7 +210,6 @@ function createStats() {
 		}
 		if (t.samples && !t.model) info(line,tr('含多个模型，均速与峰值分模型列出。'));
 		info(line,tr('命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。'));
-		info(line,tr('按筛选后的普通响应汇总。'));
 		info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
 		if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
 	}
@@ -326,7 +334,7 @@ function createStats() {
 		const scope=({ready:tr('含子智能体'),partial:tr('子智能体记录不完整，仅含已核实用量'),
 			pending:tr('正在核对子智能体，暂列本会话'),off:policy.history?tr('不含子智能体用量'):tr('仅当前会话 · 跨会话读取已关闭')})[d.agentStatus];
 		return [(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),d.from||'—',tr('至'),d.to||'—',d.zone].join(' ')+
-			(scope?' · '+scope:'');
+			(d.query.role?' · '+roleName(d.query.role,tr):'')+(scope && (!d.query.role||d.agentStatus!=='ready')?' · '+scope:'');
 	}
 	function gaps(d) {
 		const notes=[];
@@ -363,13 +371,13 @@ function createStats() {
 	function render(show) {
 		tab.hidden=!show;
 		tab.setAttribute('aria-pressed',String(view==='stats'));
-		if (!show || !prefs.localStats || !value || key()!==binding) { reset();binding=key(); }
+		if (!show || !prefs.localStats || !value && shown || key()!==binding) { reset();binding=key(); }
 		pane.hidden=!show || !prefs.localStats || editing || panel.hidden || view!=='stats' || !selected();
 		if (pane.hidden) {pinnedPeriod=unpin=jump=null;close();last=shown=null;pane.replaceChildren();return;}
 		if (exporter.opened()) return;
 		const d=value?.localStats;
 		const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
-		const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||d.query[k]===query[k]);
+		const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||(d.query[k]??'')===query[k]);
 		// Bridge deliveries copy objects. Compare bounded summaries and the quotes
 		// on this page only, ignoring unrelated changes in live context and quota.
 		const p=match?value.pricing:null;
@@ -391,7 +399,7 @@ function createStats() {
 			info(bar,coverage(d));
 			if (d.agentCount) info(bar,tr`合计 ${tokenCount(d.total.total,short)} · 整轮速度和压缩仅统计本会话`).title=tokenCount(d.total.total);
 			else if (includesAgents(d)) info(bar,tr('整轮速度和压缩仅统计本会话'));
-			const noAgents=!d.agentCount && includesAgents(d);
+			const noAgents=!d.agentCount && includesAgents(d) && query.role!=='main';
 			const empty=!d.periods.length?tr('无匹配记录'):noAgents?tr('无匹配的子智能体响应'):'';
 			const status=[empty,gaps(d)].filter(Boolean).join(' · ');
 			if (status) {
@@ -413,10 +421,11 @@ function createStats() {
 	}
 	tab.onclick=()=>{view='stats';draw();};
 	function invalidateScope(){
+		delete query.role;
 		pinnedPeriod=unpin=null;
 		close();serial++;last=shown=null;
 	}
-	return {render,reset,close,dispose,openAgents,invalidateScope,dismissTrend,query:()=>visible()?{...query,serial}:null};
+	return {render,reset,close,dispose,inherit,openAgents,invalidateScope,dismissTrend,query:()=>visible()?{...query,serial}:null};
 }
 
 // Overview and model distributions share the same filtered, unrounded rows.

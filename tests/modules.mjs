@@ -278,10 +278,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await key('End',35);
     assert.equal(await count('.rq-row'),1);
     await click('.rq-row');
-    assert((await fields()).includes('返回模型'));
+    assert((await fields()).includes('配置、请求与返回同名'));
+    assert.equal((await text('.rq-detail')).match(/demo-pro/g).length,1);
+    assert(!(await fields()).includes('返回模型'));
     assert((await fields()).includes('后端指纹'));
     await refreshRows([{at,input:3,output:5,total:8}]);
     assert.equal(await count('.rq-head span'),3);
+    assert.equal(await count('.rq-column[data-sort=rate],.rq-column[data-sort=cost]'),0);
+    assert.equal(await count('.rq-sort option:disabled'),2);
     await click('.rq-row');
     assert.deepEqual(await fields(),['输入','输出','Token 合计']);
     assert(await fits());
@@ -1010,6 +1014,12 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     const before=await pulse();
     assert.equal(await busy(),'false');
     assert.deepEqual(await options('.rq-sort'),['time','cost','input','rate']);
+    assert(!await visible('.rq-sort') && !await visible('.rq-direction'));
+    assert(await visible('.rq-column[data-sort=rate]'));
+    await click('.rq-row');
+    assert.match(await text('.rq-detail'),/配置、请求与返回同名/);
+    assert.doesNotMatch(await text('.rq-detail'),/本轮配置模型|请求模型|返回模型/);
+    await click('.rq-row');
     assert.deepEqual(await options('.rq-size'),['12','25','50']);
     assert.equal(await value('.rq-sort'),'time');
     assert.equal(await value('.rq-size'),'12');
@@ -1049,7 +1059,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     assert(!(await pulse()).requests);
     ok('request headers and keyboard navigation sort and inspect the in-memory page without restarting the reader');
     await click('.rq-row');
-    assert.match(await text('.rq-detail'),/请求模型request-000返回模型request-000/);
+    assert.match(await text('.rq-detail'),/配置、请求与返回同名request-000本轮推理档位high/);
     await click('.rq-row');
     assert.equal(await page('getComputedStyle('+q('.rq-head')+').position'),'sticky');
     await page(q('.rq-row:last-child')+'.scrollIntoView({block:"start"})');
@@ -1077,7 +1087,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     assert.match(await text('.rq-count'),/34 \/ 200/);
     assert.deepEqual(await rows(),matches.slice(0,12));
     await click('.rq-next');
-    await choose('.rq-sort','cost');
+    await click('.rq-column[data-sort=cost]');
     matches.reverse();
     assert.deepEqual(await rows(),matches.slice(0,12),'sort the whole filtered result before paging');
     await click('.rq-next');
@@ -1099,7 +1109,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     }
     assert(await page(q('.rq-next')+'.disabled'));
     await choose('.rq-size','12');
-    await choose('.rq-sort','time');
+    await click('.rq-column[data-sort=time]');
     const after=await pulse();
     assert.deepEqual(after.settings,before.settings);
     assert.equal(after.dirty,before.dirty);
@@ -1118,15 +1128,25 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
       ['time',[1,4,3,0,2],[0,2,3,1,4]],['cost',[1,4,0,3,2],[0,3,4,1,2]],
       ['input',[1,4,0,2,3],[3,0,2,1,4]],['rate',[0,2,1,4,3],[4,1,0,2,3]]
     ]){
-      await choose('.rq-sort',field);
+      const selected='.rq-column[data-sort='+field+']';
+      if(await value('.rq-sort')!==field)await activate(selected);
+      assert.equal(await page(q(selected)+'.dataset.direction'),'desc');
       assert.deepEqual(await rows(),desc.map(i=>models[i]),field+' descending');
-      await activate('.rq-direction');
+      await activate(selected);
       assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'asc');
       assert.deepEqual(await rows(),asc.map(i=>models[i]),field+' ascending');
-      await click('.rq-direction');
+      await click(selected);
       assert.deepEqual(await rows(),desc.map(i=>models[i]),field+' descending again');
     }
-    await choose('.rq-sort','time');
+    await focus('.rq-column[data-sort=rate]');
+    await resize(530,850);
+    await pulse();
+    assert(await visible('.rq-sort') && await focused('.rq-sort'),'narrow keeps column focus');
+    assert.equal(await value('.rq-sort'),'rate');
+    await resize(1180,850);
+    await pulse();
+    assert(await focused('.rq-column[data-sort=rate]'),'wide keeps column focus');
+    await click('.rq-column[data-sort=time]');
     ok('request sort is stable in both directions with genuine zero before unavailable cost and zero-denominator hit rates');
   }
 
@@ -1345,15 +1365,15 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   }
 
   async function checkLayout(language,dark) {
-    await choose('.rq-sort','cost');
+    await click('.rq-column[data-sort=cost]');
     await click('.rq-row');
     assert.equal(await text(expanded+' strong'),name(199));
     assert.equal(await text(expanded+' .rq-return'),'↳ reply-omega');
     const nodes=['.panel','.dg-request-panel','.dg-requests','.rq-toolbar','.rq-filters','.rq-price','.rq-find',
       '.rq-order','.rq-list','.rq-row','.rq-detail','.rq-share','.rq-pager'];
-    const controls=[search,agents,'.rq-model','.rq-evidence','.rq-size','.rq-sort','.rq-direction',
+    const controls=[search,agents,'.rq-model','.rq-evidence','.rq-size',
       '.rq-next','.rq-copy',currency('CNY'),currency('USD'),'#rq-copy-hint','#rq-price-hint'];
-    for(const [width,dpr=1,zoom=1] of [[1180],[443,2,1.1],[400,1.5,1.25],[375],[355],[340],[320]]){
+    for(const [width,dpr=1,zoom=1] of [[1180],[640],[620],[443,2,1.1],[400,1.5,1.25],[375],[355],[340],[320]]){
       await page(well+'.style.zoom='+zoom);
       await resize(width,850,dpr);
       await pulse();
@@ -1361,6 +1381,11 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
         const r=${root}, panel=r.querySelector('.panel'),list=r.querySelector('.dg-requests');
         const nodes=${JSON.stringify(nodes)}.map(s=>r.querySelector(s)),controls=${JSON.stringify(controls)}.map(s=>r.querySelector(s));
         const visible=n=>n?.checkVisibility({opacityProperty:true,visibilityProperty:true});
+        const head=visible(r.querySelector('.rq-head'));
+        const narrow=['.rq-sort','.rq-direction'].map(s=>r.querySelector(s));
+        if(head)controls.push(...r.querySelectorAll('.rq-column'));
+        else controls.push(...narrow);
+        const mismatch=narrow.some(n=>visible(n)===head);
         const bounds=panel.getBoundingClientRect();
         const fits=n=>{
           if(!visible(n))return false;
@@ -1368,19 +1393,26 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
           return b.width>0 && b.left>=bounds.left-1 && b.right<=bounds.right+1 && n.scrollWidth<=n.clientWidth+1;
         };
         const attrs=['title','aria-label','placeholder','aria-description','aria-valuetext','data-help','data-label'];
-        return {viewport:innerWidth,dpr:devicePixelRatio,zoom:panel.currentCSSZoom,dark:panel.classList.contains('dark'),
+        return {mismatch,viewport:innerWidth,dpr:devicePixelRatio,zoom:panel.currentCSSZoom,dark:panel.classList.contains('dark'),
           accent:r.host.dataset.accent,page:document.documentElement.scrollWidth-document.documentElement.clientWidth,
           panel:parseFloat(getComputedStyle(panel).fontSize),failed:[...nodes,...controls].filter(n=>!fits(n) ||
-            parseFloat(getComputedStyle(n).fontSize)<12).map(n=>[n?.className,n?.scrollWidth,n?.clientWidth]),
+            parseFloat(getComputedStyle(n).fontSize)<12).map(n=>[n?.className,n?.dataset.sort,n?.scrollWidth,n?.clientWidth]),
           chinese:/[\u3400-\u9fff]/.test(list.innerText+[...list.querySelectorAll('*')].filter(visible)
             .flatMap(n=>attrs.map(a=>n.getAttribute(a))).join(''))};
       })()`);
       const label=[language,width,zoom,JSON.stringify(sample)].join(' ');
+      assert.equal(sample.mismatch,false,label);
       assert.deepEqual([sample.viewport,sample.dpr,sample.dark,sample.accent],[width,dpr,dark,dark?'violet':'blue'],label);
       assert(sample.panel>=14 && sample.page<=1 && Math.abs(sample.zoom-zoom)<.001,label);
       assert.deepEqual(sample.failed,[],label);
       assert.equal(sample.chinese,language==='zh-CN',label);
     }
+    await choose('.rq-sort','cost');
+    await activate('.rq-direction');
+    assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'asc');
+    await click('.rq-direction');
+    assert.equal(await page(q('.rq-direction')+'.dataset.direction'),'desc');
+    if(!await page(q('.rq-copy')))await click('.rq-row');
     await click('.rq-copy');
     assert.equal(await text(feedback),language==='en'?'Copied':'已复制');
     const copiedRow=JSON.parse((await copied()).at(-1));

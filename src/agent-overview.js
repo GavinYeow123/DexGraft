@@ -1,24 +1,23 @@
-function createAgentOverview(load,showDetails) {
-	if (!Object.hasOwn(prefs,'includeAgents')) return null;
-	function toggle(filters) {
-		const label=element(filters,'label','hub-agents',tr('包含子智能体'));
-		label.title=tr('允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。');
-		element(label,'span','hub-global',tr('全局'));
-		const box=element(label,'input');
-		box.setAttribute('aria-description',label.title);
-		box.type='checkbox';
-		box.setAttribute('role','switch');
-		box.dataset.opt='agents';
-		box.checked=prefs.includeAgents;
-		box.disabled=!!options.blocked;
-		box.onchange=e=>{
-			if(!e.isTrusted || box.disabled || options.blocked) {box.checked=prefs.includeAgents;return;}
-			if (prefs.includeAgents===box.checked) return;
-			prefs.includeAgents=box.checked;
-			changed();
-			load(false,false);
-		};
+function sourcePicker(parent,roles,role,change) {
+	if(!options.usageRole || !policy.history || !prefs.includeAgents || !(roles&2 || role))return;
+	const box=element(parent,'select','hub-filter hub-agents');
+	box.dataset.opt=box.dataset.focus='role';
+	box.setAttribute('aria-label',tr('会话来源'));
+	for(const k of ['','main','agent']) {
+		const missing=k && !(roles&(k==='agent'?2:1));
+		if(missing && role!==k)continue;
+		const o=element(box,'option',null,roleName(k,tr)||tr('全部'));
+		o.value=k;o.disabled=!!missing;
 	}
+	box.value=role;
+	box.onchange=e=>{
+		if(e.isTrusted && visible(box) && policy.history && prefs.includeAgents && !hostModal() &&
+			!document.hidden && !box.selectedOptions[0]?.disabled)change(box.value);
+		else box.value=role;
+	};
+}
+function createAgentOverview(showDetails) {
+	if (!Object.hasOwn(prefs,'includeAgents')) return null;
 	function split(home,source,report,rows,total,percentage,unfiltered) {
 		if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
 		const wrap=element(home,'section','hub-agent-split');
@@ -32,7 +31,7 @@ function createAgentOverview(load,showDetails) {
 			element(line,'span',null,label);
 			if (child && source==='thread' && kind==='composer' && id) {
 				const link=element(line,'button','hub-link hub-agent-details',tr('查看明细 ›'));
-				link.title=tr('查看各级子智能体，沿用明细页的独立筛选。');
+				link.title=tr('会话分析');
 				link.onclick=e=>{if (e.isTrusted && link.isConnected) showDetails();};
 			}
 			if(!t.count) {
@@ -49,7 +48,7 @@ function createAgentOverview(load,showDetails) {
 			}
 		}
 	}
-	function note(report,source) {
+	function note(report,source,role) {
 		const device=source==='device';
 		const gaps=report?.childrenSkipped||0, others=report?.otherAgents||0;
 		const {unsupportedLogs=0,unreadableLogs=0,limitedLogs=0,partialThreads=0}=report||{};
@@ -59,7 +58,7 @@ function createAgentOverview(load,showDetails) {
 		const overlap=gaps && classified;
 		const other=(report.skipped||0)-classified-gaps;
 		let s=device?tr('按响应时间汇总本机对话，含归档。'):tr('按响应时间统计当前会话。');
-		s+=prefs.includeAgents?tr('包含可核实的各级子智能体用量。'):tr('未计入子智能体的独立用量。');
+		s+=role?roleName(role,tr)+'。':prefs.includeAgents?tr('包含可核实的各级子智能体用量。'):tr('未计入子智能体的独立用量。');
 		if(gaps) s+=tr`${fmt(gaps)} 份子智能体日志未能核实。`;
 		if(device && others) s+=tr`已排除 ${fmt(others)} 份系统辅助或其他代理日志。`;
 		if(device && unsupportedLogs) s+=tr`格式不支持，跳过 ${fmt(unsupportedLogs)} 份日志。`;
@@ -70,5 +69,5 @@ function createAgentOverview(load,showDetails) {
 		else if(other>0)s+=tr`另跳过 ${fmt(other)} 份日志。`;
 		return s;
 	}
-	return {toggle,split,note};
+	return {split,note};
 }
