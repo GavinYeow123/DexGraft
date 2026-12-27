@@ -2,16 +2,15 @@ function currentPanelAction(button,binding=epoch,thread=id) {
 	if (!alive || !active() || options.blocked || !id || id!==thread || epoch!==binding || api.closing() ||
 			document.hidden || hostModal() || !host.isConnected || panel.hidden || !panel.contains(button) ||
 			button.matches(':disabled,[aria-disabled=true]') || !visible(button) ||
-			!button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
+			!button.checkVisibility(fullyVisible)) return false;
 	const here=locate();
 	return here.kind==='composer' && here.editor===editorNode && here.id===id && here.hasContent;
 }
 
 function sessionBrief() {
-	const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型');
-	const ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest;
-	const hit=hitRate(th), note=contextNote(value);
-	const parts=[tr('Codex 会话摘要（')+m+tr('）')];
+	const m=[value.model,value.effort].filter(Boolean).join(' / ') || tr('未知模型'),
+		ctx=value.context, th=value.thread, sp=value.speed?.current || value.speed?.latest,
+		hit=hitRate(th), note=contextNote(value), parts=[tr('Codex 会话摘要（')+m+tr('）')];
 	if (ctx) parts.push(tr('上下文 ')+contextPercent(occupancy(ctx),true)+' ('+fmt(ctx.tokens)+'/'+fmt(ctx.capacity)+')'+
 		(ctx.at?' · '+tr('上报 ')+clock(ctx.at):''));
 	if (note) parts.push(note);
@@ -26,8 +25,8 @@ function navigateButtons(bar,name) {
 	bar.ariaLabel=name;
 	bar.addEventListener('keydown',e=>{
 		if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
-		const items=[...bar.children].filter(b=>b.matches('button:enabled') && b.checkVisibility());
-		const i=items.indexOf(e.target), n=items.length;
+		const items=[...bar.children].filter(b=>b.matches('button:enabled') && b.checkVisibility()),
+			i=items.indexOf(e.target), n=items.length;
 		if (i<0) return;
 		const at=menuIndex(e.key,i,n);
 		if (!Number.isInteger(at)) return;
@@ -44,13 +43,10 @@ function describeOption(control,id,description) {
 	return help;
 }
 function createChatLimits(body) {
-	const tab=categories.querySelector('[data-module=chats]');
-	const box=div(body,'dg-limits');
+	const tab=categories.querySelector('[data-module=chats]'), box=div(body,'dg-limits');
 	box.hidden=true;
-	const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。'));
-	const fields=[],topics=new Map([[intro,[intro.textContent]]]);
-	const scenes=div(box,'dg-limit-scenes');
-	const sceneTitle=tr('快速填入草稿');
+	const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。')),
+		fields=[],topics=new Map([[intro,[intro.textContent]]]), scenes=div(box,'dg-limit-scenes'), sceneTitle=tr('快速填入草稿');
 	span(scenes,'hint',sceneTitle+' · '+tr('只填入窗口上限和并发数，保留压缩阈值。保存后才写入。'));
 	topics.set(scenes,[sceneTitle]);
 	const sceneBar=div(scenes,'dg-limit-presets');
@@ -77,17 +73,14 @@ function createChatLimits(body) {
 		fields.find(f=>f.key===Object.keys(values)[0]).input.focus();
 	}
 	function field(key,title,help,presets) {
-		const row=div(list,'option');
-		const name=element(row,'label',null,title);
-		const input=element(row,'input','dg-limit-'+key);
+		const row=div(list,'option'), name=element(row,'label',null,title), input=element(row,'input','dg-limit-'+key);
 		name.htmlFor=input.id='dg-limit-'+key;
 		input.inputMode='numeric';
 		input.maxLength=32;
 		input.autocomplete='off';
 		const hint=describeOption(input,'limit-'+key,help);
 		hint.hidden=true;
-		const conversion=key==='agents'?null:span(row,'dg-limit-conversion');
-		const group=element(row,'details','dg-common');
+		const conversion=key==='agents'?null:span(row,'dg-limit-conversion'), group=element(row,'details','dg-common');
 		element(group,'summary',null,tr('常用值'));
 		const bar=div(group,'dg-limit-presets');
 		navigateButtons(bar,title);
@@ -113,31 +106,26 @@ function createChatLimits(body) {
 	field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
 	field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
 	field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
-	const conflict=div(fields.find(f=>f.key==='compactLimit').row,'dg-threshold');
-	const warning=span(conflict,null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
+	const conflict=div(fields.find(f=>f.key==='compactLimit').row,'dg-threshold'),
+		warning=span(conflict,null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
 	warning.id='dg-compact-warning';
-	const adjust=btn(conflict,'dg-adjust');
-	const suggested=()=>({272000:230000,400000:340000})[raw('context')];
+	const adjust=btn(conflict,'dg-adjust'), suggested=()=>({272000:230000,400000:340000})[raw('context')];
 	adjust.onclick=e=>{
 		const value=suggested();
 		if(value && !conflict.hidden && data?.supportsCompactLimit)fill(e,{compactLimit:value});
 	};
-	const actions=div(box,'dg-limit-actions dg-draft-bar');
-	const reminder=div(panel,'dg-chat-draft');
+	const actions=div(box,'dg-limit-actions dg-draft-bar'), reminder=div(panel,'dg-chat-draft');
 	panel.insertBefore(reminder,content);
 	reminder.role='status';
 	reminder.hidden=true;
-	const remind=()=>{reminder.hidden=!box.hidden || !Object.keys(edits).length;};
-	const status=element(actions,'p','hint');
+	const remind=()=>{reminder.hidden=!box.hidden || !Object.keys(edits).length;}, status=element(actions,'p','hint');
 	status.role='status';
-	const save=btn(actions,'dg-limit-save',tr('保存到 Codex'));
-	const read=btn(actions,'dg-limit-read');
+	const save=btn(actions,'dg-limit-save',tr('保存到 Codex')), read=btn(actions,'dg-limit-read');
 	topics.set(read,[tr('读取 Codex 配置'),tr('重新读取')]);
-	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿'));
-	const visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
+	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿')),
+		visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
 	let serial=0,pending=null,data,edits={},timer,message='',reference;
-	const userValue=key=>String(data?.[key]??'');
-	const raw=key=>edits[key]??userValue(key);
+	const userValue=key=>String(data?.[key]??''), raw=key=>edits[key]??userValue(key);
 	function reported() {
 		if (box.hidden || !active() || !prefs.context || kind!=='composer' || !id) return '';
 		const n=value?.context?.capacity;
@@ -175,8 +163,7 @@ function createChatLimits(body) {
 			if (row.hidden) {input.disabled=true;input.value='';note.textContent='';continue;}
 			input.disabled=read.disabled || !data;
 			input.placeholder=!data?tr('尚未读取'):edits[key]===''?tr('移除用户值'):tr('未设置用户值');
-			const text=raw(key);
-			const ok=!text || positive(text);
+			const text=raw(key), ok=!text || positive(text);
 			input.ariaInvalid=String(!ok);
 			if (text!==input.value) input.value=text;
 			if (conversion) {
@@ -192,9 +179,8 @@ function createChatLimits(body) {
 			if (data) {
 				const user=data[key],effective=key==='context'?data.resolvedContext:
 					key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents;
-				const saved=user==null?tr('未设置'):fmt(user);
-				const draft=text?ok?fmt(Number(text)):tr('输入无效'):tr('移除用户值');
-				const edited=Object.hasOwn(edits,key);
+				const saved=user==null?tr('未设置'):fmt(user), draft=text?ok?fmt(Number(text)):tr('输入无效'):tr('移除用户值'),
+					edited=Object.hasOwn(edits,key);
 				if(edited || effective!=null && effective!==user)labels.push(edited?tr`已保存 ${saved} → 草稿 ${draft}`:tr`用户值 ${saved}`);
 				note.toggleAttribute('data-edited',edited);
 				if(effective!=null && effective!==user) labels.push(tr`Codex 解析值 ${fmt(effective)}`);
@@ -302,8 +288,7 @@ function peakIntervals(key,report,grain=report.grain) {
 	}
 	if(key===day)add(+start,+end);
 	else {
-		const width=grain==='quarter'?15:60;
-		const minute=Number(key.slice(11,13))*60+Number(key.slice(14));
+		const width=grain==='quarter'?15:60, minute=Number(key.slice(11,13))*60+Number(key.slice(14));
 		for(let t=+start;t<end;t+=60000) {
 			const d=new Date(t);
 			if(d.getHours()*60+d.getMinutes()===minute)add(t,t+width*60000);
@@ -312,20 +297,18 @@ function peakIntervals(key,report,grain=report.grain) {
 	return spans;
 }
 function peakRows(data,{windows,model,effort,role,expected,scope}) {
-	const batch=data.rows.slice(0,200);
-	const oldest=Math.min(...batch.map(r=>Date.parse(r.at)));
+	const batch=data.rows.slice(0,200), oldest=Math.min(...batch.map(r=>Date.parse(r.at)));
 	const rows=batch.filter(r=>windows.some(w=>Date.parse(r.at)>=w.start && Date.parse(r.at)<w.end) &&
 		(!model || (r.model||'?')===model) && (!effort || (r.usageEffort||'?')===effort) &&
 		(!(scope==='thread'||role) || !!r.agent===(role==='agent')));
-	const truncated=data.total>batch.length;
-	const uncovered=!!(data.limited || data.skipped || truncated && windows.some(w=>w.start<=oldest));
+	const truncated=data.total>batch.length,
+		uncovered=!!(data.limited || data.skipped || truncated && windows.some(w=>w.start<=oldest));
 	return {rows,batch:batch.length,oldest,truncated,uncovered,partial:uncovered||expected!=null&&rows.length!==expected};
 }
 function createRequestPanel() {
-	const holder=element(panel,'section','dg-request-panel');
-	const view=createRequestHistory(holder,load,copyRecord,allowed);
-	const enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage;
-	const current=()=>kind==='composer' && !!id && host.isConnected;
+	const holder=element(panel,'section','dg-request-panel'), view=createRequestHistory(holder,load,copyRecord,allowed),
+		enabled=()=>alive && active() && !options.blocked && prefs.localStats && prefs.usage,
+		current=()=>kind==='composer' && !!id && host.isConnected;
 	const visible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
 		!panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
 	const permitted=s=>s==='thread'?current():s==='device' && policy.history;
@@ -537,8 +520,7 @@ function createPanelUI() {
 	content.prepend(top);
 	top.append(heading);
 
-	const popFoot=div(content,'pt-pop-foot');
-	const quotaDetail=btn(popFoot,'pt-quota-detail',tr('查看额度详情'));
+	const popFoot=div(content,'pt-pop-foot'), quotaDetail=btn(popFoot,'pt-quota-detail',tr('查看额度详情'));
 	quotaDetail.onclick=e=>{
 		if(e.isTrusted && quotaDetail.checkVisibility() && active() && prefs.quota && view==='quota')center.open('quota');
 	};
@@ -546,12 +528,10 @@ function createPanelUI() {
 
 	const ctxPop=div(content,'pt-ctx-pop');
 	top.after(ctxPop);
-	const context=createContextUI(ctxPop,icon);
-	const ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
+	const context=createContextUI(ctxPop,icon), ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
 	ctxHead.classList.add('dg-pop-top');
 	icon(ctxHead,'context');
-	const foot=div(ctxPop,'pt-ctx-foot');
-	const history=btn(foot,'pt-ctx-history');
+	const foot=div(ctxPop,'pt-ctx-foot'), history=btn(foot,'pt-ctx-history');
 	foot.append(context.quiet);
 	const speedHead=div(content,'dg-pop-top');
 	speedDetails.before(speedHead);
@@ -563,12 +543,11 @@ function createPanelUI() {
 	returnCtx.onclick=e=>{
 		if(!e.isTrusted || view!=='speed' || !speedButton.hidden || overviewTab.hidden ||
 			!currentPanelAction(returnCtx))return;
-		target=entry;view='overview';draw();panel.focus({preventScroll:true});
+		target=entry;view='overview';draw();panel.focus(noScroll);
 	};
 	strong(speedHead,'pt-pop-title',tr('输出速度'));
 	span(speedHead,'dg-pop-speed-mode');
-	const speedModel=span(speedHead,'pt-pop-sub dg-pop-speed-model');
-	const failed=div(content,'dg-speed-failure');
+	const speedModel=span(speedHead,'pt-pop-sub dg-pop-speed-model'), failed=div(content,'dg-speed-failure');
 	speedHead.after(failed);
 	span(failed,null,tr('仅在本窗口生效，保存失败')).role='status';
 	const retry=btn(failed,null,tr('重试'));
@@ -578,9 +557,8 @@ function createPanelUI() {
 	}
 	const speedFoot=div(content,'pt-speed-foot');
 	speedDetails.after(speedFoot);
-	const speedHistory=btn(speedFoot,'pt-speed-details-link',tr('速度详情 ›'));
-	const speedGear=btn(speedHead,'pt-speed-settings');
-	const gear=btn(ctxHead,'pt-ctx-settings');
+	const speedHistory=btn(speedFoot,'pt-speed-details-link',tr('速度详情 ›')), speedGear=btn(speedHead,'pt-speed-settings'),
+		gear=btn(ctxHead,'pt-ctx-settings');
 	for(const b of [gear,speedGear]){
 		icon(b,'sliders');
 		b.title=tr('DexGraft 设置');
@@ -606,12 +584,9 @@ function createPanelUI() {
 	settingsHeader.querySelector('strong').remove();
 	brand(settingsHeader,tr('DexGraft 设置'));
 	settingsHeader.insertBefore(preferenceStatus,retrySave);
-	const layout=div(settings,'pt-preferences');
-	const rail=div(layout,'pt-rail');
-	const search=element(rail,'label','pt-search');
+	const layout=div(settings,'pt-preferences'), rail=div(layout,'pt-rail'), search=element(rail,'label','pt-search');
 	icon(search,'find');
-	const field=element(search,'input');
-	const searchText=()=>field.value.trim().toLowerCase();
+	const field=element(search,'input'), searchText=()=>field.value.trim().toLowerCase();
 	field.type='search'; field.placeholder=tr('搜索设置 (/)'); field.autocomplete='off';
 	field.spellcheck=false; field.maxLength=64; field.ariaLabel=tr('搜索设置');
 	const clearBtn=btn(search,'pt-search-clear','×');
@@ -626,10 +601,8 @@ function createPanelUI() {
 		filter();
 	};
 	rail.append(categories);
-	const body=div(layout,'pt-options');
-	const optionsHead=div(body,'pt-options-head');
-	const moduleTitle=strong(optionsHead,'pt-module-title');
-	const secReset=btn(optionsHead,'pt-sec-reset',tr('恢复本组'));
+	const body=div(layout,'pt-options'), optionsHead=div(body,'pt-options-head'), moduleTitle=strong(optionsHead,'pt-module-title'),
+		secReset=btn(optionsHead,'pt-sec-reset',tr('恢复本组'));
 	secReset.hidden=true; icon(secReset,'refresh');
 	const undo=btn(optionsHead,'dg-undo-reset',tr('撤销恢复'));
 	undo.hidden=true;
@@ -637,18 +610,16 @@ function createPanelUI() {
 	diff.tabIndex=-1;
 	diff.hidden=true;
 	let restoreGroup,confirmKeys;
-	const pairs=[...Object.entries(amountUnits),['sidebar','sidebarModel']];
-	const paired=k=>pairs.find(pair=>pair.includes(k))||[k];
-	const modifiedKeys=(keys,defs)=>keys.filter(k=>prefs[k]!==defs[k]);
+	const pairs=[...Object.entries(amountUnits),['sidebar','sidebarModel']], paired=k=>pairs.find(pair=>pair.includes(k))||[k],
+		modifiedKeys=(keys,defs)=>keys.filter(k=>prefs[k]!==defs[k]);
 	function resetKeys(group=category){
-		const query=searchText(),fields=modules[group][1],defs=defaultsForReset();
-		const extra=group==='common'?['sidebarModel']:group==='display' && only()?['style','overviewPeriod']:[];
-		const all=fields.concat(extra).filter(k=>Object.hasOwn(defs,k));
+		const query=searchText(),fields=modules[group][1],defs=defaultsForReset(),
+			extra=group==='common'?['sidebarModel']:group==='display' && only()?['style','overviewPeriod']:[],
+			all=fields.concat(extra).filter(k=>Object.hasOwn(defs,k));
 		// Card headings and hint copy aid navigation, but never authorize a reset.
 		const direct=all.filter(k=>!query || (only() || controls.get(k)?.parentElement.checkVisibility()) &&
 			(resetTerms.get(k)??preferenceLabel(k).toLowerCase()).includes(query));
-		const changes=modifiedKeys(direct,defs);
-		const selected=new Set(changes.flatMap(paired));
+		const changes=modifiedKeys(direct,defs), selected=new Set(changes.flatMap(paired));
 		return all.filter(k=>selected.has(k) && (!only() || !paired(k).includes('sidebar') || prefs[k]!==defs[k]));
 	}
 	const canReset=e=>e.isTrusted && alive && !options.blocked && editing &&
@@ -660,8 +631,7 @@ function createPanelUI() {
 	}
 	function resetSelection(e,key){
 		if(!canReset(e) || category==='config')return;
-		const defs=defaultsForReset(),scope=resetKeys().filter(k=>!key || paired(key).includes(k));
-		const keys=modifiedKeys(scope,defs);
+		const defs=defaultsForReset(),scope=resetKeys().filter(k=>!key || paired(key).includes(k)), keys=modifiedKeys(scope,defs);
 		if(!keys.length)return;
 		if(!only() && keys.some(k=>k==='thinkingCustom'||amountUnits[k]) && confirmKeys!==keys.join()){
 			confirmKeys=keys.join();
@@ -721,8 +691,7 @@ function createPanelUI() {
 			if(current() && epoch===start && jsonBox.value===initial)manualCopy(text);
 		}finally{copyPrefs.disabled=!!options.blocked;}
 	};
-	const hints=typeof settingHints==='function'?settingHints():null;
-	const demo=div(body,'dg-demo'),speedDemo=div(body,'dg-demo');
+	const hints=typeof settingHints==='function'?settingHints():null, demo=div(body,'dg-demo'),speedDemo=div(body,'dg-demo');
 	function previewDisplay(){
 		if(category!=='display' && category!=='alerts')return;
 		demo.replaceChildren();
@@ -735,8 +704,7 @@ function createPanelUI() {
 			if(prefs.enabled && prefs.context){
 				const ring=element(line,'i');
 				ring.style.width=ring.style.height=prefs.ringSize+'px';
-				const key=['warn','critical'].find(k=>controls.get(k)===root.activeElement);
-				const sample=key?Number(prefs[key]):64.2;
+				const key=['warn','critical'].find(k=>controls.get(k)===root.activeElement), sample=key?Number(prefs[key]):64.2;
 				ring.style.setProperty('--fill',sample+'%');
 				ring.style.color=ringTone(sample);
 				if(prefs.indicatorTone==='muted' && Number(prefs.warn)>sample)ring.style.filter='grayscale(1)';
@@ -778,8 +746,7 @@ function createPanelUI() {
 		const hidden=names.filter(name=>hints?.folded.has(name) && controls.has(name));
 		if (!fold && hidden.length && typeof infoDisclosure==='function') {
 			const lines=hidden.map(name=>{
-				const control=controls.get(name);
-				const help=root.getElementById('pt-help-'+name);
+				const control=controls.get(name), help=root.getElementById('pt-help-'+name);
 				help.hidden=true;
 				return control.getAttribute('aria-label')+' · '+help.textContent;
 			});
@@ -788,14 +755,12 @@ function createPanelUI() {
 		const rows=div(group,'pt-option-list');
 		for (const name of names) cards.set(name,{rows,title});
 	}
-	const itemText=new Map(),optionNames=new Map(),resetTerms=new Map();
-	const playful=canThink?thinkingPreview(cards.get('playfulThinking').rows.parentElement):null;
+	const itemText=new Map(),optionNames=new Map(),resetTerms=new Map(),
+		playful=canThink?thinkingPreview(cards.get('playfulThinking').rows.parentElement):null;
 	for (const name of Object.values(modules).flatMap(group=>group[1])) {
 		const input=controls.get(name);
 		if (!input) continue;
-		const rowEl=input.parentElement;
-		const custom=name==='thinkingMode'||name==='thinkingCustom';
-		const card=cards.get(name);
+		const rowEl=input.parentElement, custom=name==='thinkingMode'||name==='thinkingCustom', card=cards.get(name);
 		(custom?playful.details:card.rows).append(rowEl);
 		const aliases=({accentTheme:'主题 theme',quotaHistory:'额度历史 quota history',speed:'速率',
 			includeAgents:'子代理',turnDoneSound:'声音 sound',turnDoneAlert:'通知 notification'})[name]||'';
@@ -809,17 +774,17 @@ function createPanelUI() {
 			name==='playfulThinking'?tr('正在思考 趣味状态 词库 Thinking'):
 			name==='position'?tr('高级 备用入口位置'):name==='palette'?tr('圆环 颜色 配色'):
 			name==='ringSize'?tr('圆环 大小 直径'):name==='warn'||name==='critical'?tr('圆环 颜色 阈值'):'';
-		const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase());
-		const label=rowEl.firstElementChild.firstChild?.textContent.toLowerCase();
+		const names=Array.from(input.options||[],opt=>opt.textContent.toLowerCase()),
+			label=rowEl.firstElementChild.firstChild?.textContent.toLowerCase();
 		optionNames.set(name,[label,...names]);
 		resetTerms.set(name,[label,...names,aliases,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):''].join(' ').toLowerCase());
 		itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
 			card.title,aliases,extraTerms,hints?.terms[name],...names].join(' ').toLowerCase());
 	}
 	body.append(transfer,safety);
-	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter,optionsHead):null;
-	const limits=modules.chats?createChatLimits(body):null;
-	const requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
+	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter,optionsHead):null,
+		limits=modules.chats?createChatLimits(body):null,
+		requests=options.requestHistory && typeof createRequestHistory==='function'?createRequestPanel():null;
 	const updates=modules.updates?createReleaseUI(body,()=>{
 		field.value='';category='config';filter();
 		diagnostics.open=true;
@@ -835,9 +800,8 @@ function createPanelUI() {
 		if (!button) continue;
 		categories.append(button);
 		icon(button,key);
-		const [name,fields]=modules[key];
-		const source=key==='privacy'?privacy:key==='updates'?updates:key==='chats'?limits:null;
-		const topics=source?.topics;
+		const [name,fields]=modules[key], source=key==='privacy'?privacy:key==='updates'?updates:key==='chats'?limits:null,
+			topics=source?.topics;
 		const items=topics?[...topics].map(([row,terms])=>[row,terms.join(' ').toLowerCase(),[terms[0].toLowerCase()]]):
 			key==='config'?[copyPrefs,exportButton,importToggle,reset,diagnostics.firstElementChild,refresh,remove,safeButton]
 				.map((el,i)=>{
@@ -881,8 +845,8 @@ function createPanelUI() {
 		}
 		for(const [row,text] of index.get(categories.querySelector('[data-module=config]')).items)
 			if(query && text.includes(query))row.dataset.match='true';else delete row.dataset.match;
-		const [title,fields]=modules[category],titleHit=!query || title.toLowerCase().includes(query);
-		const hits=fields.filter(k=>itemText.get(k)?.includes(query));
+		const [title,fields]=modules[category],titleHit=!query || title.toLowerCase().includes(query),
+			hits=fields.filter(k=>itemText.get(k)?.includes(query));
 		const parents=new Set(hits.flatMap(k=>[ownerOf(k),needsSetting[k],
 			...({sidebarContext:['sidebar','context'],agentLive:['usage','includeAgents'],quotaHistory:['quota','localStats']})[k]||[]]));
 		if(!prefs.enabled)parents.add('enabled');
@@ -901,8 +865,7 @@ function createPanelUI() {
 	}
 	function updateSectionReset() {
 		body.toggleAttribute('data-modified',only());
-		const defs=defaultsForReset();
-		const countAll=modifiedKeys(Object.keys(defs),defs).length;
+		const defs=defaultsForReset(), countAll=modifiedKeys(Object.keys(defs),defs).length;
 		modified.dataset.count=String(countAll);
 		modified.ariaLabel=tr('只看已修改')+' · '+countAll;
 		cancelReset.hidden=!confirmKeys;
@@ -937,8 +900,8 @@ function createPanelUI() {
 		let best,rank=Infinity;
 		const defs=defaultsForReset();
 		for (const [button,entry] of index) {
-			const {terms,badge}=entry,key=button.dataset.module;
-			const title=modules[key][0].toLowerCase(),hits=only()?resetKeys(key):query?matches(entry,query):[];
+			const {terms,badge}=entry,key=button.dataset.module,
+				title=modules[key][0].toLowerCase(),hits=only()?resetKeys(key):query?matches(entry,query):[];
 			button.hidden=!hits.length && (only()?!(key===category && restoreGroup?.category===key):!terms.includes(query));
 			badge.hidden=button.hidden || (only()?!hits.length:!query);
 			badge.textContent=badge.hidden?'':String(only()?hits.filter(k=>prefs[k]!==defs[k]).length:hits.length||1);
@@ -967,8 +930,7 @@ function createPanelUI() {
 		if (kind==='composer' && isOpen(panel)) placePopup(panel);
 	};
 	function bookmark(){
-		const tab=category,phrase=field.value,mode=only(),top=panel.scrollTop;
-		const expanded=advanced.open,words=playful?.details.open;
+		const tab=category,phrase=field.value,mode=only(),top=panel.scrollTop, expanded=advanced.open,words=playful?.details.open;
 		return ()=>{
 			field.value=phrase;
 			modified.ariaPressed=String(mode);
@@ -987,17 +949,15 @@ function createPanelUI() {
 		field.value='';
 		category=key;
 		filter();
-		const owner=ownerOf(control);
-		const node=control && controls.get(owner&&!prefs[owner]?owner:control);
-		const details=node?.closest('details');
+		const owner=ownerOf(control), node=control && controls.get(owner&&!prefs[owner]?owner:control),
+			details=node?.closest('details');
 		if(details)details.open=true;
 		let focus=node?.hidden?node.parentElement.querySelector('[aria-checked=true]'):node;
 		if(focus?.disabled){
 			focus=node.parentElement;
 			focus.tabIndex=-1;
 		}
-		const tab=categories.querySelector('[data-module="'+key+'"]');
-		const chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
+		const tab=categories.querySelector('[data-module="'+key+'"]'), chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
 		chosen?.focus(noScroll);
 		chosen?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
 	}
@@ -1006,8 +966,7 @@ function createPanelUI() {
 		if(only())return diff;
 		const entry=index.get(tab),query=searchText();
 		for(const {row,key} of matches(entry,query)){
-			const input=controls.get(key);
-			const owner=ownerOf(key);
+			const input=controls.get(key), owner=ownerOf(key);
 			if(owner && !prefs[owner]){
 				const parent=controls.get(owner);
 				if(!parent.disabled)return parent;
@@ -1020,8 +979,7 @@ function createPanelUI() {
 				(row.matches('input,button,summary')?row:row.querySelector('input,select,textarea,button,summary'));
 			if(!target?.checkVisibility())continue;
 			if(!target.disabled)return target;
-			const need=prefs.enabled?needsSetting[key]:'enabled';
-			const prerequisite=controls.get(need);
+			const need=prefs.enabled?needsSetting[key]:'enabled', prerequisite=controls.get(need);
 			if(prerequisite && !prerequisite.disabled && modules[category][1].includes(need)){
 				prerequisite.parentElement.hidden=false;
 				if(prerequisite.checkVisibility())return prerequisite;
@@ -1037,8 +995,8 @@ function createPanelUI() {
 	field.addEventListener('compositionend',filter);
 	field.addEventListener('keydown',e=>{
 		if (e.isTrusted && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && field.value.trim()) {
-			const tab=categories.querySelector('button[aria-pressed=true]:not([hidden])');
-			const target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?searchTarget(tab):null;
+			const tab=categories.querySelector('button[aria-pressed=true]:not([hidden])'),
+				target=e.key==='ArrowDown'?tab:e.key==='Enter' && !body.hidden?searchTarget(tab):null;
 			if(target){
 				e.preventDefault();
 				target.focus(noScroll);
@@ -1060,8 +1018,8 @@ function createPanelUI() {
 		briefResult.textContent='';
 	}
 	copyBtn.onclick=async e=>{
-		const binding=epoch,thread=id,page=view;
-		const allowed=()=>value && view===page && !editing && currentPanelAction(copyBtn,binding,thread);
+		const binding=epoch,thread=id,page=view,
+			allowed=()=>value && view===page && !editing && currentPanelAction(copyBtn,binding,thread);
 		if (!e.isTrusted || copyBtn.hasAttribute('aria-busy') || !allowed()) return;
 		resetBrief();
 		const ticket=copySerial;
@@ -1131,10 +1089,9 @@ function createPanelUI() {
 			body.querySelector('.dg-p-'+key)?.focus();
 		});
 	}
-	const groupOf=k=>cards.get(k).rows.parentElement;
-	const budgetPeriod=()=>prefs.budgetPeriod==='day'?'today':prefs.budgetPeriod;
-	const budgetHint=root.getElementById('pt-help-budgetEnabled');
-	const turnHint=root.getElementById('pt-help-turnDoneAlert'),turnReason=turnHint?.textContent;
+	const groupOf=k=>cards.get(k).rows.parentElement, budgetPeriod=()=>prefs.budgetPeriod==='day'?'today':prefs.budgetPeriod,
+		budgetHint=root.getElementById('pt-help-budgetEnabled'),
+		turnHint=root.getElementById('pt-help-turnDoneAlert'),turnReason=turnHint?.textContent;
 	if(budgetHint)jump(groupOf('currency'),tr('费用预算')+' ›',()=>showCategory('alerts','budgetEnabled'));
 	const overview=budgetHint && jump(groupOf('budgetEnabled'),'',()=>{
 		if(!active() || !prefs.localStats)return showCategory('common',active()?'localStats':'enabled');
@@ -1150,8 +1107,8 @@ function createPanelUI() {
 	function conditions(){
 		for(const [link,need] of links)link.hidden=!active() || prefs[need];
 		if(category!=='alerts' || !budgetHint)return;
-		const reason=!active()?tr('请先启用统计'):!prefs.localStats?tr('用量概览未启用'):'';
-		const when=prefs.budgetPeriod==='week'?tr('本周（周一起）'):preferenceValue('overviewPeriod',budgetPeriod());
+		const reason=!active()?tr('请先启用统计'):!prefs.localStats?tr('用量概览未启用'):'',
+			when=prefs.budgetPeriod==='week'?tr('本周（周一起）'):preferenceValue('overviewPeriod',budgetPeriod());
 		budgetHint.textContent=!prefs.budgetEnabled?'':reason?tr`已暂停 · ${reason}`:!prefs.budgetAmount?tr('已暂停 · 待填写预算金额'):
 			tr`查看「${when}」概览时检查。近 7 天和近 30 天只作参考。`;
 		overview.hidden=!prefs.budgetEnabled || !reason && !(prefs.budgetAmount && center);
@@ -1240,8 +1197,7 @@ function createPanelUI() {
 			return;
 		}
 		if (editing) limits?.refresh();
-		const key=editing?'settings':view;
-		const compact=!editing && (view==='overview' || view==='speed' || view==='quota');
+		const key=editing?'settings':view, compact=!editing && (view==='overview' || view==='speed' || view==='quota');
 		if (compact) lastCompact=view;
 		panel.dataset.compact=String(compact);
 		panel.dataset.page=key;
@@ -1252,8 +1208,8 @@ function createPanelUI() {
 		if(!speedMenu) speedModel.title=speedModel.textContent='';
 		speedSaveState(saveFailed);
 		speedFoot.hidden=!speedMenu || !center;
-		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading;
-		const label=view==='stats'||speedMenu?copyBtn.ariaLabel:tr('复制摘要');
+		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading,
+			label=view==='stats'||speedMenu?copyBtn.ariaLabel:tr('复制摘要');
 		if(copyBtn.lastChild.data!==label)copyBtn.lastChild.data=label;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();

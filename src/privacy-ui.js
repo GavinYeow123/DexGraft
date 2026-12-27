@@ -21,32 +21,28 @@ function graftMark(parent,mono=false) {
 // Consent lives outside normal preferences. Inspectable DOM values never become
 // grants by themselves. Only trusted edits affect the draft; save needs a click.
 function createPrivacyUI(body,filter,optionsHead) {
-	const box=element(body,'section','dg-privacy');
-	const tab=categories.querySelector('[data-module=privacy]');
-	const reminder=div(panel,'dg-draft');
+	const box=element(body,'section','dg-privacy'), tab=categories.querySelector('[data-module=privacy]'),
+		reminder=div(panel,'dg-draft');
 	reminder.id='dg-unsaved';
 	panel.prepend(reminder);
 	reminder.setAttribute('role','status');
 	box.hidden=reminder.hidden=true;
 	const dict=privacyMessages();
 	let lang=policy.language, serial=options.resume?.ticket??0, pending=null, feedback=privacyFailure||'';
-	const t=(key,locale=lang)=>dict[key][locale==='en'?1:0];
-	const texts=[];
+	const t=(key,locale=lang)=>dict[key][locale==='en'?1:0], texts=[];
 	function label(parent,tag,cls,key) {
 		const node=element(parent,tag,cls);
 		texts.push([node,key]);
 		return node;
 	}
-	const header=div(box,'dg-p-head');
-	const languageLabel=label(header,'label',null,'language');
-	const language=element(header,'select','dg-language');
+	const header=div(box,'dg-p-head'), languageLabel=label(header,'label',null,'language'),
+		language=element(header,'select','dg-language');
 	languageLabel.htmlFor=language.id='dg-language';
 	languageLabel.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
 	for(const [id,text] of [['zh-CN','简体中文'],['en','English']])element(language,'option',null,text).value=id;
 	// The Display shortcut commits only the saved grants. Never submit the privacy draft here.
-	const picker=div(optionsHead,'dg-language-link');
-	const title=element(picker,'label',null,t('language'));
-	const locale=language.cloneNode(true);
+	const picker=div(optionsHead,'dg-language-link'), title=element(picker,'label',null,t('language')),
+		locale=language.cloneNode(true);
 	locale.className=title.htmlFor=locale.id='dg-display-language';
 	const languageItem=[picker,[...dict.language,language.textContent,'中文'].join(' ').toLowerCase(),dict.language.map(s=>s.toLowerCase())];
 	picker.append(locale);
@@ -79,17 +75,14 @@ function createPrivacyUI(body,filter,optionsHead) {
 		}
 		displayLanguage();
 	};
-	const intro=element(box,'p','dg-intro');
-	const port=label(box,'p','dg-port','port');
-	const choices=div(box,'dg-p-choices');
+	const intro=element(box,'p','dg-intro'), port=label(box,'p','dg-port','port'), choices=div(box,'dg-p-choices');
 	const glyphs={
 		content:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4',
 		history:'M3 5v5h5M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2',
 		retention:'M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
 		pricing:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3q-8 9 0 18q8-9 0-18'
 	};
-	const entries=new Map();
-	const draft={};
+	const entries=new Map(), draft={};
 	// Preserve the chosen duration in this draft. Only the submitted policy
 	// uses memory-only storage while cross-session access is off.
 	const selected=name=>name==='retention'&&!draft.history?'memory':draft[name];
@@ -106,9 +99,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 		icon.append(path);row.append(icon);
 		const labels=span(row);
 		label(labels,'strong',null,key);
-		const desc=span(labels,'dg-p-explain');
-		const select=name==='retention';
-		const input=element(row,select?'select':'input','dg-p-'+name);
+		const desc=span(labels,'dg-p-explain'), select=name==='retention', input=element(row,select?'select':'input','dg-p-'+name);
 		if(select) {
 			for(const v of ['memory','1','7','30']) element(input,'option').value=v;
 		} else { input.type='checkbox'; input.setAttribute('role','switch'); }
@@ -134,11 +125,9 @@ function createPrivacyUI(body,filter,optionsHead) {
 	entries.get('retention').input.parentElement.after(cache);
 	const consequence=label(cache,'span',null,'cache');
 	consequence.id='dg-clear-effect';
-	const help=infoDisclosure(cache,cache,t('details'),t('time'),{buttonClass:'dg-cache-info',noteClass:'dg-cache-note',title:''});
-	const footer=div(box,'dg-p-actions dg-draft-bar');
-	const save=btn(footer,'dg-p-apply');
-	const discard=btn(footer,'dg-p-discard');
-	const clear=btn(cache,'dg-p-clear');
+	const help=infoDisclosure(cache,cache,t('details'),t('time'),{buttonClass:'dg-cache-info',noteClass:'dg-cache-note',title:''}),
+		footer=div(box,'dg-p-actions dg-draft-bar'), save=btn(footer,'dg-p-apply'), discard=btn(footer,'dg-p-discard'),
+		clear=btn(cache,'dg-p-clear');
 	clear.setAttribute('aria-describedby',consequence.id);
 	const note=div(box,'dg-p-result');
 	note.setAttribute('role','status');
@@ -226,7 +215,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 		copyPolicy();
 		feedback='';
 		paint();
-		language.focus({preventScroll:true});
+		language.focus(noScroll);
 	};
 	save.onclick=e=>{
 		if(!trusted(e,save))return;

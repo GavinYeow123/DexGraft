@@ -1,11 +1,9 @@
 (function mount(generation, options) {
 'use strict';
-const KEY='__codexPowertoolsStage1';
-const prior=globalThis[KEY];
+const KEY='__codexPowertoolsStage1', prior=globalThis[KEY];
 // A forced privacy pause must retire the old generation even with a draft.
 if (prior?.closing?.() || options.privacy?.reviewed && !options.resume && prior?.holdReload?.()) return 'closing';
-const modern=Object.hasOwn(options.defaults,'speed');
-const canEstimate=modern && Object.hasOwn(options.defaults,'speedMode');
+const modern=Object.hasOwn(options.defaults,'speed'), canEstimate=modern && Object.hasOwn(options.defaults,'speedMode');
 /* COMPACTION_UI */
 const canCompact=canEstimate && Object.hasOwn(options.defaults,'compaction') &&
 	typeof createCompaction==='function';
@@ -17,8 +15,7 @@ const canAnalyze=canCompact && Object.hasOwn(options.defaults,'modelCache') &&
 	typeof createModelCache==='function';
 const incoming=prior?.preferences?.() || options.settings;
 let prefs={...options.defaults,...incoming};
-const amountUnits={budgetAmount:'budgetCurrency',subFee:'subFeeCurrency'};
-const amountDrafts=new Map();
+const amountUnits={budgetAmount:'budgetCurrency',subFee:'subFeeCurrency'}, amountDrafts=new Map();
 for (const [amount,unit] of Object.entries(amountUnits))
 	if (prefs[amount] && unit in options.defaults && !incoming?.[unit]) prefs[unit]=prefs.currency;
 for (const key of ['tasks','taskDone','taskFailed','taskApproval']) {
@@ -29,26 +26,21 @@ prefs.sidebarState=false;
 if (!prefs.sidebarModel) prefs.sidebar=false;
 const exportPrefs=()=>Object.fromEntries(Object.keys(options.defaults).map(name=>[name,prefs[name]]));
 if ('sidebarMeter' in prefs) prefs.sidebarMeter=false;
-let revision=prior?.revision?.() || 0;
-let dirty=prior?.dirty?.() || 0;
-let saveFailed=prior?.saveFailed?.() || false;
+let revision=prior?.revision?.() || 0, dirty=prior?.dirty?.() || 0, saveFailed=prior?.saveFailed?.() || false;
 const privacyFailure=options.privacy?.reviewed && !options.resume?prior?.privacyFailure?.():'';
 let policy=options.privacy??{reviewed:false,blocked:true,history:false,pricing:false};
-const uiLocale=policy.language==='en'?'en':'zh-CN';
-const tr=typeof translator==='function'?translator(uiLocale):(s,...a)=>typeof s==='string'?s:String.raw({raw:s},...a);
-const active=()=>policy.reviewed && prefs.enabled;
-const agentAccess=()=>active() && policy.history && prefs.includeAgents && prefs.usage;
-const showSide=()=>active() && policy.history && prefs.sidebar && prefs.sidebarModel;
-const seen=prior?.observations?.() || {last:null,switches:0,settings:false,composer:false};
-const cycles=prior?.cycles?.() || new Map();
-const budgetAlerts=prior?.budgetAlerts?.() || new Map();
-const restoreEntry=prior?.focusEntry?.();
+const uiLocale=policy.language==='en'?'en':'zh-CN',
+	tr=typeof translator==='function'?translator(uiLocale):(s,...a)=>typeof s==='string'?s:String.raw({raw:s},...a),
+	active=()=>policy.reviewed && prefs.enabled,
+	agentAccess=()=>active() && policy.history && prefs.includeAgents && prefs.usage,
+	showSide=()=>active() && policy.history && prefs.sidebar && prefs.sidebarModel;
+const seen=prior?.observations?.() || {last:null,switches:0,settings:false,composer:false},
+	cycles=prior?.cycles?.() || new Map(), budgetAlerts=prior?.budgetAlerts?.() || new Map(), restoreEntry=prior?.focusEntry?.();
 prior?.dispose?.();
-const HOST='data-pt-stage-one';
-const ID=/^(?:local:)?([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
-const pick=s=>ID.exec(s||'')?.[1]?.toLowerCase()||null;
-const pinKey='data-above-composer-conversation-id', sideKey='data-app-action-sidebar-thread-id';
-const pin='['+pinKey+']', composer='[data-codex-composer-root]', footer='[data-thread-scroll-footer]';
+const HOST='data-pt-stage-one', ID=/^(?:local:)?([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i,
+	pick=s=>ID.exec(s||'')?.[1]?.toLowerCase()||null,
+	pinKey='data-above-composer-conversation-id', sideKey='data-app-action-sidebar-thread-id',
+	pin='['+pinKey+']', composer='[data-codex-composer-root]', footer='[data-thread-scroll-footer]';
 const fmt=x=>Number.isSafeInteger(x)?x.toLocaleString(uiLocale):'—';
 const short=n=>uiLocale==='en'?compactEnglish(n):!Number.isSafeInteger(n)?'—':
 	n>=1e8?(n/1e8).toFixed(2)+'亿':n>=10000?(n/10000).toFixed(2)+'万':fmt(n);
@@ -72,21 +64,20 @@ function contextNote(v) {
 }
 const occupancy=ctx=>ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens)?100*ctx.tokens/ctx.capacity:ctx?.percent;
 // Choose grammatical number from the raw count before localization or abbreviation.
-const tokenUnit=n=>uiLocale==='en'?(Math.abs(n)===1?'token':'tokens'):'Token';
-const tokenCount=(n,format=fmt)=>format(n)+' '+tokenUnit(n);
-const clock=x=>x?new Date(x).toLocaleTimeString(uiLocale,{hour12:false}):'—';
+const tokenUnit=n=>uiLocale==='en'?(Math.abs(n)===1?'token':'tokens'):'Token',
+	tokenCount=(n,format=fmt)=>format(n)+' '+tokenUnit(n),
+	clock=x=>x?new Date(x).toLocaleTimeString(uiLocale,{hour12:false}):'—';
 const visible=el=>!!el && !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
 	!!el.getClientRects().length && getComputedStyle(el).visibility!=='hidden';
-const unique=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
-const settingsLabel=':is([aria-label="Settings" i],[aria-label="设置"])';
+const unique=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible),
+	settingsLabel=':is([aria-label="Settings" i],[aria-label="设置"])';
 function settingsRoots() {
-	const skip='[data-message-id],[data-turn-key],[contenteditable],[data-codex-composer-root],[data-composer]';
-	const select=q=>unique(document,q).filter(el=>!el.closest(skip) && el.checkVisibility?.({opacityProperty:true})!==false);
+	const skip='[data-message-id],[data-turn-key],[contenteditable],[data-codex-composer-root],[data-composer]',
+		select=q=>unique(document,q).filter(el=>!el.closest(skip) && el.checkVisibility?.({opacityProperty:true})!==false);
 	const named=select('[data-settings-navigation],:is(nav,[role="navigation"])'+settingsLabel+
 		',[role="dialog"]'+settingsLabel+' nav');
 	if (named.length>1) return named;
-	const rows=select('[data-settings-panel-slug]');
-	const keys=rows.map(el=>el.getAttribute('data-settings-panel-slug').trim());
+	const rows=select('[data-settings-panel-slug]'), keys=rows.map(el=>el.getAttribute('data-settings-panel-slug').trim());
 	if (keys.includes('') || new Set(keys).size!==keys.length) return [];
 	let host=named[0];
 	if (!host) {
@@ -114,8 +105,7 @@ function settingsRoots() {
 }
 function nativePane(anchor) {
 	if (!modern || !anchor) return null;
-	const container=anchor.closest('[role="dialog"],dialog,[data-settings-root]');
-	const scope=container || anchor.parentElement;
+	const container=anchor.closest('[role="dialog"],dialog,[data-settings-root]'), scope=container || anchor.parentElement;
 	if (!scope || scope.matches('html,body,#app,#root')) return null;
 	const candidates=unique(scope,'[data-settings-content],[data-settings-panel-content]'+(container?', [role="tabpanel"]':''))
 		.filter(el=>!el.contains(anchor) && !anchor.contains(el) &&
@@ -130,14 +120,13 @@ function nativePane(anchor) {
 // Codex composer, including its thread placement and conversation pin.
 const otherChat='[data-chatgpt-conversation-turn],[data-work-side-chat],[data-floating-chat-surface],'+
 	'[data-dot-composer],[data-tab-id^="sidechat"],[data-tab-id^="side-chat:"],[data-app-shell-tab-panel-controller="right"]';
-const excludedSurface='nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+otherChat;
-const excludedPane='aside,'+excludedSurface;
-const excludedConversation=excludedPane+',[data-chatgpt-composer]';
-const markedComposer=editor=>editor.closest(composer) || editor.matches('[data-codex-composer="true"]');
+const excludedSurface='nav,dialog,[role="dialog"],[role="search"],[data-app-shell-active-page="false"],'+otherChat,
+	excludedPane='aside,'+excludedSurface, excludedConversation=excludedPane+',[data-chatgpt-composer]',
+	markedComposer=editor=>editor.closest(composer) || editor.matches('[data-codex-composer="true"]');
 const conversationScope=editor=>editor.closest('[data-request-input-activity-root]') ||
 	editor.closest('[data-app-shell-active-page],[data-app-shell-main-pane],main,[role="main"]') || document.body;
-const turnMarkers=['data-turn-key','data-turn-transcript','data-local-conversation-user-anchor','data-local-conversation-final-assistant'];
-const turnSelector=turnMarkers.map(name=>'['+name+']').join(',');
+const turnMarkers=['data-turn-key','data-turn-transcript','data-local-conversation-user-anchor','data-local-conversation-final-assistant'],
+	turnSelector=turnMarkers.map(name=>'['+name+']').join(',');
 function hasConversationContent(editor) {
 	// Look only for rendered rows in this timeline. A UUID, a draft or a
 	// snapshot from the last reading alone cannot establish a nonempty chat.
@@ -170,12 +159,11 @@ function locate() {
 		(e.closest(boxes) || e.closest('form') && (e.closest(pin) || e.id==='prompt-textarea')));
 	// A request card may supply its own textarea next to the real editor.
 	// Only discard the card input when a separate marked main composer exists.
-	const requestCard='[class~="@container/request-card"],[data-request-input-card]';
-	const main=candidates.filter(e=>!e.closest(requestCard));
+	const requestCard='[class~="@container/request-card"],[data-request-input-card]',
+		main=candidates.filter(e=>!e.closest(requestCard));
 	const editor=main.length===1 && markedComposer(main[0]) && candidates.every(e=>{
 		if (e===main[0]) return true;
-		const card=e.closest(requestCard), foot=main[0].closest(footer);
-		const owner=e.closest(composer);
+		const card=e.closest(requestCard), foot=main[0].closest(footer), owner=e.closest(composer);
 		return card && foot && card.closest(footer)===foot && conversationScope(e)===conversationScope(main[0]) &&
 			(!owner || owner===main[0].closest(composer)) && !card.querySelector(pin) &&
 			!card.contains(main[0]) && !card.closest('[data-agent-thread-id],[data-subagent],[data-subagent-thread-id]') &&
@@ -184,8 +172,7 @@ function locate() {
 	if (!editor) return {};
 	const anchor=editor.closest(boxes+',form');
 	if (anchor.isContentEditable) return {};
-	const owner=editor.closest(composer), foot=editor.closest(footer);
-	const local=foot || owner || anchor;
+	const owner=editor.closest(composer), foot=editor.closest(footer), local=foot || owner || anchor;
 	const pins=new Set([...local.querySelectorAll(pin)].filter(p=>{
 		const root=p.closest(composer);
 		return (!root || root===owner) && p.closest(footer)===foot &&
@@ -220,8 +207,8 @@ function locate() {
 	}
 	const sessionState=ids.size>1?'conflict':bad?'unsupported':
 		pending || !ids.size || provisionalSidebar && source!=='composer'?'waiting':'identified';
-	const id=sessionState==='identified'?[...ids][0]:null;
-	const localHome=home && sessionState==='waiting' && (!!owner || editor.matches('[data-codex-composer="true"]'));
+	const id=sessionState==='identified'?[...ids][0]:null,
+		localHome=home && sessionState==='waiting' && (!!owner || editor.matches('[data-codex-composer="true"]'));
 	return {kind:'composer',anchor,editor,id,home:localHome,hasContent:!!id && hasConversationContent(editor),
 		session:{activeComposerFound:true,scopedPinCount:pins.size,
 			provisionalSidebar,sessionSource:id?source:'none',sessionState,
@@ -230,8 +217,7 @@ function locate() {
 const host=document.createElement('div');
 host.lang=uiLocale;
 host.setAttribute(HOST,'');
-const root=host.attachShadow({mode:'open'});
-const sheet=new CSSStyleSheet();
+const root=host.attachShadow({mode:'open'}), sheet=new CSSStyleSheet();
 sheet.replaceSync(options.css);
 // Keep auxiliary styles out of the composer and out of each other's shadow roots.
 const skins=new Map();
@@ -274,30 +260,24 @@ function element(parent,tag,cls,text) {
 	parent.append(el);
 	return el;
 }
-const strong=(parent,cls,text)=>element(parent,'strong',cls,text);
-const div=(parent,cls,text)=>element(parent,'div',cls,text);
-const span=(parent,cls,text)=>element(parent,'span',cls,text);
-const btn=(parent,cls,text)=>element(parent,'button',cls,text);
-const noScroll={preventScroll:true},fullyVisible={opacityProperty:true,visibilityProperty:true};
-const isOpen=el=>el.matches(':popover-open');
-const boundsOf=el=>el.getBoundingClientRect();
-const wrap=element(root,'section');
-const entry=btn(div(wrap,'row'),'entry');
-const row=entry.parentElement;
+const strong=(parent,cls,text)=>element(parent,'strong',cls,text), div=(parent,cls,text)=>element(parent,'div',cls,text),
+	span=(parent,cls,text)=>element(parent,'span',cls,text), btn=(parent,cls,text)=>element(parent,'button',cls,text),
+	noScroll={preventScroll:true},fullyVisible={opacityProperty:true,visibilityProperty:true};
+const isOpen=el=>el.matches(':popover-open'), boundsOf=el=>el.getBoundingClientRect(), wrap=element(root,'section'),
+	entry=btn(div(wrap,'row'),'entry'),
+	row=entry.parentElement;
 const speedButton=btn(row,'speed-button');
 speedButton.id='pt-speed';
 const gauge=span(speedButton,'gauge');
 gauge.ariaHidden='true';
-const speedLabel=span(speedButton,'speed-label');
-const measureText=span(root,'measure-text');
+const speedLabel=span(speedButton,'speed-label'), measureText=span(root,'measure-text');
 measureText.ariaHidden='true';
 const triggers=[entry,speedButton];
 let target=entry, hovered=null, view='overview';
 entry.id='pt-context-ring';
 const ring=span(entry,'ring');
 ring.ariaHidden='true';
-const percentLabel=span(entry,'context-percent');
-const measurePercent=span(root,'measure-text');
+const percentLabel=span(entry,'context-percent'), measurePercent=span(root,'measure-text');
 for (const el of [percentLabel,measurePercent]) {
 	el.ariaHidden='true';
 	el.dataset.reserve='99.9%';
@@ -317,31 +297,21 @@ for (const button of triggers) button.setAttribute('aria-controls',panel.id);
 panel.role='dialog';
 panel.ariaLabel='DexGraft';
 panel.tabIndex=-1;
-const content=div(panel,'content');
-const summary=element(content,'strong','context-summary');
-const heading=div(content,'heading');
-const details=element(heading,'p');
-const configure=btn(heading,'configure',tr('设置'));
-const nav=div(content,'detail-nav');
-const overviewTab=btn(nav,'overview-tab',tr('概览'));
-const speedTab=btn(nav,'speed-tab',canEstimate?tr('速度'):tr('上轮均速'));
-const quotaTab=btn(nav,'quota-tab',tr('额度'));
-const speedDetails=div(content,'speed-details');
-const meter=div(content,'meter');
-const contextFill=div(meter);
-const remaining=div(content,'context-remaining');
-const hint=element(content,'p','hint');
+const content=div(panel,'content'), summary=element(content,'strong','context-summary'), heading=div(content,'heading'),
+	details=element(heading,'p'),
+	configure=btn(heading,'configure',tr('设置'));
+const nav=div(content,'detail-nav'), overviewTab=btn(nav,'overview-tab',tr('概览')),
+	speedTab=btn(nav,'speed-tab',canEstimate?tr('速度'):tr('上轮均速')), quotaTab=btn(nav,'quota-tab',tr('额度')),
+	speedDetails=div(content,'speed-details');
+const meter=div(content,'meter'), contextFill=div(meter), remaining=div(content,'context-remaining'),
+	hint=element(content,'p','hint');
 panel.addEventListener('toggle',e=>{
 	if (e.target.tagName==='DETAILS' && kind==='composer' && isOpen(panel)) placePopup(panel);
 },true);
-const limits=div(content,'limits');
-const settings=element(panel,'section','prefs');
-const settingsHeader=div(settings,'heading');
+const limits=div(content,'limits'), settings=element(panel,'section','prefs'), settingsHeader=div(settings,'heading');
 element(settingsHeader,'strong',null,tr('DexGraft 设置'));
-const back=btn(settingsHeader,'configure',tr('返回'));
-const controls=new Map();
-const preferenceStatus=element(settings,'p','save-state');
-const retrySave=btn(settingsHeader,'dg-retry-save',tr('重试'));
+const back=btn(settingsHeader,'configure',tr('返回')), controls=new Map(), preferenceStatus=element(settings,'p','save-state'),
+	retrySave=btn(settingsHeader,'dg-retry-save',tr('重试'));
 retrySave.hidden=true;
 retrySave.onclick=retryPreferences;
 let savedTimer,savedLabel;
@@ -379,28 +349,23 @@ function retryPreferences(e) {
 	notifyRunner();
 }
 preferenceStatus.role='status';
-const categories=div(settings,'categories');
-const categoryHelp=element(settings,'p','hint');
+const categories=div(settings,'categories'), categoryHelp=element(settings,'p','hint');
 categories.hidden=categoryHelp.hidden=!modern;
 const safety=div(settings,'safety');
 element(safety,'h3',null,tr('诊断与修复'));
 const diagnostics=element(safety,'details','pt-diagnostics');
 element(diagnostics,'summary',null,tr('版本与诊断'));
-const compatibility=element(diagnostics,'p','hint');
-const diagnosis=element(diagnostics,'p','hint');
-const refresh=btn(safety,'pt-reload',tr('热重载'));
-const restore=div(safety,'pt-restore');
+const compatibility=element(diagnostics,'p','hint'), diagnosis=element(diagnostics,'p','hint'),
+	refresh=btn(safety,'pt-reload',tr('热重载')), restore=div(safety,'pt-restore');
 element(restore,'h3',null,tr('恢复与停用'));
 element(restore,'small','pt-control-help',tr('重置仅影响普通偏好。解除安全模式需完全退出 Codex 后打开维护中心。'));
-const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好'));
-const remove=btn(restore,'pt-remove',tr('仅本次停用增强'));
-const safeButton=btn(restore,'safe',tr('进入安全模式'));
-const resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
+const reset=btn(restore,'pt-reset-all',tr('重置 DexGraft 偏好')), remove=btn(restore,'pt-remove',tr('仅本次停用增强')),
+	safeButton=btn(restore,'safe',tr('进入安全模式')), resetHelp=element(restore,'p','hint',tr('重置保留隐私、更新和 Codex 对话设置。'));
 resetHelp.hidden=true;
 const safetyHelp=element(safety,'p','hint',tr('停用增强后仍需完全退出客户端和托盘才能关闭调试端口。'));
 safetyHelp.hidden=true;
-const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking');
-const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
+const canThink=typeof createThinking==='function' && Object.hasOwn(options.defaults,'playfulThinking'),
+	thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
 		[tr('总开关'),['enabled']],
@@ -442,17 +407,15 @@ let category='common';
 const transfer=div(settings,'transfer');
 element(transfer,'h3',null,tr('备份与迁移'));
 transfer.hidden=true;
-const exportButton=btn(transfer,'export',tr('保存 JSON 文件'));
-const importToggle=btn(transfer,'pt-import-toggle',tr('导入偏好'));
-const jsonBox=element(transfer,'textarea');
+const exportButton=btn(transfer,'export',tr('保存 JSON 文件')), importToggle=btn(transfer,'pt-import-toggle',tr('导入偏好')),
+	jsonBox=element(transfer,'textarea');
 jsonBox.id='pt-import-json';
 importToggle.setAttribute('aria-controls',jsonBox.id);
 jsonBox.ariaLabel=tr('DexGraft 设置 JSON');
 jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
 jsonBox.maxLength=8192;
-const importButton=btn(transfer,'import',tr('检查导入'));
-const preview=div(transfer,'hint');
+const importButton=btn(transfer,'import',tr('检查导入')), preview=div(transfer,'hint');
 preview.role='status';
 let pendingImport=null;
 const retired=['quotaIcon','tasks','taskDone','taskFailed','taskApproval'];
@@ -520,8 +483,7 @@ function preferenceTable(parent,changes,next,resetKeys){
 	for(const text of [tr('偏好项'),resetKeys?tr('原值'):tr('当前值'),resetKeys?tr('新值'):tr('默认值')])
 		element(columns,'th',null,text).scope='col';
 	for(const k of changes){
-		const row=element(table,'tr');
-		const name=element(row,'th',null,preferenceLabel(k));
+		const row=element(table,'tr'), name=element(row,'th',null,preferenceLabel(k));
 		row.dataset.key=k;
 		name.scope='row';
 		if(resetKeys?.includes(k))element(name,'small',null,tr('未提供，按默认规则重置'));
@@ -577,14 +539,13 @@ for (const [key,[name]] of Object.entries(modules)) {
 		if (kind==='composer') placePopup(panel);
 	};
 }
-let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease;
-let lastBeat=Date.now(), mounts=0, pending=false, editing=false;
-let epoch=prior?.epoch?.() || 0, session={}, editorNode, composerHasContent=false;
-let localHome=false,chatGPT=false;
+let alive=true, kind=null, id=null, value=null, command=null, timer=0, observer, lease,
+	lastBeat=Date.now(), mounts=0, pending=false, editing=false,
+	epoch=prior?.epoch?.() || 0, session={}, editorNode, composerHasContent=false, localHome=false,chatGPT=false;
 const ttl=20000;
 let observedSurface=null, observedControls=[], layoutFrame=0;
-const resize=new ResizeObserver(scheduleLayout);
-const pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup'];
+const resize=new ResizeObserver(scheduleLayout),
+	pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup'];
 function composerSurface(editor,anchor) {
 	const input=boundsOf(editor);
 	let fallback=editor;
@@ -601,10 +562,9 @@ function composerSurface(editor,anchor) {
 }
 let dock=null;
 function approvalSlot(editor,anchor,surface) {
-	const scope=anchor;
-	const input=boundsOf(editor);
-	const ids='[data-approval-mode],[data-permission-mode],[data-testid*="approval" i],[data-testid*="permission" i]';
-	const control=ids+',button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input';
+	const scope=anchor, input=boundsOf(editor),
+		ids='[data-approval-mode],[data-permission-mode],[data-testid*="approval" i],[data-testid*="permission" i]',
+		control=ids+',button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input';
 	const controls=[...scope.querySelectorAll(control)].filter(el=>
 		!editor.contains(el) && !el.contains(editor) &&
 		!el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="menu"],[role="dialog"]') &&
@@ -637,11 +597,9 @@ function approvalSlot(editor,anchor,surface) {
 	}
 	const candidates=matches.filter(el=>!matches.some(parent=>el!==parent && parent.contains(el)));
 	if (candidates.length!==1) return null;
-	const button=candidates[0];
-	const rect=boundsOf(button);
-	const frame=boundsOf(surface);
-	const scale=rect.height/(button.offsetHeight || rect.height);
-	const size=28*scale;
+	const button=candidates[0], rect=boundsOf(button), frame=boundsOf(surface),
+		scale=rect.height/(button.offsetHeight || rect.height),
+		size=28*scale;
 	let right=Math.min(innerWidth,frame.right)-3;
 	const left=rect.right+4*scale, top=rect.top+(rect.height-size)/2;
 	if (!size || left+size>right || top<0 || top+size>innerHeight) return null;
@@ -693,10 +651,8 @@ function moveHost(property,delta,scale) {
 	host.style.setProperty(property,previous+delta/scale+'px');
 }
 function placeComposer(next) {
-	const surface=composerSurface(next.editor,next.anchor);
-	const slot=approvalSlot(next.editor,next.anchor,surface);
-	const parent=slot?slot.scope:next.anchor.parentElement;
-	const controls=slot?.controls || [];
+	const surface=composerSurface(next.editor,next.anchor), slot=approvalSlot(next.editor,next.anchor,surface),
+		parent=slot?slot.scope:next.anchor.parentElement, controls=slot?.controls || [];
 	const changed=dock!==slot?.button || observedSurface!==surface || host.parentElement!==parent ||
 		controls.length!==observedControls.length || controls.some((el,i)=>el!==observedControls[i]);
 	dock=slot?.button;
@@ -722,17 +678,15 @@ function placeComposer(next) {
 	}
 	const base=boundsOf(host);
 	if (slot && base.height) {
-		const button=boundsOf(slot.button);
-		const scale=base.height/28;
+		const button=boundsOf(slot.button), scale=base.height/28;
 		moveHost('--pt-x',button.right+4*scale-base.left,scale);
 		moveHost('--pt-y',button.top+(button.height-base.height)/2-base.top,scale);
 		wrap.style.removeProperty('margin-left');
 		wrap.style.removeProperty('width');
 	} else if (!slot && base.width) {
-		const field=boundsOf(surface);
-		const left=Math.max(0,base.left,field.left);
-		const right=Math.min(document.documentElement.clientWidth,base.right,field.right-partnerGap);
-		const scale=base.width/(host.offsetWidth || base.width);
+		const field=boundsOf(surface), left=Math.max(0,base.left,field.left),
+			right=Math.min(document.documentElement.clientWidth,base.right,field.right-partnerGap),
+			scale=base.width/(host.offsetWidth || base.width);
 		wrap.style.marginLeft=(left-base.left)/scale+'px';
 		const space=Math.max(0,(right-left)/scale);
 		wrap.style.width=space+'px';
@@ -759,15 +713,13 @@ function resetDock() {
 }
 function placePopup(popup) {
 	if (popup===panel && center?.opened()) return center.place();
-	const zoom=popup.currentCSSZoom||1,style=popup.style;
-	const {clientWidth:width,clientHeight:height}=document.documentElement;
+	const zoom=popup.currentCSSZoom||1,style=popup.style, {clientWidth:width,clientHeight:height}=document.documentElement;
 	if (popup===notice && !panel.hidden && !center?.opened()) {
 		const b=boundsOf(panel);
 		style.maxWidth=Math.min(310,(width-16)/zoom)+'px';
 		style.maxHeight=Math.min(190,(height-16)/zoom)+'px';
-		const pw=popup.offsetWidth*zoom,ph=popup.offsetHeight*zoom;
-		const x=b.left>=pw+16?b.left-pw-8:b.right+pw+16<=width?b.right+8:8;
-		const y=b.top>=ph+16?b.top-ph-8:b.bottom+ph+16<=height?b.bottom+8:8;
+		const pw=popup.offsetWidth*zoom,ph=popup.offsetHeight*zoom, x=b.left>=pw+16?b.left-pw-8:b.right+pw+16<=width?b.right+8:8,
+			y=b.top>=ph+16?b.top-ph-8:b.bottom+ph+16<=height?b.bottom+8:8;
 		style.left=x/zoom+'px';
 		style.top=y/zoom+'px';
 		return;
@@ -778,18 +730,16 @@ function placePopup(popup) {
 		style.top='12px';
 		return;
 	}
-	const rect=boundsOf(popup===hover && hovered?hovered:target);
-	const above=rect.top-16, below=height-rect.bottom-16;
-	const up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below;
-	const compact=popup===panel && panel.dataset.compact==='true';
-	const maxW=popup===hover?310:compact?(view==='quota'?296:356):design?656:604;
+	const rect=boundsOf(popup===hover && hovered?hovered:target), above=rect.top-16, below=height-rect.bottom-16,
+		up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below, compact=popup===panel && panel.dataset.compact==='true',
+		maxW=popup===hover?310:compact?(view==='quota'?296:356):design?656:604;
 	style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
 	const maxH=popup!==panel?540:design?784:editing?540:view==='stats'?720:view==='speed'?680:540;
 	style.maxHeight=Math.max(0,Math.min(maxH,(up?above:below)/zoom))+'px';
 	// Offsets ignore the entrance transform.
-	const size={width:popup.offsetWidth*zoom,height:popup.offsetHeight*zoom};
-	const start=compact?rect.left:(observedSurface?.getBoundingClientRect().left ?? rect.left);
-	const left=popup===hover?rect.left+rect.width/2-size.width/2:start;
+	const size={width:popup.offsetWidth*zoom,height:popup.offsetHeight*zoom},
+		start=compact?rect.left:(observedSurface?.getBoundingClientRect().left ?? rect.left),
+		left=popup===hover?rect.left+rect.width/2-size.width/2:start;
 	style.left=Math.max(8,Math.min(width-size.width-8,left))/zoom+'px';
 	style.top=(up?rect.top-size.height-8:rect.bottom+8)/zoom+'px';
 }
@@ -836,13 +786,11 @@ function menuIndex(key,i,n) {
 	return {ArrowLeft:(i+n-1)%n,ArrowUp:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[key];
 }
 function segmentOption(control,name,title,choices) {
-	const values=Object.keys(choices);
-	const group=div(control.parentElement,'dg-segments');
+	const values=Object.keys(choices), group=div(control.parentElement,'dg-segments');
 	group.role='radiogroup';
 	group.ariaLabel=title;
 	control.hidden=true;
-	const buttons=Array.from(control.options,option=>btn(group,null,option.textContent));
-	const n=buttons.length;
+	const buttons=Array.from(control.options,option=>btn(group,null,option.textContent)), n=buttons.length;
 	buttons.forEach((button,i)=>{
 		button.role='radio';
 		button.onclick=button.onkeydown=e=>{
@@ -901,9 +849,7 @@ function option(name,title,choices,ux=false) {
 	};
 }
 function amountOption(name,title) {
-	const row=element(settings,'label','option dg-amount');
-	const label=span(row,null,title);
-	const error=span(label,'pt-control-help');
+	const row=element(settings,'label','option dg-amount'), label=span(row,null,title), error=span(label,'pt-control-help');
 	error.role='status';
 	const control=element(row,'input');
 	control.dataset.ux=name;
@@ -945,8 +891,7 @@ if ('budgetEnabled' in options.defaults) {
 	option('turnDoneAlert',tr('长轮次结束提醒'),null,true);
 	option('turnDoneMinSec',tr('最短耗时'),values('turnDoneMinSec',tr(' 秒')),true);
 	option('turnDoneSound',tr('播放轻提示音'),null,true);
-	const row=controls.get('turnDoneSound').parentElement;
-	const previewSound=btn(row,'dg-preview-sound',tr('试听提示音'));
+	const row=controls.get('turnDoneSound').parentElement, previewSound=btn(row,'dg-preview-sound',tr('试听提示音'));
 	previewSound.onclick=e=>{
 		e.preventDefault();
 		if (e.isTrusted && alive && active() && !options.blocked && !document.hidden &&
@@ -1016,9 +961,9 @@ const ownerOf=k=>['kekeReduced','kekeSize'].includes(k)?'keke':
 function syncControls() {
 	const [,fields,help]=modules[category];
 	for (const b of categories.children) b.ariaPressed=String(category===b.dataset.module);
-	const compact=canCompact && (prefs.context || prefs.compaction);
-	const missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean);
-	const sensitive=prefs.thinkingCustom || prefs.budgetAmount || prefs.subFee;
+	const compact=canCompact && (prefs.context || prefs.compaction),
+		missing=[canCompact && !compact && tr('上下文圆环或压缩分析'),!prefs.quota && tr('额度窗口')].filter(Boolean),
+		sensitive=prefs.thinkingCustom || prefs.budgetAmount || prefs.subFee;
 	categoryHelp.textContent=(category==='config' && !sensitive?'':help)+(category==='alerts' && missing.length?
 		tr('请在「功能」开启')+missing.join(tr('或'))+tr('。'):'');
 	categoryHelp.hidden=!modern || !categoryHelp.textContent;
@@ -1054,10 +999,9 @@ function syncControls() {
 	}
 	diagnosis.textContent=tr('检测到 ')+seen.switches+tr(' 次会话切换 · ')+(seen.settings?tr('已识别设置入口'):tr('等待设置入口'));
 }
-const readers=[...modules.common[1],'keke','compactAlert','compactAt'].filter(k=>!['includeAgents','agentLive','hotkeys'].includes(k));
-const readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
-let previousReadKey=readKey();
-let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
+const readers=[...modules.common[1],'keke','compactAlert','compactAt'].filter(k=>!['includeAgents','agentLive','hotkeys'].includes(k)),
+	readKey=()=>JSON.stringify(readers.map(k=>prefs[k]));
+let previousReadKey=readKey(), previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
 function changed(control) {
 	design?.forgetReset();
 	discardImport();
@@ -1232,8 +1176,8 @@ function cycleDialogFocus(e) {
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();
 	if (!stops.length) panel.focus(noScroll);
 }
-const hostModal=()=>document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])');
-const inputControl=n=>n?.isContentEditable || n?.matches?.('input,select,textarea,[role="textbox"],[role="combobox"],[role="searchbox"]');
+const hostModal=()=>document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])'),
+	inputControl=n=>n?.isContentEditable || n?.matches?.('input,select,textarea,[role="textbox"],[role="combobox"],[role="searchbox"]');
 const editableComposer=editor=>markedComposer(editor) &&
 	!editor.closest(':disabled,[aria-disabled="true"],[aria-readonly="true"],button,[role="button"],[role="toolbar"],[role="menu"],[role="combobox"],[role="searchbox"]') &&
 	editor.checkVisibility(fullyVisible);
@@ -1291,11 +1235,9 @@ function pageShortcut(e) {
 	if (!e.isTrusted || !prefs.hotkeys || !active() || !alive || !center || options.blocked ||
 		document.hidden || chatGPT || api.closing() || e.defaultPrevented || e.isComposing || e.keyCode===229 || e.repeat ||
 		!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.getModifierState('AltGraph')) return;
-	const key=e.key.toUpperCase();
-	const feature={G:'localStats',Q:'quota',C:'context',S:'speed'}[key];
+	const key=e.key.toUpperCase(), feature={G:'localStats',Q:'quota',C:'context',S:'speed'}[key];
 	if (!feature || !prefs[feature] || hostModal()) return;
-	const path=e.composedPath();
-	const fromEditor=document.activeElement===editorNode && path[0]===editorNode;
+	const path=e.composedPath(), fromEditor=document.activeElement===editorNode && path[0]===editorNode;
 	if (!fromEditor && (inputControl(document.activeElement) || inputControl(root.activeElement))) return;
 	if (path.some(n=>n.matches?.(otherChat+',[data-chatgpt-composer]') ||
 		(!fromEditor || n!==editorNode) && inputControl(n))) return;
@@ -1322,8 +1264,7 @@ function pageShortcut(e) {
 	let handled;
 	if (!popup) handled=center.shortcut(key==='G'?'home':'quota');
 	else {
-		const next=key==='S'?'speed':'overview';
-		const close=!panel.hidden && !center.opened() && !editing && view===next;
+		const next=key==='S'?'speed':'overview', close=!panel.hidden && !center.opened() && !editing && view===next;
 		target=anchor;
 		view=next;
 		if (close) {
@@ -1490,18 +1431,13 @@ function countdown(at) {
 	if (minutes<1440) return Math.floor(minutes/60)+tr(' 小时 ')+minutes%60+tr(' 分钟后重置');
 	return Math.floor(minutes/1440)+tr(' 天 ')+Math.floor(minutes%1440/60)+tr(' 小时后重置');
 }
-const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60+tr(' 小时'):n+tr(' 分钟');
-const notice=div(root,'pt-notices');
+const period=n=>!n?tr('周期未知'):n%1440===0?n/1440+tr(' 天'):n%60===0?n/60+tr(' 小时'):n+tr(' 分钟'), notice=div(root,'pt-notices');
 notice.popover='manual';
 notice.role='status';
-const budgetNotice=div(notice,'dg-budget-notice');
-const turnNotice=div(notice,'dg-turn-notice');
-const copyNotice=div(notice,'dg-copy-notice');
-const updateNotice=div(notice,'dg-update-notice');
-const quotaNotice=div(notice,'quota-notice');
-const compactUI=canCompact?createCompaction():null;
-const modelUI=canAnalyze?createModelCache():null;
-const localUI=extra?createStats():null;
+const budgetNotice=div(notice,'dg-budget-notice'), turnNotice=div(notice,'dg-turn-notice'), copyNotice=div(notice,'dg-copy-notice'),
+	updateNotice=div(notice,'dg-update-notice'),
+	quotaNotice=div(notice,'quota-notice');
+const compactUI=canCompact?createCompaction():null, modelUI=canAnalyze?createModelCache():null, localUI=extra?createStats():null;
 // The right summary has its own lifetime. Never bind a row by avatar, label or order.
 let agentStatus=null,liveSequence=0,liveTicket=0;
 function clearAgentStatus() {
@@ -1544,10 +1480,9 @@ function syncThinking() {
 		thinking=null;
 	}
 }
-const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null;
-const center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null;
-const desk=typeof createQuotaDesk==='function'?createQuotaDesk():null;
-const noticeTimers=new Map();
+const design=typeof createPanelUI==='function' && typeof createContextUI==='function'?createPanelUI():null,
+	center=design && typeof createCenter==='function' && options.choices.indicatorTone?createCenter():null,
+	desk=typeof createQuotaDesk==='function'?createQuotaDesk():null, noticeTimers=new Map();
 let liveNotice,noticeNavigation=false,nextReset=Infinity;
 function showLiveFeedback(message,ok) {
 	if (host.isConnected && notice.showPopover) return showNotice(updateNotice,message,ok?'info':'warn');
@@ -1652,15 +1587,13 @@ function showNotice(node,text,tone='warn') {
 	if (document.hidden || !alive || !node.isConnected) return;
 	const detached=node===liveNotice;
 	if (!detached) design?.theme();
-	const prior=noticeTimers.get(node);
-	const focused=node.matches(':focus-within');
-	const closeFocused=node.querySelector('.pt-notice-close')?.matches(':focus');
+	const prior=noticeTimers.get(node), focused=node.matches(':focus-within'),
+		closeFocused=node.querySelector('.pt-notice-close')?.matches(':focus');
 	if (prior) {clearTimeout(prior.timer);prior.stop.abort();}
 	const state={page:noticePage(node),remaining:6500,hover:!!prior?.hover,focus:false,stop:new AbortController()};
 	noticeTimers.set(node,state);
-	const binding=epoch,thread=id;
-	const listen=(el,event,handler)=>el.addEventListener(event,handler,{signal:state.stop.signal});
-	const current=()=>noticeTimers.get(node)===state && node.isConnected;
+	const binding=epoch,thread=id, listen=(el,event,handler)=>el.addEventListener(event,handler,{signal:state.stop.signal}),
+		current=()=>noticeTimers.get(node)===state && node.isConnected;
 	function timing(){
 		const now=performance.now();
 		if (state.timer!=null) {
@@ -1674,11 +1607,10 @@ function showNotice(node,text,tone='warn') {
 	}
 	node.dataset.tone=tone;
 	node.replaceChildren();
-	const interactive=!!(state.page && center);
-	const lines=Array.isArray(text)?text:[{text}];
-	const group=lines.length>1?div(node,'pt-qd-notices'):node;
-	const bodies=lines.map(line=>element(group,interactive?'button':'span','pt-notice-body',line.text));
-	const close=btn(node,'pt-notice-close');
+	const interactive=!!(state.page && center), lines=Array.isArray(text)?text:[{text}],
+		group=lines.length>1?div(node,'pt-qd-notices'):node,
+		bodies=lines.map(line=>element(group,interactive?'button':'span','pt-notice-body',line.text)),
+		close=btn(node,'pt-notice-close');
 	close.ariaLabel=tr('关闭此提醒');
 	close.ariaDescription=lines.map(line=>line.text).join('\n');
 	if (interactive) {
@@ -1717,8 +1649,7 @@ function quotaKey(g,w){return [g.id,g.plan,w.name,w.minutes,w.resetsAt].join('|'
 function quotaReminders(group,window,label,notices,conflict) {
 	const reset=Date.parse(window.resetsAt);
 	if (!Number.isFinite(reset)) return;
-	const key=quotaKey(group,window),messages=[];
-	const state=cycles.get(key) || {};
+	const key=quotaKey(group,window),messages=[], state=cycles.get(key) || {};
 	desk?.alert(group,window,label,messages,state,conflict);
 	const summary=desk?.summary?.(group,window,conflict);
 	if (reset>Date.now()) {
@@ -1737,8 +1668,7 @@ function quotaReminders(group,window,label,notices,conflict) {
 	if (cycles.size>96) cycles.delete(cycles.keys().next().value);
 }
 function drawQuotas() {
-	const state=desk?.snapshot();
-	const groups=state?.groups || value?.windows || [];
+	const state=desk?.snapshot(), groups=state?.groups || value?.windows || [];
 	nextReset=state?.until ?? Infinity;
 	const wide=desk && center?.opened() && view==='quota' && !editing && !panel.hidden;
 	if (!wide) limits.replaceChildren();
@@ -1755,14 +1685,13 @@ function drawQuotas() {
 	for (const group of groups) {
 		for (const window of group.windows) {
 			count++;
-			const name=window.name==='primary'?tr('主窗口'):window.name==='secondary'?tr('次窗口'):window.name || tr('窗口');
-			const periodName=window.minutes===10080?tr('周额度'):period(window.minutes);
+			const name=window.name==='primary'?tr('主窗口'):window.name==='secondary'?tr('次窗口'):window.name || tr('窗口'),
+				periodName=window.minutes===10080?tr('周额度'):period(window.minutes);
 			const caption=[groups.length>1?group.id:'',periodName,
 				group.windows.some(w=>w!==window && w.minutes===window.minutes)?name:''].filter(Boolean).join(' · ');
 			if (modern && !document.hidden) quotaReminders(group,window,caption,messages,state?.conflict);
 			if (limits.hidden || wide) continue;
-			const box=div(limits,'limit');
-			const source=state?.conflict?tr`当前会话 · ${caption}`:caption;
+			const box=div(limits,'limit'), source=state?.conflict?tr`当前会话 · ${caption}`:caption;
 			if(typeof compactQuotaWindow==='function')compactQuotaWindow(box,group,window,source,state?.conflict);
 			else element(box,'strong',null,source+' · '+(Date.parse(window.resetsAt)<=Date.now()?
 				tr('快照已过期'):tr('剩余 ')+quotaPct(window.remainingPct))+' · '+countdown(window.resetsAt));
@@ -1775,13 +1704,11 @@ function drawQuotas() {
 		showNotice(quotaNotice,messages);
 	}
 }
-const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
-const elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒');
-const speedModelName=name=>name && name===options.multiModel?tr('多模型'):name;
-const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
-const perSec=n=>rate(n)+' tok/s';
-const speedName=name=>speedModelName(name)||tr('模型未知');
-const speedFind=selector=>speedDetails.querySelector(selector);
+const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—',
+	elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒'),
+	speedModelName=name=>name && name===options.multiModel?tr('多模型'):name, speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。'),
+	perSec=n=>rate(n)+' tok/s';
+const speedName=name=>speedModelName(name)||tr('模型未知'), speedFind=selector=>speedDetails.querySelector(selector);
 function speedLines(p,live) {
 	if(!p)return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
 	const clockText=live?tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'):
@@ -1791,9 +1718,8 @@ function speedLines(p,live) {
 		(live?tr('计时 '):tr('整轮 '))+elapsed(p.durationMs)+clockText,
 		speedName(p.model)+(live?tr('  ·  截至 '):'  ·  ')+stamp(p.at)+(live?':'+clock(p.at).slice(-2):''),speedNote];
 }
-const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null;
-const visibleRateNote=tr('按近 3 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。');
-const replyNote=tr('最终回复的原生内容 Token 数除以该条消息的持续时间，可能包含结尾标记。');
+const visibleSpeed=typeof createVisibleSpeed==='function'?createVisibleSpeed():null,
+	visibleRateNote=tr('按近 3 秒回复的文字增量估算，不含隐藏推理和工具。优先用原生增量，缺失时用可见文字。'), replyNote=tr('最终回复的原生内容 Token 数除以该条消息的持续时间，可能包含结尾标记。');
 let speedKey,speedPreview='';
 function composerShortcut(button,on,key,description) {
 	const shortcut=prefs.hotkeys && active() && on && center && !options.blocked && kind==='composer' && composerHasContent && id?
@@ -1806,25 +1732,19 @@ function composerShortcut(button,on,key,description) {
 function drawSpeed() {
 	const speed=active() && prefs.speed ? value?.speed : null;
 	if(!speed && typeof rememberSpeed==='function')rememberSpeed(false);
-	const last=speed?.latest;
-	const h=extra && speed?.insights?.history;
-	const historical=prefs.speedMode==='history' && h?.count>0 && h.rate>0;
-	const dynamic=canEstimate && prefs.speedMode==='dynamic',t=speed?.timing;
-	const running=dynamic && t?.status==='running';
+	const last=speed?.latest, h=extra && speed?.insights?.history, historical=prefs.speedMode==='history' && h?.count>0 && h.rate>0,
+		dynamic=canEstimate && prefs.speedMode==='dynamic',t=speed?.timing,
+		running=dynamic && t?.status==='running';
 	const ticking=running && clockRunning(t);
 	const live=!historical && canEstimate && prefs.speedMode!=='last' &&
 		(!dynamic || !t || ticking) && speed?.current;
-	const main=historical?h:live||last;
-	const fallback=prefs.speedMode==='history' && !historical;
-	const estimate=visibleSpeed?.sync();
-	const reply=dynamic && t?.status==='completed' && last?.reply;
-	const reading=estimate||reply?.rate;
+	const main=historical?h:live||last, fallback=prefs.speedMode==='history' && !historical, estimate=visibleSpeed?.sync(),
+		reply=dynamic && t?.status==='completed' && last?.reply,
+		reading=estimate||reply?.rate;
 	// Don't present the previous turn as live.
-	const pending=running && !live;
-	const stopped=dynamic && t && !running && t.status!=='completed';
-	const shown=!pending && !stopped && main?.rate;
-	const duration=dynamic && !shown && t?.status==='completed' && t.turnMs;
-	const caption=shown?perSec(shown):duration?speedTime(duration):'—';
+	const pending=running && !live, stopped=dynamic && t && !running && t.status!=='completed',
+		shown=!pending && !stopped && main?.rate, duration=dynamic && !shown && t?.status==='completed' && t.turnMs,
+		caption=shown?perSec(shown):duration?speedTime(duration):'—';
 	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 3 秒'):tr('可见输出估速 · 近 3 秒');
 	const lines=historical?[tr('同模型历史')+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
 		fmt(h.output)+tr(' 输出 ')+tokenUnit(h.output)+' / '+elapsed(h.durationMs)]:speedLines(main,live);
@@ -1882,11 +1802,9 @@ function drawSpeed() {
 }
 function draw() {
 	design?.theme();
-	const setting=kind==='settings';
-	const ready=active() && !setting;
-	const showCompaction=!!compactUI && ready && prefs.compaction;
-	const showStats=!!localUI && ready && prefs.localStats;
-	const showModels=!!modelUI && ready && prefs.modelCache;
+	const setting=kind==='settings', ready=active() && !setting, showCompaction=!!compactUI && ready && prefs.compaction,
+		showStats=!!localUI && ready && prefs.localStats,
+		showModels=!!modelUI && ready && prefs.modelCache;
 	const pages=[];
 	if (ready && (prefs.context || prefs.usage || showCompaction)) pages.push('overview');
 	if (ready && modern && prefs.speed) pages.push('speed');
@@ -1910,8 +1828,7 @@ function draw() {
 	center?.prepareSession();
 	drawSpeed();
 	wrap.className=(setting?'settings ':'')+prefs.position;
-	const ctx=prefs.context?value?.context:null;
-	const pct=occupancy(ctx), known=Number.isFinite(pct), reading=contextPercent(pct,true);
+	const ctx=prefs.context?value?.context:null, pct=occupancy(ctx), known=Number.isFinite(pct), reading=contextPercent(pct,true);
 	ring.hidden=setting;
 	if(!design)meter.hidden=setting || !known || !active() || !overview;
 	const width=known?Math.max(0,Math.min(100,pct)):0;
@@ -1950,8 +1867,7 @@ function draw() {
 		tr('剩余 ')+(ctx.capacity?tokenCount(Math.max(0,ctx.capacity-ctx.tokens)):'—'),
 		ctx.delta==null?'':tr('较上次 ')+(ctx.delta>0?'+':'')+fmt(ctx.delta)
 	].filter(Boolean).join('  ·  '):'';
-	const model=[value?.model,value?.effort].filter(Boolean).join(' / ');
-	const stats=[model];
+	const model=[value?.model,value?.effort].filter(Boolean).join(' / '), stats=[model];
 	if (prefs.usage && hitRate(value?.thread)!=null) stats.push(tr('会话缓存命中 ')+contextPercent(hitRate(value.thread)));
 	if (ctx) stats.push(tr('上报 ')+clock(ctx.at));
 	details.textContent=stats.filter(Boolean).join('  ·  ') || tr('本地统计');
@@ -2034,9 +1950,7 @@ function renderSideTip() {
 				if (sideRow.running) span(line,'side-tip-live',tr('运行中'));
 				const {contextPct:p,contextTokens:n,contextCapacity:d}=sideRow;
 				if (Number.isFinite(p) && p>=0 && Number.isSafeInteger(n) && Number.isSafeInteger(d) && d>0) {
-					const row=div(sideTip,'side-tip-context');
-					const ring=span(row);
-					const raw=100*n/d;
+					const row=div(sideTip,'side-tip-context'), ring=span(row), raw=100*n/d;
 					ring.style.setProperty('--fill',Math.min(raw,100)+'%');
 					ring.style.background='conic-gradient('+ringTone(raw)+' var(--fill), var(--edge) 0)';
 					span(row,null,tr('上下文 ')+contextPercent(raw,true,true)+' · '+short(n)+' / '+short(d));
@@ -2047,12 +1961,11 @@ function renderSideTip() {
 		}
 	}
 	if (!sideTip.matches(':popover-open')) sideTip.showPopover();
-	const bounds=sideTarget.getBoundingClientRect(),zoom=sideTip.currentCSSZoom||1;
-	const width=document.documentElement.clientWidth,height=document.documentElement.clientHeight;
+	const bounds=sideTarget.getBoundingClientRect(),zoom=sideTip.currentCSSZoom||1,
+		width=document.documentElement.clientWidth,height=document.documentElement.clientHeight;
 	sideTip.style.maxWidth=Math.min(310,Math.max(0,width-16)/zoom)+'px';
-	const size=sideTip.getBoundingClientRect(), fits=bounds.right+size.width+16<=width;
-	const x=fits?bounds.right+8:bounds.left;
-	const y=fits?bounds.top:bounds.top>=size.height+16?bounds.top-size.height-8:bounds.bottom+8;
+	const size=sideTip.getBoundingClientRect(), fits=bounds.right+size.width+16<=width, x=fits?bounds.right+8:bounds.left,
+		y=fits?bounds.top:bounds.top>=size.height+16?bounds.top-size.height-8:bounds.bottom+8;
 	sideTip.style.left=Math.max(8,Math.min(width-size.width-8,x))/zoom+'px';
 	sideTip.style.top=Math.max(8,Math.min(height-size.height-8,y))/zoom+'px';
 }
@@ -2089,8 +2002,7 @@ function scheduleLayout(e) {
 let companion=null,companionFactory=null,companionPlates={success:false,failure:false,ext:false},partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
 let partnerGap=0;
 function reservePartner(space,width){
-	const hide=space && !dock && composerHasContent && width<space+58*(host.currentCSSZoom||1);
-	const gap=hide?0:space;
+	const hide=space && !dock && composerHasContent && width<space+58*(host.currentCSSZoom||1), gap=hide?0:space;
 	if(gap!==partnerGap){partnerGap=gap;scheduleLayout();}
 	return hide;
 }
@@ -2167,8 +2079,7 @@ function reconcile() {
 	if (!alive || command==='remove' || command==='safe') return;
 	try {
 		center?.sync();
-		const next=locate();
-		const contentChanged=composerHasContent!==!!next.hasContent;
+		const next=locate(), contentChanged=composerHasContent!==!!next.hasContent;
 		if(contentChanged && !next.hasContent && center?.sessionView('motion'))showPanel(false);
 		const pageChanged=localHome!==!!next.home || chatGPT!==!!next.chatGPT;
 		localHome=!!next.home;
@@ -2266,14 +2177,12 @@ const api={
 			!panel.querySelector('.dg-draft-bar[data-dirty]')) showPanel(false);
 		const action=command;
 		if (command==='reload') command=null;
-		const sideIds=[...visibleSideRows().keys()];
-		const mounted=host.isConnected || !!center?.button();
-		const standby=chatGPT && !mounted;
-		const reading=!standby && active() && primaryEnabled();
+		const sideIds=[...visibleSideRows().keys()], mounted=host.isConnected || !!center?.button(), standby=chatGPT && !mounted,
+			reading=!standby && active() && primaryEnabled();
 		if (!sideIds.length && sideRow) clearSide();
-		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden;
-		const hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility();
-		const speedVisible=visiblePanel && view==='speed' || hubSpeed;
+		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden,
+			hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility(),
+			speedVisible=visiblePanel && view==='speed' || hubSpeed;
 		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
 			prefs.speed && prefs.usage && !!speedFind('.pt-speed-agents[open]');
 		return {alive,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
@@ -2309,8 +2218,8 @@ const api={
 		}
 		try {
 			if (factory) companionFactory=factory;
-			const surface=partnerSurface;
-			const onUnavail=()=>{if (companion && !partnerParked && partnerSurface===surface) partnerUnavailable(partnerTicket);};
+			const surface=partnerSurface,
+				onUnavail=()=>{if (companion && !partnerParked && partnerSurface===surface) partnerUnavailable(partnerTicket);};
 			if (companion && partnerParked) {
 				if (!companion.rebind({surface,editor:editorNode,scope:conversationScope(editorNode),
 					visible,reduced:prefs.kekeReduced?true:null,size:prefs.kekeSize||'standard',unavailable:onUnavail})) {
