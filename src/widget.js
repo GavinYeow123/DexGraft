@@ -1764,6 +1764,7 @@ function composerShortcut(button,on,key,description) {
 }
 function drawSpeed() {
 	const speed=active() && prefs.speed ? value?.speed : null;
+	if(!speed && typeof rememberSpeed==='function')rememberSpeed(false);
 	const last=speed?.latest;
 	const h=extra && speed?.insights?.history;
 	const historical=prefs.speedMode==='history' && h?.count>0 && h.rate>0;
