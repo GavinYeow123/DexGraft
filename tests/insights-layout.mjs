@@ -6,6 +6,7 @@ export function sampleLog(id,options={},base=Date.UTC(2026,10,25,4)) {
   const l=new Ledger(id,{localStats:true,...options});
   const put=(n,type,payload)=>l.ingest(JSON.stringify({timestamp:new Date(base+n*1000),type,payload}));
   put(0,'session_meta',{id});
+  const totals={};
   for(let i=0;i<18;i++){
     const turn_id='private-'+i, n=i*86400;
     const model=i%5===0?'gpt-alpha':'gpt-beta',effort=i%5===0?'high':'max';
@@ -14,7 +15,9 @@ export function sampleLog(id,options={},base=Date.UTC(2026,10,25,4)) {
     const input=3000+400*i, output=300+((i*313)%670);
     const u={input_tokens:input,cached_input_tokens:Math.floor(input*(.35+.03*i)),
       output_tokens:output,total_tokens:input+output,reasoning_output_tokens:80+i};
-    put(n+6,'token_usage_record',{turn_id,model,usage:u,turn_token_usage:u,thread_token_usage:u,
+    // The fixture has one response per turn. Only the thread counters span turns.
+    for(const [k,v] of Object.entries(u))totals[k]=(totals[k]??0)+v;
+    put(n+6,'token_usage_record',{turn_id,model,usage:u,turn_token_usage:u,thread_token_usage:totals,
       thread_id:id,response_id:'private-response-'+i});
     if(i!==17) put(n+10,'event_msg',{type:i===8?'turn_aborted':'task_complete',turn_id,
       duration_ms:10000+i*300,time_to_first_token_ms:1023});
@@ -28,6 +31,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   // still use the fixed dates for charts, filters and calendar assertions.
   const l=sampleLog(ids[0],{modelCache:false},Date.now()-17*86400000-6000);
   const s=l.view();
+  assert.equal(l.audit.threadDifferences,0);
+  assert.equal(s.thread.total,l.analysis.responses.reduce((n,r)=>n+r.usage.total,0));
   const push=async(snapshot=s)=>{
     const p=await widget.pulse();
     assert(await widget.update(p.id,snapshot,p.settings,p.epoch));
@@ -1131,6 +1136,11 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await sum(),/≥ 5 次/);
   const totalCost=usd?/\$4\.00/:/¥28\.00/;
   assert.match(await sum(),totalCost);
+  assert.match(await sum(),/含子智能体总计/);
+  await push({...last,thread:null,invalidThread:true,childTicket:ticket,speedChildren:true,
+    children:{rows:[usage,partial],omitted:0}});
+  assert.doesNotMatch(await sum(),/含子智能体总计|含子智能体估算/);
+  assert.match(await sum(),usd?/\$2\.00/:/¥14\.00/);
   assert.equal((await widget.pulse()).contextTicket,ticket);
   await children([usage,{...partial,usd:null}]);
   assert.doesNotMatch(await sum(),/含子智能体估算/);
