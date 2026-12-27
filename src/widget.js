@@ -1751,6 +1751,9 @@ function drawSpeed() {
 		lines.unshift(reason||tr('等待连续输出'));
 		speedPreview=lines.slice(0,main?2:1).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
+	// Clipped previews omit the full model line, including after a switch.
+	if((reading || waiting) && main && main.model!==value?.model)
+		speedPreview+=' · '+(speedModelName(main.model)||tr('模型未知'));
 	speedPreview+=composerShortcut(speedButton,prefs.speed,'S',lines.slice(1).join(tr('，')));
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;

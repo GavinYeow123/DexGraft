@@ -597,7 +597,7 @@ function createPanelUI() {
 		};
 	}
 	const isLog=()=>context.tab?.()==='log';
-	const hasDetails=()=>!!center && active() && !!id && (prefs.localStats || prefs.modelCache || isLog() && prefs.compaction);
+	const hasDetails=()=>!!center && active() && !!id && context.tab?.()!=='agents' && (prefs.localStats || prefs.modelCache || isLog() && prefs.compaction);
 	history.onclick=speedHistory.onclick=e=>{
 		const b=e.currentTarget,speed=b===speedHistory;
 		if(!e.isTrusted || !center || center.opened() || !currentPanelAction(b) ||

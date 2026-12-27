@@ -1696,16 +1696,21 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const childTicket=(await widget.pulse()).contextTicket;
     await update({childTicket,children:{rows:[],pending:true}});
     await click(agentTab);
+    const noDetails=async()=>assert(!await visible('.pt-agent-details') && !await visible('.pt-ctx-history'));
     assert(await visible('.ctx-agent-loading'));
+    await noDetails();
     await update({childTicket,children:{rows:[],omitted:0}});
     assert.match(await page(q('.ctx-agent-note')+'.innerText'),/尚无直接子智能体/);
+    await noDetails();
     await update({childTicket,children:{rows:Array.from({length:12},(_,i)=>({...detailed.children.rows[i%2],
       name:'code-reviewer.'+i,slot:i+1,state:['failed','started','aborted','completed'][i%4]})),omitted:1}});
     assert.equal(await page(q('.ctx-list')+'.clientHeight==='+q('.ctx-list')+'.scrollHeight'),true);
     assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中断[\s\S]*已完成/);
     assert.match(await page(q('.ctx-agents-head')+'.innerText'),/直接子智能体/);
     assert.equal(await page(q('.ctx-omitted')+'.innerText'),'未显示 1 个');
-    assert.equal(await page(q('.pt-agent-details')+'.innerText'),'各级明细 ›');
+    assert.equal(await page(q('.pt-agent-details')+'.innerText'),'子智能体明细 ›');
+    assert(!await visible('.pt-ctx-history'));
+    assert.equal(await page(root+'.querySelectorAll(".ctx-agents .pt-agent-details").length'),1);
     assert(!await visible('.ctx-agent-note'));
     await click('.ctx-agents-head .pt-info');
     assert.match(await page(q('.ctx-agents .pt-info-note')+'.innerText'),/最多检查 12 个.*运行中优先.*无法核实/);
@@ -1727,6 +1732,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await click(agentTab);
       assert.equal((await widget.pulse()).contextTicket,0);
       assert(!await visible('.ctx-child'));
+      await noDetails();
       await click('.ctx-agents .pt-agent-permission');
       assert(await visible('[data-module='+(history?'common':'privacy')+'][aria-pressed=true]'));
       if (!history) {

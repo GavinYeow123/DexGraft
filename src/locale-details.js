@@ -1,6 +1,8 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
   return {
+    "只看需要关注": "Needs attention only",
+    "已折叠 {0} 个成功项": "{0} completed hidden",
     "超限 {0} 个": "Over limit: {0}",
     "未核实 {0} 个": "Unverified: {0}",
     "无法唯一匹配子智能体": "No unique subagent match",
@@ -27,7 +29,7 @@ function detailMessages() {
     "最多检查 12 个，运行中优先，跳过无法核实的记录。": "Up to 12 are checked, running first. Unverified records are skipped.",
     "尚无直接子智能体记录。": "No direct subagents recorded.",
     "未显示 {0} 个": "Omitted {0}",
-    "各级明细 ›": "All levels ›",
+    "子智能体明细 ›": "Subagent details ›",
     "在功能设置中开启上下文或用量。": "Enable context or usage in Features.",
     "等待上下文上报": "Waiting for a context report",
     "查看窗口 ›": "View windows ›",
