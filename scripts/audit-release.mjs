@@ -36,10 +36,10 @@ export function validateRemote(meta,notes){
   }
 }
 
-// Exercise the last single-currency release and both split-currency releases,
+// Exercise the last single-currency release and subsequent split-currency releases,
 // including the adapter-only path. Use freshly extracted, pinned archives.
 export async function legacyMoneyFixture(home,form,version='1.8.1'){
-  const adapter=new Map([['1.8.1','0.23.1'],['1.9.0','0.24.0'],['1.10.0','0.25.0']]).get(version);
+  const adapter=new Map([['1.8.1','0.23.1'],['1.9.0','0.24.0'],['1.10.0','0.25.0'],['1.11.0','0.26.0']]).get(version);
   if(!adapter)return null;
   const runtime=join(home,'.runtime');
   const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
