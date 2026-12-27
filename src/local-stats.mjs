@@ -35,12 +35,15 @@ const plus=(a,b)=>a!=null && b!=null && Number.isSafeInteger(a+b)?a+b:null;
 // Only the filtered grand total needs diagnostics. Group and period projections
 // stay bounded, and all three levels share the same response inclusion rules.
 function bucket(speed,compact) {
-  return {count:0,input:0,output:0,reasoning:0,cached:0,nonCached:0,base:0,comparable:0,hitPct:null,
+  return {count:0,agentCount:0,usageModel:null,input:0,output:0,reasoning:0,cached:0,nonCached:0,base:0,comparable:0,hitPct:null,
     compactions:compact?0:null,samples:speed?0:null,ms:0,speedOutput:0,rate:null,peak:null,model:null};
 }
 function add(g,r) {
   const u=r.usage;
   if (u) {
+    if (!g.count) g.usageModel=r.model??null;
+    if (g.usageModel!==r.model) g.usageModel=null;
+    if (r.agent) g.agentCount++;
     g.count++;
     for (const k of ['input','output','reasoning']) g[k]=plus(g[k],u[k]);
     if ('total' in g) {
@@ -92,8 +95,7 @@ function rangeDay(at,{from,to}) {
   const d=day(at);
   return !valid(d) || from && d<from || to && d>to ? null : d;
 }
-// Apply the temporary source only to usage records. Turn
-// clocks and compression checkpoints remain owned by the selected ledger.
+// Primary clocks and checkpoints are never attributed to a child.
 export function selectedDay(r,query,split,models,efforts,available) {
   if (r.conflict || !split && r.agent) return null;
   if (r.model) models?.add(r.model);
@@ -120,6 +122,46 @@ export function responseGaps(a,inRange) {
   return {conflicts,excluded,unplaced,limited:!!(unplaced || conflicts || excluded>checkpoints)};
 }
 
+const midnight=date=>+new Date(date+'T00:00:00');
+const quarter=15*60000;
+// Advance in real time between local midnights. Repeated wall-clock labels
+// have different instants. A half-hour offset change also splits an hour.
+function withinDay(date,first,last,slot,create) {
+  const start=midnight(date),end=midnight(shift(date,'day',1));
+  const index=t=>Math.floor((t-start)/quarter);
+  const grain=slot || (index(last)-index(first)<24?'quarter':'hour');
+  const periods=[];
+  let previous;
+  for (let t=start;t<end;t+=quarter) {
+    const d=new Date(t),offset=d.getTimezoneOffset();
+    if (grain==='quarter' || !d.getMinutes() || previous!==offset)
+      periods.push({...create(),start:t,period:pad(d.getHours())+':'+pad(d.getMinutes())});
+    periods.at(-1).end=Math.min(t+quarter,end);
+    previous=offset;
+  }
+  return {day:date,grain,periods:periods.filter(x=>x.end>first && x.start<=last)};
+}
+
+// Statistics and cost use exactly the same half-open windows, even during
+// a repeated hour. Do not reparse a local HH:mm caption to find a bucket.
+export function slotIndex(periods,at) {
+  const t=+new Date(at);
+  let lo=0,hi=periods.length;
+  while (lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if (periods[mid].end<=t) lo=mid+1;
+    else hi=mid;
+  }
+  return periods[lo]?.start<=t?lo:-1;
+}
+
+function finishPeriod(g,covered) {
+  done(g);
+  if (!covered) g.count=g.samples=g.compactions=g.comparable=null;
+  g.covered=covered;
+  return g;
+}
+
 export function summarize(a,modules,params={},now=new Date()) {
   const grain=['day','week','month'].includes(params.grain)?params.grain:'day';
   const today=day(now);
@@ -127,15 +169,18 @@ export function summarize(a,modules,params={},now=new Date()) {
   const query=Object.fromEntries(source.map(k=>[k,typeof params[k]==='string'?params[k]:'']));
   const agentStatus=['ready','partial','pending','off'].includes(a.agentStatus)?a.agentStatus:null;
   if (['main','agent'].includes(params.role)) query.role=params.role;
+  if (['quarter','hour'].includes(params.slot)) query.slot=params.slot;
   const split=splitAgents(agentStatus),available={roles:0};
-  const key=JSON.stringify([grain,today,query,agentStatus]);
+  const key=JSON.stringify([grain,today,query,agentStatus,modules.speed,modules.compaction,
+    grain==='day'?Math.floor(+now/quarter):null]);
   if (a.memo?.key===key && a.memo.source===a.responses) return a.memo.value;
   const {from,to,model,effort,project}=query;
   const invalid=!!(from && !valid(from) || to && !valid(to) || from && to && from>to ||
     !['','current','other','unknown'].includes(project) ||
     [model,effort].some(x=>x && x!=='?' && !/^[a-z][\w.-]{0,47}$/i.test(x)));
-  const compact=modules.compaction && !model && !effort && !project;
-  const speed=modules.speed;
+  const local=query.role!=='agent';
+  const compact=local && modules.compaction && !model && !effort && !project;
+  const speed=local && modules.speed;
   const create=()=>bucket(speed,compact);
   const models=new Set(),efforts=new Set(),groups=new Map(),periods=new Map();
   const total={...create(),total:0,write:0,missing:0,zero:0,unknownModel:0,unknownEffort:0};
@@ -146,7 +191,7 @@ export function summarize(a,modules,params={},now=new Date()) {
     const {count,input,output,reasoning,cached,nonCached,base,comparable,hitPct}=done(g);
     return {count,input,output,reasoning,cached,nonCached,base,comparable,hitPct,total:plus(input,output)};
   };
-  let min=null,max=null;
+  let min=null,max=null,first=Infinity,last=-Infinity,intraday;
   const recordDay=d=>{
     if (invalid || !d) return null;
     if (!min || min>d) min=d;
@@ -158,12 +203,21 @@ export function summarize(a,modules,params={},now=new Date()) {
     if (!periods.has(k)) periods.set(k,create());
     return periods.get(k);
   };
+  const slotAt=at=>intraday && intraday.periods[slotIndex(intraday.periods,at)];
   const accept=r=>{
     const d=recordDay(selectedDay(r,query,split,models,efforts,available));
     if (!d) return;
     const k=groupKey(r);
     if (!groups.has(k)) groups.set(k,{...bucket(speed,false),effort:r.effort,groupModel:r.model});
     add(total,r); add(period(d),r); add(groups.get(k),r);
+    if (r.usage && grain==='day' && min===max) {
+      const at=+new Date(r.at);
+      first=Math.min(first,at);
+      last=Math.max(last,at);
+    } else if (intraday) {
+      const slot=slotAt(r.at);
+      if (slot) add(slot,r);
+    }
     if (split && r.usage) {
       if (!r.agent) add(primary,r);
       else {
@@ -175,10 +229,28 @@ export function summarize(a,modules,params={},now=new Date()) {
     }
   };
   for (const r of a.responses) accept(r);
+  // Make the extra bounded projection only for a single active local day.
+  // Retain all calendar buckets (including uncovered days) independently.
+  if (grain==='day' && min===max && total.count) {
+    intraday=withinDay(min,first,last,query.slot,create);
+    for (const r of a.responses) {
+      if (!r.usage || !selectedDay(r,query,split)) continue;
+      const slot=slotAt(r.at);
+      if (slot) add(slot,r);
+    }
+  }
   if (speed) for (const t of a.turns) if (!t.agent && t.rate>0) accept(t);
   if (compact) for (const at of a.installs) {
     const d=recordDay(rangeDay(at,query));
-    if (d) { total.compactions++;period(d).compactions++; }
+    if (d) {
+      total.compactions++;period(d).compactions++;
+      const slot=slotAt(at);
+      if (slot) slot.compactions++;
+    }
+  }
+  if (intraday) for (const p of intraday.periods) {
+    p.partial=p.current=p.start<=+now && +now<p.end;
+    finishPeriod(p,!!(p.count || p.samples || p.compactions));
   }
   const start=from || min, end=to || max;
   const entries=[];
@@ -186,13 +258,13 @@ export function summarize(a,modules,params={},now=new Date()) {
   if (start && end && start<=end && !invalid && periods.size) {
     const lo=periodOf(start,grain),hi=periodOf(end,grain);
     omitted=Math.max(0,span(lo,hi,grain)-512);
-    const current=periodOf(today,grain);
-    for(let n=shift(lo,grain,omitted);n<=hi;n=shift(n,grain,1)){
+    const current=periodOf(today,grain),stop=shift(end,'day',1);
+    for(let n=shift(lo,grain,omitted),next;n<=hi;n=next){
       const g=periods.get(n);
-      const partial=n===current || n<start || shift(n,grain,1)>shift(end,'day',1);
-      const v=done(g||create());
-      if (!g) v.count=v.samples=v.compactions=v.comparable=null;
-      entries.push({...v,period:n,covered:!!g,partial});
+      next=shift(n,grain,1);
+      const partial=n===current || n<start || next>stop;
+      entries.push({...finishPeriod(g||create(),!!g),period:n,current:n===current,partial,
+        start:midnight(n<start?start:n),end:midnight(next>stop?stop:next)});
     }
   }
   const breakdown=[...groups.values()].sort((l,r)=>r.count-l.count).slice(0,256)
@@ -205,6 +277,7 @@ export function summarize(a,modules,params={},now=new Date()) {
     branch:a.branch,child:a.child,models:[...models].sort().slice(0,256),efforts:[...efforts].sort().slice(0,128),
     optionsOmitted:Math.max(0,models.size-256)+Math.max(0,efforts.size-128)};
   if (agentStatus) value.agentStatus=agentStatus;
+  if (intraday) value.intraday=intraday;
   if (split) Object.assign(value,{...available,agentCount:agents.size,primary:finishPart(primary),
     descendants:finishPart(descendants),agents:[...agents.values()].slice(0,256).map(finishPart)});
   a.memo={key,source:a.responses,value};

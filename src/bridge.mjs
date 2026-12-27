@@ -284,6 +284,7 @@ function pricing(p,table=false) {
       // Keep identical slices and null placeholders to preserve the row-to-quote mapping.
       const subtotal=v=>v?amounts(v,'count priced usd'):null;
       if (Array.isArray(p.detailPeriods)) info.detailPeriods=p.detailPeriods.slice(-512).map(subtotal);
+      if (Array.isArray(p.detailIntraday)) info.detailIntraday=p.detailIntraday.slice(0,128).map(subtotal);
       if (Array.isArray(p.detailGroups)) info.detailGroups=p.detailGroups.slice(0,256).map(subtotal);
     }
     if (p.detailPrimary && p.detailDescendants && Array.isArray(p.detailAgents)) {
@@ -304,21 +305,28 @@ function projectInsights(d) {
 }
 function projectStats(s,settings) {
   const common='count input cached nonCached output reasoning base comparable hitPct model';
-  const sample=g=>({...take(g,common),
+  const sample=g=>({...take(g,common),usageModel:slug(g?.usageModel),
     ...take(settings.speed?g:null,'samples rate peak ms speedOutput'),
     ...take(settings.compaction?g:null,'compactions')});
   const list=(a,n)=>a.filter(x=>typeof x==='string' && x.length<=48).slice(0,n);
   const split=g=>amounts(g,'count input cached nonCached output reasoning base comparable hitPct total');
+  const period=p=>({...sample(p),...take(p,'partial covered current'),...amounts(p,'agentCount start end'),
+    period:typeof p?.period==='string' && /^(?:\d{4}-\d\d-\d\d|\d\d:\d\d)$/.test(p.period)?p.period:null});
+  const intraday=s.grain==='day' && ['quarter','hour'].includes(s.intraday?.grain) &&
+    /^\d{4}-\d\d-\d\d$/.test(s.intraday.day) && Array.isArray(s.intraday.periods)?{
+      intraday:{day:s.intraday.day,grain:s.intraday.grain,periods:s.intraday.periods.slice(0,128).map(period)}
+    }:{};
   const agents=['pending','partial','ready','off'].includes(s.agentStatus)?{
     agentStatus:s.agentStatus,...amounts(s,'agentCount roles'),primary:split(s.primary),descendants:split(s.descendants),
     agents:(s.agents||[]).slice(0,256).map(split)
   }:{};
   return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced limited omitted groupsOmitted optionsOmitted branch child'),
     ...amounts(settings.speed?s:null,'unassigned'),query:{...take(s.query,'from to model effort project'),
+      ...(['quarter','hour'].includes(s.query?.slot)?{slot:s.query.slot}:{}),
       ...(['main','agent'].includes(s.query?.role)?{role:s.query.role}:{})},
     models:list(s.models,256),efforts:list(s.efforts,128),
     total:{...sample(s.total),...take(s.total,'total write missing zero unknownModel unknownEffort')},
-    periods:s.periods.slice(-512).map(p=>({...sample(p),...take(p,'period partial covered')})),
+    ...intraday,periods:s.periods.slice(-512).map(period),
     groups:s.groups.slice(0,256).map(g=>({...sample(g),...take(g,'effort')}))};
 }
 function projectModels(data,speed) {
