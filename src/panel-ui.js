@@ -20,6 +20,14 @@ function sessionBrief() {
 		(sp.model && sp.model===value.model?'':' ('+(speedModelName(sp.model)||tr('模型未知'))+')'));
 	return '> '+parts.join(' · ');
 }
+function consume(e){e.preventDefault();e.stopPropagation();}
+const categoryTab=key=>categories.querySelector('[data-module="'+key+'"]');
+async function copyBrief(compact=false) {
+	try {
+		await navigator.clipboard.writeText(compact?'/compact':sessionBrief());
+		return true;
+	} catch {return false;}
+}
 function navigateButtons(bar,name) {
 	bar.role='group';
 	bar.ariaLabel=name;
@@ -30,7 +38,7 @@ function navigateButtons(bar,name) {
 		if (i<0) return;
 		const at=menuIndex(e.key,i,n);
 		if (!Number.isInteger(at)) return;
-		e.preventDefault();e.stopPropagation();
+		consume(e);
 		items[at].focus();
 	});
 }
@@ -43,7 +51,7 @@ function describeOption(control,id,description) {
 	return help;
 }
 function createChatLimits(body) {
-	const tab=categories.querySelector('[data-module=chats]'), box=div(body,'dg-limits');
+	const tab=categoryTab('chats'), box=div(body,'dg-limits');
 	box.hidden=true;
 	const intro=element(box,'p','hint',tr('编辑 Codex 用户配置（config.toml）。清空并保存可移除覆盖。')),
 		fields=[],topics=new Map([[intro,[intro.textContent]]]), scenes=div(box,'dg-limit-scenes'), sceneTitle=tr('快速填入草稿');
@@ -58,7 +66,7 @@ function createChatLimits(body) {
 	]) {
 		topics.get(scenes).push(title);
 		const button=btn(sceneBar,null,title);
-		button.dataset.context=String(context);button.dataset.agents=String(agents);
+		button.dataset.context=context;button.dataset.agents=agents;
 		button.onclick=e=>fill(e,{context,agents});
 	}
 	const list=div(box,'pt-option-list');
@@ -67,7 +75,7 @@ function createChatLimits(body) {
 		else edits[key]=text;
 	}
 	function fill(e,values) {
-		if (!e.isTrusted || !visible() || !data || pending || e.currentTarget.disabled || !e.currentTarget.checkVisibility()) return;
+		if (!canEdit(e) || !data || e.currentTarget.disabled) return;
 		for (const [key,value] of Object.entries(values)) setDraft(key,String(value));
 		paint('');
 		fields.find(f=>f.key===Object.keys(values)[0]).input.focus();
@@ -86,12 +94,12 @@ function createChatLimits(body) {
 		navigateButtons(bar,title);
 		for (const value of [...presets,'']) {
 			const button=btn(bar,null,value?compactEnglish(value):tr('恢复默认'));
-			button.dataset.value=String(value);
+			button.dataset.value=value;
 			button.onclick=e=>fill(e,{[key]:value});
 		}
 		const note=span(row,'dg-limit-values');
 		note.id='dg-read-'+key;
-		input.setAttribute('aria-describedby',input.getAttribute('aria-describedby')+' '+note.id);
+		input.setAttribute('aria-describedby',hint.id+' '+note.id);
 		input.oninput=e=>{
 			if (!e.isTrusted || !visible() || !data || pending || input.disabled) return;
 			setDraft(key,input.value);
@@ -106,7 +114,7 @@ function createChatLimits(body) {
 	field('context',tr('上下文窗口上限（Token）'),tr('按模型容量设置，不改变自动压缩阈值。'),[128000,200000,272000,400000,1000000]);
 	field('compactLimit',tr('自动压缩触发阈值（Token）'),tr('达到阈值时，Codex 尝试压缩上下文。'),[180000,230000,340000]);
 	field('agents',tr('每个对话的子智能体并发上限'),tr('不含主智能体。提高并发可能增加用量。'),[4,6,8,12]);
-	const conflict=div(fields.find(f=>f.key==='compactLimit').row,'dg-threshold'),
+	const compact=fields.find(f=>f.key==='compactLimit'),conflict=div(compact.row,'dg-threshold'),
 		warning=span(conflict,null,tr('压缩阈值高于窗口，可调整草稿或手动修改。'));
 	warning.id='dg-compact-warning';
 	const adjust=btn(conflict,'dg-adjust'), suggested=()=>({272000:230000,400000:340000})[raw('context')];
@@ -125,7 +133,8 @@ function createChatLimits(body) {
 	const discard=btn(actions,'dg-limit-discard',tr('放弃草稿')),
 		visible=()=>alive && !options.blocked && policy.reviewed && !document.hidden && box.checkVisibility() && category==='chats';
 	let serial=0,pending=null,data,edits={},timer,message='',reference;
-	const userValue=key=>String(data?.[key]??''), raw=key=>edits[key]??userValue(key);
+	const userValue=key=>String(data?.[key]??''), raw=key=>edits[key]??userValue(key),
+		canEdit=e=>e.isTrusted && visible() && !pending && e.currentTarget.checkVisibility();
 	function reported() {
 		if (box.hidden || !active() || !prefs.context || kind!=='composer' || !id) return '';
 		const n=value?.context?.capacity;
@@ -137,7 +146,7 @@ function createChatLimits(body) {
 		const dirty=Object.keys(edits).length>0;
 		tab.classList.toggle('dg-unsaved',dirty);
 		reminder.textContent=dirty?tr('对话设置尚未保存，关闭将放弃草稿。')+' '+fields.filter(f=>Object.hasOwn(edits,f.key))
-			.map(f=>f.input.getAttribute('aria-label')).join(tr('、')):'';
+			.map(f=>f.input.ariaLabel).join(tr('、')):'';
 		remind();
 		actions.toggleAttribute('data-dirty',dirty);
 		read.disabled=!!pending || !!options.blocked || !policy.reviewed;
@@ -147,11 +156,11 @@ function createChatLimits(body) {
 		let valid=true;
 		for (const button of sceneBar.children){
 			button.disabled=read.disabled || !data;
-			button.ariaPressed=String(!!data && raw('context')===button.dataset.context && raw('agents')===button.dataset.agents);
+			button.ariaPressed=!!data && raw('context')===button.dataset.context && raw('agents')===button.dataset.agents;
 		}
 		const positive=v=>/^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v));
-		conflict.hidden=!data?.supportsCompactLimit || !positive(raw('context')) || !positive(raw('compactLimit')) ||
-			Number(raw('compactLimit'))<=Number(raw('context'));
+		const context=raw('context'),threshold=raw('compactLimit');
+		conflict.hidden=!data?.supportsCompactLimit || !positive(context) || !positive(threshold) || Number(threshold)<=Number(context);
 		const proposal=conflict.hidden?null:suggested();
 		adjust.hidden=!proposal;
 		adjust.disabled=read.disabled || !proposal;
@@ -164,7 +173,7 @@ function createChatLimits(body) {
 			input.disabled=read.disabled || !data;
 			input.placeholder=!data?tr('尚未读取'):edits[key]===''?tr('移除用户值'):tr('未设置用户值');
 			const text=raw(key), ok=!text || positive(text);
-			input.ariaInvalid=String(!ok);
+			input.ariaInvalid=!ok;
 			if (text!==input.value) input.value=text;
 			if (conversion) {
 				conversion.hidden=!ok || !text;
@@ -172,19 +181,19 @@ function createChatLimits(body) {
 			}
 			for (const button of bar.children) {
 				button.disabled=input.disabled;
-				button.ariaPressed=String(!!data && button.dataset.value===text);
+				button.ariaPressed=!!data && button.dataset.value===text;
 			}
 			valid&&=ok;
 			const labels=[];
 			if (data) {
 				const user=data[key],effective=key==='context'?data.resolvedContext:
-					key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents;
+					key==='compactLimit'?data.resolvedCompactLimit:data.resolvedAgents,overridden=effective!=null && effective!==user;
 				const saved=user==null?tr('未设置'):fmt(user), draft=text?ok?fmt(Number(text)):tr('输入无效'):tr('移除用户值'),
 					edited=Object.hasOwn(edits,key);
-				if(edited || effective!=null && effective!==user)labels.push(edited?tr`已保存 ${saved} → 草稿 ${draft}`:tr`用户值 ${saved}`);
+				if(edited || overridden)labels.push(edited?tr`已保存 ${saved} → 草稿 ${draft}`:tr`用户值 ${saved}`);
 				note.toggleAttribute('data-edited',edited);
-				if(effective!=null && effective!==user) labels.push(tr`Codex 解析值 ${fmt(effective)}`);
-				if (effective!=null && user!=null && effective!==user) labels.push(tr('已被其他设置覆盖'));
+				if(overridden)labels.push(tr`Codex 解析值 ${fmt(effective)}`);
+				if(overridden && user!=null)labels.push(tr('已被其他设置覆盖'));
 				if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
 			}
 			if (key==='context') {
@@ -208,7 +217,7 @@ function createChatLimits(body) {
 		if(status.textContent!==notice)status.textContent=notice;
 	}
 	function start(e,action) {
-		if (!e.isTrusted || !visible() || pending || read.disabled || !e.currentTarget.checkVisibility()) return;
+		if (!canEdit(e) || read.disabled) return;
 		const write=action==='save';
 		if (write && (!data || !Object.keys(edits).length || save.disabled ||
 				fields.some(({key,input,row})=>!row.hidden && input.value!==raw(key)))) return;
@@ -240,7 +249,7 @@ function createChatLimits(body) {
 		return true;
 	}
 	const jump=()=>{
-		const item=fields.find(f=>f.key==='compactLimit').input;
+		const item=compact.input;
 		(item.disabled?read:item).focus();
 	};
 	const load=e=>start(e,'read');
@@ -248,7 +257,7 @@ function createChatLimits(body) {
 	read.onclick=load;
 	save.onclick=e=>start(e,'save');
 	discard.onclick=e=>{
-		if (!e.isTrusted || !visible() || pending || !discard.checkVisibility()) return;
+		if (!canEdit(e)) return;
 		edits={};
 		paint(data?'':message);
 		read.focus();
@@ -597,7 +606,7 @@ function createPanelUI() {
 	const only=()=>modified.ariaPressed==='true';
 	modified.onclick=e=>{
 		if(!e.isTrusted || modified.disabled || !modified.checkVisibility() || document.hidden)return;
-		modified.ariaPressed=String(!only());
+		modified.ariaPressed=!only();
 		filter();
 	};
 	rail.append(categories);
@@ -622,7 +631,7 @@ function createPanelUI() {
 		const changes=modifiedKeys(direct,defs), selected=new Set(changes.flatMap(paired));
 		return all.filter(k=>selected.has(k) && (!only() || !paired(k).includes('sidebar') || prefs[k]!==defs[k]));
 	}
-	const canReset=e=>e.isTrusted && alive && !options.blocked && editing &&
+	const canAct=e=>e.isTrusted && alive && !options.blocked && editing &&
 		!document.hidden && !hostModal() && e.currentTarget.checkVisibility(fullyVisible);
 	const cancelReset=btn(optionsHead,'dg-cancel-reset',tr('取消'));
 	cancelReset.hidden=true;
@@ -630,7 +639,7 @@ function createPanelUI() {
 		restoreGroup=null;undo.hidden=true;
 	}
 	function resetSelection(e,key){
-		if(!canReset(e) || category==='config')return;
+		if(!canAct(e) || category==='config')return;
 		const defs=defaultsForReset(),scope=resetKeys().filter(k=>!key || paired(key).includes(k)), keys=modifiedKeys(scope,defs);
 		if(!keys.length)return;
 		if(!only() && keys.some(k=>k==='thinkingCustom'||amountUnits[k]) && confirmKeys!==keys.join()){
@@ -652,13 +661,13 @@ function createPanelUI() {
 	}
 	secReset.onclick=e=>resetSelection(e);
 	cancelReset.onclick=e=>{
-		if(!canReset(e))return;
+		if(!canAct(e))return;
 		confirmKeys=null;
 		updateSectionReset();
 		secReset.focus();
 	};
 	undo.onclick=e=>{
-		if(!canReset(e) || !restoreGroup)return;
+		if(!canAct(e) || !restoreGroup)return;
 		const {previous}=restoreGroup;
 		for(const k of Object.keys(previous).flatMap(paired))amountDrafts.delete(k);
 		Object.assign(prefs,previous);
@@ -797,7 +806,7 @@ function createPanelUI() {
 	empty.role='status';
 	const index=new Map();
 	for (const key of Object.keys(modules)) {
-		const button=categories.querySelector('[data-module="'+key+'"]');
+		const button=categoryTab(key);
 		if (!button) continue;
 		categories.append(button);
 		icon(button,key);
@@ -834,18 +843,19 @@ function createPanelUI() {
 	}
 	function applyItemFilter() {
 		const query=searchText();
+		const mark=(el,hit)=>{if(hit)el.dataset.match='true';else delete el.dataset.match;};
 		clearBtn.hidden=!query;
 		// Never hide consent actions, language or update confirmations behind a search.
 		for(const {topics,items,source} of index.values()) if(topics) {
-			const matches=query && items.some(([el,s])=>el.matches('label') && source.searchable?.(el)!==false && s.includes(query));
+			const hitFor=(el,s)=>query && source.searchable?.(el)!==false && s.includes(query);
+			const matches=items.some(([el,s])=>el.matches('label') && hitFor(el,s));
 			for(const [el,s] of items) {
-				const hit=query && source.searchable?.(el)!==false && s.includes(query);
+				const hit=hitFor(el,s);
 				if(el.matches('label') && topics!==limits?.topics) el.hidden=!!matches && !hit && !el.hasAttribute('data-unsaved');
-				if(hit) el.dataset.match='true'; else delete el.dataset.match;
+				mark(el,hit);
 			}
 		}
-		for(const [row,text] of index.get(categories.querySelector('[data-module=config]')).items)
-			if(query && text.includes(query))row.dataset.match='true';else delete row.dataset.match;
+		for(const [row,text] of index.get(categoryTab('config')).items)mark(row,query && text.includes(query));
 		const [title,fields]=modules[category],titleHit=!query || title.toLowerCase().includes(query),
 			hits=fields.filter(k=>itemText.get(k)?.includes(query));
 		const parents=new Set(hits.flatMap(k=>[ownerOf(k),needsSetting[k],
@@ -856,12 +866,12 @@ function createPanelUI() {
 			const rowEl=control.parentElement;
 			if (!query || titleHit) { delete rowEl.dataset.match; continue; }
 			const hit=hits.includes(name);
-			if(rowEl.hidden && !(hit && modules[category][1].includes(name) && category==='alerts')){
+			if(rowEl.hidden && !(hit && fields.includes(name) && category==='alerts')){
 				delete rowEl.dataset.match;continue;
 			}
 			if(hit && rowEl.hidden)control.disabled=true;
 			rowEl.hidden=!hit && !parents.has(name);
-			if (hit) rowEl.dataset.match='true'; else delete rowEl.dataset.match;
+			mark(rowEl,hit);
 		}
 	}
 	function updateSectionReset() {
@@ -883,7 +893,7 @@ function createPanelUI() {
 					if(controls.has(k)){
 						const locate=btn(row.cells[2],'dg-find',tr('定位'));
 						locate.ariaLabel=locate.textContent+' · '+preferenceLabel(k);
-						locate.onclick=e=>{if(canReset(e))showCategory(category,k);};
+						locate.onclick=e=>{if(canAct(e))showCategory(category,k);};
 					}
 					if(prefs[k]===defs[k])continue;
 					const pair=paired(k).filter(v=>prefs[v]!==defs[v]);
@@ -936,12 +946,12 @@ function createPanelUI() {
 		const tab=category,phrase=field.value,mode=only(),top=panel.scrollTop, expanded=advanced.open,words=playful?.details.open;
 		return ()=>{
 			field.value=phrase;
-			modified.ariaPressed=String(mode);
+			modified.ariaPressed=mode;
 			advanced.open=expanded;
 			if(playful)playful.details.open=words;
 			category=tab;
 			const best=rank(searchText());
-			if(categories.querySelector('[data-module='+tab+']').hidden && best)category=best;
+			if(categoryTab(tab).hidden && best)category=best;
 			syncControls();
 			queueMicrotask(()=>{if(editing)panel.scrollTop=top;});
 		};
@@ -961,7 +971,7 @@ function createPanelUI() {
 			focus=node.parentElement;
 			focus.tabIndex=-1;
 		}
-		const tab=categories.querySelector('[data-module="'+key+'"]'), chosen=focus?.checkVisibility() && !focus.disabled?focus:tab;
+		const chosen=focus?.checkVisibility() && !focus.disabled?focus:categoryTab(key);
 		chosen?.focus(noScroll);
 		chosen?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
 	}
@@ -1008,7 +1018,7 @@ function createPanelUI() {
 			}
 		}
 		if (e.key==='Escape' && field.value && !e.isComposing) {
-			e.preventDefault(); e.stopPropagation(); field.value=''; filter(); return;
+			consume(e);field.value='';filter();return;
 		}
 		e.stopPropagation();
 	});
@@ -1018,7 +1028,7 @@ function createPanelUI() {
 		++copySerial;
 		clearTimeout(copyTimer);
 		delete copyBtn.dataset.copied;
-		copyBtn.removeAttribute('aria-busy');
+		copyBtn.ariaBusy=null;
 		briefResult.textContent='';
 	}
 	copyBtn.onclick=async e=>{
@@ -1028,13 +1038,9 @@ function createPanelUI() {
 		resetBrief();
 		const ticket=copySerial;
 		copyBtn.ariaBusy='true';
-		let copied=false;
-		try {
-			await navigator.clipboard.writeText(sessionBrief());
-			copied=true;
-		} catch {}
+		const copied=await copyBrief();
 		if (ticket!==copySerial) return;
-		copyBtn.removeAttribute('aria-busy');
+		copyBtn.ariaBusy=null;
 		if (!allowed()) return;
 		if (copied) copyBtn.dataset.copied='true';
 		briefResult.textContent=copied?tr('已复制'):tr('无法访问剪贴板');
@@ -1049,7 +1055,7 @@ function createPanelUI() {
 		if (e.key!=='/' || !e.isTrusted) return;
 		const input=editing?field:panel.dataset.hub==='requests'?panel.querySelector('.rq-search'):null;
 		if(input?.checkVisibility()) {
-			e.preventDefault();e.stopPropagation();
+			consume(e);
 			input.focus();input.select();
 		}
 	});
@@ -1081,8 +1087,7 @@ function createPanelUI() {
 		const link=btn(parent,'pt-agent-permission',title);
 		link.onclick=e=>{
 			e.preventDefault();
-			if(e.isTrusted && alive && editing && !document.hidden && !hostModal() &&
-				!options.blocked && link.checkVisibility(fullyVisible))run();
+			if(canAct(e))run();
 		};
 		return link;
 	}
@@ -1140,8 +1145,7 @@ function createPanelUI() {
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
 			const control=controls.get(key);
-			if(!permission.hidden && control)control.ariaDescription=permission.firstChild.textContent;
-			else control?.removeAttribute('aria-description');
+			if(control)control.ariaDescription=permission.hidden?null:permission.firstChild.textContent;
 		}
 		// Hide help visually, keeping search and ARIA intact.
 		for(const [key,show] of [
@@ -1237,8 +1241,8 @@ function createPanelUI() {
 		const caption=isLog()?tr('压缩详情 ›'):!prefs.localStats?tr('模型对比'):
 			uiLocale==='en'?tr('查看明细 ›'):tr('用量明细 ›');
 		if(history.textContent!==caption) history.textContent=caption;
-		history.setAttribute('aria-description',isLog()?tr('打开压缩与速度'):
-			prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比'));
+		history.ariaDescription=isLog()?tr('打开压缩与速度'):
+			prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比');
 		gear.hidden=speedGear.hidden=!center;
 		foot.hidden=history.hidden && context.quiet.hidden && copyBtn.hidden;
 
