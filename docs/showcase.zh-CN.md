@@ -1,8 +1,8 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.11.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.11.0)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.12.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.12.0)
 
-**桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.11.0 新增分区用量、全部模型单价和本轮速度显示](release-v1.11.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。每种语言、主题各有 33 张静图和一段 12 秒动图。
+**桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.12.0 的右栏子智能体详情、用量追踪与设置变化见发行说明](release-v1.12.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。每种语言、主题各有 33 张静图和一段 12 秒动图。
 
 <p align="center">
   <picture>
@@ -136,6 +136,8 @@
 
 右键侧栏 DexGraft，或聚焦后按 Shift+F10。复制摘要和命令都不会代为发送。允许跨会话读取并开启悬停详情和上下文预览后，聚焦会话可看模型、档位、运行状态及上下文占用。独立子会话还需启用「包含子智能体」。上下文浮窗最多列出 12 个直接子智能体，速度页只接收获准的数值汇总。
 
+**v1.12.0**　右栏的子智能体增强列表将失败和中断置顶。悬停或聚焦可查看任务的模型、最近活动和用量。下图展示的是上下文和速度浮窗。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/menu.png">
@@ -163,7 +165,7 @@
 <details>
 <summary><strong>07 · 配置、隐私与更新</strong></summary>
 
-显示页可直达语言草稿。均衡场景保留手填的 340K 阈值，允许单独调整草稿。隐私页用主题色圆点标出未保存的选择，琥珀色提示说明调试端口的风险。更新页展示四档策略及当前版本。
+图中的显示页可直达语言草稿。v1.12.0 的「显示」页可直接切换界面语言，沿用已保存的权限。均衡场景保留手填的 340K 阈值，允许单独调整草稿。隐私页用主题色圆点标出未保存的选择，琥珀色提示说明调试端口的风险。更新页展示四档策略及当前版本。
 
 <p align="center">
   <picture>

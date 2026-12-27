@@ -1,8 +1,8 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.11.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.11.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.12.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.12.0)
 
-**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.11.0](release-v1.11.0.md#english) for section usage, model rates and turn speed. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
+**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.12.0](release-v1.12.0.md#english) for subagent details, usage trends and settings. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
 
 <p align="center">
   <picture>
@@ -136,6 +136,8 @@ Compare speed, cache use and reasoning share in Dynamic and History. Model chang
 
 Right-click DexGraft or focus it and press Shift+F10. Copy actions leave sending to you. With cross-session access, hover details and the context preview enabled, focus a thread to inspect its model, effort, status and context usage. Independent child sessions also require Include subagents. Context lists up to 12 direct agents. Speed receives only authorized numeric totals.
 
+**In v1.12.0**, the enhanced list in the right sidebar puts failures and interruptions first. Hover over or focus a task for its model, recent activity and usage. The subagent images below show the context and speed popovers.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/menu.png">
@@ -163,7 +165,7 @@ Right-click DexGraft or focus it and press Shift+F10. Copy actions leave sending
 <details>
 <summary><strong>07 · Settings, privacy and updates</strong></summary>
 
-Display links to the language draft. The balanced preset keeps a manual 340K threshold and offers a separate draft adjustment. An accent dot marks an unsaved privacy choice. The amber notice explains the risk of the debug port. About & updates shows the four policies and current version.
+The pictured Display page links to the language draft. In v1.12.0, Display switches the interface language directly using saved permissions. The balanced preset keeps a manual 340K threshold and offers a separate draft adjustment. An accent dot marks an unsaved privacy choice. The amber notice explains the risk of the debug port. About & updates shows the four policies and current version.
 
 <p align="center">
   <picture>
