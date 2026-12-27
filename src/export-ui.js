@@ -1,12 +1,11 @@
 function exportSchema(tr) {
-	const number=v=>Number.isFinite(v) && v>=0?v:null;
-	const flag=v=>typeof v==='boolean'?v:null;
+	const number=v=>Number.isFinite(v) && v>=0?v:null, flag=v=>typeof v==='boolean'?v:null;
 	// Permit zones, reject paths and IDs.
 	const label=v=>typeof v==='string' && v.length>0 && v.length<=128 &&
 		!/^\s*(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}|[a-f\d]{16}/i.test(v)?v:null;
-	const date=v=>typeof v==='string' && /^\d{4}-\d\d-\d\d$/.test(v)?v:null;
-	const localize=record=>Object.fromEntries(Object.entries(record).map(([name,value])=>[tr(name),value]));
-	const choice=v=>v==='?'?tr('未知'):v==='' || v==null?tr('全部'):label(v);
+	const date=v=>typeof v==='string' && /^\d{4}-\d\d-\d\d$/.test(v)?v:null,
+		localize=record=>Object.fromEntries(Object.entries(record).map(([name,value])=>[tr(name),value])),
+		choice=v=>v==='?'?tr('未知'):v==='' || v==null?tr('全部'):label(v);
 	function estimate(x,cost) {
 		const priced=number(x.count)!=null && cost?.count===x.count && number(cost.priced)!=null && cost.priced<=x.count;
 		return {已计价响应数:priced?cost.priced:null,'API 估算（USD）':priced && cost.priced?number(cost.usd):null};
@@ -28,11 +27,10 @@ function scopeLabelFor(d,tr) {
 const sessionPartial=d=>d.agentStatus==='partial' || !!(d.unplaced || d.conflicts || (d.limited??d.excluded));
 function makeExport(d,format,pricing,tr=text=>text) {
 	if (d.agentStatus==='pending') throw Error('EXPORT_PENDING');
-	const {number,flag,label,date,choice,localize,estimate,tokens}=exportSchema(tr);
-	const q=d.query || {};
-	const scope=d.agentStatus?scopeLabelFor(d,tr):null;
-	const split=scope && d.agentStatus!=='off' && d.primary && d.descendants && Array.isArray(d.agents);
-	const local=q.role!=='agent';
+	const {number,flag,label,date,choice,localize,estimate,tokens}=exportSchema(tr), q=d.query || {},
+		scope=d.agentStatus?scopeLabelFor(d,tr):null,
+		split=scope && d.agentStatus!=='off' && d.primary && d.descendants && Array.isArray(d.agents),
+		local=q.role!=='agent';
 	const metadata={
 		范围:tr('当前本地会话'),时区:label(d.zone),本机日期:date(d.today),范围起日:date(d.from),范围止日:date(d.to),
 		粒度:d.grain==='day'?tr('日'):d.grain==='week'?tr('周'):d.grain==='month'?tr('月'):null,
@@ -99,10 +97,10 @@ function gapCounts(r,tr,skipped=0) {
 		.filter(([,n])=>Number.isSafeInteger(n)&&n>0).map(([label,n])=>label+' '+n).join(' · ');
 }
 function makeOverviewExport(d,format,tr=text=>text) {
-	const {number,label,date,choice,localize,estimate}=exportSchema(tr);
-	const {report,first,last,source,agents,model,effort,slots,total,groups}=d;
-	const iso=v=>Number.isSafeInteger(v) && Math.abs(v)<=8.64e15?new Date(v).toISOString():null;
-	const grain=report.grain||'hour',[selected,section]=exportFilters(d,tr);
+	const {number,label,date,choice,localize,estimate}=exportSchema(tr),
+		{report,first,last,source,agents,model,effort,slots,total,groups}=d,
+		iso=v=>Number.isSafeInteger(v) && Math.abs(v)<=8.64e15?new Date(v).toISOString():null,
+		grain=report.grain||'hour',[selected,section]=exportFilters(d,tr);
 	const meta=localize({
 		范围:source==='device'?tr('所有对话'):tr('当前本地会话'),时区:label(d.zone),
 		范围起日:date(first),范围止日:date(last),'区间起点（UTC）':iso(report.start),'区间终点（UTC，不含）':iso(report.end),
@@ -117,8 +115,8 @@ function makeOverviewExport(d,format,tr=text=>text) {
 		...(report.excluded!=null?{排除响应数:number(report.excluded),冲突数:number(report.conflicts),缺时间数:number(report.unplaced)}:{}),
 		...(format==='json'?{计价说明:tr('按已计价响应估算 API 标准费用，单位为美元。')}:{})
 	});
-	const projects=source==='device' && Array.isArray(d.projectGroups)?d.projectGroups.slice(0,65):[];
-	const sections=source==='device' && Array.isArray(d.sectionGroups)?d.sectionGroups.slice(0,65):[];
+	const projects=source==='device' && Array.isArray(d.projectGroups)?d.projectGroups.slice(0,65):[],
+		sections=source==='device' && Array.isArray(d.sectionGroups)?d.sectionGroups.slice(0,65):[];
 	function row(kind,x,k=null,name=null,ordinal=null) {
 		return localize({
 			类别:tr(kind),统计时段起点:k,模型:name==='?'?tr('未知'):label(name),
@@ -145,10 +143,8 @@ function briefFields(tr,currency,pricing,priced) {
 	const {number}=exportSchema(tr);
 	const slug=s=>typeof s==='string' && /^[a-z][a-z\d._-]{0,47}$/i.test(s) &&
 		!/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f\d]{16}|\d{8}|[a-f\d]{8}-[a-f\d]{4}-/i.test(s)?s:tr('未知');
-	const count=n=>Number.isSafeInteger(n)&&n>=0?String(n):'—';
-	const pct=n=>number(n)!=null&&n<=100?Number(n.toFixed(1))+'%':'—';
-	const cny=currency==='CNY';
-	const factor=cny?number(pricing?.fx):1;
+	const count=n=>Number.isSafeInteger(n)&&n>=0?String(n):'—', pct=n=>number(n)!=null&&n<=100?Number(n.toFixed(1))+'%':'—',
+		cny=currency==='CNY', factor=cny?number(pricing?.fx):1;
 	const price=n=>{
 		if(!pricing || !factor || !priced || number(n)==null || !Number.isFinite(n*factor))return '—';
 		const value=n*factor;
@@ -159,9 +155,8 @@ function briefFields(tr,currency,pricing,priced) {
 
 function makeSessionBrief(d,tr,currency,pricing) {
 	if(d.agentStatus==='pending')throw Error('EXPORT_PENDING');
-	const {date,tokens,estimate}=exportSchema(tr),t=d.total,q=d.query||{};
-	const cost=estimate(t,pricing?.detail),priced=cost.已计价响应数;
-	const {slug,count,pct,price}=briefFields(tr,currency,pricing,priced);
+	const {date,tokens,estimate}=exportSchema(tr),t=d.total,q=d.query||{}, cost=estimate(t,pricing?.detail),priced=cost.已计价响应数,
+		{slug,count,pct,price}=briefFields(tr,currency,pricing,priced);
 	const scope=[(d.child?tr('当前子会话'):tr('当前会话'))+(d.branch?tr(' · 排除分支继承'):''),
 		q.model?tr('模型')+' '+slug(q.model):tr('全部模型'),q.effort?tr('档位')+' '+slug(q.effort):tr('全部档位'),
 		q.project==='current'?tr('当前目录'):q.project==='other'?tr('其他目录'):q.project?tr('未知目录'):tr('全部目录'),
@@ -189,9 +184,8 @@ function exactRange(d,tr,name) {
 	return label+' · —';
 }
 function makeOverviewBrief(d,tr,currency) {
-	const {date,number}=exportSchema(tr);
-	const t=d.total, {report}=d;
-	const {slug,count,pct,price}=briefFields(tr,currency,report.pricing,t.priced);
+	const {date,number}=exportSchema(tr), t=d.total, {report}=d,
+		{slug,count,pct,price}=briefFields(tr,currency,report.pricing,t.priced);
 	const scope=[d.source==='device'?tr('所有对话'):tr('当前会话'),
 		d.model?tr('模型')+' '+slug(d.model):tr('全部模型'),d.effort?tr('档位')+' '+slug(d.effort):tr('全部档位'),
 		scopeLabelFor(d,tr)];
@@ -201,8 +195,8 @@ function makeOverviewBrief(d,tr,currency) {
 	if(gaps)scope.push(gaps);
 	if(report.previous?.limited)scope.push(tr('上期数据不完整，暂不比较。'));
 	if(report.stale)scope.push(tr('刷新失败，显示上次结果'));
-	const coverage=t.priced>0 && t.priced<t.count?tr(' · 部分'):'';
-	const range=exactRange(d,tr)||(date(d.first)||'—')+' — '+(date(d.last)||'—');
+	const coverage=t.priced>0 && t.priced<t.count?tr(' · 部分'):'',
+		range=exactRange(d,tr)||(date(d.first)||'—')+' — '+(date(d.last)||'—');
 	const lines=['### '+tr('DexGraft 用量简报')+' · '+range,'',
 		scope.join(' · '),'',
 		'- '+tr('响应次数')+' '+count(t.count)+' · '+tr('活跃主对话')+' '+count(d.activeCount),
@@ -224,8 +218,7 @@ function makeOverviewBrief(d,tr,currency) {
 }
 
 function encodeExport(format,meta,records,tr) {
-	const columns=Object.keys(records[0]);
-	const rows=records.length;
+	const columns=Object.keys(records[0]), rows=records.length;
 	if (format==='json') return {text:JSON.stringify({...meta,[tr('统计')]:records},null,2)+'\n',
 		fields:[...columns,...Object.keys(meta)],rows};
 	if (format!=='csv') throw Error('EXPORT_FORMAT');
@@ -240,9 +233,8 @@ function encodeExport(format,meta,records,tr) {
 	}
 	const line=values=>values.map(cell).join(',');
 	// Only totals carry metadata.
-	const fields=[...columns,tr('元数据')];
-	const filters=JSON.stringify(meta,(_,v)=>safe(v));
-	const text='\ufeff'+[line(fields),...records.map((r,i)=>line([...Object.values(r),i?null:filters]))].join('\r\n')+'\r\n';
+	const fields=[...columns,tr('元数据')], filters=JSON.stringify(meta,(_,v)=>safe(v)),
+		text='\ufeff'+[line(fields),...records.map((r,i)=>line([...Object.values(r),i?null:filters]))].join('\r\n')+'\r\n';
 	return {text,fields,rows};
 }
 
@@ -253,20 +245,19 @@ function previewButton(parent,cls,title,action) {
 	b.onclick=e=>{
 		if(e.isTrusted && !document.hidden && !b.matches(':disabled,[aria-disabled=true]') &&
 				!b.closest('[inert],[aria-busy=true]') && panel.contains(b) &&
-				b.checkVisibility({opacityProperty:true,visibilityProperty:true}))action(b);
+				b.checkVisibility(fullyVisible))action(b);
 	};
 	return b;
 }
 
 function exportMenu(parent,open) {
-	const menu=element(parent,'details','pt-export-menu');
-	const button=element(menu,'summary',null,tr('导出统计'));
+	const menu=element(parent,'details','pt-export-menu'), button=element(menu,'summary',null,tr('导出统计'));
 	button.dataset.focus=button.dataset.opt='pt-export-menu';
 	const options=div(menu,'pt-toolbar');
 	const run=(format,direct)=>()=>{
 		if(!menu.open)return;
 		menu.open=false;
-		button.focus({preventScroll:true});
+		button.focus(noScroll);
 		open(format,menu,direct);
 	};
 	div(options,'pt-small pt-export-scope');
@@ -296,7 +287,7 @@ function dismissExport(e) {
 	const menu=panel.querySelector('.pt-export-menu[open]');
 	if (menu) {
 		menu.open=false;
-		menu.firstElementChild.focus({preventScroll:true});
+		menu.firstElementChild.focus(noScroll);
 		return true;
 	}
 	const back=previewBack.get(panel.querySelector('.pt-preview'));
@@ -381,8 +372,7 @@ function createExporter() {
 			restore();
 		};
 		previewBack.set(box,back);
-		const allowed=()=>valid() && body===box && box.isConnected && box.checkVisibility();
-		const title=strong(box);
+		const allowed=()=>valid() && body===box && box.isConnected && box.checkVisibility(), title=strong(box);
 		for(const note of notes) div(box,'pt-small',note);
 		if(format==='markdown'){
 			title.textContent=tr('请按 Ctrl+C 复制');
@@ -397,17 +387,15 @@ function createExporter() {
 		}
 		const scope=div(box,'pt-download',tr('仅含统计，不含对话正文'));
 		infoDisclosure(scope,box,tr('导出空值说明'),tr('空值表示缺测、未覆盖、开关关闭或无法归属。省略行不影响合计。'));
-		const schema=div(box,'pt-toolbar');
-		const count=span(schema,'pt-small');
+		const schema=div(box,'pt-toolbar'), count=span(schema,'pt-small');
 		const toggle=previewButton(schema,'pt-export-language','',()=>{
 			if (allowed()) show(original?(uiLocale==='en'?'zh-CN':'en'):uiLocale);
 		});
 		const field=element(div(box,'pt-code'),'textarea');
 		field.readOnly=true;
 		field.ariaLabel=tr('汇总导出内容');
-		const row=div(box,'pt-toolbar pt-export-actions');
-		const summary=span(row,'pt-small');
-		const cancel=previewButton(row,'pt-cancel',label,back);
+		const row=div(box,'pt-toolbar pt-export-actions'), summary=span(row,'pt-small'),
+			cancel=previewButton(row,'pt-cancel',label,back);
 		const copy=previewButton(row,'pt-copy-export',tr('复制内容'),async b=>{
 			if (!allowed()) return;
 			const snapshot=data,version=revision;
@@ -450,7 +438,7 @@ function createExporter() {
 		if(direct){
 			status.textContent=tr('下载失败，请按 Ctrl+C 复制。');
 			field.focus();field.select();
-		} else cancel.focus({preventScroll:true});
+		} else cancel.focus(noScroll);
 	}
 	return {open,opened:()=>!!body,close,dispose,save};
 }
@@ -478,9 +466,8 @@ function createOverviewExport(home) {
 		const canRead=()=>active() && prefs.localStats && !home.hidden && panel.dataset.hub==='home' &&
 			(policy.history || d.source==='thread' && !d.agents) && d.agents===!!(policy.history && prefs.includeAgents);
 		if (!canRead()) return;
-		const request=current;
-		const restore=()=>(home.querySelector('.pt-export-menu > summary')||panel).focus();
-		const scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
+		const request=current, restore=()=>(home.querySelector('.pt-export-menu > summary')||panel).focus(),
+			scope=d.source==='device'?tr('本机 · 可能含多账号'):tr('当前本地会话');
 		const notes=[[scope,exactRange(d,tr)||d.first+' — '+d.last+' · '+d.zone,...exportFilters(d,tr).filter(Boolean),
 			d.model||tr('全部模型'),d.effort||tr('全部档位'),
 			scopeLabelFor(d,tr)].map(v=>v==='?'?tr('未知'):v).join(' · ')+tr(' · 快照已固定'),fileScope(d)];
@@ -525,8 +512,7 @@ function createOverviewExport(home) {
 // Legacy preference import cannot grant access.
 function parseImport(text) {
 	if (!text || text.length>8192) throw Error();
-	const data=extra?parsePreferences(text):JSON.parse(text);
-	const object=x=>!!x && typeof x==='object' && !Array.isArray(x);
+	const data=extra?parsePreferences(text):JSON.parse(text), object=x=>!!x && typeof x==='object' && !Array.isArray(x);
 	if (data?.version!==1 || !object(data.settings) ||
 			Object.keys(data).some(k=>!['settings','version','extras','speedOptions','compactionOptions','modelCacheOptions'].includes(k)) ||
 			(Object.hasOwn(data,'extras') && !object(data.extras))) throw Error();

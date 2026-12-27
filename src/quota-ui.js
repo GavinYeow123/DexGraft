@@ -1,10 +1,8 @@
-// Only paired reports from this session (plus its aligned manual check)
-// support a prediction. Cross-session data belongs to the chart alone.
+// Predict only from this session and aligned checks. History is chart-only.
 function quotaChange(w,at){
 	const end=Date.parse(w.resetsAt),seen=Date.parse(at),span=w.minutes*60000;
 	if(!Number.isSafeInteger(span)||span<=0||!(seen>=end-span&&seen<end))return null;
-	const horizon=span>86400000?86400000:Math.min(span,3600000);
-	const times=w.observed||[],usage=w.history||[];
+	const horizon=span>86400000?86400000:Math.min(span,3600000), times=w.observed||[],usage=w.history||[];
 	if(times.length!==usage.length)return null;
 	let first,last,gap=false,rebound=false;
 	const append=(t,v)=>{
@@ -31,31 +29,27 @@ function quotaCoverage(ms){
 	if(minutes)return minutes+tr(' 分钟')+(seconds%60?' '+seconds%60+tr(' 秒'):'');
 	return seconds?seconds+tr(' 秒'):tr('不到 1 秒');
 }
-// A timer may change freshness, never the balance or observed rate.
+// Timers refresh age only.
 function quotaPace(w,at,now=Date.now(),change=quotaChange(w,at)){
-	const day=86400000,reset=Date.parse(w.resetsAt),seen=Date.parse(at);
-	const p=w.remainingPct,span=w.minutes*60000,left=reset-seen;
+	const day=86400000,reset=Date.parse(w.resetsAt),seen=Date.parse(at), p=w.remainingPct,span=w.minutes*60000,left=reset-seen;
 	if(w.minutes!==10080||!Number.isFinite(p)||p<0||p>100||!Number.isFinite(seen)||
 		 !Number.isFinite(reset)||seen>now+60000||reset<=now||left<=0||left>span)return null;
-	const days=left/day,elapsed=7-days,expected=100*left/span,delta=p-expected;
-	const stale=now-seen>1800000,early=elapsed<.25,final=days<1;
+	const days=left/day,elapsed=7-days,expected=100*left/span,delta=p-expected,
+		stale=now-seen>1800000,early=elapsed<.25,final=days<1;
 	const rate=!w.historyLimited&&change&&!change.gap&&!change.rebound&&change.ms>=3600000&&change.delta>=2?
 		change.delta*day/change.ms:null;
-	const projection=!stale&&!early&&!final&&p>0&&rate?p/rate:null;
-	const over=projection!==null&&projection<days;
-	const fast=delta<=-5&&over;
-	const forecast=fast||projection>=days&&delta>-5?projection:null;
+	const projection=!stale&&!early&&!final&&p>0&&rate?p/rate:null, over=projection!==null&&projection<days, fast=delta<=-5&&over,
+		forecast=fast||projection>=days&&delta>-5?projection:null;
 	return {expected,delta,days,rate,early,stale,final,forecast,fast,over,
 		allowance:projection===null?null:p*change.ms/left,
 		budget:final||early||stale?null:p/days};
 }
-// Match overviewRange: one second of reporting drift is still one cycle.
+// Same 1 s tolerance as overviewRange.
 function sameQuotaCycle(resets) {
 	return resets.length>0 && Math.max(...resets)-Math.min(...resets)<=1000;
 }
 
-// CLI reset timestamps may be rounded independently of session reports. This
-// tolerance applies only to a live observation, never to local history keys.
+// Allow CLI rounding for live data only.
 function validQuotaCycle(w,now){
 	const left=Date.parse(w.resetsAt)-now;
 	return Number.isSafeInteger(w.minutes)&&Number.isSafeInteger(w.minutes*60000)&&left>0&&left<=w.minutes*60000;
@@ -67,7 +61,7 @@ function quotaMatch(online,g,w,now){
 	const same=v=>v.minutes===w.minutes&&validQuotaCycle(v,now)&&
 		Math.abs(Date.parse(v.resetsAt)-Date.parse(w.resetsAt))<=60000;
 	const choices=group.windows.filter(same);
-	// Prefer a stable slot, and allow a renamed slot only for a unique period.
+	// Allow renamed slots only for a unique period.
 	const window=choices.find(v=>v.name===w.name)||
 		(choices.length===1&&g.windows.filter(same).length===1?choices[0]:null);
 	if(window)return {group,window};
@@ -76,8 +70,7 @@ function matchesLocalCycle(online,local,now=Date.now()){
 	return local.some(g=>g.windows.some(w=>quotaMatch(online,g,w,now)));
 }
 function mergeQuotaGroups(online,local,now,used){
-	// Retain the original reset, slot, history and per-window sample time.
-	// A matching week must not replace a different five-hour period.
+	// Retain per-slot timing and history. Match windows independently.
 	return local.map(g=>({...g,windows:g.windows.map(w=>{
 		const hit=quotaMatch(online,g,w,now);
 		if(!hit||!(Date.parse(hit.group.at)>Date.parse(g.at)))return w;
@@ -88,38 +81,32 @@ function mergeQuotaGroups(online,local,now,used){
 	})}));
 }
 function createQuotaDesk(){
-	let analytics=0,analyticsSerial=0,deadline=0,resetDetails=false;
-	let serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false;
-	let mode='cycle',selected='',chartKey='',signature='',revision=0,timeout;
-	let timers=[];
-	const num=v=>Number(v>0&&v<.05?v.toPrecision(2):v.toFixed(1)).toString();
-	const key=quotaKey,ranges=new Map();
-	const title=w=>w.minutes===10080?tr('周额度'):w.minutes?tr`${period(w.minutes)}额度`:tr('周期未知');
-	const tone=p=>p<=Number(prefs.lowAt)?'var(--error)':p<=25?'var(--alert)':'var(--blue)';
-	const visible=()=>active()&&prefs.quota&&kind==='composer'&&center?.opened()&&!panel.hidden&&!editing&&view==='quota';
-	const source=()=>value?.windows||[];
-	const canScan=()=>policy.history&&prefs.quotaHistory&&prefs.localStats;
-	const latest=groups=>Math.max(...groups.map(g=>Date.parse(g.at)).filter(Number.isFinite));
+	let analytics=0,analyticsSerial=0,deadline=0,resetDetails=false,
+		serial=0,ticket=0,binding=-1,manual=0,pending=false,online=null,remote=false,problem='',local=null,failed=false,
+		mode='cycle',selected='',chartKey='',signature='',revision=0,timeout, timers=[];
+	const num=v=>Number(v>0&&v<.05?v.toPrecision(2):v.toFixed(1)).toString(), key=quotaKey,ranges=new Map(),
+		title=w=>w.minutes===10080?tr('周额度'):w.minutes?tr`${period(w.minutes)}额度`:tr('周期未知'),
+		tone=p=>p<=Number(prefs.lowAt)?'var(--error)':p<=25?'var(--alert)':'var(--blue)',
+		visible=()=>active()&&prefs.quota&&kind==='composer'&&center?.opened()&&!panel.hidden&&!editing&&view==='quota';
+	const source=()=>value?.windows||[], canScan=()=>policy.history&&prefs.quotaHistory&&prefs.localStats,
+		latest=groups=>Math.max(...groups.map(g=>Date.parse(g.at)).filter(Number.isFinite));
 	function snapshot(){
 		const groups=source(),now=Date.now();
 		if(online&&(online.epoch!==epoch||!prefs.quota||!active()||now>=online.until||latest(groups)>online.at))online=null;
 		if(!online)return {groups};
 		const match=matchesLocalCycle(online.groups,groups,now);
-		// After an aligned check, expiry must not change the chosen account.
+		// Expiry cannot switch accounts.
 		if(match)online.showRemote=false;
 		const conflict=!match&&groups.some(g=>g.windows.some(w=>validQuotaCycle(w,now)));
-		// Preserve an explicit session selection when its last window expires.
-		const separate=!match&&(!groups.length||online.showRemote);
-		const used=new Set();
-		const merged=match?mergeQuotaGroups(online.groups,groups,now,used):groups;
-		// Unaligned CLI readings are for inspection only, even when the reset is unknown.
+		// Keep explicit selection on expiry.
+		const separate=!match&&(!groups.length||online.showRemote), used=new Set(),
+			merged=match?mergeQuotaGroups(online.groups,groups,now,used):groups;
+		// Unaligned CLI data is read-only.
 		const other=match?online.groups.flatMap(g=>g.windows
 			.filter(w=>!used.has(w)&&!(Date.parse(w.resetsAt)<=now))
 			.map(w=>({id:g.id,plan:g.plan,w}))):[];
-		const credits=online.credits;
-		const expires=Date.parse(credits?.expiresAt);
-		// A match by plan alone cannot identify an account. Require a fresh
-		// default-profile observation for every current window in the group.
+		const credits=online.credits, expires=Date.parse(credits?.expiresAt);
+		// Require fresh default-profile matches for every window.
 		const supported=match && groups.length===1 && groups[0].windows.every(w=>quotaMatch(online.groups,groups[0],w,now));
 		const show=credits && (supported || separate) && !(expires<=now) &&
 			online.groups.some(g=>g.windows.some(w=>validQuotaCycle(w,now)));
@@ -167,7 +154,7 @@ function createQuotaDesk(){
 			}else problem=errors[r.error]||errors.QUOTA_UNAVAILABLE;
 			drawQuotas();
 		}else if(r?.kind==='local'&&canScan()&&!remote){
-			// The reader repeats the bounded scan every minute, often unchanged.
+			// The minute scan can repeat data.
 			if(!r.error&&r.data&&JSON.stringify(local)!==JSON.stringify(r.data)){
 				local=r.data;
 				revision++;
@@ -191,7 +178,7 @@ function createQuotaDesk(){
 		if(pending)return;
 		resetDetails=details===true;
 		pending=true;problem='';manual++;render();notifyRunner();
-		// A lost bridge reply must release the button without repeating the query.
+		// Unlock on timeout without a retry.
 		const sequence=manual,open=ticket;
 		timeout=setTimeout(()=>{
 			if(!pending||manual!==sequence||ticket!==open||!visible())return;
@@ -202,9 +189,9 @@ function createQuotaDesk(){
 	function remember(selector){
 		const scope=()=>JSON.stringify([policy.history,canScan(),remote,online?.at,
 			source().flatMap(g=>g.windows.map(w=>[key(g,w),Date.parse(w.resetsAt)<=Date.now()]))]);
-		const saved={selected,mode,chartKey,local,failed,problem,scroll:panel.scrollTop,scope:scope(),ranges:[...ranges]};
-		const expanded=expandedRows();
-		const choices=new Map([...limits.querySelectorAll('.pt-qc-slider')].map(s=>[s.closest('.pt-qc-detail')?.id,s.dataset.choice]));
+		const saved={selected,mode,chartKey,local,failed,problem,scroll:panel.scrollTop,scope:scope(),ranges:[...ranges]},
+			expanded=expandedRows(),
+			choices=new Map([...limits.querySelectorAll('.pt-qc-slider')].map(s=>[s.closest('.pt-qc-detail')?.id,s.dataset.choice]));
 		return ()=>{
 			if(!request()||scope()!==saved.scope)return;
 			({selected,mode,chartKey,problem}=saved);
@@ -215,7 +202,7 @@ function createQuotaDesk(){
 			if(saved.chartKey===chartKey)for(const s of limits.querySelectorAll('.pt-qc-slider'))
 				s.restorePoint(choices.get(s.closest('.pt-qc-detail')?.id));
 			panel.scrollTop=saved.scroll;
-			limits.querySelector(selector)?.focus({preventScroll:true});
+			limits.querySelector(selector)?.focus(noScroll);
 		};
 	}
 	function alert(g,w,label,messages,state,conflict=false){
@@ -231,11 +218,10 @@ function createQuotaDesk(){
 		if(h)return h+tr(' 小时')+(m?' '+m+tr(' 分钟'):'');
 		return n+tr(' 分钟');
 	}
-	// Device history can add chart samples, never replace a card or trigger an alert.
+	// History affects only chart samples.
 	function observation(g,w){
-		const reset=Date.parse(w.resetsAt),start=reset-w.minutes*60000;
-		const series=!remote&&canScan()&&local?.series?.find(s=>key(s,s)===key(g,w));
-		const byTime=new Map();
+		const reset=Date.parse(w.resetsAt),start=reset-w.minutes*60000,
+			series=!remote&&canScan()&&local?.series?.find(s=>key(s,s)===key(g,w)), byTime=new Map();
 		const add=(at,remainingPct)=>{
 			const ms=Date.parse(at);
 			if(!Number.isFinite(ms)||ms>Date.now()+1000||!Number.isFinite(remainingPct)||remainingPct<0||remainingPct>100)return;
@@ -266,11 +252,10 @@ function createQuotaDesk(){
 		return minutes?tr`${minutes} 分钟前`:tr('刚刚');
 	}
 	function summary(g,w,conflict=false){
-		const at=w.liveAt||g.at,seen=Date.parse(at),now=Date.now(),rem=w.remainingPct;
-		const stale=!Number.isFinite(seen)||now-seen>1800000||seen>now+60000;
-		const blocked=!!(w.liveBlocked??g.blocked),expired=Date.parse(w.resetsAt)<=now;
-		const valid=!blocked&&!expired&&!stale;
-		const change=valid?quotaChange(w,at):null;
+		const at=w.liveAt||g.at,seen=Date.parse(at),now=Date.now(),rem=w.remainingPct,
+			stale=!Number.isFinite(seen)||now-seen>1800000||seen>now+60000,
+			blocked=!!(w.liveBlocked??g.blocked),expired=Date.parse(w.resetsAt)<=now, valid=!blocked&&!expired&&!stale,
+			change=valid?quotaChange(w,at):null;
 		const pace=valid&&!conflict?quotaPace(w,at,now,change):null;
 		const [status='',tint='muted']=expired?[tr('已过期')]:blocked?[tr('常规使用受限'),'bad']:
 			!rem?[tr('额度用尽'),'bad']:stale?[tr('快照较早')]:
@@ -287,17 +272,15 @@ function createQuotaDesk(){
 		return {recent,status,tint,pace,stale,blocked,expired};
 	}
 	function card(parent,item,{caption,selectable,pressed,mixed,conflict}){
-		const {w,g,at,expired}=item,rem=w.remainingPct;
-		const reset=Date.parse(w.resetsAt),seen=Date.parse(at);
-		const {blocked,pace,recent,status,tint}=summary(g,w,conflict);
-		const box=selectable?button(parent,'card',null,()=>{if(!pressed)chooseWindow(item);}):tag(parent,'card',null,'article');
+		const {w,g,at,expired}=item,rem=w.remainingPct, reset=Date.parse(w.resetsAt),seen=Date.parse(at),
+			{blocked,pace,recent,status,tint}=summary(g,w,conflict),
+			box=selectable?button(parent,'card',null,()=>{if(!pressed)chooseWindow(item);}):tag(parent,'card',null,'article');
 		if(selectable){
 			box.ariaPressed=String(pressed);
 			box.dataset.window=item.key;
 			box.setAttribute('aria-controls','pt-qd-trend');
 		}
-		const head=tag(box,'label');
-		const label=strong(head,null,caption);
+		const head=tag(box,'label'), label=strong(head,null,caption);
 		if(w.minutes===10080)label.title=period(w.minutes);
 		if(mixed&&!expired){
 			const source=tag(head,'small');
@@ -325,8 +308,7 @@ function createQuotaDesk(){
 			const at=stamp(w.resetsAt);
 			timedText(tag(meta,'countdown'),now=>tr`${duration(reset-now)}后重置 · ${at}`);
 		}else tag(meta,'reset',tr('重置时间未知'));
-		const note=tag(box,'forecast');
-		const numbers=tag(note,'legend');
+		const note=tag(box,'forecast'), numbers=tag(note,'legend');
 		if(recent)tag(numbers,'recent',recent);
 		if(pace&&!pace.early&&rem>0){
 			const tick=element(m,'i');tick.style.left=pace.expected+'%';
@@ -376,8 +358,7 @@ function createQuotaDesk(){
 		if(!visible())return;
 		if(binding!==epoch){close();binding=epoch;ticket=++serial;}
 		remote=!!state.separate;
-		const data=remote?online.groups:state.groups;
-		const now=Date.now(),valid=w=>validQuotaCycle(w,now);
+		const data=remote?online.groups:state.groups, now=Date.now(),valid=w=>validQuotaCycle(w,now);
 		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,state.other,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
 			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
 			mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
@@ -390,25 +371,19 @@ function createQuotaDesk(){
 		const peers=()=>[...limits.querySelectorAll('button,input,select,summary,[tabindex]')].filter(b=>
 			b.tagName===focus.tagName&&b.className===focus.className&&b.dataset.day===focus.dataset.day&&
 			b.dataset.period===focus.dataset.period&&b.dataset.mode===focus.dataset.mode&&b.dataset.window===focus.dataset.window);
-		const pos=focus&&limits.contains(focus)?peers().indexOf(focus):-1;
-		const chartBefore=limits.querySelector('.pt-qd-chart');
-		const expanded=expandedRows();
-		const kept=focus?.matches('.pt-qc-slider')?focus.dataset.sample:null;
-		const prior=limits.querySelector('.pt-qd-other[open]');
+		const pos=focus&&limits.contains(focus)?peers().indexOf(focus):-1, chartBefore=limits.querySelector('.pt-qd-chart'),
+			expanded=expandedRows(), kept=focus?.matches('.pt-qc-slider')?focus.dataset.sample:null,
+			prior=limits.querySelector('.pt-qd-other[open]');
 		limits.replaceChildren();
-		const fragment=document.createDocumentFragment();
-		const top=tag(fragment,'top',null,'div');
-		const origin=tag(top,'source',null,'div');
-		const tools=tag(top,'tools',null,'div');
+		const fragment=document.createDocumentFragment(), top=tag(fragment,'top',null,'div'), origin=tag(top,'source',null,'div'),
+			tools=tag(top,'tools',null,'div');
 		const entries=data.flatMap(g=>g.windows.map(w=>observation(g,w))).sort((a,b)=>Number(a.expired)-Number(b.expired)||
 			(a.w.minutes||Infinity)-(b.w.minutes||Infinity));
-		const groups=[...new Set(entries.map(x=>x.g))];
-		const desc=g=>[(g.id==='codex'?'Codex':g.id)||tr('账号额度'),g.plan?.toUpperCase()].filter(Boolean).join(' · ');
+		const groups=[...new Set(entries.map(x=>x.g))],
+			desc=g=>[(g.id==='codex'?'Codex':g.id)||tr('账号额度'),g.plan?.toUpperCase()].filter(Boolean).join(' · ');
 		strong(origin,null,groups.length===1?desc(groups[0]):tr('账号额度'));
-		const live=entries.filter(x=>x.w.liveAt).length;
-		const total=entries.filter(x=>!x.expired).length;
-		const mixed=live>0&&live<total;
-		const asOf=entries.map(x=>x.at).filter(Boolean).sort().at(-1);
+		const live=entries.filter(x=>x.w.liveAt).length, total=entries.filter(x=>!x.expired).length, mixed=live>0&&live<total,
+			asOf=entries.map(x=>x.at).filter(Boolean).sort().at(-1);
 		if(asOf){
 			const label=remote?tr('CLI 默认账号'):mixed?tr`已更新 ${live}/${total} 个窗口`:
 				live?tr('实时查询'):tr('当前会话');
@@ -435,8 +410,7 @@ function createQuotaDesk(){
 		update.ariaBusy=String(pending);
 		symbol(update,'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6');
 		if(state.conflict){
-			const row=tag(fragment,'conflict',null,'div');
-			const tabs=tag(row,'switch dg-seg',null,'div');
+			const row=tag(fragment,'conflict',null,'div'), tabs=tag(row,'switch dg-seg',null,'div');
 			navigateButtons(tabs,tr('额度来源'));
 			for(const [on,name] of [[false,tr('当前会话')],[true,tr('CLI 默认账号')]]){
 				const b=button(tabs,'source-tab',name,()=>{
@@ -457,8 +431,7 @@ function createQuotaDesk(){
 		}
 		const credits=remote?state.remoteCredits:state.credits;
 		if(credits){
-			const row=tag(fragment,'meta',null,'div');
-			const count=credits.availableCount,expiry=credits.expiresAt;
+			const row=tag(fragment,'meta',null,'div'), count=credits.availableCount,expiry=credits.expiresAt;
 			strong(row,null,tr`可用重置 ${fmt(count)} 次`);
 			if(expiry)tag(row,'small',count>1?tr`最近到期 ${stamp(expiry)}`:tr`有效期至 ${stamp(expiry)}`);
 			else if(credits.noExpiry)tag(row,'small',tr('无到期日'));
@@ -476,8 +449,8 @@ function createQuotaDesk(){
 			strong(empty,null,tr('暂未收到额度窗口数据'));
 			span(empty,null,tr('可手动刷新或等待会话上报'));
 		}
-		const item=entries.find(x=>x.key===selected)||entries.find(x=>!x.expired&&x.w.minutes===10080)||entries[0];
-		const scope=JSON.stringify([remote,item?.key,item?.expired]);
+		const item=entries.find(x=>x.key===selected)||entries.find(x=>!x.expired&&x.w.minutes===10080)||entries[0],
+			scope=JSON.stringify([remote,item?.key,item?.expired]);
 		for(const id of ranges.keys())if(remote||!entries.some(e=>e.key===id&&!e.expired))ranges.delete(id);
 		if(scope!==chartKey){chartKey=scope;mode=ranges.get(item?.key)||'cycle';}
 		if(mode==='compare'&&!canScan())mode='cycle';
@@ -493,15 +466,14 @@ function createQuotaDesk(){
 			choose.onchange=e=>{if(e.isTrusted&&visible()&&entries[choose.selectedIndex])chooseWindow(entries[choose.selectedIndex]);};
 		}
 		if(item){
-			const list=dropdown?[item]:entries;
-			const grid=tag(fragment,'grid',null,'div');
+			const list=dropdown?[item]:entries, grid=tag(fragment,'grid',null,'div');
 			if(list.length>1){
 				grid.dataset.pair='true';
 				if(!remote)navigateButtons(grid,tr('查看哪个额度窗口'));
 			}
 			for(const e of list)card(grid,e,{caption:caption(e),
 				selectable:!remote&&!dropdown,pressed:e===item,mixed,conflict:state.conflict});
-			// In one column, share the selected forecast below the fixed card rows.
+			// One shared forecast on narrow layouts.
 			const note=list.length>1&&grid.querySelector('[aria-pressed=true] .pt-qd-forecast');
 			if(note){
 				const copy=note.cloneNode(true);
@@ -514,10 +486,9 @@ function createQuotaDesk(){
 			tag(fragment,'small',tr('等待会话上报后显示趋势'),'div');
 		}
 		if(item&&!remote){
-			const canCompare=canScan()&&!!item.g.id&&valid(item.w);
-			const eligible=canCompare&&(!local||item.aggregated);
-			const summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录');
-			const scope=summary+(eligible?tr(' · 可能含多账号'):'');
+			const canCompare=canScan()&&!!item.g.id&&valid(item.w), eligible=canCompare&&(!local||item.aggregated),
+				summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录'),
+				scope=summary+(eligible?tr(' · 可能含多账号'):'');
 			const help=[
 				eligible&&tr('按限制类型、套餐、周期和重置时刻匹配。可在设置 → 功能关闭本机历史。'),
 				item.w.minutes===10080&&!item.expired&&tr('日均可用按上报时剩余天数计算。预测仅参考本周期近 24 小时内的实际观测。')
@@ -528,9 +499,9 @@ function createQuotaDesk(){
 			chart.style.setProperty('--pt-qc-ink',tone(item.w.remainingPct));
 			const history=item.w.history;
 			chart.dataset.samples=String(item.points.length>1?item.points.length:history?.length||item.points.length);
-			const sameScope=chartBefore?.dataset.scope===chart.dataset.scope;
-			const openHelp=sameScope?[...chartBefore.querySelectorAll('.pt-info[aria-expanded=true]')].map(b=>b.dataset.helpKey):[];
-			const historyAccess=policy.history;
+			const sameScope=chartBefore?.dataset.scope===chart.dataset.scope,
+				openHelp=sameScope?[...chartBefore.querySelectorAll('.pt-info[aria-expanded=true]')].map(b=>b.dataset.helpKey):[],
+				historyAccess=policy.history;
 			const onDay=prefs.localStats&&options.overviewRanges===true&&center?.openDay?date=>{
 				if(request()&&!remote&&mode==='daily'&&limits.contains(chart)&&historyAccess===policy.history&&prefs.localStats)
 					center.openDay(date,remember('.pt-qc-day[data-day="'+date+'"]'));
@@ -551,14 +522,13 @@ function createQuotaDesk(){
 			}
 			drawPlot(true);
 			if(prefs.localStats){
-				const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt));
-				const unique=sameQuotaCycle(cycles);
-				const foot=tag(fragment,'foot',null,'div');
+				const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt)),
+					unique=sameQuotaCycle(cycles), foot=tag(fragment,'foot',null,'div');
 				if(unique){
-					// Overview uses the latest common start, even when the chart shows a shorter limit.
-					const reset=Math.max(...cycles);
-					const link=button(foot,'link',policy.history?tr('查看周额度周期用量 · 本机 ›'):tr('查看周额度周期用量 · 当前会话 ›'),()=>center.cycle(remember('.pt-qd-link')));
-					const range=tag(foot,'cycle',tr`周额度周期 ${stamp(reset-10080*60000)} – ${stamp(reset)}`);
+					// Use the latest common start for overview.
+					const reset=Math.max(...cycles),
+						link=button(foot,'link',policy.history?tr('查看周额度周期用量 · 本机 ›'):tr('查看周额度周期用量 · 当前会话 ›'),()=>center.cycle(remember('.pt-qd-link'))),
+						range=tag(foot,'cycle',tr`周额度周期 ${stamp(reset-10080*60000)} – ${stamp(reset)}`);
 					range.id='pt-qd-cycle';
 					link.setAttribute('aria-describedby',range.id);
 				}
@@ -579,22 +549,22 @@ function createQuotaDesk(){
 		}
 		updateTimers(now);
 		limits.append(fragment);
-		// A refresh can fill in an earlier day. Keep focus on the same action and date.
+		// New days can appear. Restore by action and date.
 		const next=pos<0?null:peers()[pos];
 		if(focus?.matches('.pt-qd-refresh,.pt-qd-expiry,.pt-qd-tools')){
-			// Disabled buttons cannot hold focus. Park it locally until the reply.
+			// Park focus while disabled.
 			if(pending){tools.tabIndex=-1;tools.role='group';tools.ariaLabel=update.textContent;}
-			const expiry=focus.matches('.pt-qd-expiry')||resetDetails&&focus.matches('.pt-qd-tools');
-			const target=pending?tools:(expiry&&limits.querySelector('.pt-qd-expiry')||update);
-			target.focus({preventScroll:true});
+			const expiry=focus.matches('.pt-qd-expiry')||resetDetails&&focus.matches('.pt-qd-tools'),
+				target=pending?tools:(expiry&&limits.querySelector('.pt-qd-expiry')||update);
+			target.focus(noScroll);
 		}else if(next){
 			if(kept&&next.matches('.pt-qc-slider')&&next.closest('.pt-qd-chart').dataset.scope===chartBefore.dataset.scope)
 				next.restorePoint?.(kept);
-			next.focus({preventScroll:true});
+			next.focus(noScroll);
 		}
 		if(kept&&!limits.querySelector('.pt-qc-slider')){
 			const tab=limits.querySelector('.pt-qc-tab[aria-pressed=true]');
-			(tab?.checkVisibility()?tab:limits.querySelector('.pt-qc-select'))?.focus({preventScroll:true});
+			(tab?.checkVisibility()?tab:limits.querySelector('.pt-qc-select'))?.focus(noScroll);
 		}
 		panel.scrollTop=savedScroll;
 	}
