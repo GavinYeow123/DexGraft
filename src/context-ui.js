@@ -597,11 +597,13 @@ function createContextUI(pop,icon) {
 		const omitted=agents.querySelector('.ctx-omitted')||element(agents,'p','hint ctx-omitted');
 		omitted.hidden=!data.omitted;
 		omitted.textContent=data.omitted?tr`未显示 ${fmt(data.omitted)} 个`:'';
-		if (prefs.localStats && center && !agents.querySelector('.pt-agent-details')) {
-			const link=element(agents,'button','pt-agent-details',tr('各级明细 ›'));
+		const old=agents.querySelector('.pt-agent-details');
+		if (!prefs.localStats || !center || !data.rows.length) old?.remove();
+		else if (!old) {
+			const link=element(agents,'button','pt-agent-details',tr('子智能体明细 ›'));
 			link.onclick=e=>{
-				if (!e.isTrusted || !agentAccess()) return;
-				center.open('stats');
+				if (!e.isTrusted || !agentAccess() || !prefs.localStats || !currentPanelAction(link)) return;
+				center.open('stats',false,link);
 				localUI.openAgents();
 			};
 		}

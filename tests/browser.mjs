@@ -327,13 +327,21 @@ async function checkAgentScope(widget,request,epoch,now) {
     await clickControl('.pt-agent-windows');
     const direct=await widget.pulse();
     assert(direct.contextTicket>0 && direct.agentWindows && !direct.statsQuery);
-    assert(await widget.update(p.id,{...snapshot,childTicket:direct.contextTicket,children:{rows:[],omitted:0}},p.settings,p.epoch));
+    const reply=rows=>widget.update(p.id,{...snapshot,childTicket:direct.contextTicket,children:{rows,omitted:0}},p.settings,p.epoch);
+    assert(await reply([]));
+    assert(!await page(panel+'.querySelector(".pt-agent-details")?.checkVisibility()'));
+    assert(!await page(panel+'.querySelector(".pt-ctx-history").checkVisibility()'));
+    assert(await reply([{slot:1,state:'completed',responses:1,total:1234}]));
     // The Hub has switched to a newly opened popover. Wait for its first
     // visible frame before the unchanged pointer hit test below.
     await conn.send('Runtime.evaluate',{expression:`Promise.all(${panel}.querySelector('.panel').getAnimations()
       .filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished)).then(()=>true)`,awaitPromise:true,timeout:1800});
+    assert(!await page(panel+'.querySelector(".pt-ctx-history").checkVisibility()'));
     await clickControl('.pt-agent-details');
-    assert((await widget.pulse()).statsQuery);
+    const back=await widget.pulse();
+    assert(back.statsQuery);
+    assert(await widget.update(back.id,snapshot,back.settings,back.epoch));
+    assert(await page(panel+'.querySelector(".pt-agent-usage[open] > summary").matches(":focus")'));
     ok('thread split opens anonymous details after async delivery, then direct child windows and back');
     return;
   }
@@ -2302,6 +2310,21 @@ function addAgentSummary(english=false) {
   };
   document.body.append(host);
 }
+function addDirectSummary() {
+  const native=document.querySelector('#sample-agents .native');
+  window.savedSummary=native.firstElementChild;
+  native.replaceChildren();
+  for (const [i,icon] of ['be806a0053d6','fbade9c51600'].entries()) {
+    const b=document.createElement('button');
+    b.type='button';
+    b.dataset.slot='thread-summary-panel-item-button';
+    b.style.cssText='display:flex;align-items:center;width:100%;flex-wrap:wrap';
+    b.innerHTML='<span data-slot="thread-summary-panel-item-leading"><img aria-hidden="true" width="16" height="16" src="/assets/'+icon+'.svg"></span>'+
+      '<span data-slot="thread-summary-panel-item-label">Duplicate</span>';
+    b.onclick=()=>document.querySelector('#sample-agents').dataset.native=String(i);
+    native.append(b);
+  }
+}
 async function checkAgentSummary(widget) {
   const original=widget.config;
   const toggle='document.querySelector("#sample-agents [aria-expanded]")';
@@ -2474,8 +2497,16 @@ async function checkAgentSummary(widget) {
       assert.match(await liveText(),/01:12/);
       assert.doesNotMatch(await page(liveNode(finished+' [role=listitem]')+'.textContent'),/已完成|Completed|Done/);
       const open=agent(running);
+      // A summary-level caption is not a child-specific native row.
+      await page(`(()=>{
+        const text=document.createElement('span');
+        text.dataset.slot='thread-summary-panel-item-label';
+        ${control}.append(text);
+      })()`);
+      assert.notEqual(await page(liveNode(open)+'.ariaDisabled'),'true');
       await page(liveNode(open)+'.click()');
       assert.equal(await page(fixtureHost+'.hasAttribute("data-visited")'),false);
+      assert(await send(p.liveTicket),'an identical refresh must leave the existing target operable');
       await page(fixtureHost+'.dataset.stalled="yes";'+liveNode(open)+'.focus()');
       for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
         {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
@@ -2516,6 +2547,94 @@ async function checkAgentSummary(widget) {
       assert.equal(await page('!!'+liveHost),false);
       await send(next.liveTicket);
       assert.match(await liveText(),/Duplicate/);
+      const filter='.attention';
+      const active=()=>page(liveNode(filter)+'.ariaPressed');
+      const marks=()=>page('[...document.querySelectorAll("#sample-agents [data-dg-agent-time]")].filter(b=>b.shadowRoot).map(b=>b.shadowRoot.textContent)');
+      // Two native buttons with identical names and distinct confirmed icons,
+      // in reverse ledger order. Never replace, hide or retarget host controls.
+      await page('('+addDirectSummary+')()');
+      assert(await send(next.liveTicket,rows.slice(0,2)));
+      const labels=await marks();
+      assert.equal(labels.length,2);
+      assert.match(labels[0],en?/Running command.*\d\d:\d\d/:/执行命令.*\d\d:\d\d/);
+      assert.match(labels[1],en?/Completed.*01:12/:/已完成.*01:12/);
+      assert.equal(await page(liveRoot+'.querySelectorAll(".agent").length'),0);
+      assert(await send(next.liveTicket,[{...rows[0],startedAt:null,approximate:true},rows[1]]));
+      assert.match((await marks())[1],/ · —$/,'unknown intervals do not get estimate markers');
+      assert(await send(next.liveTicket,rows.slice(0,2)));
+      const swap=()=>page(`(()=>{
+        const [a,b]=${fixtureHost}.querySelectorAll('.native img');
+        [a.src,b.src]=[b.getAttribute('src'),a.getAttribute('src')];
+      })()`);
+      await swap();
+      assert.match((await marks())[0],/01:12/,'reusing both nodes together must swap their status, too');
+      await swap();
+      assert.match((await marks())[1],/01:12/);
+      assert.equal(await active(),'false');
+      await page(liveNode(filter)+'.click()');
+      assert.equal(await active(),'false');
+      await click(filter);
+      assert.equal(await active(),'true');
+      assert.deepEqual((await marks()).map(x=>x.includes('01:12')),[false]);
+      assert.equal(await page(fixtureHost+'.querySelectorAll(".native button:enabled").length'),2);
+      await page(fixtureHost+'.style.width="175px"');
+      assert(await page(fixtureHost+'.scrollWidth<='+fixtureHost+'.clientWidth'));
+      const point=await page(`(()=>{
+        const b=${fixtureHost}.querySelector('.native button:last-child'),{x,y,width,height}=b.getBoundingClientRect();
+        const p={x:x+width/2,y:y+height/2};
+        return b.contains(document.elementFromPoint(p.x,p.y))&&p;
+      })()`);
+      assert(point);
+      for(const type of ['mousePressed','mouseReleased'])
+        await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+      assert.equal(await page(fixtureHost+'.dataset.native'),'1');
+      await click(filter);
+      await page(control+'.querySelector("img").src="/assets/fbade9c51600.svg"');
+      assert.deepEqual(await marks(),[],'two native buttons now have the same name and avatar');
+      assert.equal(await page(liveNode(agent(running))+'.ariaDisabled'),'true');
+      await page(control+'.querySelector("img").src="/assets/be806a0053d6.svg"');
+      assert.equal((await marks()).length,2);
+      await page(control+'.querySelector("[data-slot=thread-summary-panel-item-label]").firstChild.data="Recycled"');
+      assert.equal((await marks()).length,1);
+      await page(control+'.querySelector("[data-slot=thread-summary-panel-item-label]").textContent="Duplicate"');
+      assert.equal((await marks()).length,2);
+      assert(await send(next.liveTicket,[rows[1],{...rows[1],slot:5}]));
+      assert.deepEqual(await marks(),[],'one native button cannot stand for two reports');
+      assert(await send(next.liveTicket,rows.slice(0,2)));
+      await page(control+'.replaceWith('+control+'.cloneNode(true))');
+      assert.equal((await marks()).length,2,'a recycled node must get a new verified view');
+      await page(fixtureHost+'.querySelector(".native").replaceChildren(window.savedSummary);delete window.savedSummary');
+      assert.deepEqual(await marks(),[]);
+      await page(fixtureHost+'.style.width="310px"');
+      assert(await send(next.liveTicket,rows));
+      assert.equal(await active(),'false');
+      await click(filter);
+      assert.equal(await active(),'true');
+      assert(await send(next.liveTicket,[],{liveMissing:1}));
+      assert.equal(await notice(),en?'Unverified: 1':'未核实 1 个');
+      const counts={liveCapped:2,liveMissing:1};
+      const mix=[...rows,{slot:5,state:'waiting',startedAt:time},{slot:6,state:null}];
+      assert(await send(next.liveTicket,mix,counts));
+      assert.equal(await active(),'true');
+      await checkGroup(running,true,2);
+      await checkGroup(finished,true,2);
+      await checkGroup('[data-group=unknown]',true,1);
+      const states=()=>page('[...'+liveRoot+'.querySelectorAll("[data-state]")].map(el=>el.dataset.state).sort()');
+      assert.deepEqual(await states(),['aborted','failed','started','unknown','waiting']);
+      assert.match(await page(liveNode(filter)+'.textContent'),en?/1 completed/:/已折叠 1 个成功项/);
+      assert.equal(await notice(),en?'Over limit: 2 · Unverified: 1':'超限 2 个 · 未核实 1 个');
+      assert(await send(next.liveTicket,[followup,...mix.slice(1)],counts));
+      assert.deepEqual(await states(),['aborted','failed','started','started','unknown','waiting']);
+      assert(await send(next.liveTicket,[rows[0]]));
+      assert.equal(await active(),'true');
+      assert.deepEqual(await states(),[]);
+      assert(await page(liveNode(filter)+'.checkVisibility()'));
+      await page(liveNode(filter)+'.focus()');
+      for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
+        {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+      assert.equal(await active(),'false');
+      assert.deepEqual(await states(),['completed']);
+      assert.equal((await widget.pulse()).liveTicket,next.liveTicket);
       await page('document.body.append(document.getElementById("sample-agents").cloneNode(true))');
       assert.equal((await widget.pulse()).liveTicket,0);
       await reset();
@@ -2525,6 +2644,8 @@ async function checkAgentSummary(widget) {
     }
     ok('capped and unverified live tasks stay separate in both languages, View all opens only the verified native list');
     ok('agent navigation explains unavailable controls, handles keyboard cancellation and times out without guessing');
+    ok('unique native rows carry status in place, collisions and reuse invalidate decorations without touching host navigation');
+    ok('attention-only display folds successes, preserves exceptions, limits and unknown states and follows renewed work');
     ok('live groups keep counts, folds, native names, icons and calibrated times while tasks move');
     ok('native summary keeps controls, filters private data, routes only trusted unique matches and drops stale subscriptions');
   } finally {

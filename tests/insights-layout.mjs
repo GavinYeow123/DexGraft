@@ -124,6 +124,8 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const sameRate=()=>page(q('.speed-label')+'.textContent==='+q('.pt-speed-value')+'.textContent');
   assert(await sameRate());
   assert.equal(await page(q('.dg-pop-speed-model')+'.textContent'),'current-model');
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/上轮均速  25\.0 tok\/s · test/);
+  assert.match(await page(q('.pt-speed-top')+'.innerText'),/上一轮均速[\s\S]*test/);
   assert.match(await content(),/可见输出估速 · 近 2 秒[\s\S]*上一轮均速[\s\S]*25\.0 tok\/s/);
   assert(await page('parseFloat(getComputedStyle('+q('.pt-visible-rate strong')+').fontSize)>parseFloat(getComputedStyle('+q('.pt-speed-lead strong')+').fontSize)'));
   await page('clearInterval(streamTest.timer2);streamTest.timer2=setInterval(()=>streamTest.reply.append("生成文字".repeat(6)),100)');
@@ -161,9 +163,12 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     const put=(ms,type,payload)=>log.ingest(JSON.stringify({timestamp:new Date(base+ms),ordinal:++ordinal,type,payload}));
     const event=(ms,type,fields={})=>put(ms,'event_msg',{type,thread_id,turn_id,...fields});
     put(0,'session_meta',{id:thread_id});
+    put(0,'turn_context',{thread_id,turn_id,model:'model-a'});
     event(0,'task_started');
     const usage={input_tokens:500,output_tokens:250,total_tokens:750,reasoning_output_tokens:100};
-    put(5000,'token_usage_record',{thread_id,turn_id,response_id:'first',model:'test',usage,turn_token_usage:usage,thread_token_usage:usage});
+    put(5000,'token_usage_record',{thread_id,turn_id,response_id:'first',model:'model-a',usage,turn_token_usage:usage,thread_token_usage:usage});
+    const info={last_token_usage:usage,total_token_usage:usage,model_context_window:1000,last_usage_includes_reasoning:true};
+    event(5500,'token_count',{info});
     await push(log.view());
     assert.equal(await label(),'—','the running task rate stays in details during tool time');
     await page(`(()=>{
@@ -185,7 +190,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     assert.equal(await label(),'—');
     event(9000,'item_completed',{item:{type:'AgentMessage',id:itemId,phase:'final_answer'},
       content_token_count:100,started_at_ms:base+7000,completed_at_ms:base+9000});
-    event(10000,'task_complete',{duration_ms:10000});
+    event(10000,'task_complete',{duration_ms:10000,time_to_first_token_ms:500});
     await push(log.view());
     assert.equal(await label(),'50.0 tok/s');
     assert(await sameRate());
@@ -195,9 +200,96 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
     await click('.pt-speed-help');
     assert.match(await content(),/原生内容 Token 数/);
     await click('.pt-speed-help');
+    const model=()=>page(q('.dg-pop-speed-model')+'.textContent');
+    const preview=()=>page(q('#pt-speed')+'.dataset.hint');
+    assert.equal(await model(),'model-a');
+    const hover=async capture=>{
+      await click('#pt-speed');
+      const move=point=>conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      await move({x:1,y:1});
+      const {x,y,width,height}=await page(q('#pt-speed')+'.getBoundingClientRect().toJSON()');
+      await move({x:x+width/2,y:y+height/2});
+      const opened=()=>page(q('.ring-hint')+'.matches(":popover-open")');
+      for(let n=0;n<30&&!await opened();n++)await delay(50);
+      assert(await opened());
+      assert.equal(await page(q('.ring-hint')+'.textContent'),await preview());
+      if(capture)await snap('speed-model-source-hover');
+      await click('#pt-speed');
+    };
+    const a=log.view();
+    assert.deepEqual([a.speed.latest.rate,a.insights.trend[0].rate,a.insights.history.rate],[25,25,25]);
+    assert.equal(a.insights.history.count,1);
+    assert.equal(a.thread.output,250);
+    assert.match(await content(),/推理占输出 40\.0%/);
+    assert.match(await content(),/上轮输出\s*250 Token/);
     await click('.pt-speed-history > summary');
     assert.match(await content(),/回复输出与耗时[\s\S]*100[\s\S]*2 秒/);
+    const expanded=await content();
+    assert.match(expanded,/上轮推理 40\.0%\s*100 \/ 250/);
+    assert.match(expanded,/上轮耗时\s*10 秒/);
+    assert.match(expanded,/会话累计运行\s*10 秒/);
+    assert.match(expanded,/会话输出\s*250/);
+    assert.match(expanded,/首 Token 延迟\s*500 毫秒/);
+    assert.match(expanded,/上轮工具调用\s*0 次/);
+    await snap('speed-reply-expanded');
     await click('.pt-speed-history > summary');
+    assert.match(await content(),/推理占输出 40\.0%/);
+    assert(await widget.evaluate('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async t=>{globalThis.brief=t}}}) && true'));
+    const copy=async()=>{
+      await widget.evaluate('delete globalThis.brief');
+      await click('.pt-speed-foot .pt-copy-btn');
+      return widget.evaluate('globalThis.brief');
+    };
+    try {
+      await hover();
+      const first=await copy();
+      assert.match(first,/model-a.*上下文 75%.*上轮 25\.0 tok\/s$/);
+      assert.doesNotMatch(first,/50\.0 tok\/s|快照/);
+      const b={thread_id,turn_id:'next-speed',model:'model-b'};
+      put(10200,'turn_context',b);
+      await push(log.view());
+      assert.equal(await model(),'model-a');
+      assert.match(await preview(),/回复均速 · 50\.0 tok\/s[\s\S]*上轮均速  25\.0 tok\/s/);
+      assert.match(await preview(),/model-a/);
+      assert.doesNotMatch(await preview(),/model-b/);
+      await hover(true);
+      await click('.pt-speed-history > summary');
+      assert.match(await content(),/回复输出与耗时\s*100 Token \/ 2 秒/);
+      await snap('speed-reply-source');
+      await click('.pt-speed-history > summary');
+      const pending=await copy();
+      assert.match(pending,/model-b.*快照 · 待配对.*上轮 25\.0 tok\/s \(model-a\)/);
+      assert.doesNotMatch(pending,/50\.0 tok\/s/);
+      event(10300,'task_started',b);
+      put(11000,'token_usage_record',{...b,response_id:'second',usage,turn_token_usage:usage,thread_token_usage:usage});
+      event(11100,'token_count',{...b,info});
+      await push(log.view());
+      assert.equal(await model(),'model-b');
+      assert.doesNotMatch(await preview(),/model-a|50\.0 tok\/s/);
+      await hover();
+      const paired=await copy();
+      assert.match(paired,/model-b.*上下文 75%.*本轮估 ≈357\.1 tok\/s/);
+      assert.doesNotMatch(paired,/快照|待配对|model-a/);
+      event(11800,'task_complete',{...b,duration_ms:1500});
+      await push(log.view());
+      assert.equal(await model(),'model-b');
+      assert.match(await preview(),/上轮均速 166\.7 tok\/s · model-b/);
+      assert.doesNotMatch(await preview(),/model-a|回复均速/);
+      await hover();
+      const complete=await copy();
+      assert.match(complete,/model-b.*上轮 166\.7 tok\/s$/);
+      assert.doesNotMatch(complete,/快照|待配对|model-a/);
+    } finally {await widget.evaluate('(delete navigator.clipboard,delete globalThis.brief)');}
+    assert.equal((expanded.match(/40\.0%/g)||[]).length,1,expanded);
+    assert.equal((expanded.match(/上轮耗时\s*10 秒/g)||[]).length,1,expanded);
+    assert.equal((expanded.match(/\b250\b/g)||[]).length,2,'one turn denominator plus the independent session total');
+    // Equal numeric rates are not proof of equal scope.
+    await push({...a,speed:{...a.speed,latest:{...a.speed.latest,reply:{output:50,durationMs:2000,rate:25}}}});
+    for(const selector of ['.pt-visible-rate strong','.pt-speed-lead strong']){
+      assert(await page(q(selector)+'.checkVisibility()'));
+      assert.equal(await page(q(selector)+'.textContent'),'25.0 tok/s');
+    }
+    ok('one reasoning share with independent reply, turn and session totals and model provenance through the first pairing');
     ok('native deltas are scoped to the running turn, final reply and turn averages stay distinct');
   }
   await push({speed:{},timing});
@@ -315,6 +407,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.doesNotMatch(await content(),/含本轮|轮级均速|流式起止|推理占比|工具 0 次|上次用量上报于/);
   await snap('session-runtime');
   await click('.pt-speed-history > summary');
+  assert.equal(((await content()).match(/本轮已运行/g)||[]).length,1);
   await page(q('.pt-speed-history button.pt-speed-switch')+'.click()');
   assert.equal((await widget.pulse()).timingTicket,0);
   await click('.pt-speed-history button.pt-speed-switch');
