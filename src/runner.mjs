@@ -372,7 +372,7 @@ function sessionStatus(p) {
 }
 // Keep the device scan transient. A turn reference can match only the bound
 // thread. Device rows carry neither a turn key nor a live event association.
-function recentRequests(req,source,book,includeAgents) {
+export function recentRequests(req,source,book,includeAgents) {
   const device=req.scope==='device',now=Date.now();
   if (!source) return null;
   const events=!device && Array.isArray(req.turns)?req.turns.slice(0,12):[];
@@ -884,7 +884,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       // The live ledger owns the selected thread, even if it is itself a
       // child. Attach only strict descendants and never alter its own facts.
       if (needTree && job.revision && job.treeRevision!==job.revision) {
-        job.tree=descendants(job.data,id);
+        job.tree=descendants(job.data,id,tail);
         job.treeRevision=job.revision;
       }
       const tree=needTree?job.tree:null;
@@ -1013,11 +1013,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal) {
       const key=reportKey+'/'+(tail?.offset??'empty')+'/'+tick+'/'+(job?.revision??0)+'/'+JSON.stringify(agentIndex);
       if ((lastOverview!==key || lastAnalysis!==tail?.ledger.analysis) && (!tail || tail.caughtUp)) {
         const main=tail?.ledger?.analysis;
-        const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id)) : null;
-        const selected=tree?{...tree,files:1,responses:main.responses.concat(tree.responses)}:main;
+        const tree=needTree && main ? (job.treeRevision===job.revision?job.tree:descendants(job.data,id,tail)) : null;
+        const selected=tree?{...tree,files:1,insights:main.insights,excludedAt:main.excludedAt,
+          responses:main.responses.concat(tree.responses)}:main;
         const data=currentOverview(selected,now,book.threshold,query,rangeWindows);
-        if (data.previous && (main?.insights?.conflicts || main?.insights?.unplaced || tail?.ledger?.facts?.bad))
-          data.previous.limited=true;
         if (tree && job.stale) data.stale=true;
         if (agentIndex) data.agentIndex=agentIndex;
         await widget.overview(req.ticket,priceOverview(data,book,pendingPrice,priceRetry),p.epoch);

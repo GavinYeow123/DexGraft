@@ -1022,6 +1022,37 @@ async function checkRailShortcuts(widget,selector,draft){
     assert.match(writes[0],/^> Codex 会话摘要.*fixture.*12,500/);
     assert.doesNotMatch(writes[0],/PRIVATE|草稿/);
     assert.equal(writes[1],'/compact');
+    const {Ledger}=await import('../src/telemetry.mjs');
+    const ledger=new Ledger(before.id);
+    let time=Date.UTC(2026,0,1);
+    const ingest=(type,payload)=>ledger.ingest(JSON.stringify({timestamp:new Date(time+=500).toISOString(),type,payload}));
+    const summary=async()=>{
+      const p=await widget.pulse();
+      assert(await widget.update(before.id,ledger.view(),p.settings,p.epoch));
+      await clickControl('[data-page=summary]',menu);
+      await viaKey();
+      return widget.evaluate('ptRailWrites.at(-1)');
+    };
+    ingest('session_meta',{id:before.id});
+    for(const [model,total] of [['model-a',30],['model-b',40]]){
+      const ids={thread_id:before.id,turn_id:model};
+      const usage={input_tokens:total-12,cached_input_tokens:2,output_tokens:12,total_tokens:total};
+      ingest('turn_context',{...ids,model});
+      if(model==='model-b') {
+        const pending=await summary();
+        assert.match(pending,/model-b.*上下文 30%.*快照 · 待配对.*上轮 60\.0 tok\/s.*model-a/);
+      }
+      ingest('token_usage_record',{...ids,response_id:model,model,usage,turn_token_usage:usage,thread_token_usage:usage});
+      ingest('event_msg',{...ids,type:'token_count',info:{last_token_usage:usage,total_token_usage:usage,
+        model_context_window:100,last_usage_includes_reasoning:true}});
+      ingest('event_msg',{...ids,type:'task_complete',duration_ms:200});
+      const matched=await summary();
+      assert(matched.includes(model) && matched.includes('上下文 '+total+'%'));
+      assert.match(matched,/上轮 60\.0 tok\/s$/);
+      assert.doesNotMatch(matched,/快照|待配对/);
+      if(model==='model-b')assert.doesNotMatch(matched,/model-a/);
+    }
+    ok('summary flags stale context and names the prior speed model until a new pairing and completion');
     const receipt=panel+'.querySelector(".dg-copy-notice")';
     assert.equal(await page(receipt+'.dataset.tone'),'info');
     assert(await widget.evaluate('(navigator.clipboard.writeText=async()=>{throw Error("DENIED")},true)'));
@@ -1208,6 +1239,31 @@ async function checkRailShortcuts(widget,selector,draft){
     assert(!(await widget.pulse()).requests);
     await widget.remove();
   }
+  for(const feature of ['speed','compaction','modelCache',null]){
+    const settings={...prior.settings,localStats:false,modelCache:false,compaction:false,speed:false};
+    if(feature)settings[feature]=true;
+    widget.config={...prior,settings};
+    await widget.mount();
+    await viaKey();
+    const item=menu+'.querySelector("[data-page=stats]")',name=feature==='modelCache'?'模型对比':'当前会话';
+    assert.equal(await page(item+'.ariaDisabled'),String(!feature),String(feature));
+    assert.equal(await page(item+'.querySelector("span").firstChild.textContent'),name);
+    await clickControl('[data-page=stats]',menu);
+    if(feature){
+      assert.equal(await current(),'stats');
+      const mode=feature==='modelCache'?'model':'motion';
+      assert(await page(panel+'.querySelector("[data-opt=session-'+mode+']").ariaPressed==="true"'));
+    }else{
+      assert(await page(host+'?.matches(":popover-open")'));
+      await clickControl('[data-page=settings]',menu);
+      assert.equal(await current(),'settings');
+    }
+    assert.equal(await page(panel+'.querySelector(".hub-stats").hidden'),!feature);
+    assert.equal(await page(panel+'.querySelector(".hub-stats").ariaLabel'),name);
+    await out();
+    await widget.remove();
+  }
+  ok('session shortcuts and primary navigation agree with only speed, compaction, models or none enabled');
   widget.config=prior;
   const assets=await readAssets();
   const file=assets.file.replace('function createRequestHistory(','function legacyWithoutRequestHistory(');
@@ -1630,8 +1686,24 @@ async function checkRailCenter(widget) {
       const yesterday=await periodKey('ArrowDown',40);
       assert.equal(yesterday.period,'yesterday');assert(await send(yesterday));
       assert.equal(await count(),'1');
+      const verifyRange=async (name,start)=>{
+        await clickControl('.hub-filters .pt-export-menu > summary');
+        await clickControl('.hub-filters .pt-json');
+        const preview=panel+'.querySelector(".pt-preview")';
+        const body=await page(preview+'.innerText');
+        const json=JSON.parse(await page(preview+'.querySelector("textarea").value'));
+        assert(body.includes(name) && body.includes('不含终点') && body.includes(json.时区));
+        assert.equal(json['区间起点（UTC）'],at(start));
+        assert.equal(json['区间终点（UTC，不含）'],at(now+1));
+        for(const ms of [start,now+1]){
+          const local=at(ms-new Date(ms).getTimezoneOffset()*60000).slice(0,-1).replace('T',' ');
+          assert(body.includes(local),body+' '+local);
+        }
+        await clickControl('.pt-preview .pt-cancel');
+      };
       const rolling=await periodKey('ArrowDown',40);
       assert.equal(rolling.period,'24h');assert(await send(rolling));
+      await verifyRange('最近 24 小时',now-86400000);
       assert.match(await page(panel+'.querySelector(".hub-time").textContent'),/\d\d:\d\d:\d\d — /);
       const custom=await periodKey('End',35);
       assert.equal(custom.period,'custom');
@@ -1762,6 +1834,11 @@ async function checkRailCenter(widget) {
       assert.equal(cycle.period,'cycle');assert(await send(cycle));
       assert.equal((await widget.pulse()).settings.overviewPeriod,'24h','all-time and quota windows are temporary');
       assert.match(await page(panel+'.querySelector(".hub-status").innerText'),/周限额周期/);
+      const cycleWindows=[{windows:[{minutes:10080,resetsAt:at(now+86400000)}]}];
+      const active=currentOverview({responses},now,bundled.threshold,cycle,cycleWindows);
+      assert(await widget.overview(cycle.ticket,priceOverview(active,bundled),session.epoch));
+      await verifyRange('本轮周限额',now-6*86400000);
+      ok('rolling and quota previews show local times, zone and the exact exclusive end matching UTC files');
       let month=await shortcut('30');
       assert.equal(month.period,'30');assert(await send(month));
       assert.equal(await count(),'3');assert.equal(await cells(),30);

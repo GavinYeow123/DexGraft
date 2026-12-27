@@ -182,7 +182,7 @@ export class ModelCache {
     }
   }
   gap() { this.push({type:'gap'}); }
-  unattributed(at) { this.bad++; this.push({type:'gap',at}); }
+  unattributed(at) { this.bad++; this.push({type:'gap',at,unattributed:true}); }
   setting(type,p,at) {
     const turn=this.safeKey(p.turn_id);
     const s=type==='thread'?p.thread_settings:p;
@@ -268,6 +268,7 @@ export class ModelCache {
     const v=this.state;
     if (r.type==='report') return this.pair(r);
     if (r.type==='boundary' || r.type==='gap') {
+      if (r.unattributed) v.excludedAt.push({at:r.at});
       if (r.type==='boundary') v.compact=true;
       else {
         v.gap=true;
@@ -297,7 +298,10 @@ export class ModelCache {
       return;
     }
     v.previous=null;
-    if (this.checkpoints.has(r.response)) { v.excluded++; v.compact=true; return; }
+    if (this.checkpoints.has(r.response)) {
+      v.excludedAt.push({at:r.at,conflict:!!r.conflict,checkpoint:true});
+      v.excluded++; v.compact=true; return;
+    }
     const t=v.turns.get(r.turn), threadSetting=v.threadSetting;
     const later=threadSetting && (!t || earlier(t,threadSetting)<0);
     const incompatible=later && t && (t.model!==threadSetting.model || t.effort!==threadSetting.effort);
@@ -311,7 +315,10 @@ export class ModelCache {
       request.configuredEffort=t?.effort??null;
     }
     v.requests.push(request);
-    if (r.conflict || !r.usage) { v.excluded++; v.gap=true; return; }
+    if (r.conflict || !r.usage) {
+      v.excludedAt.push({at:r.at,conflict:!!r.conflict});
+      v.excluded++; v.gap=true; return;
+    }
     if (!this.modelCache) return;
     if (!v.stats.has(r.turn)) v.stats.set(r.turn,{totals:{},mixed:false});
     const state=v.stats.get(r.turn);
@@ -338,7 +345,7 @@ export class ModelCache {
     v.compact=v.gap=false;
   }
   resetProjection() {
-    this.state={turns:new Map(),requests:[],directory:null,excluded:0,compact:false,gap:false,
+    this.state={turns:new Map(),requests:[],directory:null,excluded:0,excludedAt:[],compact:false,gap:false,
       ...(this.modelCache?{settings:[],settingCount:0,changes:[],changeCount:0,responses:0,
         stats:new Map(),threadTotals:{},claimed:new Set()}:{})};
   }
@@ -364,9 +371,9 @@ export class ModelCache {
       for (const row of this.events()) this.accept(row);
     }
     // Private full timeline, independent of all display limits and never part of a DTO.
-    const {requests,directory,excluded}=this.state;
+    const {requests,directory,excluded,excludedAt}=this.state;
     this.excluded=this.bad+excluded;
-    if (this.timeline?.requests!==requests || this.timeline.directory!==directory) this.timeline={requests,directory};
+    if (this.timeline?.requests!==requests || this.timeline.directory!==directory) this.timeline={requests,directory,excludedAt};
   }
   // Keep no second unbounded per-turn lookup. Reports alone cannot change
   // which turns are needed by the latest reading and the last 32 switches.

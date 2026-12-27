@@ -98,6 +98,21 @@ export function selectedDay(r,query,split,models,efforts) {
   if (r.effort) efforts?.add(r.effort);
   return matchesGroup(r,query)?rangeDay(r.at,query):null;
 }
+// Subtract only exclusions demonstrably outside the selection. Missing
+// timestamps and legacy counts without dates remain uncertain in each range.
+// Verified checkpoint retractions preserve ordinary response coverage.
+export function responseGaps(a,inRange) {
+  let {conflicts=0,excluded=0,unplaced=0}=a.insights;
+  let checkpoints=0;
+  for (const row of a.excludedAt||[]) {
+    if (!inRange(row.at)) {
+      excluded--;
+      if (row.conflict) conflicts--;
+    } else if (row.checkpoint) checkpoints++;
+  }
+  return {conflicts,excluded,unplaced,limited:!!(unplaced || conflicts || excluded>checkpoints)};
+}
+
 export function summarize(a,modules,params={},now=new Date()) {
   const grain=['day','week','month'].includes(params.grain)?params.grain:'day';
   const today=day(now);
@@ -174,9 +189,10 @@ export function summarize(a,modules,params={},now=new Date()) {
   }
   const breakdown=[...groups.values()].sort((l,r)=>r.count-l.count).slice(0,256)
     .map(g=>{const {groupModel,...v}=done(g);return {...v,model:groupModel};});
-  const {conflicts,excluded,unplaced,unassigned}=a.insights;
+  const {unassigned}=a.insights;
+  const {conflicts,excluded,unplaced,limited}=responseGaps(a,at=>rangeDay(at,query));
   const value={zone:Intl.DateTimeFormat().resolvedOptions().timeZone,today,grain,query,invalid,
-    from:start,to:end,conflicts,excluded,unplaced,unassigned:speed?unassigned:null,omitted,
+    from:start,to:end,conflicts,excluded,unplaced,limited,unassigned:speed?unassigned:null,omitted,
     groupsOmitted:groups.size-breakdown.length,total:done(total),periods:entries,groups:breakdown,
     branch:a.branch,child:a.child,models:[...models].sort().slice(0,256),efforts:[...efforts].sort().slice(0,128),
     optionsOmitted:Math.max(0,models.size-256)+Math.max(0,efforts.size-128)};

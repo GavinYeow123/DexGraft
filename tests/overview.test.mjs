@@ -423,6 +423,128 @@ test('large overviews coarsen time buckets before discarding valid model totals'
   assert.equal(data.rows.reduce((n,r)=>n+r.count,0),1800);
 });
 
+test('thread gaps follow affected intervals through summary, pricing and the isolated bridge',async()=>{
+  for (const speed of [false,true]) {
+    const ledger=new Ledger(id(1),{localStats:true,speed,modelCache:false});
+    ledger.ingest(header(1));
+    const yesterday=now-86400000;
+    for(const at of [now,yesterday]) ledger.ingest(request(String(at),{},at));
+    ledger.ingest(request('replay'));
+    ledger.ingest(request('replay',{model:'different'}));
+    const query={scope:'thread',period:'today',compare:true,includeAgents:false};
+    const view=()=>{
+      const detail=ledger.view({from:'2026-01-03'}).localStats;
+      const report=currentOverview(ledger.analysis,now,0,query);
+      assert.deepEqual([detail.conflicts,detail.excluded,detail.unplaced],[report.conflicts,report.excluded,report.unplaced]);
+      assert.equal(report.rows[0].count,1);
+      assert.equal(report.previous.rows[0].count,1);
+      return report;
+    };
+    let report=view();
+    assert.deepEqual([report.limited,report.conflicts,report.excluded,report.skipped],[true,1,1,0]);
+    assert.equal(report.previous.limited,false);
+    ledger.ingest(request('bad',{thread_id:null},yesterday));
+    ledger.ingest(request('invalid',{usage:null},yesterday));
+    report=view();
+    assert.deepEqual([report.excluded,report.previous.limited,report.previous.excluded,report.previous.conflicts],[1,true,2,0]);
+    assert.equal(ledger.view({to:'2026-01-02'}).localStats.excluded,2);
+    const prior=currentOverview(ledger.analysis,now,0,{...query,period:'yesterday'});
+    assert.deepEqual([prior.excluded,prior.limited,prior.previous.limited],[2,true,false]);
+    const older=currentOverview(ledger.analysis,now,0,{...query,period:'custom',from:'2026-01-01',to:'2026-01-01'});
+    assert.equal(older.limited,false);
+    ledger.ingest(request('missing').replace(new Date(now).toISOString(),'missing'));
+    report=view();
+    assert.deepEqual([report.unplaced,report.previous.unplaced],[1,1]);
+    const unknown=currentOverview(ledger.analysis,now,0,{...query,period:'custom',from:'2026-01-01',to:'2026-01-01'});
+    assert(unknown.limited && unknown.previous.limited);
+    let clean;
+    const widget=new IsolatedWidget(null);
+    widget.evaluate=expr=>{
+      assert.doesNotMatch(expr,/PRIVATE|secret-|turn-|00000000-|excludedAt/);
+      clean=JSON.parse('['+expr.split('?.overview?.(')[1].slice(0,-1)+']')[1];
+      return true;
+    };
+    await widget.overview(1,priceOverview(report,{rates:{},threshold:10}),1);
+    for (const [r,count] of [[clean,1],[clean.previous,2]]) {
+      assert.equal(r.limited,true);
+      assert.equal(r.excluded,count);
+      assert.equal(r.unplaced,1);
+    }
+  }
+});
+
+test('only a matching live ledger may replace a coarse parent flag, never a child or file gap',async t=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const f=await fixture(t),cache=memoryCache();
+  const parent=header(1)+request('a')+request('b')+request('b',{model:'different'});
+  const main=await f.log(1,parent),sub=spawn(2,1)+response(2,'one');
+  const child=await f.log(2,sub);
+  const tail=new Tail(main,id(1),{localStats:true});
+  await tail.refresh();
+  const read=()=>scanOverview({directory:f.directory,now,cache});
+  for (let n=0;n<2;n++){
+    const data=await read();
+    assert.equal(data.limited,true);
+    assert.equal(descendants(data,id(1)).limited,true);
+    assert.equal(descendants(data,id(1),tail).limited,false);
+    assert.doesNotMatch(JSON.stringify([...cache.entries]),/tailVersion|excludedAt|PRIVATE/);
+  }
+  assert.equal(cache.hits,2);
+  await writeFile(child,sub+response(2,'bad',{owner:null}));
+  assert.equal(descendants(await read(),id(1),tail).limited,true);
+  await writeFile(child,sub);
+  await writeFile(main,parent+request('c'));
+  assert.equal(descendants(await read(),id(1),tail).limited,true);
+  await tail.refresh();
+  await writeFile(main,parent+request('c')+'unfinished');
+  assert.equal(descendants(await read(),id(1),tail).limited,true);
+});
+
+test('ordinary usage excludes checkpoints without treating a verified retraction as a lost response',()=>{
+  const ledger=new Ledger(id(1),history);
+  for (const line of [header(1),request('own'),request('checkpoint'),
+    row('compacted',{compaction_response_id:'secret-checkpoint'})])ledger.ingest(line);
+  const detail=ledger.view({}).localStats;
+  const report=currentOverview(ledger.analysis,now,0,{scope:'thread',period:'today'});
+  assert.deepEqual([report.rows[0].count,report.excluded,report.limited],[1,1,false]);
+  assert.deepEqual([detail.total.count,detail.excluded,detail.limited],[1,1,false]);
+});
+
+test('the live thread remains authoritative for dated gaps when a verified child tree is attached',async t=>{
+  const {cp,rm}=await import('node:fs/promises');
+  const f=await fixture(t),src=join(f.root,'src'),rt=join(f.root,'.runtime');
+  for (const path of [src,rt]) f.cleanup.push(()=>rm(path,{recursive:true,force:true,maxRetries:4}));
+  await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+  await mkdir(rt);await grantFixture(rt);
+  const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+  await f.log(1,header(1)+request('good')+request('replay')+request('replay',{model:'different'})+
+    request('past',{},now-86400000));
+  await f.log(2,spawn(2,1)+response(2,'child'));
+  const settings={...defaults,priceUpdates:false,quota:false,includeAgents:true};
+  let step=0,pulses=0;
+  t.mock.method(Date,'now',()=>now);
+  await watch({generation:1,config:{privacy:optedIn},cdp:{open:true},
+    pulse(){
+      assert(++pulses<250,'thread view did not settle at step '+step);
+      return {generation:1,epoch:1,transitions:0,mounted:true,active:true,settings,id:id(1),kind:'composer',
+        composerMounted:true,overview:{scope:'thread',period:step===2?'yesterday':'today',compare:true,
+          ticket:step+1,scan:1,includeAgents:step!==0},action:step===3?'remove':null};
+    },
+    waitForOverview(){return delay(5);},
+    async update(){return true;},
+    async overview(ticket,data){
+      assert.equal(ticket,step+1);
+      assert.equal(data.rows.reduce((n,row)=>n+row.count,0),step===1?2:1);
+      assert.deepEqual([data.limited,data.excluded,data.conflicts],step===2?[false,0,0]:[true,1,1]);
+      assert.deepEqual([data.previous.limited,data.previous.excluded],[false,0]);
+      assert.doesNotMatch(JSON.stringify(data),/PRIVATE|secret-|excludedAt|00000000-/);
+      step++;
+      return true;
+    }
+  },{switches:0,reloads:0},f.directory);
+  assert.equal(step,3);
+});
+
 test('previous periods compare exact progress before grouping and do not double-count boundaries',()=>{
   const at=(day,hour=0)=>+new Date(2026,0,day,hour,0,0,0);
   const sample=ms=>({at:new Date(ms).toISOString(),model:'alpha',effort:'high',usage:{input:2,output:1,total:3,cached:1}});

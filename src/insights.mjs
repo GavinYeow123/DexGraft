@@ -121,7 +121,8 @@ export function analyze(facts,includeSpeed=true) {
     return point;
   }):[];
   const counts={turns:ordinary?completed:null,responses:ordinary||null};
-  return {responses,turns,turnRates,trendRows,installs:facts.installs,insights:{request,history:h,unassigned,trend,counts,
+  return {responses,turns,turnRates,trendRows,installs:facts.installs,
+    excludedAt:facts.timeline.excludedAt?.slice(),insights:{request,history:h,unassigned,trend,counts,
     conflicts:facts.conflicts,unplaced:facts.unplaced,excluded:facts.excluded}};
 }
 

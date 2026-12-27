@@ -926,8 +926,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main,ids,app,key,focused,text,visible,setId,push});
 }
 
-// A separate mount exercises the same bridge, isolated renderer and trusted
-// controls with a fixed report. No files or system clipboard are involved.
+// Exercise the real thread projection and a fixed device sample through
+// the same isolated renderer. No log files or system clipboard are used.
 async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main,ids,app,key,focused,text,visible,setId,push}) {
   const saved=widget.config,well=app+'.querySelector(".well")',side=app+'.querySelector("aside")';
   const style=await page('['+[well,app,side].map(el=>el+'.style.cssText').join(',')+']');
@@ -966,6 +966,40 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     input:10*(i+1),cached:i*5,output:11,reasoning:0,total:10*(i+1)+11,usd:i+1,
     server:i===199?'reply-omega':i===0?name(i):null,fingerprint:i%3===1?'fp_'+(0xabc000+i).toString(16):null
   }))};
+  const {Ledger}=await import('../src/telemetry.mjs');
+  const {recentRequests}=await import('../src/runner.mjs');
+  const ledger=new Ledger(ids[0],{requests:true,localStats:true});
+  const past=i=>new Date(Date.UTC(2020,0,1,0,i)).toISOString();
+  ledger.ingest(JSON.stringify({timestamp:past(0),type:'session_meta',payload:{id:ids[0]}}));
+  for(let i=0;i<18;i++){
+    const usage={input_tokens:50,cached_input_tokens:10,output_tokens:2,total_tokens:52};
+    ledger.ingest(JSON.stringify({timestamp:past(i+1),type:'token_usage_record',payload:{
+      thread_id:ids[0],turn_id:'turn',response_id:'r'+i,model:name(i),usage,
+      turn_token_usage:usage,thread_token_usage:usage}}));
+  }
+  ledger.view({});
+  const parsed=recentRequests({scope:'thread'},ledger,{rates:{},threshold:100},true);
+  assert.equal(parsed.rows.length,18);
+  assert(parsed.rows.every(r=>!r.agent));
+  async function checkAgentFilter() {
+    await click(agents);
+    assert.match(await text('.rq-count'),/100 \/ 200/);
+    await click('.rq-refresh');
+    const mainOnly=await pulse();
+    assert.equal(mainOnly.requests.scope,'device');
+    assert(await report(mainOnly,{...data,total:1,rows:[data.rows[0]]}));
+    assert(!await visible(agents) && !await page(q(agents)+'.checked'));
+    assert.deepEqual(await rows(),[name(0)]);
+    await click('.rq-refresh');
+    assert(await report(await pulse(),data));
+    assert(await visible(agents));
+    await click(agents);
+    await click('.rq-thread');
+    assert(await report(await pulse(),parsed));
+    assert(!await visible(agents) && !await page(q(agents)+'.checked'));
+    assert.match(await text('.rq-count'),/18 \/ 18/);
+    ok('request agent filter follows the current batch through refresh, source change and actual thread parsing');
+  }
   const refresh=async data=>{
     await click('.rq-refresh');
     const p=await pulse();
@@ -1097,7 +1131,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   }
 
   const share={at:stamp(1),model:'example-pro',configured:'example-base',server:'example-return',effort:'high',
-    agent:true,input:8,cached:0,output:3,reasoning:0,total:11,usd:.121};
+    input:8,cached:0,output:3,reasoning:0,total:11,usd:.121};
   const privateRow={...share,fingerprint:'fp_cafebabe',routeIndex:0,internalIndex:17,path:'/private/example',
     account:'hidden-account',turnId:'turn-example',threadId:ids[0],body:'PRIVATE_BODY',apiKey:'PRIVATE_KEY'};
   const other={at:stamp(2),model:'other',input:1,output:0,total:1,usd:0};
@@ -1240,7 +1274,9 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
   async function checkInvalidation() {
     for(const action of ['clear','save']){
       await click('.rq-device');
-      assert(await report(await pulse(),sample));
+      assert(await report(await pulse(),data));
+      await click(agents);
+      assert(await page(q(agents)+'.checked'));
       await click('.rq-row');
       await click('.rq-refresh');
       const stale=await pulse();
@@ -1265,6 +1301,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
       assert.equal(await page(q('.rq-row,.rq-detail')),null);
       assert(!await report(stale,sample));
       assert(await report(next,sample));
+      assert(!await visible(agents) && !await page(q(agents)+'.checked'));
     }
     await click('.rq-row');
     await click('.rq-refresh');
@@ -1297,7 +1334,14 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     assert.deepEqual([p.settings.currency,p.settings.budgetAmount,p.settings.subFee,p.settings.accentTheme],
       ['USD','20','10',dark?'violet':'blue']);
     assert.equal(await busy(),'true');
-    assert(await report(p,data));
+    assert(await report(p,parsed));
+    assert.match(await text('.rq-count'),language==='en'?/Matched 18 of 18/:/18 \/ 18/);
+    assert(!await visible(agents));
+    await click('.rq-device');
+    const device=await pulse();
+    assert.equal(device.requests.scope,'device');
+    assert(await report(device,data));
+    assert(await visible(agents));
   }
 
   async function checkLayout(language,dark) {
@@ -1339,7 +1383,12 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     }
     await click('.rq-copy');
     assert.equal(await text(feedback),language==='en'?'Copied':'已复制');
-    assert.equal(JSON.parse((await copied()).at(-1)).model,name(199));
+    const copiedRow=JSON.parse((await copied()).at(-1));
+    assert.equal(copiedRow.model,name(199));
+    assert.equal(copiedRow.agent,true);
+    const {fingerprint,...publicFields}=data.rows[199];
+    assert(fingerprint && !Object.hasOwn(copiedRow,'fingerprint'));
+    assert.deepEqual(copiedRow,publicFields);
     await click('.rq-next');
     assert(await focused('.rq-row'));
     assert.equal((await rows())[0],name(187));
@@ -1361,6 +1410,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await page(app+'.style.setProperty("--rail","0px");'+side+'.style.visibility="hidden"');
     await mount('zh-CN',false);
     await checkPages();
+    await checkAgentFilter();
     await checkSort();
     await checkRefresh();
     await checkCopy();
