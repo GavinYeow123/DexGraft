@@ -1826,7 +1826,7 @@ function drawSpeed() {
 		sample.hidden=!reading;
 		sample.lastChild.classList.toggle('pt-speed-value',!!reading);
 		if(reading){
-			sample.firstChild.firstChild.data=source;
+			sample.firstChild.firstChild.data=reply && view==='speed'?tr('最终回复均速'):source;
 			sample.lastChild.firstChild.data=(estimate?'≈':'')+rate(reading);
 		}
 		const note=speedDetails.querySelector('.pt-sample-limit');

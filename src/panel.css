@@ -183,13 +183,15 @@ strong{font-weight:600}
 .pt-velocity .pt-speed-value{font-size:var(--hero);line-height:1.15;letter-spacing:-1.3px;font-weight:600;overflow-wrap:anywhere}
 .pt-speed-value small{font-size:14px;font-weight:500;letter-spacing:0;color:var(--sub);white-space:nowrap}
 .pt-velocity[data-state=live] .pt-speed-value{color:var(--blue)}
-.pt-velocity .pt-visible-rate .pt-speed-value,.pt-velocity:has(.pt-first-report) .pt-speed-lead .pt-speed-value{font-size:16px;letter-spacing:0;color:var(--text)}
-.pt-velocity .pt-first-report,.pt-velocity .pt-tool-time,.pt-velocity .pt-reply-times{font-size:12px;color:var(--sub);margin-bottom:6px}
+.pt-velocity .pt-visible-rate .pt-speed-value,.hub-motion .pt-velocity:has(.pt-first-report) .pt-speed-lead .pt-speed-value{font-size:16px;letter-spacing:0;color:var(--text)}
+.pt-velocity .pt-first-report,.pt-velocity .pt-tool-time{font-size:12px;color:var(--sub);margin-bottom:6px}
 .pt-velocity .pt-tool-time{color:var(--blue);font-variant-numeric:tabular-nums}
-.pt-reply-times{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap}
-.pt-reply-times .pt-kv-row{min-height:22px}
-.pt-reply-times strong{font-size:13px}
-.pt-velocity:has(.pt-speed-history[open]) .pt-reply-duration{display:none}
+.dg-rate-block .pt-tool-time{grid-area:1/2/3/3;margin:0;text-align:right;overflow-wrap:anywhere}
+.dg-rate-block:has(.pt-visible-rate:not([hidden])) .pt-tool-time{grid-area:3/1/4/3;text-align:left}
+.pt-turn-duration,.pt-reply-duration{grid-area:3/1;font-size:12px;color:var(--sub);margin-top:4px;overflow-wrap:anywhere;align-self:start}
+.pt-reply-duration{grid-column:2;text-align:right}
+.pt-speed-history>summary:has(.dg-last-model) strong{min-width:0;flex:1;white-space:nowrap}
+.dg-last-model{font-size:12px;font-weight:400;color:var(--sub);overflow:hidden;text-overflow:ellipsis}
 .pt-velocity .pt-visible-rate:not([hidden]):has(~.pt-speed-lead){display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap}
 .pt-speed-usage{margin:9px 0}
 .pt-kv-row{min-height:var(--pt-row);font-size:14px;color:var(--sub);overflow-wrap:anywhere}
@@ -766,7 +768,7 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 /* Keep the compact speed view and the full,dual-axis session view independent. */
 .panel select.dg-speed-select{field-sizing:content;padding:2px 4px;height:27px;border:0;font-size:12px;color:var(--sub);cursor:pointer}
 .panel select.dg-speed-select:hover{background:var(--soft);color:var(--text)}
-.dg-rate-block{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:10px}
+.dg-rate-block{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:10px;column-gap:6px}
 .dg-rate-block .pt-speed-top{grid-area:1/1;min-height:23px;font-size:12px}
 .dg-rate-block .pt-speed-top>span:first-child{max-width:100%;overflow:visible;white-space:normal}
 .dg-rate-block .pt-speed-lead{display:contents}
@@ -777,20 +779,18 @@ button.pt-notice-body::after{content:' ›';color:var(--blue)}
 .pt-velocity .dg-speed-prior,.dg-speed-prior strong{font-size:12px}
 .pt-velocity .dg-faster{color:var(--ok)}.pt-velocity .dg-slower{color:var(--alert)}
 .dg-rate-block .pt-visible-rate{grid-area:1/2/3/3;font-size:12px;margin:0;text-align:right;overflow-wrap:anywhere}
-.dg-rate-block:has(.pt-visible-rate:not([hidden])){grid-template-columns:1.15fr 1fr}
-.pt-velocity .dg-rate-block .pt-visible-rate:not([hidden]){display:block}
-.dg-rate-block .pt-visible-rate:not([hidden])~.pt-speed-lead .pt-speed-compare{display:none}
-.dg-speed-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:9px 0;border-block:0;margin-bottom:6px}
+.dg-rate-block:has(.pt-visible-rate:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+.pt-velocity .dg-rate-block .pt-visible-rate:not([hidden]){display:grid;grid-template-rows:subgrid;align-self:stretch;align-items:center}
+.dg-rate-block .pt-visible-rate strong.pt-speed-value{margin:0;font-size:19px}
+.pt-velocity[data-state=live] .dg-rate-block .pt-speed-compare,.dg-rate-block:has(.pt-reply-duration) .pt-speed-compare{display:none}
+.dg-speed-grid{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:9px 0;border-block:0;margin-bottom:6px}
 .pt-velocity .dg-speed-grid .pt-kv-row{display:grid;gap:3px;justify-content:center;font-size:12px;padding-inline:4px;align-items:start}
 .dg-speed-grid .pt-kv-row:first-child{justify-content:start;padding-left:0}
 .dg-speed-grid .pt-kv-row+.pt-kv-row{border-left:1px solid var(--line)}
 .dg-speed-grid .pt-kv-row strong{font-size:14px;margin:0;text-align:left}
 .dg-speed-grid small{font-size:12px;color:var(--sub);font-weight:400}
-.dg-speed-grid:has(~.pt-speed-history[open] .dg-share){grid-template-columns:repeat(2,minmax(0,1fr))}
-.dg-turn-status:has(~.pt-speed-history[open]) .dg-turn-time,
-.pt-velocity .pt-speed-history[open] .dg-share,
-.pt-velocity[data-state=live] .dg-speed-grid:has(~.pt-speed-history[open] .dg-share) .pt-kv-row:nth-child(2),
-.pt-velocity[data-state=done] .dg-speed-grid:has(~.pt-speed-history[open] .dg-share) .pt-kv-row:last-child{display:none}
+.pt-velocity:has(.dg-pending-time,.dg-turn-time) .pt-clock.running .pt-kv-row:first-child,
+.pt-velocity .pt-speed-history[open] .dg-share{display:none}
 .dg-turn-status{display:flex;justify-content:space-between;align-items:center;gap:3px 8px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
 .dg-turn-status:not(:empty){margin-bottom:6px}
 .dg-turn-status .pt-speed-age{margin:0}
