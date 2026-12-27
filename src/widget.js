@@ -968,6 +968,7 @@ let previousReadKey=readKey();
 let previousAgents=prefs.includeAgents, previousLive=prefs.agentLive;
 function changed() {
 	discardImport();
+	if (!active() || !prefs.keke) clearCompanion();
 	if (!prefs.turnDoneAlert && typeof observeTurn==='function') observeTurn(null);
 	if (previousAgents!==prefs.includeAgents) {
 		previousAgents=prefs.includeAgents;
@@ -1971,6 +1972,7 @@ function parkCompanion() {
 	}
 }
 function clearCompanion() {
+	if (!companion && !companionFactory && !partnerSurface) return;
 	const old=companion;
 	document.removeEventListener('visibilitychange',companionVisibility);
 	companion=null;
@@ -1995,10 +1997,12 @@ function partnerUnavailable(ticket) {
 	partnerSurface=failed;
 	partnerFailure=true;
 }
+const primaryEnabled=()=>prefs.context || prefs.usage || prefs.quota || prefs.speed ||
+	canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats;
 function bindCompanion(next) {
 	const enabled=active() && prefs.keke && !options.blocked;
 	if (!enabled) {
-		if (companion || companionFactory || partnerSurface) clearCompanion();
+		clearCompanion();
 		partnerEpoch=epoch;
 		return;
 	}
@@ -2127,8 +2131,7 @@ const api={
 		const sideIds=[...visibleSideRows().keys()];
 		const mounted=host.isConnected || !!center?.button();
 		const standby=chatGPT && !mounted;
-		const reading=!standby && active() && (prefs.context || prefs.usage || prefs.quota || prefs.speed ||
-			canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats);
+		const reading=!standby && active() && primaryEnabled();
 		if (!sideIds.length && sideRow) clearSide();
 		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden;
 		const hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility();
@@ -2155,7 +2158,12 @@ const api={
 	companion(g,e,t,n,reset,expected,data,factory) {
 		reconcile();
 		if (!alive || api.closing() || !partnerSurface || partnerFailure || document.hidden ||
-			expected!==(id || null) || g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
+			g!==generation || e!==epoch || t!==partnerTicket || n!==partnerSeq) return false;
+		// With no readers the pulse omits the bound UUID. Its editor epoch
+		// and ticket still have to match, and only neutral idle is allowed.
+		const local=!primaryEnabled();
+		if (local && (data?.turn!==0 || data.mode!=='daily' || Object.keys(data).length!==2)) return false;
+		if (expected!==(id || null) && !(local && expected===null)) return false;
 		partnerSeq++;
 		if (!data) {
 			if (companion && !partnerParked) { parkCompanion(); reconcile(); }
