@@ -1396,7 +1396,12 @@ function requestRemoval(action) {
 		dispose(){if(globalThis[KEY]===this) delete globalThis[KEY];}
 	};
 }
-const hostEvents=new AbortController();
+function hostEvents(method) {
+	for(const [event,handler] of Object.entries({popstate:reconcile,hashchange:reconcile,resize:scheduleLayout}))
+		window[method](event,handler);
+	for(const [event,handler] of Object.entries({pointerdown:outside,focusin:focusOutside,keydown:escape,scroll:scheduleLayout}))
+		document[method](event,handler,true);
+}
 function dispose() {
 	preferenceFile?.dispose();
 	clearTimeout(savedTimer);
@@ -1411,7 +1416,7 @@ function dispose() {
 	design?.dispose?.();
 	clearNotice();
 	hideHover();
-	hostEvents.abort();
+	hostEvents('removeEventListener');
 	observer?.disconnect();
 	resize.disconnect();
 	cancelAnimationFrame(layoutFrame);
@@ -2393,11 +2398,7 @@ try {
 			'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
 			'aria-current','aria-selected','aria-hidden','hidden','data-settings-navigation',
 			'data-settings-panel-slug','contenteditable']});
-	const {signal}=hostEvents;
-	for(const [event,handler] of Object.entries({popstate:reconcile,hashchange:reconcile,resize:scheduleLayout}))
-		window.addEventListener(event,handler,{signal});
-	for(const [event,handler] of Object.entries({pointerdown:outside,focusin:focusOutside,keydown:escape,scroll:scheduleLayout}))
-		document.addEventListener(event,handler,{capture:true,signal});
+	hostEvents('addEventListener');
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.addEventListener(type,sideEvent,true);
 	let lastMinute=Math.floor(Date.now()/60000);
 	lease=setInterval(()=>{
