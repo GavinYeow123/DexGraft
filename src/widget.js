@@ -234,9 +234,12 @@ sheet.replaceSync(options.css);
 root.adoptedStyleSheets=[sheet];
 // Auxiliary surfaces outlive the composer. Adopt just its palette, never the widget's layout.
 let paletteSheet;
+function hasDarkTheme(el) {
+	const rgb=getComputedStyle(el).color.match(/\d+/g)?.slice(0,3).map(Number);
+	return rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400;
+}
 function auxTheme(el,anchor) {
-	const rgb=getComputedStyle(anchor).color.match(/\d+/g)?.slice(0,3).map(Number);
-	el.toggleAttribute('data-pt-dark',!!rgb && rgb[0]+rgb[1]+rgb[2]>400);
+	el.toggleAttribute('data-pt-dark',hasDarkTheme(anchor));
 	if(el.dataset.accent!==prefs.accentTheme)el.dataset.accent=prefs.accentTheme;
 }
 function auxShadow(el,anchor,css) {
@@ -267,6 +270,9 @@ function element(parent,tag,cls,text) {
 const div=(parent,cls,text)=>element(parent,'div',cls,text);
 const span=(parent,cls,text)=>element(parent,'span',cls,text);
 const btn=(parent,cls,text)=>element(parent,'button',cls,text);
+const noScroll={preventScroll:true},fullyVisible={opacityProperty:true,visibilityProperty:true};
+const isOpen=el=>el.matches(':popover-open');
+const boundsOf=el=>el.getBoundingClientRect();
 const wrap=element(root,'section');
 const entry=btn(div(wrap,'row'),'entry');
 const row=entry.parentElement;
@@ -318,7 +324,7 @@ const contextFill=div(meter);
 const remaining=div(content,'context-remaining');
 const hint=element(content,'p','hint');
 panel.addEventListener('toggle',e=>{
-	if (e.target.tagName==='DETAILS' && kind==='composer' && panel.matches(':popover-open')) placePopup(panel);
+	if (e.target.tagName==='DETAILS' && kind==='composer' && isOpen(panel)) placePopup(panel);
 },true);
 const limits=div(content,'limits');
 const settings=element(panel,'section','prefs');
@@ -351,7 +357,7 @@ function requestPreferenceSave() {
 function retryPreferences(e) {
 	if(!e.isTrusted || !alive || !saveFailed || dirty || command || options.blocked || panel.hidden ||
 		document.hidden || hostModal() || !panel.contains(e.currentTarget) || e.currentTarget.disabled ||
-		!e.currentTarget.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+		!e.currentTarget.checkVisibility(fullyVisible)) return;
 	requestPreferenceSave();
 	notifyRunner();
 }
@@ -552,10 +558,10 @@ let observedSurface=null, observedControls=[], layoutFrame=0;
 const resize=new ResizeObserver(scheduleLayout);
 const pickerAttrs=['data-approval-mode','data-permission-mode','aria-label','title','data-testid','aria-haspopup'];
 function composerSurface(editor,anchor) {
-	const input=editor.getBoundingClientRect();
+	const input=boundsOf(editor);
 	let fallback=editor;
 	for (let node=editor; node && anchor.contains(node); node=node.parentElement) {
-		const bounds=node.getBoundingClientRect();
+		const bounds=boundsOf(node);
 		if (!bounds.width || bounds.width<input.width-1) continue;
 		const style=getComputedStyle(node);
 		const frame=parseFloat(style.borderTopLeftRadius)>=6 &&
@@ -568,52 +574,52 @@ function composerSurface(editor,anchor) {
 let dock=null;
 function approvalSlot(editor,anchor,surface) {
 	const scope=anchor;
-	const input=editor.getBoundingClientRect();
-	const control='[data-approval-mode],[data-permission-mode],button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input,[data-testid*="approval" i],[data-testid*="permission" i]';
+	const input=boundsOf(editor);
+	const ids='[data-approval-mode],[data-permission-mode],[data-testid*="approval" i],[data-testid*="permission" i]';
+	const control=ids+',button,[role="button"],[role="combobox"],[aria-haspopup],a[href],select,input';
 	const controls=[...scope.querySelectorAll(control)].filter(el=>
 		!editor.contains(el) && !el.contains(editor) &&
 		!el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="menu"],[role="dialog"]') &&
-		visible(el) && el.getBoundingClientRect().top>=input.bottom-10);
+		visible(el) && boundsOf(el).top>=input.bottom-10);
 	const approval=/请求批准|帮我批准|交给我批准|帮我审批|自动审查|审批模式|默认权限|完全\s*访问(?:权限)?|(?:ask for|request) approval|approve for me|auto[- ]review|approval mode|default permissions|full access/i;
-	// A stable action id takes precedence over localized labels. For an unknown
-	// language require a single menu at the end of the leading toolbar group.
-	const stable=controls.filter(el=>el.matches('[data-testid*="approval" i],[data-testid*="permission" i],[data-approval-mode],[data-permission-mode]'));
+	// Prefer stable IDs, then labels, then one unambiguous leading menu.
+	const stable=controls.filter(el=>el.matches(ids));
 	const matches=stable.length?stable:controls.filter(el=>
 		approval.test(el.getAttribute('aria-label')||'') || approval.test(el.title) || approval.test(el.textContent));
 	if (!matches.length) {
 		const menus=controls.filter(el=>el.matches('[aria-haspopup="menu"],[aria-haspopup="listbox"],[role=combobox]') &&
 			!el.matches('[type=submit],[disabled],[aria-disabled=true]') && !el.closest('aside,nav'));
 		for (const el of menus) {
-			const rect=el.getBoundingClientRect();
+			const rect=boundsOf(el);
 			// The picker can have its own wrapper. Only compare peers in the same visual row.
 			const row=controls.filter(other=>!other.contains(el) && !el.contains(other) &&
-				Math.abs(other.getBoundingClientRect().bottom-rect.bottom)<8);
+				Math.abs(boundsOf(other).bottom-rect.bottom)<8);
 			if (row.length<2 ||
-				!row.some(b=>b.getBoundingClientRect().left>=rect.right+32)) continue;
-			if (row.some(b=>b.getBoundingClientRect().left>=rect.right && b.getBoundingClientRect().left<rect.right+32)) continue;
+				!row.some(b=>boundsOf(b).left>=rect.right+32)) continue;
+			if (row.some(b=>boundsOf(b).left>=rect.right && boundsOf(b).left<rect.right+32)) continue;
 			matches.push(el);
 		}
 	}
 	if (!matches.length) {
 		for (const el of scope.querySelectorAll('span,div')) {
 			if (el.childElementCount || el.closest('[contenteditable],[data-message-id],[data-turn-key],[role="dialog"]')) continue;
-			if (el.getBoundingClientRect().top<input.bottom-10 || !visible(el)) continue;
+			if (boundsOf(el).top<input.bottom-10 || !visible(el)) continue;
 			if (approval.test(el.textContent.trim())) matches.push(el);
 		}
 	}
 	const candidates=matches.filter(el=>!matches.some(parent=>el!==parent && parent.contains(el)));
 	if (candidates.length!==1) return null;
 	const button=candidates[0];
-	const rect=button.getBoundingClientRect();
-	const frame=surface.getBoundingClientRect();
+	const rect=boundsOf(button);
+	const frame=boundsOf(surface);
 	const scale=rect.height/(button.offsetHeight || rect.height);
 	const size=28*scale;
 	let right=Math.min(innerWidth,frame.right)-3;
 	const left=rect.right+4*scale, top=rect.top+(rect.height-size)/2;
-	if (!size || left+size>Math.min(innerWidth,frame.right)-3 || top<0 || top+size>innerHeight) return null;
+	if (!size || left+size>right || top<0 || top+size>innerHeight) return null;
 	for (const el of controls) {
 		if (el.contains(button) || button.contains(el)) continue;
-		const other=el.getBoundingClientRect();
+		const other=boundsOf(el);
 		if (other.left<left+size+2 && other.right>left && other.top<top+size && other.bottom>top) return null;
 		if (other.left>=left && other.top<top+size && other.bottom>top) right=Math.min(right,other.left-3*scale);
 	}
@@ -682,27 +688,20 @@ function placeComposer(next) {
 	if (changed) {
 		resize.disconnect();
 		observedSurface=surface;
-		resize.observe(panel);
-		resize.observe(measureText);
-		resize.observe(surface);
-		resize.observe(next.editor);
-		resize.observe(next.anchor);
-		if (next.anchor.parentElement) resize.observe(next.anchor.parentElement);
 		observedControls=controls;
-		for (const control of controls) resize.observe(control);
-		if (dock) resize.observe(dock);
-		else resize.observe(host);
+		for(const el of [panel,measureText,surface,next.editor,next.anchor,next.anchor.parentElement,...controls,dock||host])
+			if(el)resize.observe(el);
 	}
-	const base=host.getBoundingClientRect();
+	const base=boundsOf(host);
 	if (slot && base.height) {
-		const button=slot.button.getBoundingClientRect();
+		const button=boundsOf(slot.button);
 		const scale=base.height/28;
 		moveHost('--pt-x',button.right+4*scale-base.left,scale);
-		moveHost('--pt-y',button.top+(button.height-base.height)/2-base.top,base.height/28);
+		moveHost('--pt-y',button.top+(button.height-base.height)/2-base.top,scale);
 		wrap.style.removeProperty('margin-left');
 		wrap.style.removeProperty('width');
 	} else if (!slot && base.width) {
-		const field=surface.getBoundingClientRect();
+		const field=boundsOf(surface);
 		const left=Math.max(0,base.left,field.left);
 		const right=Math.min(document.documentElement.clientWidth,base.right,field.right-partnerGap);
 		const scale=base.width/(host.offsetWidth || base.width);
@@ -714,11 +713,11 @@ function placeComposer(next) {
 	if (wasHidden!==speedButton.hidden && !panel.hidden && panel.dataset.compact==='true') design?.syncMenuButtons?.(true);
 	if (!panel.hidden) {
 		center?.cover();
-		if (panel.hasAttribute('popover') && !panel.matches(':popover-open')) panel.showPopover();
+		if (panel.hasAttribute('popover') && !isOpen(panel)) panel.showPopover();
 		placePopup(panel);
 	}
-	if (hover.matches(':popover-open')) placePopup(hover);
-	if (notice.matches(':popover-open')) placePopup(notice);
+	if (isOpen(hover)) placePopup(hover);
+	if (isOpen(notice)) placePopup(notice);
 }
 function resetDock() {
 	dock=null;
@@ -732,47 +731,45 @@ function resetDock() {
 }
 function placePopup(popup) {
 	if (popup===panel && center?.opened()) return center.place();
+	const zoom=popup.currentCSSZoom||1,style=popup.style;
+	const {clientWidth:width,clientHeight:height}=document.documentElement;
 	if (popup===notice && !panel.hidden && !center?.opened()) {
-		const z=popup.currentCSSZoom||1,b=panel.getBoundingClientRect();
-		const w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
-		popup.style.maxWidth=Math.min(310,(w-16)/z)+'px';
-		popup.style.maxHeight=Math.min(190,(h-16)/z)+'px';
-		const pw=popup.offsetWidth*z,ph=popup.offsetHeight*z;
-		const x=b.left>=pw+16?b.left-pw-8:b.right+pw+16<=w?b.right+8:8;
-		const y=b.top>=ph+16?b.top-ph-8:b.bottom+ph+16<=h?b.bottom+8:8;
-		popup.style.left=x/z+'px';
-		popup.style.top=y/z+'px';
+		const b=boundsOf(panel);
+		style.maxWidth=Math.min(310,(width-16)/zoom)+'px';
+		style.maxHeight=Math.min(190,(height-16)/zoom)+'px';
+		const pw=popup.offsetWidth*zoom,ph=popup.offsetHeight*zoom;
+		const x=b.left>=pw+16?b.left-pw-8:b.right+pw+16<=width?b.right+8:8;
+		const y=b.top>=ph+16?b.top-ph-8:b.bottom+ph+16<=height?b.bottom+8:8;
+		style.left=x/zoom+'px';
+		style.top=y/zoom+'px';
 		return;
 	}
 	if (popup===notice && center?.opened()) {
-		const zoom=popup.currentCSSZoom||1;
-		popup.style.maxWidth=Math.min(420,(document.documentElement.clientWidth-24)/zoom)+'px';
-		popup.style.left=Math.max(0,(document.documentElement.clientWidth/zoom-popup.offsetWidth)/2)+'px';
-		popup.style.top='12px';
+		style.maxWidth=Math.min(420,(width-24)/zoom)+'px';
+		style.left=Math.max(0,(width/zoom-popup.offsetWidth)/2)+'px';
+		style.top='12px';
 		return;
 	}
-	const rect=(popup===hover && hovered?hovered:target).getBoundingClientRect();
-	const width=document.documentElement.clientWidth, height=document.documentElement.clientHeight;
-	const zoom=popup.currentCSSZoom || 1, above=rect.top-16, below=height-rect.bottom-16;
+	const rect=boundsOf(popup===hover && hovered?hovered:target);
+	const above=rect.top-16, below=height-rect.bottom-16;
 	const up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below;
 	const compact=popup===panel && panel.dataset.compact==='true';
 	const maxW=popup===hover?310:compact?(view==='quota'?296:356):design?656:604;
-	popup.style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
-	const maxH=popup===panel && design?784:popup===panel && !editing && view==='stats'?720:
-		popup===panel && !editing && view==='speed'?680:540;
-	popup.style.maxHeight=Math.max(0,Math.min(maxH,(up?above:below)/zoom))+'px';
-	// CSS entry transforms affect client rects, but not the final layout box.
+	style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
+	const maxH=popup!==panel?540:design?784:editing?540:view==='stats'?720:view==='speed'?680:540;
+	style.maxHeight=Math.max(0,Math.min(maxH,(up?above:below)/zoom))+'px';
+	// Offsets ignore the entrance transform.
 	const size={width:popup.offsetWidth*zoom,height:popup.offsetHeight*zoom};
 	const start=compact?rect.left:(observedSurface?.getBoundingClientRect().left ?? rect.left);
 	const left=popup===hover?rect.left+rect.width/2-size.width/2:start;
-	popup.style.left=Math.max(8,Math.min(width-size.width-8,left))/zoom+'px';
-	popup.style.top=(up?rect.top-size.height-8:rect.bottom+8)/zoom+'px';
+	style.left=Math.max(8,Math.min(width-size.width-8,left))/zoom+'px';
+	style.top=(up?rect.top-size.height-8:rect.bottom+8)/zoom+'px';
 }
 function hideHover() {
 	hovered=null;
 	hover.textContent='';
 	clearTimeout(hoverDelay);
-	if (hover.matches(':popover-open')) hover.hidePopover();
+	if (isOpen(hover)) hover.hidePopover();
 }
 function showHover(e) {
 	design?.theme();
@@ -795,19 +792,21 @@ function outside(e) {
 let restoringFocus=false;
 function focusOutside(e) {
 	if (center?.opened() && !panel.hidden && !restoringFocus && !e.composedPath().includes(panel)) {
-		// The host can reclaim the composer on a delayed click. Never blur an
-		// external dialog, or recursively compete with a second focus guard.
+		// Reclaim delayed composer focus, never another modal or focus guard.
 		if (editorFocused() && !hostModal()) {
 			restoringFocus=true;
-			try { panel.focus({preventScroll:true}); } finally { restoringFocus=false; }
+			try { panel.focus(noScroll); } finally { restoringFocus=false; }
 		}
 		return;
 	}
-	if (kind==='settings' && !center?.opened() && panel.matches(':popover-open')) outside(e);
+	if (kind==='settings' && !center?.opened() && isOpen(panel)) outside(e);
 }
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'])
 	panel.addEventListener(type,e=>e.stopPropagation());
 const segmentSync=new Map();
+function menuIndex(key,i,n) {
+	return {ArrowLeft:(i+n-1)%n,ArrowUp:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[key];
+}
 function segmentOption(control,name,title,choices) {
 	const values=Object.keys(choices);
 	const group=div(control.parentElement,'dg-segments');
@@ -820,11 +819,11 @@ function segmentOption(control,name,title,choices) {
 		button.role='radio';
 		button.onclick=button.onkeydown=e=>{
 			if (!e.isTrusted || !alive || !editing || document.hidden || options.blocked || control.disabled ||
-				button.disabled || !button.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+				button.disabled || !button.checkVisibility(fullyVisible)) return;
 			let at=i;
 			if (e.type==='keydown') {
 				if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-				at={ArrowLeft:(i+n-1)%n,ArrowUp:(i+n-1)%n,ArrowRight:(i+1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[e.key];
+				at=menuIndex(e.key,i,n);
 				if (!Number.isInteger(at)) return;
 				e.preventDefault();
 				e.stopPropagation();
@@ -873,7 +872,6 @@ function option(name,title,choices,ux=false) {
 		changed();
 	};
 }
-// Optional UX fields share search, import and resets with core preferences.
 function amountOption(name,title) {
 	const row=element(settings,'label','option dg-amount');
 	const label=span(row,null,title);
@@ -889,7 +887,7 @@ function amountOption(name,title) {
 	const max=name==='subFee'?10000:100000;
 	control.oninput=e=>{
 		if (!e.isTrusted || document.hidden || control.disabled || options.blocked ||
-			!control.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
+			!control.checkVisibility(fullyVisible)) return;
 		const ok=validAmount(name,control.value);
 		control.ariaInvalid=String(!ok);
 		error.textContent=ok?'':tr`请输入不超过 ${fmt(max)} 的正数，最多两位小数。未保存。`;
@@ -910,21 +908,21 @@ function amountOption(name,title) {
 	const unit=amountUnits[name];
 	if (options.choices[unit])option(unit,name==='subFee'?tr('月费币种'):tr('预算币种'),{CNY:'CNY · ¥',USD:'USD · $'},true);
 }
+const values=(k,suffix='%')=>Object.fromEntries(options.choices[k].map(x=>[x,x+suffix]));
 if ('budgetEnabled' in options.defaults) {
 	option('budgetEnabled',tr('估算费用预算提醒'),null,true);
 	option('budgetPeriod',tr('预算周期'),{day:tr('每日'),week:tr('每周'),month:tr('每月')},true);
 	amountOption('budgetAmount',tr('预算金额'));
 	amountOption('subFee',tr('月订阅费参考值（可选）'));
 	option('turnDoneAlert',tr('长轮次结束提醒'),null,true);
-	option('turnDoneMinSec',tr('最短耗时'),Object.fromEntries(options.choices.turnDoneMinSec.map(n=>[n,n+tr(' 秒')])),true);
+	option('turnDoneMinSec',tr('最短耗时'),values('turnDoneMinSec',tr(' 秒')),true);
 	option('turnDoneSound',tr('播放轻提示音'),null,true);
 	const row=controls.get('turnDoneSound').parentElement;
 	const previewSound=btn(row,'dg-preview-sound',tr('试听提示音'));
-	previewSound.type='button';
 	previewSound.onclick=e=>{
 		e.preventDefault();
 		if (e.isTrusted && alive && active() && !options.blocked && !document.hidden &&
-			previewSound.checkVisibility({opacityProperty:true,visibilityProperty:true})) playChime(true);
+			previewSound.checkVisibility(fullyVisible)) playChime(true);
 	};
 }
 option('enabled',tr('启用统计'));
@@ -952,7 +950,7 @@ if (canEstimate) option('speedMode',tr('速度显示模式'),{dynamic:tr('动态
 if (canCompact) {
 	option('compaction',tr('上下文压缩分析'));
 	option('compactAlert',tr('上下文占用提醒'));
-	option('compactAt',tr('占用达到'),Object.fromEntries(options.choices.compactAt.map(x=>[x,x+'%'])));
+	option('compactAt',tr('占用达到'),values('compactAt'));
 }
 if (canAnalyze) option('modelCache',tr('模型切换与缓存分析'));
 if (extra) option('localStats',tr('用量概览与明细'));
@@ -965,14 +963,13 @@ option('scope',tr('默认用量视角'),{all:tr('自动（优先本次）'),last
 option('sidebar',tr('侧栏悬停显示模型与档位'));
 if ('sidebarContext' in options.defaults) option('sidebarContext',tr('侧栏悬停显示上下文占用'),null,true);
 if (modern) {
-	const values=(k,suffix)=>Object.fromEntries(options.choices[k].map(x=>[x,x+suffix]));
 	option('ringSize',tr('圆环直径'),values('ringSize',' px'));
 	option('palette',tr('圆环配色'),{jade:tr('青绿 · 琥珀 · 红'),blue:tr('蓝 · 橙 · 红'),violet:tr('紫 · 金 · 玫红')});
-	option('warn',tr('预警颜色起点'),values('warn','%'));
-	option('critical',tr('高占用颜色起点'),values('critical','%'));
+	option('warn',tr('预警颜色起点'),values('warn'));
+	option('critical',tr('高占用颜色起点'),values('critical'));
 	option('position',tr('备用入口位置'),{left:tr('靠左'),right:tr('靠右')});
 	option('lowAlert',tr('低额度提醒'));
-	option('lowAt',tr('剩余量不高于'),values('lowAt','%'));
+	option('lowAt',tr('剩余量不高于'),values('lowAt'));
 	option('resetAlert',tr('到达重置时间时提醒'));
     if ('paceAlert' in options.defaults) option('paceAlert',tr('周额度预计提前耗尽时提醒'));
 }
@@ -984,6 +981,9 @@ compatibility.append((options.build?'Codex '+options.build:tr('隔离测试'))+'
 preferenceStatus.textContent=options.blocked?tr('无法识别配置，已停止读取数据。请检查 .runtime 下的偏好文件。'):
 	saveFailed?tr('仅在本窗口生效，保存失败'):dirty?tr('正在保存…'):'';
 reset.disabled=!!options.blocked;
+const needsSetting={budgetAmount:'budgetEnabled',budgetCurrency:'budgetEnabled',budgetPeriod:'budgetEnabled',
+	turnDoneMinSec:'turnDoneAlert',turnDoneSound:'turnDoneAlert',compactAt:'compactAlert',lowAt:'lowAlert',
+	speedMode:'speed',scope:'usage'};
 const ownerOf=k=>['kekeReduced','kekeSize'].includes(k)?'keke':
 	thinkingFields.includes(k) && k!=='playfulThinking'?'playfulThinking':null;
 function syncControls() {
@@ -1011,20 +1011,16 @@ function syncControls() {
 		if (control.type==='checkbox') control.checked=prefs[name];
 		else if (name==='thinkingCustom') syncWords();
 		else if (!amountDrafts.has(name) && control.value!==prefs[name]) control.value=prefs[name];
-		const owner=ownerOf(name),inactive=owner && !prefs[owner];
+		const owner=ownerOf(name),inactive=owner && !prefs[owner],need=needsSetting[name];
 		const denied=(name==='priceUpdates'?!policy.pricing:['sidebar','sidebarContext','quotaHistory','includeAgents','agentLive'].includes(name)&&!policy.history);
 		if(denied) control.checked=false;
 		control.parentElement.title=denied?tr('如需启用，请先检查「隐私与数据」'):'';
-		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) || (name==='scope' && !prefs.usage) ||
-			inactive ||
+		control.disabled=denied || !!options.blocked || (!prefs.enabled && name!=='enabled' && !thinkingFields.includes(name)) ||
+			inactive || (need && !prefs[need]) ||
 			(name==='agentLive' && (!prefs.includeAgents || !prefs.usage)) ||
 			(name==='sidebarContext' && (!prefs.context || !prefs.sidebar)) ||
-			(name==='speedMode' && !prefs.speed) ||
-			(['turnDoneSound','turnDoneMinSec'].includes(name) && !prefs.turnDoneAlert) ||
 			(name==='budgetCurrency' && controls.get('budgetAmount').ariaInvalid==='true') ||
 			(name==='subFeeCurrency' && controls.get('subFee').ariaInvalid==='true') ||
-			(['budgetAmount','budgetPeriod','budgetCurrency'].includes(name) && !prefs.budgetEnabled) ||
-			(name==='compactAt' && !prefs.compactAlert) || (name==='lowAt' && !prefs.lowAlert) ||
 			(name==='quotaHistory' && (!prefs.quota||!prefs.localStats));
 		segmentSync.get(control)?.();
 		control.parentElement.hidden=modern && (!fields.includes(name) || inactive ||
@@ -1082,7 +1078,7 @@ function closeTiming(){
 	if(timingRequest){timingRequest=0;notifyRunner();}
 }
 let contextTicket=0,speedChildrenOpen=false,wakeRevision=0;
-// A revision also covers gestures between the last pulse and wait registration.
+// Catch gestures between pulse and wait.
 function notifyRunner() {
 	wakeRevision++;
 	center?.notify();
@@ -1107,7 +1103,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if(open && !policy.reviewed) showSettings=true;
 	desk?.close();
 	contextTicket++;
-	// Passive composer rebinds also close the panel. They are not user read requests.
+	// Passive closes must not request data.
 	if (open && !showSettings && !hub && view==='overview' || speedChildrenOpen || value?.childTicket) notifyRunner();
 	speedChildrenOpen=false;
 	closeTiming();
@@ -1115,11 +1111,11 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	speedKey='';
 	speedDetails.replaceChildren();
 	if (value?.childTicket) delete value.children;
-	const inPlace=hub && open && panel.matches(':popover-open');
+	const inPlace=hub && open && isOpen(panel);
 	if (!hub) center?.reset();
 	hideHover();
 	if (!open || !noticeNavigation) clearNotice();
-	if (!inPlace && panel.matches(':popover-open')) panel.hidePopover();
+	if (!inPlace && isOpen(panel)) panel.hidePopover();
 	const pane=!hub && kind==='settings' && open && nativePane(host.parentElement);
 	if (hub || kind==='composer' || pane) panel.popover='manual';
 	else panel.removeAttribute('popover');
@@ -1142,10 +1138,9 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if (open) {
 		draw();
 		if (hub || kind==='composer' || pane) {
-			const rgb=getComputedStyle(host).color.match(/\d+/g)?.slice(0,3).map(Number);
-			if (!design) panel.classList.toggle('dark',rgb?.length===3 && rgb[0]+rgb[1]+rgb[2]>400);
+			if (!design) panel.classList.toggle('dark',hasDarkTheme(host));
 			if (hub) center.cover();
-			if (!panel.matches(':popover-open')) panel.showPopover();
+			if (!isOpen(panel)) panel.showPopover();
 			if (pane) placeNative(pane);
 			else placePopup(panel);
 		}
@@ -1174,7 +1169,7 @@ for (const [i,button] of triggers.entries()) {
 		showPanel(open,kind==='settings' || !prefs.enabled);
 		if (open && !editorFocused()) {
 			const first=editing?(back.hidden?controls.get('enabled'):back):configure;
-			(kbd && first.checkVisibility()?first:panel).focus({preventScroll:true});
+			(kbd && first.checkVisibility()?first:panel).focus(noScroll);
 		}
 	};
 }
@@ -1185,7 +1180,7 @@ for (const button of triggers) {
 for (const [tab,name] of [[overviewTab,'overview'],[speedTab,'speed'],[quotaTab,'quota']]) {
 	tab.onclick=()=>{
 		view=name; draw();
-		if(tab.hidden || !tab.checkVisibility())panel.focus({preventScroll:true});
+		if(tab.hidden || !tab.checkVisibility())panel.focus(noScroll);
 	};
 }
 configure.onclick=()=>{ if (center) return center.open('settings'); showPanel(true,true); (kbd?back:panel).focus(); };
@@ -1193,25 +1188,25 @@ back.onclick=()=>{
 	if (!policy.reviewed) return showPanel(false);
 	if (center?.opened()) return center.back();
 	if (kind==='settings') { showPanel(false); entry.focus(); }
-	else { showPanel(true,false); (configure.checkVisibility()?configure:panel).focus({preventScroll:true}); }
+	else { showPanel(true,false); (configure.checkVisibility()?configure:panel).focus(noScroll); }
 };
 function cycleDialogFocus(e) {
 	const stops=[...panel.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex]')]
 		.filter(el=>el.tabIndex>=0 && !el.matches(':disabled') && visible(el) && el.checkVisibility());
-	if (notice.matches(':popover-open')) stops.push(...unique(notice,'button:enabled'));
+	if (isOpen(notice)) stops.push(...unique(notice,'button:enabled'));
 	const current=root.activeElement;
 	// Preserve native Tab behavior inside the dialog, including date fields.
 	if (stops.includes(current) && current!==(e.shiftKey?stops[0]:stops.at(-1))) return;
 	e.preventDefault();
 	e.stopPropagation();
 	(e.shiftKey?stops.at(-1):stops[0])?.focus();
-	if (!stops.length) panel.focus({preventScroll:true});
+	if (!stops.length) panel.focus(noScroll);
 }
 const hostModal=()=>document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])');
 const inputControl=n=>n?.isContentEditable || n?.matches?.('input,select,textarea,[role="textbox"],[role="combobox"],[role="searchbox"]');
 const editableComposer=editor=>markedComposer(editor) &&
 	!editor.closest(':disabled,[aria-disabled="true"],[aria-readonly="true"],button,[role="button"],[role="toolbar"],[role="menu"],[role="combobox"],[role="searchbox"]') &&
-	editor.checkVisibility({opacityProperty:true,visibilityProperty:true});
+	editor.checkVisibility(fullyVisible);
 let shortcutOrigin;
 function forgetShortcut() {
 	shortcutOrigin?.changes?.disconnect();
@@ -1221,14 +1216,12 @@ function rememberComposer(editor) {
 	forgetShortcut();
 	const saved=shortcutOrigin={editor,id,epoch};
 	if (editor.tagName==='TEXTAREA') {
-		// Programmatic changes to .value need not dispatch input. Compare only
-		// in this renderer while open and never assign a draft back to the host.
+		// Silent .value edits invalidate selection. Never write drafts back.
 		saved.value=editor.value;
 		saved.selection=[editor.selectionStart,editor.selectionEnd,editor.selectionDirection];
 		return;
 	}
-	// A live Range follows mutations and loses backward selection direction.
-	// Keep the actual endpoints and invalidate them on any edit or rerender.
+	// Save directed endpoints. Live ranges track edits and lose direction.
 	const s=document.getSelection();
 	if (s?.rangeCount===1 && editor.contains(s.anchorNode) && editor.contains(s.focusNode))
 		saved.selection=[s.anchorNode,s.anchorOffset,s.focusNode,s.focusOffset];
@@ -1245,7 +1238,7 @@ function restoreComposer(saved) {
 		return here.editor===editor && here.id===id;
 	}
 	if (!valid()) return false;
-	editor.focus({preventScroll:true});
+	editor.focus(noScroll);
 	// Native focus handlers can replace an editor or change its draft synchronously.
 	if (document.activeElement!==editor || !valid()) return false;
 	if (selection) {
@@ -1262,7 +1255,7 @@ function closePanel(fallback) {
 		if (saved && restoreComposer(saved)) return;
 	} finally { saved?.changes?.disconnect(); }
 	if (fallback && !document.hidden && !hostModal())
-		(visible(fallback)?fallback:triggers.find(visible))?.focus({preventScroll:true});
+		(visible(fallback)?fallback:triggers.find(visible))?.focus(noScroll);
 }
 function pageShortcut(e) {
 	if (!e.isTrusted || !prefs.hotkeys || !active() || !alive || !center || options.blocked ||
@@ -1293,7 +1286,7 @@ function pageShortcut(e) {
 		if(!visible(target))return;
 		view=key==='S'?'speed':'overview';
 		showPanel(true,false);
-		panel.focus({preventScroll:true});
+		panel.focus(noScroll);
 	})) {e.preventDefault();e.stopPropagation();return;}
 	if (fromEditor) rememberComposer(editorNode);
 	let handled;
@@ -1308,11 +1301,11 @@ function pageShortcut(e) {
 			handled=panel.hidden;
 		} else {
 			showPanel(true,false);
-			panel.focus({preventScroll:true});
+			panel.focus(noScroll);
 			handled=!panel.hidden && !center.opened() && !editing && view===next;
 		}
 	}
-	if (!panel.hidden && (!panel.matches(':popover-open') || !visible(panel))) { closePanel(null); return; }
+	if (!panel.hidden && (!isOpen(panel) || !visible(panel))) { closePanel(null); return; }
 	if (!handled) return;
 	e.preventDefault();
 	e.stopPropagation();
@@ -1333,10 +1326,11 @@ function escape(e) {
 		if (hovered || sideTarget) { hideHover(); clearSide(); }
 		return;
 	}
-	if (typeof dismissSpeedPoint==='function' && dismissSpeedPoint(e)) { e.preventDefault();e.stopPropagation();return; }
-	if (typeof dismissInfo==='function' && dismissInfo(e)) { e.preventDefault(); e.stopPropagation(); return; }
-	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
-	// Let the trusted change/blur handlers validate the draft while it is still visible.
+	if (typeof dismissSpeedPoint==='function' && dismissSpeedPoint(e) ||
+		typeof dismissInfo==='function' && dismissInfo(e) || design?.updates?.dismiss(e)) {
+		e.preventDefault(); e.stopPropagation(); return;
+	}
+	// Validate on blur while the draft is visible.
 	const field=root.activeElement;
 	if(editing && field===e.composedPath()[0] && (field===controls.get('thinkingCustom') || field.inputMode==='decimal'))field.blur();
 	if (center?.opened()) return center.escape(e);
@@ -1390,8 +1384,7 @@ refresh.onclick=e=>{
 function requestRemoval(action) {
 	if (!alive || globalThis[KEY]!==api) return;
 	command=action;
-	// Stop the mount immediately. Only the final command and any outstanding
-	// preference write must survive until the runner's next heartbeat.
+	// Keep only the final command and pending save until the next pulse.
 	const receipt={alive:true,action,active:false,mounted:false,id:null,generation,epoch,dirty,
 		settings:exportPrefs(),transitions:seen.switches,settingsSeen:seen.settings,composerSeen:seen.composer};
 	dispose();
@@ -1403,6 +1396,7 @@ function requestRemoval(action) {
 		dispose(){if(globalThis[KEY]===this) delete globalThis[KEY];}
 	};
 }
+const hostEvents=new AbortController();
 function dispose() {
 	preferenceFile?.dispose();
 	clearTimeout(savedTimer);
@@ -1417,14 +1411,10 @@ function dispose() {
 	design?.dispose?.();
 	clearNotice();
 	hideHover();
-	document.removeEventListener('pointerdown',outside,true);
-	document.removeEventListener('focusin',focusOutside,true);
-	document.removeEventListener('keydown',escape,true);
+	hostEvents.abort();
 	observer?.disconnect();
 	resize.disconnect();
 	cancelAnimationFrame(layoutFrame);
-	window.removeEventListener('resize',scheduleLayout);
-	document.removeEventListener('scroll',scheduleLayout,true);
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.removeEventListener(type,sideEvent,true);
 	clearTimeout(timer);
 	clearInterval(lease);
@@ -1433,8 +1423,6 @@ function dispose() {
 	clearSide();
 	center?.dispose();
 	host.remove();
-	window.removeEventListener('popstate',reconcile);
-	window.removeEventListener('hashchange',reconcile);
 	if (globalThis[KEY]?.dispose===dispose) delete globalThis[KEY];
 	value=null;
 	id=null;
@@ -1553,17 +1541,17 @@ function releaseNotice(node,restore=false) {
 	node.replaceChildren();
 	delete node.dataset.tone;
 	if (node===liveNotice) { liveNotice.remove();liveNotice=null; }
-	else if (notice.matches(':popover-open')) {
+	else if (isOpen(notice)) {
 		if (!notice.querySelector('[data-tone]')) notice.hidePopover();
 		else placePopup(notice);
 	}
 	if (focused && alive && !document.hidden && !hostModal()) {
 		const next=notice.querySelector('.pt-notice-close') || (!panel.hidden?panel:visible(target)?target:center?.button());
-		next?.focus({preventScroll:true});
+		next?.focus(noScroll);
 	}
 }
 function clearNotice() {
-	if (notice.matches(':popover-open')) notice.hidePopover();
+	if (isOpen(notice)) notice.hidePopover();
 	for (const node of noticeTimers.keys()) releaseNotice(node);
 }
 function noticePage(node) {
@@ -1579,9 +1567,8 @@ function openNoticePage(node,open) {
 	if (binding!==epoch || here.id!==thread || here.editor!==editorNode || !active() || document.hidden || hostModal()) return false;
 	noticeNavigation=true;
 	try { open(); } finally { noticeNavigation=false; }
-	// A newly opened popover sits above earlier popovers. Keep unrelated
-	// messages usable without recreating their buttons or resetting deadlines.
-	if (notice.matches(':popover-open') && !panel.hidden) {
+	// Raise existing notices above the panel without restarting timers.
+	if (isOpen(notice) && !panel.hidden) {
 		notice.hidePopover();
 		notice.showPopover();
 		placePopup(notice);
@@ -1605,7 +1592,7 @@ function visitNotice(node,state) {
 	if (dest==='quota') {
 		if (!prefs.quota || !(prefs.lowAlert || prefs.resetAlert || prefs.paceAlert)) return;
 		if (!openNoticePage(node,()=>center.open('quota'))) return;
-		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus({preventScroll:true});
+		if (panel.dataset.hub==='quota' && !panel.contains(root.activeElement)) panel.focus(noScroll);
 		return;
 	}
 	const speed=dest==='speed';
@@ -1627,7 +1614,7 @@ function visitNotice(node,state) {
 	if (openNoticePage(node,()=>{
 		target=button;view=dest;
 		showPanel(true,false);
-	})) panel.focus({preventScroll:true});
+	})) panel.focus(noScroll);
 }
 function showNotice(node,text,tone='warn') {
 	if (document.hidden || !alive || !node.isConnected) return;
@@ -1676,7 +1663,7 @@ function showNotice(node,text,tone='warn') {
 	});
 	const allowed=(e,b)=>e.isTrusted && alive && !document.hidden && current() && !api.closing() &&
 		b.isConnected && visible(b) && !b.matches(':disabled,[aria-disabled=true],[aria-busy=true]') &&
-		b.checkVisibility({opacityProperty:true,visibilityProperty:true});
+		b.checkVisibility(fullyVisible);
 	listen(close,'click',e=>{
 		e.stopPropagation();
 		if (allowed(e,close)) releaseNotice(node,true);
@@ -1686,9 +1673,9 @@ function showNotice(node,text,tone='warn') {
 		if (allowed(e,body) && binding===epoch && thread===id) visitNotice(node,state);
 	});
 	const popup=detached?node:notice;
-	if (!popup.matches(':popover-open')) popup.showPopover();
+	if (!isOpen(popup)) popup.showPopover();
 	if (!detached) placePopup(notice);
-	if (focused) (interactive&&!closeFocused?body:close).focus({preventScroll:true});
+	if (focused) (interactive&&!closeFocused?body:close).focus(noScroll);
 	timing();
 }
 function quotaReminders(group,window,label,messages,conflict) {
@@ -1755,16 +1742,17 @@ const rate=n=>Number.isFinite(n) && n>0 ? (n<.05?'<0.1':n.toFixed(1)) : '—';
 const elapsed=ms=>ms==null?'—':ms<1000?fmt(ms)+tr(' 毫秒'):Number((ms/1000).toFixed(ms<10000?2:1))+tr(' 秒');
 const speedModelName=name=>name && name===options.multiModel?tr('多模型'):name;
 const speedNote=tr('耗时含思考、工具和等待。输出含推理，可能多于可见文本。');
+const speedOutput=p=>tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）'));
 function speedLines(sample) {
 	if (!sample) return [tr('上轮均速不可用'),tr('等待同一轮的有效输出量和完成耗时。'),speedNote];
 	return [tr('上轮均速  ')+rate(sample.rate)+' tok/s',
-		tr('输出 ')+tokenCount(sample.output)+(sample.reasoning==null?'':tr('（其中推理 ')+fmt(sample.reasoning)+tr('）')),
+		speedOutput(sample),
 		tr('整轮 ')+elapsed(sample.durationMs)+(sample.firstTokenMs==null?'':tr('  ·  首 Token ')+elapsed(sample.firstTokenMs)),
 		(speedModelName(sample.model) || tr('模型未知'))+'  ·  '+stamp(sample.at),speedNote];
 }
 function currentLines(p) {
 	return [tr('本轮动态均速（估）  ')+rate(p.rate)+' tok/s',
-		tr('输出 ')+tokenCount(p.output)+(p.reasoning==null?'':tr('（其中推理 ')+fmt(p.reasoning)+tr('）')),
+		speedOutput(p),
 		tr('计时 ')+elapsed(p.durationMs)+tr('  ·  已上报 ')+fmt(p.responses)+tr(' 次响应'),
 		(speedModelName(p.model) || tr('模型未知'))+tr('  ·  截至 ')+stamp(p.at)+':'+clock(p.at).slice(-2)];
 }
@@ -1795,7 +1783,7 @@ function drawSpeed() {
 	const estimate=visibleSpeed?.sync();
 	const reply=dynamic && t?.status==='completed' && last?.reply;
 	const reading=estimate||reply?.rate;
-	// A running clock owns the composer until this turn has its own report.
+	// Don't present the previous turn as live.
 	const pending=running && !live;
 	const stopped=dynamic && t && !running && t.status!=='completed';
 	const shown=!pending && !stopped && main?.rate;
@@ -2175,7 +2163,7 @@ function reconcile() {
 		host.removeAttribute('data-pt-detached');
 		if (kind==='settings') {
 			resetDock();
-			if (panel.matches(':popover-open')) placeNative(nativePane(next.anchor));
+			if (isOpen(panel)) placeNative(nativePane(next.anchor));
 			if (host.parentNode!==next.anchor) { next.anchor.append(host); mounts++; }
 			clearSide();
 			bindCompanion(next);
@@ -2384,8 +2372,7 @@ try {
 					(n.matches('[data-codex-approval-surface],[data-request-input-dismiss]') ||
 					 n.querySelector('[data-codex-approval-surface],[data-request-input-dismiss]'))))) later=true;
 			if (node===host || node.closest('[data-message-id],[data-turn-key]') && !node.contains(editorNode)) continue;
-			// A picker can move without changing dimensions. Re-measure the new
-			// toolbar before paint instead of waiting for the next data pulse.
+			// A picker can move without resizing. Recheck before paint.
 			if (kind==='composer' && editorNode && !editorNode.contains(node) &&
 				(observedSurface?.contains(node) || observedControls.includes(node)) &&
 				(attr || [...e.addedNodes,...e.removedNodes].some(n=>n!==host))) scheduleLayout();
@@ -2406,13 +2393,11 @@ try {
 			'data-codex-composer-root','data-thread-scroll-footer','inert','style','class',
 			'aria-current','aria-selected','aria-hidden','hidden','data-settings-navigation',
 			'data-settings-panel-slug','contenteditable']});
-	window.addEventListener('popstate',reconcile);
-	window.addEventListener('hashchange',reconcile);
-	window.addEventListener('resize',scheduleLayout);
-	document.addEventListener('pointerdown',outside,true);
-	document.addEventListener('focusin',focusOutside,true);
-	document.addEventListener('keydown',escape,true);
-	document.addEventListener('scroll',scheduleLayout,true);
+	const {signal}=hostEvents;
+	for(const [event,handler] of Object.entries({popstate:reconcile,hashchange:reconcile,resize:scheduleLayout}))
+		window.addEventListener(event,handler,{signal});
+	for(const [event,handler] of Object.entries({pointerdown:outside,focusin:focusOutside,keydown:escape,scroll:scheduleLayout}))
+		document.addEventListener(event,handler,{capture:true,signal});
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.addEventListener(type,sideEvent,true);
 	let lastMinute=Math.floor(Date.now()/60000);
 	lease=setInterval(()=>{
@@ -2422,8 +2407,8 @@ try {
 		const minute=Math.floor(Date.now()/60000);
 		if (active() && prefs.quota && (value||desk?.request()) && (minute!==lastMinute || nextReset<=Date.now())) {
 			drawQuotas();
-			if (panel.matches(':popover-open')) placePopup(panel);
-			if (hover.matches(':popover-open')) placePopup(hover);
+			if (isOpen(panel)) placePopup(panel);
+			if (isOpen(hover)) placePopup(hover);
 			lastMinute=minute;
 		}
 	},1000);
@@ -2431,7 +2416,7 @@ try {
 	if (options.resume) design?.privacy?.resume(options.resume);
 	else if (restoreEntry==='rail' || Number.isInteger(restoreEntry) && restoreEntry>=0) {
 		const button=restoreEntry==='rail'?center?.button():triggers[restoreEntry];
-		(visible(button)?button:triggers.find(visible))?.focus({preventScroll:true});
+		(visible(button)?button:triggers.find(visible))?.focus(noScroll);
 	}
 	return alive;
 } catch { dispose(); return false; }
