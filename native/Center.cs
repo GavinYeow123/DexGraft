@@ -414,7 +414,11 @@ class Center:Form {
    foreach(var c in inputs)c.Enabled=false;
    Data result=null;Exception failed=null;
    try{result=await Task.Run(job);}catch(Exception e){failed=e;}
-   finally{timer.Stop();busy=false;foreach(var c in inputs)c.Enabled=true;}
+   finally{
+     timer.Stop();busy=false;
+     foreach(var c in inputs)c.Enabled=true;
+     if(undo!=null&&!undo.IsDisposed)UpdateUndo();
+   }
    if(failed!=null){
      progress.Text=App.Explain(failed.Message);
      if(transition=="recover")MessageBox.Show(this,App.Explain("SWITCH_RECOVERY")+"\n\n"+progress.Text,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -826,6 +830,7 @@ class Center:Form {
    L(App.T("安全与恢复","Safety & recovery"),30,421,143,36,10,true,caution);
    guard=B(App.T("安全模式","Safe mode"),183,421,136,Safe);
    undo=B(App.T("回退上一版","Roll back"),327,421,167,Rollback);
+   undo.Enabled=false;
    del=B(App.T("卸载与恢复","Uninstall"),502,421,172,Uninstall);
    Style(guard,ActionTone.Caution);Style(undo,ActionTone.Caution);Style(del,ActionTone.Danger);
    Warning(App.T("调试端口允许本机程序控制页面。完全退出客户端和托盘才能关闭端口。","Local apps can control the page via CDP. Quit the app and tray process to close it."),465,31);
@@ -837,19 +842,30 @@ class Center:Form {
      ShowState(new Data{{"current",versions[0]},{"active",adapter},{"adapter",adapter},{"node","24.19.0"},{"capable",true},{"connected",true},{"composer",true},{"sidebar",true},{"hostVersion","26.1209.4107.0"},{"integrity","OK"},{"managed",4},{"missing",0}});
    }
  }
+ // Diagnostic fields may refer to adapter directories. Only use product
+ // status for decisions and prompts, even when recovery is unavailable.
+ static readonly string[] productFields={"current","previous","pending","downloaded","distribution","cancellable","held","confirming"};
+ static void CopyProduct(Data d,Data product){
+   foreach(var field in productFields)d[field]=product.Get(field);
+   d.Remove("productUnavailable");
+   if(new[]{"","BOOT_OK","INSTALL_CANCELLED"}.Contains(d.Get("last")))d["last"]=product.Get("last");
+ }
+ void ShowProduct(Data product){
+   // A concurrent maintenance action may have changed the queue since
+   // Refresh. Keep local shortcut edits while updating the product cards.
+   bool use=reuse.Checked,startup=login.Checked;
+   CopyProduct(report,product);
+   ShowState(report);
+   reuse.Checked=use;login.Checked=startup;
+ }
  void RefreshState(bool deleting=false){
    Run(App.T("正在检测","Checking status"),delegate{
      if(App.OnlinePending(App.Here))return new Data{{"onlineRecovery",true}};
      var d=App.Call(App.Here,"diagnose");
-     // Diagnostic fields represent adapter directories. Use only the product
-     // status for version prompts, including when recovery is unavailable.
-     var fields=new[]{"current","previous","pending","downloaded","distribution","cancellable","held"};
-     foreach(var field in fields)d.Remove(field);
+     foreach(var field in productFields)d.Remove(field);
      if(d.Get("integrity")=="OK"){
-       try{
-         var product=App.Call(App.Here,"status");
-         foreach(var field in fields)d[field]=product.Get(field);
-       }catch{d["productUnavailable"]=true;}
+       try{CopyProduct(d,App.Call(App.Here,"status"));}
+       catch{d["productUnavailable"]=true;}
      }
      return d;
    },d=>{ShowState(d);if(deleting&&!d.Yes("onlineRecovery"))Uninstall();});
@@ -883,15 +899,18 @@ class Center:Form {
    stats[3].Text=d.Get("linksError")!=""?App.T("检测失败","Check failed"):
      d.Get("managed")==""||d.Get("missing")==""?"—":d.Get("managed")+App.T(" 个已管理 / "," managed / ")+d.Get("missing")+App.T(" 个缺失"," missing");
    stats[4].Text=d.Get("current")==""?"—":d.Get("current");stats[5].Text=d.Get("pending")!=""?d.Get("pending"):App.T("无","None");
-   undo.Text=d.Yes("cancellable")?App.T("取消本次安装","Cancel install"):App.T("回退上一版","Roll back");
+   UpdateUndo();
    guard.Text=d.Yes("safe")?App.T("退出安全模式","Exit safe mode"):App.T("安全模式","Safe mode");
-   var codes=new[]{"hostError","linksError","lockError","failed","last","integrity"}.Select(k=>d.Get(k)).Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK").Distinct().ToArray();
+   bool canceled=d.Get("last")=="INSTALL_CANCELLED"&&d.Get("pending")==""&&d.Get("downloaded")!=""&&
+     d.Get("held")==d.Get("downloaded");
+   var codes=new[]{"hostError","linksError","lockError","failed","last","integrity"}.Select(k=>d.Get(k))
+     .Where(x=>x!=""&&x!="OK"&&x!="BOOT_OK"&&(x!="INSTALL_CANCELLED"||canceled)).Distinct().ToArray();
    copy.AccessibleDescription=Diagnostics();
    diagnosticText=Diagnostics()+(codes.Any()?"\n"+String.Join("  ·  ",codes):"");
    ShowDiagnostics(detailsOpen);
    progress.Text=codes.Any()?App.T("请先重新检测。如果问题仍然存在，可复制诊断信息。","Try Refresh. If the issue persists, copy diagnostics."):App.T("诊断含状态、数量、版本和错误码，不含对话正文。",
      "Diagnostics include status, counts, versions and error codes. Chat text is excluded.");
-   if(d.Get("last")=="INSTALL_CANCELLED"&&codes.Count()==1)
+   if(canceled&&codes.Count()==1)
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
    if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)
      progress.Text=App.Explain(d.Get("last"));
@@ -906,7 +925,10 @@ class Center:Form {
      (d.Get("downloaded")==""?"":App.T("    ·    已下载  ","    ·    Downloaded  ")+d.Get("downloaded"));
  }
  void Do(string cmd,string note,params string[] args){
-   Run(note,()=>App.Call(App.Here,cmd,args),d=>RefreshState());
+   Run(note,()=>App.Call(App.Here,cmd,args),d=>{
+     if(cmd=="install"||cmd=="rollback"||cmd=="cancelInstall")ShowProduct(d);
+     RefreshState();
+   });
  }
  void SaveLinks(){
    if(reuse.Checked&&!report.Yes("reuse")&&!Ask(App.T("将备份并调整可识别的桌面链接，以后点击这些图标会启动增强版。继续吗？","Back up and redirect supported desktop shortcuts to start the enhanced app?")))return;
@@ -936,7 +958,15 @@ class Center:Form {
    else if(System.Text.RegularExpressions.Regex.IsMatch(v,@"\A1\.7\.0(?:-|\z)"))warning+=KekeWarning(App.Here,true);
    return warning+App.T("已写入 Codex 的对话设置将保留。\n\n","Chat settings saved to Codex will be kept.\n\n")+App.T("将于下一次完全启动时恢复 ","On the next full restart, restore ")+v+App.T("。继续吗？",". Continue?");
  }
+ void UpdateUndo(){
+   string pending=report.Get("pending"),previous=report.Get("previous");
+   bool cancel=pending!=""&&report.Yes("cancellable");
+   undo.Text=cancel?App.T("取消本次安装","Cancel install"):
+     pending!=""&&pending==previous?App.T("下次启动回退","Rollback queued"):App.T("回退上一版","Roll back");
+   undo.Enabled=!busy&&(cancel||(pending==""&&previous!=""&&report.Get("trial")==""&&!report.Yes("confirming")));
+ }
  void Rollback(){
+   if(!undo.Enabled)return;
    if(report.Yes("cancellable")){
      var pending=report.Get("pending");
      if(pending!=""&&Ask(App.T("取消安装 ","Cancel installation of ")+pending+
@@ -969,6 +999,7 @@ class Center:Form {
  }
  void Check(){
    Run(App.T("正在检查版本","Checking version"),()=>App.Call(App.Here,"check"),d=>{
+     ShowProduct(d);
      if(d.Get("pending")!=""){progress.Text=App.T("已排入下次启动  ","Queued for the next start  ")+d.Get("pending");return;}
      if(OfferDownloaded(d,Ask,v=>Do("install",App.T("正在校验更新","Verifying update"),v)))return;
      if(d.Get("status")=="unconfigured"){progress.Text=App.T("尚未配置正式发布仓库和公钥，本次未联网。","No release repository or public key is configured. No network request was made.");return;}
@@ -978,7 +1009,7 @@ class Center:Form {
      string package=d.Get("kind")=="adapter"?App.T("适配器增量","Adapter update"):
        d.Get("distribution")=="portable"?App.T("完整便携包","Full portable ZIP"):App.T("完整安装包","Full installer");
      if(Ask(App.T("下载并验证 DexGraft ","Download and verify DexGraft ")+latest+" · "+package+App.T("，于下次完全启动时生效？\n\n"," for the next full restart?\n\n")+log))
-       Run(App.T("正在下载和验证","Downloading and verifying"),delegate{var a=App.Call(App.Here,"download",latest);if(a.Get("downloaded")!=latest)throw new Exception("UPDATE_CHANGED");return App.Call(App.Here,"install",latest);},a=>RefreshState());
+       Run(App.T("正在下载和验证","Downloading and verifying"),delegate{var a=App.Call(App.Here,"download",latest);if(a.Get("downloaded")!=latest)throw new Exception("UPDATE_CHANGED");return App.Call(App.Here,"install",latest);},a=>{ShowProduct(a);RefreshState();});
    });
  }
  static string UninstallPrompt(){
