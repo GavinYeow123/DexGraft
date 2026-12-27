@@ -505,7 +505,7 @@ function coreMessages() {
     "HTTP 403，访问被拒，请检查代理": "HTTP 403, access denied. Check the proxy",
     "HTTP 407，代理需要认证": "HTTP 407, proxy authentication required",
     "域名解析失败": "DNS lookup failed",
-    "代理不可用": "Proxy unavailable",
+    "请检查系统代理。需要认证时请设置 HTTPS_PROXY。": "Check the system proxy. For authentication, set HTTPS_PROXY.",
     "安全连接失败": "Secure connection failed",
     "无法连接": "Connection failed",
     "连接超时": "Connection timed out",

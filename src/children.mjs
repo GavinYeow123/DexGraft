@@ -9,7 +9,7 @@ const idOf=x=>typeof x==='string' && uuid.test(x)?x.toLowerCase():null;
 const stateOf=s=>s==='task_complete'?'completed':s==='turn_aborted' || s==='interrupted'?'aborted':
   s==='error'?'failed':agentState(s);
 const count=x=>Number.isSafeInteger(x) && x>=0;
-const oversized=Symbol('oversized');
+const oversized=Symbol('oversized'), indirect=Symbol('indirect');
 // Disposable numbers only. A name (including a missing or duplicate one)
 // or a row position cannot safely restore an expanded child after sorting.
 let nextSlot=0;
@@ -174,7 +174,9 @@ export function liveIdleMs(refs,{liveRows,omitted,capped=0}) {
 // from that parent's own SubAgentActivity events, never from the page.
 export class ChildReader {
   #entries=new Map();
-  constructor({parentId,directory,signal,speed=true,summary=false,permit,live=false,liveOnly=false,now=Date.now}) {
+  #indirect;
+  constructor({parentId,directory,signal,speed=true,summary=false,permit,live=false,liveOnly=false,now=Date.now,excluded=new Set()}) {
+    this.#indirect=excluded;
     this.parentId=idOf(parentId);
     if (!this.parentId) throw Error('INVALID_THREAD');
     this.directory=directory;
@@ -189,6 +191,9 @@ export class ChildReader {
     this.options={speed:speed && !liveOnly,localStats:!speed && !liveOnly,
       modelCache:false,compaction:false,details:false,live:this.live || !summary,liveOnly};
   }
+  directRefs(refs) {
+    return this.#indirect.size?refs.filter(r=>!this.#indirect.has(idOf(r?.id))):refs;
+  }
   async refresh(refs,book=null) {
     const {parentId,directory,signal}=this;
     signal?.throwIfAborted();
@@ -202,6 +207,9 @@ export class ChildReader {
         effort:ref.effort??prev?.effort,state:ref.state??prev?.state,stateAt:ref.stateAt??prev?.stateAt,
         startedAt:ref.startedAt,lastStartAt:ref.lastStartAt});
     }
+    // An ancestor can receive notices about a grandchild. A valid spawn
+    // header for another parent is conclusive for this parent ledger.
+    for (const id of this.#indirect) if (!unique.delete(id)) this.#indirect.delete(id);
     const active=[],rest=[];
     for (const pair of unique) (running(pair[1].state)?active:rest).push(pair);
     const priority=active.slice(-limit);
@@ -238,6 +246,7 @@ export class ChildReader {
         const gate={throwIfAborted() {
           guard();
           const l=tail.ledger;
+          if (l.bound && l.child && l.spawnParent && l.spawnParent!==parentId && l.spawnParent!==id) throw indirect;
           if (l.bound && (!l.child || l.spawnParent!==parentId)) throw Error('WRONG_PARENT');
           if (l.facts?.rows.length>16384 || l.responses.size+l.pastTurns.size>8192 ||
               l.live?.retired.size>8192) throw oversized;
@@ -276,6 +285,13 @@ export class ChildReader {
       } catch (error) {
         guard();
         if(error?.message==='PRIVACY_REQUIRED') throw error;
+        if (error===indirect) {
+          this.#indirect.add(id);
+          this.#entries.delete(id);
+          selected.delete(id);
+          unique.delete(id);
+          return;
+        }
         entry.tail=entry.ledger=entry.row=entry.stale=entry.live=entry.snapshot=null;
         entry.failures=Math.min(6,(entry.failures||0)+1);
         entry.retryAt=error===oversized?Infinity:performance.now()+Math.min(60000,2000*2**(entry.failures-1));

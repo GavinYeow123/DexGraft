@@ -39,6 +39,14 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   await click('.hub-dismiss');
   assert(await page(selector+'.querySelector("[data-pt-release-dot]").checkVisibility()'));
   await clickRail();
+  assert.equal(await page(root('.panel')+'.dataset.hub'),'home');
+  assert((await widget.pulse()).overview);
+  await click('.hub-dismiss');
+  assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'false');
+  await clickRail();
+  await page(root('.hub-update')+'.click()');
+  assert.equal(await page(root('.panel')+'.dataset.hub'),'home');
+  await click('.hub-update');
   const direct=async()=>{
     assert(await page(root('.pt-releases')+'.checkVisibility()'));
     assert(await page(panel+'.activeElement==='+root('[data-module=updates]')));
@@ -46,17 +54,17 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
     assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'true');
     const p=await widget.pulse();
     assert.equal(p.overview,null);
-    assert.equal(p.release.action,'refresh','trusted rail navigation refreshes updates');
+    assert.equal(p.release.action,'refresh','trusted update button refreshes updates');
     return p.release;
   };
   const opened=await direct();
   assert(await send(advertised,opened.ticket));
   await click('[data-module=common]');
-  await page(selector+'.focus()');
+  await page(root('.hub-update')+'.focus()');
   for(const type of ['keyDown','keyUp']) await conn.send('Input.dispatchKeyEvent',
     {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
   const peek=await direct();
-  ok('update badge links directly to updates by mouse or keyboard without opening overview');
+  ok('update badge preserves the overview toggle and provides a trusted mouse and keyboard shortcut');
   assert.equal(peek.action,'refresh');
   assert(await send({status:'unconfigured'},peek.ticket));
   assert.match(await label(),/更新源未配置/);
@@ -185,6 +193,21 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   assert.match(await label(),/已修复 说明/);
   assert.doesNotMatch(await label(),/https:|\[说明\]|Fixed/);
   assert.equal(await page(root('.pt-release-notes a')),null);
+  assert(await send({...report,status:'error',error:'UPDATE_PROXY'}));
+  assert.match(await label(),/HTTPS_PROXY/);
+  assert(await send({...report,busy:'auto',transfer:17,received:21,total:100}));
+  const cancelDownload='.pt-release-cancelDownload';
+  assert(await page(root(cancelDownload)+'.checkVisibility()'));
+  await page(root(cancelDownload)+'.click()');
+  assert.equal(await request(),null,'untrusted cancel ignored');
+  await click(cancelDownload);
+  const abort=await request();
+  assert.equal(abort.action,'cancelDownload');
+  assert.equal(abort.value,17);
+  assert(await page(root(cancelDownload)+'.disabled'));
+  assert(await send({...report,status:'cancelled'},abort.ticket));
+  assert.match(await label(),/下载已取消/);
+  assert(await page(root(cancelDownload)+'.hidden'));
   await click('.pt-release-download');
   const save=await request();
   assert.equal(save.action,'download');
@@ -622,6 +645,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   }
   await send(advertised,0,1008);
   await clickRail();
+  await click('.hub-update');
   const reopened=await direct();
   await send({...ready,pending:report.latest,kind:'full'},reopened.ticket,1009);
   assert((await widget.pulse()).panelOpen);
@@ -651,6 +675,7 @@ export async function checkReleasePanel({widget,conn,page,panel,selector,clickRa
   }
   await send(advertised,0,1013);
   await clickRail();
+  await click('.hub-update');
   await send(advertised,(await direct()).ticket,1014);
   ok('compatible signed native update folds without a desktop restart');
 }

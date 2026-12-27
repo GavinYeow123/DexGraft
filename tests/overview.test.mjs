@@ -784,7 +784,10 @@ test('month progress clips to leap and common February, custom periods are adjac
   const result=prior(new Date(2026,3,1),{period:'custom',from:'2026-03-10',to:'2026-03-08'});
   assert.deepEqual([result.start,result.end],[+new Date(2026,2,5),+new Date(2026,2,8)]);
   const clipped=prior(new Date(2026,3,3,9),{period:'custom',from:'2026-04-02',to:'2026-04-03'});
-  assert.deepEqual([clipped.start,clipped.end],[+new Date(2026,2,31,15)-1,+new Date(2026,3,2)]);
+  assert.deepEqual([clipped.start,clipped.end],[+new Date(2026,2,31),+new Date(2026,3,1,9)+1]);
+  for (const at of [new Date(2026,3,3),new Date(2026,3,3,9,23),new Date(2026,3,3,23,59,59,999)]) {
+    assert.deepEqual(prior(at,{period:'custom',from:'2026-04-03',to:'2026-04-03'}),prior(at,{period:'today'}));
+  }
 });
 
 test('only safe project basenames reach memory and hashes use a domain-separated normalized path',()=>{
@@ -1230,7 +1233,12 @@ test('legacy children require a complete own turn, exact deltas and no response 
     assert.equal(tree.responses.reduce((n,r)=>n+r.usage.total,0),40);
     assert(tree.responses.every(r=>r.model==='alpha' && r.effort==='high'));
   }
-  assert.equal((await scanOverview({directory:f.directory,now,requests:true})).responses.length,1);
+  const scan=await scanOverview({directory:f.directory,now,requests:true});
+  assert.equal(scan.responses.length,1);
+  assert.equal(scan.legacyCount,4);
+  const {recentRequests}=await import('../src/runner.mjs');
+  const recent=include=>recentRequests({scope:'device'},scan,{rates:{},threshold:1000},include);
+  assert.deepEqual([recent(true).total,recent(true).legacyCount,recent(false).legacyCount],[1,4,undefined]);
 });
 
 test('temporary role applies before pricing, active counts and comparison, never overrides authorization',()=>{

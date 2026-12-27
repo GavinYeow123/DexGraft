@@ -27,8 +27,6 @@
  z-index:11
 }
 :host([data-pt-inline])>section{width:var(--pt-width,28px);height:28px;max-width:none;pointer-events:auto}
-/* Reserve the largest idle canvas plus its 12px inset,keeping the 28px action usable. */
-:host(:not([data-pt-inline])) .right .row.pt-idle{padding-right:clamp(0px,100% - 28px,140px)}
 :host([data-pt-inline]) .row{position:relative;margin:0}
 .ring-hint,.side-tip,.quota-notice[popover],.pt-notices{
  position:fixed;

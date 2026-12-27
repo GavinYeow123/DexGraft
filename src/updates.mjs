@@ -268,7 +268,10 @@ export async function updateAction({home,installed,running,action='status',value
       release=await latestRelease(source,state.channel);
       if(source.product&&release)desc=await describeProduct(release,source);
     }
-    catch(e) {state.failed=now;await save(file,state,lease);throw e;}
+    catch(e) {
+      if(e.message!=='UPDATE_CANCELLED'){state.failed=now;await save(file,state,lease);}
+      throw e;
+    }
     Object.assign(state,{kind:desc.kind||'',adapterLatest:desc.adapterLatest||'',manualOnly:!!desc.manualOnly,
       publishedAt:release?.publishedAt||'',checked:now,failed:0,latest:release?.version||'',notes:release?.notes||''});
     await save(file,state,lease);

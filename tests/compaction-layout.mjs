@@ -11,6 +11,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',awaitPromise:true});
   const setId=id=>page(app+'.querySelector(".well").dataset.aboveComposerConversationId='+JSON.stringify(id));
   const text=selector=>page(q(selector)+'.textContent');
+  const focused=selector=>page(root+'.activeElement==='+q(selector));
   const visible=selector=>page('!!'+q(selector)+'?.checkVisibility()');
   const expand=async()=>{
     if (!await visible('.compaction-details')) await click('.pt-compact-pill');
@@ -63,6 +64,12 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     assert(!await visible(selector),selector);
   }
   assert.equal(await page(q('.pt-compact-pill')+'.getAttribute("aria-selected")'),'true');
+  await page(q('.pt-compact-pill')+'.focus()');
+  await key('ArrowLeft',37);
+  assert(await focused('.pt-ctx-tabs [data-tab=parts]') && await visible('.compaction-details'));
+  await key(' ',32);
+  assert(await focused('.pt-ctx-main') && await visible('.pt-ctx-viz'));
+  await expand();
   assert.doesNotMatch(await page(q('.compaction-details')+'.innerText'),/原始标志|未确认|忽略|前后上报已配对|距上次/);
   assert.match(await page(q('.compaction-details')+'.innerText'),/压缩前后变化/);
   assert.match(await page(q('.pt-compaction-audit')+'.title'),/已确认 8 次[\s\S]*原始标志 17 条.*未确认 9 条/);
@@ -83,7 +90,6 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     assert.deepEqual(data,['button',name,String(open),true,true,true,open,open,true]);
     assert(await fit());
   };
-  const focused=selector=>page(root+'.activeElement==='+q(selector));
   const beforeHelp=await state();
   await page(audit+'.click()');
   await checkHelp(false);

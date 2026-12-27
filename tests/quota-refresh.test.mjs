@@ -15,10 +15,11 @@ import {createQuotaReader,createHistoryReader,createAgentIndexReader,createChatL
 const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
 const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
 const base={rateLimits:regular};
-function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false,limits=false}={}) {
+function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false,limits=false,exec,locate}={}) {
   const launches=[],sent=[];
   const read=(limits?createChatLimitReader:index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
-    timeout,locate:async()=>'/synthetic/codex.exe',
+    timeout,locate:locate|| (async()=>'/synthetic/codex.exe'),
+    exec:exec||(()=>{throw Error('no schema');}),
     start(file,args,options) {
       const child=new EventEmitter();
       launches.push({file,args,options,child});
@@ -397,11 +398,11 @@ const listed=(id,parent=null,depth=1)=>({id,sessionId:'PRIVATE',name:'same',agen
   cwd:'PRIVATE',preview:'PRIVATE',turns:[],cliVersion:'0.177.4',ephemeral:false,parentThreadId:parent,
   source:parent?{subAgent:{thread_spawn:{parent_thread_id:parent,depth}}}:'appServer'});
 const indexParams=()=>({threadId,parents:new Map([[a,threadId],[b,a],[c,threadId],[d,threadId]]),permit:async()=>true});
-function indexFixture(pages,init) {
+function indexFixture(pages,init,exec) {
   return fixture((child,{id})=>{
     const result=pages[id-2];
     child.stdout.write(JSON.stringify({id,result})+'\n');
-  },{index:true,init});
+  },{index:true,init,exec});
 }
 test('thread index first establishes account visibility, pins every page and checks rooted nested archive edges by ID',async()=>{
   const f=indexFixture([{data:[listed(threadId)]},{data:[listed(b,a,2)],nextCursor:'p2'},
@@ -442,6 +443,54 @@ test('verified CLI metadata dialects retain scope, never imply wildcard support 
     const mismatch=indexFixture([{data:[{...root,cliVersion}]}],init);
     await assert.rejects(mismatch.read(indexParams()),matches('QUOTA_PROTOCOL'));
     assert.equal(mismatch.sent.length,3);
+  }
+});
+
+test('new CLI versions prove both metadata restrictions offline before sending any ID',async()=>{
+  for (const problem of ['account','scope','items','none']) {
+    const version=problem==='none'?'0.180.0-alpha.5.1':'0.180.0';
+    const init={userAgent:'codex_cli_rs/'+version+' (Windows)'};
+    let dir;
+    const exec=(file,args,{cwd,env},done)=>{
+      dir=cwd;
+      assert.equal(file,'/synthetic/codex.exe');
+      assert.deepEqual(args,['app-server','generate-json-schema','--out',dir]);
+      assert.equal(env.CODEX_HOME,dir);
+      assert(!env.PATH && !env.OPENAI_API_KEY);
+      const list={title:'ThreadListParams',type:'object',properties:{
+        currentAccountOnly:{type:problem==='account'?'null':'boolean'},useStateDbOnly:{type:'boolean'},
+        includedThreadIds:problem==='scope'?undefined:{type:['array','null'],items:{type:'string'}}}};
+      const turns={title:'ThreadTurnsListParams',type:'object',properties:{
+        threadId:{type:'string'},itemsView:{anyOf:[{$ref:'#/definitions/TurnItemsView'}]}},
+        definitions:{TurnItemsView:{oneOf:[{type:'string',enum:[problem==='items'?'summary':'notLoaded']}]}}};
+      mkdir(join(dir,'v2')).then(()=>Promise.all([list,turns].map(s=>
+        writeFile(join(dir,'v2',s.title+'.json'),JSON.stringify(s))))).then(()=>done(),done);
+    };
+    // The current app can be newer than the CLI that wrote this thread.
+    const cliVersion='0.179.1';
+    const f=indexFixture([{data:[{...listed(threadId),cliVersion}]},{data:[listed(a,threadId)]},{data:[]}],init,exec);
+    if (problem==='none') {
+      assert.equal((await f.read({...indexParams(),cliVersion})).matched,1);
+      assert.deepEqual(f.sent[2].params.includedThreadIds,[threadId]);
+      assert(!Object.hasOwn(f.sent[2].params,'cliVersion'));
+      let digest='a'.repeat(64),probes=0,verifications=0;
+      const clock=fixture({data:[]},{init,history:true,
+        exec(...args){probes++;exec(...args);},
+        async locate({onVerified}){verifications++;onVerified(digest);return '/synthetic/codex.exe';}});
+      assert.deepEqual(await clock.read({threadId}),[]);
+      assert.equal(clock.sent.at(-1).params.itemsView,'notLoaded');
+      assert.deepEqual(await clock.read({threadId}),[]);
+      assert.equal(probes,1);
+      assert.equal(verifications,3);
+      digest='b'.repeat(64);
+      assert.deepEqual(await clock.read({threadId}),[]);
+      assert.equal(probes,2);
+    } else {
+      await assert.rejects(f.read(indexParams()),matches('QUOTA_CLI'));
+      assert.equal(f.sent.length,1);
+    }
+    assert(dir);
+    await assert.rejects(readdir(dir),{code:'ENOENT'});
   }
 });
 
@@ -528,6 +577,15 @@ test('manual quota checks expose only a positive account reset count without req
   for(const count of [-2,0,'1',null,undefined,1.5,Number.MAX_SAFE_INTEGER+1]) {
     const answer=await withCredits(count,credits).read({resetDetails:true});
     assert(!Object.hasOwn(answer,'resetCredits'));
+  }
+});
+
+test('a 60 second grant clock skew never extends an expiry',async t=>{
+  t.mock.method(Date,'now',()=>nowSeconds*1000);
+  for (const [seconds,expiresAt,ok] of [[1,null,true],[60,null,true],[61,null,false],[0,nowSeconds,false],[60,nowSeconds+10,false]]) {
+    const item={...credit('PRIVATE',expiresAt),grantedAt:nowSeconds+seconds};
+    const {resetCredits}=await withCredits(1,[item]).read({resetDetails:true});
+    assert.deepEqual(resetCredits,{availableCount:1,...(ok?{noExpiry:true}:{})});
   }
 });
 

@@ -24,6 +24,7 @@ const marker='\nPT_UPDATE_RESPONSE:';
 const trailer=Buffer.from(marker);
 const options=['--connect-timeout','10','--user-agent','DexGraft-Updater'];
 const writeOut=marker+'%{http_code} %{http_connect} %{redirect_url}';
+const proxyDenied=output=>/\nPT_UPDATE_RESPONSE:(?:407 \d{3}|\d{3} 407) [^\n]*$/.test(output?.toString()||'');
 function status(output) {
   const pos=output.lastIndexOf(trailer);
   requireUpdate(pos>=0,'NETWORK');
@@ -78,6 +79,7 @@ async function curlAsset(url,env,opts) {
     const body=await receive(child.stdout,opts);
     const exit=await done;
     requireUpdate(!overflow,'LIMIT');
+    if (proxyDenied(metadata)) throw new UpdateError('PROXY');
     if (exit.code!==0) throw new UpdateError(curlReason(exit,signal));
     return {...status(metadata),body};
   } finally {
@@ -97,6 +99,7 @@ async function curlOne(url,opts) {
       extraBytes:16384,options,writeOut});
     return status(stdout);
   } catch (e) {
+    if (proxyDenied(e.stdout)) throw new UpdateError('PROXY');
     throw e instanceof UpdateError?e:new UpdateError(curlReason(e,signal));
   }
 }
@@ -152,7 +155,7 @@ export async function downloadBytes(url,{source,limit,total=0,asset=false,onProg
   progress?.(0);
   for (let attempt=0;attempt<2;attempt++) {
     const controller=new AbortController();
-    const {signal}=controller;
+    const signal=source.signal?AbortSignal.any([source.signal,controller.signal]):controller.signal;
     const timer=setTimeout(()=>controller.abort(),source.timeout||(total?45000:23000));
     const activity=()=>{if(total&&!signal.aborted)timer.refresh();};
     try {
@@ -160,11 +163,14 @@ export async function downloadBytes(url,{source,limit,total=0,asset=false,onProg
       signal.throwIfAborted();
       if (destination) requireUpdate(bytes.length===total&&bytes.sha256===destination.sha256,'DIGEST');
       if (bytes.length===total) progress?.(total);
+      signal.throwIfAborted();
       return bytes;
     } catch(e) {
+      if (source.signal?.aborted) throw new UpdateError('CANCELLED');
       const error=signal.aborted?new UpdateError('TIMEOUT'):e instanceof UpdateError?e:new UpdateError('NETWORK');
       if (attempt||!/^UPDATE_(NETWORK|CONNECT|DNS|TIMEOUT|HTTP_(408|500|502|503|504))$/.test(error.message)) throw error;
-      await delay(source.retryMs??600);
+      try { await delay(source.retryMs??600,undefined,{signal:source.signal}); }
+      catch { throw new UpdateError('CANCELLED'); }
     } finally {clearTimeout(timer);}
   }
 }

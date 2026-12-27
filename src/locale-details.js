@@ -521,6 +521,8 @@ function detailMessages() {
     "版本状态已变化，请重新打开本页核对。": "Version information changed. Reopen this page to review it.",
     "更新包未通过验证，已停止安装。": "Update verification failed. Installation stopped.",
     "取消本次安装": "Cancel installation",
+    "取消下载": "Cancel download",
+    "下载已取消": "Download canceled",
     "取消安装 {0}": "Cancel installation of {0}",
     "已取消本次安装，下载包已保留。": "Installation canceled. The download is still available.",
     "已暂停 {0} 的自动安装，仍可手动安装。": "Automatic installation of {0} is paused. You can still install it manually.",
@@ -607,7 +609,8 @@ function releaseStatus(info,{busy,loaded,configured,error,waiting,ready,stillDow
     if (/SIGNATURE|DIGEST|HASH|SHA256|VERIFY|KEY|MANIFEST|INTEGRITY/.test(code)) return tr('更新包未通过验证，已停止安装。');
     if (/HTTP_403/.test(code)) return tr('GitHub 拒绝了访问，请稍后重试或检查网络代理。');
     if (/RATE_LIMIT|HTTP_429/.test(code)) return tr('请求过于频繁，请稍后重试。');
-    if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS|PROXY/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
+    if (/PROXY|HTTP_407/.test(code)) return tr('请检查系统代理。需要认证时请设置 HTTPS_PROXY。');
+    if (/NETWORK|HTTP|TIMEOUT|CONNECT|TLS|DNS/.test(code)) return tr('连接失败，请检查网络和系统代理后重试。');
     if (/LOCK|BUSY/.test(code)) return tr('另一项维护操作正在进行，请稍后重试。');
     if (/NOT_MANAGED|UNMANAGED/.test(code)) return tr('当前从源码启动，请使用安装版或便携版更新。');
     return tr('无法完成操作。请重试，或在维护工具中检查。');
@@ -616,7 +619,8 @@ function releaseStatus(info,{busy,loaded,configured,error,waiting,ready,stillDow
   if (!loaded || busy==='status') label=tr('读取中…');
   else if (busy) {
     label=stillDownloading?tr('正在下载并验证…'):['auto','check'].includes(busy)?tr('正在检查…'):tr('正在保存…');
-  } else if (info.error==='UNMANAGED') {
+  } else if (info.status==='cancelled') label=tr('下载已取消');
+  else if (info.error==='UNMANAGED') {
     label=tr('源码运行');
     explanation=tr('请使用安装版或便携版管理更新。');
   } else if (error) {

@@ -1,3 +1,4 @@
+import {checkInputBoundary} from './modules.mjs';
 import {checkEnglishDetails} from './detail-en.mjs';
 import {checkPrivacy} from './privacy-layout.mjs';
 import {optedIn,grantFixture} from './privacy-fixture.mjs';
@@ -709,7 +710,10 @@ async function checkHeatMap(widget,{overview,epoch}) {
   assert.match(await page(panel+'.querySelector(".hub-value").textContent'),/^100 Token/);
   assert.equal((await widget.pulse()).overview.ticket,overview.ticket);
   ok('hover previews without committing, empty dates cannot drill and leaving restores the pinned day');
+  await page('window.dgCards='+panel+'.querySelector(".hub-cards")');
   await clickControl('[data-opt=metric-output]');
+  assert(await page('window.dgCards==='+panel+'.querySelector(".hub-cards")'),'metric toggle preserves the cards');
+  await page('delete window.dgCards');
   assert(await page(panel+'.querySelector(".hub-cell[data-sample=zero]")!==null'));
   assert.equal(await page(panel+'.querySelectorAll(".hub-cell:not([data-level=\\\"0\\\"])").length'),0,
     'real responses with zero output stay at level zero');
@@ -1455,7 +1459,7 @@ async function checkPriceAccess(widget,clickRail,press) {
   const saved=widget.config,q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
   try {
     for(const pricing of [false,true])for(const priceUpdates of [false,true]){
-      const settings={...saved.settings,priceUpdates};
+      const settings={...saved.settings,priceUpdates,currency:'USD',budgetEnabled:true,budgetAmount:'20',budgetCurrency:'CNY'};
       widget.config={...saved,settings,privacy:{...optedIn,pricing}};
       await widget.mount();
       await clickRail();
@@ -1463,6 +1467,7 @@ async function checkPriceAccess(widget,clickRail,press) {
       const data=currentOverview({responses:[]},Date.now(),bundled.threshold,overview);
       assert(await widget.overview(overview.ticket,priceOverview(data,bundled),epoch));
       await clickControl('[data-opt=prices]');
+      assert.match(await page(q('.hub-prices')+'.innerText'),/1 美元|暂无可用汇率/);
       const on=pricing && priceUpdates;
       const action=q(on?'[data-opt=update-prices]':'[data-opt=price-settings]');
       assert.match(await page(q('.hub-prices')+'.innerText'),on?/联网更新已开启/:/联网更新已关闭/);
@@ -1586,7 +1591,10 @@ async function checkRailCenter(widget) {
       const hint=()=>page(panel+'.querySelector(".hub-price-card .hub-number").title');
       assert.match(await hint(),/已计价 1 \/ 2 次/);
       assert.doesNotMatch(await summary(),/已计价|Token 覆盖|单价 \d|1 美元|缺模型|未计入/);
+      await page('window.dgGrid='+panel+'.querySelector(".hub-grid")');
       await clickControl('[data-opt=prices]');
+      assert(await page('window.dgGrid==='+panel+'.querySelector(".hub-grid")'),'prices preserve the grid');
+      await page('delete window.dgGrid');
       assert.match(await prices(),/已计价 1 \/ 2 次[\s\S]*Token 覆盖 50%/);
       assert.match(await prices(),/缺模型或单价 1 次未计入/);
       assert.match(await prices(),/单价 \d{4}-\d\d-\d\d.*1 美元 ≈ 7 元/);
@@ -1807,7 +1815,7 @@ async function checkRailCenter(widget) {
       const arrived=await widget.pulse();
       assert.equal(arrived.requests.scope,'device');
       assert(!arrived.overview);
-      const observed={at:at(now),model:'gpt-6.3-astra',input:20000,cached:14000,output:3000,total:23000,usd:quote([responses[0]],bundled).usd};
+      const observed={at:at(now),model:'gpt-6.3-astra',effort:'low',usageEffort:'high',input:20000,cached:14000,output:3000,total:23000,usd:quote([responses[0]],bundled).usd};
       const deliverPeak=(pulse,rows,total)=>widget.requestReport(pulse.generation,pulse.epoch,pulse.requests.ticket,
         {at:at(now+1),pricing:{fx:bundled.fx},rows,total});
       const status=()=>page(panel+'.querySelector(".rq-status").textContent');
@@ -1816,13 +1824,18 @@ async function checkRailCenter(widget) {
       assert.equal(await list(),1,'only a request in the original half-open quarter');
       assert.equal(await page(panel+'.querySelector(".rq-cost").textContent'),amount,'same tariff and conversion on both pages');
       assert((await status()).includes(point) && (await status()).includes(Intl.DateTimeFormat().resolvedOptions().timeZone));
+      assert.match(await status(),/钻取匹配 1 条.*检查最近 3 条.*扫描共 3 条/);
       await clickControl('.rq-row');
+      const detailText=()=>page(panel+'.querySelector(".rq-detail").textContent');
+      assert.match(await detailText(),/用量推理档位high/);
+      assert.doesNotMatch(await detailText(),/low/);
       await key('Escape',27);
       await clickControl('.rq-refresh');
       assert(await deliverPeak(await widget.pulse(),Array.from({length:200},()=>({...observed,at:at(now+1)})),231));
       assert.equal(await list(),0);
       assert.match(await status(),/未覆盖/);
-      assert.doesNotMatch(await status(),/暂无请求/);
+      assert.match(await status(),/钻取匹配 0 条.*检查最近 200 条.*扫描共 231 条/);
+      assert.doesNotMatch(await status(),/暂无请求|仅展示最近/);
       await clickControl('.hub-return');
       const back=(await widget.pulse()).overview;
       assert.equal(back.scope,'device');
@@ -1862,6 +1875,7 @@ async function checkRailCenter(widget) {
       assert(await page(panel+'.querySelector(".hub-custom").checkVisibility()'));
       assert(await page(panel+'.querySelector(".hub-compare").checkVisibility()'));
       await focus(opt('from'));
+      for(const name of ['from','to'])await checkInputBoundary(page,panel+'.querySelector("[data-opt='+name+']")');
       await page('window.ptDateField='+panel+'.activeElement');
       assert(await send(custom));
       assert(await page('window.ptDateField.isConnected && window.ptDateField==='+panel+'.activeElement'));

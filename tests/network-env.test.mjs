@@ -71,6 +71,16 @@ test('price and update proxy probes get isolated environments, curl retains cert
   }
 });
 
+test('generic SOCKS keeps remote DNS without adopting credentials from the system probe',async()=>{
+  const proxy=async stdout=>(await route(url,undefined,fixture,async()=>({stdout}))).HTTPS_PROXY;
+  assert.equal(await proxy('socks://localhost:1080/'),'socks5h://localhost:1080');
+  assert.equal(await proxy('socks5://localhost:1080/'),'socks5://localhost:1080');
+  assert.equal((await route(url,undefined,{ALL_PROXY:'SOCKS://name:PRIVATE@localhost:1080'})).HTTPS_PROXY,
+    'socks5h://name:PRIVATE@localhost:1080');
+  for(const raw of ['socks://name:PRIVATE@localhost:1080','socks://localhost:1080/path','file:///private'])
+    await assert.rejects(proxy(raw),{message:'UPDATE_PROXY'});
+});
+
 test('only the selected proxy is inherited and no secrets are copied to arguments or diagnostics',async()=>{
   const env=Object.freeze({...fixture,https_proxy:'http://localhost:3128',HTTPS_PROXY:'PRIVATE',
     all_proxy:'PRIVATE',ALL_PROXY:'PRIVATE',http_proxy:'PRIVATE',HTTP_PROXY:'PRIVATE',no_proxy:'localhost'});
@@ -111,7 +121,7 @@ function mockCurl(t,replies) {
       for(const chunk of reply.chunks||[])child.stdout.write(chunk);
       if(reply.open)return;
       child.stderr.write('\nPT_UPDATE_');
-      child.stderr.write('RESPONSE:'+(reply.code||200)+' 000 '+(reply.redirect||''));
+      child.stderr.write('RESPONSE:'+(reply.code||200)+' '+(reply.tunnel||'000')+' '+(reply.redirect||''));
       finish(reply.exit??0);
     });
     return child;
@@ -161,6 +171,17 @@ test('curl streams binary assets after an approved redirect, keeps status separa
     assert.equal(value('--speed-time'),'30');
     assert.equal(child.exitCode,0);
   }
+});
+
+test('curl maps proxy authentication safely and user cancellation stops the attempt without retry',async t=>{
+  const calls=mockCurl(t,[{tunnel:407,exit:56},{chunks:['part'],open:true}]);
+  await assert.rejects(transfer().pending,{message:'UPDATE_PROXY'});
+  const stop=new AbortController();
+  const transferAsset=downloadBytes(url,{source:{signal:stop.signal},asset:true,total:128,limit:128,
+    onProgress:({received})=>{if(received)stop.abort('PRIVATE');}});
+  await assert.rejects(transferAsset,{message:'UPDATE_CANCELLED'});
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].child.signalCode,'SIGTERM');
 });
 
 test('curl ends each attempt on failure and refuses unapproved redirects, excess bytes and stalled streams',async t=>{

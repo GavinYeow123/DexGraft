@@ -1,3 +1,4 @@
+import {checkInputBoundary} from './modules.mjs';
 import assert from 'node:assert/strict';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -241,6 +242,42 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(cleared.query.model,'');
   assert.equal(cleared.query.effort,'');
   ok('model rows use native keyboard buttons with spoken values and trusted activation');
+  await resize(1010,470);
+  const second=choice+':nth-of-type(2)';
+  const scroll=()=>get('.panel','scrollTop');
+  const initial=await page(`(()=>{
+    const row=${q(second)},toolbar=${q('.pt-grain')},panel=${q('.panel')};
+    toolbar.dataset.probe='retained';
+    row.focus();
+    panel.scrollTop=100;
+    return {top:panel.scrollTop,model:row.firstChild.textContent};
+  })()`);
+  assert(initial.top>0);
+  await key('Enter',13);
+  assert.equal(await scroll(),initial.top);
+  assert.match(await readout(),/正在汇总当前会话/);
+  assert.equal(await page(q('.pt-summary,.pt-trend,.pt-breakdown,.pt-export-menu')),null);
+  await push();
+  assert(await focused(choice));
+  assert.equal(await get(choice+' > span'),initial.model);
+  assert.equal(await scroll(),initial.top);
+  await key('Enter',13);
+  await push();
+  assert(await focused(second));
+  assert.equal(await scroll(),initial.top);
+  await page(q('.pt-week')+'.focus({preventScroll:true})');
+  await key('Enter',13);
+  assert.equal(await get('.pt-grain','dataset.probe'),'retained');
+  assert.equal(await scroll(),initial.top);
+  await push();
+  assert.equal(await get('.pt-grain','dataset.probe'),'retained');
+  assert(await focused('.pt-week'));
+  assert.equal(await scroll(),initial.top);
+  assert.equal(await get('.pt-stats','style.minHeight'),'');
+  await click('.pt-day');
+  await push();
+  await resize(1180,940);
+  ok('session grain controls, scroll and model focus persist while stale summary and export are withdrawn');
   for(const [grain,n] of [['week',3],['month',2],['day',18]]){
     await click('.pt-'+grain);
     const data=await push();
@@ -437,6 +474,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   await click('.pt-cancel');await click('.pt-clear');
   assert.equal((await push()).total.count,18);
   await expand('.pt-filter-menu');
+  for(const k of ['from','to'])await checkInputBoundary(page,q('[data-stat='+k+']'));
   await page(q('[data-stat=from]')+'.value="2026-11-26"');
   await page(q('[data-stat=from]')+'.focus()');
   await key('ArrowUp',38);
@@ -547,7 +585,10 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(await focused('.hub-group-row:last-child .hub-model'));
     assert.deepEqual(await page(`[...${q('.hub-distribution')}.querySelectorAll('.hub-highlight')].map(n=>n.dataset.model)`),
       [entries.at(-1).id,entries.at(-1).id]);
+    await page('window.dgUsage='+q('.hub-usage'));
     await click('[data-opt=share-usd]');
+    assert(await page('window.dgUsage && window.dgUsage==='+q('.hub-usage')),'distribution sorting keeps the usage chart');
+    await page('delete window.dgUsage');
     const reordered=await readSeries();
     assert.deepEqual(reordered,entries.toReversed());
     await click('[data-opt=share-total]');

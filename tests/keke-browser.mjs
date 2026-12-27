@@ -112,6 +112,48 @@ export async function checkKeke({widget,page,ok,conn,dir,click}) {
       assert.match(canvasMetrics.tf,/^translateY\(\d+(?:\.\d+)?px\)$/);
       assert(canvasMetrics.w>=canvasMetrics.css && canvasMetrics.w<=canvasMetrics.css*3);
       assert.equal(await count(),1);
+      // Fallback docking shares its row with both readings. Check real hit targets,
+      // including after zoom and size changes, rather than only testing z order.
+      async function fallback(width,language,side,zoom=1){
+        const result=await widget.pulse(),at=new Date().toISOString();
+        assert(result.settings.speed && result.settings.context && result.settings.keke);
+        assert(await widget.update(result.id,{asOf:at,paired:true,context:{at,tokens:64200,capacity:100000,percent:64.2},
+          speed:{latest:{at,output:430,durationMs:10000,rate:43}}},result.settings,result.epoch));
+        await page(`document.querySelector('[data-approval-mode]').hidden=true;
+          document.querySelector('form').style.width='${width}px';
+          document.documentElement.style.zoom='${zoom}'`);
+        await widget.pulse();
+        await delay(220);
+        const root='document.querySelector("[data-pt-stage-one]").shadowRoot';
+        const metrics=await page(`(()=>{
+          const root=${root},host=root.host,actor=document.querySelector('[data-dg-keke]');
+          const canvas=actor.shadowRoot.querySelector('canvas'),box=canvas.getBoundingClientRect();
+          const ring=root.querySelector('.entry'),speed=root.querySelector('#pt-speed');
+          const r=ring.getBoundingClientRect(),s=speed.getBoundingClientRect();
+          const form=document.querySelector('form').getBoundingClientRect();
+          return {inline:host.hasAttribute('data-pt-inline'),lang:host.lang,side:canvas.offsetWidth,
+            visible:getComputedStyle(actor).visibility==='visible',
+            clear:r.left>=form.left-1 && r.width>=24 && s.width>=24 && r.right<=s.left+1 && s.right<=form.right+1,
+            gap:box.left-s.right,labels:ring.innerText+' '+speed.innerText};
+        })()`);
+        assert(metrics && !metrics.inline && metrics.lang===language && metrics.clear,JSON.stringify(metrics));
+        assert.equal(metrics.visible,side!==0,JSON.stringify(metrics));
+        if(side){
+          assert.equal(metrics.side,side);
+          assert(metrics.gap>=1 && metrics.gap<=7,JSON.stringify(metrics));
+          assert.match(metrics.labels,/64.2%.*43.0 tok\/s/);
+        }
+        for(const [trigger,pane] of [['.entry','overview'],['#pt-speed','speed']]){
+          await click(trigger);
+          assert(await page(root+'.querySelector(".panel").dataset.page')===pane);
+          await click(trigger);
+          assert(await page(root+'.querySelector(".panel").hidden'));
+        }
+        await page(`document.documentElement.style.zoom='';document.querySelector('[data-approval-mode]').hidden=false;
+          document.querySelector('form').style.width='560px'`);
+        await widget.pulse();
+        assert(await page(root+'.host.hasAttribute("data-pt-inline")'));
+      }
       // Size tier large scales up to 128px with 2x physical supersampling (capped at 3x), small caps at 88px.
       await page(`document.querySelector('[data-codex-composer-root]').style.width='560px'`);
       await widget.remove();
@@ -128,8 +170,9 @@ export async function checkKeke({widget,page,ok,conn,dir,click}) {
       assert.equal(largeMetrics.css,128);
       assert(largeMetrics.w>=largeMetrics.css*2 && largeMetrics.w<=largeMetrics.css*3);
       assert.equal(largeMetrics.pe,'none');
+      await fallback(560,'zh-CN',128);
       await widget.remove();
-      widget.config={...original,privacy:optedIn,settings:{...original.settings,kekeSize:'small'}};
+      widget.config={...original,privacy:{...optedIn,language:'en'},settings:{...original.settings,kekeSize:'small'}};
       await widget.mount();
       const sp=await widget.pulse();
       assert(await widget.companion(sp,{turn:4,mode:'think'},true));
@@ -140,6 +183,7 @@ export async function checkKeke({widget,page,ok,conn,dir,click}) {
       })()`);
       assert.equal(smallMetrics.css,88);
       assert.equal(smallMetrics.pe,'none');
+      await fallback(500,'en',88,1.1);
       await widget.remove();
       widget.config={...original,privacy:optedIn};
       await widget.mount();
@@ -150,6 +194,10 @@ export async function checkKeke({widget,page,ok,conn,dir,click}) {
       assert(await widget.companionPlate(rp,'ext'));
       await delay(350);
       await page(`document.querySelector('[data-codex-composer-root]').style.width=''`);
+      await fallback(560,'zh-CN',104);
+      await fallback(140,'zh-CN',0);
+      await fallback(300,'zh-CN',80);
+      ok('Keke fallback separates all size tiers from the context and speed controls in Chinese and English');
       // Narrow 80px composer keeps pointer-events:none and compact readability without breaking layout.
       await page(`(()=>{
         const form=document.querySelector('[data-codex-composer-root]');

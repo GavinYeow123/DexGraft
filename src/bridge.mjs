@@ -22,11 +22,46 @@ export function socketURL(target,port) {
   if (target.webSocketDebuggerUrl!==endpoint) throw Error('ENDPOINT');
   return endpoint;
 }
-export function selectPage(rows,port) {
+function pageEndpoints(rows,port) {
   if (!Array.isArray(rows)) throw Error('TARGETS');
-  const pages=rows.filter(t=>t?.type==='page' && appURL(t.url));
-  if (pages.length!==1) throw Error(pages.length?'AMBIGUOUS_PAGE':'NO_APP_PAGE');
-  return socketURL(pages[0],port);
+  const pages=rows.filter(t=>t?.type==='page' && appURL(t.url)).map(t=>socketURL(t,port));
+  if (!pages.length) throw Error('NO_APP_PAGE');
+  if (new Set(pages).size!==pages.length) throw Error('AMBIGUOUS_PAGE');
+  return pages;
+}
+export function selectPage(rows,port,expected) {
+  const pages=pageEndpoints(rows,port);
+  if (expected!==undefined) {
+    if (!pages.includes(expected)) throw Error('TARGET_CHANGED');
+    return expected;
+  }
+  if (pages.length!==1) throw Error('AMBIGUOUS_PAGE');
+  return pages[0];
+}
+// Probe only visibility in the same guarded world as the widget. No mounting,
+// focus changes or session reads while resolving a multi-window launch.
+export async function initialPage(rows,port,open=connect,beforeProbe) {
+  const pages=pageEndpoints(rows,port);
+  if (pages.length===1) return pages[0];
+  // Bound concurrent loopback connections. Never infer focus from a subset.
+  if (pages.length>16) throw Error('AMBIGUOUS_PAGE');
+  await beforeProbe?.();
+  const states=await Promise.all(pages.map(async endpoint=>{
+    let socket;
+    try {
+      socket=await open(endpoint);
+      const probe=new IsolatedWidget(socket);
+      await probe.attach();
+      return await probe.evaluate('document.hidden ? 0 : document.hasFocus() ? 2 : 1');
+    } catch { return null; }
+    finally { socket?.close(); }
+  }));
+  // A failed probe is not evidence that the other window is active.
+  if (states.some(n=>![0,1,2].includes(n))) throw Error('AMBIGUOUS_PAGE');
+  const best=Math.max(...states);
+  if (!best || states.indexOf(best)!==states.lastIndexOf(best))
+    throw Error('AMBIGUOUS_PAGE');
+  return pages[states.indexOf(best)];
 }
 // No proxy, DNS, redirects, arbitrary hosts, target URLs or CDP data in log output.
 export function listPages(port) {
@@ -684,6 +719,7 @@ export class IsolatedWidget {
     const rejected=recent.length-rows.length,skipped=counter(report?.skipped);
     const clean={rows,at:stamp(report?.at),limited:report?.limited===true || rejected>0,
       skipped:rejected?counter((skipped??0)+rejected):skipped,
+      ...(counter(report?.legacyCount)?{legacyCount:report.legacyCount}:{}),
       total:Math.max(counter(report?.total)??0,list(report?.rows).length),
       error:!report || report.error===true,pricing:amounts(report?.pricing,'fx')};
     return this.evaluate(api+'?.requestReport?.('+[g,epoch,ticket].join(',')+','+JSON.stringify(clean)+')');
@@ -790,7 +826,7 @@ export class IsolatedWidget {
       failedAt:safe(data?.failedAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       retryAt:safe(data?.retryAt,/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/),
       notes:releaseNotes(data?.notes,this.mountedPrivacy?.language),
-      ...amounts(data,'received total')
+      ...amounts(data,'received total transfer')
     };
     for (const k of ['current','installed','latest','downloaded','pending','previous','ignored','held',
                      'adapterCurrent','adapterInstalled','adapterLatest'])

@@ -47,6 +47,10 @@
 .hub-brand{gap:8px;line-height:1.15;flex:none}
 .dark .hub-brand{--dg-ice:#c7d2fe;--dg-main:#9b8cff}
 .panel[data-hub] .hub-brand .hub-mark{background:transparent}
+.panel .hub-update{border-radius:999px;padding:3px 8px;min-height:24px;background:var(--wash);color:var(--blue);font-size:12px}
+@container(max-width:350px){
+ .hub-brand:has(.hub-update:not([hidden])) strong{display:none}
+}
 .hub-brand strong{font-size:20px;font-weight:600;letter-spacing:-.4px}
 .hub-mark,.panel .hub-circle{justify-content:center;flex:none;inline-size:32px;block-size:32px;border-radius:8px;background:var(--wash);color:var(--blue)}
 .hub-label .hub-mark{inline-size:28px;block-size:28px}

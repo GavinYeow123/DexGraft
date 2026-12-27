@@ -4,6 +4,8 @@ function createContextUI(pop,icon) {
 	const head=element(pop,'div','pt-pop-head dg-pop-top');
 	const title=element(head,'span','pt-pop-title',tr('上下文窗口'));
 	const main=element(pop,'section','pt-ctx-main');
+	main.tabIndex=-1;
+	main.ariaLabel=tr('构成');
 	// Main view ends in the shortcuts. Other tabs replace it below the same controls.
 	const tabs=element(pop,'div','pt-ctx-tabs dg-seg');
 	const log=content.querySelector('.pt-compression');
@@ -165,17 +167,17 @@ function createContextUI(pop,icon) {
 		if (key==='log') icon(b,'compact');
 		else label.textContent=name;
 		views.set(key,{b,section,name,label});
-		// The bottom shortcuts are normal buttons. Once inside, arrows switch
-		// tabs and Home returns to the composition and its initiating shortcut.
+		// Arrows move focus only. Activating Parts hides its own tab.
+		b.onfocus=()=>{
+			if(current!=='parts')for(const tab of tabs.children)tab.tabIndex=tab===b?0:-1;
+		};
 		b.onclick=e=>{
 			if (!e.isTrusted || current===key) return;
-			const origin=views.get(current).b;
 			current=key;
 			panel.scrollTop=0;
 			draw();
-			if (key==='parts' && !origin.hidden) origin.focus({preventScroll:true});
+			if(key==='parts')main.focus({preventScroll:true});
 		};
-		b.onfocus=e=>{if (current!=='parts') b.onclick(e);};
 	}
 	function renderTabs(only,children) {
 		const c=prefs.compaction && value?.compaction;
@@ -196,7 +198,8 @@ function createContextUI(pop,icon) {
 		const restore=prev.b.hidden && (prev.b===root.activeElement || prev.section.contains(root.activeElement));
 		if (prev.b.hidden) current=only?'log':'parts';
 		tabs.hidden=[...views.values()].filter(v=>!v.b.hidden).length<2;
-		const links=current==='parts';
+		const links=current==='parts',focus=root.activeElement;
+		const stop=tabs.contains(focus) && !focus.hidden?focus:views.get(current).b;
 		tabs.setAttribute('role',links?'group':'tablist');
 		if (links) views.get('parts').b.hidden=true;
 		for (const [key,{b,section}] of views) {
@@ -208,7 +211,7 @@ function createContextUI(pop,icon) {
 				b.setAttribute('role','tab');
 				b.setAttribute('aria-selected',String(on));
 			}
-			b.tabIndex=links || on?0:-1;
+			b.tabIndex=links || stop===b?0:-1;
 			section.hidden=!on;
 			if (tabs.hidden || links) {
 				section.removeAttribute('role');

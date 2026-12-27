@@ -21,8 +21,8 @@ function sessionBrief() {
 	return '> '+parts.join(' · ');
 }
 function navigateButtons(bar,name) {
-	bar.setAttribute('role','group');
-	bar.setAttribute('aria-label',name);
+	bar.role='group';
+	bar.ariaLabel=name;
 	bar.addEventListener('keydown',e=>{
 		if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
 		const items=[...bar.children].filter(b=>b.matches('button:enabled') && b.checkVisibility());
@@ -36,7 +36,7 @@ function navigateButtons(bar,name) {
 }
 function describeOption(control,id,description) {
 	const title=control.previousElementSibling;
-	control.setAttribute('aria-label',title.textContent);
+	control.ariaLabel=title.textContent;
 	const help=element(title,'span','pt-control-help',description);
 	help.id='pt-help-'+id;
 	control.setAttribute('aria-describedby',help.id);
@@ -97,8 +97,6 @@ function createChatLimits(body) {
 		const note=element(row,'span','dg-limit-values');
 		note.id='dg-read-'+key;
 		input.setAttribute('aria-describedby',input.getAttribute('aria-describedby')+' '+note.id);
-		for (const type of ['beforeinput','input','keydown','keyup','keypress','paste','copy','cut'])
-			input.addEventListener(type,e=>e.stopPropagation());
 		input.oninput=e=>{
 			if (!e.isTrusted || !visible() || !data || pending || input.disabled) return;
 			setDraft(key,input.value);
@@ -123,11 +121,11 @@ function createChatLimits(body) {
 	const actions=element(box,'div','dg-limit-actions dg-draft-bar');
 	const reminder=element(panel,'div','dg-chat-draft');
 	panel.insertBefore(reminder,content);
-	reminder.setAttribute('role','status');
+	reminder.role='status';
 	reminder.hidden=true;
 	const remind=()=>{reminder.hidden=!box.hidden || !Object.keys(edits).length;};
 	const status=element(actions,'p','hint');
-	status.setAttribute('role','status');
+	status.role='status';
 	const save=element(actions,'button','dg-limit-save',tr('保存到 Codex'));
 	const read=element(actions,'button','dg-limit-read');
 	const discard=element(actions,'button','dg-limit-discard',tr('放弃草稿'));
@@ -156,7 +154,7 @@ function createChatLimits(body) {
 		let valid=true;
 		for (const button of sceneBar.children){
 			button.disabled=read.disabled || !data;
-			button.setAttribute('aria-pressed',String(!!data && raw('context')===button.dataset.context && raw('agents')===button.dataset.agents));
+			button.ariaPressed=String(!!data && raw('context')===button.dataset.context && raw('agents')===button.dataset.agents);
 		}
 		const positive=v=>/^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v));
 		conflict.hidden=!data?.supportsCompactLimit || !positive(raw('context')) || !positive(raw('compactLimit')) ||
@@ -182,7 +180,7 @@ function createChatLimits(body) {
 			}
 			for (const button of bar.children) {
 				button.disabled=input.disabled;
-				button.setAttribute('aria-pressed',String(!!data && button.dataset.value===text));
+				button.ariaPressed=String(!!data && button.dataset.value===text);
 			}
 			valid&&=ok;
 			const labels=[];
@@ -370,7 +368,7 @@ function createRequestPanel() {
 			feedback.textContent=tr('请按 Ctrl+C 复制');
 			const field=element(detail,'textarea','rq-manual');
 			field.readOnly=true;
-			field.setAttribute('aria-label',tr('请按 Ctrl+C 复制'));
+			field.ariaLabel=tr('请按 Ctrl+C 复制');
 			field.value=text;
 			field.focus();field.select();
 		}finally{
@@ -409,7 +407,7 @@ function createRequestPanel() {
 		if(!failed) {
 			const slice=peak && !data.error?peakRows(data,peak):null;
 			report={...data,...slice,routes:peak?[]:routes,
-				rows:(slice?.rows||data.rows.slice(0,200)).map(r=>({...r,route:routes[r.routeIndex]}))};
+				rows:(slice?.rows||data.rows.slice(0,200)).map(r=>({...r,effort:slice?r.usageEffort:r.effort,route:routes[r.routeIndex]}))};
 		}
 		paint();
 		return true;
@@ -488,7 +486,7 @@ function createPanelUI() {
 	function icon(parent,key,append=false) {
 		const svg=document.createElementNS(ns,'svg');
 		svg.setAttribute('viewBox','0 0 24 24');
-		svg.setAttribute('aria-hidden','true');
+		svg.ariaHidden='true';
 		svg.setAttribute('class','pt-icon');
 		const path=document.createElementNS(ns,'path');
 		path.setAttribute('d',icons[key]||icons.sliders);
@@ -523,13 +521,13 @@ function createPanelUI() {
 	const copyBtn=element(heading,'button','pt-copy-btn',tr('复制摘要'));
 	heading.insertBefore(copyBtn,configure);
 	copyBtn.title=tr('复制脱敏 Markdown 会话摘要');
-	copyBtn.setAttribute('aria-label',tr('复制会话摘要'));
+	copyBtn.ariaLabel=tr('复制会话摘要');
 	const briefResult=element(heading,'span','pt-brief-result');
-	briefResult.setAttribute('role','status');
+	briefResult.role='status';
 	icon(copyBtn,'copy');
 	icon(configure,'gear');
 	const close=element(heading,'button','pt-close');
-	close.setAttribute('aria-label',tr('关闭面板'));
+	close.ariaLabel=tr('关闭面板');
 	close.title=tr('关闭面板 (Esc)');
 	icon(close,'close');
 	close.onclick=e=>{
@@ -562,7 +560,7 @@ function createPanelUI() {
 	icon(speedHead,'speed');
 	const returnCtx=element(speedHead,'button','dg-ctx-back');
 	returnCtx.title=tr('返回上下文');
-	returnCtx.setAttribute('aria-label',returnCtx.title);
+	returnCtx.ariaLabel=returnCtx.title;
 	icon(returnCtx,'back');
 	returnCtx.onclick=e=>{
 		if(!e.isTrusted || view!=='speed' || !speedButton.hidden || overviewTab.hidden ||
@@ -574,7 +572,7 @@ function createPanelUI() {
 	const speedModel=element(speedHead,'span','pt-pop-sub dg-pop-speed-model');
 	const failed=element(content,'div','dg-speed-failure');
 	speedHead.after(failed);
-	element(failed,'span',null,tr('仅在本窗口生效，保存失败')).setAttribute('role','status');
+	element(failed,'span',null,tr('仅在本窗口生效，保存失败')).role='status';
 	const retry=element(failed,'button',null,tr('重试'));
 	retry.onclick=e=>{if(e.isTrusted && view==='speed' && currentPanelAction(retry))retryPreferences(e);};
 	function speedSaveState(failedSave){
@@ -588,7 +586,7 @@ function createPanelUI() {
 	for(const b of [gear,speedGear]){
 		icon(b,'sliders');
 		b.title=tr('DexGraft 设置');
-		b.setAttribute('aria-label',b.title);
+		b.ariaLabel=b.title;
 		b.onclick=e=>{
 			if(!e.isTrusted || !alive || document.hidden || hostModal() || api.closing() || editing || panel.hidden ||
 				!center || center.opened() || !visible(b) || !b.checkVisibility({opacityProperty:true}))return;
@@ -616,9 +614,9 @@ function createPanelUI() {
 	icon(search,'find');
 	const field=element(search,'input');
 	field.type='search'; field.placeholder=tr('搜索设置 (/)'); field.autocomplete='off';
-	field.spellcheck=false; field.maxLength=64; field.setAttribute('aria-label',tr('搜索设置'));
+	field.spellcheck=false; field.maxLength=64; field.ariaLabel=tr('搜索设置');
 	const clearBtn=element(search,'button','pt-search-clear','×');
-	clearBtn.setAttribute('aria-label',tr('清除搜索')); clearBtn.hidden=true;
+	clearBtn.ariaLabel=tr('清除搜索'); clearBtn.hidden=true;
 	clearBtn.onclick=e=>{ e.preventDefault(); field.value=''; filter(); field.focus(); };
 	const modified=element(rail,'button','dg-modified',tr('只看已修改'));
 	modified.ariaPressed='false';
@@ -673,6 +671,7 @@ function createPanelUI() {
 	};
 	undo.onclick=e=>{
 		if(!canReset(e) || !restoreGroup)return;
+		amountDrafts.clear();
 		Object.assign(prefs,restoreGroup);
 		if(Object.hasOwn(restoreGroup,'thinkingCustom'))syncWords?.(true);
 		changed();
@@ -810,7 +809,7 @@ function createPanelUI() {
 		diagnostics.firstElementChild.focus();
 	}):null;
 	const empty=element(layout,'div','pt-no-results',tr('未找到设置'));
-	empty.setAttribute('role','status');
+	empty.role='status';
 	const index=new Map();
 	for (const key of Object.keys(modules)) {
 		const button=categories.querySelector('[data-module="'+key+'"]');
@@ -985,8 +984,6 @@ function createPanelUI() {
 		}
 		e.stopPropagation();
 	});
-	for (const type of ['beforeinput','input','keyup','keypress','paste','copy','cut'])
-		field.addEventListener(type,e=>e.stopPropagation());
 
 	let copyTimer=0,copySerial=0;
 	function resetBrief() {
@@ -1002,7 +999,7 @@ function createPanelUI() {
 		if (!e.isTrusted || copyBtn.hasAttribute('aria-busy') || !allowed()) return;
 		resetBrief();
 		const ticket=copySerial;
-		copyBtn.setAttribute('aria-busy','true');
+		copyBtn.ariaBusy='true';
 		let copied=false;
 		try {
 			await navigator.clipboard.writeText(sessionBrief());
@@ -1192,7 +1189,7 @@ function createPanelUI() {
 		foot.hidden=history.hidden && context.quiet.hidden && copyBtn.hidden;
 
 		const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
-		panel.setAttribute('aria-label','DexGraft · '+(titles[key]||tr('上下文窗口')));
+		panel.ariaLabel='DexGraft · '+(titles[key]||tr('上下文窗口'));
 	}
 	return {showCategory,refreshSearch,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};
 }

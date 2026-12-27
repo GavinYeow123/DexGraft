@@ -742,6 +742,41 @@ test('a slow full download streams past the idle deadline, restarts at the heade
  await readPayload(home,bundle,publicKey,async({zip})=>assert.deepEqual(await zip.read(chunk.length),chunk));
 });
 
+test('cancel a streamed full download without retry, lease leaks or partial publication',async t=>{
+ const {home,source,runtime,act}=await fixture(t,{full:true});
+ const get=source.fetcher,stop=new AbortController();
+ let attempts=0;
+ source.fetcher=(url,options)=>{
+   if(!url.endsWith('.zip'))return get(url,options);
+   attempts++;
+   return new Response(new ReadableStream({start(c){c.enqueue(Buffer.from('p'));}}));
+ };
+ const before=await readState(home);
+ const result=await perform({runtime,source,action:'download',signal:stop.signal,
+   onProgress:({received})=>{if(received===1)stop.abort('PRIVATE');}});
+ assert.equal(result.error,'UPDATE_CANCELLED');
+ assert.equal(attempts,1);
+ assert.deepEqual(await readState(home),before);
+ assert.deepEqual(await readdir(join(home,'online')),[]);
+ assert(!readdirSync(home).includes('updates.lock'));
+ source.fetcher=get;
+ assert.equal((await act('download')).downloaded,target);
+});
+
+test('cancel during a manifest lookup without treating it as a failed check',async t=>{
+ const {home,source,runtime,act}=await fixture(t);
+ const stop=new AbortController(),get=source.fetcher;
+ source.fetcher=(url,options)=>{
+   if(!url.endsWith('.json'))return get(url,options);
+   queueMicrotask(()=>stop.abort());
+   return new Promise(()=>{});
+ };
+ const result=await perform({runtime,source,action:'download',signal:stop.signal});
+ assert.equal(result.error,'UPDATE_CANCELLED');
+ assert.equal((await act('status')).failedAt,'');
+ assert(!readdirSync(home).includes('updates.lock'));
+});
+
 test('failed full downloads preserve existing files and never publish partial or invalid data',async t=>{
  const {home,source,act}=await fixture(t,{full:true});
  const dir=join(home,'online');

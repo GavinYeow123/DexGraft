@@ -13,7 +13,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 	if(canCompare&&weekly) modes.compare=tr('周期对比');
 	if(!Object.hasOwn(modes,mode)) mode='cycle';
 	const box=element(parent,'section','pt-qc-wrap');
-	box.setAttribute('aria-label',tr('额度剩余变化'));
+	box.ariaLabel=tr('额度剩余变化');
 	if(expired) box.style.setProperty('--pt-qc-ink','var(--sub)');
 	const head=element(box,'div','pt-qc-head');
 	element(head,'strong',null,(windowTitle?windowTitle+' · ':'')+(expired?tr('剩余变化 · 已过期'):tr('剩余变化')));
@@ -36,12 +36,12 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 	for(const [key,name] of Object.entries(modes)) {
 		const button=element(tabs,'button','pt-qc-tab',name);
 		button.dataset.mode=key;
-		button.setAttribute('aria-pressed',String(key===mode));
+		button.ariaPressed=String(key===mode);
 		button.onclick=e=>{if(e.isTrusted)switchTo(key,'.pt-qc-tab[data-mode="'+key+'"]');};
 		if(select) element(select,'option',null,name).value=key;
 	}
 	if(select) {
-		select.setAttribute('aria-label',tr('查看剩余变化'));
+		select.ariaLabel=tr('查看剩余变化');
 		select.value=mode;
 		select.onchange=e=>{if(e.isTrusted)switchTo(select.value,'.pt-qc-select');};
 	}
@@ -150,10 +150,10 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		const halo=svg(art,'circle',{r:9,fill:ink,opacity:.15});
 		const dot=svg(art,'circle',marker);
 		const tip=element(chart,'span','pt-qc-tip');
-		tip.setAttribute('aria-hidden','true');
+		tip.ariaHidden='true';
 		const control=element(chart,'input','pt-qc-slider');
 		control.type='range';control.min='1';control.max=String(n);
-		control.setAttribute('aria-label',tr('逐次查看剩余额度'));
+		control.ariaLabel=tr('逐次查看剩余额度');
 		let active=-1,chosen=n-1;
 		function show(i) {
 			if(active===i) return;
@@ -161,7 +161,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 			const p=rows[i],pos=x(p.t)+'%';
 			read.textContent=reading(p);
 			control.value=String(i+1);
-			control.setAttribute('aria-valuetext',read.textContent+(pace?tr('，匀速参考 ')+pct(expected(p.t)):''));
+			control.ariaValueText=read.textContent+(pace?tr('，匀速参考 ')+pct(expected(p.t)):'');
 			guide.setAttribute('x1',pos);guide.setAttribute('x2',pos);
 			for(const node of [dot,halo]){
 				node.setAttribute('cx',pos);node.setAttribute('cy',y(p.v)+'%');
@@ -241,7 +241,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 			const key=[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
 			const link=element(row,'button','hub-link pt-qc-day',tr('查看当天'));
 			link.dataset.day=key;
-			link.setAttribute('aria-label',tr('去概览查看当天 ›')+' · '+key+' · '+(policy.history?tr('本机'):tr('当前会话')));
+			link.ariaLabel=tr('去概览查看当天 ›')+' · '+key+' · '+(policy.history?tr('本机'):tr('当前会话'));
 			link.onclick=e=>{
 				if(e.isTrusted&&!document.hidden&&!link.disabled&&parent.contains(link)&&
 					 link.checkVisibility({opacityProperty:true,visibilityProperty:true}))onDay(key);
@@ -255,7 +255,7 @@ function renderQuotaChart(parent,{points,previous,minutes,resetsAt,expired,limit
 		button.setAttribute('aria-controls',detail.id);
 		function expand(open) {
 			detail.hidden=!open;
-			button.setAttribute('aria-expanded',String(open));
+			button.ariaExpanded=String(open);
 			if(open&&!detail.firstChild) plot(detail,rows,windowStart,windowEnd,reset);
 		}
 		expand(!!expanded?.has(button.dataset.period));

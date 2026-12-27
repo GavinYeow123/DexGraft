@@ -130,7 +130,10 @@ function createVisibleSpeed() {
 		if(!last || now-last.at>1000 || count<last.count){
 			series.points=[];
 			series.rate=null;
-		}else if(last.count===count)return series.rate;
+		}else if(last.count===count){
+			const rest=800-(now-last.at);
+			return series.rate && rest>0?series.rate*Math.min(1,rest/600):null;
+		}
 		const points=series.points;
 		points.push({at:now,count});
 		while(points[0].at<now-2000)points.shift();

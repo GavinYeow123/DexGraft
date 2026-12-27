@@ -25,6 +25,7 @@ test('known-agent check is opt-in, session-bound and retires late results after 
   const step=(n,over={},l=ledger)=>gate.step({...p,agentIndexTicket:n,...over},l,parents);
   assert.deepEqual(step(0),{state:'available',known:1});
   assert.deepEqual(step(0,{},{...ledger,cliVersion:'0.179.0-alpha.5.1'}),{state:'available',known:1});
+  assert.deepEqual(step(0,{},{...ledger,cliVersion:'0.180.0-alpha.5.1'}),{state:'available',known:1});
   assert.deepEqual(step(0,{},{...ledger,cliVersion:'0.176.0'}),{state:'unavailable',known:1});
   for(const over of [{sessionSource:'sidebar'},{sessionState:'conflict'},{overviewHidden:true},{action:'reload'},
     {privacy:{}},{overview:null},{overview:{...p.overview,scope:'device'}},{overview:{...p.overview,includeAgents:false}}])
@@ -37,6 +38,7 @@ test('known-agent check is opt-in, session-bound and retires late results after 
   assert.equal(step(2).state,'pending');
   assert.equal(calls.length,1);
   assert.deepEqual(calls[0].args.parents,parents);
+  assert.equal(calls[0].args.cliVersion,ledger.cliVersion);
   step(0,{epoch:3});
   assert(calls[0].args.signal.aborted);
   const stats={known:1,matched:1,nested:0,archived:0};

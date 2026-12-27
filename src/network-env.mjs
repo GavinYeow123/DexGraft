@@ -39,7 +39,8 @@ export function curlEnv(env,proxy) {
   // and pass only the winning proxy, not every potential credential.
   if (env.no_proxy) child.no_proxy=env.no_proxy;
   else if (env.NO_PROXY) child.NO_PROXY=env.NO_PROXY;
-  if (proxy) child.HTTPS_PROXY=proxy;
+  // Windows can report a generic SOCKS endpoint. Keep DNS on the proxy.
+  if (proxy) child.HTTPS_PROXY=proxy.replace(/^socks:\/\//i,'socks5h://');
   return child;
 }
 
@@ -53,7 +54,7 @@ export async function resolveRoute(url,signal,{env=process.env,exec=run,platform
      timeout:5000,maxBuffer:4096,signal});
   if (stdout.trim()==='DIRECT') return curlEnv(env);
   const p=new URL(stdout.trim());
-  if (!['http:','https:','socks5:','socks5h:'].includes(p.protocol)||!p.hostname||
+  if (!['http:','https:','socks:','socks5:','socks5h:'].includes(p.protocol)||!p.hostname||
       p.username||p.password||p.search||p.hash||(p.pathname&&p.pathname!=='/')) throw Error('PROXY');
   return curlEnv(env,p.protocol+'//'+p.host);
 }
@@ -79,5 +80,5 @@ export function runCurl(url,{env,signal,exec=run,limit,seconds,options,writeOut,
 export function curlReason({code,killed},signal) {
   if (signal?.aborted || killed) return 'TIMEOUT';
   return ({5:'PROXY',6:'DNS',7:'CONNECT',28:'TIMEOUT',35:'TLS',51:'TLS',60:'TLS',
-    63:'LIMIT',77:'TLS',97:'PROXY',ERR_CHILD_PROCESS_STDIO_MAXBUFFER:'LIMIT'})[code]||'NETWORK';
+    63:'LIMIT',67:'PROXY',77:'TLS',97:'PROXY',ERR_CHILD_PROCESS_STDIO_MAXBUFFER:'LIMIT'})[code]||'NETWORK';
 }

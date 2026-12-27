@@ -140,7 +140,31 @@ test('only parent-owned activity reaches a direct child, even when a grandchild 
   const result=await reader.refresh([...parent.childRefs.values()]);
   assert.deepEqual(result,{rows:[{name:'worker_2',model:'actual',effort:'xhigh',state:'completed',
     tokens:10,capacity:100,total:10,input:8,cached:3,rate:null,partial:false,responses:1,toolCalls:null,
-    slot:result.rows[0].slot}],omitted:1});
+    slot:result.rows[0].slot}],omitted:0});
+  assert.deepEqual(reader.directRefs([...parent.childRefs.values()]).map(r=>r.id),[id(2)]);
+});
+
+test('an indirect spawn leaves the direct slot free, with no backoff reads until resubscription',async t=>{
+  const {reader,write}=await setup(t,{liveOnly:true});
+  const refs=Array.from({length:13},(_,i)=>ref(i+2));
+  for (let n=2;n<=13;n++) await write(n,header(n));
+  await write(14,header(14,{parent_thread_id:id(13),forked_from_id:id(13),
+    source:{subagent:{thread_spawn:{parent_thread_id:id(13)}}}}));
+  const read=Tail.prototype.refresh;
+  let attempts=0;
+  t.mock.method(Tail.prototype,'refresh',function(...args){
+    if (this.id===id(14)) attempts++;
+    return read.apply(this,args);
+  });
+  const first=await reader.refresh(refs);
+  assert.deepEqual([first.liveRows.length,first.omitted,first.capped],[11,1,1]);
+  const complete=await reader.refresh(refs);
+  assert.deepEqual([complete.liveRows.length,complete.omitted,complete.capped,attempts],[12,0,undefined,1]);
+  // A fresh subscription must independently reverify the header.
+  await reader.refresh([]);
+  await write(14,header(14));
+  assert.equal((await reader.refresh([ref(14)])).liveRows.length,1);
+  assert.equal(attempts,2);
 });
 
 test('verified child counters follow each row, never inherit a sibling or promote an incomplete count',async t=>{

@@ -146,6 +146,13 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert.match(await page(q('#pt-speed')+'.dataset.hint'),/回复较长，已暂停文字估速[\s\S]*上轮均速  25\.0 tok\/s/);
   assert.equal(await label(),'—');
   assert.equal(await page(q('.pt-speed-value')+'.textContent'),'25.0 tok/s');
+  const longTurn={...latest,rate:42,output:840,responses:3};
+  await push({speed:{latest,current:longTurn,points:[longTurn]},timing});
+  assert.equal(await label(),'≈42.0 tok/s');
+  assert(await sameRate() && !await sampling());
+  assert.match(await page(q('#pt-speed')+'.dataset.hint'),/本轮动态均速.*42\.0 tok\/s[\s\S]*回复较长/);
+  await push({speed:{latest},timing});
+  assert.equal(await label(),'—','never substitute the last turn after losing current reports');
   await page('streamTest.reply.replaceChildren("短回复")');
   await delay(650);
   assert.doesNotMatch(await content(),/回复较长/);

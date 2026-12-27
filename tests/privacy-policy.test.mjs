@@ -256,12 +256,18 @@ async function adapter(t) {
   const {PriceFeed}=await load('price-feed'),{QuotaReader}=await load('quota-reader');
   const {Tail}=await load('telemetry');
   const calls={network:[],reads:[],tails:[],acks:[],summaries:[],sidebar:[],updates:[]};
-  const prices=[];
+  const prices=[],currencies=[],retries=[];
   // Simulate a slow connection. There is no real HTTP request or proxy lookup.
-  t.mock.method(PriceFeed.prototype,'refresh',async({signal})=>{
+  t.mock.method(PriceFeed.prototype,'refresh',async({signal,currency})=>{
     calls.network.push('price');
     prices.push(signal);
+    currencies.push(currency);
     if (!signal.aborted) await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+  });
+  const retry=PriceFeed.prototype.retryAt;
+  t.mock.method(PriceFeed.prototype,'retryAt',function(currency){
+    retries.push(currency);
+    return retry.call(this,currency);
   });
   t.mock.method(ReleaseController.prototype,'run',action=>{
     if (action!=='status') calls.network.push('release-'+action);
@@ -313,7 +319,7 @@ async function adapter(t) {
     }
     return calls;
   };
-  return {...f,run,sessions,archive,prices,src};
+  return {...f,run,sessions,archive,prices,src,currencies,retries};
 }
 
 const requested={sideIds:[other],needSide:true,contextTicket:1,speedChildren:true,
@@ -403,11 +409,52 @@ test('request bridge rejects stale generations, bad counters and fields outside 
   const mixed=clean;
   assert(await widget.requestReport(1,1,2,{rows:Array(201).fill({...r,total:10}),total:205,skipped:2}));
   assert.deepEqual([clean.rows.length,clean.total,clean.skipped,clean.limited],[200,205,2,false]);
+  for (const legacyCount of [3,0,'PRIVATE',-1,1.2]) {
+    assert(await widget.requestReport(1,1,3,{legacyCount,rows:[]}));
+    assert.equal(clean.legacyCount,legacyCount===3?3:undefined);
+  }
   clean=mixed;
   for(const k of ['configured','server','cached','reasoning','routeIndex','fingerprint','usd'])
     assert.equal(clean.rows[0][k],null);
   assert.equal(clean.rows[1].routeIndex,0);
   assert.equal(clean.rows[1].fingerprint,'fp_12345678');
+});
+
+test('mixed currencies refresh and retry FX only when the report, enabled budget or fee needs it',async t=>{
+  const {rt,run,currencies,retries}=await adapter(t);
+  await savePrivacy(rt,reviewed({...local,pricing:true}),undecided);
+  const base={...generous,currency:'USD',budgetAmount:'25',budgetCurrency:'CNY',budgetEnabled:false,
+    subFeeCurrency:'CNY',subFee:''};
+  const states=[{}, {budgetEnabled:true,budgetAmount:''}, {budgetEnabled:true},
+    {budgetEnabled:true,subFee:'20'}, {subFee:'20'}, {subFee:'20',subFeeCurrency:'USD'}, {currency:'CNY'}];
+  const overview={...requested.overview,scope:'thread'};
+  await run(i=>i<states.length?{overview,settings:{...base,...states[i]}}:undefined);
+  assert.deepEqual(currencies,['USD','CNY','USD','CNY']);
+  assert.deepEqual(retries,['USD','USD','CNY','CNY','CNY','USD','CNY']);
+});
+
+test('invalid preferences receive a failed receipt, stop old reads and let a valid heartbeat recover',async t=>{
+  const {rt,run,prices}=await adapter(t);
+  await savePrivacy(rt,reviewed({...local,pricing:true}),undecided);
+  const receipt=[],overview={...requested.overview,scope:'thread'};
+  const calls=await run(async(i,c)=>{
+    if (!i) return {overview};
+    if (i===1) return {overview,settings:{...generous,budgetAmount:'PRIVATE'},dirty:6};
+    if (i===2) {
+      assert.deepEqual(receipt,[[6,false]]);
+      assert.deepEqual(c.network,['price']);
+      assert.deepEqual((await readSettings(rt)).settings,defaults);
+      return {overview,settings:{...generous,unknown:true},dirty:-1};
+    }
+    if (i===3) return {overview,settings:{...generous,currency:'USD'},dirty:7};
+  },undefined,{settingsSaved(revision,saved){
+    assert.equal(prices[0].aborted,true);
+    receipt.push([revision,saved]);
+    return true;
+  }});
+  assert.deepEqual(receipt,[[6,false],[7,true]]);
+  assert.deepEqual(calls.network,['price','price']);
+  assert.equal((await readSettings(rt)).settings.currency,'USD');
 });
 
 test('first mount works without a settings action and a later opt-out stops history, pricing and disk caching',async t=>{

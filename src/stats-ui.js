@@ -77,6 +77,7 @@ function createStats() {
 		close();
 		serial++;
 		draw();
+		notifyRunner();
 	}
 	function section(parent,cls,label) {
 		const box=element(parent,'details',cls);
@@ -88,14 +89,19 @@ function createStats() {
 		button.dataset.focus=key;
 	}
 	function filters(d,ready,opened) {
-		if(transfer)info(pane,transfer).classList.add('hub-partial','dg-badge');
-		const top=element(pane,'div','heading pt-toolbar');
-		const tabs=element(top,'div','pt-grain dg-seg');
-		navigateButtons(tabs,tr('统计时段'));
-		for (const [grain,title] of Object.entries(units)) {
-			const b=button(tabs,'pt-'+grain,title,()=>update({grain}));
-			b.ariaPressed=String(grain===query.grain);
+		let tabs=pane.querySelector('.pt-grain');
+		if(!tabs){
+			if(transfer)info(pane,transfer).classList.add('hub-partial','dg-badge');
+			tabs=element(element(pane,'div','heading pt-toolbar'),'div','pt-grain dg-seg');
+			navigateButtons(tabs,tr('统计时段'));
+			for(const [grain,title] of Object.entries(units))
+				button(tabs,'pt-'+grain,title,()=>update({grain}));
 		}
+		const top=tabs.parentNode;
+		for(const b of tabs.children)b.ariaPressed=String(b.className==='pt-'+query.grain);
+		while(tabs.nextSibling)tabs.nextSibling.remove();
+		while(top.nextSibling)top.nextSibling.remove();
+		if(!transfer)top.previousSibling?.remove();
 		if (ready) {
 			const menu=exportMenu(top,(format,trigger,direct)=>openPreview(format,ready,trigger,direct));
 			const agents=scopeLabelFor(ready,tr);
@@ -316,7 +322,7 @@ function createStats() {
 				r.ariaPressed=String(activeRow);
 				const values=items.map((v,i)=>i?headers[i]+' '+(i===2?tokenCount(group.output):v):v);
 				r.ariaLabel=[...values,r.title].join(' · ');
-				r.dataset.focus='breakdown-'+breakdown.childElementCount;
+				r.dataset.focus='model/'+mVal+'/'+eVal;
 				r.onclick=e=>{
 					if (!e.isTrusted) return;
 					if (activeRow) update({model:'',effort:''});
@@ -378,8 +384,6 @@ function createStats() {
 		const d=value?.localStats;
 		const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
 		const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||(d.query[k]??'')===query[k]);
-		// Bridge deliveries copy objects. Compare bounded summaries and the quotes
-		// on this page only, ignoring unrelated changes in live context and quota.
 		const p=match?value.pricing:null;
 		const signature=JSON.stringify([match?d:[query,d?.models,d?.efforts],prefs.speed,prefs.compaction,
 			prefs.currency,policy.history,p?.fx,p?.detail,p?.detailPrimary,p?.detailDescendants,p?.detailAgents]);
@@ -387,12 +391,18 @@ function createStats() {
 		const focused=pane.contains(root.activeElement)?root.activeElement.dataset.focus:null;
 		const opened=new Set([...pane.querySelectorAll('details[open],.pt-info[aria-expanded=true]')].map(e=>e.dataset.focus||e.className));
 		unpin=null;
-		pane.replaceChildren();
+		// Preserve geometry during a request without keeping the old summary.
+		const y=panel.scrollTop;
+		pane.style.minHeight=!match&&y?pane.offsetHeight+'px':'';
 		last=signature;
 		shown=match?d:null;
 		if (d) menu={models:d.models,efforts:d.efforts,zone:d.zone};
 		filters(menu,match && !d.invalid && d.agentStatus!=='pending'?d:null,opened);
-		if (!match) info(pane,id?tr('正在汇总当前会话…'):tr('等待本地会话'));
+		if (!match) {
+			const msg=info(pane,id?tr('正在汇总当前会话…'):tr('等待本地会话'));
+			if(y)msg.style.cssText='position:sticky;top:var(--hub-header)';
+			if(focused?.startsWith('model/')){msg.dataset.focus=focused;msg.tabIndex=-1;}
+		}
 		else if (d.invalid) info(pane,tr('请检查日期，起日不能晚于止日。'));
 		else {
 			const bar=element(pane,'div','pt-range');
@@ -417,6 +427,7 @@ function createStats() {
 		for (const box of pane.querySelectorAll('details')) if (opened.has(box.className)) box.open=true;
 		if (focused) ([...pane.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===focused)||
 			pane.querySelector('.pt-filter-menu > summary'))?.focus({preventScroll:true});
+		panel.scrollTop=y;
 		focusAgents();
 	}
 	tab.onclick=()=>{view='stats';draw();};

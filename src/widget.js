@@ -277,6 +277,9 @@ let hoverDelay;
 const label=element(entry,'span','label');
 element(entry,'span','chevron').setAttribute('aria-hidden','true');
 const panel=element(wrap,'div','panel');
+// Bubble inside the widget first so search navigation and native editing still work.
+for(const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
+	root.addEventListener(type,e=>{if(e.target.matches?.('input,select,textarea'))e.stopPropagation();});
 panel.id='pt-details';
 for (const button of triggers) button.setAttribute('aria-controls',panel.id);
 panel.setAttribute('role','dialog');
@@ -396,10 +399,6 @@ jsonBox.setAttribute('aria-label',tr('DexGraft 设置 JSON'));
 jsonBox.placeholder=tr('粘贴偏好 JSON');
 jsonBox.spellcheck=false;
 jsonBox.maxLength=8192;
-for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress']) {
-	jsonBox.addEventListener(type,e=>e.stopPropagation());
-}
-
 const importButton=element(transfer,'button','import',tr('检查导入'));
 const preview=element(transfer,'div','hint');
 preview.setAttribute('role','status');
@@ -661,8 +660,7 @@ function placeComposer(next) {
 		mounts++;
 	}
 	const wasHidden=speedButton.hidden;
-	fitButtons(slot?.space ?? surface.clientWidth);
-	if (wasHidden!==speedButton.hidden && !panel.hidden && panel.dataset.compact==='true') design?.syncMenuButtons?.(true);
+	if(slot)fitButtons(slot.space);
 	if (changed) {
 		resize.disconnect();
 		observedSurface=surface;
@@ -688,11 +686,14 @@ function placeComposer(next) {
 	} else if (!slot && base.width) {
 		const field=surface.getBoundingClientRect();
 		const left=Math.max(0,base.left,field.left);
-		const right=Math.min(document.documentElement.clientWidth,base.right,field.right);
+		const right=Math.min(document.documentElement.clientWidth,base.right,field.right-partnerGap);
 		const scale=base.width/(host.offsetWidth || base.width);
 		wrap.style.marginLeft=(left-base.left)/scale+'px';
-		wrap.style.width=Math.max(0,(right-left)/scale)+'px';
+		const space=Math.max(0,(right-left)/scale);
+		wrap.style.width=space+'px';
+		fitButtons(space);
 	}
+	if (wasHidden!==speedButton.hidden && !panel.hidden && panel.dataset.compact==='true') design?.syncMenuButtons?.(true);
 	if (!panel.hidden) {
 		center?.cover();
 		if (panel.hasAttribute('popover') && !panel.matches(':popover-open')) panel.showPopover();
@@ -868,8 +869,6 @@ function amountOption(name,title) {
 	control.placeholder=tr('留空关闭');
 	controls.set(name,control);
 	const max=name==='subFee'?10000:100000;
-	for (const event of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
-		control.addEventListener(event,e=>e.stopPropagation());
 	control.oninput=e=>{
 		if (!e.isTrusted || document.hidden || control.disabled || options.blocked ||
 			!control.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
@@ -1114,6 +1113,7 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	if (!open || !showSettings) { showImport(false); jsonBox.value=''; }
 	category=policy.reviewed || !modules.privacy?'common':'privacy';
 	editing=showSettings;
+	amountDrafts.clear();
 	design?.reset(inPlace);
 	content.hidden=editing;
 	settings.hidden=!editing;
@@ -1305,7 +1305,7 @@ function escape(e) {
 	if (e.key==='Tab' && center?.opened() && !panel.hidden && !hostModal() && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey)
 		return cycleDialogFocus(e);
 	if (/^Tab|^Ent|^ |^Arr/.test(e.key)) kbd=1;
-	if (e.key!=='Escape' || e.isComposing || shortcutOrigin && (!e.isTrusted || e.defaultPrevented || hostModal())) return;
+	if(e.key!=='Escape' || !e.isTrusted || e.isComposing || e.defaultPrevented || hostModal())return;
 	const item=e.composedPath().find(node=>noticeTimers.has(node));
 	if (item && e.isTrusted && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey) {
 		e.preventDefault();e.stopPropagation();releaseNotice(item,true);return;
@@ -1318,6 +1318,9 @@ function escape(e) {
 	if (typeof dismissSpeedPoint==='function' && dismissSpeedPoint(e)) { e.preventDefault();e.stopPropagation();return; }
 	if (typeof dismissInfo==='function' && dismissInfo(e)) { e.preventDefault(); e.stopPropagation(); return; }
 	if (design?.updates?.dismiss(e)) { e.preventDefault(); e.stopPropagation(); return; }
+	// Let the trusted change/blur handlers validate the draft while it is still visible.
+	const field=root.activeElement;
+	if(editing && field===e.composedPath()[0] && (field===controls.get('thinkingCustom') || field.inputMode==='decimal'))field.blur();
 	if (center?.opened()) return center.escape(e);
 	if (!e.composedPath().includes(host) && !editorFocused()) return;
 	e.stopPropagation();
@@ -1771,8 +1774,9 @@ function drawSpeed() {
 	const reply=prefs.speedMode==='dynamic' && !live && speed?.timing?.status==='completed' && last?.reply;
 	const waiting=visibleSpeed?.sampling && !estimate;
 	const reading=estimate||reply?.rate;
-	const shown=waiting?null:reading||main?.rate;
-	const caption=shown?(estimate?'≈':'')+rate(shown)+' tok/s':'—';
+	const rollup=waiting && visibleSpeed.limited && Number.isFinite(live?.rate) && live.rate>0;
+	const shown=waiting?(rollup?live.rate:null):reading||main?.rate;
+	const caption=shown?(estimate||rollup?'≈':'')+rate(shown)+' tok/s':'—';
 	const source=reply?tr('回复均速'):visibleSpeed?.source==='native'?tr('原生增量估速 · 近 2 秒'):tr('可见输出估速 · 近 2 秒');
 	const title=historical?tr('同模型历史'):live?tr('本轮估算'):last?tr('上一轮'):tr('输出速度');
 	const lines=historical?[title+' '+caption,[h.model,typeof historyWeight==='function' && historyWeight(h),fmt(h.count)+tr(' 个样本')].filter(Boolean).join(' · '),
@@ -1787,7 +1791,8 @@ function drawSpeed() {
 		lines.unshift(source+' · '+caption,reply?tokenCount(reply.output)+' / '+elapsed(reply.durationMs):visibleRateNote);
 		speedPreview=reply?lines.slice(0,3).join('\n'):[lines[0],main?lines[2]:''].filter(Boolean).join('\n');
 	}else if(waiting){
-		lines.unshift(reason||tr('等待连续输出'));
+		if(rollup)lines.splice(1,0,reason);
+		else lines.unshift(reason||tr('等待连续输出'));
 		speedPreview=lines.slice(0,main?2:1).join('\n');
 	}else speedPreview=typeof speedHint==='function'?speedHint({main,last,h,historical,live,fallback,caption,lines}):lines.join('\n');
 	// Clipped previews omit the full model line, including after a switch.
@@ -2031,8 +2036,15 @@ function scheduleLayout(e) {
 // Match every asynchronous delivery to the still-active editor, content
 // and activation. A -> B -> A invalidates the original ticket too.
 let companion=null,companionFactory=null,companionPlates={success:false,failure:false,ext:false},partnerParked=false,partnerSurface,partnerEpoch,partnerTicket=0,partnerSeq=0,partnerFailure=false;
+let partnerGap=0;
+function reservePartner(space,width){
+	const hide=space && !dock && composerHasContent && width<space+58*(host.currentCSSZoom||1);
+	const gap=hide?0:space;
+	if(gap!==partnerGap){partnerGap=gap;scheduleLayout();}
+	return hide;
+}
 function parkCompanion() {
-	row.classList.remove('pt-idle');
+	reservePartner(0);
 	document.removeEventListener('visibilitychange',companionVisibility);
 	partnerSurface=null;
 	partnerFailure=false;
@@ -2044,7 +2056,7 @@ function parkCompanion() {
 }
 function clearCompanion() {
 	if (!companion && !companionFactory && !partnerSurface) return;
-	row.classList.remove('pt-idle');
+	reservePartner(0);
 	const old=companion;
 	document.removeEventListener('visibilitychange',companionVisibility);
 	companion=null;
@@ -2259,11 +2271,10 @@ const api={
 				document.addEventListener('visibilitychange',companionVisibility);
 				companion=ctor({surface,editor:editorNode,scope:conversationScope(editorNode),
 					excluded:excludedConversation,visible,reduced:prefs.kekeReduced?true:null,size:prefs.kekeSize||'standard',
-					unavailable:onUnavail});
+					reserve:reservePartner,unavailable:onUnavail});
 				partnerParked=false;
 			}
 			companion.report(data,reset);
-			row.classList.toggle('pt-idle',local);
 			return true;
 		} catch { partnerUnavailable(t); return false; }
 	},

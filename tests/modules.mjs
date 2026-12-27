@@ -6,6 +6,27 @@ import {delay} from '../src/bridge.mjs';
 import {choices,defaults} from '../src/settings.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 
+// Probe bubbling in the host world without reading or writing the system clipboard.
+export async function checkInputBoundary(page,expression){
+  const types=['keydown','keypress','keyup','paste','copy','cut','beforeinput','input'];
+  const events=await page(`(()=>{
+    const field=${expression},inside=[],leaked=[],blocked=[],control=[],stop=new AbortController();
+    const host=document.createElement('input');
+    document.body.append(host);
+    try {
+      for(const type of ${JSON.stringify(types)}){
+        const send=el=>el.dispatchEvent(new Event(type,{composed:true,bubbles:true,cancelable:true}));
+        document.addEventListener(type,e=>(e.target===host?control:leaked).push(type),{signal:stop.signal});
+        field.addEventListener(type,e=>inside.push(type),{signal:stop.signal});
+        if(!send(field))blocked.push(type);
+        send(host);
+      }
+      return {inside,control,leaked,blocked};
+    } finally {stop.abort();host.remove();}
+  })()`);
+  assert.deepEqual(events,{inside:types,control:types,leaked:[],blocked:[]},expression);
+}
+
 export async function downloadPreferences(conn,click){
   const dir=await mkdtemp(join(tmpdir(),'prefs-export-'));
   try {
@@ -765,6 +786,15 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await key('Enter',13);
   assert.equal((await status()).settings.budgetAmount,'0.05');
   await type('budgetAmount','100001');
+  assert(await page(q(ux('budgetCurrency'))+'.disabled'));
+  await key('Escape',27);
+  assert(!await visible('.panel'));
+  await click.settings();
+  await module('alerts');
+  assert.equal(await page(q(ux('budgetAmount'))+'.value'),'0.05');
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),null);
+  assert(!await page(q(ux('budgetCurrency'))+'.disabled'));
+  await type('budgetAmount','100001');
   await module('display');
   assert.equal((await status()).settings.budgetAmount,'0.05');
   await module('alerts');
@@ -783,6 +813,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await type('subFee','0.05');
   await key('Tab',9);
   assert.equal((await status()).settings.subFee,'0.05');
+  await click('.pt-sec-reset');
+  await type('subFee','10001');
+  assert(await page(q(ux('subFeeCurrency'))+'.disabled'));
+  await click('.dg-undo-reset');
+  assert.equal(await page(q(ux('subFee'))+'.value'),'0.05');
+  assert.equal(await page(q(ux('subFee'))+'.ariaInvalid'),null);
+  assert(!await page(q(ux('subFeeCurrency'))+'.disabled'));
+  ok('close and undo clear invalid amount drafts, restore saved amounts and unlock both currencies');
   await page(q(ux('subFee'))+'.select()');
   for(const text of '10001'){
     await conn.send('Input.insertText',{text});
@@ -1197,7 +1235,12 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
       await input(query);
       assert.deepEqual(await rows(),[name(199)],query);
     }
+    await checkInputBoundary(page,q(search));
+    await page(`window.searchKeys=[];window.searchGuard=new AbortController();
+      for(const type of ['keydown','keyup'])document.addEventListener(type,e=>searchKeys.push(e.key),{signal:searchGuard.signal});`);
     await key('Escape',27);
+    assert.deepEqual(await page('searchGuard.abort();delete window.searchGuard;searchKeys.splice(0)'),[]);
+    await page('delete window.searchKeys');
     assert(await focused(search) && await visible(search));
     assert.equal(await value(search),'');
     assert.deepEqual(await rows(),data.rows.slice(0,12).map(r=>r.model));
@@ -1487,7 +1530,15 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await click('.rq-device');
     const device=await pulse();
     assert.equal(device.requests.scope,'device');
-    assert(await report(device,data));
+    // Exercise the UI contract with already-projected, anonymous usage only.
+    const legacy={at,rows:[],total:0,legacyCount:7};
+    assert(await widget.evaluate('globalThis.__codexPowertoolsStage1.requestReport('+
+      [device.generation,device.epoch,device.requests.ticket,JSON.stringify(legacy)].join(',')+')'));
+    assert.match(await text('.rq-status'),language==='en'?/device scan.*7 older subagent.*lack response IDs/:/本机扫描.*7 条旧版子智能体.*缺少响应 ID/);
+    assert.equal(await page(q('.rq-row,.rq-detail,.rq-copy')),null);
+    await click('.rq-refresh');
+    assert(await report(await pulse(),data));
+    assert.doesNotMatch(await text('.rq-status'),/older subagent|旧版子智能体/);
     assert(await visible(agents));
   }
 

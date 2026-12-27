@@ -280,7 +280,7 @@ function createQuotaDesk(){
 		const {blocked,pace,recent,status,tint}=summary(g,w,conflict);
 		const box=selectable?button(parent,'card',null,()=>{if(!pressed)chooseWindow(item);}):tag(parent,'card',null,'article');
 		if(selectable){
-			box.setAttribute('aria-pressed',String(pressed));
+			box.ariaPressed=String(pressed);
 			box.setAttribute('aria-controls','pt-qd-trend');
 		}
 		const head=tag(box,'label');
@@ -303,9 +303,9 @@ function createQuotaDesk(){
 		element(numRow,'strong',null,fmtPct(rem));
 		const m=tag(box,'meter');
 		m.title=tr`已用 ${fmtPct(w.usedPct)}`;
-		m.setAttribute('aria-description',m.title);
-		m.setAttribute('role','meter');m.setAttribute('aria-label',tr`${title(w)}剩余`);
-		m.setAttribute('aria-valuemin','0');m.setAttribute('aria-valuemax','100');m.setAttribute('aria-valuenow',String(rem));
+		m.ariaDescription=m.title;
+		m.role='meter';m.ariaLabel=tr`${title(w)}剩余`;
+		m.ariaValueMin='0';m.ariaValueMax='100';m.ariaValueNow=String(rem);
 		const bar=element(m,'div');bar.style.width=rem+'%';bar.style.background=tone(rem);
 		const meta=tag(box,'meta');
 		if(Number.isFinite(reset)){
@@ -356,10 +356,11 @@ function createQuotaDesk(){
 		remote=!!state.separate;
 		const data=remote?online.groups:state.groups;
 		const now=Date.now(),valid=w=>validQuotaCycle(w,now);
-		const sig=JSON.stringify([state.credits,state.remoteCredits,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
+		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
 			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
 			mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
 			data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
+		const sig=stampState();
 		if(sig===signature&&limits.childElementCount)return updateTimers(now);
 		signature=sig;
 		timers=[];
@@ -396,13 +397,13 @@ function createQuotaDesk(){
 			prefs.paceAlert&&tr('周额度预计提前耗尽')].filter(Boolean);
 		if(alerts.length)bell.dataset.on='true';
 		bell.title=tr('设置额度提醒')+' · '+(alerts.join(' · ')||tr('已关闭'))+'\n'+tr('依据当前会话和同周期查询，本窗口每类每周期一次。');
-		bell.setAttribute('aria-label',bell.title);
+		bell.ariaLabel=bell.title;
 		symbol(bell,'M5 16l1-3V9a6 6 0 0 1 12 0v4l2 3H5M10 20a3 3 0 0 0 4 0');
 		const update=button(tools,'refresh',pending?tr('正在查询…'):tr('刷新额度'),refresh);
 		update.title=tr('用本机官方 Codex 查询默认账号，不会发送会话内容');
 		update.setAttribute('aria-describedby',cli.id);
 		update.disabled=pending;
-		update.setAttribute('aria-busy',String(pending));
+		update.ariaBusy=String(pending);
 		symbol(update,'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6');
 		if(state.conflict){
 			const row=tag(fragment,'conflict',null,'div');
@@ -413,7 +414,7 @@ function createQuotaDesk(){
 					if(!online||remote===on)return;
 					online.showRemote=on;selected='';mode='cycle';render();
 				});
-				b.setAttribute('aria-pressed',String(remote===on));
+				b.ariaPressed=String(remote===on);
 			}
 			tag(row,'small',tr('CLI 与会话周期或套餐不同，分开展示'));
 		}
@@ -431,7 +432,7 @@ function createQuotaDesk(){
 			}
 		}
 		if(problem||failed&&!remote){
-			tag(fragment,'problem',problem?tr`${problem}，已保留之前的数据。`:tr('本机历史读取失败，已保留现有上报。'),'div').setAttribute('role','status');
+			tag(fragment,'problem',problem?tr`${problem}，已保留之前的数据。`:tr('本机历史读取失败，已保留现有上报。'),'div').role='status';
 		}
 		if(!entries.length){
 			const empty=tag(fragment,'empty',null,'div');
@@ -444,7 +445,7 @@ function createQuotaDesk(){
 		const dropdown=!remote&&entries.length>4;
 		if(dropdown){
 			const choose=tag(fragment,'choose',null,'select');
-			choose.setAttribute('aria-label',tr('查看哪个额度窗口'));
+			choose.ariaLabel=tr('查看哪个额度窗口');
 			for(const [i,e] of entries.entries()){
 				const name=(groups.length>1?desc(e.g)+' · ':'')+title(e.w)+
 					(entries.some(x=>x!==e&&x.g===e.g&&x.w.minutes===e.w.minutes)?' · '+e.w.name:'');
@@ -470,7 +471,7 @@ function createQuotaDesk(){
 			const canCompare=canScan()&&!!item.g.id&&valid(item.w);
 			const eligible=canCompare&&(!local||item.aggregated);
 			const summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录');
-			const status=tag(fragment,'scope',summary+(eligible?tr(' · 可能含多账号'):''));
+			const scope=summary+(eligible?tr(' · 可能含多账号'):'');
 			const help=[
 				eligible&&tr('按限制类型、套餐、周期和重置时刻匹配。可在设置 → 功能关闭本机历史。'),
 				item.w.minutes===10080&&!item.expired&&tr('日均可用按上报时剩余天数计算。预测仅参考本周期近 24 小时内的实际观测。')
@@ -488,9 +489,21 @@ function createQuotaDesk(){
 				if(request()&&!remote&&mode==='daily'&&limits.contains(chart)&&historyAccess===policy.history&&prefs.localStats)
 					center.openDay(date);
 			}:null;
-			renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp,onDay,canCompare,expanded:reopen||(sameScope?expanded:null),
-				points:item.points,previous:item.previous,expired:item.expired,
-				limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,onMode:next=>{mode=next;render();}});
+			function drawPlot(reuse){
+				const status=tag(chart,'scope',scope);
+				renderQuotaChart(chart,{...item.w,windowTitle:title(item.w),status,help,openHelp:reuse?openHelp:[],onDay,canCompare,
+					expanded:reuse?(reopen||(sameScope?expanded:null)):null,points:item.points,previous:item.previous,expired:item.expired,
+					limited:item.w.historyLimited||eligible&&(!!local?.limited||failed),loading:eligible&&!local&&!failed,mode,
+					onMode:next=>{
+						if(!request()||!limits.contains(chart)||historyAccess!==policy.history)return;
+						const y=panel.scrollTop;
+						mode=next;signature=stampState();
+						chart.dataset.scope=JSON.stringify([item.key,mode]);
+						chart.replaceChildren();drawPlot(false);
+						panel.scrollTop=y;
+					}});
+			}
+			drawPlot(true);
 			if(prefs.localStats){
 				const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt));
 				const unique=sameQuotaCycle(cycles);

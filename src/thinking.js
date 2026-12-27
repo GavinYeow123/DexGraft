@@ -44,8 +44,6 @@ function thinkingOptions() {
 	const field=element(row,'textarea');
 	label.htmlFor=field.id='dg-thinking-words';
 	field.name='thinkingCustom';field.rows=4;field.spellcheck=false;
-	for (const type of ['paste','copy','cut','beforeinput','input','keydown','keyup','keypress'])
-		field.addEventListener(type,e=>e.stopPropagation());
 	controls.set(field.name,field);
 	field.placeholder=tr('每行一句，留空使用内置词库');
 	const help=element(row,'small','pt-control-help',tr('每行最多 48 字符'));
@@ -58,13 +56,13 @@ function thinkingOptions() {
 	counter.setAttribute('role','status');
 	const restore=element(feedback,'button','dg-word-restore',tr('还原已保存'));
 	field.setAttribute('aria-describedby',help.id+' '+counter.id);
-	let draft=false;
+	let draft=null;
 	function update() {
 		const {summary,error}=thinkingFeedback(field.value);
 		if (error) field.setAttribute('aria-invalid','true');
 		else field.removeAttribute('aria-invalid');
 		counter.textContent=error?summary+' · '+error:summary;
-		restore.hidden=!draft || !error;
+		restore.hidden=draft==null || !error;
 		modes.textContent=error?tr('修正后，离开编辑框时保存。'):!field.value.trim()?tr('离开编辑框时保存。留空恢复内置词库。'):
 			tr`追加后 ${count('append')} 条 · 仅自定义 ${count('replace')} 条。离开编辑框时保存。`;
 		function count(thinkingMode){
@@ -73,21 +71,21 @@ function thinkingOptions() {
 		return !error;
 	}
 	function sync(discard=false) {
-		if (discard) draft=false;
-		if (!draft && field.value!==prefs.thinkingCustom) field.value=prefs.thinkingCustom;
+		if (discard) draft=null;
+		if (draft==null && field.value!==prefs.thinkingCustom) field.value=prefs.thinkingCustom;
 		update();
 	}
 	const trusted=e=>e.isTrusted && !options.blocked && !document.hidden && !field.disabled &&
 		category==='thinking' && e.currentTarget.checkVisibility();
 	field.oninput=e=>{
 		if (!trusted(e)) return;
-		draft=field.value!==prefs.thinkingCustom;
+		draft=field.value===prefs.thinkingCustom?null:field.value;
 		update();
 	};
 	field.onchange=e=>{
-		if (!trusted(e) || !draft || !update()) return;
+		if (!trusted(e) || draft!==field.value || !update()) return;
 		const value=field.value.split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
-		draft=false;
+		draft=null;
 		if (value===prefs.thinkingCustom) sync();
 		else { prefs.thinkingCustom=value;changed(); }
 	};

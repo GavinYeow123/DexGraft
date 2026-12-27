@@ -163,6 +163,35 @@ test('watch reads child files only for a visible ticket, stops on close, and cle
   assert.equal(ready,2);assert(reads>closed && closed>0);
 });
 
+test('a verified indirect child stays out of the parent count after the speed fold disappears',async t=>{
+  const {write,runner,dir}=await setup(t);
+  await write(A,header(A)+activity+record(A,1));
+  await write(B,header(B,A.slice(0,-1)+'3')+body);
+  const {watch}=await runner();
+  let ready=false,closed=false,polls=0;
+  const widget={cdp:{open:true},config:{privacy:optedIn},waitForOverview:()=>new Promise(done=>setTimeout(done,10)),
+    pulse() {
+      assert(++polls<100);
+      return {settings:options,transitions:0,epoch:1,generation:1,id:A,active:true,mounted:true,hasData:true,
+        speedChildren:!ready,contextTicket:ready?0:1,action:closed?'remove':null};
+    },
+    update(id,s) {
+      if (s.children?.pending) return true;
+      assert.equal(s.childCount,0);
+      if (!ready) {
+        assert.deepEqual(s.children,{rows:[],omitted:0,pending:undefined});
+        ready=true;
+      } else {
+        assert(!s.children);
+        closed=true;
+      }
+      return true;
+    }
+  };
+  await watch(widget,{switches:0,reloads:0},join(dir,'sessions'));
+  assert(ready && closed);
+});
+
 test('watch reuses the reader on an activity change and retires both ticket modes on opt-out',async t=>{
   const {write,runner,file,dir}=await setup(t);
   await write(A,header(A)+activity.replace('worker','code-reviewer.1')+record(A,1));
@@ -376,6 +405,25 @@ test('speed sampler stays on DOM for lifecycle-only hosts and falls back after i
   assert.equal(meter.sync(),30);
   assert.equal(meter.source,'dom');
 });
+test('visible speed tapers on both sampling paths and expires without counting a pause as output',async()=>{
+  for(const native of [false,true]){
+    const {meter,step,send,delta}=await sampler();
+    if(native){send('started');await Promise.resolve();}
+    for(let i=0;i<5;i++){if(native)delta();step(native?0:5);}
+    const rate=meter.sync();
+    assert.equal(rate,native?50:25);
+    step();
+    assert.equal(meter.sync(),rate);
+    step();
+    const falling=meter.sync();
+    assert(falling>0 && falling<rate);
+    step();
+    assert(meter.sync()>0 && meter.sync()<falling);
+    step();
+    assert.equal(meter.sync(),null);
+  }
+});
+
 test('speed sampler drops wrong digests, late verification and stale windows across rebinding and privacy changes',async()=>{
   const {meter,ctx,timing,step,send,delta,listeners}=await sampler();
   send('started',{turnId:'other'});

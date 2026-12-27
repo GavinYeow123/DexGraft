@@ -13,7 +13,7 @@ import {PriceFeed} from './price-feed.mjs';
 import {resolverEnv} from './network-env.mjs';
 import {priceOverview,priceSnapshot,quote} from './cost.mjs';
 import { Tail, findRollout, uuid, sessionRoot } from './telemetry.mjs';
-import { connect, listPages, selectPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
+import { connect, listPages, selectPage, initialPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
@@ -162,14 +162,17 @@ async function attach(start,report) {
     try {
       await checkOwner(start);
       report.ownerVerified=true;
-      const url=selectPage(await listPages(start.port),start.port);
+      const url=await initialPage(await listPages(start.port),start.port,connect,async()=>{
+        await checkOwner(start);
+        if (stopRequested()) throw Error('STOPPED');
+      });
       await checkOwner(start);
       if (stopRequested()) throw Error('STOPPED');
       return await connect(url);
     } catch (e) {
       last=reason(e);
       if (start.startedAt && last==='OWNER_MISMATCH') throw e;
-      if (!['OWNER_MISMATCH','NO_LISTENER','HTTP','NO_APP_PAGE','CONNECT'].includes(last)) throw e;
+      if (!['OWNER_MISMATCH','NO_LISTENER','HTTP','NO_APP_PAGE','AMBIGUOUS_PAGE','CONNECT'].includes(last)) throw e;
       await delay(850);
     }
   }
@@ -181,8 +184,7 @@ async function attach(start,report) {
 export async function verifyReload(session,connection,probe=checkOwner,pages=listPages) {
   if(!connection.open || !connection.endpoint)throw Error('DISCONNECTED');
   await probe(session);
-  const current=selectPage(await pages(session.port),session.port);
-  if(current!==connection.endpoint)throw Error('TARGET_CHANGED');
+  selectPage(await pages(session.port),session.port,connection.endpoint);
   await probe(session);
   if(!connection.open)throw Error('DISCONNECTED');
 }
@@ -233,16 +235,17 @@ export class ReleaseController {
     if (retrying) action='status';
     const refreshOnOpen=action==='refresh';
     if (refreshOnOpen) action='auto';
+    const generation=this.generation,id=++this.revision;
+    const stop=this.stop=new AbortController(),downloading=['download','check','auto'].includes(action);
     const progress=({received,total})=>{
-      if (!this.job || !Number.isSafeInteger(received) || !Number.isSafeInteger(total) ||
-        total<=0 || received<0 || received>total) return;
-      this.state={...this.state,received,total};
+      if (stop!==this.stop || stop.signal.aborted || !Number.isSafeInteger(received) ||
+          !Number.isSafeInteger(total) || total<=0 || received<0 || received>total) return;
+      this.state={...this.state,received,total,transfer:downloading && received<total?id:0};
       this.revision++;
     };
-    this.state={...this.state,busy:action,received:0,total:0};
-    this.revision++;
-    const generation=this.generation;
-    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,autoOnCheck:true,refreshOnOpen})).then(data=>{
+    this.state={...this.state,busy:action,received:0,total:0,transfer:action==='download'?id:0};
+    this.job=Promise.resolve().then(()=>this.call({runtime,action,value,expected,onProgress:progress,
+      signal:downloading?stop.signal:undefined,autoOnCheck:true,refreshOnOpen})).then(data=>{
       // Only an install committed by this controller can arm a live handoff.
       // A status read, saved pending version or renderer message cannot arm it.
       if ((data.hotCandidate || data.nativeCandidate) && ['install','auto','check'].includes(action) && !data.error)
@@ -258,6 +261,7 @@ export class ReleaseController {
         this.retry=null;
       }
       this.state={...data,liveIssue:this.matches(data)?this.issue:'',policySupported:true,current:PRODUCT_VERSION,adapterCurrent:VERSION,livePending:!!this.candidate};
+      if (data.error==='UPDATE_CANCELLED') this.state={...this.state,error:'',status:'cancelled'};
       this.remindAt=data.remindAt;
       const retryAt=Date.parse(data.retryAt);
       if (Number.isFinite(retryAt) && retryAt>this.clock)this.next=Math.min(this.next,retryAt);
@@ -267,9 +271,10 @@ export class ReleaseController {
     }).catch(e=>{
       this.state={...this.state,status:'error',error:reason(e)};
     }).finally(()=>{
-      if (ticket && generation===this.generation) this.ack=ticket;
+      if (ticket && generation===this.generation) this.ack=Math.max(this.ack,ticket);
       this.state.busy='';
-      this.state.received=this.state.total=0;
+      this.stop=null;
+      this.state.received=this.state.total=this.state.transfer=0;
       this.revision++;
       this.job=null;
     });
@@ -289,7 +294,19 @@ export class ReleaseController {
     }
     // During an auto-check the page keeps a newer explicit request until acknowledged.
     const request=p.release;
-    if (!this.job && request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket) {
+    const fresh=request && Number.isSafeInteger(request.ticket) && request.ticket>this.ticket;
+    if (fresh && request.action==='cancelDownload') {
+      // A newer progress sample may arrive between click and pulse. Bind to
+      // the stable transfer, never abort a replacement or a queued install.
+      const id=this.state.transfer;
+      if (this.stop && id && request.value===id && Number.isSafeInteger(request.basis) &&
+          request.basis>=id && request.basis<=this.sent && p.panelOpen && !p.overviewHidden) {
+        this.state.transfer=0;
+        this.stop.abort();
+      }
+      this.ack=this.ticket=request.ticket;
+      this.revision++;
+    } else if (!this.job && fresh) {
       const {action,value,ticket}=request;
       const policy=action==='policy';
       const valid=['status','refresh','check','download','install','ignore','later','rollback','cancelInstall','retryLive'].includes(action)
@@ -421,6 +438,7 @@ export function recentRequests(req,source,book,includeAgents) {
   const limited=device?source.limited:!!(facts?.bad || facts?.conflicts || facts?.unplaced ||
     facts?.timeline?.requests.length!==all.length);
   return {at:new Date(now).toISOString(),rows,limited,skipped:source.skipped??0,
+    ...(device && includeAgents && source.legacyCount?{legacyCount:source.legacyCount}:{}),
     total:selected.length,pricing:{fx:book.fx}};
 }
 
@@ -677,7 +695,21 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       await delay(100);
       continue;
     }
-    const settings=effectiveSettings(checkedSettings(p.settings),privacy);
+    const dirty=Number.isSafeInteger(p.dirty) && p.dirty>0 && Number.isSafeInteger(p.generation) &&
+      p.generation>0 && p.generation===widget.generation;
+    let settings;
+    try { settings=effectiveSettings(checkedSettings(p.settings),privacy); }
+    catch {
+      // Reject the whole pulse. Never fall back to defaults that would
+      // enable a reader, keep an old job alive or save corrupt preferences.
+      await clearReads();
+      report.settings='save-error';
+      if (dirty && p.generation===widget.generation) await widget.settingsSaved(p.dirty,false);
+      if (p.action==='safe') await enableSafety();
+      if (p.action==='remove' || p.action==='safe') return;
+      await delay(100);
+      continue;
+    }
     const current=p.generation+'/'+p.epoch;
     const allowChildren=privacy.history && settings.enabled && settings.includeAgents && settings.usage && p.active;
     if(!settings.enabled || !settings.speed || p.privacy || p.action || p.overviewHidden ||
@@ -732,8 +764,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     report.settingsSeen=!!(report.settingsSeen || p.settingsSeen);
     report.composerSeen=!!(report.composerSeen || p.composerSeen);
     if (p.action==='safe') await enableSafety();
-    const dirty=Number.isSafeInteger(p.dirty) && p.dirty>0 && Number.isSafeInteger(p.generation) &&
-      p.generation>0 && p.generation===widget.generation;
     if (dirty) {
       try {
         await saveSettings(runtime,p.settings);
@@ -795,15 +825,19 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     // Only the visible overview can initiate a request. The page has no say
     // in either URL or the contents of an HTTP request. Never await the web
     // in the heartbeat loop. Reprice the same rows when a new tariff arrives.
+    const needsFx=settings.currency==='CNY' ||
+      (settings.budgetEnabled && settings.budgetAmount && settings.budgetCurrency==='CNY') ||
+      (settings.subFee && settings.subFeeCurrency==='CNY');
+    const feedCurrency=needsFx?'CNY':'USD';
     if (settings.priceUpdates && req) {
       const manual=Number.isSafeInteger(req.reprice) && req.reprice>0?req.reprice:0;
       const key=session+'/'+manual;
-      const action=key+'/'+settings.currency;
+      const action=key+'/'+feedCurrency;
       if (refreshKey!==action) {
         network??=new AbortController();
         const force=manual>0 && !refreshKey.startsWith(key+'/');
         refreshKey=action;
-        void feed.refresh({currency:settings.currency,force,signal:AbortSignal.any([signal,network.signal])});
+        void feed.refresh({currency:feedCurrency,force,signal:AbortSignal.any([signal,network.signal])});
       }
     } else {
       network?.abort(); network=null; refreshKey='';
@@ -811,8 +845,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (book!==feed.current) { book=feed.current; priceRevision++; }
     // Only public source labels and normalized failure codes belong in Status.
     report.pricing={price:book.source,fx:book.fxSource,priceIssue:book.priceIssue??null,fxIssue:book.fxIssue??null};
-    const pendingPrice=feed.pending,priceRetry=feed.retryAt(settings.currency);
-    const valuation=priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
+    const pendingPrice=feed.pending,priceRetry=feed.retryAt(feedCurrency);
+    const valuation=feedCurrency+'/'+priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
     const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
     // A mounted local companion needs no reader. Keep the pulse inactive so
     // it cannot authorize a tail, history lookup, quota scan or pricing request.
@@ -910,7 +944,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       // A history result can land while awaiting a grant check after refresh().
       if(timingCheck==='verified')snapshot.timing=tail.ledger.timing.view(tail.ledger.speeds.active?.id);
       if (childRefs && snapshot && settings.speed && tail.ledger.childRefs?.size)
-        snapshot.childCount=tail.ledger.childRefs.size;
+        snapshot.childCount=tail.ledger.childRefs.size-(tail.ledger.indirectRefs?.size??0);
       if (ticket && snapshot && !summary && !tail.ledger.childRefs?.size && (snapshot.composition?.agents || p.agentWindows)) {
         snapshot.children={rows:[],omitted:0};
         snapshot.childTicket=ticket;
@@ -925,7 +959,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         const refs=[...tail.ledger.childRefs.values()];
         if (!children) {
           const stop=new AbortController();
-          const reader=new ChildReader({parentId:id,directory:sessionDirectory,speed:settings.speed,summary,
+          // Closing a fold must not resurrect a known indirect child. Keep
+          // only exclusions on this ledger; a rebind or opt-out retires it.
+          const excluded=tail.ledger.indirectRefs??=new Set();
+          const reader=new ChildReader({parentId:id,directory:sessionDirectory,speed:settings.speed,summary,excluded,
             live:!!liveTicket,liveOnly:!ticket,
             signal:AbortSignal.any([stop.signal,signal]),permit:()=>privacy.history && permits(privacy)});
           children={reader,stop,ticket,liveTicket,summary,ledger:tail.ledger,busy:null,result:null};
@@ -941,7 +978,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
             if (children===state && !state.stop.signal.aborted) {
               state.result=result;
               state.revision=revision;
-              const wait=ticket?0:liveIdleMs(refs,result);
+              const wait=ticket?0:liveIdleMs(state.reader.directRefs(refs),result);
               state.finished=wait?refs:null;
               state.recheck=performance.now()+wait;
             }
@@ -983,7 +1020,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const key=snapshot?JSON.stringify([tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
         detail && agentStatus,detail && job?.revision,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,
-        snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';
+        snapshot.childCount,snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData) || partnerPending) {
         let detailAnalysis;

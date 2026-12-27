@@ -8,7 +8,7 @@ import {grantFixture,optedIn} from './privacy-fixture.mjs';
 import fs,{cp,mkdir,mkdtemp,readFile,readdir,rm,realpath,lstat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,basename,join} from 'node:path';
-import {IsolatedWidget,delay} from '../src/bridge.mjs';
+import {IsolatedWidget,delay,initialPage} from '../src/bridge.mjs';
 import {undecided} from '../src/privacy.mjs';
 import {defaults,readSettings} from '../src/settings.mjs';
 import {verifyReload,reloadedPrivacy} from '../src/runner.mjs';
@@ -78,6 +78,40 @@ test('document reload rebuilds only the original verified fixture and retires ol
   });
 });
 
+test('multi-window launch selects a unique focused or visible page and disposes every isolated probe',async()=>{
+  const port=32910;
+  const page=id=>({id,type:'page',url:'app://-/index.html',webSocketDebuggerUrl:'ws://127.0.0.1:'+port+'/devtools/page/'+id});
+  const a=page('1234567890abcdef'),b=page('1234567890abcdee');
+  const quick={...a,url:a.url+'?initialRoute=quick-chat'};
+  assert.equal(await initialPage([quick,b],port,()=>assert.fail()),b.webSocketDebuggerUrl);
+  await assert.rejects(initialPage([a,a],port,()=>assert.fail()),/AMBIGUOUS_PAGE/);
+  await assert.rejects(initialPage([a,{...b,webSocketDebuggerUrl:'ws://example.org/'}],port,()=>assert.fail()),/ENDPOINT/);
+  await assert.rejects(initialPage([a,b],port,()=>assert.fail(),()=>{throw Error('OWNER_MISMATCH');}),/OWNER_MISMATCH/);
+  for (const [first,second,target] of [[2,1,a],[1,2,b],[0,1,b],[0,0],[2,2],[1,1],[2,null],[null,1]]) {
+    let closed=0;
+    const open=endpoint=>({
+      close(){ closed++; },
+      send(method,args) {
+        if(method==='Page.getFrameTree')return {frameTree:{frame:{url:a.url,id:'main',loaderId:'doc'}}};
+        if(method==='Page.createIsolatedWorld')return {executionContextId:42};
+        assert.equal(method,'Runtime.evaluate');
+        assert.equal(args.contextId,42);
+        assert.match(args.expression,/self === top/);
+        if(args.expression.includes('document.hasFocus()')) {
+          const value=endpoint===a.webSocketDebuggerUrl?first:second;
+          if(value===null)throw Error('DISCONNECTED');
+          return {result:{value}};
+        }
+        return {result:{value:true}};
+      }
+    });
+    const choice=initialPage([quick,a,b],port,open);
+    if (target) assert.equal(await choice,target.webSocketDebuggerUrl);
+    else await assert.rejects(choice,/AMBIGUOUS_PAGE/);
+    assert.equal(closed,2);
+  }
+});
+
 test('reload checks the same listener twice, never follows a changed target or adopts more permissions',async()=>{
   const port=32123,session={port,owner:35};
   const page=id=>({id,type:'page',url:'app://-/index.html',webSocketDebuggerUrl:'ws://127.0.0.1:'+port+'/devtools/page/'+id});
@@ -88,7 +122,9 @@ test('reload checks the same listener twice, never follows a changed target or a
   await verifyReload(session,connection,probe,async()=>[original]);
   assert.equal(checks,2);
   await assert.rejects(verifyReload(session,connection,probe,async()=>[other]),/TARGET_CHANGED/);
-  await assert.rejects(verifyReload(session,connection,probe,async()=>[original,other]),/AMBIGUOUS_PAGE/);
+  await verifyReload(session,connection,probe,async()=>[other,original]);
+  await assert.rejects(verifyReload(session,connection,probe,async()=>[original,original]),/AMBIGUOUS_PAGE/);
+  await assert.rejects(verifyReload(session,connection,probe,async()=>[other,{...original,url:'file:///index.html'}]),/TARGET_CHANGED/);
   await assert.rejects(verifyReload(session,connection,probe,async()=>[{...original,url:'file:///index.html'}]),/NO_APP_PAGE/);
   let times=0;
   await assert.rejects(verifyReload(session,connection,async()=>{if(++times===2)throw Error('OWNER_MISMATCH');},async()=>[original]),/OWNER_MISMATCH/);

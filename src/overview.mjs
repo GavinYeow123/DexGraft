@@ -71,16 +71,11 @@ function previousRange(period,start,end) {
     return {start:+new Date(y,m,1),end:Math.min(start,
       +new Date(y,m,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds(),d.getMilliseconds())+1)};
   }
-  if (period==='custom') {
-    // Subtract civil days across DST and only the elapsed part of a final
-    // day clipped to the snapshot, never a full future day of usage.
-    const days=(Date.parse(dayOf(end))-Date.parse(dayOf(start)))/86400000;
-    const d=new Date(start),last=new Date(end);
-    const partial=end-last.setHours(0,0,0,0);
-    return {start:d.setDate(d.getDate()-days)-partial,end:start};
-  }
-  if (!['today','yesterday','3','7','30','week'].includes(period)) return;
-  const days=period==='week'?7:Number(period)||1;
+  if (!['today','yesterday','3','7','30','week','custom'].includes(period)) return;
+  // Include a partial final day in the civil-day offset. A custom range
+  // ending this morning compares through the same local time, like Today.
+  const days=period==='custom'?1+(Date.parse(dayOf(end-1))-Date.parse(dayOf(start)))/86400000:
+    period==='week'?7:Number(period)||1;
   const earlier=ms=>{
     const d=new Date(ms);
     return d.setDate(d.getDate()-days);
@@ -604,7 +599,8 @@ function attachTree(result,nodes,seen) {
     if (node.parent) {
       const parent=nodes.get(node.parent);
       (parent.children??=[]).push(owner);
-      if (!node.responses.length) { result.childrenSkipped++; result.skipped++; result.limited=true; }
+      if (node.legacyCount) result.legacyCount=(result.legacyCount||0)+node.legacyCount;
+      else if (!node.responses.length) { result.childrenSkipped++; result.skipped++; result.limited=true; }
       else result.children++;
     } else result.files++;
     for (const ref of node.refs||[]) {
@@ -805,7 +801,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           // Carry one ledger across verified headers. Its response keys,
           // late conflicts and compaction withdrawals span file boundaries.
           let ledger, auxiliary, subagent;
-          const legacy=!requests && parts.length===1?legacyChild(id):null;
+          const legacy=parts.length===1?legacyChild(id):null;
           for (const part of parts) {
             const {path,stat,stamp}=part;
             tail=new Tail(path,id,{...projection,requests,observeLegacy:legacy?.observe,previousLedger:ledger,captureProject(cwd) {
@@ -851,6 +847,9 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           if (project && !subagent) remember(project,name);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
+            // Count verified legacy usage separately. No request identity
+            // can be inferred from a token_count event, even in a valid tree.
+            ...(requests && recovered?{legacyCount:recovered.length}:{}),
             responses:auxiliary?[]:requests?requestRows(ledger,false):recovered||ledger.analysis.responses.map(projectResponse)};
         }
         const {responses}=entry;

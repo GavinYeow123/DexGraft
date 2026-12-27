@@ -578,6 +578,10 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(!await visible('.pt-ctx-viz') && !await visible('.pt-step-cache'));
           assert(await visible('.pt-ctx-pop .pt-pop-sub'));
           await key('Home',36);
+          assert(await page(q('.pt-ctx-tabs [data-tab=parts]')+'.matches(":focus")'));
+          assert(await visible('.compaction-details'));
+          await key('Enter',13);
+          assert(await page(q('.pt-ctx-main')+'.matches(":focus")'));
           assert(await visible('.pt-ctx-viz') && !await visible('.compaction-details'));
         }
         if (tab==='stats') assert(state.brand,label+' wide stats brand');
@@ -1508,8 +1512,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await page(q('.ctx-list')+'.scrollWidth<='+q('.ctx-list')+'.clientWidth+1'));
     assert.equal(await page('getComputedStyle('+q('.ctx-list')+').maxHeight'),'none');
     await key('ArrowLeft',37);
-    assert(await isFocused(agentTab) && await visible('.pt-ctx-viz'));
+    assert(await isFocused(partsTab) && await visible('.ctx-agents'));
+    assert(await page(q(partsTab)+'.tabIndex===0 && '+q(agentTab)+'.tabIndex===-1'));
+    await widget.update(id,enriched,settings,before.epoch);
+    assert(await isFocused(partsTab) && await visible(agentTab+'[aria-selected=true]'));
+    await key('Enter',13);
+    assert(await isFocused('.pt-ctx-main') && await visible('.pt-ctx-viz'));
     assert(!await visible(partsTab) && await visible('.pt-ctx-tabs[role=group]'));
+    await page(q(agentTab)+'.focus()');
     const pair={at:'2026-12-12T12:00:00Z',prevHitPct:90,hitPct:36,prevCached:9000,cached:9000,nonCached:16000,intervalMs:30000};
     const detailed={...enriched,cacheGrowth:pair,cacheDrop:null,children:{omitted:0,rows:[
       {...enriched.children.rows[0],slot:1,partial:false,responses:5,toolCalls:0},

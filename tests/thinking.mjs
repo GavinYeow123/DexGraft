@@ -248,6 +248,18 @@ export async function checkThinking({widget,conn,page,click,ok,panel,A,full}) {
     assert.match(await page(counter+'.textContent'),/1 \/ 32 行 · 8 \/ 600 字符/);
     assert.match(await page(control('.dg-bank-summary')+'.innerText'),/追加后 65 条.*仅自定义 1 条.*离开编辑框时保存/);
     ok('Thinking retains invalid phrases on blur and sync, rejects synthetic restore and accepts a correction');
+    const beforeEscape=await widget.pulse();
+    await page(field+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,composed:true}))');
+    assert((await widget.pulse()).panelOpen);
+    assert.equal((await widget.pulse()).dirty,beforeEscape.dirty);
+    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    const closed=await widget.pulse();
+    assert(!closed.panelOpen && closed.dirty>beforeEscape.dirty);
+    assert.equal(closed.settings.thinkingCustom,'正在收养一个黑洞');
+    await open();
+    if(!await page(field+'.checkVisibility()'))await click('.pt-advanced:not([hidden]) summary');
+    assert.equal(await page(field+'.value'),closed.settings.thinkingCustom);
+    ok('trusted Escape saves a valid thinking draft before closing, synthetic Escape cannot commit it');
     await choose('[name=thinkingMode]','replace');
     assert.equal((await widget.pulse()).settings.thinkingCustom,'正在收养一个黑洞');
     await click('.hub-dismiss');

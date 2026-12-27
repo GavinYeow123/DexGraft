@@ -90,7 +90,7 @@ async function cancelInstall(home,before,target) {
  });
 }
 // source is a test seam only. No URL, package path or command is accepted from the page.
-export async function perform({runtime,action,value,onProgress,source=RELEASE,expected,autoOnCheck=false,refreshOnOpen=false}){
+export async function perform({runtime,action,value,onProgress,signal,source=RELEASE,expected,autoOnCheck=false,refreshOnOpen=false}){
  const home=dirname(runtime);
  if(!actions.has(action))fail('BAD_ACTION');
  if(!managed(home))return {status:'unconfigured',current:PRODUCT_VERSION,installed:PRODUCT_VERSION,latest:'',channel:'stable',
@@ -110,7 +110,8 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  if(intent&&expected!==undefined&&expected!==(action==='rollback'?initial.previous:initial.downloaded))fail('STATE_CHANGED');
  const deferred=Boolean(initial.pending||before.trial||before.testing);
  if(deferred&&(intent||action==='download'||action==='channel'))fail('RESTART_REQUIRED');
- const args={home,installed,running,action:intent?'status':action,value,expected,onProgress,source,
+ const args={home,installed,running,action:intent?'status':action,value,expected,onProgress,
+   source:signal?{...source,signal}:source,
    held:before.held,skipDownloaded:initial.downloaded,refreshOnOpen,autoOnCheck,avoidDownload:deferred||action==='check'&&!autoOnCheck};
  const result=action==='channel'?await changeChannel(args,before,initial.downloaded):await updateAction(args);
  const {stage,bundle,adapter,reuse,...info}=result;
@@ -138,6 +139,9 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
      }
      checkLease(lifecycle.file,lifecycle);
      if(update)checkLease(update.file,update,'update');
+     // Cancellation can still discard staged files under both leases. Once
+     // publication starts, finish the atomic write and report its real result.
+     if((stage||bundle)&&signal?.aborted)fail('UPDATE_CANCELLED');
      const old=s.bundle;
      // Store the exact public version alongside the queue in current.json.
      // A healthy install already runs this version. If a cold or live trial
@@ -183,9 +187,9 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  return {...info,...view,last,cancellable:canCancel(s),confirming:!!(s.trial||s.testing),held:s.held===view.current?'':s.held||'',
    notify:!!info.notify&&!view.pending,hotCandidate,nativePending,nativeCandidate};
 }
-export async function desktopAction({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen}){
+export async function desktopAction({runtime,action,value,onProgress,signal,expected,autoOnCheck,refreshOnOpen}){
  let result;
- try{result=await perform({runtime,action,value,onProgress,expected,autoOnCheck,refreshOnOpen})}
+ try{result=await perform({runtime,action,value,onProgress,signal,expected,autoOnCheck,refreshOnOpen})}
  catch(e){result={status:'error',error:reason(e),current:PRODUCT_VERSION,installed:PRODUCT_VERSION}}
  // A rejected transaction may have failed before reading preferences or the
  // pending version. Recover only from a fresh local read, never replay a write.

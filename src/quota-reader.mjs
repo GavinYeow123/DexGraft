@@ -130,7 +130,7 @@ export class AgentIndexCheck {
       job.pending=(async()=>{
         try {
           if (await permit()!==true || signal.aborted) return;
-          const counts=await this.read({signal,threadId:ledger.id,parents,permit});
+          const counts=await this.read({signal,threadId:ledger.id,cliVersion:ledger.cliVersion,parents,permit});
           if (await permit()===true && !signal.aborted) job.result={state:'verified',...counts};
         } catch { /* Keep local counts and never relax the request scope. */ }
         finally {

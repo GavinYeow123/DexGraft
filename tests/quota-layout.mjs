@@ -171,7 +171,11 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       assert.equal(await page(root+'.activeElement.dataset.mode'),expected);
       assert.equal(await chosen(),'cycle');
     }
+    await page('window.dgQuotaCard='+q('.pt-qd-card'));
     await key('Enter',13);
+    await widget.pulse();
+    assert(await page('window.dgQuotaCard==='+q('.pt-qd-card')),'mode switch keeps the quota cards mounted');
+    await page('delete window.dgQuotaCard');
     assert.equal(await page(root+'.activeElement.dataset.mode'),'day');
     assert.equal(await page(q('.pt-qc-tab[aria-pressed=true]')+'.dataset.mode'),'day');
     ok('quota mode arrows wrap, Home and End move focus, and Enter activates with focus restored');

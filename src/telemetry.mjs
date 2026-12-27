@@ -12,9 +12,14 @@ import { projectLine, envelopeType, prefixType } from './rollout.mjs';
 import { Composition, observeActivity } from './composition.mjs';
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// These metadata APIs require notLoaded turns and account-scoped, ID-only
-// local index filters. Verify both schemas before admitting another build.
-export const supportsThreadMetadata=v=>v==='0.177.4' || v==='0.179.0-alpha.5.1';
+// The rollout version only enables an explicit request. A newer CLI still
+// has to prove both metadata filters locally before it receives a thread ID.
+export const verifiedMetadataVersion=v=>v==='0.177.4' || v==='0.179.0-alpha.5.1';
+export function supportsThreadMetadata(v) {
+  if (verifiedMetadataVersion(v)) return true;
+  const m=typeof v==='string' && /^0\.([1-9]\d{2,5})\.(0|[1-9]\d{0,5})(?:-alpha(?:\.(?:0|[1-9]\d{0,5})){1,3})?$/.exec(v);
+  return !!m && (+m[1]>177 || +m[1]===177 && +m[2]>4);
+}
 const safeKey = x => typeof x === 'string' && /^[\w.:-]{1,100}$/.test(x) ? x : null;
 const count = x => Number.isSafeInteger(x) && x >= 0 ? x : null;
 const time = x => typeof x === 'string' && Number.isFinite(Date.parse(x)) ? new Date(x).toISOString() : null;

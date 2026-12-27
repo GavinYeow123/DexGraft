@@ -183,18 +183,7 @@ function createCenter() {
 	const rail=createRailEntry((event,shortcut)=>{
 		if(shortcut==='summary' || shortcut==='compact')return copyFromRail(event,shortcut);
 		if (shortcut) return open(shortcut,true);
-		if (!hasRelease || !policy.reviewed || !modules.updates)
-			return opened()?close():open('home',true);
-		if (page==='settings' && category==='updates' && !search?.value) return close();
-		// Only a trusted rail activation navigates here. An incoming update never disrupts an open page.
-		if (opened()) origin='rail';
-		if (page==='settings') showPanel(true,true,true); // Clear any previous search, retaining privacy drafts.
-		else open('settings',true);
-		discardImport();
-		category='updates';
-		syncControls();
-		design.updates.opened();
-		categories.querySelector('[data-module=updates]').focus({preventScroll:true});
+		return opened()?close():open('home',true);
 	},shortcuts,()=>epoch);
 	const dock=element(panel,'header','hub-head');
 	panel.prepend(dock);
@@ -227,6 +216,15 @@ function createCenter() {
 	const mark=element(brand,'span','hub-mark');
 	if(typeof graftMark==='function') graftMark(mark);else icon(mark,'brand');
 	element(brand,'strong',null,'DexGraft');
+	const update=btn(brand,'hub-update',tr('有更新'),()=>{
+		if(!hasRelease||!policy.reviewed||!modules.updates||!update.checkVisibility())return;
+		if(page==='settings')showPanel(true,true,true);
+		else switchTo('settings');
+		if(page!=='settings')return;
+		discardImport();category='updates';syncControls();design.updates.opened();
+		categories.querySelector('[data-module=updates]').focus({preventScroll:true});
+	});
+	update.hidden=true;
 	const tabs=element(inner,'div','hub-tabs');
 	navigateButtons(tabs,tr('DexGraft 页面'));
 	const names={home:tr('概览'),...(design.requests?{requests:tr('请求记录')}:{}),
@@ -256,6 +254,7 @@ function createCenter() {
 	let lastHints='';
 	function badge(show) {
 		hasRelease=!!show;
+		update.hidden=!show||!policy.reviewed||!modules.updates;
 		lastHints=railHints();
 		rail.badge?.(show,lastHints);
 		pages.get('settings').classList.toggle('pt-has-release',show);
@@ -1027,7 +1026,7 @@ function createCenter() {
 		if (report.pricing) {
 			line.classList.add('hub-with-cost');
 			const card=summaryCard(line,null,tr('API 估算'),' hub-price-card');
-			const p=report.pricing,cny=prefs.currency==='CNY';
+			const p=report.pricing,cny=needsFx();
 			const amount=headline(card,'usd',priceText(t.usd,p));
 			const hints=[priceText(t.usd,p,true)+tr(' · OpenAI 标准价，不代表实际扣费')];
 			if(!t.priced)hints.push(tr('暂无可计价响应'));
@@ -1040,7 +1039,7 @@ function createCenter() {
 			if(t.cacheDeltaUSD>0 && saving!=='—')
 				element(card,'div','hub-copy hub-saving',tr`缓存价差 ${saving}`);
 			const footer=element(card,'div','hub-price-footer');
-			togglePrices(footer);
+			togglePrices(footer,t,ms);
 			chart(footer,buckets,cursor,'usd',tr('API 估算'));
 			renderBudget(parent,t);
 			if (pricesOpen) priceDetails(parent,t,ms);
@@ -1065,15 +1064,34 @@ function createCenter() {
 		}
 	}
 	const hasFx=p=>Number.isFinite(p.fx) && p.fx>0;
-	function togglePrices(parent) {
-		const label=pricesOpen?tr('收起单价与明细'):tr('单价与明细');
-		const b=btn(parent,'hub-price-link',tr('单价与明细')+(pricesOpen?'  ▴':'  ▾'),()=>{pricesOpen=!pricesOpen;paint();});
-		b.ariaLabel=label;
-		b.dataset.opt='prices';b.ariaExpanded=String(pricesOpen);
+	const needsFx=()=>prefs.currency==='CNY'||prefs.budgetEnabled&&prefs.budgetAmount&&prefs.budgetCurrency==='CNY'||prefs.subFee&&prefs.subFeeCurrency==='CNY';
+	function togglePrices(parent,t,ms) {
+		const b=btn(parent,'hub-price-link','',()=>{
+			if(!home.contains(b)||!report?.pricing)return;
+			const top=panel.scrollTop,box=home.querySelector('.hub-prices');
+			clearTimeout(priceTimer);
+			if(box){
+				tariffScroll=box.querySelector('.hub-tariffs')?.scrollTop||0;
+				box.remove();
+			}else{
+				priceDetails(home,t,ms);
+				const details=home.lastElementChild;
+				home.querySelector('.hub-usage,.hub-note')?.before(details);
+				const table=details.querySelector('.hub-tariffs');
+				if(table)table.scrollTop=tariffScroll;
+			}
+			pricesOpen=!box;sync();panel.scrollTop=top;
+		});
+		function sync(){
+			b.textContent=tr('单价与明细')+(pricesOpen?'  ▴':'  ▾');
+			b.ariaLabel=pricesOpen?tr('收起单价与明细'):tr('单价与明细');
+			b.ariaExpanded=String(pricesOpen);
+		}
+		sync();b.dataset.opt='prices';
 		b.title=tr('按 OpenAI API 标准单价估算，与订阅账单分开。');
 	}
 	function priceDetails(parent,t,ms) {
-		const p=report.pricing, cny=prefs.currency==='CNY';
+		const p=report.pricing, cny=needsFx();
 		const box=element(parent,'section','hub-block dg-card hub-prices');
 		const title=element(box,'div','hub-label');
 		element(title,'strong',null,tr('API 费用明细'));
@@ -1113,7 +1131,7 @@ function createCenter() {
 		if(times.length) element(box,'div','hub-copy',tr('上次更新成功 · ')+times.join(' / '));
 		function warn(name,code,fallback=true) {
 			const reason=({HTTP_403:tr('HTTP 403，访问被拒，请检查代理'),HTTP_407:tr('HTTP 407，代理需要认证'),
-				DNS:tr('域名解析失败'),PROXY:tr('代理不可用'),TLS:tr('安全连接失败'),CONNECT:tr('无法连接'),TIMEOUT:tr('连接超时'),
+				DNS:tr('域名解析失败'),PROXY:tr('请检查系统代理。需要认证时请设置 HTTPS_PROXY。'),TLS:tr('安全连接失败'),CONNECT:tr('无法连接'),TIMEOUT:tr('连接超时'),
 				FORMAT:tr('数据校验失败'),LIMIT:tr('响应过大'),NETWORK:tr('网络请求失败')})[code]||code?.replace('_',' ');
 			element(box,'div','hub-price-warning',name+tr('更新失败')+(reason?' · '+reason:'')+(fallback?tr('。沿用上方数据。'):''));
 		}
@@ -1278,12 +1296,13 @@ function createCenter() {
 			band.style.background=color;
 		}
 	}
-	function matrix(parent,{view,points,first,last,buckets,intraday,monthly},cursor,rows,total) {
+	function matrix(parent,chart,cursor,rows,total,box) {
+		const {view,points,first,last,buckets,intraday,monthly}=chart;
 		const days=[...buckets.keys()].sort(),en=uiLocale==='en';
 		const bars=view!=='calendar'&&view!=='dense';
 		const unit=monthly?tr('月').toLowerCase():view==='quarter'?tr('15 分钟'):intraday?tr('小时'):tr('天');
 		const unitLabel=bars?tr`本地时间，每柱按${unit}统计，柱高表示用量。`:tr`按本地时间分组，每格按${unit}统计，颜色越鲜明用量越高。`;
-		const box=element(parent,'section','hub-block dg-card hub-usage');
+		box??=element(parent,'section','hub-block dg-card hub-usage');
 		box.dataset.view=view;
 		const title=element(box,'div','hub-label');
 		const range=element(title,'div','hub-range');
@@ -1299,7 +1318,16 @@ function createCenter() {
 		const opts={total:tr('Token'),count:tr('响应'),output:tr('输出'),...(report.pricing?{usd:tr('费用')}:{})};
 		if(!(metric in opts))metric='total';
 		for(const [k,v] of Object.entries(opts)) {
-			const b=btn(switches,'',v,()=>{metric=k;paint();});
+			const b=btn(switches,'',v,()=>{
+				if(metric===k||!box.contains(b))return;
+				const top=panel.scrollTop,y=mix.scrollTop,g=grid.scrollTop;
+				metric=k;box.replaceChildren();
+				matrix(parent,chart,null,rows,total,box);
+				box.querySelector('.hub-mix').scrollTop=y;
+				box.querySelector('.hub-grid').scrollTop=g;
+				box.querySelector('[data-opt=metric-'+k+']').focus({preventScroll:true});
+				panel.scrollTop=top;
+			});
 			b.ariaPressed=String(metric===k);b.dataset.opt='metric-'+k;
 		}
 		const layout=element(box,'div','hub-heat-layout');
@@ -1601,14 +1629,23 @@ function createCenter() {
 		paint();
 	}
 	function models(parent,rows,ms,t) {
+		function redraw(){
+			const box=parent.querySelector('.hub-distribution'),at=root.activeElement?.dataset.opt,top=panel.scrollTop;
+			if(!box)return;
+			expandedInfo=new Set([...box.querySelectorAll('.pt-info[aria-expanded=true]')].map(n=>n.dataset.opt));
+			models(parent,rows,ms,t);
+			box.replaceWith(parent.lastElementChild);
+			if(at)parent.querySelector('[data-opt="'+CSS.escape(at)+'"]')?.focus({preventScroll:true});
+			panel.scrollTop=top;
+		}
 		const projectRows=source==='device' && policy.history && report.projects?.length?
 			selectedRows(report.byProject||[]):[];
 		return overviewModels(parent,rows,ms,t,{btn,compact:short,percentage,activeModel:model,pricing:report.pricing,metric:modelMetric,
 			projectRows,projects:report.projects,distribution,expandedInfo,
 			onProject:selectableProjects()?chooseProject:null,activeProject:project?.id,
 			activeCount:items=>activeRoots(items,items[0]?.activeCount),
-			onDistribution:key=>{distribution=key;paint();},
-			onMetric:key=>{modelMetric=key;paint();},
+			onDistribution:key=>{distribution=key;redraw();},
+			onMetric:key=>{modelMetric=key;redraw();},
 			onModel:toggleModel});
 	}
 	function activeRoots(rows,total=report.activeCount) {
@@ -1907,7 +1944,7 @@ function createCenter() {
 			if (report.pricing) {
 				const line=element(home,'div','hub-block dg-card hub-label');
 				element(line,'strong',null,tr('API 估算'));
-				currency(line);togglePrices(line);
+				currency(line);togglePrices(line,sum([]),new Set());
 				if (pricesOpen) priceDetails(home,sum([]),new Set());
 			}
 		}

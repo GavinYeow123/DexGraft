@@ -8,7 +8,7 @@ function createReleaseUI(body,showDiagnostics) {
 	const identity=element(header,'div','pt-release-title');
 	element(identity,'strong',null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
 	const status=element(identity,'span','pt-release-status');
-	status.setAttribute('role','status');
+	status.role='status';
 	let timer,expired=false,rendered,failed,attemptedVersion;
 	const actions=new Map();
 	const controls=new Map();
@@ -33,6 +33,7 @@ function createReleaseUI(body,showDiagnostics) {
 		return b;
 	}
 	const check=button(header,'check',tr('检查更新'),()=>send('check'));
+	const stop=button(header,'cancelDownload',tr('取消下载'),()=>send('cancelDownload',info.transfer));
 	function field(parent,key,title) {
 		const cell=element(parent,'div');
 		element(cell,'span',null,title);
@@ -47,7 +48,7 @@ function createReleaseUI(body,showDiagnostics) {
 	const downloaded=field(queue,'downloaded',tr('已下载版本'));
 	const queued=field(queue,'queued',tr('待启用版本'));
 	const message=element(overview,'div','pt-release-message');
-	message.setAttribute('role','status');
+	message.role='status';
 	// Never redirect a failed operation to a different version.
 	function retryAction() {
 		const key=failed?.action;
@@ -62,7 +63,7 @@ function createReleaseUI(body,showDiagnostics) {
 		send(key,controls.has(key)?failed.value:undefined);
 	});
 	const progress=element(overview,'progress','pt-release-progress');
-	progress.setAttribute('aria-label',tr('更新包下载进度'));
+	progress.ariaLabel=tr('更新包下载进度');
 	const stamps=element(overview,'div','pt-release-stamp');
 	const bar=element(overview,'div','pt-release-tools');
 	const download=button(bar,'download',tr('下载更新'),()=>send('download'));
@@ -104,7 +105,7 @@ function createReleaseUI(body,showDiagnostics) {
 		const control=element(label,select?'select':'input','pt-release-'+key);
 		if (!select) {
 			control.type='checkbox';
-			control.setAttribute('role','switch');
+			control.role='switch';
 		}
 		describeOption(control,'release-'+key,caption).hidden=!select;
 		if(!select) control.title=caption;
@@ -150,7 +151,7 @@ function createReleaseUI(body,showDiagnostics) {
 		topics.set(b,[title,value,heading,help,value==='install'?'自动更新 auto-update auto update automatic updates':
 			value==='download'?'自动下载更新 auto download automatic download':value==='check'?'自动检查 auto check':'手动 manual']);
 		b.title=help;
-		b.setAttribute('aria-description',help);
+		b.ariaDescription=help;
 		return b;
 	});
 	const consequence=element(modes,'p','hint pt-policy-detail');
@@ -173,7 +174,7 @@ function createReleaseUI(body,showDiagnostics) {
 	let receiptTimer;
 	const receipt=element(box,'div','pt-release-receipt',tr('更新设置已保存'));
 	receipt.hidden=true;
-	receipt.setAttribute('role','status');
+	receipt.role='status';
 	const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。');
 	const about=infoDisclosure(identity,overview,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
 	header.after(about.note);
@@ -223,7 +224,7 @@ function createReleaseUI(body,showDiagnostics) {
 		confirmation.scrollIntoView({block:'nearest'});
 	}
 	function send(action,value) {
-		if (info.busy || pending || !visible()) return;
+		if (!visible() || (info.busy || pending) && action!=='cancelDownload') return;
 		cancel();
 		receipt.hidden=true;
 		expired=false;
@@ -321,7 +322,7 @@ function createReleaseUI(body,showDiagnostics) {
 		modes.hidden=!modern;
 		const level=!info.autoCheck?0:!info.autoDownload?1:info.autoInstall?3:2;
 		levels.forEach((b,i)=>{
-			b.setAttribute('aria-pressed',String(i===level));
+			b.ariaPressed=String(i===level);
 			b.disabled ||= !configured || !!options.blocked;
 		});
 		history.hidden=masks.includes(mask(info));
@@ -348,7 +349,9 @@ function createReleaseUI(body,showDiagnostics) {
 		}
 		const repeat=retry.hidden?'':retryAction();
 		retry.textContent=repeat==='status'?tr('重新读取状态'):repeat==='check'?tr('重试检查'):tr('重试');
-		check.hidden=repeat==='check';
+		stop.hidden=!info.transfer || !stillDownloading;
+		stop.disabled=stop.hidden || pending?.action==='cancelDownload';
+		check.hidden=repeat==='check' || !stop.hidden;
 		const primary=[confirm,retry,reapply,download,install,check].find(b=>!b.hidden &&
 			!b.disabled && !b.parentElement.hidden);
 		for(const b of actions.values())b.toggleAttribute('data-primary',b===primary);

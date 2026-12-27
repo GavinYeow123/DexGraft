@@ -1,9 +1,9 @@
 import childProcess,{spawn} from 'node:child_process';
-import {quotaPlan,uuid,supportsThreadMetadata} from './telemetry.mjs';
+import {quotaPlan,uuid,supportsThreadMetadata,verifiedMetadataVersion} from './telemetry.mjs';
 import {VERSION} from './settings.mjs';
 import {createHash} from 'node:crypto';
-import {lstat,open,realpath} from 'node:fs/promises';
-import {homedir} from 'node:os';
+import {lstat,mkdtemp,open,readFile,realpath,rm} from 'node:fs/promises';
+import {homedir,tmpdir} from 'node:os';
 import {dirname,join,resolve,win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -40,7 +40,7 @@ async function quotaReference(signal) {
 
 const sameFile=(a,b)=>b.isFile() && ['dev','ino','size','mtimeNs','ctimeNs'].every(key=>a[key]===b[key]);
 // Verify on every explicit refresh, before starting any CLI process.
-export async function findQuotaCli({signal}={}) {
+export async function findQuotaCli({signal,onVerified}={}) {
   check(signal);
   const base=process.env.LOCALAPPDATA;
   if (process.platform!=='win32'|| !/^[a-z]:\\/i.test(base||'')) throw Error('QUOTA_CLI');
@@ -65,6 +65,7 @@ export async function findQuotaCli({signal}={}) {
     } finally { await fd.close(); }
     if (!samePath(await realpath(file),file) || !sameFile(meta,await lstat(file,{bigint:true}))) throw Error();
     check(signal);
+    onVerified?.(digest);
     return file;
   } catch {check(signal);throw Error('QUOTA_CLI');}
 }
@@ -123,11 +124,11 @@ function accountLimits(result,details) {
   for (const item of credits) {
     if (!object(item) || item.status!=='available' || item.resetType!=='codexRateLimits' ||
         typeof item.id!=='string' || !item.id || seen.has(item.id) ||
-        !positive(item.grantedAt) || item.grantedAt>now) return output;
+        !positive(item.grantedAt) || item.grantedAt>now+60) return output;
     seen.add(item.id);
     // The v2 protocol defines Unix seconds, with null for no expiry.
     if (item.expiresAt===null) continue;
-    if (!positive(item.expiresAt) || item.expiresAt<=now || item.expiresAt>=253402300800) return output;
+    if (!positive(item.expiresAt) || item.expiresAt<=Math.max(now,item.grantedAt) || item.expiresAt>=253402300800) return output;
     first=Math.min(first,item.expiresAt);
   }
   if (Number.isFinite(first)) output.resetCredits.expiresAt=new Date(first*1000).toISOString();
@@ -177,7 +178,7 @@ function turnPages(threadId){
 // Probe just the active root before sending any related IDs. The ordinary
 // index API can return titles and previews even with no turns. Project
 // edges immediately and never retain or forward any of those fields.
-function indexPages(threadId,parents,permit) {
+function indexPages(threadId,parents,permit,rolloutVersion) {
   const valid=id=>typeof id==='string' && uuid.test(id);
   if (!valid(threadId) || !(parents instanceof Map) || !parents.size || parents.size>100 ||
       parents.has(threadId) || typeof permit!=='function') throw Error('INVALID_THREAD');
@@ -218,7 +219,9 @@ function indexPages(threadId,parents,permit) {
         seen.add(row.id);
         if (!phase) {
           if (row.id!==threadId || row.parentThreadId!=null || row.forkedFromId!=null ||
-              !['cli','vscode','exec','appServer'].includes(row.source) || !supportsThreadMetadata(row.cliVersion) ||
+              !['cli','vscode','exec','appServer'].includes(row.source) ||
+              !verifiedMetadataVersion(row.cliVersion) &&
+                (!supportsThreadMetadata(rolloutVersion) || row.cliVersion!==rolloutVersion) ||
               typeof row.sessionId!=='string' || !row.sessionId || row.sessionId.length>128) throw Error();
           session=row.sessionId;
           continue;
@@ -317,7 +320,31 @@ function limitPages({permit,change},home) {
     }
   };
 }
-function query(child,home,signal,pages,resetDetails) {
+// Generate the CLI's own public protocol schemas without the user's profile.
+// Never probe an unknown dialect by sending a real ID or a broad list query.
+async function inspectMetadata(file,signal,exec) {
+  const dir=await mkdtemp(join(await realpath(tmpdir()),'dg-schema-'));
+  try {
+    const env={SystemRoot:process.env.SystemRoot,WINDIR:process.env.WINDIR,
+      CODEX_HOME:dir,HOME:dir,USERPROFILE:dir,TEMP:dir,TMP:dir,LOCALAPPDATA:dir,APPDATA:dir};
+    await new Promise((done,fail)=>exec(file,['app-server','generate-json-schema','--out',dir],
+      {env,cwd:dir,windowsHide:true,shell:false,signal,timeout:6000,maxBuffer:16384},err=>err?fail(err):done()));
+    const schema=async name=>{
+      const path=join(dir,'v2',name+'.json'),st=await lstat(path);
+      if(!st.isFile() || st.size>65536 || !samePath(await realpath(path),path)) throw Error();
+      const s=JSON.parse(await readFile(path,{encoding:'utf8',signal}));
+      if(s.title!==name || s.type!=='object') throw Error();
+      return s;
+    };
+    const list=(await schema('ThreadListParams')).properties,turns=await schema('ThreadTurnsListParams');
+    return list.currentAccountOnly?.type==='boolean' && list.useStateDbOnly?.type==='boolean' &&
+      [list.includedThreadIds.type].flat().includes('array') && list.includedThreadIds.items?.type==='string' &&
+      turns.properties.threadId?.type==='string' &&
+      turns.properties.itemsView?.anyOf?.some(v=>v.$ref==='#/definitions/TurnItemsView') &&
+      turns.definitions.TurnItemsView.oneOf.some(v=>v.type==='string' && Array.isArray(v.enum) && v.enum.includes('notLoaded'));
+  } finally {await rm(dir,{recursive:true,force:true,maxRetries:3});}
+}
+function query(child,home,signal,pages,resetDetails,inspect) {
   return new Promise((resolve,reject)=>{
     let stage=1,bytes=0,lines=0,text='',complete=false;
     function finish(code,data) {
@@ -345,6 +372,12 @@ function query(child,home,signal,pages,resetDetails) {
     const fail=()=>finish('QUOTA_UNAVAILABLE');
     const write=data=>child.stdin.write(JSON.stringify(data)+'\n');
     let authorizing=false;
+    function initialized() {
+      stage=2;
+      write({method:'initialized'});
+      if (pages) sendPage();
+      else write({id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:!resetDetails}});
+    }
     function sendPage() {
       if (!pages.permit) return write({id:stage,...pages.request()});
       authorizing=true;
@@ -382,11 +415,18 @@ function query(child,home,signal,pages,resetDetails) {
               const agent=response.result.userAgent;
               const cli=typeof agent==='string' && /^[\w.-]+\/([^\s]+)(?:\s|$)/.exec(agent)?.[1];
               if (!supportsThreadMetadata(cli)) return finish('QUOTA_CLI');
+              if (!verifiedMetadataVersion(cli)) {
+                authorizing=true;
+                inspect().then(ok=>{
+                  if (complete) return;
+                  if (ok!==true || signal.aborted) return finish('QUOTA_CLI');
+                  authorizing=false;
+                  initialized();
+                }).catch(()=>finish('QUOTA_CLI'));
+                continue;
+              }
             }
-            stage=2;
-            write({method:'initialized'});
-            if (pages) sendPage();
-            else write({id:2,method:'account/rateLimits/read',params:{excludeResetCreditDetails:!resetDetails}});
+            initialized();
           } else if(pages){
             const done=pages.accept(response.result);
             if(done)return finish(null,done);
@@ -408,8 +448,11 @@ function query(child,home,signal,pages,resetDetails) {
   });
 }
 
+// Reuse only a successful probe for an identical reverified executable.
+// Only the digest stays in memory after removing the temporary schemas.
+let metadataDigest;
 // Hooks for isolated tests stay in Node, never in the widget or a page DTO.
-function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFor=null) {
+function createReader({locate=findQuotaCli,start=spawn,exec=childProcess.execFile,timeout=18000}={},pagesFor=null) {
   let busy=false;
   return async (optionsIn={})=>{
     const {signal,resetDetails}=optionsIn;
@@ -423,13 +466,22 @@ function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFo
     try {
       if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
       check(request);
-      const file=await locate({signal:request});
+      let digest;
+      const file=await locate({signal:request,onVerified:value=>{digest=value;}});
       check(request);
       if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
       check(request);
       const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
         '-c','check_for_update_on_startup=false'],options(file,home));
-      return await query(child,home,request,pages,resetDetails===true);
+      return await query(child,home,request,pages,resetDetails===true,async()=>{
+        if (digest && digest===metadataDigest) return true;
+        let current;
+        if (file!==await locate({signal:request,onVerified:value=>{current=value;}}) || current!==digest) return false;
+        check(request);
+        const supported=await inspectMetadata(file,request,exec);
+        if(supported && digest)metadataDigest=digest;
+        return supported;
+      });
     } catch (err) {
       check(signal);
       if (stop.signal.aborted) throw Error('QUOTA_TIMEOUT');
@@ -441,7 +493,8 @@ function createReader({locate=findQuotaCli,start=spawn,timeout=18000}={},pagesFo
 export const createQuotaReader=hooks=>createReader(hooks);
 export const createChatLimitReader=hooks=>createReader(hooks,limitPages);
 export const chatLimits=createChatLimitReader();
-export const createAgentIndexReader=hooks=>createReader(hooks,({threadId,parents,permit})=>indexPages(threadId,parents,permit));
+export const createAgentIndexReader=hooks=>createReader(hooks,({threadId,parents,permit,cliVersion})=>
+  indexPages(threadId,parents,permit,cliVersion));
 export const readAgentIndex=createAgentIndexReader();
 export const createHistoryReader=hooks=>createReader(hooks,({threadId:id})=>{
   if(typeof id!=='string'||!uuid.test(id))throw Error('INVALID_THREAD');

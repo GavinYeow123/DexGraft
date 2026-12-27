@@ -188,6 +188,38 @@ test('release reports separate the loaded product from its adapter and reject ma
   assert.deepEqual(calls.map(c=>c.action),['status']);
   assert.equal(reports.at(-1).error,'STATE_CHANGED');
 });
+test('download cancellation follows the visible transfer across progress revisions, never a replacement',async()=>{
+  const info={available:true,latest:'0.16.0',autoCheck:true};
+  const {calls,step,finish,reports,updates}=make(({action,signal})=>action==='download'?
+    new Promise(resolve=>signal.addEventListener('abort',()=>resolve({...info,error:'UPDATE_CANCELLED'}),{once:true})):info);
+  await finish();
+  let ticket=0,old=0;
+  for (let i=0;i<2;i++){
+    await step({action:'download',ticket:++ticket});
+    const {signal,onProgress}=calls.at(-1);
+    const value=reports.at(-1).transfer,basis=updates.sent;
+    assert(value>old);
+    const stop=fields=>step({action:'cancelDownload',ticket:++ticket,value,basis,...fields},0,{panelOpen:true});
+    await stop({value:old});
+    await stop({basis:basis-1});
+    await step({action:'cancelDownload',ticket:++ticket,value,basis},0,{panelOpen:false});
+    assert(!signal.aborted);
+    onProgress({received:50,total:100});
+    await step();
+    assert(updates.sent>basis);
+    await stop();
+    assert(signal.aborted);
+    await updates.job;
+    await step();
+    assert.equal(reports.at(-1).ack,ticket);
+    assert.equal(reports.at(-1).status,'cancelled');
+    assert.equal(reports.at(-1).transfer,0);
+    assert.equal(updates.candidate,undefined);
+    old=value;
+  }
+  assert.deepEqual(calls.map(c=>c.action),['status','download','download']);
+});
+
 test('network waits never block the pulse, progress is bounded and errors expose only normalized codes',async()=>{
   let complete;
   const slow=new Promise(resolve=>{complete=resolve;});
