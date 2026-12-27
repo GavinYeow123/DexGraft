@@ -826,6 +826,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   assert(await page(q('.pt-rate-line')+'!==null && '+q('.pt-cache-line')+'!==null'));
   assert.equal(await page(q('.dg-pop-speed-model')+'.textContent'),'');
   assert.equal(await countPoints(),24);
+  assert(await page(first+'.matches(":focus")'),'detail opens on the pinned sample');
   assert(await page(first+'.ariaPressed==="true"'));
   assert.match(await read(),/速度 31\.0.*缓存 50\.5%/);
   assert.match(await page(q('.pt-speed-pin')+'.innerText'),/已固定.*回到最新/s);

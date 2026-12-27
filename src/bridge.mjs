@@ -150,7 +150,7 @@ export async function readWidget() {
     'widget.js','compaction-ui.js','model-cache-ui.js','insights-ui.js','stats-ui.js','export-ui.js',
     'panel-ui.js','center.js','rail-entry.js','privacy-ui.js','release-ui.js','agent-overview.js',
     'context-ui.js','quota-ui.js','quota-chart.js','thinking.js','agent-status.js'
-  ],588*1024);
+  ],598*1024);
   const quota=[quotaUI,quotaChart];
   new Script(file,{filename:'widget.js'});
   const slot='/* COMPACTION_UI */';
@@ -174,7 +174,7 @@ export async function readWidget() {
 export async function readAssets() {
   const [file,[css,panelCss,centerCss,contextCss,privacyCss,releaseCss,...quota]]=await Promise.all([
     readWidget(),readGroup(['widget.css','panel.css','center.css','context.css','privacy-ui.css','release-ui.css',
-      'quota-ui.css','quota-chart.css'],180*1024)
+      'quota-ui.css','quota-chart.css'],170*1024)
   ]);
   return {file,css,panelCss,centerCss:[centerCss,contextCss,...quota,releaseCss,privacyCss].join('\n')};
 }
