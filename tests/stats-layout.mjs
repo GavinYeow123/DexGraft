@@ -797,6 +797,48 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     await widget.evaluate('globalThis.exportProbe?.restore()');
     widget.config=saved;
   }
+  try{
+    const {Ledger}=await import('../src/telemetry.mjs');
+    const source=new Ledger(a,{localStats:true});
+    const ingest=(at,type,payload)=>source.ingest(JSON.stringify({timestamp:new Date(at).toISOString(),type,payload}));
+    ingest(now,'session_meta',{id:a});
+    for(const [response_id,at,n] of [['past',now-86400000,8],['own',now,10],['bad',now,20],['bad',now,30]]){
+      const usage={input_tokens:n,cached_input_tokens:0,output_tokens:1,total_tokens:n+1};
+      ingest(at,'token_usage_record',{thread_id:a,turn_id:'t',response_id,model:'alpha',usage,
+        turn_token_usage:usage,thread_token_usage:usage});
+    }
+    widget.config={...saved,settings:{...saved.settings,overviewPeriod:'today',includeAgents:false}};
+    await widget.mount();await push(source);await click.openHub();await click('[data-opt=scope-thread]');
+    const deliver=async()=>{
+      const p=await widget.pulse(),req=p.overview;
+      assert.equal(req.scope,'thread');
+      assert(!req.includeAgents);
+      assert(await widget.overview(req.ticket,currentOverview(source.analysis,now,bundled.threshold,req),p.epoch));
+    };
+    await deliver();
+    await click('[data-opt=scope-info]');
+    assert.match(await get('.hub-note'),/部分数据.*排除响应数 1.*冲突数 1/);
+    await click('[data-opt=scope-info]');
+    await click('[data-opt=compare]');await deliver();
+    assert.match(await get('.hub-comparison'),/不完整或已过期/);
+    assert.equal(await page(q('.hub-delta-badge')),null);
+    await download('json');
+    const record=JSON.parse(await preview());
+    assert.deepEqual([record.数据不完整,record.跳过日志数,record.排除响应数,record.冲突数,record.统计[0].活跃主对话],
+      [true,0,1,1,1]);
+    assert.match(await get('.pt-preview'),/排除响应数 1.*冲突数 1/);
+    await click('.pt-cancel');
+    await click('.hub-stats');await push(source);
+    assert.match(await get('.pt-range'),/会话排除 1.*冲突 1/);
+    await download('json');
+    const detail=JSON.parse(await preview());
+    assert.deepEqual([detail.数据不完整,detail.已排除数,detail.冲突数],[true,1,1]);
+    await click('.pt-cancel');
+    ok('thread conflicts reach both pages and frozen exports and block comparison');
+  }finally{
+    await widget.remove();
+    widget.config=saved;
+  }
   // Only the legacy directory sample counts intentionally excluded children
   // inside the aggregate exclusion field. Keep the exported raw total intact.
   const assets=await readAssets(), capability='const extended=options.overviewRanges===true;';
@@ -833,6 +875,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert((await get('.pt-preview','innerText')).includes('已跳过 '+count+' 项'));
     assert.equal((await get('.pt-preview','innerText')).includes('已排除 2 份子智能体日志'),legacy);
     assert.equal(JSON.parse(await preview()).已排除数,3);
+    assert.equal(JSON.parse(await preview()).跳过日志数,count);
     await click('.pt-cancel');
     assert(await widget.remove());
   }
@@ -957,7 +1000,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.doesNotMatch(raw,privateFields);
     assert.equal(json.项目筛选,'项目 2');
     assert.deepEqual(Object.keys(json).sort(),['范围','时区','范围起日','范围止日','区间起点（UTC）','区间终点（UTC，不含）',
-      '粒度','模型筛选','档位筛选','包含子智能体','项目筛选','数据不完整','显示上次结果','已排除数','计价说明','统计'].sort());
+      '粒度','模型筛选','档位筛选','包含子智能体','项目筛选','数据不完整','显示上次结果','已排除数','跳过日志数','计价说明','统计'].sort());
     const fields=['类别','统计时段起点','模型','项目','活跃主对话','响应数','Token 合计','输入','输出','可比输入',
       '缓存输入','命中率（%）','已计价响应数','API 估算（USD）'];
     for(const r of json.统计){

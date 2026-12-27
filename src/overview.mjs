@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve,win32,posix} from 'node:path';
 import {homedir} from 'node:os';
 import {projectLine} from './rollout.mjs';
-import {calendar} from './local-stats.mjs';
+import {calendar,responseGaps} from './local-stats.mjs';
 import {meter} from './cost.mjs';
 import {Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
 
@@ -302,6 +302,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   if(analysis?.childrenSkipped)result.childrenSkipped=analysis.childrenSkipped;
   if (analysis?.otherAgents) result.otherAgents=analysis.otherAgents;
   const scan=query?.scope==='device'?analysis:null;
+  const main=!scan && analysis?.insights?analysis:null;
   if (query?.includeAgents===false && analysis?.responses)
     analysis={responses:analysis.responses.filter(r=>!r.agent)};
   const range=overviewRange(query,now,windows);
@@ -313,6 +314,7 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   let {start,end}=range;
   if (start===-Infinity) {
     start=now;
+    for (const r of main?.excludedAt||[]) start=Math.min(start,Date.parse(r.at));
     for (const r of analysis?.responses||[]) {
       if (!r?.usage || r.conflict || typeof r.at!=='string') continue;
       const at=Date.parse(r.at);
@@ -327,8 +329,17 @@ export function currentOverview(analysis,now=Date.now(),threshold,query={},windo
   // fine-grained timeline. Its row cap and coverage never affect the export.
   const previous=query.compare===true && previousRange(query.period??'7',start,end);
   const index=scan && projectIndex(scan,query);
+  function coverage(target) {
+    if (!main) return target;
+    const gaps=responseGaps(main,stamp=>{
+      const at=Date.parse(stamp);
+      return at>=target.start && at<target.end;
+    });
+    return Object.assign(target,gaps,{limited:!!(target.limited || gaps.limited)});
+  }
+  coverage(result);
   if (previous) {
-    result.previous=group(analysis??{},threshold,{...previous,limited:false},
+    result.previous=group(analysis??{},threshold,coverage({...previous,limited:!!main?.limited}),
       previous.start,previous.end,'month',query.scope,index,true);
   }
   return group(analysis??{},threshold,result,start,end,grain,query.scope,index);
@@ -618,10 +629,16 @@ function attachTree(result,nodes,seen) {
 
 // Private, immutable per-scan relation. Only descendants of the selected
 // thread are returned. Its own live ledger is merged separately by the runner.
-export function descendants(scan,id) {
+export function descendants(scan,id,live) {
   const key=typeof id==='string' && uuid.test(id)?digest(id.toLowerCase()):id;
   const nodes=trees.get(scan), origin=nodes?.get(key);
-  const out={responses:[],files:0,children:0,childrenSkipped:0,skipped:0,limited:!!origin?.partial};
+  // Replace the coarse all-time flag only when the live ledger can account
+  // for the exact same single, stable log. Unreadable or segmented histories
+  // and any gaps in the actual children stay conservative.
+  const covered=origin?.tailVersion && live?.caughtUp && !live.skip && !live.rest.length &&
+    live.ledger.analysis?.excludedAt?.length && live.ledger.analysis.responses.length &&
+    origin.tailVersion===digest([live.stamp,live.mtime,live.offset].join('/'));
+  const out={responses:[],files:0,children:0,childrenSkipped:0,skipped:0,limited:!!origin?.partial && !covered};
   if (!origin?.rows) return {...out,limited:true};
   const queue=[origin], missing=new Set();
   for (const node of queue) {
@@ -835,7 +852,13 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         if (rows+responses.length>limits.responses) throw stop;
         rows+=responses.length;
         if (next && stable) next.set(key,{...entry,stamp});
-        nodes.set(key,{...entry});
+        const node={...entry};
+        if (entry.partial && stable && parts.length===1 && !parts[0].compressed) {
+          // Private to this scan. Never write file identity to the cache or bridge.
+          const s=parts[0].stat;
+          node.tailVersion=digest([s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.size].join('/'));
+        }
+        nodes.set(key,node);
       } catch (error) {
         signal?.throwIfAborted();
         gap(error===stop || error===oversized?'limitedLogs':'unreadableLogs',parts.length);

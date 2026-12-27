@@ -147,8 +147,8 @@ function createCenter() {
     return [
       ['home',names.home,unavailable || !prefs.localStats && feature],
       ...(design.requests?[['requests',names.requests,requestReason]]:[]),
-      ['stats',prefs.localStats?tr('当前会话'):tr('模型对比'),unavailable || editor ||
-        !id && [tr('仅会话页'),tr('请先打开本地对话')] || !(prefs.localStats || prefs.modelCache) && feature],
+      ['stats',sessionTitle(),unavailable || editor ||
+        !id && [tr('仅会话页'),tr('请先打开本地对话')] || !firstMode() && feature],
       ['quota',names.quota,unavailable || editor || !prefs.quota && feature],
       ['summary',tr('复制会话摘要'),chat || !value && [tr('待确认'),tr('等待当前会话数据')]],
       ['compact',tr('复制 /compact'),chat],
@@ -320,6 +320,7 @@ function createCenter() {
     (prefs.speed || compactUI && prefs.compaction));
   const available=key=>key==='usage'?prefs.localStats:key==='model'?prefs.modelCache:motionAvailable();
   const firstMode=()=>prefs.localStats?'usage':prefs.modelCache?'model':motionAvailable()?'motion':'';
+  const sessionTitle=()=>firstMode()==='model'?tr('模型对比'):tr('当前会话');
   const sessionView=key=>page==='stats' && view==='stats' && active() && !editing && !panel.hidden &&
     sessionMode===key && available(key);
   function sessionAction(node){
@@ -594,6 +595,7 @@ function createCenter() {
     const x=a.previous,y=b.previous;
     if(x||y){
       if(!x||!y||x.limited!==y.limited||x.rows.length!==y.rows.length||
+          x.excluded!==y.excluded||x.conflicts!==y.conflicts||x.unplaced!==y.unplaced||
           Math.floor(x.start/60000)!==Math.floor(y.start/60000) ||
           Math.floor((x.end-1)/60000)!==Math.floor((y.end-1)/60000)||
           !x.rows.every((r,i)=>equal(r,y.rows[i])))return false;
@@ -622,7 +624,7 @@ function createCenter() {
     const enabled=active() && kind==='composer';
     // The existing model-only view still owns this slot if stats are off.
     detail.hidden=!enabled || !firstMode();
-    const name=prefs.localStats||!prefs.modelCache?tr('当前会话'):tr('模型对比');
+    const name=sessionTitle();
     if(names.stats!==name) {
       names.stats=name;
       labelPage(detail,name,name===tr('当前会话')?condensed.stats:tr('模型'));
@@ -1596,8 +1598,8 @@ function createCenter() {
     const status=[report.coarsened?tr('数据较多，已合并时段'):'',
       report.projectLimited?tr('项目分布已达上限'):'',
       report.projectUnknown||report.byProject?.some(r=>!r.projectId)?tr('含其他或未知项目'):'',
-      report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',
-      skipped>0?tr`跳过 ${fmt(skipped)} 项`:''].filter(Boolean);
+      report.stale?tr('刷新失败，显示上次结果'):'',report.limited?tr('部分数据'):'',gapCounts(report,tr),
+      skipped>0?tr('会话日志')+' · '+tr`跳过 ${fmt(skipped)} 项`:''].filter(Boolean);
     const parts=[];
     if(device)parts.push(tr('本机 · 可能含多账号'));
     if(tree)parts.push(agents.note(report,source));
@@ -1700,7 +1702,9 @@ function createCenter() {
       tr`输入覆盖 ${coveragePercent(t.cacheCoverage)}`);
     for(const [key,title] of [['usd',tr('API 估算')],['cacheDeltaUSD',tr('缓存估算价差')]])
       row(key,title,n=>priceText(n,report.pricing),t=>t.priced<t.count && priceCoverage(t));
-    if(missing||partial)element(box,'div','hub-copy',missing?tr('有一期无匹配记录，暂不比较。'):tr('记录不完整或已过期，暂不计算变化。'));
+    if(missing||partial)element(box,'div','hub-copy',prior.limited?
+      [tr('上期数据不完整，暂不比较。'),gapCounts(prior,tr)].filter(Boolean).join(' '):
+      missing?tr('有一期无匹配记录，暂不比较。'):tr('记录不完整或已过期，暂不计算变化。'));
     else {
       const changes=new Map();
       for(const [items,sign] of [[rows,1],[before,-1]])for(const r of items)

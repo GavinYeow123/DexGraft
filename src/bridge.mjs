@@ -271,7 +271,7 @@ function projectStats(s,settings) {
     agentStatus:s.agentStatus,...amounts(s,'agentCount'),primary:split(s.primary),descendants:split(s.descendants),
     agents:(s.agents||[]).slice(0,256).map(split)
   }:{};
-  return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced omitted groupsOmitted optionsOmitted branch child'),
+  return {...agents,...take(s,'zone today grain invalid from to conflicts excluded unplaced limited omitted groupsOmitted optionsOmitted branch child'),
     ...amounts(settings.speed?s:null,'unassigned'),query:take(s.query,'from to model effort project'),
     models:list(s.models,256),efforts:list(s.efforts,128),
     total:{...sample(s.total),...take(s.total,'total write missing zero unknownModel unknownEffort')},
@@ -674,7 +674,8 @@ export class IsolatedWidget {
   }
   async overview(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
-    const clean=report?{...take(report,'at files skipped childrenSkipped limited'),
+    const gaps=r=>counter(r.excluded)==null?{}:{excluded:r.excluded,conflicts:counter(r.conflicts),unplaced:counter(r.unplaced)};
+    const clean=report?{...take(report,'at files skipped childrenSkipped limited'),...gaps(report),
       ...amounts(report,'agentCount otherAgents unsupportedLogs unreadableLogs limitedLogs partialThreads'),activeCount:counter(report.activeCount),
       start:Number.isFinite(report.start)?report.start:null,end:Number.isFinite(report.end)?report.end:null,
       unavailable:report.unavailable===true,...(report.cycleConflict===true?{cycleConflict:true}:{}),...(report.stale===true?{stale:true}:{}),
@@ -720,7 +721,7 @@ export class IsolatedWidget {
     const prior=report?.previous;
     if (Array.isArray(prior?.rows) && Number.isSafeInteger(prior.start) && Number.isSafeInteger(prior.end) &&
         prior.start<prior.end && prior.end<=clean.start) {
-      clean.previous={start:prior.start,end:prior.end,limited:prior.limited===true || prior.rows.length>1500,
+      clean.previous={start:prior.start,end:prior.end,...gaps(prior),limited:prior.limited===true || prior.rows.length>1500,
         rows:prior.rows.slice(0,1500).map(r=>({model:slug(r.model),effort:slug(r.effort),
           ...amounts(r,'count input cached base output total'),
           ...(r.cost?{cost:amounts(r.cost,'count priced pricedTokens usd cacheDeltaUSD')}:{})}))};

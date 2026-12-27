@@ -255,6 +255,80 @@ test('overview uses filtered totals, chronological buckets, model charges and on
   assert.throws(()=>zh(d,'html'),/EXPORT_FORMAT/);
 });
 
+test('thread brief and both files distinguish excluded responses, conflicts, missing time and skipped logs',async()=>{
+  const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
+  const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
+  const {brief,encode}=new Script(sources.join('\n')+
+    '\n;({brief:(d,l)=>makeOverviewBrief(d,translator(l),"USD"),encode:(d,f,l)=>makeOverviewExport(d,f,translator(l))})')
+    .runInNewContext({});
+  const d={first:data.from,last:data.to,source:'thread',total,groups:[],slots:[],deltas:{count:25},
+    report:{limited:true,excluded:3,conflicts:1,unplaced:2,skipped:4,previous:{}}};
+  for(const lang of ['zh-CN','en']){
+    const en=lang==='en',md=brief(d,lang),json=JSON.parse(encode(d,'json',lang).text);
+    const meta=JSON.parse(parseCSV(encode(d,'csv',lang).text).rows[0][en?'Metadata':'元数据']);
+    for(const fields of [json,meta]){
+      assert.equal(fields[en?'Incomplete data':'数据不完整'],true);
+      assert.equal(fields[en?'Excluded responses':'排除响应数'],3);
+      assert.equal(fields[en?'Excluded':'已排除数'],3);
+      assert.equal(fields[en?'Skipped logs':'跳过日志数'],4);
+      assert.equal(fields[en?'Conflicts':'冲突数'],1);
+      assert.equal(fields[en?'Missing timestamps':'缺时间数'],2);
+    }
+    assert.match(md,en?/Excluded responses 3.*Conflicts 1.*Missing timestamps 2.*Skipped logs 4/:
+      /排除响应数 3.*冲突数 1.*缺时间数 2.*跳过日志数 4/);
+    assert.doesNotMatch(md,/\+25%/);
+    const previousOnly=brief({...d,report:{limited:false,previous:{limited:true,excluded:1}}},lang);
+    assert.match(previousOnly,en?/Previous period incomplete/:/上期数据不完整/);
+    assert.doesNotMatch(previousOnly,/\+25%/);
+  }
+});
+
+test('exact overview briefs identify rolling and quota ranges down to the file boundaries',async()=>{
+  const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
+  const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));
+  const {brief,encode}=new Script(sources.join('\n')+
+    '\n;({brief:(d,l)=>makeOverviewBrief(d,translator(l),"USD"),encode:(d,f,l)=>makeOverviewExport(d,f,translator(l))})')
+    .runInNewContext({});
+  const start=Date.parse('2026-12-25T06:08:09.057Z'),end=start+86400001;
+  const d={source:'thread',first:'2026-12-25',last:'2026-12-26',zone:'Asia/Shanghai',period:'24h',
+    total,groups:[],slots:[],report:{start,end}};
+  for(const lang of ['zh-CN','en']){
+    const en=lang==='en',md=brief(d,lang);
+    assert.match(md,en?/Last 24 hours/:/最近 24 小时/);
+    assert.match(md,/2026-12-25 14:08:09\.057.*2026-12-26 14:08:09\.058.*Asia\/Shanghai/);
+    assert.match(md,en?/exclusive/:/不含终点/);
+    const json=JSON.parse(encode(d,'json',lang).text);
+    assert.equal(json[en?'Start (UTC)':'区间起点（UTC）'],new Date(start).toISOString());
+    assert.equal(json[en?'End (UTC, exclusive)':'区间终点（UTC，不含）'],new Date(end).toISOString());
+    const cycle=brief({...d,period:'cycle',report:{start:start+3600000,end}},lang);
+    assert.match(cycle,en?/Weekly quota cycle/:/本轮周限额/);
+    assert.match(cycle,/2026-12-25 15:08.*2026-12-26 14:08/);
+    assert.notEqual(md.split('\n')[0],cycle.split('\n')[0]);
+    const other=brief({...d,report:{start:start+3600000,end:end+3600000}},lang);
+    assert.notEqual(md.split('\n')[0],other.split('\n')[0]);
+    assert.doesNotMatch(brief({...d,zone:'[PRIVATE](https://bad)'},lang),/PRIVATE/);
+    const dst=Date.parse('2026-11-01T05:30:00Z');
+    const repeated=brief({...d,period:'cycle',zone:'America/New_York',report:{start:dst,end:dst+3600000}},lang);
+    assert.match(repeated,/01:30:00\.000 GMT[−-]04:00.*01:30:00\.000 GMT[−-]05:00/);
+  }
+});
+
+test('overview total active chats is independent of project fields with unknown distinct from zero',async()=>{
+  const source=await readFile(new URL('../src/export-ui.js',import.meta.url),'utf8');
+  const zh=new Script(source+'\nmakeOverviewExport').runInNewContext({}),en=await englishEncoder(true);
+  for(const encode of [zh,en])for(const source of ['device','thread'])for(const activeCount of [null,0,2]){
+    const d={source,total,groups:[{...total,name:'alpha'}],slots:[],activeCount,report:{}};
+    const rows=JSON.parse(encode(d,'json').text)[en===encode?'Statistics':'统计'];
+    const csv=parseCSV(encode(d,'csv').text);
+    const key=en===encode?'Active main chats':'活跃主对话';
+    assert.equal(rows[0][key],activeCount);
+    assert.equal(csv.rows[0][key],activeCount==null?'':String(activeCount));
+    assert.equal(rows[1][key],null);
+    assert.equal(csv.rows[1][key],'');
+    assert(!Object.hasOwn(rows[0],en===encode?'Project':'项目'));
+  }
+});
+
 test('device project exports are ordinal only and bilingual Markdown is a separate whitelist',async()=>{
   const files=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','export-ui.js'];
   const sources=await Promise.all(files.map(f=>readFile(new URL('../src/'+f,import.meta.url),'utf8')));

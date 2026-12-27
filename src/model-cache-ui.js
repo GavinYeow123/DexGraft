@@ -694,7 +694,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     table.style.removeProperty('--rq-metrics');
     search.placeholder='';
     search.removeAttribute('aria-label');
-    filters.hidden=pager.hidden=true;
+    label.hidden=filters.hidden=pager.hidden=true;
   }
   function clear() {
     state=null;
@@ -766,6 +766,12 @@ function createRequestHistory(parent,refresh,copy,allowed) {
     if(!visible || !report.rows.length) return empty();
     filters.hidden=false;
     const rows=report.rows;
+    label.hidden=!canDevice || !prefs.includeAgents || !rows.some(r=>r.agent===true);
+    if(label.hidden && agents) {
+      agents=only.checked=false;
+      page=0;
+      if(root.activeElement===only) search.focus({preventScroll:true});
+    }
     pricing.hidden=!options.choices.currency;
     if(!pricing.hidden) {
       const priced=rows.filter(r=>Number.isFinite(r.usd) && r.usd>=0).length;
