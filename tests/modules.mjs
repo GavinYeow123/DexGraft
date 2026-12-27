@@ -872,6 +872,24 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await page(q(ux(name))+'.focus()');
     await key(toUSD?'End':'Home',toUSD?35:36);
   };
+  // Explicitly keep the amount and currency at their defaults, regardless of the host locale.
+  await setUnit('budgetCurrency',defaults.budgetCurrency==='USD');
+  await type('budgetAmount','100001');
+  await key('Tab',9);
+  const invalid=await status();
+  assert.equal(invalid.settings.budgetAmount,'');
+  assert.equal(invalid.settings.budgetCurrency,defaults.budgetCurrency);
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),'true');
+  await module('display');
+  await module('alerts');
+  assert.equal(await page(q(ux('budgetAmount'))+'.value'),'100001');
+  await click('.pt-sec-reset');
+  assert.equal(await page(q(ux('budgetAmount'))+'.value'),'');
+  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),null);
+  await click('.dg-undo-reset');
+  assert.deepEqual((await status()).settings,invalid.settings);
+  assert(!await page(q(ux('budgetCurrency'))+'.disabled'));
+  ok('group reset discards an invalid draft even when its amount and currency are unchanged defaults');
   await setUnit('budgetCurrency',true);
   await type('budgetAmount','0');
   assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),'true');

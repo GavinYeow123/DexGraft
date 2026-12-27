@@ -641,7 +641,8 @@ function createPanelUI() {
 			return;
 		}
 		const previous=Object.fromEntries(keys.map(k=>[k,prefs[k]]));
-		for(const k of scope)amountDrafts.delete(k);
+		// Invalid drafts can exist even when both persisted values are already defaults.
+		for(const k of !key && !only() && !searchText()?modules[category][1]:scope)amountDrafts.delete(k);
 		for(const k of keys)prefs[k]=defs[k];
 		if(keys.includes('thinkingCustom'))syncWords?.(true);
 		changed();
