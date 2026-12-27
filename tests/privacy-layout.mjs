@@ -309,12 +309,16 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await visible('.save-state'));
     assert.match(await page(q('.save-state')+'.textContent'),/已保存到本机/);
     assert(await visible('.pt-options-head .save-state'));
+    const rowReceipt=q('[name=sidebar]')+'.previousElementSibling.dataset.saved';
+    assert.equal(await page(rowReceipt),'已保存');
     assert(!await visible('.dg-autosave'));
     assert(await w.evaluate('(globalThis.expireReceipt(),delete globalThis.expireReceipt)'));
+    assert(!await page(rowReceipt));
     assert(!await visible('.save-state'));
     await click('[name=sidebar]');
     const failed=await w.pulse();
     await w.settingsSaved(failed.dirty,false);
+    assert(!await page(rowReceipt));
     await page(q('.panel')+'.scrollTop=10000');
     assert(await visible('.dg-retry-save'));
     assert(await page(`(()=>{
@@ -455,7 +459,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('#dg-read-context')+'.innerText'),'');
     assert.equal(await page(q('.dg-limit-context')+'.placeholder'),'尚未读取');
     assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/编辑 Codex 用户配置.*config\.toml.*清空.*保存.*移除.*覆盖/);
-    assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/快速填入草稿/);
+    assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/快速填入草稿.*只填入窗口上限和并发数.*保留压缩阈值.*保存后才写入/);
     assert(!await visible('#pt-help-limit-agents'));
     assert.match(await page(q('#pt-help-limit-agents')+'.textContent'),/不含主智能体.*可能增加用量/);
     assert.equal(await page(q('.dg-limit-read')+'.textContent'),'读取 Codex 配置');
@@ -865,10 +869,10 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
         assert.equal(await page(q(context)+'.value'),'150000');
         assert.equal(await page(q(agents)+'.placeholder'),'No user value');
         assert.match(await page(q('.dg-limits > .hint')+'.innerText'),/config\.toml.*clear.*save.*override/i);
-        assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/Draft presets/);
+        assert.match(await page(q('.dg-limit-scenes')+'.innerText'),/Draft presets.*window and agent limits.*compaction threshold stays unchanged.*Save to apply/);
         assert(!await visible('#pt-help-limit-agents'));
         assert(await w.update(detail.id,{...snapshot,context:{tokens:3000,capacity:90000,percent:3.33,at}},detail.settings,detail.epoch));
-        assert.match(await page(q('#dg-read-context')+'.innerText'),/150,000.*128,000.*Overridden.*90,000/);
+        assert.match(await page(q('#dg-read-context')+'.innerText'),/User setting 150,000.*Resolved by Codex 128,000.*Overridden.*Reported by this chat 90,000/);
         assert.doesNotMatch(await page(q('.dg-limits')+'.innerText'),/PRIVATE/);
         const scene=n=>'.dg-limit-scenes button:nth-child('+n+')';
         assert(!await visible('.dg-limit-compactLimit'));

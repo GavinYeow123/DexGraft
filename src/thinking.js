@@ -87,7 +87,7 @@ function thinkingOptions() {
 		const value=field.value.split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
 		draft=null;
 		if (value===prefs.thinkingCustom) sync();
-		else { prefs.thinkingCustom=value;changed(); }
+		else { prefs.thinkingCustom=value;changed(field); }
 	};
 	restore.onclick=e=>{
 		if (!trusted(e)) return;

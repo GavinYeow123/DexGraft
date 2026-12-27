@@ -494,6 +494,11 @@ select.hub-filter{max-width:min(210px,100%);cursor:pointer}
 .dg-limit-scenes{margin-top:14px}
 .dg-limit-scenes .dg-limit-presets button{border-radius:8px;min-height:34px;background:var(--bg)}
 .safety{gap:8px}
+.pt-options :is(.transfer,.safety,.pt-restore)>h3{width:100%;font-size:14px;margin:0}
+.pt-restore{width:100%;border-top:1px solid var(--line)}
+.pt-restore small{width:100%;margin:0 0 4px}
+.option [data-saved]::after{content:attr(data-saved);color:var(--ok);margin-left:8px;font-size:12px;white-space:nowrap}
+.dg-import td div{white-space:pre-wrap;user-select:text}
 .pt-options :is(.pt-diagnostics,.pt-advanced)>summary{padding-block:9px}
 .option:has(input[role=switch]:enabled){cursor:pointer}
 input[role=switch]:hover:enabled{border-color:transparent;box-shadow:0 0 0 3px var(--wash)}

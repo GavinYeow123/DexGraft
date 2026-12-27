@@ -51,7 +51,7 @@ function createChatLimits(body) {
 	const fields=[],topics=new Map([[intro,[intro.textContent]]]);
 	const scenes=div(box,'dg-limit-scenes');
 	const sceneTitle=tr('快速填入草稿');
-	span(scenes,'hint',sceneTitle);
+	span(scenes,'hint',sceneTitle+' · '+tr('只填入窗口上限和并发数，保留压缩阈值。保存后才写入。'));
 	topics.set(scenes,[sceneTitle]);
 	const sceneBar=div(scenes,'dg-limit-presets');
 	navigateButtons(sceneBar,sceneTitle);
@@ -193,7 +193,7 @@ function createChatLimits(body) {
 				const edited=Object.hasOwn(edits,key);
 				if(edited || effective!=null && effective!==user)labels.push(edited?tr`已保存 ${saved} → 草稿 ${draft}`:tr`用户值 ${saved}`);
 				note.toggleAttribute('data-edited',edited);
-				if(effective!=null && effective!==user) labels.push(tr`解析值 ${fmt(effective)}`);
+				if(effective!=null && effective!==user) labels.push(tr`Codex 解析值 ${fmt(effective)}`);
 				if (effective!=null && user!=null && effective!==user) labels.push(tr('已被其他设置覆盖'));
 				if (key==='agents' && data.disabled) labels.push(tr('子智能体已停用'));
 			}
@@ -786,7 +786,7 @@ function createPanelUI() {
 		itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
 			card?.title,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):'',hints?.terms[name],...names].join(' ').toLowerCase());
 	}
-	body.append(transfer,restore,safety);
+	body.append(transfer,safety);
 	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
 	const language=btn(optionsHead,'dg-language-link',tr('界面语言 ›'));
 	language.onclick=e=>{
