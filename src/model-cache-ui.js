@@ -8,28 +8,26 @@ function createModelCache() {
 	}
 	const pane=element(content,'section','model-cache-details');
 	pane.ariaLabel=tr('模型与档位变化及设置记录');
-	const kinds={model:tr('模型变化'),effort:tr('档位变化'),both:tr('模型与档位变化')};
-	const unknown=tr('未知');
-	const scopes={usage:tr('单次响应'),turn:tr('当轮累计'),thread:tr('会话累计')};
-	const signed=(n,format=fmt)=>!Number.isFinite(n)?'—':(n>0?'+':n<0?'−':'')+format(Math.abs(n));
+	const kinds={model:tr('模型变化'),effort:tr('档位变化'),both:tr('模型与档位变化')}, unknown=tr('未知'),
+		scopes={usage:tr('单次响应'),turn:tr('当轮累计'),thread:tr('会话累计')},
+		signed=(n,format=fmt)=>!Number.isFinite(n)?'—':(n>0?'+':n<0?'−':'')+format(Math.abs(n));
 	const decimal=(n,digits)=>n>0 && n<.5*10**-digits?'<'+(10**-digits).toFixed(digits):
 		(Math.round(n*10**digits+1e-9)/10**digits).toFixed(digits);
-	const percent=(n,digits=1)=>!Number.isFinite(n)?'—':decimal(n,digits)+'%';
-	const points=(n,digits=1)=>signed(n,x=>decimal(x,digits)+tr(' 个百分点'));
-	const hit=u=>u?.cached!=null && u.input>0?100*u.cached/u.input:null;
-	const diff=(x,y)=>Number.isFinite(x) && Number.isFinite(y)?y-x:null;
-	const tone=(n,zero=false)=>n>0?'ok':n<0?(zero || n<=-20?'error':'alert'):'neutral';
+	const percent=(n,digits=1)=>!Number.isFinite(n)?'—':decimal(n,digits)+'%',
+		points=(n,digits=1)=>signed(n,x=>decimal(x,digits)+tr(' 个百分点')),
+		hit=u=>u?.cached!=null && u.input>0?100*u.cached/u.input:null,
+		diff=(x,y)=>Number.isFinite(x) && Number.isFinite(y)?y-x:null,
+		tone=(n,zero=false)=>n>0?'ok':n<0?(zero || n<=-20?'error':'alert'):'neutral';
 	const date=new Intl.DateTimeFormat(uiLocale,{month:'2-digit',day:'2-digit',
 		hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 	const when=x=>x && Number.isFinite(Date.parse(x))?date.format(new Date(x)):'—';
 	const since=ms=>ms<60000?elapsed(ms):
 		[Math.floor(ms/3600000)+tr(' 小时'),Math.floor(ms/60000)%60+tr(' 分'),Math.floor(ms/1000)%60+tr(' 秒')]
 			.filter(x=>!x.startsWith('0 ')).join(' ');
-	const note=(box,text)=>element(box,'p','mc-note',text);
-	const label=s=>[s.model||tr('模型未知'),s.effort||tr('档位未知')].join(' · ');
-	const route=s=>(s.model||tr('模型未知'))+(s.effort?' ('+s.effort+')':'');
-	const write=(node,text)=>{if(node.textContent!==text) node.textContent=text;};
-	const opened=new Map();
+	const note=(box,text)=>element(box,'p','mc-note',text), label=s=>[s.model||tr('模型未知'),s.effort||tr('档位未知')].join(' · '),
+		route=s=>(s.model||tr('模型未知'))+(s.effort?' ('+s.effort+')':''),
+		write=(node,text)=>{if(node.textContent!==text) node.textContent=text;},
+		opened=new Map();
 	let scope='usage',choice='',binding,comparison,settingsLog;
 
 	function section(parent,name,title) {
@@ -79,9 +77,7 @@ function createModelCache() {
 		};
 	}
 	function details(box,c) {
-		const {before:b,after:a}=c;
-		const first=b[scope],last=a[scope];
-		const row=table(box,tr('用量与上下文对比'));
+		const {before:b,after:a}=c, first=b[scope],last=a[scope], row=table(box,tr('用量与上下文对比'));
 		for(const [key,name] of [['cached',tr('缓存读取')],['nonCached',tr('未缓存输入')],['output',tr('输出 Token')]]) {
 			const x=first?.[key],y=last?.[key],d=diff(x,y);
 			// Cache reads offset input cost.
@@ -89,9 +85,8 @@ function createModelCache() {
 			row(name,fmt(x),fmt(y),signed(d),key==='output'||!d?null:favorable>0?'ok':'alert');
 		}
 		if (prefs.speed) {
-			const turn=s=>!c.sameTurn && !s.mixed && s.turnRate>0?s.turnRate:null;
-			const before=turn(b),after=turn(a);
-			const speed=row(tr('轮级均速 (tok/s)'),rate(before),rate(after),signed(diff(before,after),n=>decimal(n,1)));
+			const turn=s=>!c.sameTurn && !s.mixed && s.turnRate>0?s.turnRate:null, before=turn(b),after=turn(a),
+				speed=row(tr('轮级均速 (tok/s)'),rate(before),rate(after),signed(diff(before,after),n=>decimal(n,1)));
 			if (before==null || after==null) {
 				const reason=s=>c.sameTurn?tr('同轮内切换，无法拆分前后轮级均速。'):
 					s.mixed?tr('多模型轮次的均速无法归属到单个模型。'):tr('缺少可核实的整轮输出或完成耗时，均速留空。');
@@ -101,8 +96,7 @@ function createModelCache() {
 			}
 		}
 
-		const extra=section(box,'metrics',tr('输入与上下文 · 口径说明'));
-		const more=table(extra,tr('输入与上下文 · 口径说明'));
+		const extra=section(box,'metrics',tr('输入与上下文 · 口径说明')), more=table(extra,tr('输入与上下文 · 口径说明'));
 		for(const [key,name] of [['input',tr('输入')],['write',tr('缓存写入')],['reasoning',tr('其中推理')],['total',tr('Token 合计')]]) {
 			const x=first?.[key],y=last?.[key];
 			more(name,fmt(x),fmt(y),signed(diff(x,y)));
@@ -119,9 +113,7 @@ function createModelCache() {
 	}
 
 	function diagnose(box,c) {
-		const {before:b,after:a}=c;
-		const first=b[scope],last=a[scope];
-		const x=hit(first),y=hit(last),change=diff(x,y),color=tone(change,y===0);
+		const {before:b,after:a}=c, first=b[scope],last=a[scope], x=hit(first),y=hit(last),change=diff(x,y),color=tone(change,y===0);
 		if(prefs.speed) note(box,c.sameTurn?tr('同轮变化，无法分别测速。'):tr`用量按「${scopes[scope]}」统计，速度取各自所在整轮。`);
 		const line=div(box,'mc-diff');
 		const status=change==null?tr('命中率不可比'):change<0 && y===0?tr('命中率降至零'):color==='error'?tr('命中率大幅下降'):
@@ -131,8 +123,7 @@ function createModelCache() {
 		badge.title=tr`命中率变化 ${points(change,2)}`;
 		const flags=div(box,'mc-flags');
 		span(flags,null,(c.sameTurn?tr('同轮'):tr('跨轮'))+tr` · 间隔 ${since(c.intervalMs)}`);
-		const flag=text=>span(flags,'mc-warning',text);
-		const list=[b,a];
+		const flag=text=>span(flags,'mc-warning',text), list=[b,a];
 		if (c.compact) flag(tr('跨压缩或窗口标志'));
 		if (c.capacity) flag(tr('窗口容量变化'));
 		if (c.basis) flag(tr('上下文推理计入口径变化'));
@@ -179,12 +170,11 @@ function createModelCache() {
 				if(!e.isTrusted || !target || !b.isConnected || b.disabled)return;
 				choice=target[0];
 				paint(value.modelCache,true);
-				if(b.disabled)field.focus({preventScroll:true});
+				if(b.disabled)field.focus(noScroll);
 			};
 			return b;
 		}
-		const older=step(1,'‹',tr('上一次变化')),newer=step(-1,'›',tr('下一次变化'));
-		const basis=picker('scope',tr('用量口径'));
+		const older=step(1,'‹',tr('上一次变化')),newer=step(-1,'›',tr('下一次变化')), basis=picker('scope',tr('用量口径'));
 		for(const [key,label] of Object.entries(scopes)) element(basis,'option',null,label).value=key;
 		basis.value=scope;
 		const result=div(box,'mc-result');
@@ -192,8 +182,7 @@ function createModelCache() {
 		function paint(data,force=false) {
 			const changes=data.changes;
 			const samples=changes.map((e,i)=>{
-				const n=data.changeCount-changes.length+i+1;
-				const change=diff(hit(e.before[scope]),hit(e.after[scope]));
+				const n=data.changeCount-changes.length+i+1, change=diff(hit(e.before[scope]),hit(e.after[scope]));
 				const type=e.kind==='effort'?tr('仅调档位'):e.kind==='model' && e.before.effort && e.after.effort?
 					tr('仅换模型'):kinds[e.kind]||unknown;
 				const time=when(e.at)+' · ';
@@ -224,17 +213,16 @@ function createModelCache() {
 			newer.disabled=pos===0;
 			if(basis.value!==scope) basis.value=scope;
 			write(box.firstChild,tr`模型与档位 · ${fmt(data.changeCount)} 次变化 · 整个会话`);
-			const c=changes[changes.length-1-pos];
-			const current=JSON.stringify([c,scope,prefs.speed,data.changeCount>changes.length,changes.length]);
+			const c=changes[changes.length-1-pos],
+				current=JSON.stringify([c,scope,prefs.speed,data.changeCount>changes.length,changes.length]);
 			if(last===current) return;
 			last=current;
-			const more=result.querySelector('[data-panel=metrics]');
-			const focused=more?.firstChild===root.activeElement;
+			const more=result.querySelector('[data-panel=metrics]'), focused=more?.firstChild===root.activeElement;
 			if(more) opened.set('metrics',more.open);
 			result.replaceChildren();
 			diagnose(result,c);
 			if(data.changeCount>changes.length) note(result,tr`可选择最近 ${changes.length} 次切换。`);
-			if(focused) result.querySelector('summary').focus({preventScroll:true});
+			if(focused) result.querySelector('summary').focus(noScroll);
 		}
 		field.onblur=()=>{if(waiting && box.isConnected) queueMicrotask(()=>{if(box.isConnected) draw();});};
 		field.onchange=basis.onchange=e=>{
@@ -253,8 +241,7 @@ function createModelCache() {
 		infoDisclosure(header,pane,tr('设置记录说明'),tr('相同设置连续出现时保留首次时间。只匹配本条设置至下次变化间的请求模型。单次响应没有独立的思考档位。'));
 		if (!data.settings.length) note(pane,tr('未读到带时间的设置记录。'));
 		for (const r of data.settings.slice().reverse()) {
-			const item=div(pane,'mc-log');
-			const line=div(item,'mc-top');
+			const item=div(pane,'mc-log'), line=div(item,'mc-top');
 			strong(line,null,label(r));
 			span(line,null,kinds[r.kind] || tr('首次或信息补充'));
 			const source=(r.source==='turn'?tr('轮次'):tr('会话'))+(r.scoped?'':tr('（归属受限）'));
@@ -281,8 +268,7 @@ function createModelCache() {
 			standalone.hidden=!enabled;
 			standalone.ariaPressed=String(view==='stats');
 		}
-		const data=value?.modelCache;
-		const key=generation+'/'+epoch+'/'+id;
+		const data=value?.modelCache, key=generation+'/'+epoch+'/'+id;
 		if (!enabled || binding!==key || !id || !data) {
 			clear();
 			opened.clear();
@@ -342,7 +328,7 @@ function createModelCache() {
 		scope='usage';
 		comparison.paint(value.modelCache,true);
 		comparison.box.open=true;
-		comparison.box.firstChild.focus({preventScroll:true});
+		comparison.box.firstChild.focus(noScroll);
 		return comparison.box;
 	}
 	return {render,openCompare,points};
@@ -353,9 +339,9 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 	const box=div(parent,'dg-requests'),
 		toolbar=div(box,'rq-toolbar');
 	const scopes=div(toolbar,'rq-scopes'),
-		focusQuiet=b=>b?.focus({preventScroll:true});
+		focusQuiet=b=>b?.focus(noScroll);
 	const trusted=({isTrusted,currentTarget:b})=>isTrusted&&!document.hidden&&box.contains(b)&&
-		b.checkVisibility({opacityProperty:true,visibilityProperty:true})&&(scopes.contains(b)||allowed());
+		b.checkVisibility(fullyVisible)&&(scopes.contains(b)||allowed());
 	function button(target,cls,text,action) {
 		const b=btn(target,cls,text);
 		b.onclick=e=>{if(trusted(e)&&!b.disabled) action(b);};
@@ -662,8 +648,7 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 			items=Object.keys(checks).filter(k=>subset.some(checks[k])).map(k=>[k,labels[k]]);
 		if(rows.some(unpriced)&&rows.some(r=>!unpriced(r)))items.push(['unpriced',tr('未计价')]);
 		fill('evidence',tr('全部记录'),items);
-		const {evidence,role,effort}=pick;
-		const count=Object.keys(menus).filter(k=>pick[k]).length;
+		const {evidence,role,effort}=pick, count=Object.keys(menus).filter(k=>pick[k]).length;
 		more.hidden=choices.hidden=controls.every(s=>s.hidden);
 		more.textContent=tr('筛选')+(count?' · '+count:'');
 		clearBtn.hidden=!count&&!query;
@@ -760,8 +745,8 @@ function createRequestHistory(parent,refresh,copy,allowed) {
 		empty();
 	}
 	function render(view) {
-		const {scope,peak,enabled,canThread,canDevice,busy,report,failed}=view;
-		const local=scope==='thread',access=enabled&&(local?canThread:canDevice);
+		const {scope,peak,enabled,canThread,canDevice,busy,report,failed}=view,
+			local=scope==='thread',access=enabled&&(local?canThread:canDevice);
 		if(!access||state?.scope!==scope||state.canDevice!==canDevice||state.canThread!==canThread) clear();
 		const prior=state?.report,
 			keep=prior===report&&currency===prefs.currency;

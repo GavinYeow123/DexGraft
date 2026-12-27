@@ -30,12 +30,11 @@ function createAgentOverview(showDetails) {
 		if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
 		const wrap=element(home,'section','hub-agent-split');
 		wrap.ariaLabel=tr('按会话来源拆分用量');
-		const parent=source==='device'?tr('主会话'):tr('当前会话');
-		const agents=unfiltered && report.agentCount?tr`子智能体 · ${fmt(report.agentCount)} 个`:tr('子智能体');
+		const parent=source==='device'?tr('主会话'):tr('当前会话'),
+			agents=unfiltered && report.agentCount?tr`子智能体 · ${fmt(report.agentCount)} 个`:tr('子智能体');
 		for(const [child,label] of [[false,parent],[true,agents]]) {
-			const t=overviewSum(rows.filter(r=>!!r.agent===child));
-			const group=div(wrap,child?'hub-agent-child':'hub-agent-main');
-			const line=div(group,'hub-label');
+			const t=overviewSum(rows.filter(r=>!!r.agent===child)), group=div(wrap,child?'hub-agent-child':'hub-agent-main'),
+				line=div(group,'hub-label');
 			span(line,null,label);
 			if(child)details(line,source);
 			if(!t.count) {
@@ -43,24 +42,21 @@ function createAgentOverview(showDetails) {
 				continue;
 			}
 			strong(line,null,tokenCount(t.total,short)).title=tokenCount(t.total);
-			const share=total.total?tr` · Token 占比 ${percentage(t.total*100/total.total)}`:'';
-			const text=div(group,'hub-copy',tr`${fmt(t.count)} 次响应`+share);
+			const share=total.total?tr` · Token 占比 ${percentage(t.total*100/total.total)}`:'',
+				text=div(group,'hub-copy',tr`${fmt(t.count)} 次响应`+share);
 			if(report.pricing) {
-				const part=t.priced && t.priced<t.count?tr('（部分）'):'';
-				const money=span(text,null,tr`API 估算 ${priceText(t.usd,report.pricing)}`+part);
+				const part=t.priced && t.priced<t.count?tr('（部分）'):'',
+					money=span(text,null,tr`API 估算 ${priceText(t.usd,report.pricing)}`+part);
 				money.title=priceCoverage(t)+tr(' · 标准价估算，不代表订阅扣款');
 			}
 		}
 	}
 	function note(report,source,role) {
-		const device=source==='device';
-		const gaps=report?.childrenSkipped||0, others=report?.otherAgents||0;
-		const {unsupportedLogs=0,unreadableLogs=0,limitedLogs=0,partialThreads=0}=report||{};
-		// A child reference can point to an already unreadable or capped file.
-		// Use the scan's skipped count verbatim and never add exclusions or partial chats to it.
-		const classified=unsupportedLogs+unreadableLogs+limitedLogs;
-		const overlap=gaps && classified;
-		const other=(report.skipped||0)-classified-gaps;
+		const device=source==='device', gaps=report?.childrenSkipped||0, others=report?.otherAgents||0,
+			{unsupportedLogs=0,unreadableLogs=0,limitedLogs=0,partialThreads=0}=report||{};
+		// Use the skipped count as reported, even for unreadable child files.
+		const classified=unsupportedLogs+unreadableLogs+limitedLogs, overlap=gaps && classified,
+			other=(report.skipped||0)-classified-gaps;
 		let s=device?tr('按响应时间汇总本机对话，含归档。'):tr('按响应时间统计当前会话。');
 		s+=role?roleName(role,tr)+'。':prefs.includeAgents?tr('包含可核实的各级子智能体用量。'):tr('未计入子智能体的独立用量。');
 		if(gaps) s+=tr`${fmt(gaps)} 份子智能体日志未能核实。`;

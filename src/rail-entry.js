@@ -1,4 +1,4 @@
-// Anchor to native navigation, independent of the composer and thread titles.
+// Anchor to native navigation.
 function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	const icons={
 		home:'M4 20V10m8 10V4m8 16v-7',
@@ -9,12 +9,11 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		compact:'M4 4l6 6m-6 0h6V4m10 16-6-6m6 0h-6v6',
 		settings:'M10 2h4l1 3 2 1 3-1 2 4-2 2v2l2 2-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-2v-2L2 9l2-4 3 1 2-1z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'
 	};
-	const rail='nav[role="navigation"] [data-app-action-sidebar-scroll] [data-sidebar-nav-list]';
-	const own='button[data-pt-rail-entry="powertools"]';
+	const rail='nav[role="navigation"] [data-app-action-sidebar-scroll] [data-sidebar-nav-list]',
+		own='button[data-pt-rail-entry="powertools"]';
 	const excluded='[hidden],[inert],[aria-hidden="true"],[data-app-action-sidebar-thread-id],'+
 		'[data-message-id],[data-turn-key],[contenteditable],[role="dialog"],[data-settings-navigation]';
-	const destination='[data-sidebar-destination][data-sidebar-cycle-item]';
-	const button=document.createElement('button');
+	const destination='[data-sidebar-destination][data-sidebar-cycle-item]', button=document.createElement('button');
 	button.type='button';
 	button.lang=uiLocale;
 	button.dataset.ptRailEntry='powertools';
@@ -22,8 +21,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	button.ariaExpanded='false';
 	if (shortcuts) button.setAttribute('aria-keyshortcuts','Shift+F10');
 	button.style.setProperty('-webkit-app-region','no-drag');
-	const line=div(button),lead=span(line);
-	const title=span(line,null,'DexGraft');
+	const line=div(button),lead=span(line), title=span(line,null,'DexGraft');
 	graftMark(lead,true);
 	const tag=document.createElement('span');
 	tag.dataset.ptReleaseDot='';
@@ -33,7 +31,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	function fitBadge(narrow) {
 		if (narrow===compact) return;
 		compact=narrow;
-		// A compact badge keeps the full accessible name.
+		// Keep the full accessible name.
 		tag.style.cssText='flex:none;margin-inline-start:auto;pointer-events:none;border-radius:999px;'+
 			(narrow?'width:7px;height:7px;overflow:hidden;font-size:0;background:var(--color-text-danger,light-dark(#be123c,#fb7185))':
 				'padding:0 6px;white-space:nowrap;font-size:12px;font-weight:600;line-height:17px;'+
@@ -53,11 +51,10 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		let found;
 		for (const group of document.querySelectorAll(rail)) {
 			if (group.closest(excluded)) continue;
-			const nav=group.closest('nav[role="navigation"]');
-			const area=nav.getBoundingClientRect();
+			const nav=group.closest('nav[role="navigation"]'), area=nav.getBoundingClientRect();
 			if (area.width<120 || area.right<=0 || area.left>=innerWidth) continue;
 			const items=[...group.querySelectorAll(':scope > button:not([data-pt-rail-entry])')].filter(el=>
-				!el.closest(excluded) && el.checkVisibility({opacityProperty:true,visibilityProperty:true}));
+				!el.closest(excluded) && el.checkVisibility(fullyVisible));
 			const destinations=items.filter(el=>el.matches(destination));
 			if (!destinations.length) continue;
 			const others=items.filter(el=>!el.matches(destination));
@@ -71,10 +68,9 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 				return el.matches('.sidebar-item') && el.querySelector(':scope > div > span.icon-leading-slot') &&
 					/^(更多|More)$/i.test(label?.textContent.trim());
 			});
-			// Never guess between visible roots, duplicate menus or unrecognized controls.
+			// Reject ambiguous targets.
 			if (found || menus.length>1 || !menus.length && others.length) return null;
-			const anchor=menus[0] || destinations.at(-1);
-			const rect=anchor.getBoundingClientRect();
+			const anchor=menus[0] || destinations.at(-1), rect=anchor.getBoundingClientRect();
 			if (anchor.disabled || rect.width<120 || rect.height<20 || rect.height>72) return null;
 			const row=anchor.querySelector(':scope > div');
 			found={group,anchor,row,slot:row?.querySelector(':scope > span.icon-leading-slot'),
@@ -83,7 +79,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		return found;
 	}
 	const valid=event=>!disposed && event.isTrusted && !document.hidden && button.isConnected && button.parentElement===mountedGroup &&
-		mountedGroup?.matches(rail) && !button.closest(excluded) && button.checkVisibility({visibilityProperty:true,opacityProperty:true});
+		mountedGroup?.matches(rail) && !button.closest(excluded) && button.checkVisibility(fullyVisible);
 	function activate(event) {
 		event.stopPropagation();
 		if (!valid(event)) return;
@@ -91,7 +87,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		openCenter(event);
 	}
 	button.addEventListener('click',activate);
-	// Detached composer and stable native rows require a separate shadow.
+	// Use a separate shadow for stable native rows.
 	let menu;
 	function closeMenu(restore=false) {
 		if (!menu) return;
@@ -101,7 +97,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		button.ariaHasPopup='dialog';
 		button.ariaExpanded='false';
 		old.host.remove();
-		if (restore && button.isConnected) button.focus({preventScroll:true});
+		if (restore && button.isConnected) button.focus(noScroll);
 	}
 	function quick(event) {
 		const keyboard=event.type==='keydown';
@@ -141,10 +137,10 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 			} else if (page==='compact') el.ariaDescription=tr('只复制命令，不会发送或替换草稿。');
 			el.onclick=e=>{
 				if (!valid(e) || reason || menu?.host!==host || !host.matches(':popover-open') || !list.contains(el) ||
-						el.matches(':disabled,[aria-disabled=true]') || !el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
+						el.matches(':disabled,[aria-disabled=true]') || !el.checkVisibility(fullyVisible) ||
 						locateMore()?.group!==mountedGroup) return;
 				closeMenu(true);
-				// Revalidate after focus restoration, which can switch sessions.
+				// Focus restoration can switch sessions.
 				const item=shortcuts()?.find(([key])=>key===page);
 				if (item && !item[2] && !menu && binding===currentEpoch?.() && valid(e)) openCenter(e,page);
 			};
@@ -153,8 +149,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		list.onkeydown=e=>{
 			if (!e.isTrusted || e.isComposing) return;
 			if (e.key==='Tab') return closeMenu(true);
-			const n=entries.length,i=entries.indexOf(e.target);
-			const next={ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n,Home:0,End:n-1}[e.key];
+			const n=entries.length,i=entries.indexOf(e.target), next={ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n,Home:0,End:n-1}[e.key];
 			if (e.key!=='Escape' && !Number.isInteger(next)) return;
 			e.preventDefault();
 			if (e.key==='Escape') closeMenu(true);
@@ -166,13 +161,12 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		try { host.showPopover(); } catch { host.remove();return; }
 		const stop=new AbortController();
 		menu={host,stop};
-		const zoom=host.currentCSSZoom||1;
-		const w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
+		const zoom=host.currentCSSZoom||1, w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
 		list.style.width=Math.max(1,Math.min(uiLocale==='en'?284:232,(w-12)/zoom))+'px';
 		list.style.maxHeight=Math.max(1,(h-12)/zoom)+'px';
-		const anchor=button.getBoundingClientRect(),box=host.getBoundingClientRect();
-		const pointer=!keyboard && (event.clientX || event.clientY);
-		const x=pointer?event.clientX:anchor.left, y=pointer?event.clientY:anchor.bottom;
+		const anchor=button.getBoundingClientRect(),box=host.getBoundingClientRect(),
+			pointer=!keyboard && (event.clientX || event.clientY),
+			x=pointer?event.clientX:anchor.left, y=pointer?event.clientY:anchor.bottom;
 		host.style.left=Math.max(6,Math.min(w-box.width-6,x))/zoom+'px';
 		host.style.top=Math.max(6,Math.min(h-box.height-6,y+box.height>h-6?anchor.top-box.height:y))/zoom+'px';
 		button.ariaHasPopup='menu';
@@ -180,7 +174,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		for(const type of ['focusin','pointerdown','scroll','resize','visibilitychange','blur']){
 			window.addEventListener(type,e=>{
 				if (e.type==='blur' && e.target!==window || e.composedPath().includes(host)) return;
-				// Ignore queued events predating the menu and unrelated chat scrolls.
+				// Ignore earlier events and unrelated scrolls.
 				if (e.type==='resize' || e.type==='scroll') {
 					if (e.type==='scroll' && e.target!==document && e.target!==window && !e.target.contains?.(button)) return;
 					const root=document.documentElement,now=button.getBoundingClientRect();
@@ -191,11 +185,11 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 				closeMenu();
 			},{capture:true,signal:stop.signal});
 		}
-		entries.find(b=>b.ariaDisabled==='false')?.focus({preventScroll:true});
+		entries.find(b=>b.ariaDisabled==='false')?.focus(noScroll);
 	}
 	button.addEventListener('keydown',quick);
 	button.addEventListener('contextmenu',quick);
-	// Only mirror layout, never actions or menu state.
+	// Mirror layout only.
 	const navigation=new Set([
 		'relative','overflow-hidden','cursor-interaction','text-default',
 		'h-[var(--nav-item-height,var(--height-token-row))]',
@@ -207,7 +201,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	const base=/^(?:sidebar-item|icon-leading-slot|text-fade-truncate|(?:inline-)?flex|flex-(?:1|auto|none|row)|(?:grow|shrink)(?:-0)?|items-center|justify-(?:center|start|between)|truncate|w-full|min-w-0|text-(?:left|start|sm|xs|base)|font-(?:normal|medium)|rounded(?:-sm|-md|-lg|-xl|-2xl|-full)?|(?:gap(?:-x)?|p[xytrblse]?|h|w)-\d+(?:\.5)?)$/;
 	function sync() {
 		if (disposed) return;
-		// A host rerender may clone the whole list, including our inert old markup.
+		// Rerenders can clone inert rows.
 		for (const stale of document.querySelectorAll(rail+' > '+own)) if (stale!==button) stale.remove();
 		const match=locateMore();
 		if (menu && (!match || match.group!==mountedGroup || button.parentElement!==mountedGroup ||
@@ -219,7 +213,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 		for (const [to,from,fallback] of [[button,anchor,'sidebar-item'],[line,row,'flex items-center gap-2'],
 			[lead,slot,'icon-leading-slot'],[title,label,'text-fade-truncate']]) {
 			const tokens=[...(from?.classList||[])].filter(name=>base.test(name) || navigation.has(name));
-			// Without More, the last destination can be the currently selected page.
+			// Without More the last row may be selected.
 			if (to===button && anchor.classList.contains('text-emphasis')) {
 				for (const name of ['text-default','hover:bg-secondary-ghost-hover']) {
 					if (!tokens.includes(name)) tokens.push(name);
@@ -229,7 +223,7 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 			if (to.className!==classes) to.className=classes;
 		}
 		if (anchor.nextElementSibling!==button) anchor.after(button);
-		// A child margin keeps changing native row gaps observable.
+		// Child margins expose native gap changes.
 		const spacing=parseFloat(getComputedStyle(line).columnGap)>0?'':'8px';
 		if (lead.style.marginInlineEnd!==spacing) lead.style.marginInlineEnd=spacing;
 	}

@@ -1,21 +1,18 @@
-// Preserve native controls. Never choose a child by list order.
+// Keep native controls. Never navigate by index.
 function createAgentStatus(onLost) {
 	const skip='[hidden],[inert],[aria-hidden=true],[contenteditable],[data-message-id],[data-turn-key],'+
 		'[data-settings-navigation],[data-codex-composer-root],[data-thread-scroll-footer],nav,dialog,[role=dialog],pre,code';
 	const heading='section[role=presentation] > header button[aria-expanded=true]';
 	const shown=node=>!!node?.isConnected && !node.closest(skip) &&
-		node.checkVisibility({visibilityProperty:true,opacityProperty:true});
-	const states={waiting:tr('等待中'),aborted:tr('已中断'),failed:tr('失败')};
-	const work={command:tr('执行命令'),tool:tr('调用工具'),search:tr('搜索中'),edit:tr('编辑文件')};
-	const live=row=>row.state==='started' || row.state==='waiting';
-	const valid=n=>Number.isSafeInteger(n) && n>0;
-	const pad=n=>String(n).padStart(2,'0');
-	let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme;
-	let omissions,more,feedback,overflow=0,unverified=0;
-	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口');
-	const groups=new Map(),badges=new Map();
+		node.checkVisibility(fullyVisible);
+	const states={waiting:tr('等待中'),aborted:tr('已中断'),failed:tr('失败')},
+		work={command:tr('执行命令'),tool:tr('调用工具'),search:tr('搜索中'),edit:tr('编辑文件')},
+		live=row=>row.state==='started' || row.state==='waiting', valid=n=>Number.isSafeInteger(n) && n>0,
+		pad=n=>String(n).padStart(2,'0');
+	let section,binding,watch,mount,shadow,key,timeout,clocks=[],rows=[],flight,theme, omissions,more,feedback,overflow=0,unverified=0;
+	const noAgent=tr('无法唯一匹配子智能体'),noList=tr('无法唯一匹配列表入口'), groups=new Map(),badges=new Map();
 	let attention,only=false,hasButtons;
-	// Codex 26.1212 bundled pairs require a native avatar and theme match.
+	// 26.1212 pairs need an avatar and theme match.
 	const pairs=[
 		['be806a0053d6','fd96d7a57ebf'],
 		['fbade9c51600','fbcdeca6d0ad'],
@@ -63,14 +60,12 @@ function createAgentStatus(onLost) {
 	}
 	function ownsSummary(panel) {
 		if (panel.closest(excludedSurface+',[data-chatgpt-composer]')) return false;
-		const page=panel.closest('[data-app-shell-active-page]');
-		const surface=panel.closest('main[data-app-shell-main-surface]');
+		const page=panel.closest('[data-app-shell-active-page]'), surface=panel.closest('main[data-app-shell-main-surface]');
 		if (surface && surface!==editorNode.closest('main[data-app-shell-main-surface]')) return false;
 		if (!page || page.contains(editorNode)) return true;
-		// Since 26.1215 both active panes must share a surface.
-		const pane=editorNode.closest('[data-app-shell-main-pane]');
-		const thread=editorNode.closest('[data-app-shell-active-page]');
-		const aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
+		// 26.1215 requires one shared active surface.
+		const pane=editorNode.closest('[data-app-shell-main-pane]'), thread=editorNode.closest('[data-app-shell-active-page]'),
+			aside=panel.closest('aside[data-app-shell-focus-area="right-panel"]');
 		return !!surface && !!pane && !!aside && page.dataset.appShellActivePage==='true' &&
 			thread?.dataset.appShellActivePage==='true' && surface.contains(pane) && pane.contains(thread) &&
 			surface.contains(page) && page.contains(aside) && !pane.contains(page);
@@ -85,10 +80,8 @@ function createAgentStatus(onLost) {
 					bounds.top>=innerHeight || bounds.bottom<=0) continue;
 			for (const toggle of panel.querySelectorAll(heading)) {
 				if (!shown(toggle) || toggle.closest('[data-summary-panel-variant]')!==panel) continue;
-				const area=toggle.closest('header').parentElement;
-				const title=toggle.querySelector('span')?.textContent??toggle.textContent;
-				const named=/^(子智能体|Subagents)$/i.test(title.trim());
-				const group=area.querySelector(avatars);
+				const area=toggle.closest('header').parentElement, title=toggle.querySelector('span')?.textContent??toggle.textContent,
+					named=/^(子智能体|Subagents)$/i.test(title.trim()), group=area.querySelector(avatars);
 				if (!shown(group)) {
 					if (!named) continue;
 					const buttons=area.querySelectorAll('button[aria-label],button[data-slot=thread-summary-panel-item-button]');
@@ -115,11 +108,11 @@ function createAgentStatus(onLost) {
 		return b?.matches('button[type=button]:enabled:not([aria-disabled=true])') && shown(b);
 	}
 	function matches(button,row) {
-		const label=button.querySelector(':scope > span > span:first-child > span:first-child');
-		const img=button.querySelector(':scope > img[aria-hidden=true]');
+		const label=button.querySelector(':scope > span > span:first-child > span:first-child'),
+			img=button.querySelector(':scope > img[aria-hidden=true]');
 		return label?.textContent.trim()===displayName(row) && pairs[row.avatar]?.includes(icon(img));
 	}
-	// Match every loaded row (including hidden pages), never task previews.
+	// Match all pages, excluding task previews.
 	function scan(panel,row) {
 		const hits=[];
 		let count=0;
@@ -142,8 +135,8 @@ function createAgentStatus(onLost) {
 		if (hits.length>1) return {ambiguous:true};
 		if (count && hits.length===1) return {hit:hits[0]};
 	}
-	const nativeRow='button[data-slot=thread-summary-panel-item-button]';
-	const avatars='[data-slot=thread-summary-panel-item-avatar-group]';
+	const nativeRow='button[data-slot=thread-summary-panel-item-button]',
+		avatars='[data-slot=thread-summary-panel-item-avatar-group]';
 	function controls(){
 		return [...section.querySelectorAll(nativeRow)].filter(b=>clickable(b) &&
 			/^(打开子代理|打开子智能体|Open subagents)$/i.test(b.ariaLabel) && b.querySelector(avatars));
@@ -178,8 +171,7 @@ function createAgentStatus(onLost) {
 		if (!bound() || target()!==section || !button.isConnected || row && !rows.includes(row)) return;
 		if (!clickable(button)) return cancel(button.ariaDescription || (row?noAgent:noList));
 		cancel();
-		const native=controls();
-		const panels=nativePanels(),current=panels[0];
+		const native=controls(), panels=nativePanels(),current=panels[0];
 		if (!row) {
 			const reason=listReason(panels,native);
 			describe(more,reason);
@@ -187,14 +179,11 @@ function createAgentStatus(onLost) {
 		} else if (!unique(row) || panels.length>1) return cancel(noAgent);
 		const name=row && displayName(row);
 		if (!current && native.length!==1) return cancel(noList);
-		const stop=new AbortController();
-		const pending=flight={stop,button,row};
+		const stop=new AbortController(), pending=flight={stop,button,row};
 		button.ariaBusy='true';
 		feedback.textContent=row?tr('正在打开子智能体…'):tr('正在打开列表…');
 		let timer,back=false;
-		const viewed=new Set(),started=performance.now();
-		const signal=stop.signal;
-		const finish=()=>{if (flight?.stop===stop) cancel();};
+		const viewed=new Set(),started=performance.now(), signal=stop.signal, finish=()=>{if (flight?.stop===stop) cancel();};
 		signal.addEventListener('abort',()=>{
 			clearTimeout(timer);
 			pending.button.ariaBusy=null;
@@ -240,9 +229,7 @@ function createAgentStatus(onLost) {
 		area.dataset.group=name;
 		const toggle=btn(area,'toggle');
 		toggle.ariaExpanded='true';
-		const title=span(toggle);
-		const count=span(toggle,'count');
-		const list=div(area);
+		const title=span(toggle), count=span(toggle,'count'), list=div(area);
 		list.id='dg-'+name;
 		list.role='list';
 		toggle.setAttribute('aria-controls',list.id);
@@ -303,8 +290,7 @@ function createAgentStatus(onLost) {
 		onLost?.();
 	}
 	function recheck() {
-		// Opening a right tab can temporarily move the summary offscreen.
-		// The short navigation transaction verifies the composer separately.
+		// Opening a tab can hide the summary. Verify the composer separately.
 		if (section && (binding!==epoch || !flight && target()!==section ||
 				section.querySelector(':scope > header button[aria-expanded=false]'))) return lost();
 		if(key && !flight) render(rows,overflow,unverified);
@@ -332,7 +318,7 @@ function createAgentStatus(onLost) {
 		return (seconds>=3600?pad(Math.floor(seconds/3600))+':':'')+
 			pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60);
 	}
-	// One clock for expanded active rows only. Finished durations stay fixed.
+	// Tick only expanded active rows.
 	function tick() {
 		clearTimeout(timeout);
 		if (!flight && !section?.isConnected || epoch!==binding || document.hidden) return lost();
@@ -359,10 +345,8 @@ function createAgentStatus(onLost) {
 		const line=div(list);
 		line.role='listitem';
 		line.dataset.state=row.state||'unknown';
-		const button=btn(line,'agent');
-		const number=valid(row.slot)?row.slot:rows.indexOf(row)+1;
-		const name=displayName(row)||tr`子智能体 ${number}`;
-		const face=span(button,'face');
+		const button=btn(line,'agent'), number=valid(row.slot)?row.slot:rows.indexOf(row)+1, name=displayName(row)||tr`子智能体 ${number}`,
+			face=span(button,'face');
 		face.ariaHidden='true';
 		face.dataset.initial=Array.from(name)[0];
 		const asset=pairs[row.avatar]?.[theme];
@@ -397,16 +381,16 @@ function createAgentStatus(onLost) {
 		if(row.approximate) node.title=tr('根据主会话通知估算用时');
 		clocks.push({node,row,list});
 	}
-	// Decorate only unique visible pairs without changing native controls.
+	// Decorate only unique visible pairs.
 	function inline(items,buttons){
 		const found=new Map();
 		if(overflow || unverified)return found;
 		for(const b of buttons){
-			const names=b.querySelectorAll('[data-slot=thread-summary-panel-item-label]');
-			const imgs=b.querySelectorAll('[data-slot=thread-summary-panel-item-leading] img');
+			const names=b.querySelectorAll('[data-slot=thread-summary-panel-item-label]'),
+				imgs=b.querySelectorAll('[data-slot=thread-summary-panel-item-leading] img');
 			if(names.length!==1 || imgs.length!==1 || !shown(names[0]) || !imgs[0].checkVisibility())continue;
-			const name=names[0].textContent.trim(),src=icon(imgs[0]);
-			const row=items.find(r=>displayName(r)===name && pairs[r.avatar]?.includes(src));
+			const name=names[0].textContent.trim(),src=icon(imgs[0]),
+				row=items.find(r=>displayName(r)===name && pairs[r.avatar]?.includes(src));
 			if(row && unique(row))found.set(row,found.has(row)?null:b);
 		}
 		for(const [r,b] of found)if(!b)found.delete(r);
@@ -416,8 +400,7 @@ function createAgentStatus(onLost) {
 		const tag=span(b);
 		tag.dataset.dgAgentTime='';
 		tag.style.cssText='pointer-events:none;margin-inline-start:auto;max-width:100%;font-size:12px;overflow-wrap:anywhere';
-		const view=tag.attachShadow({mode:'open'});
-		const state=live(row)?work[row.activity]||tr('运行中'):row.state?tr('已完成'):tr('状态未知');
+		const view=tag.attachShadow({mode:'open'}), state=live(row)?work[row.activity]||tr('运行中'):row.state?tr('已完成'):tr('状态未知');
 		view.append((states[row.state]||state)+' · ');
 		clock(view,row,tag);
 		badges.set(row,tag);
@@ -429,7 +412,7 @@ function createAgentStatus(onLost) {
 			.filter(b=>shown(b) && !b.querySelector(avatars));
 		hasButtons=!!buttons.length;
 		const next=JSON.stringify([data,capped,missing,only,hasButtons]),mode=palette();
-		// Identical pulses must keep the row objects captured by trusted controls.
+		// Controls retain row references across identical pulses.
 		if(key!==next){
 			rows=data;
 			overflow=capped;unverified=missing;
@@ -472,9 +455,9 @@ function createAgentStatus(onLost) {
 		if (mount.parentElement!==section) section.append(mount);
 		if (focus) {
 			const replacement=[...shadow.querySelectorAll('.agent')].find(b=>b.dataset.slot===focus);
-			if(!replacement)attention.focus({preventScroll:true});
+			if(!replacement)attention.focus(noScroll);
 			else (replacement.closest('[role=list]').hidden?
-				replacement.closest('section').querySelector('.toggle'):replacement).focus({preventScroll:true});
+				replacement.closest('section').querySelector('.toggle'):replacement).focus(noScroll);
 		}
 		tick();
 	}

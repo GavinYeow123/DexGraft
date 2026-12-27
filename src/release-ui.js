@@ -1,17 +1,13 @@
-// Only a trusted gesture on this settings panel can emit one of the fixed intents.
-// No links, executable HTML, paths or configuration contents are sent to the host.
+// Only trusted gestures may send fixed intents to the host.
 function createReleaseUI(body,showDiagnostics) {
 	const box=div(body,'pt-releases');
 	box.hidden=true;
-	const overview=div(box,'pt-release-overview');
-	const header=div(overview,'pt-release-head');
-	const identity=div(header,'pt-release-title');
+	const overview=div(box,'pt-release-overview'), header=div(overview,'pt-release-head'), identity=div(header,'pt-release-title');
 	strong(identity,null,'DexGraft'+(options.productVersion?' v'+options.productVersion:''));
 	const status=span(identity,'pt-release-status');
 	status.role='status';
 	let timer,expired=false,rendered,failed,attemptedVersion;
-	const actions=new Map();
-	const controls=new Map();
+	const actions=new Map(), controls=new Map();
 	const policy=[
 		['autoCheck',tr('自动检查更新'),tr('增强启动、打开本页、切换渠道及后台约每 12 小时检查一次。')],
 		['autoUpdate',tr('自动更新'),tr('自动检查、下载并验证，同一主版本内自动安装。')],
@@ -19,8 +15,7 @@ function createReleaseUI(body,showDiagnostics) {
 	];
 	const visible=()=>alive && !panel.hidden && editing && !settings.hidden && category==='updates' &&
 		!box.hidden && box.checkVisibility() && !document.hidden;
-	let foldAfter=0;
-	let serial=0, pending=null, ask=null, loaded=false, basis=-1;
+	let foldAfter=0, serial=0, pending=null, ask=null, loaded=false, basis=-1;
 	let info={current:options.productVersion,installed:options.productVersion,
 		adapterCurrent:options.version,adapterInstalled:options.version,autoCheck:true,channel:'stable'};
 	function button(parent,key,title,act) {
@@ -32,24 +27,20 @@ function createReleaseUI(body,showDiagnostics) {
 		actions.set(key,b);
 		return b;
 	}
-	const check=button(header,'check',tr('检查更新'),()=>send('check'));
-	const stop=button(header,'cancelDownload',tr('取消下载'),()=>send('cancelDownload',info.transfer));
+	const check=button(header,'check',tr('检查更新'),()=>send('check')),
+		stop=button(header,'cancelDownload',tr('取消下载'),()=>send('cancelDownload',info.transfer));
 	function field(parent,key,title) {
 		const cell=div(parent);
 		span(cell,null,title);
 		return strong(cell,'pt-release-'+key);
 	}
-	const versions=div(overview,'pt-release-versions');
-	const distribution=field(versions,'distribution',tr('本机安装'));
-	const latest=field(versions,'latest',tr('最新版本'));
-	const kind=field(versions,'kind',tr('更新方式'));
-	const queue=div(overview,'pt-release-queue');
-	const installed=field(queue,'installed',tr('已安装版本'));
-	const downloaded=field(queue,'downloaded',tr('已下载版本'));
-	const queued=field(queue,'queued',tr('待启用版本'));
-	const message=div(overview,'pt-release-message');
+	const versions=div(overview,'pt-release-versions'), distribution=field(versions,'distribution',tr('本机安装')),
+		latest=field(versions,'latest',tr('最新版本')), kind=field(versions,'kind',tr('更新方式')),
+		queue=div(overview,'pt-release-queue');
+	const installed=field(queue,'installed',tr('已安装版本')), downloaded=field(queue,'downloaded',tr('已下载版本')),
+		queued=field(queue,'queued',tr('待启用版本')), message=div(overview,'pt-release-message');
 	message.role='status';
-	// Never redirect a failed operation to a different version.
+	// Retry the same version only.
 	function retryAction() {
 		const key=failed?.action;
 		if (!failed || key==='check' || key==='refresh') return 'check';
@@ -64,16 +55,15 @@ function createReleaseUI(body,showDiagnostics) {
 	});
 	const progress=element(overview,'progress','pt-release-progress');
 	progress.ariaLabel=tr('更新包下载进度');
-	const stamps=div(overview,'pt-release-stamp');
-	const bar=div(overview,'pt-release-tools');
-	const download=button(bar,'download',tr('下载更新'),()=>send('download'));
-	const install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install'));
-	const later=button(bar,'later',tr('24 小时后提醒'),()=>send('later'));
-	const ignore=button(bar,'ignore',tr('忽略此版本'),()=>send('ignore'));
-	const reapply=button(bar,'retryLive',tr('重新应用'),()=>send('retryLive'));
-	const unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall'));
-	const rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback'));
-	const confirmation=div(overview,'pt-release-confirmation');
+	const stamps=div(overview,'pt-release-stamp'), bar=div(overview,'pt-release-tools'),
+		download=button(bar,'download',tr('下载更新'),()=>send('download')),
+		install=button(bar,'install',tr('下次启动安装'),()=>requestConfirm('install')),
+		later=button(bar,'later',tr('24 小时后提醒'),()=>send('later'));
+	const ignore=button(bar,'ignore',tr('忽略此版本'),()=>send('ignore')),
+		reapply=button(bar,'retryLive',tr('重新应用'),()=>send('retryLive')),
+		unschedule=button(bar,'cancelInstall',tr('取消本次安装'),()=>send('cancelInstall')),
+		rollback=button(bar,'rollback',tr('恢复上一版'),()=>requestConfirm('rollback')),
+		confirmation=div(overview,'pt-release-confirmation');
 	const prompt=element(confirmation,'p');
 	prompt.id='pt-release-prompt';
 	const countdown=span(confirmation,'pt-release-countdown');
@@ -86,30 +76,26 @@ function createReleaseUI(body,showDiagnostics) {
 	});
 	const decline=button(confirmation,'no',tr('取消'),dismiss);
 	for(const b of [confirm,decline])b.setAttribute('aria-describedby',prompt.id);
-	const notes=element(box,'details','pt-release-notes');
-	const summary=element(notes,'summary',null,tr('更新日志'));
-	const publishedDate=element(notes,'p','hint');
-	const description=div(notes);
-	const technical=element(box,'details','pt-release-technical');
+	const notes=element(box,'details','pt-release-notes'), summary=element(notes,'summary',null,tr('更新日志')),
+		publishedDate=element(notes,'p','hint'), description=div(notes),
+		technical=element(box,'details','pt-release-technical');
 	element(technical,'summary',null,tr('适配器详情'));
-	const adapters=div(technical,'pt-release-versions');
-	const values=new Map();
+	const adapters=div(technical,'pt-release-versions'), values=new Map();
 	for (const [key,title] of [['adapterCurrent',tr('运行中的适配器')],['adapterInstalled',tr('已安装的适配器')],
 															['adapterLatest',tr('最新适配器')]]) values.set(key,field(adapters,key,title));
-	const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[tr('适配器详情'),'adapter details']]]);
-	const list=div(box,'pt-option-list');
+	const topics=new Map([[check,[tr('检查更新')]],[unschedule,[unschedule.textContent]],[technical,[tr('适配器详情'),'adapter details']]]),
+		list=div(box,'pt-option-list');
 	function row(key,name,caption) {
 		const label=element(list,'label','option');
 		span(label,null,name);
-		const select=key==='channel';
-		const control=element(label,select?'select':'input','pt-release-'+key);
+		const select=key==='channel', control=element(label,select?'select':'input','pt-release-'+key);
 		if (!select) {
 			control.type='checkbox';
 			control.role='switch';
 		}
 		describeOption(control,'release-'+key,caption).hidden=!select;
 		if(!select) control.title=caption;
-		// Cancel synthetic label activation before the browser emits a trusted change.
+		// Block synthetic label clicks before trusted changes.
 		label.addEventListener('click',e=>{if(!e.isTrusted)e.preventDefault();},true);
 		control.onchange=e=>{
 			if (!e.isTrusted || !visible() || !control.checkVisibility() || control.disabled) return paint();
@@ -132,13 +118,11 @@ function createReleaseUI(body,showDiagnostics) {
 		['download',tr('自动下载'),policy[2][2]],
 		['install',tr('自动更新'),tr('同一主版本内自动安装，立即或下次启动生效。')]
 	];
-	const modes=element(list,'section','pt-policy');
-	const heading=tr('更新策略');
+	const modes=element(list,'section','pt-policy'), heading=tr('更新策略');
 	strong(modes,null,heading);
 	const strip=div(modes,'hub-tabs');
 	navigateButtons(strip,heading);
-	const mask=data=>[data.autoCheck,data.autoDownload,data.autoInstall].map(b=>b?'1':'0').join('');
-	const masks=['000','100','110','111'];
+	const mask=data=>[data.autoCheck,data.autoDownload,data.autoInstall].map(b=>b?'1':'0').join(''), masks=['000','100','110','111'];
 	function selectPolicy(value){
 		if(!info.policySupported || !loaded || ask || options.blocked || info.error==='UNMANAGED' ||
 			 info.status==='unconfigured' || hostModal() || api.closing())return;
@@ -154,10 +138,9 @@ function createReleaseUI(body,showDiagnostics) {
 		b.ariaDescription=help;
 		return b;
 	});
-	const consequence=element(modes,'p','hint pt-policy-detail');
-	const history=element(modes,'p','hint');
-	const resume=button(modes,'resume',tr('恢复自动下载'),()=>{if(!info.autoCheck && info.autoDownload)selectPolicy('resume');});
-	const diagnosticsLink=button(box,'diagnostics',tr('适配器详情'),()=>showDiagnostics());
+	const consequence=element(modes,'p','hint pt-policy-detail'), history=element(modes,'p','hint'),
+		resume=button(modes,'resume',tr('恢复自动下载'),()=>{if(!info.autoCheck && info.autoDownload)selectPolicy('resume');}),
+		diagnosticsLink=button(box,'diagnostics',tr('适配器详情'),()=>showDiagnostics());
 	topics.set(diagnosticsLink,[tr('适配器详情'),'adapter details']);
 	function searchTarget(row){
 		const control=row.matches('button')?row:row.querySelector('input,select');
@@ -175,8 +158,8 @@ function createReleaseUI(body,showDiagnostics) {
 	const receipt=div(box,'pt-release-receipt',tr('更新设置已保存'));
 	receipt.hidden=true;
 	receipt.role='status';
-	const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。');
-	const about=infoDisclosure(identity,overview,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
+	const source=tr('GitHub 更新包在安装前验证签名和文件。更新设置仅存本机，不随偏好导出。'),
+		about=infoDisclosure(identity,overview,tr('更新说明'),source,{title:'',noteClass:'pt-release-foot'});
 	header.after(about.note);
 	topics.get(check).push(source);
 	const target=action=>action==='rollback'?info.previous:action==='install'?info.downloaded:
@@ -191,7 +174,7 @@ function createReleaseUI(body,showDiagnostics) {
 		const source=actions.get(ask.action);
 		cancel();
 		paint();
-		source.focus({preventScroll:true});
+		source.focus(noScroll);
 		return true;
 	}
 	function tick() {
@@ -219,8 +202,8 @@ function createReleaseUI(body,showDiagnostics) {
 		if (restore)prompt.textContent+=rollbackWarning(to);
 		confirm.textContent=restore?tr('确认恢复'):tr('确认安装');
 		paint();
-		// Repeated Enter on the launcher must never authorize an installation.
-		decline.focus({preventScroll:true});
+		// Held Enter cannot confirm installation.
+		decline.focus(noScroll);
 		confirmation.scrollIntoView({block:'nearest'});
 	}
 	function send(action,value) {
@@ -240,9 +223,8 @@ function createReleaseUI(body,showDiagnostics) {
 		for (const row of raw.split(/\r?\n/)) {
 			const line=row.trim();
 			if (!line) {list=null;continue;}
-			const heading=/^(#{1,3})\s+/.exec(line);
-			const bullet=/^[-*•]\s+/.exec(line);
-			const text=line.slice((heading||bullet)?.[0].length||0).replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1');
+			const heading=/^(#{1,3})\s+/.exec(line), bullet=/^[-*•]\s+/.exec(line),
+				text=line.slice((heading||bullet)?.[0].length||0).replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1');
 			if (bullet) element(list??=element(description,'ul'),'li',null,text);
 			else {
 				list=null;
@@ -251,13 +233,12 @@ function createReleaseUI(body,showDiagnostics) {
 		}
 	}
 	function paint() {
-		const busy=info.busy || (pending?.action==='refresh'?'auto':pending?.action);
-		const error=info.status==='error' || !!info.error;
-		const configured=info.status!=='unconfigured' && info.error!=='UNMANAGED';
-		const canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly;
-		const ready=info.downloaded && (!info.available || info.downloaded===info.latest);
-		const waiting=info.pending || (info.current!==info.installed && info.installed);
-		const stillDownloading=busy==='download' || (['auto','check'].includes(busy) && info.total>0);
+		const busy=info.busy || (pending?.action==='refresh'?'auto':pending?.action), error=info.status==='error' || !!info.error,
+			configured=info.status!=='unconfigured' && info.error!=='UNMANAGED',
+			canDownload=info.available && info.latest && !info.pending && configured && !info.manualOnly,
+			ready=info.downloaded && (!info.available || info.downloaded===info.latest);
+		const waiting=info.pending || (info.current!==info.installed && info.installed),
+			stillDownloading=busy==='download' || (['auto','check'].includes(busy) && info.total>0);
 		const {label,explanation}=releaseStatus(info,{busy,loaded,configured,error,waiting,ready,stillDownloading,
 			expired,canDownload,canReload});
 		status.textContent=label;
@@ -379,10 +360,10 @@ function createReleaseUI(body,showDiagnostics) {
 		}
 		paint();
 	}
-	// Only explicit navigation can upgrade the local read. Search and re-renders stay offline.
+	// Only explicit navigation may go online.
 	function opened() {
 		if (!visible() || options.blocked || info.pending) return;
-		// A first status read has no policy yet. The controller waits for it before deciding.
+		// The controller waits for policy.
 		if (info.busy!=='status' && loaded && !info.autoCheck) return;
 		if (pending?.action==='status' || (!pending && info.busy==='status')) {
 			pending={action:'refresh',ticket:++serial};
@@ -410,7 +391,7 @@ function createReleaseUI(body,showDiagnostics) {
 			pending=changedChannel?{action:'refresh',ticket:++serial}:null;
 		}
 		if (ask && (next.busy || next.pending || error || next.downloaded!==info.downloaded || next.previous!==info.previous)) cancel();
-		// Only the controller that queued this install can report livePending.
+		// Only our queued install can be livePending.
 		if (!next.livePending || next.pending!==info.pending || error) foldAfter=0;
 		info={...next,autoUpdate};
 		loaded=true;
@@ -422,8 +403,7 @@ function createReleaseUI(body,showDiagnostics) {
 		return true;
 	}
 	function shouldFold() {
-		// Count only time spent on the visible update page. Other pages and
-		// background windows must never lose their place to an automatic install.
+		// Count only visible update-page time before automatic install.
 		if (!info.livePending || !info.pending || info.error || info.status==='error' ||
 				(info.kind!=='adapter'&&!info.nativePending) || pending || ask || info.busy || !visible()) {
 			foldAfter=0;

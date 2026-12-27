@@ -2,8 +2,7 @@
 let infoSequence=0;
 const infoClosers=new WeakMap();
 function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteClass='',title=text}={}) {
-	const button=btn(heading,('pt-info '+buttonClass).trim(),'ⓘ');
-	const note=element(body,'p',('hint pt-info-note '+noteClass).trim());
+	const button=btn(heading,('pt-info '+buttonClass).trim(),'ⓘ'), note=element(body,'p',('hint pt-info-note '+noteClass).trim());
 	note.id='pt-info-'+(++infoSequence);
 	button.ariaLabel=label;
 	button.setAttribute('aria-controls',note.id);
@@ -39,17 +38,16 @@ function infoDisclosure(heading,body,label,text,{open=false,buttonClass='',noteC
 }
 function dismissInfo(e) {
 	if (!e.isTrusted || !e.composedPath().includes(host) || !panel.contains(root.activeElement)) return false;
-	const open=unique(panel,'.pt-info[aria-expanded=true]');
-	const close=infoClosers.get(open.includes(root.activeElement)?root.activeElement:open.at(-1));
+	const open=unique(panel,'.pt-info[aria-expanded=true]'),
+		close=infoClosers.get(open.includes(root.activeElement)?root.activeElement:open.at(-1));
 	if (!close) return compactUI?.dismiss(e);
 	close();
 	return true;
 }
 
 function createCompaction() {
-	const section=element(content,'section','pt-compression');
-	const pane=div(section,'compaction-details');
-	const alert=div(notice,'compaction-notice');
+	const section=element(content,'section','pt-compression'), pane=div(section,'compaction-details'),
+		alert=div(notice,'compaction-notice');
 	// Missing reports never re-arm the threshold.
 	const cycles=prior?.compactCycles?.() || new Map();
 	function clear() { releaseNotice(alert); }
@@ -100,8 +98,7 @@ function createCompaction() {
 			strong(col,null,short(report?.tokens));
 			if (report) col.title=tokenCount(report.tokens)+tr` · 窗口 ${tokenCount(report.capacity)}`+' · '+when(report.at);
 		}
-		const {delta}=event, before=event.before?.tokens;
-		const diff=div(samples,delta<0?'freed':delta>0?'gained':null);
+		const {delta}=event, before=event.before?.tokens, diff=div(samples,delta<0?'freed':delta>0?'gained':null);
 		span(diff,null,delta<0?tr('净减少'):delta>0?tr('净增'):delta===0?tr('无变化'):tr('变化量'));
 		strong(diff,null,delta<0?short(-delta):delta>0?'+'+short(delta):fmt(delta));
 		if (Number.isSafeInteger(delta)) {
@@ -111,10 +108,9 @@ function createCompaction() {
 				element(diff,'small',null,(ratio<.05?'':'-')+contextPercent(ratio));
 			}
 		}
-		const cause=reasons[event.reason];
-		const quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'';
-		const since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`;
-		const cap=event.before?.capacity,n=event['warn'+prefs.warn];
+		const cause=reasons[event.reason], quality=[event.before,event.after].some(r=>r?.quality==='last-only')?tr('仅最近响应相符'):'',
+			since=event.intervalMs==null?'':tr`距上次 ${interval(event.intervalMs)}`,
+			cap=event.before?.capacity,n=event['warn'+prefs.warn];
 		showTimes([tr('压缩前')+' '+when(event.before?.at),tr('压缩后')+' '+when(event.after?.at),since,
 			delta<0 && cap>0 && cap===event.after?.capacity && tr`净减少占窗口 ${contextPercent(-100*delta/cap)}`,
 			Number.isSafeInteger(n) && n>0 && tr`压缩后第 ${fmt(n)} 次响应达到 ${prefs.warn}% 预警`].filter(Boolean).join(' · '));
@@ -134,26 +130,22 @@ function createCompaction() {
 		plot.setAttribute('role','group');
 		plot.ariaLabel=tr('Token · 按时间排列');
 		plot.ariaDescription=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
-		const svg=svgElement(plot,'svg',{viewBox:'0 0 300 72',preserveAspectRatio:'none','aria-hidden':true});
-		const values=events.map(e=>e.delta).filter(Number.isSafeInteger);
-		const lo=Math.min(0,...values), hi=Math.max(0,...values);
-		const y=v=>hi===lo?36:8+56*(hi-v)/(hi-lo);
+		const svg=svgElement(plot,'svg',{viewBox:'0 0 300 72',preserveAspectRatio:'none','aria-hidden':true}),
+			values=events.map(e=>e.delta).filter(Number.isSafeInteger), lo=Math.min(0,...values), hi=Math.max(0,...values),
+			y=v=>hi===lo?36:8+56*(hi-v)/(hi-lo);
 		for(const v of new Set([lo,0,hi])){
 			svgElement(svg,'path',{d:'M0 '+y(v)+'H300','vector-effect':'non-scaling-stroke'});
 			const tick=span(plot,v?'compaction-tick':'compaction-zero',v?(v>0?'+':'−')+short(Math.abs(v)):'0');
 			tick.style.top=y(v)/72*100+'%';
 			if(!v && lo && hi && Math.abs(y(0)-36)>12)tick.classList.add('near');
 		}
-		const first=count-events.length+1;
-		const axis=div(pane,'compaction-axis');
+		const first=count-events.length+1, axis=div(pane,'compaction-axis');
 		axis.ariaHidden='true';
 		axis.style.gridTemplateColumns='repeat('+events.length+',minmax(0,1fr))';
 		span(axis,null,'#'+fmt(first));
 		if (first<count) span(axis,null,'#'+fmt(count)).style.gridColumn='-2';
-		const pin=div(pane,'heading compaction-pin');
-		const label=span(pin);
-		const latest=btn(pin,null,tr('回到最新'));
-		const info=div(pane,'compaction-info');
+		const pin=div(pane,'heading compaction-pin'), label=span(pin), latest=btn(pin,null,tr('回到最新')),
+			info=div(pane,'compaction-info');
 		info.ariaLive='polite';
 		const buttons=[];
 		let selected, shown;
@@ -179,24 +171,23 @@ function createCompaction() {
 		}
 		release=()=>{
 			select(-1);
-			buttons[selected].focus({preventScroll:true});
+			buttons[selected].focus(noScroll);
 			placePopup(panel);
 		};
 		latest.onclick=e=>{if(e.isTrusted && pin.isConnected && !pin.hidden)release();};
 		plot.onkeydown=e=>{
 			if (!e.isTrusted || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-			const i=buttons.indexOf(e.target), end=buttons.length-1;
-			const next={ArrowLeft:Math.max(0,i-1),ArrowRight:Math.min(end,i+1),Home:0,End:end}[e.key];
+			const i=buttons.indexOf(e.target), end=buttons.length-1,
+				next={ArrowLeft:Math.max(0,i-1),ArrowRight:Math.min(end,i+1),Home:0,End:end}[e.key];
 			if (i<0 || !Number.isInteger(next)) return;
 			e.preventDefault();
 			e.stopPropagation();
-			buttons[next].focus({preventScroll:true});
+			buttons[next].focus(noScroll);
 		};
 		// Gaps end segments. Zero stays on the axis.
 		let segment;
 		for (const [i,event] of events.entries()) {
-			const {at,delta}=event, index=first+i;
-			const b=btn(plot);
+			const {at,delta}=event, index=first+i, b=btn(plot);
 			buttons.push(b);
 			b.dataset.point=index+'-'+at;
 			const measured=Number.isSafeInteger(delta);
@@ -241,22 +232,19 @@ function createCompaction() {
 		const data=value?.compaction;
 		if (kind==='composer' && active() && prefs.compactAlert) {
 			// Use paired, unrounded samples only.
-			const ctx=value?.context;
-			const paired=prefs.context && value?.paired && ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens);
+			const ctx=value?.context, paired=prefs.context && value?.paired && ctx?.capacity>0 && Number.isSafeInteger(ctx.tokens);
 			remind(enabled?data?.percent:paired?occupancy(ctx):null);
 		}
-		const events=data?.events || [];
-		const only=!prefs.context && !prefs.usage;
-		const motion=center?.sessionView('motion') && !document.hidden;
-		const available=enabled && (motion || view==='overview' && (only || events.length || data?.count || data?.uncertain));
+		const events=data?.events || [], only=!prefs.context && !prefs.usage, motion=center?.sessionView('motion') && !document.hidden,
+			available=enabled && (motion || view==='overview' && (only || events.length || data?.count || data?.uncertain));
 		if (!design) section.hidden=!available;
 		const same=owner===epoch && enabled;
 		if (!same || !events.length) pinnedKey=null;
 		owner=epoch;
 		const next=available?JSON.stringify([epoch,only,motion,prefs.warn,data?.count,data?.manual,data?.auto,data?.unknown,data?.markers,data?.uncertain,data?.ignored,events]):'';
 		if (previous===next) return;
-		const focus=same && pane.contains(root.activeElement) && root.activeElement;
-		const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
+		const focus=same && pane.contains(root.activeElement) && root.activeElement,
+			open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
 		previous=next;
 		release=null;
 		pane.replaceChildren();
@@ -281,7 +269,7 @@ function createCompaction() {
 			const keep=focus.dataset.point?
 				!focus.ariaCurrent && [...pane.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focus.dataset.point):
 				pane.querySelector(focus.closest('.compaction-pin')?'.compaction-pin:not([hidden]) button':'.pt-compaction-audit');
-			(keep || pane.querySelector('.compaction-graph [tabindex="0"]'))?.focus({preventScroll:true});
+			(keep || pane.querySelector('.compaction-graph [tabindex="0"]'))?.focus(noScroll);
 		}
 	}
 	return {render,clear,cycles,dismiss};
