@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.12.0   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.12.1   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.28，适配器为 0.27.0。
+原生文件版本为 0.15.0.28，适配器为 0.27.1。
 为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
@@ -67,17 +67,17 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 将新 ZIP 解压到新的可写空目录，运行 Launcher.exe 再导入普通偏好，核对隐私与更新选项。
 请保留旧目录，不要合并或覆盖。
 
-从 v1.10.0 或 v1.11.0 升级请通过「设置 → 关于与更新」安装签名适配器增量包，保留原生组件。
+从 v1.10.0、v1.11.0 或 v1.12.0 升级请通过「设置 → 关于与更新」安装签名适配器增量包，保留原生组件。
 会话搭档可可默认开启，可在「设置 → 个性化」关闭、减少动画或调整尺寸。
 在设置中开启「只看已修改」可预览普通偏好差异，按组恢复或撤销。
-在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.9.0 在线升级到 v1.12.0 时，可用签名组件包更新原生组件和适配器。
+在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.9.0 在线升级到 v1.12.1 时，可用签名组件包更新原生组件和适配器。
 公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应的安装版或便携版完整包。
 手动安装完整包时请选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
 自动检查默认开启，进入更新页或切换渠道时检查，后台约每 12 小时一次。自动下载与自动安装默认关闭，可单独调整。
 后续升级按兼容性选择适配器增量包、组件包或对应的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-装好 v1.12.0 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
+装好 v1.12.1 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
 更新页和维护中心可查看进度。传输期间点击「取消下载」停止本次下载。
 「自动更新」会自动检查、下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
 开始切换前可点「取消本次安装」，保留下载包。取消或回退后暂停该版本的自动安装。
@@ -86,14 +86,14 @@ Node 一致时复用本地副本。请先处理未保存的设置。无需手动
 提示下次启动生效、跨主版本更新或无法直接应用时，等任务结束，完全退出客户端及托盘，
 再从增强入口启动。在线升级保留本机数据和一份上一版程序。
 有可恢复版本时，可在「关于与更新」确认恢复，下次增强启动生效。
-回退前先保存偏好 JSON。回到 v1.9.0 至 v1.11.0 可保留预算和月费各自的币种。
+回退前先保存偏好 JSON。回到 v1.9.0 至 v1.12.0 可保留预算和月费各自的币种。
 v1.8.1 及更早版本不支持独立币种。请先核对金额，
 将非空项统一到报表币种，空项币种恢复默认并等待保存，以免被阻止降级或暂停统计。
-回到 v1.7.1 至 v1.11.0 可保留可可偏好。回到 v1.7.0 前先将可可尺寸恢复标准。
+回到 v1.7.1 至 v1.12.0 可保留可可偏好。回到 v1.7.0 前先将可可尺寸恢复标准。
 回到 v1.6.2 或更早版本前，还要开启可可、关闭可可减少动画并等候保存，避免旧版因偏好不兼容而暂停统计。
-回到 v1.5.0 至 v1.11.0 可保留兼容的 ux-options.json。v1.4.1 及更早版本无法管理该文件。
+回到 v1.5.0 至 v1.12.0 可保留兼容的 ux-options.json。v1.4.1 及更早版本无法管理该文件。
 退回这些旧版前，请将强调色、快捷键、预算、订阅费、长轮次提醒和侧栏上下文偏好恢复默认，等候保存完成。
-回到 v1.2.0 至 v1.11.0 可保留「子智能体实时状态」的关闭设置。
+回到 v1.2.0 至 v1.12.0 可保留「子智能体实时状态」的关闭设置。
 回到 v1.1.0 或更早版本前，若关闭了该功能，请重新开启并等候保存。
 回到 v1.0.0 或更早版本前，如调整过「趣味思考」，请在「只看已修改」中搜索「趣味思考」，恢复匹配项并等候保存。
 旧版维护工具可能无法识别该偏好文件。自定义短句会随偏好导出，请妥善保存。
@@ -105,12 +105,12 @@ Maintenance.exe 可检查连接状态、展开或复制诊断、修复入口、�
 两者都会还原入口并清除缓存和隐私选择，重装后隐私设置恢复默认。按 Esc 或「取消并返回」不作更改。
 安装版切换须先完全退出客户端、托盘及维护中心，使用本次完整安装器。
 仅支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5、v1.0.0 至 v1.9.0 的正式版与本次构建。
-已安装 v1.10.0 或 v1.11.0 时请使用在线更新或在线回退。校验失败请保留原安装。
+已安装 v1.10.0、v1.11.0 或 v1.12.0 时请使用在线更新或在线回退。校验失败请保留原安装。
 安装器升级或回退保留普通偏好、快捷方式及备份。从上述 Beta 和正式版原位升级还保留已保存的
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到受支持的旧版须在 v1.12.0 安装器中选择相应版本的原版便携 ZIP。
+回到受支持的旧版须在 v1.12.1 安装器中选择相应版本的原版便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
@@ -139,7 +139,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.28 and the adapter version is 0.27.0.
+The native file version is 0.15.0.28 and the adapter version is 0.27.1.
 The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
@@ -235,7 +235,7 @@ and update settings. Keep the old folder intact and separate.
 
 Keke is on by default. Turn her off, reduce motion or choose her size in Settings → Personalization.
 In Settings, select Modified only to compare general preferences with defaults, reset a group or undo.
-Open Settings → About & updates to check the product version. Upgrades to v1.12.0
+Open Settings → About & updates to check the product version. Upgrades to v1.12.1
 from v1.5.3 through v1.9.0 can use signed native components and reuse a verified local runtime.
 Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition.
 For a manual full-package update, choose Install on next launch. Finish your work, fully quit
@@ -249,8 +249,8 @@ updates, native components or a full package, depending on compatibility.
 DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
-From v1.10.0 or v1.11.0, use About & updates for a signed adapter update that keeps the native components.
-After installing v1.12.0, click DexGraft in the sidebar to open Overview.
+From v1.10.0, v1.11.0 or v1.12.0, use About & updates for a signed adapter update that keeps the native components.
+After installing v1.12.1, click DexGraft in the sidebar to open Overview.
 Select Update at the top or go to Settings → About & updates to check versions.
 Track progress in About & updates or Maintenance. Select Cancel download
 during a transfer to stop it. Enable Update automatically to check,
@@ -267,17 +267,17 @@ start. Online upgrades keep local data and one previous program version.
 When available, choose
 Restore under About & updates to revert on the next enhanced launch.
 Export general preferences before rollback. You can keep separate currencies
-for budgets and monthly fees in v1.9.0 through v1.11.0. Versions up to v1.8.1 require matching currencies.
+for budgets and monthly fees in v1.9.0 through v1.12.0. Versions up to v1.8.1 require matching currencies.
 Reconcile amounts with the report currency, restore default currencies for empty amounts and wait for the save.
-Versions v1.7.1 through v1.11.0 can keep custom
+Versions v1.7.1 through v1.12.0 can keep custom
 Keke preferences. Reset Keke size to Standard before reverting to v1.7.0. For v1.6.2 or earlier,
 also enable Keke, disable Reduce Keke motion and wait for the save. Earlier versions may pause
-statistics with incompatible settings. Versions v1.5.0 through v1.11.0 can keep a compatible ux-options.json.
+statistics with incompatible settings. Versions v1.5.0 through v1.12.0 can keep a compatible ux-options.json.
 Versions through v1.4.1 cannot manage this file. Before returning to those versions,
 reset the accent color, shortcuts, budget, subscription fee, long-turn alerts and sidebar
 context preferences to their defaults. Wait for the changes to save.
 Live subagent status can stay off when
-returning to v1.2.0 through v1.11.0. Before returning to v1.1.0 or earlier, turn it back on
+returning to v1.2.0 through v1.12.0. Before returning to v1.1.0 or earlier, turn it back on
 if disabled and wait for it to save. Before returning to v1.0.0 or earlier, also reset Playful
 thinking if customized and wait for the save to finish. Older tools
 may reject the extra file. Keep the export secure as it includes custom phrases.
@@ -293,7 +293,7 @@ privacy settings to defaults. English Start menu entries are Normal Launch and M
 Existing Chinese shortcuts keep their original names.
 Before switching installations, fully quit the app, tray icon and Maintenance.
 Use the full installer from this build. It supports only original 0.15.0 R1,
-v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, stable v1.0.0 through v1.9.0 and this build. For v1.10.0 or v1.11.0, use online updates or rollback. Leave unmatched
+v1.0.0-beta, beta.1, beta.2, beta.3, beta.5, stable v1.0.0 through v1.9.0 and this build. For v1.10.0, v1.11.0 or v1.12.0, use online updates or rollback. Leave unmatched
 installations intact. For an R1 repair, use its original installer. Switching keeps general
 preferences, shortcuts and backups. In-place upgrades from the listed beta and stable releases
 also retain saved privacy settings, the initialization marker, update preferences
@@ -301,7 +301,7 @@ and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, use v1.12.0 Setup and select the original portable ZIP
+To downgrade, use v1.12.1 Setup and select the original portable ZIP
 for the supported version you want. Restore English
 Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.

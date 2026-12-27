@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.12.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.12.0) is the stable Windows x64 release** with Setup and portable editions. Upgrade from v1.10.0 or v1.11.0 with a signed adapter update that keeps the native components. Updates from v1.5.3 through v1.9.0 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.12.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.12.1) is the stable Windows x64 release** with Setup and portable editions. Upgrade from v1.10.0, v1.11.0 or v1.12.0 with a signed adapter update that keeps the native components. Updates from v1.5.3 through v1.9.0 can use signed components and reuse a verified runtime. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,12 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.12.1 · On-demand quota charts and request history
+
+[Release notes](release-v1.12.1.md#english) · Each view loads locally on first use and offers a retry if loading fails. Reopening a view reuses the code until the add-on reloads. The [module guide (Chinese)](render-capacity.md) explains how to check the size of the initial view, individual modules and updates for older clients.
+
+An isolated browser test compared the [renderer change](https://github.com/GavinYeow123/DexGraft/commit/855231b479a01098cd211a904c719643286de550) with v1.12.0. The median size of the initial mount request fell by 4.83%. Startup still checks every script. Median time from those checks to the first heartbeat rose by about 1.9 ms. Opening the chart or table for the first time took about 2.2 ms and 1.8 ms longer, respectively. Each version ran 21 times with synthetic sessions, excluding Codex startup and real log reads.
 
 ## v1.12.0 · Subagent details, usage trends and settings
 
