@@ -3240,7 +3240,12 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.equal(JSON.parse(ux).turnDoneAlert,false);
   assert.deepEqual(await readFile(join(run,'settings.json')),legacyBytes);
   assert(await page('(()=>{const p='+panel+'.querySelector(".prefs");return p.scrollWidth-p.clientWidth<=1&&'+
-    'p.querySelectorAll("[name]").length===39&&p.querySelectorAll("[data-ux]").length===8})()'));
+    'p.querySelectorAll("[name]").length===39&&p.querySelectorAll("[data-ux]").length===10})()'));
+  const controls=await page('[...'+panel+'.querySelectorAll(".prefs [data-ux]")].map(c=>c.dataset.ux)');
+  assert.deepEqual(controls.filter(k=>!k.endsWith('Currency')).sort(),[
+    'budgetEnabled','budgetPeriod','budgetAmount','subFee','turnDoneAlert','turnDoneMinSec','turnDoneSound','sidebarContext'
+  ].sort());
+  assert.deepEqual(controls.filter(k=>k.endsWith('Currency')).sort(),['budgetCurrency','subFeeCurrency']);
   await close();
   await clickControl('.entry');
   await hoverRow(58);
@@ -3292,6 +3297,29 @@ async function checkPreferences(run,until,shown,snap,widget) {
     }
   };
   await conn.send('Emulation.setDeviceMetricsOverride',{width:440,height:680,deviceScaleFactor:2,mobile:false});
+  // The controller's actual writer must see no prefix, even across heartbeats.
+  await clickControl('[data-module=alerts]');
+  await clickControl('[data-ux=budgetEnabled]');
+  await savedPreference(widget,until,'budgetEnabled',true);
+  const baseline=await readFile(uxPath);
+  await clickControl('[data-ux=budgetAmount]');
+  for(const text of '100001'){
+    await conn.send('Input.insertText',{text});
+    const draft=await widget.pulse();
+    assert.equal(draft.dirty,0);
+    assert.equal(draft.settings.budgetAmount,'');
+  }
+  await key('Tab',9);
+  assert.deepEqual(await readFile(uxPath),baseline);
+  await page(panel+'.querySelector("[data-ux=budgetAmount]").select()');
+  await conn.send('Input.insertText',{text:'0.05'});
+  await key('Enter',13);
+  await savedPreference(widget,until,'budgetAmount','0.05');
+  assert.equal((await readSettings(run)).settings.budgetAmount,'0.05');
+  await clickControl('.pt-sec-reset');
+  await savedPreference(widget,until,'budgetEnabled',false);
+  assert(!existsSync(uxPath));
+  ok('watch persists only whole amounts, with no keystroke prefix in the UX file');
   const focusScope=async()=>{
     await clickControl('[data-module=display]');
     if (!await page(panel+'.querySelector(".pt-advanced").open')) await clickControl('.pt-advanced > summary');
