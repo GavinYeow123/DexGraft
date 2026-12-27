@@ -553,6 +553,12 @@ function createCenter() {
 		clearLeave();
 		const resume=next==='quota'&&quotaOrigin?.epoch===epoch?quotaOrigin.restore:null;
 		if(page!=='quota'&&!via&&!returning)quotaOrigin=null;
+		if(next==='home' && mode){
+			// Explicit period jumps show totals without changing the saved Overview period.
+			dropGroups();
+			role=distributionDay=model=effort='';period=mode;metric='total';pricesOpen=false;
+			heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
+		}
 		page=next;
 		sessionMode=next==='stats'?(mode||firstMode()):'';
 		view=next==='stats'||next==='quota'?next:'overview';
@@ -2157,10 +2163,8 @@ function createCenter() {
 	}
 	return {cycle(restore){
 			quotaOrigin={epoch,restore};
-			dropGroups();
-			source=startSource();role=distributionDay='';period='cycle';metric='total';pricesOpen=false;
-			model=effort='';heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
-			switchTo('home',true);
+			source=startSource();
+			switchTo('home',true,'cycle');
 		},
 		quotaAlerts(restore){
 			if(page!=='quota'||!policy.reviewed||document.hidden)return;

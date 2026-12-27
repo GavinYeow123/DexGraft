@@ -1125,6 +1125,61 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal(await page('document.querySelectorAll("[data-pt-stage-one]").length'),1);
   assert.equal(await page('document.querySelectorAll("[data-pt-sidebar]").length'),0);
   ok('native settings pane alignment and resize, untouched content, compact navigation fallback and return');
+  const saved=widget.config;
+  try{
+    const jump=k=>'.pt-option-group:has('+ux(k)+') > .pt-agent-permission:not([hidden])';
+    for(const lang of ['zh-CN','en']){
+      const en=lang==='en',budget=jump('budgetEnabled');
+      assert(await widget.remove());
+      widget.config={...saved,privacy:{...saved.privacy,language:lang,history:!en,retention:en?'memory':'7'},
+        settings:{...saved.settings,overviewPeriod:'7',budgetPeriod:'day',budgetEnabled:true,budgetAmount:'',
+          turnDoneAlert:true,speed:true,localStats:true}};
+      assert(await widget.mount());
+      assert.equal((await status()).id,ids[0],lang);
+      await push(main);
+      await click.settings();
+      await module('display');
+      await click(jump('subFee'));
+      assert(await focused(ux('budgetEnabled')));
+      assert.match(await text('#pt-help-budgetEnabled'),en?/Enter a budget amount/:/待填写预算金额/);
+      assert(!await page(q(budget)));
+      await type('budgetAmount','120');
+      await key('Enter',13);
+      await module('common');
+      await toggle('localStats');
+      if(!en)assert(await visible('#pt-help-quotaHistory'));
+      await toggle('speed');
+      await module('alerts');
+      assert.match(await text('#pt-help-budgetEnabled'),en?/Paused.*Overview is off/:/暂停.*概览未启用/);
+      assert.match(await text('#pt-help-turnDoneAlert'),en?/Paused.*output speed/:/暂停.*输出速度/);
+      assert((await status()).settings.turnDoneAlert);
+      await click(jump('turnDoneAlert'));
+      assert(await focused('[name=speed]') && !(await status()).settings.speed);
+      await toggle('speed');
+      await module('alerts');
+      assert(!await visible('#pt-help-turnDoneAlert'));
+      await click(budget);
+      assert(await focused('[name=localStats]') && !(await status()).settings.localStats);
+      await toggle('localStats');
+      for(const [period,zh,english] of [['today','今天','Today'],['week','本周（周一起）','This week (from Monday)'],['month','本月','This month']]){
+        await module('alerts');
+        if(period!=='today'){await page(q(ux('budgetPeriod'))+'.focus()');await key('ArrowDown',40);}
+        assert((await text('#pt-help-budgetEnabled')).includes(en?english:zh));
+        await page(q(budget)+'.click()');
+        const before=await status();
+        assert(!before.overview && !before.privacy && !before.release);
+        await click(budget);
+        const after=await status();
+        assert.equal(after.overview.period,period);
+        assert.equal(after.overview.scope,en?'thread':'device');
+        assert.equal(after.settings.overviewPeriod,'7');
+        assert.equal(after.dirty,before.dirty);
+        assert.deepEqual(after.settings,before.settings);
+        await click('.hub-settings');
+      }
+      ok('alert dependencies, deliberate period jumps and unchanged consent and preferences · '+lang);
+    }
+  }finally{widget.config=saved;}
   await checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main,ids,app,key,focused,text,visible,setId,push});
 }
 

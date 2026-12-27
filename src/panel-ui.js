@@ -1042,15 +1042,48 @@ function createPanelUI() {
 		top.hidden=compact;
 	}
 
-	function privacyLink(parent,key){
-		if(!parent || !privacy || parent.querySelector('button'))return;
-		const link=btn(parent,'pt-agent-permission',tr('前往隐私设置 ›'));
+	function jump(parent,title,run){
+		const link=btn(parent,'pt-agent-permission',title);
 		link.onclick=e=>{
 			e.preventDefault();
-			if(!e.isTrusted || document.hidden || !link.checkVisibility())return;
+			if(e.isTrusted && alive && editing && !document.hidden && !hostModal() &&
+				!options.blocked && link.checkVisibility(fullyVisible))run();
+		};
+		return link;
+	}
+	function privacyLink(parent,key){
+		if(!parent || !privacy || parent.querySelector('button'))return;
+		jump(parent,tr('前往隐私设置 ›'),()=>{
 			showCategory('privacy');
 			body.querySelector('.dg-p-'+key)?.focus();
-		};
+		});
+	}
+	const groupOf=k=>cards.get(k).rows.parentElement;
+	const budgetPeriod=()=>prefs.budgetPeriod==='day'?'today':prefs.budgetPeriod;
+	const budgetHint=root.getElementById('pt-help-budgetEnabled');
+	const turnHint=root.getElementById('pt-help-turnDoneAlert'),turnReason=turnHint?.textContent;
+	if(budgetHint)jump(groupOf('currency'),tr('费用预算')+' ›',()=>showCategory('alerts','budgetEnabled'));
+	const overview=budgetHint && jump(groupOf('budgetEnabled'),'',()=>{
+		if(!active() || !prefs.localStats)return showCategory('common',active()?'localStats':'enabled');
+		if(!privacy?.request() && prefs.budgetEnabled && prefs.budgetAmount)
+			center.open('home',false,null,budgetPeriod());
+	});
+	const links=[];
+	for(const [k,need] of [['turnDoneAlert','speed'],['speedMode','speed'],['scope','usage']]){
+		if(!controls.has(k))continue;
+		const link=jump(groupOf(k),tr('打开功能设置')+' · '+preferenceLabel(need)+' ›',()=>showCategory('common',need));
+		links.push([link,need]);
+	}
+	function conditions(){
+		for(const [link,need] of links)link.hidden=!active() || prefs[need];
+		if(category!=='alerts' || !budgetHint)return;
+		const reason=!active()?tr('请先启用统计'):!prefs.localStats?tr('用量概览未启用'):'';
+		const when=prefs.budgetPeriod==='week'?tr('本周（周一起）'):preferenceValue('overviewPeriod',budgetPeriod());
+		budgetHint.textContent=!prefs.budgetEnabled?'':reason?tr`已暂停 · ${reason}`:!prefs.budgetAmount?tr('已暂停 · 待填写预算金额'):
+			tr`查看「${when}」概览时检查。近 7 天和近 30 天只作参考。`;
+		overview.hidden=!prefs.budgetEnabled || !reason && !(prefs.budgetAmount && center);
+		overview.textContent=(reason?tr('打开功能设置'):tr('概览')+' · '+when)+' ›';
+		turnHint.textContent=prefs.turnDoneAlert && (!prefs.speed || !active())?tr`已暂停 · ${active()?turnReason:tr('请先启用统计')}`:turnReason;
 	}
 	let previous='', sectionKey='';
 	function section() {
@@ -1070,6 +1103,7 @@ function createPanelUI() {
 			if (needsContent)privacyLink(modeHint,'content');
 		}
 		if(category==='display' && !policy.pricing)privacyLink(body.querySelector('#pt-help-priceUpdates'),'pricing');
+		conditions();
 		language.hidden=!privacy || category!=='display';
 		permission.hidden=category!=='common'||policy.history||!modules.privacy;
 		for(const key of ['sidebar','quotaHistory','includeAgents','agentLive']){
@@ -1080,10 +1114,11 @@ function createPanelUI() {
 		// Hide help visually, keeping search and ARIA intact.
 		for(const [key,show] of [
 			['agentLive',policy.history && (!prefs.includeAgents || !prefs.usage)],
+			['quotaHistory',policy.history && (!prefs.quota || !prefs.localStats)],
 			['sidebarContext',policy.history && (!prefs.context || !prefs.sidebar)],
 			['priceUpdates',!policy.pricing],['currency',!!(prefs.budgetAmount || prefs.subFee)],
 			['budgetEnabled',prefs.budgetEnabled],
-			['turnDoneAlert',!prefs.speed]
+			['turnDoneAlert',!prefs.speed || !active()]
 		]) {
 			const help=root.getElementById('pt-help-'+key);
 			if(help) help.hidden=!show;
