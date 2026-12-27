@@ -22,6 +22,8 @@ function detailMessages2() {
     "累计输出": "Total output",
     "累计耗时": "Total time",
     "上报响应": "Reports",
+    "窗口占用趋势": "Context usage trend",
+    "已压缩": "Compacted",
     "上报输出": "Reported output",
     "上报时耗时": "Time at report",
     "上轮输出": "Last output",

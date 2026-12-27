@@ -22,10 +22,10 @@ function createContextUI(pop,icon) {
 	const method=tr('占用取最近上报，分类按消息、指令和工具的长度估算，占比以已用量为准。会话总计包含历次响应。缓存复用不会释放上下文。');
 	const {button:badge,close:resetHelp,setText:explain}=infoDisclosure(caption,main,tr('查看分类估算方法'),method,
 		{buttonClass:'ctx-estimate',noteClass:'ctx-explain',title:tr('查看分类估算方法')});
-	const usedLine=div(lead,'pt-ctx-used');
+	const usedLine=btn(lead,'pt-ctx-used');
 	usedLine.append(summary);
-	usedLine.role='group';
-	usedLine.ariaLabel=tr('已使用');
+	usedLine.ariaDescription=tr('窗口占用趋势');
+	usedLine.setAttribute('aria-controls','ctx-trend');
 	const spare=div(hero,'pt-ctx-spare');
 	spare.append(remaining);
 	const delta=btn(spare,'pt-ctx-delta');
@@ -34,6 +34,15 @@ function createContextUI(pop,icon) {
 		if(e.isTrusted && !delta.disabled){changes=!changes;draw();}
 	};
 	main.append(hint);
+	const trend=div(main,'ctx-trend');
+	trend.id='ctx-trend';
+	const renderTrend=chart(trend,true);
+	usedLine.onclick=e=>{
+		if(!e.isTrusted || !visible(usedLine))return;
+		usedLine.ariaExpanded=String(trend.hidden);
+		renderTrend(trend.hidden?value.contextHistory:null);
+		scheduleLayout();
+	};
 	const viz=div(main,'pt-ctx-viz');
 	const bar=div(viz,'pt-ctx-bar');
 	bar.setAttribute('role','img');
@@ -110,7 +119,7 @@ function createContextUI(pop,icon) {
 	const modes=div(cacheHead,'ctx-switch dg-seg');
 	navigateButtons(modes,tr('用量范围'));
 	const modeButtons=new Map();
-	let selected='', current='parts', last='', childSig='', recentKey='';
+	let selected='', current='parts', last='', childSig='';
 	const scope=()=>selected || (prefs.scope==='all'?(!value?.last && value?.thread?'thread':'last'):prefs.scope);
 	for (const [key,name] of [['last',tr('本次')],['turn',tr('本轮')],['thread',tr('会话')]]) {
 		const b=btn(modes,null,name);
@@ -153,7 +162,7 @@ function createContextUI(pop,icon) {
 	const totalLabel=span(totalRow,'pt-cr-lbl');
 	const output=span(totalRow,'pt-cr-tok');
 	const total=element(totalRow,'strong','pt-cr-pct');
-	const recent=div(cacheRows,'ctx-recent');
+	const renderRecent=chart(div(cacheRows,'ctx-recent'));
 
 	const views=new Map();
 	navigateButtons(tabs,tr('上下文窗口'));
@@ -275,6 +284,8 @@ function createContextUI(pop,icon) {
 		changes=false;
 		when.textContent='';
 		explain(method);
+		renderTrend(null);
+		usedLine.ariaExpanded='false';
 		last='';
 		rows.replaceChildren();
 		bar.replaceChildren();
@@ -290,6 +301,10 @@ function createContextUI(pop,icon) {
 		badge.hidden=action.hidden=quiet.hidden=spare.hidden=delta.hidden=true;
 	}
 	function renderParts(ctx) {
+		usedLine.disabled=!(value.contextHistory?.length>1);
+		const open=!usedLine.disabled && usedLine.ariaExpanded==='true';
+		usedLine.ariaExpanded=String(open);
+		renderTrend(open?value.contextHistory:null);
 		const used=ctx.tokens, cap=ctx.capacity, percent=occupancy(ctx), rest=Math.max(0,cap-used);
 		const parts=breakdown(ctx);
 		const estimated=parts.length>0;
@@ -418,25 +433,70 @@ function createContextUI(pop,icon) {
 		}
 		highlight(segment(root.activeElement)||viz.querySelector('[data-seg]:hover')?.dataset.seg);
 	}
-	function renderRecent(data) {
-		const key=JSON.stringify(data||[]);
-		if (recentKey===key) return;
-		recentKey=key;
-		recent.replaceChildren();
-		recent.hidden=!(data?.length>1 && data.every(r=>Number.isSafeInteger(r.total) && r.total>=0));
-		if (recent.hidden) return;
-		const peak=Math.max(1,...data.map(r=>r.total));
-		span(recent,null,tr('近 ')+data.length+tr(' 次响应'));
-		const plot=div(recent);
-		plot.role='group';
-		plot.ariaLabel=tr('最近响应的 Token 用量，按时间顺序为 ')+data.map(r=>r.total).join(tr('、'));
-		data.forEach((r,i)=>{
-			const col=btn(plot);
-			col.title=tr`第 ${i+1} 次响应`+' · '+tokenCount(r.total);
-			col.ariaLabel=col.title;
-			col.onclick=e=>{if(e.isTrusted)recent.firstChild.textContent='#'+(i+1)+' · '+short(r.total);};
-			element(col,'i').style.height=100*r.total/peak+'%';
-		});
+	// Keep an explicitly selected report, never its sliding column index.
+	function chart(box,line=false) {
+		let key,pin;
+		return data=>{
+			const next=JSON.stringify(data||[]);
+			if(key===next)return;
+			key=next;
+			const focus=box.contains(root.activeElement), n=data?.length;
+			box.replaceChildren();
+			box.hidden=!(n>1 && (line || data.every(r=>Number.isSafeInteger(r.total) && r.total>=0)));
+			if(box.hidden){pin=null;return;}
+			if(line)element(box,'strong',null,tr('窗口占用趋势')+' · '+tr`近 ${n} 次上报`);
+			const label=span(box), plot=div(box), dots=[], readings=[], values=data.map(r=>line?occupancy(r):r.total);
+			const peak=Math.max(line?100:1,...values);
+			let path='';
+			plot.role='group';
+			plot.ariaLabel=line?tr('窗口占用趋势'):tr('最近响应的 Token 用量，按时间顺序为 ')+values.join(tr('、'));
+			function select(i,move) {
+				pin=data[i].at;
+				dots.forEach((b,j)=>{
+					b.tabIndex=i===j?0:-1;
+					b.ariaPressed=String(i===j);
+				});
+				label.textContent=readings[i];
+				if(move)dots[i].focus(noScroll);
+			}
+			data.forEach((r,i)=>{
+				const b=btn(plot), mark=element(b,'i'), h=100*values[i]/peak;
+				dots.push(b);
+				const info=[r.at?clock(r.at):'#'+(i+1)];
+				if(line){
+					const y=90-.8*h, reason={compact:tr('已压缩'),model:tr('模型变化'),capacity:tr('窗口容量变化'),
+						basis:tr('推理统计口径变化'),gap:tr('采样中断，无法比较')}[r.break];
+					path+=(i && !reason?'L':'M')+(i+.5)+' '+y;
+					mark.style.top=y+'%';
+					if(reason)b.className='gap';
+					const d=i?r.tokens-data[i-1].tokens:0;
+					info.push(contextPercent(values[i],true),fmt(r.tokens)+' / '+fmt(r.capacity),
+						tr('剩余 ')+fmt(Math.max(0,r.capacity-r.tokens)),reason || (i?'Δ '+(d>0?'+':'')+fmt(d):''));
+				}else{
+					mark.style.height=h+'%';
+					info.push(r.at?tokenCount(r.total):short(r.total));
+					if(r.input!=null)info.push(tr('输入 ')+fmt(r.input),tr('缓存 ')+fmt(r.cached));
+				}
+				readings[i]=info.filter(Boolean).join(' · ');
+				b.title=b.ariaLabel=readings[i]+(line || r.at?'':' · '+tokenCount(r.total));
+				b.onclick=b.onkeydown=e=>{
+					if(!e.isTrusted || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing)return;
+					const j=e.type==='click'?i:menuIndex(e.key,i,n);
+					if(!Number.isInteger(j))return;
+					e.preventDefault();
+					e.stopPropagation();
+					select(j,true);
+					scheduleLayout();
+				};
+			});
+			if(line)svgElement(svgElement(plot,'svg',{viewBox:'0 0 '+n+' 100',preserveAspectRatio:'none','aria-hidden':true}),'path',{d:path});
+			const at=pin?data.findIndex(r=>r.at===pin):-1;
+			select(at<0?n-1:at,focus);
+			if(at<0){
+				pin=null;
+				if(!line && !focus)label.textContent=tr('近 ')+n+tr(' 次响应');
+			}
+		};
 	}
 	function clearChange(){
 		cacheBadge.hidden=true;

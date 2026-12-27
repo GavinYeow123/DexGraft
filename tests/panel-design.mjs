@@ -1287,6 +1287,53 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await page(q('.ctx-recent button:last-child')+'.focus()');
       await key('Enter',13);
       assert.equal(await page(q('.ctx-recent span')+'.textContent'),'#3 · 0');
+      if(scope==='thread'){
+        const at=i=>new Date(Date.UTC(2026,11,12,9,24,i)).toISOString();
+        const recentResponses=Array.from({length:13},(_,i)=>({at:at(i),total:500+i,input:400+i,cached:200+i}));
+        const contextHistory=recentResponses.map(({at},i)=>({at,capacity:i<9?80000:100000,tokens:30000+1000*i,
+          break:({2:'compact',4:'model',6:'gap',8:'basis',9:'capacity'})[i]}));
+        const send=async i=>assert(await widget.update(id,{...quoted,contextHistory:contextHistory.slice(i,i+12),
+          recentResponses:recentResponses.slice(i,i+12)},config,p.epoch));
+        const cursor=async (chart,index)=>{
+          const selector=chart+' button:nth-of-type('+index+')';
+          assert(await isFocused(selector),'focus '+selector);
+          assert(await page(q(selector)+'.tabIndex===0 && '+q(selector)+'.ariaPressed==="true"'));
+          assert.equal(await page(root+'.querySelectorAll('+JSON.stringify(chart+' button[tabindex="0"]')+').length'),1);
+          return page(q(chart+' span')+'.textContent');
+        };
+        await send(0);
+        await click('.ctx-recent button:nth-of-type(5)');
+        const detail=await cursor('.ctx-recent',5);
+        assert.match(detail,/\d\d:\d\d:\d\d · 504 Token · 输入 404 · 缓存 204/);
+        await send(1);
+        assert.equal(await cursor('.ctx-recent',4),detail);
+        await key('ArrowLeft',37);
+        assert.match(await cursor('.ctx-recent',3),/503 Token/);
+        assert(!await visible('.ctx-trend'));
+        await click('.pt-ctx-used');
+        assert(await visible('.ctx-trend') && await visible('.pt-ctx-used[aria-expanded=true]'));
+        const path=await page(q('.ctx-trend path')+'.getAttribute("d")');
+        assert.equal(path.match(/M/g).length,6,'a new subpath at each discontinuity');
+        assert.equal(path.match(/L/g).length,6);
+        await click('.ctx-trend button:nth-of-type(2)');
+        assert.match(await cursor('.ctx-trend',2),/压缩/);
+        await key('End',35);
+        assert.match(await cursor('.ctx-trend',12),/42% · 42,000 \/ 100,000 · 剩余 58,000 · Δ \+1,000/);
+        await send(0);
+        assert.match(await cursor('.ctx-trend',12),/41%/,'evicted point follows newest');
+        await key('Home',36);
+        assert.doesNotMatch(await cursor('.ctx-trend',1),/Δ/);
+        await key('ArrowRight',39);
+        const chosen=await cursor('.ctx-trend',2);
+        assert.match(chosen,/Δ \+1,000/);
+        await send(1);
+        assert.equal((await cursor('.ctx-trend',1)).split(' · Δ')[0],chosen.split(' · Δ')[0]);
+        assert.doesNotMatch(await cursor('.ctx-trend',1),/Δ/);
+        assert(await page(q('.ctx-trend')+'.scrollWidth<='+q('.ctx-trend')+'.clientWidth+1'));
+        await click('.pt-ctx-used');
+        assert(!await visible('.ctx-trend') && !await page(q('.ctx-trend')+'.childElementCount'));
+        ok('context reports break the line at discontinuities, both history charts retain selection and one tab stop');
+      }
       assert(await widget.update(id,{...sample,recentResponses:[{total:18},{total:null}]},config,p.epoch));
       assert(!await visible('.ctx-recent') && !await visible('.pt-api-cost'));
       await click('.ctx-switch [data-scope=last]');
