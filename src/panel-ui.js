@@ -721,14 +721,15 @@ function createPanelUI() {
 			if(current() && epoch===start && jsonBox.value===initial)manualCopy(text);
 		}finally{copyPrefs.disabled=!!options.blocked;}
 	};
-	// Index help text too.
 	const hints=typeof settingHints==='function'?settingHints():null;
-	const demo=div(body,'dg-demo');
+	const demo=div(body,'dg-demo'),speedDemo=div(body,'dg-demo');
 	function previewDisplay(){
-		demo.hidden=!['display','alerts'].includes(category);
-		if(demo.hidden)return;
+		if(category!=='display' && category!=='alerts')return;
 		demo.replaceChildren();
 		if(category==='display'){
+			cards.get('ringSize').rows.before(demo);
+			cards.get('speedMode').rows.before(speedDemo);
+			speedDemo.replaceChildren();
 			const line=div(demo,'dg-example');
 			span(line,null,tr('输入框预览'));
 			if(prefs.enabled && prefs.context){
@@ -740,15 +741,15 @@ function createPanelUI() {
 				ring.style.color=ringTone(sample);
 				if(prefs.indicatorTone==='muted' && Number(prefs.warn)>sample)ring.style.filter='grayscale(1)';
 				strong(line,null,sample+'%');
-			}
+			}else span(line,null,tr('已关闭'));
 			if(prefs.enabled && prefs.speed){
+				const line=div(speedDemo,'dg-example');
+				span(line,null,tr('效果预览'));
 				icon(line,'speed');
 				strong(line,null,'46.8 tok/s');
-				const label=Array.from(controls.get('speedMode')?.options||[]).find(o=>o.value===prefs.speedMode);
-				if(label)span(line,null,label.textContent);
-			}
-			if(!prefs.enabled || !prefs.speed && !prefs.context)span(line,null,tr('已关闭'));
-		}
+				span(line,null,preferenceValue('speedMode',prefs.speedMode));
+			}else span(speedDemo,null,tr('已关闭'));
+		}else controls.get('compactAt')?.closest('.dg-pair')?.after(demo);
 		if(prefs.context || prefs.compaction){
 			const levels=div(demo,'dg-levels');
 			if(category==='display' && prefs.context)for(const [name,label] of [['warn',tr('预警颜色起点')],['critical',tr('高占用颜色起点')]]){
@@ -787,18 +788,20 @@ function createPanelUI() {
 		const rows=div(group,'pt-option-list');
 		for (const name of names) cards.set(name,{rows,title});
 	}
-	const list=div(body,'pt-option-list');
 	const itemText=new Map(),optionNames=new Map(),resetTerms=new Map();
-	const playful=canThink?thinkingPreview(body):null;
+	const playful=canThink?thinkingPreview(cards.get('playfulThinking').rows.parentElement):null;
 	for (const name of Object.values(modules).flatMap(group=>group[1])) {
 		const input=controls.get(name);
 		if (!input) continue;
 		const rowEl=input.parentElement;
 		const custom=name==='thinkingMode'||name==='thinkingCustom';
 		const card=cards.get(name);
-		(custom?playful.details:card?.rows||list).append(rowEl);
+		(custom?playful.details:card.rows).append(rowEl);
 		const aliases=({accentTheme:'主题 theme',quotaHistory:'额度历史 quota history',speed:'速率',
 			includeAgents:'子代理',turnDoneSound:'声音 sound',turnDoneAlert:'通知 notification'})[name]||'';
+		const first=rowEl.previousElementSibling;
+		if(first && ['compactAt','lowAt',...Object.values(amountUnits)].includes(name))
+			div(card.rows,'dg-pair').append(first,rowEl);
 		const extraTerms=name==='hotkeys'?'Alt+Shift+G Alt+Shift+Q Alt+Shift+C Alt+Shift+S':
 			name==='speedMode'?tr('本轮动态均速 同模型历史 上轮均速'):
 			name==='currency'?tr('人民币 美元 币种 货币 CNY USD RMB 价格 API 费用 成本 估价'):
@@ -811,7 +814,7 @@ function createPanelUI() {
 		optionNames.set(name,[label,...names]);
 		resetTerms.set(name,[label,...names,aliases,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):''].join(' ').toLowerCase());
 		itemText.set(name,[rowEl.firstElementChild?.textContent,rowEl.querySelector('.pt-control-help')?.textContent,
-			card?.title,aliases,extraTerms,thinkingFields.includes(name)?tr('趣味思考'):'',hints?.terms[name],...names].join(' ').toLowerCase());
+			card.title,aliases,extraTerms,hints?.terms[name],...names].join(' ').toLowerCase());
 	}
 	body.append(transfer,safety);
 	const privacy=modules.privacy?createPrivacyUI(body,applyItemFilter):null;
@@ -1168,12 +1171,6 @@ function createPanelUI() {
 		sectionKey=category;
 		queueMicrotask(()=>{
 			applyItemFilter(); updateSectionReset();
-			if(categories.scrollWidth<=categories.clientWidth)return;
-			const b=categories.querySelector('[aria-pressed=true]');
-			if(!b?.checkVisibility())return;
-			const r=boundsOf(b),c=boundsOf(categories);
-			if(r.left<c.left || r.right>c.right)
-				categories.scrollLeft=b.offsetLeft-categories.offsetLeft-(categories.clientWidth-b.offsetWidth)/2;
 		});
 	}
 	function resetDesign(keepDraft) {

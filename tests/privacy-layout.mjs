@@ -217,9 +217,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       return [input.getAttribute('aria-label'),help?.checkVisibility() && help.textContent];
     })()`);
     assert(!await visible('.save-state'));
-    assert.deepEqual(await description('[name=enabled]'),['启用统计',false]);
+    assert.deepEqual(await description('[name=enabled]'),['启用统计','关闭后停止读取数据，保留当前设置和侧栏入口。']);
     assert.equal(await page(q('#pt-help-enabled')+'.textContent'),'关闭后停止读取数据，保留当前设置和侧栏入口。');
-    assert.equal(await page('[...'+panel+'.querySelectorAll(".pt-option-group .pt-control-help")].filter(el=>el.checkVisibility()).length'),0);
+    assert.equal(await page('[...'+panel+'.querySelectorAll(".pt-option-group .pt-control-help:not(#pt-help-enabled)")].filter(el=>el.checkVisibility()).length'),0);
     const tree=(await conn.send('Accessibility.getFullAXTree')).nodes;
     assert(tree.some(n=>n.role.value==='switch' && n.name?.value==='启用统计' && n.description?.value.includes('关闭后停止读取数据')));
     assert(tree.some(n=>n.role.value==='dialog' && n.properties?.some(p=>p.name==='modal' && p.value.value)));
@@ -792,7 +792,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     for(const key of ['common','display','alerts','chats','thinking','config','updates','privacy']){
       await click('[data-module='+key+']');
       if(key==='common'){
-        assert.deepEqual(await description('[name=enabled]'),['Enable statistics',false]);
+        assert.deepEqual(await description('[name=enabled]'),['Enable statistics','When off, pauses data access. Preferences and the sidebar entry are kept.']);
         assert.equal(await page(q('#pt-help-enabled')+'.textContent'),'When off, pauses data access. Preferences and the sidebar entry are kept.');
         await click('.pt-option-group:has([name=hotkeys]) > .pt-info');
         assert.match(await page(q('.pt-option-group:has([name=hotkeys]) > .pt-info-note')+'.innerText'),
@@ -1094,8 +1094,14 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       })()`);
       assert.equal(rows.length,8);
       if(centered){
-        assert.equal(new Set(rows.map(r=>r[0])).size,8,JSON.stringify(rows));
-        assert.equal(new Set(rows.map(r=>r[1])).size,1,JSON.stringify(rows));
+        assert(new Set(rows.map(r=>r[1])).size>1,JSON.stringify(rows));
+        assert(await page(`(()=>{const group=${q('.categories')},nav=group.getBoundingClientRect();
+          return group.scrollWidth<=group.clientWidth && [...group.children].every(b=>{
+            const r=b.getBoundingClientRect();
+            return b.checkVisibility() && r.left>=nav.left-1 && r.right<=nav.right+1 && r.top>=nav.top-1 && r.bottom<=nav.bottom+1;
+          });
+        })()`),'all categories wrap inside the narrow Hub');
+
         for(const [key,code,index] of [['End',35,7],['Home',36,0]]){
           await change('.categories button',key,code);
           assert(await page(`(()=>{
@@ -1110,7 +1116,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       }
       assert(rows.every(r=>r[2]),JSON.stringify(rows));
     }
-    ok('eight categories scroll by keyboard in the narrow Hub and retain three columns in the embedded pane');
+    ok('eight categories wrap and support keyboard navigation in the narrow Hub and retain three columns in the embedded pane');
     assert.equal(await page(q('.dg-p-clear')+'.closest("label")'),null);
     await click('[data-module=display]');
     await click('.dg-language-link');

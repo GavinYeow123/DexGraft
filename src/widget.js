@@ -403,21 +403,28 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const thinkingFields=['playfulThinking','thinkingLanguage','thinkingInterval','thinkingMode','thinkingCustom'];
 const optionGroups={
 	common:[
-		[tr('总开关'),['enabled','hotkeys']],
+		[tr('总开关'),['enabled']],
 		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
-		[tr('子智能体与侧栏'),['includeAgents','agentLive','sidebar','sidebarContext']]
+		[tr('子智能体'),['includeAgents','agentLive']],
+		[tr('侧栏'),['sidebar','sidebarContext']],
+		[tr('快捷操作'),['hotkeys']]
 	],
 	display:[
 		[tr('外观与密度'),['indicatorTone','density','accentTheme']],
 		[tr('上下文圆环'),['ringSize','palette','warn','critical']],
-		[tr('速度与费用'),['speedMode','currency','priceUpdates','subFee','subFeeCurrency']],
+		[tr('输出速度'),['speedMode']],
+		[tr('费用'),['currency','priceUpdates','subFee','subFeeCurrency']],
 		[tr('高级'),['scope','position'],true]
 	],
 	alerts:[
 		[tr('上下文与额度'),['compactAlert','compactAt','lowAlert','lowAt','resetAlert','paceAlert']],
 		[tr('费用预算'),['budgetEnabled','budgetPeriod','budgetAmount','budgetCurrency']],
 		[tr('长轮次'),['turnDoneAlert','turnDoneMinSec','turnDoneSound']]
+	],
+	thinking:[
+		[tr('会话搭档'),['keke','kekeSize','kekeReduced']],
+		[tr('趣味思考'),thinkingFields]
 	]
 };
 const groupFields=key=>optionGroups[key].flatMap(([,names])=>names);
@@ -426,7 +433,7 @@ const modules={
 	display:[tr('显示'),groupFields('display'),''],
 	alerts:[tr('提醒'),groupFields('alerts'),''],
 	...(options.chatLimits?{chats:[tr('对话'),[],'']}:{}),
-	...(canThink || 'keke' in options.defaults?{thinking:[tr('个性化'),['keke','kekeSize','kekeReduced',...thinkingFields],'']}:{}),
+	...(canThink || 'keke' in options.defaults?{thinking:[tr('个性化'),groupFields('thinking'),'']}:{}),
 	...(options.privacy&&typeof createPrivacyUI==='function'?{privacy:[tr('隐私与数据'),[],'']}:{}),
 	config:[tr('维护'),[],tr('导出不含用量和会话正文。自定义词、预算和月费可能留在剪贴板或文件中。')]
 };

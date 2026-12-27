@@ -676,6 +676,14 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       }
       await click.settings();
       await search();
+      await click('.dg-modified');
+      const modified=q('.dg-modified');
+      const colors=()=>page(`(()=>{const b=${modified},s=getComputedStyle(b);return [b.matches(':hover'),s.color,s.backgroundColor]})()`);
+      const hover=await colors();
+      assert(hover[0] && await page(modified+'.ariaPressed==="true"'),label+' selected filter hover');
+      await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+      assert.deepEqual(await colors(),[false,...hover.slice(1)],label+' selected filter retains text and background on hover');
+      await click('.dg-modified');
       ok('design '+label+' settings search by category, no results, clear and retained selection');
       for (const [module,field] of Object.entries(settingsPages)) {
         const selector='[data-module="'+module+'"]';
@@ -715,12 +723,21 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(next.settings,original.settings);
           assert.equal(next.dirty,original.dirty);
           assert.deepEqual(await groups(),[
-            ['总开关','enabled','hotkeys'],['核心监控','context','usage','compaction','speed','modelCache'],
-            ['概览与额度','localStats','quota','quotaHistory'],['子智能体与侧栏','includeAgents','agentLive','sidebar']
+            ['总开关','enabled'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['概览与额度','localStats','quota','quotaHistory'],['子智能体','includeAgents','agentLive'],
+            ['侧栏','sidebar'],['快捷操作','hotkeys']
           ]);
           assert(await page(`${q('.pt-options-head')}.getBoundingClientRect().top<${q('.pt-option-group')}.getBoundingClientRect().top`));
         }
+        if(module==='alerts'||module==='display'){
+          const layout=await page(`[...${root}.querySelectorAll('.dg-pair')].filter(el=>el.firstChild.checkVisibility()).map(el=>{
+            const [a,b]=[...el.children].map(c=>c.getBoundingClientRect());
+            return [a.width>0 && b.width>0 && (a.right<=b.left+1 || a.bottom<=b.top+1),a.top===b.top];
+          })`);
+          assert.deepEqual(layout,Array(module==='alerts'?3:1).fill([true,width>500]),label+' pairs align or stack without overlap');
+        }
         if(module==='thinking'){
+          assert.deepEqual((await groups()).map(g=>g[0]),['会话搭档','趣味思考']);
           assert(await visible('[name=keke]') && await visible('[name=kekeReduced]') && await visible('[name=kekeSize]'));
         }
         if(module==='chats') {
@@ -752,7 +769,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
         if(module==='display') {
           assert.deepEqual(await groups(),[
             ['外观与密度','indicatorTone','density','accentTheme'],['上下文圆环','ringSize','palette','warn','critical'],
-            ['速度与费用','speedMode','currency','priceUpdates'],['高级','scope','position']
+            ['输出速度','speedMode'],['费用','currency','priceUpdates'],['高级','scope','position']
           ]);
           const accent='[name=accentTheme]';
           assert.equal(await page(q(accent)+'.value'),'blue');
