@@ -147,9 +147,11 @@ section:not(.settings)>.row :is(.label,.chevron){display:none}
 .compaction-graph:not(:has(button:nth-of-type(6))) polyline{display:none}
 .compaction-graph rect{stroke:none;opacity:.32;fill:currentColor}
 .compaction-graph button{position:relative;min-width:0;flex:1;padding:0;border-radius:6px}
-.compaction-graph button[aria-pressed=true]{background:color-mix(in srgb,currentColor 9%,transparent)}
+.compaction-graph button:is([aria-pressed=true],[aria-current=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
 .compaction-graph i{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;background:currentColor;border-radius:50%;width:6px;height:6px}
-.compaction-graph button[aria-pressed=true] i{box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
+.compaction-graph button:is([aria-pressed=true],[aria-current=true]) i{box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
+.compaction-pin{font-size:12px}
+.compaction-pin button{color:var(--blue,var(--accent))}
 .compaction-graph .gap span{position:absolute;top:66%;left:50%;transform:translate(-50%,-50%);pointer-events:none;opacity:.8;font-size:12px}
 .compaction-info{background:var(--soft)}
 .compaction-samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-block:7px;border-top:1px solid var(--line);margin:6px 0 0}

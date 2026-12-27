@@ -44,7 +44,7 @@ function dismissInfo(e) {
 	if (!e.isTrusted || !e.composedPath().includes(host) || !panel.contains(root.activeElement)) return false;
 	const open=unique(panel,'.pt-info[aria-expanded=true]');
 	const close=infoClosers.get(open.includes(root.activeElement)?root.activeElement:open.at(-1));
-	if (!close) return false;
+	if (!close) return compactUI?.dismiss(e);
 	close();
 	return true;
 }
@@ -123,11 +123,17 @@ function createCompaction() {
 	}
 
 	// Follow the latest report until the user explicitly picks a historical point.
-	let pinnedKey;
+	let pinnedKey, release;
+	function dismiss(e) {
+		if (!pinnedKey || !release || e.altKey || e.ctrlKey || e.metaKey || !e.composedPath().includes(pane)) return false;
+		release();
+		return true;
+	}
 	function chart(events,count,showTimes) {
 		const plot=element(pane,'div','compaction-graph');
 		plot.setAttribute('role','group');
 		plot.setAttribute('aria-label',tr('Token · 按时间排列'));
+		plot.ariaDescription=tr('方向键查看，回车或单击固定，再按一次或按 Esc 取消固定。');
 		const svg=svgElement(plot,'svg',{viewBox:'0 0 300 72',preserveAspectRatio:'none','aria-hidden':true});
 		const values=events.map(e=>e.delta).filter(Number.isSafeInteger);
 		const lo=Math.min(0,...values), hi=Math.max(0,...values);
@@ -144,27 +150,39 @@ function createCompaction() {
 		axis.style.gridTemplateColumns='repeat('+events.length+',minmax(0,1fr))';
 		element(axis,'span',null,'#'+fmt(first));
 		if (first<count) element(axis,'span',null,'#'+fmt(count)).style.gridColumn='-2';
+		const pin=element(pane,'div','heading compaction-pin');
+		const label=element(pin,'span');
+		const latest=element(pin,'button',null,tr('回到最新'));
 		const info=element(pane,'div','compaction-info');
 		info.setAttribute('aria-live','polite');
 		const buttons=[];
-		let pinned, shown;
+		let selected, shown;
 		function preview(i) {
 			if (shown===i) return;
 			shown=i;
 			describe(info,events[i],first+i,showTimes);
 		}
+		function tab(i) {
+			for (const [j,b] of buttons.entries()) b.tabIndex=j===i?0:-1;
+		}
 		function select(i) {
-			pinned=i;
+			selected=i<0?events.length-1:i;
+			pinnedKey=i<0?null:buttons[i].dataset.point;
+			pin.hidden=i<0;
+			label.textContent=i<0?'':tr('已固定')+' #'+fmt(first+i);
+			tab(selected);
 			for (const [j,b] of buttons.entries()) {
-				b.tabIndex=j===i?0:-1;
 				b.setAttribute('aria-pressed',String(j===i));
+				b.ariaCurrent=i<0 && j===selected?'true':null;
 			}
-			preview(i);
+			preview(selected);
 		}
-		function pin(i) {
-			pinnedKey=buttons[i].dataset.point;
-			select(i);
-		}
+		release=()=>{
+			select(-1);
+			buttons[selected].focus({preventScroll:true});
+			placePopup(panel);
+		};
+		latest.onclick=e=>{if(e.isTrusted && pin.isConnected && !pin.hidden)release();};
 		plot.onkeydown=e=>{
 			if (!e.isTrusted || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
 			const i=buttons.indexOf(e.target), end=buttons.length-1;
@@ -172,7 +190,6 @@ function createCompaction() {
 			if (i<0 || !Number.isInteger(next)) return;
 			e.preventDefault();
 			e.stopPropagation();
-			pin(next);
 			buttons[next].focus({preventScroll:true});
 		};
 		// Each missing observation ends a segment. A measured zero stays on the axis.
@@ -202,13 +219,23 @@ function createCompaction() {
 			}
 			// Opening a taller tab can place a different point under a stationary
 			// pointer. Keep the newest selected until the pointer actually moves.
-			b.onpointermove=b.onfocus=()=>preview(i);
-			b.onpointerleave=()=>preview(pinned);
-			b.onclick=e=>{if (e.isTrusted) pin(i);};
+			b.onfocus=()=>{tab(i);preview(i);};
+			b.onblur=e=>{
+				if(plot.isConnected && !plot.contains(e.relatedTarget)){tab(selected);preview(selected);}
+			};
+			b.onpointermove=()=>preview(i);
+			b.onpointerleave=()=>{
+				const focused=buttons.indexOf(root.activeElement);
+				preview(focused<0?selected:focused);
+			};
+			b.onclick=e=>{
+				if(!e.isTrusted || !plot.isConnected)return;
+				if(pinnedKey===b.dataset.point)return release();
+				select(i);
+				placePopup(panel);
+			};
 		}
-		const kept=buttons.findIndex(b=>b.dataset.point===pinnedKey);
-		if (kept<0) pinnedKey=null;
-		select(kept<0?events.length-1:kept);
+		select(buttons.findIndex(b=>b.dataset.point===pinnedKey));
 	}
 	let previous, owner;
 	function render(enabled) {
@@ -225,14 +252,15 @@ function createCompaction() {
 		const motion=center?.sessionView('motion') && !document.hidden;
 		const available=enabled && (motion || view==='overview' && (only || events.length || data?.count || data?.uncertain));
 		if (!design) section.hidden=!available;
-		const same=owner===id && enabled;
-		if (!same) pinnedKey=null;
-		owner=id;
-		const next=available?JSON.stringify([id,only,motion,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
+		const same=owner===epoch && enabled;
+		if (!same || !events.length) pinnedKey=null;
+		owner=epoch;
+		const next=available?JSON.stringify([epoch,only,motion,data?.count,data?.markers,data?.uncertain,data?.ignored,events]):'';
 		if (previous===next) return;
 		const focus=same && pane.contains(root.activeElement) && root.activeElement;
 		const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
 		previous=next;
+		release=null;
 		pane.replaceChildren();
 		if (!available) return;
 		const title=element(pane,'div','heading');
@@ -251,9 +279,11 @@ function createCompaction() {
 		else element(pane,'p','hint',!id?tr('尚未识别本地会话。'):!data?tr('等待本会话统计。'):data.uncertain?
 			tr('已有压缩标志，证据不足以确认次数。'):tr('当前会话暂无已确认的压缩记录。'));
 		if (focus) {
-			const keep=pane.querySelector(focus.dataset.point?'[data-point][aria-pressed=true]':'.pt-compaction-audit');
-			keep?.focus({preventScroll:true});
+			const keep=focus.dataset.point?
+				!focus.ariaCurrent && [...pane.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focus.dataset.point):
+				pane.querySelector(focus.closest('.compaction-pin')?'.compaction-pin:not([hidden]) button':'.pt-compaction-audit');
+			(keep || pane.querySelector('.compaction-graph [tabindex="0"]'))?.focus({preventScroll:true});
 		}
 	}
-	return {render,clear,cycles};
+	return {render,clear,cycles,dismiss};
 }

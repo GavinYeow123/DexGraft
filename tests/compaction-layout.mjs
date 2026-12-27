@@ -107,9 +107,9 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await checkHelp(true);
   assert.match(await text('.compaction-help'),/已确认 7 次[\s\S]*原始标志 15 条.*未确认 8 条/);
   await key('Tab',9);
-  assert(await focused('.compaction-graph [aria-pressed=true]'));
+  assert(await focused('.compaction-graph [aria-current=true][aria-pressed=false]'));
   await push();
-  assert(await focused('.compaction-graph [aria-pressed=true]'));
+  assert(await focused('.compaction-graph [aria-current=true][aria-pressed=false]'));
   await checkHelp(true);
   await key('Escape',27);
   assert(await visible('.panel') && await focused('.pt-compaction-audit'));
@@ -146,11 +146,16 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   const hoverSecond=async()=>move(await page('(()=>{const r='+q(dot(2))+'.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()'));
   await hoverSecond();
   assert.match(await text('.compaction-info'),/自动.*净增\+8,400.*含本轮新增输入.*仅最近响应相符/);
-  assert.equal(await page(q(dot(8))+'.getAttribute("aria-pressed")'),'true');
+  assert(await visible(dot(8)+'[aria-current=true][aria-pressed=false]'));
+  assert(!await visible('.compaction-pin'));
+  await page(q(dot(2))+'.click()');
+  assert(!await visible('.compaction-pin'));
   await click(dot(2));
   await move({x:8,y:8});
   assert.match(await text('.compaction-info'),/第 2 次/);
   assert.equal(await page(q(dot(2))+'.getAttribute("aria-pressed")'),'true');
+  assert(await visible('.compaction-pin'));
+  assert.match(await text('.compaction-pin'),/已固定 #2.*回到最新/);
   await click(dot(3));
   assert.match(await text('.compaction-info'),/变化量—.*缺少可靠的压缩后/);
   await hoverSecond();
@@ -159,6 +164,10 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert.match(await text('.compaction-info'),/第 3 次/);
   await key('ArrowRight',39);
   assert.match(await text('.compaction-info'),/第 4 次.*无变化0/);
+  assert(await visible(dot(3)+'[aria-pressed=true]'));
+  assert(await visible(dot(4)+'[aria-pressed=false]'));
+  await key('Enter',13);
+  assert(await visible(dot(4)+'[aria-pressed=true]'));
   await push(44);
   assert.match(await page(root+'.activeElement.getAttribute("aria-label")'),/第 4 次/);
   // A new report must neither dislodge a pinned historical event nor lose keyboard focus.
@@ -167,9 +176,26 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   for (const [name,code,i] of [['ArrowLeft',37,3],['Home',36,1],['ArrowLeft',37,1],['End',35,9],['ArrowRight',39,9]]) {
     await key(name,code);
     assert(await page(root+'.activeElement==='+q(dot(i))),name);
-    assert.equal(await page(q(dot(i))+'.getAttribute("aria-pressed")'),'true');
+    assert(await visible(dot(4)+'[aria-pressed=true]'));
+    assert(await visible(dot(i)+'[tabindex="0"][aria-pressed=false]'));
     assert.match(await text('.compaction-info'),new RegExp('第 '+i+' 次'));
   }
+  await key('Tab',9);
+  assert(await focused('.compaction-pin button'));
+  assert.match(await text('.compaction-info'),/第 4 次/);
+  await key('Enter',13);
+  assert(await focused(dot(9)+'[aria-current=true]'));
+  assert(!await visible('.compaction-pin'));
+  await click(dot(2));
+  await click(dot(2));
+  assert(await focused(dot(9)+'[aria-current=true]'));
+  assert(!await visible('.compaction-pin'));
+  await key('Home',36);
+  await key('Enter',13);
+  assert(await visible(dot(1)+'[aria-pressed=true]'));
+  await key('Enter',13);
+  assert(await focused(dot(9)+'[aria-current=true]'));
+  assert(!await visible('.compaction-pin'));
   await click(dot(1));
   assert.match(await text('.compaction-info'),/手动.*释放3\.50万/);
   assert.doesNotMatch(await text('.compaction-info'),/距上次 —|前后上报已配对/);
@@ -177,6 +203,12 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   assert.doesNotMatch(await text('.compaction-help'),/距上次/);
   assert.equal(await page(audit+'.title'),await text('.compaction-help'));
   await click('.pt-compaction-audit');
+  await key('Escape',27);
+  assert(await visible('.panel') && !await visible('.compaction-pin'));
+  assert(await focused(dot(9)+'[aria-current=true]'));
+  await push(44);
+  assert(await focused(dot(8)+'[aria-current=true]'));
+  assert.match(await text('.compaction-info'),/第 8 次/);
   await key('Escape',27);
   assert(!await visible('.panel'));
   assert.equal(await page(root+'.activeElement?.id'),'pt-context-ring');
@@ -191,11 +223,19 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await move({x:8,y:8});
   assert(await fit());
   await snap('compaction-040');
+  await click(dot(1));
+  assert(await visible(dot(1)+'[aria-pressed=true]'));
   await click('.pt-compaction-audit');
   await checkHelp(true);
   const old=await state();
   await setId(b);
   assert.equal(await text('.compaction-details'),'');
+  await push(50);
+  await click('.entry');
+  await expand();
+  assert(!await visible('.compaction-pin'));
+  assert(await visible(dot(8)+'[aria-current=true]'));
+  await key('Escape',27);
   await push(50,[]);
   await click('.entry');
   await paint();
@@ -216,6 +256,7 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
   await paint();
   await expand();
   assert.match(await text('.compaction-info'),/等待压缩后/);
+  assert(await visible(dot(1)+'[aria-current=true][aria-pressed=false]'));
   assert(!await visible('.compaction-notice'));
   ok('A to B to A clears compaction history, rejects late A and distinguishes pending from unconfirmed');
 
@@ -437,6 +478,41 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
     await click(reminder);
     assert(await visible('.hub-motion .pt-compression') && await focused('.pt-compression'));
     assert.equal((await state()).statsQuery,null);
+    const layout=()=>page(`(()=>{
+      const motion=${q('.hub-motion')},speed=${q('.speed-details')},log=${q('.pt-compression')};
+      return [speed.clientWidth===motion.clientWidth,log.clientWidth===motion.clientWidth,log.offsetTop>speed.offsetTop];
+    })()`);
+    assert.deepEqual(await layout(),[false,false,false]);
+    await click(dot(3));
+    await click('[data-opt=session-usage]');
+    await click('[data-opt=session-motion]');
+    assert(await visible(dot(3)+'[aria-pressed=true]'));
+    await push(52,events.slice(0,7));
+    assert(await visible(dot(3)+'[aria-pressed=true]'));
+    await click('.compaction-pin button');
+    assert(await focused(dot(7)+'[aria-current=true]'));
+    await push(52);
+    assert(await focused(dot(8)+'[aria-current=true]'));
+    await push(52,[]);
+    assert.deepEqual(await layout(),[true,true,true]);
+    assert.match(await text('.pt-compression'),/证据不足/);
+    await click('.pt-compaction-audit');
+    await checkHelp(true);
+    await key('Escape',27);
+    const status=await state();
+    for(const [compaction,expected] of [[null,/等待本会话统计/],[clean.compaction,/暂无已确认/]]){
+      assert(await widget.update(a,{...clean,compaction},status.settings,status.epoch));
+      await paint();
+      assert.deepEqual(await layout(),[true,true,true]);
+      assert.match(await text('.pt-compression'),expected);
+      assert(await page(q('.pt-compression')+'.offsetHeight<64'));
+    }
+    await push(52,events.slice(0,1));
+    assert.deepEqual(await layout(),[false,false,false]);
+    await resize(443,790);
+    assert.deepEqual(await layout(),[true,true,true]);
+    assert(await fit());
+    ok('Hub full-width speed and one-line compaction status reflow after first report, pins survive tab changes and latest follows new data');
     await key('Escape',27);
     for(const modern of [true,false]) {
       assert(await widget.remove());
@@ -459,6 +535,11 @@ export async function checkCompaction({widget,conn,page,click,ok,resize,snap,roo
       await key('Escape',27);
       await checkHelp(false,'Sampling details');
       assert(await focused('.pt-compaction-audit'));
+      await click(dot(3));
+      assert.match(await text('.compaction-pin'),/Pinned #3.*Latest/);
+      assert(await fit());
+      await key('Escape',27);
+      assert(await focused(dot(8)+'[aria-current=true]'));
     }
   } finally {
     widget.config=config;
