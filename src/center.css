@@ -34,8 +34,10 @@
  padding:10px 3px;background:var(--bg);box-shadow:var(--lift,none);border-radius:12px}
 .panel[data-hub=stats] .hub-motion>:focus{outline-offset:-2px}
 .hub-motion .pt-velocity{margin:0}
+.hub-motion .compaction-details:not(:has(.compaction-graph)){display:flex;align-items:center;flex-wrap:wrap;gap:0 14px;padding-block:0}
+.hub-motion .compaction-details>.compaction-help{order:1;flex-basis:100%}
 @container(min-width:800px){
- .hub-motion:has(>.speed-details:not([hidden])):has(>.pt-compression:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .hub-motion:has(>.speed-details:not([hidden])):has(>.pt-compression:not([hidden]) .compaction-graph){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container(max-width:560px){
  .panel[data-hub] .hub-session-tabs{width:100%;justify-content:stretch}
