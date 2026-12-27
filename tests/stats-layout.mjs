@@ -209,6 +209,17 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(await get('.pt-metric-usd','ariaPressed'),'true');
   await click('.pt-reset-pin');
   assert.equal(await get(point,'ariaPressed'),'false');
+  const longSession={view(query){
+    const base=l.view(query),responses=l.analysis.responses.map((r,i)=>i? r:
+      {...r,at:new Date(Date.UTC(2026,9,30,4)).toISOString()});
+    const localStats=summarize({...l.analysis,responses,memo:null},l.modules,query);
+    return {...base,localStats};
+  }};
+  await push(longSession);
+  assert.equal((await widget.pulse()).statsQuery.grain,'week');
+  await push(longSession);await push(intra);
+  assert.equal((await widget.pulse()).statsQuery.grain,'day');
+  await push(intra);
   await page(q(slot)+'.focus()');await key('ArrowDown',40);
   const hourly=await push(intra);
   assert.equal(hourly.intraday.grain,'hour');
@@ -220,6 +231,9 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
   assert.equal(await get('.pt-trend-axis span:last-child'),weekly.periods.at(-1).period+
     (weekly.periods.at(-1).current?'（当期）':'（未完整）'));
   await click('.pt-day');await push();
+  await push(longSession);
+  assert.equal((await widget.pulse()).statsQuery.grain,'day','a manual day selection overrides the automatic week');
+  await push();
   ok('single-slot summary, intraday metrics, partial periods and scoped request round trip retain the pinned point');
   await page(q('.pt-day')+'.focus()');
   await key('End',35);

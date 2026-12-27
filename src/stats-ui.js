@@ -38,7 +38,7 @@ function createStats() {
 	}
 	function resume(){
 		if(!visible() || !position)return;
-		if(!shown){panel.focus({preventScroll:true});return;}
+		if(!shown || shown.agentStatus==='pending'){panel.focus({preventScroll:true});return;}
 		panel.scrollTop=position.y;
 		if(position.requests)(pane.querySelector('.pt-requests:not([hidden])')||pane.querySelector('.pt-day')).focus({preventScroll:true});
 		position=null;
@@ -85,7 +85,6 @@ function createStats() {
 	}
 	function update(changes) {
 		if ('from' in changes && 'to' in changes) {delete query.role;delete query.slot;transfer='';}
-		if('grain' in changes)manual=true;
 		position=pinnedPeriod=unpin=null;
 		query={...query,...changes};
 		close();
@@ -109,7 +108,7 @@ function createStats() {
 			tabs=element(element(pane,'div','heading pt-toolbar'),'div','pt-grain dg-seg');
 			navigateButtons(tabs,tr('统计时段'));
 			for(const [grain,title] of Object.entries(units))
-				button(tabs,'pt-'+grain,title,()=>update({grain}));
+				button(tabs,'pt-'+grain,title,()=>{manual=true;update({grain});});
 		}
 		const top=tabs.parentNode;
 		for(const b of tabs.children)b.ariaPressed=String(b.className==='pt-'+query.grain);
@@ -241,6 +240,14 @@ function createStats() {
 		if(own)info(line,tr('响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。'));
 		if (includesAgents(d)) info(line,tr('排除项仅指本会话，未核实的子智能体目录归入未知目录。'));
 	}
+	function pricedRows(list,quotes){
+		const p=value?.pricing;
+		return list.map((x,i)=>{
+			const c=quotes?.[i],q=c?.count===x.count && c.priced<=x.count?c:null;
+			const total=x.input!=null && x.output!=null && Number.isSafeInteger(x.input+x.output)?x.input+x.output:null;
+			return {...x,total,q,usd:q?.priced && priceText(q.usd,p)!=='—'?q.usd:null};
+		});
+	}
 	function trend(d) {
 		const slots=d.grain==='day' && d.periods.length===1 && d.intraday;
 		const list=slots?slots.periods:d.periods;
@@ -249,14 +256,10 @@ function createStats() {
 		const children=d.query.role==='agent';
 		const time=ms=>new Date(ms).toTimeString().slice(0,5);
 		const range=x=>slots?x.period+'–'+time(x.end):x.period;
-		const keyOf=x=>slots?String(x.start):x.period;
-		const rows=list.map((x,i)=>{
-			const c=quotes?.[i],usd=c?.priced && c.count===x.count && c.priced<=c.count && priceText(c.usd,pricing)!=='—'?c.usd:null;
-			const total=x.input!=null && x.output!=null && Number.isSafeInteger(x.input+x.output)?x.input+x.output:null;
-			return {...x,total,usd,c,key:keyOf(x)};
-		});
+		const rows=pricedRows(list,quotes);
+		for(const x of rows)x.key=slots?x.start+'/'+x.end:x.period;
 		const slice=slots?rows:rows.slice(-36);
-		const money=x=>x.usd==null?'—':priceText(x.usd,pricing)+(x.c.priced<x.count?' · '+priceCoverage(x.c):'');
+		const money=x=>x.usd==null?'—':priceText(x.usd,pricing)+(x.q.priced<x.count?' · '+priceCoverage(x.q):'');
 		const speed=prefs.speed && !children;
 		function describe(x,format=short) {
 			return range(x)+(x.partial?tr('（未完整）'):'')+(!x.count?tr(' · 未覆盖'):
@@ -293,7 +296,7 @@ function createStats() {
 				const legend=[tr`近 ${slice.length} 期 · 峰值 ${number(peak)}`];
 				if(slice.some(x=>x.partial && x[field]!=null))legend.push(tr('斜纹为未完整周期'));
 				if(slice.some(x=>x[field]==null))legend.push(tr('虚线为缺测或未覆盖'));
-				if(field==='usd' && slice.some(x=>x.usd!=null && x.c.priced<x.count))legend.push(tr('仅含已计价响应'));
+				if(field==='usd' && slice.some(x=>x.usd!=null && x.q.priced<x.count))legend.push(tr('仅含已计价响应'));
 				info(header,legend.join(' · ')).title=field==='usd'?priceText(peak,pricing,true):tokenCount(peak);
 			}
 			const chart=slice.length>1?element(pane,'div','pt-spark pt-trend'):null;
@@ -311,7 +314,7 @@ function createStats() {
 			const latest=button(tools,'pt-reset-pin',tr('回到最新'),()=>unpin());
 			const chosen=()=>slice.find(x=>x.key===pinnedPeriod);
 			const last=slice.findLast(x=>x.count);
-			if(!chart || !chosen())pinnedPeriod=null;
+			if((!chart || !chosen()) && d.agentStatus!=='pending')pinnedPeriod=null;
 			const inspect=button(tools,'pt-requests',tr('查看请求'),b=>{
 				reconcile();
 				const point=chosen()||last;
@@ -337,7 +340,7 @@ function createStats() {
 					b.ariaPressed=String(p.key===pinnedPeriod);
 				});
 				preview(x);
-				latest.hidden=!pinnedPeriod;
+				latest.hidden=!chosen();
 				inspect.hidden=!available(x);
 				const mixed=x.agentCount>0;
 				note.textContent=children||mixed?tr`子智能体 ${fmt(x.agentCount||0)} 条 · 当前会话请求仅覆盖主会话`:
@@ -375,7 +378,7 @@ function createStats() {
 			}
 			sync();
 		}
-		else pinnedPeriod=null;
+		else if(d.agentStatus!=='pending')pinnedPeriod=null;
 		if (list.length>1) {
 			const periods=section(pane,'pt-periods',tr`逐期明细 · ${fmt(list.length)} 期`);
 			periods.ontoggle=()=>{
@@ -392,11 +395,7 @@ function createStats() {
 		const child=d.query.role==='agent',speed=prefs.speed && !child;
 		const quotes=c?.count===t.count && typeof priceText==='function' && p.detailGroups;
 		// Pair quotes before sorting to preserve export order.
-		const rows=d.groups.map((g,i)=>{
-			const cost=quotes?.[i],q=cost?.count===g.count?cost:null;
-			return {...g,total:g.input!=null && g.output!=null?g.input+g.output:null,q,
-				usd:q?.priced && priceText(q.usd,p)!=='—'?q.usd:null};
-		}).filter(g=>!child || g.count);
+		const rows=pricedRows(d.groups,quotes).filter(g=>!child || g.count);
 		if(!rows.length)return;
 		const head=element(pane,'div','heading pt-models');
 		element(head,'strong',null,tr('模型用量'));
@@ -513,9 +512,10 @@ function createStats() {
 		const sameScope=!d?.agentStatus || prefs.includeAgents==null || (policy.history && prefs.includeAgents)===(d.agentStatus!=='off');
 		const match=d && sameScope && d.grain===query.grain && Object.keys(query).every(k=>k==='grain'||(d.query[k]??'')===query[k]);
 		const p=match?value.pricing:null;
-		if(match && !manual && d.grain==='day' && d.periods.length>36 && d.agentStatus!=='pending'){
-			update({grain:d.periods.length>252?'month':'week'});
-			return;
+		if(match && !manual && d.periods.length && d.agentStatus!=='pending'){
+			const days=(Date.parse(d.to)-Date.parse(d.from))/864e5;
+			const grain=days>=252?'month':days>=36?'week':'day';
+			if(grain!==d.grain)return update({grain});
 		}
 		const signature=JSON.stringify([match?d:[query,d?.models,d?.efforts],prefs.speed,prefs.compaction,
 			prefs.currency,prefs.usage,policy.history,p?.fx,p?.detail,p?.detailPrimary,p?.detailDescendants,p?.detailAgents,
