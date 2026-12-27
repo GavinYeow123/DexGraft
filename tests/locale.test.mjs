@@ -79,6 +79,18 @@ test('catalogues are unambiguous, complete for static labels and preserve ordere
     }
   }
 });
+test('rollback advice targets Personalization and preserves supported Keke preferences',()=>{
+  const prefs={playfulThinking:false,keke:false,kekeReduced:true,kekeSize:'large'};
+  for(const [lang,page,reset,motion] of [['en','Personalization','Reset matches','Reduce Keke motion'],
+      ['zh-CN','个性化','恢复匹配','可可减少动画']]){
+    const warning=runInNewContext(files.join('\n')+'\nrollbackWarning',{prefs,options:{defaults:{playfulThinking:true}},
+      amountUnits:{},thinkingFields:['playfulThinking'],tr:scope.translator(lang)},{timeout:1000});
+    assert(warning('1.0.0').includes(reset));
+    assert(warning('1.6.2').includes(page)&&warning('1.6.2').includes(motion));
+    assert(warning('1.7.0').includes(page)&&!warning('1.7.0').includes(motion));
+    assert(!warning('1.7.1').includes(page)&&!warning('1.8.1').includes(page));
+  }
+});
 test('the privacy language preview always has a complete bilingual pair',()=>{
   const entries=runInNewContext(files.join('\n')+'\nprivacyMessages()');
   assert(Object.keys(entries).length>20);

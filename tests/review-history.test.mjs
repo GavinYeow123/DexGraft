@@ -27,6 +27,17 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "verifierSha256": "04df57d5f0fe209c29b67c9f1a3393a32d1b8ee5abe1e71c51433ec77c221b72",
       "online": true,
       "baseHash": "83bca65eb5f991bb22bde8d177317158f3ddf356f08ca02f2d822d6400e58b2e"
+    },
+    {
+      "id": "stable181",
+      "parameter": "Stable181Zip",
+      "version": "v1.8.1",
+      "adapter": "0.23.1",
+      "native": "0.15.0.26",
+      "archiveSha256": "5d13c7da12fb039445c8521c6dec8ca2e8e57b5a03afcd508134c2234199f9cb",
+      "verifierSha256": "388fd58385dd4e394c9886371b8268179277b7c27acf28f9ffcdb28ad1cfee42",
+      "online": true,
+      "baseHash": "bc4b820ec362be981ba198f9d6aafb69182c76748a6b1da56bc65167304bbdf4"
     }
   ]);
   assert.deepEqual(native.slice(24,31),[
@@ -193,9 +204,11 @@ test('all original archive and verifier pins match the trusted release matrix',a
     '056d7f549b7ed7fafce3d6b9f76165923466470e5f850156846e967e433e6848');
   assert.equal(createHash('sha256').update(JSON.stringify(pins.slice(0,31))).digest('hex'),
     '7609d04103587ded6c5513cddf3900d7dad28ca1c1859b3f73c201e557d222f1');
-  assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
+  assert.equal(createHash('sha256').update(JSON.stringify(pins.slice(0,32))).digest('hex'),
     'cc0397a694faa408ca70be38152ed2c44b6db375d1152accf70a3e251cec3304');
-  const online=['beta5','stable100','stable110','stable120','stable130','stable131','stable140','stable141','stable150','stable151','stable152','stable153','stable154','stable155','stable160','stable161','stable162','stable170','stable171','stable172','stable173','stable174','stable175','stable180'];
+  assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
+    'eeb03afa07444140672856d1a4edf69ac62d634054c23ed153f45a4f24474609');
+  const online=['beta5','stable100','stable110','stable120','stable130','stable131','stable140','stable141','stable150','stable151','stable152','stable153','stable154','stable155','stable160','stable161','stable162','stable170','stable171','stable172','stable173','stable174','stable175','stable180','stable181'];
   assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),[...online,...onlineOnly.map(r=>r.id)]);
   assert.deepEqual(history.filter(r=>r.baseHash).map(r=>r.id),['beta3',...online,...onlineOnly.map(r=>r.id)]);
   // Compatible builds may ship byte-identical verifier code. Keep all
@@ -204,7 +217,8 @@ test('all original archive and verifier pins match the trusted release matrix',a
   assert.equal(new Set(native.slice(0,22).map(r=>r.verifierSha256)).size,20);
   assert.equal(new Set(native.slice(0,24).map(r=>r.verifierSha256)).size,21);
   assert.equal(new Set(native.slice(0,31).map(r=>r.verifierSha256)).size,22);
-  assert.equal(new Set(native.map(r=>r.verifierSha256)).size,23);
+  assert.equal(new Set(native.slice(0,32).map(r=>r.verifierSha256)).size,23);
+  assert.equal(new Set(native.map(r=>r.verifierSha256)).size,24);
   for(const name of ['id','parameter','archiveSha256']){
     assert.equal(new Set(history.map(r=>r[name])).size,history.length);
   }
@@ -222,7 +236,7 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
   const result=execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',String.raw`
     $ErrorActionPreference='Stop'
     . ./review-history.ps1
-    function Test-Preflight([string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip,[string]$Stable180Zip,[switch]$All){
+    function Test-Preflight([string]$Previous12Zip,[string]$Previous13Zip,[string]$Previous14Zip,[string]$Previous15Zip,[string]$Previous16Zip,[string]$Previous17Zip,[string]$Previous18Zip,[string]$Previous19Zip,[string]$Previous20Zip,[string]$Previous21Zip,[string]$Stable153Zip,[string]$Stable154Zip,[string]$Stable155Zip,[string]$Stable160Zip,[string]$Stable161Zip,[string]$Stable162Zip,[string]$Stable170Zip,[string]$Stable171Zip,[string]$Stable172Zip,[string]$Stable173Zip,[string]$Stable174Zip,[string]$Stable175Zip,[string]$Stable180Zip,[string]$Stable181Zip,[switch]$All){
       Resolve-DexGraftHistory -Supplied $PSBoundParameters -Directory . -OutputDirectory . -RequireFull:$All
     }
     function Assert-Blocked($Action,$Reason){
@@ -250,9 +264,10 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     if($list[29].adapter -ne '0.22.4'){throw 'Expected v1.7.4 adapter.'}
     if($list[30].adapter -ne '0.22.5'){throw 'Expected v1.7.5 adapter.'}
     if($list[31].adapter -ne '0.23.0'){throw 'Expected v1.8.0 adapter.'}
+    if($list[32].adapter -ne '0.23.1'){throw 'Expected v1.8.1 adapter.'}
     $zip=[IO.Compression.ZipFile]::Open('fixture.zip',[IO.Compression.ZipArchiveMode]::Create)
     try {
-      foreach($adapter in '0.19.0','0.19.1','0.20.0','0.20.1','0.20.2','0.20.3','0.20.4','0.20.5','0.21.0','0.21.1','0.21.2','0.22.0','0.22.1','0.22.2','0.22.3','0.22.4','0.22.5','0.23.0'){
+      foreach($adapter in '0.19.0','0.19.1','0.20.0','0.20.1','0.20.2','0.20.3','0.20.4','0.20.5','0.21.0','0.21.1','0.21.2','0.22.0','0.22.1','0.22.2','0.22.3','0.22.4','0.22.5','0.23.0','0.23.1'){
         $file=$zip.CreateEntry("versions/$adapter/src/update-package.mjs").Open()
         try {$file.Write([Text.Encoding]::ASCII.GetBytes($adapter))} finally {$file.Dispose()}
       }
@@ -282,7 +297,8 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     Assert-Blocked {Test-Preflight -Stable174Zip fixture.zip} 'Expected the original v1\.7\.4 '
     Assert-Blocked {Test-Preflight -Stable175Zip fixture.zip} 'Expected the original v1\.7\.5 '
     Assert-Blocked {Test-Preflight -Stable180Zip fixture.zip} 'Expected the original v1\.8\.0 '
-    foreach($slot in 6..23){
+    Assert-Blocked {Test-Preflight -Stable181Zip fixture.zip} 'Expected the original v1\.8\.1 '
+    foreach($slot in 6..24){
       $list=$original | ConvertFrom-Json
       $row=@($list | Where-Object online)[$slot]
       $id,$parameter,$adapter=switch($slot){
@@ -304,15 +320,16 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
         21 {'stable174','Stable174Zip','0.22.4'}
         22 {'stable175','Stable175Zip','0.22.5'}
         23 {'stable180','Stable180Zip','0.23.0'}
+        24 {'stable181','Stable181Zip','0.23.1'}
       }
       $row.archiveSha256=(Get-FileHash fixture.zip).Hash.ToLowerInvariant()
       $row.verifierSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($adapter))).ToLowerInvariant()
       $list | ConvertTo-Json | Set-Content ./review-history.json
       $plan=Test-Preflight
-      if($plan.missing.Count -ne 31 -or $plan.present.Count -ne 1 -or $plan.present[0] -ne $id -or
+      if($plan.missing.Count -ne 32 -or $plan.present.Count -ne 1 -or $plan.present[0] -ne $id -or
          $plan.native[0] -ne "-$parameter" -or $plan.native[1] -ne (Resolve-Path fixture.zip).Path -or
-         $plan.online.Count -ne 24 -or $plan.notices[0] -ne "--$id-verifier"){throw 'Incorrect partial history plan.'}
-      foreach($i in 0..23){
+         $plan.online.Count -ne 25 -or $plan.notices[0] -ne "--$id-verifier"){throw 'Incorrect partial history plan.'}
+      foreach($i in 0..24){
         $expected=if($i -eq $slot){$plan.native[1]}else{'-'}
         if($plan.online[$i] -ne $expected){throw 'Wrong predecessor position.'}
       }
@@ -334,7 +351,7 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     $extra.verifierSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes('0.20.2'))).ToLowerInvariant()
     ($list+@($extra)) | ConvertTo-Json | Set-Content ./review-history.json
     $plan=Test-Preflight
-    if($plan.native.Count -or $plan.online.Count -ne 25 -or $plan.online[-1] -ne (Resolve-Path fixture.zip).Path -or
+    if($plan.native.Count -or $plan.online.Count -ne 26 -or $plan.online[-1] -ne (Resolve-Path fixture.zip).Path -or
         $plan.notices[0] -ne '--online153-verifier' -or $plan.present[0] -ne 'online153'){throw 'Online-only history bypassed verification or changed native migration.'}
     $extra.online=$false
     ($list+@($extra)) | ConvertTo-Json | Set-Content ./review-history.json
@@ -345,7 +362,9 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
     Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
     $list[0..30] | ConvertTo-Json | Set-Content ./review-history.json
     Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
-    foreach($index in 29..31){
+    $list[0..31] | ConvertTo-Json | Set-Content ./review-history.json
+    Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'
+    foreach($index in 29..32){
       $list[$index].online=$false
       $list | ConvertTo-Json | Set-Content ./review-history.json
       Assert-Blocked {Test-Preflight} 'Unexpected historical review matrix'

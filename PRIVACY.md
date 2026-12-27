@@ -2,7 +2,7 @@
 
 [English · Privacy and local data](#privacy-and-local-data)
 
-更新于 2026 年 12 月 26 日。本文适用于 Windows x64 版 DexGraft v1.8.1。beta.2 及更早版本未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
+更新于 2026 年 12 月 27 日。本文适用于 Windows x64 版 DexGraft v1.9.0。beta.2 及更早版本未接入 GitHub 在线更新。DexGraft 是独立第三方工具，本说明只涵盖其自身代码。Codex 客户端、官方 CLI、网络代理和操作系统各自的数据处理不在本说明范围内。
 
 在已获准读取的对话范围内，DexGraft 可按对话 ID 只读查询本地 state_5.sqlite 的 rollout_path，定位当前日志分段。路径仅用于与本地日志目录中的候选文件核对，不上传、不写入统计缓存。
 
@@ -16,7 +16,7 @@
 
 **仅在可信设备上使用增强启动。** 能接入该端口的其他本机程序可能读取或控制页面。隔离脚本环境仍与宿主共享页面，屏幕和页面上的统计也可能被看到。关闭统计、移除组件或进入安全模式均不能保证已开启的端口关闭。请完全退出客户端及托盘实例，再从「普通启动」或官方入口启动。
 
-会话搭档可可默认开启，可在「设置 → 功能」关闭或减少动画。她在空白新建及进行中的 Codex 主对话输入框右上沿显示，空白阶段仅展示本地待机动作且不读取日志；有消息后复用已获准读取的当前主会话状态，检查输入框和等待控件的位置与可见性。动画只接收临时编号和动作状态，不保存正文、不联网、不发声，不批准或回复。ChatGPT、侧聊、子智能体及未核实页面中隐藏。
+会话搭档可可默认开启，可在「设置 → 个性化」关闭或减少动画。总开关和可可开启、七项统计及侧栏读取均停用时，她只在本地待机和互动，不启动日志读取、联网请求或文字测速。她在空白新建及进行中的 Codex 主对话输入框右上沿显示，空白阶段仅展示本地待机动作且不读取日志；有消息后复用已获准读取的当前主会话状态，检查输入框和等待控件的位置与可见性。动画只接收临时编号和动作状态，不保存正文、不联网、不发声，不批准或回复。ChatGPT、侧聊、子智能体及未核实页面中隐藏。
 
 页面内快捷键默认关闭。启用后，从已识别的 Codex 主对话输入框打开面板时，组件会在当前页面临时记录焦点和选区，并检查草稿是否变化。普通文本框仅在面板打开期间暂存原值以便比对，富文本输入框则监听编辑变动。恢复选区不会重写或发送草稿，这些信息不写入偏好、缓存或导出文件。
 
@@ -27,7 +27,7 @@
 - 程序在运行中复核文件路径、身份和内容。隐私设置丢失、损坏或被外部改成其他值时，会暂停相关读取。初始化标记仍在时，重启也不会自动补回丢失的设置。文件缺失时可在「隐私与数据」重新保存选择。文件无效或无法安全读写时，请检查文件和权限并重启。不要手动编辑设置文件或在设备间同步覆盖。
 - 以上控制的是 DexGraft 对日志、概览缓存和价格更新的访问。它们不会撤销已经启动的客户端调试连接。手动额度刷新、软件更新及官方客户端自身的联网行为另行管理。
 
-「趣味思考」默认开启，可以在设置中关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
+「趣味思考」默认开启，可以在「设置 → 个性化」中关闭。开启时仅在本机识别当前会话的原生思考标签，不发送模型请求。独立偏好文件 `.runtime/thinking-options.json` 可包含自定义短语，导出普通偏好时也会包含这些短语。当前展示的短语会出现在客户端页面中，请勿填入敏感内容。
 
 点击「设置 → 对话」或读取按钮会通过校验过的本机 Codex CLI 查询配置。仅搜索定位不会调用 CLI。配置层可能包含私密信息，界面仅接收支持的选项值和状态，包括用户值和本机解析值。场景快填只改草稿。当前会话容量取自统计与上下文圆环开启后收到的上报。点击「保存到 Codex」会按读取时的版本更新用户级 `config.toml`，仅修改有变动的选项，包括 `model_context_window` 和 `agents.max_concurrent_threads_per_session`（已用旧名时保留 `agents.max_threads`）。仅当当前 CLI 在配置中提供 `model_auto_compact_token_limit` 时才显示和读写自动压缩阈值。配置版本或支持范围有变需重新读取。写入后回读核验，并提示本机解析值是否受其他配置覆盖。修改影响使用同一配置的 Codex 实例。清空某项再保存可移除该项覆盖。导入、重置普通偏好或卸载 DexGraft 均不会恢复这些值。
 
@@ -35,7 +35,7 @@
 
 **请求记录**　开启统计、「Token 与缓存」和「用量概览与明细」后，当前会话在内存中保留日志提供的返回模型和后端配置指纹。组件在绑定本地主对话期间筛选桌面的 `model/rerouted` 通知，最多暂存 12 条，使用轮次标识、收取时间和模型名。切换会话、重新绑定、重载、关闭相关统计或清除缓存后丢弃。通知来自共享页面，不能认证后端身份。没有通知也不能排除改道。
 
-打开「概览」旁的「请求记录」页签或点击刷新，可查看最新 200 条响应用量。选择「本机对话」需允许跨会话读取。没有当前对话时，打开页签会在有此权限时直接查看本机对话。该扫描使用下述日志目录，不读写概览缓存。记录页面不拦截网络请求，不保存提示词、回复或凭据，不单独联网获取价格。离开页签会清空列表。搜索、排序和分页仅作用于这批记录。主动复制单条 JSON 时，仅含该条的时间（UTC）、可见模型、推理档位、子智能体标记、Token 统计和可显示的美元估算。指纹、轮次通知、账号、路径、会话和请求标识不随这项操作复制。请留意剪贴板历史和同步。
+从概览的日期或时段选择「查看请求」、打开「请求记录」页签或点击刷新，可查看最新 200 条响应用量。选择「本机对话」需允许跨会话读取。没有当前对话时，打开页签会在有此权限时直接查看本机对话。该扫描使用下述日志目录，不读写概览缓存。记录页面不拦截网络请求，不保存提示词、回复或凭据，不单独联网获取价格。离开页签会清空列表。时段和来源筛选、搜索、排序和分页仅作用于这批记录。项目无法可靠映射时不显示其他项目的结果。概览和会话分析中的临时来源筛选只在当前授权的数据上生效，不改变「设置 → 功能」中的长期选择。主动复制单条 JSON 时，仅含该条的时间（UTC）、可见模型、推理档位、子智能体标记、Token 统计和可显示的美元估算。指纹、轮次通知、账号、路径、会话和请求标识不随这项操作复制。请留意剪贴板历史和同步。
 
 会话根目录取自 `CODEX_HOME`，未设置时使用当前用户的 `%USERPROFILE%\.codex`。以下功能读取本地 Codex 已有的 JSONL 日志。统计代码以只读方式打开这些日志。
 
@@ -44,7 +44,7 @@
 | 增强统计开启并识别到本地会话 | 从 `sessions` 中匹配会话标识，分块读取日志，处理会话、轮次、响应、调用与父子关系标识，模型、推理档位、时间与耗时，Token、缓存、上下文容量、压缩及额度事件等。工作目录可在内存中用于当前目录与其他目录的分类。 |
 | 允许「分析上下文构成」并开启上下文圆环及 Token 用量 | 程序会在内存中检查消息、指令、工具定义及工具结果的部分前缀、类型、字符和长度，估算各类上下文占用。原始行和未读完的行片段可能包含正文。该计算向统计界面提供分类和估算值，正常生成的概览缓存不保存对话正文。 |
 | 开启输出速度 | 从本地主对话的完成记录提取最终回复的类型、标识、原生内容 Token 数和起止时间。按会话、轮次和消息核对后，界面只接收该条回复的计数、耗时和均速。 |
-| 允许「分析上下文构成」并开启动态估速 | 主对话运行期间，页面内用当前会话和轮次标识的摘要校验原生文字增量。增量不可用时检查可见回复。根据字符类型和长度估算最近 2 秒的速度。采样器在内存中短暂保留匹配标识、计数和时间点，不保存或发送文字，不用于历史统计和计费。 |
+| 允许「分析上下文构成」并开启动态估速 | 主对话运行期间，每 200 毫秒检查一次。页面内核对会话、轮次和消息标识后使用原生文字增量。增量不可用时检查可见回复。根据字符类型和长度估算最近 2 秒的速度。采样器在内存中短暂保留匹配标识、计数和时间点，不保存或发送文字，不用于历史统计和计费。 |
 | 允许跨会话读取并开启「包含子智能体」 | 可按关联标识读取子会话。「子智能体实时状态」默认开启。启用「Token 与缓存」且右侧原生分区展开时，按需读取最多 12 个经核实的直接子会话。状态行仅使用筛选后的名称、临时编号、内置头像序号、状态、起止时间和工具类型，不展示命令参数、工具输出或对话正文。点击子任务行后，程序在当前会话的原生列表核对名称和头像，唯一匹配时打开详情。上下文浮窗最多显示 12 个直接子智能体的独立窗口，包括经筛选的名称、状态和用量。速度浮窗仅接收获准的数值汇总。概览、明细和导出可包含各级子智能体的匿名统计。 |
 | 允许跨会话读取，并悬停或聚焦侧栏会话 | 开启悬停摘要后，可读取所指会话的模型、档位与时间等元数据。同时开启上下文环和悬停占用时，还可显示运行状态和经校验的数字（已用 Token、容量和百分比）。摘要不传递正文或路径。 |
 | 查看本机概览、含子智能体的当前会话概览或明细 | 跨会话读取开启时，程序可能遍历 `sessions` 和 `archived_sessions`，核查父子关系，汇总并缓存响应记录。时间区间和显示筛选不限制目录遍历范围。计入子智能体时，即使选择当前会话，也可能读取其他会话。关闭跨会话读取后只汇总当前会话，独立子会话不计入。 |
@@ -72,7 +72,7 @@
 | 对话设置 | 查询和保存调用本机官方 CLI 的配置接口，不附加会话标识或正文。CLI 启动时可按自身配置进行联网或缓存维护。 |
 | 手动刷新额度 | 点击「刷新额度」后，启动经核对的本机官方 Codex CLI，传入客户端名称及版本并请求默认账号的额度。CLI 可使用现有配置、登录状态及网络访问账号服务。刷新时可显示可用重置次数，主动选择「查询有效期」后才向官方请求明细。账号与权益编号不会传到界面。DexGraft 没有向这次查询附加会话正文或线程标识。默认账号可能与当前会话不同。程序请求该 CLI 关闭分析和启动更新检查，不能保证第三方进程的全部行为。 |
 | 官方消耗分析 | 主动点击后在默认浏览器打开固定的 ChatGPT [用量分析页](https://chatgpt.com/settings/usage?tab=analytics)。网站使用浏览器登录账号。DexGraft 不读取该页面或浏览器登录信息。 |
-| 软件更新 | 新装 v1.8.1 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，后台通常每 12 小时一次。开启自动检查时，主动打开「关于与更新」或切换更新渠道也会联网检查。关闭「自动检查更新」后，仅在手动点击「检查更新」时检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。支持分包的版本会在下载更新时，按签名清单补齐缺少或变化的可可图片。可可日常显示和互动不联网。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
+| 软件更新 | 新装 v1.9.0 默认使用 Stable，升级保留已保存的更新选项。从 beta.3 起，安装版和便携版默认在增强启动后自动检查，后台通常每 12 小时一次。开启自动检查时，主动打开「关于与更新」或切换更新渠道也会联网检查。关闭「自动检查更新」后，仅在手动点击「检查更新」时检查。自动下载和自动安装默认关闭。检查会访问 GitHub Releases API，按需获取发布清单和签名。下载更新还会请求对应软件包。支持分包的版本会在下载更新时，按签名清单补齐缺少或变化的可可图片。可可日常显示和互动不联网。GitHub 和发布资产下载服务可见仓库、请求接口、版本和文件名，可能据此判断渠道与安装方式。更新请求不附带会话、用量、偏好、账号标识或 GitHub 令牌。 |
 | 自动更新 | 从 v1.2.0 起提供「自动更新」开关，默认关闭。开启后会自动检查、下载、验证并安装同一主版本的更新。可单独开启自动下载，保留手动安装。兼容的同主版本签名增量包可在面板关闭后通过当前增强连接重新加载。此操作不接管普通启动的窗口。暂停统计后，已启用的自动下载或自动更新仍可联网。要停止后台检查，请关闭「自动检查更新」。 |
 
 网络服务可看到来源 IP、请求时间和请求头等连接信息。价格和软件更新使用系统下载工具，并可使用环境变量或 Windows 系统代理。价格及更新的代理查询和下载进程只接收必要的系统、临时目录、证书或选定代理配置等指定环境变量。代理可能处理认证信息。此范围不适用于所有辅助程序或官方 CLI。关闭价格更新不影响手动额度查询或软件更新设置。
@@ -86,7 +86,7 @@
 | `.runtime/privacy.json` | 本副本的隐私设置、概览缓存期限和界面语言。普通偏好的导入、导出与卸载保留均不包含此文件。 |
 | `.runtime/privacy.initialized` | 空文件，标记本副本已初始化。若它与隐私设置文件同时被删除，下次增强启动会应用新安装的默认隐私设置。 |
 | `.runtime` 内的偏好 JSON | 统计开关、显示和提醒选项、价格与额度选项、概览时段及子智能体选择等。部分文件包含上一版偏好和校验摘要。 |
-| `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考及各自币种、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。可可的开关、减少动画和尺寸偏好也使用此文件。回退到 v1.7.1 至 v1.8.0 可保留可可偏好。回退到 v1.7.0 前先将可可尺寸恢复标准。回退到 v1.6.2 或更早版本前，先恢复全部可可默认设置并等待保存，否则旧版可能暂停统计。回到 v1.5.0 至 v1.8.0 可保留兼容的偏好文件。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。这些旧版维护工具不识别该文件，文件仍在时 v1.8.1 安装器会阻止降级到这些版本。 |
+| `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考及各自币种、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。可可的开关、减少动画和尺寸偏好也使用此文件。回退到 v1.7.1 至 v1.8.1 可保留可可偏好。回退到 v1.7.0 前先将可可尺寸恢复标准。回退到 v1.6.2 或更早版本前，先恢复全部可可默认设置并等待保存，否则旧版可能暂停统计。回到 v1.5.0 至 v1.8.1 可保留兼容的偏好文件。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。这些旧版维护工具不识别该文件，文件仍在时 v1.9.0 安装器会阻止降级到这些版本。 |
 | `.runtime/overview-cache.json` | 默认按需写入，保留 7 天。包含每次响应的时间、模型、推理档位、各类 Token 计数和完整性标记，及以 SHA-256 摘要表示的会话关联、父子关系和文件状态。掌握原会话标识的人可能重新关联这些数据，时间和用量也能反映工作规律。 |
 | `.runtime/price-book.json`、`.runtime/price-fx.json` | 价格、汇率和获取时间等。 |
 | `.runtime/status.json`、运行锁及模式标记 | 最近运行状态、时间、版本、进程号、连接及挂载情况、统计功能使用标记、切换次数、价格来源或错误代码等。后台交接与启动确认仅增加阶段、相对耗时、重试次数和限定错误码。 |
@@ -100,11 +100,13 @@
 
 概览在本机分块读取普通日志和 Zstandard 压缩分段，不生成解压副本。单个分段解压后最多 256 MiB，每轮最多读取 8 GiB，最长 120 秒。缓存仍只保存用量投影和校验信息。本次升级更新原生组件，支持复用已核验的本机运行时。
 
-在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。公开版 beta.3、beta.5 及 v1.0.0 至 v1.8.0 的正式版可在线更新至 v1.8.1，beta.2 及更早版本需手动升级。手动迁移便携版时应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
+回到 v1.8.1 或更早版本前，先导出普通偏好，核对金额后将非空项统一到报表币种，空项币种恢复默认并等待保存。不兼容时，安装器会阻止降级，旧读写器可能暂停统计。
 
-v1.8.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 及 v1.0.0 至 v1.8.0 正式版的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。从上述 Beta 或正式版原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+在线升级保留本机偏好、隐私选择和使用数据，原有缓存期限不变。公开版 beta.3、beta.5 及 v1.0.0 至 v1.8.1 的正式版可在线更新至 v1.9.0，beta.2 及更早版本需手动升级。手动迁移便携版时应保留原目录，将新版解压到新目录，只导入普通偏好，并核对新副本的隐私与更新选项。
 
-原生版本 0.15.0.26 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
+v1.9.0 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、beta.3、beta.5 及 v1.0.0 至 v1.8.1 正式版的原位升级与回退，保留校验后的普通偏好、受管理的快捷方式和备份。从上述 Beta 或正式版原位升级还保留已保存的隐私设置、初始化标记、更新选项，以及符合设置且未过期的概览缓存。未保存的设置使用新版默认值。R1 升级重置缓存和更新选项，首次增强启动采用新版默认隐私设置。通过安装器回退至旧版会清除隐私设置、缓存和更新选项并进入安全模式。在 R1 解除安全模式后可能跨会话读取日志并联网更新价格。
+
+原生版本 0.15.0.27 的完整安装器会在同级写入 `-switch-v2.*` 切换记录和暂存目录。记录包含切换方向、随机标识、安装进程号、安装位置摘要、相对文件名、文件标识与 SHA-256，用于核实两侧和继续清理，不含会话正文、偏好或隐私设置原文。旧目录和暂存目录仍可能含有这些设置、概览缓存与快捷方式备份。完成后清除相应记录和已核实的旧目录。只有准备记录时，核验通过后原安装保持不变，无法确认归属的暂存项会留在本地。若中断，请保留两侧目录、锁和记录，完全退出客户端、托盘和维护窗口，再用同一完整安装器选择「核验并继续」。遇到冲突时请保留文件，不要上传这些本地记录。
 
 整页重新加载后，如原连接、进程归属、页面目标及主框架均通过复核，组件可在新文档中重新挂载。程序会重读偏好与隐私设置，不采纳外部新增的权限。关闭客户端不会因此被重新启动。
 
@@ -127,7 +129,7 @@ v1.8.1 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、b
 
 ## Privacy and local data
 
-Windows x64 · DexGraft v1.8.1 · 26 December 2026.
+Windows x64 · DexGraft v1.9.0 · 27 December 2026.
 
 For permitted threads, DexGraft can query rollout_path by thread ID in the local state_5.sqlite index in read-only mode. The path is only matched against local log candidates. It is never uploaded or stored in the statistics cache.
 
@@ -143,7 +145,7 @@ DexGraft checks the local app package, processes, port and page identity. Its is
 
 Both editions check locally for an update restart for up to 30 seconds after a connected desktop exits. Automatic reconnection requires a newer client with the update marker and the same loopback debugging port. DexGraft checks the package, process identity, Windows user and session, start time, listener and page. It rechecks the privacy settings on reconnect. This recovery path never starts or closes the client. A brief notice explains manual recovery if the client reopened in ordinary mode after an update. Maintenance diagnostics exclude the update argument value.
 
-Keke is on by default. Turn it off or reduce motion under Settings → Features. She appears on the top-right edge of both blank new and active main Codex composers, staying in local idle without reading logs before a conversation starts, and otherwise reuses the authorized main conversation state and checks composer and prompt visibility. The animation receives temporary numbers and activity states only. It stores no message text, makes no network requests, plays no sound and cannot approve or answer. She stays hidden on ChatGPT, side chats, subagents and unverified pages.
+Keke is on by default. Turn her off or reduce motion under Settings → Personalization. With the main switch and Keke on and all seven statistics features and sidebar reads off, local idle interactions require no logs, network calls or text sampling. She appears on the top-right edge of both blank new and active main Codex composers, staying in local idle without reading logs before a conversation starts, and otherwise reuses the authorized main conversation state and checks composer and prompt visibility. The animation receives temporary numbers and activity states only. It stores no message text, makes no network requests, plays no sound and cannot approve or answer. She stays hidden on ChatGPT, side chats, subagents and unverified pages.
 
 In-page shortcuts are off by default. When you use one in a verified main Codex composer, DexGraft temporarily tracks focus and selection on the page and checks whether the draft changed. For a plain text area, it keeps the original value in memory while the panel is open. For rich text, it watches for edits. Restoring the selection never rewrites or sends the draft. This information stays out of preferences, caches and exports.
 
@@ -161,13 +163,13 @@ The adapter checks the privacy file while running and pauses affected reads if i
 
 **Request history** requires statistics, token and cache usage, and local usage details. The current session can retain a returned model and backend configuration fingerprint from the log in memory. While attached to a local main chat, the widget filters desktop `model/rerouted` notifications and keeps up to 12 notices with turn identifiers, receipt times and model names. Switching sessions, rebinding, reloading, disabling the required statistics or clearing the cache discards the notices. Shared-page notifications cannot authenticate a backend, and missing notifications cannot rule out rerouting.
 
-Opening **Request history** next to **Overview** or refreshing shows up to 200 recent response usage records. Device scope requires cross-session access and is selected on opening when permitted and no session is bound. This scan uses the log directories below and bypasses the overview cache. The view does not intercept traffic, store prompts, replies or credentials, or fetch prices from the network. Leaving the tab clears the list. Search, sorting and paging stay within this window. Copying one row as JSON includes its UTC time, visible models, effort, subagent flag, token counts and available USD estimate. The copy excludes fingerprints, reroute notifications, accounts, paths and identifiers for sessions and requests. Review clipboard history and sync before sharing.
+Choosing **View requests** in Overview, opening **Request history** or refreshing shows up to 200 recent response usage records. Device scope requires cross-session access and is selected on opening when permitted and no session is bound. This scan uses the log directories below and bypasses the overview cache. The view does not intercept traffic, store prompts, replies or credentials, or fetch prices from the network. Leaving the tab clears the list. Time filters, search, sorting and paging stay within this window. Unmatched projects cannot display records from a different project. Temporary source filters in Overview and Session analysis use authorized records and leave Settings → Features unchanged. Copying one row as JSON includes its UTC time, visible models, effort, subagent flag, token counts and available USD estimate. The copy excludes fingerprints, reroute notifications, accounts, paths and identifiers for sessions and requests. Review clipboard history and sync before sharing.
 
 The session root is `CODEX_HOME` or the current user's `.codex` directory. Matching and reading local JSONL logs may process raw text in memory. Statistics can use session, turn, response, tool and parent identifiers, model and effort, dates, durations, token counts, compactions, quota and working directory. Optional composition estimates inspect prefixes, types and lengths of instructions, messages and tool data. The overview cache excludes conversation text.
 
 With **Output speed** enabled, DexGraft reads the final reply's type, identifier, native content token count and timestamps from local completion records. It checks the main conversation, turn and message before passing the reply count, duration and average to the display.
 
-When **Analyze context composition** and dynamic speed are enabled, the page uses a digest of the current conversation and turn IDs to match native reply updates. If these updates are unavailable it samples visible text. The sampler estimates speed from character types and lengths over the last 2 seconds. It keeps matching identifiers, counts and times briefly in memory. It neither saves nor sends text. Estimates are excluded from history and costs.
+When **Analyze context composition** and dynamic speed are enabled, the page checks for native reply updates every 200 ms and matches the conversation, turn and message. If these updates are unavailable it samples visible text. The sampler estimates speed from character types and lengths over the last 2 seconds. It keeps matching identifiers, counts and times briefly in memory. It neither saves nor sends text. Estimates are excluded from history and costs.
 
 With quota and cross-session access enabled, a missing weekly cycle can be resolved by comparing explicit OpenAI account and user scopes from local session headers in memory. Only matching main sessions supply fallback reset times. Neither the identifiers nor comparison hashes are cached or displayed. This sets a time range only. Device totals can still cover multiple accounts. For older subagents without response IDs, Overview can count increments verified by a distinct completed turn and matching counter deltas. These do not create request history entries.
 
@@ -191,13 +193,13 @@ Chat settings use the local CLI’s configuration API without sending chat ident
 
 Manual quota refresh is separate and uses the verified official CLI and its default account, which can differ from the current session. Quota refresh may show the number of resets available. Only an explicit expiry check requests reset details. Neither account IDs nor credit IDs are passed to the UI. The analytics button opens a fixed ChatGPT URL in the default browser, without adding account or chat identifiers or reading the page. Services can see the source IP address, time and headers. Price and software downloads may use system or environment proxies.
 
-Both editions have supported software updates since beta.3. New v1.8.1 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. By default, DexGraft checks after enhanced startup, roughly every 12 hours in the background, and when you open **About & updates** or change the update channel. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off **Check automatically** to check manually only. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. When downloading an update, supported versions also fetch missing or changed Keke images listed in the signed manifest. Keke displays and reacts offline. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
+Both editions have supported software updates since beta.3. New v1.9.0 installations default to Stable. Upgrades retain saved update preferences. Public beta.2 and earlier builds have no GitHub update source. By default, DexGraft checks after enhanced startup, roughly every 12 hours in the background, and when you open **About & updates** or change the update channel. Automatic downloads and installation default to off. In **Settings → About & updates**, turn off **Check automatically** to check manually only. Checks contact the GitHub Releases API and can fetch a release manifest and its signature. Downloads also request the matching package. When downloading an update, supported versions also fetch missing or changed Keke images listed in the signed manifest. Keke displays and reacts offline. GitHub and its asset hosts can see repository, endpoint, version and file names, which may reveal the selected channel and edition. DexGraft does not attach session data, usage, preferences, account identifiers or GitHub tokens to these requests.
 
 Automatic updates have been available since v1.2.0 and are off by default. Enabling them turns on automatic checks, downloads and verification, and allows automatic installation within the same major version. You can opt into downloads alone and install manually. After the panel closes, DexGraft can reload a compatible signed adapter update within the same major version over the current enhanced connection. Windows launched normally are unaffected. When statistics are paused, automatic downloads or updates can still use the network if enabled. Turn off **Check automatically** to stop background checks.
 
 The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays under the extracted folder. Files are not separately encrypted. The `.runtime/privacy.json` file holds privacy settings, cache retention and language. An empty `.runtime/privacy.initialized` file prevents automatic restoration of defaults if the settings file goes missing. If both files are removed, the next enhanced launch applies the default privacy settings.
 
-The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget and monthly fee with their respective currencies, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. Keke preferences (toggle, reduced motion and size) also use this file. Versions v1.7.1 through v1.8.0 can keep Keke preferences. Before reverting to v1.7.0, reset Keke size to Standard. For v1.6.2 and earlier, restore all Keke defaults and wait for the save, or the older version may pause statistics. Releases from v1.5.0 through v1.8.0 can retain a compatible preferences file. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Maintenance tools in those versions cannot handle the file. Setup v1.8.1 blocks downgrades to them while the file remains.
+The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget and monthly fee with their respective currencies, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. Keke preferences (toggle, reduced motion and size) also use this file. Versions v1.7.1 through v1.8.1 can keep Keke preferences. Before reverting to v1.7.0, reset Keke size to Standard. For v1.6.2 and earlier, restore all Keke defaults and wait for the save, or the older version may pause statistics. Releases from v1.5.0 through v1.8.1 can retain a compatible preferences file. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Maintenance tools in those versions cannot handle the file. Setup v1.9.0 blocks downgrades to them while the file remains.
 
 The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Local handoff and startup diagnostics add only phases, relative timings, retry counts and predefined error codes. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
 
@@ -213,11 +215,13 @@ During a background update, the two workers use a private local channel to verif
 
 Overview streams plain and Zstandard-compressed parts locally without extracting files to disk. Each decoded part is limited to 256 MiB. Each scan allows up to 8 GiB and 120 seconds. The cache retains only usage projections and verification metadata. This release updates native components and can reuse the verified local runtime.
 
-A legacy import rebuilds only general preferences and leaves the source folder intact. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.8.0 can update online to v1.8.1. Beta.2 and earlier builds need one manual upgrade. For a manual portable upgrade, extract the new build into a fresh folder and review its privacy and update settings separately.
+Before rolling back to v1.8.1 or earlier, export general preferences, reconcile amounts with the report currency and restore default currencies for empty amounts. Wait for the save. Setup rejects incompatible downgrades. Older readers may pause statistics.
 
-The v1.8.1 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or stable builds from v1.0.0 through v1.8.0. It keeps validated general preferences, managed shortcuts and their backups. In-place upgrades from those beta and stable builds also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+A legacy import rebuilds only general preferences and leaves the source folder intact. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.8.1 can update online to v1.9.0. Beta.2 and earlier builds need one manual upgrade. For a manual portable upgrade, extract the new build into a fresh folder and review its privacy and update settings separately.
 
-The 0.15.0.26 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
+The v1.9.0 full installer can upgrade from or roll back to original 0.15.0 R1, v1.0.0-beta, beta.1, beta.2, beta.3, beta.5 or stable builds from v1.0.0 through v1.8.1. It keeps validated general preferences, managed shortcuts and their backups. In-place upgrades from those beta and stable builds also keep saved privacy settings, the initialization marker, update preferences and eligible unexpired overview snapshots. Upgrading R1 resets caches and update preferences and applies the new privacy defaults. Downgrading with this installer clears privacy settings, caches and update preferences and enables safe mode. Leaving safe mode in R1 may allow cross-session reads and online pricing.
+
+The 0.15.0.27 full installer writes adjacent staging folders and `-switch-v2.*` records. The records identify the direction, transaction, process, installation path digest, relative names, file identities and hashes. They exclude raw preferences, privacy settings and chat text. Old and staged folders can still contain these settings, overview snapshots and shortcut backups. Verified retired data and records are removed on completion. If preparation alone was interrupted, the original installation stays intact. Unverified staging files can remain. If interrupted, preserve both copies, locks and records. Fully quit the app, tray and Maintenance and choose **Verify and resume** in the same full installer. Do not share these local records.
 
 After a page reload the component may remount in a new document only after rechecking the same connection, process owner, target and main frame. It rereads preferences and permissions and rejects new grants from external edits. Closing the app does not start it again.
 

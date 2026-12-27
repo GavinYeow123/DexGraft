@@ -1,6 +1,8 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.8.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.8.1)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.9.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.9.0)
+
+图中为合成数据，部分截图沿用旧版。v1.9.0 已将「当前会话」一级页改为「会话分析」，可可和趣味思考移到「个性化」。
 
 **v1.6.0 功能演示**　每种语言和主题各有 31 张静图和一段 12 秒动图。使用合成数据，构建元数据为 DexGraft 1.6.0、适配器 0.21.0。
 

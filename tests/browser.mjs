@@ -25,7 +25,7 @@ import {sampleLog} from './insights-layout.mjs';
 import {summarize} from '../src/local-stats.mjs';
 import { bundled } from '../src/price-feed.mjs';
 import { currentOverview } from '../src/overview.mjs';
-import { priceOverview } from '../src/cost.mjs';
+import { priceOverview,quote } from '../src/cost.mjs';
 
 const group=browserGroup(process.argv.slice(2));
 // Preserve one CDP session for full, including cross-group state transitions.
@@ -1790,6 +1790,7 @@ async function checkRailCenter(widget) {
       await clickControl(pin);
       const peakValue=()=>page(panel+'.querySelector("[data-opt=mix-day]").value');
       const point=await peakValue();
+      const amount=await page(panel+'.querySelector(".hub-price-card .hub-number").textContent');
       assert.match(point,/ \d\d:\d\d$/);
       await page(panel+'.querySelector("[data-opt=peak-requests]").click()');
       assert(!(await widget.pulse()).requests);
@@ -1797,13 +1798,14 @@ async function checkRailCenter(widget) {
       const arrived=await widget.pulse();
       assert.equal(arrived.requests.scope,'device');
       assert(!arrived.overview);
-      const observed={at:at(now),model:'gpt-6.3-astra',input:20000,cached:14000,output:3000,total:23000,usd:3};
+      const observed={at:at(now),model:'gpt-6.3-astra',input:20000,cached:14000,output:3000,total:23000,usd:quote([responses[0]],bundled).usd};
       const deliverPeak=(pulse,rows,total)=>widget.requestReport(pulse.generation,pulse.epoch,pulse.requests.ticket,
-        {at:at(now+1),pricing:{fx:7},rows,total});
+        {at:at(now+1),pricing:{fx:bundled.fx},rows,total});
       const status=()=>page(panel+'.querySelector(".rq-status").textContent');
       const list=()=>page(panel+'.querySelectorAll(".rq-row").length');
       assert(await deliverPeak(arrived,[{...observed,at:at(now+1)},observed,{...observed,at:at(earlier(1))}],3));
       assert.equal(await list(),1,'only a request in the original half-open quarter');
+      assert.equal(await page(panel+'.querySelector(".rq-cost").textContent'),amount,'same tariff and conversion on both pages');
       assert((await status()).includes(point) && (await status()).includes(Intl.DateTimeFormat().resolvedOptions().timeZone));
       await clickControl('.rq-row');
       await key('Escape',27);
