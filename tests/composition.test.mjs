@@ -162,8 +162,41 @@ test('child activity and content histograms stay out of secondary and disabled l
   }
 });
 
+test('trend and attribution project only comparable, enabled, bounded anonymous observations',async()=>{
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,content:true,history:false}});
+  let data;
+  w.evaluate=async expr=>{data=JSON.parse('['+expr.match(/update\((.*)\)$/s)[1]+']')[1];return true;};
+  const sample={context:{tokens:17,capacity:100,quality:'paired',delta:2},paired:true,contextRunning:true,contextModel:'alpha',
+    composition:{user:17},previousComposition:{user:10,results:5,text:'PRIVATE'},contextHistory:Array.from({length:14},(_,i)=>({
+      at:new Date(1700000000000+i).toISOString(),tokens:4+i,capacity:100,break:i===8?'compact':i===9?'PRIVATE':null,id:foreign})),
+    compaction:{manual:1,auto:2,unknown:1,events:[{warn50:2,warn60:7,warn70:'PRIVATE',warn80:-1}]}};
+  await w.update(id,sample);
+  assert(data.contextRunning && data.contextModel==='alpha' && data.previousComposition.user===10);
+  assert.equal(data.contextHistory.length,12);
+  assert.equal(data.contextHistory[6].break,'compact');
+  assert.equal(data.contextHistory[7].break,'gap');
+  assert.equal(data.compaction.auto,2);
+  assert.equal(data.compaction.events[0].warn60,7);
+  assert(!data.compaction.events[0].warn80);
+  assert.doesNotMatch(JSON.stringify(data),/PRIVATE|bbbbbbbb/);
+  for (const patch of [{paired:false},{contextConflict:true},{historyPartial:true},{compositionUncertain:true},
+    {invalidThread:true},{previousComposition:{user:10}},{context:{...sample.context,quality:'last-only'}}]){
+    await w.update(id,{...sample,...patch});
+    assert(!data.previousComposition);
+  }
+  await w.update(id,sample,{...defaults,compaction:false,usage:false});
+  assert(!data.previousComposition && !data.compaction && data.contextHistory[6].break==='gap');
+  await w.update(id,sample,{...defaults,context:false});
+  assert(!data.contextHistory && !data.contextRunning && !data.contextModel && !data.previousComposition);
+  w.mountedPrivacy={reviewed:true,content:false};
+  await w.update(id,sample);
+  assert(!data.composition && !data.previousComposition);
+  await w.update(id,{...sample,contextHistory:[sample.contextHistory[1],{at:'PRIVATE',tokens:7,capacity:0}]});
+  assert(!data.contextHistory);
+});
+
 test('context diagnostics are boolean, conditional and never cross a disabled module',async()=>{
-  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true,content:true}});
   let row;
   w.evaluate=async expr=>{row=JSON.parse('['+expr.match(/update\((.*)\)$/s)[1]+']')[1];return true;};
   const sample={context:{tokens:17,basisChanged:true},composition:{user:17},compositionUncertain:true,
@@ -179,7 +212,7 @@ test('context diagnostics are boolean, conditional and never cross a disabled mo
 });
 
 test('bridge caps child rows, checks totals, strips non-display fields and gates child pricing and speed',async()=>{
-  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true}});
+  const w=new IsolatedWidget(null,{privacy:{reviewed:true,history:true,content:true}});
   let projected;
   w.evaluate=async expression=>{
     const args=expression.match(/update\((.*)\)$/s)[1];

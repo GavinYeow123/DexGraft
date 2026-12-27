@@ -893,7 +893,10 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
-    if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails || tail.options.details!==details || tail.options.childRefs!==childRefs || tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache || tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
+    if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails ||
+        tail.options.contextHistory!==settings.context || tail.options.details!==details || tail.options.childRefs!==childRefs ||
+        tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache ||
+        tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
       tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false; lastIdlePartner='';
       sidebar.clear();
@@ -914,7 +917,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       try {
         if (tail && await tail.follow(sessionDirectory,primarySignal) && !await validateGrants()) continue;
         if (!tail && Date.now()>=retryAt) {
-          const next=await Tail.open(id,{companion:settings.keke,details,childRefs,requests:requestDetails,compaction:settings.compaction,
+          const next=await Tail.open(id,{companion:settings.keke,details,childRefs,contextHistory:settings.context,
+            requests:requestDetails,compaction:settings.compaction,
             modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed},sessionDirectory,primarySignal);
           // Walking a large session tree can outlive a grant. Recheck before
           // opening the selected file, including after a composer rebind.
