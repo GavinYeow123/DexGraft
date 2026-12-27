@@ -2443,6 +2443,7 @@ try {
     await checkAgentSummary(w);
     await checkSplitAgentSummary(w);
     await checkAgentNavigation(w);
+    await checkAgentDetails(w);
     begin('thinking');
     await checkThinking({widget:w,conn,page,click:clickControl,ok,panel,A,full:group==='full'});
   }
@@ -3301,6 +3302,145 @@ async function checkAgentNavigation(widget) {
   } finally {
     await widget.remove();
     await page(host+'?.remove();'+list+'?.remove()');
+    widget.config=original;
+  }
+}
+async function checkAgentDetails(widget) {
+  const original=widget.config;
+  const host='document.getElementById("sample-agents")';
+  const tip=liveNode('.agent-tip[role=tooltip]');
+  const visible=()=>page('!!'+tip+'?.checkVisibility()');
+  const text=async()=>await visible()?page(tip+'.innerText'):'';
+  const row=slot=>liveNode('.agent[data-slot="'+slot+'"]');
+  const move=async target=>{
+    const point=target?await page(`(()=>{
+      const button=${target},root=button.getRootNode();
+      const r=button.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+      return document.elementFromPoint(x,y)===root.host && button.contains(root.elementFromPoint(x,y)) && {x,y};
+    })()`):{x:2,y:2};
+    assert(point,'the intended agent must be under the pointer');
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  };
+  const cleanup=async()=>{
+    await move();
+    await widget.remove();
+    await page(host+'?.remove();delete window.savedSummary');
+  };
+  try {
+    for(const en of [false,true]){
+      await move();
+      widget.config={privacy:{...optedIn,language:en?'en':'zh-CN'}};
+      await widget.mount();
+      await page('('+addAgentSummary+')('+en+')');
+      const {id,epoch,liveTicket,liveSlot}=await widget.pulse();
+      assert(id===A && liveTicket>0);
+      assert.equal(liveSlot,0);
+      const startedAt=Date.now()-180000;
+      // Same label, distinct native icons, reversed native order and non-positional slots.
+      const liveRows=[
+        {name:'duplicate',avatar:1,slot:47,state:'completed',startedAt,endedAt:startedAt+110000},
+        {name:'duplicate',avatar:0,slot:31,state:'started',startedAt,activity:'command'}
+      ];
+      const first={slot:31,model:'gpt-alpha',effort:'xhigh',tokens:100,capacity:400,total:817};
+      const second={slot:47,model:'gpt-beta',effort:'medium',tokens:200,capacity:500,total:932};
+      const send=detail=>widget.update(id,{liveTicket,liveRows,...(detail?{liveDetail:{
+        assigned:false,prior:false,partial:false,lastAt:Date.now()-70000,...detail,private:'PRIVATE'
+      }}:{})},undefined,epoch);
+      const slot=async()=>{
+        const p=await widget.pulse();
+        assert.equal(p.liveTicket,liveTicket);
+        return p.liveSlot;
+      };
+      const requested=async expected=>{
+        for(let i=0;i<40;i++){
+          const current=await slot();
+          if(current===expected)return;
+          assert.equal(current,0,'must not request a different child');
+          await delay(40);
+        }
+        assert.fail('No request for live slot '+expected);
+      };
+      const dismissed=async()=>{
+        assert.equal(await slot(),0);
+        assert(!await visible(),'an inactive row must not retain a visible tooltip');
+      };
+      const check=async(detail,pct)=>{
+        assert(await send(detail));
+        const info=await text();
+        for(const value of [detail.model,detail.effort,String(detail.total)])assert(info.includes(value),info);
+        assert.match(info,new RegExp(pct+'(?:[.]0+)?%'));
+        assert.match(info,en?/Last activity/i:/最近活动/);
+        assert.match(info,/01:1\d/);
+        assert.doesNotMatch(info,/PRIVATE/);
+        assert(await page(`(()=>{
+          const t=${tip},b=t.getBoundingClientRect();
+          return b.width>0 && b.height>0 && b.left>=0 && b.top>=0 &&
+            b.right<=innerWidth+1 && b.bottom<=innerHeight+1 && t.scrollWidth<=t.clientWidth+1;
+        })()`),'tooltip fits at the right edge');
+      };
+      assert(await send());
+      await page(`(()=>{
+        const b=${row(31)};
+        for(const type of ['pointerover','pointerenter'])b.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'mouse'}));
+        for(const type of ['focus','focusin'])b.dispatchEvent(new FocusEvent(type,{bubbles:true}));
+      })()`);
+      await delay(350);
+      await dismissed();
+      assert(await send(first));
+      await dismissed();
+      // Passing over a task without dwelling must cancel the pending request.
+      await move(row(31));
+      await move();
+      await delay(350);
+      await dismissed();
+      await move(row(31));
+      await requested(31);
+      await check(first,25);
+      await move(row(47));
+      await requested(47);
+      assert(await send(first));
+      assert.equal(await slot(),47);
+      assert.doesNotMatch(await text(),/gpt-alpha|xhigh|817/,'a delayed sibling cannot populate the new target');
+      await check(second,40);
+      assert.doesNotMatch(await text(),/gpt-alpha|xhigh|817/);
+      await move();
+      await dismissed();
+      await page(row(31)+'.focus()');
+      await requested(31);
+      await check(first,25);
+      await page(row(31)+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,composed:true}))');
+      assert.equal(await slot(),31,'synthetic Escape does not dismiss a trusted request');
+      for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',
+        {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await dismissed();
+      assert(await page(liveRoot+'.activeElement==='+row(31)),'Escape leaves focus on the task');
+      assert(await send(first));
+      await dismissed();
+      await page(row(47)+'.focus()');
+      await requested(47);
+      await check(second,40);
+      await page(row(47)+'.blur()');
+      await dismissed();
+
+      await page('('+addDirectSummary+')()');
+      assert(await send());
+      const native=host+'.querySelector(".native button:last-child")';
+      assert(await page('!!'+native+'.querySelector("[data-dg-agent-time]")'));
+      await page(native+'.focus()');
+      await requested(47);
+      await check(second,40);
+      await page(native+'.querySelector("img").src="/assets/be806a0053d6.svg"');
+      assert.equal(await page(host+'.querySelectorAll("[data-dg-agent-time]").length'),0);
+      await dismissed();
+      assert(await send(second));
+      await dismissed();
+      assert(await page('document.activeElement==='+native),'native focus survives losing the unique match');
+      assert(!await page(host+'.hasAttribute("data-native")'),'detail previews never click native controls');
+      await cleanup();
+    }
+    ok('trusted hover and keyboard focus request one agent by slot and dismiss late or recycled details in both languages');
+  } finally {
+    await cleanup();
     widget.config=original;
   }
 }
