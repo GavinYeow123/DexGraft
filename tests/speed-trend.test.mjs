@@ -313,6 +313,7 @@ test('the native final answer stays separate from whole-turn rates and does not 
     log.ingest(report); // usage may arrive late
     const view=log.view(),s=await render(view);
     assert.deepEqual(s.latest.reply,expected);
+    assert.deepEqual(s.trend[0].reply,{output:100,durationMs:2000,rate:50});
     assert.deepEqual([s.latest.rate,s.trend[0].rate,s.insights.history.rate,view.speed.average],[25,25,25,25]);
     assert(!('reply' in view.speed.samples[0]));
     assert.doesNotMatch(JSON.stringify(view),/SECRET|PRIVATE|content_token_count/);
@@ -322,6 +323,7 @@ test('the native final answer stays separate from whole-turn rates and does not 
     assert(!('reply' in (await render(bad)).latest));
     log.ingest(answer({content_token_count:120}));
     assert(!('reply' in log.view().speed.latest));
+    assert(!('reply' in (await render(log.view())).trend[0]));
   }
   const original=JSON.parse;
   try {
@@ -330,6 +332,135 @@ test('the native final answer stays separate from whole-turn rates and does not 
     assert.doesNotMatch(JSON.stringify(projectLine(raw,'event_msg')),/SECRET/);
     assert.equal(projectLine(answer(),'event_msg',true).payload.content_token_count,undefined);
   } finally { JSON.parse=original; }
+});
+
+test('verified reply points keep their turn through sparse histories, eviction and conflicting replays',async()=>{
+  const log=make();
+  const msg=(i,extra={})=>event(6*i+4,'PRIVATE-'+i,'item_completed',{thread_id:id,
+    item:{type:'AgentMessage',id:'PRIVATE-msg',phase:'final_answer',text:'PRIVATE'},
+    started_at_ms:ms(6*i+3),completed_at_ms:ms(6*i+4),content_token_count:20+i,...extra});
+  for(let i=0;i<=78;i++){
+    const t='PRIVATE-'+i,n=6*i,model=i%3?'beta':'alpha',usage=u(50,10,200);
+    log.ingest(start(n,t));
+    log.ingest(record(n+1,t,'PRIVATE-r',usage,usage,model));
+    if (i!==30) log.ingest(msg(i));
+    log.ingest(finish(n+5,t,5000));
+  }
+  const read=async()=>render(priceSnapshot(log.view(),log,defaults,bill));
+  const s=await read();
+  assert.equal(s.trend.length,24);
+  assert.equal(s.insights.history.count,27);
+  assert(log.speeds.turns.size<=24);
+  assert(!log.speeds.turns.has('PRIVATE-9'));
+  for(const [j,p] of s.trend.entries()){
+    const i=j*3+9;
+    assert.equal(p.rate,40);
+    assert.deepEqual(p.reply,i===30?undefined:{output:20+i,durationMs:1000,rate:20+i});
+    assert(p.usd>0);
+  }
+  assert.doesNotMatch(JSON.stringify(s),/PRIVATE|item_id|thread_id|turn_id|[a-f0-9]{64}/);
+  log.ingest(msg(9));
+  assert.deepEqual((await read()).trend,s.trend,'same retired message is idempotent');
+  log.ingest(msg(9,{content_token_count:58}));
+  log.ingest(event(550,'PRIVATE-12','task_error'));
+  const revised=await read();
+  assert.deepEqual(revised.trend.slice(0,3).map(p=>p.reply?.rate),[undefined,undefined,35]);
+  assert.equal(revised.latest.reply.rate,98);
+  log.ingest(row(551,'session_meta',{id,parent_thread_id:other}));
+  const secondary=await read();
+  assert(!secondary.latest.reply && secondary.trend.every(p=>!p.reply));
+});
+
+test('reply trends backfill late messages only for matching unambiguous turns, even at equal times',async()=>{
+  const suffix='PRIVATE-turn',same=n=>answer({turn_id:n,content_token_count:n==='b'?60:100});
+  const log=make(begin,start(1,'b'),report,record(9,'b','PRIVATE-report',u(100,0,250)),
+    finish(10,'b',9000),complete);
+  const rates=async()=>(await render(log.view(),{usage:false,localStats:false})).trend.map(p=>p.reply?.rate);
+  assert.deepEqual(await rates(),[undefined,undefined]);
+  log.ingest(answer({thread_id:other}));
+  log.ingest(answer({turn_id:suffix},{},{turn_id:'b'}));
+  assert.deepEqual(await rates(),[undefined,undefined]);
+  log.ingest(same(suffix));log.ingest(same('b'));
+  assert.deepEqual(await rates(),[30,50]);
+  log.ingest(record(9,'b',null,u(200,0,200)));
+  assert.deepEqual(await rates(),[undefined,50]);
+  log.ingest(event(12,suffix,'task_error'));
+  assert.deepEqual(await rates(),[undefined,undefined]);
+});
+
+test('bridge strips private reply fields, rejects invalid clocks and never synthesizes a historical reply',async()=>{
+  const view=make(begin,report,answer(),complete).view(),p=view.insights.trend[0];
+  const valid={output:100,durationMs:2000,rate:50};
+  const projections=[{...valid,beforeMs:7000,body:'PRIVATE'},null,{...valid,rate:51},
+    {output:19,durationMs:1000,rate:19},{output:250,durationMs:250,rate:1000},
+    {output:300,durationMs:2000,rate:150},{output:100,durationMs:20000,rate:5}];
+  view.insights.trend=projections.map(reply=>({...p,reply}));
+  view.insights.trend.push({...p,rate:0},{...p,output:3000,durationMs:30000,rate:100,
+    reply:{output:600,durationMs:1000,rate:600}});
+  const dto=await render(view);
+  assert.deepEqual(dto.trend[0].reply,valid);
+  assert(dto.trend.slice(1).every(x=>!x.reply));
+  assert.doesNotMatch(JSON.stringify(dto),/PRIVATE/);
+});
+
+test('comparison uses only earlier matching effort and model, excluding the judged turn and incomplete peers',async()=>{
+  const log=make();
+  function add(i,output,seconds,model='alpha',effort='high',gap=false){
+    const n=i*20,turn_id='PRIVATE-'+i,usage=u(100,40,output);
+    log.ingest(row(n,'turn_context',{turn_id,model,effort}));
+    log.ingest(start(n,turn_id));
+    log.ingest(record(n+1,turn_id,'r',usage,usage,model));
+    if (gap) log.ingest(record(n+1,turn_id,null,usage,usage,model));
+    log.ingest(finish(n+seconds,turn_id,seconds*1000));
+  }
+  add(0,40,2);
+  add(1,1400,2,'beta');
+  add(2,1200,2,'alpha','low');
+  add(3,1800,2,'alpha','high',true);
+  add(4,120,3);
+  add(5,240,4);
+  assert.equal(log.view().insights.history.prior,undefined);
+  add(6,60,10);
+  const view=log.view(),h=(await render(view)).insights.history;
+  assert.deepEqual(h.prior,{count:3,rate:400/9,median:40});
+  assert.equal(h.effort,'high');
+  assert.equal(h.crossEffort,false);
+  assert.doesNotMatch(JSON.stringify(h),/PRIVATE/);
+  const copy=structuredClone(view);
+  copy.insights.history.prior.extra='PRIVATE';
+  assert.deepEqual((await render(copy)).insights.history,h);
+  for (const patch of [{crossEffort:true},{effort:null},{count:3},{to:at(1)},
+                       {prior:{...h.prior,count:2}},{prior:{...h.prior,rate:'PRIVATE'}}]){
+    copy.insights.history={...h,...patch};
+    assert.equal((await render(copy)).insights.history.prior,undefined);
+  }
+  log.ingest(start(140,'next'));
+  assert.equal(log.view().insights.history.prior,undefined,'no comparison before a new turn reports');
+  assert.equal((await render(log.view())).insights.history.prior,undefined);
+  add(8,100,2,'alpha','low');
+  assert.equal(log.view().insights.history.prior,undefined);
+  add(9,100,2,'alpha',null);
+  assert.equal(log.view().insights.history.prior,undefined);
+  add(10,100,2,'alpha','high',true);
+  assert.equal(log.view().insights.history.prior,undefined);
+});
+
+test('ties, an active model switch and a later conflicting report cannot move an evaluated turn into its baseline',()=>{
+  const log=make();
+  for (const [i,n,output] of [[0,0,20],[1,5,40],[2,10,60],[3,15,1000],[4,15,2000]]){
+    const turn_id='PRIVATE-'+i;
+    log.ingest(row(n,'turn_context',{turn_id,model:'alpha',effort:'high'}));
+    log.ingest(record(n+1,turn_id,'r',u(50,25,output)));
+    log.ingest(finish(n+2,turn_id,2000));
+  }
+  const view=log.view();
+  assert.deepEqual(view.insights.history.prior,{count:3,rate:20,median:20});
+  log.ingest(event(18,'PRIVATE-4','thread_settings_applied',{thread_settings:{model:'beta',effort:'low'}}));
+  assert.equal(log.view().insights.history.prior,undefined);
+  log.ingest(event(19,'PRIVATE-4','thread_settings_applied',{thread_settings:{model:'alpha',effort:'high'}}));
+  assert.equal(log.view().insights.history.prior.count,3);
+  log.ingest(record(6,'PRIVATE-1','r',u(50,25,45)));
+  assert.equal(log.view().insights.history.prior,undefined);
 });
 
 test('reply start is relative to its own turn, never inferred from the leftover duration',async()=>{

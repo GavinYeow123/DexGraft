@@ -267,10 +267,14 @@ class TurnSpeeds {
     t.start=t.start!==undefined && t.start!==ms?null:ms;
     t.points=null;
   }
+  replyOwner(id) {
+    return this.turns.get(id)??this.facts?.terminals.get(id)?.answer;
+  }
   // A completed message carries both clocks and its own native token count.
   // Never divide a usage report by this interval, or retain the message/body.
   message(p,observed) {
-    const t=this.turns.get(safeKey(p.turn_id));
+    const turn=safeKey(p.turn_id);
+    const t=this.replyOwner(turn);
     if (!t || !t.start || t.failed || t.replyConflict) return;
     const {id}=p.item, output=count(p.content_token_count);
     const start=count(p.started_at_ms),end=count(p.completed_at_ms);
@@ -278,13 +282,22 @@ class TurnSpeeds {
         !start || !end || start<t.start-1000 || end>observed+1000 || end<=start ||
         p.error!=null || p.success===false || p.status!=null && p.status!=='completed') {
       t.replyConflict=true;
-      return;
+    } else {
+      // One distinct final answer per turn. Identical replays have no effect.
+      const key=itemDigest('reply',id), prior=t.reply;
+      if (!prior) t.reply={key,output,start,end};
+      else if (prior.key!==key || prior.output!==output || prior.start!==start || prior.end!==end)
+        t.replyConflict=true;
+      else return;
     }
-    // One distinct final answer per turn. Identical replays have no effect.
-    const key=itemDigest('reply',id), prior=t.reply;
-    if (!prior) t.reply={key,output,start,end};
-    else if (prior.key!==key || prior.output!==output || prior.start!==start || prior.end!==end)
-      t.replyConflict=true;
+    // Late delivery or a conflicting replay must refresh a cached graph,
+    // even when neither usage nor the terminal itself changed.
+    if (this.facts?.terminals.has(turn)) this.facts.speedVersion++;
+  }
+  historicalReply(id,sample) {
+    const t=this.replyOwner(id);
+    if (t?.reply && !t.failed && !t.missingModel && t.model===sample.model && t.at===sample.at &&
+        t.output===sample.output && t.durationMs===sample.durationMs) return this.finalReply(t);
   }
   finalReply(t) {
     if (!t.reply || t.replyConflict || !t.start || this.facts?.incompleteTurns?.has(t.id)) return;
@@ -396,14 +409,20 @@ class TurnSpeeds {
     if (this.retired.has(id)) return null;
     if (at && at>this.watermark && !this.closed(id)) this.watermark=at;
     if (this.turns.has(id)) return this.turns.get(id);
-    // Retain the last 12 valid samples plus room for delayed/incomplete
-    // turns. Only replay-protection keys survive eviction.
+    // Retain the last 12 valid samples plus room for delayed/incomplete turns.
     if (this.turns.size>=2*historySize) {
       const ordered=this.ordered();
       const keep=new Set(ordered.filter(t=>t.sample).slice(-historySize));
       if (this.active) keep.add(this.active);
       keep.add(ordered.findLast(t=>t.ended)); // keep a latest unavailable marker, too
       const drop=ordered.find(t=>!keep.has(t));
+      // Sparse model histories can outlive the hot cursor. Keep just the
+      // verified clocks, counters and replay digest on the matching terminal.
+      const end=this.facts?.terminals.get(drop.id);
+      if (end && drop.sample?.model && this.finalReply(drop)) {
+        const {start,at,output,durationMs,model,reply}=drop;
+        end.answer={start,at,output,durationMs,model,reply};
+      }
       this.turns.delete(drop.id);
       if (drop.id) this.retired.add(drop.id);
     }
@@ -801,7 +820,10 @@ export class Ledger {
         return;
       }
       if (typeof p.id!=='string' || p.id.toLowerCase()!==this.id) throw Error('THREAD_MISMATCH');
-      if (p.source?.subagent || p.parent_thread_id!=null) this.secondary=true;
+      if (p.source?.subagent || p.parent_thread_id!=null) {
+        if (!this.secondary && this.facts) this.facts.speedVersion++;
+        this.secondary=true;
+      }
       if (this.bound) {
         if (p.source?.subagent || p.parent_thread_id!=null) this.partner=null;
         return;
@@ -853,10 +875,12 @@ export class Ledger {
     if (scopedItem && (p.type==='item_started' || p.type==='item_completed'))
       this.timing.tool(p,precise(row.timestamp,at));
     if (this.timing && row.type==='event_msg' && p.type==='task_error') {
-      const t=p.turn_id==null?this.speeds.active:this.speeds.turns.get(safeKey(p.turn_id));
+      const key=p.turn_id==null?this.speeds.active?.id:safeKey(p.turn_id);
+      const t=key && this.speeds.replyOwner(key);
       if (t) {
+        if (!t.replyConflict && this.facts.terminals.has(key)) this.facts.speedVersion++;
         t.replyConflict=true;
-        this.timing.clearOpen(t.id);
+        this.timing.clearOpen(key);
       }
     }
     if (scopedItem && !this.secondary && !this.live && p.type==='item_completed' &&
@@ -1229,11 +1253,22 @@ export class Ledger {
 
     if (this.facts && (this.modules.speed || this.modules.localStats) && this.lastSpeedVersion!==this.facts.speedVersion) {
       this.facts.prepare();
-      this.analysis=analyze(this.facts,this.modules.speed);
+      const primary=this.modules.speed && !this.secondary && !this.live && !this.inherited;
+      this.analysis=analyze(this.facts,this.modules.speed,primary?this.speeds:null);
       Object.assign(this.analysis,{child:!!this.child,branch:!!this.parent});
       this.lastSpeedVersion=this.facts.speedVersion;
     }
     const rec=this.record;
+    const speed=this.modules.speed?this.speedView():null;
+    let insights=speed && this.analysis?.insights;
+    const h=insights?.history;
+    // Starts alone need not invalidate the cached history. Never pin the
+    // previous comparison to an active turn or a new settings selection.
+    if (h?.prior && (this.speeds.active || speed.timing?.status!=='completed' ||
+        this.model!==h.model || this.effort!==h.effort || rec?.id!==this.turnId)) {
+      const {prior,...history}=h;
+      insights={...insights,history};
+    }
     const current=rec && rec.id===this.turnId;
     const paired=!!(this.context && rec && this.pairedWith===rec && current);
     const context=this.context?.delta!=null && (!paired || !this.deltaBase)?
@@ -1246,10 +1281,10 @@ export class Ledger {
       paired,
       ...(context && this.reportParts && this.pairedWith?{composition:this.reportParts}:{}),
       source:rec?'token_usage_record':this.snapshot?'token_count':'none',
-      ...(this.modules.speed?this.speedView():{}),
+      ...speed,
       ...(this.models?{modelCache:this.models.view(this.parent,this.child,this.analysis?.turnRates)}:{}),
       ...(query && this.modules.localStats && this.analysis?{localStats:summarize(this.analysis,this.modules,query)}:{}),
-      ...(this.modules.speed && this.analysis?{insights:this.analysis.insights}:{}),
+      ...(insights?{insights}:{}),
       ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),
       recentResponses:this.recentResponses.slice(),
       windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
