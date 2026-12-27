@@ -1,7 +1,7 @@
 import {join,dirname} from 'node:path';
 import {existsSync} from 'node:fs';
 import {VERSION,PRODUCT_VERSION} from './settings.mjs';
-import {updateAction,compareVersions} from './updates.mjs';
+import {updateAction,compareVersions,claimUpdateLease} from './updates.mjs';
 import {discardStage} from './update-package.mjs';
 import {RELEASE} from './release-source.mjs';
 import {declaredProduct,distribution,discardBundle} from './product-release.mjs';
@@ -58,6 +58,16 @@ async function changeChannel(args,before,downloaded){
    }});
  });
 }
+// A network request releases its update lease before local publication.
+// Automatic writes need both locks until current.json is published. Pass
+// the existing lifecycle lease for stale-update recovery, never reacquire it.
+async function commitUpdate(home,automatic,commit){
+ return locked(home,async lifecycle=>{
+   const update=automatic?await claimUpdateLease(home,lifecycle):null;
+   try{return await commit(lifecycle,update);}
+   finally{if(update)await releaseLease(update);}
+ });
+}
 async function cancelInstall(home,before,target) {
  await locked(home,async lifecycle=>{
    const update=await createLease(join(home,'updates.lock'),'update').catch(e=>{
@@ -105,23 +115,29 @@ export async function perform({runtime,action,value,onProgress,source=RELEASE,ex
  const result=action==='channel'?await changeChannel(args,before,initial.downloaded):await updateAction(args);
  const {stage,bundle,adapter,reuse,...info}=result;
  const sameMajor=v=>v.split('.')[0]===initial.current.split('.')[0];
- const queue=(action==='auto'||action==='check')&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
+ const automatic=action==='auto'||action==='check';
+ const queue=automatic&&info.autoUpdate&&info.notify&&!deferred&&sameMajor(info.latest);
  const queueExisting=queue&&reuse&&initial.downloaded===info.latest;
  let queuedAdapter='';
  if(!info.error&&(stage||bundle||queueExisting||intent)){
    let committed=false;
-   try{await locked(home,async lifecycle=>{
+   try{await commitUpdate(home,automatic,async(lifecycle,update)=>{
      const s=await readState(home);
      if(JSON.stringify(s)!==JSON.stringify(before))fail('STATE_CHANGED');
      if(existsSync(join(home,'uninstall.pending')))fail('UNINSTALL_PENDING');
      // A channel change can win the race after the network lease was
      // released, even with no old download to change current.json.
      if(action!=='rollback'){
-       const policy=await updateAction({home,installed,running,action:'status',source});
+       const policy=await updateAction({home,installed,running,action:'status',source,held:before.held});
        if(policy.error||policy.channel!==info.channel||
            !onChannel(policy.channel,stage||bundle?info.latest:initial.downloaded))fail('STATE_CHANGED');
+       // Snoozes, skips and policy changes made during the lock handoff
+       // apply to a reused download as well as a freshly fetched one.
+       if(automatic&&(!policy.notify||['latest','kind','adapterLatest','autoCheck','autoDownload','autoInstall']
+          .some(k=>policy[k]!==info[k])))fail('STATE_CHANGED');
      }
      checkLease(lifecycle.file,lifecycle);
+     if(update)checkLease(update.file,update,'update');
      const old=s.bundle;
      // Store the exact public version alongside the queue in current.json.
      // A healthy install already runs this version. If a cold or live trial
