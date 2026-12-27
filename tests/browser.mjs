@@ -1961,7 +1961,18 @@ async function checkRailCenter(widget) {
       assert.equal(await list(),1,'only a request in the original half-open quarter');
       assert.equal(await page(panel+'.querySelector(".rq-cost").textContent'),amount,'same tariff and conversion on both pages');
       assert((await status()).includes(point) && (await status()).includes(Intl.DateTimeFormat().resolvedOptions().timeZone));
-      assert.match(await status(),/钻取匹配 1 条.*检查最近 3 条.*扫描共 3 条/);
+      const scopeText=await status();
+      assert.match(scopeText,/钻取匹配 1 条.*检查最近 3 条.*扫描共 3 条/);
+      for(const unit of ['USD','CNY']){
+        await clickControl('.rq-currency [data-unit='+unit+']');
+        const state=await widget.pulse();
+        assert.equal(state.settings.currency,unit);
+        assert(!state.requests && !state.overview,'currency changes do not rescan');
+        assert.equal(await status(),scopeText,'changing currency keeps the selected interval and batch coverage');
+        assert.equal(await list(),1);
+        const price=await page(panel+'.querySelector(".rq-cost").textContent');
+        assert.match(price,unit==='USD'?/^\$/ : /^¥/);
+      }
       await clickControl('.rq-row');
       const detailText=()=>page(panel+'.querySelector(".rq-detail").textContent');
       assert.match(await detailText(),/用量推理档位high/);

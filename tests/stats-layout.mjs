@@ -1344,6 +1344,10 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert(!await deliver(filtered,sectionReport(unfiltered)),'reject a same-snapshot reply missing the section filter');
     assert.equal(await get(opt('section'),'value'),'s1');
     await check(300,30,2,'33.3%');
+    assert.equal(await get('.hub-scope-note','role'),'status');
+    assert.match(await get('.hub-scope-note'),/分区无法对应.*查看全部分区的请求/);
+    assert.equal(await page(q(opt('peak-requests'))),null);
+    assert(!(await widget.pulse()).requests);
     if(!await get(select,'checkVisibility()'))await click(opt('toggle-filters'));
     assert(await get(opt('section'),'checkVisibility()'));
     await page(q(select)+'.focus()');await key('End',35);

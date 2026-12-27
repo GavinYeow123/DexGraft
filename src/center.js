@@ -1493,6 +1493,7 @@ function createCenter() {
 		const across=selected.project&&selected.section?tr('查看所有分区和项目的请求'):
 			selected.project?tr('查看全部项目的请求'):selected.section?tr('查看全部分区的请求'):'';
 		const reason=div(readout,'hub-copy hub-scope-note');
+		reason.role='status';
 		const jump=btn(across?reason:reading,'hub-link',across||tr('查看请求'),()=>{
 			reconcile();
 			if(!request() || !requestsEnabled() || !home.contains(jump) || !visible(jump) ||
