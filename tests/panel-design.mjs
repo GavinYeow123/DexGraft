@@ -248,7 +248,15 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert.equal(start.id,id);
       assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));
       if (width===1180) {
+        // The preceding quota suite can end on a dismissed Home popover.
+        // Start a real Tab traversal inside the fixture so a removed focus
+        // anchor cannot send that Tab into the browser's own controls.
+        await conn.send('Page.bringToFront');
+        const native=well+'.querySelector(".controls button")';
+        assert(await page(native+'.focus();document.activeElement==='+native));
         await key('Tab',9);
+        assert(await page('document.hasFocus() && document.activeElement!==document.body && document.activeElement!=='+native),
+          'keyboard traversal remains inside the test page');
         for (const selector of ['#pt-context-ring','#pt-speed']) {
           const focus=await page(`(()=>{
             const root=${root},button=${q(selector)};
