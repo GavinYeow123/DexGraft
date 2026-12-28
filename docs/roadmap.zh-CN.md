@@ -4,7 +4,7 @@
 
 ## Windows x64 正式版
 
-**[v1.13.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.13.0) 是 Windows x64 正式版**，提供安装版和便携版。首次迁移会同步更新原生组件和适配器。v1.5.3 至 v1.12.1 优先使用签名组件包，可复用已验证的运行时。缺少组件时使用完整包。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
+**[v1.14.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.14.0) 是 Windows x64 正式版**，提供安装版和便携版。v1.13.0 可以增量升级。更早版本首次迁移时会更新原生组件。v1.5.3 至 v1.12.1 优先使用签名组件包，可复用已验证的运行时。缺少组件时使用完整包。公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应完整包。新装默认使用 Stable，升级保留已保存的更新选项。[查看升级与回退步骤](../README.md#dexgraft-在线更新)
 
 <details>
 <summary>早期版本沿革</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | 首个正式版。提供上下文构成、周期趋势、热力图下钻、三种测速模式、双语导出和更新恢复。 |
 
 </details>
+
+## v1.14.0 · 周额度复盘
+
+[发行说明](release-v1.14.0.md) · 按实际重置周期比较本机用量和 API 折算，支持手动标注提前重置原因。单个日志分段可读至 1 GiB。
 
 ## v1.13.0 · 签名分组更新与直接升级
 

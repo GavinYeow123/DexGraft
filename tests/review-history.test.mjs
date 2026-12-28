@@ -15,7 +15,20 @@ test('all original archive and verifier pins match the trusted release matrix',a
   const native=history.filter(row=>!row.onlineOnly);
   // Keep exact historical product and archive identities when moving past
   // same-native adapters into the native installer and rollback matrix.
-  assert.deepEqual(history.filter(row=>row.onlineOnly),[]);
+  assert.deepEqual(history.filter(row=>row.onlineOnly),[
+    {
+      "id": "online1130",
+      "parameter": "Online1130Zip",
+      "version": "v1.13.0",
+      "adapter": "0.28.0",
+      "native": "0.15.0.29",
+      "archiveSha256": "4d537afd09cad4d600e7c337e4fe13cf9ca207996e864f4085a84236c3ac1552",
+      "verifierSha256": "13a1ba44f9077c8bad5851069dd87aec0a3644e9a4e551f220f0c1fdda4f12a9",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "2d6197915074959fb128e0883e9f4ae9284b41f52deea6c0679c54c28c9311ee"
+    }
+  ]);
   assert.deepEqual(native.slice(34),[
     {
       "id": "stable1100",
@@ -270,7 +283,7 @@ test('all original archive and verifier pins match the trusted release matrix',a
   assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
     '7ac53e228598d4372f3f9b9f1e290ac739d094821c3226ff05b41328d36c3099');
   const online=['beta3','beta5','stable100','stable110','stable120','stable130','stable131','stable140','stable141','stable150','stable151','stable152','stable153','stable154','stable155','stable160','stable161','stable162','stable170','stable171','stable172','stable173','stable174','stable175','stable180','stable181','stable190',
-    'stable1100','stable1110','stable1120','stable1121'];
+    'stable1100','stable1110','stable1120','stable1121','online1130'];
   assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),online);
   assert.deepEqual(history.filter(r=>r.baseHash).map(r=>r.id),online);
   // Compatible builds may ship byte-identical verifier code. Keep all

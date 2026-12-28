@@ -4,7 +4,7 @@
 
 ## Windows x64 stable release
 
-**[v1.13.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.13.0) is the stable Windows x64 release** with Setup and portable editions. The first upgrade updates the native components and adapter together. Updaters from v1.5.3 through v1.12.1 prefer signed components and can reuse a verified runtime. If components are missing, they can use the full package. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
+**[v1.14.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.14.0) is the stable Windows x64 release** with Setup and portable editions. v1.13.0 can use an adapter update. Earlier versions also update native components. Updaters from v1.5.3 through v1.12.1 prefer signed components and can reuse a verified runtime. If components are missing, they can use the full package. Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition. Fresh installations default to Stable. Upgrades retain saved update preferences. [Upgrade and rollback guide](../README.en.md#updating-dexgraft)
 
 <details>
 <summary>Earlier releases</summary>
@@ -19,6 +19,10 @@
 | [v1.0.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.0.0) | First stable release with context categories, quota charts, heatmap drill-down, three speed modes, bilingual exports and update recovery. |
 
 </details>
+
+## v1.14.0 · Weekly quota review
+
+[Release notes](release-v1.14.0.md#english) · Compare actual quota windows and label early resets. Overview now streams up to 1 GiB per part.
 
 ## v1.13.0 · Signed update groups and direct upgrades
 

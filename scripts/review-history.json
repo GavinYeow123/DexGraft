@@ -409,5 +409,17 @@
     "verifierSha256": "85ff0ce06ef34da8c2fe1b337b06deb5b3d8920aea0e01a4a6d22ae30fcb60f7",
     "online": true,
     "baseHash": "34a84b68aad5ff1e6cc902d1a437985316b1d5bc56d3f6257a28c643317a0a13"
+  },
+  {
+    "id": "online1130",
+    "parameter": "Online1130Zip",
+    "version": "v1.13.0",
+    "adapter": "0.28.0",
+    "native": "0.15.0.29",
+    "archiveSha256": "4d537afd09cad4d600e7c337e4fe13cf9ca207996e864f4085a84236c3ac1552",
+    "verifierSha256": "13a1ba44f9077c8bad5851069dd87aec0a3644e9a4e551f220f0c1fdda4f12a9",
+    "online": true,
+    "onlineOnly": true,
+    "baseHash": "2d6197915074959fb128e0883e9f4ae9284b41f52deea6c0679c54c28c9311ee"
   }
 ]

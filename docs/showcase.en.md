@@ -1,6 +1,6 @@
 # DexGraft feature gallery
 
-[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.13.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.13.0)
+[Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.14.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.14.0)
 
 **Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.12.0](release-v1.12.0.md#english) for subagent details, usage trends and settings. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
 
