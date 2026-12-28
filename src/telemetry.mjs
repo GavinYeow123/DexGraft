@@ -1686,17 +1686,23 @@ export class Tail {
         const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
         const line=full.toString('utf8');
         const first=this.expectHeader;
-        if (this.options?.scopeHeader && (first || !this.ledger.bound)) {
+        // A rotated log can contain repeated owner headers. Validate their
+        // scope and structure before joining any rows, without adopting a
+        // fork's inherited parent header as evidence for the selected chat.
+        const scoped=this.options?.scopeHeader;
+        if (first || scoped && (!this.ledger.bound || envelopeType(line)==='session_meta')) {
           if (envelopeType(line)!=='session_meta') throw Error('MISSING_IDENTITY');
-          this.options.scopeHeader(projectLine(line,'session_meta','weekly').payload);
+          const p=projectLine(line,'session_meta').payload;
+          if (first || !this.ledger.bound || p.id?.toLowerCase()===this.ledger.id) {
+            if (p.id?.toLowerCase()!==this.ledger.id || this.ledger.bound && (
+                (p.parent_thread_id??null)!==this.ledger.parentThread ||
+                (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
+                (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent))
+              throw Error('THREAD_MISMATCH');
+            scoped?.(projectLine(line,'session_meta','weekly').payload);
+          }
         }
         if (first) {
-          const p=projectLine(line,'session_meta')?.payload;
-          if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.ledger.id ||
-              (p.parent_thread_id??null)!==this.ledger.parentThread ||
-              (p.forked_from_id??null)!==this.ledger.parent || !!p.source?.subagent!==this.ledger.child ||
-              (p.source?.subagent?.thread_spawn?.parent_thread_id?.toLowerCase()??null)!==this.ledger.spawnParent)
-            throw Error('THREAD_MISMATCH');
           this.expectHeader=false;
           this.checkFork=!!(this.prior.length && this.ledger.parent && this.ledger.record);
         } else if (checkFork && envelopeType(line)==='session_meta' &&

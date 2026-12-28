@@ -104,6 +104,23 @@ test('real scanner joins only explicit scope, includes verified compressed child
   await assert.rejects(f.scan({id:id(5)}),/REVIEW_SCOPE/);
   await assert.rejects(f.scan({signal:AbortSignal.abort()}),/aborted/);
 });
+test('verified repeated headers retain both sides of rotations and descendants, never a changed scope',async t=>{
+  const f=await fixture(t);
+  const first=head(1)+sample(start,start+week,0)+response(1,'before',start+1000);
+  await f.file(1,first,false,id(40));
+  const rotate=extra=>f.file(1,head(1)+head(1,extra)+response(1,'before',start+1000)+
+    response(1,'after',start+2000)+sample(start+hour,start+week,10),true,id(41));
+  await rotate({});
+  await f.file(2,head(2,{source:{subagent:{thread_spawn:{parent_thread_id:id(1)}}}})+response(2,'child',start+3000));
+  const {list}=await f.scan();
+  assert.equal(list.length,1);
+  assert.deepEqual([list[0].stats.all.total,list[0].stats.all.child,list[0].stats.all.count],[300,100,3]);
+  for (const change of [{creator_user_id:'another'},{creator_account_id:id(95)},{account_scoped:false},
+      {model_provider:'other'},{parent_thread_id:id(3)}]){
+    await rotate(change);
+    await assert.rejects(f.scan(),/REVIEW_SCOPE/);
+  }
+});
 test('segments must all be scoped; private scope does not enter ordinary cache or UI',async t=>{
   const f=await fixture(t);
   await f.file(1,head(1)+sample(start,start+week,0)+response(1,'x',start),false,id(40));

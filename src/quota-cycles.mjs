@@ -38,7 +38,7 @@ function collector(now) {
   return {
     thread(id) {
       const samples=[];
-      let scope,conflict=false,main,seen=false;
+      let scope,conflict=false,main;
       return {
         header(p) {
           const value=owner(p);
@@ -48,10 +48,6 @@ function collector(now) {
         },
         observe(row) {
           const p=row.payload;
-          if (row.type==='session_meta') {
-            if (seen) conflict=true;
-            seen=true;
-          }
           if (conflict || !main || row.type!=='event_msg' || p.type!=='token_count' ||
               p.thread_id!=null && p.thread_id!==id) return;
           const sample=observation(row,now);
