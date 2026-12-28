@@ -824,6 +824,9 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     if (performance.now()>=deadline) throw stop;
   }
   const files=[], groups=new Map();
+  let done=0,reused=0;
+  const progress=stage=>review?.progress?.({stage,done,total:files.length,reused});
+  progress('discover');
   function gap(key,n=1) {
     if (!n) return;
     result[key]=(result[key]||0)+n;
@@ -867,6 +870,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     await visit(root,0);
     await visit(archive,3);
     files.sort((a,b)=>a.path<b.path?1:a.path>b.path?-1:0);
+    progress('scan');
     for (const {id} of files) {
       const parts=groups.get(id);
       if (!parts) continue;
@@ -891,7 +895,11 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         }
         const key=digest(id), stamp=digest(parts.map(p=>
           [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
-        let entry;
+        // Review entries live only in the reader. Charge the original decoded
+        // cost, including compressed parts, and rebuild all tree edges below.
+        const hit=review?.lookup?.(key,stamp,bytes);
+        const before=bytes;
+        let entry=hit?.entry,projectName=hit?.name;
         if (cache && !force) {
           try { entry=cache.get(key,stamp); } catch { /* read the source */ }
         }
@@ -900,8 +908,12 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         if (entry && typeof entry.child==='boolean' && Array.isArray(entry.responses) &&
             entry.responses.length<=(entry.child&&!entry.parent?0:limits.events)) {
           // A cache hit already charges the entire root file to the scan.
-          bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
-          if (!parts[0].compressed && !entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
+          if (hit) {
+            bytes-=hit.cost;
+            reused+=parts.length;
+            if (entry.project) remember(entry.project,projectName);
+          } else bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
+          if (!hit && !parts[0].compressed && !entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
             checked.add(entry.project);
             let name=null;
             try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check);} catch {check();}
@@ -909,7 +921,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             remember(entry.project,name);
           }
         } else {
-          let project,name;
+          let project;
           // Carry one ledger across verified headers. Its response keys,
           // late conflicts and compaction withdrawals span file boundaries.
           let ledger, auxiliary, subagent;
@@ -925,7 +937,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
               previousLedger:ledger,captureProject(cwd) {
               if (requests) return;
               project=projectKey(cwd);
-              name=safeProjectLabel(cwd);
+              projectName=safeProjectLabel(cwd);
             }});
             const gate={throwIfAborted(){
               check();
@@ -962,7 +974,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           const partial=!recovered && (!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
             ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
             ledger.facts.timeline.requests.length!==ledger.analysis.responses.length));
-          if (project && !subagent) remember(project,name);
+          if (project && !subagent) remember(project,projectName);
           if (evidence && !auxiliary) evidence.finish(key,subagent,partial);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
@@ -975,6 +987,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         if (rows+responses.length>limits.responses) throw stop;
         rows+=responses.length;
         if (next && stable) next.set(key,{...entry,stamp});
+        if (stable) review?.store?.(key,{entry,stamp,cost:before-bytes,name:projectName});
         const node={...entry};
         if (entry.partial && stable && parts.length===1 && !parts[0].compressed) {
           // Private to this scan. Never write file identity to the cache or bridge.
@@ -986,7 +999,11 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         signal?.throwIfAborted();
         gap(error===stop || error===oversized?'limitedLogs':'unreadableLogs',parts.length);
         if (error===stop) throw error;
-      } finally { if (tail) bytes=Math.max(0,bytes-tail.offset); }
+      } finally {
+        if (tail) bytes=Math.max(0,bytes-tail.offset);
+        done+=parts.length;
+        progress('scan');
+      }
     }
   } catch (error) {
     signal?.throwIfAborted();
@@ -997,6 +1014,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   signal?.throwIfAborted();
   if (result.limited) result.incomplete=true;
   const seen=new Set(files.map(f=>f.id));
+  progress('group');
   attachTree(result,nodes,seen);
   if (sections===true && !requests) {
     const mapping=await readSections(root,seen,nodes,signal);

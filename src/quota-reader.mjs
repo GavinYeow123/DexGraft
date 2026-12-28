@@ -96,8 +96,9 @@ export class QuotaReader {
   }
 }
 
-// Review is a single snapshot per explicit open/refresh. Selection and edits
-// operate on host indices only. No page-supplied key, scope, time or file.
+// The verified conversation owns one scan and its memory-only projections.
+// A visible view ticket is required to start work, send data or edit a note.
+// Losing that ticket detaches the view, never the account or permission checks.
 export class ReviewReader {
   constructor({directory,runtime,signal,permit,scan}) {
     Object.assign(this,{directory,runtime,signal,permit,scan});
@@ -106,38 +107,72 @@ export class ReviewReader {
   clear() {
     this.job?.stop.abort();
     this.job=null;
+    this.memo?.clear();
+    this.binding=null;
   }
   step(p,settings,widget,book) {
     const {ticket,review:r}=p.quotaRequest??{}, {generation,epoch,id}=p;
     if (!settings.enabled || !settings.quota || !settings.quotaHistory || !settings.localStats ||
-        !p.active || !p.panelOpen || p.overviewHidden || p.privacy || p.action || p.overview || p.requests ||
-        !p.mounted || p.kind!=='composer' || !p.composerMounted || !positive(ticket) ||
-        !positive(r?.scan) || !positive(r.seq) || !positive(epoch) || !positive(generation) ||
-        generation!==widget.generation || widget.config?.blocked || this.signal.aborted ||
-        typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id)) return this.clear();
+        !p.active || p.privacy || p.action || !p.mounted || p.kind!=='composer' || !p.composerMounted ||
+        !positive(epoch) || !positive(generation) || generation!==widget.generation ||
+        widget.config?.blocked || this.signal.aborted || typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id))
+      return this.clear();
     const includeAgents=settings.includeAgents===true;
-    const key=[generation,epoch,id,ticket,r.scan,includeAgents].join('/');
-    if (this.job?.key!==key) {
-      this.clear();
-      this.job={key,stop:new AbortController(),seq:0};
+    const binding=[generation,epoch,id,includeAgents].join('/');
+    if (this.binding && this.binding!==binding) this.clear();
+    if (!p.panelOpen || p.overviewHidden || p.overview || p.requests || !positive(ticket) ||
+        !positive(r?.scan) || !positive(r.seq)) return;
+    if (!this.binding) {
+      this.binding=binding;
+      this.memo=new Map();
+    }
+    const previous=this.job;
+    if (previous && (ticket<previous.ticket || ticket===previous.ticket && r.scan<previous.scan)) return;
+    if (!previous || ticket===previous.ticket && r.scan!==previous.scan) {
+      previous?.stop.abort();
+      this.job={stop:new AbortController(),ticket,scan:r.scan,seq:0};
     }
     const job=this.job,signal=job.stop.signal;
-    if (job.pending || r.seq<=job.seq) return job.pending;
-    job.seq=r.seq;
     const active=async()=>!signal.aborted && this.job===job && widget.generation===generation &&
       !widget.config?.blocked && await this.permit()===true &&
       await widget.reviewActive(generation,epoch,ticket,r.scan,r.seq)===true && !signal.aborted;
-    const send=async data=>{
-      if (await active()) await widget.quotaReport(ticket,{kind:'review',generation,scan:r.scan,seq:r.seq,...data},epoch);
-    };
+    const send=async data=>await active() &&
+      await widget.quotaReport(ticket,{kind:'review',generation,scan:r.scan,seq:r.seq,...data},epoch)===true;
+    if (job.pending) {
+      // Coalesce per-file updates to at most one small projection per heartbeat.
+      if (job.progress && !job.sending && performance.now()>=job.nextProgress) {
+        job.nextProgress=performance.now()+450;
+        job.sending=send({progress:{...job.progress,seconds:Math.floor((performance.now()-job.start)/1000)}})
+          .catch(()=>{}).finally(()=>{job.sending=null;});
+      }
+      return job.pending;
+    }
+    if (ticket!==job.ticket) {
+      // Bind a completed background result to a new view, never replay edits.
+      Object.assign(job,{ticket,scan:r.scan,seq:0,shown:null,delivered:0,reply:null,retrySeq:0,
+        cached:!!(job.data && job.delivered)});
+    }
+    if (r.seq<=job.seq || (r.seq===job.retrySeq && performance.now()<job.retryAt)) return;
     const run=async()=>{
       const [{scanCycles,labels},{readNotes,saveNote}]=await Promise.all([
         import('./quota-cycles.mjs'),import('./quota-notes.mjs')]);
       if (!await active()) return;
       if (!job.data) {
-        job.data=await (this.scan??scanCycles)({directory:this.directory,id,signal,includeAgents,book});
-        if (!await active()) return;
+        job.start=performance.now();
+        job.nextProgress=0;
+        job.progress={stage:'discover',done:0,total:0,reused:0};
+        try {
+          job.data=await (this.scan??scanCycles)({directory:this.directory,id,signal,includeAgents,book,
+            memo:this.memo,progress:value=>{job.progress=value;}});
+          job.files=job.progress.done;
+          job.reused=job.progress.reused;
+        } catch (error) {
+          if (!signal.aborted && error?.message==='REVIEW_SCOPE') this.memo.clear();
+          throw error;
+        } finally {job.progress=null;}
+        if (signal.aborted || !await this.permit()) return;
         job.notes=await readNotes(this.runtime).catch(()=>null);
+        if (!await active()) return;
       }
       const {list,info}=job.data;
       const index=(v,d)=>Number.isInteger(v) && v>=0 && v<list.length?v:d;
@@ -152,12 +187,31 @@ export class ReviewReader {
       }
       const rows=list.map(c=>({...c.summary,label:job.notes?.items.get(c.key)??'auto',
         all:c.stats.all,match:mode==='all'?null:c.stats[mode]}));
-      await send({info,rows,left,right,mode,failed,readOnly:!job.notes,
-        detail:list[left]?.detail,other:list[right]?.detail.series});
-      job.shown=left;job.delivered=r.seq;
+      return {info:{...info,files:job.files,reused:job.reused},rows,left,right,mode,failed,cached:!!job.cached,readOnly:!job.notes,
+        detail:list[left]?.detail,other:list[right]?.detail.series};
     };
-    job.pending=run().catch(error=>send({error:error?.message==='REVIEW_SCOPE'?'scope':'read'}))
-      .catch(()=>{}).finally(()=>{job.pending=null;});
+    // A dropped bridge reply must not strand the view or repeat a disk write.
+    // Acknowledge only after the renderer accepts this exact projection.
+    const respond=async()=>{
+      if (job.reply?.seq!==r.seq) {
+        const data=await run().catch(error=>({error:error?.message==='REVIEW_SCOPE'?'scope':'read'}));
+        if (!data || signal.aborted) return;
+        job.reply={seq:r.seq,data};
+      }
+      if (await send(job.reply.data)) {
+        job.shown=job.reply.data.left;
+        job.seq=job.delivered=r.seq;
+        job.reply=null;
+        job.cached=false;
+      }
+    };
+    job.pending=respond().catch(()=>{}).finally(()=>{
+      job.pending=null;
+      if (!signal.aborted && job.seq!==r.seq) {
+        job.retrySeq=r.seq;
+        job.retryAt=performance.now()+750;
+      }
+    });
     return job.pending;
   }
 }

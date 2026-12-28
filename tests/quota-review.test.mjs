@@ -187,6 +187,116 @@ test('bridge projects only bounded statistics and strips paths, raw ids and keys
     rows:[{key:bad,plan:bad,cause:bad,label:bad,all:{total:123,prompt:bad}}]};
   assert(await w.quotaReport(1,r,3));assert.equal(calls.length,1);
   assert.match(calls[0],/"total":123/);assert.doesNotMatch(calls[0],/PRIVATE|user.json|prompt/);
+  const progress={stage:'scan',done:7,total:11,reused:4,seconds:3,path:bad};
+  assert(await w.quotaReport(1,{...r,progress},3));
+  assert.match(calls[1],/"reused":4/);
+  assert.doesNotMatch(calls[1],/PRIVATE|user.json|path|rows/);
+  for (const edit of [{stage:bad},{done:12},{reused:8},{seconds:-1},{total:65537}])
+    assert(!await w.quotaReport(1,{...r,progress:{...progress,...edit}},3));
   assert(!await w.quotaReport(1,{...r,generation:4},3));
   assert(!await w.quotaReport(1,{...r,rows:Array(129).fill(r.rows[0])},3));
+});
+
+test('review reuses stable decoded segments in memory only, with fresh file checks and scope matching',async t=>{
+  const f=await fixture(t),memo=new Map(),events=[];
+  const run=()=>f.scan({memo,progress:v=>events.push(v)});
+  const log=(n,meta={})=>head(n,meta)+sample(start,start+week,5)+response(n,'a',start+1000);
+  await f.file(1,log(1));
+  await f.file(2,log(2),true);
+  await f.file(3,log(3,{creator_user_id:'foreign'}));
+  const cold=await run();
+  assert.equal(cold.list[0].stats.all.total,200);
+  assert.equal(memo.size,2);
+  assert.deepEqual(events.at(-1),{stage:'group',done:3,total:3,reused:0});
+  assert.doesNotMatch(JSON.stringify([...memo]),/PRIVATE|foreign|Deep|00000000-|creator_|rollout-/);
+  assert.deepEqual(await run(),cold);
+  assert.deepEqual(events.at(-1),{stage:'group',done:3,total:3,reused:2});
+  await f.file(1,log(1)+response(1,'b',start+2000));
+  const changed=await run();
+  assert.deepEqual(changed,await f.scan());
+  assert.equal(changed.list[0].stats.all.total,300);
+  assert.equal(events.at(-1).reused,1);
+  const archive=join(f.root,'archived_sessions');
+  await rm(join(archive,(await readdir(archive))[0]));
+  assert.equal((await run()).list[0].stats.all.total,200);
+  assert.equal(memo.size,1);
+  await f.file(1,log(1)+head(1,{creator_user_id:'foreign'}));
+  await assert.rejects(run(),/REVIEW_SCOPE/);
+  await f.file(1,log(1,{creator_user_id:'foreign'}));
+  assert.deepEqual(await run(),await f.scan());
+  assert.equal(events.at(-1).reused,0);
+});
+
+test('background review survives hidden windows, closed panels and tabs, reattaches and retries only the reply',async t=>{
+  const f=await fixture(t),stop=new AbortController(),reports=[];
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  let scans=0,visible=true,accepted=true;
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    scan:async({signal,progress,memo})=>{
+      scans++;started.resolve(signal);
+      progress({stage:'scan',done:3,total:8,reused:2});
+      await release.promise;
+      signal.throwIfAborted();
+      memo.set('verified',true);
+      return {list:[],info:{now}};
+    }});
+  const widget={generation:4,reviewActive:async()=>visible,quotaReport:async(ticket,data)=>{
+    reports.push({ticket,data});return accepted;
+  }};
+  const settings={enabled:true,localStats:true,quota:true,quotaHistory:true};
+  const step=(ticket,scan,extra={})=>reader.step({active:true,mounted:true,panelOpen:true,composerMounted:true,
+    generation:4,epoch:2,kind:'composer',id:id(1),quotaRequest:{ticket,review:{scan,seq:1}},...extra},settings,widget,book);
+  await step(1,2,{overviewHidden:true});
+  assert.equal(scans,0);
+  const pending=step(1,2),signal=await started.promise;
+  step(1,2);
+  await reader.job.sending;
+  assert.equal(reports[0].data.progress.done,3);
+  visible=false;
+  await step(1,2,{overviewHidden:true});
+  await step(1,2,{panelOpen:false,quotaRequest:null});
+  await step(1,2,{overview:{ticket:2},quotaRequest:null});
+  assert(!signal.aborted);
+  release.resolve();
+  await pending;
+  assert.equal(reports.length,1);
+  visible=true;accepted=false;
+  await step(3,4);
+  assert.equal(reports.at(-1).ticket,3);
+  assert(!reports.at(-1).data.cached);
+  accepted=true;reader.job.retryAt=0;
+  await step(3,4);
+  assert.deepEqual(reports[1],reports[2]);
+  await step(5,6);
+  assert(reports.at(-1).data.cached);
+  assert.equal(scans,1);
+  await step(5,7);
+  assert.equal(scans,2);
+  assert(!reports.at(-1).data.cached);
+  const memo=reader.memo;
+  await step(5,7,{id:id(2),epoch:3,panelOpen:false,quotaRequest:null});
+  assert.equal(reader.job,null);
+  assert.equal(memo.size,0);
+  stop.abort();
+});
+
+test('revocation aborts a detached review and never delivers late data',async t=>{
+  const f=await fixture(t),started=Promise.withResolvers(),stop=new AbortController();
+  let delivered=0;
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    scan:({signal})=>new Promise((resolve,reject)=>{
+      started.resolve(signal);
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    })});
+  const widget={generation:1,reviewActive:async()=>true,quotaReport:async()=>{delivered++;return true;}};
+  const settings={enabled:true,localStats:true,quota:true,quotaHistory:true};
+  const p={active:true,mounted:true,panelOpen:true,composerMounted:true,generation:1,epoch:2,kind:'composer',
+    id:id(1),quotaRequest:{ticket:1,review:{scan:2,seq:1}}};
+  const job=reader.step(p,settings,widget,book),signal=await started.promise;
+  reader.step({...p,quotaRequest:null,panelOpen:false},{...settings,quotaHistory:false},widget,book);
+  assert(signal.aborted);
+  await job;
+  assert.equal(delivered,0);
+  assert.equal(reader.job,null);
+  stop.abort();
 });

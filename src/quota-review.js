@@ -18,7 +18,7 @@
 	const money=(usd,unit=prefs.currency)=>usd==null?missing:unit==='CNY'?
 		report.info.fx?'¥'+num(usd*report.info.fx,2):missing:'$'+num(usd,2);
 	const usable=()=>!disposed && current() && box.isConnected;
-	let command,report,disposed=false,busy=false,dimension='projects',timeout;
+	let command,report,disposed=false,busy=false,dimension='projects',timeout,progressBox;
 	function button(parent,name,text,fn){
 		const b=btn(parent,'qr-'+name,text);
 		b.onclick=e=>{
@@ -41,23 +41,53 @@
 		};
 		return s;
 	}
+	function progress({stage,done,total,reused,seconds}){
+		if(!progressBox)return;
+		const label=stage==='discover'?tr('正在查找本机记录'):stage==='group'?tr('正在汇总周期'):tr('正在核对文件');
+		const detail=total?' · '+fmt(done)+' / '+fmt(total)+' · '+tr('复用文件')+' '+fmt(reused):'';
+		progressBox.querySelector('span').textContent=label+detail+' · '+fmt(seconds)+' s';
+		const bar=progressBox.querySelector('progress');
+		bar.ariaLabel=label;
+		if(total && stage==='scan'){bar.max=total;bar.value=done;}
+		else bar.removeAttribute('value');
+	}
 	function ask(edit={},fresh=false){
 		exporter.close();
 		command=fresh?{scan:next(),seq:1,left:0,right:1,mode:'all'}:
 			{scan:command.scan,seq:command.seq+1,left:report.left,right:report.right,mode:report.mode,...edit};
 		busy=true;box.ariaBusy='true';
 		if(fresh){
-			report=null;box.replaceChildren();
-			div(box,'qr-info',tr('正在按账号核对本机历史，首次读取可能需要几分钟。')).role='status';
+			if(!report || report.error){
+				box.replaceChildren();
+				strong(box,'qr-title',tr('周额度复盘'));
+			}
+			progressBox=div(box,'qr-progress');
+			box.firstElementChild.after(progressBox);
+			span(progressBox,'qr-caption').role='status';
+			element(progressBox,'progress');
+			note(progressBox,tr('可关闭面板，后台会继续读取。切换对话将停止读取。'));
+			progress({stage:'discover',seconds:0});
+			for(const control of box.querySelectorAll('button,select'))control.disabled=true;
 		}
-		clearTimeout(timeout);
-		timeout=setTimeout(()=>{
-			if(disposed || !busy)return;
-			busy=false;command=null;report=null;box.ariaBusy='false';
-			render();
-		},fresh?150000:15000);
+		watchReply();
 		notifyRunner();
 	}
+	// Hidden documents cannot receive a report. Give the host a chance to
+	// deliver completed work after visibility returns, even after a long sleep.
+	function watchReply(){
+		clearTimeout(timeout);
+		if(!busy || disposed || document.hidden)return;
+		timeout=setTimeout(()=>{
+			if(disposed || !busy || document.hidden)return;
+			busy=false;command=null;report={error:'timeout'};box.ariaBusy='false';
+			render();
+		},command.seq===1?150000:15000);
+	}
+	function visibility(){
+		watchReply();
+		if(busy && !document.hidden)notifyRunner();
+	}
+	document.addEventListener('visibilitychange',visibility);
 	function line(parent,label,a,b){
 		const row=div(parent,'qr-line');
 		span(row,null,label);
@@ -241,13 +271,16 @@
 	function render(){
 		box.replaceChildren();
 		const header=div(box,'qr-between');
-		strong(header,null,tr('周额度复盘'));
+		progressBox=null;
+		strong(header,'qr-title',tr('周额度复盘'));
 		button(header,'reload',tr('重新读取'),()=>ask({},true));
+		if(report?.error==='timeout')return note(box,tr('等待复盘结果超时，请重新读取。'));
 		if(!report || report.error)return note(box,report?.error==='scope'?
 			tr('当前主对话没有可核实的账号和用户范围，无法合并历史。'):tr('读取失败，请重新读取。'));
 		const {rows,info,left,right}=report;
 		note(box,stamp(info.now)+' · '+tr('同账号本机用量')+' · '+
 			(info.includeAgents?tr('包含子智能体'):tr('仅主对话')));
+		if(info.files>0)note(box,tr('已检查文件')+' '+fmt(info.files)+' · '+tr('复用文件')+' '+fmt(info.reused));
 		if(info.limited || info.unplaced || info.excluded || info.partial){
 			note(box,[info.limited&&tr('仅覆盖部分历史'),info.conflict&&tr('存在冲突上报'),
 				tr('跳过日志')+' '+fmt(info.skipped),tr('部分会话')+' '+fmt(info.partial),
@@ -275,11 +308,18 @@
 		start:()=>ask({},true),
 		request:()=>usable()?command:null,
 		deliver(data){
-			if(!usable() || !command || data.scan!==command.scan || data.seq!==command.seq)return false;
+			if(!usable() || !busy || !command || data.scan!==command.scan || data.seq!==command.seq)return false;
+			if(data.progress){progress(data.progress);return true;}
 			clearTimeout(timeout);busy=false;box.ariaBusy='false';report=data;
 			delete command.set;
-			render();return true;
+			render();
+			if(data.cached)ask({},true);
+			return true;
 		},
-		dispose(){disposed=true;clearTimeout(timeout);report=command=null;exporter.dispose();box.replaceChildren();}
+		dispose(){
+			disposed=true;clearTimeout(timeout);
+			document.removeEventListener('visibilitychange',visibility);
+			report=command=null;exporter.dispose();box.replaceChildren();
+		}
 	};
 })

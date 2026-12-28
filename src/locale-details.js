@@ -25,7 +25,13 @@ Tibo 提前重置|Early reset by Tibo
 思考档位|Reasoning effort
 高消耗对话|Top chats
 手动标注|Your label
-正在按账号核对本机历史，首次读取可能需要几分钟。|Matching local records to this account. The first scan may take a few minutes.
+正在查找本机记录|Finding local records
+正在核对文件|Checking files
+正在汇总周期|Summarizing cycles
+复用文件|Files reused
+已检查文件|Files checked
+可关闭面板，后台会继续读取。切换对话将停止读取。|You can close the panel. Scanning continues until you switch chats.
+等待复盘结果超时，请重新读取。|Review timed out. Reload to try again.
 重置后经过时间与周额度已用比例。观测间隔超过 30 分钟时断线。|Weekly usage by time since reset. Gaps over 30 minutes are left open.
 选中周期|Selected
 参照周期|Reference

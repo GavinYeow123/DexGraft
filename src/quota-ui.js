@@ -83,29 +83,24 @@ function mergeQuotaGroups(online,local,now,used){
 function createQuotaDesk(){
 	const chartFeature='quota-chart';
 	const reviewFeature='quota-review';
-	let reviewing=false,reviewView;
-	const allowReview=()=>!!(id && canScan() && !options.blocked && typeof useFeature==='function');
+	let reviewBox,reviewView;
+	const allowReview=()=>!!(id && canScan() && !options.blocked && !remote && typeof useFeature==='function');
 	function releaseReview(){
-		if(reviewing)releaseFeature(reviewFeature);
-		reviewing=false;
-		reviewView=null;
+		if(reviewBox)releaseFeature(reviewFeature);
+		reviewBox?.remove();
+		reviewBox=reviewView=null;
 	}
 	function drawReview(){
-		const current=()=>reviewing && allowReview() && binding===epoch && visible() &&
-			!document.hidden && !command && !design?.privacy?.request();
-		if(!current())return;
-		limits.replaceChildren();
-		const back=button(limits,'back',tr('返回账号额度'),()=>{
-			releaseReview();signature='';render();notifyRunner();
-			limits.querySelector('.pt-qd-review')?.focus(noScroll);
-		});
-		const box=div(limits,'dg-review');
+		const box=reviewBox;
+		const current=()=>box===reviewBox && allowReview() && binding===epoch && visible() &&
+			!document.hidden && !command && !design?.privacy?.request() && limits.contains(box);
+		if(!box || reviewView || !current())return;
 		reviewView=useFeature(reviewFeature,box,{box,tr,element,div,strong,span,btn,svgElement,fmt,short,
 			fullyVisible,uiLocale,createExporter,notifyRunner,current,next:()=>++serial,
 			prefs:{currency:prefs.currency,subFee:prefs.subFee,subFeeCurrency:prefs.subFeeCurrency}},
-			()=>current()&&limits.contains(box),drawReview);
+			current,drawReview);
 		if(!reviewView)return;
-		try {reviewView.start();back.focus(noScroll);}
+		try {reviewView.start();}
 		catch {reviewView=null;failFeature(reviewFeature);}
 	}
 	function releaseChart(){
@@ -167,8 +162,8 @@ function createQuotaDesk(){
 	}
 	function request(){
 		if(!visible()||!ticket||binding!==epoch)return null;
-		if(reviewing)return {ticket,manual:0,local:false,review:allowReview()?reviewView?.request():null};
-		return {ticket,manual:pending?manual:0,local:canScan()&&!remote,
+		const review=allowReview() && reviewView?.request();
+		return {ticket,manual:pending?manual:0,local:canScan()&&!remote,...(review?{review}:{}),
 			...(pending&&resetDetails?{resetDetails:true}:{}),analytics:Date.now()<deadline?analytics:0};
 	}
 	function claimAnalytics(t,n){
@@ -178,7 +173,7 @@ function createQuotaDesk(){
 	}
 	function deliver(id,r,e){
 		if(!request()||e!==epoch||ticket!==id)return false;
-		if(reviewing)return r?.kind==='review' && r.generation===generation && allowReview() &&
+		if(r?.kind==='review')return r.generation===generation && allowReview() &&
 			!!reviewView?.deliver(r);
 		if(r?.kind==='online'&&pending&&r.manual===manual){
 			clearTimeout(timeout);
@@ -398,16 +393,15 @@ function createQuotaDesk(){
 	function render(state=snapshot(),reopen){
 		if(!visible())return;
 		if(binding!==epoch){close();binding=epoch;ticket=++serial;}
-		if(reviewing && allowReview())return;
-		if(reviewing){releaseReview();signature='';}
 		remote=!!state.separate;
+		if(!allowReview())releaseReview();
 		const data=remote?online.groups:state.groups, now=Date.now(),valid=w=>validQuotaCycle(w,now);
 		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,state.other,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
 			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
 			mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
 			data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
 		const sig=stampState();
-		if(sig===signature&&limits.childElementCount)return updateTimers(now);
+		if(sig===signature&&limits.childElementCount){drawReview();return updateTimers(now);}
 		signature=sig;
 		timers=[];
 		const savedScroll=panel.scrollTop,focus=root.activeElement;
@@ -417,7 +411,9 @@ function createQuotaDesk(){
 		const pos=focus&&limits.contains(focus)?peers().indexOf(focus):-1, chartBefore=limits.querySelector('.pt-qd-chart'),
 			expanded=expandedRows(), kept=focus?.matches('.pt-qc-slider')?focus.dataset.sample:null,
 			prior=limits.querySelector('.pt-qd-other[open]');
-		limits.replaceChildren();
+		// Preserve the mounted review (selection, focus, export and scan ticket)
+		// across independent chart, reminder and live quota updates.
+		for(const node of [...limits.children])if(node!==reviewBox)node.remove();
 		const fragment=document.createDocumentFragment(), top=tag(fragment,'top',null,'div'), origin=tag(top,'source',null,'div'),
 			tools=tag(top,'tools',null,'div');
 		const entries=data.flatMap(g=>g.windows.map(w=>observation(g,w))).sort((a,b)=>Number(a.expired)-Number(b.expired)||
@@ -592,14 +588,7 @@ function createQuotaDesk(){
 				else tag(foot,'small',cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
 			}
 		}
-		if(!remote && allowReview()){
-			const open=button(fragment,'review',tr('周额度复盘'),()=>{
-				if(!allowReview()||!open.isConnected||document.hidden||pending||reviewing)return;
-				releaseChart();reviewing=true;timers=[];analytics=0;
-				panel.scrollTop=0;drawReview();
-			});
-			open.disabled=pending;
-		}
+		if(allowReview() && !reviewBox)reviewBox=div(limits,'dg-review');
 		if(options.usageAnalytics && !options.blocked){
 			const links=tag(fragment,'links',null,'div');
 			const open=button(links,'analytics',tr('查看官方消耗分析 ↗'),()=>{
@@ -613,7 +602,8 @@ function createQuotaDesk(){
 			open.setAttribute('aria-describedby',browser.id);
 		}
 		updateTimers(now);
-		limits.append(fragment);
+		limits.prepend(fragment);
+		drawReview();
 		// New days can appear. Restore by action and date.
 		const next=pos<0?null:peers()[pos];
 		if(focus?.matches('.pt-qd-refresh,.pt-qd-expiry,.pt-qd-tools')){

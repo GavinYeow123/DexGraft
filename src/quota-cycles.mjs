@@ -32,13 +32,33 @@ function observation(row,now) {
     short:short.length===1?short[0].used_percent:null};
 }
 
-function collector(now) {
-  const records=new Map();
+function collector(now,memo,progress) {
+  const records=new Map(),next=new Map();
+  // A separate, bounded in-memory snapshot. No paths, raw headers or message
+  // bodies. Stamps cover every segment. Never mix this with the disk cache.
   let count=0,limited=false;
   return {
+    progress,
+    lookup(key,stamp,bytes) {
+      const item=memo?.get(key);
+      if (item?.stamp!==stamp || item.cost>bytes || item.now>now ||
+          count+item.record.samples.length>250000) return;
+      count+=item.record.samples.length;
+      records.set(key,item.record);
+      return item;
+    },
+    store(key,item) {
+      const record=records.get(key);
+      if (memo && record && !record.future && !limited) next.set(key,{...item,record,now});
+    },
+    publish(scope) {
+      if (!memo) return;
+      memo.clear();
+      for (const [key,item] of next) if (item.record.scope===scope) memo.set(key,item);
+    },
     thread(id) {
       const samples=[];
-      let scope,conflict=false,main;
+      let scope,conflict=false,main,future=false;
       return {
         header(p) {
           const value=owner(p);
@@ -50,13 +70,14 @@ function collector(now) {
           const p=row.payload;
           if (conflict || !main || row.type!=='event_msg' || p.type!=='token_count' ||
               p.thread_id!=null && p.thread_id!==id) return;
+          if (Date.parse(row.timestamp)>now) future=true;
           const sample=observation(row,now);
           if (!sample) return;
           if (++count>250000) {limited=true;return;}
           samples.push(sample);
         },
         finish(key,child,partial) {
-          if (!conflict && scope && (main || child)) records.set(key,{scope,samples,partial});
+          if (!conflict && scope && (main || child)) records.set(key,{scope,samples,partial,future});
         }
       };
     },
@@ -241,8 +262,8 @@ function groupLabel(index,root,ids) {
 
 // Reuse the verified response parser, decompression checks, de-duplication,
 // parent graph and price bands. Never read a conversation title or a message.
-export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now()}) {
-  const review=collector(now);
+export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now(),memo,progress}) {
+  const review=collector(now,memo,progress);
   const scan=await scanOverview({directory,signal,now,review,sections:true});
   const {nodes,records}=review,key=digest(id.toLowerCase()),scope=records.get(key)?.scope;
   if (!scope || nodes.get(key)?.child!==false) throw Error('REVIEW_SCOPE');
@@ -314,6 +335,8 @@ export async function scanCycles({directory,id,signal,book,includeAgents,now=Dat
         initial:first.used,used:last.used,samples:c.points.length,open:reset>now && c===cycles.at(-1)},
       stats:stats(c),detail:details(c)});
   }
+  signal?.throwIfAborted();
+  review.publish(scope);
   return {list:list.reverse(),info:{now,excluded,skipped,partial:partial.size,unplaced,omitted,conflict,
     includeAgents:!!includeAgents,limited:!!(review.limited || scan.limited || omitted || conflict),
     fx:book.fx??null,date:book.date}};

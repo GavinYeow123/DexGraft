@@ -864,7 +864,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click.openHub();
     await click('.hub-quota');
     assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
-    assert.equal(await count('.pt-qd-review'),0);
+    assert.equal(await count('.pt-qd-review,.dg-review'),0);
     assert.equal((await current()).manual,0);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
@@ -901,7 +901,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert(!await send(local,(await current()).ticket,noHistory.epoch));
-    assert.equal(await count('.pt-qd-review'),0);
+    assert.equal(await count('.pt-qd-review,.dg-review'),0);
     ok('no comparison in either chart layout without both history permission and the quota history preference');
 
     // Fix observations on either side of *local* midnight, independent of CI timezone and wall clock.
@@ -1014,9 +1014,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert.equal(await chosen(),'daily');
         assert(await focused(linkFor(-2)));
         assert.equal(await page(q(disclosure)+'.getAttribute("aria-expanded")'),'true');
-        await page(q('.pt-qd-review')+'.click()');
-        assert(!(await widget.pulse()).feature,'synthetic clicks cannot initiate review');
-        await click('.pt-qd-review');
+        assert.equal(await count('.pt-qd-review,.pt-qd-back'),0);
+        assert.equal(await count('.dg-review'),1,'review is inline, without another click');
         const demand=await widget.pulse();
         assert.equal(demand.feature.name,'quota-review');
         assert(!demand.quotaRequest.review);
@@ -1034,7 +1033,15 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         }
         await click.feature(widget,'quota-review');
         const opened=await widget.pulse(),rq=opened.quotaRequest,cmd=rq.review;
-        assert(cmd && !rq.local && !rq.manual);
+        assert(cmd && rq.local && !rq.manual);
+        assert(await visible('.pt-qd-card') && await visible('.qr-progress'));
+        const tick={kind:'review',generation:opened.generation,...cmd,progress:{stage:'scan',done:7,total:15,reused:6,seconds:4}};
+        assert(await send(tick,rq.ticket,opened.epoch));
+        assert.match(await text('.qr-progress'),en?/7 \/ 15.*Files reused 6.*4 s/:/7 \/ 15.*复用文件 6.*4 s/);
+        assert.equal(await page(q('.qr-progress progress')+'.value'),7);
+        assert(await send(local,rq.ticket,opened.epoch));
+        assert.deepEqual((await current()).review,cmd,'chart updates preserve review');
+        assert.equal(await count('.dg-review'),1);
         assert(await widget.reviewActive(opened.generation,opened.epoch,rq.ticket,cmd.scan,cmd.seq));
         const metric={total:2345678901,output:100,input:2345678801,count:13,cached:111111,priced:13,usd:272.36,
           reasoning:9,agents:4,chats:7,days:2,child:987654,long:4,missing:0};
@@ -1046,6 +1053,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         const transfer=d=>send(d,rq.ticket,opened.epoch);
         assert(!await transfer({...data,seq:cmd.seq+1}));
         assert(await transfer(data));
+        assert(!await transfer(tick),'late progress cannot replace completed review');
         assert.match(await text('.dg-review'),en?/Weekly quota review/:/周额度复盘/);
         assert.match(await text('.dg-review'),/Alpha/);
         assert.equal(await count('.qr-row'),2);
@@ -1060,13 +1068,25 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert(await transfer({...data,seq:edit.seq,rows:[{...data.rows[0],label:'unknown'},data.rows[1]]}));
         await click('.qr-md');
         assert(!/Alpha/.test(await page(q('.qr-preview')+'.value')));
-        await click('.pt-qd-back');
+        await page(q('.qr-reload')+'.click()');
+        assert.equal((await current()).review.scan,cmd.scan,'synthetic refresh ignored');
+        await click('.qr-reload');
+        const fresh=(await current()).review;
+        assert.notEqual(fresh.scan,cmd.scan);
+        assert.equal(await count('.qr-row'),2,'preserve previous report during refresh');
         assert(!await transfer({...data,seq:edit.seq}));
-        await click('.pt-qd-review');
+        await click('.hub-dismiss');
+        assert(!await transfer({...data,...fresh}));
+        await click.openHub();
+        await click('.hub-quota');
         assert(!(await widget.pulse()).feature,'reopen uses the verified factory');
-        assert.notEqual((await current()).review.scan,cmd.scan);
+        const again=await current();
+        assert.notEqual(again.review.scan,fresh.scan);
         assert(!await transfer(data));
-        await click('.pt-qd-back');
+        assert(await send({...data,...again.review,cached:true},again.ticket,opened.epoch));
+        assert.equal(await count('.qr-row'),2);
+        assert.notEqual((await current()).review.scan,again.review.scan,'warm results start an incremental check');
+        await click('.hub-dismiss');
         await resize(1180,900);
       }
     } finally {

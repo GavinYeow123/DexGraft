@@ -39,7 +39,7 @@
   </a>
 </p>
 
-**Weekly quota review.** Open **Account quota → Weekly quota review** from a bound main chat. Compare local totals, the same elapsed time or the same share of weekly usage. Inspect projects, sections, models, effort or anonymous chats. You can save a local label when the cause of an early reset is unclear.
+**Weekly quota review.** Open **Account quota** from a bound main chat. The review appears below the trend chart with file progress. You can switch tabs, close the panel or minimize the window while the scan runs. Return to see the result. Reload reuses unchanged records. Compare local totals, the same elapsed time or the same share of weekly usage. Inspect projects, sections, models, effort or anonymous chats. You can save a local label when the cause of an early reset is unclear.
 
 **On-demand views.** DexGraft loads the quota chart, weekly review and request table from your device the first time you open each view. If loading fails, select **Loading failed. Retry** in the same view. Reopening a view reuses its code until the add-on reloads.
 
