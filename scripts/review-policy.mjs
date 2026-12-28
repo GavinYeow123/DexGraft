@@ -26,25 +26,50 @@ export function priorityTags(releases,latest){
 // NativeSwitch first walks the modern releases backwards, then the early
 // sequence forwards, then the stateful R1 recovery + rejected previews.
 // Keep adjacent transitions at the cuts and both mixed-launcher donors.
-function partitions(rows,all){
+function partitions(rows,all,width){
   const names=ids(rows);
   if(all)return [names.slice(0,15),[names[4],...names.slice(15,27)],names.slice(26)];
   const special=rows.filter(r=>r.id==='r1'||r.id.startsWith('preview'));
   const early=rows.filter(r=>r.id.startsWith('beta')||stable(r)&&compareVersions(r.version.slice(1),'1.4.1')<0);
   const modern=rows.filter(r=>stable(r)&&compareVersions(r.version.slice(1),'1.4.1')>=0).reverse();
   const chain=[...modern,...early];
-  // R1 recovery includes several cold restarts. Reserve four switch slots.
-  const cut=Math.ceil((chain.length+4)/3);
-  const a=Math.max(cut,chain.findIndex(r=>r.id==='stable1100')+1);
-  const b=Math.min(chain.length-1,Math.ceil((chain.length+a+4)/2));
-  const groups=[[...special,...chain.slice(b)],chain.slice(a-1,b+1),chain.slice(0,a)];
+  const donors=chain.findIndex(r=>r.id==='stable1100')+1;
+  let groups;
+  if(width===4){
+    // Approximate measured relative switch costs (modern 30s, early 24s).
+    // Reserve ~126s for R1 and the rejected previews in the last lane.
+    // Balance contiguous spans, charging each repeated boundary twice.
+    const weight=chain.map((_,i)=>i<modern.length?5:4);
+    const costs=[0];
+    for(const n of weight)costs.push(costs.at(-1)+n);
+    let best=Infinity,cuts;
+    for(let a=Math.max(1,donors-1);a<chain.length-3;a++)
+      for(let b=a+1;b<chain.length-2;b++)
+        for(let c=b+1;c<chain.length-1;c++){
+          const loads=[costs[a+1],costs[b+1]-costs[a],costs[c+1]-costs[b],costs.at(-1)-costs[c]+21];
+          const score=Math.max(...loads)*10000+loads.reduce((sum,x)=>sum+x*x,0);
+          if(score<best){best=score;cuts=[a,b,c]}
+        }
+    assert(cuts,'Cannot cover the four native lanes');
+    const [a,b,c]=cuts;
+    groups=[[...special,...chain.slice(c)],chain.slice(b,c+1),chain.slice(a,b+1),chain.slice(0,a+1)];
+  }else{
+    const cut=Math.ceil((chain.length+4)/3);
+    const a=Math.max(cut,donors);
+    const b=Math.min(chain.length-1,Math.ceil((chain.length+a+4)/2));
+    groups=[[...special,...chain.slice(b)],chain.slice(a-1,b+1),chain.slice(0,a)];
+  }
   const result=groups.map(group=>ids(inOrder(rows,new Set(ids(group)))));
   assert.deepEqual([...new Set(result.flat())].sort(),names.toSorted());
+  for(let i=1;i<chain.length;i++)
+    assert(result.some(lane=>lane.includes(chain[i-1].id)&&lane.includes(chain[i].id)),'Missing adjacent switch');
+  assert(result[0].includes(chain.at(-1).id)&&ids(special).every(id=>result[0].includes(id)));
   assert(result.some(group=>['stable1100','stable1121'].every(id=>group.includes(id))));
   return result;
 }
 
-export function historyPlan(rows,all=exhaustive()){
+export function historyPlan(rows,all=exhaustive(),width=3){
+  assert(width===3||width===4);
   assert.equal(new Set(ids(rows)).size,rows.length,'Duplicate history ID');
   assert.equal(new Set(rows.map(r=>r.version)).size,rows.length,'Duplicate history version');
   const releases=rows.filter(stable).sort(newer);
@@ -86,10 +111,10 @@ export function historyPlan(rows,all=exhaustive()){
   }
   for(const id of classes.values())synthetic.add(id);
   return {mode:all?'all':'focused',recent,representatives,required:ids(inOrder(rows,required)),
-    native:ids(native),online:ids(online),synthetic:ids(inOrder(rows,synthetic)),lanes:partitions(native,all)};
+    native:ids(native),online:ids(online),synthetic:ids(inOrder(rows,synthetic)),lanes:partitions(native,all,width)};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const history=JSON.parse(await readFile(new URL('./review-history.json',import.meta.url)));
-  console.log(JSON.stringify(historyPlan(history)));
+  console.log(JSON.stringify(historyPlan(history,exhaustive(),process.argv.includes('--four-lanes')?4:3)));
 }

@@ -135,7 +135,11 @@ try {
     . "$PSScriptRoot\review-history.ps1"
     $plan=$null
     if($RequireFullHistory){
-        $planJson=& $node 'scripts/review-policy.mjs'
+        $policyArgs=@('scripts/review-policy.mjs')
+        if($parallelLabs -and [Environment]::ProcessorCount -ge 12 -and $env:DEXGRAFT_NATIVE_LANES -ne '3'){
+            $policyArgs+='--four-lanes'
+        }
+        $planJson=& $node @policyArgs
         if($LASTEXITCODE){throw 'Invalid release history plan'}
         $plan=$planJson | ConvertFrom-Json -AsHashtable
         $versions=[ordered]@{}

@@ -65,6 +65,32 @@ function recordCoverage(steps,plan){
  steps.find(s=>s.name==='notices').verifiers=history.map(r=>r.id);
 }
 
+test('four lanes keep every three-lane transition and verifier, including the R1 tail and mixed donors',()=>{
+ const standard=historyPlan(history,false),plan=historyPlan(history,false,4);
+ assert.deepEqual({...plan,lanes:standard.lanes},standard);
+ assert.equal(plan.lanes.length,4);
+ assert.deepEqual(historyPlan(history,true,4),historyPlan(history,true));
+ const early=/^(?:beta|stable1(?:00|10|20|30|31|40)$)/;
+ const order=[...plan.native.filter(id=>id.startsWith('stable')&&!early.test(id)).reverse(),
+   ...plan.native.filter(id=>early.test(id)),'r1','preview','preview4','preview5'];
+ assert.deepEqual(new Set(order),new Set(plan.native));
+ for(const [i,id] of order.entries())if(i)
+   assert(plan.lanes.some(lane=>lane.includes(order[i-1])&&lane.includes(id)),id);
+ assert(plan.lanes.some(lane=>['stable1100','stable1121'].every(id=>lane.includes(id))));
+ assert.equal(plan.lanes.flat().length,plan.native.length+3);
+ const steps='preflight full first second delivery online language process worker notices source-zip rebuild rebuild-delivery'
+   .split(' ').map(name=>({name,passed:true,durationMs:1,exitCode:0}));
+ plan.lanes.forEach((part,i)=>steps.push({name:i?'native-lab-'+i:'native-lab',nativeIds:part.slice(),passed:true,durationMs:1,exitCode:0}));
+ recordCoverage(steps,plan);
+ const report={steps,serial:false,passed:true,sourceSha256:'x',history:{plan,missing:[],present:plan.required.slice()}};
+ requireReview(report,'x',history);
+ for(let i=1;i<=4;i++)for(const change of [r=>r.steps.at(-i).nativeIds.shift(),r=>r.steps.splice(-i,1),
+   r=>r.steps.at(-i).exitCode=2,r=>r.history.plan.lanes.at(-i).reverse()]){
+   const copy=structuredClone(report);
+   change(copy);assert.throws(()=>requireReview(copy,'x',history));
+ }
+});
+
 test('native partitions must include both boundary switches and every original family',()=>{
  const plan=historyPlan(history,true);
  const ids=history.filter(h=>!h.onlineOnly).map(h=>h.id);

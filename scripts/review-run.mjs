@@ -20,14 +20,16 @@ export function requireReview(report,source,history){
   assert.equal(report.passed,true);
   assert.equal(report.sourceSha256,source);
   assert.deepEqual(report.history.missing,[]);
-  const matrix=historyPlan(history,report.history.plan?.mode==='all');
+  const four=report.steps.some(s=>s.name==='native-lab-3');
+  const matrix=historyPlan(history,report.history.plan?.mode==='all',four?4:3);
   assert.deepEqual(report.history.plan,matrix);
   assert.deepEqual(report.history.present,matrix.required);
   const names=report.steps.map(s=>s.name);
   assert.deepEqual(report.steps.find(s=>s.name==='online')?.onlineIds,matrix.online);
   assert.deepEqual(report.steps.find(s=>s.name==='notices')?.verifiers,history.map(h=>h.id));
   const split=names.includes('native-lab-1');
-  assert.deepEqual(names.sort(),(split?[...expected,'native-lab-1','native-lab-2']:expected).toSorted());
+  const more=split?matrix.lanes.slice(1).map((_,i)=>'native-lab-'+(i+1)):[];
+  assert.deepEqual(names.sort(),[...expected,...more].toSorted());
   if(split){
     assert.equal(report.serial,false);
     for(const [i,part] of matrix.lanes.entries()){
