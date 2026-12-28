@@ -141,6 +141,11 @@ async function exercise() {
     await run(mode,{
       phase:()=>step,
       async pulse() {
+        // A sidebar read can wake watchPage before the overview finishes.
+        // Keep the same view until its exact ticket has actually arrived.
+        if (step===6 && delivered===0 || step===8 && delivered===1)
+          return {...frame(4,1),overview:overview(4+delivered),hasData:true};
+        if (step===9 || step===13) await Promise.all([gate.scan.promise,gate.side.promise]);
         step++;
         switch(step) {
           case 1:return {...frame(1,0),overview:overview(1)};
@@ -183,7 +188,8 @@ async function exercise() {
       },
       async waitForOverview(){
         // Resume on the real scan promise in watchPage. No idle polling delay.
-        if(step===5 || step===7) return new Promise(()=>{});
+        if((step===5 || step===6) && delivered===0 || (step===7 || step===8) && delivered===1)
+          return new Promise(()=>{});
         if(step===9 || step===13) return Promise.all([gate.scan.promise,gate.side.promise]);
       },
       async update(thread,snapshot,options,epoch) {
@@ -251,7 +257,7 @@ async function exercise() {
     await run('memory',{
       phase:()=>n,
       async pulse() {
-        if(++n>2 || revoked) return {action:'remove',settings};
+        if(++n>2 || revoked) return {generation:this.generation,action:'remove',settings};
         return {...frame(1,1),sideIds:[id(1)],hasData:false,
           overview:{ticket:n,scope:'thread',includeAgents:false,period:'all'}};
       },

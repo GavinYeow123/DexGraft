@@ -2,7 +2,7 @@ import {lstat,open,opendir,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {basename,isAbsolute,join,resolve} from 'node:path';
 import {projectLine,envelopeType} from './rollout.mjs';
-import {uuid,quotaPlan,partitionLimit,partition,rolloutPart} from './telemetry.mjs';
+import {uuid,quotaPlan,partitionLimit,partition,rolloutPart,logBatches} from './telemetry.mjs';
 
 // An observation is a percentage reported by the host. It is not a debit,
 // an account identifier or proof that two conversations use the same account.
@@ -365,6 +365,40 @@ function points(map,result) {
   return chosen.sort((a,b)=>a-b).map(i=>format(list[i]));
 }
 
+// Give each simultaneous read its own scratch space. Only overlap complete
+// files that fit together. At the byte boundary, a child may stop after its
+// header, so spend the actual bytes in order before admitting the next file.
+async function* quotaEntries(logs,groups,signature,check,budget) {
+  const buffers=[];
+  async function read(item,index) {
+    const {log,stat}=item;
+    if (item.error || item.entry || item.limited) return item;
+    try {
+      check();
+      if (stat.size>budget.left) return {...item,limited:true};
+      const size=stat.size<=256*1024?256*1024:MiB+256*1024;
+      if (!buffers[index] || buffers[index].length<size)
+        buffers[index]=Buffer.allocUnsafe(size);
+      item.entry=await readLog(log,stat,groups,check,budget,buffers[index]);
+    } catch (error) {item.error=error;}
+    return item;
+  }
+  for await (const batch of logBatches(logs.slice(0,cap.files),check)) {
+    let bytes=0;
+    for (const item of batch) {
+      if (item.error) continue;
+      if (item.stat.size>cap.file) {item.limited=true;continue;}
+      item.key=digest(signature+'|'+item.log.path+'|'+stamp(item.stat));
+      item.entry=cache.get(item.key);
+      if (!item.entry) bytes+=Number(item.stat.size);
+    }
+    if (bytes<=budget.left && batch.length*cap.perFile<=budget.rows)
+      yield* await Promise.all(batch.map(read));
+    else for (const item of batch) yield await read(item,0);
+  }
+  if (logs.length>cap.files) throw stop;
+}
+
 export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
   signal?.throwIfAborted();
   if (typeof directory!=='string' || !isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
@@ -372,32 +406,22 @@ export async function scanQuota({directory,windows,signal,now=Date.now()}={}) {
       !Number.isSafeInteger(now) || !Number.isFinite(+new Date(now))) throw Error('INVALID_QUOTA_DIRECTORY');
   const result={series:[],limited:false,files:0}, groups=select(windows,now,result);
   if (!groups.size) return result;
-  const deadline=performance.now()+cap.ms, budget={left:cap.bytes};
+  const deadline=performance.now()+cap.ms, budget={left:cap.bytes,rows:cap.rows};
   function check() {
     signal?.throwIfAborted();
     if (performance.now()>=deadline) throw stop;
   }
   const signature=digest(JSON.stringify(result.series)), next=new Map(), started=epoch;
   const sets=result.series.map(()=>new Map());
-  let attempted=0,total=0;
   try {
     const logs=await discover(resolve(directory),now,check,result);
-    const buf=Buffer.allocUnsafe(MiB+256*1024);
-    for (const log of logs) {
+    for await (const {key,entry,error,limited} of quotaEntries(logs,groups,signature,check,budget)) {
       check();
-      if (++attempted>cap.files) throw stop;
       try {
-        const stat=await plainFile(log.path);
-        if (stat.size>cap.file) {result.limited=true;continue;}
-        const k=digest(signature+'|'+log.path+'|'+stamp(stat));
-        let entry=cache.get(k);
-        if (!entry) {
-          if (stat.size>budget.left) {result.limited=true;continue;}
-          entry=await readLog(log,stat,groups,check,budget,buf);
-        }
-        check();
-        if ((total+=entry.rows.length)>cap.rows) throw stop;
-        next.set(k,entry);
+        if (error) throw error;
+        if (limited) {result.limited=true;continue;}
+        if ((budget.rows-=entry.rows.length)<0) throw stop;
+        next.set(key,entry);
         if (entry.child) continue;
         if (entry.limited) result.limited=true;
         result.files++;

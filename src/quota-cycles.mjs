@@ -40,6 +40,9 @@ function collector(now,memo,progress,lookup) {
   let count=0,limited=false;
   return {
     progress,
+    // A 1 MiB plain log holds fewer than 16384 complete weekly events.
+    // This also covers the maximum number of samples in a disk entry.
+    canBatch:length=>count+length*16384<=250000,
     lookup(key,stamp,bytes) {
       const local=memo?.get(key);
       const item=local?.stamp===stamp?local:lookup?.(key,stamp);
@@ -289,8 +292,12 @@ export async function scanCycles({directory,id,signal,book,includeAgents,now=Dat
   if (!scope || key && nodes.get(key)?.child!==false || verifiedScope && scope!==verifiedScope)
     throw Error('REVIEW_SCOPE');
   const samples=[];
-  for (const [k,v] of records) if (v.scope===scope && nodes.get(k)?.child===false)
-    for (const p of v.samples) samples.push({...p,root:k});
+  // Keep simultaneous observations in scan order, independent of I/O order.
+  for (const [k,node] of nodes) {
+    const v=records.get(k);
+    if (v?.scope===scope && node.child===false)
+      for (const p of v.samples) samples.push({...p,root:k});
+  }
   const {cycles,conflict}=periods(samples,now);
   const skipped=scan.skipped,partial=new Set(),projects=new Map(),sections=new Map(),chats=new Map();
   let excluded=0,unplaced=0;

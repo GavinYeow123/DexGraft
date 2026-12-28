@@ -8,7 +8,7 @@ import {projectLine} from './rollout.mjs';
 import {calendar,responseGaps} from './local-stats.mjs';
 import {meter} from './cost.mjs';
 import {sectionLabel} from './privacy.mjs';
-import {sessionRoot,Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts} from './telemetry.mjs';
+import {sessionRoot,Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderParts,logBatches} from './telemetry.mjs';
 
 // Partitions denote creation, not activity. Scan all plain date directories
 // and the flat archive, then apply the requested interval to response times.
@@ -16,7 +16,9 @@ const dayOf=calendar();
 const MiB=1024*1024;
 const limits={entries:65536,candidates:8192,bytes:8192*MiB,fileBytes:1024*MiB,
   milliseconds:120000,events:16384,responses:250000,buckets:1500};
-const projection={localStats:true,speed:false,modelCache:false,compaction:false,childRefs:true};
+// Review collects scoped observations separately. Neither reader displays
+// a live per-thread quota chart for every historical conversation.
+const projection={localStats:true,speed:false,modelCache:false,compaction:false,childRefs:true,quotaWindows:false};
 const stop=Symbol('stop'), child=Symbol('child'), oversized=Symbol('oversized');
 const label=x=>typeof x==='string' && /^[a-z][a-z0-9._-]{0,47}$/i.test(x) &&
   !uuid.test(x) && !/(?:^|[_.-])(?:acct|account|org|user|session|sk|key|token)(?:[_.-]|$)|[a-f0-9]{16}|[0-9]{8}/i.test(x)?x:null;
@@ -879,130 +881,177 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     }
   }
   const archive=join(root,'..','archived_sessions');
+  // Each reader spends a private allowance. The ordered consumer below owns
+  // the shared budgets, label eviction, topology and cache publication.
+  async function readThread({log:{id,path:checkedPath,parts},stat:initial,error},allowance) {
+    let remaining=allowance,tail;
+    try {
+      // Always re-enumerate both trees and check the current path, identity
+      // and limits before a hit. A stale entry cannot resurrect a file.
+      orderParts(parts);
+      if (error) throw error;
+      let size=0;
+      for (const part of parts) {
+        check();
+        const stat=part.stat=initial && part.path===checkedPath?initial:await plainLog(part.path);
+        size+=Number(stat.size);
+        if (stat.size>limits.fileBytes || size>remaining) throw oversized;
+        part.stamp=logStamp(stat);
+        await largePart(part);
+      }
+      const key=digest(id), stamp=digest(parts.map(p=>
+        [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
+      // For both memory and persistent review hits, charge the original decoded
+      // cost, including compressed parts, and rebuild all tree edges below.
+      check();
+      const hit=review?.lookup?.(key,stamp,remaining);
+      let entry=hit?.entry,projectName=hit?.name;
+      if (cache && !force) {
+        try { entry=cache.get(key,stamp); } catch { /* read the source */ }
+      }
+      check();
+      let stable=true;
+      const cached=entry && typeof entry.child==='boolean' && Array.isArray(entry.responses) &&
+        entry.responses.length<=(entry.child&&!entry.parent?0:limits.events);
+      if (cached) {
+        // A cache hit already charges the entire root file to the scan.
+        if (hit) remaining-=hit.cost;
+        else remaining-=entry.child&&!entry.parent?Math.min(65536,size):size;
+      } else {
+        let project;
+        // Carry one ledger across verified headers. Its response keys,
+        // late conflicts and compaction withdrawals span file boundaries.
+        let ledger, auxiliary, subagent;
+        const legacy=parts.length===1?legacyChild(id):null;
+        const evidence=review?.thread(id);
+        for (const part of parts) {
+          const {path,stat,stamp}=part;
+          const observeLegacy=evidence?row=>{
+            legacy?.observe(row);
+            if (row && !tail.ledger.inherited) evidence.observe(row);
+          }:legacy?.observe;
+          tail=new Tail(path,id,{...projection,requests,observeLegacy,scopeHeader:evidence?.header,
+            previousLedger:ledger,captureProject(cwd) {
+            if (requests) return;
+            project=projectKey(cwd);
+            projectName=safeProjectLabel(cwd);
+          }});
+          const gate={throwIfAborted(){
+            check();
+            if (tail.ledger.child && !tail.ledger.spawnParent) throw child;
+            if (tail.ledger.facts.rows.length>limits.events || tail.ledger.childRefs.size>limits.candidates) throw oversized;
+          }};
+          try {
+            const budget=Math.min(remaining,limits.fileBytes);
+            if (!part.compressed && stat.size>budget) throw oversized;
+            if (part.compressed) await compressedPart(tail,part,budget,gate);
+            else await tail.refresh(budget,null,gate);
+            gate.throwIfAborted();
+          } catch (error) {
+            if (error!==child) throw error;
+          }
+          ledger=tail.ledger;
+          subagent=!!ledger.child;
+          auxiliary=subagent && !ledger.spawnParent;
+          if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs || tail.expectHeader ||
+              !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
+          if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
+          if ((cache || requests || review) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
+          remaining=Math.max(0,remaining-tail.offset);
+          tail=null;
+          if (auxiliary) break;
+        }
+        if (auxiliary && ledger.spawnDeclared) {
+          // Conflicting fork and spawn headers cannot prove either edge.
+          return {key,invalid:true,cost:allowance-remaining};
+        }
+        const refs=auxiliary?[]:[...ledger.childRefs.values()].filter(r=>r.state).map(r=>digest(r.id));
+        const recovered=stable && ledger.spawnParent && !ledger.analysis.responses.length && legacy?.finish();
+        const partial=!recovered && (!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
+          ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
+          ledger.facts.timeline.requests.length!==ledger.analysis.responses.length));
+        if (evidence && !auxiliary) evidence.finish(key,subagent,partial);
+        entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
+          ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
+          // Count verified legacy usage separately. No request identity
+          // can be inferred from a token_count event, even in a valid tree.
+          ...(requests && recovered?{legacyCount:recovered.length}:{}),
+          responses:auxiliary?[]:requests?requestRows(ledger,false):recovered||ledger.analysis.responses.map(projectResponse)};
+      }
+      return {key,stamp,entry,stable,projectName,cached,hit:!!hit,cost:allowance-remaining};
+    } catch (error) {
+      return {error,cost:allowance-remaining+(tail?.offset??0)};
+    }
+  }
+
+  async function* candidates() {
+    const selected=[];
+    let count=0;
+    for (const file of files) {
+      const parts=groups.get(file.id);
+      if (!parts) continue;
+      groups.delete(file.id);
+      count+=parts.length;
+      if (count>limits.candidates) break;
+      selected.push({...file,parts});
+    }
+    for await (const batch of logBatches(selected,check)) {
+      // Overlap small independent reads only when even the worst case fits.
+      // Never speculate across rotations, decompression or a budget boundary.
+      const width=batch.length;
+      const parallel=width>1 && bytes>=width*MiB && rows+width*limits.events<=limits.responses &&
+        (!review || review.canBatch?.(width)) &&
+        batch.every(({log,stat})=>log.parts.length===1 && !log.compressed && stat?.size<=MiB);
+      const results=parallel && await Promise.all(batch.map(item=>readThread(item,MiB)));
+      let recheck=false;
+      for (const [i,item] of batch.entries()) {
+        check();
+        if (bytes<=0) throw stop;
+        // After a potentially long sequential read, don't reuse an earlier
+        // file check to authorize the next cache hit.
+        if (recheck) item.stat=undefined;
+        const data=parallel?results[i]:await readThread(item,bytes);
+        signal?.throwIfAborted();
+        recheck ||= !parallel && !data.cached;
+        yield {parts:item.log.parts,data};
+      }
+    }
+    if (count>limits.candidates) throw stop;
+  }
+
   try {
     await visit(root,0);
     await visit(archive,3);
     files.sort((a,b)=>a.path<b.path?1:a.path>b.path?-1:0);
     progress('scan');
-    for (const {id} of files) {
-      const parts=groups.get(id);
-      if (!parts) continue;
-      groups.delete(id);
-      check();
-      if (attempted+parts.length>limits.candidates || bytes<=0) throw stop;
+    for await (const {parts,data} of candidates()) {
       attempted+=parts.length;
-      let tail;
+      const {key,stamp,entry,stable,hit,cost,error}=data;
+      bytes=Math.max(0,bytes-cost);
       try {
-        // Always re-enumerate both trees and check the current path, identity
-        // and limits before a hit. A stale entry cannot resurrect a file.
-        orderParts(parts);
-        const {path}=parts[0];
-        let size=0;
-        for (const part of parts) {
+        if (error) throw error;
+        if (data.invalid) {
+          nodes.set(key,{child:true,invalid:true});
+          continue;
+        }
+        let {projectName}=data;
+        const {path,id,compressed}=parts[0];
+        if (hit) reused+=parts.length;
+        if (entry.project && projectName!==undefined) remember(entry.project,projectName);
+        if (data.cached && (hit || !compressed) && !entry.child && entry.project && !labels.has(entry.project) &&
+            checked.size<64 && !checked.has(entry.project)) {
+          checked.add(entry.project);
+          let name=null;
+          try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check,compressed);} catch {check();}
           check();
-          const stat=part.stat=await plainLog(part.path);
-          size+=Number(stat.size);
-          if (stat.size>limits.fileBytes || size>bytes) throw oversized;
-          part.stamp=logStamp(stat);
-          await largePart(part);
+          remember(entry.project,name);
         }
-        const key=digest(id), stamp=digest(parts.map(p=>
-          [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
-        // For both memory and persistent review hits, charge the original decoded
-        // cost, including compressed parts, and rebuild all tree edges below.
-        const hit=review?.lookup?.(key,stamp,bytes);
-        const before=bytes;
-        let entry=hit?.entry,projectName=hit?.name;
-        if (cache && !force) {
-          try { entry=cache.get(key,stamp); } catch { /* read the source */ }
-        }
-        check();
-        let stable=true;
-        if (entry && typeof entry.child==='boolean' && Array.isArray(entry.responses) &&
-            entry.responses.length<=(entry.child&&!entry.parent?0:limits.events)) {
-          // A cache hit already charges the entire root file to the scan.
-          if (hit) {
-            bytes-=hit.cost;
-            reused+=parts.length;
-            if (entry.project && projectName!==undefined) remember(entry.project,projectName);
-          } else bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
-          if ((hit || !parts[0].compressed) && !entry.child && entry.project && !labels.has(entry.project) &&
-              checked.size<64 && !checked.has(entry.project)) {
-            checked.add(entry.project);
-            let name=null;
-            try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check,parts[0].compressed);} catch {check();}
-            check();
-            remember(entry.project,name);
-          }
-          if (hit && entry.project) projectName=labels.get(entry.project);
-        } else {
-          let project;
-          // Carry one ledger across verified headers. Its response keys,
-          // late conflicts and compaction withdrawals span file boundaries.
-          let ledger, auxiliary, subagent;
-          const legacy=parts.length===1?legacyChild(id):null;
-          const evidence=review?.thread(id);
-          for (const part of parts) {
-            const {path,stat,stamp}=part;
-            const observeLegacy=evidence?row=>{
-              legacy?.observe(row);
-              if (row && !tail.ledger.inherited) evidence.observe(row);
-            }:legacy?.observe;
-            tail=new Tail(path,id,{...projection,requests,observeLegacy,scopeHeader:evidence?.header,
-              previousLedger:ledger,captureProject(cwd) {
-              if (requests) return;
-              project=projectKey(cwd);
-              projectName=safeProjectLabel(cwd);
-            }});
-            const gate={throwIfAborted(){
-              check();
-              if (tail.ledger.child && !tail.ledger.spawnParent) throw child;
-              if (tail.ledger.facts.rows.length>limits.events || tail.ledger.childRefs.size>limits.candidates) throw oversized;
-            }};
-            try {
-              const budget=Math.min(bytes,limits.fileBytes);
-              if (!part.compressed && stat.size>budget) throw oversized;
-              if (part.compressed) await compressedPart(tail,part,budget,gate);
-              else await tail.refresh(budget,null,gate);
-              gate.throwIfAborted();
-            } catch (error) {
-              if (error!==child) throw error;
-            }
-            ledger=tail.ledger;
-            subagent=!!ledger.child;
-            auxiliary=subagent && !ledger.spawnParent;
-            if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs || tail.expectHeader ||
-                !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
-            if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
-            if ((cache || requests || review) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
-            bytes=Math.max(0,bytes-tail.offset);
-            tail=null;
-            if (auxiliary) break;
-          }
-          if (auxiliary && ledger.spawnDeclared) {
-            // Conflicting fork and spawn headers cannot prove either edge.
-            nodes.set(key,{child:true,invalid:true});
-            continue;
-          }
-          const refs=auxiliary?[]:[...ledger.childRefs.values()].filter(r=>r.state).map(r=>digest(r.id));
-          const recovered=stable && ledger.spawnParent && !ledger.analysis.responses.length && legacy?.finish();
-          const partial=!recovered && (!stable || !auxiliary && (ledger.snapshot && !ledger.analysis.responses.length ||
-            ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
-            ledger.facts.timeline.requests.length!==ledger.analysis.responses.length));
-          if (project && !subagent) remember(project,projectName);
-          if (evidence && !auxiliary) evidence.finish(key,subagent,partial);
-          entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
-            ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
-            // Count verified legacy usage separately. No request identity
-            // can be inferred from a token_count event, even in a valid tree.
-            ...(requests && recovered?{legacyCount:recovered.length}:{}),
-            responses:auxiliary?[]:requests?requestRows(ledger,false):recovered||ledger.analysis.responses.map(projectResponse)};
-        }
+        if (hit && entry.project) projectName=labels.get(entry.project);
         const {responses}=entry;
         if (rows+responses.length>limits.responses) throw stop;
         rows+=responses.length;
         if (next && stable) next.set(key,{...entry,stamp});
-        if (stable) review?.store?.(key,{entry,stamp,cost:before-bytes,name:projectName});
+        if (stable) review?.store?.(key,{entry,stamp,cost,name:projectName});
         const node={...entry};
         if (entry.partial && stable && parts.length===1 && !parts[0].compressed) {
           // Private to this scan. Never write file identity to the cache or bridge.
@@ -1015,7 +1064,6 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         gap(error===stop || error===oversized?'limitedLogs':'unreadableLogs',parts.length);
         if (error===stop) throw error;
       } finally {
-        if (tail) bytes=Math.max(0,bytes-tail.offset);
         done+=parts.length;
         progress('scan');
       }

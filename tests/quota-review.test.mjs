@@ -201,6 +201,35 @@ test('bridge projects only bounded statistics and strips paths, raw ids and keys
   assert(!await w.quotaReport(1,{...r,rows:Array(129).fill(r.rows[0])},3));
 });
 
+test('simultaneous weekly readings keep file order across cold, mixed and warm scans',async t=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const f=await fixture(t),memo=new Map(),original=Tail.prototype.refresh;
+  const write=(n,user='PRIVATE')=>f.file(n,head(n,{creator_user_id:user})+sample(start,start+week,5,
+    {primary:{window_minutes:300,resets_at:(start+5*hour)/1000,used_percent:n}})+response(n,'r',start));
+  await write(1);
+  await write(2);
+  await write(3,'foreign');
+  const release=Promise.withResolvers();
+  let cold=true;
+  t.mock.method(Tail.prototype,'refresh',async function(...args) {
+    if (cold && this.id===id(2)) await release.promise;
+    try {return await original.apply(this,args);}
+    finally {if (this.id===id(1)) release.resolve();}
+  });
+  const run=()=>f.scan({memo,now:start+hour});
+  const first=await run();
+  cold=false;
+  assert.equal(first.windows[0].windows[0].usedPct,2);
+  assert.equal(first.info.excluded,1);
+  assert.equal(first.list[0].stats.all.total,200);
+  assert.deepEqual(await run(),first);
+  await write(2,'other');
+  const changed=await run();
+  assert.equal(changed.windows[0].windows[0].usedPct,1);
+  assert.equal(changed.list[0].stats.all.total,100);
+  assert.equal(memo.size,1);
+});
+
 test('review reuses stable decoded segments in memory only, with fresh file checks and scope matching',async t=>{
   const f=await fixture(t),memo=new Map(),events=[];
   const run=()=>f.scan({memo,progress:v=>events.push(v)});

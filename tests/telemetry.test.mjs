@@ -1423,6 +1423,35 @@ test('a relabelled pre-boundary report cannot revive a retired legacy context or
   assert.equal(recent(log).after,null);
 });
 
+test('history skips large response items only after binding, retaining real usage and live quota windows',async t=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const head=row(0,'session_meta',{id}),large='合'.repeat(3000);
+  const item=row(1,'response_item',{type:'function_call_output',output:large});
+  const ordinal={timestamp:stamp(1),ordinal:4,...item};
+  const usage=record(2,1);
+  const reordered={other:{type:'response_item',text:large},payload:usage.payload,timestamp:usage.timestamp,type:usage.type};
+  const reading=event(3,'token_count',{rate_limits:{limit_id:'codex',primary:{
+    used_percent:13,window_minutes:300,resets_at:Math.floor(Date.parse(stamp(3))/1000)+120}}});
+  const raw=Buffer.from([head,item,ordinal,reordered,reading].map(r=>JSON.stringify(r)+'\n').join(''));
+  const read=tail=>{
+    const cut=raw.indexOf(Buffer.from(large))+1;
+    tail.consume(raw,cut);
+    const rest=raw.subarray(cut);
+    tail.consume(Buffer.concat([rest,Buffer.from(JSON.stringify(record(4,2))+'\n')]),rest.length);
+    return tail.ledger.view();
+  };
+  const history=new Tail('memory',id,{speed:false,localStats:true,quotaWindows:false});
+  const ingest=t.mock.method(history.ledger,'ingest');
+  assert.deepEqual(read(history).windows,[]);
+  assert.equal(ingest.mock.callCount(),3);
+  assert.equal(history.ledger.analysis.responses.length,1);
+  const live=new Tail('memory',id,{speed:false,details:true,localStats:true});
+  const liveIngest=t.mock.method(live.ledger,'ingest');
+  assert.equal(read(live).windows[0].windows[0].usedPct,13);
+  assert.equal(liveIngest.mock.callCount(),5);
+  assert.deepEqual(live.ledger.analysis.responses,history.ledger.analysis.responses);
+});
+
 test('an overlapping segment cannot charge the same pending keyed tool output twice',async()=>{
   const {Tail}=await import('../src/telemetry.mjs');
   const head=row(0,'session_meta',{id});

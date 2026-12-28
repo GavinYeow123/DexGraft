@@ -263,6 +263,24 @@ test('a grant lost during primary presentation must block the same pulse overvie
   assert.deepEqual(sent,[]);
 });
 
+test('a new editor presents its own usage and rechecks access before dispatching device reads',async t=>{
+  const {run,load,policyFile}=await adapter(t);
+  const {OverviewCache:Cache}=await load('overview-cache');
+  const loads=t.mock.method(Cache.prototype,'load');
+  let shown=false;
+  await run(i=>!i?{id,overview:{scope:'device',ticket:1,period:'all'}}:undefined,{
+    async update(){
+      assert.equal(loads.mock.callCount(),0);
+      shown=true;
+      await writeFile(policyFile,'damaged');
+      return true;
+    },
+    async overview(){assert.fail('revoked view');}
+  });
+  assert(shown);
+  assert.equal(loads.mock.callCount(),0);
+});
+
 test('memory cache must refuse publication after a grant is revoked',async t=>{
   const {rt}=await setup(t);
   const cache=new OverviewCache(rt,{retention:'memory'},async()=>false);

@@ -922,9 +922,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (needsScan) {
       if (!job) {
         job={current,id,stop:new AbortController(),revision:0,sections:req?.scope==='device',requests:requestScan,ticket:requests?.ticket};
-        rescan(job,req?.force===true,req && parkedIndex);
-        if (req) parkedIndex=undefined;
-      } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
+      } else if (job.revision && !job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const scopedQuota=privacy.history && settings.quota && settings.localStats && settings.quotaHistory;
@@ -1225,7 +1223,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         lastOverview=key;lastAnalysis=tail?.ledger.analysis;
       }
     }
-    const pendingScan=job?.pending;
+    let pendingScan=job?.pending;
     // Only the requested row can cross the bridge. A missing model on a
     // completed read is distinct from an outstanding read or partial chunk.
     let pendingSide;
@@ -1240,9 +1238,18 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       if (rows.length && (lastRows!==nextRows || p.needSide) &&
           await widget.updateSidebar(rows,settings,p.epoch,p.wakeRevision)) lastRows=nextRows;
     } else lastRows='';
-    await grants.close();
     const next=JSON.stringify(report);
     if (lastReport!==next && await save(report,reader,true)) lastReport=next;
+    // Let the selected conversation and sidebar go first. A rapid rebind
+    // can then retire this batch before it competes with the next editor.
+    // Preserve the wakeup if an existing scan finished during sidebar I/O.
+    if (needsScan && !job.revision && !pendingScan) {
+      if (stopRequested() || !await validateGrants()) continue;
+      rescan(job,req?.force===true,req && parkedIndex);
+      pendingScan=job.pending;
+      if (req) parkedIndex=undefined;
+    }
+    await grants.close();
     // Yield between large chunks without waiting a full idle poll each time.
     const activePartner=partner && tail?.caughtUp && tail.ledger.companionActive();
     const timeout=tail && !tail.caughtUp ? 100 : activePartner ? 300 : 900;

@@ -222,6 +222,43 @@ test('quota: cancellation propagates before and during filesystem work',async t=
   assert.deepEqual((await f.read()).series[0].points,[point(now,95)]);
 });
 
+test('quota: bounded overlapping reads isolate split lines, errors and cancellation',async t=>{
+  const f=await fixture(t),paths=new Set(),controller=new AbortController();
+  const padding=row('response_item',{type:'message',text:'合'.repeat(87300)});
+  for (let n=1;n<=9;n++)
+    paths.add(await f.log(n,header(n===3?30:n)+padding+rate(now-n,n)));
+  const expected=[9,8,7,6,5,4,2,1].map(n=>point(now-n,100-n));
+  const original=fs.open;
+  let active=0,peak=0,reads=0,cancel=false;
+  const hook=t.mock.method(fs,'open',async(file,...args)=>{
+    if (!paths.has(file)) return original(file,...args);
+    peak=Math.max(peak,++active);
+    reads++;
+    try {
+      if (cancel && active===2) controller.abort();
+      return await original(file,...args);
+    } finally {active--;}
+  });
+  syncBuiltinESMExports();
+  try {
+    const first=await f.read();
+    assert(peak>1 && peak<=4);
+    assert.equal(first.files,8);
+    assert(first.limited);
+    assert.deepEqual(first.series[0].points,expected);
+    assert.deepEqual(await f.read(),first);
+    assert.equal(reads,10,'only the failed identity is retried');
+    clearQuotaHistoryCache();
+    cancel=true;
+    await assert.rejects(f.read(undefined,{signal:controller.signal}),{name:'AbortError'});
+    assert.equal(active,0);
+    const before=reads;
+    cancel=false;
+    assert.deepEqual(await f.read(),first);
+    assert.equal(reads-before,9,'an aborted batch cannot publish partial hits');
+  } finally {hook.mock.restore();syncBuiltinESMExports();clearQuotaHistoryCache();}
+});
+
 test('quota: clear invalidates cached observations and an in-flight scan cannot refill them',async t=>{
   const f=await fixture(t), path=await f.log(1,header(1)+rate(now,20));
   const original=fs.open;

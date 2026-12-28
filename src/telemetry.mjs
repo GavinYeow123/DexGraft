@@ -40,6 +40,8 @@ export function usage(raw) {
 const historySize=12;
 const older=(at,previous)=>!!at && !!previous && at<previous;
 const toolKinds=new Set(['function_call','custom_tool_call','web_search_call']);
+// Older envelopes put an ordinal between the timestamp and outer type.
+const legacyPrefix=head=>head.replace(/^(\s*\{\s*"timestamp":"[-+0-9:.TZ]+",)"ordinal":\d+,/,'$1');
 // Only skip a record on the strength of its own payload, never a nested
 // lookalike. Noncanonical layouts fall through to the field projection.
 const payloadKind=head=>/^\s*\{\s*(?:(?:"timestamp"\s*:\s*"[-+0-9:.TZ]+"|"type"\s*:\s*"\w+")\s*,\s*){0,2}"payload"\s*:\s*\{\s*"type"\s*:\s*"(\w+)"/.exec(head)?.[1];
@@ -760,7 +762,7 @@ class CompanionTurn {
 }
 
 export class Ledger {
-  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false,contextHistory=false}={}) {
+  constructor(id,{companion=false,metadataOnly=false,sidebarContext=false,captureProject,observeLegacy,compaction=true,modelCache=true,speed=true,localStats=false,requests=false,details=false,childRefs=details,live=false,liveOnly=false,contextHistory=false,quotaWindows=true}={}) {
     if (!uuid.test(id)) throw Error('INVALID_THREAD');
     this.id=id.toLowerCase();
     this.observeLegacy=observeLegacy;
@@ -781,7 +783,7 @@ export class Ledger {
     this.modules={modelCache,speed,localStats,compaction};
     if (modelCache) this.models=this.facts;
     this.responses=new Set();
-    this.rates=new Map();
+    this.rates=quotaWindows?new Map():null;
     this.recentResponses=[];
     this.pastTurns=new Set();
     this.audit={records:0,duplicates:0,counts:0,matched:0,sameLastOnly:0,unmatched:0,foreign:0,parentHeaders:0,
@@ -1145,7 +1147,7 @@ export class Ledger {
       return;
     }
     const raw=p.rate_limits;
-    if (raw && typeof raw==='object' && !Array.isArray(raw)) {
+    if (this.rates && raw && typeof raw==='object' && !Array.isArray(raw)) {
       const id=label(raw.limit_id);
       const previous=this.rates.get(id);
       if ((id || raw.limit_id==null) && !older(at,previous?.at)) {
@@ -1220,7 +1222,7 @@ export class Ledger {
     if (this.observeLegacy) {
       // Older envelopes put an ordinal before type. Large tool output and
       // extension items do not carry counters or turn boundaries.
-      const prefix=head.replace(/^(\s*\{\s*"timestamp":"[-+0-9:.TZ]+",)"ordinal":\d+,/,'$1');
+      const prefix=legacyPrefix(head);
       const kind=type??prefixType(prefix);
       if (kind!=='response_item' && !(kind==='event_msg' && payloadKind(prefix)==='item_completed' &&
           /"item"\s*:\s*\{\s*"type"\s*:\s*"Extension"/.test(prefix))) this.observeLegacy(null);
@@ -1386,7 +1388,7 @@ export class Ledger {
       ...(insights?{insights}:{}),
       ...(this.compactions.enabled?{compaction:this.compactions.view(this.audit.compactionMarkers,paired && !this.needsResponse)}:{}),
       recentResponses:this.recentResponses.map(entry=>entry.sample),
-      windows:[...this.rates.values()].filter(group=>group.windows.length), autoCompactThreshold:null
+      windows:this.rates?[...this.rates.values()].filter(group=>group.windows.length):[], autoCompactThreshold:null
     };
   }
   ingest(line,bytes=0) {
@@ -1540,8 +1542,23 @@ const fileId=s=>s.dev+'/'+s.ino+'/'+s.birthtimeNs;
 const signatureOf=s=>fileId(s)+'/'+s.size+'/'+s.mtimeNs;
 async function partStat(path) {
   const stat=await lstat(path,{bigint:true});
-  if (!stat.isFile() || stat.nlink!==1n || await realpath(path)!==path) throw Error('INVALID_LOG');
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || await realpath(path)!==path) throw Error('INVALID_LOG');
   return stat;
+}
+// Overlap filesystem round trips for a small window of already enumerated
+// logs. Keep the caller's order and per-file failures, and drain each batch
+// before advancing. No handles, paths or stamps outlive this scan.
+export async function* logBatches(logs,check) {
+  const width=4;
+  for (let i=0;i<logs.length;i+=width) {
+    check();
+    const batch=await Promise.all(logs.slice(i,i+width).map(async log=>{
+      try {return {log,stat:await partStat(log.path)};}
+      catch (error) {return {log,error};}
+    }));
+    check();
+    yield batch;
+  }
 }
 // Only on initial binding and rotation, only for the exact requested thread.
 // The index selects the live file. Never follow a later, unselected segment.
@@ -1673,10 +1690,11 @@ export class Tail {
   // Both live tails and decoded history use the same bounded line parser.
   // offset always refers to decoded bytes, including this chunk.
   consume(buf,n) {
-    let start=0;
-    for (let i=0;i<n;i++) {
-      if (buf[i]!==10) continue;
-      const bytes=buf.subarray(start,i);
+    // A short final read can leave old newlines beyond n in the reused buffer.
+    const block=buf.subarray(0,n);
+    let start=0,i;
+    while ((i=block.indexOf(10,start))!==-1) {
+      const bytes=block.subarray(start,i);
       const checkFork=this.checkFork;
       this.checkFork=false;
       if (this.skip || overLimit(this.rest,this.rest.length+bytes.length)) {
@@ -1684,6 +1702,18 @@ export class Tail {
         this.ledger.unreadable(this.rest.subarray(0,640).toString('utf8'));
       } else {
         const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
+        // An overview does not consume response items. Decode only the
+        // envelope of large, unambiguous items, never a nested type. Keep
+        // the full path for unbound/rotated headers, reordered envelopes and
+        // readers which need tool timing, content weights or companion state.
+        const ledger=this.ledger;
+        if (full.length>1024 && full.length<=1048576 && ledger.bound && !this.expectHeader &&
+            !ledger.modules.speed && !ledger.composition && !ledger.partner &&
+            prefixType(legacyPrefix(full.toString('utf8',0,640)))==='response_item') {
+          this.rest=Buffer.alloc(0);
+          start=i+1;
+          continue;
+        }
         const line=full.toString('utf8');
         const first=this.expectHeader;
         // A rotated log can contain repeated owner headers. Validate their

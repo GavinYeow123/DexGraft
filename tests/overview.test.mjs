@@ -689,6 +689,39 @@ function memoryCache() {
   };
 }
 
+test('independent overview reads overlap in bounded batches, commit in scan order and drain on abort',async t=>{
+  const {Tail}=await import('../src/telemetry.mjs');
+  const f=await fixture(t),cache=memoryCache(),controller=new AbortController();
+  for (let n=1;n<=9;n++) await f.log(n,header(n)+response(n,'a'));
+  const original=Tail.prototype.refresh;
+  let active=0,peak=0,cancel=false;
+  const finished=[],release=Promise.withResolvers();
+  t.mock.method(Tail.prototype,'refresh',async function(...args) {
+    peak=Math.max(peak,++active);
+    try {
+      if (cancel) controller.abort();
+      if (this.id===id(9)) await release.promise;
+      const result=await original.apply(this,args);
+      finished.push(this.id);
+      return result;
+    } finally {
+      if (this.id===id(8)) release.resolve();
+      active--;
+    }
+  });
+  const scan=force=>scanOverview({directory:f.directory,cache,now,force,signal:controller.signal});
+  const first=await scan(false);
+  assert(peak>1 && peak<=4);
+  assert(finished.indexOf(id(8))<finished.indexOf(id(9)));
+  assert.deepEqual(first.responses.map(r=>r.owner),Array.from({length:9},(_,i)=>keyOf(9-i)));
+  assert.deepEqual(await scan(false),first);
+  assert.equal(finished.length,9);
+  cancel=true;
+  await assert.rejects(scan(true),{name:'AbortError'});
+  assert.equal(active,0);
+  assert.equal(cache.writes,2);
+});
+
 test('cache hits skip Tail for both ordinary logs and children, changed files and forced refresh re-read',async t=>{
   const {createHash}=await import('node:crypto');
   const {Tail}=await import('../src/telemetry.mjs');
