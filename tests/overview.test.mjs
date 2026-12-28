@@ -1266,6 +1266,37 @@ test('plain and compressed history stream past 64 MiB without losing the final r
   assert.deepEqual([data.files,data.skipped,data.rows[0].count,data.rows[0].total],[2,0,2,36]);
 });
 
+test('large complete logs retain late responses and compressed children on cold, warm and request scans',async t=>{
+  const {createWriteStream}=await import('node:fs');
+  const {createZstdCompress}=await import('node:zlib');
+  const {pipeline}=await import('node:stream/promises');
+  const f=await fixture(t),cache=memoryCache();
+  // Generate the parent and child incrementally. No giant string or decoded copy.
+  const padding=Buffer.from(row('response_item',{type:'message',text:'x'.repeat(128*1024)}).repeat(8));
+  async function* parts(n) {
+    yield n===1?header(n)+activity(1,2):spawn(n,1);
+    yield response(n,'before');
+    for(let i=0;i<257;i++)yield padding;
+    yield response(n,'before')+response(n,'after');
+  }
+  await pipeline(parts(1),createWriteStream(await f.log(1,'')));
+  const path=await f.log(2,'',undefined,'rollout-2026-01-03T12-00-00-'+id(2)+'.jsonl.zst');
+  await pipeline(parts(2),createZstdCompress(),createWriteStream(path));
+  const scan=requests=>scanOverview({directory:f.directory,now,cache,requests});
+  for(const requests of [false,false,true]){
+    const data=await scan(requests);
+    assert.deepEqual([data.files,data.children,data.skipped,data.responses.length],[1,1,0,4]);
+    assert.equal(data.responses.filter(r=>r.agent).length,2);
+    assert.equal(data.responses.reduce((sum,r)=>sum+r.usage.total,0),72);
+  }
+  assert.equal(cache.hits,2);
+  const huge=await f.log(3,header(3));
+  await truncate(huge,1024*1024*1024+1);
+  const limited=await scan(false);
+  assert.deepEqual([limited.responses.length,limited.limitedLogs,limited.skipped],[4,1,1]);
+  assert.equal(cache.entries.size,2);
+});
+
 test('legacy children require a complete own turn, exact deltas and no response records',async t=>{
   const f=await fixture(t), start=now-10000;
   const key=n=>(start+n).toString(16).padStart(12,'0').replace(/^(.{8})/,'$1-')+'-7000-8000-000000000000';

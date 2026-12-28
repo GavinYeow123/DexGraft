@@ -106,7 +106,7 @@
 
 后台交接只在当前已验证的增强窗口中进行。新旧进程通过本机私有通道核对当前窗口、进程身份和一次性标识。安装目录的 `online/` 下可保存经核验的 Node 副本、暂存组件和上一版备份。交接不增加会话读取权限。
 
-概览在本机分块读取普通日志和 Zstandard 压缩分段，不生成解压副本。单个分段解压后最多 256 MiB，每轮最多读取 8 GiB，最长 120 秒。缓存仍只保存用量投影和校验信息。本次升级更新原生组件，支持复用已核验的本机运行时。
+概览在本机分块读取普通日志和 Zstandard 压缩分段，不生成解压副本。单个分段解压后最多 1 GiB，每轮最多读取 8 GiB，最长 120 秒。超过 256 MiB 的普通分段须以完整行结束，未写完时暂时跳过。缓存仍只保存用量投影和校验信息。本次升级更新原生组件，支持复用已核验的本机运行时。
 
 回到 v1.9.0 至 v1.12.1 可保留预算和月费各自的币种。回到 v1.8.1 或更早版本前，先导出普通偏好，核对金额后将非空项统一到报表币种，空项币种恢复默认并等待保存。不兼容时，安装器会阻止降级，旧读写器可能暂停统计。
 
@@ -231,7 +231,7 @@ Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 
 
 During a background update, the two workers use a private local channel to verify the current enhanced window, process identity and a one-time identifier. The local `online/` directory may contain verified Node copies, staged components and a previous version. Handoff does not expand access to conversations.
 
-Overview streams plain and Zstandard-compressed parts locally without extracting files to disk. Each decoded part is limited to 256 MiB. Each scan allows up to 8 GiB and 120 seconds. The cache retains only usage projections and verification metadata. This release updates native components and can reuse the verified local runtime.
+Overview streams plain and Zstandard-compressed parts locally without extracting files to disk. Each decoded part is limited to 1 GiB. Each scan allows up to 8 GiB and 120 seconds. Plain parts over 256 MiB are skipped until the final line is complete. The cache retains only usage projections and verification metadata. This release updates native components and can reuse the verified local runtime.
 
 Budgets and monthly fees retain their own currencies when reverting to any version from v1.9.0 through v1.12.1. Before rolling back to v1.8.1 or earlier, export general preferences, reconcile amounts with the report currency and restore default currencies for empty amounts. Wait for the save. Setup rejects incompatible downgrades. Older readers may pause statistics.
 

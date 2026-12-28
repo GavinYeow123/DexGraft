@@ -14,7 +14,7 @@ import {sessionRoot,Tail,usage,uuid,partitionLimit,partition,rolloutPart,orderPa
 // and the flat archive, then apply the requested interval to response times.
 const dayOf=calendar();
 const MiB=1024*1024;
-const limits={entries:65536,candidates:8192,bytes:8192*MiB,fileBytes:256*MiB,
+const limits={entries:65536,candidates:8192,bytes:8192*MiB,fileBytes:1024*MiB,
   milliseconds:120000,events:16384,responses:250000,buckets:1500};
 const projection={localStats:true,speed:false,modelCache:false,compaction:false,childRefs:true};
 const stop=Symbol('stop'), child=Symbol('child'), oversized=Symbol('oversized');
@@ -443,6 +443,19 @@ async function plainLog(path) {
   return stat;
 }
 
+// Above the old per-part budget, reject a padded/truncated tail before even
+// consulting the cache. Never treat a readable prefix as a complete large log.
+async function largePart(part) {
+  if (part.compressed || part.stat.size<=256*MiB) return;
+  const file=await open(part.path,'r');
+  try {
+    const end=Buffer.alloc(1);
+    if (logStamp(await file.stat({bigint:true}))!==part.stamp ||
+        (await file.read(end,0,1,Number(part.stat.size)-1)).bytesRead!==1 ||
+        end[0]!==10) throw oversized;
+  } finally {await file.close();}
+}
+
 // Codex writes one Zstandard frame per compressed part. Node may accept a
 // truncated last block or silently stop at a second frame. Walk the block
 // boundaries alongside the decoder and require the exact end of this file.
@@ -472,7 +485,9 @@ async function compressedPart(tail,part,budget,gate) {
           if (n<next) throw Error('INCOMPLETE_LOG');
           if (width) {
             expected=width===8?Number(buf.readBigUInt64LE(offset)):buf.readUIntLE(offset,width)+(width===2?256:0);
-            if (expected>budget) throw oversized;
+            // Even a run-length block needs a three-byte header for at most
+            // 128 KiB of output. Reject impossible declared sizes up front.
+            if (expected>budget || expected>Math.floor(size/3)*128*1024) throw oversized;
           }
         }
         while (end===null && next<pos+n) {
@@ -870,6 +885,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           size+=Number(stat.size);
           if (stat.size>limits.fileBytes || size>bytes) throw oversized;
           part.stamp=logStamp(stat);
+          await largePart(part);
         }
         const key=digest(id), stamp=digest(parts.map(p=>
           [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
