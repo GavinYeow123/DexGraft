@@ -1978,6 +1978,7 @@ async function checkRailCenter(widget) {
     assert(await widget.remove());
     assert.equal(await page(selector),null);
     ok('sidebar More opens overview and settings without an editor, discards late data, restores focus and removes cleanly');
+    if(group==='rail-tools')return;
     await page('document.querySelector("main").hidden=false');
     await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
     widget.config={...saved,settings:{...settings,quota:true}};
@@ -2640,14 +2641,14 @@ try {
       begin('rail');
       await checkRailCenter(w);
     }
-  } else if (group==='rail') {
-    begin('rail');
+  } else if (group==='rail'||group==='rail-tools') {
+    begin(group);
     await checkRailCenter(w);
   } else if (group==='binding') {
     begin('binding');
     await checkBinding({dir,widget:w,page,click:clickControl,ok,conn});
-  } else if (group==='watch') {
-    begin('watch');
+  } else if (group==='watch'||group==='watch-session') {
+    begin(group);
     await conn.send('Emulation.setDeviceMetricsOverride',{width:890,height:650,deviceScaleFactor:1,mobile:false});
     await checkLoop(w,snap);
   } else if (group!=='full' && group!=='english') {
@@ -3993,6 +3994,13 @@ async function checkLoop(widget,snap) {
     assert.equal(saved.switches,4); assert.equal(saved.pairedSwitches,basePaired+2);
     assert(!JSON.stringify(saved).includes(A) && !JSON.stringify(saved).includes(B));
     ok('independent observed and paired switches survive reload without persisting IDs');
+    if(group==='watch-session'){
+      await act('recover');await done;
+      assert(stopped && existsSync(join(run,'SAFE')) && !existsSync(lock));
+      assert.equal(await page(query),null);
+      ok('session-only watch exits through safe mode and releases its fixture');
+      return;
+    }
     await checkPreferences(run,until,shown,snap,widget);
 
     // A matching filename with the wrong session header must not reuse either view.

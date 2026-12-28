@@ -16,13 +16,14 @@ const receipt='Verified online payloads ';
 // assemble() already verified both temporary signatures. The test key changes
 // on every run, so exclude just its signatures and their derived checksum list.
 // Include the exact Setup, portable and source ZIP bytes and every update pack.
-export function onlineDigest(assets){
+export function onlineDigest(assets,matrix=[]){
   const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
   const exclude=new Set(['dexgraft-release.sig','powertools-manifest.sig','SHA256SUMS.txt']);
-  return hash(JSON.stringify([...assets.keys()].filter(k=>!exclude.has(k)).sort().map(k=>[k,hash(assets.get(k))])));
+  const files=[...assets.keys()].filter(k=>!exclude.has(k)).sort().map(k=>[k,hash(assets.get(k))]);
+  return hash(JSON.stringify({matrix,files}));
 }
-export function reuseOnline(assets,proof){
-  return /^[a-f0-9]{64}$/.test(proof)&&onlineDigest(assets)===proof;
+export function reuseOnline(assets,proof,matrix=[]){
+  return /^[a-f0-9]{64}$/.test(proof)&&onlineDigest(assets,matrix)===proof;
 }
 
 function allGates(result,run,digest) {

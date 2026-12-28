@@ -98,6 +98,7 @@ scripts/recover-online.mjs
 scripts/render-capacity.mjs
 scripts/review-history.json
 scripts/review-history.ps1
+scripts/review-policy.mjs
 scripts/review-run.mjs
 scripts/review-schedule.mjs
 scripts/review.ps1
@@ -212,6 +213,8 @@ tests/compaction-layout.mjs
 tests/compat-launch.test.mjs
 tests/composition.test.mjs
 tests/controller.test.mjs
+tests/core-shared.cases.mjs
+tests/core-windows.cases.mjs
 tests/core.test.mjs
 tests/cost.test.mjs
 tests/desktop-exit.test.mjs

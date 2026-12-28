@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as pause} from 'node:timers/promises';
 import {changes,runImpact,programBody,releasePlan} from './impact.mjs';
 import {dailyReceipt} from './impact-receipt.mjs';
+import {historyPlan,priorityTags} from './review-policy.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {verifiedRun} from './ci-evidence.mjs';
@@ -90,7 +91,15 @@ function planSince(since){
   const program=files.includes('native/Program.cs') && body(since)!==body(head());
   return {files,...releasePlan(files,program)};
 }
+function publicPriority(latest){
+  const tags=command('gh','api','repos/'+repo+'/releases?per_page=100','--jq','[.[] | {tag_name,draft,prerelease}]');
+  return priorityTags(JSON.parse(tags),latest);
+}
 function checkPredecessor(prior,history){
+  const tags=publicPriority(prior);
+  const matrix=historyPlan(history);
+  assert.deepEqual(matrix.recent.map(id=>history.find(row=>row.id===id).version),tags,
+    'Pin all three current stable predecessors before review and publication');
   const previous=history.find(h=>h.version===prior&&h.online);
   assert.ok(previous,'Add the latest stable release to the migration matrix');
   if(previous.native===NATIVE_BASE){
@@ -109,7 +118,10 @@ async function prepare(){
   git('merge-base','--is-ancestor',since,head());
   const dir=await startRun();
   const history=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
+  const priority=publicPriority(latest);
   const draft={latest,candidate:tag,adapter:VERSION,native:NATIVE_BASE,sha:head(),
+    priority,missingPriority:priority.filter(t=>!history.some(h=>h.version===t&&h.online)),
+    historyPlan:historyPlan(history),
     versionAdvanced:compareVersions(PRODUCT_VERSION,latest.slice(1))>0,
     previousCovered:history.some(h=>h.version===latest&&h.online),
     ...planSince(since),commits:git('log','--format=%h %s',since+'..HEAD').split(/\r?\n/).filter(Boolean)};

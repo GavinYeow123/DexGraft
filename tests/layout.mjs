@@ -90,7 +90,7 @@ const suites={settings:checkModules,compaction:checkCompaction,speed:checkInsigh
   panel:checkPanelDesign,stats:checkStats,model:checkModelCache};
 
 export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='all',begin=()=>{}}) {
-  assert(group==='all' || group==='composer' || Object.hasOwn(suites,group),'Unknown layout group: '+group);
+  assert(['all','composer','panel-quota','panel-body'].includes(group)||Object.hasOwn(suites,group),'Unknown layout group: '+group);
   const withComposer=group==='all' || group==='composer';
   const withSettings=group==='all' || group==='settings';
   const config=widget.config;
@@ -597,12 +597,12 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       }
       assert(await widget.remove());
     }
-    if (group==='all'||group==='panel') {
+    if (group==='all'||group==='panel'||group==='panel-quota') {
       begin('layout/quota','panel');
       await checkQuotaLayout(context);
     }
     for (const [name,check] of Object.entries(suites)) {
-      if (name==='settings' || (group!=='all' && group!==name)) continue;
+      if (name==='settings' || (group!=='all' && group!==name && !(group==='panel-body'&&name==='panel'))) continue;
       begin('layout/'+name,name);
       // These suites exercise a single remaining reader and isolated module reset.
       widget.config=['model','compaction'].includes(name)?{...config,settings:{

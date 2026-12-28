@@ -103,6 +103,11 @@ test('online reuse binds every deterministic asset, independently of temporary t
   const files=new Map(['Setup.exe','Portable.zip','Source.zip','dexgraft-release.json','pack.bin',
     'powertools-manifest.json','dexgraft-release.sig','powertools-manifest.sig','SHA256SUMS.txt'].map(n=>[n,Buffer.from(n)]));
   const proof=onlineDigest(files);
+  const focused=onlineDigest(files,['beta3','stable1121']);
+  equal(reuseOnline(files,focused,['beta3','stable1121']),true);
+  equal(reuseOnline(files,focused,['beta3']),false);
+  equal(reuseOnline(files,focused,['stable1121','beta3']),false);
+  equal(reuseOnline(files,focused),false);
   equal(reuseOnline(new Map([...files].reverse()),proof),true);
   for(const value of ['','bad','0'.repeat(64)])equal(reuseOnline(files,value),false);
   for(const name of files.keys()){

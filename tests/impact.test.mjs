@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {dailyReceipt} from '../scripts/impact-receipt.mjs';
 import {runGroups,queue} from '../scripts/review-schedule.mjs';
 import {plan,browserGroups} from './profiles.mjs';
-import {classify,changes,releasePlan,programBody,runImpact} from '../scripts/impact.mjs';
+import {classify,changes,releasePlan,programBody,runImpact,selectChecks} from '../scripts/impact.mjs';
 
 test('ordinary updates keep the existing native base and packaging metadata separate',()=>{
   const files=['src/widget.js','src/runner.mjs','native/START-HERE.txt','native/Program.cs','tests/browser.mjs'];
@@ -88,6 +88,33 @@ test('bad paths and missing comparisons do not produce green daily checks',async
   assert.deepEqual(changes('0'.repeat(40),'a'.repeat(40)),[]);
   assert.deepEqual(changes('--help','HEAD'),[]);
   await assert.rejects(runImpact([]),/No changes/);
+});
+
+test('daily subsets preserve the wider plan for shared consumers and retain explicit unit cases',()=>{
+  const daily=(...files)=>selectChecks(files,false);
+  assert.deepEqual(daily('tests/quota-layout.mjs').ui,['panel-quota']);
+  assert.deepEqual(daily('tests/panel-design.mjs').ui,['panel-body']);
+  assert.deepEqual(daily('tests/quota-layout.mjs','tests/panel-design.mjs').ui,['panel']);
+  assert.deepEqual(daily('src/cost.mjs').ui,['rail-tools']);
+  assert.deepEqual(daily('src/cost.mjs','src/overview.mjs').ui,['panel','rail']);
+  assert(daily('src/request-history.js').ui.includes('watch-session'));
+  const mixed=daily('src/request-history.js','src/runner.mjs','src/speed.mjs');
+  assert(!mixed.ui.includes('watch-session'));
+  for(const group of ['watch','panel','speed','binding'])assert(mixed.ui.includes(group));
+  assert(mixed.units.includes('speed.cases.mjs')&&mixed.units.includes('core-shared.cases.mjs'));
+  assert(!mixed.units.includes('core-windows.cases.mjs'));
+  assert(daily('src/windows.ps1').units.includes('core-windows.cases.mjs'));
+  for(const name of ['insights','local-stats'])assert(daily('src/bridge.mjs').units.includes(name+'.cases.mjs'));
+  assert.deepEqual(selectChecks(['src/runner.mjs'],true),classify(['src/runner.mjs']));
+  assert.deepEqual(daily('src/privacy.mjs'),classify(['src/privacy.mjs']));
+  assert.deepEqual(daily('src/overview-cache.mjs'),classify(['src/overview-cache.mjs']));
+  const files=readFileSync(new URL('../scripts/source-files.txt',import.meta.url),'utf8').trim().split(/\r?\n/);
+  const tests=files.filter(f=>f.startsWith('tests/')).map(f=>f.slice(6));
+  for(const file of files){
+    const chosen=daily(file);
+    if(chosen.units.length)assert.doesNotThrow(()=>plan(['unit',...chosen.units],tests),file);
+    assert(chosen.ui.every(name=>browserGroups.includes(name)&&name!=='full'));
+  }
 });
 
 test('two independent slots fill immediately, serial and baseline retain the original order',async()=>{

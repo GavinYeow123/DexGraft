@@ -17,7 +17,8 @@ export async function queue(items,execute,width=2){
 
 // Historical medians in seconds are ordering hints only. Unknown groups still run.
 const seconds={watch:55,panel:51,speed:43,settings:41,rail:37,binding:33,stats:27,
-  model:19,quick:17,english:16,composer:15,compaction:14};
+  model:19,quick:17,english:16,composer:15,compaction:14,
+  'panel-quota':18,'panel-body':32,'rail-tools':10,'watch-session':16};
 export async function runGroups(groups,execute,mode=process.env){
   if(mode.DEXGRAFT_SERIAL==='1')return queue(groups,execute,1);
   if(mode.DEXGRAFT_BASELINE==='1'){

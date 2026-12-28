@@ -20,7 +20,7 @@ const focus = {
   binding: ['telemetry.test.mjs','sidebar.test.mjs'],
   watch: ['telemetry.test.mjs','settings.test.mjs']
 };
-export const browserGroups = ['quick','light','english','rail','panel','composer','settings','speed','compaction','stats','model','binding','watch','full'];
+export const browserGroups = ['quick','light','english','rail','rail-tools','panel','panel-quota','panel-body','composer','settings','speed','compaction','stats','model','binding','watch','watch-session','full'];
 
 export function browserGroup(args) {
   let group;

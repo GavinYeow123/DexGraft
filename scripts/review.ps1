@@ -59,6 +59,7 @@ function Start-DexGraftStep([string]$Name,[string]$Tool,[string[]]$Arguments){
     $info.Environment['CODEX_HOME']=(New-Item -ItemType Directory -Path (Join-Path $run "home-$Name")).FullName
     if($Serial){$info.Environment['DEXGRAFT_SERIAL']='1'}
     $step=[ordered]@{name=$Name;startMs=$clock.ElapsedMilliseconds;passed=$false}
+    if($plan -and $Name -eq 'native-lab' -and !$parallelLabs){$step.nativeIds=@($plan.native)}
     $steps.Add($step)
     Write-Information "START $Name" -InformationAction Continue
     $process=[Diagnostics.Process]::Start($info)
@@ -78,6 +79,24 @@ function Wait-DexGraftStep($Job){
         if($err){Write-Output $err.TrimEnd()}
         $Job.step.exitCode=$process.ExitCode
         if($process.ExitCode){throw "Stopped at $($Job.step.name) with status $($process.ExitCode)"}
+        if($plan -and $Job.step.name -eq 'online'){
+            $Job.step.onlineIds=@(foreach($id in $plan.online){
+                $version=$versions[$id].Substring(1)
+                foreach($form in 'setup','portable'){
+                    if(!$out.Contains("PASS $form pinned $version to $product ")){throw "Missing $form upgrade from $id"}
+                }
+                $id
+            })
+            foreach($form in 'setup','portable'){
+                if(!$out.Contains("PASS $form mixed 1.10.0 shell with 1.12.1 to ")){throw "Missing mixed $form upgrade"}
+            }
+        }
+        if($plan -and $Job.step.name -eq 'notices'){
+            $Job.step.verifiers=@(foreach($id in $versions.Keys){
+                if(!$out.Contains("PASS pinned $($versions[$id]) verifier ")){throw "Missing verifier $id"}
+                $id
+            })
+        }
         if($Job.step.Contains('nativeIds')){
             foreach($id in $Job.step.nativeIds){
                 $line=switch($id){
@@ -114,8 +133,18 @@ try {
     # No signing credentials should reach the local test plan.
     if($env:DEXGRAFT_SIGNING_KEY){throw 'Run offline review without production signing credentials.'}
     . "$PSScriptRoot\review-history.ps1"
-    $history=Resolve-DexGraftHistory -Supplied $PSBoundParameters -Directory $HistoryDirectory -OutputDirectory $run -RequireFull:$RequireFullHistory
+    $plan=$null
+    if($RequireFullHistory){
+        $planJson=& $node 'scripts/review-policy.mjs'
+        if($LASTEXITCODE){throw 'Invalid release history plan'}
+        $plan=$planJson | ConvertFrom-Json -AsHashtable
+        $versions=[ordered]@{}
+        foreach($row in (Get-Content scripts/review-history.json -Raw | ConvertFrom-Json)){$versions[$row.id]=$row.version}
+        Write-Output "History $($plan.mode): $($plan.native.Count) native, $($plan.online.Count) online, $($plan.required.Count) archives"
+    }
+    $history=Resolve-DexGraftHistory -Supplied $PSBoundParameters -Directory $HistoryDirectory -OutputDirectory $run -RequireFull:$RequireFullHistory -Plan $plan
     $report.history=@{present=$history.present;missing=$history.missing}
+    if($plan){$report.history.plan=$plan}
     $metadata=& $node 'scripts/initialize.mjs' --versions
     if($LASTEXITCODE){throw 'Build version check failed.'}
     $product=($metadata | ConvertFrom-Json).product
@@ -147,22 +176,25 @@ try {
     Write-Output 'PASS duplicate builds match byte for byte'
     Invoke-DexGraftStep 'delivery' $node @('tests/verify-delivery.mjs',$first)
     $nativeBase=@('-NoProfile','-File','tests/native-lab.ps1',(Join-Path $first $portable))
-    $onlineArgs=@('tests/verify-online.mjs',$first)+$history.online
+    $onlineArgs=@('tests/verify-online.mjs',$first)
+    if($plan){$onlineArgs+='--pinned-plan'}
+    $onlineArgs+=$history.online
     if($parallelLabs){
         # Each process owns its installation, mock registry, mutex and profile.
         # Preserve the R1/preview and mixed-launcher families, and repeat the
         # switch at each boundary so adjacent transitions still run together.
-        $rows=@(Get-Content scripts/review-history.json -Raw | ConvertFrom-Json | Where-Object { !$_.onlineOnly })
+        $rows=@(Get-Content scripts/review-history.json -Raw | ConvertFrom-Json | Where-Object { $_.id -cin $plan.native })
         $part=0
-        foreach($ids in @((0..14),(@(4)+ (15..26)),(26..($rows.Count-1)))){
+        foreach($lane in $plan.lanes){
             $name=if($part){"native-lab-$part"}else{'native-lab'}
-            $params=foreach($i in $ids){
-                if($history.native[2*$i] -cne ('-'+$rows[$i].parameter)){throw 'Invalid native partition'}
+            $params=foreach($id in $lane){
+                $i=[array]::IndexOf($rows.id,$id)
+                if($i -lt 0 -or $history.native[2*$i] -cne ('-'+$rows[$i].parameter)){throw 'Invalid native partition'}
                 $history.native[2*$i]
                 $history.native[2*$i+1]
             }
             $lab=Start-DexGraftStep $name $pwsh ($nativeBase+$params)
-            $lab.step.nativeIds=@($rows[$ids].id)
+            $lab.step.nativeIds=@($lane)
             $part++
         }
     }elseif(!$Serial){[void](Start-DexGraftStep 'native-lab' $pwsh ($nativeBase+$history.native))}
@@ -250,7 +282,7 @@ try {
         "$digest  $leaf"
     }
     [IO.File]::WriteAllLines((Join-Path $internals 'SHA256SUMS.txt'),[string[]]$manifest)
-    Write-Output "PASS release review bundle. No test signing materials. Full historical coverage = $($history.missing.Count -eq 0)"
+    Write-Output "PASS release review bundle. No test signing materials. Required history complete = $($history.missing.Count -eq 0)"
     [IO.File]::WriteAllLines((Join-Path $run 'SHA256SUMS.txt'),[string[]]$checks)
     Write-Output "PASS local review. R1 exercised = $($history.present -contains 'r1'). Products under $internals"
     $report.passed=$true

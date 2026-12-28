@@ -6,6 +6,7 @@ import {readFile,readdir,realpath,lstat,mkdir,mkdtemp,copyFile,writeFile,rm,unli
 import {prepareSource} from './publish.mjs';
 import {digest} from '../src/update-package.mjs';
 import {PRODUCT_VERSION} from '../src/settings.mjs';
+import {historyPlan} from './review-policy.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const expected=['preflight','full','first','second','delivery','online','language','process','worker',
@@ -19,21 +20,21 @@ export function requireReview(report,source,history){
   assert.equal(report.passed,true);
   assert.equal(report.sourceSha256,source);
   assert.deepEqual(report.history.missing,[]);
-  assert.deepEqual(report.history.present,history.map(h=>h.id));
+  const matrix=historyPlan(history,report.history.plan?.mode==='all');
+  assert.deepEqual(report.history.plan,matrix);
+  assert.deepEqual(report.history.present,matrix.required);
   const names=report.steps.map(s=>s.name);
-  const split=names.includes('native-lab-1')||report.steps.some(s=>s.nativeIds);
+  assert.deepEqual(report.steps.find(s=>s.name==='online')?.onlineIds,matrix.online);
+  assert.deepEqual(report.steps.find(s=>s.name==='notices')?.verifiers,history.map(h=>h.id));
+  const split=names.includes('native-lab-1');
   assert.deepEqual(names.sort(),(split?[...expected,'native-lab-1','native-lab-2']:expected).toSorted());
   if(split){
     assert.equal(report.serial,false);
-    const ids=history.filter(row=>!row.onlineOnly).map(row=>row.id);
-    assert.equal(ids[4],'beta');
-    assert.equal(ids[26],'stable171');
-    const partitions=[ids.slice(0,15),[ids[4],...ids.slice(15,27)],ids.slice(26)];
-    for(const [i,part] of partitions.entries()){
+    for(const [i,part] of matrix.lanes.entries()){
       const name=i?'native-lab-'+i:'native-lab';
       assert.deepEqual(report.steps.find(s=>s.name===name).nativeIds,part);
     }
-  }
+  }else assert.deepEqual(report.steps.find(s=>s.name==='native-lab').nativeIds,matrix.native);
   for(const s of report.steps){
     assert.equal(s.passed,true);
     assert.ok(Number.isFinite(s.durationMs)&&s.durationMs>=0);

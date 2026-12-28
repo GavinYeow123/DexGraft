@@ -15,6 +15,7 @@ import {payloadPath} from '../src/product-release.mjs';
 import {locked,readState,selectBoot,finishBoot,treeHash} from '../src/version-store.mjs';
 import {perform} from '../src/lifecycle.mjs';
 import {queue,sequential} from './review-schedule.mjs';
+import {historyPlan} from './review-policy.mjs';
 
 const tag='v'+product, prefix='DexGraft-'+product;
 const base='https://github.com/'+RELEASE.repo+'/releases/download/'+tag+'/';
@@ -201,8 +202,10 @@ export async function audit(dir,historyDirectory){
   await verifyDelivery(assets);
   console.log('PASS public release metadata, all assets, source, payloads and both signatures');
   const history=JSON.parse(await readFile(new URL('review-history.json',import.meta.url)));
-  const prior=history.filter(x=>x.baseHash);
-  const stable=prior.filter(x=>!x.version.includes('-')).at(-1);
+  const plan=historyPlan(history);
+  const prior=history.filter(x=>plan.online.includes(x.id));
+  const stable=prior.find(x=>x.id===plan.recent[0]);
+  assert(prior.every(row=>row.online&&row.baseHash));
   assert.ok(stable&&prior.some(x=>x.version.includes('-')));
   const files=new Map();
   for(const name of await readdir(historyDirectory)){

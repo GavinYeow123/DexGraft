@@ -55,6 +55,8 @@
 
 [Browse the gallery](docs/showcase.en.md) · [See release history and plans](docs/roadmap.en.md)
 
+**Upgrade support** covers the three most recent stable predecessors and one representative per native generation. Older installations can still try the updater. If direct upgrades are unavailable, export your preferences under Settings → Maintenance, back them up and quit Codex and its tray process. Uninstall and reinstall the latest setup edition, or extract the portable edition to a new folder and keep the old one. Cached data may be lost. Keep the original installation intact if signature verification fails or recovery is pending.
+
 **Updating from v1.13.0 or v1.14.0?** Check **Settings → About & updates**. Both editions reuse the native program and download only the signed groups needed for the new adapter.
 
 **Updating from v1.12.1 or an earlier supported version?** Go directly to v1.15.0 in **Settings → About & updates**. The first upgrade also updates the native components. The updater selects signed components or the full package for your edition. If prompted to restart, finish your tasks, fully quit Codex and its tray process, then use the enhanced launcher.

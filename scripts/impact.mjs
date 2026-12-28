@@ -110,6 +110,42 @@ export function classify(paths){
   if(units.has('core.test.mjs'))for(const name of units)if(name.endsWith('.cases.mjs'))units.delete(name);
   return {units:[...units].sort(),ui:[...ui].sort(),native:[...native].sort(),unmapped};
 }
+// Refine each contributor separately. A broad consumer always wins over a
+// narrower layout subset. The original classifier remains the P1 benchmark.
+export function selectChecks(paths,p1=process.env.DEXGRAFT_P1==='1'){
+  const broad=classify(paths);
+  if(p1)return broad;
+  const ui=new Set(),units=new Set();
+  for(const file of new Set(paths)){
+    const selection=classify([file]);
+    for(const name of selection.units){
+      if(name==='core.test.mjs'&&file!=='tests/core.test.mjs'){
+        units.add('core-shared.cases.mjs');
+        if(file==='src/bridge.mjs'){
+          units.add('insights.cases.mjs');
+          units.add('local-stats.cases.mjs');
+        }
+        if(/^src\/(?:telemetry|rollout|compaction)\./.test(file)){
+          for(const feature of ['speed','insights','local-stats','export'])units.add(feature+'.cases.mjs');
+        }
+      }else units.add(name);
+    }
+    if(/^(?:Silent\.vbs|src\/(?:entry|windows|silent)\.|tests\/preflight\.)/.test(file))units.add('core-windows.cases.mjs');
+    for(const group of selection.ui){
+      if(group==='panel'&&/^(?:tests\/quota-layout\.|src\/quota-(?:history|reader|refresh|cycles|notes|pace)\.mjs$)/.test(file))ui.add('panel-quota');
+      else if(group==='panel'&&/^(?:tests\/panel-design\.|src\/context(?:-ui)?\.)/.test(file))ui.add('panel-body');
+      else if(group==='rail'&&/^(?:src\/(?:price-feed|cost|release-ui)\.|tests\/release-layout\.)/.test(file))ui.add('rail-tools');
+      else if(group==='watch'&&/^(?:src\/(?:request-history\.|feature-ui\.js|render-assets\.mjs)|tests\/perf-)/.test(file))ui.add('watch-session');
+      else ui.add(group);
+    }
+  }
+  if(ui.has('panel-body')&&ui.has('panel-quota'))ui.add('panel');
+  for(const [whole,parts] of [['panel',['panel-body','panel-quota']],['rail',['rail-tools']],['watch',['watch-session']]]){
+    if(ui.has(whole))for(const name of parts)ui.delete(name);
+  }
+  if(units.has('core.test.mjs'))for(const name of units)if(name.endsWith('.cases.mjs'))units.delete(name);
+  return {...broad,ui:[...ui].sort(),units:[...units].sort()};
+}
 export function changes(base,head){
   const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true});
   if(![base,head].every(x=>/^[a-f0-9]{40}$/.test(x)&&!/^0+$/.test(x)))return [];
@@ -133,7 +169,7 @@ export async function checkDocs(paths){
 }
 export async function runImpact(paths,{preview=false,save,consume}={}){
   if(!paths.length && !preview)throw Error('No changes to test');
-  const selection=classify(paths);
+  const selection=selectChecks(paths);
   const renderBenchmark=paths.some(path=>benchmark.test(path));
   console.log(JSON.stringify({changed:paths.length,...selection,renderBenchmark}));
   const names=new Set((await readFile(join(root,'scripts/source-files.txt'),'utf8')).trim().split(/\r?\n/));

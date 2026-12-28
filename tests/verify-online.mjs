@@ -22,6 +22,7 @@ import {deliveryPlates,originalPlates,plateFile,plateName} from '../src/keke-ass
 import {parseIndex} from '../src/adapter-bundles.mjs';
 import {onlineDigest,reuseOnline} from '../scripts/ci-evidence.mjs';
 import {queue,sequential} from '../scripts/review-schedule.mjs';
+import {historyPlan} from '../scripts/review-policy.mjs';
 import {appendFile} from 'node:fs/promises';
 
 const build=resolve(process.argv[2]);
@@ -39,8 +40,14 @@ const old='0.0.1';
 // Optional pinned ZIPs in the independently asserted predecessor order below.
 // A dash requests a synthetic predecessor for just the omitted ZIP.
 const history=JSON.parse(await readFile(new URL('../scripts/review-history.json',import.meta.url),'utf8'));
+const matrix=historyPlan(history);
+const pinned=process.argv[3]==='--pinned-plan';
+if(pinned){
+  assert.equal(process.argv.length,4+matrix.online.length,'Wrong pinned predecessor count');
+  assert(process.argv.slice(4).every(path=>path&&path!=='-'),'Real historical archives required');
+}
 const predecessors=history.filter(row=>row.online).map(row=>({
- version:row.version.slice(1),native:row.native,adapter:row.adapter,
+ id:row.id,version:row.version.slice(1),native:row.native,adapter:row.adapter,
  archive:row.archiveSha256,baseHash:row.baseHash
 }));
 assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
@@ -447,11 +454,14 @@ try{
  },null);
  // Always run the six protocol probes above and both recovery scenarios below
  // on the actual release build. Only the simulated predecessors can be reused.
- const covered=tagCheck&&reuseOnline(assets,flag.slice('--tag-proof='.length));
+ const covered=tagCheck&&reuseOnline(assets,flag.slice('--tag-proof='.length),matrix.synthetic);
  if(covered)console.log('PASS exact CI payloads, reusing synthetic predecessor checks');
  let shell;
- if(!covered)for(const [index,prior] of predecessors.entries()){
-   const path=record||tagCheck?null:process.argv[index+3];
+ const selected=pinned?matrix.online:record||tagCheck||process.argv.length===3?matrix.synthetic:null;
+ const run=selected?predecessors.filter(p=>selected.includes(p.id)):predecessors;
+ if(selected)assert.deepEqual(run.map(p=>p.id),selected);
+ if(!covered)for(const [index,prior] of run.entries()){
+   const path=record||tagCheck?null:process.argv[index+(pinned?4:3)];
    const zip=path&&path!=='-'?await readFile(resolve(path)):null;
    if(zip)assert.equal(digest(zip),prior.archive);
    if(zip&&prior.version==='1.10.0')shell={zip,m:prior};
@@ -601,5 +611,5 @@ try{
      assert.equal(await readFile(join(runtime,file),'utf8'),'fixture only');
    console.log('PASS',form,'cold full upgrade, data preservation,',form==='setup'?'tamper, interrupted exchange and manual rollback':'unconfirmed boot auto-revert');
  }
- if(record)await appendFile(process.env.GITHUB_OUTPUT,'digest='+onlineDigest(assets)+'\n');
+ if(record)await appendFile(process.env.GITHUB_OUTPUT,'digest='+onlineDigest(assets,matrix.synthetic)+'\n');
 }finally{await rm(dir,{recursive:true,force:true,maxRetries:4})}

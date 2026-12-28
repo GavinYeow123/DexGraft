@@ -31,7 +31,7 @@ function Assert-DexGraftProgramPin($Archive,$Row) {
 }
 
 function Resolve-DexGraftHistory {
-    param([Collections.IDictionary]$Supplied,[string]$Directory,[string]$OutputDirectory,[switch]$RequireFull)
+    param([Collections.IDictionary]$Supplied,[string]$Directory,[string]$OutputDirectory,[switch]$RequireFull,$Plan)
     $rows=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'review-history.json') -Raw | ConvertFrom-Json
     # Match the independent native lab and the online predecessor order. Losing
     # a row must not make an incomplete matrix appear complete.
@@ -61,9 +61,11 @@ function Resolve-DexGraftHistory {
         }
     }
     $result=@{native=@();online=@();notices=@();present=@();missing=@()}
+    $verifiers=@{}
     foreach($row in $rows){
         if($row.adapter -cnotmatch '^\d+\.\d+\.\d+$' -or $row.archiveSha256 -cnotmatch '^[a-f0-9]{64}$' -or
            $row.verifierSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid history pin.'}
+        if($Plan -and $row.id -cnotin $Plan.required){continue}
         $path=$cache[$row.archiveSha256]
         if($Supplied.ContainsKey($row.parameter)){
             $path=(Get-DexGraftHistoryItem $Supplied[$row.parameter]).FullName
@@ -97,14 +99,23 @@ function Resolve-DexGraftHistory {
             } finally {$archive.Dispose()}
         } finally {$stream.Dispose()}
         $result.present+=$row.id
-        if(!$row.onlineOnly){$result.native+=@("-$($row.parameter)",$path)}
-        $result.notices+=@("--$($row.id)-verifier",$verifier)
-        if($row.online){$result.online+=$path}
+        if(!$row.onlineOnly -and (!$Plan -or $row.id -cin $Plan.native)){$result.native+=@("-$($row.parameter)",$path)}
+        if($Plan){$verifiers["$($row.native)/$($row.verifierSha256)"]=$verifier}
+        else{$result.notices+=@("--$($row.id)-verifier",$verifier)}
+        if($row.online -and (!$Plan -or $row.id -cin $Plan.online)){$result.online+=$path}
     }
     if($result.missing.Count){
         $warning="Incomplete history. Missing: $($result.missing -join ', ')"
         if($RequireFull){throw $warning}
         Write-Warning $warning
+    }
+    if($Plan){
+        if(!$RequireFull -or ($result.present -join ',') -cne ($Plan.required -join ',')){throw 'Missing required history'}
+        foreach($row in $rows){
+            $verifier=$verifiers["$($row.native)/$($row.verifierSha256)"]
+            if(!$verifier){throw "Missing independent signature verifier for $($row.id)"}
+            $result.notices+=@("--$($row.id)-verifier",$verifier)
+        }
     }
     return $result
 }
