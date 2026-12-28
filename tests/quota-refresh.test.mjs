@@ -9,15 +9,15 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {VERSION} from '../src/settings.mjs';
-import {createQuotaReader,createHistoryReader,createAgentIndexReader,createChatLimitReader,findQuotaCli} from '../src/quota-refresh.mjs';
+import {createScopeReader,createQuotaReader,createHistoryReader,createAgentIndexReader,createChatLimitReader,findQuotaCli} from '../src/quota-refresh.mjs';
 
 // The production executable and default account are never contacted.
 const weekly={usedPercent:37,windowDurationMins:10080,resetsAt:1797508800};
 const regular={limitId:'codex',planType:'plus',primary:weekly,secondary:null};
 const base={rateLimits:regular};
-function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false,limits=false,exec,locate}={}) {
+function fixture(reply=base,{timeout=2000,init,hang=false,history=false,index=false,limits=false,identity=false,exec,locate}={}) {
   const launches=[],sent=[];
-  const read=(limits?createChatLimitReader:index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
+  const read=(identity?createScopeReader:limits?createChatLimitReader:index?createAgentIndexReader:history?createHistoryReader:createQuotaReader)({
     timeout,locate:locate|| (async()=>'/synthetic/codex.exe'),
     exec:exec||(()=>{throw Error('no schema');}),
     start(file,args,options) {
@@ -618,4 +618,20 @@ test('explicit details reveal only the earliest verified expiration in seconds a
     const r=await withCredits(2,details).read({resetDetails:true});
     assert.deepEqual(r.resetCredits,{availableCount:2});
   }
+});
+
+test('Home identity uses only account/read with no refresh and returns the matching digest or nothing',async()=>{
+  const account='00000000-0000-4000-8000-000000000098',user='local-only';
+  const data={account:{type:'chatgpt',email:'PRIVATE'},userId:user,workspaceRouting:{chatgptAccountId:account}};
+  const f=fixture(data,{identity:true}),permit=async()=>true;
+  assert.equal(await f.read({permit}),createHash('sha256').update(account+'/'+user).digest('hex'));
+  assert.deepEqual(f.sent.map(m=>m.method),['initialize','initialized','account/read']);
+  assert.deepEqual(f.sent[2].params,{refreshToken:false});
+  assert.equal(f.sent[0].params.capabilities.experimentalApi,true);
+  assert.doesNotMatch(JSON.stringify(f.sent),/PRIVATE|local-only/);
+  for(const changed of [{userId:null},{workspaceRouting:null},{account:{type:'apiKey'}}])
+    await assert.rejects(fixture({...data,...changed},{identity:true}).read({permit}),matches('QUOTA_PROTOCOL'));
+  const denied=fixture(data,{identity:true});
+  await assert.rejects(denied.read({permit:async()=>false}),matches('QUOTA_CANCELLED'));
+  assert.equal(denied.launches.length,0);
 });

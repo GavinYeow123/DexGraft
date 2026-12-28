@@ -1087,6 +1087,21 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert.equal(await count('.qr-row'),2);
         assert.notEqual((await current()).review.scan,again.review.scan,'warm results start an incremental check');
         await click('.hub-dismiss');
+        try {
+          await page(well+'.dataset.composerPlacement="home"');
+          const home=await widget.pulse();
+          assert.equal(home.id,null);
+          await click.openHub();
+          await click('.hub-quota');
+          const blank=await current();
+          assert(blank.home && blank.review && !blank.manual);
+          assert(await send({...data,...blank.review,windows:[g]},blank.ticket,home.epoch));
+          assert.deepEqual(await balances(),[62]);
+          assert.match(await text('.pt-qd-updated'),en?/Default CLI account/:/CLI 默认账号/);
+          assert.equal(await count('.qr-row'),2);
+          assert(!await transfer(data));
+          await click('.hub-dismiss');
+        } finally {await page('delete '+well+'.dataset.composerPlacement');}
         await resize(1180,900);
       }
     } finally {

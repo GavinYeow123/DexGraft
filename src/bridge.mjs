@@ -198,12 +198,12 @@ function projectReview(r) {
   const head={kind:'review',generation,scan,seq};
   if (r.progress) {
     const {stage,done,total,reused,seconds}=r.progress;
-    if (!['discover','scan','group'].includes(stage) ||
+    if (!['account','discover','scan','group'].includes(stage) ||
         ![done,total,reused,seconds].every(n=>Number.isSafeInteger(n) && n>=0 && n<=65536) ||
         done>total || reused>done) return null;
     return {...head,progress:{stage,done,total,reused,seconds}};
   }
-  if (r.error) return {...head,error:r.error==='scope'?'scope':'read'};
+  if (r.error) return {...head,error:['account','scope'].includes(r.error)?r.error:'read'};
   if (!Array.isArray(r.rows) || r.rows.length>128 || !r.info) return null;
   const metric=x=>x?amounts(x,'at used count input cached output reasoning total child chats agents days usd priced missing long'):null;
   const series=a=>list(a).slice(0,256).filter(p=>Array.isArray(p) && Number.isSafeInteger(p[0]) &&
@@ -229,7 +229,7 @@ function projectReview(r) {
     });
   }
   const i=r.info;
-  return {...head,rows,detail,other:series(r.other),...amounts(r,'left right'),
+  return {...head,rows,detail,windows:projectWindows(r.windows),other:series(r.other),...amounts(r,'left right'),
     mode:['all','h12','h24','h48','p10','p50','p80'].includes(r.mode)?r.mode:'all',
     cached:r.cached===true,failed:r.failed===true,readOnly:r.readOnly===true,
     info:{...amounts(i,'now excluded skipped partial unplaced omitted fx files reused'),conflict:i.conflict===true,

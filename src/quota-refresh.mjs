@@ -1,5 +1,6 @@
 import childProcess,{spawn} from 'node:child_process';
 import {quotaPlan,uuid,supportsThreadMetadata,verifiedMetadataVersion} from './telemetry.mjs';
+import {owner} from './quota-history.mjs';
 import {VERSION} from './settings.mjs';
 import {createHash} from 'node:crypto';
 import {lstat,mkdtemp,open,readFile,realpath,rm} from 'node:fs/promises';
@@ -411,7 +412,7 @@ function query(child,home,signal,pages,resetDetails,inspect) {
           if (!object(response.result)) return finish('QUOTA_PROTOCOL');
           if (stage===1) {
             if (!samePath(response.result.codexHome,home)) return finish('QUOTA_CLI');
-            if (pages && !pages.config) {
+            if (pages && !pages.config && !pages.identity) {
               const agent=response.result.userAgent;
               const cli=typeof agent==='string' && /^[\w.-]+\/([^\s]+)(?:\s|$)/.exec(agent)?.[1];
               if (!supportsThreadMetadata(cli)) return finish('QUOTA_CLI');
@@ -444,7 +445,8 @@ function query(child,home,signal,pages,resetDetails,inspect) {
     child.stdout.setEncoding('utf8').on('data',receive);
     signal.addEventListener('abort',cancel,{once:true});
     if (signal.aborted) return cancel();
-    write({id:1,method:'initialize',params:{clientInfo:{name:'codex_powertools',version:VERSION}}});
+    write({id:1,method:'initialize',params:{clientInfo:{name:'codex_powertools',version:VERSION},
+      ...(pages?.identity?{capabilities:{experimentalApi:true}}:{})}});
   });
 }
 
@@ -464,12 +466,12 @@ function createReader({locate=findQuotaCli,start=spawn,exec=childProcess.execFil
     const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),timeout);
     const request=signal?AbortSignal.any([signal,stop.signal]):stop.signal;
     try {
-      if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
+      if ((pages?.config || pages?.identity) && !await pages.permit()) throw Error('QUOTA_CANCELLED');
       check(request);
       let digest;
       const file=await locate({signal:request,onVerified:value=>{digest=value;}});
       check(request);
-      if (pages?.config && !await pages.permit()) throw Error('QUOTA_CANCELLED');
+      if ((pages?.config || pages?.identity) && !await pages.permit()) throw Error('QUOTA_CANCELLED');
       check(request);
       const child=start(file,['app-server','--stdio','-c','analytics.enabled=false',
         '-c','check_for_update_on_startup=false'],options(file,home));
@@ -485,6 +487,7 @@ function createReader({locate=findQuotaCli,start=spawn,exec=childProcess.execFil
     } catch (err) {
       check(signal);
       if (stop.signal.aborted) throw Error('QUOTA_TIMEOUT');
+      if (pages?.identity && err?.message==='QUOTA_CANCELLED') throw Error('QUOTA_CANCELLED');
       if (['QUOTA_CLI','QUOTA_PROTOCOL','QUOTA_EMPTY'].includes(err?.message)) throw Error(err.message);
       throw Error('QUOTA_UNAVAILABLE');
     } finally { clearTimeout(timer);busy=false; }
@@ -502,3 +505,17 @@ export const createHistoryReader=hooks=>createReader(hooks,({threadId:id})=>{
 });
 export const readTimingHistory=createHistoryReader();
 export const readQuota=createQuotaReader();
+
+// Home has no verified thread. Ask only for the selected local CLI identity.
+// No saved-login enumeration, credential reads, proactive refresh or quota request.
+export const createScopeReader=hooks=>createReader(hooks,({permit})=>({
+  identity:true,permit,
+  request:()=>({method:'account/read',params:{refreshToken:false}}),
+  accept(result) {
+    const scope=result.account?.type==='chatgpt' && owner({account_scoped:true,model_provider:'openai',
+      creator_account_id:result.workspaceRouting?.chatgptAccountId,creator_user_id:result.userId});
+    if (!scope) throw Error('QUOTA_PROTOCOL');
+    return scope;
+  }
+}));
+export const readQuotaScope=createScopeReader();

@@ -17,7 +17,7 @@ import { connect, listPages, selectPage, initialPage, IsolatedWidget, delay, rea
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
 import { ReviewReader, QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
-import {clearQuotaHistoryCache,WeeklyFallback} from './quota-history.mjs';
+import {clearQuotaHistoryCache,WeeklyFallback,owner} from './quota-history.mjs';
 import { ChildReader, liveIdleMs } from './children.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -921,12 +921,13 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       } else if (!job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
     }
+    const scopedQuota=privacy.history && settings.quota && settings.localStats && settings.quotaHistory;
     const details=privacy.content && settings.context && settings.usage;
     const childRefs=allowChildren && (settings.context || settings.speed || indexScope || !!liveTicket);
     // A → B → A or a replaced editor may be observed entirely between two polls.
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails ||
-        tail.options.contextHistory!==settings.context || tail.options.details!==details || tail.options.childRefs!==childRefs ||
+        !!tail.options.scopeHeader!==scopedQuota || tail.options.contextHistory!==settings.context || tail.options.details!==details || tail.options.childRefs!==childRefs ||
         tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache ||
         tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
@@ -949,7 +950,15 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       try {
         if (tail && await tail.follow(sessionDirectory,primarySignal) && !await validateGrants()) continue;
         if (!tail && Date.now()>=retryAt) {
+          // The account digest stays on the Node side. Require every header
+          // of the selected main thread to agree before reusing a snapshot.
+          let scope;
+          const scopeHeader=scopedQuota?header=>{
+            const next=header.parent_thread_id==null && !header.source?.subagent && owner(header);
+            scope=next && (scope===undefined || scope===next)?next:null;
+          }:undefined;
           const next=await Tail.open(id,{companion:settings.keke,details,childRefs,contextHistory:settings.context,
+            scopeHeader,quotaScope:()=>scope,
             requests:requestDetails,compaction:settings.compaction,
             modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed},sessionDirectory,primarySignal);
           // Walking a large session tree can outlive a grant. Recheck before
@@ -1167,7 +1176,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (!req) {lastOverview='';lastAnalysis=undefined;}
     const windows=settings.quota?snapshot?.windows:undefined;
     const quotaJob=quotas.step(p,settings,current,windows,widget);
-    const reviewJob=reviews.step(p,settings,widget,book);
+    const scope=scopedQuota && tail?.caughtUp && !tail.historyPartial && !tail.ledger.child &&
+      tail.ledger.bound && !tail.ledger.inherited && tail.options.quotaScope?.();
+    const reviewJob=reviews.step(p,settings,widget,book,scope||null);
     const parents=indexScope && req && job?.data && !job.stale && tail?.caughtUp &&
       knownAgentParents(job.data,id,tail.ledger.childRefs);
     const agentIndex=agentCheck.step(p,parents?tail.ledger:null,parents);

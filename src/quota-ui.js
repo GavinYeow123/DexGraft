@@ -83,8 +83,8 @@ function mergeQuotaGroups(online,local,now,used){
 function createQuotaDesk(){
 	const chartFeature='quota-chart';
 	const reviewFeature='quota-review';
-	let reviewBox,reviewView;
-	const allowReview=()=>!!(id && canScan() && !options.blocked && !remote && typeof useFeature==='function');
+	let reviewBox,reviewView,accountWindows=[];
+	const allowReview=()=>!!((id || localHome) && canScan() && !options.blocked && (!remote || localHome) && typeof useFeature==='function');
 	function releaseReview(){
 		if(reviewBox)releaseFeature(reviewFeature);
 		reviewBox?.remove();
@@ -156,14 +156,14 @@ function createQuotaDesk(){
 		clearTimeout(timeout);
 		analytics=0;resetDetails=false;
 		ticket=manual=0;binding=-1;pending=remote=failed=false;
-		local=null;mode='cycle';signature=selected=problem=chartKey='';ranges.clear();
+		accountWindows=[];local=null;mode='cycle';signature=selected=problem=chartKey='';ranges.clear();
 		timers=[];
 		limits.replaceChildren();
 	}
 	function request(){
 		if(!visible()||!ticket||binding!==epoch)return null;
 		const review=allowReview() && reviewView?.request();
-		return {ticket,manual:pending?manual:0,local:canScan()&&!remote,...(review?{review}:{}),
+		return {ticket,manual:pending?manual:0,local:canScan()&&!remote,...(review?{review,home:!id && localHome}:{}),
 			...(pending&&resetDetails?{resetDetails:true}:{}),analytics:Date.now()<deadline?analytics:0};
 	}
 	function claimAnalytics(t,n){
@@ -173,8 +173,14 @@ function createQuotaDesk(){
 	}
 	function deliver(id,r,e){
 		if(!request()||e!==epoch||ticket!==id)return false;
-		if(r?.kind==='review')return r.generation===generation && allowReview() &&
-			!!reviewView?.deliver(r);
+		if(r?.kind==='review'){
+			if(r.generation!==generation || !allowReview() || !reviewView?.deliver(r))return false;
+			if(!r.progress){
+				accountWindows=r.windows||[];
+				render();
+			}
+			return true;
+		}
 		if(r?.kind==='online'&&pending&&r.manual===manual){
 			clearTimeout(timeout);
 			pending=false;
@@ -257,7 +263,7 @@ function createQuotaDesk(){
 	// History affects only chart samples.
 	function observation(g,w){
 		const reset=Date.parse(w.resetsAt),start=reset-w.minutes*60000,
-			series=!remote&&canScan()&&local?.series?.find(s=>key(s,s)===key(g,w)), byTime=new Map();
+			series=!remote&&!accountWindows.includes(g)&&canScan()&&local?.series?.find(s=>key(s,s)===key(g,w)), byTime=new Map();
 		const add=(at,remainingPct)=>{
 			const ms=Date.parse(at);
 			if(!Number.isFinite(ms)||ms>Date.now()+1000||!Number.isFinite(remainingPct)||remainingPct<0||remainingPct>100)return;
@@ -394,8 +400,14 @@ function createQuotaDesk(){
 		if(!visible())return;
 		if(binding!==epoch){close();binding=epoch;ticket=++serial;}
 		remote=!!state.separate;
-		if(!allowReview())releaseReview();
-		const data=remote?online.groups:state.groups, now=Date.now(),valid=w=>validQuotaCycle(w,now);
+		if(!allowReview()){releaseReview();accountWindows=[];}
+		const now=Date.now(),valid=w=>validQuotaCycle(w,now);
+		// Account history is a local, dated reading for this panel only. Never
+		// use it for reminders or overwrite a newer session or online check.
+		const account=accountWindows.find(g=>g.id==='codex' && g.windows.some(valid) &&
+			!state.groups.some(s=>s.id==='codex' && s.windows.some(valid)) &&
+			Date.parse(g.at)>latest(state.groups.filter(s=>s.id==='codex')));
+		const data=remote?online.groups:account?[account,...state.groups.filter(g=>g.id!=='codex')]:state.groups;
 		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,state.other,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
 			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
 			mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
@@ -425,7 +437,7 @@ function createQuotaDesk(){
 			asOf=entries.map(x=>x.at).filter(Boolean).sort().at(-1);
 		if(asOf){
 			const label=remote?tr('CLI 默认账号'):mixed?tr`已更新 ${live}/${total} 个窗口`:
-				live?tr('实时查询'):tr('当前会话');
+				live?tr('实时查询'):account?localHome?tr('CLI 默认账号 · 本机记录'):tr('同账号本机记录'):tr('当前会话');
 			const updated=tag(origin,'updated');
 			updated.role='status';
 			if(mixed)updated.dataset.partial='true';
@@ -486,7 +498,7 @@ function createQuotaDesk(){
 		if(!entries.length){
 			const empty=tag(fragment,'empty',null,'div');
 			strong(empty,null,tr('暂未收到额度窗口数据'));
-			span(empty,null,tr('可手动刷新或等待会话上报'));
+			span(empty,null,localHome?tr('可直接刷新额度，无需先发送消息。'):tr('可手动刷新或等待会话上报'));
 		}
 		const item=entries.find(x=>x.key===selected)||entries.find(x=>!x.expired&&x.w.minutes===10080)||entries[0],
 			scope=JSON.stringify([remote,item?.key,item?.expired]);
@@ -521,13 +533,13 @@ function createQuotaDesk(){
 				timers.push(()=>copy.hidden=note.hidden);
 			}
 		}
-		if(remote&&!state.conflict){
+		if(remote&&!state.conflict&&!localHome){
 			tag(fragment,'small',tr('等待会话上报后显示趋势'),'div');
 		}
 		if(!item||remote)releaseChart();
 		if(item&&!remote){
-			const canCompare=canScan()&&!!item.g.id&&valid(item.w), eligible=canCompare&&(!local||item.aggregated),
-				summary=!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录'),
+			const canCompare=item.g!==account&&canScan()&&!!item.g.id&&valid(item.w), eligible=canCompare&&(!local||item.aggregated),
+				summary=item.g===account?tr('同账号本机记录'):!eligible?tr('当前会话记录'):failed?tr('本机记录不完整'):!local?tr('正在汇总本机同周期记录…'):tr('本机记录'),
 				scope=summary+(eligible?tr(' · 可能含多账号'):'');
 			const help=[
 				eligible&&tr('按限制类型、套餐、周期和重置时刻匹配。可在设置 → 功能关闭本机历史。'),
@@ -574,7 +586,7 @@ function createQuotaDesk(){
 				}
 			}
 			drawPlot(true);
-			if(prefs.localStats){
+			if(prefs.localStats && item.g!==account){
 				const cycles=entries.filter(e=>e.w.minutes===10080&&valid(e.w)).map(e=>Date.parse(e.w.resetsAt)),
 					unique=sameQuotaCycle(cycles), foot=tag(fragment,'foot',null,'div');
 				if(unique){

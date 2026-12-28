@@ -29,6 +29,7 @@ function observation(row,now) {
   if (weekly.length!==1) return;
   const short=windows.filter(w=>w.window_minutes===300);
   return {at,plan,reset:weekly[0].resets_at*1000,used:weekly[0].used_percent,
+    shortReset:short.length===1?short[0].resets_at*1000:null,
     short:short.length===1?short[0].used_percent:null};
 }
 
@@ -262,11 +263,27 @@ function groupLabel(index,root,ids) {
 
 // Reuse the verified response parser, decompression checks, de-duplication,
 // parent graph and price bands. Never read a conversation title or a message.
-export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now(),memo,progress}) {
+function accountWindows(c,now) {
+  if (!c || c.last.reset<=now) return [];
+  const {last,points}=c,iso=t=>new Date(t).toISOString();
+  function window(name,minutes,key,field) {
+    const rows=points.filter(p=>p[key]===last[key] && p[field]!=null).slice(-320);
+    return {name,minutes,resetsAt:iso(last[key]),usedPct:last[field],remainingPct:100-last[field],
+      history:rows.map(p=>p[field]),observed:rows.map(p=>iso(p.at)),historyLimited:points.length>320};
+  }
+  const windows=[window('secondary',10080,'reset','used')];
+  if (last.shortReset>now && last.short!=null) windows.unshift(window('primary',300,'shortReset','short'));
+  return [{id:'codex',plan:last.plan,at:iso(last.at),windows}];
+}
+
+export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now(),memo,progress,
+    verifiedScope,onScope}) {
   const review=collector(now,memo,progress);
   const scan=await scanOverview({directory,signal,now,review,sections:true});
-  const {nodes,records}=review,key=digest(id.toLowerCase()),scope=records.get(key)?.scope;
-  if (!scope || nodes.get(key)?.child!==false) throw Error('REVIEW_SCOPE');
+  const {nodes,records}=review,key=id && digest(id.toLowerCase());
+  const scope=key?records.get(key)?.scope:verifiedScope;
+  if (!scope || key && nodes.get(key)?.child!==false || verifiedScope && scope!==verifiedScope)
+    throw Error('REVIEW_SCOPE');
   const samples=[];
   for (const [k,v] of records) if (v.scope===scope && nodes.get(k)?.child===false)
     for (const p of v.samples) samples.push({...p,root:k});
@@ -337,7 +354,9 @@ export async function scanCycles({directory,id,signal,book,includeAgents,now=Dat
   }
   signal?.throwIfAborted();
   review.publish(scope);
-  return {list:list.reverse(),info:{now,excluded,skipped,partial:partial.size,unplaced,omitted,conflict,
+  onScope?.(scope);
+  const windows=accountWindows(cycles.at(-1),now);
+  return {windows,list:list.reverse(),info:{now,excluded,skipped,partial:partial.size,unplaced,omitted,conflict,
     includeAgents:!!includeAgents,limited:!!(review.limited || scan.limited || omitted || conflict),
     fx:book.fx??null,date:book.date}};
 }

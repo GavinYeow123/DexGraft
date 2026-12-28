@@ -298,9 +298,9 @@ test('weekly review reaches the real runner, saves a verified label and isolates
     const timestamp=new Date(Date.now()-60000).toISOString();
     const line=(type,payload)=>JSON.stringify({timestamp,type,payload})+'\n';
     const reset=Math.floor(Date.now()/1000)+86400;
-    for (const n of [1,2]) {
+    for (const n of [1,2,3]) {
       const header=line('session_meta',{id:id(n),model_provider:'openai',account_scoped:true,
-        creator_account_id:id(900+n),creator_user_id:'local-only'});
+        creator_account_id:id(n===3?901:900+n),creator_user_id:'local-only'});
       const sample=line('event_msg',{type:'token_count',rate_limits:{limit_id:'codex',plan_type:'pro',
         primary:{window_minutes:10080,resets_at:reset,used_percent:12}}});
       await writeFile(join(day,'rollout-2025-01-02T00-00-00-'+id(n)+'.jsonl'),header+sample);
@@ -311,18 +311,27 @@ test('weekly review reaches the real runner, saves a verified label and isolates
     const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
       async pulse(){
         assert(++pulses<350,'review did not complete');
-        const second=reports.length>=2;
-        return {generation:1,epoch:second?2:1,id:id(second?2:1),settings,transitions:0,kind:'composer',
+        const thread=reports.length<2?1:reports.length===2?3:2;
+        return {generation:1,epoch:Math.max(1,reports.length),id:id(thread),settings,transitions:0,kind:'composer',
           mounted:true,active:true,composerMounted:true,overviewHidden:false,panelOpen:true,
           quotaRequest:{ticket:1,manual:0,local:false,review:{scan:1,left:0,seq:reports.length+1,
-            ...(reports.length===1?{set:'card'}:{})}},action:reports.length>2?'remove':null};
+            ...(reports.length===1?{set:'card'}:{})}},action:reports.length>3?'remove':null};
       },
       async waitForOverview(){await pause(5);},
       async update(){return true;},
       async reviewActive(){return true;},
-      async quotaReport(ticket,data){reports.push(data);return true;}};
+      async quotaReport(ticket,data){
+        if (data.progress) {
+          assert(data.progress.done<=data.progress.total);
+          return true;
+        }
+        reports.push(data);return true;
+      }};
     await watch(widget,{switches:0,reloads:0},sessions);
-    assert.deepEqual(reports.map(r=>r.rows[0].label),['auto','card','auto']);
+    assert.deepEqual(reports.map(r=>r.rows[0].label),['auto','card','card','auto']);
+    assert.equal(reports[2].info.now,reports[0].info.now,'same account reuses the completed scan');
+    assert.equal(reports[2].cached,false,'fresh account data does not require a second scan');
+    assert.equal(reports[3].info.reused,0,'another account cannot inherit file entries');
     assert.doesNotMatch(JSON.stringify(reports)+await readFile(join(rt,'quota-labels.json'),'utf8'),/local-only|00000000-/);
     await assert.rejects(readFile(join(rt,'overview-cache.json')), {code:'ENOENT'});
   });

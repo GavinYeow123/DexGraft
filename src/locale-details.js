@@ -30,7 +30,12 @@ Tibo 提前重置|Early reset by Tibo
 正在汇总周期|Summarizing cycles
 复用文件|Files reused
 已检查文件|Files checked
-可关闭面板，后台会继续读取。切换对话将停止读取。|You can close the panel. Scanning continues until you switch chats.
+可关闭面板，后台会继续读取。同账号的对话可复用结果。|You can close the panel while scanning. Chats on the same account can reuse the result.
+正在核实 CLI 默认账号|Verifying the default CLI account
+CLI 默认账号 · 本机记录|Default CLI account · Local records
+同账号本机记录|Local records for this account
+可直接刷新额度，无需先发送消息。|You can refresh quota before sending a message.
+无法核实 CLI 默认账号和用户。可刷新额度，或打开已有主对话查看复盘。|Could not verify the default CLI account and user. Refresh quota or open an existing main chat for the review.
 等待复盘结果超时，请重新读取。|Review timed out. Reload to try again.
 重置后经过时间与周额度已用比例。观测间隔超过 30 分钟时断线。|Weekly usage by time since reset. Gaps over 30 minutes are left open.
 选中周期|Selected

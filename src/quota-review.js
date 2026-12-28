@@ -43,7 +43,7 @@
 	}
 	function progress({stage,done,total,reused,seconds}){
 		if(!progressBox)return;
-		const label=stage==='discover'?tr('正在查找本机记录'):stage==='group'?tr('正在汇总周期'):tr('正在核对文件');
+		const label=stage==='account'?tr('正在核实 CLI 默认账号'):stage==='discover'?tr('正在查找本机记录'):stage==='group'?tr('正在汇总周期'):tr('正在核对文件');
 		const detail=total?' · '+fmt(done)+' / '+fmt(total)+' · '+tr('复用文件')+' '+fmt(reused):'';
 		progressBox.querySelector('span').textContent=label+detail+' · '+fmt(seconds)+' s';
 		const bar=progressBox.querySelector('progress');
@@ -65,7 +65,7 @@
 			box.firstElementChild.after(progressBox);
 			span(progressBox,'qr-caption').role='status';
 			element(progressBox,'progress');
-			note(progressBox,tr('可关闭面板，后台会继续读取。切换对话将停止读取。'));
+			note(progressBox,tr('可关闭面板，后台会继续读取。同账号的对话可复用结果。'));
 			progress({stage:'discover',seconds:0});
 			for(const control of box.querySelectorAll('button,select'))control.disabled=true;
 		}
@@ -274,6 +274,7 @@
 		progressBox=null;
 		strong(header,'qr-title',tr('周额度复盘'));
 		button(header,'reload',tr('重新读取'),()=>ask({},true));
+		if(report?.error==='account')return note(box,tr('无法核实 CLI 默认账号和用户。可刷新额度，或打开已有主对话查看复盘。'));
 		if(report?.error==='timeout')return note(box,tr('等待复盘结果超时，请重新读取。'));
 		if(!report || report.error)return note(box,report?.error==='scope'?
 			tr('当前主对话没有可核实的账号和用户范围，无法合并历史。'):tr('读取失败，请重新读取。'));

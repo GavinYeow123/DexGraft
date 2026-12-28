@@ -4,6 +4,7 @@ import {mkdtemp,mkdir,writeFile,readdir,rm,readFile,link,realpath} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {zstdCompressSync} from 'node:zlib';
+import {owner} from '../src/quota-history.mjs';
 import {periods,scanCycles} from '../src/quota-cycles.mjs';
 import {readNotes,saveNote} from '../src/quota-notes.mjs';
 import {ReviewReader} from '../src/quota-reader.mjs';
@@ -298,5 +299,50 @@ test('revocation aborts a detached review and never delivers late data',async t=
   await job;
   assert.equal(delivered,0);
   assert.equal(reader.job,null);
+  stop.abort();
+});
+
+test('same account reuses results across verified chats and Home, other users cannot inherit them',async t=>{
+  const f=await fixture(t),stop=new AbortController(),reports=[];
+  const scope=user=>owner({account_scoped:true,model_provider:'openai',creator_account_id:id(96),creator_user_id:user});
+  const first=scope('PRIVATE'),other=scope('other');
+  await f.file(1,head(1)+sample(start,start+week,15)+response(1,'a',start+1000));
+  await f.file(2,head(2)+response(2,'b',start+3000));
+  await f.file(3,head(3,{creator_user_id:'other'})+sample(start,start+week,65)+response(3,'c',start+5000));
+  let selected=first,scans=0,checks=0;
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    identify:async()=>{checks++;return selected;},
+    scan:opts=>{scans++;return scanCycles({...opts,now:start+20*hour});}});
+  const widget={generation:1,reviewActive:async()=>true,quotaReport:async(ticket,data)=>{reports.push(data);return true;}};
+  const settings={enabled:true,localStats:true,quota:true,quotaHistory:true};
+  const step=(epoch,n,bound,scan=1,home=!n)=>reader.step({active:true,mounted:true,panelOpen:true,
+    sessionState:n?'identified':'waiting',activeComposerFound:true,composerMounted:true,generation:1,epoch,kind:'composer',
+    id:n?id(n):null,quotaRequest:{home,ticket:epoch,review:{scan,seq:1}}},settings,widget,book,bound);
+  await step(1,1,first);
+  assert.equal(reports.at(-1).rows[0].all.total,200);
+  await step(2,2,first);
+  assert.equal(scans,1);
+  assert(reports.at(-1).cached);
+  assert.equal(reports.at(-1).windows[0].windows[0].remainingPct,85);
+  await step(2,2,first,2);
+  assert.equal(reports.at(-1).info.reused,2);
+  await step(3,null,null,1,false);
+  assert.equal(checks,0);
+  await step(3,null,null);
+  assert.equal(checks,1);
+  assert.equal(scans,2);
+  assert(reports.at(-1).cached);
+  selected=other;
+  await step(4,null,null);
+  assert.equal(scans,3);
+  assert.equal(reports.at(-1).info.reused,0);
+  assert.equal(reports.at(-1).rows[0].all.total,100);
+  assert.equal(reports.at(-1).windows[0].windows[0].remainingPct,35);
+  selected=null;
+  await step(5,null,null);
+  assert.equal(reports.at(-1).error,'account');
+  assert.equal(reader.memo.size,0);
+  assert.equal(reader.account,null);
+  assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|00000000-|[a-f0-9]{64}/);
   stop.abort();
 });
