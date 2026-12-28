@@ -201,6 +201,8 @@ src/widget.js
 src/windows.ps1
 tests/adapter-bundles.test.mjs
 tests/binding.mjs
+tests/browser-driver.mjs
+tests/browser-driver.test.mjs
 tests/browser.mjs
 tests/build-icons.test.mjs
 tests/build.test.mjs

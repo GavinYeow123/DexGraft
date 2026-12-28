@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {delay} from '../src/bridge.mjs';
+import {afterPaint} from './browser-driver.mjs';
 import {Ledger} from '../src/telemetry.mjs';
 import {optedIn} from './privacy-fixture.mjs';
 import {sampleLog} from './insights-layout.mjs';
@@ -28,11 +28,11 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.equal(p.id,A);
     const snapshot={...data,...ledger.view(p.statsQuery),windows:[group],...extra};
     assert(await w.update(A,snapshot,p.settings,p.epoch));
-    await delay(110);
+    await afterPaint(conn,110);
   };
   const check=async (name,pattern)=>{
     await w.pulse();
-    await delay(100);
+    await afterPaint(conn,100);
     // Textarea values are checked separately from visible labels.
     const {content,labels,fit}=await page(`(()=>{
       const box=${panel}.querySelector('.panel');
@@ -50,7 +50,7 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await conn.send('Emulation.setDeviceMetricsOverride',{width,height:840,deviceScaleFactor:1.5,mobile:false});
     await page('document.documentElement.style.zoom="'+zoom+'";document.body.classList.toggle("dark",'+(width<600)+')');
     await w.pulse();
-    await delay(160);
+    await afterPaint(conn,160,{width,height:840,scale:1.5});
   };
   try {
     w.config=config;

@@ -66,6 +66,7 @@ const routes=[
   [/^\.gitattributes$/,'source-check'],
   [/^tests\/(?:run|profiles)\.|^Test(?:-UI)?\.cmd$/,'profiles impact'],
   [/^tests\/(?:browser|ui-smoke|fixture)\./,'','quick'],
+  [/^tests\/browser-driver\.mjs$/,'browser-driver','binding compaction composer english model panel quick rail settings speed stats watch'],
   [/^tests\/browser\.mjs$/,'','watch'],
   [/^tests\/layout[.-]/,'','panel'],
   [/^tests\/binding\./,'','binding watch'],

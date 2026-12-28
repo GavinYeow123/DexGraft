@@ -1,3 +1,4 @@
+import {afterPaint} from './browser-driver.mjs';
 import {checkInputBoundary} from './modules.mjs';
 import assert from 'node:assert/strict';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
@@ -21,7 +22,7 @@ export async function checkStats({widget,conn,page,click,ok,resize,snap,q,ids,ap
     assert.equal(p.id,a);
     const s=source.view(p.statsQuery);
     assert(await widget.update(a,s,p.settings,p.epoch));
-    await delay(110);
+    await afterPaint(conn,110);
     return s.localStats;
   };
   const key=async(key,code)=>{

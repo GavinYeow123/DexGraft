@@ -1,3 +1,4 @@
+import {baseline,keepControllerTiming,readyPoint,afterPaint,variantMount,waitForClose,count,reportDriver} from './browser-driver.mjs';
 import {checkInputBoundary} from './modules.mjs';
 import {checkEnglishDetails} from './detail-en.mjs';
 import {checkPrivacy} from './privacy-layout.mjs';
@@ -71,7 +72,7 @@ const page=async expr=>(await conn.send('Runtime.evaluate',{expression:expr,retu
 
 // A DOM click() can trigger a hidden button. Hit-test the visible control, then
 // dispatch a pointer click to this verified fixture tab only.
-async function clickControl(selector,shadow=panel) {
+async function legacyPoint(selector,shadow) {
   // A newly opened popover can still be transparent after two frames on a
   // busy machine. Wait only for its entrance, never for a looping chart.
   const ready=await conn.send('Runtime.evaluate',{expression:`(async()=>{
@@ -92,7 +93,17 @@ async function clickControl(selector,shadow=panel) {
     if (document.elementFromPoint(x,y)!==root.host || !button.contains(root.elementFromPoint(x,y))) return null;
     return {x,y};
   })()`);
-  assert(point,'Control hidden or obstructed: '+selector);
+  return point;
+}
+
+async function clickControl(selector,shadow=panel) {
+  const start=performance.now();
+  // A stable rectangle cannot prove that a live controller has finished its
+  // independent settings write and refresh. Keep the original two-frame
+  // ordering for these stateful fixture sessions, even in a full run.
+  const point=baseline||keepControllerTiming(section)?await legacyPoint(selector,shadow):await readyPoint(conn,selector,shadow);
+  count('clickReady',performance.now()-start);
+  assert(point,'Control hidden, moving or obstructed: '+selector);
   for (const type of ['mousePressed','mouseReleased']) {
     await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
   }
@@ -228,12 +239,12 @@ async function checkModelShares(widget,p,now) {
   assert.match(await text('.hub-cache-delta'),/¥1\.75/);
   assert.deepEqual((await shareRows())[0],['alpha','75%']);
   await conn.send('Emulation.setDeviceMetricsOverride',{width:320,height:790,deviceScaleFactor:1,mobile:false});
-  await delay(160);
+  await afterPaint(conn,160,{width:320,height:790,scale:1});
   for(const metric of ['total','usd']){
     await clickControl('[data-opt=share-'+metric+']');
     assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'model share layout fits 320px');
   }
-  await conn.send('Emulation.clearDeviceMetricsOverride');await delay(100);
+  await conn.send('Emulation.clearDeviceMetricsOverride');await afterPaint(conn,100);
   await clickControl('[data-opt=currency-USD]');
   delete mixed.rows.find(r=>r.model==='alpha').cost.cacheDeltaUSD;
   assert(await send(mixed));assert.equal(await text('.hub-cache-delta'),'');
@@ -432,7 +443,7 @@ async function checkAgentScope(widget,request,epoch,now) {
   const size=await page('[innerWidth,innerHeight]');
   try {
     await conn.send('Emulation.setDeviceMetricsOverride',{width:520,height:810,deviceScaleFactor:1,mobile:false});
-    await delay(120);
+    await afterPaint(conn,120,{width:520,height:810,scale:1});
     assert(await visible(chip) && !await visible(picker) && !await visible('[data-opt=model]'));
     assert(await page(panel+'.querySelector(".panel").scrollWidth<='+panel+'.querySelector(".panel").clientWidth+1'));
     await clickControl(chip);
@@ -444,7 +455,7 @@ async function checkAgentScope(widget,request,epoch,now) {
     assert.equal(await text('.hub-number'),'3');
   } finally {
     await conn.send('Emulation.setDeviceMetricsOverride',{width:size[0],height:size[1],deviceScaleFactor:1,mobile:false});
-    await delay(120);
+    await afterPaint(conn,120,{width:size[0],height:size[1],scale:1});
   }
   await clickControl(toggle);
   const again=(await role('.hub-filters','agent')).overview;
@@ -663,7 +674,7 @@ async function checkHeatMap(widget,{overview,epoch}) {
       await conn.send('Emulation.setDeviceMetricsOverride',{width,height:790,deviceScaleFactor:1,mobile:false});
       await page('document.body.classList.toggle("dark",'+dark+')');
       await widget.pulse();
-      await delay(150);
+      await afterPaint(conn,150,{width,height:790,scale:1});
       const samples=[];
       for(const report of reports){
         assert(await widget.overview(overview.ticket,report,epoch));
@@ -1611,6 +1622,7 @@ async function checkRailShortcuts(widget,selector,draft){
 }
 
 async function checkOverviewMenu(widget,clickRail,press) {
+  const mountVariant=variantMount(widget);
   const saved=widget.config,q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
   const original=await page('[document.body.classList.contains("dark"),document.querySelector("main").style.zoom]');
   const resize=(width,height=790,deviceScaleFactor=1)=>
@@ -1629,7 +1641,7 @@ async function checkOverviewMenu(widget,clickRail,press) {
       await resize(1100,800);
       await page('document.body.classList.toggle("dark",'+dark+');document.querySelector("main").style.zoom=1');
       widget.config={...saved,privacy:{...optedIn,language},settings:{...saved.settings,accentTheme}};
-      await widget.mount();
+      await mountVariant();
       await clickRail();
       await page(q('[data-opt=days]')+'.focus()');
       await press('End',35);
@@ -1755,12 +1767,13 @@ async function checkOverviewMenu(widget,clickRail,press) {
 }
 
 async function checkPriceAccess(widget,clickRail,press) {
+  const mountVariant=variantMount(widget);
   const saved=widget.config,q=s=>panel+'.querySelector('+JSON.stringify(s)+')';
   try {
     for(const pricing of [false,true])for(const priceUpdates of [false,true]){
       const settings={...saved.settings,priceUpdates,currency:'USD',budgetEnabled:true,budgetAmount:'20',budgetCurrency:'CNY'};
       widget.config={...saved,settings,privacy:{...optedIn,pricing}};
-      await widget.mount();
+      await mountVariant();
       await clickRail();
       const {overview,epoch}=await widget.pulse();
       const data=currentOverview({responses:[]},Date.now(),bundled.threshold,overview);
@@ -2316,7 +2329,7 @@ async function checkRailCenter(widget) {
         assert.deepEqual(dimensions,[width,width<=560,width>560,width>560,true],'overview filter breakpoint');
       }
       await conn.send('Emulation.setDeviceMetricsOverride',{width:375,height:790,deviceScaleFactor:1,mobile:false});
-      await delay(150);
+      await afterPaint(conn,150,{width:375,height:790,scale:1});
       assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'custom dates fit at 375px');
       await clickControl('.hub-filters .pt-export-menu > summary');
       assert(await page(`(()=>{
@@ -2501,7 +2514,7 @@ async function checkRailCenter(widget) {
       assert.doesNotMatch(await stamp(),/刷新失败|上次成功/);
       ok('a failed manual refresh preserves only its bound snapshot and displays the actual success timestamp until recovery');
       await conn.send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
-      await delay(100);
+      await afterPaint(conn,100,{width:1100,height:800,scale:1});
       ok('all conversations default, wake-up, cached preview, rolling and calendar periods, custom dates, responsive heatmap, stale reports and manual refresh');
     }
 
@@ -2692,7 +2705,7 @@ try {
   await snap('fixture');
   await page('document.body.classList.add("dark")');
   await conn.send('Emulation.setDeviceMetricsOverride',{width:355,height:780,deviceScaleFactor:1,mobile:false});
-  await delay(150);
+  await afterPaint(conn,150,{width:355,height:780,scale:1});
   assert(await page('document.documentElement.scrollWidth<=innerWidth'));
   assert(await page('(()=>{const t='+panel+'.querySelector(".pt-ctx-pop");return t.checkVisibility() && t.scrollWidth<=t.clientWidth})()'));
   await snap('narrow');
@@ -2808,6 +2821,7 @@ try {
   }
   assert(passed>2,'No browser checks ran for '+group);
   timing('ok');
+  reportDriver();
   console.log(passed+' browser checks passed ('+group+')');
 } catch (error) {
   timing('failed');
@@ -2819,7 +2833,10 @@ try {
     await conn.send('Browser.close').catch(()=>{});
   }
   conn?.close();
-  if (browser.exitCode===null) await Promise.race([closed,delay(1800)]);
+  if (browser.exitCode===null) {
+    if(baseline)await Promise.race([closed,delay(1800)]);
+    else await waitForClose(closed);
+  }
   if (browser.exitCode===null) {
     // ChildProcess is the handle returned by spawn of the isolated test above.
     browser.kill(); await closed;

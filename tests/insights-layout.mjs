@@ -1,3 +1,4 @@
+import {afterPaint} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {Ledger} from '../src/telemetry.mjs';
 import {delay} from '../src/bridge.mjs';
@@ -36,7 +37,7 @@ export async function checkInsights({widget,conn,page,click,ok,resize,snap,q,ids
   const push=async(snapshot=s)=>{
     const p=await widget.pulse();
     assert(await widget.update(p.id,snapshot,p.settings,p.epoch));
-    await delay(100);
+    await afterPaint(conn,100);
   };
   const label=()=>page(q('.speed-label')+'.textContent');
   const pendingClock=()=>page(q('.dg-pending-time')+'.innerText');

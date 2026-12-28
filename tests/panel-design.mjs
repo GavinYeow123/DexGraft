@@ -1,3 +1,4 @@
+import {variantMount} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {delay} from '../src/bridge.mjs';
 import {sampleLog} from './insights-layout.mjs';
@@ -232,6 +233,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
   let darkColors;
   try {
     widget.config={...saved,settings};
+    const mountVariant=variantMount(widget);
     for (const [width,height,scale,zoom,dark] of [[1180,850,1,1,true],[443,890,2,1.1,false],[355,820,1,1,true]]) {
       const label=width+'px '+(dark?'dark':'light')+' '+Math.round(zoom*100)+'% '+scale+'x';
       if (width<500) {
@@ -243,7 +245,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       const hits=await controlHits();
       assert.equal(hits.length,6);
       if (width>=443) assert(hits.every(Boolean),label+' native controls');
-      await widget.mount();
+      await mountVariant();
       const start=await widget.pulse();
       assert.equal(start.id,id);
       assert(await widget.update(id,{...data,context:main.context,paired:true,windows},settings,start.epoch));

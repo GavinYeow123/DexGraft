@@ -1,3 +1,4 @@
+import {variantMount} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -1836,6 +1837,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     ok('cache clear, history revocation and thread recycling discard request rows, route notices and stale replies');
   }
 
+  const mountVariant=variantMount(widget);
   async function mount(language,dark) {
     // A hot mount intentionally keeps the old user's preferences. Start each
     // independent fixture without inheriting the preceding currency or accent.
@@ -1844,7 +1846,7 @@ async function checkRequestHistory({widget,conn,page,click,ok,resize,root,q,main
     await resize(1180,850);
     widget.config={...saved,privacy:{...optedIn,language},settings:{...saved.settings,
       accentTheme:dark?'violet':'blue',currency:'USD',budgetEnabled:true,budgetAmount:'20',subFee:'10'}};
-    assert(await widget.mount());
+    assert(await mountVariant());
     await push(main);
     await click.openHub();
     await click('.hub-requests');

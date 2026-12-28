@@ -1,3 +1,4 @@
+import {afterPaint} from './browser-driver.mjs';
 import {checkPanelDesign} from './panel-design.mjs';
 import {checkQuotaLayout} from './quota-layout.mjs';
 import {checkStats} from './stats-layout.mjs';
@@ -96,7 +97,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
   const config=widget.config;
   const resize=async(width,height,scale=1)=>{
     await conn.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:false});
-    await delay(150);
+    await afterPaint(conn,150,{width,height,scale});
   };
   const measure=()=>page('('+layoutGeometry.toString()+')()');
   const root='document.querySelector("[data-pt-stage-one]").shadowRoot';
@@ -160,7 +161,11 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     return {x,y,hits,compact:b.classList.contains('compact'),visible:b.checkVisibility(),clear:box.right<right,
       label:b.textContent,gap:box.left-ring.right,width:box.width};
   })()`);
-  const move=async({x,y})=>{await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});await delay(280);};
+  const move=async({x,y},hover=true)=>{
+    await conn.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+    if(hover)await delay(280);
+    else await afterPaint(conn,280);
+  };
   async function clickPoint(point) {
     for (const type of ['mousePressed','mouseReleased'])
       await conn.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
@@ -394,7 +399,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     const liveRect=await inspectSpeed();
     assert.deepEqual(liveRect.hits,[true,true,true]);
     assert.equal(liveRect.label,'55.0 tok/s');
-    await move({x:20,y:20});
+    await move({x:20,y:20},false);
     await checkPreview('#pt-speed',liveRect,['本轮动态均速（估）','12 次响应','等待','工具']);
     await clickControl('#pt-speed');
     assert.equal(await page(root+'.querySelectorAll(".turn-chart button").length'),12);
@@ -410,7 +415,7 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
     ok('one live readout and a 12-point series preserve a focused report across updates');
     await page(app+'.querySelector(".well").style.removeProperty("zoom")');
     await resize(1100,790);
-    await move({x:20,y:20});
+    await move({x:20,y:20},false);
     await move(await inspectSpeed());
     await snap('hover-031');
     await clickControl('#pt-speed');
@@ -575,7 +580,9 @@ export async function checkLayout({widget,conn,page,clickControl,ok,dir,group='a
       last:usageFor(1),turn:usageFor(2),thread:usageFor(5),
       context:{at,percent:42,tokens:42000,capacity:100000,delta:800}};
     const context={widget,conn,page,clickControl,click:clickControl,ok,resize,snap,root,q,main,ids,app,shortcut,
-      move,inspectSpeed,measure,checkRows,dir};
+      // Plot pointers update on the paint cycle. The composer's delayed
+      // hover/focus preview above still exercises the real hover timer.
+      move:point=>move(point,false),inspectSpeed,measure,checkRows,dir};
     if (withComposer || withSettings) {
       widget.config={...config,settings};
       await widget.mount();

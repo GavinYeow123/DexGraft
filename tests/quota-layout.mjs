@@ -1,3 +1,4 @@
+import {variantMount} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {currentOverview} from '../src/overview.mjs';
 
@@ -917,6 +918,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
       points:values.map(([at,remainingPct])=>({at,remainingPct}))}]}});
     const linkFor=offset=>'.pt-qc-day[data-day="'+localDate(at(offset,12))+'"]';
     const rowFor=offset=>'.pt-qc-row:has('+linkFor(offset)+')';
+    const mountVariant=variantMount(widget);
     const color=await page(well+'.style.color');
     try {
       for(const language of ['zh-CN','en'])for(const dark of [false,true]){
@@ -924,7 +926,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         const en=language==='en',prefs={...settings,accentTheme:dark?'violet':'blue'};
         await page(well+'.style.color="'+(dark?'#ededed':'#23252b')+'"');
         widget.config={...saved,settings:prefs,privacy:{...saved.privacy,language,history:true}};
-        assert(await widget.mount());
+        assert(await mountVariant());
         const run=await widget.pulse();
         const timed={...w,observed:[-6,-3,0].map(iso),history:[26,32,38]};
         assert(await widget.update(id,{...main,windows:[{...g,windows:[short,timed]}]},prefs,run.epoch));
