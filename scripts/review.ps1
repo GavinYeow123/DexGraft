@@ -29,6 +29,7 @@ $clock=[Diagnostics.Stopwatch]::StartNew()
 $pending=[Collections.Generic.List[object]]::new()
 $steps=[Collections.Generic.List[object]]::new()
 $report=[ordered]@{serial=[bool]$Serial;passed=$false;steps=$steps}
+$parallelLabs=$RequireFullHistory -and !$Serial -and $env:DEXGRAFT_BASELINE -ne '1' -and [Environment]::ProcessorCount -ge 6
 if(!$TimingPath){$TimingPath=Join-Path $run 'timings.json'}
 $TimingPath=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($TimingPath)
 if($TimingPath.StartsWith($src.FullName+'\',[StringComparison]::OrdinalIgnoreCase)){
@@ -77,6 +78,18 @@ function Wait-DexGraftStep($Job){
         if($err){Write-Output $err.TrimEnd()}
         $Job.step.exitCode=$process.ExitCode
         if($process.ExitCode){throw "Stopped at $($Job.step.name) with status $($process.ExitCode)"}
+        if($Job.step.Contains('nativeIds')){
+            foreach($id in $Job.step.nativeIds){
+                $line=switch($id){
+                    'r1' {'PASS R1 full switch in both directions'}
+                    'preview' {'PASS previous 0.15.0.3 preserved'}
+                    'preview4' {'PASS previous 0.15.0.4 preserved'}
+                    'preview5' {'PASS previous 0.15.0.5 preserved'}
+                    default {"PASS $id full upgrade and downgrade,"}
+                }
+                if(!$out.Contains($line)){throw "Missing native result for $id"}
+            }
+        }
         $Job.step.passed=$true
         Write-Output "PASS $($Job.step.name) in $($Job.step.durationMs)ms"
     } finally {
@@ -87,7 +100,7 @@ function Wait-DexGraftStep($Job){
 function Invoke-DexGraftStep([string]$Name,[string]$Tool,[string[]]$Arguments){
     # Surface any completed background failure before scheduling more work.
     foreach($job in $pending.ToArray()){
-        if(!$job.process.HasExited){break}
+        if(!$job.process.HasExited){continue}
         Wait-DexGraftStep $job
     }
     Wait-DexGraftStep (Start-DexGraftStep $Name $Tool $Arguments)
@@ -106,6 +119,8 @@ try {
     $metadata=& $node 'scripts/initialize.mjs' --versions
     if($LASTEXITCODE){throw 'Build version check failed.'}
     $product=($metadata | ConvertFrom-Json).product
+    $notes=Join-Path $src.FullName "docs/release-v$product.md"
+    if((Test-Path -LiteralPath $notes) -and [IO.File]::ReadAllText($notes).Length -gt 4096){throw 'Release notes exceed 4096 characters.'}
     $portable="DexGraft-$product-Portable-x64.zip"
     $setup="DexGraft-$product-Setup-x64.exe"
     $pwsh=Join-Path $PSHOME 'pwsh.exe'
@@ -131,8 +146,28 @@ try {
     }
     Write-Output 'PASS duplicate builds match byte for byte'
     Invoke-DexGraftStep 'delivery' $node @('tests/verify-delivery.mjs',$first)
-    $nativeArgs=@('-NoProfile','-File','tests/native-lab.ps1',(Join-Path $first $portable))+$history.native
-    if(!$Serial){[void](Start-DexGraftStep 'native-lab' $pwsh $nativeArgs)}
+    $nativeBase=@('-NoProfile','-File','tests/native-lab.ps1',(Join-Path $first $portable))
+    $onlineArgs=@('tests/verify-online.mjs',$first)+$history.online
+    if($parallelLabs){
+        # Each process owns its installation, mock registry, mutex and profile.
+        # Preserve the R1/preview and mixed-launcher families, and repeat the
+        # switch at each boundary so adjacent transitions still run together.
+        $rows=@(Get-Content scripts/review-history.json -Raw | ConvertFrom-Json | Where-Object { !$_.onlineOnly })
+        $part=0
+        foreach($ids in @((0..14),(@(4)+ (15..26)),(26..($rows.Count-1)))){
+            $name=if($part){"native-lab-$part"}else{'native-lab'}
+            $params=foreach($i in $ids){
+                if($history.native[2*$i] -cne ('-'+$rows[$i].parameter)){throw 'Invalid native partition'}
+                $history.native[2*$i]
+                $history.native[2*$i+1]
+            }
+            $lab=Start-DexGraftStep $name $pwsh ($nativeBase+$params)
+            $lab.step.nativeIds=@($rows[$ids].id)
+            $part++
+        }
+    }elseif(!$Serial){[void](Start-DexGraftStep 'native-lab' $pwsh ($nativeBase+$history.native))}
+    $earlyOnline=!$Serial -and $env:DEXGRAFT_BASELINE -ne '1'
+    if($earlyOnline){[void](Start-DexGraftStep 'online' $node $onlineArgs)}
     Invoke-DexGraftStep 'language' $pwsh @('-NoProfile','-File','tests/native-language.ps1')
     Invoke-DexGraftStep 'process' $pwsh @('-NoProfile','-File','tests/native-process.ps1')
     if($ReadyPath){
@@ -148,9 +183,9 @@ try {
         try {$ready.Write($marker,0,$marker.Length)} finally {$ready.Dispose()}
         Write-Output 'PASS local merge checks. Additional release checks are still required.'
     }
-    Invoke-DexGraftStep 'online' $node (@('tests/verify-online.mjs',$first)+$history.online)
+    if(!$earlyOnline){Invoke-DexGraftStep 'online' $node $onlineArgs}
     Invoke-DexGraftStep 'worker' $node @('tests/worker-lab.mjs')
-    if($Serial){Invoke-DexGraftStep 'native-lab' $pwsh $nativeArgs}
+    if($Serial){Invoke-DexGraftStep 'native-lab' $pwsh ($nativeBase+$history.native)}
     Invoke-DexGraftStep 'notices' $node (@('tests/verify-release-notices.mjs',$signed)+$history.notices)
     foreach($job in $pending.ToArray()){Wait-DexGraftStep $job}
     # Re-scan the original, archive only verified inputs and rebuild the

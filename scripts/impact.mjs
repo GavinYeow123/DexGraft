@@ -5,6 +5,7 @@ import {join,dirname,resolve,relative} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {prepareSource} from './publish.mjs';
 import {inventory} from './source-check.mjs';
+import {runGroups} from './review-schedule.mjs';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/.+|PULL_REQUEST_TEMPLATE\.md)|gitignore)|LICENSE|licenses\/.+|native\/START-HERE\.txt)$/;
@@ -60,6 +61,7 @@ const routes=[
   [/^scripts\/(?:review|audit|sign-|publish|distribution|recover)|^Release\.cmd$|^tests\/(?:signed-product|verify-online|verify-release|native-lab|worker-lab)/,
     'review-run review-history publish upgrade-flow'],
   [/^scripts\/(?:engineering|impact|ci-evidence)|^Dev\.cmd$|^\.github\/workflows\//,'impact ci-evidence'],
+  [/^scripts\/review-schedule\.mjs$/,'impact'],
   [/^scripts\/(?:source-|initialize)|^package\.json$/,'source-check build'],
   [/^\.gitattributes$/,'source-check'],
   [/^tests\/(?:run|profiles)\.|^Test(?:-UI)?\.cmd$/,'profiles impact'],
@@ -129,7 +131,7 @@ export async function checkDocs(paths){
     }
   }
 }
-export async function runImpact(paths,{preview=false}={}){
+export async function runImpact(paths,{preview=false,save,consume}={}){
   if(!paths.length && !preview)throw Error('No changes to test');
   const selection=classify(paths);
   const renderBenchmark=paths.some(path=>benchmark.test(path));
@@ -150,6 +152,12 @@ export async function runImpact(paths,{preview=false}={}){
   await mkdir(env.CODEX_HOME);
   const opts={cwd:dir,env,stdio:'inherit',windowsHide:true};
   await checkDocs(paths);
+  const plan={source:before.sha256,files:[...new Set(paths)].sort(),selection,renderBenchmark};
+  if(consume?.(plan)){
+    await rm(parent,{recursive:true,maxRetries:4});
+    console.log('PASS reused local daily checks for identical export and plan',before.sha256);
+    return before.sha256;
+  }
   for(const path of selection.unmapped){
     console.log('Unmapped file, checking source inventory and syntax where applicable:',path);
     if(names.has(path)&&path.endsWith('.mjs'))execFileSync(process.execPath,['--check',path],opts);
@@ -167,12 +175,7 @@ export async function runImpact(paths,{preview=false}={}){
       child.once('close',code=>code===0?resolve():reject(Error('Failed UI group '+group)));
     });
   };
-  const width=process.env.DEXGRAFT_SERIAL==='1'?1:2;
-  for(let i=0;i<selection.ui.length;i+=width){
-    const results=await Promise.allSettled(selection.ui.slice(i,i+width).map(execute));
-    const failed=results.find(r=>r.status==='rejected');
-    if(failed)throw failed.reason;
-  }
+  await runGroups(selection.ui,execute);
   if(renderBenchmark)execFileSync(process.execPath,['tests/perf-render.mjs','--runs=3'],opts);
   for(const check of selection.native){
     if(check==='delivery'){
@@ -185,6 +188,8 @@ export async function runImpact(paths,{preview=false}={}){
   console.log('PASS inventory',before.files,before.sha256);
   // Only our fresh, unchanged export and synthetic home. Keep both on failure.
   await rm(parent,{recursive:true,maxRetries:4});
+  save?.(plan);
+  return before.sha256;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [mode,base,head,...other]=process.argv.slice(2);

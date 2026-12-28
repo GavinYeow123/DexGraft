@@ -14,6 +14,7 @@ import {applyFull,extractProgram} from '../src/full-update.mjs';
 import {payloadPath} from '../src/product-release.mjs';
 import {locked,readState,selectBoot,finishBoot,treeHash} from '../src/version-store.mjs';
 import {perform} from '../src/lifecycle.mjs';
+import {queue,sequential} from './review-schedule.mjs';
 
 const tag='v'+product, prefix='DexGraft-'+product;
 const base='https://github.com/'+RELEASE.repo+'/releases/download/'+tag+'/';
@@ -188,13 +189,14 @@ export async function audit(dir,historyDirectory){
     assert.equal('sha256:'+digest(data),a.digest);
     assets.set(name,data);
   }
-  for(const name of initial.keys())await fetchAsset(name);
+  const width=sequential()?1:2;
+  await queue([...initial.keys()],fetchAsset,width);
   const limits=releaseLimits(assets);
   validateRemote(meta,notes,limits);
-  for(const name of limits.keys()){
+  await queue([...limits.keys()],async name=>{
     if(!assets.has(name))await fetchAsset(name);
     await writeFile(join(dest,name),assets.get(name),{flag:'wx'});
-  }
+  },width);
   await verifyAssets(assets,tag);
   await verifyDelivery(assets);
   console.log('PASS public release metadata, all assets, source, payloads and both signatures');
@@ -215,10 +217,14 @@ export async function audit(dir,historyDirectory){
     assert.ok(url.startsWith(base)&&assets.has(url.slice(base.length)));
     return new Response(assets.get(url.slice(base.length)));
   }};
-  for(const p of [stable,...prior.filter(x=>x!==stable)]){
+  async function verifyPredecessor(p){
     const path=files.get(p.archiveSha256);
     assert.ok(path,'Missing history '+p.version);
     const zip=await readFile(path);
+    assert.equal(digest(zip),p.archiveSha256,'Archive changed since lookup');
     for(const form of ['setup','portable'])await exercise(dir,form,p,zip,p===stable?RELEASE:local,assets.has(prefix+'-Native.bin'));
   }
+  // Keep the two real network upgrades first. Only cached, isolated predecessors overlap.
+  await verifyPredecessor(stable);
+  await queue(prior.filter(x=>x!==stable),verifyPredecessor,width);
 }

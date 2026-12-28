@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {dailyReceipt} from '../scripts/impact-receipt.mjs';
+import {runGroups,queue} from '../scripts/review-schedule.mjs';
 import {plan,browserGroups} from './profiles.mjs';
 import {classify,changes,releasePlan,programBody,runImpact} from '../scripts/impact.mjs';
 
@@ -83,4 +88,49 @@ test('bad paths and missing comparisons do not produce green daily checks',async
   assert.deepEqual(changes('0'.repeat(40),'a'.repeat(40)),[]);
   assert.deepEqual(changes('--help','HEAD'),[]);
   await assert.rejects(runImpact([]),/No changes/);
+});
+
+test('two independent slots fill immediately, serial and baseline retain the original order',async()=>{
+  const groups=['binding','quick','panel','watch','unknown'],seen=[];
+  const latch=Promise.withResolvers();
+  await runGroups(groups,async group=>{
+    seen.push(group);
+    if(group==='watch')await latch.promise;
+    if(group==='binding')latch.resolve();
+  },{});
+  assert.deepEqual(seen,['watch','panel','binding','unknown','quick']);
+  for(const mode of [{DEXGRAFT_SERIAL:'1'},{DEXGRAFT_BASELINE:'1'}]){
+    const started=[];
+    await runGroups(groups,async group=>started.push(group),mode);
+    assert.deepEqual(started,groups);
+  }
+  const events=[];
+  await assert.rejects(queue([1,2,3],async n=>{
+    events.push(n);
+    if(n===1)throw Error('fixture failed');
+    await new Promise(resolve=>setImmediate(resolve));
+    events.push('closed');
+  }),/fixture failed/);
+  assert.deepEqual(events,[1,2,'closed']);
+});
+
+test('daily result is single use, scoped to the worktree, versions, diff, inventory and clock',{skip:process.platform!=='win32'},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'dg-check-')),file=join(dir,'daily');
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let now=2000;
+  const key={root:'one',sha:'a',base:'b'},plan={source:'x',files:['a'],selection:{ui:['panel']}};
+  const cache=(context=key,host='v1')=>dailyReceipt(file,context,()=>now,()=>host);
+  const proof=cache();
+  proof.save(plan);
+  assert.equal(cache({...key,base:'z'}).consume(plan),false);
+  assert.equal(cache({...key,sha:'c'}).consume(plan),false);
+  assert.equal(cache({...key,root:'two'}).consume(plan),false);
+  assert.equal(cache(key,'v2').consume(plan),false);
+  for(const change of [{files:[]},{source:'y'},{selection:{ui:[]}}])assert.equal(proof.consume({...plan,...change}),false);
+  now=1802000;assert.equal(proof.consume(plan),false);
+  now=1999;assert.equal(proof.consume(plan),false);
+  now=2001;assert.equal(proof.consume(plan),true);
+  assert.equal(proof.consume(plan),false);
+  await writeFile(file,'{}');
+  assert.equal(proof.consume(plan),false);
 });

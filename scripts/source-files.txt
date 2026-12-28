@@ -88,6 +88,7 @@ scripts/build.ps1
 scripts/ci-evidence.mjs
 scripts/distribution-docs.mjs
 scripts/engineering.mjs
+scripts/impact-receipt.mjs
 scripts/impact.mjs
 scripts/initialize.mjs
 scripts/native-build.ps1
@@ -98,6 +99,7 @@ scripts/render-capacity.mjs
 scripts/review-history.json
 scripts/review-history.ps1
 scripts/review-run.mjs
+scripts/review-schedule.mjs
 scripts/review.ps1
 scripts/sign-release.mjs
 scripts/source-check.mjs

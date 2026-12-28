@@ -26,6 +26,7 @@ jobs:
       contents: read
     outputs:
       digest: ${{ steps.inventory.outputs.digest }}
+      online: ${{ steps.evidence.outputs.online }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,6 +97,7 @@ jobs:
       - name: Build both forms and test the extracted delivery
         env:
           REVIEWED_DIGEST: ${{ needs.review.outputs.digest }}
+          ONLINE_DIGEST: ${{ needs.review.outputs.online }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Wrong checkout' }
@@ -114,7 +116,7 @@ jobs:
           $build = [IO.Path]::GetFullPath((Join-Path $src '../build'))
           ./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination $build
           node tests/verify-delivery.mjs $build
-          node tests/verify-online.mjs $build
+          node tests/verify-online.mjs $build "--tag-proof=$env:ONLINE_DIGEST"
           node tests/worker-lab.mjs
           ./tests/native-lab.ps1 -Zip (Join-Path $build "$prefix-Portable-x64.zip")
           Assert-DexGraftInventory

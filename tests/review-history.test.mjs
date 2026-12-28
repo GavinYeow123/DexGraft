@@ -368,6 +368,9 @@ test('history preflight checks overrides, partial coverage, adapter paths and ta
       }
     } finally {$zip.Dispose()}
     Assert-Blocked {Test-Preflight -All} 'Incomplete history'
+    $image=[IO.Compression.ZipFile]::OpenRead('fixture.zip')
+    try {Assert-Blocked {Assert-DexGraftProgramPin $image $list[7]} 'Invalid program entry'}
+    finally {$image.Dispose()}
     Assert-Blocked {Test-Preflight -Previous9Zip fixture.zip} 'Expected the original v1\.0\.0-beta\.3 '
     Assert-Blocked {Test-Preflight -Previous12Zip fixture.zip} 'Expected the original v1\.0\.0 '
     Assert-Blocked {Test-Preflight -Previous13Zip fixture.zip} 'Expected the original v1\.1\.0 '

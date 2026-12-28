@@ -4,6 +4,10 @@
 
 ## 日常开发
 
+浏览器专项默认优先启动耗时较长的组，最多同时运行两组，空出位置立即补下一组。出错后停止领取新任务并等待同批环境退出。完整回归仍使用单个浏览器，保持有状态的检查顺序。
+
+已在干净的分支提交上执行过 `Dev.cmd test` 时，脚本在当前工作树的 Git 元数据目录写入由 Windows 当前用户保护的短期证明。30 分钟内首次合入同一提交时重新检查主线、源码清单、差异、测试计划和工具环境。全部一致才复用这次本机选测。证明缺失、失效或损坏就重测，工作区未提交的测试不生成证明。远端 CI 与发版不读取此证明。
+
 1. `Dev.cmd check` 核对公开仓库 ID、推送地址、主线、工作树、版本及邮箱。检查工作流变更时留意 CLI 授权与 Git 使用的凭据可能不同。用 GitHub 提供的 noreply 地址提交，不改全局身份。
 2. `Dev.cmd plan` 预览相对 `origin/main` 的变更和未跟踪文件对应的单测、界面组和原生检查。`scripts/impact.mjs` 合并多模块的选择，去掉重复项。文档检查源码清单与本地链接。未映射文件会列在 `unmapped` 中，执行源码检查及适用的语法检查，界面文件另跑快速检查。请根据实际影响补充规则。
 3. 只需本地测试时用 `Dev.cmd test`。准备合入时直接用 `Dev.cmd merge <完整提交SHA>`，脚本在独立副本中选测，复核清单，通过后快进推送并等待 CI。无需预跑相同测试。定位问题时可用 `node tests/run.mjs ui settings` 等单组命令。主线变化时先同步和复核，再检查新的差异。
@@ -12,6 +16,15 @@
 界面开发遵循[按需模块指南](render-capacity.md)。选测中的 `renderBenchmark` 表示在隔离副本实测模块交付和独立扩展。对新增界面单独核对首屏变化和更新包余量。新增模块或改动加载链时记录首次打开与重复打开的实测结果。
 
 ## 发布审查
+
+默认流程按以下顺序缩短等待时间。
+
+1. 先定稿版本信息、历史清单、README、隐私说明和发布说明。提前合入时先检查上个正式版、版本递增和原生兼容边界。完整审查在启动长任务之前核对每份在线原包的程序基础指纹。不要把适配器文件树摘要填入 baseHash。
+2. 至少六个逻辑处理器时，完整审查用三个隔离的原生实验目录。R1 与预览版、需要配对的原生版本分别保持同组。分界版本重复验证，任一版本缺少通过记录就拒绝签发证明。在线升级分别在安装版和便携版目录并行，单个目录内的升级和回退保持顺序。提前合入后同时跟踪 CI，独立实验仍须全部结束。
+3. 发布候选的 delivery 作业在无签名密钥的环境执行完整模拟升级矩阵。标签独立构建，核对同一次可信主线作业及其结果、源码、安装包、便携包、源码包、清单和更新资源。只排除两份临时测试签名及包含它们的校验和文件。缺证据或摘要不同则在标签端重跑。始终在待签包执行协议、故障恢复、原生安装、进程与交付检查，再由独立步骤正式签名。
+4. 发布公开后先告知可下载。验收先验证正式签名和全部附件，再依次完成上一稳定版的两种真实联网升级，其他历史版本最多两路并行。分别报告公开、验收与真实客户端状态。
+
+性能对照可仅在测试进程设置 `DEXGRAFT_BASELINE=1`，恢复旧的固定浏览器批次、单原生实验及逐项在线检查。两轮都保留新预检与所有断言。用同一 SHA、历史包和机器，分别记录进程时间、源码与三份交付文件摘要，核对各版本和形态。对照完成即清除该变量。`--serial` 用于彻底串行诊断，耗时不代表旧默认流程。
 
 - `Release.cmd prepare` 只整理相对上个正式版本的提交、文件、版本和中英文说明草稿。手动审核产品、适配器、原生兼容边界与对外文案。该命令不变更版本。完整发布条件见[在线更新指南](online-release.md)。
 - 将历史 ZIP 原包放在同一目录，按 scripts/review-history.json 固定摘要识别。新增原生迁移支持时同步原生识别和恢复、测试夹具及独立信任断言。纯在线前序版本按[在线更新指南](online-release.md)单独固定和验证。模块路径取该包的 adapter 字段。缺少包、摘要错误、测试未通过都不能签发审查记录。原有 review.ps1 参数仍可用于局部诊断。
@@ -23,5 +36,7 @@
 - 验收完成并确认没有活动进程或下游依赖后，`Dev.cmd cleanup <审查目录>` 核验独立归档与清单，清除已登记的成功审查临时副本。保留报告、归档、历史包及不确定现场。失败时只在查明原因并核实恢复材料后人工处理。
 
 ## English summary
+
+Daily checks use two dynamic browser slots. A clean local test can supply one Windows user-protected receipt for the same checkout, commit, base, export, plan and environment within 30 minutes. CI still runs independently. Release review validates the program fingerprints before starting isolated native partitions. The candidate delivery job runs the entire synthetic matrix. Tags independently rebuild and require exact payload and source evidence before reusing predecessor checks. All signing, recovery and public verification gates remain mandatory.
 
 Use Dev.cmd plan to preview daily checks. Dev.cmd merge runs the selected checks before pushing, so a separate Dev.cmd test is optional. Daily CI uses the same selection. Main pushes for a new product version require both full lanes and matching inventories. Release.cmd prepare and verify do not publish. Only an explicitly authorized maintainer may opt into early main integration or push a new release tag. Preserve all historical fixtures, signed update checks and independent source rebuilds. Use the audit command on the trusted released commit. Never supply a production signing key locally.

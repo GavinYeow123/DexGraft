@@ -20,7 +20,20 @@ export function requireReview(report,source,history){
   assert.equal(report.sourceSha256,source);
   assert.deepEqual(report.history.missing,[]);
   assert.deepEqual(report.history.present,history.map(h=>h.id));
-  assert.deepEqual(report.steps.map(s=>s.name).sort(),expected.toSorted());
+  const names=report.steps.map(s=>s.name);
+  const split=names.includes('native-lab-1')||report.steps.some(s=>s.nativeIds);
+  assert.deepEqual(names.sort(),(split?[...expected,'native-lab-1','native-lab-2']:expected).toSorted());
+  if(split){
+    assert.equal(report.serial,false);
+    const ids=history.filter(row=>!row.onlineOnly).map(row=>row.id);
+    assert.equal(ids[4],'beta');
+    assert.equal(ids[26],'stable171');
+    const partitions=[ids.slice(0,15),[ids[4],...ids.slice(15,27)],ids.slice(26)];
+    for(const [i,part] of partitions.entries()){
+      const name=i?'native-lab-'+i:'native-lab';
+      assert.deepEqual(report.steps.find(s=>s.name===name).nativeIds,part);
+    }
+  }
   for(const s of report.steps){
     assert.equal(s.passed,true);
     assert.ok(Number.isFinite(s.durationMs)&&s.durationMs>=0);

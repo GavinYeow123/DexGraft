@@ -110,6 +110,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination ../build
           node tests/verify-delivery.mjs ../build
+      - name: Verify the complete synthetic online matrix
+        id: online
+        working-directory: work/ci
+        run: node tests/verify-online.mjs ../build --ci-matrix
+      - name: Verified online payloads ${{ steps.online.outputs.digest }}
+        env:
+          RECEIPT: ${{ steps.online.outputs.digest }}
+        run: |
+          if ($env:RECEIPT -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing complete online matrix' }
       - name: Recheck the source tree and the actual ZIP
         working-directory: work/ci
         run: |

@@ -24,6 +24,10 @@ Reproduction steps, documentation fixes and code are welcome in English or Chine
 
 ## 本地检查 · Local checks
 
+准备合入时直接用 `Dev.cmd merge`，默认采用动态调度。已在干净提交上通过的 `Dev.cmd test` 可由脚本自动复核并复用一次。远端独立选测。
+
+Maintainers can run `Dev.cmd merge` directly. Dynamic scheduling is enabled by default. A matching clean local test can be reused once. Hosted CI verifies the change independently.
+
 在 Windows 上运行 `Dev.cmd plan` 预览改动影响。`Dev.cmd test` 在独立副本执行相关测试。日常合入和 GitHub CI 使用同一套选测规则。仅在发布前执行全套验证。详见[验证流程](docs/pipeline.md)。
 
 Run `Dev.cmd plan` on Windows to preview the affected checks. `Dev.cmd test` runs them in an isolated copy. Daily integration and CI use the same selection. Full regression runs before release. See the [workflow guide](docs/pipeline.md).

@@ -20,8 +20,15 @@ import {digest,packageName as deltaName,compareVersions} from '../src/update-pac
 import {payloadPath} from '../src/product-release.mjs';
 import {deliveryPlates,originalPlates,plateFile,plateName} from '../src/keke-assets.mjs';
 import {parseIndex} from '../src/adapter-bundles.mjs';
+import {onlineDigest,reuseOnline} from '../scripts/ci-evidence.mjs';
+import {queue,sequential} from '../scripts/review-schedule.mjs';
+import {appendFile} from 'node:fs/promises';
 
 const build=resolve(process.argv[2]);
+// Explicit CI modes never apply to pinned local review inputs.
+const flag=process.argv.length===4?process.argv[3]:'';
+const record=flag==='--ci-matrix',tagCheck=flag.startsWith('--tag-proof=');
+const forms=fn=>queue(['setup','portable'],fn,sequential()?1:2);
 const {execute}=await import(pathToFileURL(join(build,'portable','bootstrap','controller.mjs')));
 const dir=await mkdtemp(join(await realpath(tmpdir()),'dg-bundle-'));
 const {publicKey,privateKey}=generateKeyPairSync('ed25519');
@@ -438,15 +445,19 @@ try{
  for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.2',adapter:'0.0.3',native:NATIVE_BASE,changeFeature:true
  },null);
+ // Always run the six protocol probes above and both recovery scenarios below
+ // on the actual release build. Only the simulated predecessors can be reused.
+ const covered=tagCheck&&reuseOnline(assets,flag.slice('--tag-proof='.length));
+ if(covered)console.log('PASS exact CI payloads, reusing synthetic predecessor checks');
  let shell;
- for(const [index,prior] of predecessors.entries()){
-   const path=process.argv[index+3];
+ if(!covered)for(const [index,prior] of predecessors.entries()){
+   const path=record||tagCheck?null:process.argv[index+3];
    const zip=path&&path!=='-'?await readFile(resolve(path)):null;
    if(zip)assert.equal(digest(zip),prior.archive);
    if(zip&&prior.version==='1.10.0')shell={zip,m:prior};
-   for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,prior,zip);
+   await forms(form=>checkUpgrade(form,release,assets,prior,zip));
    if(zip&&shell&&prior.version==='1.12.1'){
-     for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,prior,zip,'-mixed',shell);
+     await forms(form=>checkUpgrade(form,release,assets,prior,zip,'-mixed',shell));
    }
    if(zip&&prior.version==='1.12.1'&&prior.native!==NATIVE_BASE&&signed.components){
      // A release that no longer fits Native.bin must work on a real pre-V2
@@ -457,7 +468,7 @@ try{
      const raw=Buffer.from(JSON.stringify(descriptor));
      fallback.set('dexgraft-release.json',raw);
      fallback.set('dexgraft-release.sig',sign(null,raw,privateKey));
-     for(const form of ['setup','portable'])await checkUpgrade(form,makeRelease(fallback),fallback,prior,zip,'-full');
+     await forms(form=>checkUpgrade(form,makeRelease(fallback),fallback,prior,zip,'-full'));
    }
  }
  for(const form of ['setup','portable']){
@@ -590,4 +601,5 @@ try{
      assert.equal(await readFile(join(runtime,file),'utf8'),'fixture only');
    console.log('PASS',form,'cold full upgrade, data preservation,',form==='setup'?'tamper, interrupted exchange and manual rollback':'unconfirmed boot auto-revert');
  }
+ if(record)await appendFile(process.env.GITHUB_OUTPUT,'digest='+onlineDigest(assets)+'\n');
 }finally{await rm(dir,{recursive:true,force:true,maxRetries:4})}

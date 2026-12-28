@@ -4,6 +4,24 @@ import {requireReview} from '../scripts/review-run.mjs';
 import {validateRemote} from '../scripts/audit-release.mjs';
 import {PRODUCT_VERSION,VERSION} from '../src/settings.mjs';
 import {bundleName} from '../src/adapter-bundles.mjs';
+import {readFileSync} from 'node:fs';
+
+test('native partitions must include both boundary switches and every original family',()=>{
+ const history=JSON.parse(readFileSync(new URL('../scripts/review-history.json',import.meta.url)));
+ const ids=history.filter(h=>!h.onlineOnly).map(h=>h.id);
+ const steps='preflight full first second delivery online language process worker notices source-zip rebuild rebuild-delivery'
+   .split(' ').map(name=>({name,passed:true,durationMs:1,exitCode:0}));
+ const lanes=[ids.slice(0,15),[ids[4],...ids.slice(15,27)],ids.slice(26)];
+ lanes.forEach((nativeIds,i)=>steps.push({name:i?'native-lab-'+i:'native-lab',nativeIds,passed:true,durationMs:1,exitCode:0}));
+ const report={steps,serial:false,passed:true,sourceSha256:'x',history:{missing:[],present:history.map(h=>h.id)}};
+ requireReview(report,'x',history);
+ for(const edit of [s=>s.pop(),s=>s.at(-1).nativeIds.shift(),s=>s.at(-2).nativeIds.shift(),
+   s=>s.at(-3).nativeIds.pop(),s=>s.at(-2).exitCode=1,s=>s.at(-1).nativeIds.push('extra')]){
+   const copy=structuredClone(report);
+   edit(copy.steps);
+   assert.throws(()=>requireReview(copy,'x',history));
+ }
+});
 
 test('local release evidence rejects a missing step, missing history, drift and failures',()=>{
  const names='preflight full first second delivery online language process worker native-lab notices source-zip rebuild rebuild-delivery'.split(' ');

@@ -10,6 +10,26 @@ function Get-DexGraftHistoryItem([string]$Path) {
     return $item
 }
 
+# Hash the actual base image, not the adapter tree in current.json. No
+# executable or historical module is extracted or run by this check.
+function Assert-DexGraftProgramPin($Archive,$Row) {
+    $names=[string[]]@('runtime/node.exe','bootstrap/controller.mjs','bootstrap/version-store.mjs',
+        'licenses/Node-LICENSE.txt','licenses/Node-extra.txt','licenses/agy-powertools-LICENSE.txt',
+        'LICENSE','THIRD_PARTY_NOTICES.md','PRIVACY.md','START-HERE.txt','Maintenance.exe','Launcher.exe')
+    [array]::Sort($names,[StringComparer]::Ordinal)
+    $parts=foreach($name in $names){
+        $entry=$Archive.GetEntry($name)
+        if(!$entry -or $entry.Length -lt 1 -or $entry.Length -gt 150MB){throw "Invalid program entry $name in $($Row.version)"}
+        $file=$entry.Open()
+        try { $sum=(Get-FileHash -InputStream $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+        finally { $file.Dispose() }
+        "$name $sum"+[char]10
+    }
+    $bytes=[Text.Encoding]::UTF8.GetBytes(($parts -join ''))
+    $actual=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    if($Row.baseHash -cne $actual){throw "Unexpected $($Row.version) program baseHash. Check the original signed program fingerprint."}
+}
+
 function Resolve-DexGraftHistory {
     param([Collections.IDictionary]$Supplied,[string]$Directory,[string]$OutputDirectory,[switch]$RequireFull)
     $rows=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'review-history.json') -Raw | ConvertFrom-Json
@@ -63,6 +83,7 @@ function Resolve-DexGraftHistory {
             $stream.Position=0
             $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
             try {
+                if($RequireFull -and $row.online){Assert-DexGraftProgramPin $archive $row}
                 $slot="versions/$($row.adapter)/src/update-package.mjs"
                 $entries=@($archive.Entries | Where-Object FullName -EQ $slot)
                 if($entries.Count -ne 1 -or $entries[0].FullName -cne $slot -or $entries[0].Length -lt 1 -or $entries[0].Length -gt 32768){

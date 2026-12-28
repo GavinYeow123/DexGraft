@@ -7,6 +7,7 @@ import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as pause} from 'node:timers/promises';
 import {changes,runImpact,programBody,releasePlan} from './impact.mjs';
+import {dailyReceipt} from './impact-receipt.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {verifiedRun} from './ci-evidence.mjs';
@@ -47,13 +48,17 @@ function checkRange(sha){
   }
   return changes(main(),sha);
 }
+function receipt(sha,base){
+  const path=git('rev-parse','--path-format=absolute','--git-path','dexgraft-daily.bin');
+  return dailyReceipt(path,{root,sha,base});
+}
 function pushMain(sha){
   checkRange(sha);
   git('-c','push.followTags=false','push','--no-follow-tags','origin',sha+':refs/heads/main');
   assert.equal(git('ls-remote','origin','refs/heads/main').split(/\s/)[0],sha);
   console.log('Verified main',sha);
 }
-async function follow(sha){
+async function follow(sha,signal){
   for(let n=0;n<120;n++){
     const item=api('/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha).workflow_runs[0];
     if(item?.head_sha===sha&&item.status==='completed'){
@@ -61,7 +66,7 @@ async function follow(sha){
       assert.equal(item.conclusion,'success');
       return;
     }
-    await pause(15000);
+    await pause(15000,undefined,{signal});
   }
   throw Error('Timed out waiting for complete Windows CI');
 }
@@ -84,6 +89,16 @@ function planSince(since){
   const body=sha=>programBody(git('show',sha+':native/Program.cs'));
   const program=files.includes('native/Program.cs') && body(since)!==body(head());
   return {files,...releasePlan(files,program)};
+}
+function checkPredecessor(prior,history){
+  const previous=history.find(h=>h.version===prior&&h.online);
+  assert.ok(previous,'Add the latest stable release to the migration matrix');
+  if(previous.native===NATIVE_BASE){
+    const plan=planSince(api('/commits/refs/tags/'+prior).sha);
+    assert.deepEqual(plan.nativeChanges,[],'Native changes require a new compatible base or a separate release');
+    assert.ok(compareVersions(VERSION,previous.adapter)>0,'Advance the adapter for an incremental release');
+  }
+  assert.ok(compareVersions(PRODUCT_VERSION,prior.slice(1))>0,'Advance the product version');
 }
 async function prepare(){
   checkRemote();versions();
@@ -124,13 +139,18 @@ if(mode==='dev check'&&!args.length){
 }else if(['dev test','dev plan'].includes(mode)&&!args.length){
   const base=main();
   const paths=git('diff','--no-renames','--name-only','-z',base,'--')+'\0'+git('ls-files','--others','--exclude-standard','-z');
-  await runImpact(paths.split('\0').filter(Boolean),{preview:action==='plan'});
+  const sha=head(),files=paths.split('\0').filter(Boolean);
+  const cache=action==='test'&&sha!==base&&!git('status','--porcelain','--untracked-files=all');
+  await runImpact(files,{preview:action==='plan',save:cache?plan=>{
+    clean();confirmed(sha);
+    if(main()===base)receipt(sha,base).save(plan);
+  }:undefined});
 }else if(mode==='dev merge'&&[1,2].includes(args.length)){
   const [sha,dir]=args;
   const files=checkRange(sha);
   if(dir)await checkProof(sha,dir);
   else{
-    await runImpact(files);
+    await runImpact(files,{consume:receipt(sha,main()).consume});
   }
   pushMain(sha);
   await follow(sha);
@@ -141,15 +161,27 @@ if(mode==='dev check'&&!args.length){
 }else if(mode==='release verify'&&[1,2].includes(args.length)){
   const [history,option]=args,sha=head();
   clean();versions();
-  let onReady;
+  let onReady,ci;
+  const controller=new AbortController();
   if(option?.startsWith('--merge-tested=')){
     assert.equal(option,'--merge-tested='+sha);
     checkRange(sha);
-    onReady=()=>pushMain(sha);
+    const latest=api('/releases/latest').tag_name;
+    const historyRows=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
+    checkPredecessor(latest,historyRows);
+    onReady=()=>{
+      pushMain(sha);
+      ci=follow(sha,controller.signal).catch(error=>{
+        if(!controller.signal.aborted)console.error('Main CI failed. Waiting for independent review tasks to finish safely.');
+        return error;
+      });
+    };
   }else assert.ok(!option||option==='--serial');
-  await review(history,sha,option==='--serial',onReady);
-  clean();confirmed(sha);
-  if(onReady)await follow(sha);
+  try{
+    await review(history,sha,option==='--serial',onReady);
+    clean();confirmed(sha);
+    if(onReady){const failure=await ci;if(failure)throw failure}
+  }finally{controller.abort()}
 }else if(mode==='release publish'&&args.length===3){
   const [requested,sha,dir]=args;
   clean();confirmed(sha);checkRemote();versions();
@@ -159,14 +191,7 @@ if(mode==='dev check'&&!args.length){
   assert.ok(await verifiedRun({sha,digest:sha256,request:api}),'No trusted matching full Windows CI');
   const prior=api('/releases/latest').tag_name;
   const history=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
-  const previous=history.find(h=>h.version===prior&&h.online);
-  assert.ok(previous,'Add the latest stable release to the migration matrix');
-  if(previous.native===NATIVE_BASE){
-    const plan=planSince(api('/commits/refs/tags/'+prior).sha);
-    assert.deepEqual(plan.nativeChanges,[],'Native changes require a new compatible base or a separate release');
-    assert.ok(compareVersions(VERSION,previous.adapter)>0,'Advance the adapter for an incremental release');
-  }
-  assert.ok(compareVersions(PRODUCT_VERSION,prior.slice(1))>0);
+  checkPredecessor(prior,history);
   assert.equal(git('ls-remote','origin','refs/tags/'+tag),'');
   assert.equal(git('tag','--list',tag),'');
   clean();confirmed(sha);

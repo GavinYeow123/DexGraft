@@ -638,6 +638,7 @@ static partial class App {
    Check(PackageFingerprint(Target)==originalTree,"MIXED_FIXTURE_RESTORED");
  }
  static void PublicSwitch(string orig,string prefs,string privacy,int n){
+  var elapsed=System.Diagnostics.Stopwatch.StartNew();
   string files,archive,adapter;
   switch(n){
    case 0: files=BetaFiles;archive=BetaArchive;adapter="0.15.0";break;
@@ -873,6 +874,7 @@ static partial class App {
     if(liveSupported)File.Delete(agents);
   }
   Console.WriteLine("PASS "+prior+" full upgrade and downgrade, pinned files, interrupted resume, preferences, preserved opt-outs and unchanged registration.");
+  Console.WriteLine("[timing] native "+prior+" "+elapsed.ElapsedMilliseconds+"ms");
  }
  static void EnglishMenuPreflight(string orig,string initial){
   string menu=Path.Combine(Root,@"Programs\Codex Powertools"),plain=Path.Combine(menu,"Normal Launch.lnk"),
