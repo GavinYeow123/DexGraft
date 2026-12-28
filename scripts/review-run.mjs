@@ -58,7 +58,7 @@ async function hashes(dir){
   }
   return result;
 }
-export async function review(history,sha,serial=false,onReady){
+export async function review(history,sha,serial=false,onReady,onStart){
   assert.ok(history,'Supply the pinned ZIP directory');
   const dir=await startRun(),work=join(dir,'work'),src=join(work,'src');
   const source=await prepareSource(src);
@@ -79,11 +79,19 @@ export async function review(history,sha,serial=false,onReady){
       const {setTimeout:delay}=await import('node:timers/promises');
       let failure,observed=false;
       done.catch(()=>{});
+      // The local full review is already running. A staging error must not
+      // strand its child processes or let the ready marker authorize a push.
+      try{await onStart?.(source.sha256)}catch(e){failure=e}
       while(child.exitCode===null&&child.signalCode===null){
-        await Promise.race([done,delay(2000)]);
+        await Promise.race([done,delay(1000)]);
+        if(failure)break;
         const mark=await json(ready).catch(()=>null);
         if(!mark)continue;
-        try{assert.equal(mark.sourceSha256,source.sha256);await onReady();observed=true}catch(e){failure=e}
+        try{
+          assert.equal(mark.sourceSha256,source.sha256);
+          await onReady(()=>child.signalCode===null&&(child.exitCode===null||child.exitCode===0));
+          observed=true;
+        }catch(e){failure=e}
         break;
       }
       await done;

@@ -27,6 +27,8 @@ jobs:
     outputs:
       digest: ${{ steps.inventory.outputs.digest }}
       online: ${{ steps.evidence.outputs.online }}
+      proof: ${{ steps.evidence.outputs.proof }}
+      reused: ${{ steps.evidence.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +86,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,12 +119,17 @@ jobs:
           $build = [IO.Path]::GetFullPath((Join-Path $src '../build'))
           ./scripts/build.ps1 -NodePath (Get-Command node.exe).Source -Destination $build
           node tests/verify-delivery.mjs $build
-          node tests/verify-online.mjs $build "--tag-proof=$env:ONLINE_DIGEST"
-          node tests/worker-lab.mjs
-          ./tests/native-lab.ps1 -Zip (Join-Path $build "$prefix-Portable-x64.zip")
+          node scripts/tag-checks.mjs $build "--tag-proof=$env:ONLINE_DIGEST"
           Assert-DexGraftInventory
           . ./scripts/native-build.ps1
           New-DexGraftArchive -Directory $src -Destination (Join-Path $build "$prefix-Source.zip")
+      - name: Recheck the exact CI attempt before signing
+        if: needs.review.outputs.reused == 'true' || needs.review.outputs.proof != '' || needs.review.outputs.online != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_DIGEST: ${{ needs.review.outputs.digest }}
+          REVIEWED_PROOF: ${{ needs.review.outputs.proof }}
+        run: node scripts/ci-evidence.mjs --recheck
       - name: Sign and verify with the pinned release key
         working-directory: work/source
         env:

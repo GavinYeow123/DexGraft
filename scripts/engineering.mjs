@@ -12,6 +12,7 @@ import {historyPlan,priorityTags} from './review-policy.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {verifiedRun} from './ci-evidence.mjs';
+import {retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
 import {audit} from './audit-release.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
@@ -53,21 +54,23 @@ function receipt(sha,base){
   const path=git('rev-parse','--path-format=absolute','--git-path','dexgraft-daily.bin');
   return dailyReceipt(path,{root,sha,base});
 }
-function pushMain(sha){
+function pushMain(sha,base){
   checkRange(sha);
+  if(base)assert.equal(main(),base,'Main changed during preflight. Resync and retest.');
   git('-c','push.followTags=false','push','--no-follow-tags','origin',sha+':refs/heads/main');
   assert.equal(git('ls-remote','origin','refs/heads/main').split(/\s/)[0],sha);
   console.log('Verified main',sha);
 }
 async function follow(sha,signal){
-  for(let n=0;n<120;n++){
+  const until=Date.now()+45*60000;
+  while(Date.now()<until){
     const item=api('/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha).workflow_runs[0];
     if(item?.head_sha===sha&&item.status==='completed'){
       console.log(item.html_url,item.conclusion);
       assert.equal(item.conclusion,'success');
       return;
     }
-    await pause(15000,undefined,{signal});
+    await pause(item?.status==='in_progress'?3000:6000,undefined,{signal});
   }
   throw Error('Timed out waiting for complete Windows CI');
 }
@@ -131,10 +134,53 @@ async function prepare(){
     summary+'\n\n## 安装与回退 / Installation and rollback\n\n'+latest+' → '+tag+' · Setup / Portable\n',{flag:'wx'});
   console.log('Review version, migration coverage and release notes before publication.',draft);
 }
+async function verifyRelease(history,option){
+  assert.ok(history,'Supply the pinned ZIP directory');
+  const sha=head();
+  clean();versions();
+  let onReady,onStart,ci,stage;
+  const controller=new AbortController();
+  if(option?.startsWith('--merge-tested=')){
+    assert.equal(option,'--merge-tested='+sha);
+    checkRange(sha);
+    const base=main();
+    const latest=api('/releases/latest').tag_name;
+    const historyRows=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
+    checkPredecessor(latest,historyRows);
+    onStart=digest=>{
+      clean();confirmed(sha);
+      stage=stageCandidate({base,sha,digest,git,user:()=>Number(command('gh','api','user','--jq','.id')),
+        dispatch:(...args)=>command('gh',...args)});
+    };
+    onReady=async healthy=>{
+      if(stage){
+        const result=await waitCandidate(stage,api);
+        console.log(result?'PASS Windows preflight '+result.id:'No trusted preflight. Main checks still required.');
+      }
+      assert(healthy(),'Local review failed while waiting for the candidate');
+      pushMain(sha,base);
+      ci=follow(sha,controller.signal).catch(error=>{
+        if(!controller.signal.aborted)console.error('Main CI failed. Waiting for independent review tasks to finish safely.');
+        return error;
+      });
+    };
+  }else assert.ok(!option||option==='--serial');
+  try{
+    const result=await review(history,sha,option==='--serial',onReady,onStart);
+    clean();confirmed(sha);
+    if(onReady){
+      const failure=await ci;
+      if(failure)throw failure;
+      try{retireCandidate(stage,git)}catch{console.warn('Retained staging branch for',sha)}
+    }
+    return result.dir;
+  }finally{controller.abort()}
+}
 const usage=[
  'Dev.cmd check | plan | test | merge <tested-sha> [review-directory] | cleanup <review-directory>',
  'Release.cmd prepare | verify <history-directory> [--serial | --merge-tested=<exact-sha>]',
- 'Release.cmd publish <vVersion> <exact-sha> <review-directory> | audit <history-directory>'
+ 'Release.cmd publish <vVersion> <exact-sha> <review-directory> | audit <history-directory>',
+ 'Release.cmd publish <vVersion> <exact-sha> --verify-and-merge=<history-directory>'
 ].join('\n');
 const mode=kind+' '+action;
 assert.ok(!process.env.DEXGRAFT_SIGNING_KEY,'Local automation never accepts production keys');
@@ -171,41 +217,25 @@ if(mode==='dev check'&&!args.length){
 }else if(mode==='release prepare'&&!args.length){
   await prepare();
 }else if(mode==='release verify'&&[1,2].includes(args.length)){
-  const [history,option]=args,sha=head();
-  clean();versions();
-  let onReady,ci;
-  const controller=new AbortController();
-  if(option?.startsWith('--merge-tested=')){
-    assert.equal(option,'--merge-tested='+sha);
-    checkRange(sha);
-    const latest=api('/releases/latest').tag_name;
-    const historyRows=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
-    checkPredecessor(latest,historyRows);
-    onReady=()=>{
-      pushMain(sha);
-      ci=follow(sha,controller.signal).catch(error=>{
-        if(!controller.signal.aborted)console.error('Main CI failed. Waiting for independent review tasks to finish safely.');
-        return error;
-      });
-    };
-  }else assert.ok(!option||option==='--serial');
-  try{
-    await review(history,sha,option==='--serial',onReady);
-    clean();confirmed(sha);
-    if(onReady){const failure=await ci;if(failure)throw failure}
-  }finally{controller.abort()}
+  await verifyRelease(...args);
 }else if(mode==='release publish'&&args.length===3){
-  const [requested,sha,dir]=args;
-  clean();confirmed(sha);checkRemote();versions();
+  const [requested,sha,proof]=args;
+  clean();confirmed(sha);versions();
   assert.equal(requested,tag);
+  // Only the publish verb may opt into chaining. Verify/merge alone can
+  // never reach tag creation, including when run with --merge-tested.
+  const chain='--verify-and-merge=';
+  const dir=proof.startsWith(chain)?
+    await verifyRelease(proof.slice(chain.length),'--merge-tested='+sha):proof;
+  clean();confirmed(sha);checkRemote();
   assert.equal(main(),sha);
   const sha256=await checkProof(sha,dir);
-  assert.ok(await verifiedRun({sha,digest:sha256,request:api}),'No trusted matching full Windows CI');
   const prior=api('/releases/latest').tag_name;
   const history=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
   checkPredecessor(prior,history);
   assert.equal(git('ls-remote','origin','refs/tags/'+tag),'');
   assert.equal(git('tag','--list',tag),'');
+  assert.ok(await verifiedRun({sha,digest:sha256,request:api}),'No trusted matching full Windows CI');
   clean();confirmed(sha);
   assert.equal(git('ls-remote','origin','refs/heads/main').split(/\s/)[0],sha);
   git('tag',tag,sha);

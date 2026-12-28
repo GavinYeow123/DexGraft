@@ -86,7 +86,9 @@ package.json
 scripts/audit-release.mjs
 scripts/build-icons.mjs
 scripts/build.ps1
+scripts/ci-candidate.mjs
 scripts/ci-evidence.mjs
+scripts/ci-stage.mjs
 scripts/distribution-docs.mjs
 scripts/engineering.mjs
 scripts/impact-receipt.mjs
@@ -106,6 +108,7 @@ scripts/review.ps1
 scripts/sign-release.mjs
 scripts/source-check.mjs
 scripts/source-files.txt
+scripts/tag-checks.mjs
 src/adapter-bundles.mjs
 src/agent-overview.js
 src/agent-status.js
@@ -211,6 +214,7 @@ tests/bundle-capacity.test.mjs
 tests/bundle-flow.test.mjs
 tests/cache-policy.test.mjs
 tests/children.test.mjs
+tests/ci-candidate.test.mjs
 tests/ci-evidence.test.mjs
 tests/compaction-layout.mjs
 tests/compat-launch.test.mjs
@@ -294,6 +298,7 @@ tests/speed-trend.test.mjs
 tests/speed.cases.mjs
 tests/stats-layout.mjs
 tests/store-guard.test.mjs
+tests/tag-checks.test.mjs
 tests/telemetry.test.mjs
 tests/thinking.mjs
 tests/ui-smoke.mjs

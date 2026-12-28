@@ -1,6 +1,13 @@
 name: Windows CI
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Preflight {0}', inputs.candidate) || github.event.pull_request.title || github.event.head_commit.message }}
 
 on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Full candidate SHA, or the current main SHA for an unsigned rehearsal'
+        required: true
+        type: string
   pull_request:
     branches: [main]
   push:
@@ -14,11 +21,18 @@ defaults:
     shell: pwsh
 
 jobs:
-  # Only the main branch preparing a new version needs release evidence.
+  # A dispatch runs the exact same full lanes but never produces a main receipt.
   impact:
     runs-on: windows-2025
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      target: ${{ steps.checks.outputs.target }}
+      binding: ${{ steps.proof.outputs.binding }}
+      expected: ${{ steps.proof.outputs.digest }}
+      online: ${{ steps.proof.outputs.online }}
       scope: ${{ steps.checks.outputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,9 +49,15 @@ jobs:
         id: checks
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           $env:CODEX_HOME = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')).FullName
           $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            node scripts/ci-candidate.mjs dispatch
+            exit 0
+          }
+          "target=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
           node scripts/initialize.mjs --versions
           $tag = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
           $released = git tag --merged HEAD --list $tag
@@ -45,8 +65,19 @@ jobs:
             "scope=release" >> $env:GITHUB_OUTPUT
           } else {
             node scripts/impact.mjs --ci "$env:BASE" "$env:GITHUB_SHA"
-            "scope=daily" >> $env:GITHUB_OUTPUT
+            # Compare workflow changes against a real, full main run even
+            # when the product version is already released. Keep daily checks.
+            $trust = $env:GITHUB_EVENT_NAME -eq 'push' -and (git diff --name-only $env:BASE HEAD -- .github/workflows scripts/ci-evidence.mjs scripts/ci-candidate.mjs)
+            if ($trust) { "scope=release" >> $env:GITHUB_OUTPUT }
+            else { "scope=daily" >> $env:GITHUB_OUTPUT }
           }
+      - name: Verify preflight on main
+        id: proof
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.checks.outputs.scope == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.before }}
+        run: node scripts/ci-candidate.mjs lookup
 
   regression:
     needs: impact
@@ -60,22 +91,39 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.impact.outputs.target }}
       - *node
       - &inventory
         name: Export the release inventory
         id: inventory
+        env:
+          TARGET: ${{ needs.impact.outputs.target }}
+          EXPECTED: ${{ needs.impact.outputs.expected }}
+          BINDING: ${{ needs.impact.outputs.binding }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Wrong checkout' }
+          if ($env:TARGET -cnotmatch '^[0-9a-f]{40}$' -or (git rev-parse HEAD) -cne $env:TARGET) { throw 'Wrong checkout' }
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -and $env:TARGET -cne $env:GITHUB_SHA) { throw 'Wrong main commit' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:BINDING) { throw 'Nested reuse' }
           $homeDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'synthetic-codex')
           "CODEX_HOME=$($homeDir.FullName)" >> $env:GITHUB_ENV
+          node scripts/initialize.mjs --versions
           node scripts/publish.mjs source work/ci
           Set-Location work/ci
           node scripts/source-check.mjs > ../inventory.json
           $digest = (Get-Content ../inventory.json -Raw | ConvertFrom-Json -AsHashtable).sha256
           if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid inventory' }
+          if ($env:BINDING -and $digest -cne $env:EXPECTED) { throw 'Candidate export mismatch' }
           "digest=$digest" >> $env:GITHUB_OUTPUT
+      - name: Compare preflight regression sources
+        if: needs.impact.outputs.binding != ''
+        env:
+          EXPECTED: ${{ needs.impact.outputs.expected }}
+          ACTUAL: ${{ steps.inventory.outputs.digest }}
+        run: |
+          if (!$env:EXPECTED -or $env:ACTUAL -cne $env:EXPECTED) { throw 'Wrong regression tree' }
       - name: Run unit and isolated browser tests
+        if: needs.impact.outputs.binding == ''
         working-directory: work/ci
         run: node tests/run.mjs full
       - name: Recheck the regression sources
@@ -99,6 +147,7 @@ jobs:
       - *node
       - *inventory
       - name: Test native dialogs and child processes
+        if: needs.impact.outputs.binding == ''
         working-directory: work/ci
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -112,13 +161,38 @@ jobs:
           node tests/verify-delivery.mjs ../build
       - name: Verify the complete synthetic online matrix
         id: online
+        if: needs.impact.outputs.binding == ''
         working-directory: work/ci
         run: node tests/verify-online.mjs ../build --ci-matrix
+      - name: Compare rebuilt preflight payloads
+        id: rebuilt
+        if: needs.impact.outputs.binding != ''
+        working-directory: work/ci
+        env:
+          EXPECTED_ONLINE: ${{ needs.impact.outputs.online }}
+        run: node scripts/ci-candidate.mjs rebuild ../build
+      - name: Rebuilt online payloads ${{ steps.rebuilt.outputs.digest }}
+        if: needs.impact.outputs.binding != ''
+        env:
+          REBUILT: ${{ steps.rebuilt.outputs.digest }}
+          EXPECTED: ${{ needs.impact.outputs.online }}
+        run: |
+          if (!$env:EXPECTED -or $env:REBUILT -cne $env:EXPECTED) { throw 'Payload mismatch' }
       - name: Verified online payloads ${{ steps.online.outputs.digest }}
+        if: needs.impact.outputs.binding == ''
         env:
           RECEIPT: ${{ steps.online.outputs.digest }}
         run: |
           if ($env:RECEIPT -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing complete online matrix' }
+      - name: Rehearse payload binding and parallel checks without signing credentials
+        if: github.event_name == 'workflow_dispatch' && needs.impact.outputs.target == github.sha
+        env:
+          EXPECTED_ONLINE: ${{ steps.online.outputs.digest }}
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/ci-candidate.mjs rebuild ../build
+          node scripts/tag-checks.mjs ../build "--tag-proof=$env:EXPECTED_ONLINE"
       - name: Recheck the source tree and the actual ZIP
         working-directory: work/ci
         run: |
@@ -148,6 +222,26 @@ jobs:
           DELIVERY: ${{ needs.delivery.result }}
         run: |
           [[ "$IMPACT" == success && "$REGRESSION" == skipped && "$DELIVERY" == skipped ]]
+      - name: Checked candidate ${{ needs.impact.outputs.target }}
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          TARGET: ${{ needs.impact.outputs.target }}
+          REQUESTED: ${{ inputs.candidate }}
+        run: |
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ && "$TARGET" == "$REQUESTED" ]]
+      - name: Confirmed preflight ${{ needs.impact.outputs.binding }}
+        if: needs.impact.outputs.binding != ''
+        shell: bash
+        env:
+          BINDING: ${{ needs.impact.outputs.binding }}
+          BASE: ${{ github.event.before }}
+          DIGEST: ${{ needs.impact.outputs.expected }}
+          ACTUAL: ${{ needs.regression.outputs.digest }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$BINDING" =~ ^[0-9a-f]{40}\ [1-9][0-9]*\ 1$ && "$BINDING" == "$BASE "* ]]
+          [[ "$DIGEST" == "$ACTUAL" ]]
       - name: Verified inventory ${{ needs.regression.outputs.digest }}
         if: needs.impact.outputs.scope != 'daily'
         shell: bash

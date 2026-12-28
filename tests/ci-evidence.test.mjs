@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import {equal,match,doesNotMatch} from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {verifiedRun,onlineDigest,reuseOnline} from '../scripts/ci-evidence.mjs';
+import {lookup,stagingRef} from '../scripts/ci-candidate.mjs';
+import {waitCandidate} from '../scripts/ci-stage.mjs';
+import {verifiedRun,onlineDigest,reuseOnline,ownerId,preflightRun,proofKey,PreflightFailed} from '../scripts/ci-evidence.mjs';
 
 const sha='1'.repeat(40),digest='a'.repeat(64);
 const repo={id:1494779399,full_name:'GavinYeow123/DexGraft'};
@@ -95,7 +97,9 @@ test('the full workflow includes all evidence gates and keeps signing isolated',
   match(review,/name: Test offline signing and recheck the tagged source\s+working-directory:[^\n]+\s+run:/);
   doesNotMatch(review,/secrets\.|contents: write|continue-on-error/);
   match(publish,/needs: review\s+environment: release/);
-  match(publish,/Assert-DexGraftInventory[\s\S]+tests\/native-lab\.ps1[\s\S]+Assert-DexGraftInventory[\s\S]+secrets\.DEXGRAFT_SIGNING_KEY/);
+  match(publish,/Assert-DexGraftInventory[\s\S]+scripts\/tag-checks\.mjs[\s\S]+Assert-DexGraftInventory[\s\S]+secrets\.DEXGRAFT_SIGNING_KEY/);
+  const labs=readFileSync(new URL('../scripts/tag-checks.mjs',import.meta.url),'utf8');
+  match(labs,/tests\/verify-online\.mjs[\s\S]+tests\/worker-lab\.mjs[\s\S]+tests\/native-lab\.ps1/);
   equal((publish.match(/secrets\./g)||[]).length,1);
 });
 
@@ -117,4 +121,112 @@ test('online reuse binds every deterministic asset, independently of temporary t
   }
   files.delete('pack.bin');
   equal(reuseOnline(files,proof),false);
+});
+const base='2'.repeat(40);
+const owner={id:ownerId};
+function promoted(){
+  const main=sample();
+  const info={actor:owner,triggering_actor:owner};
+  Object.assign(main.run,info);
+  Object.assign(main.current,info);
+  const candidate={...main.run,event:'workflow_dispatch',head_sha:base,id:777,run_attempt:1,display_title:'Preflight '+sha};
+  const last={...candidate};
+  const jobs=structuredClone(main.jobs);
+  const step=name=>({name,...success});
+  for(const job of jobs)Object.assign(job,{run_id:777,run_attempt:1,head_sha:base});
+  jobs[3].steps.push(step('Checked candidate '+sha));
+  const list={total_count:1,workflow_runs:[candidate]};
+  main.routes.set('/actions/workflows/100/runs?event=workflow_dispatch&branch=main&head_sha='+base+'&per_page=100',list);
+  main.routes.set('/actions/runs/777/attempts/1/jobs?per_page=100',{total_count:4,jobs});
+  main.routes.set('/actions/runs/777',last);
+  const [impact,regression,delivery,windows]=main.jobs;
+  impact.steps.push(step('Verify preflight on main'));
+  for(const s of [regression.steps[1],delivery.steps[1],delivery.steps[3],delivery.steps[4]])s.conclusion='skipped';
+  regression.steps.push(step('Compare preflight regression sources'));
+  delivery.steps.push(step('Compare rebuilt preflight payloads'),step('Rebuilt online payloads '+'c'.repeat(64)));
+  windows.steps.push(step('Confirmed preflight '+base+' 777 1'));
+  const review=()=>verifiedRun({sha,digest,now,request:main.request,details:true});
+  const lookup=()=>preflightRun({base,sha,digest,now,request:main.request});
+  return {...main,review,lookup,candidate,last,list,preJobs:jobs,impact,regression,delivery,windows};
+}
+
+test('only a main push can promote the exact independently verified full run and rebuilt payloads',async()=>{
+  const data=promoted();
+  assertProof(await data.review());
+  const candidate=await data.lookup();
+  equal(candidate.id,777);equal(candidate.sha,sha);equal(candidate.base,base);
+  const result=await data.review();
+  equal(proofKey(result),'555/2/777/'+('c'.repeat(64)));
+  data.run.event='workflow_dispatch';
+  equal(await data.review(),null);
+  function assertProof(proof){
+    equal(proof.id,555);equal(proof.candidate,777);equal(proof.attempt,2);
+  }
+});
+
+test('local handoff and main independently reconstruct the candidate binding, source drift forces full checks',async()=>{
+  const data=promoted();
+  const env={GITHUB_REPOSITORY:repo.full_name,GITHUB_REPOSITORY_ID:String(repo.id),
+    GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_ACTOR_ID:String(ownerId),GITHUB_SHA:sha,BASE:base};
+  const verify=(tree=digest,tip=sha)=>lookup(env,(cmd,arg)=>{
+    if(cmd==='diff')return '';
+    if(cmd==='rev-list')return sha+' '+base;
+    if(arg==='refs/remotes/origin/'+stagingRef(sha))return tip;
+    return sha;
+  },data.request,()=>({sha256:tree}));
+  const confirmed=await waitCandidate({base,sha,digest},data.request,{now:()=>now});
+  equal(confirmed.id,777);
+  const fresh=new Date(Date.now()-5000).toISOString();
+  data.candidate.created_at=data.last.created_at=fresh;
+  equal((await verify()).id,confirmed.id);
+  equal(await verify('e'.repeat(64)),null);
+  equal(await verify(digest,base),null);
+  data.candidate.conclusion='failure';
+  let reason;
+  try{await verify()}catch(e){reason=e}
+  equal(reason instanceof PreflightFailed,true);
+});
+
+test('dispatch metadata, job shape, runner, commit binding and both payload digests are independently mandatory',async()=>{
+  const changes=[
+    d=>d.run.actor={id:42},d=>d.current.triggering_actor={id:42},
+    d=>d.candidate.actor={id:42},d=>d.candidate.triggering_actor={id:42},
+    d=>d.candidate.event='push',d=>d.candidate.head_sha=sha,d=>d.candidate.head_branch='other',
+    d=>d.candidate.head_repository={...repo,id:42},d=>d.candidate.path='other',
+    d=>d.candidate.workflow_id++,d=>d.candidate.display_title='Preflight '+base,
+    d=>d.candidate.created_at=new Date(now-86400000).toISOString(),d=>d.candidate.created_at=new Date(now+1).toISOString(),
+    d=>d.list.total_count++,d=>{d.list.workflow_runs.push({...d.candidate,id:888});d.list.total_count++},
+    d=>d.last.id++,d=>d.last.status='in_progress',
+    d=>d.preJobs[1].steps[1].conclusion='skipped',d=>d.preJobs[1].run_id=555,
+    d=>d.preJobs[2].steps[3].conclusion='failure',d=>d.preJobs[2].labels=['self-hosted'],
+    d=>d.preJobs[2].steps[4].name='Verified online payloads '+'b'.repeat(64),
+    d=>d.preJobs[2].run_attempt++,d=>d.preJobs[3].steps[1].name='Checked candidate '+base,
+    d=>d.preJobs[3].steps[1].conclusion='skipped',d=>d.preJobs[3].steps.push(d.preJobs[3].steps[1]),
+    d=>d.preJobs[3].steps[0].name='Verified inventory '+'f'.repeat(64),
+    d=>d.impact.steps.pop(),d=>d.regression.steps.pop(),d=>d.delivery.steps.pop(),
+    d=>d.delivery.steps[2].conclusion='skipped',d=>d.delivery.steps[6].conclusion='skipped',
+    d=>d.windows.steps[1].name='Confirmed preflight '+base+' 888 1',d=>d.windows.steps[1].conclusion='skipped',
+    d=>d.windows.steps.push(d.windows.steps[1]),d=>d.windows.steps[1].name='Confirmed preflight '+sha+' 777 1',
+    d=>d.candidate.status='in_progress',d=>d.routes.delete('/actions/runs/777')
+  ];
+  for(const change of changes){
+    const d=promoted();change(d);equal(await d.review(),null,String(change));
+  }
+  const changed=promoted(),before=changed.request;
+  let lists=0;
+  changed.request=async path=>{
+    if(path.includes('event=workflow_dispatch')&&++lists===2)return {total_count:0,workflow_runs:[]};
+    return before(path);
+  };
+  equal(await verifiedRun({sha,digest,now,request:changed.request}),null);
+});
+
+test('known failed, cancelled or rerun candidates cannot be laundered into new evidence',async()=>{
+  for(const change of [d=>d.candidate.conclusion='failure',d=>d.candidate.conclusion='cancelled',
+    d=>d.candidate.conclusion='timed_out',d=>d.candidate.run_attempt++,d=>d.last.run_attempt++,d=>d.last.conclusion='failure']){
+    const d=promoted();change(d);
+    let reason;
+    try{await d.review()}catch(e){reason=e}
+    equal(reason instanceof PreflightFailed,true);
+  }
 });
