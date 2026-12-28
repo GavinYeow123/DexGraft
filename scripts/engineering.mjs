@@ -13,7 +13,7 @@ import {historyPlan,priorityTags} from './review-policy.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {actionsRequest,verifiedRun} from './ci-evidence.mjs';
-import {retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
+import {mainStatus,retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
 import {audit} from './audit-release.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
@@ -81,10 +81,14 @@ async function pushMain(sha,base){
 }
 async function follow(sha,signal){
   const until=Date.now()+45*60000;
+  // Capture CLI stderr for transport classification only, never log the
+  // response or replay the merge on an ambiguous connection failure.
+  const read=process.env.GH_TOKEN?actions:async path=>{
+    const result=await exec('gh',['api','repos/'+repo+path],runOptions);
+    return JSON.parse(result.stdout);
+  };
   while(Date.now()<until){
-    const result=await actions('/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha+'&per_page=2');
-    assert(result.total_count<=1&&result.workflow_runs.length===result.total_count,'Ambiguous main run');
-    const item=result.workflow_runs[0];
+    const item=await mainStatus(sha,read,{signal});
     if(item?.head_sha===sha&&item.status==='completed'){
       console.log(item.html_url,item.conclusion);
       assert.equal(item.conclusion,'success');

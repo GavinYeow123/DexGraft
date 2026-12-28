@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dispatchTarget,eligible,lookup,stagingRef} from '../scripts/ci-candidate.mjs';
-import {stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
+import {mainStatus,stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
 import {actionsRequest,ownerId,PreflightFailed} from '../scripts/ci-evidence.mjs';
 
 const sha='1'.repeat(40),base='2'.repeat(40),digest='a'.repeat(64);
@@ -22,6 +22,32 @@ function history({parent=base,tip=base,stage=sha,changes=''}={}){
     return changes;
   };
 }
+
+test('main polling retries only transient reads of the same SHA, never failed checks, ambiguity or writes',async()=>{
+  const item={head_sha:sha,event:'push',head_branch:'main',status:'completed',conclusion:'failure'};
+  const eof=Object.assign(Error('cli'),{stderr:'Get: unexpected EOF'});
+  const calls=[],waits=[];
+  const config={wait:async ms=>waits.push(ms),log:()=>{}};
+  const result=await mainStatus(sha,async path=>{
+    calls.push(path);
+    if(calls.length===1)throw eof;
+    if(calls.length===2)throw Object.assign(Error('fetch'),{cause:{code:'ECONNRESET'}});
+    return {total_count:1,workflow_runs:[item]};
+  },config);
+  assert.equal(result.conclusion,'failure');
+  assert.deepEqual(waits,[1000,3000]);
+  assert.deepEqual([...new Set(calls)],['/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha+'&per_page=2']);
+  let count=0;
+  await assert.rejects(mainStatus(sha,()=>{count++;throw eof},config),/cli/);
+  assert.equal(count,3);
+  await assert.rejects(mainStatus(sha,()=>{count++;throw Error('HTTP 403')},config),/403/);
+  assert.equal(count,4);
+  for(const bad of [{total_count:2,workflow_runs:[item,item]},...['head_sha','event','head_branch'].map(k=>
+    ({total_count:1,workflow_runs:[{...item,[k]:'wrong'}]}))])
+    await assert.rejects(mainStatus(sha,()=>bad,config));
+  await assert.rejects(mainStatus(sha,()=>{count++},{...config,signal:AbortSignal.abort()}),/aborted/);
+  assert.equal(count,4);
+});
 
 test('only a maintainer dispatch pinned to main can check an immutable child or rehearse main itself',()=>{
   assert.equal(dispatchTarget(env,history()),sha);
