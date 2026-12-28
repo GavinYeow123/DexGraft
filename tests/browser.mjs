@@ -3748,6 +3748,17 @@ async function checkSplitAgentSummary(widget) {
     })()`);
   }
 }
+// The controller publishes primary numbers before it delivers the companion,
+// which can still move the entry. Observe the DOM first: a pulse invalidates
+// outstanding deliveries. A disabled/unavailable companion needs no space.
+async function waitForComposerLayout(widget,until,label){
+  let polls=0;
+  await until(async()=>await page('!!document.querySelector("[data-dg-keke]")') ||
+    ++polls%10===0 && !(await widget.pulse()).keke?.mount,label+' waiting for composer layout');
+  count('composerReady');
+  if(polls)count('composerPending');
+}
+
 // The base rename can be observed before the side files and the renderer's
 // matching receipt. Poll the UI while a write is in flight. Keep the independent
 // on-disk assertions below, without holding open the controller's targets.
@@ -3767,12 +3778,7 @@ async function savedPreference(widget,until,name,expected) {
   assert.equal(saved.settings[name],expected,label+' changed during the save');
   // On re-enable the companion can still be reserving space alongside the
   // composer. Resolve this before reopen() measures the real click target.
-  // Poll the DOM first: each pulse invalidates pending companion deliveries.
-  if(name==='enabled' && expected && saved.keke?.mount){
-    let polls=0;
-    await until(async()=>await page('!!document.querySelector("[data-dg-keke]")') ||
-      ++polls%10===0 && !(await widget.pulse()).keke?.mount,label+' waiting for composer layout');
-  }
+  if(name==='enabled' && expected && saved.keke?.mount)await waitForComposerLayout(widget,until,label);
 }
 
 // Exercise the shipping controller in a copy under the disposable profile, with
@@ -3998,6 +4004,7 @@ async function checkLoop(widget,snap) {
     assert.equal(await agents(),'');
     await act('reload');
     await until(async()=>report.reloads===1 && await shown(25));
+    await waitForComposerLayout(widget,until,'watch reload');
     await checkUsage(usageB);
     assert(report.contextSeen && report.composerSeen);
     assert.equal(report.switches,3); assert.equal(report.pairedSwitches,basePaired+1);
