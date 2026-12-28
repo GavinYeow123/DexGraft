@@ -51,7 +51,7 @@ export function validateRemote(meta,notes,limits){
 // including the adapter-only path. Use freshly extracted, pinned archives.
 export async function legacyMoneyFixture(home,form,version='1.8.1'){
   const adapter=new Map([['1.8.1','0.23.1'],['1.9.0','0.24.0'],['1.10.0','0.25.0'],['1.11.0','0.26.0'],
-    ['1.12.0','0.27.0'],['1.12.1','0.27.1'],['1.13.0','0.28.0'],['1.14.0','0.29.0']]).get(version);
+    ['1.12.0','0.27.0'],['1.12.1','0.27.1'],['1.13.0','0.28.0'],['1.14.0','0.29.0'],['1.15.0','0.30.0']]).get(version);
   if(!adapter)return null;
   const runtime=join(home,'.runtime');
   const load=adapter=>import(pathToFileURL(join(home,'versions',adapter,'src','settings.mjs')));
