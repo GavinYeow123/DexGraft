@@ -421,5 +421,17 @@
     "online": true,
     "onlineOnly": true,
     "baseHash": "5417eb631bde3358459448995b93cf8e8028ab070cbd075267d5ae240995f0c9"
+  },
+  {
+    "id": "online1140",
+    "parameter": "Online1140Zip",
+    "version": "v1.14.0",
+    "adapter": "0.29.0",
+    "native": "0.15.0.29",
+    "archiveSha256": "adc9cf0824b85137d43eb42dd7704fbe858b80ac0b52efa9379726ca2084227b",
+    "verifierSha256": "13a1ba44f9077c8bad5851069dd87aec0a3644e9a4e551f220f0c1fdda4f12a9",
+    "online": true,
+    "onlineOnly": true,
+    "baseHash": "2f2df7b458a238b430c7242376804cf9bcb6901cb34259998beab4ea427bb34a"
   }
 ]

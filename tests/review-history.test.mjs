@@ -27,6 +27,18 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "online": true,
       "onlineOnly": true,
       "baseHash": "5417eb631bde3358459448995b93cf8e8028ab070cbd075267d5ae240995f0c9"
+    },
+    {
+      "id": "online1140",
+      "parameter": "Online1140Zip",
+      "version": "v1.14.0",
+      "adapter": "0.29.0",
+      "native": "0.15.0.29",
+      "archiveSha256": "adc9cf0824b85137d43eb42dd7704fbe858b80ac0b52efa9379726ca2084227b",
+      "verifierSha256": "13a1ba44f9077c8bad5851069dd87aec0a3644e9a4e551f220f0c1fdda4f12a9",
+      "online": true,
+      "onlineOnly": true,
+      "baseHash": "2f2df7b458a238b430c7242376804cf9bcb6901cb34259998beab4ea427bb34a"
     }
   ]);
   assert.deepEqual(native.slice(34),[
@@ -283,7 +295,7 @@ test('all original archive and verifier pins match the trusted release matrix',a
   assert.equal(createHash('sha256').update(JSON.stringify(pins)).digest('hex'),
     '7ac53e228598d4372f3f9b9f1e290ac739d094821c3226ff05b41328d36c3099');
   const online=['beta3','beta5','stable100','stable110','stable120','stable130','stable131','stable140','stable141','stable150','stable151','stable152','stable153','stable154','stable155','stable160','stable161','stable162','stable170','stable171','stable172','stable173','stable174','stable175','stable180','stable181','stable190',
-    'stable1100','stable1110','stable1120','stable1121','online1130'];
+    'stable1100','stable1110','stable1120','stable1121','online1130','online1140'];
   assert.deepEqual(history.filter(r=>r.online).map(r=>r.id),online);
   assert.deepEqual(history.filter(r=>r.baseHash).map(r=>r.id),online);
   // Compatible builds may ship byte-identical verifier code. Keep all
