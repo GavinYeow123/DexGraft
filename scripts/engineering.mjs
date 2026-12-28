@@ -13,7 +13,7 @@ import {historyPlan,priorityTags} from './review-policy.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {actionsRequest,verifiedRun} from './ci-evidence.mjs';
-import {mainStatus,retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
+import {mainStatus,readAction,retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
 import {audit} from './audit-release.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
@@ -28,9 +28,13 @@ const git=(...params)=>command('git',...params);
 const api=path=>JSON.parse(command('gh','api','repos/'+repo+path));
 // Keep normal CLI authentication. When the caller already supplies a GitHub
 // token, reuse fetch's HTTPS connection for Actions GETs, not a response cache.
-const actions=process.env.GH_TOKEN?actionsRequest:api;
 const exec=promisify(execFile);
 const runOptions={cwd:root,encoding:'utf8',windowsHide:true,timeout:120000};
+const transport=process.env.GH_TOKEN?actionsRequest:async path=>{
+  const result=await exec('gh',['api','repos/'+repo+path],{...runOptions,maxBuffer:4*1024*1024});
+  return JSON.parse(result.stdout);
+};
+const actions=path=>readAction(path,transport);
 async function timed(stage,fn){
   const start=performance.now();
   try{return await fn()}
@@ -81,14 +85,8 @@ async function pushMain(sha,base){
 }
 async function follow(sha,signal){
   const until=Date.now()+45*60000;
-  // Capture CLI stderr for transport classification only, never log the
-  // response or replay the merge on an ambiguous connection failure.
-  const read=process.env.GH_TOKEN?actions:async path=>{
-    const result=await exec('gh',['api','repos/'+repo+path],runOptions);
-    return JSON.parse(result.stdout);
-  };
   while(Date.now()<until){
-    const item=await mainStatus(sha,read,{signal});
+    const item=await mainStatus(sha,transport,{signal});
     if(item?.head_sha===sha&&item.status==='completed'){
       console.log(item.html_url,item.conclusion);
       assert.equal(item.conclusion,'success');

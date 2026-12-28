@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dispatchTarget,eligible,lookup,stagingRef} from '../scripts/ci-candidate.mjs';
-import {mainStatus,stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
+import {mainStatus,readAction,stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
 import {actionsRequest,ownerId,PreflightFailed} from '../scripts/ci-evidence.mjs';
 
 const sha='1'.repeat(40),base='2'.repeat(40),digest='a'.repeat(64);
@@ -47,6 +47,21 @@ test('main polling retries only transient reads of the same SHA, never failed ch
     await assert.rejects(mainStatus(sha,()=>bad,config));
   await assert.rejects(mainStatus(sha,()=>{count++},{...config,signal:AbortSignal.abort()}),/aborted/);
   assert.equal(count,4);
+});
+
+test('evidence GET retries cannot reach release, dispatch or rerun endpoints',async()=>{
+  for(const path of ['/actions/workflows/ci.yml','/actions/runs/1','/actions/runs/1/attempts/2/jobs?per_page=100',
+      '/actions/workflows/5/runs?event=workflow_dispatch&branch=main&head_sha='+base+'&per_page=100']){
+    let calls=0;
+    assert.equal(await readAction(path,async same=>{
+      assert.equal(path,same);
+      if(++calls===1)throw Object.assign(Error('cli'),{stderr:'unexpected EOF'});
+      return 'fresh';
+    },{wait:async()=>{},log:()=>{}}),'fresh');
+    assert.equal(calls,2);
+  }
+  for(const forbidden of ['/actions/workflows/ci.yml/dispatches','/actions/runs/1/rerun','/releases','/actions/runs/1/../secrets'])
+    await assert.rejects(readAction(forbidden,()=>assert.fail('not a GET')),/Unexpected metadata path/);
 });
 
 test('only a maintainer dispatch pinned to main can check an immutable child or rehearse main itself',()=>{

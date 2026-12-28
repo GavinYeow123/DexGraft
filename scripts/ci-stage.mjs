@@ -5,24 +5,29 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {eligible,stagingRef} from './ci-candidate.mjs';
 import {ownerId,preflightRun,PreflightFailed} from './ci-evidence.mjs';
 
-// Only poll the read-only main run list after a verified push. A broken
-// connection is not evidence that the push or the checks should be rerun.
-export async function mainStatus(sha,request,{signal,wait=delay,log=console.warn}={}){
-  assert.match(sha,/^[a-f0-9]{40}$/);
-  const path='/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha+'&per_page=2';
-  let result;
+// Only GETs used to discover and verify CI evidence can be retried. Never
+// retry a dispatch, a push, a verification decision or a write.
+export async function readAction(path,request,{signal,wait=delay,log=console.warn}={}){
+  const endpoint=/^\/actions\/(?:workflows\/(?:ci\.yml|[1-9]\d*)(?:\/runs)?|runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*\/jobs)?)(?:\?[a-z0-9_=&]+)?$/;
+  assert(endpoint.test(path),'Unexpected metadata path');
   for(let attempt=0;attempt<3;attempt++){
     signal?.throwIfAborted();
-    try{result=await request(path);break}
+    try{return await request(path)}
     catch(error){
       const code=error.cause?.code??error.code;
       const transient=error.name==='TimeoutError'||['ECONNRESET','ETIMEDOUT','EAI_AGAIN','UND_ERR_SOCKET'].includes(code)
         ||/\b(?:EOF|connection reset by peer|TLS handshake timeout|i\/o timeout)\b/i.test(error.stderr??'');
       if(!transient||attempt===2)throw error;
-      log('Temporary Actions read failure, retrying status only',attempt+1);
+      log('Temporary Actions read failure, retrying metadata only',attempt+1);
       await wait(attempt===0?1000:3000,undefined,{signal});
     }
   }
+}
+
+export async function mainStatus(sha,request,options){
+  assert.match(sha,/^[a-f0-9]{40}$/);
+  const path='/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha='+sha+'&per_page=2';
+  const result=await readAction(path,request,options);
   assert([0,1].includes(result.total_count)&&result.workflow_runs.length===result.total_count,'Ambiguous main run');
   const item=result.workflow_runs[0];
   if(item){
