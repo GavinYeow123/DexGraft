@@ -1686,6 +1686,10 @@ export class Tail {
         const full=this.rest.length?Buffer.concat([this.rest,bytes]):bytes;
         const line=full.toString('utf8');
         const first=this.expectHeader;
+        if (this.options?.scopeHeader && (first || !this.ledger.bound)) {
+          if (envelopeType(line)!=='session_meta') throw Error('MISSING_IDENTITY');
+          this.options.scopeHeader(projectLine(line,'session_meta','weekly').payload);
+        }
         if (first) {
           const p=projectLine(line,'session_meta')?.payload;
           if (envelopeType(line)!=='session_meta' || p?.id?.toLowerCase()!==this.ledger.id ||

@@ -192,7 +192,45 @@ function projectWindows(groups,online=false) {
   }
   return result;
 }
+function projectReview(r) {
+  const {generation,scan,seq}=r;
+  if (![generation,scan,seq].every(v=>Number.isSafeInteger(v) && v>0)) return null;
+  const head={kind:'review',generation,scan,seq};
+  if (r.error) return {...head,error:r.error==='scope'?'scope':'read'};
+  if (!Array.isArray(r.rows) || r.rows.length>128 || !r.info) return null;
+  const metric=x=>x?amounts(x,'at used count input cached output reasoning total child chats agents days usd priced missing long'):null;
+  const series=a=>list(a).slice(0,256).filter(p=>Array.isArray(p) && Number.isSafeInteger(p[0]) &&
+    p[0]>0 && Number.isFinite(p[1]) && p[1]>=0 && p[1]<=100).map(([at,v,gap])=>[at,v,gap===true]);
+  const cause=v=>['scheduled','plan','tiboMatch','officialMatch','cardCandidate','early',
+    'unknown','auto','official','card','tibo','other'].includes(v)?v:'unknown';
+  const rows=r.rows.map(c=>({...amounts(c,'start end reset first last initial used samples'),
+    plan:slug(c.plan),label:cause(c.label),cause:cause(c.cause),sparse:c.sparse===true,open:c.open===true,
+    all:metric(c.all),match:metric(c.match)}));
+  const detail={series:series(r.detail?.series)};
+  function numbered(raw,verify) {
+    const m=typeof raw==='string' && /^(#\d{1,6})(?: (.{1,64}))?$/u.exec(raw);
+    const label=m && verify?.(m[2]);
+    return m?m[1]+(label?' '+label:''):null;
+  }
+  for (const key of ['projects','sections','threads','efforts','models']) {
+    detail[key]=list(r.detail?.[key]).slice(0,10).map(x=>{
+      if (key==='threads') return {name:numbered(x.name),project:numbered(x.project,displayProject),
+        ...amounts(x,'first last'),...metric(x)};
+      const name=['efforts','models'].includes(key)?slug(x.name):
+        numbered(x.name,key==='projects'?displayProject:sectionLabel);
+      return {name,...metric(x)};
+    });
+  }
+  const i=r.info;
+  return {...head,rows,detail,other:series(r.other),...amounts(r,'left right'),
+    mode:['all','h12','h24','h48','p10','p50','p80'].includes(r.mode)?r.mode:'all',
+    failed:r.failed===true,readOnly:r.readOnly===true,
+    info:{...amounts(i,'now excluded skipped partial unplaced omitted fx'),conflict:i.conflict===true,
+      limited:i.limited===true,includeAgents:i.includeAgents===true,
+      date:typeof i.date==='string' && /^\d{4}-\d\d-\d\d$/.test(i.date)?i.date:null}};
+}
 function projectQuota(report) {
+  if (report?.kind==='review') return projectReview(report);
   if (report?.kind==='online') {
     const {manual,error}=report;
     if (!Number.isSafeInteger(manual) || manual<1) return null;
@@ -832,8 +870,14 @@ export class IsolatedWidget {
     if (generation!==this.generation || !args.every(n=>Number.isSafeInteger(n) && n>0)) return false;
     return await this.evaluate(api+'?.claimAnalytics?.('+args.join(',')+')')===true;
   }
+  async reviewActive(generation,epoch,ticket,scan,seq) {
+    const args=[generation,epoch,ticket,scan,seq];
+    if (generation!==this.generation || !args.every(n=>Number.isSafeInteger(n) && n>0)) return false;
+    return await this.evaluate(api+'?.reviewActive?.('+args.join(',')+')')===true;
+  }
   async quotaReport(ticket,report,epoch) {
     if (!Number.isSafeInteger(ticket)||!Number.isSafeInteger(epoch)) return false;
+    if (report?.kind==='review' && report.generation!==this.generation) return false;
     const clean=projectQuota(report);
     if (!clean) return false;
     return this.evaluate(api+'?.quotaReport('+ticket+','+JSON.stringify(clean)+','+epoch+')');

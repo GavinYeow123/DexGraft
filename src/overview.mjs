@@ -791,12 +791,14 @@ async function readSections(root,ids,nodes,signal) {
 
 // The runner supplies the only allowed sessions root. Neither a date picker
 // nor a conversation selection can change the set of directories walked.
-export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false}={}) {
+// One on-demand review uses the same validated tree and labels as Overview.
+// The evidence collector never reaches the cache, even on a warm device.
+export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,review}={}) {
   signal?.throwIfAborted();
   // Request metadata never enters the reusable overview snapshot. A normal
   // cache hit also cannot provide the evidence we need for this projection.
   requests=requests===true;
-  if (requests) cache=undefined;
+  if (requests || review) cache=undefined;
   if (typeof directory!=='string' || !isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
       directory.split(/[\\/]/).includes('..') || basename(directory)!=='sessions')
     throw Error('INVALID_OVERVIEW_DIRECTORY');
@@ -912,9 +914,15 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           // late conflicts and compaction withdrawals span file boundaries.
           let ledger, auxiliary, subagent;
           const legacy=parts.length===1?legacyChild(id):null;
+          const evidence=review?.thread(id);
           for (const part of parts) {
             const {path,stat,stamp}=part;
-            tail=new Tail(path,id,{...projection,requests,observeLegacy:legacy?.observe,previousLedger:ledger,captureProject(cwd) {
+            const observeLegacy=evidence?row=>{
+              legacy?.observe(row);
+              if (row && !tail.ledger.inherited) evidence.observe(row);
+            }:legacy?.observe;
+            tail=new Tail(path,id,{...projection,requests,observeLegacy,scopeHeader:evidence?.header,
+              previousLedger:ledger,captureProject(cwd) {
               if (requests) return;
               project=projectKey(cwd);
               name=safeProjectLabel(cwd);
@@ -939,7 +947,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             if (tail.stamp!==stat.dev+'/'+stat.ino+'/'+stat.birthtimeNs || tail.expectHeader ||
                 !auxiliary && (!tail.caughtUp || !ledger.analysis)) throw Error('INCOMPLETE_LOG');
             if (!auxiliary && (tail.rest.length || tail.skip)) stable=false;
-            if ((cache || requests) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
+            if ((cache || requests || review) && (tail.mtime!==stat.mtimeNs || logStamp(await plainLog(path))!==stamp)) stable=false;
             bytes=Math.max(0,bytes-tail.offset);
             tail=null;
             if (auxiliary) break;
@@ -955,6 +963,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             ledger.facts.conflicts || ledger.facts.unplaced || ledger.facts.bad ||
             ledger.facts.timeline.requests.length!==ledger.analysis.responses.length));
           if (project && !subagent) remember(project,name);
+          if (evidence && !auxiliary) evidence.finish(key,subagent,partial);
           entry={child:subagent,...(project && !subagent?{project}:{}),...(ledger.spawnParent?{parent:digest(ledger.spawnParent)}:{}),
             ...(refs.length?{refs}:{}),...(partial?{partial:true}:{}),
             // Count verified legacy usage separately. No request identity
@@ -998,6 +1007,10 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
     // Replace rather than merge, dropping deleted, ambiguous and unstable logs.
     try { await cache.replace(next,signal,cacheEpoch); } catch { /* caching is optional */ }
     signal?.throwIfAborted();
+  }
+  if (review) {
+    const {project,section}=breakdown(result,{});
+    review.attach(nodes,project,section);
   }
   return result;
 }

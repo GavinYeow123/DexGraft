@@ -864,6 +864,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click.openHub();
     await click('.hub-quota');
     assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
+    assert.equal(await count('.pt-qd-review'),0);
     assert.equal((await current()).manual,0);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
@@ -900,6 +901,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert(!await send(local,(await current()).ticket,noHistory.epoch));
+    assert.equal(await count('.pt-qd-review'),0);
     ok('no comparison in either chart layout without both history permission and the quota history preference');
 
     // Fix observations on either side of *local* midnight, independent of CI timezone and wall clock.
@@ -1012,11 +1014,66 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert.equal(await chosen(),'daily');
         assert(await focused(linkFor(-2)));
         assert.equal(await page(q(disclosure)+'.getAttribute("aria-expanded")'),'true');
+        await page(q('.pt-qd-review')+'.click()');
+        assert(!(await widget.pulse()).feature,'synthetic clicks cannot initiate review');
+        await click('.pt-qd-review');
+        const demand=await widget.pulse();
+        assert.equal(demand.feature.name,'quota-review');
+        assert(!demand.quotaRequest.review);
+        assert(!await widget.deliverFeature({...demand,settings:{...demand.settings,quotaHistory:false}}));
+        if(!dark){
+          const original=widget.evaluate;
+          widget.evaluate=function(expr,...args){
+            if(expr.includes('.acceptFeature?.('))throw Error('CDP_COMMAND');
+            return original.call(this,expr,...args);
+          };
+          try {assert(!await widget.deliverFeature(demand));}
+          finally {widget.evaluate=original;}
+          await click('.dg-feature-retry');
+          assert(!await widget.deliverFeature(demand));
+        }
+        await click.feature(widget,'quota-review');
+        const opened=await widget.pulse(),rq=opened.quotaRequest,cmd=rq.review;
+        assert(cmd && !rq.local && !rq.manual);
+        assert(await widget.reviewActive(opened.generation,opened.epoch,rq.ticket,cmd.scan,cmd.seq));
+        const metric={total:2345678901,output:100,input:2345678801,count:13,cached:111111,priced:13,usd:272.36,
+          reasoning:9,agents:4,chats:7,days:2,child:987654,long:4,missing:0};
+        const range=n=>({start:seen+n*hour,end:seen+(n+10)*hour,first:seen+n*hour,last:seen+(n+9)*hour,
+          initial:0,used:95,samples:12,reset:seen+(n+168)*hour,plan:'pro',all:metric,label:'auto',cause:'early'});
+        const data={kind:'review',generation:opened.generation,...cmd,info:{now:seen,fx:7,includeAgents:true},
+          rows:[range(-10),range(-20)],detail:{series:[[seen-10*hour,0],[seen-9*hour,5]],
+            projects:[{name:'#1 Alpha',...metric}]},other:[[seen-20*hour,0]]};
+        const transfer=d=>send(d,rq.ticket,opened.epoch);
+        assert(!await transfer({...data,seq:cmd.seq+1}));
+        assert(await transfer(data));
+        assert.match(await text('.dg-review'),en?/Weekly quota review/:/周额度复盘/);
+        assert.match(await text('.dg-review'),/Alpha/);
+        assert.equal(await count('.qr-row'),2);
+        await resize(390,780);
+        assert(await page(q('.dg-review')+'.scrollWidth<='+q('.dg-review')+'.clientWidth+1'));
+        await page(q('.qr-label')+'.focus()');
+        await key('End',35);
+        await click('.qr-save');
+        const edit=(await current()).review;
+        assert.equal(edit.set,'unknown');
+        assert(!await transfer(data));
+        assert(await transfer({...data,seq:edit.seq,rows:[{...data.rows[0],label:'unknown'},data.rows[1]]}));
+        await click('.qr-md');
+        assert(!/Alpha/.test(await page(q('.qr-preview')+'.value')));
+        await click('.pt-qd-back');
+        assert(!await transfer({...data,seq:edit.seq}));
+        await click('.pt-qd-review');
+        assert(!(await widget.pulse()).feature,'reopen uses the verified factory');
+        assert.notEqual((await current()).review.scan,cmd.scan);
+        assert(!await transfer(data));
+        await click('.pt-qd-back');
+        await resize(1180,900);
       }
     } finally {
       await page(well+'.style.color='+JSON.stringify(color));
     }
     ok('quota local midnight, missing days, bilingual focus and exact axis alignment at 264/265/266px in both themes');
+    ok('review loads on demand, retries, reuses code and rejects stale edits and reports in both languages');
   } finally {
     widget.config=saved;
     await widget.remove();

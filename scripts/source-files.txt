@@ -156,9 +156,13 @@ src/privacy.mjs
 src/product-release.mjs
 src/quota-chart.css
 src/quota-chart.js
+src/quota-cycles.mjs
 src/quota-history.mjs
+src/quota-notes.mjs
 src/quota-reader.mjs
 src/quota-refresh.mjs
+src/quota-review.css
+src/quota-review.js
 src/quota-ui.css
 src/quota-ui.js
 src/rail-entry.js
@@ -259,6 +263,7 @@ tests/quota-layout.mjs
 tests/quota-pace.test.mjs
 tests/quota-reader.test.mjs
 tests/quota-refresh.test.mjs
+tests/quota-review.test.mjs
 tests/rail-entry.mjs
 tests/release-bridge.test.mjs
 tests/release-layout.mjs

@@ -16,7 +16,7 @@ import { Tail, uuid, sessionRoot } from './telemetry.mjs';
 import { connect, listPages, selectPage, initialPage, IsolatedWidget, delay, readAssets } from './bridge.mjs';
 import { checkedSettings, readSettings, saveSettings, VERSION, PRODUCT_VERSION, NATIVE_BASE } from './settings.mjs';
 import { SidebarReader } from './sidebar.mjs';
-import { QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
+import { ReviewReader, QuotaReader, HistoryCheck, AgentIndexCheck, ChatLimitSettings } from './quota-reader.mjs';
 import {clearQuotaHistoryCache,WeeklyFallback} from './quota-history.mjs';
 import { ChildReader, liveIdleMs } from './children.mjs';
 
@@ -525,7 +525,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
-    weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
+    weekly.clear(); quotas.clear(); reviews.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     sidebar.clear();
   }
   // A background task can be the first to see a revocation. Retire its
@@ -560,7 +560,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     job=null;
     clearChildren();
     network?.abort(); network=null; refreshKey='';
-    weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
+    weekly.clear(); quotas.clear(); reviews.clear(); historyCheck.clear(); agentCheck.clear(); limits.clear();
     clearQuotaHistoryCache();
     sidebar.clear();
     tail=selected=binding=null;
@@ -680,6 +680,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   const analytics=new AnalyticsLink({signal,permit:()=>permits(privacy,true)});
   const limits=new ChatLimitSettings({signal,permit:()=>permits(privacy)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
+  const reviews=new ReviewReader({directory:sessionDirectory??sessionRoot(),runtime,signal,
+    permit:()=>privacy.history && permits(privacy)});
   const feed=new PriceFeed(runtime);
   await feed.load();
   let book=feed.current, priceRevision=0, refreshKey='', network;
@@ -1165,6 +1167,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (!req) {lastOverview='';lastAnalysis=undefined;}
     const windows=settings.quota?snapshot?.windows:undefined;
     const quotaJob=quotas.step(p,settings,current,windows,widget);
+    const reviewJob=reviews.step(p,settings,widget,book);
     const parents=indexScope && req && job?.data && !job.stale && tail?.caughtUp &&
       knownAgentParents(job.data,id,tail.ledger.childRefs);
     const agentIndex=agentCheck.step(p,parents?tail.ledger:null,parents);
@@ -1227,11 +1230,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const activePartner=partner && tail?.caughtUp && tail.ledger.companionActive();
     const timeout=tail && !tail.caughtUp ? 100 : activePartner ? 300 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
-    await Promise.race([idle,weekly.job?.pending,pendingScan,firstChildren,quotaJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
+    await Promise.race([idle,weekly.job?.pending,pendingScan,firstChildren,quotaJob,reviewJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
-    job?.stop.abort(); clearChildren(); network?.abort(); weekly.clear(); quotas.clear(); historyCheck.clear(); agentCheck.clear();
+    job?.stop.abort(); clearChildren(); network?.abort(); weekly.clear(); quotas.clear(); reviews.clear(); historyCheck.clear(); agentCheck.clear();
     clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
   }

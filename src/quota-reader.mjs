@@ -96,6 +96,72 @@ export class QuotaReader {
   }
 }
 
+// Review is a single snapshot per explicit open/refresh. Selection and edits
+// operate on host indices only. No page-supplied key, scope, time or file.
+export class ReviewReader {
+  constructor({directory,runtime,signal,permit,scan}) {
+    Object.assign(this,{directory,runtime,signal,permit,scan});
+    signal?.addEventListener('abort',()=>this.clear(),{once:true});
+  }
+  clear() {
+    this.job?.stop.abort();
+    this.job=null;
+  }
+  step(p,settings,widget,book) {
+    const {ticket,review:r}=p.quotaRequest??{}, {generation,epoch,id}=p;
+    if (!settings.enabled || !settings.quota || !settings.quotaHistory || !settings.localStats ||
+        !p.active || !p.panelOpen || p.overviewHidden || p.privacy || p.action || p.overview || p.requests ||
+        !p.mounted || p.kind!=='composer' || !p.composerMounted || !positive(ticket) ||
+        !positive(r?.scan) || !positive(r.seq) || !positive(epoch) || !positive(generation) ||
+        generation!==widget.generation || widget.config?.blocked || this.signal.aborted ||
+        typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id)) return this.clear();
+    const includeAgents=settings.includeAgents===true;
+    const key=[generation,epoch,id,ticket,r.scan,includeAgents].join('/');
+    if (this.job?.key!==key) {
+      this.clear();
+      this.job={key,stop:new AbortController(),seq:0};
+    }
+    const job=this.job,signal=job.stop.signal;
+    if (job.pending || r.seq<=job.seq) return job.pending;
+    job.seq=r.seq;
+    const active=async()=>!signal.aborted && this.job===job && widget.generation===generation &&
+      !widget.config?.blocked && await this.permit()===true &&
+      await widget.reviewActive(generation,epoch,ticket,r.scan,r.seq)===true && !signal.aborted;
+    const send=async data=>{
+      if (await active()) await widget.quotaReport(ticket,{kind:'review',generation,scan:r.scan,seq:r.seq,...data},epoch);
+    };
+    const run=async()=>{
+      const [{scanCycles,labels},{readNotes,saveNote}]=await Promise.all([
+        import('./quota-cycles.mjs'),import('./quota-notes.mjs')]);
+      if (!await active()) return;
+      if (!job.data) {
+        job.data=await (this.scan??scanCycles)({directory:this.directory,id,signal,includeAgents,book});
+        if (!await active()) return;
+        job.notes=await readNotes(this.runtime).catch(()=>null);
+      }
+      const {list,info}=job.data;
+      const index=(v,d)=>Number.isInteger(v) && v>=0 && v<list.length?v:d;
+      const left=index(r.left,0),right=index(r.right,Math.min(1,list.length-1));
+      const mode=['all','h12','h24','h48','p10','p50','p80'].includes(r.mode)?r.mode:'all';
+      let failed=false;
+      if (r.set!==undefined) {
+        if (!job.notes || !labels.includes(r.set) || !list[left] || r.left!==job.shown ||
+            job.shown!==left || r.seq!==job.delivered+1) failed=true;
+        else try {job.notes=await saveNote(this.runtime,job.notes,list[left].key,r.set,active);}
+        catch {failed=true;}
+      }
+      const rows=list.map(c=>({...c.summary,label:job.notes?.items.get(c.key)??'auto',
+        all:c.stats.all,match:mode==='all'?null:c.stats[mode]}));
+      await send({info,rows,left,right,mode,failed,readOnly:!job.notes,
+        detail:list[left]?.detail,other:list[right]?.detail.series});
+      job.shown=left;job.delivered=r.seq;
+    };
+    job.pending=run().catch(error=>send({error:error?.message==='REVIEW_SCOPE'?'scope':'read'}))
+      .catch(()=>{}).finally(()=>{job.pending=null;});
+    return job.pending;
+  }
+}
+
 // Index checks belong to a visible thread overview, never a device scan.
 // Only the runner supplies the ledger and transient map of observed IDs.
 export class AgentIndexCheck {

@@ -2286,6 +2286,12 @@ const api={
 	agentIndexActive:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden &&
 		center?.request()?.ticket===t && n>0 && center?.indexRequest()===n,
 	claimAnalytics:(g,e,t,n)=>alive && g===generation && e===epoch && !document.hidden && !!desk?.claimAnalytics(t,n),
+	reviewActive:(g,e,t,s,n)=>{
+		reconcile();
+		const req=desk?.request();
+		return !!(alive&&!document.hidden&&g===generation&&e===epoch&&req?.ticket===t&&
+			req.review?.scan===s&&req.review.seq===n);
+	},
 	quotaReport:(n,r,t)=>desk?.deliver(n,r,t),
 	overview:(n,r,t)=>center?.deliver(n,r,t),
 	waitOverview:(ticket,price,ms,rev)=>rev!=null && rev!==wakeRevision || center?.wait(ticket,price,ms),

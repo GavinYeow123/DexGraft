@@ -10,7 +10,7 @@ const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const docs=/^(?:[\w.-]+\.md|docs\/(?!brand\/).+|\.(?:github\/(?:ISSUE_TEMPLATE\/.+|PULL_REQUEST_TEMPLATE\.md)|gitignore)|LICENSE|licenses\/.+|native\/START-HERE\.txt)$/;
 // Each match contributes unit files, browser groups and/or native checks.
 // UI changes do not need parser tests just because their labels mention a feature.
-const benchmark=/^(?:src\/(?:render-assets\.mjs|bridge\.mjs|feature-ui\.js|quota-chart\.|request-history\.)|tests\/perf-(?:render|mount)\.mjs$)/;
+const benchmark=/^(?:src\/(?:render-assets\.mjs|bridge\.mjs|feature-ui\.js|quota-(?:chart|review)\.|request-history\.)|tests\/perf-(?:render|mount)\.mjs$)/;
 const routes=[
   [/^tests\/v1-(?:fixture|render)\.mjs$/,'product-release live-update upgrade-flow native-runtime'],
   [/^src\/(?:adapter-bundles|product-release|update-package|version-store|lifecycle|keke-assets)\.mjs$|^scripts\/(?:sign-release|publish|package-capacity)\.mjs$|^tests\/(?:signed-product|verify-online|verify-release-notices)\.mjs$/,
@@ -35,6 +35,8 @@ const routes=[
   [/^src\/model-cache-ui|^tests\/model-cache-layout\./,'','model'],
   [/^src\/widget\./,'','composer'],
   [/^src\/quota-.*\.mjs$/,'quota-history quota-pace quota-reader quota-refresh','panel'],
+  [/^src\/quota-review\./,'quota-review render-assets package-capacity','panel english'],
+  [/^src\/(?:quota-(?:history|reader|notes|cycles|ui)|overview|telemetry|bridge|runner)\./,'quota-review','panel'],
   [/^src\/overview.*\.mjs$/,'overview overview-cache overview-after-boot','rail'],
   [/^src\/(?:price-feed|cost)\.mjs$/,'cost price-feed','rail'],
   [/^src\/(?:speed|insights|timing).*\.mjs$/,'speed.cases insights.cases speed-trend speed-extras','speed'],

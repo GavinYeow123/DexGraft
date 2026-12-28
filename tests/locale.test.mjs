@@ -184,7 +184,8 @@ test('CRLF scripts, translations and CSS share the core, each feature has its ow
   const {dir,local,totals}=await crlfAssets(t);
   for(const [owner,large,other] of [
     ['core','widget.js','center.js'],['core','locale-core.js','locale.js'],['core','panel.css','widget.css'],
-    ['quota-chart','quota-chart.js','quota-chart.css'],['request-history','request-history.css','request-history.js']
+    ['quota-chart','quota-chart.js','quota-chart.css'],['request-history','request-history.css','request-history.js'],
+    ['quota-review','quota-review.js','quota-review.css']
   ]){
     const cap=owner==='core'?renderLimits.core:renderLimits.feature;
     const room=cap-totals[owner],target=join(dir,other),first=join(dir,large);

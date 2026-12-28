@@ -68,6 +68,12 @@
 
 **长轮次提醒**　默认关闭，依赖输出速度。只根据本窗口跟踪的主会话轮次状态和时长提示完成、失败或中断。提醒不读取正文，不联网。可选提示音由 Web Audio 在本机合成，不下载音频。
 
+**周额度复盘**　需启用统计、额度、用量概览、本机同周期记录和跨会话读取，并绑定有明确 OpenAI 账号和用户范围的主对话。在「账号额度」点击「周额度复盘」才开始独立扫描。它复用概览的日志校验和父子归属，逐段核对范围，仅用匹配的主对话周额度上报划分窗口。按当前设置决定是否纳入已核实的子智能体。复盘不读取对话标题，不写概览缓存。切换对比方式复用本次汇总，重新读取时重建，关闭视图或撤销权限后丢弃。项目和分区按本机当前可核实信息展示。导出或复制的周期表不含项目名、分区名和对话编号。
+
+可查看最近 128 个可辨认的窗口，缺测、截断和未归期记录会影响结果。起点按上报的计划重置时间推算，时间回拨或用量下降本身不能证明使用了重置卡。部分公开批次时间随版本提供，复盘不会联网查公告、购买或兑换重置卡。匹配公开时间只是线索。账号可能还有其他设备或共享用量。沿用已有本机价表和月费设置，折算值不能代替实际账单。
+
+点击「保存标注」才在本副本的 `.runtime/quota-labels.json` 保存不透明的单期匹配摘要和固定原因，最多 512 项。摘要按账号与用户范围、首报时间和套餐区分，不保存原始标识、路径、标题、用量或正文。标注独立于概览缓存和普通偏好，清缓存不删除标注。选择「恢复自动判断」后保存可移除该项。关闭增强程序后也可删除此文件清除所有标注。
+
 ## 何时联网
 
 在本版本的 DexGraft 代码中，未发现向项目维护者自动上报对话、用量、使用行为或崩溃报告的服务。文件名 `telemetry.mjs` 对应本地日志解析。以下功能会或可能产生网络请求。
@@ -136,6 +142,12 @@ v1.13.0 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、
 5. 卸载不会删除 Codex 原始会话、其他版本或副本、手动导出文件、剪贴板历史及用户另存的备份。临时清理程序或失败时的残留目录也可能需要另行核查。
 
 ## Privacy and local data
+
+**Weekly quota review.** Open Account quota and select Weekly quota review to scan local history. This requires statistics, quota windows, local usage, device quota history, cross-session access and a bound main chat with explicit OpenAI account and user scope. Each part and parent chain must match. Main chats supply quota samples. Verified subagents contribute usage only when enabled. The review uses the existing local price book, project and section labels without reading chat titles or writing the overview cache. It reuses results while open and discards them on close or loss of access. Exports omit project names, section names and chat identifiers.
+
+The latest 128 identifiable windows are available. Starts are estimates. Gaps, truncation, unassigned responses and shared usage can affect comparisons. A date change, usage drop or match to a bundled public announcement cannot prove redemption. No announcement lookup, purchase or redemption runs. API and fee estimates are not bills.
+
+Only Save label writes to `.runtime/quota-labels.json` in this copy. Up to 512 fixed choices are keyed by an opaque per-cycle digest of the account and user scope, first reading time and plan. No raw identifiers, paths, titles, usage or text are saved. This file is separate from preferences and survives overview cache clearing. Save automatic detection to remove one choice, or remove the file after closing the enhanced app to clear all labels.
 
 Windows x64 · DexGraft v1.13.0 · 28 December 2026.
 

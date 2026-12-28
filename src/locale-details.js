@@ -1,6 +1,91 @@
 // Shared labels live in locale-core.js or the first detail group that uses them.
 function detailMessages() {
 return messageTable(`
+恢复自动判断|Use automatic detection
+提前重置汇总|Early resets
+仅汇总同套餐的提前恢复量。批次匹配只是时间线索，疑似用卡未经兑换记录证实。|Only early refills on the same plan. Announcement times are clues. Possible card use has no redemption receipt.
+原因未知|Unknown cause
+按期重置|Scheduled reset
+提前重置，原因待定|Early reset, cause uncertain
+疑似使用重置卡|Possible banked reset
+套餐变更|Plan change
+与 Tibo 批次吻合|Matches a Tibo announcement
+与官方批次吻合|Matches a reported rollout
+Tibo 提前重置|Early reset by Tibo
+其他官方重置|Other automatic reset
+使用重置卡|Banked reset
+其他|Other
+各期累计|Cycle totals
+前 12 小时|First 12 hours
+前 24 小时|First 24 hours
+前 48 小时|First 48 hours
+用到 10%|At 10% used
+用到 50%|At 50% used
+用到 80%|At 80% used
+思考档位|Reasoning effort
+高消耗对话|Top chats
+手动标注|Your label
+正在按账号核对本机历史，首次读取可能需要几分钟。|Matching local records to this account. The first scan may take a few minutes.
+重置后经过时间与周额度已用比例。观测间隔超过 30 分钟时断线。|Weekly usage by time since reset. Gaps over 30 minutes are left open.
+选中周期|Selected
+参照周期|Reference
+经过时间|Elapsed
+周额度已用|Weekly usage
+非缓存输入|Uncached input
+输入缓存率|Input cache hit rate
+长输入占比|Long input share
+主对话 / 子智能体|Chats / subagents
+子智能体占比|Subagent token share
+响应数 / 活跃日|Responses / active days
+已计价 / 总响应|Priced / all responses
+API 等价费用|API equivalent
+每点总 Token|Tokens per point
+每点输出 Token|Output per point
+每点 API 折算|API value per point
+按时长分摊月费|Prorated fee
+等价费用 / 分摊月费|API value / fee
+按当前设置的月费和当地日历月分摊。套餐变更前的历史月费可能不同。|Prorated by local calendar month using your current fee. Past plans may have cost a different amount.
+套餐不同或未知，单位额度不宜直接比较。|Plans differ or are unknown. Per-point figures may not be comparable.
+较参照周期，总 Token 变化|Total token change vs. reference
+输出 Token 变化|Output token change
+取首次达到目标的上报，固定时长取前后 30 分钟内最近读数。未达目标或缺测显示空值。|Uses the first reading at or above the target, or the closest reading within 30 minutes of a time target. Unavailable values stay blank.
+本期明细|Cycle breakdown
+按本期总 Token 取前十。匿名编号仅供本次扫描比较，分区按当前归属。|Top ten by cycle tokens. Anonymous numbers last for this scan. Sections reflect current membership.
+本期开始原因|Cycle started by
+自动判断|Automatic
+较原计划提前|Ahead of schedule
+观测恢复|Observed recovery
+个百分点|percentage points
+到下一次提前重置前，超出原余额的已用量估算|Estimated usage beyond the prior balance before the next early reset
+无法安全读取本机标注，已暂停编辑。|Local labels could not be verified. Editing is paused.
+重置原因|Reset cause
+保存标注|Save label
+仅在本机保存原因。恢复自动判断后保存可移除标注。标注不改变用量或周期边界。|Saved on this device. Save automatic detection to remove a label. Labels do not change usage or cycle boundaries.
+未能保存。请重新读取后核对标注。|Could not confirm the save. Reload to check your label.
+观测稀疏|Sparse readings
+推算起点|Estimated start
+结束或截止|End or cutoff
+套餐|Plan
+末报已用|Last usage
+导出周期 CSV|Export cycles as CSV
+Markdown 简报|Markdown brief
+导出全部已列周期的汇总，时间使用 UTC，不含项目名和对话标识。|Exports listed cycle totals in UTC without project names or chat identifiers.
+周额度复盘|Weekly quota review
+当前主对话没有可核实的账号和用户范围，无法合并历史。|No verified account and user scope for this chat. History cannot be combined.
+读取失败，请重新读取。|Read failed. Please reload.
+同账号本机用量|Local usage for this account
+仅主对话|Main chats only
+存在冲突上报|Conflicting reports
+跳过日志|Skipped logs
+部分会话|Partial chats
+范围外响应|Out-of-scope responses
+未归期响应|Unassigned responses
+未找到同账号的周额度上报。|No weekly reports for this account.
+推算区间|Estimated interval
+次观测|readings
+最后上报|Last report
+对比范围|Compare by
+每点按周额度已用百分点计算。账号可能含其他设备和共享消耗，API 折算仅为可计价文本的参考值。|Per point of weekly usage. Other devices and shared usage may count. API values cover priced text only.
 净减少|Net decrease
 会话累计待核实|Session total unverified
 本轮累计待核实|Turn total unverified

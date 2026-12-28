@@ -162,7 +162,7 @@ export class WeeklyFallback {
 
 // A fallback needs explicit account AND user scope. Neither a matching plan
 // nor a shared directory proves identity. Keep the join local to one scan.
-function owner(p) {
+export function owner(p) {
   const account=p.creator_account_id, user=p.creator_user_id;
   return p.account_scoped===true && p.model_provider==='openai' &&
     typeof account==='string' && uuid.test(account) &&

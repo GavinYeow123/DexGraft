@@ -11,6 +11,7 @@ export const renderLimits=Object.freeze({
 });
 export const features=[
   {name:'quota-chart',script:'quota-chart.js',style:'quota-chart.css',requires:['quota']},
+  {name:'quota-review',script:'quota-review.js',style:'quota-review.css',requires:['quota','quotaHistory','localStats']},
   {name:'request-history',script:'request-history.js',style:'request-history.css',requires:['usage','localStats']}
 ];
 const locale=['locale.js','locale-core.js','locale-details.js','locale-details-stats.js','thinking-words.js'];

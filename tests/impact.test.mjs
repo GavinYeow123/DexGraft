@@ -18,7 +18,12 @@ test('ordinary updates keep the existing native base and packaging metadata sepa
 test('daily UI, data and doc checks combine without duplicate units, packaging or full regression',()=>{
   assert.deepEqual(classify(['README.md','docs/pipeline.md']),{units:[],ui:[],native:[],unmapped:[]});
   assert.deepEqual(classify(['src/quota-ui.js','tests/quota-layout.mjs','src/locale-core.js']),
-    {units:['locale.test.mjs','package-capacity.test.mjs','render-assets.test.mjs'],ui:['english','panel'],native:[],unmapped:[]});
+    {units:['locale.test.mjs','package-capacity.test.mjs','quota-review.test.mjs','render-assets.test.mjs'],ui:['english','panel'],native:[],unmapped:[]});
+  for(const file of ['src/quota-cycles.mjs','src/quota-notes.mjs','src/quota-review.js','src/quota-review.css']){
+    const checks=classify([file]);
+    assert(checks.units.includes('quota-review.test.mjs'));
+    assert(checks.ui.includes('panel'));
+  }
   const mixed=classify(['src/quota-history.mjs','tests/quota-history.test.mjs','src/speed.mjs','README.md']);
   assert.deepEqual(mixed.ui,['panel','speed']);
   assert(mixed.units.includes('speed.cases.mjs'));

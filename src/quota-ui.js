@@ -82,6 +82,32 @@ function mergeQuotaGroups(online,local,now,used){
 }
 function createQuotaDesk(){
 	const chartFeature='quota-chart';
+	const reviewFeature='quota-review';
+	let reviewing=false,reviewView;
+	const allowReview=()=>!!(id && canScan() && !options.blocked && typeof useFeature==='function');
+	function releaseReview(){
+		if(reviewing)releaseFeature(reviewFeature);
+		reviewing=false;
+		reviewView=null;
+	}
+	function drawReview(){
+		const current=()=>reviewing && allowReview() && binding===epoch && visible() &&
+			!document.hidden && !command && !design?.privacy?.request();
+		if(!current())return;
+		limits.replaceChildren();
+		const back=button(limits,'back',tr('返回账号额度'),()=>{
+			releaseReview();signature='';render();notifyRunner();
+			limits.querySelector('.pt-qd-review')?.focus(noScroll);
+		});
+		const box=div(limits,'dg-review');
+		reviewView=useFeature(reviewFeature,box,{box,tr,element,div,strong,span,btn,svgElement,fmt,short,
+			fullyVisible,uiLocale,createExporter,notifyRunner,current,next:()=>++serial,
+			prefs:{currency:prefs.currency,subFee:prefs.subFee,subFeeCurrency:prefs.subFeeCurrency}},
+			()=>current()&&limits.contains(box),drawReview);
+		if(!reviewView)return;
+		try {reviewView.start();back.focus(noScroll);}
+		catch {reviewView=null;failFeature(reviewFeature);}
+	}
 	function releaseChart(){
 		if(typeof releaseFeature==='function')releaseFeature(chartFeature);
 	}
@@ -130,6 +156,7 @@ function createQuotaDesk(){
 		QUOTA_CANCELLED:tr('查询已取消'),QUOTA_UNAVAILABLE:tr('查询失败，请检查 Codex 登录状态和网络')};
 	function close(){
 		if(!ticket)return;
+		releaseReview();
 		releaseChart();
 		clearTimeout(timeout);
 		analytics=0;resetDetails=false;
@@ -140,6 +167,7 @@ function createQuotaDesk(){
 	}
 	function request(){
 		if(!visible()||!ticket||binding!==epoch)return null;
+		if(reviewing)return {ticket,manual:0,local:false,review:allowReview()?reviewView?.request():null};
 		return {ticket,manual:pending?manual:0,local:canScan()&&!remote,
 			...(pending&&resetDetails?{resetDetails:true}:{}),analytics:Date.now()<deadline?analytics:0};
 	}
@@ -150,6 +178,8 @@ function createQuotaDesk(){
 	}
 	function deliver(id,r,e){
 		if(!request()||e!==epoch||ticket!==id)return false;
+		if(reviewing)return r?.kind==='review' && r.generation===generation && allowReview() &&
+			!!reviewView?.deliver(r);
 		if(r?.kind==='online'&&pending&&r.manual===manual){
 			clearTimeout(timeout);
 			pending=false;
@@ -368,6 +398,8 @@ function createQuotaDesk(){
 	function render(state=snapshot(),reopen){
 		if(!visible())return;
 		if(binding!==epoch){close();binding=epoch;ticket=++serial;}
+		if(reviewing && allowReview())return;
+		if(reviewing){releaseReview();signature='';}
 		remote=!!state.separate;
 		const data=remote?online.groups:state.groups, now=Date.now(),valid=w=>validQuotaCycle(w,now);
 		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,state.other,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
@@ -559,6 +591,14 @@ function createQuotaDesk(){
 				}
 				else tag(foot,'small',cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
 			}
+		}
+		if(!remote && allowReview()){
+			const open=button(fragment,'review',tr('周额度复盘'),()=>{
+				if(!allowReview()||!open.isConnected||document.hidden||pending||reviewing)return;
+				releaseChart();reviewing=true;timers=[];analytics=0;
+				panel.scrollTop=0;drawReview();
+			});
+			open.disabled=pending;
 		}
 		if(options.usageAnalytics && !options.blocked){
 			const links=tag(fragment,'links',null,'div');
