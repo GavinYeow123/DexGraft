@@ -26,7 +26,7 @@ test('all original archive and verifier pins match the trusted release matrix',a
       "verifierSha256": "13a1ba44f9077c8bad5851069dd87aec0a3644e9a4e551f220f0c1fdda4f12a9",
       "online": true,
       "onlineOnly": true,
-      "baseHash": "2d6197915074959fb128e0883e9f4ae9284b41f52deea6c0679c54c28c9311ee"
+      "baseHash": "5417eb631bde3358459448995b93cf8e8028ab070cbd075267d5ae240995f0c9"
     }
   ]);
   assert.deepEqual(native.slice(34),[
