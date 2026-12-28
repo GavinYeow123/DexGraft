@@ -1,8 +1,10 @@
+import {quotaPlan} from './telemetry.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,realpath,rename,unlink} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 
-// Bump this version when ownership, deduplication or projection rules change.
+// Keep the native-compatible v2 envelope and unchanged overview projection.
+// Optional weekly evidence has its own version. Older readers miss and rebuild.
 const version=2, maxBytes=64*1024*1024, maxFiles=8192, maxRows=250000;
 const hash=x=>typeof x==='string' && /^[0-9a-f]{64}$/.test(x);
 const count=x=>Number.isSafeInteger(x) && x>=0;
@@ -24,9 +26,27 @@ function projectResponse({at,model,effort,invalidWrite,usage},intern) {
   return Object.freeze({at,model:intern(model),effort:intern(effort),invalidWrite,
     usage:Object.freeze({input,cached,write,output,reasoning,total})});
 }
+// Weekly evidence is optional and bound to this exact log set and verified
+// account + user. A tag cannot be used as an account selector across files.
+const reviewTag=(scope,key,stamp)=>createHash('sha256').update('weekly-v1/'+scope+'/'+key+'/'+stamp).digest('hex');
+const pct=v=>Number.isFinite(v) && v>=0 && v<=100;
+const reset=(v,at,minutes)=>Number.isSafeInteger(v) && v>at && v<253402300800000 &&
+  v%1000===0 && v-at<=(minutes+1)*60000;
+function projectWeekly({v,tag,cost,samples},child) {
+  check(v===1 && hash(tag) && count(cost) && cost>0 && cost<=8192*1024*1024 && Array.isArray(samples) &&
+    samples.length<=(child?0:16384));
+  const clean=Array.from(samples,row=>{
+    check(Array.isArray(row) && row.length===6);
+    const [at,end,used,plan,short,shortReset]=row;
+    check(count(at) && at>0 && reset(end,at,10080) && pct(used) && quotaPlan(plan)===plan &&
+      (short===null?shortReset===null:pct(short) && reset(shortReset,at,300)));
+    return Object.freeze([at,end,used,plan,short,shortReset]);
+  });
+  return Object.freeze({v,tag,cost,samples:Object.freeze(clean)});
+}
 // One budget for the entire snapshot, including when reading one file at a time.
-function projection(prior) {
-  let rows=0, edges=0;
+function projection(prior,withWeekly=false) {
+  let rows=0, edges=0, observations=0;
   const entries=new Map(), labels=new Map();
   // Repeated slugs dominate strings in long histories. Share only already
   // validated model and effort labels within this one bounded projection.
@@ -37,7 +57,7 @@ function projection(prior) {
     if (labels.size<1024) labels.set(x,x);
     return x;
   }
-  function append([key,{stamp,child,parent,refs,partial,responses,project}]) {
+  function append([key,{stamp,child,parent,refs,partial,responses,project,weekly}]) {
     check(entries.size<maxFiles && hash(key) && hash(stamp) && !entries.has(key) && typeof child==='boolean' &&
       (project===undefined || !child && hash(project)) &&
       (parent===undefined || child && hash(parent)) && (partial===undefined || partial===true) &&
@@ -58,8 +78,11 @@ function projection(prior) {
     }
     rows+=responses.length;
     check(rows<=maxRows);
+    const extra=withWeekly && weekly!==undefined ? projectWeekly(weekly,child) : null;
+    observations+=extra?.samples.length??0;
+    check(observations<=maxRows);
     const entry={stamp,child,...(project?{project}:{}),...(parent?{parent}:{}),...(links?{refs:Object.freeze(links)}:{}),
-      ...(partial?{partial:true}:{}),responses:responses===hit?.responses ? responses :
+      ...(partial?{partial:true}:{}),...(extra?{weekly:extra}:{}),responses:responses===hit?.responses ? responses :
         Object.freeze(Array.from(responses,r=>projectResponse(r,intern)))};
     check(entry.responses.length===responses.length);
     entries.set(key,entry);
@@ -76,6 +99,7 @@ function equal(a,b) {
   const keys=Object.keys(a);
   return keys.length===Object.keys(b).length && keys.every(k=>equal(a[k],b[k]));
 }
+function withoutStamp({stamp, ...entry}) {return entry;}
 function unchanged(entries,prior) {
   if (entries.size!==prior.size) return false;
   for (const [key,item] of entries) if (!equal(item,prior.get(key))) return false;
@@ -101,7 +125,9 @@ async function encode(handle,entries,firstWrite,active) {
   const digest=createHash('sha256');
   let text=header(firstWrite)+'[', separator='', written=0;
   for (const key of [...entries.keys()].sort()) {
-    text+=separator+JSON.stringify([key,entries.get(key)]);
+    const pair=JSON.stringify([key,entries.get(key)]);
+    check(pair.length<=8*1024*1024);
+    text+=separator+pair;
     separator=',';
     check(written+text.length+1+footerLength<=maxBytes && active());
     if (text.length>=chunkSize) {
@@ -227,9 +253,9 @@ async function read(file,stat,active) {
     const tail=await chunk(end,Number(stat.size));
     check(tail.toString('latin1')===',"sha256":"'+sha256+'"}' && await same() && active());
     // The final responses array always ends each v2 pair with "]}]". Neither
-    // a model slug nor a date/hash can contain that delimiter. Even the
-    // largest valid pair (16,384 rows and 8,192 references) fits in 8 MiB.
-    const {entries,append}=projection();
+    // a model slug nor a date/hash can contain that delimiter. Weekly tuples
+    // precede responses. The writer and reader bound each pair to 8 MiB.
+    const {entries,append}=projection(null,true);
     const verify=createHash('sha256').update(opening);
     const maxPair=8*1024*1024, scratch=Buffer.alloc(Math.min(end,maxPair+chunkSize));
     let size=0, previous='';
@@ -419,9 +445,36 @@ export class OverviewCache {
     if (Date.now()>=this.#deadline) return;
     const hit=this.#entries.get(key);
     if (hit && hit.stamp===stamp) {
-      const {stamp:_,...entry}=hit;
+      const {stamp:_,weekly,...entry}=hit;
       return entry;
     }
+  }
+  // Never infer identity from a snapshot. A caller without a live, verified
+  // scope must use the original logs. get() never returns quota data.
+  reviewEntry(scope,key,stamp,now,epoch) {
+    if (!hash(scope) || !this.#current(epoch) || Date.now()>=this.#deadline) return;
+    const hit=this.#entries.get(key),weekly=hit?.weekly;
+    if (!weekly || hit.stamp!==stamp || weekly.tag!==reviewTag(scope,key,stamp) ||
+        weekly.samples.some(row=>row[0]>now)) return;
+    const samples=weekly.samples.map(([at,reset,used,plan,short,shortReset])=>
+      ({at,reset,used,plan,short,shortReset}));
+    const {stamp:_,weekly:extra,...entry}=hit;
+    return {entry,stamp,cost:weekly.cost,now,
+      record:{scope,samples,partial:!!hit.partial,future:false}};
+  }
+  replaceReview(scope,memo,signal,epoch) {
+    if (this.#memory || !hash(scope) || !this.#current(epoch) || signal?.aborted ||
+        !(memo instanceof Map) || memo.size>maxFiles) return Promise.resolve(false);
+    const rows=new Map();
+    try {
+      for (const [key,{stamp,entry,cost,record}] of memo) {
+        check(hash(key) && hash(stamp) && record.scope===scope && !record.future);
+        if (record.samples.length>16384) continue;
+        const samples=record.samples.map(p=>[p.at,p.reset,p.used,p.plan,p.short,p.shortReset]);
+        rows.set(key,{...entry,stamp,weekly:{v:1,tag:reviewTag(scope,key,stamp),cost,samples}});
+      }
+    } catch {return Promise.resolve(false);}
+    return this.#replace(rows,signal,epoch,scope);
   }
   load() {
     const epoch=this.#epoch;
@@ -445,12 +498,15 @@ export class OverviewCache {
     });
   }
   replace(entries,signal,epoch=this.#epoch) {
+    return this.#replace(entries,signal,epoch,null);
+  }
+  #replace(entries,signal,epoch,scope) {
     // A new scan can start while the previous atomic rename is in flight.
     // Serialize publication and take a private copy before yielding.
     let projected;
     try {
       check(this.#current(epoch) && !signal?.aborted && entries instanceof Map && entries.size<=maxFiles);
-      const copy=projection(this.#entries);
+      const copy=projection(this.#entries,!!scope);
       for (const pair of entries) copy.append(pair);
       projected=copy.entries;
     } catch {return Promise.resolve(false);}
@@ -460,6 +516,28 @@ export class OverviewCache {
     const allowed=async()=>active() && await this.#authorized(epoch) && active();
     return this.#run(async()=>{
       if (!active()) return false;
+      // Merge inside the serialized queue. A simultaneous overview refresh
+      // must retain matching evidence. Never carry it onto a changed stamp.
+      if (scope) {
+        let responses=0,edges=0,observations=0;
+        for (const [key,item] of this.#entries) {
+          if (projected.has(key)) continue;
+          if (item.weekly && item.weekly.tag===reviewTag(scope,key,item.stamp)) continue;
+          projected.set(key,item);
+        }
+        for (const item of projected.values()) {
+          responses+=item.responses.length;
+          edges+=item.refs?.length??0;
+          observations+=item.weekly?.samples.length??0;
+        }
+        if (projected.size>maxFiles || Math.max(responses,edges,observations)>maxRows) return false;
+      } else {
+        for (const [key,item] of projected) {
+          const prior=this.#entries.get(key);
+          if (prior?.weekly && prior.stamp===item.stamp && equal(this.get(key,item.stamp),withoutStamp(item)))
+            projected.set(key,prior);
+        }
+      }
       if (this.#memory) {
         if (!await allowed()) return false;
         this.#entries=projected;

@@ -1,3 +1,4 @@
+import {savePrivacy,undecided} from '../src/privacy.mjs';
 import {optedIn,grantFixture} from './privacy-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -285,13 +286,14 @@ test('weekly overview resolves an empty session without replacing its quota or l
     assert.equal(ticket,4);
   });
 
-test('weekly review reaches the real runner, saves a verified label and isolates another account',
+for (const retention of ['memory','7']) test('weekly review reaches the real runner, saves a verified label and isolates another account: '+retention,
   {timeout:15000},async t=>{
     const home=await mkdtemp(join(await realpath(tmpdir()),'dg-review-watch-'));
     t.after(()=>rm(home,{recursive:true,force:true,maxRetries:4}));
     const rt=join(home,'.runtime'),src=join(home,'src'),sessions=join(home,'sessions');
     const day=join(sessions,'2025','01','02');
-    await mkdir(rt);await mkdir(day,{recursive:true});await grantFixture(rt);
+    const policy={...optedIn,retention};
+    await mkdir(rt);await mkdir(day,{recursive:true});await savePrivacy(rt,policy,undecided);
     await cp(new URL('../src/',import.meta.url),src,{recursive:true});
     const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
     const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -308,7 +310,7 @@ test('weekly review reaches the real runner, saves a verified label and isolates
     const settings={...defaults,priceUpdates:false,quota:true,quotaHistory:true,localStats:true};
     const reports=[];
     let pulses=0;
-    const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
+    const widget={config:{privacy:policy},cdp:{open:true},generation:1,
       async pulse(){
         assert(++pulses<350,'review did not complete');
         const thread=reports.length<2?1:reports.length===2?3:2;
@@ -333,5 +335,14 @@ test('weekly review reaches the real runner, saves a verified label and isolates
     assert.equal(reports[2].cached,false,'fresh account data does not require a second scan');
     assert.equal(reports[3].info.reused,0,'another account cannot inherit file entries');
     assert.doesNotMatch(JSON.stringify(reports)+await readFile(join(rt,'quota-labels.json'),'utf8'),/local-only|00000000-/);
-    await assert.rejects(readFile(join(rt,'overview-cache.json')), {code:'ENOENT'});
+    if (retention==='memory') await assert.rejects(readFile(join(rt,'overview-cache.json')), {code:'ENOENT'});
+    else {
+      const raw=await readFile(join(rt,'overview-cache.json'),'utf8');
+      assert.doesNotMatch(raw,/local-only|00000000-|session_meta|creator_|rollout-/);
+      assert.equal(JSON.parse(raw).entries.filter(([,v])=>v.weekly).length,3);
+      reports.length=0;pulses=0;
+      await watch(widget,{switches:0,reloads:0},sessions);
+      assert.equal(reports[0].info.reused,2);
+      assert.equal(reports[3].info.reused,1);
+    }
   });

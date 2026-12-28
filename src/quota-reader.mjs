@@ -101,8 +101,8 @@ export class QuotaReader {
 // A visible view ticket is required to start work, send data or edit a note.
 // Losing that ticket detaches the view, never the account or permission checks.
 export class ReviewReader {
-  constructor({directory,runtime,signal,permit,scan,identify=currentScope}) {
-    Object.assign(this,{directory,runtime,signal,permit,scan,identify});
+  constructor({directory,runtime,signal,permit,scan,identify=currentScope,openCache}) {
+    Object.assign(this,{directory,runtime,signal,permit,scan,identify,openCache});
     signal?.addEventListener('abort',()=>this.clear(),{once:true});
   }
   clear() {
@@ -110,6 +110,7 @@ export class ReviewReader {
     this.job=null;
     this.memo?.clear();
     this.account=null;
+    this.storage=null;
     this.binding=null;
   }
   step(p,settings,widget,book,verifiedScope=null) {
@@ -121,6 +122,7 @@ export class ReviewReader {
         widget.config?.blocked || this.signal.aborted || !home && (typeof id!=='string' || !/^[a-f0-9-]{36}$/i.test(id)))
       return this.clear();
     const includeAgents=settings.includeAgents===true;
+    if (this.storage && this.storage.epoch!==this.storageEpoch) this.clear();
     const binding=[generation,epoch,id,includeAgents].join('/');
     // A new editor invalidates all capabilities to send and edit. Reuse only
     // host-verified data for the same user AND workspace within this mount.
@@ -196,7 +198,11 @@ export class ReviewReader {
           job.nextProgress=0;
           job.progress={stage:'discover',done:0,total:0,reused:0};
           try {
-            job.data=await (this.scan??scanCycles)({directory:this.directory,id,signal,includeAgents,book,
+            const storage=await this.openCache?.();
+            if (!await permitted()) return;
+            this.storage=storage;
+            this.storageEpoch=storage?.epoch;
+            job.data=await (this.scan??scanCycles)({directory:this.directory,id,signal,includeAgents,book,storage,
               verifiedScope:scope,onScope:value=>{scope=value;},
               memo:this.memo,progress:value=>{job.progress=value;}});
             job.files=job.progress.done;

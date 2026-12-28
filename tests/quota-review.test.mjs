@@ -1,4 +1,7 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {OverviewCache} from '../src/overview-cache.mjs';
+import {scanOverview} from '../src/overview.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readdir,rm,readFile,link,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -345,4 +348,71 @@ test('same account reuses results across verified chats and Home, other users ca
   assert.equal(reader.account,null);
   assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|00000000-|[a-f0-9]{64}/);
   stop.abort();
+});
+
+test('quota cache survives fresh processes, is isolated by account and user and survives overview publication',async t=>{
+  const f=await fixture(t);
+  const scope=user=>owner({account_scoped:true,model_provider:'openai',creator_account_id:id(96),creator_user_id:user});
+  const original=scope('PRIVATE'),other=scope('other');
+  const first=head(1)+sample(start,start+week,6)+response(1,'first',start+1000);
+  await f.file(1,first);
+  await f.file(2,head(2,{source:{subagent:{thread_spawn:{parent_thread_id:id(1)}}}})+response(2,'child',start+2000),true);
+  await f.file(3,head(3,{creator_user_id:'other'})+sample(start,start+week,81)+response(3,'b',start+3000),true);
+  const engine=new URL('../src/quota-cycles.mjs',import.meta.url).href;
+  const store=new URL('../src/overview-cache.mjs',import.meta.url).href;
+  const run=(verifiedScope=original,n=1)=>{
+    const options={id:id(n),directory:f.dir,now:start+20*hour,book,includeAgents:true,verifiedScope};
+    const js=[
+      'import {scanCycles} from '+JSON.stringify(engine)+';',
+      'import {OverviewCache} from '+JSON.stringify(store)+';',
+      'const storage=new OverviewCache('+JSON.stringify(f.root)+',{retention:"7"});',
+      'await storage.load();let progress;',
+      'const report=await scanCycles({...'+JSON.stringify(options)+',storage,memo:new Map(),progress:p=>progress=p});',
+      'await storage.close();console.log(JSON.stringify({report,progress}));'
+    ].join('\n');
+    return JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',js],{encoding:'utf8',windowsHide:true}));
+  };
+  const file=join(f.root,'overview-cache.json');
+  const cold=run();
+  assert.equal(cold.progress.reused,0);
+  assert.equal(cold.report.list[0].stats.all.total,200);
+  const bytes=await readFile(file,'utf8');
+  assert(!bytes.includes(original));
+  assert.doesNotMatch(bytes,/PRIVATE|Deep|Project|private-|00000000-|creator_|rollout-|prompt|title/);
+  const warm=run();
+  assert.deepEqual(warm.report,cold.report);
+  assert.equal(warm.progress.reused,2);
+  assert.equal(await readFile(file,'utf8'),bytes);
+  const foreign=run(other,3);
+  assert.equal(foreign.progress.reused,0);
+  assert.equal(foreign.report.list[0].stats.all.total,100);
+  const otherHit=run(other,3);
+  assert.equal(otherHit.progress.reused,1);
+  assert.deepEqual(otherHit.report,foreign.report);
+  assert.equal(run().progress.reused,2);
+  const cache=new OverviewCache(f.root,{retention:'7'});
+  t.after(()=>cache.close());
+  assert(await cache.load());
+  const [key,entry]=JSON.parse(bytes).entries[0];
+  assert.equal(cache.get(key,entry.stamp).weekly,undefined);
+  assert.equal(cache.reviewEntry(other,key,entry.stamp,now,cache.epoch),undefined);
+  assert.equal(cache.reviewEntry(original,key,entry.stamp,start-1,cache.epoch)?.record.samples.length??0,0);
+  await scanOverview({directory:f.dir,cache,force:true,now:start+20*hour});
+  assert.equal(run().progress.reused,2);
+  assert.equal(run(other,3).progress.reused,1);
+  await f.file(1,first+response(1,'new',start+4000));
+  const increment=run();
+  assert.equal(increment.progress.reused,1);
+  assert.deepEqual(increment.report,await f.scan());
+  assert.equal(increment.report.list[0].stats.all.total,300);
+  const archive=join(f.root,'archived_sessions');
+  await rm(join(archive,(await readdir(archive)).find(name=>name.includes(id(2)))));
+  const deleted=run();
+  assert.equal(deleted.progress.reused,1);
+  assert.deepEqual(deleted.report,await f.scan());
+  await writeFile(file,'broken');
+  assert.equal(run().progress.reused,0);
+  assert.equal(run().progress.reused,1);
+  assert(await cache.clear());
+  assert.equal(run().progress.reused,0);
 });

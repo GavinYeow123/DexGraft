@@ -6,7 +6,7 @@
 
 在已获准读取的对话范围内，DexGraft 可按对话 ID 只读查询本地 state_5.sqlite 的 rollout_path，定位当前日志分段。路径仅用于与本地日志目录中的候选文件核对，不上传、不写入统计缓存。
 
-**新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览快照默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
+**新安装首次增强启动后，统计直接生效。** 增强启动会开放本机调试端口。统计会读取可能包含对话正文的本机日志，跨会话统计可能混合不同账号。概览与复盘缓存默认在本机保留 7 天，查看概览时可按需联网更新单价与汇率。可在「设置 → 功能」暂停统计，在「设置 → 隐私与数据」调整读取范围、缓存和联网选项。
 
 ## 增强启动与页面访问
 
@@ -68,7 +68,7 @@
 
 **长轮次提醒**　默认关闭，依赖输出速度。只根据本窗口跟踪的主会话轮次状态和时长提示完成、失败或中断。提醒不读取正文，不联网。可选提示音由 Web Audio 在本机合成，不下载音频。
 
-**周额度复盘**　需启用统计、额度、用量概览、本机同周期记录和跨会话读取。打开「账号额度」后自动在本机扫描。已有主对话以本机日志中明确的 OpenAI 账号和用户范围为准。新对话首页尚无会话标识时，通过已核验的官方 CLI 调用 `account/read`，只使用默认登录用户和所选工作区的匹配摘要，不要求刷新令牌，不列出或切换登录账号。CLI 默认账号可能与桌面端不同，页面会标注来源。无法核实身份时不借用上次账号结果。切换面板页签、关闭面板或最小化时，已经开始的读取可在后台完成。它复用概览的日志校验和父子归属，逐段核对范围，仅用匹配的主对话周额度上报划分窗口。按当前设置决定是否纳入已核实的子智能体。复盘不读取对话标题，不写概览缓存。复盘结果、账号与用户范围摘要、额度样本和用量统计仅在本次运行内存中按同一账号和用户复用。每次重扫都会核对文件标识、时间、大小及分段信息，重新计算归属。切换到不同账号或用户、关闭相关功能、撤销权限或退出时清除。项目和分区按本机当前可核实信息展示。导出或复制的周期表不含项目名、分区名和对话编号。
+**周额度复盘**　需启用统计、额度、用量概览、本机同周期记录和跨会话读取。打开「账号额度」后自动在本机扫描。已有主对话以本机日志中明确的 OpenAI 账号和用户范围为准。新对话首页尚无会话标识时，通过已核验的官方 CLI 调用 `account/read`，只使用默认登录用户和所选工作区的匹配摘要，不要求刷新令牌，不列出或切换登录账号。CLI 默认账号可能与桌面端不同，页面会标注来源。无法核实身份时不借用上次账号结果。切换面板页签、关闭面板或最小化时，已经开始的读取可在后台完成。它复用概览的日志校验和父子归属，逐段核对范围，仅用匹配的主对话周额度上报划分窗口。按当前设置决定是否纳入已核实的子智能体。复盘不读取对话标题。复盘和概览共用本机缓存及保留期限，默认从首次保存起保留 7 天，增量更新不延期。重启后先核实账号和用户，逐段比对文件标识、时间及大小，只复用范围与文件状态都匹配的记录。每次重新计算归属、周期和费用。切换账号会清空当前复盘视图，其他账号的磁盘记录仍受原保留期限约束。清除缓存、改为「仅内存」或关闭跨会话读取会一并清理磁盘缓存，保留手动标注。项目和分区按本机当前可核实信息展示。导出或复制的周期表不含项目名、分区名和对话编号。
 
 可查看最近 128 个可辨认的窗口，缺测、截断和未归期记录会影响结果。起点按上报的计划重置时间推算，时间回拨或用量下降本身不能证明使用了重置卡。部分公开批次时间随版本提供，复盘不会联网查公告、购买或兑换重置卡。匹配公开时间只是线索。账号可能还有其他设备或共享用量。沿用已有本机价表和月费设置，折算值不能代替实际账单。
 
@@ -97,15 +97,15 @@
 
 | 位置 | 内容 |
 | --- | --- |
-| `.runtime/privacy.json` | 本副本的隐私设置、概览缓存期限和界面语言。普通偏好的导入、导出与卸载保留均不包含此文件。 |
+| `.runtime/privacy.json` | 本副本的隐私设置、概览与复盘缓存期限和界面语言。普通偏好的导入、导出与卸载保留均不包含此文件。 |
 | `.runtime/privacy.initialized` | 空文件，标记本副本已初始化。若它与隐私设置文件同时被删除，下次增强启动会应用新安装的默认隐私设置。 |
 | `.runtime` 内的偏好 JSON | 统计开关、显示和提醒选项、价格与额度选项、概览时段及子智能体选择等。部分文件包含上一版偏好和校验摘要。 |
 | `.runtime/ux-options.json` | 可选的强调色、页面内快捷键、预算与月订阅费参考及各自币种、长轮次提醒与提示音、侧栏上下文预览。全部为默认值时不创建，恢复默认并保存后删除。普通偏好导出包含这些设置，分享前请检查金额。可可的开关、减少动画和尺寸偏好也使用此文件。回退到 v1.7.1 至 v1.12.1 可保留可可偏好。回退到 v1.7.0 前先将可可尺寸恢复标准。回退到 v1.6.2 或更早版本前，先恢复全部可可默认设置并等待保存，否则旧版可能暂停统计。回到 v1.5.0 至 v1.12.1 可保留兼容的偏好文件。回退到 v1.4.1 或更早版本前，先导出普通偏好，再将这组设置恢复默认并等待保存。这些旧版维护工具不识别该文件，文件仍在时 v1.14.0 安装器会阻止降级到这些版本。 |
-| `.runtime/overview-cache.json` | 默认按需写入，保留 7 天。包含每次响应的时间、模型、推理档位、各类 Token 计数和完整性标记，及以 SHA-256 摘要表示的会话关联、父子关系和文件状态。掌握原会话标识的人可能重新关联这些数据，时间和用量也能反映工作规律。 |
+| `.runtime/overview-cache.json` | 默认按需写入，保留 7 天。包含每次响应的时间、模型、推理档位、各类 Token 计数和完整性标记，及以 SHA-256 摘要表示的会话关联、父子关系和文件状态。复盘可附带每组文件独立的账号与用户匹配摘要，以及观测时间、套餐、额度使用百分比、重置时间和读取字节数。不保存账号或用户原值、路径、项目名、对话标题、消息正文或凭据。掌握原会话标识的人可能重新关联这些数据，时间和用量也能反映工作规律。 |
 | `.runtime/price-book.json`、`.runtime/price-fx.json` | 价格、汇率和获取时间等。 |
 | `.runtime/status.json`、运行锁及模式标记 | 最近运行状态、时间、版本、进程号、连接及挂载情况、统计功能使用标记、切换次数、价格来源或错误代码等。后台交接与启动确认仅增加阶段、相对耗时、重试次数和限定错误码。 |
 | 根目录版本与更新文件、版本目录 | `powertools.json`、`current.json`、`updates.json` 等保存产品和版本标识、摘要、更新选项、暂停自动安装的目标版本、检查时间、发布说明或失败状态。更新可产生暂存文件和历史版本。 |
-| `online/` 和更新暂存目录 | 下载、校验及切换版本时可保存软件包、签名清单和切换记录。在线升级保留一份上一版程序以便恢复。更新选项独立保存，不随普通偏好导入或导出。清除概览缓存不会清除已下载的软件包。 |
+| `online/` 和更新暂存目录 | 下载、校验及切换版本时可保存软件包、签名清单和切换记录。在线升级保留一份上一版程序以便恢复。更新选项独立保存，不随普通偏好导入或导出。清除概览与复盘缓存不会清除已下载的软件包。 |
 | `backups/links`、Windows 快捷方式与卸载登记 | 管理启动入口时可保存桌面、开始菜单和启动目录的绝对路径、快捷方式文件名、原链接二进制副本、摘要及操作记录。路径可能含 Windows 用户名。安装版还在当前用户注册表中登记安装位置、版本和卸载命令。 |
 
 选择导入旧版时，只读取指定的普通偏好并校验、重建，不复制旧版概览、价格、汇率缓存或隐私选择。旧版目录导入会保留来源。请只从可信目录导入。
@@ -136,14 +136,14 @@ v1.14.0 完整安装器支持原版 0.15.0 R1、v1.0.0-beta、beta.1、beta.2、
 ## 停止读取与清理
 
 1. 在「设置 → 功能」关闭「启用统计」以暂停统计读取。只想查看当前会话时，在「设置 → 隐私与数据」关闭「允许跨会话读取」并保存。要停止增强连接，请使用安全模式并完全退出客户端和托盘实例。
-2. 「隐私与数据 → 清除概览缓存」清除本副本的概览内存快照及对应文件，不会删除会话、价格、汇率、设置或导出。改为「仅内存」或关闭跨会话读取并保存时，也会尝试清除旧概览文件。权限不足时会提示清理失败，请核对文件。「仅内存」只适用于概览快照，偏好、状态和价格文件仍可能写入。
+2. 「隐私与数据 → 清除概览与复盘缓存」清除本副本的概览和复盘内存快照及对应文件，保留会话、复盘标注、价格、汇率、设置和导出。改为「仅内存」或关闭跨会话读取并保存时，也会尝试清除旧概览文件。权限不足时会提示清理失败，请核对文件。「仅内存」只适用于概览与复盘快照，偏好、状态和价格文件仍可能写入。
 3. 允许跨会话后可选 1 天、7 天或 30 天保留期。按整份快照首次写入的时间计算，每天为 24 小时，增量刷新不续期。到期在适配器运行时或下次加载时清理，关闭程序期间没有后台清理服务。新写入的限期快照保存首次写入时间及检验摘要，启动时在授权范围内核对固定长度文件头。到期依据首次写入和修改时间中较早者，单独改新修改时间不能延长保留期限。没有时间头的旧快照沿用修改时间，实际改写时保留旧起点。缓存期限不限制源日志的日期范围，允许读取时重新打开概览可重建。
 4. 安装版卸载时可选择保留普通偏好或清除全部插件设置。两种方式都会清除缓存、隐私设置和初始化标记。重装后首次增强启动会重新应用默认隐私设置。便携版先在维护中心还原入口，再在完全退出后移除解压目录。遇到文件占用、未知文件或入口冲突时，清理可能中止，请检查结果。
 5. 卸载不会删除 Codex 原始会话、其他版本或副本、手动导出文件、剪贴板历史及用户另存的备份。临时清理程序或失败时的残留目录也可能需要另行核查。
 
 ## Privacy and local data
 
-**Weekly quota review.** Opening Account quota starts a local scan. Once started, it can finish while you switch tabs, close the panel or minimize the window. This requires statistics, quota windows, local usage, device quota history, and cross-session access. A bound main chat uses its verified OpenAI account and user scope. On a blank local Home screen, the verified official CLI can supply the selected workspace and user via `account/read` without requesting a token refresh or listing or switching logins. Only the matching digest stays in memory. The default CLI account may differ from the desktop account. Unverified identities cannot retrieve earlier results. Each part and parent chain must match. Main chats supply quota samples. Verified subagents contribute usage only when enabled. The review uses the existing local price book, project and section labels without reading chat titles or writing the overview cache. Review results, scope digests, quota samples and usage summaries for the matching account stay in memory across verified chats for the same user and workspace. Each scan checks file identity, timestamps, size and segments and rebuilds attribution. Changing account or user, disabling the feature, revoking access or exiting clears this data. Exports omit project names, section names and chat identifiers.
+**Weekly quota review.** Opening Account quota starts a local scan. Once started, it can finish while you switch tabs, close the panel or minimize the window. This requires statistics, quota windows, local usage, device quota history, and cross-session access. A bound main chat uses its verified OpenAI account and user scope. On a blank local Home screen, the verified official CLI can supply the selected workspace and user via `account/read` without requesting a token refresh or listing or switching logins. Only the matching digest stays in memory. The default CLI account may differ from the desktop account. Unverified identities cannot retrieve earlier results. Each part and parent chain must match. Main chats supply quota samples. Verified subagents contribute usage only when enabled. The review shares the overview cache and its retention period. The default is seven days from first write. Updates do not extend it. After restart, each hit requires verified user and workspace scope and matching file identities, timestamps, sizes and segments. Attribution, periods and costs are recomputed. Switching accounts clears the active review. Disk entries for other accounts retain their original expiry. Clearing the cache, choosing memory only or disabling cross-session access removes both disk projections and keeps manual labels. Exports omit project names, section names and chat identifiers.
 
 The latest 128 identifiable windows are available. Starts are estimates. Gaps, truncation, unassigned responses and shared usage can affect comparisons. A date change, usage drop or match to a bundled public announcement cannot prove redemption. No announcement lookup, purchase or redemption runs. API and fee estimates are not bills.
 
@@ -157,7 +157,7 @@ DexGraft is an independent add-on. This notice covers its own behavior. The desk
 
 ### Before you start
 
-**On a new installation, statistics start automatically with the first enhanced launch.** Local logs may contain message text, and totals may combine multiple accounts. Overview snapshots stay on the device for 7 days by default. Viewing the overview may trigger requests for prices and exchange rates.
+**On a new installation, statistics start automatically with the first enhanced launch.** Local logs may contain message text, and totals may combine multiple accounts. Overview and review snapshots stay on the device for 7 days by default. Viewing the overview may trigger requests for prices and exchange rates.
 
 Enhanced startup opens a random local debugging port on `127.0.0.1`. Other local programs may read or control the page. Use it only on trusted devices. Turning off statistics, removing the widget or enabling safe mode may leave that port open. Quit the client and tray process completely, then use the official shortcut or **Start normally**.
 
@@ -231,13 +231,13 @@ The installed root is `%LOCALAPPDATA%\CodexPowertools`. Portable data stays unde
 
 The optional `.runtime/ux-options.json` stores the accent color, in-page shortcuts, budget and monthly fee with their respective currencies, long-turn alerts and chime, and sidebar context preview. Defaults create no file. Saving all defaults removes it. General preference exports include these settings, so review amounts before sharing. Keke preferences (toggle, reduced motion and size) also use this file. Versions v1.7.1 through v1.12.1 can keep Keke preferences. Before reverting to v1.7.0, reset Keke size to Standard. For v1.6.2 and earlier, restore all Keke defaults and wait for the save, or the older version may pause statistics. Releases from v1.5.0 through v1.12.1 can retain a compatible preferences file. Before rolling back to v1.4.1 or earlier, export preferences, reset this group to defaults and wait for the save. Maintenance tools in those versions cannot handle the file. Setup v1.14.0 blocks downgrades to them while the file remains.
 
-The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Local handoff and startup diagnostics add only phases, relative timings, retry counts and predefined error codes. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
+The `.runtime` directory can also contain preferences and prior values, status and mode files, locks, prices, exchange rates and `overview-cache.json`. Local handoff and startup diagnostics add only phases, relative timings, retry counts and predefined error codes. Disk snapshots include timestamps, models, effort, usage, coverage and hashed file or session relationships. Weekly reviews may add a per-log scope digest, sample times, plans, usage percentages, reset times and byte counts. No raw user or account identifiers, paths, project names, titles, messages or credentials are saved. Prior knowledge can make some records identifiable. Version state, update metadata, staged packages, shortcut paths and backups, and per-user uninstall registration may also remain on the device.
 
 The `online/` folder and staging directories can hold downloaded packages, signed manifests and records of the switch. Online upgrades preserve local preferences, privacy choices, usage data and the existing cache deadline. A previous program version is retained for rollback. Clearing the overview cache leaves downloaded packages intact. General preference exports exclude update settings.
 
 ### Clear, export or remove
 
-**Clear overview cache** removes this copy's memory snapshot and disk cache. It leaves chats, settings, prices and exports intact. Switching to **Memory only** or disabling cross-session access and saving also clears the disk snapshot. Check for cleanup warnings. Other preferences, status and price files can still be written.
+**Clear overview and review cache** removes both in-memory snapshots and their shared disk cache. It leaves chats, manual review labels, settings, prices and exports intact. Switching to **Memory only** or disabling cross-session access and saving also clears the disk snapshot. Check for cleanup warnings. Other preferences, status and price files can still be written.
 
 Choose 1, 7 or 30 days of disk retention. The default is 7 days. Each day is 24 hours from the first snapshot write. Incremental updates do not extend the deadline. Cleanup runs while active or on the next load. The app runs no cleanup service while closed. New dated snapshots include the first write time and a checksum. With access enabled, startup checks a short header. The earlier of that time and the file modification time sets the deadline. Old snapshots without this field use their modification time and retain that starting point when rewritten. Later scans can rebuild a snapshot.
 

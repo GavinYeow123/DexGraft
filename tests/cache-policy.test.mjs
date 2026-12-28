@@ -301,3 +301,47 @@ test('timestamp checksum and full snapshot checksum both protect the embedded de
   assert.equal(await incomplete.load(),false);
   assert.equal(incomplete.get(key,stamp),undefined);
 });
+
+test('weekly evidence follows the same clear, retention, permissions and atomic publication as overview',async t=>{
+  const {dir,file,create}=await fixture(t);
+  const scope='9'.repeat(64),start=Date.now()-2*day;
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:start});
+  const cache=create('1'),entry=entries().get(key);
+  const sample={at:1000,reset:100000,plan:'pro',used:20,short:null,shortReset:null,title:'PRIVATE'};
+  const memo=new Map([[key,{stamp,entry,cost:100,record:{scope,samples:[sample]},name:'PRIVATE'}]]);
+  const epoch=cache.epoch;
+  assert(await cache.replace(entries()));
+  t.mock.timers.tick(day/2);
+  assert.deepEqual(await Promise.all([cache.replaceReview(scope,memo,null,epoch),cache.replace(entries())]),[true,true]);
+  const raw=await readFile(file,'utf8');
+  assert.doesNotMatch(raw,/PRIVATE|title|content/);
+  assert.equal(JSON.parse(raw).firstWrite,new Date(start).toISOString());
+  assert.equal(cache.get(key,stamp).weekly,undefined);
+  assert.equal(cache.reviewEntry(scope,key,stamp,2000,epoch).record.samples[0].used,20);
+  const reopened=create('1');
+  assert(await reopened.load());
+  assert.equal(reopened.reviewEntry(scope,key,stamp,2000,reopened.epoch).record.samples[0].used,20);
+  assert.equal(reopened.reviewEntry(scope,key,stamp,999,reopened.epoch),undefined);
+  await reopened.close();
+  const denied=new OverviewCache(dir,{retention:'1'},async()=>false);
+  assert(!await denied.load());
+  assert(!await denied.replaceReview(scope,memo,null,denied.epoch));
+  await denied.close();
+  assert(!await cache.replaceReview(scope,memo,AbortSignal.abort(),epoch));
+  for(const patch of [{plan:'PRIVATE'},{short:11},{reset:1},{used:-1},{used:101}]) {
+    memo.get(key).record.samples=[{...sample,...patch}];
+    assert(!await cache.replaceReview(scope,memo,null,epoch));
+  }
+  assert.equal(await readFile(file,'utf8'),raw);
+  memo.get(key).record.samples=[sample];
+  // Advance Date only so the manual expiry check owns this epoch.
+  t.mock.timers.setTime(start+day);
+  assert.equal(cache.reviewEntry(scope,key,stamp,2000,epoch),undefined);
+  assert(await cache.expireIfNeeded());
+  await assert.rejects(readFile(file),{code:'ENOENT'});
+  assert(!await cache.replaceReview(scope,memo,null,epoch));
+  const pending=cache.replaceReview(scope,memo,null,cache.epoch);
+  assert(await cache.clear());
+  assert(!await pending);
+  await assert.rejects(readFile(file),{code:'ENOENT'});
+});

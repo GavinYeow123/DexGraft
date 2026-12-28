@@ -523,7 +523,7 @@ async function compressedPart(tail,part,budget,gate) {
 
 // A restart can recover a label from one bounded, verified header per key.
 // Missing, oversized or changed headers leave the numeric fallback intact.
-async function headerLabel(path,id,stamp,project,check) {
+async function headerLabel(path,id,stamp,project,check,compressed=false) {
   const file=await open(path,'r');
   try {
     const matches=async()=>{
@@ -533,8 +533,21 @@ async function headerLabel(path,id,stamp,project,check) {
     if (!await matches()) return null;
     check();
     const buf=Buffer.alloc(4096);
-    const {bytesRead}=await file.read(buf,0,buf.length,0);
-    const end=buf.subarray(0,bytesRead).indexOf(10);
+    if (compressed) {
+      // Only recover a display label from an already matched file. Limit
+      // input to a block plus framing and stop at the first header line.
+      const input=Buffer.allocUnsafe(132*1024);
+      const {bytesRead}=await file.read(input,0,input.length,0);
+      const decoder=createZstdDecompress({chunkSize:4096,params:{[constants.ZSTD_d_windowLogMax]:27}});
+      decoder.end(input.subarray(0,bytesRead));
+      let pos=0;
+      for await (const chunk of decoder) {
+        check();
+        pos+=chunk.copy(buf,pos);
+        if (pos===buf.length || buf.includes(10)) break;
+      }
+    } else await file.read(buf,0,buf.length,0);
+    const end=buf.indexOf(10);
     if (end<0 || !await matches() || logStamp(await plainLog(path))!==stamp) return null;
     check();
     const row=projectLine(buf.toString('utf8',0,end),'session_meta');
@@ -792,7 +805,7 @@ async function readSections(root,ids,nodes,signal) {
 // The runner supplies the only allowed sessions root. Neither a date picker
 // nor a conversation selection can change the set of directories walked.
 // One on-demand review uses the same validated tree and labels as Overview.
-// The evidence collector never reaches the cache, even on a warm device.
+// Review owns the scope-checked lookup. Ordinary overview hits lack that proof.
 export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,review}={}) {
   signal?.throwIfAborted();
   // Request metadata never enters the reusable overview snapshot. A normal
@@ -895,7 +908,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
         }
         const key=digest(id), stamp=digest(parts.map(p=>
           [p.segment,p.time,p.compressed?'zst':'plain',p.stamp].join(':')).join('/'));
-        // Review entries live only in the reader. Charge the original decoded
+        // For both memory and persistent review hits, charge the original decoded
         // cost, including compressed parts, and rebuild all tree edges below.
         const hit=review?.lookup?.(key,stamp,bytes);
         const before=bytes;
@@ -911,15 +924,17 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           if (hit) {
             bytes-=hit.cost;
             reused+=parts.length;
-            if (entry.project) remember(entry.project,projectName);
+            if (entry.project && projectName!==undefined) remember(entry.project,projectName);
           } else bytes-=entry.child&&!entry.parent?Math.min(65536,size):size;
-          if (!hit && !parts[0].compressed && !entry.child && entry.project && !labels.has(entry.project) && checked.size<64 && !checked.has(entry.project)) {
+          if ((hit || !parts[0].compressed) && !entry.child && entry.project && !labels.has(entry.project) &&
+              checked.size<64 && !checked.has(entry.project)) {
             checked.add(entry.project);
             let name=null;
-            try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check);} catch {check();}
+            try {name=await headerLabel(path,id,parts[0].stamp,entry.project,check,parts[0].compressed);} catch {check();}
             check();
             remember(entry.project,name);
           }
+          if (hit && entry.project) projectName=labels.get(entry.project);
         } else {
           let project;
           // Carry one ledger across verified headers. Its response keys,

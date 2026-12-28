@@ -38,6 +38,7 @@ const routes=[
   [/^src\/quota-review\./,'quota-review render-assets package-capacity','panel english'],
   [/^src\/(?:quota-(?:history|reader|notes|cycles|ui)|overview|telemetry|bridge|runner)\./,'quota-review','panel'],
   [/^src\/overview.*\.mjs$/,'overview overview-cache overview-after-boot','rail'],
+  [/^src\/overview-cache\.mjs$/,'quota-review cache-policy privacy-policy privacy-boundaries','quick watch'],
   [/^src\/(?:price-feed|cost)\.mjs$/,'cost price-feed','rail'],
   [/^src\/(?:speed|insights|timing).*\.mjs$/,'speed.cases insights.cases speed-trend speed-extras','speed'],
   [/^src\/(?:composition|children)\.mjs$/,'children composition projection','panel'],

@@ -1,5 +1,5 @@
-// An account-scoped, ephemeral projection. Normal overview caches deliberately
-// lack the two pieces of evidence needed here: scope and expired windows.
+// Rebuild each report from verified historical readings. Only stable per-log
+// projections can be shared with the overview cache, never a finished report.
 import {createHash} from 'node:crypto';
 import {setImmediate as yieldTurn} from 'node:timers/promises';
 import {owner} from './quota-history.mjs';
@@ -33,15 +33,16 @@ function observation(row,now) {
     short:short.length===1?short[0].used_percent:null};
 }
 
-function collector(now,memo,progress) {
+function collector(now,memo,progress,lookup) {
   const records=new Map(),next=new Map();
-  // A separate, bounded in-memory snapshot. No paths, raw headers or message
-  // bodies. Stamps cover every segment. Never mix this with the disk cache.
+  // Prefer the in-process projection. A disk hit additionally requires a
+  // verified scope and matching stamps for every currently enumerated part.
   let count=0,limited=false;
   return {
     progress,
     lookup(key,stamp,bytes) {
-      const item=memo?.get(key);
+      const local=memo?.get(key);
+      const item=local?.stamp===stamp?local:lookup?.(key,stamp);
       if (item?.stamp!==stamp || item.cost>bytes || item.now>now ||
           count+item.record.samples.length>250000) return;
       count+=item.record.samples.length;
@@ -277,8 +278,11 @@ function accountWindows(c,now) {
 }
 
 export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now(),memo,progress,
-    verifiedScope,onScope}) {
-  const review=collector(now,memo,progress);
+    verifiedScope,onScope,storage}) {
+  const epoch=storage?.epoch;
+  const lookup=storage && verifiedScope ?
+    (key,stamp)=>storage.reviewEntry(verifiedScope,key,stamp,now,epoch):null;
+  const review=collector(now,memo,progress,lookup);
   const scan=await scanOverview({directory,signal,now,review,sections:true});
   const {nodes,records}=review,key=id && digest(id.toLowerCase());
   const scope=key?records.get(key)?.scope:verifiedScope;
@@ -355,6 +359,12 @@ export async function scanCycles({directory,id,signal,book,includeAgents,now=Dat
   signal?.throwIfAborted();
   review.publish(scope);
   onScope?.(scope);
+  if (storage && memo) {
+    // Project only stable members of the verified scope. A failed cache
+    // write must not discard the in-memory result or the prior disk file.
+    await storage.replaceReview(scope,memo,signal,epoch).catch(()=>false);
+    signal?.throwIfAborted();
+  }
   const windows=accountWindows(cycles.at(-1),now);
   return {windows,list:list.reverse(),info:{now,excluded,skipped,partial:partial.size,unplaced,omitted,conflict,
     includeAgents:!!includeAgents,limited:!!(review.limited || scan.limited || omitted || conflict),

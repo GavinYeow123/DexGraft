@@ -681,6 +681,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   const limits=new ChatLimitSettings({signal,permit:()=>permits(privacy)});
   const quotas=new QuotaReader({directory:sessionDirectory??sessionRoot(),signal,permit:()=>permits(privacy)});
   const reviews=new ReviewReader({directory:sessionDirectory??sessionRoot(),runtime,signal,
+    openCache:async()=>{
+      if (!privacy.history || privacy.retention==='memory') return;
+      const current=cache;
+      await (loaded??=current.load());
+      if (current===cache) return current;
+    },
     permit:()=>privacy.history && permits(privacy)});
   const feed=new PriceFeed(runtime);
   await feed.load();

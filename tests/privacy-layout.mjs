@@ -247,7 +247,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(!await visible('#dg-privacy-help-retention'));
     assert.match((await description('.dg-p-pricing'))[1],/按需.*OpenAI.*欧洲央行.*不.*会话/);
     assert.match(await page(q('.dg-privacy')+'.innerText'),/手动刷新额度.*软件更新.*单独联网/);
-    assert.match((await description('.dg-p-clear'))[1],/清除缓存.*保留原会话/);
+    assert.match((await description('.dg-p-clear'))[1],/清除缓存.*保留原会话.*复盘标注/);
+    assert.match(await page(q('.dg-p-clear')+'.innerText'),/清除概览与复盘缓存/);
     const cacheInfo='.dg-cache-info',cacheNote='.dg-cache-note';
     assert(await visible(cacheInfo));
     assert.equal(await page(q(cacheInfo)+'.closest("label")'),null);
