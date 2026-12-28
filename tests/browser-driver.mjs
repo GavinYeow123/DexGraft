@@ -9,14 +9,35 @@ export function keepControllerTiming(section){
   return section==='watch'||section==='watch-session'||section==='binding';
 }
 const stats={};
-export function count(name,ms=0){
+export function count(name,ms=0,amount=1){
   const item=stats[name]??={count:0,ms:0};
-  item.count++;
+  item.count+=amount;
   item.ms+=Math.round(ms);
 }
 export function reportDriver(){
   if(process.env.DEXGRAFT_BROWSER_METRICS==='1')
     console.log('[driver]',JSON.stringify({baseline,...stats}));
+}
+
+// Only adjacent, read-only scalar queries of one settled fixture. Never
+// cross an input, frame boundary, update, controller pulse or permission
+// transition. Keep each field's assertion and the old path for comparisons.
+export async function readSnapshot(page,fields,individual=baseline){
+  const names=Object.keys(fields);
+  assert(names.length>0&&names.every(k=>/^[a-z][a-zA-Z0-9]*$/.test(k)));
+  let values;
+  if(individual){
+    values={};
+    for(const name of names)values[name]=await page(fields[name]);
+  }else{
+    const reads=names.map(name=>name+':('+fields[name]+')');
+    values=await page('({'+reads.join(',')+'})');
+  }
+  // Missing properties are dropped by CDP, unlike an explicit null.
+  assert(values&&names.every(k=>Object.hasOwn(values,k)&&values[k]!==undefined),'Missing fixture field: '+names.join(', '));
+  count('snapshotFields',0,names.length);
+  count('snapshotCalls',0,individual?names.length:1);
+  return values;
 }
 
 // Executed in the host world of the verified fixture. The target must still

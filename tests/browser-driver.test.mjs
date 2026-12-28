@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
-import {stablePoint,readyPoint,painted,variantMount,waitForClose,keepControllerTiming} from './browser-driver.mjs';
+import {stablePoint,readyPoint,painted,variantMount,waitForClose,keepControllerTiming,readSnapshot} from './browser-driver.mjs';
+
+test('one settled snapshot keeps every value, missing-field failure and operation boundary',async()=>{
+  const state={label:'a',focus:false,cost:null};
+  let calls=0;
+  const page=async expression=>{calls++;return JSON.parse(JSON.stringify(runInNewContext(expression,{state})))};
+  const fields={name:'state.label',active:'state.focus',estimate:'state.cost'};
+  const old=await readSnapshot(page,fields,true);
+  assert.equal(calls,3);
+  assert.deepEqual(await readSnapshot(page,fields,false),old);
+  assert.equal(calls,4);
+  state.label='b';
+  assert.equal((await readSnapshot(page,fields,false)).name,'b');
+  await assert.rejects(readSnapshot(page,{absent:'state.missing'},false),/Missing fixture field/);
+  await assert.rejects(readSnapshot(page,{absent:'state.missing.length'},false),/undefined/);
+});
 
 test('independent controller refreshes retain their original frame ordering',()=>{
   for(const section of ['watch','watch-session','binding'])assert(keepControllerTiming(section));

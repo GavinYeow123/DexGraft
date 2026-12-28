@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dispatchTarget,eligible,lookup,stagingRef} from '../scripts/ci-candidate.mjs';
 import {stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
-import {ownerId,PreflightFailed} from '../scripts/ci-evidence.mjs';
+import {actionsRequest,ownerId,PreflightFailed} from '../scripts/ci-evidence.mjs';
 
 const sha='1'.repeat(40),base='2'.repeat(40),digest='a'.repeat(64);
 const env={GITHUB_REPOSITORY:'GavinYeow123/DexGraft',GITHUB_REPOSITORY_ID:'1494779399',
@@ -79,6 +79,23 @@ test('unavailable evidence falls back to main full, observed failures block, pen
   const request=path=>path==='/actions/workflows/ci.yml'?workflow:{total_count:1,workflow_runs:[run]};
   const now=Date.now();let clock=now;
   await assert.rejects(waitCandidate(stage,request,{now:()=>clock,timeout:100,wait:async()=>{clock+=100}}),/Timed out/);
+  const probes=[];
+  const second=async path=>{
+    probes.push(path);
+    if(path==='/actions/runs/77')return {...run,status:'completed',conclusion:'success'};
+    if(probes.length>2&&path==='/actions/workflows/ci.yml')
+      Object.assign(run,{status:'completed',conclusion:'failure'});
+    return request(path);
+  };
+  const bounded={now:()=>clock,timeout:5000,wait:async ms=>{clock+=ms}};
+  await assert.rejects(waitCandidate(stage,second,bounded),PreflightFailed);
+  assert.equal(probes[2],'/actions/runs/77');
+  assert.equal(probes.filter(x=>x==='/actions/workflows/ci.yml').length,2);
+  Object.assign(run,{status:'in_progress',conclusion:null});
+  for(const changed of [{id:99},{run_attempt:2},{status:'completed',conclusion:'cancelled'}]){
+    const drift=path=>path==='/actions/runs/77'?{...run,...changed}:request(path);
+    await assert.rejects(waitCandidate(stage,drift,bounded),PreflightFailed);
+  }
   assert.equal(await waitCandidate(stage,()=>{throw Error('metadata unavailable')}),null);
   const push={...env,GITHUB_EVENT_NAME:'push',GITHUB_SHA:sha,BASE:base};
   const lookupMain=(req,change={})=>lookup({...push,...change},history({tip:sha}),req,()=>({sha256:digest}));
@@ -90,6 +107,33 @@ test('unavailable evidence falls back to main full, observed failures block, pen
   assert.equal(await lookupMain(request,{GITHUB_EVENT_NAME:'workflow_dispatch'}),null);
 });
 
+test('a pending local export drains even if the concurrent workflow lookup fails',async()=>{
+  const signal=Promise.withResolvers(),finish=Promise.withResolvers();
+  let ended=false;
+  const probe=lookup({...env,GITHUB_EVENT_NAME:'push',BASE:base,GITHUB_SHA:sha},history({tip:sha}),
+    async()=>{signal.resolve();throw Error('offline')},async()=>{await finish.promise;return {sha256:digest}})
+    .finally(()=>{ended=true});
+  await signal.promise;
+  await new Promise(r=>setImmediate(r));
+  assert(!ended);
+  finish.resolve();
+  assert.equal(await probe,null);
+});
+
+test('Actions GETs stay on the fixed repo and see fresh state on the second read',async t=>{
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async(url,config)=>{
+    assert.equal(url,'https://api.github.com/repos/GavinYeow123/DexGraft/actions/runs/77');
+    assert.equal(config.redirect,'error');
+    assert.equal(config.cache,'no-store');
+    return Response.json({attempt:++calls});
+  });
+  for(const value of ['https://example.org','/actions/runs/../releases','/releases/latest','//other'])
+    await assert.rejects(actionsRequest(value),/CI_PATH/);
+  for(const attempt of [1,2])assert.deepEqual(await actionsRequest('/actions/runs/77'),{attempt});
+  assert.equal(calls,2);
+});
+
 test('no tag creation from verify and no cache path for a preflight itself',()=>{
   const source=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
   const flow=source('.github/workflows/ci.yml');
@@ -97,7 +141,7 @@ test('no tag creation from verify and no cache path for a preflight itself',()=>
   assert.match(flow,/if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   assert.match(flow,/Nested reuse/);
   assert.match(flow,/Compare rebuilt preflight payloads[\s\S]*node scripts\/ci-candidate\.mjs rebuild/);
-  for(const step of ['Run unit and isolated browser tests','Test native dialogs and child processes','Verify the complete synthetic online matrix']){
+  for(const step of ['Run the full unit suite','Run the full ordered browser suite','Test native dialogs and child processes','Verify the complete synthetic online matrix']){
     const section=flow.split('name: '+step)[1].split('working-directory:')[0];
     assert.match(section,/needs\.impact\.outputs\.binding == ''/);
   }

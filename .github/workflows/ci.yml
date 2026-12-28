@@ -122,10 +122,10 @@ jobs:
           ACTUAL: ${{ steps.inventory.outputs.digest }}
         run: |
           if (!$env:EXPECTED -or $env:ACTUAL -cne $env:EXPECTED) { throw 'Wrong regression tree' }
-      - name: Run unit and isolated browser tests
+      - name: Run the full ordered browser suite
         if: needs.impact.outputs.binding == ''
         working-directory: work/ci
-        run: node tests/run.mjs full
+        run: node tests/run.mjs ui full
       - name: Recheck the regression sources
         working-directory: work/ci
         run: |
@@ -133,6 +133,39 @@ jobs:
           node scripts/source-check.mjs > ../after.json
           if ((Get-FileHash ../inventory.json).Hash -cne (Get-FileHash ../after.json).Hash) {
             throw 'Sources changed during regression'
+          }
+
+  # Independent of the browser's single ordered CDP session. The full
+  # profile is still the sole source of truth for the unit suite list.
+  unit:
+    needs: impact
+    if: needs.impact.outputs.scope == 'release'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.inventory.outputs.digest }}
+    steps:
+      - *checkout
+      - *node
+      - *inventory
+      - name: Compare preflight unit sources
+        if: needs.impact.outputs.binding != ''
+        env:
+          EXPECTED: ${{ needs.impact.outputs.expected }}
+          ACTUAL: ${{ steps.inventory.outputs.digest }}
+        run: |
+          if (!$env:EXPECTED -or $env:ACTUAL -cne $env:EXPECTED) { throw 'Wrong unit tree' }
+      - name: Run the full unit suite
+        if: needs.impact.outputs.binding == ''
+        working-directory: work/ci
+        run: node tests/run.mjs full-unit
+      - name: Recheck the unit sources
+        working-directory: work/ci
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/source-check.mjs > ../after.json
+          if ((Get-FileHash ../inventory.json).Hash -cne (Get-FileHash ../after.json).Hash) {
+            throw 'Sources changed during unit tests'
           }
 
   delivery:
@@ -207,7 +240,7 @@ jobs:
 
   # Keep the original required check name. No source, credentials or artifacts in this job.
   windows:
-    needs: [impact, regression, delivery]
+    needs: [impact, regression, unit, delivery]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -218,10 +251,11 @@ jobs:
         shell: bash
         env:
           IMPACT: ${{ needs.impact.result }}
+          UNIT: ${{ needs.unit.result }}
           REGRESSION: ${{ needs.regression.result }}
           DELIVERY: ${{ needs.delivery.result }}
         run: |
-          [[ "$IMPACT" == success && "$REGRESSION" == skipped && "$DELIVERY" == skipped ]]
+          [[ "$IMPACT" == success && "$REGRESSION" == skipped && "$UNIT" == skipped && "$DELIVERY" == skipped ]]
       - name: Checked candidate ${{ needs.impact.outputs.target }}
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -249,7 +283,8 @@ jobs:
           SCOPE: ${{ needs.impact.outputs.scope }}
           RESULTS: ${{ join(needs.*.result, ',') }}
           REGRESSION: ${{ needs.regression.outputs.digest }}
+          UNIT: ${{ needs.unit.outputs.digest }}
           DELIVERY: ${{ needs.delivery.outputs.digest }}
         run: |
-          [[ "$SCOPE" == release && "$RESULTS" == success,success,success ]]
-          [[ "$REGRESSION" =~ ^[0-9a-f]{64}$ && "$REGRESSION" == "$DELIVERY" ]]
+          [[ "$SCOPE" == release && "$RESULTS" == success,success,success,success ]]
+          [[ "$REGRESSION" =~ ^[0-9a-f]{64}$ && "$REGRESSION" == "$DELIVERY" && "$REGRESSION" == "$UNIT" ]]

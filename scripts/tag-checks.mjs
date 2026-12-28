@@ -27,7 +27,8 @@ export function tagLabs(build,proof){
 export function labEnvironment(env,home){
   const local=Object.fromEntries(Object.entries(env).filter(([key])=>
     !/TOKEN|SECRET|PASSWORD|KEY|^GITHUB_|^ACTIONS_|^RUNNER_|^DEXGRAFT_|^CODEX_|^NODE_|^(TEMP|TMP)$/i.test(key)));
-  return {...local,CODEX_HOME:join(home,'home'),TEMP:home,TMP:home,NODE_USE_ENV_PROXY:'0'};
+  return {...local,CODEX_HOME:join(home,'home'),TEMP:home,TMP:home,NODE_USE_ENV_PROXY:'0',
+    ...(env.DEXGRAFT_SERIAL==='1'?{DEXGRAFT_SERIAL:'1'}:{})};
 }
 
 // A zero exit from a wrapper that never ran its test is not a pass.

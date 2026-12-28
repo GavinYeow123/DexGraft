@@ -4,6 +4,25 @@ import {mkdtemp,writeFile,rm,mkdir,link,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {inventory,inspectText} from '../scripts/source-check.mjs';
+import {createHash} from 'node:crypto';
+
+test('parallel inspection returns the complete canonical serial inventory in lexical order',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'dg-parity-'));
+  t.after(()=>rm(dir,{recursive:true,maxRetries:5}));
+  const catalog='scripts/source-files.txt';
+  await mkdir(join(dir,'scripts'));
+  const files=['LICENSE','a.md','other.md','q.js',catalog,'z.md'];
+  const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const expected={};
+  for(const name of files){
+    const data=name===catalog?files.join('\n')+'\n':name.repeat(name==='a.md'?50000:3);
+    await writeFile(join(dir,name),data);
+    expected[name]=sha(data);
+  }
+  assert.deepEqual(await inventory(dir),{files:files.length,hashes:expected,sha256:sha(JSON.stringify(expected))});
+  await writeFile(join(dir,'q.js'),'bad\0file');
+  await assert.rejects(inventory(dir),/SOURCE_BINARY/);
+});
 
 test('source packaging rejects new unreviewed files, replicas, links and local data',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'dg-source-'));

@@ -1,4 +1,4 @@
-import {variantMount} from './browser-driver.mjs';
+import {readSnapshot,variantMount} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {delay} from '../src/bridge.mjs';
 import {sampleLog} from './insights-layout.mjs';
@@ -964,10 +964,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await widget.remove());
     await page(well+'.style.color='+JSON.stringify(resetColor));
     ok('first dark reminder, per-message warning and independent live update feedback');
+    const mountShortcutVariant=variantMount(widget);
     for (const [prefs,reviewed,blocked=false] of [[settings,true],[hot,false],[hot,true,true],[{...hot,enabled:false},true],
         [{...hot,localStats:false,context:false,speed:false,quota:false},true]]) {
       widget.config={...saved,privacy:{...saved.privacy,reviewed},settings:prefs,blocked};
-      await widget.mount();
+      await mountShortcutVariant();
       await focusModel();
       await ignored();
       await focusEdit();
@@ -989,9 +990,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     for (const [selector,letter] of [['.entry','C'],['#pt-speed','S']]) {
       const chord='Alt+Shift+'+letter;
       const button=q(selector);
-      assert.equal(await page(button+'.title'),'');
-      assert.equal(await page(button+'.getAttribute("aria-keyshortcuts")'),chord);
-      assert((await page(button+'.getAttribute("aria-description")')).includes(chord));
+      const hint=await readSnapshot(page,{title:button+'.title',keys:button+'.getAttribute("aria-keyshortcuts")',
+        description:button+'.getAttribute("aria-description")'});
+      assert.equal(hint.title,'');
+      assert.equal(hint.keys,chord);
+      assert(hint.description.includes(chord));
       await page(button+'.focus()');
       await delay(260);
       assert.equal(await page(root+'.querySelectorAll(".ring-hint:popover-open").length'),1);
@@ -1263,10 +1266,11 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const amounts=()=>page('[".context-summary",".pt-cr-total .pt-cr-pct",".pt-cache-row .pt-cr-pct"]'
       +'.map(s=>'+root+'.querySelector(s)).filter(e=>e && e.checkVisibility()).map(e=>e.textContent)');
     const selected=key=>visible('.ctx-switch [data-scope='+key+'][aria-pressed=true]');
+    const mountScopeVariant=variantMount(widget);
     for (const [scope,amount,hit] of [['all','4.20万','0%'],['turn','8.40万','—'],['last','4.20万','0%'],['thread','21.00万','72%']]) {
       const config={...settings,scope,quota:false,currency:'USD',compactAlert:scope!=='last'};
       widget.config={...saved,settings:config};
-      await widget.mount();
+      await mountScopeVariant();
       const p=await widget.pulse();
       const quoted={...sample,pricing:{scope:'thread',cost:{count:3,priced:3,usd:2},
         contextCosts:{last:{cost:{count:1,priced:1,usd:.12}}}}};
@@ -1274,19 +1278,23 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       await click('.entry');
       assert.equal(await page(q('.ctx-cache-toggle')+'.ariaExpanded'),'false');
       assert(!await visible('.pt-cache-rows'));
-      assert.equal(await page(q('.ctx-cache-toggle strong')+'.textContent'),hit);
-      assert.equal(await page(q('.ctx-cache-base')+'.title'),scope==='thread'?'148,320 / 206,000':
+      const cacheReadout=await readSnapshot(page,{hit:q('.ctx-cache-toggle strong')+'.textContent',
+        title:q('.ctx-cache-base')+'.title',text:q('.ctx-cache-base')+'.textContent'});
+      assert.equal(cacheReadout.hit,hit);
+      assert.equal(cacheReadout.title,scope==='thread'?'148,320 / 206,000':
         scope==='turn'?'— / 82,400':'0 / 41,200');
-      assert.equal(await page(q('.ctx-cache-base')+'.textContent'),scope==='thread'?'14.83万 / 20.60万':
+      assert.equal(cacheReadout.text,scope==='thread'?'14.83万 / 20.60万':
         scope==='turn'?'— / 8.24万':'0 / 4.12万');
       await click('.ctx-cache-toggle');
       assert(await visible('.pt-cache-rows') && await visible('.ctx-cache-toggle[aria-expanded=true]'));
       assert.deepEqual(await amounts(),['42%',amount,hit]);
       assert(await selected(scope==='all'?'last':scope));
-      assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),config.compactAlert?'85%':settings.warn+'%');
-      assert.equal(await page(q('.ctx-limit')+'.innerText'),config.compactAlert?'85% 提醒 · 还差 43,000 Token':settings.warn+'% 预警');
-      assert.match(await page(q('.pt-ctx-mark')+'.title'),config.compactAlert?/自定义提醒/:/自定义预警/);
-      assert.doesNotMatch(await page(q('.pt-ctx-mark')+'.title'),/自动压缩/);
+      const threshold=await readSnapshot(page,{left:q('.pt-ctx-mark')+'.style.left',
+        text:q('.ctx-limit')+'.innerText',title:q('.pt-ctx-mark')+'.title'});
+      assert.equal(threshold.left,config.compactAlert?'85%':settings.warn+'%');
+      assert.equal(threshold.text,config.compactAlert?'85% 提醒 · 还差 43,000 Token':settings.warn+'% 预警');
+      assert.match(threshold.title,config.compactAlert?/自定义提醒/:/自定义预警/);
+      assert.doesNotMatch(threshold.title,/自动压缩/);
       assert.equal(await visible('.ctx-recent'),scope==='thread');
       assert(await visible('.ctx-switch [data-scope=turn]'));
       if (scope==='turn') assert(!await visible('.pt-api-cost'),'missing turn estimate must not use a different scope');
@@ -1396,13 +1404,19 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(await page(q(delta)+'.textContent'),'较上次 +8,420');
     assert.match(await page(q(delta)+'.title'),/占用/);
     assert(!await visible('.ctx-explain'));
-    assert.equal(await page(q('.pt-ctx-used')+'.innerText'),'42%');
-    assert.equal(await page(q('.pt-ctx-ratio')+'.innerText'),'4.20万 / 10.00万 Token');
-    assert((await page(q('.pt-ctx-ratio')+'.title')).includes('42,000 / 100,000 Token'));
-    assert.equal(await page(q('.ctx-legend span')+'.innerText'),'估算 · 占已用量');
-    assert.equal(await page(q('.context-remaining')+'.innerText'),'剩余 5.80万');
-    assert.match(await page(q('.pt-ctx-bar')+'.ariaLabel'),/上下文窗口，已使用 42%/);
-    assert.equal(await page(q('.pt-ctx-history')+'.innerText'),'用量明细 ›');
+    const usageText=await readSnapshot(page,{
+      used:q('.pt-ctx-used')+'.innerText',ratio:q('.pt-ctx-ratio')+'.innerText',
+      title:q('.pt-ctx-ratio')+'.title',legend:q('.ctx-legend span')+'.innerText',
+      remaining:q('.context-remaining')+'.innerText',label:q('.pt-ctx-bar')+'.ariaLabel',
+      history:q('.pt-ctx-history')+'.innerText'
+    });
+    assert.equal(usageText.used,'42%');
+    assert.equal(usageText.ratio,'4.20万 / 10.00万 Token');
+    assert(usageText.title.includes('42,000 / 100,000 Token'));
+    assert.equal(usageText.legend,'估算 · 占已用量');
+    assert.equal(usageText.remaining,'剩余 5.80万');
+    assert.match(usageText.label,/上下文窗口，已使用 42%/);
+    assert.equal(usageText.history,'用量明细 ›');
     const prev={...enriched.composition,results:7800,assistant:8480,reasoning:1300};
     const change={...enriched,previousComposition:prev};
     const pushContext=patch=>widget.update(id,{...change,...patch},settings,before.epoch);

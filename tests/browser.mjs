@@ -1,4 +1,4 @@
-import {baseline,keepControllerTiming,readyPoint,afterPaint,variantMount,waitForClose,count,reportDriver} from './browser-driver.mjs';
+import {baseline,keepControllerTiming,readyPoint,afterPaint,variantMount,waitForClose,count,reportDriver,readSnapshot} from './browser-driver.mjs';
 import {checkInputBoundary} from './modules.mjs';
 import {checkEnglishDetails} from './detail-en.mjs';
 import {checkPrivacy} from './privacy-layout.mjs';
@@ -1309,9 +1309,11 @@ async function checkRailShortcuts(widget,selector,draft){
     ['home','requests','stats','quota','summary','compact','settings']);
   assert.equal(await page(menu+'.querySelectorAll("button svg").length'),7);
   const requests=menu+'.querySelector("[data-page=requests]")';
-  assert.equal(await page(requests+'.innerText'),'请求记录');
-  assert(await page(requests+'.querySelector("svg path").getTotalLength()>0'));
-  assert.equal(await page(requests+'.ariaDisabled'),'false');
+  const shortcutInfo=await readSnapshot(page,{text:requests+'.innerText',
+    icon:requests+'.querySelector("svg path").getTotalLength()>0',disabled:requests+'.ariaDisabled'});
+  assert.equal(shortcutInfo.text,'请求记录');
+  assert(shortcutInfo.icon);
+  assert.equal(shortcutInfo.disabled,'false');
   await page(requests+'.click()');
   assert(await page(host+'?.matches(":popover-open")'),'synthetic request shortcut ignored');
   assert(!(await widget.pulse()).requests);
@@ -2452,11 +2454,17 @@ async function checkRailCenter(widget) {
       month=(await widget.pulse()).overview;
       assert.equal(month.period,'30');assert.equal(month.scan,drilled.scan);
       assert(await send(month));assert.equal(await count(),'3');
-      assert.equal(await page(panel+'.querySelector("[data-opt=mix-day]").value'),chosenDate);
-      assert.equal(await page(panel+'.activeElement.dataset.opt'),'heat-'+chosenDate);
-      assert.equal(await page(panel+'.querySelector("[data-opt=model]").value'),'gpt-6.3-astra');
-      assert.equal(await page(panel+'.querySelector("[data-opt=metric-total]").getAttribute("aria-pressed")'),'true');
-      assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),beforeDay);
+      const restoredDay=await readSnapshot(page,{
+        day:panel+'.querySelector("[data-opt=mix-day]").value',focus:panel+'.activeElement.dataset.opt',
+        model:panel+'.querySelector("[data-opt=model]").value',
+        pressed:panel+'.querySelector("[data-opt=metric-total]").getAttribute("aria-pressed")',
+        scroll:panel+'.querySelector(".panel").scrollTop'
+      });
+      assert.equal(restoredDay.day,chosenDate);
+      assert.equal(restoredDay.focus,'heat-'+chosenDate);
+      assert.equal(restoredDay.model,'gpt-6.3-astra');
+      assert.equal(restoredDay.pressed,'true');
+      assert.equal(restoredDay.scroll,beforeDay);
       ok('30-day snapshot, model and scan survive quota navigation, day drill-down and restore');
       const recent='heat-'+date(1);
       await clickControl(opt(recent));
@@ -2943,16 +2951,22 @@ async function checkAgentSummary(widget) {
   }
   async function checkGroup(group,expanded,count) {
     const header=liveNode(groupButton(group));
-    assert(await visible(groupButton(group)),group+' heading');
-    assert.equal(await page(header+'.ariaExpanded'),String(expanded));
-    assert.equal(await page(header+'.querySelector(".count").textContent'),String(count),group);
-    assert.equal(await visible(agent(group)),expanded,group);
-    assert.equal(await page(header+'.getAttribute("aria-controls")'),await page(liveNode(group+' [role=list]')+'.id'));
+    const view=await readSnapshot(page,{
+      shown:'!!'+header+'?.checkVisibility()',expanded:header+'.ariaExpanded',
+      count:header+'.querySelector(".count").textContent',visible:'!!'+liveNode(agent(group))+'?.checkVisibility()',
+      controls:header+'.getAttribute("aria-controls")',list:liveNode(group+' [role=list]')+'.id'
+    });
+    assert(view.shown,group+' heading');
+    assert.equal(view.expanded,String(expanded));
+    assert.equal(view.count,String(count),group);
+    assert.equal(view.visible,expanded,group);
+    assert.equal(view.controls,view.list);
   }
   try {
+    const mountSummary=variantMount(widget);
     for (const [key,patch] of Object.entries({agentLive:false,usage:false,includeAgents:false,history:false})) {
       widget.config={privacy:{...optedIn,retention:'memory',history:key!=='history'},settings:key==='history'?{}:{[key]:patch}};
-      await widget.mount();
+      await mountSummary();
       await page('('+addAgentSummary+')()');
       assert.equal((await widget.pulse()).liveTicket,0,key);
       assert.equal(await page('!!'+liveHost),false);
@@ -2961,7 +2975,7 @@ async function checkAgentSummary(widget) {
     }
     for (const en of [false,true]) {
       widget.config={privacy:{...optedIn,language:en?'en':'zh-CN'}};
-      await widget.mount();
+      await mountSummary();
       await page('('+addAgentSummary+')('+en+')');
       const p=await widget.pulse();
       assert(p.liveTicket>0 && p.id===A);

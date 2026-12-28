@@ -22,11 +22,12 @@ function sample() {
   const inventory='Export the release inventory';
   const jobs=[
     job('impact','Check affected modules'),
-    job('regression',inventory,'Run unit and isolated browser tests','Recheck the regression sources'),
+    job('regression',inventory,'Run the full ordered browser suite','Recheck the regression sources'),
     job('delivery',inventory,'Test native dialogs and child processes',
       'Build Setup and portable packages and verify delivery','Verify the complete synthetic online matrix',
       'Verified online payloads '+'c'.repeat(64),'Recheck the source tree and the actual ZIP'),
-    job('windows','Verified inventory '+digest)
+    job('windows','Verified inventory '+digest),
+    job('unit',inventory,'Run the full unit suite','Recheck the unit sources')
   ];
   const current={...run};
   const routes=new Map([
@@ -62,6 +63,8 @@ test('missing, stale, ambiguous or untrusted metadata requires a full tag review
     d=>d.jobs[2].steps[4].conclusion='skipped',
     d=>d.jobs[2].steps[1].conclusion='skipped',d=>d.jobs[3].steps.push(d.jobs[3].steps[0]),
     d=>d.jobs[3].name='other',d=>d.jobs.splice(0,1),d=>d.jobs[1].steps=null,
+    d=>d.jobs.pop(),d=>d.jobs[4].steps[1].conclusion='skipped',d=>d.jobs[4].steps.pop(),
+    d=>d.jobs[4].head_sha=base,d=>d.jobs[4].labels=['self-hosted'],d=>d.jobs[4].steps.push(d.jobs[4].steps[1]),
     d=>[...d.routes.values()][1].total_count++,d=>d.routes.clear(),d=>d.request=async()=>{throw Error('offline');}
   ];
   for (const change of changes) {
@@ -82,12 +85,14 @@ test('the full workflow includes all evidence gates and keeps signing isolated',
   }
   match(ci,/git tag --merged HEAD --list \$tag/);
   match(ci,/GITHUB_EVENT_NAME -eq 'push' -and \$released -cne \$tag/);
-  equal((ci.match(/needs: impact\n    if: needs\.impact\.outputs\.scope == 'release'/g)||[]).length,2);
-  match(ci,/Verify daily checks[\s\S]*"\$IMPACT" == success && "\$REGRESSION" == skipped && "\$DELIVERY" == skipped/);
-  match(ci,/"\$SCOPE" == release && "\$RESULTS" == success,success,success/);
-  match(ci,/needs: \[impact, regression, delivery\]/);
+  equal((ci.match(/needs: impact\n    if: needs\.impact\.outputs\.scope == 'release'/g)||[]).length,3);
+  match(ci,/Verify daily checks[\s\S]*"\$IMPACT" == success && "\$REGRESSION" == skipped && "\$UNIT" == skipped && "\$DELIVERY" == skipped/);
+  match(ci,/"\$SCOPE" == release && "\$RESULTS" == success,success,success,success \]\]/);
+  match(ci,/"\$REGRESSION" == "\$DELIVERY" && "\$REGRESSION" == "\$UNIT"/);
+  match(ci,/needs: \[impact, regression, unit, delivery\]/);
   match(ci,/name: Verified inventory \$\{\{ needs\.regression\.outputs\.digest }}/);
-  match(ci,/node tests\/run\.mjs full/);
+  match(ci,/node tests\/run\.mjs full-unit\n/);
+  match(ci,/node tests\/run\.mjs ui full\n/);
   match(ci,/node tests\/verify-online\.mjs \.\.\/build --ci-matrix/);
   match(release,/online: \$\{\{ steps\.evidence\.outputs\.online }}/);
   match(release,/ONLINE_DIGEST: \$\{\{ needs\.review\.outputs\.online }}[\s\S]*--tag-proof=\$env:ONLINE_DIGEST/);
@@ -137,11 +142,12 @@ function promoted(){
   jobs[3].steps.push(step('Checked candidate '+sha));
   const list={total_count:1,workflow_runs:[candidate]};
   main.routes.set('/actions/workflows/100/runs?event=workflow_dispatch&branch=main&head_sha='+base+'&per_page=100',list);
-  main.routes.set('/actions/runs/777/attempts/1/jobs?per_page=100',{total_count:4,jobs});
+  main.routes.set('/actions/runs/777/attempts/1/jobs?per_page=100',{total_count:5,jobs});
   main.routes.set('/actions/runs/777',last);
-  const [impact,regression,delivery,windows]=main.jobs;
+  const [impact,regression,delivery,windows,unit]=main.jobs;
   impact.steps.push(step('Verify preflight on main'));
-  for(const s of [regression.steps[1],delivery.steps[1],delivery.steps[3],delivery.steps[4]])s.conclusion='skipped';
+  unit.steps.push(step('Compare preflight unit sources'));
+  for(const s of [regression.steps[1],unit.steps[1],delivery.steps[1],delivery.steps[3],delivery.steps[4]])s.conclusion='skipped';
   regression.steps.push(step('Compare preflight regression sources'));
   delivery.steps.push(step('Compare rebuilt preflight payloads'),step('Rebuilt online payloads '+'c'.repeat(64)));
   windows.steps.push(step('Confirmed preflight '+base+' 777 1'));
@@ -198,6 +204,8 @@ test('dispatch metadata, job shape, runner, commit binding and both payload dige
     d=>d.list.total_count++,d=>{d.list.workflow_runs.push({...d.candidate,id:888});d.list.total_count++},
     d=>d.last.id++,d=>d.last.status='in_progress',
     d=>d.preJobs[1].steps[1].conclusion='skipped',d=>d.preJobs[1].run_id=555,
+    d=>d.preJobs[4].steps[1].conclusion='skipped',d=>d.preJobs[4].run_id=555,
+    d=>d.jobs[4].steps.pop(),d=>d.preJobs[4].steps.pop(),d=>d.preJobs[4].steps[1].name='Run the full ordered browser suite',
     d=>d.preJobs[2].steps[3].conclusion='failure',d=>d.preJobs[2].labels=['self-hosted'],
     d=>d.preJobs[2].steps[4].name='Verified online payloads '+'b'.repeat(64),
     d=>d.preJobs[2].run_attempt++,d=>d.preJobs[3].steps[1].name='Checked candidate '+base,

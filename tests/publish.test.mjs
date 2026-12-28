@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {copyFile,mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {assemble,betaListingBudget,channelFor,publishDraft,releaseLimits,splitKeke,verifyAssets,verifySourceZip} from '../scripts/publish.mjs';
+import {assemble,betaListingBudget,channelFor,publishDraft,releaseLimits,splitKeke,UncertainWrite,verifyAssets,verifySourceZip} from '../scripts/publish.mjs';
 import {buildBundleRelease,buildRelease} from '../scripts/sign-release.mjs';
 import {copyDocuments} from '../scripts/distribution-docs.mjs';
 import {createSourceArchive} from './source-archive.mjs';
@@ -342,5 +342,52 @@ test('duplicate releases, moved tags and mismatched GitHub digests stop publicat
     await rejects(publishDraft(params),expected);
     equal(calls.includes('PATCH /releases/42'),false);
     if(fault==='exists')equal(calls.some(c=>c.startsWith('POST')),false);
+  }
+});
+
+test('lost upload and publish responses require independent readback, never a second write',async()=>{
+  const {params,calls}=fakeGitHub(),events=[];
+  params.log.info=(...args)=>events.push(args.join(' '));
+  const request=async(method,path,body)=>{
+    const result=await params.request(method,path,body);
+    if(method==='PATCH'||method==='POST'&&path.includes('/assets?'))throw new UncertainWrite('PRIVATE');
+    return result;
+  };
+  await publishDraft({...params,request});
+  equal(calls.filter(s=>s.startsWith('POST ')).length,3);
+  equal(calls.filter(s=>s.startsWith('PATCH ')).length,1);
+  equal(calls.filter(s=>s==='GET /releases/42').length,5);
+  equal(events.filter(s=>s.includes('release asset demo.')).length,2);
+  equal(events.filter(s=>s.includes('release confirm upload')).length,2);
+  equal(events.some(s=>/PRIVATE|https:|\/releases\//.test(s)),false);
+});
+
+test('unconfirmed, changed, mismatched or duplicate upload inventory cannot advance a draft',async()=>{
+  for(const change of [
+    r=>r.assets.pop(),r=>r.assets.push({...r.assets[0]}),r=>r.assets[0].size++,r=>r.assets[0].digest='changed',
+    r=>r.assets[0].state='starter',r=>r.id++,r=>r.draft=false,r=>r.prerelease=!r.prerelease,r=>r.tag_name='v1.0.0'
+  ]){
+    const {params,calls}=fakeGitHub();
+    const request=async(method,path,body)=>{
+      const result=await params.request(method,path,body);
+      if(method==='POST'&&path.endsWith('demo.sig'))throw new UncertainWrite();
+      if(method==='GET'&&path==='/releases/42')change(result);
+      return result;
+    };
+    await rejects(publishDraft({...params,request}),/PUBLISH_REMOTE/,String(change));
+    equal(calls.some(s=>s.startsWith('PATCH ')),false);
+    equal(calls.filter(s=>s.endsWith('demo.sig')).length,1);
+  }
+  for(const kind of ['conflict','tag-moved','readback']){
+    const {params,calls}=fakeGitHub(kind==='tag-moved'?'moved':null);
+    const request=async(method,path,body)=>{
+      const result=await params.request(method,path,body);
+      if(method==='POST'&&path.includes('/assets?'))throw kind==='conflict'?Error('HTTP_422'):new UncertainWrite();
+      if(kind==='readback'&&path==='/releases/42')throw Error('READ_FAILED');
+      return result;
+    };
+    await rejects(publishDraft({...params,request}),/HTTP_422|TAG_MOVED|READ_FAILED/);
+    equal(calls.some(s=>s.startsWith('PATCH ')),false);
+    equal(calls.filter(s=>s.includes('assets?')).length,1);
   }
 });

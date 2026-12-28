@@ -62,6 +62,7 @@ const routes=[
     'review-run review-history publish upgrade-flow'],
   [/^scripts\/impact|^Dev\.cmd$/,'impact ci-evidence'],
   [/^scripts\/(?:engineering|ci-(?:candidate|stage|evidence)|review-run)|^\.github\/workflows\//,'ci-candidate ci-evidence impact'],
+  [/^\.github\/workflows\/ci\.yml$|^scripts\/ci-evidence\.mjs$/,'profiles'],
   [/^scripts\/tag-checks|^\.github\/workflows\/release\.yml$/,'tag-checks ci-evidence review-run'],
   [/^scripts\/review-schedule\.mjs$/,'impact'],
   [/^scripts\/(?:source-|initialize)|^package\.json$/,'source-check build'],

@@ -4,6 +4,7 @@ import {lstat,readFile,readdir,realpath} from 'node:fs/promises';
 import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isBuiltin} from 'node:module';
+import {queue,sequential} from './review-schedule.mjs';
 
 const catalog='scripts/source-files.txt';
 const allowed=/^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/;
@@ -49,12 +50,15 @@ export async function inventory(root) {
   if(!files.includes(catalog))deny('CATALOG');
   const approved=(await readFile(join(root,catalog),'utf8')).replaceAll('\r\n','\n');
   if(approved!==files.join('\n')+'\n'||dirs.some(d=>!files.some(f=>f.startsWith(d+'/'))))deny('INVENTORY');
-  const hashes={};
-  for(const name of files){
+  // File reads can finish out of order. Keep the exact original sorted
+  // serialization for local review, each CI job and the tag verifier.
+  const entries=new Array(files.length);
+  await queue(files,async(name,index)=>{
     const bytes=await readFile(join(root,name));
     inspectText(name,bytes);
-    hashes[name]=digest(bytes);
-  }
+    entries[index]=[name,digest(bytes)];
+  },sequential()?1:4);
+  const hashes=Object.fromEntries(entries);
   return {files:files.length,sha256:digest(JSON.stringify(hashes)),hashes};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

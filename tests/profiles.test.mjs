@@ -37,6 +37,9 @@ test('export and local stats each run their own cases and the real stats layout 
 });
 test('full includes all unit suites and the independent rail test once, without duplicating core imports',()=>{
   const [unit,browser]=schedule('full').steps;
+  assert.deepEqual(schedule('full-unit').steps,[unit]);
+  assert.deepEqual(schedule('ui','full').steps,[browser]);
+  assert.throws(()=>schedule('full-unit','settings'));
   assert.equal(unit.length,new Set(unit).size);
   for (const file of [...files.filter(s=>s.endsWith('.test.mjs')),'rail-entry.mjs'])
     assert(unit.includes('tests/'+file),file);

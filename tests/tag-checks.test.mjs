@@ -34,6 +34,8 @@ test('the actual delivery gets all three probes, including the empty-proof full 
 });
 
 test('probe environments have separate roots and cannot inherit signing or CI output handles',()=>{
+  assert.equal(labEnvironment({DEXGRAFT_SERIAL:'1'},'serial').DEXGRAFT_SERIAL,'1');
+  assert.equal(labEnvironment({DEXGRAFT_SERIAL:'other'},'parallel').DEXGRAFT_SERIAL,undefined);
   const env={PATH:'bin',TEMP:'other',TMP:'other',GH_TOKEN:'x',github_output:'x',ACTIONS_RUNTIME_URL:'x',
     CODEX_HOME:'other',DEXGRAFT_SIGNING_KEY:'x',NODE_OPTIONS:'x',RUNNER_TEMP:'x',CODEX_THREAD_ID:'x'};
   for(const name of ['online','worker','native']){

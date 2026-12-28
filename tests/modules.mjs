@@ -1,4 +1,4 @@
-import {variantMount} from './browser-driver.mjs';
+import {readSnapshot,variantMount} from './browser-driver.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -930,9 +930,14 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert(!await visible('.panel'));
   await click.settings();
   await module('alerts');
-  assert.equal(await page(q(ux('budgetAmount'))+'.value'),'0.05');
-  assert.equal(await page(q(ux('budgetAmount'))+'.ariaInvalid'),null);
-  assert(!await page(q(ux('budgetCurrency'))+'.disabled'));
+  const restoredAmount=async(amount,currency)=>{
+    const state=await readSnapshot(page,{amount:q(ux(amount))+'.value',
+      invalid:q(ux(amount))+'.ariaInvalid',disabled:q(ux(currency))+'.disabled'});
+    assert.equal(state.amount,'0.05');
+    assert.equal(state.invalid,null);
+    assert(!state.disabled);
+  };
+  await restoredAmount('budgetAmount','budgetCurrency');
   await type('budgetAmount','100001');
   await module('display');
   assert.equal((await status()).settings.budgetAmount,'0.05');
@@ -956,9 +961,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   await type('subFee','10001');
   assert(await page(q(ux('subFeeCurrency'))+'.disabled'));
   await click('.dg-undo-reset');
-  assert.equal(await page(q(ux('subFee'))+'.value'),'0.05');
-  assert.equal(await page(q(ux('subFee'))+'.ariaInvalid'),null);
-  assert(!await page(q(ux('subFeeCurrency'))+'.disabled'));
+  await restoredAmount('subFee','subFeeCurrency');
   ok('close and undo clear invalid amount drafts, restore saved amounts and unlock both currencies');
   await page(q(ux('subFee'))+'.select()');
   for(const text of '10001'){

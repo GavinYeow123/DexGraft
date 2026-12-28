@@ -21,7 +21,8 @@ export function stagingRef(sha){
 const protectedFiles=['.github/workflows','scripts/ci-candidate.mjs','scripts/ci-stage.mjs','scripts/ci-evidence.mjs',
   'scripts/engineering.mjs','scripts/source-check.mjs','scripts/review-policy.mjs',
   'scripts/review-run.mjs','scripts/review.ps1','scripts/tag-checks.mjs','scripts/publish.mjs',
-  'scripts/native-build.ps1','scripts/build.ps1','scripts/sign-release.mjs','tests/run.mjs'];
+  'scripts/native-build.ps1','scripts/build.ps1','scripts/sign-release.mjs','scripts/review-schedule.mjs',
+  'tests/run.mjs','tests/profiles.mjs','tests/browser-driver.mjs'];
 export function eligible(base,sha,run=git){
   if(!shaPattern.test(base)||!shaPattern.test(sha)||base===sha)return false;
   return run('rev-list','--parents','-n','1',sha)===sha+' '+base &&
@@ -59,8 +60,13 @@ export async function lookup(env,run=git,request=actionsRequest,exportSource){
     if(env.GITHUB_EVENT_NAME!=='push'||!eligible(base,sha,run))return null;
     if(run('rev-parse','HEAD')!==sha||run('rev-parse','origin/main')!==sha)return null;
     const prepare=exportSource??(await import('./publish.mjs')).prepareSource;
-    const {sha256:digest}=await prepare(resolve('work/preflight'));
-    const result=await preflightRun({sha,base,digest,request});
+    // Export is local. Overlap it with the first read, but never leave a
+    // writer running in the checkout when taking the full fallback.
+    const [source,metadata]=await Promise.allSettled([
+      prepare(resolve('work/preflight')),Promise.resolve().then(()=>request('/actions/workflows/ci.yml'))
+    ]);
+    if(source.status!=='fulfilled'||metadata.status!=='fulfilled')return null;
+    const result=await preflightRun({sha,base,digest:source.value.sha256,request,workflow:metadata.value});
     if(!result||result.pending)return null;
     assert.equal(run('rev-parse','refs/remotes/origin/'+stagingRef(sha)),sha);
     return result;

@@ -36,7 +36,21 @@ export async function waitCandidate(stage,request,{wait=delay,now=Date.now,timeo
   let previous;
   while(now()<until){
     let result;
-    try{result=await preflightRun({...stage,request,now:now()});}
+    try{
+      // Once discovered, poll one job-independent run record. This is a
+      // wakeup only: it cannot produce a receipt or authorize the handoff.
+      if(previous){
+        const current=await request('/actions/runs/'+previous);
+        if(current.id!==previous)throw new PreflightFailed('Candidate run changed');
+        if(current.run_attempt!==1||current.status==='completed'&&current.conclusion!=='success')
+          throw new PreflightFailed('Failed or superseded candidate '+previous);
+        if(current.status!=='completed'){
+          await wait(3000);
+          continue;
+        }
+      }
+      result=await preflightRun({...stage,request,now:now()});
+    }
     catch(error){
       if(error instanceof PreflightFailed)throw error;
       return null;
@@ -45,7 +59,7 @@ export async function waitCandidate(stage,request,{wait=delay,now=Date.now,timeo
     if(previous&&previous!==result.id)throw Error('Candidate run changed');
     if(!result.pending)return result;
     previous=result.id;
-    await wait(5000);
+    await wait(3000);
   }
   throw Error('Timed out waiting for Windows preflight');
 }

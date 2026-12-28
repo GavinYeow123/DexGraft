@@ -39,6 +39,7 @@ export const help = [
   '  standard  '+Object.keys(standard).join(' | ')+'  (default settings, deduplicates files and UI groups)',
   '  focus     '+Object.keys(focus).join(' | ')+'  (default data)',
   'Test.cmd unit <test filename> [...]  (diagnostics only, no UI)',
+  'node tests/run.mjs full-unit  (the exact unit portion of full)',
   'Test-UI.cmd ['+browserGroups.join(' | ')+'] [--plan]',
   'Default: light. All profiles use isolated fixtures. --plan prints the commands without running them.',
   'DEXGRAFT_SERIAL=1 restores sequential execution. Focused reruns do not replace a full pass.'
@@ -72,13 +73,13 @@ export function plan(args, files=[]) {
   } else if (level==='ui') {
     groups.add(modules[0] ?? 'light');
   } else {
-    if (modules.length || !['quick','light','full'].includes(level)) throw Error('Unknown test profile or extra argument');
-    if (level==='full') {
+    if (modules.length || !['quick','light','full','full-unit'].includes(level)) throw Error('Unknown test profile or extra argument');
+    if (level==='full'||level==='full-unit') {
       const tests=files.filter(name=>name.endsWith('.test.mjs')).sort();
       if (!tests.includes('core.test.mjs')) throw Error('Missing core.test.mjs');
       for (const name of [...tests,'rail-entry.mjs']) unit.add(name);
     }
-    groups.add(level);
+    if(level!=='full-unit')groups.add(level);
   }
   const steps=[];
   if (unit.size) steps.push(['--test','--test-reporter=spec',...[...unit].map(name=>'tests/'+name)]);

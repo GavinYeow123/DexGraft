@@ -17,7 +17,7 @@
 1. `Dev.cmd check` 核对公开仓库 ID、推送地址、主线、工作树、版本及邮箱。检查工作流变更时留意 CLI 授权与 Git 使用的凭据可能不同。用 GitHub 提供的 noreply 地址提交，不改全局身份。
 2. `Dev.cmd plan` 预览相对 `origin/main` 的变更和未跟踪文件对应的单测、界面组和原生检查。`scripts/impact.mjs` 合并多模块的选择，去掉重复项。文档检查源码清单与本地链接。未映射文件会列在 `unmapped` 中，执行源码检查及适用的语法检查，界面文件另跑快速检查。请根据实际影响补充规则。
 3. 只需本地测试时用 `Dev.cmd test`。准备合入时直接用 `Dev.cmd merge <完整提交SHA>`，脚本在独立副本中选测，复核清单，通过后快进推送并等待 CI。无需预跑相同测试。定位问题时可用 `node tests/run.mjs ui settings` 等单组命令。主线变化时先同步和复核，再检查新的差异。
-4. 日常主线和 PR 均由 `impact` 执行选测，`windows` 检查结果。主线推送的产品版本尚无对应的已合入标签时，视为发布候选。此时 `regression` 和 `delivery` 各自导出源码。完整回归、原生检查和模拟升级可以由下述候选流程预先执行。主线始终验证本次独立构建。两边都成功且清单摘要一致，才产生可用于发布的完整 CI 证明。日常选测不能用于发布。
+4. 日常主线和 PR 均由 `impact` 执行选测，`windows` 检查结果。主线推送的产品版本尚无对应的已合入标签时，视为发布候选。此时 `unit`、`regression` 和 `delivery` 在三台 Windows 运行器上各自导出源码。完整回归、原生检查和模拟升级可以由下述候选流程预先执行。主线始终验证本次独立构建。三边都成功且清单摘要一致，才产生可用于发布的完整 CI 证明。日常选测不能用于发布。
 
 界面开发遵循[按需模块指南](render-capacity.md)。选测中的 `renderBenchmark` 表示在隔离副本实测模块交付和独立扩展。对新增界面单独核对首屏变化和更新包余量。新增模块或改动加载链时记录首次打开与重复打开的实测结果。
 
@@ -28,10 +28,10 @@
 仅在已授权提前合入且有新版本时，用 `Release.cmd verify <历史包目录> --merge-tested=<完整SHA>`。本机独立导出源码，启动全部审查后，由维护者账号把这个提交送到临时分支 `dg-candidate/<完整SHA>`，并从 **main** 手动触发同一个 [Windows CI](../.github/workflows/ci.yml)。该临时分支只传递对象，分支名本身不提供信任，也不会触发签名。普通 `Dev.cmd`、`prepare` 和无提前合入选项的 `verify` 均不会创建临时分支或启动预检。
 
 - [候选检查](../scripts/ci-candidate.mjs)要求固定仓库及维护者 ID、主线工作流首次运行、明确的完整 SHA 和当前 main 的直接单父提交。涉及工作流、证明校验和构建等关键逻辑的变化走主线完整检查。变基后需重新审查，不能沿用旧证明。
-- 手动触发的 GitHub 运行记录以 main 原提交为基准。两个 Windows 作业都按候选 SHA 检出并验证 HEAD。完整回归保持单浏览器顺序，交付执行原生测试、构建、安装版与便携版验证、完整模拟升级矩阵及源包复核。最后一个作业须同时记录候选 SHA 和两边一致的清单摘要。预检不接触正式签名密钥，不从候选下载可执行文件。
+- 手动触发的 GitHub 运行记录以 main 原提交为基准。三个 Windows 作业都按候选 SHA 检出并验证 HEAD。完整回归保持单浏览器顺序，交付执行原生测试、构建、安装版与便携版验证、完整模拟升级矩阵及源包复核。最后一个作业须同时记录候选 SHA 和三边一致的清单摘要。预检不接触正式签名密钥，不从候选下载可执行文件。
 - 本机合入标记到达后，如果预检仍在进行，等待其结束。确认失败、取消、重跑或等待超时会中止提前合入。核对当前分支和主线基准后仅快进推送。已有合入标记不代替完整本机证明，全部历史迁移、回退、签名读取及源码重建必须结束并通过。
 - 主线推送独立核对基准、实际提交、临时引用、工作流、所有者、运行次数、平台和步骤。同一候选只接受 24 小时内的唯一成功记录。无法验证或缺少预检时，主线执行原有全部检查。已确认失败的检查不得通过复用或重试掩盖。
-- 命中后，主线两路仍独立导出源码、检查清单和 ZIP，重新构建并验证安装版及便携版。重新计算安装包、便携包、源码、更新分组和模拟版本清单的联合摘要。只有两次构建一致才能采信先前的完整检查。主线重建不一致会失败，须查明原因并重新验证。
+- 命中后，主线三路仍独立导出源码、检查清单和 ZIP，重新构建并验证安装版及便携版。重新计算安装包、便携包、源码、更新分组和模拟版本清单的联合摘要。只有两次构建一致才能采信先前的完整检查。主线重建不一致会失败，须查明原因并重新验证。
 - [发布证明](../scripts/ci-evidence.mjs)的入口仍是唯一成功的 main push。若主线复用了候选，则沿着对应运行 ID 和尝试号再校验完整记录。发布时和签名前都要验证。证明规则不接受普通 PR、日常选测或手动触发的记录单独放行。完成本机审查与主线 CI 后，仅清理本次创建且未变的临时引用。失败时保留现场。
 
 ### 无发布演练
@@ -43,6 +43,13 @@
 [签名前检查](../scripts/tag-checks.mjs)在同一份交付物上并行启动协议与中断恢复、后台进程、原生安装。三个进程分别使用独立临时目录，不继承签名密钥或工作流输出文件。等待所有子进程结束并检查退出码、通过记录和源码及交付物摘要。任意一项失败都不允许签名。可在单独诊断进程设置 `DEXGRAFT_SERIAL=1` 串行运行全部专项。
 
 保留原先分开的审查、合入和发布命令。**只有同时获得合入及本次正式发布授权时**，才可用 `Release.cmd publish <v版本号> <完整SHA> "--verify-and-merge=<历史包目录>"` 一次衔接。该命令仍先执行完整审查、主线验证和发布前复核，才会推送真实标签。单用 `verify` 或 `merge` 不能发布。已经有完整证明时，直接使用下文原来的发布命令即可。
+
+## 测量与比对
+
+- `node tests/run.mjs full-unit` 与 `node tests/run.mjs ui full` 合起来与 `full` 使用同一份测试计划。单测包括全部测试文件和独立的侧栏入口。浏览器仍使用同一个 CDP 连接和原有有状态顺序。主线和预检均需精确核对五个作业，包括三份独立导出及测试后的清单复核。日常选测仍要求三个完整作业全部跳过。旧的四作业记录不能替代新证明。
+- 同一静态画面中合并相邻只读查询，保留各字段断言。只在同一组静态变体中复用已验证的资源，控件、模块映射和权限仍逐次挂载。启用 `DEXGRAFT_BROWSER_METRICS=1` 时，`snapshotFields` 与 `snapshotCalls` 分别统计合并读取的字段和请求数。与基线逐项核对 22 个浏览器分段的记录和顺序。
+- 本地在固定仓库地址上并行核对仓库身份和拉取主线，再回读远端引用。等待已发现的候选时只轮询本次运行，完成后重新核验全部证明。已有 `GH_TOKEN` 的进程可复用只读 Actions 连接，不缓存响应。其余环境继续使用 GitHub CLI，无需手工提供令牌。发布前再次核对本机审查、主线、候选尝试号和标签不存在。
+- 安装版与便携版的协议探针和恢复用例分别使用独立目录，每轮两边完成后才进入下一轮。设置 `DEXGRAFT_SERIAL=1` 可串行复测。发布记录包含逐件附件的大小、耗时和异常状态回读。写入结果不明时，只接受本次草稿中与全部已发送附件完全一致的记录。若无法确认，停止并保留现场，禁止盲目重传或删除已有资产。
 
 ## 历史版本策略
 
@@ -61,7 +68,7 @@
 默认流程按以下顺序缩短等待时间。
 
 1. 先定稿版本信息、历史清单、README、隐私说明和发布说明。提前合入时先检查上个正式版、版本递增和原生兼容边界。完整审查在启动长任务之前核对每份入选在线原包的程序基础指纹。不要把适配器文件树摘要填入 baseHash。
-2. 至少六个逻辑处理器时，完整审查用三个隔离的原生实验目录。R1 与预览版、需要配对的原生版本分别保持同组。分界版本重复验证，任一版本缺少通过记录就拒绝签发证明。在线升级分别在安装版和便携版目录并行，单个目录内的升级和回退保持顺序。提前合入后同时跟踪 CI，独立实验仍须全部结束。
+2. 常规审查在 12 个及以上逻辑处理器上用四组原生实验，根据现代版、早期版和 R1 的相对耗时分配连续区间。6 至 11 个逻辑处理器使用三组，更少时顺序执行。全历史对照仍沿用原分组。可用 `node scripts/review-policy.mjs --four-lanes` 查看四组，或仅在诊断进程中设置 `DEXGRAFT_NATIVE_LANES=3` 对照三组。R1 与预览版、需要配对的原生版本分别保持同组。分界版本重复验证，任一版本缺少通过记录就拒绝签发证明。在线升级分别在安装版和便携版目录并行，单个目录内的升级和回退保持顺序。提前合入后同时跟踪 CI，独立实验仍须全部结束。
 3. 发布候选的 delivery 作业在无签名密钥的环境执行完整的分组模拟升级矩阵。标签独立构建，核对同一次可信主线作业及其结果、源码、安装包、便携包、源码包、清单和更新资源。只排除两份临时测试签名及包含它们的校验和文件。缺证据或摘要不同则在标签端重跑。始终在待签包执行协议、故障恢复、原生安装、进程与交付检查，再由独立步骤正式签名。
 4. 发布公开后先告知可下载。验收先验证正式签名和全部附件，再依次完成上一稳定版的两种真实联网升级，其他历史版本最多两路并行。分别报告公开、验收与真实客户端状态。
 
@@ -82,6 +89,6 @@ The default review covers the three most recent stable predecessors, the newest 
 
 Daily checks use two dynamic browser slots. A clean local test can supply one Windows user-protected receipt for the same checkout, commit, base, export, plan and environment within 30 minutes. CI still runs independently. Release review validates the program fingerprints before starting isolated native partitions. The candidate delivery job runs the entire synthetic matrix. Tags independently rebuild and require exact payload and source evidence before reusing predecessor checks. All signing, recovery and public verification gates remain mandatory.
 
-Use Dev.cmd plan to preview daily checks. Dev.cmd merge runs the selected checks before pushing, so a separate Dev.cmd test is optional. Daily CI uses the same selection. Main pushes for a new product version require both full lanes and matching inventories. Release.cmd prepare and verify do not publish. Only an explicitly authorized maintainer may opt into early main integration or push a new release tag. Preserve all historical fixtures, signed update checks and independent source rebuilds. Use the audit command on the trusted released commit. Never supply a production signing key locally.
+Use Dev.cmd plan to preview daily checks. Dev.cmd merge runs the selected checks before pushing, so a separate Dev.cmd test is optional. Daily CI uses the same selection. Main pushes for a new product version require all three Windows lanes and matching inventories. Release.cmd prepare and verify do not publish. Only an explicitly authorized maintainer may opt into early main integration or push a new release tag. Preserve all historical fixtures, signed update checks and independent source rebuilds. Use the audit command on the trusted released commit. Never supply a production signing key locally.
 
-With explicit early merge authorization, a main-based dispatch may run full checks for the exact direct child while local review runs. Only the owner can request this preflight. The temporary branch carries the object. Main verifies the dispatch, exports the source twice, rebuilds delivery and checks all payloads before reuse. Missing proof runs the original full checks on main. Failed attempts block the handoff. Dispatching the current main SHA on main rehearses the unsigned path only. The three final pre-signing checks run in isolated processes and must all pass. Only the explicit publish command may push a tag.
+With explicit early merge authorization, a main-based dispatch may run full checks for the exact direct child while local review runs. Only the owner can request this preflight. The temporary branch carries the object. Main verifies the dispatch, exports the source on each Windows runner, rebuilds delivery and checks all payloads before reuse. Missing proof runs the original full checks on main. Failed attempts block the handoff. Dispatching the current main SHA on main rehearses the unsigned path only. The three final pre-signing checks run in isolated processes and must all pass. Only the explicit publish command may push a tag.

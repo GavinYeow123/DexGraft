@@ -8,6 +8,7 @@ import {realpath} from 'node:fs/promises';
 import {crc32,gunzipSync,gzipSync,inflateRawSync} from 'node:zlib';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectText,inventory} from './source-check.mjs';
+import {queue,sequential} from './review-schedule.mjs';
 import {buildBundleRelease} from './sign-release.mjs';
 import {releaseDocuments} from './distribution-docs.mjs';
 import {VERSION,PRODUCT_VERSION,NATIVE_BASE,HANDOFF_PROTOCOL} from '../src/settings.mjs';
@@ -67,11 +68,11 @@ export async function prepareSource(dest) {
   const catalog=await sourceCatalog();
   await mkdir(dirname(dest),{recursive:true});
   await mkdir(dest);
-  for(const name of catalog) {
+  await queue(catalog,async name=>{
     const data=await sourceFile(name);
     await mkdir(dirname(join(dest,name)),{recursive:true});
     await writeFile(join(dest,name),data,{flag:'wx'});
-  }
+  },sequential()?1:4);
   return inventory(dest);
 }
 
@@ -336,19 +337,30 @@ export async function verifyDelivery(assets) {
 
 // The API response cannot redirect the token or select the upload host.
 // Only a newly created draft id can be edited, never a pre-existing release.
+export class UncertainWrite extends Error {}
 function github(token) {
   requireBuild(token,'TOKEN');
   return async (method,path,data)=>{
     const binary=Buffer.isBuffer(data);
     const host=binary?'uploads.github.com':'api.github.com';
-    const response=await fetch('https://'+host+'/repos/'+repo+path,{
-      method,redirect:'error',signal:AbortSignal.timeout(180000),
-      headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',
-        'Content-Type':binary?'application/octet-stream':'application/json','User-Agent':'DexGraft-Release'},
-      body:binary?data:JSON.stringify(data)
-    });
+    let response;
+    try{
+      response=await fetch('https://'+host+'/repos/'+repo+path,{
+        method,redirect:'error',signal:AbortSignal.timeout(180000),
+        headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',
+          'Content-Type':binary?'application/octet-stream':'application/json','User-Agent':'DexGraft-Release'},
+        body:binary?data:JSON.stringify(data)
+      });
+    }catch{
+      if(binary||method==='PATCH')throw new UncertainWrite('PUBLISH_TRANSPORT');
+      throw Error('PUBLISH_TRANSPORT');
+    }
+    if((binary||method==='PATCH')&&response.status>=500)throw new UncertainWrite('PUBLISH_SERVER');
     requireBuild(response.ok,'HTTP_'+response.status);
-    return response.json();
+    try{return await response.json()}catch{
+      if(binary||method==='PATCH')throw new UncertainWrite('PUBLISH_RESPONSE');
+      throw Error('PUBLISH_RESPONSE');
+    }
   };
 }
 
@@ -393,20 +405,46 @@ export async function publishDraft({tag,sha,assets,request,log=console}) {
     return '';
   });
   requireBuild(notes.length<=4096,'NOTES');
-  const draft=await request('POST','/releases',{tag_name:tag,target_commitish:sha,name:'DexGraft '+tag,
-    ...(notes?{body:notes}:{generate_release_notes:true}),draft:true,prerelease:beta,make_latest:'false'});
+  // Record only local operation names, not URLs, response bodies or tokens.
+  async function timed(label,operation){
+    const start=performance.now();
+    let result='failed';
+    try{
+      const response=await operation();
+      result='ok';
+      return response;
+    }finally{log.info?.('[timing] release',label,Math.round(performance.now()-start)+'ms',result)}
+  }
+  const draft=await timed('create draft',()=>request('POST','/releases',{tag_name:tag,target_commitish:sha,name:'DexGraft '+tag,
+    ...(notes?{body:notes}:{generate_release_notes:true}),draft:true,prerelease:beta,make_latest:'false'}));
   requireBuild(Number.isSafeInteger(draft.id)&&draft.id>0&&draft.draft&&draft.tag_name===tag,'DRAFT');
-  const path='/releases/'+draft.id;
-  for(const [name,data] of assets)await request('POST',path+'/assets?name='+encodeURIComponent(name),data);
-  function verifyRemote(response,isDraft) {
-    requireBuild(response.id===draft.id&&response.tag_name===tag&&response.draft===isDraft&&
-      response.prerelease===beta&&response.assets?.length===assets.size,'REMOTE');
-    for(const [name,data] of assets) {
+  const draftId=draft.id,path='/releases/'+draftId;
+  function verifyRemote(response,isDraft,items=assets) {
+    requireBuild(response.id===draftId&&response.tag_name===tag&&response.draft===isDraft&&
+      response.prerelease===beta&&Array.isArray(response.assets)&&response.assets.length===items.size,'REMOTE');
+    for(const [name,item] of items) {
       const remote=response.assets.find(asset=>asset.name===name);
-      requireBuild(remote?.state==='uploaded'&&remote.size===data.length&&remote.digest==='sha256:'+digest(data),'REMOTE_ASSET');
+      requireBuild(remote?.state==='uploaded'&&remote.size===item.length&&remote.digest==='sha256:'+digest(item),'REMOTE_ASSET');
     }
   }
-  const uploaded=await request('GET',path);
+  // Exactly one write per name. A lost response is recoverable only if a
+  // fresh read of this new draft proves the entire prefix, including this
+  // asset. Refuse partial, duplicate, foreign and ambiguous inventories.
+  const sent=new Map();
+  for(const [name,data] of assets){
+    sent.set(name,data);
+    await timed('asset '+name+' '+data.length+' bytes',async()=>{
+      try{await request('POST',path+'/assets?name='+encodeURIComponent(name),data)}
+      catch(error){
+        const state=await timed('confirm upload',()=>request('GET',path));
+        verifyRemote(state,true,sent);
+        await verifyTag();
+        if(!(error instanceof UncertainWrite))throw error;
+        log.info?.('Confirmed upload from the verified draft',name);
+      }
+    });
+  }
+  const uploaded=await timed('read draft',()=>request('GET',path));
   verifyRemote(uploaded,true);
   const budget=betaListingBudget(listed,uploaded);
   const history=JSON.parse(await readFile(join(root,'scripts','review-history.json'),'utf8'));
@@ -417,8 +455,15 @@ export async function publishDraft({tag,sha,assets,request,log=console}) {
     'Review pack grouping. Published timestamps, counters and GitHub formatting may differ.');
   requireBuild(budget.bytes<=budget.limit,'BETA_LIST_SIZE');
   await verifyTag();
-  await request('PATCH',path,{draft:false,prerelease:beta,make_latest:beta?'false':'true'});
-  verifyRemote(await request('GET',path),false);
+  await timed('publish',async()=>{
+    try{await request('PATCH',path,{draft:false,prerelease:beta,make_latest:beta?'false':'true'})}
+    catch(error){
+      if(!(error instanceof UncertainWrite))throw error;
+      await verifyTag();
+      verifyRemote(await timed('confirm publication',()=>request('GET',path)),false);
+    }
+  });
+  verifyRemote(await timed('read published release',()=>request('GET',path)),false);
 }
 
 async function main([cmd,...args]) {

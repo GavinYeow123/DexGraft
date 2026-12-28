@@ -46,18 +46,21 @@ function checks(result,run,digest,promotion=false){
   const gates={
     impact:['Check affected modules'],
     regression:[inventory,'Recheck the regression sources'],
+    unit:[inventory,'Recheck the unit sources'],
     delivery:[inventory,'Build Setup and portable packages and verify delivery','Recheck the source tree and the actual ZIP'],
     windows:['Verified inventory '+digest]
   };
   if(promotion){
     gates.impact.push('Verify preflight on main');
     gates.regression.push('Compare preflight regression sources');
+    gates.unit.push('Compare preflight unit sources');
     gates.delivery.push('Compare rebuilt preflight payloads');
   }else{
-    gates.regression.push('Run unit and isolated browser tests');
+    gates.regression.push('Run the full ordered browser suite');
+    gates.unit.push('Run the full unit suite');
     gates.delivery.push('Test native dialogs and child processes',onlineStep);
   }
-  if(result.total_count!==4 || result.jobs.length!==4)return null;
+  if(result.total_count!==5 || result.jobs.length!==5)return null;
   const jobs={};
   for(const [name,steps] of Object.entries(gates)){
     const matches=result.jobs.filter(j=>j.name===name);
@@ -153,8 +156,12 @@ export async function verifiedRun({sha,digest,request,now=Date.now(),details=fal
 }
 
 export async function actionsRequest(path){
+  // One process can reuse the HTTPS connection, never a cached answer. The
+  // only endpoints allowed here are read-only Actions metadata on this repo.
+  if(!/^\/actions\/(?:runs|workflows)\/[a-z0-9./?&=_-]+$/i.test(path)||path.includes('..'))
+    throw Error('CI_PATH');
   const response=await fetch('https://api.github.com/repos/'+repo+path,{
-    redirect:'error',signal:AbortSignal.timeout(10000),
+    redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
     headers:{accept:'application/vnd.github+json',authorization:'Bearer '+process.env.GH_TOKEN}
   });
   if(!response.ok)throw Error('CI_METADATA');

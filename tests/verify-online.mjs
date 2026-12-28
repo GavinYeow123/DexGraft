@@ -444,15 +444,17 @@ try{
    assets:[...files].map(([name,b])=>({name,size:b.length,state:'uploaded'}))});
  const release=makeRelease(assets);
  // Always exercise a compatible predecessor, even on a native release.
- for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+ // Each edition has its own home, update locks and recovery ledger. Drain
+ // both before starting the next protocol or removing their parent.
+ await forms(form=>checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.0',adapter:'0.0.1',native:NATIVE_BASE
- },null);
- for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+ },null));
+ await forms(form=>checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.1',adapter:'0.0.2',native:'0.0.0.1',components:true
- },null);
- for(const form of ['setup','portable'])await checkUpgrade(form,release,assets,{
+ },null));
+ await forms(form=>checkUpgrade(form,release,assets,{
    version:PRODUCT_VERSION.split('.')[0]+'.0.0-alpha.2',adapter:'0.0.3',native:NATIVE_BASE,changeFeature:true
- },null);
+ },null));
  // Always run the six protocol probes above and both recovery scenarios below
  // on the actual release build. Only the simulated predecessors can be reused.
  const covered=tagCheck&&reuseOnline(assets,flag.slice('--tag-proof='.length),matrix.synthetic);
@@ -482,7 +484,7 @@ try{
      await forms(form=>checkUpgrade(form,makeRelease(fallback),fallback,prior,zip,'-full'));
    }
  }
- for(const form of ['setup','portable']){
+ await forms(async form=>{
    const home=join(dir,'隔离 '+form),runtime=join(home,'.runtime');
    await cp(join(build,'portable'),home,{recursive:true});
    await mkdir(runtime);
@@ -611,6 +613,6 @@ try{
    for(const file of ['settings.json','privacy.json','overview-cache.json'])
      assert.equal(await readFile(join(runtime,file),'utf8'),'fixture only');
    console.log('PASS',form,'cold full upgrade, data preservation,',form==='setup'?'tamper, interrupted exchange and manual rollback':'unconfirmed boot auto-revert');
- }
+ });
  if(record)await appendFile(process.env.GITHUB_OUTPUT,'digest='+onlineDigest(assets,matrix.synthetic)+'\n');
 }finally{await rm(dir,{recursive:true,force:true,maxRetries:4})}

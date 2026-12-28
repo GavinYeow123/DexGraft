@@ -45,7 +45,7 @@ test('daily UI, data and doc checks combine without duplicate units, packaging o
   assert.deepEqual(classify(['native/Install.cs']).native,['process']);
   assert.deepEqual(classify(['scripts/build.ps1']).native,['delivery']);
   assert.deepEqual(classify(['tests/profiles.mjs']).units,['impact.test.mjs','profiles.test.mjs']);
-  assert.deepEqual(classify(['.github/workflows/ci.yml']).units,['ci-candidate.test.mjs','ci-evidence.test.mjs','impact.test.mjs']);
+  assert.deepEqual(classify(['.github/workflows/ci.yml']).units,['ci-candidate.test.mjs','ci-evidence.test.mjs','impact.test.mjs','profiles.test.mjs']);
   for(const name of ['scripts/ci-candidate.mjs','scripts/ci-stage.mjs','scripts/engineering.mjs'])
     assert(classify([name]).units.includes('ci-candidate.test.mjs'));
   for(const name of ['.github/workflows/release.yml','scripts/tag-checks.mjs'])
