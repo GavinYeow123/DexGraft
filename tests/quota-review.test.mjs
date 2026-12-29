@@ -312,6 +312,54 @@ test('review controller scans once per binding, rechecks gestures and refuses la
   stop.abort();assert.equal(reader.job,null);
   assert.deepEqual((await readdir(f.root)).sort(),['archived_sessions','quota-labels.json','sessions']);
 });
+test('same-time masks use actual cutoffs, including zero usage, independently of the requested comparison',async t=>{
+  const f=await fixture(t),stop=new AbortController(),reports=[];
+  t.after(()=>stop.abort());
+  const at=h=>start+h*hour,reading=(h,base,pct)=>sample(at(h),at(base)+week,pct);
+  await f.file(1,head(1)+
+    reading(0,0,0)+reading(11.5,0,0)+response(1,'on',at(12))+
+    sample(at(23.5)-1,start+week,35)+sample(at(24.5)+1,start+week,44)+
+    response(1,'after',at(48)+1)+reading(48.5,0,53)+reading(54,0,79)+
+    reading(55,55,0)+response(1,'second',at(56))+reading(66.5,55,9)+reading(67.25,55,11)+
+    reading(78.75,55,44)+reading(79.25,55,45)+reading(101,55,56)+reading(109,55,81)+
+    reading(110,110,9)+response(1,'sparse',at(111))+reading(122,110,18)+reading(134,110,23)+reading(158,110,27)+
+    reading(160,160,0)+reading(172,160,4)+response(1,'late',at(173))+reading(184,160,12)+reading(208,160,16));
+  let scans=0;
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    scan:opts=>{scans++;return scanCycles({...opts,now:at(210)});}});
+  const widget=Object.create(IsolatedWidget.prototype);
+  widget.generation=2;widget.reviewActive=async()=>true;
+  widget.evaluate=async expr=>{
+    reports.push(JSON.parse('['+expr.split('?.quotaReport(')[1].slice(0,-1)+']')[1]);return true;
+  };
+  const step=async mode=>{
+    await reader.step({active:true,mounted:true,panelOpen:true,composerMounted:true,
+      generation:2,epoch:1,kind:'composer',id:id(1),quotaRequest:{ticket:1,
+        review:{scan:1,seq:reports.length+1,left:3,right:2,mode}}},
+      {enabled:true,localStats:true,quota:true,quotaHistory:true},widget,book);
+    return reports.at(-1).rows;
+  };
+  const rows=await step('all');
+  assert.deepEqual(rows.map(c=>c.timeMask),[6,0,3,5]);
+  assert.equal(rows[3].timeMask & rows[2].timeMask,1);
+  assert(rows.every(c=>c.match===null));
+  const h12=await step('h12');
+  assert.deepEqual(h12.map(c=>c.match?.used),[undefined,undefined,11,0]);
+  assert.equal(h12[3].match.count,1);
+  const h24=await step('h24');
+  assert.equal(h24[2].match.used,44,'ties use the earlier observation');
+  assert.equal(h24[3].match.used,null,'outside ±30 min keeps the usage but no quota reading');
+  assert.equal(h24[3].match.count,1);
+  const fixed=(await step('h48'))[3].match;
+  assert.deepEqual([fixed.at,fixed.used,fixed.count],[at(48),53,1]);
+  const quota=(await step('p50'))[3].match;
+  assert.deepEqual([quota.at,quota.used,quota.count],[at(48.5),53,2]);
+  assert.equal((await step('p10'))[3].match.at,at(23.5)-1);
+  assert.equal((await step('p80'))[3].match,null);
+  for (const report of reports) assert.deepEqual(report.rows.map(c=>c.timeMask),[6,0,3,5]);
+  assert.equal(scans,1);
+  assert.doesNotMatch(JSON.stringify(reports),/PRIVATE|00000000-|[a-f0-9]{64}|"stats"|"key"/);
+});
 test('bridge projects only bounded statistics and strips paths, raw ids and keys',async()=>{
   const calls=[],w=Object.create(IsolatedWidget.prototype);
   w.generation=2;w.evaluate=async s=>{calls.push(s);return true;};
@@ -328,6 +376,11 @@ test('bridge projects only bounded statistics and strips paths, raw ids and keys
     assert(!await w.quotaReport(1,{...r,progress:{...progress,...edit}},3));
   assert(!await w.quotaReport(1,{...r,generation:4},3));
   assert(!await w.quotaReport(1,{...r,rows:Array(129).fill(r.rows[0])},3));
+  const masks=[0,1,2,3,4,5,6,7,-1,8,1.5,'1',bad,null,undefined];
+  const rows=masks.map(timeMask=>({timeMask})).concat({timeMask:7,sparse:true});
+  assert(await w.quotaReport(1,{...r,rows},3));
+  const projected=JSON.parse('['+calls.at(-1).split('?.quotaReport(')[1].slice(0,-1)+']')[1];
+  assert.deepEqual(projected.rows.map(c=>c.timeMask),[0,1,2,3,4,5,6,7,0,0,0,0,0,0,0,0]);
 });
 
 test('simultaneous weekly readings keep file order across cold, mixed and warm scans',async t=>{

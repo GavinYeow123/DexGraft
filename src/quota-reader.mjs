@@ -97,6 +97,14 @@ export class QuotaReader {
   }
 }
 
+// Only advertise cutoffs with both local activity and a nearby quota reading.
+// The renderer can intersect two masks without requesting every set of metrics.
+function timeMask({summary,stats}) {
+  if (summary.sparse) return 0;
+  const ready=v=>positive(v?.count) && Number.isFinite(v.used);
+  return (ready(stats.h12)?1:0) | (ready(stats.h24)?2:0) | (ready(stats.h48)?4:0);
+}
+
 // One verified account and user own the memory-only snapshot for this mount.
 // A visible view ticket is required to start work, send data or edit a note.
 // Losing that ticket detaches the view, never the account or permission checks.
@@ -275,7 +283,7 @@ export class ReviewReader {
         else try {job.notes=await saveNote(this.runtime,job.notes,list[left].key,r.set,active);}
         catch {failed=true;}
       }
-      const rows=list.map(c=>({...c.summary,label:job.notes?.items.get(c.key)??'auto',
+      const rows=list.map(c=>({...c.summary,timeMask:timeMask(c),label:job.notes?.items.get(c.key)??'auto',
         all:c.stats.all,match:mode==='all'?null:c.stats[mode]}));
       const age=Date.now()-info.now;
       const refresh=!!job.cached && !(age>=0 && age<60000);

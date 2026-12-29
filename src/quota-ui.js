@@ -90,12 +90,14 @@ function createQuotaDesk(){
 		reviewBox?.remove();
 		reviewBox=reviewView=null;
 	}
-	function drawReview(){
-		const box=reviewBox;
-		const current=()=>box===reviewBox && allowReview() && binding===epoch && visible() &&
+	function currentReview(box){
+		return box===reviewBox && allowReview() && binding===epoch && visible() &&
 			!document.hidden && !command && !design?.privacy?.request() && limits.contains(box);
+	}
+	function drawReview(){
+		const box=reviewBox,current=()=>currentReview(box);
 		if(!box || reviewView || !current())return;
-		reviewView=useFeature(reviewFeature,box,{box,tr,element,div,strong,span,btn,svgElement,fmt,short,
+		reviewView=useFeature(reviewFeature,box,{box,panel,icon:center.icon,navigateButtons,tr,element,div,strong,span,btn,svgElement,fmt,short,
 			fullyVisible,uiLocale,createExporter,notifyRunner,current,next:()=>++serial,
 			openRequests:prefs.usage && design.requests && center?.quotaRequests?
 				(token,summary)=>{if(current() && prefs.usage)center.quotaRequests({ticket,...token},summary,remember('.qr-requests'));}:null,
@@ -402,7 +404,8 @@ function createQuotaDesk(){
 		if(!visible())return;
 		if(binding!==epoch){close();binding=epoch;ticket=++serial;}
 		remote=!!state.separate;
-		if(!allowReview()){releaseReview();accountWindows=[];}
+		const reviewAllowed=allowReview();
+		if(!reviewAllowed){releaseReview();accountWindows=[];}
 		const now=Date.now(),valid=w=>validQuotaCycle(w,now);
 		// Account history is a local, dated reading for this panel only. Never
 		// use it for reminders or overwrite a newer session or online check.
@@ -411,7 +414,7 @@ function createQuotaDesk(){
 			Date.parse(g.at)>latest(state.groups.filter(s=>s.id==='codex')));
 		const data=remote?online.groups:account?[account,...state.groups.filter(g=>g.id!=='codex')]:state.groups;
 		const stampState=()=>JSON.stringify([state.credits,state.remoteCredits,state.other,ticket,manual,pending,remote,state.conflict,problem,failed,revision,selected,mode,
-			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,
+			prefs.lowAt,prefs.lowAlert,prefs.paceAlert,prefs.resetAlert,canScan(),prefs.localStats,policy.history,reviewAllowed,
 			mode==='daily'?new Date(now).toDateString():mode==='hour'||mode==='day'?Math.floor(now/60000):null,
 			data,data.flatMap(g=>g.windows.map(w=>Date.parse(w.resetsAt)<=now))]);
 		const sig=stampState();
@@ -602,7 +605,22 @@ function createQuotaDesk(){
 				else tag(foot,'small',cycles.length?tr('存在多个周额度周期，无法确定用量范围。'):tr('暂无有效周额度周期。'));
 			}
 		}
-		if(allowReview() && !reviewBox)reviewBox=div(limits,'dg-review');
+		if(reviewAllowed){
+			if(!reviewBox){
+				reviewBox=div(limits,'dg-review');
+				reviewBox.id='pt-qd-review';
+				reviewBox.role='region';
+				reviewBox.ariaLabel=tr('周额度复盘');
+				reviewBox.tabIndex=-1;
+			}
+			const box=reviewBox;
+			const jump=button(origin,'jump',box.ariaLabel,()=>{
+				if(!currentReview(box)||!jump.checkVisibility(fullyVisible))return;
+				box.focus(noScroll);
+				box.scrollIntoView({block:'start'});
+			});
+			jump.setAttribute('aria-controls',box.id);
+		}
 		if(options.usageAnalytics && !options.blocked){
 			const links=tag(fragment,'links',null,'div');
 			const open=button(links,'analytics',tr('查看官方消耗分析 ↗'),()=>{

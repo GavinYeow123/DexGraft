@@ -866,6 +866,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     await click('.hub-quota');
     assert.equal((await click.feature(widget,'quota-chart')).quotaRequest.local,false);
     assert.equal(await count('.pt-qd-review,.dg-review'),0);
+    assert.equal(await count('.pt-qd-jump'),0);
     assert.equal((await current()).manual,0);
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert.match(await text('.pt-qd-scope'),/^当前会话记录/);
@@ -903,6 +904,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     assert.equal(await count('.pt-qc-tab[data-mode=compare],.pt-qc-select option[value=compare]'),0);
     assert(!await send(local,(await current()).ticket,noHistory.epoch));
     assert.equal(await count('.pt-qd-review,.dg-review'),0);
+    assert.equal(await count('.pt-qd-jump'),0);
     ok('no comparison in either chart layout without both history permission and the quota history preference');
 
     // Fix observations on either side of *local* midnight, independent of CI timezone and wall clock.
@@ -1051,7 +1053,8 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
           initial:0,used:95,samples:12,reset:seen+(n+168)*hour,plan:'pro',all:metric,label:'auto',cause:'early'});
         const data={kind:'review',generation:opened.generation,...cmd,info:{now:seen,fx:7,includeAgents:true},
           rows:[range(-10),range(-20)],detail:{series:[[seen-10*hour,0],[seen-9*hour,5]],
-            projects:[{name:'#1 Alpha',...metric}]},other:[[seen-20*hour,0]]};
+            projects:[{name:'#1 Alpha',...metric}],threads:[{name:'#23',project:'#1 Alpha',...metric}]},
+          other:[[seen-20*hour,0]]};
         const transfer=d=>send(d,rq.ticket,opened.epoch);
         assert(!await transfer({...data,seq:cmd.seq+1}));
         assert(await transfer(data));
@@ -1062,15 +1065,55 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert(await visible('.qr-requests'));
         await page(q('.qr-requests')+'.click()');
         assert(!(await widget.pulse()).requests,'synthetic drill cannot start a cycle read');
+        assert(await visible('.qr-hero')&&!await visible('.qr-row'));
+        assert.match(await page(q('.dg-review')+'.innerText'),/Alpha/,'largest project is visible in the summary');
+        await page(q('.panel')+'.scrollTop=0');
+        await page(q('.pt-qd-jump')+'.click()');
+        assert.equal(await page(q('.panel')+'.scrollTop'),0,'synthetic jump ignored');
+        await page(q('.pt-qd-jump')+'.focus()');
+        await key('Enter',13);
+        assert(await focused('.dg-review'));
+        assert(await page(q('.dg-review')+'.getBoundingClientRect().top>='+q('.hub-head')+'.getBoundingClientRect().bottom-1'));
+        assert.deepEqual((await current()).review,cmd,'jumping to the inline review never starts a new scan');
+        const expanded=sel=>page(q(sel)+'.getAttribute("aria-expanded")');
+        assert.equal(await expanded('.qr-more'),'false');
+        await click('.qr-more');
+        assert.equal(await expanded('.qr-more'),'true');
+        assert.match(await page(q('.dg-review')+'.innerText'),en?/Uncached input/:/非缓存输入/);
+        assert.match(await text('.qr-metrics'),/13 \/ 13/);
+        assert.doesNotMatch(await text('.qr-metrics'),/NaN|Infinity|undefined/);
+        await click('.qr-more');
         await resize(390,780);
         assert(await page(q('.dg-review')+'.scrollWidth<='+q('.dg-review')+'.clientWidth+1'));
+        assert(!await visible('.qr-label'));
+        await click('.qr-reason');
+        assert(await visible('.qr-label'));
         await page(q('.qr-label')+'.focus()');
         await key('End',35);
+        await click('.qr-reason');
+        assert(!await visible('.qr-label'));
+        await click('.qr-usage');
+        assert.equal(await expanded('.qr-break'),'false');
+        await click('.qr-break');
+        assert.equal(await expanded('.qr-break'),'true');
+        assert(await visible('.qr-extra'));
+        assert.match(await text('.qr-extra'),/13/);
+        await page(q('.qr-dimension')+'.focus()');
+        await key('End',35);
+        assert.match(await text('.qr-break'),/#23/);
+        assert(await page(q('.dg-review')+'.scrollWidth<='+q('.dg-review')+'.clientWidth+1'));
+        await click('.qr-compare');
+        await click('.qr-reason');
+        assert.equal(await page(q('.qr-label')+'.value'),'unknown','local view and dimension changes keep label drafts');
+        assert.deepEqual((await current()).review,cmd,'only a trusted save may submit the draft');
         await click('.qr-save');
         const edit=(await current()).review;
         assert.equal(edit.set,'unknown');
         assert(!await transfer(data));
         assert(await transfer({...data,seq:edit.seq,rows:[{...data.rows[0],label:'unknown'},data.rows[1]]}));
+        await click('.qr-history');
+        assert(await visible('.qr-row')&&await visible('.qr-csv'));
+        assert(await page(q('.dg-review')+'.scrollWidth<='+q('.dg-review')+'.clientWidth+1'));
         await click('.qr-md');
         assert(!/Alpha/.test(await page(q('.qr-preview')+'.value')));
         await page(q('.qr-reload')+'.click()');
@@ -1090,8 +1133,94 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert(!await transfer(data));
         assert(await send({...data,...again.review,cached:true},again.ticket,opened.epoch));
         assert.equal(await count('.qr-row'),2);
-        assert.notEqual((await current()).review.scan,again.review.scan,'warm results start an incremental check');
+        const incremental=await current();
+        assert.notEqual(incremental.review.scan,again.review.scan,'warm results start an incremental check');
+        const latest={...range(0),end:seen+hour,used:5,open:true};
+        assert(await send({...data,...incremental.review,rows:[latest,...data.rows]},again.ticket,opened.epoch));
+        assert.deepEqual((await current()).review,incremental.review,'an old preview cannot pin the previous cycle on first load');
+        assert.match(await text('.qr-hero'),en?/Different cycle lengths/:/两期时长不同/);
+        assert.equal(await count('.qr-hero .qr-baseline strong'),1,'only per-point metrics compare on unequal automatic totals');
+        await click('.qr-history');
+        await click('.qr-exchange');
+        const exchange=(await current()).review;
+        assert.deepEqual([exchange.left,exchange.right],[1,0]);
+        assert(await send({...data,...exchange,rows:[latest,...data.rows]},again.ticket,opened.epoch));
+        assert.equal(await count('.qr-row[data-selected]'),1);
         await click('.hub-dismiss');
+        if(!dark){
+          // The first two cycles share 12 h and 24 h. The older one also has 48 h.
+          // Insert a new cycle on reload so restoring by array position would be wrong.
+          await click.openHub();
+          await click('.hub-quota');
+          const first=await current(),request=async()=> (await current()).review;
+          const cycle=(start,end,timeMask,at24,used,plan='pro')=>({
+            ...range(start),end:seen+end*hour,last:seen+(end-.5)*hour,timeMask,at24,used,plan
+          });
+          const rows=[cycle(-50,-14,3,31,62),cycle(-122,-50,7,43,95),cycle(-218,-122,7,47,92,'plus')];
+          const samples=c=>[[c.start,0],[c.start+12*hour,18,true],[c.start+24*hour,c.at24,true],
+            [c.start+30*hour,c.used>=80?86:55,true],[c.last,c.used,true]].filter(([at])=>at<=c.last);
+          const reply=async(r,cycles=rows)=>{
+            const left=Math.min(r.left,cycles.length-1),right=Math.min(r.right,cycles.length-1);
+            const matched=cycles.map(c=>({...c,match:r.mode==='h24'?{...metric,at:c.start+24*hour,used:c.at24}:
+              r.mode==='p80'&&c.used>=80?{...metric,at:c.start+30*hour,used:86}:null}));
+            assert(await send({...data,...r,left,right,rows:matched,detail:{...data.detail,series:samples(cycles[left])},
+              other:samples(cycles[right])},first.ticket,opened.epoch));
+          };
+          const checkSelection=(r,left,right,mode)=>assert.deepEqual([r.left,r.right,r.mode],[left,right,mode]);
+          await reply(first.review);
+          const recommended=await request();
+          checkSelection(recommended,0,1,'h24');
+          assert.equal(recommended.scan,first.review.scan);
+          assert.equal(recommended.seq,first.review.seq+1);
+          await reply(recommended);
+          assert.match(await text('.qr-hero'),/31%/);
+          assert.match(await text('.qr-hero'),/43%/);
+          assert.equal(await count('.qr-plot .qr-cut'),1,'common time cutoff');
+          assert.equal(await count('.qr-plot polyline'),0,'independent samples must never bridge gaps');
+          assert.equal(await page(q('.qr-slider')+'.max'),'2','later samples are not selectable in a matched time window');
+          await page(q('.qr-slider')+'.focus()');
+          await key('Home',36);
+          assert.match(await text('.qr-read'),/0%/);
+          await key('End',35);
+          assert.match(await text('.qr-read'),/31%.*43%/);
+          await move(await point('.qr-plot',true));
+          assert.match(await text('.qr-read'),/0%/);
+          await move({x:1,y:1});
+          assert.match(await text('.qr-read'),/31%.*43%/,'transient pointer readout must restore the keyboard selection');
+          await page(q('.qr-mode')+'.focus()');
+          await key('End',35);
+          const manual=await request();
+          checkSelection(manual,0,1,'p80');
+          await reply(manual);
+          assert.match(await text('.qr-hero'),/—/,'an unreached target cannot be reported as zero');
+          assert.match(await text('.qr-hero'),/86%/,'use the observed crossing, never round the actual reading to the target');
+          await click('.qr-history');
+          await click('.qr-row .qr-ref:not(:disabled)');
+          const reference=await request();
+          checkSelection(reference,0,2,'p80');
+          await reply(reference);
+          await click('.qr-row .qr-pick:not(:disabled)');
+          const selection=await request();
+          checkSelection(selection,1,2,'p80');
+          await reply(selection);
+          await click('.qr-return');
+          assert.match(await text('.qr-hero'),en?/Plans differ/:/套餐不同/);
+          await click('.qr-swap');
+          const swapped=await request();
+          checkSelection(swapped,2,1,'p80');
+          await reply(swapped);
+          await click('.qr-reload');
+          const reload=await request(),shifted=[cycle(-14,0,1,null,18),...rows];
+          assert.notEqual(reload.scan,swapped.scan);
+          await reply(reload,shifted);
+          const restored=await request();
+          checkSelection(restored,3,2,'p80');
+          assert.equal(restored.scan,reload.scan);
+          assert.equal(restored.seq,reload.seq+1);
+          await reply(restored,shifted);
+          assert.deepEqual(await request(),restored,'reselection must settle without a request loop');
+          await click('.hub-dismiss');
+        }
         try {
           await page(well+'.dataset.composerPlacement="home"');
           const home=await widget.pulse();
@@ -1128,7 +1257,17 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
           assert.match(await text('.rq-status'),en?/Review unavailable/:/复盘范围已失效/);
           assert(!await reply(report),'cannot restore the expired scope');
           await click('.hub-return');
-          assert(await current());
+          const returned=await current();
+          assert(returned);
+          assert(await send({...data,...returned.review,windows:[g]},returned.ticket,home.epoch));
+          await click('.qr-reload');
+          const single=(await current()).review;
+          assert(await send({...data,...single,left:0,right:0,windows:[g],
+            rows:[{...data.rows[0],sparse:true,all:{...metric,priced:0,usd:null}}],other:[]},
+            returned.ticket,home.epoch));
+          assert.equal(await count('.qr-row'),1);
+          assert(await visible('.qr-hero')&&!await visible('.qr-right')&&!await visible('.qr-swap'));
+          assert.doesNotMatch(await text('.dg-review'),/NaN|Infinity|undefined/);
           await click('.hub-dismiss');
           assert(!(await widget.pulse()).requestCycle);
         } finally {await page('delete '+well+'.dataset.composerPlacement');}
@@ -1139,6 +1278,7 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
     }
     ok('quota local midnight, missing days, bilingual focus and exact axis alignment at 264/265/266px in both themes');
     ok('review loads on demand, retries, reuses code and rejects stale edits and reports in both languages');
+    ok('review stays in scope through matched time and quota comparisons, draft edits, navigation and cycle insertion');
   } finally {
     widget.config=saved;
     await widget.remove();

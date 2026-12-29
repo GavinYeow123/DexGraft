@@ -82,6 +82,45 @@ API 等价费用|API equivalent
 Markdown 简报|Markdown brief
 导出全部已列周期的汇总，时间使用 UTC，不含项目名和对话标识。|Exports listed cycle totals in UTC without project names or chat identifiers.
 周额度复盘|Weekly quota review
+交换选中周期与参照周期|Swap selected and reference cycles
+交换|Swap
+查看整期请求|All cycle requests
+取首次达到目标的上报，未达目标时留空。|Uses the first reading at or above the target. Unreached targets stay blank.
+仅有一个周期，暂无参照。|Only one cycle is available.
+观测稀疏，缺少可靠的对比依据。|Too few readings for a reliable comparison.
+未达到目标或缺少响应，暂不比较。|A target was not reached or there are no responses to compare.
+截止附近缺少额度读数，仅对比本机用量。|No reading near the cutoff. Comparing local usage only.
+两期时长不同|Different cycle lengths
+首次达到目标的用时|Time to first reach the target
+少用 {0} 个百分点|Used {0} percentage points less
+多用 {0} 个百分点|Used {0} percentage points more
+已用额度相同|Same quota usage
+少输出 {0} Token|{0} fewer output tokens
+多输出 {0} Token|{0} more output tokens
+输出量相同|Same output
+百分点|pp
+本机指标|Local metrics
+变化|Change
+未完整计价，暂停费用比较。|Incomplete pricing. Cost comparisons are unavailable.
+主对话数|Main chats
+活跃日|Active days
+收起指标|Fewer metrics
+全部指标|All metrics
+选中周期 · 整期|Selected cycle · Total
+本期截至当前|Cycle to date
+暂无本机用量|No local usage recorded
+* 费用仅含已计价响应。|* Estimates cover priced responses only.
+查看对比|View comparison
+已选中|Selected
+选中|Select
+参照中|Reference
+设为参照|Use as reference
+读取详情|Scan details
+所选周期已不在记录中，已调整对比选择。|A selected cycle is no longer available. The comparison has been adjusted.
+用量去向|Breakdown
+重置后周额度已用|Weekly quota used since reset
+逐次查看周额度已用比例|Inspect weekly quota readings
+图例取截止前后 30 分钟内的最近读数，曲线只画截止前及当时的观测。|Legend values use the closest reading within 30 minutes of the cutoff. Lines only show readings at or before it.
 当前主对话没有可核实的账号和用户范围，无法合并历史。|No verified account and user scope for this chat. History cannot be combined.
 读取失败，请重新读取。|Read failed. Please reload.
 同账号本机用量|Local usage for this account

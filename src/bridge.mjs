@@ -219,6 +219,7 @@ function projectReview(r) {
   const cause=v=>['scheduled','plan','tiboMatch','officialMatch','cardCandidate','early',
     'unknown','auto','official','card','tibo','other'].includes(v)?v:'unknown';
   const rows=r.rows.map(c=>({...amounts(c,'start end reset first last initial used samples'),
+    timeMask:!c.sparse && Number.isInteger(c.timeMask) && c.timeMask>=0 && c.timeMask<=7?c.timeMask:0,
     plan:slug(c.plan),label:cause(c.label),cause:cause(c.cause),sparse:c.sparse===true,open:c.open===true,
     all:metric(c.all),match:metric(c.match)}));
   const detail={series:series(r.detail?.series)};
