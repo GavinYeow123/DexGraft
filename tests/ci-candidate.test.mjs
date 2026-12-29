@@ -243,6 +243,9 @@ test('both schedules use identical gates, the runtime is pinned, and dispatch ca
   }
   const pin=source('scripts/build.ps1').match(/[a-f0-9]{64}/)[0];
   assert.equal(flow.split(pin).length-1,3);
+  assert.match(flow,/echo transferred > finished[\s\S]*<\/dev\/null >\/dev\/null 2>&1 &[\s\S]*actions\/checkout@/);
+  assert.match(flow,/Test-Path -LiteralPath \$done[\s\S]*-cin @\('local','transferred'\)[\s\S]*Get-FileHash -LiteralPath \$file/);
+  assert.match(flow,/if: steps\.selected\.outputs\.pinned != 'true'\s+uses: actions\/setup-node@/);
   assert.match(flow,/Validate runtime before adding to PATH[\s\S]*Get-FileHash[\s\S]*GITHUB_PATH[\s\S]*actions\/setup-node@[\da-f]{40}[\s\S]*Verify Windows runtime identity/);
   assert.equal(flow.match(/actions: read/g).length,1);
   assert.doesNotMatch(flow,/contents: write|secrets\.|git push|git tag (?!\-\-merged)/);

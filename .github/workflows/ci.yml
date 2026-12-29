@@ -73,21 +73,29 @@ jobs:
         name: Prepare pinned Windows runtime
         id: runtime
         if: github.event_name != 'workflow_dispatch' || !inputs.baseline
+        shell: bash
         run: |
-          $dest = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'dg-node')).FullName
-          $hash = '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237'
-          $paths = @((Join-Path $env:RUNNER_TOOL_CACHE 'node\24.19.0\x64\node.exe'), (Get-Command node.exe).Source)
-          foreach ($file in $paths) {
-            if ((Test-Path -LiteralPath $file -PathType Leaf) -and (Get-FileHash -LiteralPath $file).Hash -eq $hash) {
-              Copy-Item -LiteralPath $file -Destination (Join-Path $dest 'node.exe')
-              Write-Host 'Reusing pinned Windows runtime'
-              exit 0
-            }
-          }
-          $child = Start-Process -FilePath "$env:SystemRoot\System32\curl.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $dest -ArgumentList @(
-            '-q','--fail','--silent','--max-time','18','--proto','=https','--output','node.exe','https://nodejs.org/dist/v24.19.0/win-x64/node.exe'
-          )
-          "transfer=$($child.Id)" >> $env:GITHUB_OUTPUT
+          # Detach all three streams. Inheriting a runner pipe can keep the
+          # step open until the transfer ends, even after its parent exits.
+          dest="$(cygpath -u "$RUNNER_TEMP")/dg-node"
+          mkdir "$dest"
+          cd "$dest"
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          (
+            pin=3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237
+            for exe in "$(cygpath -u "$RUNNER_TOOL_CACHE")/node/24.19.0/x64/node.exe" "$(command -v node.exe || true)"; do
+              if [[ -f "$exe" && "$(sha256sum "$exe" | cut -d' ' -f1)" == "$pin" ]]; then
+                cp "$exe" node.exe
+                echo local > finished
+                exit 0
+              fi
+            done
+            if curl.exe -q --fail --silent --max-time 18 --proto '=https' --output node.exe https://nodejs.org/dist/v24.19.0/win-x64/node.exe; then
+              echo transferred > finished
+            else
+              echo unavailable > finished
+            fi
+          ) </dev/null >/dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -97,13 +105,18 @@ jobs:
         id: selected
         if: steps.runtime.outcome == 'success'
         env:
-          TRANSFER: ${{ steps.runtime.outputs.transfer }}
+          STARTED: ${{ steps.runtime.outputs.started }}
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'dg-node'
           $file = Join-Path $dest 'node.exe'
-          $child = if ($env:TRANSFER) { Get-Process -Id ([int]$env:TRANSFER) -ErrorAction SilentlyContinue }
-          if ($child -and !$child.WaitForExit(20000)) { throw 'Runtime transfer timed out' }
-          if ((Test-Path -LiteralPath $file -PathType Leaf) -and
+          $done = Join-Path $dest 'finished'
+          $end = [long]$env:STARTED + 21
+          while (!(Test-Path -LiteralPath $done) -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $end) {
+            Start-Sleep -Milliseconds 100
+          }
+          if ((Test-Path -LiteralPath $done) -and
+              ([string](Get-Content -LiteralPath $done -Raw)).Trim() -cin @('local','transferred') -and
+              (Test-Path -LiteralPath $file -PathType Leaf) -and
               (Get-FileHash -LiteralPath $file).Hash -eq '3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237') {
             $dest >> $env:GITHUB_PATH
             "pinned=true" >> $env:GITHUB_OUTPUT
