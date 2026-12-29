@@ -323,7 +323,7 @@ function createRequestHistory() {
 	const panelVisible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
 		!panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
 	const permitted=s=>s==='thread'?current():s==='device' && policy.history;
-	let serial=0,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
+	let serial=0,viewId,criteria,captured,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
 	function allowed(){
 		return binding===epoch && panelVisible() && permitted(scope) && !api.closing() && !hostModal();
 	}
@@ -400,10 +400,10 @@ function createRequestHistory() {
 			failFeature(feature);
 		}
 	}
-	function load(next) {
+	function load(next,query) {
 		reconcile();
-		if (!panelVisible() || !permitted(next) || pending && scope===next || binding!==epoch || api.closing() || hostModal()) return;
-		if (scope!==next) report=peak=null;
+		if (!panelVisible() || !permitted(next) || pending && scope===next && !query || binding!==epoch || api.closing() || hostModal()) return;
+		if (scope!==next) {report=peak=criteria=null;viewId=0;}
 		if(peak?.blocked)return;
 		failed=false;
 		holder.querySelector('.rq-manual')?.remove();
@@ -411,30 +411,44 @@ function createRequestHistory() {
 		if(feedback)feedback.textContent='';
 		scope=next;
 		// Match using opaque positions. No log identifiers go to the page.
-		const routes=next==='thread'?events.slice():[];
-		pending={epoch,ticket:++serial,scope,routes};
+		const refresh=!query && !!criteria;
+		if(query && pending?.refresh)return;
+		if(!viewId)viewId=serial+1;
+		if(!query)captured=next==='thread'?events.slice():[];
+		const initial={mode:next==='thread'?'turn':'chat',size:12,page:0,sort:'total',desc:true,period:'all'};
+		if(peak)Object.assign(initial,{period:'peak',windows:peak.windows,usage:true,
+			model:peak.model,effort:peak.effort,role:peak.role,...peak.groups});
+		criteria=query||(criteria?{...criteria,chat:0,turn:0,page:0}:initial);
+		pending={epoch,ticket:++serial,scope,routes:captured,query:criteria,refresh};
 		paint();
 		notifyRunner();
 	}
 	function request() {
 		if (featureFailed(feature) || !pending || pending.epoch!==epoch || !panelVisible() || !permitted(scope)) return;
-		return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn)};
+		return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn),query:pending.query,refresh:pending.refresh};
 	}
 	function deliver(ticket,data) {
 		if (request()?.ticket!==ticket || !pending) return false;
 		const routes=pending.routes.map(({at,from,to})=>({at,from,to}));
 		pending=null;
 		failed=!!(data?.error && report && !report.error);
+		if(failed)criteria=report.criteria;
 		if(!failed) {
-			const slice=peak && !data.error?peakRows(data,peak):null;
-			report={...data,...slice,routes:peak?[]:routes,
-				rows:(slice?.rows||data.rows.slice(0,200)).map(r=>({...r,effort:slice?r.usageEffort:r.effort,route:routes[r.routeIndex]}))};
+			if(data.analysis) {
+				report={...data,criteria,routes:peak?[]:routes,rows:data.rows.map(r=>({...r,
+					effort:criteria.usage && data.analysis.mode==='row'?r.usageEffort:r.effort,route:routes[r.routeIndex]}))};
+			} else {
+				const slice=peak && !data.error?peakRows(data,peak):null;
+				report={...data,...slice,routes:peak?[]:routes,
+					rows:(slice?.rows||data.rows.slice(0,200)).map(r=>({...r,effort:slice?r.usageEffort:r.effort,route:routes[r.routeIndex]}))};
+			}
 		}
 		paint();
 		return true;
 	}
 	function reset() {
 		holder.hidden=true;
+		viewId=criteria=captured=null;
 		scope=report=pending=peak=null;
 		binding=-1;failed=false;
 		table=null;
@@ -482,7 +496,7 @@ function createRequestHistory() {
 		events=[];
 		reset();
 	}
-	return {bind,request,deliver,open,reset,dispose,dismiss:e=>table?.dismiss(e),resize:()=>table?.resize()};
+	return {bind,request,deliver,open,reset,dispose,view:()=>allowed()?viewId:0,dismiss:e=>table?.dismiss(e),resize:()=>table?.resize()};
 }
 function createPanelUI() {
 	const icons={

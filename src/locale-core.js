@@ -70,7 +70,7 @@ Codex 解析值 {0}|Resolved by Codex {0}
 请等待隐私操作完成|Wait for the privacy action to finish
 版本与诊断|Versions and diagnostics
 {0}说明|{0} details
-请求记录|Request history
+请求分析|Request analysis
 请求|Requests
 上下文与额度|Context and quota
  · 滚动参考| · Rolling estimate

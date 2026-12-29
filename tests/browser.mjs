@@ -1311,7 +1311,7 @@ async function checkRailShortcuts(widget,selector,draft){
   const requests=menu+'.querySelector("[data-page=requests]")';
   const shortcutInfo=await readSnapshot(page,{text:requests+'.innerText',
     icon:requests+'.querySelector("svg path").getTotalLength()>0',disabled:requests+'.ariaDisabled'});
-  assert.equal(shortcutInfo.text,'请求记录');
+  assert.equal(shortcutInfo.text,'请求分析');
   assert(shortcutInfo.icon);
   assert.equal(shortcutInfo.disabled,'false');
   await page(requests+'.click()');
@@ -1526,7 +1526,7 @@ async function checkRailShortcuts(widget,selector,draft){
   await key('ArrowDown',40);
   assert(await page(menu+'.activeElement==='+requests));
   assert.equal(await page(requests+'.ariaDisabled'),'true');
-  assert.match(await page(requests+'.innerText'),/Request history\s*Session pages only/);
+  assert.match(await page(requests+'.innerText'),/Request analysis\s*Session pages only/);
   assert.match(await page(requests+'.ariaDescription'),/Open a local chat or allow cross-session access/);
   await key('Enter',13);
   assert(await page(host+'?.matches(":popover-open")'));
@@ -3893,6 +3893,10 @@ async function checkLoop(widget,snap) {
     assert.equal(await page(panel+'.querySelector(".panel").dataset.hub'),'requests');
     const requestCount=()=>page(panel+'.querySelectorAll(".rq-row").length');
     await until(async()=>await requestCount()===1);
+    assert.equal(await page(panel+'.querySelector(".rq-mode-turn").ariaPressed'),'true');
+    await clickControl('.rq-row');
+    await clickControl('.rq-drill-row');
+    await until(async()=>await page(panel+'.querySelector(".rq-mode-row").ariaPressed')==='true');
     await clickControl('.rq-row');
     const detail=await page(panel+'.querySelector(".rq-detail").textContent');
     assert.match(detail,/demo-returned/);
@@ -3901,6 +3905,10 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(detail,/11111111-|thread_id|response_id/);
     await clickControl('.rq-device');
     await until(async()=>await requestCount()===2);
+    assert.equal(await page(panel+'.querySelector(".rq-mode-chat").ariaPressed'),'true');
+    await clickControl('.rq-mode-row');
+    await until(async()=>await page(panel+'.querySelector(".rq-mode-row").ariaPressed')==='true');
+    assert.equal(await requestCount(),2);
     assert.equal(await page(panel+'.querySelectorAll(".rq-route-flag").length'),0);
     assert.equal(await page(panel+'.querySelectorAll(".rq-fingerprint-flag").length'),1);
     await clickControl('.hub-dismiss');

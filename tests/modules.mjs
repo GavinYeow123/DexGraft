@@ -162,7 +162,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     const options=()=>page('[...'+q('.rq-evidence')+'.options].map(o=>o.value)');
     const fields=()=>page('[...'+root+'.querySelectorAll(".rq-detail dt")].map(o=>o.textContent)');
     assert.equal(await count('[data-module=requests]'),0);
-    assert.equal(await text('.hub-tabs .hub-home + .hub-requests'),'请求记录');
+    assert.equal(await text('.hub-tabs .hub-home + .hub-requests'),'请求分析');
     await page(q('.hub-requests')+'.click()');
     assert(!(await status()).requests,'programmatic selection does not read requests');
     assert.equal(await page(q('.panel')+'.dataset.hub'),'settings');
@@ -358,6 +358,51 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert.equal(await page(q('.dg-requests')),null);
     assert.doesNotMatch(await page('window.priorRequests.textContent'),/demo-pro|fp_1234abcd|demo-fast/);
     await page('delete window.priorRequests');
+    const {requestSnapshot,analyzeRequests}=await import('../src/request-analysis.mjs');
+    await click('.hub-requests');
+    assert(!(await status()).feature,'reopening reuses the already delivered feature');
+    await click('.rq-device');
+    const snapshot=await requestSnapshot({scope:'device'},{responses:Array.from({length:305},(_,i)=>({
+      at:new Date(Date.parse(at)-i*60000).toISOString(),owner:'PRIVATE'+i%13,root:'PRIVATE'+i%13,
+      model:'demo-pro',effort:'high',turnNumber:i+1,usage:{input:500+i,cached:200,output:30,total:530+i}
+    }))},{rates:{'demo-pro':{short:{input:2,cached:1,output:4}}},threshold:2000,fx:7},true);
+    async function sendPage(mode,index){
+      const pulse=await status(),{query,ticket}=pulse.requests;
+      assert.equal(query.mode,mode);
+      assert.equal(query.page,index);
+      const data=await analyzeRequests(snapshot,query);
+      assert(await widget.requestReport(pulse.generation,pulse.epoch,ticket,data));
+      assert.doesNotMatch(await text('.dg-requests'),/PRIVATE/);
+      assert(await fits());
+    }
+    await sendPage('chat',0);
+    assert.match(await text('.rq-status'),/305 \/ 305/);
+    assert.equal(await count('.rq-row'),12);
+    const summaryAll=await text('.rq-summary');
+    await click('.rq-next');
+    await sendPage('chat',1);
+    assert.equal(await count('.rq-row'),1);
+    assert.equal(await text('.rq-summary'),summaryAll);
+    await click('.rq-row');
+    await click('.rq-drill-turn');
+    await sendPage('turn',0);
+    await click('.rq-row');
+    await click('.rq-drill-row');
+    await sendPage('row',0);
+    assert.equal(await count('.rq-row'),1);
+    await click('.rq-mode-row');
+    await sendPage('row',0);
+    await click('.rq-column[data-sort=uncached]');
+    await sendPage('row',0);
+    assert.equal(await text('.rq-row .rq-uncached'),'604');
+    await resize(390,820);
+    await click('.rq-row');
+    assert(await fits());
+    assert.match(await text('.rq-detail'),/未缓存输入604/);
+    await resize(1170,810);
+    await click('.hub-settings');
+    assert(!(await status()).requestView);
+    ok('request analysis totals across 305 rows, chat and turn drills, ranking, mobile and release');
     ok('request history, isolated desktop rerouting notifications, evidence, pagination and stale replies');
     ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');
   }

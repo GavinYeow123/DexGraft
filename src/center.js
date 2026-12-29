@@ -235,7 +235,7 @@ function createCenter() {
 	update.hidden=true;
 	const tabs=hub(inner,'tabs');
 	navigateButtons(tabs,tr('DexGraft 页面'));
-	const names={home:tr('概览'),...(design.requests?{requests:tr('请求记录')}:{}),
+	const names={home:tr('概览'),...(design.requests?{requests:tr('请求分析')}:{}),
 		stats:tr('会话分析'),quota:tr('账号额度'),settings:tr('设置')};
 	const pages=new Map();
 	function labelPage(b,name,shortName) {
@@ -527,7 +527,7 @@ function createCenter() {
 			returning=next==='home' && via?.epoch===epoch?(via.session?via.parent:via):null,
 			carry=page==='home' && next==='stats' && !mode && prefs.localStats && report?.grain;
 		resumeGroups=returning?.until>Date.now()&&policy.history;
-		via=back?via.parent:peak && page==='stats'?{epoch,session:true,parent:via}:carry||peak?{epoch,peak,until:peak?.across?Date.now()+60000:0}:null;
+		via=back?via.parent:peak && page==='stats'?{epoch,session:true,parent:via}:carry||peak?{epoch,peak,until:peak?.groups && grouped()?Date.now()+60000:0}:null;
 		if(carry) {
 			const [from,to]=bounds(),exact=exactPeriod();
 			const note=[source==='device' && tr('本机范围已切换为当前会话'),selected.project && tr('项目无法对应'),selected.section && tr('分区无法对应'),
@@ -1441,11 +1441,10 @@ function createCenter() {
 		apply.title=hint;
 		apply.dataset.opt='drill';
 		const reading=hub(readout,'reading'), value=strong(reading,'hub-value'),share=span(reading,'hub-share');
-		const across=selected.project&&selected.section?tr('查看所有分区和项目的请求'):
-			selected.project?tr('查看全部项目的请求'):selected.section?tr('查看全部分区的请求'):'';
+		const groups=groupQuery();
 		const reason=hub(readout,'copy hub-scope-note');
 		reason.role='status';
-		const jump=btn(across?reason:reading,'hub-link',across||tr('查看请求'),()=>{
+		const jump=btn(reading,'hub-link',tr('查看请求'),()=>{
 			reconcile();
 			if(!request() || !requestsEnabled() || !home.contains(jump) || !visible(jump) ||
 				document.hidden || hostModal() || current!==pinned || !pinned?.t.count)return;
@@ -1453,10 +1452,10 @@ function createCenter() {
 				mixed=source==='thread' && items.some(r=>r.agent);
 			if(!windows.length||mixed&&!items.some(r=>!r.agent))return;
 			heatKey=k;
-			switchTo('requests',true,'',{scope:source,windows,model,effort,role,across,mixed,
-				expected:across?null:items.reduce((n,r)=>n+(mixed && r.agent?0:r.count),0)});
+			switchTo('requests',true,'',{scope:source,windows,model,effort,role,groups,mixed,
+				expected:items.reduce((n,r)=>n+(mixed && r.agent?0:r.count),0)});
 		});
-		jump.dataset.opt=across?'all-requests':'peak-requests';
+		jump.dataset.opt='peak-requests';
 		const warning=document.createTextNode('');
 		reason.prepend(warning);
 		const coverage=hub(readout,'coverage'), tools=hub(readout,'label hub-mix-tools');
@@ -1485,9 +1484,8 @@ function createCenter() {
 			const eligible=options.usageRole&&report.grain&&design.requests&&requestsEnabled()&&!monthly&&!preview&&k&&t.count,
 				onlyAgents=source==='thread'&&items.every(r=>r.agent);
 			jump.hidden=!eligible||onlyAgents;
-			reason.hidden=!eligible||!across&&!onlyAgents;
-			warning.data=onlyAgents?tr('当前会话请求不覆盖子智能体'):
-				[selected.project&&tr('项目无法对应'),selected.section&&tr('分区无法对应')].filter(Boolean).join(' · ');
+			reason.hidden=!eligible||!onlyAgents;
+			warning.data=onlyAgents?tr('当前会话请求不覆盖子智能体'):'';
 			if(period==='cycle'&&!apply.hidden){
 				const [{start:a,end:b}]=peakIntervals(k,report);
 				pin.textContent=clock(a)+' – '+clock(b-1);

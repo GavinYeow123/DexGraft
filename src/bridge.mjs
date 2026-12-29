@@ -328,6 +328,27 @@ const cost=(c,includeDelta=false)=>c?{
   ...(includeDelta?{...amounts(c,'cacheDeltaUSD'),pricedTokens:counter(c.pricedTokens)}:{})
 }:null;
 // Older reports have only a USD total. Never fill an unknown split with zeroes.
+function requestTotals(r) {
+  const t=amounts(r,'count input output total cached uncached reasoning priced usd agentCount agentTotal agentUSD agentPriced');
+  return t;
+}
+function analysisPage(data) {
+  if (!['row','chat','turn'].includes(data?.mode)) return;
+  const page={mode:data.mode,projectLimited:data.projectLimited===true,sectionLimited:data.sectionLimited===true,
+    expired:data.expired===true,hasAgents:data.hasAgents===true,
+    length:counter(data.length),page:counter(data.page),summary:requestTotals(data.summary),
+    filters:list(data.filters).filter(k=>['route','server','configured','fingerprint','unpriced'].includes(k)).slice(0,5)};
+  for (const key of ['models','efforts']) page[key]=list(data[key]).slice(0,128)
+    .map(x=>x==='?'?x:slug(x)).filter(Boolean);
+  for (const key of ['project','section']) {
+    const section=key==='section';
+    const valid=section?/^s(?:[0-9]|[1-5][0-9]|6[0-4])$/:/^p(?:[1-9]|[1-5][0-9]|6[0-4])$/;
+    page[key+'Snapshot']=counter(data[key+'Snapshot']);
+    page[key+'s']=list(data[key+'s']).slice(0,64).filter(x=>typeof x?.id==='string' && valid.test(x.id))
+      .map(x=>({id:x.id,label:section?x.id==='s0'?null:sectionLabel(x.label):displayProject(x.label)}));
+  }
+  return page;
+}
 function requestPrice(r) {
   const price=amounts(r,'usd'), c=r.cost;
   if (!c) return price;
@@ -985,7 +1006,8 @@ export class IsolatedWidget {
   }
   async requestReport(g,epoch,ticket,report) {
     if (g!==this.generation || ![g,epoch,ticket].every(Number.isSafeInteger) || ticket<1) return false;
-    const rows=[],recent=list(report?.rows).slice(0,200);
+    const analysis=analysisPage(report?.analysis);
+    const rows=[],recent=list(report?.rows).slice(0,analysis?50:200);
     for (const r of recent) {
       if (!stamp(r?.at)) continue;
       const input=counter(r.input),output=counter(r.output),total=counter(r.total);
@@ -998,11 +1020,24 @@ export class IsolatedWidget {
         routeIndex:index!=null && index<12?index:null,input,output,total,
         cached:cached!=null && cached<=input?cached:null,reasoning:reasoning!=null && reasoning<=output?reasoning:null,
         ...requestPrice(r)});
+      if (analysis) {
+        const item=rows.at(-1);
+        item.uncached=item.cached==null?null:item.input-item.cached;
+        for (const key of ['chat','turn','owner']) {
+          const n=counter(r[key]);
+          if (n && n<=250000) item[key]=n;
+        }
+        for (const key of ['section','project']) {
+          if (analysis[key+'s'].some(x=>x.id===r[key])) item[key]=r[key];
+        }
+        item.unknown=r.unknown===true;
+        if (analysis.mode!=='row') Object.assign(item,{first:stamp(r.first)},requestTotals(r));
+      }
     }
     // Invalid records count as gaps within this window. Do not backfill
     // from older entries or confuse the 200-record window with data loss.
     const rejected=recent.length-rows.length,skipped=counter(report?.skipped);
-    const clean={rows,at:stamp(report?.at),limited:report?.limited===true || rejected>0,
+    const clean={rows,...(analysis?{analysis}:{}),at:stamp(report?.at),limited:report?.limited===true || rejected>0,
       skipped:rejected?counter((skipped??0)+rejected):skipped,
       ...(counter(report?.legacyCount)?{legacyCount:report.legacyCount}:{}),
       total:Math.max(counter(report?.total)??0,list(report?.rows).length),

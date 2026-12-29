@@ -2216,7 +2216,7 @@ const api={
 			timingTicket:speedVisible && prefs.speed?timingRequest:0,hubSpeed,
 			speedChildren,contextTicket:agentAccess() && (visiblePanel && view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
-			limits:design?.limits?.request(),requests:design?.requests?.request(),
+			limits:design?.limits?.request(),requests:design?.requests?.request(),requestView:design?.requests?.view(),
 			mounted,standby,panelOpen:!panel.hidden || !!center?.opened() || !!center?.menuOpen?.(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};

@@ -1469,6 +1469,22 @@ test('device sections use the current local index, intersect projects and follow
   const sectionId=all.bySection.find(x=>x.model==='beta').sectionId;
   const projectId=all.projects.find(p=>p.label==='Beta').id;
   const pick={sectionId,sectionSnapshot};
+  const {requestSnapshot,analyzeRequests}=await import('../src/request-analysis.mjs');
+  const {parkProjectIndex}=await import('../src/overview.mjs');
+  const origin=await scan(),report=view(origin);
+  const handle=parkProjectIndex(origin);
+  const snapshot=await requestSnapshot({scope:'device'},await scan({requests:true,analysis:true}),{rates:{}},true,handle);
+  const requestQuery={mode:'chat',size:12,page:0,sort:'total',desc:true,period:'peak',windows:[{start:now,end:now+1}],
+    sectionId:report.bySection.find(x=>x.model==='beta').sectionId,sectionSnapshot:report.sectionSnapshot,
+    projectId:report.projects.find(x=>x.label==='Alpha').id,projectSnapshot:report.projectSnapshot};
+  const matches=await analyzeRequests(snapshot,requestQuery);
+  assert.equal(matches.rows.length,1);
+  assert.equal(matches.rows[0].agentCount,1);
+  assert.equal(matches.rows[0].count,2);
+  assert.equal(matches.rows[0].total,36);
+  assert.doesNotMatch(JSON.stringify(matches),/PRIVATE|00000000-0000/);
+  const mismatch=await analyzeRequests(snapshot,{...requestQuery,sectionSnapshot:0});
+  assert(mismatch.analysis.expired && !mismatch.rows.length);
   const v=view(first,pick);
   assert.deepEqual([v.activeCount,v.agentCount,v.previous.activeCount],[2,1,2]);
   assert.equal(v.byProject.length,3);

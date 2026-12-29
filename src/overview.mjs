@@ -234,6 +234,29 @@ function distribution({ids,labels,snapshot,selected,key,kind},threshold) {
   return {identify,add,finish};
 }
 
+// Copy only ordinal maps from the parked overview. They remain available
+// for Back. IDs are never rebound to a different digest, even on refresh.
+export function requestDimensions(scan,previous) {
+  const choices={},mapped=new Map();
+  for (const indexes of [projectIndexes,sectionIndexes]) {
+    const state=indexes.get(previous);
+    if (state && !indexes.has(scan)) indexes.set(scan,{snapshot:state.snapshot,ids:new Map(state.ids)});
+  }
+  const dimensions=breakdown(scan,{});
+  for (const kind of ['project','section']) {
+    const index=dimensions[kind];
+    if (!index) continue;
+    const series=distribution(index);
+    for (const {root} of scan.responses) {
+      if (!mapped.has(root)) mapped.set(root,{});
+      const labels=mapped.get(root);
+      if (!(kind in labels)) labels[kind]=series.identify(root);
+    }
+    series.finish(choices,new Map());
+  }
+  return {choices,mapped,handle:parkProjectIndex(scan)};
+}
+
 function group(analysis,threshold,result,start,end,grain,scope,index,prior=false,role='',pick) {
   const {project,section}=index||{};
   const projects=project && !prior?distribution(project,threshold):null;
@@ -635,7 +658,7 @@ export function requestRows(ledger,includeTurn=true) {
   const facts=ledger?.facts;
   if (!ledger?.bound || !facts?.requestDetails) return [];
   facts.prepare();
-  const rows=[];
+  const rows=[],turns=new Map();
   for (const {record:r,configured,configuredEffort,effort} of facts.timeline.requests) {
     if (r.conflict || !r.usage) continue;
     const row=projectResponse(r);
@@ -646,6 +669,11 @@ export function requestRows(ledger,includeTurn=true) {
     row.server=r.server??null;
     row.fingerprint=r.fingerprint??null;
     if (includeTurn) row.turn=r.turn;
+    else if (r.turn) {
+      // A local ordinal is meaningful only within this ledger, never across children.
+      if (!turns.has(r.turn)) turns.set(r.turn,turns.size+1);
+      row.turnNumber=turns.get(r.turn);
+    }
     rows.push(row);
   }
   return rows;
@@ -808,7 +836,7 @@ async function readSections(root,ids,nodes,signal) {
 // nor a conversation selection can change the set of directories walked.
 // One on-demand review uses the same validated tree and labels as Overview.
 // Review owns the scope-checked lookup. Ordinary overview hits lack that proof.
-export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,review}={}) {
+export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,analysis=false,review}={}) {
   signal?.throwIfAborted();
   // Request metadata never enters the reusable overview snapshot. A normal
   // cache hit also cannot provide the evidence we need for this projection.
@@ -932,7 +960,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
           }:legacy?.observe;
           tail=new Tail(path,id,{...projection,requests,observeLegacy,scopeHeader:evidence?.header,
             previousLedger:ledger,captureProject(cwd) {
-            if (requests) return;
+            if (requests && !(analysis===true && sections===true)) return;
             project=projectKey(cwd);
             projectName=safeProjectLabel(cwd);
           }});
@@ -1079,7 +1107,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
   const seen=new Set(files.map(f=>f.id));
   progress('group');
   attachTree(result,nodes,seen);
-  if (sections===true && !requests) {
+  if (sections===true && (!requests || analysis===true)) {
     const mapping=await readSections(root,seen,nodes,signal);
     signal?.throwIfAborted();
     if (mapping) sectionMaps.set(result,{...mapping,current:()=>!signal?.aborted && cache?.epoch===cacheEpoch});

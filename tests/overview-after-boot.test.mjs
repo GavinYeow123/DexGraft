@@ -186,7 +186,7 @@ test('returning from device requests revalidates only the originating overview o
         line('token_usage_record',{...scope,response_id:'r'+n,usage,thread_token_usage:usage,turn_token_usage:usage}));
     }
     const settings={...defaults,priceUpdates:false,quota:false,includeAgents:false};
-    for(const mode of ['resume','expired','rebind','new-scan','hidden','closed','force','replace']){
+    for(const mode of ['analysis','resume','expired','rebind','new-scan','hidden','closed','force','replace']){
       await log(1,'C',1,100);await log(2,'D',2,200);
       let stage='first',pulses=0,selection,requests=0,idle=0;
       const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
@@ -194,6 +194,9 @@ test('returning from device requests revalidates only the originating overview o
           assert(++pulses<200,'request round trip stalled in '+mode+' / '+stage);
           const p={generation:1,epoch:1,settings,transitions:0,mounted:true,active:true,panelOpen:true};
           if(stage==='done')return {...p,action:'remove'};
+          if(stage==='requests' && mode==='analysis')return {...p,pausedOverview:1,requestView:1,
+            requests:{scope:'device',ticket:1,turns:[],query:{...selection,mode:'chat',sort:'total',
+              desc:true,period:'all',page:0,size:12}}};
           if(stage==='requests')return {...p,pausedOverview:1,requests:{scope:'device',ticket:requests+1,turns:[]}};
           if(stage==='idle'){
             if(++idle===2)stage=mode==='expired' && requests===1?'requests':'return';
@@ -206,8 +209,13 @@ test('returning from device requests revalidates only the originating overview o
         },
         waitForOverview(){return pause(3);},
         async requestReport(g,e,ticket,data){
-          assert.deepEqual([g,e,ticket,data.rows.length],[1,1,++requests,2]);
-          assert.doesNotMatch(JSON.stringify(data),/project|section|PRIVATE|Shared|Demo|00000000-0000/i);
+          assert.deepEqual([g,e,ticket,data.rows.length],[1,1,++requests,mode==='analysis'?1:2]);
+          if(mode==='analysis'){
+            assert.equal(data.analysis.summary.total,100);
+            assert.equal(data.rows[0].project,selection.projectId);
+            assert.equal(data.rows[0].section,selection.sectionId);
+            assert.doesNotMatch(JSON.stringify(data),/PRIVATE|00000000-0000/i);
+          }else assert.doesNotMatch(JSON.stringify(data),/project|section|PRIVATE|Shared|Demo|00000000-0000/i);
           clock+=mode==='expired'?30000:1000;
           if(mode!=='expired'||requests===2) {
             // Both labels are identical. Membership and amounts have changed.
@@ -226,7 +234,7 @@ test('returning from device requests revalidates only the originating overview o
             assert.equal(total,100);stage='requests';
           }else{
             assert.equal(stage,'return');
-            const project=mode==='resume',section=project||mode==='replace';
+            const project=mode==='resume'||mode==='analysis',section=project||mode==='replace';
             for(const [key,keep] of [['project',project],['section',section]]){
               assert.equal(data[key+'Id'],keep?selection[key+'Id']:undefined,mode+' '+key);
               assert.equal(data[key+'Snapshot']===selection[key+'Snapshot'],keep,mode+' '+key);

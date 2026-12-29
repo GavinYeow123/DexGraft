@@ -239,6 +239,20 @@ API 估算 · 部分|API estimate · Partial
 下一页|Next
 请求模型来自用量记录，不代表服务端实际使用的模型。|Usage records identify the requested model, not necessarily the model used by the server.
 仅记录连接期间收到的改道通知。|Only reroute notices received while connected are recorded.
+按对话|By chat
+按轮次|By turn
+逐条请求|Individual requests
+所选时段|Selected interval
+对话 #{0}|Chat #{0}
+轮次 #{0}|Turn #{0}
+子智能体 #{0}|Subagent #{0}
+轮次未归属|Unassigned turn
+返回上级|Back up
+首条至末条响应|First to last response
+子智能体 Token|Subagent tokens
+对话与模型|Chat and model
+筛选已失效，请清空后重新选择。|Filters expired. Clear and select again.
+原时段 {0} 条响应|Original interval · {0} responses
 同轮改道通知|Reroute in this turn
 返回名不同|Returned name differs
 配置名不同|Configured name differs

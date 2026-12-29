@@ -754,7 +754,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     await english('English session details');
     const clientLocale=await page('document.documentElement.lang');
     await page('document.documentElement.lang="en"');
-    assert.equal(await page(q('.hub-home + .hub-requests')+'.textContent'),'Request history');
+    assert.equal(await page(q('.hub-home + .hub-requests')+'.textContent'),'Request analysis');
     await click('.hub-requests');
     {
       const {epoch,generation,requests}=await click.feature(w,'request-history');

@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
+import {requestSnapshot,analyzeRequests} from './request-analysis.mjs';
 import {scanOverview,currentOverview,parkProjectIndex,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
@@ -549,6 +550,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   let primarySignal=AbortSignal.any([signal,primary.signal]);
   function stopBackground() {
     parkedIndex=undefined;
+    releaseAnalysis();
     job?.stop.abort();
     children?.stop.abort();
     network?.abort();
@@ -573,7 +575,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   let cache=makeCache(privacy);
   let loaded, privacyGeneration=-1, privacyTicket=0, privacyIntent, privacyResult;
   let overviewGeneration=-1, seenOverview=0, retiredOverview=0, retiredDetails;
-  let seenRequests=0,retiredRequests=0;
+  let seenRequests=0,retiredRequests=0,analysisView;
+  function releaseAnalysis() {
+    analysisView?.stop.abort();
+    analysisView=undefined;
+  }
   function retireRequests(p) {
     retiredOverview=seenOverview;
     retiredRequests=seenRequests;
@@ -581,6 +587,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
   }
   const clearReads=async(closeGrant=true)=>{
     access++;
+    releaseAnalysis();
     parkedIndex=undefined;
     const old=job;
     old?.stop.abort();
@@ -680,7 +687,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const ready=target.requests?Promise.resolve():(loaded??=cache.load());
     target.pending=ready.then(()=>scanOverview({
       directory:sessionDirectory??sessionRoot(),signal,cache:target.requests?undefined:cache,
-      force,requests:target.requests,sections:target.sections
+      force,requests:target.requests,sections:target.sections,analysis:target.requests && target.sections
     })).then(data=>{
       if (session && target===job && !signal.aborted && session===target.session)
         renewProjectIndex(target.data,data);
@@ -906,13 +913,22 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       !widget.config?.blocked && !p.overviewHidden && !p.action && !p.privacy && typeof widget.companion==='function';
     const id=active && showPrimary && uuid.test(p.id)?p.id:null;
     const requestDetails=settings.localStats && settings.usage;
-    const requests=active && requestDetails && !p.overview && !p.statsQuery && p.mounted && p.panelOpen &&
+    const requests=active && requestDetails && !p.privacy && !p.overview && !p.statsQuery && p.mounted && p.panelOpen &&
       !p.overviewHidden && !p.action && !widget.config.blocked && widget.requestReport &&
+      (!p.requests?.query || Number.isSafeInteger(p.requestView) && p.requestView>0) &&
       Number.isSafeInteger(p.requests?.ticket) && p.requests.ticket>retiredRequests &&
       p.requests.ticket===seenRequests && Number.isSafeInteger(p.epoch) && p.generation===widget.generation &&
       (p.requests.scope==='thread' && id && p.kind==='composer' || p.requests.scope==='device' && privacy.history)
       ?p.requests:null;
-    const requestScan=requests?.scope==='device';
+    const analyzing=!!requests?.query;
+    const visibleView=active && requestDetails && p.mounted && p.panelOpen && !p.overviewHidden &&
+      !p.action && !p.privacy && !p.overview && !p.statsQuery && !widget.config.blocked && p.generation===widget.generation;
+    const viewKey=visibleView && current+'/'+id+'/'+p.requestView+'/'+settings.includeAgents;
+    if (analysisView && (analysisView.key!==viewKey || analysisView.device && !privacy.history ||
+        requests && (analysisView.device!==(requests.scope==='device') || !analyzing))) releaseAnalysis();
+    const deviceRequest=requests?.scope==='device';
+    const requestScan=deviceRequest && (!analysisView?.snapshot || requests.refresh && analysisView.ticket!==requests.ticket);
+    const scanSections=req?.scope==='device' || !!(requestScan && analyzing);
     // The overview and its detail tab share one scan while visible. A filter
     // change only reprojects. Never initiate a history scan for a popover.
     const detail=id && !p.overviewHidden && settings.localStats && p.statsQuery && !p.overview &&
@@ -931,7 +947,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     // lifetime. Repeated request tickets and idle pulses cannot extend it.
     const returnSession=active && privacy.history && requestDetails && p.mounted && p.panelOpen &&
       !p.action && !p.privacy && !p.overviewHidden && !widget.config?.blocked && !p.statsQuery &&
-      current===binding && id===selected && p.generation===widget.generation && (!p.requests || requestScan) &&
+      current===binding && id===selected && p.generation===widget.generation && (!p.requests || deviceRequest) &&
       (pausing?current+'/device/'+p.pausedOverview:req?.scope==='device' && !req.force && session);
     if (parkedIndex && (returnSession!==parkedIndex.session || cache.epoch!==parkedIndex.epoch ||
         Date.now()>=parkedIndex.until)) parkedIndex=undefined;
@@ -941,15 +957,15 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       if (handle) parkedIndex={session:returnSession,epoch:cache.epoch,until:job.next+45000,handle};
     }
     if (job && (job.requests!==requestScan || requestScan && job.ticket!==requests.ticket ||
-        needsScan && job.sections!==(req?.scope==='device') ||
+        needsScan && job.sections!==scanSections ||
         !needsScan && !paused || job.current!==current || job.id!==id ||
         req && (req.force===true || job.scope===req.scope) && job.session!==session)) {
       job.stop.abort();job=null;
     }
     if (needsScan) {
       if (!job) {
-        job={current,id,stop:new AbortController(),revision:0,sections:req?.scope==='device',requests:requestScan,ticket:requests?.ticket};
-      } else if (job.revision && !job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
+        job={current,id,stop:new AbortController(),revision:0,sections:scanSections,requests:requestScan,ticket:requests?.ticket};
+      } else if (!requestScan && job.revision && !job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
     }
     const scopedQuota=privacy.history && settings.quota && settings.localStats && settings.quotaHistory;
@@ -1218,8 +1234,38 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const cycle=req?.period==='cycle'?JSON.stringify(rangeWindows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
     const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
     const query=req && {...req,includeAgents};
-    let sentOverview=false;
-    if (requests && (requestScan?job.revision:!tail || tail.caughtUp)) {
+    let sentOverview=false,analysisTask;
+    // The view token is a lifetime, not permission. Each page still needs
+    // a fresh ticket and all the same grants as the initial request.
+    if (analyzing && visibleView && (requestScan?job.revision:deviceRequest || !tail || tail.caughtUp)) {
+      const view=analysisView??={key:viewKey,device:deviceRequest,stop:new AbortController()};
+      if (view.ticket!==requests.ticket) {
+        view.queryStop?.abort();
+        view.queryStop=new AbortController();
+        const signal=AbortSignal.any([view.stop.signal,view.queryStop.signal]);
+        const source=deviceRequest?job?.data:tail?.ledger;
+        const previous=view.snapshot?.handle??parkedIndex?.handle;
+        view.ticket=requests.ticket;
+        view.result=null;
+        analysisTask=view.pending=(async()=>{
+          // A refresh creates new ordinals. Never reinterpret a drill from
+          // the previous snapshot after the window was hidden or rebound.
+          if (!view.snapshot && (requests.query.chat || requests.query.turn)) throw Error('EXPIRED');
+          if (!view.snapshot || requests.refresh) {
+            const snapshot=await requestSnapshot(requests,source,book,includeAgents,previous,signal);
+            signal.throwIfAborted();
+            view.snapshot=snapshot;
+          }
+          return analyzeRequests(view.snapshot,requests.query,signal);
+        })().catch(()=>null).then(result=>{
+          if (!signal.aborted) {view.result=result;view.pending=null;}
+        });
+      } else if (!view.pending) {
+        if (!await validateGrants()) continue;
+        if (await widget.requestReport(p.generation,p.epoch,requests.ticket,view.result)) retiredRequests=requests.ticket;
+        sentOverview=true;
+      }
+    } else if (requests && !analyzing && (requestScan?job.revision:!tail || tail.caughtUp)) {
       const data=recentRequests(requests,requestScan?job.data:tail?.ledger,book,includeAgents);
       if (!await validateGrants()) continue;
       if (await widget.requestReport(p.generation,p.epoch,requests.ticket,data)) retiredRequests=requests.ticket;
@@ -1281,10 +1327,11 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const activePartner=partner && tail?.caughtUp && tail.ledger.companionActive();
     const timeout=tail && !tail.caughtUp ? 100 : activePartner ? 300 : 900;
     const idle=widget.waitForOverview?.(p.overview??null,timeout,p.wakeRevision)??delay(timeout);
-    await Promise.race([idle,weekly.job?.pending,pendingScan,firstChildren,quotaJob,reviewJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
+    await Promise.race([idle,analysisTask||analysisView?.pending,weekly.job?.pending,pendingScan,firstChildren,quotaJob,reviewJob,pendingSide,historyCheck.job?.pending,agentCheck.job?.pending].filter(Boolean));
   }
   if (!stopRequested()) throw Error('DISCONNECTED');
   } finally {
+    releaseAnalysis();
     job?.stop.abort(); clearChildren(); network?.abort(); weekly.clear(); quotas.clear(); reviews.clear(); historyCheck.clear(); agentCheck.clear();
     clearQuotaHistoryCache();
     await Promise.all([cache.close(),grants.close()]);
