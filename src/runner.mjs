@@ -5,7 +5,6 @@ import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
-import {summarize} from './local-stats.mjs';
 import {scanOverview,currentOverview,parkProjectIndex,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
@@ -768,14 +767,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     if (!indexScope || p.privacy || p.action || p.overviewHidden || p.id!==selected ||
         current!==binding || !p.agentIndexTicket) agentCheck.clear();
     const summary=p.speedChildren===true;
-    // A Hub speed view is separate from both the compact popover and
-    // session usage. It cannot ask for a tree, raw windows or a device scan.
-    const hubSpeed=p.hubSpeed===true;
-    const speedGrant=!hubSpeed || (settings.speed && settings.enabled && p.active &&
-      !widget.config?.blocked && p.panelOpen && p.composerMounted && p.kind==='composer' &&
-      p.generation===widget.generation && uuid.test(p.id) && !p.overview && !p.statsQuery &&
-      !p.requests && !p.agentWindows && !p.action && !p.privacy && !p.overviewHidden);
-    const ticket=speedGrant && (!hubSpeed || summary) && allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
+    // Reject obsolete session-panel grants, including late pulses from an older mount.
+    const speedGrant=!p.hubSpeed && !p.statsQuery;
+    const ticket=speedGrant && allowChildren && p.mounted && !p.overviewHidden && !p.action && !p.privacy &&
       (summary?settings.speed:settings.context) && Number.isSafeInteger(p.contextTicket) && p.contextTicket>0?p.contextTicket:0;
     const liveTicket=allowChildren && settings.agentLive && !widget.config?.blocked && p.mounted &&
       p.composerMounted && p.kind==='composer' && !p.overviewHidden && !p.action && !p.privacy &&
@@ -904,7 +898,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     report.pricing={price:book.source,fx:book.fxSource,priceIssue:book.priceIssue??null,fxIssue:book.fxIssue??null};
     const pendingPrice=feed.pending,priceRetry=feed.retryAt(feedCurrency);
     const valuation=feedCurrency+'/'+priceRevision+'/'+Number(pendingPrice)+'/'+(Number.isSafeInteger(req?.reprice)?req.reprice:0);
-    const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.modelCache || settings.localStats;
+    const showPrimary=settings.context || settings.usage || settings.quota || settings.speed || settings.compaction || settings.localStats;
     // A mounted local companion needs no reader. Keep the pulse inactive so
     // it cannot authorize a tail, history lookup, quota scan or pricing request.
     const idleOnly=!showPrimary && p.active===false && p.mounted && p.id===null;
@@ -928,12 +922,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const deviceRequest=requests?.scope==='device';
     const requestScan=deviceRequest && (!analysisView?.snapshot || requests.refresh && analysisView.ticket!==requests.ticket);
     const scanSections=req?.scope==='device' || !!(requestScan && analyzing);
-    // The overview and its detail tab share one scan while visible. A filter
-    // change only reprojects. Never initiate a history scan for a popover.
-    const detail=id && !p.overviewHidden && settings.localStats && p.statsQuery && !p.overview &&
-      (retiredDetails===undefined || p.epoch!==retiredDetails);
+    // Only the current-thread Overview can request the descendant tree.
     const includeAgents=settings.includeAgents && req?.includeAgents!==false;
-    const needTree=includeAgents && id && (detail || req?.scope==='thread');
+    const needTree=includeAgents && id && req?.scope==='thread';
     const needsScan=requestScan || req?.scope==='device' || needTree;
     // A tab switch can park the matching *completed* scan. No timer or
     // history read runs for a parked job. Close, expiry or revocation drops it.
@@ -974,7 +965,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     // Never carry a previous tail, cooldown or pending UI commit into that binding.
     if (id!==selected || binding!==current || tail && (tail.options.companion!==settings.keke || tail.options.requests!==requestDetails ||
         !!tail.options.scopeHeader!==scopedQuota || tail.options.contextHistory!==settings.context || tail.options.details!==details || tail.options.childRefs!==childRefs ||
-        tail.options.compaction!==settings.compaction || tail.options.modelCache!==settings.modelCache ||
+        tail.options.compaction!==settings.compaction ||
         tail.options.localStats!==settings.localStats || tail.options.speed!==settings.speed)) {
       clearChildren();
       tail=null; lastLedger=null; lastDTO=lastRows=''; retryAt=misses=0; selected=id; binding=current; partnerRetry=false; lastIdlePartner='';
@@ -1006,7 +997,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
           const next=await Tail.open(id,{companion:settings.keke,details,childRefs,contextHistory:settings.context,
             scopeHeader,quotaScope:()=>scope,
             requests:requestDetails,compaction:settings.compaction,
-            modelCache:settings.modelCache,localStats:settings.localStats,speed:settings.speed},sessionDirectory,primarySignal);
+            modelCache:false,localStats:settings.localStats,speed:settings.speed},sessionDirectory,primarySignal);
           // Walking a large session tree can outlive a grant. Recheck before
           // opening the selected file, including after a composer rebind.
           if (!await validateGrants()) continue;
@@ -1122,8 +1113,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         job.tree=descendants(job.data,id,tail);
         job.treeRevision=job.revision;
       }
-      const tree=needTree?job.tree:null;
-      const agentStatus=!includeAgents?'off':!tree?'pending':tree.limited || job.stale?'partial':'ready';
       // A steady heartbeat needs no serialization of hundreds of unchanged buckets.
       const window=snapshot?.context;
       const ctxPct=settings.context && snapshot?.paired && window?.capacity>0 && Number.isSafeInteger(window.tokens)
@@ -1136,20 +1125,12 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       const earlyPartner=!!(!snapshot && tail && !tail.caughtUp && !tail.readingPrior && tail.ledger.bound && !tail.ledger.child && !tail.ledger.inherited);
       const partnerPending=partner && ((snapshot && needPartner && !!tail.ledger.companionView()) ||
         (earlyPartner && needPartner) || (!snapshot && !tail && lastError==='NO_LOG' && needPartner) || partnerRetry);
-      const key=snapshot?JSON.stringify([tail.index,tail.offset,timingCheck,p.statsQuery,detail && new Date().toDateString(),
-        detail && p.statsQuery.grain==='day' && Math.floor(Date.now()/900000),
-        detail && agentStatus,detail && job?.revision,settings.speedMode,
+      const key=snapshot?JSON.stringify([tail.index,tail.offset,timingCheck,settings.speedMode,
         settings.scope,priceRevision,ticket,liveTicket,snapshot.liveRows,snapshot.liveCapped,snapshot.liveMissing,snapshot.liveDetail,
         snapshot.childCount,snapshot.speedChildren,snapshot.children,partner?p.keke.ticket:0,partnerPressure,partnerAgents]):'empty';
       if (stopRequested()) return;
       if (key!==lastDTO || lastLedger!==tail?.ledger || (snapshot && !p.hasData) || partnerPending) {
-        let detailAnalysis;
-        if (snapshot && detail && tail.ledger.analysis) {
-          const a=tail.ledger.analysis;
-          detailAnalysis={...a,memo:null,agentStatus,responses:tree?a.responses.concat(tree.responses):a.responses};
-          snapshot.localStats=summarize(detailAnalysis,tail.ledger.modules,p.statsQuery);
-        }
-        if (!await widget.update(id,priceSnapshot(snapshot,tail?.ledger,settings,book,detailAnalysis),settings,p.epoch)) {
+        if (!await widget.update(id,priceSnapshot(snapshot,tail?.ledger,settings,book),settings,p.epoch)) {
           binding=null;
           await delay(100);
           continue;
@@ -1172,11 +1153,6 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         sentPrimary=true;
         lastDTO=key;
         lastLedger=tail?.ledger;
-        if (snapshot?.localStats) report.localStatsSeen=true;
-        if (settings.modelCache && snapshot?.modelCache) {
-          report.modelCacheSeen=true;
-          if (snapshot.modelCache.changeCount>0) report.modelChangeSeen=true;
-        }
         if (settings.compaction && snapshot?.compaction) {
           report.compactionSeen=true;
           if (snapshot.compaction.count>0) report.compactionEventSeen=true;
@@ -1193,8 +1169,7 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
       }
       report.rolloutMatched=!!tail?.ledger.bound && !tail.readingPrior;
       report.statsLoaded=!!(snapshot && (snapshot.context || snapshot.last || snapshot.thread || snapshot.speed?.latest ||
-        snapshot.speed?.current || snapshot.localStats?.total.count || snapshot.compaction?.markers || snapshot.modelCache?.responses ||
-        snapshot.modelCache?.settings.length || snapshot.windows?.length));
+        snapshot.speed?.current || snapshot.compaction?.markers || snapshot.windows?.length));
     } else if (partner) {
       // Blank/new main composer or every primary reader switched off.
       const idleKey=current+'/'+p.keke.ticket;

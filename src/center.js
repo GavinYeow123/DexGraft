@@ -46,11 +46,7 @@ function createCenter() {
 	// Legacy adapters can omit pricing.
 	const hasPricing=Array.isArray(options.choices.currency) && Object.hasOwn(options.defaults,'priceUpdates'),
 		startSource=()=>policy.history?'device':'thread';
-	const agents=typeof createAgentOverview==='function'?createAgentOverview(()=>{
-		if (!policy.history || !prefs.includeAgents || !prefs.localStats || !id || kind!=='composer') return;
-		switchTo('stats',true);
-		localUI.openAgents();
-	}):null;
+	const agents=typeof createAgentOverview==='function'?createAgentOverview():null;
 	let page='', origin='', previous='overview', source=startSource(), serial=0, requested=0, scan=0, report, binding=-1;
 	const preferred=()=>extended && options.choices.overviewPeriod?.includes(prefs.overviewPeriod)?prefs.overviewPeriod:'7';
 	let role='',via,restorePeak,model='',effort='',metric='total',period=preferred(),from='',to='',draft=[],
@@ -115,7 +111,7 @@ function createCenter() {
 		}
 		return query;
 	}
-	let pricesOpen=false,allPrices=false,reprice=0,force=false,updating=false,lastDevice,wake, compareOrigin,
+	let pricesOpen=false,allPrices=false,reprice=0,force=false,updating=false,lastDevice,wake,
 		modelMetric='total',opener,compactSource,homeScroll=0,tariffScroll=0,drill,heatKey,
 		comparing=false,filtersOpen=false,distribution='models',distributionDay='',resumeGroups=false;
 	const comparable=()=>options.comparePeriods && ['today','yesterday','24h','3','7','week','30','custom','month'].includes(period);
@@ -175,8 +171,6 @@ function createCenter() {
 		return [
 			['home',names.home,unavailable || !prefs.localStats && feature],
 			...(design.requests?[['requests',names.requests,requestReason]]:[]),
-			['stats',sessionTitle(),unavailable || editor ||
-				!id && [tr('仅会话页'),tr('请先打开本地对话')] || !firstMode() && feature],
 			['quota',names.quota,unavailable || editor || !prefs.quota && feature],
 			['summary',tr('复制会话摘要'),chat || !value && [tr('待确认'),tr('等待当前会话数据')]],
 			['compact',tr('复制 /compact'),chat],
@@ -203,7 +197,6 @@ function createCenter() {
 		brand:'M3 6h5m4 0h9M3 12h12m4 0h2M3 18h7m4 0h7M8 4v4m7 2v4m-5 2v4',
 		home:'M4 20v-7m8 7V4m8 16V9',
 		requests:'M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6q0-2 2-2ZM8 9h8M8 13h8M8 17h4',
-		stats:'M5 18H3V7q0-3 3-3h12q3 0 3 3v8q0 3-3 3h-7l-5 3v-3ZM8 9h8m-8 4h5',
 		quota:'M4 18a10 10 0 1 1 16 0ZM12 14l5-6M10.5 15a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
 		settings:'M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M12 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
 		close:'M6 6l12 12M6 18 18 6',refresh:'M19 11a7.4 7.4 0 1 0-1.5 6.1M19 5v6h-6',
@@ -236,14 +229,14 @@ function createCenter() {
 	const tabs=hub(inner,'tabs');
 	navigateButtons(tabs,tr('DexGraft 页面'));
 	const names={home:tr('概览'),...(design.requests?{requests:tr('请求分析')}:{}),
-		stats:tr('会话分析'),quota:tr('账号额度'),settings:tr('设置')};
+		quota:tr('账号额度'),settings:tr('设置')};
 	const pages=new Map();
 	function labelPage(b,name,shortName) {
 		b.firstChild.textContent=name;
 		b.querySelector('.hub-abbr').dataset.short=shortName;
 		b.ariaLabel=name;
 	}
-	const condensed={requests:tr('请求'),stats:tr('会话'),quota:tr('额度')};
+	const condensed={requests:tr('请求'),quota:tr('额度')};
 	for (const [key,name] of Object.entries(names)) {
 		const b=btn(tabs,'hub-'+key,null,()=>{
 			const resume=key==='settings' && page!=='settings' && policy.reviewed && lastSettings;
@@ -256,7 +249,6 @@ function createCenter() {
 		icon(b,key);
 		pages.set(key,b);
 	}
-	const detail=pages.get('stats');
 	function railHints() {
 		return !prefs.hotkeys || !active() || options.blocked?'':[
 			prefs.localStats?'\n'+names.home+' · Alt+Shift+G':'',
@@ -319,102 +311,8 @@ function createCenter() {
 	}
 	const home=element(panel,'section','hub-overview');
 	home.hidden=true;
-	const exports=createOverviewExport(home), statsTab=nav.querySelector('.stats-tab');
-	if(statsTab) {
-		statsTab.lastChild.textContent=tr('用量概览');
-		statsTab.onclick=()=>open(prefs.localStats?'home':'stats');
-	}
+	const exports=createOverviewExport(home);
 	const search=settings.querySelector('.pt-search input');
-	let sessionMode='',watchingMotion=false;
-	const sessionRow=hub(content,'session-row'), sessionTabs=hub(sessionRow,'tabs hub-session-tabs'),
-		motion=element(content,'section','hub-motion');
-	content.querySelector('.pt-top').after(sessionRow,motion);
-	const compression=content.querySelector('.pt-compression'),logAfter=compression?.nextSibling,
-		logParent=compression?.parentNode,speedAfter=speedDetails.nextSibling;
-	sessionRow.hidden=motion.hidden=true;
-	const motionAvailable=()=>!!(id && composerHasContent && kind==='composer' &&
-		(prefs.speed || compactUI && prefs.compaction));
-	const available=key=>key==='usage'?prefs.localStats:key==='model'?prefs.modelCache:motionAvailable(),
-		firstMode=()=>prefs.localStats?'usage':prefs.modelCache?'model':motionAvailable()?'motion':'',
-		sessionTitle=()=>firstMode()==='model'?tr('模型对比'):tr('会话分析');
-	const sessionView=key=>page==='stats' && view==='stats' && active() && !editing && !panel.hidden &&
-		sessionMode===key && available(key);
-	function sessionAction(node){
-		reconcile();
-		return page==='stats' && active() && kind==='composer' && !!id && !editing && !panel.hidden &&
-			!api.closing() && !hostModal() && !document.hidden && !design.privacy?.request() &&
-			sessionRow.contains(node) && !node.disabled && visible(node) && node.checkVisibility();
-	}
-	function chooseMode(key){
-		if(sessionMode===key || !available(key))return;
-		if(sessionView('usage'))localUI.remember();
-		sessionMode=key;
-		panel.scrollTop=0;
-		draw();
-		notifyRunner();
-	}
-	navigateButtons(sessionTabs,tr('会话分析'));
-	for(const [key,title] of [['usage',tr('用量明细')],['model',tr('模型与档位')],['motion',tr('压缩与速度')]]){
-		const item=btn(sessionTabs,'',title,()=>{if(sessionAction(item))chooseMode(key);});
-		item.dataset.opt='session-'+key;
-	}
-	const scope=hub(motion,'copy',tr('整轮速度和压缩仅统计本会话'));
-	function prepareSession(){
-		if(page==='stats' && !available(sessionMode))sessionMode=firstMode();
-		const watching=!!sessionView('motion');
-		if(watching!==watchingMotion){
-			watchingMotion=watching;
-			if(watching)document.addEventListener('visibilitychange',visibility);
-			else document.removeEventListener('visibilitychange',visibility);
-		}
-		const show=watching && !document.hidden;
-		if(show===motion.hidden){
-			motion.hidden=!show;
-			if(show){
-				motion.append(speedDetails);
-				if(compression){
-					compression.removeAttribute('role');
-					compression.removeAttribute('aria-labelledby');
-					motion.append(compression);
-				}
-			}else{
-				content.insertBefore(speedDetails,speedAfter);
-				if(compression)logParent.insertBefore(compression,logAfter);
-			}
-		}
-		if(show && compression)compression.hidden=!prefs.compaction;
-		scope.hidden=!(prefs.speed && prefs.compaction);
-		sessionRow.hidden=page!=='stats';
-		if(sessionRow.hidden)return;
-		let count=0;
-		for(const button of sessionTabs.children){
-			const key=button.dataset.opt.slice(8);
-			button.hidden=!available(key);
-			if(!button.hidden)count++;
-			button.ariaPressed=sessionMode===key;
-		}
-		sessionTabs.hidden=count<2;
-	}
-	function focusMotion(log){
-		if(!sessionView('motion'))return;
-		const pin=!log && speedDetails.querySelector('.pt-spark-card[data-pinned] .pt-speed-plot button[aria-pressed=true]'),
-			part=log?compression:pin||speedDetails;
-		if(!part || part.hidden)return;
-		if(!pin)part.tabIndex=-1;
-		part.focus(noScroll);
-		part.scrollIntoView({block:'nearest',behavior:'instant'});
-	}
-	function motionVisible(){
-		return sessionView('motion') && !document.hidden && !options.blocked && !design.privacy?.request() &&
-			host.isConnected && motion.checkVisibility() && !motion.hidden && panel.dataset.hub==='stats';
-	}
-	function visibility(){
-		if(!alive || page!=='stats' || sessionMode!=='motion')return;
-		contextTicket++;speedChildrenOpen=false;closeTiming();speedKey='';
-		if(value?.childTicket)delete value.children;
-		speedDetails.replaceChildren();
-		draw();notifyRunner();
-	}
 	function reset() {
 		lastSettings=quotaOrigin=via=null;role='';
 		distributionDay='';hourly=resumeGroups=false;
@@ -428,8 +326,7 @@ function createCenter() {
 		homeScroll=tariffScroll=scan=0;allPrices=false;
 		heatKey=drill=restoreScroll=undefined;
 		if(source!=='device' || lastDevice?.data?.projectId || lastDevice?.data?.sectionId) lastDevice=undefined;
-		sessionMode='';
-		page=origin='';prepareSession();opener=compactSource=null;compareOrigin=null;dock.hidden=home.hidden=true;
+		page=origin='';opener=compactSource=null;dock.hidden=home.hidden=true;
 		report=undefined;requested=0;source=startSource();model=effort=from=to='';draft=[];metric='total';period=preferred();pricesOpen=false;
 		wake?.(true);
 		home.replaceChildren();panel.removeAttribute('data-hub');panel.removeAttribute('aria-modal');
@@ -441,7 +338,6 @@ function createCenter() {
 		if(!protectDraft(finishClose))finishClose();
 	}
 	function goBack() {
-		if(via?.session && via.epoch===epoch)return switchTo('stats',true,'usage');
 		if(via)return switchTo('home',true);
 		if(quotaOrigin)return switchTo('quota');
 		if (origin==='rail'||kind!=='composer') return close();
@@ -449,14 +345,13 @@ function createCenter() {
 	}
 	function restoreCompact() {
 		view=previous;
-		const restore=compareOrigin===epoch, source=compactSource?.epoch===epoch?compactSource.button:null;
+		const source=compactSource?.epoch===epoch?compactSource.button:null;
 		showPanel(true,false);
-		const link=restore?panel.querySelector(view==='speed'?'.pt-speed-switch[data-point=switch]':'.pt-cache-compare'):source;
-		(link?.checkVisibility?.()?link:configure.checkVisibility()?configure:panel).focus({preventScroll:!restore});
+		(source?.checkVisibility?.()?source:configure.checkVisibility()?configure:panel).focus(noScroll);
 	}
 	function escape(e) {
 		if(!leave.hidden){clearLeave();dismiss.focus();return consume(e);}
-		if(dismissExport(e) || e.isTrusted && localUI?.dismissTrend?.(e))return consume(e);
+		if(dismissExport(e))return consume(e);
 		if(filtersOpen && page==='home' && e.isTrusted) {
 			const toggle=optionFor('toggle-filters');
 			if(toggle?.checkVisibility()){
@@ -485,19 +380,6 @@ function createCenter() {
 		if(resized && !home.hidden)syncPeak();
 		if(resized && page==='requests')design.requests?.resize();
 	}
-	function openModelCache() {
-		if (!active() || !id || !prefs.modelCache || !modelUI || !value?.modelCache?.changes?.length) return;
-		if(page==='stats')chooseMode('model');
-		else {
-			compareOrigin=epoch;
-			open('stats',false,null,'model');
-		}
-		const box=modelUI.openCompare();
-		if (!box) return;
-		const top=boundsOf(box).top-boundsOf(dock).bottom;
-		panel.scrollBy({top:top/(panel.currentCSSZoom||1)-8,
-			behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-	}
 	function open(next,viaRail=false,button=null,mode='') {
 		if(!page) {
 			compactSource=button?{button,epoch}:null;
@@ -508,32 +390,17 @@ function createCenter() {
 		}
 		switchTo(next,false,mode);
 	}
-	function sessionRequests(peak){
-		if(sessionView('usage') && requestsEnabled() && design.requests && !design.privacy?.request()){
-			localUI.remember(true);
-			switchTo('requests',true,'',peak);
-		}
-	}
 	function switchTo(next,focusTab=false,mode='',peak) {
 		if(!policy.reviewed) next='settings';
 		// A pending privacy change can reset the reader and its scope.
 		if(next==='requests' && design.privacy?.request()) return;
 		if (page===next) {
-			if(page==='stats' && mode)chooseMode(mode);
 			panel.scrollTop=0;return;
 		}
 		if(page==='settings')lastSettings=design.bookmark();
-		const back=via?.session && via.epoch===epoch && next==='stats',
-			returning=next==='home' && via?.epoch===epoch?(via.session?via.parent:via):null,
-			carry=page==='home' && next==='stats' && !mode && prefs.localStats && report?.grain;
+		const returning=next==='home' && via?.epoch===epoch?via:null;
 		resumeGroups=returning?.until>Date.now()&&policy.history;
-		via=back?via.parent:peak && page==='stats'?{epoch,session:true,parent:via}:carry||peak?{epoch,peak,until:peak?.groups && grouped()?Date.now()+60000:0}:null;
-		if(carry) {
-			const [from,to]=bounds(),exact=exactPeriod();
-			const note=[source==='device' && tr('本机范围已切换为当前会话'),selected.project && tr('项目无法对应'),selected.section && tr('分区无法对应'),
-				exact && tr('明细按自然日统计，未带入精确时段')].filter(Boolean).join(' · ');
-			localUI.inherit({model,effort,...(role?{role}:{}),...(exact?{}:{from,to})},note);
-		}
+		via=peak?{epoch,peak,until:peak.groups && grouped()?Date.now()+60000:0}:null;
 		if (page==='home') {
 			indexTicket=0;
 			homeScroll=panel.scrollTop;
@@ -553,14 +420,11 @@ function createCenter() {
 			heatKey=drill=restoreScroll=undefined;homeScroll=tariffScroll=0;
 		}
 		page=next;
-		sessionMode=next==='stats'?(mode||firstMode()):'';
-		view=next==='stats'||next==='quota'?next:'overview';
+		view=next==='quota'?next:'overview';
 		showPanel(true,next==='settings',true);
 		if(next==='requests' && page===next) design.requests.open(peak);
-		if(!back){
-			panel.scrollTop=next==='home'?homeScroll:0;
-			(focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus(noScroll);
-		}else localUI.resume();
+		panel.scrollTop=next==='home'?homeScroll:0;
+		(focusTab&&!pages.get(next).hidden?pages.get(next):panel).focus(noScroll);
 		if(returning){
 			restoreScroll=homeScroll;restorePeak=!!returning.peak;
 			if(report)restorePosition();
@@ -654,32 +518,19 @@ function createCenter() {
 		host.dataset.density=prefs.density;
 		host.dataset.accent=prefs.accentTheme;
 		host.toggleAttribute('data-pt-warn',(occupancy(value?.context)??-1)>=Number(prefs.warn));
-		if (statsTab) {
-			const label=prefs.localStats?tr('用量概览'):tr('模型对比');
-			if (statsTab.lastChild?.nodeType===3) statsTab.lastChild.textContent=label;
-		}
 		if(!page) return;
 		if(!leave.hidden && !categories.querySelector('.dg-unsaved'))clearLeave();
 		const showRequests=requestsEnabled();
 		if (design.requests) pages.get('requests').hidden=!showRequests;
 		if (page==='requests' && !showRequests) return switchTo('settings');
-		if (page==='stats' && (!active() || !firstMode()) ||
-				page==='quota' && (!active()||!prefs.quota)) return switchTo('home');
+		if (page==='quota' && (!active()||!prefs.quota)) return switchTo('home');
 		const enabled=active() && kind==='composer';
-		// The existing model-only view still owns this slot if stats are off.
-		detail.hidden=!enabled || !firstMode();
-		const name=sessionTitle();
-		if(names.stats!==name) {
-			names.stats=name;
-			labelPage(detail,name,name===tr('会话分析')?condensed.stats:tr('模型'));
-		}
-		detail.title=prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):name;
 		pages.get('quota').hidden=!enabled || !prefs.quota;
 		for(const [key,b] of pages) b.ariaPressed=page===key;
 		if(!enabled || !prefs.quota || quotaOrigin?.epoch!==epoch)quotaOrigin=null;
 		if(via?.epoch!==epoch)via=null;
 		dock.hidden=false; ret.hidden=origin==='rail'&&!quotaOrigin&&!via||!policy.reviewed;
-		ret.title=via?.session?tr('返回统计'):via?tr('返回概览'):quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
+		ret.title=via?tr('返回概览'):quotaOrigin?tr('返回账号额度'):tr('返回浮窗');
 		ret.ariaLabel=ret.title;
 		tabs.hidden=!policy.reviewed;
 		rail.button()?.setAttribute('aria-expanded',String(origin==='rail'));
@@ -689,7 +540,7 @@ function createCenter() {
 		panel.dataset.compact='false';
 		panel.ariaLabel='DexGraft · '+names[page];
 		home.hidden=page!=='home';
-		content.hidden=!['stats','quota'].includes(page);
+		content.hidden=page!=='quota';
 		settings.hidden=page!=='settings';
 		refresh.hidden=home.hidden || !active() || !prefs.localStats;
 		if (page==='settings') back.hidden=true;
@@ -2033,8 +1884,7 @@ function createCenter() {
 		} else if(rows.length) {
 			const t=sum(rows),ms=new Set(rows.map(r=>r.model||'?')),chart=timeline(rows,first,last), activeCount=activeRoots(rows);
 			cards(home,t,chart.series,ms,activeCount,comparison);
-			if(role==='agent')agents?.details(inHome('.hub-card .hub-label'),source);
-			else agents?.split(inHome('.hub-budget-strip')||home,source,report,rows,t,percentage,!model&&!effort);
+			if(role!=='agent')agents?.split(inHome('.hub-budget-strip')||home,source,report,rows,t,percentage,!model&&!effort);
 			matrix(home,chart,cursor,rows,t);
 			const {groups,projectGroups,sectionGroups}=models(home,rows,ms,t);
 			snapshot={get report(){return report;},exclusions:exclusions(),slots:chart.slots.filter(s=>s?.inRange),total:t,
@@ -2094,8 +1944,8 @@ function createCenter() {
 		},
 		openDay,
 		notify:()=>wake?.(true),
-		forget,paused,currency,icon,openModelCache,indexRequest,sessionView,prepareSession,motionVisible,focusMotion,
-		cover,protectDraft,sessionRequests,pickOne,
+		forget,paused,currency,icon,indexRequest,
+		cover,protectDraft,pickOne,
 		shortcut(next){
 			if (page==='home' && next==='home') { close(); return panel.hidden; }
 			if (opened()) origin='rail';
@@ -2104,6 +1954,6 @@ function createCenter() {
 		},
 		fromRail:()=>origin==='rail',returnTarget,open,opened,place,render,reset,escape,back:goBack,badge,sync:rail.sync,button:rail.button,
 		menuOpen:rail.menuOpen,closeMenu:rail.closeMenu,
-		dispose(){shade.remove();document.removeEventListener('visibilitychange',visibility);sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
+		dispose(){shade.remove();sparkSize.disconnect();exports.dispose();clearTimeout(priceTimer);wake?.(false);rail.dispose();},request,deliver,wait};
 }
 

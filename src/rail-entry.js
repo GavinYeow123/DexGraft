@@ -3,7 +3,6 @@ function createRailEntry(openCenter,shortcuts,currentEpoch) {
 	const icons={
 		home:'M4 20V10m8 10V4m8 16v-7',
 		requests:'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
-		stats:'M4 4h16v13H9l-5 4z M8 9h8m-8 4h5',
 		quota:'M3 18a10 10 0 1 1 18 0M12 14l5-6',
 		summary:'M9 7h11v14H9zM5 17H3V3h11v1m-2 8h5m-5 4h5',
 		compact:'M4 4l6 6m-6 0h6V4m10 16-6-6m6 0h-6v6',

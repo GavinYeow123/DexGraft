@@ -24,7 +24,6 @@ import { checkSmoke } from './ui-smoke.mjs';
 import { checkThinking } from './thinking.mjs';
 import { checkReleasePanel } from './release-layout.mjs';
 import {sampleLog} from './insights-layout.mjs';
-import {summarize} from '../src/local-stats.mjs';
 import { bundled } from '../src/price-feed.mjs';
 import { currentOverview } from '../src/overview.mjs';
 import { priceOverview,quote } from '../src/cost.mjs';
@@ -342,53 +341,9 @@ async function checkAgentScope(widget,request,epoch,now) {
     assert.match(await text('.hub-index'),/2\/3.*嵌套 1.*归档 1/);
     await clickControl('[data-opt=index-info]');
     assert(await page('(()=>{const n='+panel+'.querySelector(".panel");return n.scrollWidth<=n.clientWidth+1;})()'),'agent split fits narrow view');
-    await page(panel+'.querySelector(".hub-agent-details").click()');
-    assert.equal((await widget.pulse()).overview.ticket,request.ticket);
-    await clickControl('.hub-agent-details');
-    const p=await widget.pulse();
-    assert(p.statsQuery && !p.overview && !p.contextTicket);
-    assert.deepEqual([p.statsQuery.from,p.statsQuery.to],[detail.start,detail.end-1].map(at=>{
-      const d=new Date(at);
-      return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-    }));
-    assert(!await widget.agentIndexActive(check.generation,epoch,request.ticket,check.agentIndexTicket));
-    const ledger=sampleLog(p.id);
-    const snapshot=ledger.view(p.statsQuery);
-    const response={...ledger.analysis.responses[0],at};
-    const analysis={...ledger.analysis,agentStatus:'ready',responses:[response,{...response,agent:'private-child'}]};
-    snapshot.localStats=summarize(analysis,ledger.modules,p.statsQuery);
-    assert(await widget.update(p.id,snapshot,p.settings,p.epoch));
-    assert(await page(panel+'.querySelector(".pt-agent-usage[open] > summary").matches(":focus")'));
-    assert.doesNotMatch(await text('.pt-agent-usage'),/private-child/);
-    const select=await role('.pt-stats','agent');
-    assert(select.settings.includeAgents && select.statsQuery.role==='agent');
-    const deliver=async p=>{
-      const localStats=summarize(analysis,ledger.modules,p.statsQuery);
-      assert(await widget.update(p.id,{...snapshot,localStats},p.settings,p.epoch));
-      return localStats;
-    };
-    assert.equal((await deliver(select)).primary.count,0);
-    await deliver(await role('.pt-stats',''));
-    await clickControl('.pt-agent-usage summary');
-    await clickControl('.pt-agent-windows');
-    const direct=await widget.pulse();
-    assert(direct.contextTicket>0 && direct.agentWindows && !direct.statsQuery);
-    const reply=rows=>widget.update(p.id,{...snapshot,childTicket:direct.contextTicket,children:{rows,omitted:0}},p.settings,p.epoch);
-    assert(await reply([]));
-    assert(!await page(panel+'.querySelector(".pt-agent-details")?.checkVisibility()'));
-    assert(!await page(panel+'.querySelector(".pt-ctx-history").checkVisibility()'));
-    assert(await reply([{slot:1,state:'completed',responses:1,total:1234}]));
-    // The Hub has switched to a newly opened popover. Wait for its first
-    // visible frame before the unchanged pointer hit test below.
-    await conn.send('Runtime.evaluate',{expression:`Promise.all(${panel}.querySelector('.panel').getAnimations()
-      .filter(a=>a.animationName==='pt-pop-in').map(a=>a.finished)).then(()=>true)`,awaitPromise:true,timeout:1800});
-    assert(!await page(panel+'.querySelector(".pt-ctx-history").checkVisibility()'));
-    await clickControl('.pt-agent-details');
-    const back=await widget.pulse();
-    assert(back.statsQuery);
-    assert(await widget.update(back.id,snapshot,back.settings,back.epoch));
-    assert(await page(panel+'.querySelector(".pt-agent-usage[open] > summary").matches(":focus")'));
-    ok('thread split opens anonymous details after async delivery, then direct child windows and back');
+    assert(await page(panel+'.querySelector(".hub-agent-details,.pt-agent-details,.hub-stats")===null'));
+    assert(!(await widget.pulse()).statsQuery);
+    ok('thread split keeps index verification and no retired agent session links');
     return;
   }
   await clickControl('[data-opt=model-beta]');
@@ -1306,8 +1261,8 @@ async function checkRailShortcuts(widget,selector,draft){
   await right(selector);
   assert(await page(host+'?.matches(":popover-open")'));
   assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
-    ['home','requests','stats','quota','summary','compact','settings']);
-  assert.equal(await page(menu+'.querySelectorAll("button svg").length'),7);
+    ['home','requests','quota','summary','compact','settings']);
+  assert.equal(await page(menu+'.querySelectorAll("button svg").length'),6);
   const requests=menu+'.querySelector("[data-page=requests]")';
   const shortcutInfo=await readSnapshot(page,{text:requests+'.innerText',
     icon:requests+'.querySelector("svg path").getTotalLength()>0',disabled:requests+'.ariaDisabled'});
@@ -1418,7 +1373,7 @@ async function checkRailShortcuts(widget,selector,draft){
   assert(await page(menu+'.activeElement==='+requests));
   await key('ArrowDown',40);
   await key('Enter',13);
-  assert.equal(await current(),'stats');
+  assert.equal(await current(),'quota');
   await out();
   await viaKey();
   await key('End',35);await key('Enter',13);
@@ -1439,13 +1394,13 @@ async function checkRailShortcuts(widget,selector,draft){
   await viaKey();
   await key('ArrowDown',40);
   assert(await page(menu+'.activeElement==='+requests+' && '+requests+'.ariaDisabled==="false"'));
-  for (const name of ['stats','quota','summary','compact']) {
+  for (const name of ['quota','summary','compact']) {
     await key('ArrowDown',40);
     if(name==='quota')continue;
     const item=menu+'.querySelector("[data-page='+name+'][aria-disabled=true]")';
     assert(await page(menu+'.activeElement==='+item));
     assert.equal(await page(item+'.querySelector("small").textContent'),'仅会话页');
-    assert.match(await page(item+'.ariaDescription'),name==='stats'?/本地对话/:/主对话/);
+    assert.match(await page(item+'.ariaDescription'),/主对话/);
     await key('Enter',13);
     assert(await page(host+'?.matches(":popover-open")'));
   }
@@ -1585,25 +1540,14 @@ async function checkRailShortcuts(widget,selector,draft){
     widget.config={...prior,settings};
     await widget.mount();
     await viaKey();
-    const item=menu+'.querySelector("[data-page=stats]")',name=feature==='modelCache'?'模型对比':'会话分析';
-    assert.equal(await page(item+'.ariaDisabled'),String(!feature),String(feature));
-    assert.equal(await page(item+'.querySelector("span").firstChild.textContent'),name);
-    await clickControl('[data-page=stats]',menu);
-    if(feature){
-      assert.equal(await current(),'stats');
-      const mode=feature==='modelCache'?'model':'motion';
-      assert(await page(panel+'.querySelector("[data-opt=session-'+mode+']").ariaPressed==="true"'));
-    }else{
-      assert(await page(host+'?.matches(":popover-open")'));
-      await clickControl('[data-page=settings]',menu);
-      assert.equal(await current(),'settings');
-    }
-    assert.equal(await page(panel+'.querySelector(".hub-stats").hidden'),!feature);
-    assert.equal(await page(panel+'.querySelector(".hub-stats").ariaLabel'),name);
+    assert(await page(menu+'.querySelector("[data-page=stats]")===null'));
+    await clickControl('[data-page=settings]',menu);
+    assert.equal(await current(),'settings');
+    assert(await page(panel+'.querySelector(".hub-stats,[name=modelCache]")===null'));
     await out();
     await widget.remove();
   }
-  ok('session shortcuts and primary navigation agree with only speed, compaction, models or none enabled');
+  ok('no session shortcuts with only speed, compaction, old model settings or none enabled');
   widget.config=prior;
   const assets=await readAssets();
   const file=assets.file.replace('function createRequestHistory(','function legacyWithoutRequestHistory(');
@@ -1611,7 +1555,7 @@ async function checkRailShortcuts(widget,selector,draft){
   await widget.mount({...assets,file});
   await viaKey();
   assert.deepEqual(await page('[...'+menu+'.querySelectorAll("button")].map(b=>b.dataset.page)'),
-    ['home','stats','quota','summary','compact','settings']);
+    ['home','quota','summary','compact','settings']);
   await key('End',35);await key('Enter',13);
   assert.equal(await current(),'settings');
   assert.equal(await page(panel+'.querySelector(".hub-requests")'),null);
@@ -1890,7 +1834,7 @@ async function checkRailCenter(widget) {
     assert.equal(p.overview?.scope,'device');
     assert(await page(panel+'.querySelector(".hub-overview").checkVisibility()'));
     await checkNoStatusFooter();
-    assert(await page(panel+'.querySelector(".hub-stats").hidden'));
+    assert(await page(panel+'.querySelector(".hub-stats")===null'));
     assert.equal(await page(selector+'.getAttribute("aria-expanded")'),'true');
     if (group!=='light') {
       const now=Date.now(),at=new Date(now).toISOString();
@@ -2284,7 +2228,7 @@ async function checkRailCenter(widget) {
         assert.equal(await count(),n,'matching preview visible before any new delivery');
         assert.equal(await page(panel+'.querySelector(".panel").scrollTop'),scroll);
         assert(await page('window.ptTabs==='+panel+'.querySelector(".hub-inner>.hub-tabs") && '+
-          'window.ptTabs.querySelector(".hub-stats") && window.ptTabs.querySelectorAll("[aria-pressed=true]").length===1'));
+          '!window.ptTabs.querySelector(".hub-stats") && window.ptTabs.querySelectorAll("[aria-pressed=true]").length===1'));
         await page('delete window.ptTabs');
         const resumed=(await widget.pulse()).overview;
         assert.deepEqual({...resumed,ticket:req.ticket},req);
@@ -2292,7 +2236,7 @@ async function checkRailCenter(widget) {
         assert(!await send(req));assert(await send(resumed));
         return resumed;
       }
-      applied=await roundTrip(applied,'1','stats');
+      applied=await roundTrip(applied,'1','quota');
       assert.deepEqual([applied.from,applied.to],[date(12),date(2)]);
       ok('custom range and scroll survive fixed-tab navigation without a second scan or a stale ticket');
       for(const [name,value] of [['from','2024-03-13'],['to','2025-03-19']])
@@ -4182,9 +4126,9 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(JSON.stringify(await readStatus()),/MUST_NOT_RENDER|installed|before|tokens|delta|events/);
     ok('live fixture loop counts a checkpoint once, skips a recomputed estimate and joins the first fresh report');
     await clickControl.settings();
-    for (const name of ['context','speed','usage','modelCache','localStats','quota','sidebar']) await input(name);
+    for (const name of ['context','speed','usage','localStats','quota','sidebar']) await input(name);
     const active=await widget.pulse();
-    assert(active.active && active.id===A && active.settings.compaction && !active.settings.modelCache);
+    assert(active.active && active.id===A && active.settings.compaction);
     await clickControl('[data-module="alerts"]');
     await input('compactAlert');
     assert(!(await widget.pulse()).settings.compactAlert);
@@ -4224,88 +4168,17 @@ async function checkLoop(widget,snap) {
     assert(!await notify());
     ok('watch switches compaction-only A to B to A, no stale pairs or repeated high-water notice');
 
-    // Start the analysis-only watch on B with one reported response, then append
-    // the switch, its paired count and a replay. Do not inject the result via update().
+    // The retired setting cannot keep the reader running or create a fallback panel.
     const {first,second,replay}=modelExample(B);
-    await writeFile(logFile(B),first);
-    const mc='.model-cache-details';
-    const analysis=()=>page(panel+'.querySelector(".model-cache-details").innerText');
-    const openAnalysis=async()=>{
-      await clickControl('.entry');
-      assert(await page(panel+'.querySelector(".model-cache-details").checkVisibility()'));
-      assert(!await page(panel+'.querySelector(".pt-compression").checkVisibility()'));
-      assert(!await page(panel+'.querySelector(".speed-button").checkVisibility()'));
-      await checkEmptyCache();
-    };
+    await writeFile(logFile(B),first+second+replay);
     await clickControl.settings();
     await input('compaction');
-    assert(!(await widget.pulse()).active);
-    await input('modelCache');
-    await until(async()=>!(await widget.pulse()).dirty && (await readSettings(run)).settings.modelCache);
-    const enabled=(await readSettings(run)).settings;
-    assert(!['context','speed','usage','compaction','quota','sidebar'].some(k=>enabled[k]));
-    assert(!JSON.stringify(JSON.parse(await readFile(join(run,'settings.json'),'utf8'))).includes('modelCache'));
-    await point(B);
-    await until(async()=>report.switches===9 && (await widget.pulse()).hasData);
-    await openAnalysis();
-    assert.doesNotMatch(await analysis(),/gpt-beta/);
-    await appendFile(logFile(B),second+replay);
-    await until(async()=>report.modelCacheSeen && report.modelChangeSeen && (await analysis()).includes('gpt-beta'));
-    assert.match(await analysis(),/gpt-alpha/);
-    assert.match(await analysis(),/[-−]80(?:\.0+)?/);
-    assert.doesNotMatch(await analysis(),/private-response|private-turn|MUST_NOT_RENDER/);
-    assert.equal(await page(panel+'.querySelector("[data-mc=summary]")===null'),true);
-    await until(async()=>(await readStatus()).modelChangeSeen);
-    const phase=await readStatus();
-    assert(phase.modelCacheSeen && phase.modelChangeSeen);
-    assert.doesNotMatch(JSON.stringify(phase),/gpt-|private-|MUST_NOT_RENDER|9,000|2026-12-11|cached|nonCached/);
-    ok('analysis-only live watch joins a switch, rejects replay, avoids a duplicate summary without logging samples');
-    await disableReading();
-    assert.equal(await analysis(),'');
-    await act('reload');
-    await until(async()=>report.reloads===4 && !(await widget.pulse()).active);
-    await clickControl('.entry');
-    await enableReading();
-    await until(async()=> (await analysis()).includes('gpt-beta'));
-    await point(A);
-    await until(async()=>report.switches===10 && (await widget.pulse()).hasData);
-    await openAnalysis();
-    assert.doesNotMatch(await analysis(),/gpt-beta/);
-    await point(B);
-    await until(async()=>report.switches===11 && (await widget.pulse()).hasData);
-    await openAnalysis();
-    assert.match(await analysis(),/gpt-beta/);
-    ok('watch replays only the newly selected thread after reload while disabled and B to A to B');
-    await clickControl.settings();
-    await input('modelCache');
-    await until(async()=>!(await widget.pulse()).dirty && !(await readSettings(run)).settings.modelCache);
-    await input('localStats');
-    await until(async()=>!(await widget.pulse()).dirty && (await readSettings(run)).settings.localStats);
-    await clickControl.reopen();
-    const stats=()=>page(panel+'.querySelector(".pt-stats").textContent');
-    await until(async()=>report.localStatsSeen && (await stats()).includes('8,200'));
-    assert.match(await stats(),/缓存命中率18\.0%可比 2 \/ 2/);
-    assert.match(await stats(),/速度已关闭/);
-    assert.match(await stats(),/压缩已关闭/);
-    assert(!(await widget.pulse()).settings.modelCache);
-    await clickControl('.pt-week');
-    await until(async()=>await page(panel+'.querySelector(".pt-json")!==null'));
-    await clickControl('.pt-export-menu > summary');
-    await clickControl('.pt-json');
-    await until(async()=>await page(panel+'.querySelector(".pt-preview")!==null'));
-    await disableReading();
-    assert.equal(await stats(),'');
-    await enableReading();
-    assert(!await page(panel+'.querySelector(".panel").hidden'));
-    await until(async()=> (await stats()).includes('8,200'));
-    assert(!await page(panel+'.querySelector(".pt-preview")!==null'));
-    await clickControl.settings();
-    await input('localStats');
-    await until(async()=>!(await widget.pulse()).dirty && !(await readSettings(run)).settings.localStats);
-    ok('P1 statistics-only watch, no speed, compaction or model cache, disabling clears filters and preview');
+    await until(async()=>!(await widget.pulse()).dirty && !(await readSettings(run)).settings.compaction);
+    const analysis=()=>page(panel+'.querySelector(".model-cache-details,.pt-stats,.hub-stats,[name=modelCache]")');
+    assert(!report.modelCacheSeen && !report.localStatsSeen && !report.modelChangeSeen);
     const disabled=await widget.pulse();
     assert(!disabled.hasData && !disabled.active && !disabled.id);
-    assert.equal(await analysis(),'');
+    assert.equal(await analysis(),null);
     await page('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(
       '<aside id="test-side" style="position:fixed;left:4px;top:6px;width:180px;height:30px" data-app-action-sidebar-thread-id="'+B+'">会话 B</aside>')+')');
     await input('sidebar');
@@ -4330,7 +4203,7 @@ async function checkLoop(widget,snap) {
     assert.doesNotMatch(tip,/%|缓存|上下文|压缩|速度|tok\/s|8,200|gpt-alpha/);
     assert.equal(await page('document.getElementById("test-side").childElementCount'),0);
     assert(!(await widget.pulse()).hasData);
-    assert.equal(await analysis(),'');
+    assert.equal(await analysis(),null);
     await page('document.getElementById("test-side").remove()');
     ok('all-off watch stops reading, then selected sidebar-only metadata does not revive analysis or expose its history');
 
@@ -4441,7 +4314,7 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.equal(JSON.parse(ux).turnDoneAlert,false);
   assert.deepEqual(await readFile(join(run,'settings.json')),legacyBytes);
   assert(await page('(()=>{const p='+panel+'.querySelector(".prefs");return p.scrollWidth-p.clientWidth<=1&&'+
-    'p.querySelectorAll("[name]").length===39&&p.querySelectorAll("[data-ux]").length===10})()'));
+    'p.querySelectorAll("[name]").length===38&&p.querySelectorAll("[data-ux]").length===10})()'));
   const controls=await page('[...'+panel+'.querySelectorAll(".prefs [data-ux]")].map(c=>c.dataset.ux)');
   assert.deepEqual(controls.filter(k=>!k.endsWith('Currency')).sort(),[
     'budgetEnabled','budgetPeriod','budgetAmount','subFee','turnDoneAlert','turnDoneMinSec','turnDoneSound','sidebarContext'
@@ -4466,7 +4339,6 @@ async function checkPreferences(run,until,shown,snap,widget) {
   await toggle('context');
   await toggle('usage');
   await toggle('compaction');
-  await toggle('modelCache');
   await toggle('localStats');
   await until(async()=>await page(panel+'.querySelector(".speed-label").textContent')==='50.0 tok/s');
   assert(await page(panel+'.querySelector(".entry").hidden'));
@@ -4478,7 +4350,6 @@ async function checkPreferences(run,until,shown,snap,widget) {
   assert.equal(JSON.parse(await readFile(join(run,'settings.json'),'utf8')).extras.speed,false);
   assert.equal((await readSettings(run)).settings.speed,false);
   ok('speed-only delivery, then persistent independent disable and zero active readers');
-  await toggle('modelCache');
   await toggle('localStats');
   await toggle('compaction');
   await toggle('usage');

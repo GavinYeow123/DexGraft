@@ -58,57 +58,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await resize(1060);
     await paint();
     await click.openHub();
-    await click('.hub-stats');
-    await paint();
-    await check('session stats',/Total tokens[\s\S]*Responses[\s\S]*Valid full turns/);
-    assert.equal(await page(q('.pt-summary > :nth-child(2) .hub-number')+'.title'),'Unique responses 18');
-    assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-breakdown > div > b")].map(el=>el.textContent).filter(t=>/^(Response|Full turn)/.test(t))'),
-      ['Responses','Full turns']);
-    await click('.pt-stat-info summary');
-    await check('diagnostics',/Missing cache data/);
-    await click('.pt-export-menu summary');
-    await click('.pt-json');
-    await check('frozen JSON export',/English fields/);
-    const raw=await page(q('.pt-preview textarea')+'.value');
-    assert.equal(JSON.parse(raw).Statistics[0].Responses,18);
-    assert.doesNotMatch(raw,/[\u3400-\u9fff]|private-|MUST_NOT_RENDER/);
-    await resize(390,1.25);
-    await check('narrow export',/English fields/);
-    assert.equal(await page(q('.pt-preview textarea')+'.value'),raw);
-    await click('.pt-cancel');
-    await click('.pt-detail-toggle');
-    await check('narrow stats',/Token share[\s\S]*Uncached input[\s\S]*Peak turn/);
-    assert(await page(q('.pt-breakdown')+'.scrollWidth<='+q('.pt-breakdown')+'.clientWidth+1'));
-    await page(q('.pt-breakdown > button')+'.focus()');
-    for(const type of ['keyDown','keyUp'])await conn.send('Input.dispatchKeyEvent',{
-      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})
-    });
-    await paint();
-    await check('keyboard model filter',/Clear filters/);
-    await click('.pt-clear');
-    await paint();
-    await resize(1060);
-    await click('.pt-export-menu summary');
-    await click('.pt-csv');
-    await check('frozen CSV export',/English fields/);
-    const csv=await page(q('.pt-preview textarea')+'.value');
-    assert.match(csv,/^\ufeff"Category","Period start"/);
-    assert.doesNotMatch(csv,/[\u3400-\u9fff]|private-|MUST_NOT_RENDER/);
-    await click('.pt-cancel');
-
+    assert(await page(q('.hub-stats,.pt-stats')+'===null'));
     const e=modelExample(A),model=new Ledger(A,{localStats:true,modelCache:true});
     for(const row of (e.first+e.second+e.third+e.fourth).trim().split('\n'))model.ingest(row);
-    await click('[data-opt=session-model]');
-    assert.equal((await w.pulse()).statsQuery,null);
-    await paint(model);
-    for(const section of ['compare','settings','metrics']){
-      const selector='.mc-section[data-panel='+section+']';
-      if(!await page(q(selector)+'.open'))await click(selector+' summary');
-    }
-    await check('model comparison and settings',/Settings evidence/);
-    await resize(390,1.25);
-    await check('narrow model details',/Settings evidence/);
-
     await resize(1100);
     await click('.hub-home');
     const session=await w.pulse();
@@ -220,16 +172,16 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     await check('narrow reply duration',/Final reply average[\s\S]*400 tokens \/ 6 s[\s\S]*100 tokens \/ 2 s/);
     assert(await page(`(()=>{
       const b=${q('.panel')}, old=b.style.width, selector=${q('.dg-speed-select')};
-      const link=${q('.pt-speed-details-link')}, copy=${q('.pt-speed-foot .pt-copy-btn')};
+      const copy=${q('.pt-speed-foot .pt-copy-btn')};
       try {
         b.style.width='276px';
         const range=document.createRange();
-        range.selectNodeContents(link);
+        range.selectNodeContents(copy);
         return b.scrollWidth<=b.clientWidth && selector.parentNode.clientWidth>=selector.offsetWidth &&
           getComputedStyle(selector.parentNode).flexShrink==='0' && range.getClientRects().length===1 &&
-          copy.innerText==='Copy session summary' && link.offsetTop===copy.offsetTop;
+          copy.innerText==='Copy session summary' && ${q('.pt-speed-details-link')}===null;
       } finally { b.style.width=old; }
-    })()`),'narrow English speed keeps the mode and both footer actions on one line');
+    })()`),'narrow English speed keeps the mode and the summary action on one line');
     const baselines=await heights();
     assert.equal(baselines.length,2);
     assert(Math.max(...baselines)-Math.min(...baselines)<2,'speed values align when the first caption wraps');
@@ -291,9 +243,9 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
       }
       return [...rows.values()];
     })()`);
-    assert.deepEqual(await actionRows(),[3],'three single-line actions with the settings control in the header');
+    assert.deepEqual(await actionRows(),[2],'two single-line actions with the settings control in the header');
     await resize(390,1.25);
-    assert.deepEqual(await actionRows(),[3],'all three footer actions fit at high zoom');
+    assert.deepEqual(await actionRows(),[2],'both footer actions fit at high zoom');
     assert(await page(q('.dg-pop-top .pt-ctx-settings')+'.checkVisibility()'));
     assert.equal(await page(q('.pt-ctx-settings')+'.ariaLabel'),'DexGraft settings');
     await resize(1100);
@@ -304,8 +256,8 @@ export async function checkEnglishDetails({w,conn,page,click,panel,ok,A,data}) {
     assert.match(await page(q('.pt-cr-total .pt-cr-pct')+'.title'),/^[\d,]+ tokens$/);
     assert.equal(await page(q('.ctx-child-usage > span:last-child')+'.title'),'12,000 / 48,000 tokens');
     await click('.ctx-summary');
-    await check('subagent context and lower-bound tool count',/Direct subagents[\s\S]*Tool calls ≥ 3[\s\S]*Subagent details ›/);
-    assert(!await page(q('.pt-ctx-history')+'.checkVisibility()'));
+    await check('subagent context and lower-bound tool count',/Direct subagents[\s\S]*Tool calls ≥ 3/);
+    assert(await page(q('.pt-ctx-history')+'===null'));
     await click('.ctx-agents-head .pt-info');
     await check('subagent scope and verification',/Up to 12[\s\S]*unverified/i);
     await click('.ctx-agents-head .pt-info');

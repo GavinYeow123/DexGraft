@@ -16,11 +16,8 @@ return messageTable(`
 筛选占预算 {0}% / {1}|Filtered share of budget {0}% / {1}
 {0} · 占预算 {1}%|{0} · {1}% of budget
 部分计价|Partially priced
-会话分析|Session analysis
-本机范围已切换为当前会话|Switched from this device to the current chat
 返回概览|Back to overview
 仅主会话|Main only
-明细按自然日统计，未带入精确时段|Details use calendar days. The exact time filter was not applied.
 项目无法对应|Project cannot be matched
 查看请求|View requests
 未覆盖该时段|Interval not covered
@@ -219,20 +216,8 @@ API 估算 · 部分|API estimate · Partial
 {0}工具调用|{0} tool calls
 {0}推理 Token|{0} reasoning tokens
 
-// model-cache-ui.js
-轮级均速 (tok/s)|Turn average (tok/s)
-同轮内切换，无法拆分前后轮级均速。|Both responses belong to one turn. Its speed cannot be split across the switch.
-多模型轮次的均速无法归属到单个模型。|A turn using multiple models has no individual model speed.
-缺少可核实的整轮输出或完成耗时，均速留空。|A missing turn average means the full output or duration could not be verified.
-输入与上下文 · 口径说明|Input, context and calculation details
-命中率不可比|No comparable hit rate
-命中率大幅下降|Sharp drop in hit rate
-命中率降至零|Hit rate fell to zero
-命中率上升|Hit rate up
 命中率下降|Hit rate down
-命中率持平|Hit rate unchanged
 命中率 {0} → {1}|hit rate {0} → {1}
-设置依据 · {0}|Settings evidence · {0}
 本机对话|This device
 刷新|Refresh
 上一页|Previous
@@ -299,21 +284,8 @@ model/rerouted 通知对应整轮，无法定位单个请求。|A model/rerouted
 
 // stats-ui.js
 移除「{0}」筛选|Remove “{0}” filter
-{0} 条响应|Responses {0}
- · {0} 条 · 输入 {1} · 输出 {2} · 命中 {3}| · Responses {0} · Input {1} · Output {2} · Hit rate {3}
-用量趋势|Usage trend
-日内用量|Intraday usage
 总 Token|Total tokens
-目录筛选无法对应请求|Requests cannot be matched by folder
-虚线为缺测或未覆盖|Dashed = missing or uncovered
-仅含已计价响应|Priced responses only
-子智能体 {0} 条 · 当前会话请求仅覆盖主会话|{0} subagent responses · Request history covers the main chat only
-子智能体仅显示用量，整轮速度和压缩仅统计本会话。|Subagent usage only. Turn speed and compactions belong to the main chat.
-复制筛选结果|Copy filtered brief
-逐期明细 · {0} 期|Period details · {0}
 {0} 导出预览 · {1} 行（含合计）|{0} export preview · Rows incl. total {1}
-{0} 条响应 · 可比 {1} · 整轮 {2} · 输出 {3}|Responses {0} · Comparable {1} · Full turns {2} · Output {3}
-合计 {0} · 整轮速度和压缩仅统计本会话|Total {0} · Full-turn speed and compactions cover only this session
 {0}占比 {1}|{0} share {1}
 日|Day
 周|Week
@@ -335,52 +307,19 @@ Markdown 简报可含上期变化。|Markdown may include changes from the previ
 起日|From
 止日|To
 请求模型|Request model
-同轮档位|Turn effort
-工作目录|Working folder
-目录只表示与最近记录目录的关系。按本机时区分组，每周从周一开始。|Folders are relative to the latest recorded folder. Groups use local time. Weeks start on Monday.
-唯一响应|Unique responses
 有效整轮|Valid full turns
-主会话整轮|Main session turns
-点击行筛选，再点清除|Select a row to filter, select again to clear
 行详情|Row details
 Token 占比|Token share
-输出占比|Output share
-费用占比|Cost share
 输入 |Input\x20
 输出 Token|Output tokens
 其中推理 |Reasoning\x20
 缓存命中|Cache hits
 可比 |Comparable\x20
 API 估算 · |API estimate ·\x20
-仅按当前筛选范围内的响应估算。价格与汇率见概览，非实际账单。|Estimate for filtered responses only. See Overview for prices and exchange rates. Actual charges may differ.
- · 占 | · Share\x20
- · 命中 | · Hit rate\x20
 本会话|This session
 子智能体合计|Subagent total
-仅列出筛选后有响应的子智能体，含多级。序号仅用于本次汇总。|Only subagents with matching responses are listed, including nested ones. Numbers apply to this summary only.
-统计明细与样本说明|Stats and sampling details
- 加权 | weighted\x20
-含多个模型，均速与峰值分模型列出。|Average and peak speed are shown separately for each model.
-压缩不能归属到当前筛选|Compactions cannot be attributed to these filters
-压缩已关闭|Compaction stats off
-速度已关闭|Speed off
-命中率按可比输入加权，缺缓存或零输入不参与。输出已含推理。|Hit rate is weighted by comparable input. Missing cache data and zero input are excluded. Output includes reasoning.
-按筛选后的普通响应汇总。|Totals cover matching standard responses.
-响应按上报日，整轮按完成日，压缩按检查点日。缺测显示 —。|Dates use report time for responses, completion for turns and checkpoints for compactions. A dash (—) means missing data.
-（未完整）| (partial)
- · 未覆盖| · No coverage
-（当期）| (current)
- · 压缩 | · Compactions\x20
- · 整轮 | · Full turns\x20
-点击清除模型筛选|Clear model filter
-点击按此模型与档位筛选|Filter by this model and effort
-模型 / 档位|Model / effort
 命中率|Hit rate
 含子智能体|Includes subagents
-子智能体记录不完整，仅含已核实用量|Incomplete subagent records · Verified usage only
-正在核对子智能体，暂列本会话|Checking subagents · Showing this session for now
-不含子智能体用量|Subagent usage excluded
-仅当前会话 · 跨会话读取已关闭|Current session only · Cross-session access is off
 当前子会话|Current child session
  · 排除分支继承| · Inherited branch history excluded
 已请求下载。若未弹出保存，可按 Ctrl+C 复制选中内容。|Download requested. If no save dialog appears, press Ctrl+C to copy the selection.
@@ -389,14 +328,9 @@ API 估算 · |API estimate ·\x20
 全部目录|All folders
 中文字段 · |English fields ·\x20
 汇总导出内容|Exported summary
-返回统计|Back to stats
 复制内容|Copy content
 请按 Ctrl+C 复制|Press Ctrl+C to copy
 确认导出 |Export\x20
-正在汇总当前会话…|Summarizing this session…
-等待本地会话|Waiting for a local session
-请检查日期，起日不能晚于止日。|The start date must be on or before the end date.
-合计含省略项|Totals include omitted rows
 仅对比已计价响应的同档普通输入价，写入费用不变。|Compared with regular input at the same tier for priced responses. Write charges stay the same.
 模型用量|Usage by model
 项目分布|Usage by project
@@ -413,11 +347,12 @@ DexGraft 用量简报|DexGraft usage brief
 命中 |Hit\x20
 已计价费用|Priced cost
 
+{0} 条响应|Responses {0}
+模型与档位|Model and effort
 // Shared labels for the frozen preview, CSV headers and JSON keys.
 统计|Statistics
 当前本地会话|Current local session
 周期|Period
-模型与档位|Model and effort
 不含子智能体|Subagents excluded
 仅含已核实子智能体，记录不完整|Only verified subagents included. Records are incomplete.
 唯一普通响应按上报日，整轮按完成日，压缩按检查点日。周一起算，自然月。|Unique regular responses use the report date, full turns the completion date and compactions the checkpoint date. Weeks start on Monday. Months follow the calendar.
@@ -519,13 +454,6 @@ API 估算（USD）|API estimate (USD)
 整轮速度和压缩仅统计本会话|Full-turn speed and compactions cover only this session
 无匹配记录|No matching records
 * 仅部分计价|* Partially priced
-轮级均速缺测原因|Why turn speed is unavailable
-累计快照含其他请求，上下文仍取单次配对上报。|Cumulative snapshots include other requests. Context uses a single paired report.
-档位取自本轮设置，输出含推理。|Effort follows the turn settings. Output includes reasoning.
-整轮均速计入思考、工具和等待时间。|Turn averages include reasoning, tools and waits.
-设置变化 {0} 次 · 最近 {1} 条记录|Changes {0} · Latest records {1}
-设置记录说明|How settings are recorded
-相同设置连续出现时保留首次时间。只匹配本条设置至下次变化间的请求模型。单次响应没有独立的思考档位。|Consecutive identical settings keep the first timestamp. Only request models from then until the next change are matched. Individual responses have no separate effort field.
 用量记录说明|About usage records
 模型证据说明|About model evidence
 更新于 {0} {1}|Updated {0} {1}

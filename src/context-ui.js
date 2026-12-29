@@ -127,8 +127,6 @@ function createContextUI(pop,icon) {
 	};
 	const cacheBadge=div(cache,'pt-cache-badge'),conclusion=span(cacheBadge),
 		cacheChange=infoDisclosure(cacheBadge,cache,tr('缓存变化说明'),'',{noteClass:'pt-cache-change'});
-	const compare=btn(cache,'pt-cache-compare',tr('查看模型切换对比 ›'));
-	compare.onclick=e=>{if (e.isTrusted) center.openModelCache();};
 	function cacheRow(key,name) {
 		const line=div(cacheRows,'pt-cache-row');
 		span(line,'pt-dot '+key);
@@ -474,7 +472,6 @@ function createContextUI(pop,icon) {
 	}
 	function renderCache(show,high) {
 		cache.hidden=!show;
-		compare.hidden=true;
 		if (!show) {
 			hitFill.style.width=newFill.style.width='';
 			expandCache(false);
@@ -524,7 +521,6 @@ function createContextUI(pop,icon) {
 			conclusion.textContent=high?rateLabel:label+' · '+rateLabel;
 			const notes=[];
 			if (value.cacheDrop) {
-				compare.hidden=!(center && prefs.modelCache && value.modelCache?.changes?.length);
 				const ctx=prefs.context && value.paired && value.context, top=ctx && breakdown()[0];
 				notes.push(tr('可检查模型切换、上下文改写或较长间隔'));
 				if (top) notes.push(top.name+' '+pct(top.n,ctx.tokens)+tr(' · 换任务时可新开会话'));
@@ -651,16 +647,6 @@ function createContextUI(pop,icon) {
 		const omitted=agents.querySelector('.ctx-omitted')||element(agents,'p','hint ctx-omitted');
 		omitted.hidden=!data.omitted;
 		omitted.textContent=data.omitted?tr`未显示 ${fmt(data.omitted)} 个`:'';
-		const old=agents.querySelector('.pt-agent-details');
-		if (!prefs.localStats || !center || !data.rows.length) old?.remove();
-		else if (!old) {
-			const link=btn(agents,'pt-agent-details',tr('子智能体明细 ›'));
-			link.onclick=e=>{
-				if (!e.isTrusted || !agentAccess() || !prefs.localStats || !currentPanelAction(link)) return;
-				center.open('stats',false,link);
-				localUI.openAgents();
-			};
-		}
 	}
 	function openAgents() {
 		resume=null;

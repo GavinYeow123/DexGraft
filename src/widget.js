@@ -8,11 +8,11 @@ const modern=Object.hasOwn(options.defaults,'speed'), canEstimate=modern && Obje
 const canCompact=canEstimate && Object.hasOwn(options.defaults,'compaction') &&
 	typeof createCompaction==='function';
 /* INSIGHTS_UI */
-const extra=Object.hasOwn(options.defaults,'localStats') && typeof createStats==='function';
+const extra=Object.hasOwn(options.defaults,'localStats') && typeof overviewSum==='function';
 /* TASKS_UI */
 /* MODEL_CACHE_UI */
-const canAnalyze=canCompact && Object.hasOwn(options.defaults,'modelCache') &&
-	typeof createModelCache==='function';
+// Keep the legacy preference in backups for older adapters.
+const legacyModelOption=canCompact && Object.hasOwn(options.defaults,'modelCache');
 const incoming=prior?.preferences?.() || options.settings;
 let prefs={...options.defaults,...incoming};
 const amountUnits={budgetAmount:'budgetCurrency',subFee:'subFeeCurrency'}, amountDrafts=new Map();
@@ -369,7 +369,7 @@ const canThink=typeof createThinking==='function' && Object.hasOwn(options.defau
 const optionGroups={
 	common:[
 		[tr('总开关'),['enabled']],
-		[tr('核心监控'),['context','usage','compaction','speed','modelCache']],
+		[tr('核心监控'),['context','usage','compaction','speed']],
 		[tr('概览与额度'),['localStats','quota','quotaHistory']],
 		[tr('子智能体'),['includeAgents','agentLive']],
 		[tr('侧栏'),['sidebar','sidebarContext']],
@@ -451,7 +451,7 @@ function manualCopy(text) {
 function sharePreferences(){
 	const data={version:1,settings:exportPrefs()};
 	for (const k of retired) delete data.settings[k];
-	if (canAnalyze) {
+	if (legacyModelOption) {
 		data.modelCacheOptions={modelCache:data.settings.modelCache};
 		delete data.settings.modelCache;
 	}
@@ -734,7 +734,7 @@ function placePopup(popup) {
 		up=above>=Math.min(320,popup.scrollHeight)*zoom || above>=below, compact=popup===panel && panel.dataset.compact==='true',
 		maxW=popup===hover?310:compact?(view==='quota'?296:356):design?656:604;
 	style.maxWidth=Math.min(maxW,Math.max(0,width-16)/zoom)+'px';
-	const maxH=popup!==panel?540:design?784:editing?540:view==='stats'?720:view==='speed'?680:540;
+	const maxH=popup!==panel?540:design?784:editing?540:view==='speed'?680:540;
 	style.maxHeight=Math.max(0,Math.min(maxH,(up?above:below)/zoom))+'px';
 	// Offsets ignore the entrance transform.
 	const size={width:popup.offsetWidth*zoom,height:popup.offsetHeight*zoom},
@@ -925,7 +925,6 @@ if (canCompact) {
 	option('compactAlert',tr('上下文占用提醒'));
 	option('compactAt',tr('占用达到'),values('compactAt'));
 }
-if (canAnalyze) option('modelCache',tr('模型切换与缓存分析'));
 if (extra) option('localStats',tr('用量概览与明细'));
 if ('includeAgents' in options.defaults) option('includeAgents',tr('包含子智能体'));
 if ('agentLive' in options.defaults) option('agentLive',tr('子智能体实时状态'));
@@ -1014,7 +1013,6 @@ function changed(control) {
 	if (previousAgents!==prefs.includeAgents) {
 		previousAgents=prefs.includeAgents;
 		center?.forget();
-		localUI?.invalidateScope();
 		contextTicket++;
 		speedChildrenOpen=false;
 		if (value) { delete value.children; delete value.childCount; delete value.childTicket; }
@@ -1097,7 +1095,6 @@ function showPanel(open,showSettings=kind==='settings',hub=false) {
 	panel.classList.toggle('native-pane',!!pane);
 	cancelConfirm();
 	panel.hidden=!open;
-	if (!open || hub) localUI?.close?.();
 	if (!inPlace) panel.removeAttribute('style');
 	if (!open || !showSettings) { showImport(false); jsonBox.value=''; }
 	category=policy.reviewed || !modules.privacy?'common':'privacy';
@@ -1401,7 +1398,6 @@ function dispose() {
 	clearAgentStatus();
 	thinking?.dispose();
 	desk?.close();
-	localUI?.dispose?.();
 	design?.dispose?.();
 	clearNotice();
 	hideHover();
@@ -1447,7 +1443,7 @@ notice.role='status';
 const budgetNotice=div(notice,'dg-budget-notice'), turnNotice=div(notice,'dg-turn-notice'), copyNotice=div(notice,'dg-copy-notice'),
 	updateNotice=div(notice,'dg-update-notice'),
 	quotaNotice=div(notice,'quota-notice');
-const compactUI=canCompact?createCompaction():null, modelUI=canAnalyze?createModelCache():null, localUI=extra?createStats():null;
+const compactUI=canCompact?createCompaction():null;
 // The right summary has its own lifetime. Never bind a row by avatar, label or order.
 let agentFolds={},agentStatus=null,liveSequence=0,liveTicket=0;
 function clearAgentStatus(keep=false) {
@@ -1536,7 +1532,7 @@ function noticePage(node) {
 	if (node===budgetNotice) return 'home';
 	if (node===quotaNotice) return 'quota';
 	if (node===turnNotice) return 'speed';
-	if (node.classList.contains('compaction-notice')) return 'overview';
+	if (node.classList.contains('compaction-notice') && !entry.hidden) return 'overview';
 }
 function openNoticePage(node,open) {
 	const binding=epoch,thread=id;
@@ -1577,16 +1573,6 @@ function visitNotice(node,state,key) {
 	const speed=dest==='speed';
 	if (!here.hasContent || !composerHasContent || !(speed?prefs.speed && prefs.turnDoneAlert:
 		prefs.compactAlert && (prefs.context || prefs.compaction))) return;
-	// The context ring can be disabled independently of compaction alerts.
-	if (!speed && entry.hidden && prefs.compaction && !speedButton.hidden) {
-		if (!visible(speedButton) || !speedButton.checkVisibility({opacityProperty:true}) ||
-			speedButton.matches(':disabled,[aria-disabled=true],[aria-busy=true]')) return;
-		if (openNoticePage(node,()=>{
-			if(!center.opened()){target=speedButton;view='speed';}
-			center.open('stats',false,null,'motion');
-		})) center.focusMotion(true);
-		return;
-	}
 	const button=speed && !speedButton.hidden?speedButton:entry;
 	if (!visible(button) || button.matches(':disabled,[aria-disabled=true],[aria-busy=true]') ||
 		!button.checkVisibility({opacityProperty:true})) return;
@@ -1627,8 +1613,7 @@ function showNotice(node,text,tone='warn') {
 	close.ariaDescription=lines.map(line=>line.text).join('\n');
 	if (interactive) {
 		const label={home:tr('概览'),quota:tr('账号额度'),speed:tr('输出速度'),overview:tr('上下文窗口')}[state.page];
-		for(const body of bodies)body.setAttribute('aria-description',state.page==='overview' && !prefs.context && prefs.compaction && prefs.speed?
-			tr('打开压缩与速度'):tr`打开${label}`);
+		for(const body of bodies)body.setAttribute('aria-description',tr`打开${label}`);
 	}
 	if(detached)close.textContent='×';
 	for (const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick'])
@@ -1784,8 +1769,7 @@ function drawSpeed() {
 	else {delete speedLabel.dataset.reserve;delete measureText.dataset.reserve;}
 	if(typeof showSpeedAge==='function')showSpeedAge();
 	else speedButton.dataset.hint=speedPreview;
-	const motion=center?.sessionView('motion') && prefs.speed && !document.hidden;
-	speedDetails.hidden=panel.hidden || editing || view!=='speed' && !motion;
+	speedDetails.hidden=panel.hidden || editing || view!=='speed';
 	if(speedDetails.hidden){
 		closeTiming();
 		if(speedChildrenOpen){
@@ -1814,13 +1798,10 @@ function drawSpeed() {
 }
 function draw() {
 	design?.theme();
-	const setting=kind==='settings', ready=active() && !setting, showCompaction=!!compactUI && ready && prefs.compaction,
-		showStats=!!localUI && ready && prefs.localStats,
-		showModels=!!modelUI && ready && prefs.modelCache;
+	const setting=kind==='settings', ready=active() && !setting, showCompaction=!!compactUI && ready && prefs.compaction;
 	const pages=[];
 	if (ready && (prefs.context || prefs.usage || showCompaction)) pages.push('overview');
 	if (ready && modern && prefs.speed) pages.push('speed');
-	if (showStats || showModels || center?.sessionView('motion')) pages.push('stats');
 	if (ready && prefs.quota) pages.push('quota');
 	if (!pages.includes(view)) view=pages[0] || 'overview';
 	overviewTab.hidden=!pages.includes('overview');
@@ -1837,7 +1818,6 @@ function draw() {
 	for (const [i,tab] of [overviewTab,speedTab,quotaTab].entries()) {
 		tab.ariaPressed=String(view===['overview','speed','quota'][i]);
 	}
-	center?.prepareSession();
 	drawSpeed();
 	wrap.className=(setting?'settings ':'')+prefs.position;
 	const ctx=prefs.context?value?.context:null, pct=occupancy(ctx), known=Number.isFinite(pct), reading=contextPercent(pct,true);
@@ -1883,7 +1863,7 @@ function draw() {
 	if (prefs.usage && hitRate(value?.thread)!=null) stats.push(tr('会话缓存命中 ')+contextPercent(hitRate(value.thread)));
 	if (ctx) stats.push(tr('上报 ')+clock(ctx.at));
 	details.textContent=stats.filter(Boolean).join('  ·  ') || tr('本地统计');
-	if (!overview) details.textContent=view==='speed'?tr('输出速度'):view==='stats'?tr('当前会话'):tr('账号额度');
+	if (!overview) details.textContent=view==='speed'?tr('输出速度'):tr('账号额度');
 	const description=[];
 	if (ctx) description.push(tr('上下文 ')+fmt(ctx.tokens)+' / '+fmt(ctx.capacity)+' · '+stamp(ctx.at),remaining.textContent);
 	if (prefs.usage && value?.thread) description.push(tr('会话 ')+tokenCount(value.thread.total)+tr(' · 未缓存 ')+fmt(value.thread.nonCached));
@@ -1896,8 +1876,6 @@ function draw() {
 	drawQuotas();
 	if (hover.matches(':popover-open')) placePopup(hover);
 	compactUI?.render(showCompaction);
-	localUI?.render(showStats || showModels);
-	modelUI?.render(showModels);
 	hint.textContent=value?contextNote(value):'';
 	hint.title=ctx && !hint.textContent?tr('上次上报后的输入尚未计入。'):'';
 	contextDue=ctx?.at && overview && value.paired && (value.contextRunning || value.speed?.timing?.status==='running')?
@@ -2063,7 +2041,7 @@ function partnerUnavailable(ticket) {
 	partnerFailure=true;
 }
 const primaryEnabled=()=>prefs.context || prefs.usage || prefs.quota || prefs.speed ||
-	canCompact && prefs.compaction || canAnalyze && prefs.modelCache || extra && prefs.localStats;
+	canCompact && prefs.compaction || extra && prefs.localStats;
 function bindCompanion(next) {
 	const enabled=active() && prefs.keke && !options.blocked;
 	if (!enabled) {
@@ -2098,7 +2076,6 @@ function reconcile() {
 	try {
 		center?.sync();
 		const next=locate(), contentChanged=composerHasContent!==!!next.hasContent;
-		if(contentChanged && !next.hasContent && center?.sessionView('motion'))showPanel(false);
 		const pageChanged=localHome!==!!next.home || chatGPT!==!!next.chatGPT;
 		localHome=!!next.home;
 		chatGPT=!!next.chatGPT;
@@ -2117,7 +2094,6 @@ function reconcile() {
 			design?.requests?.bind();
 			target=entry;
 			view='overview';
-			localUI?.reset?.();
 			for (const fold of panel.querySelectorAll('details[open]')) fold.open=false;
 			if (id && seen.last && id!==seen.last) seen.switches++;
 			if (id) seen.last=id;
@@ -2200,11 +2176,10 @@ const api={
 			reading=!standby && active() && primaryEnabled();
 		if (!sideIds.length && sideRow) clearSide();
 		const visiblePanel=!panel.hidden && !editing && !center?.opened() && !document.hidden,
-			hubSpeed=!!center?.motionVisible() && !!prefs.speed && speedDetails.checkVisibility(),
-			speedVisible=visiblePanel && view==='speed' || hubSpeed;
+			speedVisible=visiblePanel && view==='speed';
 		const speedChildren=speedVisible && agentAccess() && speedChildrenOpen &&
 			prefs.speed && prefs.usage && !!speedFind('.pt-speed-agents[open]');
-		return {alive,feature:typeof featureRequest==='function'?featureRequest():undefined,...(extra?{statsQuery:localUI.query()}:{}),...(canAnalyze?session:{}),kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
+		return {alive,feature:typeof featureRequest==='function'?featureRequest():undefined,...session,kind:kind||null,id:reading || sideIds.includes(id)?id||null:null,
 			active:reading || sideIds.length>0,hasData:!!value,
 			keke:partnerSurface && !partnerFailure && !document.hidden?
 				{ticket:partnerTicket,seq:++partnerSeq,load:!companionFactory,mount:!companion || partnerParked,
@@ -2213,7 +2188,7 @@ const api={
 			liveTicket:syncAgentStatus(),liveSlot:agentStatus?.slot()||0,liveVisit:agentStatus?.visit()||0,
 			agentWindows:visiblePanel && view==='overview' && agentAccess() && !!panel.querySelector('.ctx-agents:not([hidden])'),
 			agentIndexTicket:center?.indexRequest()||0,
-			timingTicket:speedVisible && prefs.speed?timingRequest:0,hubSpeed,
+			timingTicket:speedVisible && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:agentAccess() && (visiblePanel && view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
 			limits:design?.limits?.request(),requests:design?.requests?.request(),requestView:design?.requests?.view(),

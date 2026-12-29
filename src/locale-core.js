@@ -241,7 +241,6 @@ API 估算币种|API estimate currency
 上下文压缩分析|Context compaction
 上下文占用提醒|Context usage alert
 占用达到|Alert at
-模型切换与缓存分析|Model changes and cache
 用量概览与明细|Usage overview and details
 Token 与缓存|Tokens and cache
 实时查询|Live check
@@ -375,8 +374,8 @@ DexGraft 上下文|DexGraft context
 最近响应相符，累计值有差异。|Latest response matches, but totals differ.
 上次上报后的输入尚未计入。|Input after the last report is excluded.
  用量更新于 | Usage updated at\x20
-允许跨会话读取后，在上下文、速度、概览、明细和导出中纳入子智能体。|Allow cross-session access to include subagents in context, speed, overview, details and exports.
-需跨会话读取，影响上下文、速度、概览、明细和导出。|Requires cross-session access. Applies to context, speed, overview, details and exports.
+允许跨会话读取后，在上下文、速度、概览和导出中纳入子智能体。|Allow cross-session access to include subagents in context, speed, overview and exports.
+需跨会话读取，影响上下文、速度、概览和导出。|Requires cross-session access. Applies to context, speed, overview and exports.
 按本周节奏预计重置前耗尽时提醒。|Warn if this week’s pace could exhaust quota before reset.
 更新设置已保存|Update preferences saved
 匹配的设置|Matching settings
@@ -384,7 +383,6 @@ DexGraft 上下文|DexGraft context
 仅在本窗口生效，保存失败|Save failed. Changes apply only to this window.
 快捷入口|Quick links
 设置分类|Settings categories
-会话统计与导出|Session stats and export
 复制摘要|Copy summary
 复制脱敏 Markdown 会话摘要|Copy a redacted Markdown summary of this session
 关闭面板|Close panel
@@ -436,16 +434,12 @@ Codex 会话摘要（|Codex session summary (
 上轮 |Last turn\x20
 已复制|Copied
 无法访问剪贴板|Clipboard unavailable
-会话统计|Session stats
 已计价 {0} / {1} 次|Priced {0} / {1} responses
  API 估算| API estimate
  · 部分| · Partial
  · OpenAI 标准价 · 非实际账单。展开用量概览查看价格与汇率。| · OpenAI standard prices. Estimates only. Open the overview for prices and exchange rates.
 返回浮窗|Back to popover
 DexGraft 页面|DexGraft pages
-当前会话明细|Session details
-会话明细 ›|Session details ›
-查看当前会话的全部统计，单独筛选或导出|View all stats for this session, filter or export
 重新读取概览|Refresh overview
 关闭 DexGraft (Esc)|Close DexGraft (Esc)
 用量概览|Usage overview
@@ -457,7 +451,6 @@ DexGraft 页面|DexGraft pages
 记录压缩前后的上下文变化，缺少样本时保留空值。|Compare context before and after compaction. Missing samples stay blank.
 动态模式在浮窗中单列可见输出估速。输入框先计时，收到用量后显示本轮均速。|Dynamic shows elapsed time until usage arrives, then the turn average. The popover shows the text estimate separately.
 按授权汇总，本机可能含多账号。|Within your permissions. Device totals may include multiple accounts.
-在会话明细中对照切换前后的用量。|Compare usage before and after a switch in session details.
 查看余额、重置、趋势及用量节奏。|View remaining quota, resets, trends and pacing.
 悬停或聚焦时按授权读取。|Reads permitted data on hover or focus.
 静谧灰仅在达到预警阈值时突出显示颜色。|Muted gray uses color only above the warning threshold.
@@ -466,7 +459,6 @@ DexGraft 页面|DexGraft pages
 用于上下文浮窗。|For the context panel.
 剩余额度达到阈值时提醒。|Warn at the remaining quota threshold.
 按已上报的重置时间提醒。|Uses the reported reset time.
-模型对比|Compare models
 今天|Today
 昨天|Yesterday
 最近 24 小时|Last 24 hours
@@ -568,8 +560,6 @@ HTTP 407，代理需要认证|HTTP 407, proxy authentication required
 调整草稿|Adjust draft
 复制偏好|Copy preferences
 侧栏、额度历史和子智能体需要跨会话读取权限。|Sidebar, quota history and subagents require cross-session access.
-用量明细|Usage details
-压缩与速度|Compaction and speed
 前一天|Previous day
 后一天|Next day
 双击或按 Shift+Enter|Double-click or press Shift+Enter
@@ -658,11 +648,7 @@ Token 覆盖 {0}|Token coverage {0}
 v{0} 没有可验证的签名清单。请前往 GitHub Releases 手动下载安装包，或等待下一次签名发布。|No signed manifest could be verified for v{0}. Download the installer from GitHub Releases or wait for a signed release.
 关闭将放弃尚未保存的设置。|Closing discards unsaved settings.
 继续编辑|Keep editing
-速度详情 ›|Speed details ›
-压缩详情 ›|Compaction details ›
-用量明细 ›|Usage details ›
 返回上下文|Back to context
-打开压缩与速度|Open compaction and speed
 DexGraft，有新版本|DexGraft, update available
 {0}后重置 · {1}|Resets in {0} · {1}
 上次成功 {0} · 刷新失败|Last success {0} · Refresh failed
@@ -719,10 +705,10 @@ function settingHints() {
     usage:tr('在上下文浮窗查看输入、输出和缓存复用。'),compaction:tr('记录压缩前后的上下文变化，缺少样本时保留空值。'),
     speed:tr('动态模式在浮窗中单列可见输出估速。输入框先计时，收到用量后显示本轮均速。'),localStats:tr('按授权汇总，本机可能含多账号。'),
     agentLive:tr('需开启「包含子智能体」和「Token 与缓存」。'),
-    includeAgents:tr('需跨会话读取，影响上下文、速度、概览、明细和导出。'),
+    includeAgents:tr('需跨会话读取，影响上下文、速度、概览和导出。'),
     quotaHistory:tr('需开启额度窗口和用量概览。本机周期趋势可能含多账号。'),
     paceAlert:tr('按本周节奏预计重置前耗尽时提醒。'),
-    modelCache:tr('在会话明细中对照切换前后的用量。'),quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('悬停或聚焦时按授权读取。'),
+    quota:tr('查看余额、重置、趋势及用量节奏。'),sidebar:tr('悬停或聚焦时按授权读取。'),
     indicatorTone:tr('静谧灰仅在达到预警阈值时突出显示颜色。'),density:tr('调整浮窗和设置列表的字号与间距。'),
     speedMode:tr('整轮耗时包含思考、工具执行与等待时间。'),scope:tr('用于上下文浮窗。'),
     compactAlert:tr('提醒不会触发自动压缩。'),lowAlert:tr('剩余额度达到阈值时提醒。'),resetAlert:tr('按已上报的重置时间提醒。')
@@ -735,7 +721,7 @@ function settingHints() {
   }
   // Search terms are independent of the active language and of disclosure visibility.
   return {
-    folded:new Set(['hotkeys','context','usage','compaction','speed','modelCache','localStats','quota',
+    folded:new Set(['hotkeys','context','usage','compaction','speed','localStats','quota',
       'quotaHistory','includeAgents','sidebar','density','indicatorTone']),
     terms:{
       enabled:'启用统计 暂停读取 statistics pause reading',
@@ -744,7 +730,6 @@ function settingHints() {
       usage:'输入 输出 缓存复用 tokens input output cache reuse',
       compaction:'压缩前后 样本 compaction samples',
       speed:'输出速度 动态模式 可见输出 整轮均速 output speed dynamic visible turn average',
-      modelCache:'模型切换 缓存分析 对照 model switch cache comparison',
       localStats:'用量概览 本机对话 多账号 usage overview device accounts',
       quota:'额度 余额 重置 趋势 节奏 quota balance resets trends pacing',
       quotaHistory:'本机同周期记录 用量趋势 quota cycle history trends',

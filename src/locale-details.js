@@ -157,7 +157,6 @@ Markdown 简报|Markdown brief
 最多检查 12 个，运行中优先，跳过无法核实的记录。|Up to 12 are checked, running first. Unverified records are skipped.
 尚无直接子智能体记录。|No direct subagents recorded.
 未显示 {0} 个|Omitted {0}
-子智能体明细 ›|Subagent details ›
 在功能设置中开启上下文或用量。|Enable context or usage in Features.
 等待上下文上报|Waiting for a context report
 查看窗口 ›|View windows ›
@@ -228,13 +227,11 @@ Markdown 简报|Markdown brief
 正在核对历史耗时…|Checking turn times…
 已核对历史耗时|Turn times checked
 历史核对不可用，沿用本机记录|Check unavailable. Using local records.
-查看模型切换对比 ›|Compare model changes ›
 均 |Avg\x20
 超出图表上限|Above chart range
 上轮首 Token |Last turn TTFT\x20
 动态|Dynamic
 仅上轮|Last turn
-模型与档位切换 · {0} 次|Model and effort changes · {0}
 最近一次切换前后的缓存命中率变化|Cache hit rate change across the latest switch
 等待新的用量上报，可能仍在思考或执行工具。|Waiting for usage. Reasoning or a tool may still be running.
 首 Token · 近 {0} 轮有效 {1}|TTFT · {1} of last {0}
@@ -390,66 +387,23 @@ MCP 工具定义|MCP tool definitions
 看会话|Session
 工具调用 至少 {0} 次|Tool calls ≥ {0}
 
-// model-cache-ui.js
 第 {0} 次 · {1} · {2}|#{0} · {1} · {2}
-命中率变化 {0}|Hit rate change {0}
- · 间隔 {0}| · Gap {0}
-设置依据　{0}|Settings evidence · {0}
-可选择最近 {0} 次切换。|Latest switches available for comparison · {0}.
 {0}设置 {1}|{0} settings · {1}
-同模型首次请求 {0}|First matching request {0}
-模型与档位 · {0} 次变化 · 整个会话|Model and effort changes · {0} · Full session
-已排除 {0} 条（含冲突 {1} 条）|Excluded {0} (including {1} conflicts)
-时间或记录缺失 {0} 条|Missing timestamp or record · {0}
-模型与档位变化及设置记录|Model and effort changes and settings
-仅换模型|Model only
-仅调档位|Effort only
-上一次变化|Previous change
-下一次变化|Next change
-用量按「{0}」统计，速度取各自所在整轮。|Usage · {0}. Speed is measured over each full turn.
-同轮变化，无法分别测速。|One turn, no separate speeds.
 模型变化|Model changed
-档位变化|Effort changed
-模型与档位变化|Model and effort changed
 缓存输入|Cached input
 Token 合计|Total tokens
  个百分点| pp
 档位未知|Unknown effort
-用量与上下文对比|Usage and context comparison
 用量|Usage
 切换前|Before
 切换后|After
-上报上下文|Context used
 窗口容量|Window size
 上报时间|Reported
-按请求时间选择变化|Select a change by request time
-用量口径|Usage scope
-单次响应|Response
-当轮累计|Turn total
 会话累计|Session total
 同轮|Same turn
 跨轮|Across turns
-跨压缩或窗口标志|Compaction or window marker between reports
 窗口容量变化|Window size changed
-上下文推理计入口径变化|Reasoning counted differently in context
-间隔达到 30 分钟|At least 30 minutes apart
-同轮多模型|Multiple models in one turn
-设置与请求证据冲突|Settings conflict with request data
-档位证据不足|Effort unverified
-上下文或容量缺测|Missing context usage or capacity
-仅最近响应吻合|Only the latest response matched
-缓存或用量缺报|Missing cache or usage data
-输入为零|Zero input
 轮次|Turn
-设置未知|Unknown settings
-未读到带时间的设置记录。|No timestamped settings found.
-首次或信息补充|First or updated record
-（归属受限）| (limited attribution)
-未观测到同模型请求|No matching request observed
-等待本会话的模型记录。|Waiting for model data from this session.
-暂无模型或档位切换|No model or effort changes
-设置记录与诊断 · 整个会话|Settings and diagnostics · Full session
-分支会话，仅计明确归属的请求|Branched session. Only attributable requests count.
 子会话|Child session
 
 // quota-chart.js

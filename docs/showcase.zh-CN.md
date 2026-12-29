@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.15.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.15.1)
 
-**桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.12.0 的右栏子智能体详情、用量追踪与设置变化见发行说明](release-v1.12.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。每种语言、主题各有 33 张静图和一段 12 秒动图。
+**桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.12.0 的右栏子智能体详情、用量追踪与设置变化见发行说明](release-v1.12.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。图中部分旧版导航已移除，以当前界面为准。
 
 <p align="center">
   <picture>
@@ -95,7 +95,7 @@
 <details>
 <summary><strong>04 · 分享筛选后的统计</strong></summary>
 
-项目和分区可按 Token、费用或命中率排序。文件只用匿名项目和分区编号。JSON 和 CSV 仅含本期，可直接下载，或在预览中切换字段语言。概览和会话均可复制 Markdown 简报。
+项目和分区可按 Token、费用或命中率排序。文件只用匿名项目和分区编号。JSON 和 CSV 仅含本期，可直接下载，或在预览中切换字段语言。概览可复制 Markdown 简报。
 
 <p align="center">
   <picture>
@@ -109,7 +109,7 @@
 <details>
 <summary><strong>05 · 区分本轮估算与历史均速</strong></summary>
 
-使用动态和历史模式查看速度、缓存与推理占比。模型切换页展示变化前后的数据及可比性。轮级均速无法证明单次请求的流式速度。
+使用动态和历史模式查看速度、缓存与推理占比。轮级均速无法证明单次请求的流式速度。
 
 <p align="center">
   <picture>
@@ -119,13 +119,6 @@
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/speed-history.png">
     <img src="showcase/preview/zh-CN/dark/speed-history.png" alt="同模型历史与近 12 轮速度曲线" width="320">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/model-cache.png">
-    <img src="showcase/preview/zh-CN/dark/model-cache.png" alt="模型与档位切换前后的五项对比" width="930">
   </picture>
 </p>
 
@@ -242,7 +235,7 @@
 </details>
 
 <details>
-<summary><strong>09 · 请求记录与会话分析</strong></summary>
+<summary><strong>09 · 请求记录</strong></summary>
 
 <p align="center">
   <picture>
@@ -255,20 +248,6 @@
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/request-detail.png">
     <img src="showcase/preview/zh-CN/dark/request-detail.png" alt="展开一条请求查看证据和复制范围" width="930">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/usage.png">
-    <img src="showcase/preview/zh-CN/dark/usage.png" alt="当前会话用量及子智能体开关" width="930">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/zh-CN/light/motion.png">
-    <img src="showcase/preview/zh-CN/dark/motion.png" alt="压缩变化与本轮速度" width="930">
   </picture>
 </p>
 

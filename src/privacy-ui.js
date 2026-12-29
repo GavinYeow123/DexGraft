@@ -241,7 +241,7 @@ function createPrivacyUI(body,filter,optionsHead) {
 			advanceEpoch(); value=null; contextTicket++; speedChildrenOpen=false;
 			design?.requests?.reset();
 			design?.requests?.bind();
-			clearSide(); clearNotice(); desk?.close(); localUI?.reset?.();
+			clearSide(); clearNotice(); desk?.close();
 			center?.forget?.();
 			syncControls(); draw(); scheduleLayout();
 		}

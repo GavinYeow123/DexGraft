@@ -526,7 +526,7 @@ function parseImport(text) {
 		extras:k=>k==='quotaIcon'||options.extensionFields.includes(k),
 		speedOptions:canEstimate && (k=>k==='speedMode'),
 		compactionOptions:canCompact && (k=>['compaction','compactAlert','compactAt'].includes(k)),
-		modelCacheOptions:canAnalyze && (k=>k==='modelCache')
+		modelCacheOptions:legacyModelOption && (k=>k==='modelCache')
 	};
 	if(data?.version!==1 || !object(data.settings))throw Error();
 	for(const [group,values] of Object.entries(data)){
@@ -556,7 +556,7 @@ function parseImport(text) {
 	for (const [amount,unit] of Object.entries(amountUnits)) {
 		if (next[amount] && Object.hasOwn(next,unit) && !Object.hasOwn(fields,unit)) next[unit]=fields[unit]=next.currency;
 	}
-	if (canAnalyze && ['context','usage','quota'].every(k=>fields[k]===false)) {
+	if (legacyModelOption && ['context','usage','quota'].every(k=>fields[k]===false)) {
 		if (!Object.hasOwn(fields,'speed')) next.speed=false;
 		if (!next.speed && !Object.hasOwn(fields,'compaction')) next.compaction=false;
 		if (!next.speed && !next.compaction && !Object.hasOwn(fields,'modelCache')) next.modelCache=false;

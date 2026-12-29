@@ -430,17 +430,16 @@ test('watch joins only selected descendants, projects independent prices and reb
   process.env.CODEX_HOME=dir;
   t.after(()=>{if(home===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=home;});
   const queries=t.mock.method(DatabaseSync.prototype,'prepare');
-  const totals=[],details=[];
+  const totals=[];
   let phase=0,n=0;
   await grantFixture(rt);
   await watch({config:{privacy:optedIn},cdp:{open:true},pulse(){
     assert(++n<80);
     const id=phase===4?B:phase===5?D:A;
-    const thread=phase===1 || phase===4;
+    const thread=phase!==0;
     return {active:true,kind:'composer',id,generation:1,epoch:id===A?1:id===B?2:3,transitions:0,mounted:true,
       settings:{...defaults,includeAgents:phase!==3,priceUpdates:false},sideIds:[],hasData:true,
-      statsQuery:[2,3,5].includes(phase)?{grain:'day'}:null,
-      overview:phase===0||thread?{scope:thread?'thread':'device',ticket:phase+1,period:'all'}:null,
+      overview:phase<6?{scope:thread?'thread':'device',ticket:phase+1,period:'all'}:null,
       action:phase===6?'remove':null};
   },waitForOverview(){return new Promise(resolve=>setTimeout(resolve,30));},
   overview(ticket,report){
@@ -455,19 +454,9 @@ test('watch joins only selected descendants, projects independent prices and reb
     assert.doesNotMatch(JSON.stringify(report),/11111111-|22222222-|33333333-|44444444-|owner|root/);
     phase++;return true;
   },update(id,s){
-    const d=s?.localStats;
-    if (d && d.agentStatus!=='pending') {
-      const p=s.pricing;
-      details.push([d.agentStatus,d.total.total,d.agentCount,p.detail.priced,p.cost.priced,s.thread.total]);
-      if(d.agentCount) {
-        assert.equal(p.detailAgents.length,2);
-        assert(Math.abs(p.detail.usd-p.detailPrimary.usd-p.detailDescendants.usd)<1e-10);
-      }
-      phase++;
-    }
+    assert(!s?.localStats && !s?.modelCache && !s?.pricing?.detail,'no retired panel payload');
     return true;
   }},{switches:0,reloads:0},sessions);
   assert.equal(queries.mock.calls.filter(c=>c.arguments[0].includes('thread_sections')).length,1);
-  assert.deepEqual(totals,[[150,2,1],[70,2,1],[60,1,1]]);
-  assert.deepEqual(details,[['ready',70,2,3,1,10],['off',10,undefined,1,1,10],['ready',80,0,1,1,80]]);
+  assert.deepEqual(totals,[[150,2,1],[70,2,1],[70,2,1],[10,0,0],[60,1,1],[80,0,0]]);
 });

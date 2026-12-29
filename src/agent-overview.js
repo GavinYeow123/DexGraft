@@ -17,15 +17,8 @@ function sourcePicker(parent,roles,role,change) {
 		else box.value=role;
 	};
 }
-function createAgentOverview(showDetails) {
+function createAgentOverview() {
 	if (!Object.hasOwn(prefs,'includeAgents')) return null;
-	function details(line,source){
-		if(source!=='thread' || kind!=='composer' || !id || !policy.history || !prefs.includeAgents)return;
-		const link=btn(line,'hub-link hub-agent-details',tr('查看明细 ›'));
-		link.title=tr('会话分析');
-		link.dataset.opt='agent-details';
-		link.onclick=e=>{if (e.isTrusted && link.isConnected) showDetails();};
-	}
 	function split(home,source,report,rows,total,percentage,unfiltered) {
 		if(!policy.history || !prefs.includeAgents || !rows.some(r=>r.agent)) return;
 		const wrap=element(home,'section','hub-agent-split');
@@ -37,7 +30,6 @@ function createAgentOverview(showDetails) {
 			const group=div(wrap,child?'hub-agent-child':'hub-agent-main');
 			const line=div(group,'hub-label');
 			span(line,null,label);
-			if(child)details(line,source);
 			if(!t.count) {
 				div(group,'hub-copy',tr('筛选范围内无可核实的响应'));
 				continue;
@@ -73,5 +65,5 @@ function createAgentOverview(showDetails) {
 		else if(other>0)s+=tr`另跳过 ${fmt(other)} 份日志。`;
 		return s;
 	}
-	return {split,details,note};
+	return {split,note};
 }

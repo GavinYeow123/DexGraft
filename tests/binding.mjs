@@ -206,7 +206,7 @@ export async function checkBinding(params) {
     } else if (p.mounted) {
       assert.equal(await speed(),'—');
       await emptyCache();
-      for (const sel of ['.compaction-details','.model-cache-details']) assert.equal(await text(sel),'');
+      assert.equal(await text('.compaction-details'),'');
     }
     return p;
   }
@@ -228,19 +228,8 @@ export async function checkBinding(params) {
     } else {
       assert(!await visible('.pt-compact-pill') && !await visible('.compaction-details'));
     }
-    await click('.pt-ctx-history');
-    if(await page(shadow+'.querySelector("[data-opt=session-model]").checkVisibility()')){
-      await click('[data-opt=session-model]');
-      assert.equal((await pulse()).statsQuery,null);
-    }
-    await until(()=>page(shadow+'.querySelector("summary[data-mc=compare]")!==null'),'switch available');
-    assert(await page(shadow+'.querySelector("summary[data-mc=compare]").parentElement.open'));
-    if(!await page(shadow+'.querySelector("[data-panel=metrics]").open'))await click('[data-panel=metrics] summary');
-    await until(async()=>(await text('.model-cache-details')).includes(s.model),'compare filled');
-    const details=await text('.model-cache-details');
-    assert(details.includes(s.model) && details.includes(Number(s.cache).toFixed(1)+'%') && details.includes(s.context),details);
-    assert((await page('[...'+shadow+'.querySelectorAll(".mc-rate")].map(r=>r.title)')).includes(Number(s.cache).toFixed(2)+'%'));
-    for (const other of keys.filter(k=>k!==id)) assert(!details.includes(example(other).model));
+    assert(await page(shadow+'.querySelector(".pt-ctx-history,.model-cache-details,.pt-cache-compare")===null'));
+    assert(!(await pulse()).statsQuery);
   }
   try {
     for (const id of [A,B,C]) {
@@ -250,8 +239,8 @@ export async function checkBinding(params) {
     await start();
     const initial=await paired(A);
     assert(initial.provisionalSidebar && initial.scopedPinCount===1 && initial.sessionReason);
-    await until(async()=>report.dynamicSpeedSeen && report.compactionSeen && report.modelCacheSeen &&
-      report.modelChangeSeen && report.contextSeen && report.speedSeen,'all modules');
+    await until(async()=>report.dynamicSpeedSeen && report.compactionSeen && report.contextSeen && report.speedSeen,'all modules');
+    assert(!report.modelCacheSeen && !report.modelChangeSeen);
     const diagnostic=await disk();
     assert(diagnostic.activeComposerFound && diagnostic.provisionalSidebar && diagnostic.scopedPinCount===1);
     assert(diagnostic.rolloutMatched && diagnostic.statsLoaded && diagnostic.sessionSource==='composer');
@@ -284,20 +273,18 @@ export async function checkBinding(params) {
     ok('P0 07 · matching composer and selected sidebar identities preserve normal reading');
     await click('.entry');
     await click.openHub();
-    await click('.hub-stats');
-    await until(async()=>report.localStatsSeen && (await text('.pt-stats')).includes(example(A).model),'local stats appear');
-    await click('.pt-month');
-    await until(()=>page(shadow+'.querySelector(".pt-json")!==null'),'monthly load');
+    await click('[data-opt=scope-thread]');
+    await until(()=>page(shadow+'.querySelector(".pt-json")!==null'),'overview load');
     await click('.pt-export-menu > summary');
     await click('.pt-json');
-    assert((await text('.pt-stats')).includes('快照已固定'));
+    assert(await page(shadow+'.querySelector(".pt-preview textarea").value.includes("'+example(A).model+'")'));
     const lastEpoch=(await pulse()).epoch;
     await page('(()=>{const el='+pin+';for(const id of '+JSON.stringify([B,A])+')el.dataset.aboveComposerConversationId=id})()');
     assert(!(await local.update(A,await new Tail(log(A),A).refresh(),initial.settings,lastEpoch)));
     assert((await paired(A)).epoch>lastEpoch);
-    assert.equal(await text('.pt-stats'),'');
-    assert.equal((await pulse()).statsQuery,null);
-    ok('P1 real watch drops pending monthly export and selection on same-batch round trip');
+    assert(await page(shadow+'.querySelector(".pt-preview,.pt-stats")===null'));
+    assert(!(await pulse()).statsQuery);
+    ok('real watch drops pending overview export on same-batch round trip');
     ok('P0 same observer batch A to B to A rejects an earlier A and reloads the current log');
     await page('document.getElementById("cached-before").style.display=""');
     await quiet('inactive');
@@ -311,7 +298,7 @@ export async function checkBinding(params) {
     ok('P0 zero-size metadata in the active footer outside its composer root is accepted');
     await inspect(A);
     await sidebar(B);
-    await until(async()=> !(await text('.model-cache-details')) && await speed()==='—','clear stale modules',800);
+    await until(async()=> !(await text('.compaction-details')) && await speed()==='—','clear stale modules',800);
     assert((await quiet('conflict')).activeComposerFound);
     assert(!await local.update(A,await new Tail(log(A),A).refresh(),initial.settings,initial.epoch));
     ok('P0 08 · conflicting local sidebar and active pin clear all views and reject late statistics');
@@ -368,7 +355,7 @@ export async function checkBinding(params) {
     await until(()=>['NO_LOG','no-log'].includes(report.data) && !report.rolloutMatched && !report.statsLoaded,'uncreated rollout');
     assert(!(await pulse()).hasData);
     assert.equal(await speed(),'—');
-    assert.equal(await text('.model-cache-details'),'');
+    assert(await page(shadow+'.querySelector(".model-cache-details")===null'));
     await emptyCache();
     const created=example(D);
     await writeFile(log(D),created.head);

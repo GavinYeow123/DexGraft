@@ -407,7 +407,8 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');
   }
   assert.equal(await page(q('.actions,.pt-live-pill')),null);
-  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),39);
+  assert.equal(await page(root+'.querySelectorAll(".prefs [name]").length'),38);
+  assert.equal(await page(q('[name=modelCache]')),null);
   assert.equal(await page(q('[name=accentTheme]')+'.value'),'blue');
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'紧凑'});
@@ -542,7 +543,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
   assert.equal((await status()).epoch,displayBefore.epoch);
   assert((await status()).hasData);
   assert.equal(await page(q('.ring')+'.style.getPropertyValue("--fill")'),'42%');
-  ok('eight settings groups, 39 named preference controls, conditional alerts, tone and density changes preserve reader and context');
+  ok('eight settings groups, 38 named preference controls, conditional alerts, tone and density changes preserve reader and context');
   await push({...main,context:{...main.context,percent:60,tokens:60000}});
   assert.equal(await page(q('.ring')+'.getBoundingClientRect().width'),20);
   const night=await page('getComputedStyle('+root+'.host).color.match(/\\d+/g).slice(0,3).map(Number).reduce((a,b)=>a+b)>400');
@@ -784,7 +785,7 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     await click('.dg-undo-reset');
     assert.deepEqual((await status()).settings,allChanges);
   }
-  assert.deepEqual(found.sort(),Object.keys(changed).sort());
+  assert.deepEqual(found.sort(),Object.keys(changed).filter(k=>k!=='modelCache').sort());
   await click('.pt-search input');
   await conn.send('Input.insertText',{text:'清除概览缓存'});
   assert(await visible('.pt-no-results') && !await visible('.pt-sec-reset'));

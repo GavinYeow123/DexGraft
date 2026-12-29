@@ -516,7 +516,6 @@ function createPanelUI() {
 		find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
 		check:'M4 12l5 5L20 6',
 		copy:'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
-		stats:'M5 20v-7m7 7V5m7 15v-11',
 		compact:'M3 3l7 7M4 10h6V4m11 17-7-7m6 0h-6v6',
 		context:'M20.3 8.4A9 9 0 1 1 12 3v9h9M16 2.8a10.5 10.5 0 0 1 5.3 5.1',
 		speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6M10.5 15a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'
@@ -539,17 +538,7 @@ function createPanelUI() {
 
 	heading.classList.add('pt-head');
 	settingsHeader.classList.add('pt-head');
-	const statsBack=btn(heading,'pt-back-btn',tr('返回'));
-	icon(statsBack,'back');
-	let lastCompact='overview';
-	statsBack.onclick=()=>{
-		view=lastCompact;
-		draw();
-	};
-	const headBrand=brand(heading,tr('会话统计与导出'));
-	heading.prepend(statsBack);
-	const meta=span(heading,'pt-meta');
-	heading.insertBefore(meta,configure);
+	brand(heading,'DexGraft');
 	const copyBtn=btn(heading,'pt-copy-btn',tr('复制摘要'));
 	heading.insertBefore(copyBtn,configure);
 	copyBtn.title=tr('复制脱敏 Markdown 会话摘要');
@@ -582,7 +571,7 @@ function createPanelUI() {
 	const context=createContextUI(ctxPop,icon), ctxHead=context.head || ctxPop.querySelector('.pt-pop-head');
 	ctxHead.classList.add('dg-pop-top');
 	icon(ctxHead,'context');
-	const foot=div(ctxPop,'pt-ctx-foot'), history=btn(foot,'pt-ctx-history');
+	const foot=div(ctxPop,'pt-ctx-foot');
 	foot.append(context.quiet);
 	const speedHead=div(content,'dg-pop-top');
 	speedDetails.before(speedHead);
@@ -608,7 +597,7 @@ function createPanelUI() {
 	}
 	const speedFoot=div(content,'pt-speed-foot');
 	speedDetails.after(speedFoot);
-	const speedHistory=btn(speedFoot,'pt-speed-details-link',tr('速度详情 ›')), speedGear=btn(speedHead,'pt-speed-settings'),
+	const speedGear=btn(speedHead,'pt-speed-settings'),
 		gear=btn(ctxHead,'pt-ctx-settings');
 	for(const b of [gear,speedGear]){
 		icon(b,'sliders');
@@ -621,17 +610,6 @@ function createPanelUI() {
 			showCategory('display',b===gear?'ringSize':'speedMode');
 		};
 	}
-	const isLog=()=>context.tab?.()==='log';
-	const hasDetails=()=>!!center && active() && !!id && context.tab?.()!=='agents' && (prefs.localStats || prefs.modelCache || isLog() && prefs.compaction);
-	history.onclick=speedHistory.onclick=e=>{
-		const b=e.currentTarget,speed=b===speedHistory;
-		if(!e.isTrusted || !center || center.opened() || !currentPanelAction(b) ||
-				(speed?view!=='speed'||!prefs.speed:view!=='overview'||!hasDetails()))return;
-		const log=!speed && isLog() && prefs.compaction;
-		center.open('stats',false,b,speed||log?'motion':'');
-		if(speed||log)center.focusMotion(log);
-	};
-
 	settingsHeader.querySelector('strong').remove();
 	brand(settingsHeader,tr('DexGraft 设置'));
 	settingsHeader.insertBefore(preferenceStatus,retrySave);
@@ -1110,15 +1088,13 @@ function createPanelUI() {
 		if (quotaMenu) {
 			if (configure.parentElement!==popFoot) popFoot.append(configure);
 		} else if (configure.parentElement!==heading) heading.insertBefore(configure,close);
-		// Keep narrow speed and standalone comparison accessible.
 		let anyVisible=false;
 		for (const b of nav.children) {
 			if (!compact) { delete b.dataset.menuHide; continue; }
-			const show=b===speedTab ? view!=='speed' && speedButton.hidden :
-				b.classList.contains('stats-tab') && !quotaMenu && view!=='overview' && !center && !prefs.localStats && prefs.modelCache;
+			const show=b===speedTab && view!=='speed' && speedButton.hidden;
 			b.dataset.menuHide=String(!show);
 			if (!show || b.hidden) continue;
-			if (!b.querySelector('svg')) icon(b,b===speedTab?'speed':'stats');
+			if (!b.querySelector('svg')) icon(b,'speed');
 			anyVisible=true;
 		}
 		nav.dataset.hasItems=String(anyVisible);
@@ -1243,13 +1219,10 @@ function createPanelUI() {
 			resetBrief();
 			ctxPop.hidden=popFoot.hidden=speedFoot.hidden=speedHead.hidden=failed.hidden=true;
 			speedModel.title=speedModel.textContent='';
-			meta.textContent='';
-			meta.removeAttribute('title');
 			return;
 		}
 		if (editing) limits?.refresh();
 		const key=editing?'settings':view, compact=!editing && (view==='overview' || view==='speed' || view==='quota');
-		if (compact) lastCompact=view;
 		panel.dataset.compact=String(compact);
 		panel.dataset.page=key;
 		if (previous!==key) { resetBrief(); panel.scrollTop=0; previous=key; }
@@ -1260,7 +1233,7 @@ function createPanelUI() {
 		speedSaveState(saveFailed);
 		speedFoot.hidden=!speedMenu || !center;
 		const destination=speedMenu?speedFoot:compact && overview && !center?.opened()?foot:heading,
-			label=view==='stats'||speedMenu?copyBtn.ariaLabel:tr('复制摘要');
+			label=speedMenu?copyBtn.ariaLabel:tr('复制摘要');
 		if(copyBtn.lastChild.data!==label)copyBtn.lastChild.data=label;
 		if (copyBtn.parentElement!==destination) {
 			resetBrief();
@@ -1271,25 +1244,12 @@ function createPanelUI() {
 		copyBtn.hidden=editing || view==='quota' || !active() || !value || !id || !!options.blocked ||
 			!(value.thread || value.context || value.speed?.current || value.speed?.latest);
 		if (copyBtn.hidden && briefResult.textContent) resetBrief();
-		const compactTabs=[['overview',overviewTab],['speed',speedTab],['quota',quotaTab]].filter(([,b])=>!b.hidden);
-		statsBack.hidden=view!=='stats' || !compactTabs.length;
-		if (view==='stats' && compactTabs.length && !compactTabs.some(([k])=>k===lastCompact)) lastCompact=compactTabs[0][0];
-		headBrand.querySelector('strong').textContent=view==='stats'?tr('会话统计与导出'):'DexGraft';
-		meta.textContent=view==='stats'?(model || ''):'';
-		meta.title=meta.textContent;
 		syncMenuButtons(compact);
 		context.render(overview && !editing && !center?.opened(),ctx,model);
-		history.hidden=!hasDetails();
-		speedHistory.hidden=!speedMenu || !center || !active() || !id || !prefs.speed;
-		const caption=isLog()?tr('压缩详情 ›'):!prefs.localStats?tr('模型对比'):
-			uiLocale==='en'?tr('查看明细 ›'):tr('用量明细 ›');
-		if(history.textContent!==caption) history.textContent=caption;
-		history.ariaDescription=isLog()?tr('打开压缩与速度'):
-			prefs.localStats?tr('查看当前会话的全部统计，单独筛选或导出'):tr('模型对比');
 		gear.hidden=speedGear.hidden=!center;
-		foot.hidden=history.hidden && context.quiet.hidden && copyBtn.hidden;
+		foot.hidden=context.quiet.hidden && copyBtn.hidden;
 
-		const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),stats:tr('会话统计'),settings:tr('设置')};
+		const titles={overview:tr('上下文窗口'),speed:tr('输出速度'),quota:tr('账号额度'),settings:tr('设置')};
 		panel.ariaLabel='DexGraft · '+(titles[key]||tr('上下文窗口'));
 	}
 	return {bookmark,forgetReset,showCategory,refreshSearch,speedSaveState,limits,requests,contextHint:context.preview,contextScope:context.scope,openAgents:context.openAgents,dispose:()=>{limits?.reset();requests?.dispose();context.resetCopy();resetBrief();playful?.stop();updates?.reset();},render,section,syncMenuButtons,theme:detectTheme,reset:resetDesign,updates,privacy};

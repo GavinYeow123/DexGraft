@@ -229,7 +229,7 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert(await w.releaseReport({status:'idle',autoCheck:true},w.generation,pending.ticket));
     await click('[data-module=common]');
     ok('hub traps forward and backward tabs and associates real setting help with its controls');
-    for(const name of ['context','usage','quota','sidebar','modelCache','localStats','speed','compaction',
+    for(const name of ['context','usage','quota','sidebar','localStats','speed','compaction',
       'includeAgents','agentLive','playfulThinking','quotaHistory','priceUpdates','compactAlert','lowAlert','resetAlert','paceAlert']){
       assert.equal(start.settings[name],true,name);
       assert.equal(await page(q('[name='+name+']')+'.checked'),true,name);
@@ -277,7 +277,8 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
       assert.equal(await page(q(input)+'.getAttribute("aria-describedby")'),'pt-help-'+name);
       assert.match(await page(q('#pt-help-'+name)+'.textContent'),meaning);
     }
-    assert(tree.some(n=>n.role.value==='switch' && n.description?.value.includes('切换前后')));
+    assert(!tree.some(n=>n.role.value==='switch' && n.description?.value.includes('切换前后')));
+    assert(tree.some(n=>n.role.value==='switch' && n.description?.value.includes('缓存复用')));
     assert.equal(await page(q('.dg-p-retention')+'.value'),'7');
     assert.equal(await page(q('.dg-p-retention')+'.disabled'),false);
     for(const name of ['content','history','pricing'])
@@ -743,15 +744,11 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.hub-comparison [data-metric=total] td:nth-child(3)')+'.innerText'),'101');
     await click('[data-opt=compare]');
     ok('English overview, price coverage, offline action, currency, daily bars and calendar labels');
-    await click('.hub-stats');
+    assert(await page(q('.hub-stats,.pt-stats')+'===null'));
     const detail=await w.pulse();
-    const snapshot=sampleLog(detail.id).view(detail.statsQuery);
-    snapshot.localStats={...snapshot.localStats,agentStatus:'off'};
+    const snapshot=sampleLog(detail.id).view();
     assert(await w.update(detail.id,snapshot,detail.settings,detail.epoch));
-    assert.match(await page(q('.pt-stats')+'.innerText'),/Cross-session access is off/);
-    assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话|Summarizing (the )?current session/i);
-    assert.deepEqual(await page('[...'+panel+'.querySelectorAll(".pt-grain button")].map(el=>el.textContent)'),['Day','Week','Month']);
-    await english('English session details');
+    assert(!detail.statsQuery);
     const clientLocale=await page('document.documentElement.lang');
     await page('document.documentElement.lang="en"');
     assert.equal(await page(q('.hub-home + .hub-requests')+'.textContent'),'Request analysis');
@@ -1151,17 +1148,9 @@ export async function checkPrivacy({w,conn,page,click,panel,ok,dir}) {
     assert.equal(await page(q('.hub-home')+'.textContent'),'概览');
     assert.equal(await page(q('.dg-p-history')+'.checked'),false);
     await click('.hub-home');
-    await click('.hub-stats');
     const back=await w.pulse();
-    assert(detail.statsQuery.from && detail.statsQuery.to,'a loaded calendar scope carries into analysis');
-    assert.deepEqual([back.statsQuery.from,back.statsQuery.to],['',''],'new generation starts without the old scope');
-    assert(await w.update(back.id,snapshot,back.settings,back.epoch));
-    assert.match(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/,'late data cannot satisfy another filter');
-    const fresh=sampleLog(back.id).view(back.statsQuery);
-    fresh.localStats.agentStatus='off';
-    assert(await w.update(back.id,fresh,back.settings,back.epoch));
-    assert.match(await page(q('.pt-stats')+'.innerText'),/跨会话读取已关闭/);
-    assert.doesNotMatch(await page(q('.pt-stats')+'.innerText'),/正在汇总当前会话/);
+    assert(!back.statsQuery && back.overview.scope==='thread');
+    assert(await page(q('.hub-stats,.pt-stats')+'===null'));
     ok('English search, Escape, dark narrow 125% zoom and Chinese round trip with identical grants');
     assert.equal(await page(q('.panel')+'.scrollWidth<='+q('.panel')+'.clientWidth+1'),true);
     ok('privacy opt-outs, bilingual choices, trusted clicks, stale acknowledgments and cache clear');

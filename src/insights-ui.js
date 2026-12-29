@@ -419,7 +419,6 @@ function speedPlot(card,turns,dynamic,main,keep,metrics) {
 		graph.toggleAttribute('data-pinned',index!=null);
 		(status||unpin).hidden=index==null;
 		if(chosen)chosen.textContent=index==null?'':tr('已固定')+' · '+label(points[index]);
-		if(!metrics)motionResume={series:graph.series,limit:graph.limit,pin:graph.pin};
 		tab(index??focused??recent);
 		show(index??focused??null);
 	}
@@ -589,14 +588,14 @@ function speedAgents(parent,open,showRules) {
 	let activated=false;
 	fold.querySelector('summary').onclick=e=>{
 		activated=e.isTrusted && !document.hidden && agentAccess() && prefs.speed &&
-			!hostModal() && visible(e.currentTarget) && (!center?.opened() || center.motionVisible());
+			!hostModal() && visible(e.currentTarget) && !center?.opened();
 		if(!activated)e.preventDefault();
 	};
 	fold.ontoggle=()=>{
 		const trusted=activated;
 		activated=false;
 		if(!fold.isConnected || !parent.isConnected || fold.open===speedChildrenOpen)return;
-		if(fold.open && (!trusted || !agentAccess() || document.hidden || center?.opened() && !center.motionVisible())){
+		if(fold.open && (!trusted || !agentAccess() || document.hidden || center?.opened())){
 			fold.open=false;return;
 		}
 		contextTicket++;
@@ -664,19 +663,6 @@ function speedModes(hero,compact) {
 			changed();
 		};
 	}
-}
-function speedSwitch(hero,changes,delta) {
-	if(!changes)return;
-	const link=btn(hero,'pt-speed-switch');
-	link.dataset.point='switch';
-	span(link,null,tr`模型与档位切换 · ${fmt(changes)} 次`);
-	if(Number.isFinite(delta)){
-		const change=element(link,'small',null,modelUI.points(delta));
-		change.title=tr('最近一次切换前后的缓存命中率变化');
-		change.style.color=delta>0?'var(--ok)':delta<=-20?'var(--error)':delta<0?'var(--alert)':'var(--sub)';
-	}
-	span(link,null,'›').ariaHidden='true';
-	link.onclick=e=>{if(e.isTrusted)center.openModelCache();};
 }
 function speedTime(ms){
 	const s=Math.floor(ms/1000),pad=n=>String(n).padStart(2,'0');
@@ -910,22 +896,20 @@ function historyCheck(parent,state){
 		if(!e.isTrusted || timingRequest || document.hidden || !prefs.speed || hostModal())return;
 		reconcile();
 		if(!b.isConnected || !visible(b) || !speedDetails.contains(b) || b.disabled ||
-				(center?.opened() && !center.motionVisible()))return;
+				center?.opened())return;
 		timingRequest=++timingTicket;
 		b.disabled=true;
 		notifyRunner();
 	};
 }
 // Retain no nodes, reads or leases across Hub visits.
-let speedResume,motionResume;
+let speedResume;
 function rememberSpeed(open,hub){
-	if(!open || !prefs.speed || !id || !hub)motionResume=null;
 	if(!open || !prefs.speed || !id || !hub && (view!=='speed' || !center?.opened()))speedResume=null;
 	else if(hub && !panel.hidden && panel.dataset.compact==='true' && panel.dataset.page==='speed'){
 		const {series,limit,metric,pin,more}=speedFind('.pt-spark-card')||{};
 		speedResume={epoch,mode:prefs.speedMode,series,limit,metric,pin,more,scroll:panel.scrollTop,
 			expanded:speedFind('.pt-speed-history')?.open};
-		motionResume={series,limit,pin};
 	}
 }
 function renderSpeedView(reading) {
@@ -937,15 +921,12 @@ function renderSpeedView(reading) {
 		if(model!==header.textContent)header.title=header.textContent=model;
 	}
 	const th=prefs.usage?value?.thread:null;
-	const data=center && prefs.modelCache && value?.modelCache;
-	const changes=data?.changes?.length?data.changeCount:0;
-	const delta=data?.changes?.at(-1)?.delta?.hitPct;
 	const cost=speedPrice();
 	// Leases can change between samples.
 	const t=speed?.timing,leased=t?.status==='running' && t.turns>0;
 	const measured=leased?{...speed,timing:{...t,liveUntilMs:undefined}}:speed;
 	const signature=JSON.stringify([measured,compact,pending,prefs.speedMode,epoch,id,value?.model,th?.total,th?.input,th?.cached,th?.output,
-		prefs.usage,prefs.localStats,prefs.currency,cost,value?.pricing?.fx,changes,delta,
+		prefs.usage,prefs.localStats,prefs.currency,cost,value?.pricing?.fx,
 		value?.childCount,value?.childTicket,value?.children]);
 	if(signature===speedKey){
 		if(!leased)return;
@@ -958,7 +939,7 @@ function renderSpeedView(reading) {
 	stopClock();
 	const back=compact && speedResume?.epoch===epoch && speedResume.mode===prefs.speedMode?speedResume:null;
 	if(compact)speedResume=null;
-	const chart=back||speedFind('.pt-spark-card')||(!compact && motionResume);
+	const chart=back||speedFind('.pt-spark-card');
 	const focused=speedDetails.contains(root.activeElement) && root.activeElement?.dataset.point;
 	const expanded=back?.expanded??speedFind('.pt-speed-history')?.open;
 	const explain=speedFind('.pt-speed-help[aria-expanded=true]');
@@ -996,8 +977,6 @@ function renderSpeedView(reading) {
 		historyCheck(hero,speed?.check);
 	}
 	if(live)showSpeedAge();
-	const history=compact && Math.abs(delta??0)<20 && hero.querySelector('.pt-speed-history');
-	speedSwitch(history||hero,changes,delta);
 	if(focused){
 		const keep=[...speedDetails.querySelectorAll('[data-point]')].find(b=>b.dataset.point===focused);
 		(keep||panel).focus(noScroll);

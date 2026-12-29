@@ -222,7 +222,7 @@ test('model and compaction injection slots remain independent for legacy hosts',
   }
   const {file}=await readAssets();
   assert.match(file,/function createCompaction\(/);
-  assert.match(file,/function createModelCache\(/);
+  assert.doesNotMatch(file,/function createModelCache\(|function createStats\(|openModelCache|sessionRequests|sessionView\(/);
   assert.doesNotMatch(file,/\/\* (MODEL_CACHE|COMPACTION)_UI \*\//);
 });
 test('tail only publishes complete rows, rebinds after truncation and replacement and stops at mismatched metadata',async t=>{

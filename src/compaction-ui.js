@@ -247,13 +247,12 @@ function createCompaction() {
 		}
 		const events=data?.events || [];
 		const only=!prefs.context && !prefs.usage;
-		const motion=center?.sessionView('motion') && !document.hidden;
-		const available=enabled && (motion || view==='overview' && (only || events.length || data?.count || data?.uncertain));
+		const available=enabled && view==='overview' && (only || events.length || data?.count || data?.uncertain);
 		if (!design) section.hidden=!available;
 		const same=owner===epoch && enabled;
 		if (!same || !events.length) pinnedKey=null;
 		owner=epoch;
-		const next=available?JSON.stringify([epoch,only,motion,prefs.warn,data?.count,data?.manual,data?.auto,data?.unknown,data?.markers,data?.uncertain,data?.ignored,events]):'';
+		const next=available?JSON.stringify([epoch,only,prefs.warn,data?.count,data?.manual,data?.auto,data?.unknown,data?.markers,data?.uncertain,data?.ignored,events]):'';
 		if (previous===next) return;
 		const focus=same && pane.contains(root.activeElement) && root.activeElement;
 		const open=same && !!pane.querySelector('.pt-compaction-audit[aria-expanded=true]');
@@ -263,7 +262,7 @@ function createCompaction() {
 		if (!available) return;
 		const title=div(pane,'heading');
 		if (events.length) element(title,design?'span':'strong',null,tr('压缩前后变化'));
-		else if (!design || motion) strong(title,null,tr('压缩记录'));
+		else if (!design) strong(title,null,tr('压缩记录'));
 		else if (data?.uncertain) span(title,null,tr('有待确认的记录'));
 		let showTimes;
 		if (data && (events.length || data.uncertain || data.ignored || data.markers)) {

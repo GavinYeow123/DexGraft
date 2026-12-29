@@ -5,7 +5,7 @@ import {sampleLog} from './insights-layout.mjs';
 
 // Only the synthetic layout fixture in the browser suite's verified test process.
 const pages={
-  overview:'.pt-ctx-pop',speed:'.pt-velocity',stats:'.pt-summary',quota:'.limit,.pt-qd-card'
+  overview:'.pt-ctx-pop',speed:'.pt-velocity',home:'.hub-overview',quota:'.limit,.pt-qd-card'
 };
 const settingsPages={
   common:'[name=enabled]',display:'[name=ringSize]',alerts:'[name=compactAt]',chats:'.dg-limit-context',
@@ -197,7 +197,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(await isFocused('[name=ringSize]'),'Enter locates the first matching control');
     assert.deepEqual((await widget.pulse()).settings,before,'finding a control never edits preferences');
     await page(q(field)+'.focus()');
-    for (const term of ['模型切换','cache reuse','Alt+Shift+S','同周期记录','effort','actual usage']) {
+    for (const term of ['侧栏悬停','cache reuse','Alt+Shift+S','同周期记录','effort','actual usage']) {
       await type(term);
       assert(await visible('.option[data-match=true]'),term);
       assert.equal((await widget.pulse()).limits,null);
@@ -315,7 +315,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           await click.feature(widget,'quota-chart');
           return;
         }
-        if (tab==='stats') {
+        if (tab==='home') {
           await click.openHub();
           assert(await visible('.hub-overview'));
           const first=await widget.pulse();
@@ -556,15 +556,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           const recovered=(await widget.pulse()).overview;
           assert.equal(recovered.scan,first.overview.scan);
           assert(await widget.overview(recovered.ticket,overview,first.epoch));
-          await click('.hub-stats');
-          assert.equal((await widget.pulse()).overview,null);
-          assert(!await widget.overview(recovered.ticket,overview,first.epoch),'no late overview after switching views');
+          assert(await page(q('.hub-stats')+'===null'));
         }
       };
       for (const [tab,section] of Object.entries(pages)) {
         await openView(tab);
         const state=await check(null,section);
-        assert.equal(state.compact,tab!=='stats' && !(tab==='quota' && state.hub==='quota'),label+' '+tab+' compact mode');
+        assert.equal(state.compact,tab!=='home' && !(tab==='quota' && state.hub==='quota'),label+' '+tab+' compact mode');
         if (tab==='overview') {
           assert(await page(root+'.querySelectorAll(".pt-ctx-seg").length>=2'),label+' segmented context bar');
           if (dark) darkColors=state;
@@ -574,7 +572,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           }
           assert.equal(await page(q('.numbers,.pt-usage')),null);
           assert.equal(await page(q('.pt-ctx-mark')+'.style.left'),'85%');
-          assert(await visible('.pt-ctx-history'));
+          assert(await page(q('.pt-ctx-history')+'===null'));
           await check(null,'.pt-step-cache');
           const colors=await page(`(()=>{
             const root=${root},get=sel=>getComputedStyle(root.querySelector(sel));
@@ -597,7 +595,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert(await page(q('.pt-ctx-main')+'.matches(":focus")'));
           assert(await visible('.pt-ctx-viz') && !await visible('.compaction-details'));
         }
-        if (tab==='stats') assert(state.brand,label+' wide stats brand');
+        if (tab==='home') assert.equal(state.hub,'home');
         if (tab==='quota' && state.hub==='quota') {
           assert.equal(await page(q('.pt-qd-meter div')+'.style.width'),'70%');
           assert(await visible('.pt-qc-plot'));
@@ -650,11 +648,8 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           }
         }
       }
-      ok('design '+label+' independent compact popovers, wide stats panel, folds, quota isolation, bounds and native hit targets');
-      await openView('stats');
-      await click('.pt-stat-info > summary');
-      await click('.pt-filter-menu > summary');
-      await click('.hub-home');
+      ok('design '+label+' independent compact popovers, wide overview, folds, quota isolation, bounds and native hit targets');
+      await openView('home');
       assert(await visible('.hub-overview'));
       await click('.hub-settings');
       await navigate('.categories');
@@ -734,7 +729,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
           assert.deepEqual(next.settings,original.settings);
           assert.equal(next.dirty,original.dirty);
           assert.deepEqual(await groups(),[
-            ['总开关','enabled'],['核心监控','context','usage','compaction','speed','modelCache'],
+            ['总开关','enabled'],['核心监控','context','usage','compaction','speed'],
             ['概览与额度','localStats','quota','quotaHistory'],['子智能体','includeAgents','agentLive'],
             ['侧栏','sidebar'],['快捷操作','hotkeys']
           ]);
@@ -1408,7 +1403,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       used:q('.pt-ctx-used')+'.innerText',ratio:q('.pt-ctx-ratio')+'.innerText',
       title:q('.pt-ctx-ratio')+'.title',legend:q('.ctx-legend span')+'.innerText',
       remaining:q('.context-remaining')+'.innerText',label:q('.pt-ctx-bar')+'.ariaLabel',
-      history:q('.pt-ctx-history')+'.innerText'
+      history:q('.pt-ctx-history')+'===null'
     });
     assert.equal(usageText.used,'42%');
     assert.equal(usageText.ratio,'4.20万 / 10.00万 Token');
@@ -1416,7 +1411,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.equal(usageText.legend,'估算 · 占已用量');
     assert.equal(usageText.remaining,'剩余 5.80万');
     assert.match(usageText.label,/上下文窗口，已使用 42%/);
-    assert.equal(usageText.history,'用量明细 ›');
+    assert(usageText.history);
     const prev={...enriched.composition,results:7800,assistant:8480,reasoning:1300};
     const change={...enriched,previousComposition:prev};
     const pushContext=patch=>widget.update(id,{...change,...patch},settings,before.epoch);
@@ -1444,10 +1439,6 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await click('.ctx-switch [data-scope=thread]');
     await click('.ctx-cache-toggle');
     await click('summary[data-seg=tools]');
-    await click('.pt-ctx-history');
-    await click('.hub-return');
-    assert(await selected('thread') && await visible('.pt-cache-rows'));
-    assert(await visible('.ctx-group[data-group=tools][open]') && await isFocused('.pt-ctx-history'));
     await click('.pt-ctx-settings');
     assert(!await visible('.prefs .configure'));
     await key('Escape',27);
@@ -1818,7 +1809,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await badgeText(),/^命中率 90% → 36%/);
     assert.equal(await page('getComputedStyle('+q('.pt-cache-badge')+').backgroundColor'),'rgba(0, 0, 0, 0)');
     assert(await update({context:high,cacheGrowth:null,cacheDrop:{...pair,hitPct:10,cached:1000},modelCache:sampleLog(id).view().modelCache}));
-    assert(await visible('.pt-ctx-action') && await visible('.pt-cache-compare'));
+    assert(await visible('.pt-ctx-action') && await page(q('.pt-cache-compare')+'===null'));
     assert.match(await badgeText(),/^命中率 90% → 10%/);
     await click('.pt-cache-badge .pt-info');
     assert.match(await page(q('.pt-cache-change')+'.innerText'),/缓存复用量骤降/);
@@ -1869,7 +1860,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     const childTicket=(await widget.pulse()).contextTicket;
     await update({childTicket,children:{rows:[],pending:true}});
     await click(agentTab);
-    const noDetails=async()=>assert(!await visible('.pt-agent-details') && !await visible('.pt-ctx-history'));
+    const noDetails=async()=>assert(await page(q('.pt-agent-details,.pt-ctx-history')+'===null'));
     assert(await visible('.ctx-agent-loading'));
     await noDetails();
     await update({childTicket,children:{rows:[],omitted:0}});
@@ -1881,17 +1872,13 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert.match(await page(q('.ctx-list')+'.innerText'),/失败[\s\S]*已中断[\s\S]*已完成/);
     assert.match(await page(q('.ctx-agents-head')+'.innerText'),/直接子智能体/);
     assert.equal(await page(q('.ctx-omitted')+'.innerText'),'未显示 1 个');
-    assert.equal(await page(q('.pt-agent-details')+'.innerText'),'子智能体明细 ›');
-    assert(!await visible('.pt-ctx-history'));
-    assert.equal(await page(root+'.querySelectorAll(".ctx-agents .pt-agent-details").length'),1);
+    await noDetails();
     assert(!await visible('.ctx-agent-note'));
     await click('.ctx-agents-head .pt-info');
     assert.match(await page(q('.ctx-agents .pt-info-note')+'.innerText'),/最多检查 12 个.*运行中优先.*无法核实/);
     await key('Escape',27);
     assert(await isFocused('.ctx-agents-head .pt-info'));
-    await click('.pt-agent-details');
-    const details=await widget.pulse();
-    assert(details.statsQuery && !details.contextTicket);
+    assert(!(await widget.pulse()).statsQuery);
     await key('Escape',27);
     assert(await widget.remove());
     ok('window categories, child denominators, focus and expanded groups survive data changes, stale child tickets are rejected');
@@ -1948,7 +1935,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     await page(well+'.dataset.aboveComposerConversationId='+JSON.stringify(ids[1]));
     const switched=await widget.pulse();
     assert.equal(switched.id,ids[1]);
-    assert.equal(await page(q('.pt-meta')+'.title'),'');
+    assert(await page(q('.pt-meta')+'===null'));
     assert(!await widget.update(id,sample,restricted,p.epoch));
     await click('.entry');
     assert.deepEqual(await amounts(),[]);
@@ -1978,8 +1965,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
     assert(!await visible('.pt-ctx-viz') && !await visible('.pt-copy-compact-quiet'));
     assert(await widget.remove());
     ok('a metadata-only snapshot waits for usage, then shows real totals without enabling context');
-    for (const [key,target] of [['quota','.limit'],['speed','.pt-velocity'],['compaction','.pt-compression'],
-      ['modelCache','.model-cache-details'],['localStats','.pt-summary']]) {
+    for (const [key,target] of [['quota','.limit'],['speed','.pt-velocity'],['compaction','.pt-compression']]) {
       const only={...off,[key]:true};
       widget.config={...saved,settings:only};
       await widget.mount();
@@ -1989,8 +1975,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible(target),key+' only');
       assert(!await visible('.detail-nav'));
       assert.equal(await page(q('#pt-quota')),null);
-      assert.equal(await visible('.model-cache-details'),key==='modelCache');
-      assert.equal(await visible('.pt-summary'),key==='localStats');
+      assert(await page(q('.model-cache-details,.pt-stats')+'===null'));
       assert.equal(await visible('.limit'),key==='quota');
       if(key==='quota') {
         assert.equal(await page(q('.limit .meter div')+'.style.width'),'70%');
@@ -2009,7 +1994,7 @@ export async function checkPanelDesign({widget,conn,page,click,ok,resize,snap,ro
       assert(await visible('[name=enabled]'));
       assert(await widget.remove());
     }
-    ok('design single quota without icon, speed, compression, model or statistics opens directly without navigation');
+    ok('design single quota without icon, speed or compression opens directly without navigation');
     for (const sidebar of [true,false]) {
       widget.config={...saved,settings:{...off,sidebar}};
       await widget.mount();

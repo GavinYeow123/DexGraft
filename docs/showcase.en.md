@@ -2,7 +2,7 @@
 
 [Home](../README.en.md) · [简体中文](showcase.zh-CN.md) · [Roadmap](roadmap.en.md) · [Stable release v1.15.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.15.1)
 
-**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.12.0](release-v1.12.0.md#english) for subagent details, usage trends and settings. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Each language and theme has 33 stills and a 12-second tour.
+**Desktop preview**　The gallery shows the v1.10.0 interface with synthetic data. [See what changed in v1.12.0](release-v1.12.0.md#english) for subagent details, usage trends and settings. The screenshots were taken before the version change, so the displayed product version is still v1.9.0. Some navigation items in these older screenshots have since been removed.
 
 <p align="center">
   <picture>
@@ -95,7 +95,7 @@ Compare seven days with the previous period. Select a model change to filter bot
 <details>
 <summary><strong>04 · Share filtered totals</strong></summary>
 
-Order projects and sections by tokens, cost or hit rate. Exports use anonymous project and section numbers. Download JSON or CSV for the current period directly, or switch field languages in preview. Overview and session details both offer Markdown briefs.
+Order projects and sections by tokens, cost or hit rate. Exports use anonymous project and section numbers. Download JSON or CSV for the current period directly, or switch field languages in preview. Overview offers Markdown briefs.
 
 <p align="center">
   <picture>
@@ -109,7 +109,7 @@ Order projects and sections by tokens, cost or hit rate. Exports use anonymous p
 <details>
 <summary><strong>05 · Current turn estimates and historical averages</strong></summary>
 
-Compare speed, cache use and reasoning share in Dynamic and History. Model changes shows before and after values and flags gaps. A turn average cannot establish a request’s streaming speed.
+Compare speed, cache use and reasoning share in Dynamic and History. A turn average cannot establish a request’s streaming speed.
 
 <p align="center">
   <picture>
@@ -119,13 +119,6 @@ Compare speed, cache use and reasoning share in Dynamic and History. Model chang
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/speed-history.png">
     <img src="showcase/preview/en-US/dark/speed-history.png" alt="Same-model history and the 12-turn chart" width="320">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/model-cache.png">
-    <img src="showcase/preview/en-US/dark/model-cache.png" alt="Five metrics around a model or effort change" width="930">
   </picture>
 </p>
 
@@ -242,7 +235,7 @@ Review permissions and signing before setup. Maintenance separates updates, laun
 </details>
 
 <details>
-<summary><strong>09 · Request history and session analysis</strong></summary>
+<summary><strong>09 · Request history</strong></summary>
 
 <p align="center">
   <picture>
@@ -255,20 +248,6 @@ Review permissions and signing before setup. Maintenance separates updates, laun
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/request-detail.png">
     <img src="showcase/preview/en-US/dark/request-detail.png" alt="Evidence and copy scope for one expanded request" width="930">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/usage.png">
-    <img src="showcase/preview/en-US/dark/usage.png" alt="Session totals and the subagent switch" width="930">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="showcase/preview/en-US/light/motion.png">
-    <img src="showcase/preview/en-US/dark/motion.png" alt="Compaction and speed in Session analysis" width="930">
   </picture>
 </p>
 

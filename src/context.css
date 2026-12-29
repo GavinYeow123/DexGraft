@@ -143,7 +143,6 @@ content:"";width:5px;height:5px;border:solid var(--sub);border-width:1.5px 1.5px
 .panel{
 .pt-ctx-foot button{color:var(--blue);background:none;border:none;font-size:13px;padding:5px 6px;line-height:1.4;min-height:30px}
 .pt-ctx-foot .pt-copy-compact-quiet{color:var(--sub);font-size:12px}
-.pt-ctx-foot .pt-ctx-history{margin-right:auto;overflow-wrap:anywhere;white-space:normal;text-align:left}
 }
 :host([lang=en]) .panel .pt-ctx-foot button{font-size:12px;padding-inline:3px;line-height:1.55}
 :host([lang=en]) .pt-ctx-foot .pt-copy-btn svg{display:none}
@@ -164,10 +163,10 @@ content:"";width:5px;height:5px;border:solid var(--sub);border-width:1.5px 1.5px
 .ctx-child{padding:var(--ctx-pad) 10px;border:0;border-radius:8px;background:var(--bg)}
 .ctx-child:has(.ctx-state[data-state=started]){background:var(--ok-bg)}
 .panel{
-:is(.pt-agent-permission,.pt-agent-details,.pt-speed-agents-link,.pt-agent-windows){font-size:12px;border:0;color:var(--blue);background:transparent;padding:4px 0;display:block;white-space:normal;
+:is(.pt-agent-permission,.pt-speed-agents-link){font-size:12px;border:0;color:var(--blue);background:transparent;padding:4px 0;display:block;white-space:normal;
  &:hover{text-decoration:underline}
 }
-:is(.pt-agent-details,.pt-speed-agents-link){margin:7px 0 0;width:100%;padding:6px;border-radius:8px;background:var(--wash)}
+.pt-speed-agents-link{margin:7px 0 0;width:100%;padding:6px;border-radius:8px;background:var(--wash)}
 }
 .ctx-agents .ctx-agent-note{margin:2px 0 7px;font-size:12px;color:var(--sub)}
 .ctx-agent-loading{height:46px;background:linear-gradient(var(--soft),var(--soft)) 8px 8px/65% 10px no-repeat,
