@@ -6,7 +6,6 @@ import { existsSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { mkdir, open, writeFile, readFile, unlink, rename, lstat } from 'node:fs/promises';
 import {summarize} from './local-stats.mjs';
-import {requestSnapshot,analyzeRequests} from './request-analysis.mjs';
 import {scanOverview,currentOverview,parkProjectIndex,renewProjectIndex,descendants,knownAgentParents,requestRows} from './overview.mjs';
 import {readPrivacy,initializePrivacy,checkedPrivacy,effectiveSettings,privacyRequest,savePrivacy,privacyPulse,samePrivacy} from './privacy.mjs';
 import {OverviewCache} from './overview-cache.mjs';
@@ -1248,6 +1247,9 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
         view.ticket=requests.ticket;
         view.result=null;
         analysisTask=view.pending=(async()=>{
+          // Keep launch and historical adapter readers independent of analysis.
+          const {requestSnapshot,analyzeRequests}=await import('./request-analysis.mjs');
+          signal.throwIfAborted();
           // A refresh creates new ordinals. Never reinterpret a drill from
           // the previous snapshot after the window was hidden or rebound.
           if (!view.snapshot && (requests.query.chat || requests.query.turn)) throw Error('EXPIRED');
