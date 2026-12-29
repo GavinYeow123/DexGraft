@@ -3858,6 +3858,57 @@ async function checkLoop(widget,snap) {
     await clickControl('.hub-dismiss');
     assert.equal(await requestCount(),0);
     ok('request history across the live controller and isolated page, without cross-session route attribution');
+    // The native destination already exists. Capture in the same authorized
+    // query as B, then change the host DOM before the trusted click.
+    const jump='.rq-open-chat', row='document.getElementById("request-link")';
+    assert(await page(`(()=>{
+      const rail=document.querySelector('#pt-test-rail [data-app-action-sidebar-scroll]');
+      const link=document.createElement('a');
+      link.id='request-link';
+      link.setAttribute('data-app-action-sidebar-thread-id','local:${B}');
+      link.href='#/thread/${B}';
+      link.style.cssText='position:fixed;top:120px;left:8px;width:165px;height:32px;z-index:1000;display:block';
+      link.textContent='PRIVATE';
+      link.dataset.hits='0';
+      link.onclick=e=>{e.preventDefault();link.dataset.hits=String(Number(link.dataset.hits)+1);};
+      rail.append(link);
+      return link.isConnected;
+    })()`));
+    await clickControl.openHub();
+    await clickControl('.hub-requests');
+    await until(async()=>await requestCount()===1);
+    await clickControl('.rq-device');
+    await until(async()=>await requestCount()===2);
+    await clickControl('.rq-row');
+    const hits=()=>page(row+'.dataset.hits');
+    const reopenNavigation=async()=>{
+      await clickControl('.rq-row');
+      await clickControl('.rq-row');
+    };
+    assert.match(await page(panel+'.querySelector(".rq-detail").textContent'),/打开主对话/);
+    assert.doesNotMatch(await page(panel+'.querySelector(".rq-detail").innerHTML'),/PRIVATE|22222222-/);
+    await page(panel+'.querySelector(".rq-open-chat").click()');
+    assert.equal(await hits(),'0','untrusted click');
+    await page(row+'.setAttribute("href","#/thread/'+A+'")');
+    await clickControl(jump);
+    assert.equal(await hits(),'0','route no longer agrees with the marker');
+    await page(row+'.setAttribute("href","#/thread/'+B+'")');
+    await reopenNavigation();
+    await page(`(()=>{const node=${row},dupe=node.cloneNode(true);dupe.id='dupe-link';dupe.style.top='165px';node.after(dupe);})()`);
+    await clickControl(jump);
+    assert.equal(await hits(),'0','duplicate native row');
+    await page('document.getElementById("dupe-link").remove()');
+    await reopenNavigation();
+    await page(`(()=>{const node=${row},cover=document.createElement('div');cover.id='link-cover';cover.style.cssText=node.style.cssText;node.after(cover);})()`);
+    await clickControl(jump);
+    assert.equal(await hits(),'0','another host element covers the native target');
+    await page('document.getElementById("link-cover").remove()');
+    await reopenNavigation();
+    await clickControl(jump);
+    assert.equal(await hits(),'1','one verified native click behind our own shade');
+    assert.equal(await requestCount(),0);
+    await page(row+'.remove()');
+    ok('request navigation revalidates native row, route, visibility, unique match and trusted gesture');
     await checkUsage(usageA);
     const child='33333333-3333-4333-8333-333333333333';
     const childBase=Date.now()-180000;

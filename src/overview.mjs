@@ -658,10 +658,23 @@ export function requestRows(ledger,includeTurn=true) {
   const facts=ledger?.facts;
   if (!ledger?.bound || !facts?.requestDetails) return [];
   facts.prepare();
-  const rows=[],turns=new Map();
-  for (const {record:r,configured,configuredEffort,effort} of facts.timeline.requests) {
+  const rows=[],turns=new Map(),last=new Map();
+  for (const {record:r,configured,configuredEffort,effort,gap,checkpoints} of facts.timeline.requests) {
     if (r.conflict || !r.usage) continue;
     const row=projectResponse(r);
+    if (gap) row.gap=true;
+    // Only installed checkpoints count. Associate each with the first
+    // subsequent admitted response, without charging the checkpoint itself.
+    if (checkpoints) {
+      row.compressedAt=checkpoints.at(-1);
+      if (checkpoints.length>1) row.checkpoints=checkpoints;
+    }
+    const clock=facts.requestClocks?.get(r.turn);
+    if (clock) {
+      const prior=last.get(r.turn);
+      if (!prior && clock.start && clock.start<=r.at) row.started=Date.parse(clock.start);
+      last.set(r.turn,row);
+    }
     row.configured=configured;
     row.effort=configuredEffort;
     // The overview excludes conflicting turn settings from the effort bucket.
@@ -675,6 +688,13 @@ export function requestRows(ledger,includeTurn=true) {
       row.turnNumber=turns.get(r.turn);
     }
     rows.push(row);
+  }
+  for (const [turn,row] of last) {
+    const clock=facts.requestClocks.get(turn);
+    if (clock.end && clock.end>=row.at) {
+      row.ended=Date.parse(clock.end);
+      row.outcome=clock.kind;
+    }
   }
   return rows;
 }
@@ -836,7 +856,7 @@ async function readSections(root,ids,nodes,signal) {
 // nor a conversation selection can change the set of directories walked.
 // One on-demand review uses the same validated tree and labels as Overview.
 // Review owns the scope-checked lookup. Ordinary overview hits lack that proof.
-export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,analysis=false,review}={}) {
+export async function scanOverview({directory,signal,now=Date.now(),cache,force=false,requests=false,sections=false,analysis=false,requestCompaction=false,review}={}) {
   signal?.throwIfAborted();
   // Request metadata never enters the reusable overview snapshot. A normal
   // cache hit also cannot provide the evidence we need for this projection.
@@ -959,6 +979,7 @@ export async function scanOverview({directory,signal,now=Date.now(),cache,force=
             if (row && !tail.ledger.inherited) evidence.observe(row);
           }:legacy?.observe;
           tail=new Tail(path,id,{...projection,requests,observeLegacy,scopeHeader:evidence?.header,
+            compaction:requests && analysis===true && requestCompaction===true,
             previousLedger:ledger,captureProject(cwd) {
             if (requests && !(analysis===true && sections===true)) return;
             project=projectKey(cwd);

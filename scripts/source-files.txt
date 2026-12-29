@@ -182,6 +182,7 @@ src/render-assets.mjs
 src/request-analysis.mjs
 src/request-history.css
 src/request-history.js
+src/request-signals.mjs
 src/rollout.mjs
 src/runner.mjs
 src/sessions-ui.js
@@ -284,6 +285,7 @@ tests/release-bridge.test.mjs
 tests/release-layout.mjs
 tests/render-assets.test.mjs
 tests/request-analysis.test.mjs
+tests/request-signals.test.mjs
 tests/review-history.test.mjs
 tests/review-run.test.mjs
 tests/run.mjs

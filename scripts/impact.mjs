@@ -18,7 +18,7 @@ const routes=[
     'adapter-bundles bundle-capacity bundle-flow package-capacity product-release publish live-update upgrade-flow store-guard review-run'],
   [/^src\/adapter-bundles\.mjs$/,'updates native-transfer native-runtime review-history build'],
   [/^src\/(?:feature-ui\.js|render-assets\.mjs)|^scripts\/render-capacity\.mjs$/,'render-assets package-capacity core locale live-update page-reload privacy-boundaries','quick english panel rail watch'],
-  [/^src\/request-analysis\.mjs$/,'request-analysis overview privacy-policy privacy-boundaries overview-after-boot','quick settings rail stats watch'],
+  [/^src\/request-(?:analysis|signals)\.mjs$/,'request-analysis request-signals overview privacy-policy privacy-boundaries overview-after-boot','quick settings rail stats watch'],
   [/^src\/request-history\./,'model-cache','quick english settings rail stats watch'],
   [/^scripts\/package-capacity\.mjs$/,'package-capacity publish upgrade-flow'],
   [/^src\/bridge\.mjs$/,'render-assets package-capacity live-update upgrade-flow'],

@@ -1902,6 +1902,58 @@ function clearSide() {
 	if (sideTip.matches(':popover-open')) sideTip.hidePopover();
 	sideTip.replaceChildren();
 }
+// Only transient positions go back to the analysis table. The native row and
+// its actual destination must survive both the query and the user's gesture.
+function captureRequestLinks() {
+	const binding=epoch;
+	const eligible=()=>alive && binding===epoch && active() && policy.history && prefs.localStats && prefs.usage &&
+		!command && !options.blocked && !document.hidden && !hostModal() && !design?.privacy?.request() &&
+		kind==='composer' && (id || localHome) && panel.dataset.hub==='requests' && !panel.hidden;
+	const skip=otherChat+',[data-agent-thread-id],[data-subagent],[data-subagent-thread-id],[data-chatgpt-composer],'+
+		'[data-app-shell-active-page="false"],[data-message-id],[data-turn-key],[contenteditable],form,dialog,[role="dialog"],'+
+		'[role="menu"],[data-settings-navigation],[disabled],:disabled,[aria-disabled=true],[aria-busy=true],[data-pt-rail-entry]';
+	const selector='['+sideKey+']';
+	function nativeRows() {
+		const unique=new Map();
+		for(const el of document.querySelectorAll('nav[role=navigation] [data-app-action-sidebar-scroll] '+selector)) {
+			const key=pick(el.getAttribute(sideKey));
+			if(!key || key===id || !visible(el) || !el.checkVisibility(fullyVisible))continue;
+			if(unique.has(key)){unique.set(key,null);continue;}
+			unique.set(key,null);
+			if(el.closest(skip) || el.parentElement.closest(selector+',a,button,[role=button],[role=link]') ||
+					el.matches('[popovertarget],[commandfor],[form]'))continue;
+			// An anchor must independently agree with the native thread marker.
+			// Never synthesize a route or follow a custom handler's external URL.
+			if(el.matches('a')){
+				if(!el.hasAttribute('href') || el.matches('[target],[ping],[download]') || document.querySelector('base'))continue;
+				const route=/^#?\/(?:local|thread|conversation)\/([^/?#]+)\/?$/i.exec(el.getAttribute('href'));
+				if(!route || pick(route[1])!==key)continue;
+			}else if(!el.matches('button,div,li,[role=button],[role=link]') || el.hasAttribute('href') || el.querySelector('a[href]'))continue;
+			const r=el.getBoundingClientRect();
+			if(r.width<110 || r.height<16 || r.height>120)continue;
+			// Ignore only our Hub and its transparent shade in the hit stack.
+			const hit=document.elementsFromPoint(r.left+Math.min(40,r.width/4),r.top+r.height/2).find(x=>x!==host);
+			if(!hit || !el.contains(hit) || hit.closest(selector)!==el)continue;
+			const control=hit.closest('button,a,input,[role=button],[role=link]');
+			if(control && control!==el)continue;
+			unique.set(key,el);
+		}
+		return unique;
+	}
+	const rows=eligible()?[...nativeRows()].filter(([,el])=>el).slice(0,64):[];
+	return {ids:rows.map(([key])=>key),open(index,event){
+		const button=event?.currentTarget;
+		if(!event?.isTrusted || event.type!=='click' || event.button!==0 || event.ctrlKey || event.altKey ||
+				event.shiftKey || event.metaKey || !button?.matches('.rq-open-chat:enabled') || !panel.contains(button) ||
+				!button.checkVisibility(fullyVisible) || !eligible() || !Number.isInteger(index) || !rows[index] ||
+				categories.querySelector('.dg-unsaved') || !document.hasFocus())return false;
+		const [key,el]=rows[index],here=locate();
+		if(here.editor!==editorNode || here.id!==id || nativeRows().get(key)!==el)return false;
+		el.click();
+		if(alive && binding===epoch && panel.dataset.hub==='requests')showPanel(false);
+		return true;
+	}};
+}
 function visibleSideRows() {
 	const rows=new Map();
 	if (!sideTarget || sideTimer || !sideTarget.isConnected || !showSide() || kind!=='composer' ||
@@ -2191,7 +2243,7 @@ const api={
 			timingTicket:speedVisible && prefs.speed?timingRequest:0,
 			speedChildren,contextTicket:agentAccess() && (visiblePanel && view==='overview' && prefs.context || speedChildren)?contextTicket:0,
 			settings:exportPrefs(),dirty,sideIds,needSide:!sideRow,wakeRevision,
-			limits:design?.limits?.request(),requests:design?.requests?.request(),requestView:design?.requests?.view(),
+			limits:design?.limits?.request(),requests:design?.requests?.request(),requestView:design?.requests?.view(),requestCycle:design?.requests?.cycle?.(),
 			mounted,standby,panelOpen:!panel.hidden || !!center?.opened() || !!center?.menuOpen?.(),quotaRequest:desk?.request(),overview:center?.request(),pausedOverview:center?.paused(),overviewHidden:document.hidden,mounts,transitions:seen.switches,settingsSeen:seen.settings,
 			composerSeen:seen.composer,generation,epoch,action,sidebarMounted:!!center?.button(),
 			composerMounted:kind==='composer'&&host.isConnected,privacy:design?.privacy?.request(),release:design?.updates?.request()};

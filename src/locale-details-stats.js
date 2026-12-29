@@ -224,6 +224,28 @@ API 估算 · 部分|API estimate · Partial
 下一页|Next
 请求模型来自用量记录，不代表服务端实际使用的模型。|Usage records identify the requested model, not necessarily the model used by the server.
 仅记录连接期间收到的改道通知。|Only reroute notices received while connected are recorded.
+未缓存输入激增|Uncached input spike
+高消耗轮次|High-usage turns
+响应次数偏高|High response count
+档位变化|Effort changed
+轮次开始|Turn started
+轮次完成|Turn completed
+轮次中断|Turn interrupted
+轮次报错|Turn error
+在同一会话内比较，子智能体分别计算。当前筛选只改变显示范围。|Comparisons stay within one chat or subagent. Filters change what is shown.
+相邻响应间隔不超过 15 分钟。两次输入都至少 4,096 且命中率下降至少 30 个百分点，或未缓存输入达到上次 3 倍且多出至少 8,192。|Adjacent responses within 15 minutes. Hit rate drops by 30 points or more with both inputs at least 4,096 tokens, or uncached input triples and rises by at least 8,192 tokens.
+轮次与最近 20 个同模型、同档位轮次的中位数比较，至少需要 5 个可比样本。达到 3 倍且多出至少 2 万 Token、0.25 美元或 5 次响应才提示。|Compare with the median of up to 20 previous turns at the same model and effort, with at least 5 comparable samples. Flags require at least 3× and an increase of at least 20,000 tokens, $0.25 or 5 responses.
+同期变化仅供排查，无法确定原因。|Concurrent changes are clues only. They do not establish cause.
+值得关注|Worth a look
+本轮相对历史中位数|Turn compared with the historical median
+执行时间轴|Execution timeline
+首末观测|First and last readings
+打开主对话|Open main chat
+对话入口已变化，请刷新后重试。|The chat link changed. Refresh and try again.
+复盘范围已失效，请返回账号额度重新选择。|Review unavailable. Return to Account quota and select the cycle again.
+周期已用额度 {0}% → {1}%（变化 {2} 个百分点）|Cycle usage {0}% → {1}% (change of {2} percentage points)
+仅含已核实账号的同期请求，不能据此分摊官方扣减。|Requests for the verified account in this cycle only. No per-request quota charges can be inferred.
+查看本周期请求|View requests for this cycle
 按对话|By chat
 按轮次|By turn
 逐条请求|Individual requests

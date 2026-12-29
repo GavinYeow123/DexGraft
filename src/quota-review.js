@@ -1,5 +1,5 @@
 (function createReview({box,tr,element,div,strong,span,btn,svgElement,fmt,short,fullyVisible,
-	uiLocale,createExporter,notifyRunner,current,prefs,next}) {
+	uiLocale,createExporter,notifyRunner,current,prefs,next,openRequests}) {
 	const hour=3600000,exporter=createExporter(),missing='—';
 	const causes={auto:tr('恢复自动判断'),unknown:tr('原因未知'),scheduled:tr('按期重置'),
 		early:tr('提前重置，原因待定'),cardCandidate:tr('疑似使用重置卡'),plan:tr('套餐变更'),
@@ -293,8 +293,13 @@
 		const head=div(box,'qr-selectors');
 		select(head,'left',tr('选中周期'),choices,left,k=>ask({left:+k,right:+k===right?left:right}));
 		if(rows.length>1)select(head,'right',tr('参照周期'),choices,right,k=>ask({right:+k,left:+k===left?right:left}));
-		note(box,tr('推算区间')+' '+stamp(a.start)+' – '+stamp(a.end)+' · '+fmt(a.samples)+' '+tr('次观测')+
+		const interval=div(box,'qr-between');
+		note(interval,tr('推算区间')+' '+stamp(a.start)+' – '+stamp(a.end)+' · '+fmt(a.samples)+' '+tr('次观测')+
 			(a.sparse?' · '+tr('观测稀疏'):''));
+		if(openRequests && a.all.count)button(interval,'requests',tr('查看本周期请求'),()=>{
+			const {start,end,initial,used,sparse,first,last}=a;
+			openRequests({scan:command.scan,seq:command.seq,left},{start,end,initial,used,sparse,first,last});
+		});
 		note(box,tr('最后上报')+' '+stamp(a.last)+' · '+pct(a.used)+' · '+tr('原重置时间')+' '+stamp(a.reset));
 		evidence(a,left);
 		if(rows.length>1){

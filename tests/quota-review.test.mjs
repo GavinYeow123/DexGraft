@@ -3,8 +3,12 @@ import {execFileSync} from 'node:child_process';
 import {OverviewCache} from '../src/overview-cache.mjs';
 import {scanOverview} from '../src/overview.mjs';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readdir,rm,readFile,link,realpath} from 'node:fs/promises';
+import {cp,mkdtemp,mkdir,writeFile,readdir,rm,readFile,link,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as pause} from 'node:timers/promises';
+import {optedIn,grantFixture} from './privacy-fixture.mjs';
+import {defaults} from '../src/settings.mjs';
 import {join} from 'node:path';
 import {zstdCompressSync} from 'node:zlib';
 import {owner} from '../src/quota-history.mjs';
@@ -108,6 +112,131 @@ test('real scanner joins only explicit scope, includes verified compressed child
   await assert.rejects(f.scan({id:id(5)}),/REVIEW_SCOPE/);
   await assert.rejects(f.scan({signal:AbortSignal.abort()}),/aborted/);
 });
+test('request analysis rechecks the selected reset, user, workspace and every ancestor before building rows',async t=>{
+  const f=await fixture(t),stop=new AbortController(),b=start+4*hour;
+  await f.file(1,head(1)+sample(start,start+week,0)+response(1,'before',b-10000)+sample(b-9000,start+week,97)+
+    response(1,'boundary',b)+sample(b,b+week,0)+response(1,'after',b+2000)+sample(b+3000,b+week,51));
+  const child=n=>({source:{subagent:{thread_spawn:{parent_thread_id:id(n)}}}});
+  await f.file(2,head(2,child(1))+response(2,'nested',b+1000),true);
+  await f.file(3,head(3,{creator_account_id:id(98)})+response(3,'workspace',b+1000));
+  await f.file(4,head(4,{...child(1),creator_user_id:'OTHER'})+response(4,'foreign',b+1000));
+  await f.file(5,head(5,child(4))+response(5,'indirect',b+1000));
+  await f.file(6,head(6,{account_scoped:false})+response(6,'unverified',b+1000));
+  await f.file(7,head(7)+response(7,'fork',b+1000),false,id(40));
+  await f.file(7,head(7,{creator_user_id:'other'})+response(7,'another',b+2000),true,id(41));
+  const scope=owner(JSON.parse(head(1)).payload),reports=[];
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    scan:opts=>scanCycles({...opts,now:start+20*hour})});
+  const widget={generation:4,reviewActive:async()=>true,quotaReport:async(t,r)=>{reports.push(r);return true;}};
+  const settings={enabled:true,localStats:true,quota:true,usage:true,quotaHistory:true,includeAgents:true};
+  const p={generation:4,epoch:2,active:true,mounted:true,panelOpen:true,kind:'composer',id:id(1),composerMounted:true};
+  const token={ticket:1,scan:2,seq:1,left:0};
+  const step=tok=>reader.step({...p,quotaRequest:{ticket:tok.ticket,review:tok}},settings,widget,book,scope);
+  const request=(cycle,prefs=settings)=>reader.requestScan({...p,requests:{query:{cycle}}},scope,stop.signal,prefs);
+  await assert.rejects(request(token),/REVIEW_SCOPE/);
+  await step(token);
+  assert.equal(reports.at(-1).rows[0].all.total,300);
+  assert.equal(reader.validCycle({...p,requestCycle:token},scope),true);
+  assert.equal(reader.validCycle({...p,requestCycle:token},null),false);
+  assert.equal(reader.validCycle({...p,requestCycle:token},'unknown'),false);
+  for(const bad of [{ticket:2},{scan:3},{seq:2},{left:1},{left:'0'}])await assert.rejects(request({...token,...bad}),/REVIEW_SCOPE/);
+  for(const bad of [{usage:false},{quotaHistory:false},{includeAgents:false}])await assert.rejects(request(token,{...settings,...bad}),/REVIEW_SCOPE/);
+  const fresh=await request({...token,start:0,end:now});
+  assert.equal(fresh.cycle.start,b);
+  assert.deepEqual([fresh.cycle.initial,fresh.cycle.used],[0,51]);
+  assert.equal(fresh.responses.length,3);
+  assert.equal(fresh.responses.filter(r=>r.agent).length,1);
+  assert(!fresh.legacyCount && !fresh.skipped);
+  const old={...token,left:1,seq:2};
+  await step(old);
+  await assert.rejects(request(token),/REVIEW_SCOPE/);
+  const prior=await request(old);
+  assert.equal(prior.cycle.end,b);
+  assert.equal(prior.responses.length,1);
+  await f.file(1,head(1,{creator_user_id:'other'})+response(1,'replaced',b));
+  await assert.rejects(request(old),/REVIEW_SCOPE/);
+  stop.abort();
+  assert(!reader.validCycle({...p,requestCycle:old},scope));
+});
+
+test('Home rechecks the CLI owner around cycle reads and never reauthorizes by window alone',async t=>{
+  const f=await fixture(t),stop=new AbortController();
+  await f.file(1,head(1)+sample(start,start+week,5)+response(1,'one',start+1000));
+  const scope=owner(JSON.parse(head(1)).payload);
+  let checks=0;
+  const reader=new ReviewReader({directory:f.dir,runtime:f.root,signal:stop.signal,permit:async()=>true,
+    identify:async()=>++checks<5?scope:'b'.repeat(64),scan:opts=>scanCycles({...opts,now:start+20*hour})});
+  const widget={generation:1,reviewActive:async()=>true,quotaReport:async()=>true};
+  const settings={enabled:true,localStats:true,usage:true,quota:true,quotaHistory:true};
+  const p={generation:1,epoch:1,active:true,mounted:true,panelOpen:true,kind:'composer',id:null,
+    sessionState:'waiting',activeComposerFound:true,composerMounted:true};
+  const token={ticket:1,scan:2,seq:1,left:0};
+  await reader.step({...p,quotaRequest:{home:true,ticket:1,review:token}},settings,widget,book);
+  const query={...p,requests:{query:{cycle:token}}};
+  assert.equal((await reader.requestScan(query,null,stop.signal,settings)).responses.length,1);
+  assert.equal(checks,3);
+  assert(reader.validCycle(query,null));
+  await assert.rejects(reader.requestScan(query,null,stop.signal,settings),/REVIEW_SCOPE/);
+  assert.equal(checks,5);
+  assert(!reader.validCycle(query,null));
+  assert.equal(reader.account,null);
+  stop.abort();
+});
+
+test('live reader only opens an acknowledged review cycle, then drops its snapshot on invalidation',
+  {timeout:15000},async t=>{
+    const f=await fixture(t),src=join(f.root,'src'),rt=join(f.root,'.runtime');
+    await mkdir(rt);
+    await grantFixture(rt);
+    await cp(new URL('../src/',import.meta.url),src,{recursive:true});
+    const {watch}=await import(pathToFileURL(join(src,'runner.mjs')));
+    await f.file(1,head(1)+sample(start,start+week,5)+response(1,'a',start+1000)+
+      sample(start+hour,start+week,81)+response(1,'b',start+2*hour)+sample(start+2*hour,start+2*hour+week,1));
+    await f.file(2,head(2,{creator_user_id:'other',cwd:'D:/Hidden/Foreign'})+response(2,'other',start+1000));
+    const settings={...defaults,priceUpdates:false,usage:true,quota:true,quotaHistory:true,localStats:true};
+    const token={ticket:1,scan:2,seq:1,left:1};
+    let stage='review',pulses=0;
+    const widget={config:{privacy:optedIn},cdp:{open:true},generation:1,
+      pulse(){
+        assert(++pulses<350,'cycle request stalled at '+stage);
+        const p={generation:1,epoch:1,id:id(1),settings,transitions:0,kind:'composer',
+          mounted:true,active:true,composerMounted:true,overviewHidden:false,panelOpen:true};
+        if (stage==='done') return {...p,action:'remove'};
+        if (stage==='review') return {...p,quotaRequest:{ticket:1,review:token,local:false,manual:0}};
+        if (stage==='idle') {
+          stage='expired';
+          return {...p,requestCycle:token,requestView:1};
+        }
+        const cycle=stage==='expired'?{...token,left:0}:token;
+        const query={cycle,period:'all',mode:'chat',size:12,page:0,sort:'total',desc:true};
+        return {...p,requestCycle:cycle,requestView:1,requests:{scope:'device',ticket:stage==='read'?1:2,query}};
+      },
+      waitForOverview:()=>pause(5),async update(){return true;},async reviewActive(){return true;},
+      async quotaReport(ticket,data){
+        if (!data.progress) {
+          assert.equal(data.rows[1].all.total,100);
+          stage='read';
+        }
+        return true;
+      },
+      async requestReport(g,e,ticket,data){
+        assert.doesNotMatch(JSON.stringify(data),/PRIVATE|Foreign|00000000-|creator_user/);
+        if (stage==='read') {
+          assert.equal(data.analysis.summary.total,100);
+          assert.equal(data.analysis.cycle.end,start+2*hour);
+          assert.equal(data.rows.length,1);
+          stage='idle';
+        } else {
+          assert.equal(stage,'expired');
+          assert(data.cycleExpired && !data.rows.length);
+          stage='done';
+        }
+        return true;
+      }};
+    await watch(widget,{switches:0,reloads:0},f.dir);
+    assert.equal(stage,'done');
+  });
+
 test('verified repeated headers retain both sides of rotations and descendants, never a changed scope',async t=>{
   const f=await fixture(t);
   const first=head(1)+sample(start,start+week,0)+response(1,'before',start+1000);

@@ -97,6 +97,8 @@ function createQuotaDesk(){
 		if(!box || reviewView || !current())return;
 		reviewView=useFeature(reviewFeature,box,{box,tr,element,div,strong,span,btn,svgElement,fmt,short,
 			fullyVisible,uiLocale,createExporter,notifyRunner,current,next:()=>++serial,
+			openRequests:prefs.usage && design.requests && center?.quotaRequests?
+				(token,summary)=>{if(current() && prefs.usage)center.quotaRequests({ticket,...token},summary,remember('.qr-requests'));}:null,
 			prefs:{currency:prefs.currency,subFee:prefs.subFee,subFeeCurrency:prefs.subFeeCurrency}},
 			current,drawReview);
 		if(!reviewView)return;

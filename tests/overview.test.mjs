@@ -145,6 +145,28 @@ test('request scans bypass all cache access and keep ownership, compaction and r
   assert.equal(scan.limited,true);
 });
 
+test('request timeline uses confirmed compactions and explicit scoped start and end clocks only',async t=>{
+  const f=await fixture(t);
+  const scope={thread_id:id(1),turn_id:'turn-a'};
+  const event=(type,offset,extra={})=>row('event_msg',{...scope,type,...extra},now+offset);
+  const marker=row('compacted',{compaction_response_id:'c1'},now-30);
+  await f.log(1,header(1)+event('task_started',-80)+response(1,'a',{at:now-70})+
+    event('context_compacted',-40)+row('compacted',{compaction_response_id:'c0'},now-35)+marker+marker+response(1,'b',{at:now-10})+
+    event('task_complete',-5,{turn_id:'turn-b',thread_id:id(2)})+
+    event('turn_aborted',-1,{turn_id:'turn-b'}));
+  const run=requestCompaction=>scanOverview({directory:f.directory,now,requests:true,analysis:true,requestCompaction});
+  const first=(await run(true)).responses;
+  assert.equal(first.length,2);
+  assert.equal(first[0].started,now-80);
+  assert.equal(first[1].compressedAt,now-30);
+  assert.deepEqual(first[1].checkpoints,[now-35,now-30]);
+  assert.equal(first[1].ended,now-1);
+  assert.equal(first[1].outcome,'turn_aborted');
+  assert.equal(first[0].ended,undefined);
+  assert.equal((await run(false)).responses[1].compressedAt,undefined);
+  assert.doesNotMatch(JSON.stringify(first),/PRIVATE|turn-a|secret-|00000000-/);
+});
+
 test('overview combines ordinary sessions by local day, hour, model and effort with paired cache coverage',async t=>{
   const f=await fixture(t);
   await f.log(1,header(1)+response(1,'a')+response(1,'a')+

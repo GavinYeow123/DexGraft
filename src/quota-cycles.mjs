@@ -33,7 +33,7 @@ function observation(row,now) {
     short:short.length===1?short[0].used_percent:null};
 }
 
-function collector(now,memo,progress,lookup) {
+function collector(now,memo,progress,lookup,scopeOnly=false) {
   const records=new Map(),next=new Map();
   // Prefer the in-process projection. A disk hit additionally requires a
   // verified scope and matching stamps for every currently enumerated part.
@@ -72,6 +72,7 @@ function collector(now,memo,progress,lookup) {
           main=!p.source?.subagent && p.parent_thread_id==null;
         },
         observe(row) {
+          if (scopeOnly) return;
           const p=row.payload;
           if (conflict || !main || row.type!=='event_msg' || p.type!=='token_count' ||
               p.thread_id!=null && p.thread_id!==id) return;
@@ -280,6 +281,51 @@ function accountWindows(c,now) {
   return [{id:'codex',plan:last.plan,at:iso(last.at),windows}];
 }
 
+// attachTree has already rejected cycles and orphans. Require independent
+// account AND user evidence at each remaining hop, even for nested children.
+function eligibleOwners(nodes,records,scope) {
+  const accepted=new Map();
+  function eligible(owner) {
+    const chain=[];
+    let k=owner;
+    while (k && !accepted.has(k) && records.get(k)?.scope===scope) {
+      chain.push(k);
+      k=nodes.get(k)?.parent;
+    }
+    const ok=!k || accepted.get(k)===true;
+    for (const entry of chain) accepted.set(entry,ok);
+    return ok;
+  }
+  return eligible;
+}
+
+// A review snapshot has no request metadata. Re-read under the same header
+// rules without loading or publishing any caches or collecting a second set
+// of rate samples. Filter before the request reader builds menus or ordinals.
+export async function scanCycleRequests({directory,id,signal,scope,summary,now,includeAgents,requestCompaction}) {
+  const {start,end,initial,used,sparse,first,last}=summary;
+  if (!scope || !validTime(start) || !validTime(end) || start>=end || end>now+1) throw Error('REVIEW_SCOPE');
+  const review=collector(now,null,null,null,true);
+  const scan=await scanOverview({directory,signal,now,review,requests:true,analysis:true,sections:true,requestCompaction});
+  const {nodes,records}=review,key=id && digest(id.toLowerCase());
+  if (key && (records.get(key)?.scope!==scope || nodes.get(key)?.child!==false)) throw Error('REVIEW_SCOPE');
+  const eligible=eligibleOwners(nodes,records,scope),rows=[];
+  let handled=0;
+  for (const r of scan.responses) {
+    if (++handled%4096===0) {await yieldTurn();signal.throwIfAborted();}
+    if (r.agent && !includeAgents || records.get(r.root)?.scope!==scope || !eligible(r.owner)) continue;
+    const time=Date.parse(r.at);
+    if (time>=start && time<end) rows.push(r);
+  }
+  scan.responses=rows;
+  // These device-wide counters cannot be attributed to this account/period.
+  if (scan.skipped) scan.limited=true;
+  scan.skipped=0;
+  delete scan.legacyCount;
+  scan.cycle={start,end,initial,used,sparse,first,last};
+  return scan;
+}
+
 export async function scanCycles({directory,id,signal,book,includeAgents,now=Date.now(),memo,progress,
     verifiedScope,onScope,storage}) {
   const epoch=storage?.epoch;
@@ -301,18 +347,7 @@ export async function scanCycles({directory,id,signal,book,includeAgents,now=Dat
   const {cycles,conflict}=periods(samples,now);
   const skipped=scan.skipped,partial=new Set(),projects=new Map(),sections=new Map(),chats=new Map();
   let excluded=0,unplaced=0;
-  const accepted=new Map();
-  function eligible(owner) {
-    const chain=[];
-    let k=owner;
-    while (k && !accepted.has(k) && records.get(k)?.scope===scope) {
-      chain.push(k);
-      k=nodes.get(k)?.parent;
-    }
-    const ok=!k || accepted.get(k)===true;
-    for (const entry of chain) accepted.set(entry,ok);
-    return ok;
-  }
+  const eligible=eligibleOwners(nodes,records,scope);
   const rows=[];
   let handled=0;
   for (const r of scan.responses) {

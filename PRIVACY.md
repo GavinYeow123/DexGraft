@@ -37,6 +37,10 @@
 
 ## 会话、上下文与用量
 
+**请求分析范围与跳转**　相邻响应只在同一主会话或同一子智能体内部比较，轮次按模型和档位分别建立参照。时间轴仅显示能与匹配响应关联的事件，不推算单次模型耗时。压缩标记需要开启压缩统计并有已确认安装记录。本机模式可将最多 64 个可见侧栏候选的本地标识发送给本机主控匹配，结果只返回临时序号。跳转前重新核对原生入口和用户操作，不读取标题、不拼接链接、不记录跳转历史。
+
+从周额度复盘打开的请求分析限定在已核实的账号、用户和所选周期内，每层主子关系均须通过核对。空白主页首次查询及刷新时会在扫描前后复验官方 CLI 默认账号，翻页沿用该次核实的快照。当前对话或授权失效时清空结果。周期内的调用不代表官方逐条扣减。
+
 **请求分析**　开启统计、「Token 与缓存」和「用量概览与明细」后，当前会话在内存中保留日志提供的返回模型和后端配置指纹。组件在绑定本地主对话期间筛选桌面的 `model/rerouted` 通知，最多暂存 12 条，使用轮次标识、收取时间和模型名。切换会话、重新绑定、重载、关闭相关统计或清除缓存后丢弃。通知来自共享页面，不能认证后端身份。没有通知也不能排除改道。
 
 从概览的日期或时段选择「查看请求」、打开「请求分析」页签或点击刷新，可查看授权扫描范围内的响应用量。选择「本机对话」需允许跨会话读取。没有当前对话时，打开页签会在有此权限时直接查看本机对话。该扫描使用下述日志目录，不读写概览缓存。记录页面不拦截网络请求，不保存提示词、回复或凭据，不单独联网获取价格。离开页签会清空列表。本机模式沿用概览的分区和项目读取边界。主控在内存中按原生轮次和主对话分组，使用临时编号，不传递原始标识或对话标题。子智能体的轮次独立统计。搜索和筛选先于汇总、排序和分页，每次最多向界面传递 50 行。关闭、撤权或切换会话会释放分析数据。单条估算的输入、缓存读写和输出费用由本地价表计算，分项与缺失原因不随单条 JSON 复制。从概览查看请求时，档位按用量归属显示和复制。缺少响应 ID 的旧版子智能体用量仅在核实后纳入概览，本机扫描单列这类记录总数，不生成请求行。项目或分区筛选无法可靠对应时会给出提示。仅在主动选择忽略这些筛选后，才可查看更大范围的请求。概览中的临时来源筛选只在当前授权的数据上生效，不改变「设置 → 功能」中的长期选择。主动复制单条 JSON 时，仅含该条的时间（UTC）、可见模型、推理档位、子智能体标记、Token 统计和可显示的美元估算。指纹、轮次通知、账号、路径、会话和请求标识不随这项操作复制。请留意剪贴板历史和同步。
@@ -184,6 +188,10 @@ After startup checks, DexGraft creates privacy settings for this copy without a 
 Open DexGraft from the sidebar or by the composer. Turn off **Enable statistics** in **Settings → Features** to pause log analysis. Under **Settings → Privacy & data**, adjust context analysis, cross-session access, online pricing, cache retention or language and select **Save choices**. Importing or resetting general preferences leaves these choices unchanged. DexGraft initially uses Simplified Chinese on systems set to Chinese and English elsewhere. Changing the language directly in **Display** reuses saved permissions, online pricing and cache retention. It leaves unsaved privacy choices untouched. **Ctrl+L** changes only the current installer or maintenance window.
 
 The adapter checks the privacy file while running and pauses affected reads if it detects missing, corrupt or externally changed settings. If the file is missing, save your choices again under **Privacy & data**. If the file is invalid or inaccessible, check it and its permissions, then restart. Avoid hand-editing these files or syncing them between devices.
+
+**Request analysis scope and navigation.** Adjacent comparisons stay within one main chat or subagent. Turn comparisons use the same model and effort. Timeline markers require matching recorded evidence. Confirmed compactions require compaction tracking. In Device mode, at most 64 visible sidebar candidates can send local identifiers to the local controller for matching. The table receives temporary positions only. Opening the main chat rechecks the native target and user gesture without reading titles, constructing URLs or storing navigation history.
+
+Requests opened from the weekly review are restricted to its verified account, user and period. Each ancestor must match. On Home, the official CLI default account is checked before and after the initial scan and refresh. Paging reuses that verified snapshot. Losing the binding or permission discards the results. Activity within the period cannot establish per-request quota charges.
 
 **Request analysis** requires statistics, token and cache usage, and local usage details. The current session can retain a returned model and backend configuration fingerprint from the log in memory. While attached to a local main chat, the widget filters desktop `model/rerouted` notifications and keeps up to 12 notices with turn identifiers, receipt times and model names. Switching sessions, rebinding, reloading, disabling the required statistics or clearing the cache discards the notices. Shared-page notifications cannot authenticate a backend, and missing notifications cannot rule out rerouting.
 

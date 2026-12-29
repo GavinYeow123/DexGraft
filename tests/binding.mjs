@@ -81,7 +81,7 @@ export async function copyWatchSources(src,extra=[]) {
     'keke-art.mjs','keke-ext.mjs','keke-failure.mjs','keke-host.mjs','keke-player.mjs','keke-skin.mjs',
     'keke-success.mjs','local-stats.mjs','model-cache.mjs','network-env.mjs','overview-cache.mjs',
     'overview.mjs','price-feed.mjs','privacy.mjs','quota-history.mjs','quota-reader.mjs',
-    'quota-refresh.mjs','render-assets.mjs','request-analysis.mjs','rollout.mjs','runner.mjs','settings.mjs','sidebar.mjs',
+    'quota-refresh.mjs','render-assets.mjs','request-analysis.mjs','request-signals.mjs','rollout.mjs','runner.mjs','settings.mjs','sidebar.mjs',
     'speed-labels.mjs','speed.mjs','telemetry.mjs','timing.mjs'
   ];
   for (const name of [...files.keys(),...controller,...extra])

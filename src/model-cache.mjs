@@ -95,6 +95,24 @@ export class ModelCache {
     } else this.terminals.set(id,{at,durationMs,firstTokenMs,toolCalls,failed});
     this.invalidate();
   }
+  // Only validated turn IDs and event clocks. Conflicting replays cannot
+  // silently move a start or turn an interruption into a completion.
+  requestClock(turn,at,kind) {
+    if (!this.requestDetails || !at || !this.safeKey(turn)) return;
+    const clocks=this.requestClocks??=new Map();
+    if (!clocks.has(turn)) {
+      if (clocks.size>=capacity) return;
+      clocks.set(turn,{});
+    }
+    const entry=clocks.get(turn);
+    if (kind==='start') {
+      if (entry.start===undefined) entry.start=at;
+      else if (entry.start!==at) entry.start=null;
+    } else if (entry.end===undefined) {
+      entry.end=at;
+      entry.kind=kind;
+    } else if (entry.end!==at || entry.kind!==kind) entry.end=null;
+  }
   toolGap(id) {
     const end=this.terminals.get(id);
     if (end?.toolCalls==null) return;
@@ -247,7 +265,8 @@ export class ModelCache {
     const marker=markerKey(p,checkpoint);
     if (marker && !key && this.markers.has(marker)) return;
     if (marker) this.markers.add(marker);
-    if (accepted || key || stale && at) this.push({type:'boundary',at});
+    if (accepted || key || stale && at) this.push({type:'boundary',at,
+      ...(this.requestDetails && confirmed && key && at?{installed:true}:{})});
   }
   pair(r) {
     const {previous,claimed}=this.state;
@@ -269,9 +288,13 @@ export class ModelCache {
     if (r.type==='report') return this.pair(r);
     if (r.type==='boundary' || r.type==='gap') {
       if (r.unattributed) v.excludedAt.push({at:r.at});
-      if (r.type==='boundary') v.compact=true;
+      if (r.type==='boundary') {
+        v.compact=true;
+        if (r.installed) (v.pendingInstalls??=[]).push(Date.parse(r.at));
+      }
       else {
         v.gap=true;
+        v.requestGap=true;
         v.turns.clear();
         v.threadSetting=v.activeSetting=v.settingTurn=v.directory=null;
       }
@@ -311,6 +334,12 @@ export class ModelCache {
     const request={record:r,effort,directory:t?.directory};
     if (this.requestDetails) {
       // Only the matching turn context can describe this turn's selection.
+      if (v.requestGap) request.gap=true;
+      v.requestGap=r.conflict || !r.usage;
+      if (!v.requestGap && v.pendingInstalls) {
+        request.checkpoints=v.pendingInstalls;
+        v.pendingInstalls=null;
+      }
       request.configured=t?.model??null;
       request.configuredEffort=t?.effort??null;
     }

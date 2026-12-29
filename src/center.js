@@ -400,7 +400,7 @@ function createCenter() {
 		if(page==='settings')lastSettings=design.bookmark();
 		const returning=next==='home' && via?.epoch===epoch?via:null;
 		resumeGroups=returning?.until>Date.now()&&policy.history;
-		via=peak?{epoch,peak,until:peak.groups && grouped()?Date.now()+60000:0}:null;
+		via=peak&&!peak.cycle?{epoch,peak,until:peak.groups && grouped()?Date.now()+60000:0}:null;
 		if (page==='home') {
 			indexTicket=0;
 			homeScroll=panel.scrollTop;
@@ -1931,7 +1931,13 @@ function createCenter() {
 		home.replaceChildren();
 		wake?.(true);
 	}
-	return {cycle(restore){
+	return {quotaRequests(cycle,summary,restore) {
+			if(page!=='quota' || !policy.history || !prefs.quota || !prefs.quotaHistory ||
+					!requestsEnabled() || design.privacy?.request() || document.hidden)return;
+			quotaOrigin={epoch,restore};
+			switchTo('requests',true,'',{scope:'device',cycle,windows:[{start:summary.start,end:summary.end}]});
+		},
+		cycle(restore){
 			quotaOrigin={epoch,restore};
 			source=startSource();
 			switchTo('home',true,'cycle');

@@ -63,6 +63,49 @@ test('owner-scoped native turns, child splits, unknown usage, ordering, route ev
   assert.equal(stale.rows.length,0);
 });
 
+test('signal filters count a high turn once and timeline events never change response totals',async()=>{
+  const s=await snapshot(Array.from({length:12},(_,i)=>response(i,{
+    turnNumber:Math.min(6,i+1),usageEffort:'low',
+    usage:{input:10000,cached:i===6?0:9600,output:100,total:10100},
+    ...(i===5?{started:start+5*minute-50}:i===6?{compressedAt:start+6*minute-100}:i===11?
+      {ended:start+11*minute+500,outcome:'task_complete'}:{})
+  })));
+  const report=await query(s,{mode:'turn',flag:4});
+  assert.deepEqual(report.analysis.highlights,{high:1,frequent:1,drops:1,surges:1});
+  assert.equal(report.rows.length,1);
+  assert.equal(report.rows[0].countRatio,7);
+  assert.equal(report.rows[0].flags,31);
+  const flagged=await query(s,{flag:2});
+  assert.equal(flagged.analysis.summary.count,1);
+  assert.equal(flagged.rows[0].previousUncached,400);
+  const options={timeline:true,sort:'time',desc:false,chat:1,turn:6};
+  const timeline=await query(s,options);
+  assert.deepEqual(timeline.rows.filter(x=>x.event).map(x=>x.event),['start','compact','task_complete']);
+  assert.equal(timeline.analysis.summary.count,7);
+  assert.equal(timeline.analysis.summary.total,report.rows[0].total);
+  assert.equal(timeline.analysis.summary.usd,report.analysis.summary.usd);
+  assert.deepEqual(timeline.rows.map(x=>x.at),timeline.rows.map(x=>x.at).sort());
+  const cut=await query(s,{...options,period:'peak',windows:[{start:start+6*minute,end:start+7*minute}]});
+  assert.equal(cut.rows.length,1);
+  assert.equal(cut.rows[0].total,10100);
+  await assert.rejects(query(s,{...options,chat:0}));
+  await assert.rejects(query(s,{flag:128}));
+});
+
+test('only a unique current sidebar ordinal can identify a chat, including cached pages',async()=>{
+  const {createHash}=await import('node:crypto');
+  const id='00000000-0000-4000-8000-000000000001';
+  const root=createHash('sha256').update(id).digest('hex');
+  const s=await snapshot([response(0,{root})]);
+  const read=async links=>(await analyzeRequests(s,{mode:'chat',period:'all',size:12,page:0,sort:'total',desc:true},
+    undefined,links)).rows[0];
+  assert.equal((await read([id])).link,0);
+  assert.equal((await read([id,id])).link,undefined);
+  assert.equal((await read([])).link,undefined);
+  assert.equal((await read(['invalid',id])).link,1);
+  assert.doesNotMatch(JSON.stringify(s),/00000000|PRIVATE/);
+});
+
 test('request page is bounded and allowlisted independently of scan and query',async()=>{
   const s=await snapshot([response(0)]);
   const report=await query(s,{mode:'chat'});

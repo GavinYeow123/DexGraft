@@ -366,11 +366,11 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
       at:new Date(Date.parse(at)-i*60000).toISOString(),owner:'PRIVATE'+i%13,root:'PRIVATE'+i%13,
       model:'demo-pro',effort:'high',turnNumber:i+1,usage:{input:500+i,cached:200,output:30,total:530+i}
     }))},{rates:{'demo-pro':{short:{input:2,cached:1,output:4}}},threshold:2000,fx:7},true);
-    async function sendPage(mode,index){
+    async function sendPage(mode,index,source=snapshot){
       const pulse=await status(),{query,ticket}=pulse.requests;
       assert.equal(query.mode,mode);
       assert.equal(query.page,index);
-      const data=await analyzeRequests(snapshot,query);
+      const data=await analyzeRequests(source,query);
       assert(await widget.requestReport(pulse.generation,pulse.epoch,ticket,data));
       assert.doesNotMatch(await text('.dg-requests'),/PRIVATE/);
       assert(await fits());
@@ -400,8 +400,37 @@ export async function checkModules({widget,conn,page,clickControl:click,ok,resiz
     assert(await fits());
     assert.match(await text('.rq-detail'),/未缓存输入604/);
     await resize(1170,810);
+    await click('.rq-refresh');
+    const origin=Date.parse(at)-60000;
+    const signals=await requestSnapshot({scope:'device'},{responses:Array.from({length:11},(_,i)=>({
+      at:new Date(origin+i*1000).toISOString(),owner:'PRIVATE',root:'PRIVATE',model:'demo-pro',effort:'high',
+      turnNumber:Math.min(6,i+1),usage:{input:10000,cached:i===6?0:9000,output:30,total:10030},
+      ...(i===5?{started:origin+4900}:i===6?{compressedAt:origin+5600}:i===10?{ended:origin+11000,outcome:'task_complete'}:{})
+    }))},{rates:{},threshold:20000},true);
+    await sendPage('row',0,signals);
+    assert.match(await text('.rq-chips'),/高消耗轮次 · 1.*响应次数偏高 · 1.*命中率下降 · 1.*未缓存输入激增 · 1/);
+    await click('.rq-chip[data-flag="4"]');
+    await sendPage('turn',0,signals);
+    assert.equal(await count('.rq-row'),1);
+    await click('.rq-row');
+    assert.match(await text('.rq-findings'),/累计 Token ×6\.0.*响应次数 ×6\.0/);
+    await click('.rq-timeline');
+    await sendPage('row',0,signals);
+    assert.match(await text('.rq-list'),/轮次开始.*已确认压缩.*轮次完成/);
+    assert.equal(await count('.rq-row'),6);
+    assert.equal(await count('.rq-event'),3);
+    assert(!await visible('.rq-sort'));
+    await resize(390,820);
+    await click('.rq-row:has(.rq-notable):nth-of-type(2)');
+    assert.match(await text('.rq-findings'),/90\.0% → 0\.0%.*1,000 → 10,000.*无法确定原因/);
+    assert(await fits());
+    await click('.rq-back');
+    await sendPage('turn',0,signals);
+    assert(await visible('.rq-sort'));
+    await resize(1170,810);
     await click('.hub-settings');
     assert(!(await status()).requestView);
+    ok('distinct alert counts, comparison basis, chronological task markers and responsive timeline details');
     ok('request analysis totals across 305 rows, chat and turn drills, ranking, mobile and release');
     ok('request history, isolated desktop rerouting notifications, evidence, pagination and stale replies');
     ok('request history hides empty fields and filters, preserves zero, and rechecks all pages after refresh');

@@ -334,10 +334,16 @@ function requestTotals(r) {
 }
 function analysisPage(data) {
   if (!['row','chat','turn'].includes(data?.mode)) return;
-  const page={mode:data.mode,projectLimited:data.projectLimited===true,sectionLimited:data.sectionLimited===true,
+  const page={mode:data.mode,timeline:data.mode==='row' && data.timeline===true,
+    highlights:amounts(data.highlights,'high frequent drops surges'),projectLimited:data.projectLimited===true,sectionLimited:data.sectionLimited===true,
     expired:data.expired===true,hasAgents:data.hasAgents===true,
     length:counter(data.length),page:counter(data.page),summary:requestTotals(data.summary),
     filters:list(data.filters).filter(k=>['route','server','configured','fingerprint','unpriced'].includes(k)).slice(0,5)};
+  const c=data.cycle;
+  if (counter(c?.start) && counter(c.end) && c.start<c.end && c.end<=Date.now()+5000) {
+    const percent=n=>Number.isFinite(n) && n>=0 && n<=100?n:null;
+    page.cycle={start:c.start,end:c.end,first:counter(c.first),last:counter(c.last),initial:percent(c.initial),used:percent(c.used),sparse:c.sparse===true};
+  }
   for (const key of ['models','efforts']) page[key]=list(data[key]).slice(0,128)
     .map(x=>x==='?'?x:slug(x)).filter(Boolean);
   for (const key of ['project','section']) {
@@ -1010,6 +1016,12 @@ export class IsolatedWidget {
     const rows=[],recent=list(report?.rows).slice(0,analysis?50:200);
     for (const r of recent) {
       if (!stamp(r?.at)) continue;
+      if (analysis?.timeline && ['start','task_complete','turn_aborted','error','compact'].includes(r.event)) {
+        const ordinal=n=>counter(n) && n<=250000?n:null;
+        rows.push({event:r.event,at:r.at,chat:ordinal(r.chat),owner:ordinal(r.owner),turn:ordinal(r.turn),
+          agent:r.agent===true,unknown:r.unknown===true});
+        continue;
+      }
       const input=counter(r.input),output=counter(r.output),total=counter(r.total);
       if (input==null || output==null || total==null || input+output!==total) continue;
       const cached=counter(r.cached),reasoning=counter(r.reasoning);
@@ -1031,16 +1043,24 @@ export class IsolatedWidget {
           if (analysis[key+'s'].some(x=>x.id===r[key])) item[key]=r[key];
         }
         item.unknown=r.unknown===true;
+        if (counter(r.link)!=null && r.link<64) item.link=r.link;
+        if (counter(r.flags) && r.flags<=127) {
+          item.flags=r.flags;
+          if (r.previousRate>=0 && r.previousRate<=1 && Number.isFinite(r.previousRate)) item.previousRate=r.previousRate;
+          if (counter(r.previousUncached)!=null) item.previousUncached=r.previousUncached;
+          for (const key of ['totalRatio','costRatio','countRatio'])
+            if (Number.isFinite(r[key]) && r[key]>=3) item[key]=r[key];
+        }
         if (analysis.mode!=='row') Object.assign(item,{first:stamp(r.first)},requestTotals(r));
       }
     }
     // Invalid records count as gaps within this window. Do not backfill
     // from older entries or confuse the 200-record window with data loss.
     const rejected=recent.length-rows.length,skipped=counter(report?.skipped);
-    const clean={rows,...(analysis?{analysis}:{}),at:stamp(report?.at),limited:report?.limited===true || rejected>0,
+    const clean={rows,...(analysis?{analysis}:{}),...(report?.cycleExpired===true?{cycleExpired:true}:{}),at:stamp(report?.at),limited:report?.limited===true || rejected>0,
       skipped:rejected?counter((skipped??0)+rejected):skipped,
       ...(counter(report?.legacyCount)?{legacyCount:report.legacyCount}:{}),
-      total:Math.max(counter(report?.total)??0,list(report?.rows).length),
+      total:Math.max(counter(report?.total)??0,analysis?.timeline?0:list(report?.rows).length),
       error:!report || report.error===true,pricing:amounts(report?.pricing,'fx')};
     return this.evaluate(api+'?.requestReport?.('+[g,epoch,ticket].join(',')+','+JSON.stringify(clean)+')');
   }

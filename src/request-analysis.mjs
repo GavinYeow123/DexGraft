@@ -1,7 +1,22 @@
 import {setImmediate as yieldTask} from 'node:timers/promises';
+import {createHash} from 'node:crypto';
+import {markRequestSignals} from './request-signals.mjs';
 import {quote} from './cost.mjs';
 import {overviewRange,requestDimensions,requestRows} from './overview.mjs';
 
+// Keep a one-way lookup local to a single authorized view. Match the
+// currently mounted native candidates again on every page, including hits.
+const destinations=new WeakMap();
+function localTargets(snapshot,links){
+  const targets=new Map(),chats=destinations.get(snapshot);
+  if (!chats || !Array.isArray(links)) return targets;
+  for (const [i,id] of links.slice(0,64).entries()) {
+    if (typeof id!=='string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) continue;
+    const chat=chats.get(createHash('sha256').update(id.toLowerCase()).digest('hex'));
+    if (chat) targets.set(chat,targets.has(chat)?null:i);
+  }
+  return targets;
+}
 const dimensions=['project','section'];
 const modes=['chat','turn','row'];
 const order=['time','input','rate','uncached','total','output','cost','count','reasoning','agentTotal'];
@@ -23,12 +38,27 @@ function ranges(q,now) {
   throw Error('INVALID_INTERVAL');
 }
 function validate(q) {
-  if (!modes.includes(q.mode) || !order.includes(q.sort) || typeof q.desc!=='boolean' ||
+  if (q.timeline && (q.mode!=='row' || !q.chat || q.sort!=='time' || q.desc || q.flag) ||
+      q.flag && ![1,2,4,8].includes(q.flag) || !modes.includes(q.mode) || !order.includes(q.sort) || typeof q.desc!=='boolean' ||
       ![12,25,50].includes(q.size) || !validNumber(q.page) || q.page>250000 ||
       q.role && !['main','agent'].includes(q.role) ||
       q.evidence && !Object.hasOwn(evidence,q.evidence) ||
       ['term','model','effort'].some(k=>q[k]!=null && (typeof q[k]!=='string'||q[k].length>100)) ||
       ['chat','turn'].some(k=>q[k]!=null && !validNumber(q[k]))) throw Error('INVALID_QUERY');
+}
+// Events are an alternate view of the matching responses. Never invent
+// model latencies, or include synthetic markers in the usage or cost sums.
+function timeline(items,r,windows) {
+  function mark(event,ms) {
+    if (!event || !Number.isSafeInteger(ms) || !windows.some(w=>ms>=w.start && ms<w.end)) return;
+    const {chat,turn,agent,owner,unknown}=r;
+    items.push({event,at:new Date(ms).toISOString(),chat,turn,agent,owner,unknown});
+  }
+  mark('start',r.started);
+  if (r.checkpoints) for (const ms of r.checkpoints) mark('compact',ms);
+  else mark('compact',r.compressedAt);
+  items.push(r);
+  mark(r.outcome,r.ended);
 }
 function totals(){
   return {count:0,agentCount:0,agentTotal:0,agentUSD:0,agentPriced:0,priced:0,
@@ -81,7 +111,8 @@ export async function requestSnapshot(req,source,book,includeAgents,previous,sig
   }
   for (const r of all) {
     if (++step%2048===0) {await yieldTask();signal?.throwIfAborted();}
-    if (r.agent && !includeAgents || !(Date.parse(r.at)<=now)) continue;
+    const atMs=Date.parse(r.at);
+    if (r.agent && !includeAgents || !(atMs<=now)) continue;
     const chat=ordinal(chats,r.root),owner=ordinal(owners,r.owner);
     const native=device?r.turnNumber:r.turn;
     if (!turns.has(owner)) turns.set(owner,new Map());
@@ -95,9 +126,19 @@ export async function requestSnapshot(req,source,book,includeAgents,previous,sig
     // Keep only the scalar needed for sorting. Recompute the component
     // breakdown for the visible page from this same local price book.
     const {usd}=quote([r],book);
-    const row={at:r.at,model:r.model,configured:r.configured,effort:r.effort,usageEffort:r.usageEffort,server:r.server,
+    const row={at:r.at,atMs,flags:0,model:r.model,configured:r.configured,effort:r.effort,usageEffort:r.usageEffort,server:r.server,
       fingerprint:r.fingerprint,agent:!!r.agent,routeIndex,input,cached,output,reasoning,total,usd,write:r.usage.write,invalidWrite:r.invalidWrite,
       uncached:cached==null?null:input-cached,chat,turn,owner,unknown:!native,...mapped?.get(r.root)};
+    if (r.gap) row.gap=true;
+    if (r.compressedAt && (!source.cycle || r.compressedAt>=source.cycle.start)) {
+      row.compressedAt=r.compressedAt;
+      if (r.checkpoints) row.checkpoints=source.cycle?r.checkpoints.filter(t=>t>=source.cycle.start):r.checkpoints;
+    }
+    if (r.started && (!source.cycle || r.started>=source.cycle.start)) row.started=r.started;
+    if (r.ended && r.ended<=now && (!source.cycle || r.ended<source.cycle.end)) {
+      row.ended=r.ended;
+      row.outcome=r.outcome;
+    }
     rows.push(row);
     if (r.agent) hasAgents=true;
     models.add(r.model||'?');
@@ -105,16 +146,19 @@ export async function requestSnapshot(req,source,book,includeAgents,previous,sig
     usageEfforts.add(r.usageEffort||'?');
     for (const k of Object.keys(evidence)) if (evidence[k](row)) filters.add(k);
   }
-  const menu={...choices,models:[...models].sort(),efforts:[...efforts].sort(),usageEfforts:[...usageEfforts].sort(),filters:[...filters],hasAgents};
+  await markRequestSignals(rows,signal);
+  const menu={...choices,...(source.cycle?{cycle:source.cycle}:{}),models:[...models].sort(),efforts:[...efforts].sort(),usageEfforts:[...usageEfforts].sort(),filters:[...filters],hasAgents};
   const base={at:new Date(now).toISOString(),limited,skipped:source.skipped??0,total:rows.length,
     legacyCount:device && includeAgents?source.legacyCount:0,pricing:{fx:book.fx}};
-  return {rows,menu,handle,base,now,book};
+  const snapshot={rows,menu,handle,base,now,book};
+  if (device) destinations.set(snapshot,chats);
+  return snapshot;
 }
 
-export async function analyzeRequests(snapshot,q,signal) {
+export async function analyzeRequests(snapshot,q,signal,links) {
   validate(q);
   const {menu,now,rows,base}=snapshot;
-  const windows=ranges(q,now);
+  const windows=menu.cycle?[menu.cycle]:ranges(q,now);
   const {mode,role,model,effort,sort,desc,size}=q;
   for(const kind of dimensions) {
     const id=q[kind+'Id'];
@@ -124,13 +168,14 @@ export async function analyzeRequests(snapshot,q,signal) {
     }
   }
   const term=q.term?.trim().toLowerCase(),test=q.evidence && evidence[q.evidence];
-  const key=JSON.stringify([mode,windows,role,model,effort,sort,desc,term,q.evidence,q.chat,q.turn,q.projectId,q.sectionId,q.usage]);
+  const key=JSON.stringify([mode,windows,role,model,effort,sort,desc,term,q.evidence,q.chat,q.turn,q.projectId,q.sectionId,q.usage,q.flag,q.timeline]);
   if (snapshot.last?.key!==key) {
     const summary=totals(),groups=new Map(),items=[];
+    const highlights={drops:0,surges:0},high=new Set(),frequent=new Set();
     let step=0;
     for (const r of rows) {
       if (++step%4096===0) {await yieldTask();signal?.throwIfAborted();}
-      const at=Date.parse(r.at);
+      const at=r.atMs;
       const level=q.usage?r.usageEffort:r.effort;
       if (q.chat && q.chat!==r.chat || q.turn && q.turn!==r.turn ||
           q.projectId && q.projectId!==r.project || q.sectionId && q.sectionId!==r.section ||
@@ -138,8 +183,18 @@ export async function analyzeRequests(snapshot,q,signal) {
           effort && (level||'?')!==effort || test && !test(r) ||
           !windows.some(w=>at>=w.start && at<w.end) ||
           term && ![r.model,r.server,r.configured,r.fingerprint].some(s=>s?.toLowerCase().includes(term))) continue;
+      // Count distinct flagged turns, independently of the selected chip.
+      if (r.flags&1) highlights.drops++;
+      if (r.flags&2) highlights.surges++;
+      if (r.flags&4) high.add(r.turn);
+      if (r.flags&8) frequent.add(r.turn);
+      if (q.flag && !(r.flags&q.flag)) continue;
       add(summary,r);
-      if (mode==='row') {items.push(r);continue;}
+      if (mode==='row') {
+        if (q.timeline) timeline(items,r,windows);
+        else items.push(r);
+        continue;
+      }
       const id=r[mode];
       let group=groups.get(id);
       if (!group) {
@@ -153,21 +208,29 @@ export async function analyzeRequests(snapshot,q,signal) {
       if (r.at<group.first) group.first=r.at;
       if (group.model!==r.model) group.model=null;
       if (group.effort!==level) group.effort=null;
+      if (r.flags) {
+        group.flags=(group.flags||0)|r.flags;
+        if (mode==='turn') for (const key of ['costRatio','totalRatio','countRatio'])
+          if (r[key]) group[key]=r[key];
+      }
       add(group,r);
     }
     items.sort(compare(sort,desc));
     signal?.throwIfAborted();
-    snapshot.last={key,items,summary};
+    snapshot.last={key,items,summary,highlights:{...highlights,high:high.size,frequent:frequent.size}};
   }
-  const {items,summary}=snapshot.last,length=items.length;
+  const {items,summary,highlights}=snapshot.last,length=items.length;
   const page=Math.min(q.page,Math.max(0,Math.ceil(length/size)-1));
   const visible=items.slice(page*size,(page+1)*size);
   const pageRows=mode!=='row'?visible:visible.map(r=>{
+    if (r.event) return r;
     const {inputUSD,readUSD,writeUSD,outputUSD,missingUsage,missingRate}=quote([
       {model:r.model,usage:r,invalidWrite:r.invalidWrite}
     ],snapshot.book);
     const cost=missingUsage?{missingUsage:true}:missingRate?{missingRate:true}:{inputUSD,readUSD,writeUSD,outputUSD};
     return {...r,cost};
   });
-  return {...base,rows:pageRows,analysis:{...menu,efforts:q.usage?menu.usageEfforts:menu.efforts,mode,page,length,summary}};
+  const targets=localTargets(snapshot,links);
+  const linked=pageRows.map(r=>targets.get(r.chat)!=null?{...r,link:targets.get(r.chat)}:r);
+  return {...base,rows:linked,analysis:{...menu,highlights,timeline:q.timeline===true,efforts:q.usage?menu.usageEfforts:menu.efforts,mode,page,length,summary}};
 }

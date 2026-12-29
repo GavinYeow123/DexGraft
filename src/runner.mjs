@@ -685,7 +685,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const ready=target.requests?Promise.resolve():(loaded??=cache.load());
     target.pending=ready.then(()=>scanOverview({
       directory:sessionDirectory??sessionRoot(),signal,cache:target.requests?undefined:cache,
-      force,requests:target.requests,sections:target.sections,analysis:target.requests && target.sections
+      force,requests:target.requests,sections:target.sections,analysis:target.requests && target.sections,
+      requestCompaction:target.requestCompaction
     })).then(data=>{
       if (session && target===job && !signal.aborted && session===target.session)
         renewProjectIndex(target.data,data);
@@ -916,11 +917,15 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const analyzing=!!requests?.query;
     const visibleView=active && requestDetails && p.mounted && p.panelOpen && !p.overviewHidden &&
       !p.action && !p.privacy && !p.overview && !p.statsQuery && !widget.config.blocked && p.generation===widget.generation;
-    const viewKey=visibleView && current+'/'+id+'/'+p.requestView+'/'+settings.includeAgents;
+    // A cycle is a capability for one displayed, scope-verified review row.
+    // A missing or inconsistent selection never falls back to a device scan.
+    const cycle=p.requestCycle || requests?.query?.cycle;
+    const cycleKey=c=>c && [c.ticket,c.scan,c.seq,c.left].join('/');
+    const viewKey=visibleView && [current,id,p.requestView,settings.includeAgents,settings.compaction,cycleKey(cycle)].join('/');
     if (analysisView && (analysisView.key!==viewKey || analysisView.device && !privacy.history ||
         requests && (analysisView.device!==(requests.scope==='device') || !analyzing))) releaseAnalysis();
     const deviceRequest=requests?.scope==='device';
-    const requestScan=deviceRequest && (!analysisView?.snapshot || requests.refresh && analysisView.ticket!==requests.ticket);
+    const requestScan=deviceRequest && !cycle && (!analysisView?.snapshot || requests.refresh && analysisView.ticket!==requests.ticket);
     const scanSections=req?.scope==='device' || !!(requestScan && analyzing);
     // Only the current-thread Overview can request the descendant tree.
     const includeAgents=settings.includeAgents && req?.includeAgents!==false;
@@ -954,7 +959,8 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     }
     if (needsScan) {
       if (!job) {
-        job={current,id,stop:new AbortController(),revision:0,sections:scanSections,requests:requestScan,ticket:requests?.ticket};
+        job={current,id,stop:new AbortController(),revision:0,sections:scanSections,requests:requestScan,ticket:requests?.ticket,
+          requestCompaction:!!settings.compaction};
       } else if (!requestScan && job.revision && !job.pending && Date.now()>=job.next && !p.overviewHidden) rescan(job);
       if (req) { job.session=session; job.scope=req.scope; }
     }
@@ -1205,20 +1211,26 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
     const agentIndex=agentCheck.step(p,parents?tail.ledger:null,parents);
     const weeklyKey=req?.period==='cycle' && settings.quota && privacy.history && token;
     const rangeWindows=weekly.step(weeklyKey,id,windows,sessionDirectory??sessionRoot());
-    const cycle=req?.period==='cycle'?JSON.stringify(rangeWindows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
-    const reportKey=token+'/'+valuation+'/'+cycle+'/'+includeAgents;
+    const weeklyCycleKey=req?.period==='cycle'?JSON.stringify(rangeWindows?.flatMap(g=>g.windows.map(w=>[w.minutes,w.resetsAt]))):'';
+    const reportKey=token+'/'+valuation+'/'+weeklyCycleKey+'/'+includeAgents;
     const query=req && {...req,includeAgents};
     let sentOverview=false,analysisTask;
     // The view token is a lifetime, not permission. Each page still needs
     // a fresh ticket and all the same grants as the initial request.
-    if (analyzing && visibleView && (requestScan?job.revision:deviceRequest || !tail || tail.caughtUp)) {
+    if (cycle && visibleView && (requests || analysisView) &&
+        (!scopedQuota || !requestDetails || !reviews.validCycle(p,scope||null) ||
+          requests && (!deviceRequest || !analyzing || cycleKey(cycle)!==cycleKey(requests.query.cycle)))) {
+      const ticket=requests?.ticket??analysisView.ticket;
+      releaseAnalysis();
+      if (await widget.requestReport(p.generation,p.epoch,ticket,{cycleExpired:true,rows:[]})) retiredRequests=ticket;
+    } else if (analyzing && visibleView && (requestScan?job.revision:deviceRequest || !tail || tail.caughtUp)) {
       const view=analysisView??={key:viewKey,device:deviceRequest,stop:new AbortController()};
       if (view.ticket!==requests.ticket) {
         view.queryStop?.abort();
         view.queryStop=new AbortController();
         const signal=AbortSignal.any([view.stop.signal,view.queryStop.signal]);
         const source=deviceRequest?job?.data:tail?.ledger;
-        const previous=view.snapshot?.handle??parkedIndex?.handle;
+        const previous=view.snapshot?.handle??(!cycle && parkedIndex?.handle);
         view.ticket=requests.ticket;
         view.result=null;
         analysisTask=view.pending=(async()=>{
@@ -1229,17 +1241,21 @@ async function watchPage(widget,report,sidebar,sessionDirectory,signal,reader) {
           // the previous snapshot after the window was hidden or rebound.
           if (!view.snapshot && (requests.query.chat || requests.query.turn)) throw Error('EXPIRED');
           if (!view.snapshot || requests.refresh) {
-            const snapshot=await requestSnapshot(requests,source,book,includeAgents,previous,signal);
+            const selectedSource=cycle?await reviews.requestScan(p,scope||null,signal,settings):source;
+            if (cycle && !selectedSource?.cycle) throw Error('REVIEW_SCOPE');
+            const snapshot=await requestSnapshot(requests,selectedSource,book,includeAgents,previous,signal);
             signal.throwIfAborted();
             view.snapshot=snapshot;
           }
-          return analyzeRequests(view.snapshot,requests.query,signal);
+          return analyzeRequests(view.snapshot,requests.query,signal,requests.links);
         })().catch(()=>null).then(result=>{
           if (!signal.aborted) {view.result=result;view.pending=null;}
         });
       } else if (!view.pending) {
         if (!await validateGrants()) continue;
-        if (await widget.requestReport(p.generation,p.epoch,requests.ticket,view.result)) retiredRequests=requests.ticket;
+        const result=cycle && (!view.result || !reviews.validCycle(p,scope||null))?
+          {cycleExpired:true,rows:[]}:view.result;
+        if (await widget.requestReport(p.generation,p.epoch,requests.ticket,result)) retiredRequests=requests.ticket;
         sentOverview=true;
       }
     } else if (requests && !analyzing && (requestScan?job.revision:!tail || tail.caughtUp)) {

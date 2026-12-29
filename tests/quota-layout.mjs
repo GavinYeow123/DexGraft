@@ -1059,6 +1059,9 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
         assert.match(await text('.dg-review'),en?/Weekly quota review/:/周额度复盘/);
         assert.match(await text('.dg-review'),/Alpha/);
         assert.equal(await count('.qr-row'),2);
+        assert(await visible('.qr-requests'));
+        await page(q('.qr-requests')+'.click()');
+        assert(!(await widget.pulse()).requests,'synthetic drill cannot start a cycle read');
         await resize(390,780);
         assert(await page(q('.dg-review')+'.scrollWidth<='+q('.dg-review')+'.clientWidth+1'));
         await page(q('.qr-label')+'.focus()');
@@ -1102,7 +1105,32 @@ export async function checkQuotaLayout({widget,conn,page,click,move,ok,resize,sn
           assert.match(await text('.pt-qd-updated'),en?/Default CLI account/:/CLI 默认账号/);
           assert.equal(await count('.qr-row'),2);
           assert(!await transfer(data));
+          await click('.qr-requests');
+          const drill=await widget.pulse();
+          assert(!drill.quotaRequest && drill.requests?.scope==='device');
+          assert.deepEqual(drill.requests.query.cycle,{ticket:blank.ticket,scan:blank.review.scan,seq:blank.review.seq,left:0});
+          assert.deepEqual(drill.requestCycle,drill.requests.query.cycle);
+          assert.doesNotMatch(JSON.stringify(drill.requests),/Alpha|PRIVATE/);
+          if(drill.feature)assert(await widget.deliverFeature(drill));
+          const summary={...metric,agentTotal:0,agentCount:0,agentPriced:0,agentUSD:0,uncached:metric.input-metric.cached};
+          const report={at:new Date(seen).toISOString(),total:13,rows:[{...summary,chat:1,at:new Date(seen-500).toISOString(),
+            first:new Date(seen-hour).toISOString(),model:'verified-demo'}],analysis:{cycle:range(-10),mode:'chat',
+              summary,page:0,length:1,projects:[],sections:[]}};
+          const reply=data=>widget.requestReport(drill.generation,drill.epoch,drill.requests.ticket,data);
+          assert(await reply(report));
+          assert.match(await text('.rq-status'),en?/Cycle usage 0% → 95%.*verified account/:/周期已用额度 0% → 95%.*已核实账号/);
+          assert.doesNotMatch(await text('.rq-status'),/multiple accounts|多个账号/);
+          assert(await page(q('.rq-period')+'.disabled'));
+          assert(await page(q('.rq-thread')+'.disabled'));
+          assert.match(await text('.dg-requests'),/verified-demo/);
+          assert(await reply({cycleExpired:true,rows:[]}));
+          assert.doesNotMatch(await text('.dg-requests'),/verified-demo/);
+          assert.match(await text('.rq-status'),en?/Review unavailable/:/复盘范围已失效/);
+          assert(!await reply(report),'cannot restore the expired scope');
+          await click('.hub-return');
+          assert(await current());
           await click('.hub-dismiss');
+          assert(!(await widget.pulse()).requestCycle);
         } finally {await page('delete '+well+'.dataset.composerPlacement');}
         await resize(1180,900);
       }

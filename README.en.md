@@ -45,6 +45,8 @@
 
 **On-demand views.** DexGraft loads the quota chart, weekly review and request table from your device the first time you open each view. If loading fails, select **Loading failed. Retry** in the same view. Reopening a view reuses its code until the add-on reloads.
 
+**Request analysis.** Select a chip under **Worth a look** to inspect high usage, unusual response counts, hit rate drops or uncached input spikes. Select it again to clear it. Expand a row to open its execution timeline. A unique, visible main chat in the native sidebar can be opened directly. Choose **View requests for this cycle** in the weekly quota review to inspect matching activity for the verified account and user. Observed quota changes cannot be allocated to individual requests.
+
 **Overview and requests.** Hover over a trend to see its value at a point in time. The other three cards keep their totals visible and mark the same moment. Select a day or a 15-minute interval and choose **View requests** to inspect matches across the authorized scan. Request analysis ranks chats and native turns by token usage. Filter by date or sort by uncached input. The view separates the match count from scan coverage. Sort by time, input, hit rate or cost using column headers or the compact menu in narrow windows. Press `/` to search, arrow keys to navigate, Enter to expand a record and Esc to collapse it.
 
 **Subagents.** The right sidebar groups failures and interruptions together and shows how many tasks are waiting. Hover over a row or focus it with the keyboard to inspect the latest recorded activity, model and usage.

@@ -1104,7 +1104,12 @@ export class Ledger {
       this.facts?.setting('thread',p,observed);
     }
     // The protocol also accepts turn_started / turn_complete aliases.
-    if (p.type==='task_started' || p.type==='turn_started') {
+    const terminal=turnTerminal(p);
+    const starts=p.type==='task_started' || p.type==='turn_started';
+    if (this.facts?.requestDetails && (starts || terminal) && (row.thread_id==null || row.thread_id===this.id) &&
+        (row.turn_id==null || row.turn_id===p.turn_id))
+      this.facts.requestClock(p.turn_id,observed,starts?'start':terminal);
+    if (starts) {
       this.timing?.start(p.turn_id,startMs(p,row.timestamp,at));
       if (this.speeds?.closed(p.turn_id) || !this.setTurn(p.turn_id,at) || older(at,this.stateAt)) return;
       this.partner?.start(p,startMs(p,row.timestamp,at));
@@ -1116,7 +1121,6 @@ export class Ledger {
         !this.pastTurns.has(p.turn_id)) {
       this.settings(p.thread_settings,at);
     }
-    const terminal=turnTerminal(p);
     if (terminal) {
       const key=this.speeds?.finish(p,at,this.turnId,this.turnAt,terminal==='task_complete');
       if (this.timing) {

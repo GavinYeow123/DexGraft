@@ -113,6 +113,52 @@ export class ReviewReader {
     this.storage=null;
     this.binding=null;
   }
+  // Authorize only the exact cycle whose report the renderer acknowledged.
+  // Never accept account material, dates or arbitrary row indexes from UI.
+  validCycle(p,verifiedScope) {
+    const {job,account}=this;
+    const token=p.requests?.query?.cycle??p.requestCycle;
+    const home=p.id===null && p.sessionState==='waiting' && p.activeComposerFound===true;
+    if (!token || !job || job.deliveredBinding!==this.binding || !account || !account.scope || !p.panelOpen || p.overviewHidden ||
+        !p.active || !p.mounted || !p.composerMounted || p.kind!=='composer' || p.action || p.privacy ||
+        job.stop.signal.aborted || this.signal.aborted || job.pending ||
+        this.storage && this.storage.epoch!==this.storageEpoch ||
+        job.epoch!==p.epoch || p.generation!==account.generation ||
+        this.binding!==[p.generation,p.epoch,p.id,account.includeAgents].join('/') ||
+        !home && (!p.id || verifiedScope!==account.scope) ||
+        job.ticket!==token.ticket || job.scan!==token.scan || job.delivered!==token.seq ||
+        !positive(token.seq) || !Number.isSafeInteger(token.left) || job.shown!==token.left ||
+        !job.data?.list[token.left]) return false;
+    return true;
+  }
+  async requestScan(p,verifiedScope,signal,settings) {
+    const {job,account}=this;
+    const valid=()=>!signal.aborted && this.job===job && this.account===account &&
+      settings.enabled && settings.quota && settings.quotaHistory && settings.localStats && settings.usage &&
+      this.validCycle(p,verifiedScope) && account.includeAgents===(settings.includeAgents===true);
+    const permit=async()=>valid() && await this.permit()===true && valid();
+    if (!await permit()) throw Error('REVIEW_SCOPE');
+    const combined=AbortSignal.any([signal,job.stop.signal]);
+    const verify=async()=>{
+      if (!await permit()) throw Error('REVIEW_SCOPE');
+      if (p.id===null) {
+        // On Home, the active editor has no header. Reconfirm the official
+        // CLI selection around I/O, never once for each page or pulse.
+        const found=await this.identify({signal:combined,permit}).catch(()=>null);
+        if (!valid() || found!==account.scope) {
+          if (valid()) this.clear();
+          throw Error('REVIEW_SCOPE');
+        }
+      }
+    };
+    const {scanCycleRequests}=await import('./quota-cycles.mjs');
+    await verify();
+    const result=await scanCycleRequests({directory:this.directory,id:p.id,signal:combined,scope:account.scope,
+      summary:job.data.list[job.shown].summary,now:job.data.info.now,includeAgents:account.includeAgents,
+      requestCompaction:settings.compaction===true});
+    await verify();
+    return result;
+  }
   step(p,settings,widget,book,verifiedScope=null) {
     const {ticket,review:r}=p.quotaRequest??{}, {generation,epoch,id}=p;
     const home=id===null && p.sessionState==='waiting' && p.activeComposerFound===true;
@@ -246,6 +292,7 @@ export class ReviewReader {
         job.reply={seq:r.seq,data};
       }
       if (await send(job.reply.data)) {
+        job.deliveredBinding=binding;
         job.shown=job.reply.data.left;
         job.seq=job.delivered=r.seq;
         job.reply=null;

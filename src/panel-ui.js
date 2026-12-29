@@ -323,7 +323,7 @@ function createRequestHistory() {
 	const panelVisible=()=>enabled() && !document.hidden && panel.dataset.hub==='requests' &&
 		!panel.hidden && holder.checkVisibility() && !design?.privacy?.request();
 	const permitted=s=>s==='thread'?current():s==='device' && policy.history;
-	let serial=0,viewId,criteria,captured,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
+	let serial=0,viewId,criteria,captured,links,pending,report,scope,peak,events=[],observed=-1,binding=-1,failed=false;
 	function allowed(){
 		return binding===epoch && panelVisible() && permitted(scope) && !api.closing() && !hostModal();
 	}
@@ -384,8 +384,14 @@ function createRequestHistory() {
 		changed();
 		if(allowed())paint();
 	}
+	function openChat(row,event) {
+		reconcile();
+		if (!allowed() || pending || failed || scope!=='device' || !report?.rows.includes(row) ||
+				!holder.contains(event.currentTarget))return false;
+		return links?.open(row.link,event);
+	}
 	function paint() {
-		table=useFeature(feature,holder,{parent:holder,refresh:load,copy:copyRecord,allowed,setCurrency,
+		table=useFeature(feature,holder,{parent:holder,refresh:load,copy:copyRecord,allowed,setCurrency,openChat,
 			activeElement:()=>root.activeElement,tr,uiLocale,div,btn,element,span,strong,navigateButtons,
 			infoDisclosure,priceText,short,fmt,exactRange,roleName},
 			()=>binding===epoch && panelVisible() && !api.closing() && (permitted(scope) || !pending&&!report),paint);
@@ -403,7 +409,8 @@ function createRequestHistory() {
 	function load(next,query) {
 		reconcile();
 		if (!panelVisible() || !permitted(next) || pending && scope===next && !query || binding!==epoch || api.closing() || hostModal()) return;
-		if (scope!==next) {report=peak=criteria=null;viewId=0;}
+		if (peak?.cycle && next!=='device')return;
+		if (scope!==next) {report=peak=criteria=links=null;viewId=0;}
 		if(peak?.blocked)return;
 		failed=false;
 		holder.querySelector('.rq-manual')?.remove();
@@ -418,18 +425,35 @@ function createRequestHistory() {
 		const initial={mode:next==='thread'?'turn':'chat',size:12,page:0,sort:'total',desc:true,period:'all'};
 		if(peak)Object.assign(initial,{period:'peak',windows:peak.windows,usage:true,
 			model:peak.model,effort:peak.effort,role:peak.role,...peak.groups});
-		criteria=query||(criteria?{...criteria,chat:0,turn:0,page:0}:initial);
-		pending={epoch,ticket:++serial,scope,routes:captured,query:criteria,refresh};
+		criteria=query||(criteria?{...criteria,chat:0,turn:0,timeline:false,page:0}:initial);
+		if(peak?.cycle)criteria={...criteria,cycle:peak.cycle,period:'peak',windows:peak.windows};
+		pending={epoch,ticket:++serial,scope,routes:captured,query:criteria,refresh,
+			links:next==='device'?captureRequestLinks():null};
 		paint();
 		notifyRunner();
 	}
 	function request() {
 		if (featureFailed(feature) || !pending || pending.epoch!==epoch || !panelVisible() || !permitted(scope)) return;
-		return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn),query:pending.query,refresh:pending.refresh};
+		return {ticket:pending.ticket,scope,turns:pending.routes.map(r=>r.turn),query:pending.query,refresh:pending.refresh,
+			...(pending.links?.ids.length?{links:pending.links.ids}:{})};
+	}
+	function expireCycle() {
+		pending=report=criteria=links=null;
+		peak={blocked:tr('复盘范围已失效，请返回账号额度重新选择。'),windows:[],cycle:true};
+		viewId=0;
+		table=null;
+		releaseFeature(feature);
+		holder.replaceChildren();
+		paint();
 	}
 	function deliver(ticket,data) {
+		if(data?.cycleExpired && ticket===serial && peak?.cycle && binding===epoch) {
+			expireCycle();return true;
+		}
 		if (request()?.ticket!==ticket || !pending) return false;
+		if(peak?.cycle && !data?.analysis?.cycle) {expireCycle();return true;}
 		const routes=pending.routes.map(({at,from,to})=>({at,from,to}));
+		links=data.analysis && pending.links;
 		pending=null;
 		failed=!!(data?.error && report && !report.error);
 		if(failed)criteria=report.criteria;
@@ -448,7 +472,7 @@ function createRequestHistory() {
 	}
 	function reset() {
 		holder.hidden=true;
-		viewId=criteria=captured=null;
+		viewId=criteria=captured=links=null;
 		scope=report=pending=peak=null;
 		binding=-1;failed=false;
 		table=null;
@@ -484,6 +508,7 @@ function createRequestHistory() {
 		// A blank Home page without history can still explain the disabled scopes.
 		// No pending read, drill or report may survive a loss of access.
 		if(scope && (binding!==epoch || !enabled() || !permitted(scope) && (pending || report || peak)))reset();
+		if(peak?.cycle && !peak.blocked && (!prefs.quota || !prefs.quotaHistory || document.hidden))expireCycle();
 		const next=enabled() && current()?epoch:-1;
 		if (next===observed) return;
 		events=[];
@@ -496,7 +521,7 @@ function createRequestHistory() {
 		events=[];
 		reset();
 	}
-	return {bind,request,deliver,open,reset,dispose,view:()=>allowed()?viewId:0,dismiss:e=>table?.dismiss(e),resize:()=>table?.resize()};
+	return {bind,request,deliver,open,reset,dispose,view:()=>allowed()?viewId:0,cycle:()=>allowed()?criteria?.cycle:null,dismiss:e=>table?.dismiss(e),resize:()=>table?.resize()};
 }
 function createPanelUI() {
 	const icons={
