@@ -2761,7 +2761,14 @@ try {
   ok('log reader + real watch loop + rapid return + reload and recovery scripts');
   begin('expiry');
   await w.mount();
-  await w.evaluate('(()=>{const real=Date.now; Date.now=()=>real()+30000;return true})()');
+  // An orphan with a running timer must expire. Advance the same 30 s
+  // across separate ticks without sending a pulse. A single jump longer
+  // than the 20 s lease models a suspended renderer (page-reload.test.mjs).
+  const advance=()=>w.evaluate('(()=>{const real=Date.now; Date.now=()=>real()+15000;return true})()');
+  assert(await advance());
+  await delay(1300);
+  assert.notEqual(await page(query),null,'a partial lease must keep the widget mounted');
+  assert(await advance());
   await delay(2300);
   assert.equal(await page(query),null);
   assert.equal(await w.evaluate('typeof globalThis.__codexPowertoolsStage1'),'undefined');
