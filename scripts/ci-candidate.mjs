@@ -78,8 +78,7 @@ export async function lookup(env,run=git,request=actionsRequest,exportSource){
 
 // Rebuild every deterministic input on main. No artifact or executable is
 // imported from the candidate. The tag repeats the same check before reuse.
-export async function rebuiltPayloads(build,expected){
-  assert.match(expected,/^[a-f0-9]{64}$/);
+async function measurePayloads(build){
   const {assemble}=await import('./publish.mjs');
   const {PRODUCT_VERSION}=await import('../src/settings.mjs');
   const {historyPlan}=await import('./review-policy.mjs');
@@ -91,10 +90,15 @@ export async function rebuiltPayloads(build,expected){
     await createSourceArchive(sourceZip);
     const {privateKey,publicKey}=generateKeyPairSync('ed25519');
     const assets=await assemble({build:resolve(build),sourceZip,privateKey,tag:'v'+PRODUCT_VERSION},publicKey);
-    const actual=onlineDigest(assets,synthetic);
-    assert.equal(actual,expected,'Candidate and main payloads disagree');
-    return actual;
+    return onlineDigest(assets,synthetic);
   }finally{await rm(root,{recursive:true,maxRetries:4})}
+}
+
+export async function rebuiltPayloads(build,expected){
+  assert.match(expected,/^[a-f0-9]{64}$/);
+  const actual=await measurePayloads(build);
+  assert.equal(actual,expected,'Candidate and main payloads disagree');
+  return actual;
 }
 
 async function cli(){
@@ -119,6 +123,14 @@ async function cli(){
     }
     case 'rebuild':
       await output('digest',await rebuiltPayloads(process.argv[3],env.EXPECTED_ONLINE));
+      break;
+    // An early main build produces only a measurement. The independent
+    // windows gate compares it with impact's verified preflight or the
+    // full fallback. Never emit an approval or import a candidate artifact.
+    case 'measure':
+      requireMain(env);
+      assert.equal(env.GITHUB_EVENT_NAME,'push');
+      await output('digest',await measurePayloads(process.argv[3]));
       break;
     default:throw Error('Unexpected CI mode');
   }

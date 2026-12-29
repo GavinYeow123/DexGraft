@@ -60,10 +60,14 @@ async function hashes(dir){
   }
   return result;
 }
-export async function review(history,sha,serial=false,onReady,onStart){
+export async function review(history,sha,serial=false,onReady,onStart,precheck){
   assert.ok(history,'Supply the pinned ZIP directory');
   const dir=await startRun(),work=join(dir,'work'),src=join(work,'src');
-  const source=await prepareSource(src);
+  // Only the private export may start before all entry conditions pass.
+  // Never execute its code or send the candidate on a failed precheck.
+  const inputs=await Promise.allSettled([prepareSource(src),Promise.resolve().then(()=>precheck?.())]);
+  for(const item of inputs)if(item.status!=='fulfilled')throw item.reason;
+  const source=inputs[0].value;
   const file=join(dir,'timings.json');
   const log=await open(join(dir,'review.log'),'wx');
   try {

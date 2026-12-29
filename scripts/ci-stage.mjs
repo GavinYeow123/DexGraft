@@ -5,6 +5,34 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {eligible,stagingRef} from './ci-candidate.mjs';
 import {ownerId,preflightRun,PreflightFailed} from './ci-evidence.mjs';
 
+// Read-only work may overlap. A failed sibling never leaves an export,
+// Git fetch or status lookup running as another phase begins.
+export async function independent(...tasks){
+  const results=await Promise.allSettled(tasks.map(task=>Promise.resolve().then(task)));
+  for(const item of results)if(item.status==='rejected')throw item.reason;
+  return results.map(item=>item.value);
+}
+
+export async function mergeBarrier({base,prepare,proof,healthy,live}){
+  const [result]=await independent(proof,prepare);
+  assert(healthy(),'Local review failed while waiting for the candidate');
+  assert.equal(await live(),base,'Main changed during preflight. Resync and retest.');
+  assert(healthy(),'Local review failed during the final main lookup');
+  return result;
+}
+
+// Keep the final run check after the other reads. Neither a failed
+// predecessor check nor an early null CI result can authorize a write.
+export async function publicationChecks({local,remote,history,proof}){
+  const ready=independent(remote,history);
+  const [[,previous],result]=await independent(()=>ready,async()=>{
+    const digest=await local();
+    return proof(digest,()=>ready);
+  });
+  assert.ok(result,'No trusted matching full Windows CI');
+  return previous;
+}
+
 // Only GETs used to discover and verify CI evidence can be retried. Never
 // retry a dispatch, a push, a verification decision or a write.
 export async function readAction(path,request,{signal,wait=delay,log=console.warn}={}){

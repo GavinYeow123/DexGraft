@@ -206,6 +206,14 @@ try {
     if($earlyOnline){[void](Start-DexGraftStep 'online' $node $onlineArgs)}
     Invoke-DexGraftStep 'language' $pwsh @('-NoProfile','-File','tests/native-language.ps1')
     Invoke-DexGraftStep 'process' $pwsh @('-NoProfile','-File','tests/native-process.ps1')
+    # These checks only need the verified build and the pinned history.
+    # Keep the serialized diagnostic path intact. Drain completed failures
+    # before issuing a merge marker and require both results for publication.
+    $earlyExtras=$ReadyPath -and !$Serial -and $env:DEXGRAFT_BASELINE -ne '1'
+    if($earlyExtras){
+        [void](Start-DexGraftStep 'worker' $node @('tests/worker-lab.mjs'))
+        [void](Start-DexGraftStep 'notices' $node (@('tests/verify-release-notices.mjs',$signed)+$history.notices))
+    }
     if($ReadyPath){
         # Optional early handoff for main only. This marker is not a release
         # approval. Check the exact exported inputs again after the merge gates.
@@ -220,9 +228,9 @@ try {
         Write-Output 'PASS local merge checks. Additional release checks are still required.'
     }
     if(!$earlyOnline){Invoke-DexGraftStep 'online' $node $onlineArgs}
-    Invoke-DexGraftStep 'worker' $node @('tests/worker-lab.mjs')
+    if(!$earlyExtras){Invoke-DexGraftStep 'worker' $node @('tests/worker-lab.mjs')}
     if($Serial){Invoke-DexGraftStep 'native-lab' $pwsh ($nativeBase+$history.native)}
-    Invoke-DexGraftStep 'notices' $node (@('tests/verify-release-notices.mjs',$signed)+$history.notices)
+    if(!$earlyExtras){Invoke-DexGraftStep 'notices' $node (@('tests/verify-release-notices.mjs',$signed)+$history.notices)}
     foreach($job in $pending.ToArray()){Wait-DexGraftStep $job}
     # Re-scan the original, archive only verified inputs and rebuild the
     # actual source ZIP with the same offline tools. Do not copy test keys.

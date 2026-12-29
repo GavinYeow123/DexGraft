@@ -13,7 +13,7 @@ import {historyPlan,priorityTags} from './review-policy.mjs';
 import {startRun,review,cleanup,readProof} from './review-run.mjs';
 import {prepareSource} from './publish.mjs';
 import {actionsRequest,verifiedRun} from './ci-evidence.mjs';
-import {mainStatus,readAction,retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
+import {independent,mergeBarrier,publicationChecks,mainStatus,readAction,retireCandidate,stageCandidate,waitCandidate} from './ci-stage.mjs';
 import {audit} from './audit-release.mjs';
 import {RELEASE} from '../src/release-source.mjs';
 import {PRODUCT_VERSION,VERSION,NATIVE_BASE} from '../src/settings.mjs';
@@ -45,11 +45,22 @@ const main=()=>git('rev-parse','origin/main');
 const clean=()=>assert.equal(git('status','--porcelain','--untracked-files=all'),'','Commit or isolate local changes first');
 const identity=/^[0-9]+\+[a-zA-Z0-9-]+@users\.noreply\.github\.com$|^[a-zA-Z0-9-]+@users\.noreply\.github\.com$/i;
 const confirmed=sha=>assert.ok(/^[a-f0-9]{40}$/.test(sha)&&sha===head(),'Expected the exact reviewed HEAD');
-async function checkRemote(){
+function origin(){
   for(const options of [[],['--push']]){
     const url=git('remote','get-url',...options,'--all','origin');
     assert.ok(['https://github.com/'+repo+'.git','git@github.com:'+repo+'.git'].includes(url),'Unexpected origin');
   }
+}
+
+async function liveMain(){
+  origin();
+  const {stdout}=await exec('git',['ls-remote','origin','refs/heads/main'],runOptions);
+  const sha=main();
+  assert.equal(stdout.trimEnd(),sha+'\trefs/heads/main','Local tracking branch differs from live main');
+  return sha;
+}
+async function checkRemote(){
+  origin();
   // The two independent reads use the already pinned repository URLs.
   // Drain both, then re-read the live ref before admitting any write.
   const results=await Promise.allSettled([
@@ -59,38 +70,52 @@ async function checkRemote(){
   for(const item of results)if(item.status!=='fulfilled')throw item.reason;
   const r=JSON.parse(results[0].value.stdout);
   assert.ok(r.id===1494779399&&r.full_name===repo&&r.default_branch==='main'&&!r.private);
-  assert.equal(git('ls-remote','origin','refs/heads/main').split(/\s/)[0],main());
+  return liveMain();
 }
 async function checkRange(sha){
-  clean();confirmed(sha);await checkRemote();
-  git('merge-base','--is-ancestor',main(),sha);
-  assert.notEqual(sha,main(),'Already on main');
-  git('diff','--check',main(),sha);
-  for(const email of git('log','--format=%ae%n%ce',main()+'..'+sha).split(/\r?\n/)){
+  clean();confirmed(sha);
+  const base=await checkRemote();
+  return validateRange(sha,base);
+}
+function validateRange(sha,base){
+  assert.equal(main(),base,'Main changed during range check');
+  git('merge-base','--is-ancestor',base,sha);
+  assert.notEqual(sha,base,'Already on main');
+  git('diff','--check',base,sha);
+  for(const email of git('log','--format=%ae%n%ce',base+'..'+sha).split(/\r?\n/)){
     assert.ok(identity.test(email),'Review unpublished Git author / committer email privacy');
   }
-  return changes(main(),sha);
+  return changes(base,sha);
 }
 function receipt(sha,base){
   const path=git('rev-parse','--path-format=absolute','--git-path','dexgraft-daily.bin');
   return dailyReceipt(path,{root,sha,base});
 }
-async function pushMain(sha,base){
-  await checkRange(sha);
-  if(base)assert.equal(main(),base,'Main changed during preflight. Resync and retest.');
-  clean();confirmed(sha);
+async function pushMain(sha,base,healthy){
+  if(base){
+    validateRange(sha,base);
+    assert(healthy(),'Review failed before push');
+  }else await checkRange(sha);
+  origin();clean();confirmed(sha);
   git('-c','push.followTags=false','push','--no-follow-tags','origin',sha+':refs/heads/main');
-  assert.equal(git('ls-remote','origin','refs/heads/main').split(/\s/)[0],sha);
-  console.log('Verified main',sha);
+  // Discovery can run while Git independently confirms the exact push.
+  // It cannot authorize the tag or stand in for this live ref check.
+  const [,first]=await independent(async()=>{
+    const {stdout}=await exec('git',['ls-remote','origin','refs/heads/main'],runOptions);
+    assert.equal(stdout.trimEnd(),sha+'\trefs/heads/main');
+    console.log('Verified main',sha);
+  },()=>mainStatus(sha,transport));
+  return first;
 }
-async function follow(sha,signal){
+async function follow(sha,signal,first){
   const until=Date.now()+45*60000;
   while(Date.now()<until){
-    const item=await mainStatus(sha,transport,{signal});
+    const item=first??await mainStatus(sha,transport,{signal});
+    first=undefined;
     if(item?.head_sha===sha&&item.status==='completed'){
       console.log(item.html_url,item.conclusion);
       assert.equal(item.conclusion,'success');
-      return;
+      return {id:item.id,attempt:item.run_attempt};
     }
     await pause(item?.status==='in_progress'?3000:6000,undefined,{signal});
   }
@@ -120,19 +145,30 @@ function publicPriority(latest){
   const tags=command('gh','api','repos/'+repo+'/releases?per_page=100','--jq','[.[] | {tag_name,draft,prerelease}]');
   return priorityTags(JSON.parse(tags),latest);
 }
-function checkPredecessor(prior,history){
-  const tags=publicPriority(prior);
+async function metadata(path,filter){
+  const result=await exec('gh',['api','repos/'+repo+path,'--jq',filter],runOptions);
+  return JSON.parse(result.stdout);
+}
+async function checkPredecessor(){
+  const [latest,history]=await independent(
+    ()=>metadata('/releases/latest','{tag_name}'),
+    async()=>JSON.parse(await readFile(join(root,'scripts/review-history.json'))));
+  const prior=latest.tag_name;
+  const tags=priorityTags(await metadata('/releases?per_page=100','[.[] | {tag_name,draft,prerelease}]'),prior);
   const matrix=historyPlan(history);
   assert.deepEqual(matrix.recent.map(id=>history.find(row=>row.id===id).version),tags,
     'Pin all three current stable predecessors before review and publication');
   const previous=history.find(h=>h.version===prior&&h.online);
   assert.ok(previous,'Add the latest stable release to the migration matrix');
+  const {sha:since}=await metadata('/commits/refs/tags/'+prior,'{sha}');
+  assert.match(since,/^[0-9a-f]{40}$/);
   if(previous.native===NATIVE_BASE){
-    const plan=planSince(api('/commits/refs/tags/'+prior).sha);
+    const plan=planSince(since);
     assert.deepEqual(plan.nativeChanges,[],'Native changes require a new compatible base or a separate release');
     assert.ok(compareVersions(VERSION,previous.adapter)>0,'Advance the adapter for an incremental release');
   }
   assert.ok(compareVersions(PRODUCT_VERSION,prior.slice(1))>0,'Advance the product version');
+  return {prior,since,tags};
 }
 async function prepare(){
   await checkRemote();versions();
@@ -160,42 +196,49 @@ async function verifyRelease(history,option){
   assert.ok(history,'Supply the pinned ZIP directory');
   const sha=head();
   clean();versions();
-  let onReady,onStart,ci,stage;
+  let onReady,onStart,precheck,ci,stage,base,previous,observed;
   const controller=new AbortController();
   if(option?.startsWith('--merge-tested=')){
     assert.equal(option,'--merge-tested='+sha);
-    await checkRange(sha);
-    const base=main();
-    const latest=api('/releases/latest').tag_name;
-    const historyRows=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
-    checkPredecessor(latest,historyRows);
+    origin();
+    precheck=()=>timed('candidate prerequisites',async()=>{
+      [base,previous]=await independent(async()=>{
+        const initial=await checkRemote();
+        validateRange(sha,initial);
+        return initial;
+      },checkPredecessor);
+      clean();confirmed(sha);
+      assert.equal(main(),base);
+    });
     onStart=digest=>timed('candidate dispatch',()=>{
       clean();confirmed(sha);
       stage=stageCandidate({base,sha,digest,git,user:()=>Number(command('gh','api','user','--jq','.id')),
         dispatch:(...args)=>command('gh',...args)});
     });
     onReady=async healthy=>{
-      if(stage){
-        const result=await timed('candidate wait and proof',()=>waitCandidate(stage,actions));
-        console.log(result?'PASS Windows preflight '+result.id:'No trusted preflight. Main checks still required.');
-      }
-      assert(healthy(),'Local review failed while waiting for the candidate');
-      await timed('main handoff',()=>pushMain(sha,base));
-      ci=timed('main checks',()=>follow(sha,controller.signal)).catch(error=>{
+      const result=await mergeBarrier({
+        base,healthy,live:liveMain,
+        proof:()=>timed('candidate wait and proof',()=>waitCandidate(stage,actions)),
+        prepare:()=>timed('prepare fast-forward',()=>checkRange(sha))
+      });
+      console.log(result?'PASS Windows preflight '+result.id:'No trusted preflight. Main checks still required.');
+      const first=await timed('main handoff',()=>pushMain(sha,base,healthy));
+      ci=timed('main checks',()=>follow(sha,controller.signal,first)).catch(error=>{
         if(!controller.signal.aborted)console.error('Main CI failed. Waiting for independent review tasks to finish safely.');
         return error;
       });
     };
   }else assert.ok(!option||option==='--serial');
   try{
-    const result=await review(history,sha,option==='--serial',onReady,onStart);
+    const result=await review(history,sha,option==='--serial',onReady,onStart,precheck);
     clean();confirmed(sha);
     if(onReady){
-      const failure=await ci;
-      if(failure)throw failure;
+      observed=await ci;
+      if(observed instanceof Error)throw observed;
+      assert.ok(observed?.id&&observed.attempt,'Missing main run');
       try{retireCandidate(stage,git)}catch{console.warn('Retained staging branch for',sha)}
     }
-    return result.dir;
+    return {dir:result.dir,previous,observed};
   }finally{controller.abort()}
 }
 const usage=[
@@ -232,8 +275,8 @@ if(mode==='dev check'&&!args.length){
   else{
     await runImpact(files,{consume:receipt(sha,main()).consume});
   }
-  await pushMain(sha);
-  await follow(sha);
+  const first=await pushMain(sha);
+  await follow(sha,undefined,first);
 }else if(mode==='dev cleanup'&&args.length===1){
   await cleanup(args[0]);
 }else if(mode==='release prepare'&&!args.length){
@@ -247,21 +290,29 @@ if(mode==='dev check'&&!args.length){
   // Only the publish verb may opt into chaining. Verify/merge alone can
   // never reach tag creation, including when run with --merge-tested.
   const chain='--verify-and-merge=';
-  const dir=proof.startsWith(chain)?
-    await verifyRelease(proof.slice(chain.length),'--merge-tested='+sha):proof;
-  clean();confirmed(sha);
-  const [sha256]=await timed('verify local proof and main',()=>Promise.all([checkProof(sha,dir),checkRemote()]));
+  const {dir,previous,observed}=proof.startsWith(chain)?
+    await verifyRelease(proof.slice(chain.length),'--merge-tested='+sha):{dir:proof};
+  clean();confirmed(sha);origin();
+  const final=await timed('tag prerequisites',()=>publicationChecks({
+    local:()=>timed('verify local proof',()=>checkProof(sha,dir)),
+    remote:async()=>assert.equal(await checkRemote(),sha),
+    history:()=>timed('stable predecessors',checkPredecessor),
+    proof:(digest,beforeFinal)=>timed('final CI proof',async()=>{
+      const result=await verifiedRun({sha,digest,request:actions,beforeFinal,details:true});
+      if(observed&&result)assert.deepEqual({id:result.id,attempt:result.attempt},observed,'Main CI changed after verification');
+      return result;
+    })
+  }));
+  if(previous)assert.deepEqual(final,previous,'Stable releases changed during review');
   assert.equal(main(),sha);
-  const prior=api('/releases/latest').tag_name;
-  const history=JSON.parse(await readFile(join(root,'scripts/review-history.json')));
-  checkPredecessor(prior,history);
   assert.equal(git('tag','--list',tag),'');
-  assert.ok(await timed('final CI proof',()=>verifiedRun({sha,digest:sha256,request:actions})),'No trusted matching full Windows CI');
-  clean();confirmed(sha);
+  origin();clean();confirmed(sha);
   // Check main and tag absence in the same fresh Git advertisement.
   assert.equal(git('ls-remote','origin','refs/heads/main','refs/tags/'+tag),sha+'\trefs/heads/main');
-  git('tag',tag,sha);
-  git('push','--no-follow-tags','origin','refs/tags/'+tag+':refs/tags/'+tag);
+  await timed('tag creation and push',()=>{
+    git('tag',tag,sha);
+    git('push','--no-follow-tags','origin','refs/tags/'+tag+':refs/tags/'+tag);
+  });
   console.log('Monitor the signed release, then run Release.cmd audit with the pinned archives.');
 }else if(mode==='release audit'&&args.length===1){
   clean();await checkRemote();confirmed(api('/commits/refs/tags/'+tag).sha);

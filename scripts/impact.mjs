@@ -64,6 +64,7 @@ const routes=[
   [/^scripts\/(?:engineering|ci-(?:candidate|stage|evidence)|review-run)|^\.github\/workflows\//,'ci-candidate ci-evidence impact'],
   [/^\.github\/workflows\/ci\.yml$|^scripts\/ci-evidence\.mjs$/,'profiles'],
   [/^scripts\/tag-checks|^\.github\/workflows\/release\.yml$/,'tag-checks ci-evidence review-run'],
+  [/^scripts\/(?:review\.ps1|review-run\.mjs)$/,'ci-candidate'],
   [/^scripts\/review-schedule\.mjs$/,'impact'],
   [/^scripts\/(?:source-|initialize)|^package\.json$/,'source-check build'],
   [/^\.gitattributes$/,'source-check'],

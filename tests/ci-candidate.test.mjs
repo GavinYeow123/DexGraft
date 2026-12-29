@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dispatchTarget,eligible,lookup,stagingRef} from '../scripts/ci-candidate.mjs';
-import {mainStatus,readAction,stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
+import {independent,mergeBarrier,publicationChecks,mainStatus,readAction,stageCandidate,waitCandidate,retireCandidate} from '../scripts/ci-stage.mjs';
 import {actionsRequest,ownerId,PreflightFailed} from '../scripts/ci-evidence.mjs';
 
 const sha='1'.repeat(40),base='2'.repeat(40),digest='a'.repeat(64);
@@ -178,17 +178,77 @@ test('Actions GETs stay on the fixed repo and see fresh state on the second read
 test('no tag creation from verify and no cache path for a preflight itself',()=>{
   const source=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
   const flow=source('.github/workflows/ci.yml');
-  assert.match(flow,/workflow_dispatch:[\s\S]*ref: \$\{\{ needs\.impact\.outputs\.target }}/);
+  assert.match(flow,/workflow_dispatch:[\s\S]*TARGET: \$\{\{ needs\.impact\.outputs\.target }}/);
+  assert.match(flow,/node scripts\/ci-candidate\.mjs dispatch\s+if \(\$env:TARGET -cne \$env:CANDIDATE[\s\S]*git checkout --detach \$env:CANDIDATE[\s\S]*\(git rev-parse HEAD\) -cne \$env:TARGET/);
+  assert.match(flow,/TARGET: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.candidate \|\| github\.sha }}/);
+  assert.match(flow,/CHECKS: \$\{\{ github\.event_name == 'workflow_dispatch' && 'full' \|\| 'measure' }}/);
+  assert.match(flow,/CHECKS: \$\{\{ needs\.impact\.outputs\.binding != '' && 'compare' \|\| 'full' }}/);
   assert.match(flow,/if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   assert.match(flow,/Nested reuse/);
   assert.match(flow,/Compare rebuilt preflight payloads[\s\S]*node scripts\/ci-candidate\.mjs rebuild/);
   for(const step of ['Run the full unit suite','Run the full ordered browser suite','Test native dialogs and child processes','Verify the complete synthetic online matrix']){
     const section=flow.split('name: '+step)[1].split('working-directory:')[0];
-    assert.match(section,/needs\.impact\.outputs\.binding == ''/);
+    assert.match(section,/if: env\.CHECKS == 'full'/);
   }
   const local=source('scripts/engineering.mjs');
   const [before,after]=local.split("mode==='release publish'");
   assert(!before.includes("git('tag',tag,sha)"));
-  assert.match(before,/waitCandidate[\s\S]*pushMain\(sha,base\)[\s\S]*follow\(sha/);
+  assert.match(before,/waitCandidate[\s\S]*pushMain\(sha,base,healthy\)[\s\S]*follow\(sha/);
   assert.match(after,/assert\.equal\(requested,tag\)[\s\S]*checkProof[\s\S]*verifiedRun[\s\S]*git\('tag',tag,sha\)/);
+});
+
+test('entry and handoff drain concurrent work and check the live base and local health last',async()=>{
+  const began=Promise.withResolvers(),events=[];
+  const ok={base,healthy:()=>true,
+    prepare:async()=>{events.push('prepare');began.resolve()},
+    proof:async()=>{await began.promise;events.push('proof');return {id:77}},
+    live:async()=>{events.push('live');return base}};
+  assert.equal((await mergeBarrier(ok)).id,77);
+  assert.deepEqual(events,['prepare','proof','live']);
+  await assert.rejects(mergeBarrier({...ok,live:()=>sha}),/Main changed/);
+  let good=true;
+  await assert.rejects(mergeBarrier({...ok,healthy:()=>good,live:()=>{good=false;return base}}),/review failed/);
+  let drained=false;
+  await assert.rejects(mergeBarrier({...ok,proof:()=>{throw new PreflightFailed('cancelled')},
+    prepare:async()=>{await new Promise(setImmediate);drained=true},live:()=>assert.fail()}),PreflightFailed);
+  assert.equal(drained,true);
+  await assert.rejects(independent(()=>{throw Error('failure')},()=>42),/failure/);
+});
+
+test('tag reads overlap but last evidence lookup waits for fresh history and live main',async()=>{
+  const begin=Promise.withResolvers(),events=[];
+  const checks={
+    local:async()=>digest,
+    remote:async()=>{await begin.promise;events.push('main')},
+    history:async()=>{await begin.promise;events.push('history');return ['prior']},
+    proof:async(value,barrier)=>{
+      assert.equal(value,digest);events.push('first');begin.resolve();
+      await barrier();events.push('last');return 88;
+    }
+  };
+  assert.deepEqual(await publicationChecks(checks),['prior']);
+  assert.deepEqual(events,['first','main','history','last']);
+  for(const key of ['local','remote','history','proof']){
+    await assert.rejects(publicationChecks({...checks,[key]:async()=>{throw Error('read failed')}}),/read failed/);
+  }
+  await assert.rejects(publicationChecks({...checks,proof:()=>null}),/No trusted/);
+});
+
+test('both schedules use identical gates, the runtime is pinned, and dispatch cannot sign',()=>{
+  const source=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
+  const flow=source('.github/workflows/ci.yml');
+  for(const name of ['regression','unit','delivery']){
+    assert(flow.includes('steps: &'+name+'-steps'));
+    assert(flow.split('  early-'+name+':')[1].split('\n\n')[0].includes('steps: *'+name+'-steps'));
+  }
+  const pin=source('scripts/build.ps1').match(/[a-f0-9]{64}/)[0];
+  assert.equal(flow.split(pin).length-1,3);
+  assert.match(flow,/Validate runtime before adding to PATH[\s\S]*Get-FileHash[\s\S]*GITHUB_PATH[\s\S]*actions\/setup-node@[\da-f]{40}[\s\S]*Verify Windows runtime identity/);
+  assert.equal(flow.match(/actions: read/g).length,1);
+  assert.doesNotMatch(flow,/contents: write|secrets\.|git push|git tag (?!\-\-merged)/);
+  assert.match(flow,/Measured online payloads[\s\S]*"\$MEASURED" == "\$NORMAL_ONLINE"[\s\S]*"\$MEASURED" == "\$ONLINE"/);
+  const review=source('scripts/review.ps1');
+  assert.match(review,/if\(\$earlyExtras\)[\s\S]*Start-DexGraftStep 'worker'[\s\S]*Start-DexGraftStep 'notices'[\s\S]*Wait-DexGraftStep \$full[\s\S]*Read-DexGraftSource[\s\S]*Open\(\$ReadyPath/);
+  const command=source('scripts/engineering.mjs').split("mode==='release publish'")[1];
+  assert.match(command,/publicationChecks[\s\S]*Main CI changed[\s\S]*Stable releases changed[\s\S]*git\('tag','--list',tag\)[\s\S]*git\('ls-remote','origin','refs\/heads\/main','refs\/tags\/'\+tag\)[\s\S]*git\('tag',tag,sha\)/);
 });
