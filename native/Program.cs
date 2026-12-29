@@ -17,7 +17,7 @@ using Data = System.Collections.Generic.Dictionary<string,object>;
 [assembly: AssemblyVersion("0.15.0.0")]
 #if DEXGRAFT_REVIEW
 [assembly: AssemblyFileVersion("0.15.0.29")]
-[assembly: AssemblyInformationalVersion("1.15.1+base.0.30.1")]
+[assembly: AssemblyInformationalVersion("1.16.0+base.0.31.0")]
 #else
 [assembly: AssemblyFileVersion("0.15.0.1")]
 #endif
@@ -31,7 +31,7 @@ static partial class App {
  // full updates replace the program tree without changing either marker.
  internal const string Version="0.15.0";
 #if DEXGRAFT_REVIEW
- internal static string Revision { get {return T("v1.15.1   ·   正式版","v1.15.1   ·   Stable");} }
+ internal static string Revision { get {return T("v1.16.0   ·   正式版","v1.16.0   ·   Stable");} }
 #else
  internal const string Revision="R1";
 #endif
@@ -453,7 +453,7 @@ static partial class App {
      var r=Call(Here,arg=="--plain"?"normal":"start");
      while(r.Yes("ordinaryRunning")){
        string reason=r.Yes("updateRestart")
-         ?T("Codex 更新后未保留调试端口，DexGraft 无法自动重连。","Codex restarted without its debugging port after updating. DexGraft cannot reconnect automatically.")
+         ?T("Codex 更新后以普通模式重新打开，DexGraft 已断开。","Codex reopened after an update without DexGraft.")
          :T("Codex 正在运行，DexGraft 尚未连接。","Codex is running without a DexGraft connection.");
        string steps=T("任务完成后，从系统托盘完全退出 Codex，再点「重试」启动增强版。",
          "Finish your tasks, quit Codex from the system tray, then choose Retry to start with enhancements.");

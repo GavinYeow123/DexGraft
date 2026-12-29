@@ -1,11 +1,11 @@
-DexGraft   /   Windows x64   /   v1.15.1   /   正式版 Stable release
+DexGraft   /   Windows x64   /   v1.16.0   /   正式版 Stable release
 为 Codex 嫁接新的能力。Graft new capabilities onto Codex.
 
 简体中文   ·   English below
 
 增强启动后默认向 GitHub 检查更新。
 仅使用可信来源的安装包并核对 SHA-256。系统阻止运行时请勿关闭安全防护。
-原生文件版本为 0.15.0.29，适配器为 0.30.1。
+原生文件版本为 0.15.0.29，适配器为 0.31.0。
 为兼容旧版，Windows 卸载登记及 installed.flag 保留 0.15.0。
 
 启动前
@@ -40,7 +40,7 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 点浮窗右上角的设置按钮可定位到「显示」，预览输入框和阈值。搜索时仅重置匹配项，重置可撤销。
 在「设置 → 显示」切换界面语言会沿用已保存的授权。切换前请先保存或放弃待处理的草稿。
 从侧栏打开 DexGraft，在「请求分析」按对话或轮次汇总，选择「逐条请求」查看有用量记录的已完成响应，展开对照模型、Token 明细和费用估算。
-在概览中选中日期或 15 分钟时段可查看对应请求，匹配数与扫描范围分开显示。会话分析可带入兼容筛选，临时筛选不改变隐私授权。
+在概览中选中日期或 15 分钟时段可查看对应请求，匹配数与扫描范围分开显示。对话和轮次统计已整合到「请求分析」。临时筛选不改变隐私授权。
 「本机对话」需允许跨会话读取。当前会话的改道通知只标识轮次，无法定位到某一条请求。
 右键侧栏 DexGraft 或聚焦后按 Shift+F10 打开快捷菜单，可直接选择「账号额度」。
 在「概览 → 本机」切换「分区用量」和「项目分布」，可同时筛选分区与项目，对比两期用量。
@@ -70,8 +70,10 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 请通过「设置 → 关于与更新」跨版本升级。首次迁移到新更新协议需要同步原生组件。
 会话搭档可可默认开启，可在「设置 → 个性化」关闭、减少动画或调整尺寸。
 在设置中开启「只看已修改」可预览普通偏好差异，按组恢复或撤销。
-从 v1.13.0 至 v1.15.0 升级请在「关于与更新」使用在线分组更新。打开「账号额度」即可查看复盘和后台读取进度。
-在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.12.1 在线升级到 v1.15.1 时，可用签名组件包更新原生组件和适配器。
+从 v1.13.0 至 v1.15.1 升级请在「关于与更新」使用在线分组更新。在「账号额度」顶部选择「周额度复盘」可直接跳转。
+对比时自动选取双方可用的最长共同时间档，也可选择各期累计或首次达到的额度比例。
+「用量去向」和「查看整期请求」按所选整期统计。「历史周期」可更换参照或导出汇总。
+在「设置 → 关于与更新」检查产品版本。v1.5.3 至 v1.12.1 在线升级到 v1.16.0 时，可用签名组件包更新原生组件和适配器。
 公开版 beta.3、beta.5 及 v1.0.0 至 v1.5.2 的正式版使用相应的安装版或便携版完整包。
 手动安装完整包时请选择「下次启动安装」。等任务结束，完全退出 Codex 和托盘，再从增强入口启动。
 全新安装默认选择 Stable。升级保留已保存的更新选项。切换渠道不会自动降级。
@@ -79,7 +81,7 @@ Codex 主对话有消息后，输入框旁会显示上下文与速度。ChatGPT 
 同代更新会按签名索引复用匹配的程序和图片，下载变更组，完整校验后再切换。打开功能不下载脚本。
 后续升级按兼容性选择适配器增量包、组件包或对应的完整包。程序用内置公钥核对清单签名，
 并校验大小和 SHA-256。若验证失败，请保留原程序，不要自行运行 online/ 下的文件。
-装好 v1.15.1 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
+装好 v1.16.0 后，左击侧栏 DexGraft 打开概览。点击顶部「有更新」或进入「设置 → 关于与更新」查看版本。
 更新页和维护中心可查看进度。传输期间点击「取消下载」停止本次下载。
 「自动更新」会自动检查、下载并验证更新，同一主版本可自动安装。也可单独开启「自动下载更新」。
 开始切换前可点「取消本次安装」，保留下载包。取消或回退后暂停该版本的自动安装。
@@ -112,7 +114,7 @@ Maintenance.exe 可检查连接状态、展开或复制诊断、修复入口、�
 隐私设置及初始化标记、软件更新选项和符合设置且未过期的概览缓存。未设置时采用新版默认值。
 从 R1 升级会重置缓存和软件更新选项。修复 R1 须用原版安装器。
 升级保留安全模式。需要增强时，完全退出客户端及托盘后，在维护中心解除安全模式。
-回到受支持的旧版须在 v1.15.1 安装器中选择相应版本的原版便携 ZIP。
+回到受支持的旧版须在 v1.16.0 安装器中选择相应版本的原版便携 ZIP。
 若已创建英文开始菜单入口，回退前请先在新版维护中心还原原图标。
 通过安装器回退会清除隐私设置、缓存和软件更新选项，并开启安全模式。
 R1 没有新的隐私控制。退出安全模式后可能读取跨账号日志及联网更新价格。
@@ -141,7 +143,7 @@ English
 Enhanced startup checks GitHub for updates
 by default. Use trusted downloads, verify their SHA-256 checksums and keep
 Windows security protections enabled.
-The native file version is 0.15.0.29 and the adapter version is 0.30.1.
+The native file version is 0.15.0.29 and the adapter version is 0.31.0.
 The Windows uninstall entry and installed.flag retain 0.15.0 for compatibility.
 
 Before starting
@@ -195,7 +197,7 @@ Resetting a filtered group affects matching items only and can be undone.
 Change the interface language in Settings → Display without changing saved permissions.
 Save or discard pending edits first.
 Select a day or 15-minute interval in Overview to check matching requests.
-The match count and scan coverage are shown separately. Session analysis accepts compatible filters.
+The match count and scan coverage are shown separately. Request analysis now includes chat and turn statistics. Filters do not change access permissions.
 Open DexGraft in the sidebar and choose Request analysis to group usage by chat or turn. Select Individual requests to inspect completed responses.
 Expand a row for models, token counts and estimated costs. This device requires cross-session access.
 Reroute notices identify a turn and cannot pinpoint one request.
@@ -237,8 +239,10 @@ and update settings. Keep the old folder intact and separate.
 
 Keke is on by default. Turn her off, reduce motion or choose her size in Settings → Personalization.
 In Settings, select Modified only to compare general preferences with defaults, reset a group or undo.
-From v1.13.0 through v1.15.0, use the signed group update in About & updates. Open Account quota for Weekly quota review.
-Open Settings → About & updates to check the product version. Upgrades to v1.15.1
+From v1.13.0 through v1.15.1, use the signed group update in About & updates. Select Weekly quota review at the top of Account quota.
+Compare uses the longest shared time preset with readings. You can also choose totals or a usage threshold.
+Breakdown and All cycle requests cover the selected cycle. Choose a reference or export totals in Past cycles.
+Open Settings → About & updates to check the product version. Upgrades to v1.16.0
 from v1.5.3 through v1.12.1 can use signed native components and reuse a verified local runtime.
 Public beta.3, beta.5 and stable versions from v1.0.0 through v1.5.2 use the full package for their edition.
 For a manual full-package update, choose Install on next launch. Finish your work, fully quit
@@ -254,7 +258,7 @@ DexGraft checks the manifest signature with its built-in public key and
 verifies the file size and SHA-256. If verification fails, keep your current
 copy intact and leave files in online/ unopened.
 Use About & updates to migrate directly. The first upgrade to this protocol updates native components.
-After installing v1.15.1, click DexGraft in the sidebar to open Overview.
+After installing v1.16.0, click DexGraft in the sidebar to open Overview.
 Select Update at the top or go to Settings → About & updates to check versions.
 Track progress in About & updates or Maintenance. Select Cancel download
 during a transfer to stop it. Enable Update automatically to check,
@@ -305,7 +309,7 @@ and eligible unexpired overview snapshots. Missing settings use new defaults.
 Upgrading R1 resets caches and software update preferences.
 An upgrade preserves safe mode. For enhanced startup, quit the app and tray
 process completely, then choose Exit safe mode in Maintenance.
-To downgrade, use v1.15.1 Setup and select the original portable ZIP
+To downgrade, use v1.16.0 Setup and select the original portable ZIP
 for the supported version you want. Restore English
 Start menu shortcuts in Maintenance before reverting. Installer downgrades clear privacy settings, caches
 and update preferences and start in safe mode.

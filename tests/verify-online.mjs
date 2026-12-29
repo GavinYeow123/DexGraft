@@ -84,7 +84,8 @@ assert.deepEqual(predecessors.map(p=>[p.version,p.native,p.adapter]),[
  ['1.12.1','0.15.0.28','0.27.1'],
  ['1.13.0','0.15.0.29','0.28.0'],
  ['1.14.0','0.15.0.29','0.29.0'],
- ['1.15.0','0.15.0.29','0.30.0']
+ ['1.15.0','0.15.0.29','0.30.0'],
+ ['1.15.1','0.15.0.29','0.30.1']
 ]);
 // Keep the actual v1.10.0 shell, bootstrap, base marker and old adapter. Only
 // the active adapter and the signed update's generated notice come from v1.12.1.

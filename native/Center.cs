@@ -1061,7 +1061,7 @@ class Center:Form {
      progress.Text=App.T("安装已取消，下载包已保留。此版本不会自动安装。","Installation canceled. The download is kept for manual installation.");
    if(new[]{"BOOT_REVERTED","UNCONFIRMED_BOOT","BOOT_FAILED"}.Contains(d.Get("last"))&&codes.Count()==1)
      progress.Text=App.Explain(d.Get("last"));
-   if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("更新后缺少调试端口。任务结束后从托盘退出 Codex，再点「恢复增强」。","No debug port after update. Finish tasks, quit from the tray, then choose Reconnect.");
+   if(d.Yes("updateRestart")&&!codes.Any())progress.Text=App.T("Codex 更新后已断开。任务结束后从托盘退出 Codex，再点「恢复增强」。","Disconnected after a Codex update. Finish tasks, quit from the tray, then choose Reconnect.");
    if(changed)progress.Text=App.T("有被用户修改的快捷方式，未覆盖。请核对备份。","Some shortcuts were edited and left intact. Check the backup.");
    if(d.Yes("stale")&&canRepair)progress.Text=App.T("完全退出客户端和托盘后，选择「修复启动」。不要手动删除锁。","Quit the app and tray, then use Repair startup. Keep the lock files.");
    if(d.Get("lockError")!="")progress.Text=App.T("保留锁和目录。若切换中断，请关闭此窗口，重开同批完整安装器。","Keep locks and folders. For interrupted switches close this window and reopen the same installer.");

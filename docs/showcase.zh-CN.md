@@ -1,6 +1,6 @@
 # DexGraft 功能图册
 
-[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.15.1](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.15.1)
+[返回首页](../README.md) · [English](showcase.en.md) · [路线图](roadmap.zh-CN.md) · [正式版 v1.16.0](https://github.com/GavinYeow123/DexGraft/releases/tag/v1.16.0)
 
 **桌面界面预览**　图册使用合成数据展示 v1.10.0 的界面。[v1.12.0 的右栏子智能体详情、用量追踪与设置变化见发行说明](release-v1.12.0.md)。截图拍摄于更新版本号之前，画面中的产品版本仍为 v1.9.0。图中部分旧版导航已移除，以当前界面为准。
 
