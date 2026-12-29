@@ -8,10 +8,10 @@ import {grantFixture,optedIn} from './privacy-fixture.mjs';
 import fs,{cp,mkdir,mkdtemp,readFile,readdir,rm,realpath,lstat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,basename,join} from 'node:path';
-import {IsolatedWidget,delay,initialPage} from '../src/bridge.mjs';
+import {IsolatedWidget,connect,delay,initialPage} from '../src/bridge.mjs';
 import {undecided} from '../src/privacy.mjs';
 import {defaults,readSettings} from '../src/settings.mjs';
-import {verifyReload,reloadedPrivacy} from '../src/runner.mjs';
+import {verifyReload,reloadedPrivacy,timeoutHistory} from '../src/runner.mjs';
 import {withOfflineFixture} from './perf-mount.mjs';
 
 test('document reload rebuilds only the original verified fixture and retires old receipts',
@@ -45,6 +45,33 @@ test('document reload rebuilds only the original verified fixture and retires ol
     };
     await w.attach();
     assert(await w.mount());
+    // Model missed timer ticks in this isolated world alone. A fresh pulse
+    // after waking must retain the original UI and its unsaved state.
+    await w.evaluate('(()=>{const now=Date.now;Date.now=()=>now()+60000;return true})()');
+    await delay(1250);
+    assert.equal((await w.pulse()).generation,1);
+    const slow=[];
+    // Delay one live receipt beyond the transport deadline, with no change
+    // to the browser, host URL guard, permissions or real desktop.
+    const original=conn.send;
+    let first=true;
+    conn.send=async function(method,args,limit,onSlow){
+      if (first && onSlow) {
+        first=false;
+        const pending=original.call(this,method,args,limit).then(value=>({value}));
+        await delay(4200);
+        return onSlow(pending);
+      }
+      return original.call(this,method,args,limit,onSlow);
+    };
+    try {
+      await w.watchDocuments(async()=>{
+        const pulse=await w.pulse();
+        assert.equal(pulse.generation,1);
+        assert.equal(pulse.mounted,true);
+      },verifyTarget,()=>assert.fail(),()=>false,(...event)=>slow.push(event));
+    } finally {conn.send=original;}
+    assert.deepEqual(slow,[['pulse',1,'recovered']]);
     let runs=0,verified=0,reads=0;
     const count='document.querySelectorAll("[data-pt-stage-one]").length';
     await w.watchDocuments(async()=>{
@@ -75,6 +102,13 @@ test('document reload rebuilds only the original verified fixture and retires ol
     },async()=>{await verifyTarget();verified++;},async()=>{reads++;return {settings:defaults,privacy:undecided};},()=>false);
     assert.deepEqual([runs,verified,reads],[3,2,2]);
     assert.equal(await page(count),0);
+    // Without a fresh heartbeat, repeated gaps cannot keep an orphan alive.
+    assert(await w.mount());
+    for(const remaining of [1,0]){
+      await w.evaluate('(()=>{const now=Date.now;Date.now=()=>now()+60000;return true})()');
+      await delay(1300);
+      assert.equal(await page(count),remaining);
+    }
   });
 });
 
@@ -361,4 +395,107 @@ test('status heartbeat retries only its own transient Windows rename and retains
     await releaseLease(replacement);
     assert.deepEqual((await readdir(rt)).filter(n=>n.startsWith('status.json.')),[]);
   } finally {hook.mock.restore();syncBuiltinESMExports();}
+});
+
+test('mounted transport keeps delayed acknowledgements exactly once and resamples stale pulses',async t=>{
+  const events=[];
+  const native=globalThis.WebSocket;
+  t.after(()=>{globalThis.WebSocket=native;});
+  // Use real timers with both command kinds in flight on independent sockets.
+  globalThis.WebSocket=class extends EventTarget {
+    static OPEN=1;
+    readyState=1;
+    constructor(){super();queueMicrotask(()=>this.dispatchEvent(new Event('open')));}
+    send(raw){
+      const {id,method,params}=JSON.parse(raw);
+      const pulse=params.expression?.includes('?.pulse()');
+      events.push(method==='Page.getFrameTree'?'frame':pulse?'pulse':'write');
+      const result=method==='Page.getFrameTree'?{frameTree:{frame:{id:'top',loaderId:'a',url:'app://-/index.html'}}}:
+        {result:{value:pulse?{alive:true,generation:1,epoch:id}:true}};
+      setTimeout(()=>this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({id,result})})),id===1?4200:5);
+    }
+    close(){this.readyState=3;this.dispatchEvent(new Event('close'));}
+  };
+  await Promise.all(['pulse','evaluate'].map(async kind=>{
+    const conn=await connect('ws://127.0.0.1:12345/devtools/page/abc');
+    const w=new IsolatedWidget(conn);
+    Object.assign(w,{context:1,guard:'true',generation:1,document:{id:'top',loader:'a'}});
+    const history=[];
+    const result=await w.watchDocuments(()=>kind==='pulse'?w.pulse():w.settingsSaved(1,true),
+      async()=>{await delay(250);},()=>assert.fail(),()=>false,(...entry)=>history.push(entry));
+    if(kind==='pulse')assert.equal(result.epoch,3);
+    else assert.equal(result,true);
+    assert.deepEqual(history,[[kind,1,'recovered']]);
+    conn.close();
+  }));
+  assert.deepEqual(events.sort(),['frame','frame','frame','pulse','pulse','write']);
+});
+
+test('timeout recovery rejects stale owners and frames, stops on demand, and bounds failed probes',async()=>{
+  for(const mode of ['owner','frame','stop','disconnect','timeout','retry','old','remove','safe','changed']){
+    let probes=0,checks=0,samples=0,stop=false;
+    const history=[];
+    const w=new IsolatedWidget({open:true,slowReceipts:mode!=='old',async send(method,params,bytes,slow){
+      if(method==='Page.getFrameTree'){
+        probes++;
+        if(mode==='timeout'||mode==='retry'&&probes===1)throw Error('COMMAND_TIMEOUT');
+        return {frameTree:{frame:{id:mode==='frame'?'other':'top',loaderId:'a',url:'app://-/index.html'}}};
+      }
+      samples++;
+      if(mode==='old'&&samples===1)throw Error('COMMAND_TIMEOUT');
+      if(slow)return slow(new Promise(()=>{}));
+      return {result:{value:{alive:true,generation:1,action:mode}}};
+    }});
+    Object.assign(w,{context:1,guard:'true',generation:1,document:{id:'top',loader:'a'}});
+    w.mount=()=>assert.fail('must not replace a live document');
+    const task=w.watchDocuments(()=>w.pulse(),async()=>{
+      checks++;
+      if(mode==='owner')throw Error('OWNER_MISMATCH');
+      if(mode==='stop')stop=true;
+      if(mode==='disconnect')w.cdp.open=false;
+      if(mode==='changed')w.generation++;
+    },()=>assert.fail(),()=>stop,(...entry)=>history.push(entry));
+    const failure={owner:'OWNER_MISMATCH',frame:'FRAME_CHANGED',disconnect:'DISCONNECTED',
+      timeout:'COMMAND_TIMEOUT',changed:'FRAME_CHANGED'}[mode];
+    if(failure)await assert.rejects(task,{message:failure});
+    else if(mode==='stop')assert.equal(await task,undefined);
+    else assert.equal((await task).action,mode);
+    assert.equal(probes,mode==='timeout'?4:mode==='retry'?2:1);
+    assert.equal(checks,['frame','timeout'].includes(mode)?0:1);
+    assert.equal(samples,failure||stop?1:2);
+    assert.deepEqual(history,[['pulse',probes,stop?'stopped':failure?'failed':'recovered']]);
+  }
+});
+
+test('mount timeout history is capped, projected and excludes private fields',()=>{
+  const row={at:'2026-01-01T00:00:00.000Z',adapter:'0.30.1',command:'pulse',attempts:2,outcome:'recovered'};
+  const data=Array.from({length:40},(_,i)=>({...row,adapter:'0.30.'+i,session:'PRIVATE',endpoint:'PRIVATE'}));
+  const recent=timeoutHistory(data);
+  assert.equal(recent.length,24);
+  assert.deepEqual(recent[0],{...row,adapter:'0.30.16'});
+  assert(!JSON.stringify(recent).includes('PRIVATE'));
+  for(const field of Object.keys(row))assert.deepEqual(timeoutHistory([{...row,[field]:'PRIVATE'}]),[]);
+  assert.deepEqual(timeoutHistory([null,{},true,{...row,attempts:5}]),[]);
+});
+
+test('a missing action receipt has a hard deadline and a late result cannot restart the monitor',async t=>{
+  const now=performance.now.bind(performance);
+  let offset=0,ack,actions=0;
+  t.mock.method(performance,'now',()=>now()+offset);
+  const w=new IsolatedWidget({open:true,slowReceipts:true,send(method,params,bytes,slow){
+    assert.equal(method,'Runtime.evaluate');
+    actions++;
+    return slow(new Promise(done=>{ack=done;}));
+  }});
+  Object.assign(w,{context:1,guard:'true',generation:1,document:{id:'top',loader:'a'}});
+  w.mainDocument=async()=>w.document;
+  const events=[];
+  const task=w.watchDocuments(()=>w.settingsSaved(1,true),async()=>{
+    setImmediate(()=>{offset=16000;});
+  },()=>assert.fail(),()=>false,(...row)=>events.push(row));
+  await assert.rejects(task,/COMMAND_TIMEOUT/);
+  ack({value:{result:{value:true}}});
+  await delay(10);
+  assert.equal(actions,1);
+  assert.deepEqual(events,[['evaluate',1,'failed']]);
 });

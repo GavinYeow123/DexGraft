@@ -8,6 +8,7 @@ import {launchDesktop} from '../src/runner.mjs';
 
 test('silent launcher suppresses host failures and preserves local setup warnings',{skip:process.platform!=='win32'},()=>{
   const script=readFileSync(new URL('../src/silent.ps1',import.meta.url),'utf8').replace(/^\uFEFF/,'');
+  assert.match(script,/未保留调试端口.*无法自动重连.*without its debugging port.*cannot reconnect automatically/);
   // Replace only the popup with an observable exit code, never open a test dialog.
   const stub=script.replace(/^\[void\].*\.Popup\(.*$/m,'if ($seconds -eq 20 -and $icon -eq 64) {exit 43}; exit 42');
   assert.ok(!stub.includes('.Popup(') && stub!==script);

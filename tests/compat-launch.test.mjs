@@ -191,6 +191,8 @@ test('silent cold start from a zone-marked archive only notifies for updates and
       '}'
     ].join('\n'));
     await initialize(root,VERSION);
+    await writeFile(join(state,'status.json'),JSON.stringify({failedAt:'mounted',error:'COMMAND_TIMEOUT',
+      at:'2026-01-01T00:00:00.000Z',adapter:VERSION,raw:'PRIVATE'}));
     for (const scenario of ['plain','retry','frame','mount','exit','resume','busy','update']) {
       await writeFile(join(state,'calls'),'');
       const args=[join(src,'runner.mjs'),'start','--silent'];
@@ -203,6 +205,9 @@ test('silent cold start from a zone-marked archive only notifies for updates and
       assert.equal(child.status,closed?0:2,child.stderr.toString());
       const report=JSON.parse(await readFile(join(state,'status.json'),'utf8'));
       assert.equal(report.adapter,VERSION);
+      assert.deepEqual(report.timeouts,[{at:'2026-01-01T00:00:00.000Z',adapter:VERSION,
+        command:'unknown',attempts:0,outcome:'failed'}]);
+      assert(!JSON.stringify(report).includes('PRIVATE'));
       assert.equal(report.phase,closed?'stopped':'stopped-with-error');
       assert.equal(report.connected,false);
       assert.equal((await readdir(state)).includes('dialog'),scenario==='update');

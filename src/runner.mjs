@@ -106,6 +106,33 @@ async function publishStatus(fields,tmp,guard) {
 async function status() {
   try { return JSON.parse(await readFile(state,'utf8')); } catch { return {}; }
 }
+// Keep only bounded, allow-listed diagnostics across cold starts. Never copy
+// command text, endpoint, frame/session IDs or raw error messages into history.
+export function timeoutHistory(rows) {
+  if (!Array.isArray(rows)) return [];
+  const history=[];
+  for (const row of rows.slice(-24)) {
+    if (!row || typeof row!=='object') continue;
+    const {at,adapter,command,attempts,outcome}=row;
+    if (typeof at!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) ||
+        typeof adapter!=='string' || !/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-(?:alpha|beta|rc)(?:\.\d{1,9})?)?$/.test(adapter) ||
+        !['pulse','evaluate','unknown'].includes(command) ||
+        !Number.isInteger(attempts) || attempts<0 || attempts>4 ||
+        !['recovered','failed','stopped'].includes(outcome)) continue;
+    history.push({at,adapter,command,attempts,outcome});
+  }
+  return history;
+}
+async function priorTimeouts() {
+  try {
+    const file=await lstat(state);
+    if (!file.isFile() || file.isSymbolicLink() || file.size>65536) return [];
+    const previous=await status();
+    if (previous?.timeouts===undefined && previous?.error==='COMMAND_TIMEOUT' && previous.failedAt==='mounted')
+      return timeoutHistory([{at:previous.at,adapter:previous.adapter,command:'unknown',attempts:0,outcome:'failed'}]);
+    return timeoutHistory(previous?.timeouts);
+  } catch {return [];}
+}
 let stopping=false;
 let hostStopped=()=>false;
 const stopRequested=()=>stopping||hostStopped()||existsSync(safe);
@@ -1429,7 +1456,14 @@ async function runDesktop(method,silent,retry,resumed,received) {
     catch {throw Error('ALREADY_ACTIVE_OR_STALE_LOCK');}
   }
   let connection,widget,session;
+  const recordTimeout=(command,attempts,outcome)=>{
+    report.timeouts=timeoutHistory([...(report.timeouts??[]),{
+      at:new Date().toISOString(),adapter:report.adapter,command,attempts,outcome
+    }]);
+  };
   try {
+    const history=await priorTimeouts();
+    if (history.length) report.timeouts=history;
     if(received){
       ({connection,widget,session}=received);
       report.handoff=received.handoff;
@@ -1473,7 +1507,7 @@ async function runDesktop(method,silent,retry,resumed,received) {
         const candidate=await widget.watchDocuments(
           ()=>adapter.watch(widget,report,undefined,mine),
           ()=>adapter.verifyReload(session,connection),
-          async prior=>{report.reloads++;return adapter.config(prior);},stopRequested);
+          async prior=>{report.reloads++;return adapter.config(prior);},stopRequested,recordTimeout);
         if (!candidate || stopRequested()) return;
         delete report.handoffIssue;
         if(candidate.native){

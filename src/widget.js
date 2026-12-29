@@ -2379,8 +2379,15 @@ try {
 	hostEvents('addEventListener');
 	for (const type of ['pointerover','pointerout','focusin','focusout']) document.addEventListener(type,sideEvent,true);
 	let lastMinute=Math.floor(Date.now()/60000);
+	// A suspended renderer can miss its entire lease. Allow one bounded
+	// wake interval per heartbeat, never extend a normally ticking orphan.
+	let lastTick=Date.now(),wakeUntil=0;
 	lease=setInterval(()=>{
-		if (Date.now()-lastBeat>ttl) { dispose(); return; }
+		const now=Date.now();
+		if (lastBeat>=lastTick) wakeUntil=0;
+		if (!wakeUntil && now-lastTick>=ttl) wakeUntil=now+ttl;
+		lastTick=now;
+		if (now-lastBeat>ttl && now>=wakeUntil) { dispose(); return; }
 		if(contextDue && contextDue<=Date.now() && !document.hidden && !panel.hidden)draw();
 		if (!document.hidden && typeof showSpeedAge==='function' && speedButton.classList.contains('estimating') &&
 			(!clockTick || panel.hidden || speedDetails.hidden)) showSpeedAge(true);

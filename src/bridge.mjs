@@ -117,14 +117,22 @@ export async function connect(url) {
   return {
     get open(){return ws.readyState===WebSocket.OPEN;},
     get endpoint(){return url;},
-    boundedCommands:true,
+    boundedCommands:true,slowReceipts:true,
     close(){ws.close();},
-    async send(method,params={},maxBytes) {
+    async send(method,params={},maxBytes,onSlow) {
       if (ws.readyState!==WebSocket.OPEN) throw Error('DISCONNECTED');
       const id=++seq;
       const message=encodeCommand(id,method,params,maxBytes);
       return new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{waiting.delete(id); reject(Error('COMMAND_TIMEOUT'));},4000);
+        const timer=setTimeout(()=>{
+          if (!onSlow) {waiting.delete(id);reject(Error('COMMAND_TIMEOUT'));return;}
+          // Keep this exact receipt while the mounted monitor probes the page.
+          // Never retransmit an action whose side effects are unknown.
+          const receipt=new Promise(done=>waiting.set(id,{
+            done:value=>done({value}),fail:error=>done({error})
+          }));
+          Promise.resolve().then(()=>onSlow(receipt)).finally(()=>waiting.delete(id)).then(resolve,reject);
+        },4000);
         waiting.set(id,{done:r=>{clearTimeout(timer);resolve(r);},fail:e=>{clearTimeout(timer);reject(e);}});
         ws.send(message);
       });
@@ -520,11 +528,15 @@ export class IsolatedWidget {
   // A navigation destroys the isolated world. Only a different document
   // in the original top frame on this still-verified socket may be mounted.
   // Returning normally (remove/safe) or losing the socket never restarts.
-  async watchDocuments(watch,verify,readConfig,stopped) {
+  async watchDocuments(watch,verify,readConfig,stopped,record) {
     let attempts=[];
     for(;;) {
-      try {return await watch();}
+      try {
+        this.#monitor={verify,stopped,record};
+        try {return await watch();} finally {this.#monitor=null;}
+      }
       catch(error) {
+        if(error?.message==='STOPPED' && stopped())return;
         if(!['CDP_COMMAND','WIDGET_GONE'].includes(error?.message) ||
            !this.document || !this.cdp.open || stopped()) throw error;
         const now=performance.now();
@@ -550,6 +562,79 @@ export class IsolatedWidget {
       }
     }
   }
+  #monitor;
+  async #recoverCommand(monitor,receipt,heartbeat,params) {
+    const {verify,stopped,record}=monitor;
+    const prior=this.document,generation=this.generation,context=this.context;
+    let attempts=0,finished=false,timer;
+    const started=performance.now();
+    const check=()=>{
+      if (finished || stopped() || this.#monitor!==monitor) throw Error('STOPPED');
+      if (!this.cdp.open) throw Error('DISCONNECTED');
+      if (this.document!==prior || context!==this.context || generation!==this.generation) throw Error('FRAME_CHANGED');
+      if (performance.now()-started>=15000) throw Error('COMMAND_TIMEOUT');
+    };
+    const probe=async()=>{
+      for (const pause of [0,400,1200,2000]) {
+        if (pause) await delay(pause);
+        check();
+        attempts++;
+        let frame;
+        try {frame=await this.mainDocument();}
+        catch (error) {
+          if (error.message==='COMMAND_TIMEOUT') continue;
+          throw error;
+        }
+        check();
+        if (frame.id!==prior.id) throw Error('FRAME_CHANGED');
+        // A navigation must go through the normal, rate-limited reload path.
+        if (frame.loader!==prior.loader) throw Error('CDP_COMMAND');
+        await verify();
+        check();
+        if (heartbeat) {
+          // A stale pulse could authorize reads for a previously visible session.
+          // Sample current permissions, pending removal and tickets instead.
+          let fresh;
+          try {fresh=await this.cdp.send('Runtime.evaluate',params);}
+          catch(error) {
+            if(error.message==='COMMAND_TIMEOUT')continue;
+            throw error;
+          }
+          check();
+          const state=fresh?.result?.value;
+          if (!state?.alive) throw Error('WIDGET_GONE');
+          if (state.generation!==generation) throw Error('FRAME_CHANGED');
+          return fresh;
+        }
+        const result=await receipt;
+        check();
+        if (result.error) throw result.error;
+        // A reply can arrive after navigation, even if the first probe passed.
+        const current=await this.mainDocument();
+        check();
+        if (current.id!==prior.id) throw Error('FRAME_CHANGED');
+        if (current.loader!==prior.loader) throw Error('CDP_COMMAND');
+        return result.value;
+      }
+      throw Error('COMMAND_TIMEOUT');
+    };
+    let outcome='failed';
+    try {
+      const limit=new Promise((_,reject)=>{
+        timer=setInterval(()=>{try {check();} catch(error) {reject(error);}},100);
+      });
+      const result=await Promise.race([probe(),limit]);
+      outcome='recovered';
+      return result;
+    } catch(error) {
+      if(stopped()) outcome='stopped';
+      throw error;
+    } finally {
+      finished=true;
+      clearInterval(timer);
+      record?.(heartbeat?'pulse':'evaluate',attempts,outcome);
+    }
+  }
   async evaluate(expression,maxBytes) {
     if (!this.context || !this.guard) throw Error('WORLD');
     const params={
@@ -560,7 +645,16 @@ export class IsolatedWidget {
     // ignores maxBytes, so account for the longest possible request ID here.
     if (maxBytes!==undefined && !this.cdp.boundedCommands)
       encodeCommand(Number.MAX_SAFE_INTEGER,'Runtime.evaluate',params,maxBytes);
-    const out=await this.cdp.send('Runtime.evaluate',params,maxBytes);
+    const monitor=this.#monitor,heartbeat=expression===api+'?.pulse()';
+    const recover=monitor && this.document && this.generation && maxBytes!==renderLimits.mountBytes
+      ? receipt=>this.#recoverCommand(monitor,receipt,heartbeat,params) : undefined;
+    let out;
+    try {out=await this.cdp.send('Runtime.evaluate',params,maxBytes,recover);}
+    catch(error) {
+      // A hot update may retain a socket predating receipt retention.
+      if (!recover || !heartbeat || error.message!=='COMMAND_TIMEOUT' || this.cdp.slowReceipts) throw error;
+      out=await recover();
+    }
     return out?.result?.value;
   }
   async mount(assets,resume=null,policy=this.config.privacy,live=false) {

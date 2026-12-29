@@ -453,7 +453,7 @@ static partial class App {
      var r=Call(Here,arg=="--plain"?"normal":"start");
      while(r.Yes("ordinaryRunning")){
        string reason=r.Yes("updateRestart")
-         ?T("Codex 更新后以普通模式重新打开，DexGraft 已断开。","Codex reopened after an update without DexGraft.")
+         ?T("Codex 更新后未保留调试端口，DexGraft 无法自动重连。","Codex restarted without its debugging port after updating. DexGraft cannot reconnect automatically.")
          :T("Codex 正在运行，DexGraft 尚未连接。","Codex is running without a DexGraft connection.");
        string steps=T("任务完成后，从系统托盘完全退出 Codex，再点「重试」启动增强版。",
          "Finish your tasks, quit Codex from the system tray, then choose Retry to start with enhancements.");
